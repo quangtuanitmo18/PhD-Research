@@ -64,9 +64,16 @@ def poisson_schedule(rate_per_second: float, count: int, seed: int) -> list[floa
     offset = 0.0
     offsets: list[float] = []
     for _ in range(count):
-        candidate = offset + rng.expovariate(rate_per_second)
+        interarrival = rng.expovariate(rate_per_second)
+        if not isfinite(interarrival):
+            raise ValueError("inter-arrival draw must be finite")
+        candidate = offset + interarrival
+        if not isfinite(candidate):
+            raise ValueError("candidate arrival offset must be finite")
         if candidate <= offset:
             candidate = nextafter(offset, float("inf"))
+            if not isfinite(candidate):
+                raise ValueError("candidate arrival offset must be finite")
         offset = candidate
         offsets.append(offset)
     return offsets
