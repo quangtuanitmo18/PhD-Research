@@ -1,0 +1,20 @@
+action,shortlist_id,zotero_item_key,bibtex_key,title,result
+ADD_TO_ALL_THREE,S02,DZ2D7EE7,peng2025reallm,ReaLLM: A Trace-Driven Framework for Rapid Simulation of Large-Scale LLM Inference,APPLIED
+ADD_TO_ALL_THREE,S04,IDBWESYF,kong2026interpretable,An Interpretable Latency Model for Speculative Decoding in LLM Serving,APPLIED
+ADD_TO_ALL_THREE,S06,FCUPRLVR,zhang2026fineserve,FineServe: A Fine-Grained Dataset and Characterization of Global LLM Serving Workloads,APPLIED
+ADD_TO_ALL_THREE,S12,KNKNX7I9,oh2024exegpt,ExeGPT: Constraint-Aware Resource Scheduling for LLM Inference,APPLIED
+ADD_TO_ALL_THREE,S18,FGDUJCUS,kong2026geometry,Geometry-Aware Online Scheduling for LLM Serving: From Theoretical Bound to System Practice,APPLIED
+ADD_TO_ALL_THREE,S20,MW5ANVQL,chen2026inferencefleetsim,inference-fleet-sim: A Queueing-Theory-Grounded Fleet Capacity Planner for LLM Inference,APPLIED
+ADD_TO_ALL_THREE,S21,VG7HTWIL,miao2024spotserve,SpotServe: Serving Generative Large Language Models on Preemptible Instances,APPLIED
+ADD_TO_ALL_THREE,S25,S89PJNYT,chung2026cpu,Characterizing CPU-Induced Slowdowns in Multi-GPU LLM Inference,APPLIED
+ADD_TO_ALL_THREE,S30,XM57WIMC,zhou2024semimarkov,Approximating Closed Queueing Networks in Semi-Markov Random Environments,APPLIED
+ADD_TO_ALL_THREE,S32,XHNE8Z9W,bambhaniya2025mist,"MIST: A Co-Design Framework for Heterogeneous, Multi-Stage LLM Inference",APPLIED
+ADD_TO_ALL_THREE,S40,MPSY7CGV,fiorini2025busycycle,On the Busy Cycle Maxima in a Heterogeneous Fork-Join Queue,APPLIED
+REMOVE_FROM_CORE,,YX4MTHVM,,WindServe: efficient phase-aware LLM serving on unreliable spot instances,APPLIED_RETAINED_ELSEWHERE
+REMOVE_FROM_CORE,,A2SQWLRS,,SAGA: Workflow-atomic scheduling for AI agent inference on GPU clusters,APPLIED_RETAINED_ELSEWHERE
+REMOVE_FROM_CORE,,KSKDJUIT,,Deferred continuous batching in resource-efficient large language model serving,APPLIED_RETAINED_ELSEWHERE
+REMOVE_FROM_CORE,,MQIG798U,,Deadline analysis of workflow graphs and workflow performance optimization,APPLIED_RETAINED_ELSEWHERE
+REMOVE_FROM_CORE,,24QTQTPY,,FailSafe: High-performance resilient serving,APPLIED_RETAINED_ELSEWHERE
+REMOVE_FROM_CORE,,7KUVEA85,,Towards end-to-end optimization of LLM-based applications with Ayo,APPLIED_RETAINED_ELSEWHERE
+REMOVE_FROM_CORE,,6SUDIKWX,,Statistical modeling and uncertainty estimation of LLM inference systems,APPLIED_RETAINED_ELSEWHERE
+REMOVE_FROM_CORE,,2V7FV64M,,Queueing predictions and large language models: Challenges and open problems,APPLIED_RETAINED_ELSEWHERE

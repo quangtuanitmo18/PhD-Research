@@ -1,0 +1,18 @@
+{
+  "captured_at": "2026-09-08",
+  "corpus_records": 407,
+  "matrix_rows_including_method_reference": 408,
+  "full_text_included": 101,
+  "claims": 42,
+  "formulas": 29,
+  "gaps": 3,
+  "bibliography_entries": 102,
+  "checksums_sha256": {
+    "data/literature-matrix.csv": "c73fae81dec68ae0ff3021c65789dfc81a3cd3238815c8b300cceb14a602e8dd",
+    "data/search-log.csv": "a8debc732471ea7fd9fbfa897bedbfa94079c4f3482a1b4fe470572d8b35ae86",
+    "data/claim-ledger.csv": "908f1070e0768fc6400a42a804f5170295cba7184f32c980529c36cd02b95a38",
+    "data/formula-ledger.csv": "0c1e6ae0d7d2cbafd1515c63c3131206cc59764c2bb4001d174979f56533ca02",
+    "data/gap-ledger.csv": "038f58eff260ca0ce84fc898a8e29f828745fe612a2eaec137296fee063aaa72",
+    "bibliography/references.zotero.bib": "16dba412a1d48fe9cbd96e298f314b66125f4aec004b3512ae8dd93c915eff96"
+  }
+}

@@ -1,0 +1,111 @@
+identifier_type,identifier,decision,exclusion_reason,evidence_layer,reviewer_notes
+DOI,10.1016/j.apm.2011.05.047,TITLE_ABSTRACT_EXCLUDED,FOUNDATION_REDUNDANT_OR_NOT_DIRECTLY_TRANSFERABLE,FOUNDATIONAL,Manual title review
+DOI,10.1016/j.orp.2019.100131,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Reduced-rate service during breakdown and repair is transferable
+DOI,10.1007/bf01158637,TITLE_ABSTRACT_EXCLUDED,FOUNDATION_REDUNDANT_OR_NOT_DIRECTLY_TRANSFERABLE,FOUNDATIONAL,Manufacturing review is too broad for the selected method layer
+DOI,10.1287/opre.39.4.601,TITLE_ABSTRACT_EXCLUDED,FOUNDATION_NOT_TRANSFERABLE,FOUNDATIONAL,Vehicle routing is outside the mathematical scope
+DOI,10.1145/3770084,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Code generation survey
+DOI,10.36227/techrxiv.174495492.22752319/v1,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Protocol architecture survey without performance model
+DOI,10.2298/yjor161117006r,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Review of machine-repair queue models supports repairable-queue taxonomy
+DOI,10.3390/electronics13173509,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Synthetic data review
+DOI,10.1016/j.inffus.2025.103599,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Agent taxonomy without serving analysis
+DOI,10.48550/arxiv.2510.15330,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Direct congestion and latency control evidence
+DOI,10.48550/arxiv.2201.11903,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,No usable serving evidence
+DOI,10.1145/3725273,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,RAG serving cache and latency evidence
+DOI,10.1162/coli_a_00502,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Computational social science use case
+DOI,10.4230/oasics.icpec.2025.4,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Vulnerability detection use case
+DOI,10.48550/arxiv.2505.16881,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Direct response-length distribution evidence
+DOI,10.48550/arxiv.2403.07648,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Datacenter failure trace is adjacent rather than direct inference evidence
+DOI,10.1109/tc.1982.1676062,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Seminal performability formulation
+DOI,10.1145/3613904.3642002,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Qualitative-analysis workflow
+DOI,10.3390/app15105465,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Predictive maintenance application
+DOI,10.3390/app15169096,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Cybersecurity agent application
+DOI,10.3929/ethz-b-000356588,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Workflow deadline analysis is transferable
+TITLE,Development of an archival document recognition system using artificial intelligence algorithms,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Document recognition application
+DOI,10.1145/3695053.3731024,TITLE_ABSTRACT_EXCLUDED,KERNEL_HARDWARE_ONLY,CORE_LLM,Cache compression optimization without target stochastic model
+DOI,10.4230/lipics.giscience.2025.3,TITLE_ABSTRACT_EXCLUDED,OUT_OF_SCOPE_NOT_LLM,CORE_LLM,Metadata and abstract do not describe LLM serving
+DOI,10.3390/ai6060115,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Robotics application
+DOI,10.1186/s13643-024-02609-x,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,LLM used for review screening
+DOI,10.1145/3655103.3655110,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Graph-learning application
+DOI,10.22215/etd/2013-08610,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Layered queueing network composition is potentially transferable
+DOI,10.1145/3604237.3626908,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Workflow generation rather than execution performance
+DOI,10.3390/electronics14224537,TITLE_ABSTRACT_EXCLUDED,OUT_OF_SCOPE_NOT_LLM,CORE_LLM,Power-system application
+DOI,10.48550/arxiv.2406.16893,TITLE_ABSTRACT_EXCLUDED,RELATED_SURVEY_TOO_BROAD,CORE_LLM,General NLP efficiency survey
+DOI,10.2196/53164,TITLE_ABSTRACT_EXCLUDED,OUTPUT_RELIABILITY_NOT_SYSTEM,CORE_LLM,Hallucination and reference accuracy
+DOI,10.1145/3718958.3750468,TITLE_ABSTRACT_EXCLUDED,KERNEL_HARDWARE_ONLY,CORE_LLM,Datacenter interconnect architecture
+DOI,10.18653/v1/2024.emnlp-main.486,TITLE_ABSTRACT_EXCLUDED,OUTPUT_RELIABILITY_NOT_SYSTEM,CORE_LLM,Knowledge conflicts concern model outputs
+DOI,10.1145/3773084,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,LLM constructs ML workflows
+DOI,10.48550/arxiv.2402.10350,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Forecasting application
+DOI,10.4230/oasics.nines.2026.24,TITLE_ABSTRACT_EXCLUDED,OUT_OF_SCOPE_NOT_LLM,CORE_LLM,Time-series forecasting and mismatched metadata
+DOI,10.1155/2014/158247,TITLE_ABSTRACT_EXCLUDED,FOUNDATION_REDUNDANT_OR_NOT_DIRECTLY_TRANSFERABLE,FOUNDATIONAL,Vacation-only specialization is not selected
+DOI,10.1016/j.jmaa.2018.05.043,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Queue in alternating environments supports state-dependent service
+DOI,10.1016/j.mcm.2004.08.009,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Unreliable-server queue with startup and repair
+DOI,10.1145/3620666.3651380,TITLE_ABSTRACT_EXCLUDED,KERNEL_HARDWARE_ONLY,CORE_LLM,NPU-PIM accelerator design
+DOI,10.1007/s11432-024-4337-1,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,6G survey
+DOI,10.1016/j.asej.2016.08.025,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Bulk-arrival queue with state-dependent repair is transferable
+DOI,10.1371/journal.pdig.0000198,TITLE_ABSTRACT_EXCLUDED,OUTPUT_RELIABILITY_NOT_SYSTEM,CORE_LLM,Medical exam performance
+DOI,10.1145/3706598.3713218,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Human trust study
+DOI,10.1111/bjet.13370,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Education review
+DOI,10.1145/3768628,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,End-to-end RAG serving latency
+DOI,10.15607/rss.2024.xx.114,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Robotics anomaly detection
+DOI,10.48550/arxiv.2511.00330,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Workflow verification latency and rollback
+TITLE,Strategy switching:Enhancing reliability in resource-constrained systems,TITLE_ABSTRACT_EXCLUDED,FOUNDATION_NOT_TRANSFERABLE,FOUNDATIONAL,Radiation fault-tolerance thesis is too distant from selected model scope
+DOI,10.18653/v1/2024.emnlp-main.16,TITLE_ABSTRACT_EXCLUDED,OUTPUT_RELIABILITY_NOT_SYSTEM,CORE_LLM,Behavioral simulation study
+DOI,10.48550/arxiv.2407.00326,TITLE_ABSTRACT_EXCLUDED,SUPERSEDED_BY_PUBLISHED_VERSION,CORE_LLM,Preprint superseded by the published Ayo version
+DOI,10.1038/s41562-024-01882-z,TITLE_ABSTRACT_EXCLUDED,OUTPUT_RELIABILITY_NOT_SYSTEM,CORE_LLM,Cognitive capability evaluation
+DOI,10.1016/j.apm.2013.09.016,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Working-breakdown queue is directly transferable
+DOI,10.1145/3718958.3750505,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,LLM is used to localize network failures
+DOI,10.1186/s42400-025-00361-w,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Cybersecurity review
+DOI,10.1016/j.apm.2009.03.019,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Queue with multiple breakdown types is transferable
+DOI,10.1145/3695053.3731101,TITLE_ABSTRACT_EXCLUDED,KERNEL_HARDWARE_ONLY,CORE_LLM,Wafer-scale hardware co-exploration
+DOI,10.25559/sitito.022.202601.13-27,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Penetration-testing capability benchmark
+DOI,10.25559/injoit.2307-8162.13.202508.158-171,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Educational infrastructure article
+DOI,10.3390/s25175265,TITLE_ABSTRACT_EXCLUDED,OUT_OF_SCOPE_NOT_LLM,CORE_LLM,Smart-building review
+DOI,10.1145/3732777,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,AI-system fault taxonomy is adjacent reliability evidence
+DOI,10.48550/arxiv.2506.02847,TITLE_ABSTRACT_EXCLUDED,KERNEL_HARDWARE_ONLY,CORE_LLM,Edge accelerator co-design
+DOI,10.36227/techrxiv.176114085.56648160/v1,TITLE_ABSTRACT_EXCLUDED,KERNEL_HARDWARE_ONLY,CORE_LLM,Energy and compression co-design
+DOI,10.1145/3626202.3637562,TITLE_ABSTRACT_EXCLUDED,KERNEL_HARDWARE_ONLY,CORE_LLM,FPGA mapping and accelerator design
+DOI,10.1145/3695053.3731008,TITLE_ABSTRACT_EXCLUDED,KERNEL_HARDWARE_ONLY,CORE_LLM,Hybrid-bonding accelerator design
+DOI,10.14722/ndss.2025.241772,TITLE_ABSTRACT_EXCLUDED,SECURITY_NOT_PERFORMANCE_RELIABILITY,CORE_LLM,KV-cache side-channel security
+DOI,10.3389/fdgth.2025.1659134,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Clinical workflow review
+DOI,10.48550/arxiv.2411.19146,TITLE_ABSTRACT_EXCLUDED,MODEL_ARCHITECTURE_OPTIMIZATION,CORE_LLM,Neural architecture search and distillation
+DOI,10.48550/arxiv.2406.08115,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Distributed-DL scheduling survey is adjacent systems evidence
+DOI,10.30574/wjarr.2025.27.1.2552,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Supply-chain business infrastructure
+DOI,10.48550/arxiv.2407.12391,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Proposal seed survey on LLM inference serving
+DOI,10.48550/arxiv.2601.11589,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Proposal seed on length-aware prefill serving
+DOI,10.1145/3757892.3757906,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Thermal throttling and workload scheduling are direct degradation evidence
+TITLE,Efficient Memory Management for Large Language Model Serving with PagedAttention,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Serving memory management and continuous batching baseline
+DOI,10.1145/3694715.3695964,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Consumer-GPU serving measurements support platform discussion
+DOI,10.1145/3725338,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,KV-cache management with measured prefill/decode latency
+DOI,10.1145/3769102.3770608,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Edge-server batching and throughput evidence
+DOI,10.48550/arxiv.2403.20306,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Workload-model-SLO characterization includes latency and throughput
+DOI,10.48550/arxiv.2401.08092,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Related resource-efficiency survey
+DOI,10.48550/arxiv.2401.00625,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Related resource-efficiency survey
+TITLE,Deep Learning Workload Scheduling in GPU Datacenters: A Survey,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Adjacent scheduling survey
+TITLE,Heterogeneous multiprocessor systems with breakdowns: performance and optimal repair strategies,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Degradable multiprocessor and repair strategy
+TITLE,Managing Quality Properties of Web Service Compositions,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Workflow composition quality model
+DOI,10.1177/10591478241309662,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Empirical state-dependent service to queueing translation
+TITLE,Теория массового обслуживания,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Supervisor-provided queueing textbook
+TITLE,Информационные системы и технологии. Теория надежности,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Supervisor-provided reliability textbook
+DOI,10.17586/2226-1494-2024-24-2-249-255,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Supervisor-group probabilistic-temporal modeling paper
+DOI,10.17223/19988605/68/5,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Supervisor-group delay and reliability paper
+DOI,10.17586/0021-3454-2024-67-8-647-656,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Supervisor-group experimental cluster study
+DOI,10.15622/ia.24.3.7,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Supervisor-group latency approximation paper
+DOI,10.17586/2226-1494-2025-25-5-988-995,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Supervisor-group recoverable cluster reliability paper
+DOI,10.17586/0021-3454-2026-69-5-417-427,TITLE_ABSTRACT_INCLUDED,,FOUNDATIONAL,Supervisor-group recovery and migration reliability paper
+DOI,10.55248/gengpi.6.0925.3549,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Broad streaming and RAG article without a suitable LLM serving model
+DOI,10.37082/ijirmps.v13.i3.232448,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,LLM use in DevOps rather than inference-system performance or reliability
+DOI,10.54097/3k9w7484,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Direct latency throughput reliability and multi-cloud scaling evidence; quality to be assessed at full text
+DOI,10.48550/arxiv.2308.10620,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Software-engineering use-case review rather than LLM serving analysis
+DOI,10.3390/info16110957,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Cybersecurity application review rather than inference-system analysis
+DOI,10.1109/access.2024.3409745,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Inference measurements relate energy batch size and model choice to latency
+DOI,10.1145/3676641.3716278,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Published end-to-end LLM application optimization paper retained instead of Teola preprint
+DOI,10.1145/3552326.3587438,TITLE_ABSTRACT_EXCLUDED,OUT_OF_SCOPE_NOT_GENERATIVE_LLM_SERVING,CORE_LLM,Discriminative-model cascading rather than generative LLM serving
+DOI,10.3390/s26062008,TITLE_ABSTRACT_EXCLUDED,NO_SYSTEM_MODEL_OR_MEASUREMENT,CORE_LLM,Industrial fault-detection application rather than LLM-serving reliability
+DOI,10.48550/arxiv.2407.14567,TITLE_ABSTRACT_EXCLUDED,RELATED_SURVEY_TOO_BROAD,CORE_LLM,Broad AI-operating-system survey without selected serving-model focus
+DOI,10.48550/arxiv.2601.10274,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Direct M/G/1 reasoning-token allocation and queue-stability model
+DOI,10.48550/arxiv.2508.06133,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Variable prefill-decode length scheduling under KV-cache constraints
+DOI,10.48550/arxiv.2604.00499,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Distribution-aware output-length scheduling evidence
+DOI,10.48550/arxiv.2602.02987,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,State-dependent many-server queueing model for prefill-decode contention
+DOI,10.48550/arxiv.2603.22206,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Multi-agent serving with end-to-end latency measurements
+DOI,10.48550/arxiv.2601.05109,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Agent-serving runtime with dependency scheduling state and retry behavior
+DOI,10.48550/arxiv.2502.13965,TITLE_ABSTRACT_INCLUDED,,CORE_LLM,Program-aware scheduling and end-to-end latency evidence for agent workflows

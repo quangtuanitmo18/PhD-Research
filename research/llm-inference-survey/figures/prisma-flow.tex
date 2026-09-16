@@ -1,0 +1,49 @@
+% !TEX root = ../main.tex
+\begin{figure}[ht]
+  \centering
+  \setlength{\fboxsep}{6pt}
+  \fbox{\parbox{0.78\textwidth}{\centering
+    Выявлено по 82 документированным маршрутам: $n=6979$
+  }}
+
+  \medskip
+  $\downarrow$ \quad Удалено дубликатов: $n=960$
+  \medskip
+
+  \fbox{\parbox{0.78\textwidth}{\centering
+    Уникальные записи после дедупликации: $n=6019$
+  }}
+
+  \medskip
+  $\swarrow$\hspace{0.29\textwidth}$\searrow$
+  \medskip
+
+  \begin{minipage}[t]{0.42\textwidth}
+    \centering
+    \fbox{\parbox{0.88\linewidth}{\centering
+      Исключено по названию/аннотации: $n=4273$\\
+      Ожидает ручного решения: $n=798$
+    }}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[t]{0.42\textwidth}
+    \centering
+    \fbox{\parbox{0.88\linewidth}{\centering
+      Запрошено полных текстов: $n=948$
+    }}
+  \end{minipage}
+
+  \medskip
+  $\downarrow$
+  \medskip
+
+  \fbox{\parbox{0.78\textwidth}{\centering
+    Ожидает получения или полнотекстовой оценки: $n=788$\\
+    Оценено по полному тексту: $n=160$\\
+    Включено после полного текста: $n=145$\\
+    Исключено после полного текста: $n=15$\\
+    Не получено после завершённого поиска: $n=0$
+  }}
+  \caption{Схема отбора для текущего синтеза в логике PRISMA-ScR.}
+  \label{fig:prisma-gate6}
+\end{figure}

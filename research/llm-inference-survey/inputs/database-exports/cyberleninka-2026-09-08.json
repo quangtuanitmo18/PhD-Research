@@ -1,0 +1,974 @@
+{
+  "exported_at": "2026-09-08",
+  "database": "CyberLeninka",
+  "retrieval_mode": "FULL_EXPORT",
+  "source_type": "DATABASE",
+  "routes": [
+    {
+      "query_id": "SF1-CYBERLENINKA-RU-001",
+      "query_family": "SF1",
+      "mapped_rq": "RQ1",
+      "search_string": "\"инференс больших языковых моделей\" задержка",
+      "records_found": 6,
+      "records_exported": 6,
+      "pages": 1
+    },
+    {
+      "query_id": "SF2-CYBERLENINKA-RU-001",
+      "query_family": "SF2",
+      "mapped_rq": "RQ2",
+      "search_string": "\"инференс больших языковых моделей\" очередь",
+      "records_found": 3,
+      "records_exported": 3,
+      "pages": 1
+    },
+    {
+      "query_id": "SF3-CYBERLENINKA-RU-001",
+      "query_family": "SF3",
+      "mapped_rq": "RQ3",
+      "search_string": "\"инференс больших языковых моделей\" восстановление",
+      "records_found": 2,
+      "records_exported": 2,
+      "pages": 1
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "search_string": "\"инференс\" LLM надежность",
+      "records_found": 14,
+      "records_exported": 14,
+      "pages": 2
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "search_string": "\"рабочий процесс\" LLM задержка",
+      "records_found": 19,
+      "records_exported": 19,
+      "pages": 2
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "search_string": "\"системы массового обслуживания\" \"случайной среде\"",
+      "records_found": 47,
+      "records_exported": 47,
+      "pages": 5
+    }
+  ],
+  "records": [
+    {
+      "query_id": "SF1-CYBERLENINKA-RU-001",
+      "query_family": "SF1",
+      "mapped_rq": "RQ1",
+      "rank": 1,
+      "title": "Разработка платформы инференса больших языковых моделей с маршрутизацией запросов на потребительском оборудовании",
+      "authors": "Д. К. Свириденко, Е. В. Боброва, Анни Павел Витальевич",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/razrabotka-platformy-inferensa-bolshih-yazykovyh-modeley-s-marshrutizatsiey-zaprosov-na-potrebitelskom-oborudovanii"
+    },
+    {
+      "query_id": "SF1-CYBERLENINKA-RU-001",
+      "query_family": "SF1",
+      "mapped_rq": "RQ1",
+      "rank": 2,
+      "title": "АРХИТЕКТУРЫ ДЛЯ МАШИННОГО ОБУЧЕНИЯ. АНАЛИЗ АРХИТЕКТУРЫ ТЕНЗОРНЫХ ПРОЦЕССОРОВ (TPU) GOOGLE",
+      "authors": "Исакова София Джумабековна, Урвачев Павел Михайлович",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/arhitektury-dlya-mashinnogo-obucheniya-analiz-arhitektury-tenzornyh-protsessorov-tpu-google"
+    },
+    {
+      "query_id": "SF1-CYBERLENINKA-RU-001",
+      "query_family": "SF1",
+      "mapped_rq": "RQ1",
+      "rank": 3,
+      "title": "КЭШ-ОСОЗНАННАЯ ОПТИМИЗАЦИЯ БОЛЬШИХ ЯЗЫКОВЫХ МОДЕЛЕЙ ДЛЯ МИКРОКОНТРОЛЛЕРОВ",
+      "authors": "Худайберидева Г. Б., Кожухов Д. А., Пименкова А. А.",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/kesh-osoznannaya-optimizatsiya-bolshih-yazykovyh-modeley-dlya-mikrokontrollerov"
+    },
+    {
+      "query_id": "SF1-CYBERLENINKA-RU-001",
+      "query_family": "SF1",
+      "mapped_rq": "RQ1",
+      "rank": 4,
+      "title": "Разработка вычислительного бэкенда для Llama.cpp на базе Rockchip NPU с поддержкой низкобитных вычислений",
+      "authors": "Антонянц Егор Николаевич, Каштанов Иван Александрович, Волошин Ростислав Николаевич",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/razrabotka-vychislitelnogo-bekenda-dlya-llama-cpp-na-baze-rockchip-npu-s-podderzhkoy-nizkobitnyh-vychisleniy"
+    },
+    {
+      "query_id": "SF1-CYBERLENINKA-RU-001",
+      "query_family": "SF1",
+      "mapped_rq": "RQ1",
+      "rank": 5,
+      "title": "Цифровой полигон Высшей инжиниринговой школы МИФИ для инфраструктурного обеспечения образовательных и учебно практических проектов",
+      "authors": "Гаджилов Гамзат Гаджиевич, Хатунов Амгалан Владимирович, Волошин Тарас Андреевич, Жабицкий Михаил Георгиевич",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/tsifrovoy-poligon-vysshey-inzhiniringovoy-shkoly-mifi-dlya-infrastrukturnogo-obespecheniya-obrazovatelnyh-i-uchebno-prakticheskih"
+    },
+    {
+      "query_id": "SF1-CYBERLENINKA-RU-001",
+      "query_family": "SF1",
+      "mapped_rq": "RQ1",
+      "rank": 6,
+      "title": "СРАВНИТЕЛЬНАЯ ОЦЕНКА БЛОКИРУЮЩЕЙ И НЕБЛОКИРУЮЩЕЙ МОДЕЛЕЙ ОБРАБОТКИ ЗАПРОСОВ В API‑ШЛЮЗАХ МЕДИЦИНСКИХ ИНФОРМАЦИОННЫХ СИСТЕМ НА ОСНОВЕ ТЕОРИИ МАССОВОГО ОБСЛУЖИВАНИЯ",
+      "authors": "М. В. Ефимов",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/sravnitelnaya-otsenka-blokiruyuschey-i-neblokiruyuschey-modeley-obrabotki-zaprosov-v-api-shlyuzah-meditsinskih-informatsionnyh"
+    },
+    {
+      "query_id": "SF2-CYBERLENINKA-RU-001",
+      "query_family": "SF2",
+      "mapped_rq": "RQ2",
+      "rank": 1,
+      "title": "Разработка платформы инференса больших языковых моделей с маршрутизацией запросов на потребительском оборудовании",
+      "authors": "Д. К. Свириденко, Е. В. Боброва, Анни Павел Витальевич",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/razrabotka-platformy-inferensa-bolshih-yazykovyh-modeley-s-marshrutizatsiey-zaprosov-na-potrebitelskom-oborudovanii"
+    },
+    {
+      "query_id": "SF2-CYBERLENINKA-RU-001",
+      "query_family": "SF2",
+      "mapped_rq": "RQ2",
+      "rank": 2,
+      "title": "СРАВНИТЕЛЬНАЯ ОЦЕНКА БЛОКИРУЮЩЕЙ И НЕБЛОКИРУЮЩЕЙ МОДЕЛЕЙ ОБРАБОТКИ ЗАПРОСОВ В API‑ШЛЮЗАХ МЕДИЦИНСКИХ ИНФОРМАЦИОННЫХ СИСТЕМ НА ОСНОВЕ ТЕОРИИ МАССОВОГО ОБСЛУЖИВАНИЯ",
+      "authors": "М. В. Ефимов",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/sravnitelnaya-otsenka-blokiruyuschey-i-neblokiruyuschey-modeley-obrabotki-zaprosov-v-api-shlyuzah-meditsinskih-informatsionnyh"
+    },
+    {
+      "query_id": "SF2-CYBERLENINKA-RU-001",
+      "query_family": "SF2",
+      "mapped_rq": "RQ2",
+      "rank": 3,
+      "title": "LLM INFERENCE IN HIGH-LOAD INFRASTRUCTURE: ARCHITECTURAL APPROACHES AND PRACTICAL CONSTRAINTS",
+      "authors": "Khlystun Mikhail",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/llm-inference-in-high-load-infrastructure-architectural-approaches-and-practical-constraints"
+    },
+    {
+      "query_id": "SF3-CYBERLENINKA-RU-001",
+      "query_family": "SF3",
+      "mapped_rq": "RQ3",
+      "rank": 1,
+      "title": "Цифровой полигон Высшей инжиниринговой школы МИФИ для инфраструктурного обеспечения образовательных и учебно практических проектов",
+      "authors": "Гаджилов Гамзат Гаджиевич, Хатунов Амгалан Владимирович, Волошин Тарас Андреевич, Жабицкий Михаил Георгиевич",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/tsifrovoy-poligon-vysshey-inzhiniringovoy-shkoly-mifi-dlya-infrastrukturnogo-obespecheniya-obrazovatelnyh-i-uchebno-prakticheskih"
+    },
+    {
+      "query_id": "SF3-CYBERLENINKA-RU-001",
+      "query_family": "SF3",
+      "mapped_rq": "RQ3",
+      "rank": 2,
+      "title": "ТОПОЛОГИЧЕСКИЙ AST-СЕНСОР ДЛЯ ИНФРАСТРУКТУРНЫХ ИИ АГЕНТОВ, ПРЕДОТВРАЩЕНИЕ КАСКАДНЫХ СБОЕВ CI/CD В ПАРАДИГМЕ AI-TO-AI ВЗАИМОДЕЙСТВИЯ",
+      "authors": "Мухамадиева Кибриё Баходировна",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/topologicheskiy-ast-sensor-dlya-infrastrukturnyh-ii-agentov-predotvraschenie-kaskadnyh-sboev-ci-cd-v-paradigme-ai-to-ai"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 1,
+      "title": "МЕХАНИЗМ СЕРТИФИКАЦИИ И ВЕРИФИКАЦИИ LoRA АДАПТЕРОВ",
+      "authors": "И. С. Величко",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/mehanizm-sertifikatsii-i-verifikatsii-lora-adapterov"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 2,
+      "title": "Цифровой полигон Высшей инжиниринговой школы МИФИ для инфраструктурного обеспечения образовательных и учебно практических проектов",
+      "authors": "Гаджилов Гамзат Гаджиевич, Хатунов Амгалан Владимирович, Волошин Тарас Андреевич, Жабицкий Михаил Георгиевич",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/tsifrovoy-poligon-vysshey-inzhiniringovoy-shkoly-mifi-dlya-infrastrukturnogo-obespecheniya-obrazovatelnyh-i-uchebno-prakticheskih"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 3,
+      "title": "NVIDIA Vera Rubin как новый стандарт инфраструктуры для Искусственного Интеллекта",
+      "authors": "Д. Е. Намиот, В. А. Сухомлин",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/nvidia-vera-rubin-kak-novyy-standart-infrastruktury-dlya-iskusstvennogo-intellekta"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 4,
+      "title": "ИНТЕЛЛЕКТУАЛЬНАЯ СИСТЕМА ГЕНЕРАЦИИ ОТЧЕТОВ ПО КАЧЕСТВУ НА ОСНОВЕ СИНЕРГИИ МАШИННОГО ОБУЧЕНИЯ И БОЛЬШИХ ЯЗЫКОВЫХ МОДЕЛЕЙ: ПРЕОДОЛЕНИЕ РАЗРЫВА МЕЖДУ ДИАГНОСТИКОЙ И СИСТЕМОЙ МЕНЕДЖМЕНТА КАЧЕСТВА",
+      "authors": "Гвинтовкин Михаил Владимирович",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/intellektualnaya-sistema-generatsii-otchetov-po-kachestvu-na-osnove-sinergii-mashinnogo-obucheniya-i-bolshih-yazykovyh-modeley"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 5,
+      "title": "ЭКСТРЕМАЛЬНАЯ СПЕЦИАЛИЗАЦИЯ КРУПНЫХ ЯЗЫКОВЫХ МОДЕЛЕЙ НА ОСНОВЕ ОНТОЛОГИЧЕСКОЙ РЕЛЕВАНТНОСТИ ДЛЯ ПРОМЫШЛЕННЫХ ЗАДАЧ",
+      "authors": "Худайберидева Г. Б., Кожухов Д. А., Пименкова А. А.",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/ekstremalnaya-spetsializatsiya-krupnyh-yazykovyh-modeley-na-osnove-ontologicheskoy-relevantnosti-dlya-promyshlennyh-zadach"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 6,
+      "title": "Современные методы обучения больших языковых моделей с минимумом данных: От одного примера к абсолютному нулю – академический обзор",
+      "authors": "Пичугов Алексей Александрович, Намиот Дмитрий Евгеньевич, Зубарева Елена Васильевна",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/sovremennye-metody-obucheniya-bolshih-yazykovyh-modeley-s-minimumom-dannyh-ot-odnogo-primera-k-absolyutnomu-nulyu-akademicheskiy"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 7,
+      "title": "Гендерные различия в игре диктатора: сравнение поведения больших языковых моделей и людей",
+      "authors": "Паршаков Пётр Андреевич, Паклина София Николаевна, Маткин Никита Андреевич, Шенкман Евгения Андреевна",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/gendernye-razlichiya-v-igre-diktatora-sravnenie-povedeniya-bolshih-yazykovyh-modeley-i-lyudey"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 8,
+      "title": "Трансформация парадигм информационного поиска в эпоху развития генеративных нейронных сетей",
+      "authors": "Масюк Дмитрий",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/transformatsiya-paradigm-informatsionnogo-poiska-v-epohu-razvitiya-generativnyh-neyronnyh-setey"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 9,
+      "title": "ИССЛЕДОВАНИЕ «ДЕРЕВО МЫСЛЕЙ» ЦЕЛЕНАПРАВЛЕННОЕ РЕШЕНИЕ ПРОБЛЕМ ПРИ ПОМОЩИ БОЛЬШИХ ЯЗЫКОВЫХ МОДЕЛЕЙ",
+      "authors": "Скугарева И. В., Кузнецов К. С.",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/issledovanie-derevo-mysley-tselenapravlennoe-reshenie-problem-pri-pomoschi-bolshih-yazykovyh-modeley"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 10,
+      "title": "Обучение с расписанием для фильтрации данных и доменной адаптации в нейросетевом машинном переводе",
+      "authors": "Карпачёв Николай Евгеньевич",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/obuchenie-s-raspisaniem-dlya-filtratsii-dannyh-i-domennoy-adaptatsii-v-neyrosetevom-mashinnom-perevode"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 11,
+      "title": "METHODS FOR IMPROVING THE EFFICIENCY OF AI CLUSTER OPERATIONS BASED ON TELEMETRY ANALYSIS, SLI/SLO, AND INCIDENT MANAGEMENT",
+      "authors": "Khlystun M.",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/methods-for-improving-the-efficiency-of-ai-cluster-operations-based-on-telemetry-analysis-sli-slo-and-incident-management"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 12,
+      "title": "ПРИМЕНЕНИЕ МЕТОДОВ МАШИННОГО ОБУЧЕНИЯ В РАННЕЙ РАЗРАБОТКЕ ЛЕКАРСТВЕННЫХ СРЕДСТВ",
+      "authors": "А. С. Максимов, Ж. М. Дергачёва",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/primenenie-metodov-mashinnogo-obucheniya-v-ranney-razrabotke-lekarstvennyh-sredstv"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 13,
+      "title": "Selecting and Controlling Sense Granularity for Lexical Semantic Change Detection",
+      "authors": "Denis Vladislavovich Kokosinskii, Dominik Schlechtweg, Nikolay Viktorovich Arefyev",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/selecting-and-controlling-sense-granularity-for-lexical-semantic-change-detection"
+    },
+    {
+      "query_id": "SF4-CYBERLENINKA-RU-001",
+      "query_family": "SF4",
+      "mapped_rq": "RQ3",
+      "rank": 14,
+      "title": "Graph-RAG: гибридный поиск с графовой структурой для обеспечения полноты и согласованности при анализе нормативно-технических документов",
+      "authors": "Семенов Роман Эдуардович",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/graph-rag-gibridnyy-poisk-s-grafovoy-strukturoy-dlya-obespecheniya-polnoty-i-soglasovannosti-pri-analize-normativno-tehnicheskih"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 1,
+      "title": "Искусственный интеллект в электротехнике и электронике: сравнительный анализ традиционных ручных методов и современных EDA‑инструментов",
+      "authors": "Тихонов Александр Романович, Бекбулатов Дамир Равилович",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/iskusstvennyy-intellekt-v-elektrotehnike-i-elektronike-sravnitelnyy-analiz-traditsionnyh-ruchnyh-metodov-i-sovremennyh-eda"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 2,
+      "title": "ПРИМЕНЕНИЕ БОЛЬШИХ ЯЗЫКОВЫХ МОДЕЛЕЙ И ТЕХНОЛОГИИ RETRIEVAL-AUGMENTED GENERATION ДЛЯ КОРПОРАТИВНЫХ АССИСТЕНТОВ",
+      "authors": "Шмат Алексей Вячеславович",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/primenenie-bolshih-yazykovyh-modeley-i-tehnologii-retrieval-augmented-generation-dlya-korporativnyh-assistentov"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 3,
+      "title": "РАЗРАБОТКА ИНТЕРФЕЙСА ПО МЕТРИКЕ ЗАГРУЖЕННОСТИ СОТРУДНИКОВ",
+      "authors": "Марат Фаридович Зимнуров",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/razrabotka-interfeysa-po-metrike-zagruzhennosti-sotrudnikov"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 4,
+      "title": "РАЗРАБОТКА ЧАТ-БОТА ДЛЯ КЛАССИФИКАЦИИ И АНАЛИЗА ТЕКСТОВ НА ЕСТЕСТВЕННОМ ЯЗЫКЕ С ИСПОЛЬЗОВАНИЕМ ЛОКАЛЬНЫХ БОЛЬШИХ ЯЗЫКОВЫХ МОДЕЛЕЙ",
+      "authors": "Мансур Али Махмуд, Мохаммад Жуман Хуссайн, Кравченко Юрий Алексеевич",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/razrabotka-chat-bota-dlya-klassifikatsii-i-analiza-tekstov-na-estestvennom-yazyke-s-ispolzovaniem-lokalnyh-bolshih-yazykovyh"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 5,
+      "title": "РАЗРАБОТКА ИНТЕЛЛЕКТУАЛЬНОЙ СИСТЕМЫ ДЛЯ АВТОМАТИЧЕСКОГО ОТВЕТА НА ОТЗЫВЫ ПОКУПАТЕЛЕЙ НА МАРКЕТПЛЕЙСАХ С ПРИМЕНЕНИЕМ LLM",
+      "authors": "Добровольский Дмитрий Сергеевич, Олейников Виталий Сергеевич, Рац Екатерина Сергеевна",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/razrabotka-intellektualnoy-sistemy-dlya-avtomaticheskogo-otveta-na-otzyvy-pokupateley-na-marketpleysah-s-primeneniem-llm"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 6,
+      "title": "ЭВОЛЮЦИЯ ИСПОЛЬЗОВАНИЯ И ПРИМЕНЕНИЯ МАШИННОГО ОБУЧЕНИЯ И ИСКУССТВЕННОГО ИНТЕЛЛЕКТА В РАЗРАБОТКЕ КОРПОРАТИВНЫХ ИНФОРМАЦИОННЫХ СИСТЕМ И В СИСТЕМАХ ПОДДЕРЖКИ ПРИНЯТИЯ РЕШЕНИЙ",
+      "authors": "Шинкарев Александр Андреевич, Ядрышникова Мария Викторовна, Логиновский Олег Витальевич, Лазарева Снежана Андреевна, Губин Владимир Михайлович",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/evolyutsiya-ispolzovaniya-i-primeneniya-mashinnogo-obucheniya-i-iskusstvennogo-intellekta-v-razrabotke-korporativnyh"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 7,
+      "title": "Нейросетевой метод управления разработкой электронной конструкторской документации на основе методологии бережливого производства",
+      "authors": "Антонов Вячеслав Викторович, Пальчевский Евгений Владимирович, Сапожников Алексей Юрьевич, Анна Сергеевна Маврина",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/neyrosetevoy-metod-upravleniya-razrabotkoy-elektronnoy-konstruktorskoy-dokumentatsii-na-osnove-metodologii-berezhlivogo"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 8,
+      "title": "NVIDIA Vera Rubin как новый стандарт инфраструктуры для Искусственного Интеллекта",
+      "authors": "Д. Е. Намиот, В. А. Сухомлин",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/nvidia-vera-rubin-kak-novyy-standart-infrastruktury-dlya-iskusstvennogo-intellekta"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 9,
+      "title": "Уязвимости экосистемы MCP",
+      "authors": "Д. Е. Намиот, Е. А. Ильюшин",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/uyazvimosti-ekosistemy-mcp"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 10,
+      "title": "Фреймворк внедрения генеративного искусственного интеллекта в бизнес-процессы",
+      "authors": "Кобелев Сергей Вениаминович",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/freymvork-vnedreniya-generativnogo-iskusstvennogo-intellekta-v-biznes-protsessy"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 11,
+      "title": "МЕТОД ОБРАБОТКИ ИНФОРМАЦИИ И ИЗМЕНЕНИЯ ПОРОГОВЫХ ПАРАМЕТРОВ ПРАВИЛ В МИВАРНОЙ ЭКСПЕРТНОЙ СИСТЕМЕ С ИСПОЛЬЗОВАНИЕМ БОЛЬШИХ ЯЗЫКОВЫХ МОДЕЛЕЙ",
+      "authors": "Доу Линхань",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/metod-obrabotki-informatsii-i-izmeneniya-porogovyh-parametrov-pravil-v-mivarnoy-ekspertnoy-sisteme-s-ispolzovaniem-bolshih"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 12,
+      "title": "От пилота к масштабу: как гибридные архитектуры и модели управления определяют успех внедрения искусственного интеллекта в бизнесе",
+      "authors": "Павлова Аделия Вадимовна, Ягудина Елена Валерьевна",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/ot-pilota-k-masshtabu-kak-gibridnye-arhitektury-i-modeli-upravleniya-opredelyayut-uspeh-vnedreniya-iskusstvennogo-intellekta-v"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 13,
+      "title": "КАК ИСКУССТВЕННЫЙ ИНТЕЛЛЕКТ МЕНЯЕТ ПРАВИЛА ИГРЫ В ПРОИЗВОДСТВЕННОМ СЕКТОРЕ И ВЛИЯЕТ НА КОНКУРЕНТОСПОСОБНОСТЬ ПРЕДПРИЯТИЙ",
+      "authors": "Сайфуллаева Мафтуна",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/kak-iskusstvennyy-intellekt-menyaet-pravila-igry-v-proizvodstvennom-sektore-i-vliyaet-na-konkurentosposobnost-predpriyatiy"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 14,
+      "title": "Цифровые решения в системе учета и корпоративной отчетности: тренды и возможности ИИ",
+      "authors": "Роман Петрович Булыга, Ирина Викторовна Сафонова",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/tsifrovye-resheniya-v-sisteme-ucheta-i-korporativnoy-otchetnosti-trendy-i-vozmozhnosti-ii"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 15,
+      "title": "Возможности и ограничения искусственного интеллекта в социальном анализе и прогнозировании будущего",
+      "authors": "Клаус Сольберг Сойлен",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/vozmozhnosti-i-ogranicheniya-iskusstvennogo-intellekta-v-sotsialnom-analize-i-prognozirovanii-buduschego"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 16,
+      "title": "Искусственный интеллект: основные термины и понятия, применение в здравоохранении и клинической медицине",
+      "authors": "Ламоткин Андрей Игоревич, Корабельников Даниил Иванович, Ламоткин Игорь Анатольевич",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/iskusstvennyy-intellekt-osnovnye-terminy-i-ponyatiya-primenenie-v-zdravoohranenii-i-klinicheskoy-meditsine"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 17,
+      "title": "АНАЛИЗ ПЕРСПЕКТИВ И ПРОБЛЕМ УПРАВЛЕНИЯ БИЗНЕС-ПРОЦЕССАМИ МАЛОГО БИЗНЕСА НА ОСНОВЕ ТЕХНОЛОГИЙ ИСКУССТВЕННОГО ИНТЕЛЛЕКТА",
+      "authors": "А. В. Батищев, И. В. Соловьев",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/analiz-perspektiv-i-problem-upravleniya-biznes-protsessami-malogo-biznesa-na-osnove-tehnologiy-iskusstvennogo-intellekta"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 18,
+      "title": "СОВЕРШЕНСТВОВАНИЕ ИНСТИТУТА СЕЛЬСКОХОЗЯЙСТВЕННОГО КОНСУЛЬТИРОВАНИЯ КАК БАЗИСНОЕ УСЛОВИЕ ИННОВАЦИОННОГО РАЗВИТИЯ ЗЕРНОВОГО ХОЗЯЙСТВА",
+      "authors": "И. В. Ариничев",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/sovershenstvovanie-instituta-selskohozyaystvennogo-konsultirovaniya-kak-bazisnoe-uslovie-innovatsionnogo-razvitiya-zernovogo"
+    },
+    {
+      "query_id": "SF5-CYBERLENINKA-RU-001",
+      "query_family": "SF5",
+      "mapped_rq": "RQ4",
+      "rank": 19,
+      "title": "Влияние ИИ-решений на сокращение административной и операционной нагрузки на медицинский персонал в системе здравоохранения",
+      "authors": "Канев А. Ф., Кобякова О. С., Куракова Н. Г., Кармина Р. Л.",
+      "year": "2026",
+      "url": "https://cyberleninka.ru/article/n/vliyanie-ii-resheniy-na-sokraschenie-administrativnoy-i-operatsionnoy-nagruzki-na-meditsinskiy-personal-v-sisteme-zdravoohraneniya"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 1,
+      "title": "Эргодичность одноканальной системы массового обслуживания в случайной среде",
+      "authors": "Цициашвили Гурами Шалвович",
+      "year": "2013",
+      "url": "https://cyberleninka.ru/article/n/ergodichnost-odnokanalnoy-sistemy-massovogo-obsluzhivaniya-v-sluchaynoy-srede"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 2,
+      "title": "Асимптотический анализ неоднородной системы массового обслуживания m|m|<x> в марковской случайной среде",
+      "authors": "Полин Евгений Павлович, Моисеева Светлана Петровна, Рожкова Светлана Владимировна",
+      "year": "2019",
+      "url": "https://cyberleninka.ru/article/n/asimptoticheskiy-analiz-neodnorodnoy-sistemy-massovogo-obsluzhivaniya-m-m-x-v-markovskoy-sluchaynoy-srede"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 3,
+      "title": "Итеративно-мажорантный метод доказательства предельных теорем для процесса обслуживания конфликтных потоков в случайной среде",
+      "authors": "Зорин А. В.",
+      "year": "2008",
+      "url": "https://cyberleninka.ru/article/n/iterativno-mazhorantnyy-metod-dokazatelstva-predelnyh-teorem-dlya-protsessa-obsluzhivaniya-konfliktnyh-potokov-v-sluchaynoy-srede"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 4,
+      "title": "Стационарное распределение в системе |m|m|1|∞ с останавливающейся интенсивностью входного потока",
+      "authors": "Цициашвили Гурами Шалвович",
+      "year": "2020",
+      "url": "https://cyberleninka.ru/article/n/statsionarnoe-raspredelenie-v-sisteme-m-m-1-s-ostanavlivayuscheysya-intensivnostyu-vhodnogo-potoka"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 5,
+      "title": "Многоканальные системы обслуживания в случайной среде",
+      "authors": "Ткаченко Андрей Викторович",
+      "year": "2014",
+      "url": "https://cyberleninka.ru/article/n/mnogokanalnye-sistemy-obsluzhivaniya-v-sluchaynoy-srede"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 6,
+      "title": "Оптимизация системы массового обслуживания с однотипным резервным прибором",
+      "authors": "Самочернова Лидия Ивановна, Петров Евстафий Сергеевич",
+      "year": "2010",
+      "url": "https://cyberleninka.ru/article/n/optimizatsiya-sistemy-massovogo-obsluzhivaniya-s-odnotipnym-rezervnym-priborom"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 7,
+      "title": "Анализ функционирующих в полумарковской среде RQ-систем с возвратом заявок",
+      "authors": "Вавилов Вячеслав Анатольевич",
+      "year": "2019",
+      "url": "https://cyberleninka.ru/article/n/analiz-funktsioniruyuschih-v-polumarkovskoy-srede-rq-sistem-s-vozvratom-zayavok"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 8,
+      "title": "ПРИМЕНЕНИЕ ОТРИЦАТЕЛЬНОГО БИНОМИАЛЬНОГО РАСПРЕДЕЛЕНИЯ ДЛЯ АППРОКСИМАЦИИ СТАЦИОНАРНОГО РАСПРЕДЕЛЕНИЯ ЧИСЛА ЗАЯВОК В СМО С ВХОДЯЩИМ MAP-ПОТОКОМ, ИНТЕНСИВНОСТЬ КОТОРОГО ЗАВИСИТ ОТ СОСТОЯНИЯ СИСТЕМЫ",
+      "authors": "Евгений Павлович Полин, Светлана Петровна Моисеева, Александр Николаевич Моисеев",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/primenenie-otritsatelnogo-binomialnogo-raspredeleniya-dlya-approksimatsii-statsionarnogo-raspredeleniya-chisla-zayavok-v-smo-s"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 9,
+      "title": "Анализ стабилизации системы массового обслуживания с бесконечным накопителем и скачкообразной интенсивностью входного потока",
+      "authors": "Каретник В. О.",
+      "year": "2009",
+      "url": "https://cyberleninka.ru/article/n/analiz-stabilizatsii-sistemy-massovogo-obsluzhivaniya-s-beskonechnym-nakopitelem-i-skachkoobraznoy-intensivnostyu-vhodnogo-potoka"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 10,
+      "title": "Оптимизация параметров управления конфликтными потоками в классе циклических алгоритмов",
+      "authors": "Зорин Андрей Владимирович",
+      "year": "2013",
+      "url": "https://cyberleninka.ru/article/n/optimizatsiya-parametrov-upravleniya-konfliktnymi-potokami-v-klasse-tsiklicheskih-algoritmov"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 11,
+      "title": "Оптимизация системы массового обслуживания с гистерезисной стратегией управления однотипным резервным прибором",
+      "authors": "Самочернова Лидия Ивановна, Петров Евстафий Сергеевич",
+      "year": "2011",
+      "url": "https://cyberleninka.ru/article/n/optimizatsiya-sistemy-massovogo-obsluzhivaniya-s-gisterezisnoy-strategiey-upravleniya-odnotipnym-rezervnym-priborom"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 12,
+      "title": "Синергетические эффекты в многоканальных системах обслуживания с групповым поступлением заявок",
+      "authors": "Цициашвили Гурами Шалвович, Осипова Марина Анатольевна, Грамотина Ольга Викторовна",
+      "year": "2015",
+      "url": "https://cyberleninka.ru/article/n/sinergeticheskie-effekty-v-mnogokanalnyh-sistemah-obsluzhivaniya-s-gruppovym-postupleniem-zayavok"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 13,
+      "title": "Оптимизация системы массового обслуживания с резервным прибором с управлением, зависящим от времени ожидания",
+      "authors": "Самочернова Лидия Ивановна",
+      "year": "2010",
+      "url": "https://cyberleninka.ru/article/n/optimizatsiya-sistemy-massovogo-obsluzhivaniya-s-rezervnym-priborom-s-upravleniem-zavisyaschim-ot-vremeni-ozhidaniya"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 14,
+      "title": "Двухфазная система обслуживания с ненадежными приборами",
+      "authors": "Руденко Игорь Викторович",
+      "year": "2012",
+      "url": "https://cyberleninka.ru/article/n/dvuhfaznaya-sistema-obsluzhivaniya-s-nenadezhnymi-priborami"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 15,
+      "title": "Математическое моделирование процессов распиловки древесины",
+      "authors": "Агеев С. П.",
+      "year": "2007",
+      "url": "https://cyberleninka.ru/article/n/matematicheskoe-modelirovanie-protsessov-raspilovki-drevesiny"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 16,
+      "title": "Исследование времени стабильного функционирования неустойчивых сетей множественного доступа в случайной среде",
+      "authors": "Вавилов Вячеслав Анатольевич",
+      "year": "2004",
+      "url": "https://cyberleninka.ru/article/n/issledovanie-vremeni-stabilnogo-funktsionirovaniya-neustoychivyh-setey-mnozhestvennogo-dostupa-v-sluchaynoy-srede"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 17,
+      "title": "Исследование устойчивых сетей множественного доступа с источником повторных вызовов, функционирующим в случайной среде",
+      "authors": "Назаров А. А., Вавилов В. А.",
+      "year": "2008",
+      "url": "https://cyberleninka.ru/article/n/issledovanie-ustoychivyh-setey-mnozhestvennogo-dostupa-s-istochnikom-povtornyh-vyzovov-funktsioniruyuschim-v-sluchaynoy-srede"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 18,
+      "title": "Применение характеристических функций для исследования асимптотических средних характеристик неустойчивых сетей множественного доступа с источником повторных вызовов, функционирующим в случайной среде",
+      "authors": "Вавилов Вячеслав Анатольевич",
+      "year": "2007",
+      "url": "https://cyberleninka.ru/article/n/primenenie-harakteristicheskih-funktsiy-dlya-issledovaniya-asimptoticheskih-srednih-harakteristik-neustoychivyh-setey"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 19,
+      "title": "Математическое моделирование неустойчивых сетей случайного доступа в диффузионной среде при дважды стохастическом входящем потоке",
+      "authors": "Вавилов Вячеслав Анатольевич",
+      "year": "2009",
+      "url": "https://cyberleninka.ru/article/n/matematicheskoe-modelirovanie-neustoychivyh-setey-sluchaynogo-dostupa-v-diffuzionnoy-srede-pri-dvazhdy-stohasticheskom-vhodyaschem"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 20,
+      "title": "МАТЕМАТИЧЕСКАЯ МОДЕЛЬ КОМПЛЕКСНОЙ СИСТЕМЫ МОНИТОРИНГА ПОЖАРНОЙ БЕЗОПАСНОСТИ ОБЪЕКТОВ ЭНЕРГЕТИКИ",
+      "authors": "Зыков Владимир Иванович, Журавлев Денис Евгеньевич",
+      "year": "2019",
+      "url": "https://cyberleninka.ru/article/n/matematicheskaya-model-kompleksnoy-sistemy-monitoringa-pozharnoy-bezopasnosti-obektov-energetiki"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 21,
+      "title": "Исследование асимптотически средних характеристик и величин отклонения в неустойчивых сетях множественного доступа в случайной среде",
+      "authors": "Вавилов Вячеслав Анатольевич",
+      "year": "2004",
+      "url": "https://cyberleninka.ru/article/n/issledovanie-asimptoticheski-srednih-harakteristik-i-velichin-otkloneniya-v-neustoychivyh-setyah-mnozhestvennogo-dostupa-v-sluchaynoy"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 22,
+      "title": "Минимизация стоимости разгрузки для экспоненциального процесса обслуживания с разделением времени",
+      "authors": "Зорин Андрей Владимирович",
+      "year": "2011",
+      "url": "https://cyberleninka.ru/article/n/minimizatsiya-stoimosti-razgruzki-dlya-eksponentsialnogo-protsessa-obsluzhivaniya-s-razdeleniem-vremeni"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 23,
+      "title": "Диффузионная аппроксимация процесса изменения состояний в математической модели устойчивых сетей множественного доступа в случайной среде",
+      "authors": "Вавилов Вячеслав Анатольевич, Назаров Анатолий Андреевич",
+      "year": "2006",
+      "url": "https://cyberleninka.ru/article/n/diffuzionnaya-approksimatsiya-protsessa-izmeneniya-sostoyaniy-v-matematicheskoy-modeli-ustoychivyh-setey-mnozhestvennogo-dostupa-v"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 24,
+      "title": "ОЦЕНКА ВЕРОЯТНОСТИ ПРОСТОЯ ТРАНСПОРТНЫХ СРЕДСТВ ПРИ ИЗМЕНЯЮЩИХСЯ УСЛОВИЯХ ПОРТОВОГО ПРОИЗВОДСТВЕННОГО ПРОЦЕССА",
+      "authors": "Корниец Т. Е.",
+      "year": "2015",
+      "url": "https://cyberleninka.ru/article/n/otsenka-veroyatnosti-prostoya-transportnyh-sredstv-pri-izmenyayuschihsya-usloviyah-portovogo-proizvodstvennogo-protsessa"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 25,
+      "title": "АСИМПТОТИЧЕСКИЙ АНАЛИЗ МНОГОПОТОЧНОЙ ГЕТЕРОГЕННОЙ СМО В УСЛОВИИ ПРЕДЕЛЬНО РЕДКИХ ИЗМЕНЕНИЙ СОСТОЯНИЙ УПРАВЛЯЮЩЕЙ ВХОДЯЩИМИ ПОТОКАМИ ЦЕПИ МАРКОВА",
+      "authors": "Светлана Петровна Моисеева, Екатерина Владимировна Панкратова",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/asimptoticheskiy-analiz-mnogopotochnoy-geterogennoy-smo-v-uslovii-predelno-redkih-izmeneniy-sostoyaniy-upravlyayuschey-vhodyaschimi"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 26,
+      "title": "ИССЛЕДОВАНИЕ ФУНКЦИОНИРУЮЩИХ В ДИФФУЗИОННОЙ СРЕДЕ КОМПЬЮТЕРНЫХ СЕТЕЙ СЛУЧАЙНОГО ДОСТУПА С ВОЗРАСТАЮЩИМ ЧИСЛОМ АБОНЕНТСКИХ СТАНЦИЙ",
+      "authors": "Вавилов Вячеслав Анатольевич",
+      "year": "2020",
+      "url": "https://cyberleninka.ru/article/n/issledovanie-funktsioniruyuschih-v-diffuzionnoy-srede-kompyuternyh-setey-sluchaynogo-dostupa-s-vozrastayuschim-chislom-abonentskih"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 27,
+      "title": "Математическое моделирование неустойчивых сетей множественного доступа с источником повторных вызовов, функционирующим в полумарковской среде",
+      "authors": "Вавилов Вячеслав Анатольевич, Назаров Анатолий Андреевич",
+      "year": "2008",
+      "url": "https://cyberleninka.ru/article/n/matematicheskoe-modelirovanie-neustoychivyh-setey-mnozhestvennogo-dostupa-s-istochnikom-povtornyh-vyzovov-funktsioniruyuschim-v"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 28,
+      "title": "Статистический анализ информационных сетей",
+      "authors": "Каретник В. О.",
+      "year": "2008",
+      "url": "https://cyberleninka.ru/article/n/statisticheskiy-analiz-informatsionnyh-setey"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 29,
+      "title": "Некоторые направления работ в Томском государственном университете по теории вероятностей и ее приложениям",
+      "authors": "Назаров Анатолий Андреевич",
+      "year": "2000",
+      "url": "https://cyberleninka.ru/article/n/nekotorye-napravleniya-rabot-v-tomskom-gosudarstvennom-universitete-po-teorii-veroyatnostey-i-ee-prilozheniyam"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 30,
+      "title": "Определение нижней границы оценки компактности для топологических разбиений",
+      "authors": "Погребной Александр Владимирович",
+      "year": "2011",
+      "url": "https://cyberleninka.ru/article/n/opredelenie-nizhney-granitsy-otsenki-kompaktnosti-dlya-topologicheskih-razbieniy"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 31,
+      "title": "Система обслуживания с приоритетной дисциплиной без прерывания обслуживания",
+      "authors": "Берговин А. К., Ушаков В. Г.",
+      "year": "2018",
+      "url": "https://cyberleninka.ru/article/n/sistema-obsluzhivaniya-s-prioritetnoy-distsiplinoy-bez-preryvaniya-obsluzhivaniya"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 32,
+      "title": "Об истории научной школы по прикладному вероятностному анализу и теории массового обслуживания кафедры ТВиМС Томского государственного университета",
+      "authors": "Туренова Ирина Алексеевна, Туренова Елена Львовна, Моисеева Светлана Петровна",
+      "year": "2023",
+      "url": "https://cyberleninka.ru/article/n/ob-istorii-nauchnoy-shkoly-po-prikladnomu-veroyatnostnomu-analizu-i-teorii-massovogo-obsluzhivaniya-kafedry-tvims-tomskogo"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 33,
+      "title": "Исследование математических моделей неустойчивых сетей множественного доступа в диффузионной среде",
+      "authors": "Вавилов Вячеслав Анатольевич, Назаров А. А.",
+      "year": "2006",
+      "url": "https://cyberleninka.ru/article/n/issledovanie-matematicheskih-modeley-neustoychivyh-setey-mnozhestvennogo-dostupa-v-diffuzionnoy-srede"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 34,
+      "title": "Двухфазная система обслуживания с ненадежными приборами в условиях высокой загрузки",
+      "authors": "Руденко Игорь Викторович",
+      "year": "2012",
+      "url": "https://cyberleninka.ru/article/n/dvuhfaznaya-sistema-obsluzhivaniya-s-nenadezhnymi-priborami-v-usloviyah-vysokoy-zagruzki"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 35,
+      "title": "HETEROGENEOUS QUEUEING SYSTEM WITH MARKOV RENEWAL ARRIVALS AND SERVICE TIMES DEPENDENT ON STATES OF ARRIVAL PROCESS",
+      "authors": "Polin Evgeny P., Moiseeva Svetlana P., Moiseev Alexander N.",
+      "year": "2023",
+      "url": "https://cyberleninka.ru/article/n/heterogeneous-queueing-system-with-markov-renewal-arrivals-and-service-times-dependent-on-states-of-arrival-process"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 36,
+      "title": "Asymptotic Analysis of Multi-Arrival Heterogenous Resource Queueing System MMPP/GI(2)/∞ in a Random Markovian Environment",
+      "authors": "Svetlana P. Moiseeva, Irina A.Turenova, Azam A. Imomov",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/asymptotic-analysis-of-multi-arrival-heterogenous-resource-queueing-system-mmpp-gi-2-in-a-random-markovian-environment"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 37,
+      "title": "Моделирование работы универсального морского порта на основе управляемой сети массового обслуживания",
+      "authors": "Хоанг Занг Ву, Максим Леонидович Жарков, Александр Леонидович Казаков",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/modelirovanie-raboty-universalnogo-morskogo-porta-na-osnove-upravlyaemoy-seti-massovogo-obsluzhivaniya"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 38,
+      "title": "Преднамеренное формирование информационного потока сложной структуры за счет внедрения в систему связи дополнительного имитационного трафика",
+      "authors": "Макаренко Сергей Иванович",
+      "year": "2014",
+      "url": "https://cyberleninka.ru/article/n/prednamerennoe-formirovanie-informatsionnogo-potoka-slozhnoy-struktury-za-schet-vnedreniya-v-sistemu-svyazi-dopolnitelnogo"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 39,
+      "title": "ИЗУЧЕНИЕ СИСТЕМЫ УПРАВЛЕНИЯ КОНФЛИКТНЫМИ ТРАНСПОРТНЫМИ ПОТОКАМИ В КЛАССЕ АЛГОРИТМОВ С ДООБСЛУЖИВАНИЕМ",
+      "authors": "Кувыкина Е. В.",
+      "year": "2016",
+      "url": "https://cyberleninka.ru/article/n/izuchenie-sistemy-upravleniya-konfliktnymi-transportnymi-potokami-v-klasse-algoritmov-s-doobsluzhivaniem"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 40,
+      "title": "Математические модели транспортных систем, основанные на теории очередей",
+      "authors": "Афанасьева Л. Г., Булинская Е. В.",
+      "year": "2010",
+      "url": "https://cyberleninka.ru/article/n/matematicheskie-modeli-transportnyh-sistem-osnovannye-na-teorii-ocheredey"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 41,
+      "title": "МЕТОДИКА ОПТИМИЗАЦИИ РАСПРЕДЕЛЕНИЯ ПОТОКОВ МУЛЬТИСЕРВИСНОЙ СЕТИ СВЯЗИ НА ОСНОВЕ ВЕРОЯТНОСТНОГО ИГРОВОГО МЕТОДА",
+      "authors": "Живодерников Александр Юрьевич",
+      "year": "2022",
+      "url": "https://cyberleninka.ru/article/n/metodika-optimizatsii-raspredeleniya-potokov-multiservisnoy-seti-svyazi-na-osnove-veroyatnostnogo-igrovogo-metoda"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 42,
+      "title": "КАФЕДРА ТЕОРИИ ВЕРОЯТНОСТЕЙ",
+      "authors": "Ширяев Альберт Николаевич",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/kafedra-teorii-veroyatnostey"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 43,
+      "title": "Основы организации и управления VPN-сетями современных информационных систем специального назначения",
+      "authors": "Друк Евгений Владимирович, Левко Игорь Владимирович",
+      "year": "2019",
+      "url": "https://cyberleninka.ru/article/n/osnovy-organizatsii-i-upravleniya-vpn-setyami-sovremennyh-informatsionnyh-sistem-spetsialnogo-naznacheniya"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 44,
+      "title": "МОДЕЛИРОВАНИЕ МОРСКОГО КОНТЕЙНЕРНОГО ТЕРМИНАЛА С ИСПОЛЬЗОВАНИЕМ СЕТИ МАССОВОГО ОБСЛУЖИВАНИЯ",
+      "authors": "Анна Ананьевна Лемперт, Максим Леонидович Жарков, Александр Леонидович Казаков, Хоанг Занг Ву",
+      "year": "2024",
+      "url": "https://cyberleninka.ru/article/n/modelirovanie-morskogo-konteynernogo-terminala-s-ispolzovaniem-seti-massovogo-obsluzhivaniya"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 45,
+      "title": "ОБЗОР МОДЕЛЕЙ СИСТЕМ ПОЛЛИНГА И ИХ ПРИМЕНЕНИЕ В ТЕЛЕКОММУНИКАЦИОННЫХ СЕТЯХ",
+      "authors": "Вишневский Владимир Миронович, Семенова Ольга Валерьевна",
+      "year": "2020",
+      "url": "https://cyberleninka.ru/article/n/obzor-modeley-sistem-pollinga-i-ih-primenenie-v-telekommunikatsionnyh-setyah-1"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 46,
+      "title": "АНАЛИТИЧЕСКИЙ ПОДХОД К ВЫБОРОЧНОМУ ПОИСКУ ФУНКЦИЙ ВЕРОЯТНОСТЕЙ СОСТОЯНИЙ ДЛЯ МАРКОВСКИХ ПРОЦЕССОВ",
+      "authors": "Алексей Викторович Земсков",
+      "year": "2025",
+      "url": "https://cyberleninka.ru/article/n/analiticheskiy-podhod-k-vyborochnomu-poisku-funktsiy-veroyatnostey-sostoyaniy-dlya-markovskih-protsessov"
+    },
+    {
+      "query_id": "SF6-CYBERLENINKA-RU-001",
+      "query_family": "SF6",
+      "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+      "rank": 47,
+      "title": "Информационные конфликты - анализ работ и методологии исследования",
+      "authors": "Макаренко Сергей Иванович, Михайлов Роман Леонидович",
+      "year": "2016",
+      "url": "https://cyberleninka.ru/article/n/informatsionnye-konflikty-analiz-rabot-i-metodologii-issledovaniya"
+    }
+  ]
+}

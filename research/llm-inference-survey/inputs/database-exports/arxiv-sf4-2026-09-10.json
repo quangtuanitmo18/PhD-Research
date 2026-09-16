@@ -1,0 +1,1132 @@
+{
+  "database": "arXiv",
+  "query_id": "SF4-ARXIV-EN-001",
+  "query_family": "SF4",
+  "mapped_rq": "RQ3",
+  "retrieval_mode": "FULL_EXPORT",
+  "search_date": "2026-09-10",
+  "start_date": "2022-01-01",
+  "end_date": "2026-09-10",
+  "query": "((all:\"LLM inference\" OR all:\"LLM serving\") AND (all:reliability OR all:availability OR all:performability) AND (all:Markov OR all:\"semi-Markov\" OR all:\"random environment\" OR all:repair OR all:recovery OR all:\"state-dependent\")) AND submittedDate:[202201010000 TO 202609102359]",
+  "total_results": 48,
+  "exported_records": 48,
+  "records": [
+    {
+      "arxiv_id": "2609.08450",
+      "versioned_id": "2609.08450v1",
+      "title": "Sample-Guided Exact Top-K Selection for Long-Context Sparse Attention",
+      "abstract": "Sparse attention bounds downstream attention work by retaining a fixed-size subset of indexed tokens, but its standalone exact Top-$K$ stage must still process materialized score rows whose length grows with context. Production radix selectors discover their first actionable boundary only after a complete-row pass, forcing another row-scale traversal before exact refinement. We observe that locating a compact upper tail requires substantially less resolution than identifying the exact rank boundary, and that fixed-stride partial views of the current row remain calibrated to the corresponding complete-row rank across ragged lengths. We present HPC-Ops Top-K, a sample-guided exact selector for ragged sparse-attention score rows. A fixed-stride view proposes a row-local coarse boundary; the mandatory complete-row pass certifies its sufficiency, forms the admitted candidate set, and initializes exact FP32 refinement over the unresolved frontier. A nested secondary boundary and exact recovery handle underfilled proposals before any output is committed, so sampling controls common-path work but never correctness. The GPU implementation fuses complete-row certification and candidate formation, and combines persistent, KV-split, and direct-exact execution behind graph-capturable ragged-row dispatch. We evaluate HPC-Ops Top-K on indexer scores from Hy4-Preview. It outperforms the fastest verified external exact baseline by $1.29$--$1.75\\times$ across 20 operator configurations, with a $1.55\\times$ geometric-mean speedup. It further achieves $1.36\\times$ and $1.48\\times$ speedups on two framework-derived sparse-attention traces. The implementation is available in HPC-Ops, Tencent's open-source high-performance operator library for LLM inference, at https://github.com/Tencent/hpc-ops.",
+      "authors": [
+        "Siran Liu",
+        "Yang Xue",
+        "Theo Tang",
+        "Changxu Shao",
+        "Qian Cheng",
+        "Haimeng Ren",
+        "Donghua Jiang",
+        "Haipeng Ming",
+        "Lehua Ding",
+        "Zhonghan Lin",
+        "Shengying Wei",
+        "Wei Liu",
+        "Kai Liu",
+        "Jianchen Zhu"
+      ],
+      "published": "2026-09-08T08:51:19Z",
+      "updated": "2026-09-08T08:51:19Z",
+      "categories": [
+        "cs.DC"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2609.08450",
+      "pdf_url": "https://arxiv.org/pdf/2609.08450v1"
+    },
+    {
+      "arxiv_id": "2608.25321",
+      "versioned_id": "2608.25321v1",
+      "title": "LLMscope: Extracting LLM Assets from Edge AI Chips via Optical Probing",
+      "abstract": "The move of LLM inference to edge AI accelerators introduces new physical vulnerabilities. During execution, model parameters and intermediate inference states are repeatedly loaded into and processed on the chip, making them suscep- tible to physical side-channel attacks. In this work, by deploying laser voltage imaging, we show that one can extract LLM assets during inference, namely embeddings, attention, and quantized MLP weights, activations, and other inference states, from localized memories and compute subcircuits. To validate our claims, we perform an attack on an FPGA-based LLM accelerator. Since such accelerators reuse the same buffers and compute subcircuits across addresses, tiles, modules, and layers, reading asset values comes down to probing different memories during inference. We demonstrate full recovery of the targeted values; however, we also establish a methodology to recover asset values even if some weights or bits remain unread. We further derive lower bounds that relate imaging effort to asset dimensions and show that even direct recovery scales linearly with the size of the targeted asset",
+      "authors": [
+        "Dev Mehta",
+        "Lily Dukette",
+        "William Folan",
+        "Olivia Kochol",
+        "Noah Solomon",
+        "Shahin Tajik",
+        "Fatemeh Ganji"
+      ],
+      "published": "2026-08-26T03:06:12Z",
+      "updated": "2026-08-26T03:06:12Z",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "primary_category": "cs.CR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2608.25321",
+      "pdf_url": "https://arxiv.org/pdf/2608.25321v1"
+    },
+    {
+      "arxiv_id": "2608.19395",
+      "versioned_id": "2608.19395v1",
+      "title": "HYDRA: A Heterogeneous Chiplet DSE Framework for Serving Dynamic Hybrid LLM Workloads",
+      "abstract": "Hybrid Transformer-Mamba large language models (LLMs) enhance long-context efficiency, but their heterogeneous computation and communication patterns complicate efficient hardware acceleration. Chiplet-based architectures offer a scalable solution by integrating specialized compute and memory units. However, the design space spanning static architectural configurations and dynamic runtime policies is prohibitively large to explore exhaustively. To address this challenge, we present HYDRA, a comprehensive design space exploration framework for hybrid LLM serving on heterogeneous chiplet systems. HYDRA jointly explores chiplet composition, placement, inter-chiplet bandwidth provisioning, dynamic batching, and runtime scheduling. It integrates communication-aware placement, dynamic batching, elastic task scheduling, and a fast Markov-based performance estimator that captures multi-tenant runtime dynamics for efficient and accurate exploration. Across all workloads, HYDRA delivers 1.55x the throughput and 43.7 percent lower time-to-first-token on average, with throughput gains reaching up to 2.3x compared to state-of-the-art baselines. These results highlight that co-designing architecture and runtime policies is critical for efficient large-scale LLM serving on heterogeneous chiplet systems.",
+      "authors": [
+        "Jiahao Lin",
+        "Alish Kanani",
+        "Sangwan Lee",
+        "Jaehyun Park",
+        "Umit Ogras"
+      ],
+      "published": "2026-08-19T19:26:21Z",
+      "updated": "2026-08-19T19:26:21Z",
+      "categories": [
+        "cs.AR",
+        "cs.AI",
+        "cs.LG"
+      ],
+      "primary_category": "cs.AR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2608.19395",
+      "pdf_url": "https://arxiv.org/pdf/2608.19395v1"
+    },
+    {
+      "arxiv_id": "2608.15473",
+      "versioned_id": "2608.15473v2",
+      "title": "Q-First: Most of Attention Needs Only the Query in Disaggregated LLM Decoding",
+      "abstract": "Disaggregated LLM serving puts the KV-cache sweep on memory-optimised hardware and the projections and feed-forward on compute-optimised hardware, then inherits from the decoder block a dependency neither device wants: attention runs first and the feed-forward consumes its output, so within one sequence each side idles while the other works. The usual repair costs one resident KV cache per extra sequence in flight, which is what motivated separating the devices at all. We remove the dependency instead. The sweep needs only the query, and exchanging the two sub-layers makes that query available while the compute side still has work to do, so the two run concurrently; the current key and value follow as a cache write nothing waits on. We state the decode as a protocol, show that it runs on stock kernels, and verify it end to end on a trained checkpoint to a relative error of 3.2x10^-3 -- with no new operator, no changed shape and no new hardware. We then train the block 8 ways at two seeds each, varying only where the attention reads and holding everything else fixed. At three per cent of compute-optimal a lead in bits per byte measures how much a change disturbed training rather than what it reaches, so we read magnitudes and not rankings. Among the 5 blocks whose feed-forward does not consume their own attention, no read point differs from the one that moves nothing by more than 0.0026 bits per byte -- smaller than the gap between an arm and itself at a second seed, 0.0066 -- while the same runs resolve a sub-layer exchange 25 times as large. Moving the query early is a change the measurement cannot find, which is what the protocol needs. The reach is bounded: projecting every layer's query from the network's input costs +0.0974, refuting a pre-registered threshold at both seeds, so a query may be read one feed-forward early and no further back.",
+      "authors": [
+        "WenJie Fan"
+      ],
+      "published": "2026-08-16T01:40:07Z",
+      "updated": "2026-08-19T14:09:49Z",
+      "categories": [
+        "cs.DC"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2608.15473",
+      "pdf_url": "https://arxiv.org/pdf/2608.15473v2"
+    },
+    {
+      "arxiv_id": "2608.15016",
+      "versioned_id": "2608.15016v1",
+      "title": "Hierarchical Agentic Incident Response with Digital-Twin-Validated Attack Inference",
+      "abstract": "Network incident response remains slow and labor-intensive as the defender must infer multi-stage attacks from partial observations and translate recovery decisions into reliable system commands. Decision-theoretic planners provide principled optimization but typically rely on abstract states and predefined actions, while large language model (LLM) agents can reason over operational context but may hallucinate attacks and responses. Toward automating response planning, we present a hierarchical agentic response framework that integrates LLM-based attack inference, rollout planning, and digital-twin validation. A fine-tuned LLM infers the attack progression and affected hosts from security alerts and system measurements. An emulated network digital twin replays the inferred attack and returns discrepancies between predicted and observed effects to calibrate the inference. A separately fine-tuned planning agent uses the rollout planning method to prioritize affected components at the tactical layer. At the operational layer, the planning agent proposes high-level recovery actions, and an execution agent translates selected actions into recovery and verification commands that are validated in the digital twin. We evaluate the framework on a 33-component enterprise-network testbed under three multi-stage attack scenarios. The results show that our framework outperforms frontier-LLM baselines in recovery success rate by 18--31%.",
+      "authors": [
+        "Yiran Gao",
+        "Juntao Chen",
+        "Tao Li"
+      ],
+      "published": "2026-08-15T04:01:27Z",
+      "updated": "2026-08-15T04:01:27Z",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "primary_category": "cs.CR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2608.15016",
+      "pdf_url": "https://arxiv.org/pdf/2608.15016v1"
+    },
+    {
+      "arxiv_id": "2608.06135",
+      "versioned_id": "2608.06135v1",
+      "title": "LLM Inference Under Bursty Workload Distribution: Modifying the WAIT Algorithm",
+      "abstract": "Large Language Models (LLMs) such as ChatGPT and Claude are widely used for information retrieval and problem-solving. Recent work has focused on improving scheduling algorithms to boost throughput while maintaining low latency. However, these approaches often assume Poisson request arrivals with constant rates - an assumption that fails to reflect the inherently bursty and dynamic nature of real-world traffic. We propose a lightweight extension to the state-of-the-art WAIT algorithm [1], which adapts to time-varying arrival rates without prior traffic knowledge. The proposed algorithm performs online estimation of request intensity based on observed interarrival times. Using Markov Modulated Poisson Process (MMPP)-based synthetic workloads with diverse request types, we conduct a simulation-based evaluation demonstrating that the proposed method achieves higher throughput than Sarathi-Serve [2], ORCA [3], and vLLM [4] in the evaluated low arrival-rate shift scenarios while maintaining comparable latency.",
+      "authors": [
+        "Anjali Gangadhar Katageria",
+        "Shobha Rani",
+        "Raghu Nandan Sengupta"
+      ],
+      "published": "2026-08-06T15:07:43Z",
+      "updated": "2026-08-06T15:07:43Z",
+      "categories": [
+        "cs.LG"
+      ],
+      "primary_category": "cs.LG",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2608.06135",
+      "pdf_url": "https://arxiv.org/pdf/2608.06135v1"
+    },
+    {
+      "arxiv_id": "2607.21893",
+      "versioned_id": "2607.21893v1",
+      "title": "Fewer Paths, Better Performance: Understanding the ZCube Topology through Braess's Paradox",
+      "abstract": "Datacenter networks follow a multipath doctrine: provision many paths between endpoints, hash flows across them, and let redundancy absorb both failures and load imbalance. The ZCube topology violates this doctrine. It removes the Spine layer, eliminates path multiplicity, and cuts one third of switching hardware, yet delivers better performance for both large model training and inference. We explain this anomaly through a structural connection to Braess's paradox, first observed in 1968: both phenomena trace to congestion-oblivious routing over competing paths. Braess showed that adding paths under this condition can hurt; ZCube shows that removing paths under the same condition can help. First, we show that multipath fabrics under structured LLM traffic operate in Braess's shadow: static ECMP hashing is strictly more fragile than greedy routing. Greedy routing reaches an equilibrium within 4/3 of optimal for affine latencies; static hashing admits unbounded imbalance in the worst case. Second, we prove that ZCube is immune to Braess's paradox and that its orthogonal dual partition provably balances load for arbitrary traffic matrices; AllReduce in training and KV cache transfers in disaggregated inference fall out as two corollaries. Third, we quantify the price of this immunity: ZCube trades microsecond hash recovery for millisecond control plane recovery, a trade that upper-layer resilience in LLM serving makes favorable. Production measurements from a cluster serving GLM-5.1 coding inference report 33% lower network cost, 15% higher GPU throughput, and 40.6% lower P99 time to first token. Our analysis suggests that for workloads driven by model structure, matching topology to traffic matters more than path multiplicity.",
+      "authors": [
+        "Li Chen"
+      ],
+      "published": "2026-07-24T01:46:44Z",
+      "updated": "2026-07-24T01:46:44Z",
+      "categories": [
+        "cs.NI"
+      ],
+      "primary_category": "cs.NI",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2607.21893",
+      "pdf_url": "https://arxiv.org/pdf/2607.21893v1"
+    },
+    {
+      "arxiv_id": "2606.29708",
+      "versioned_id": "2606.29708v2",
+      "title": "Demystifying the Design Space and Best Practices for Heterogeneous LLM Inference and Serving",
+      "abstract": "Heterogeneous prefill-decode (PD) inference is now in production: prefill on cost-efficient or supply-available accelerators, decode on bandwidth-strong ones, and KV state crossing mixed interconnects in mixed numerical formats. Each deployment makes these decisions on its own. What is missing is the picture across configurations-which decisions must be made jointly at the PD boundary, and which can be made independently. We propose a design space organized along four design axes-accelerator, precision, interconnect, and KV residency and the workload regime (stage pressure) they respond to. We show that only a subset of interactions among these factors become binding constraints once PD inference becomes heterogeneous. These interactions surface through three recurring boundary decisions: compute placement, KV representation, and KV ownership. The resulting analysis yields concrete guidance. Precision policy belongs to runtime roles rather than to a single system-wide setting, because the same low-bit format relieves different bottlenecks on each side of the boundary. KV transfer engines move bytes rather than tensor semantics, making representation compatibility an explicit boundary concern whenever producer and consumer differ. The KV handoff also carries a lifecycle-reservation, release, and failure recovery-that spans prefill and decode and requires explicit ownership. Two further interactions remain open. Cross-vendor and interconnect-related claims are stated as design guidance grounded in industrial deployment observations and source-code inspection of the runtimes involved.",
+      "authors": [
+        "Zhixin Wang",
+        "Zhengbo Wang",
+        "Fangcheng Fu",
+        "Yinhui Lu",
+        "Jinlong Hou",
+        "Yijie Chen",
+        "Xiaowei Shen",
+        "He Liu",
+        "Xiangbin Li",
+        "Jun Chen",
+        "Ruya Gu",
+        "Dian Wang",
+        "Zhou Tan",
+        "Yuan Cheng",
+        "Hongzhou Zhang",
+        "Xiangjun Huang",
+        "Ping Zhang",
+        "Xiaohe Hu"
+      ],
+      "published": "2026-06-29T02:24:13Z",
+      "updated": "2026-06-30T03:13:37Z",
+      "categories": [
+        "cs.DC"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2606.29708",
+      "pdf_url": "https://arxiv.org/pdf/2606.29708v2"
+    },
+    {
+      "arxiv_id": "2606.26861",
+      "versioned_id": "2606.26861v1",
+      "title": "Cascaded Multi-Granularity Pruning for On-Device LLM Inference in Industrial IoT",
+      "abstract": "Deploying large language models (LLMs) on Industrial Internet of Things (IIoT) edge devices demands extreme compression, yet existing structured pruning methods collapse at high compression ratios due to one-shot importance estimation, and their cross-architecture behavior remains unpredictable. This article presents a cascaded multi-granularity pruning framework that removes layers, attention heads, and feed-forward channels in coarse-to-fine order, with lightweight low-rank recovery between stages to re-estimate component importance. An information-theoretic analysis motivates this ordering, and the Structural Independence Assumption (SIA) is formalized as a checkable condition predicting whether per-component pruning criteria are reliable for a given architecture: Multi-Head Attention (MHA)+GELU designs satisfy the SIA, whereas Grouped Query Attention (GQA)+SwiGLU designs violate it. On bearing fault diagnosis spanning 88M to 6.25B-parameter models, the framework extends achievable compression to 13.8 times on MHA+GELU architectures with 83.82% accuracy (+3.70 percentage points (pp) over the strongest baseline), while exposing a ~74pp accuracy collapse on GQA+SwiGLU architectures that violate the SIA. Deployed on an industrial slewing bearing fault diagnosis platform with NVIDIA DGX Spark, compressed models reduce inference latency by up to 67.2% and peak memory by 62.5%, demonstrating viability for IIoT edge inference.",
+      "authors": [
+        "Jinghan Wang",
+        "Yanjun Chen",
+        "Wei Zhang",
+        "Xiaotong Huang",
+        "Tianchen Liu",
+        "Gaoliang Peng"
+      ],
+      "published": "2026-06-25T10:44:48Z",
+      "updated": "2026-06-25T10:44:48Z",
+      "categories": [
+        "cs.CL"
+      ],
+      "primary_category": "cs.CL",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2606.26861",
+      "pdf_url": "https://arxiv.org/pdf/2606.26861v1"
+    },
+    {
+      "arxiv_id": "2606.25388",
+      "versioned_id": "2606.25388v1",
+      "title": "TabClean: Reusable LLM-Synthesized Programs for Tabular Data Cleaning",
+      "abstract": "Reliable analytics and machine-learning pipelines depend on clean tabular data, yet production tables often contain missing values, typographical errors, inconsistent formats, violated dependencies, unit mismatches, and ambiguous categorical values. Existing cleaning systems make different trade-offs. Constraint-based systems need experts to specify rules. Learning-based systems need labels or retraining. Recent LLM-based cleaners reduce setup effort, but many call an LLM on rows, cells, or repeated workflow steps, so their cost grows with table size and with every recurring batch. We present TabClean, a model-training-free system that compiles LLM reasoning into reusable guarded cleaning programs. Given a dirty table and a small annotated development set, TabClean profiles table evidence, diagnoses repair mechanisms, synthesizes executable Python transformations, validates candidates with cell-level feedback, and commits the best program for reuse on schema-compatible batches. The key abstraction is an evidence-backed guarded repair clause. A deterministic transformation may fire only when its dirty pattern, target-negative condition, evidence support, and scope constraints are satisfied. Across six benchmarks, TabClean achieves high precision, improves F1 over representative rule-based, learning-based, and LLM-based baselines on five datasets, and substantially reduces recurring runtime and API cost by replacing repeated LLM inference with deterministic program execution.",
+      "authors": [
+        "Yibo Wang",
+        "Riteng Zhang",
+        "Yinghao He",
+        "Yongye Su",
+        "Bharat Bhargava",
+        "Chunwei Liu"
+      ],
+      "published": "2026-06-24T04:35:35Z",
+      "updated": "2026-06-24T04:35:35Z",
+      "categories": [
+        "cs.DB"
+      ],
+      "primary_category": "cs.DB",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2606.25388",
+      "pdf_url": "https://arxiv.org/pdf/2606.25388v1"
+    },
+    {
+      "arxiv_id": "2606.16461",
+      "versioned_id": "2606.16461v1",
+      "title": "Privacy from Symmetry: Orthogonally Equivariant Transformers for LLM Inference",
+      "abstract": "Running large language models locally is often impractical, pushing inference on sensitive text to third-party providers. Split inference partially mitigates this by keeping tokens on the client and sending only hidden representations, but these representations can still be recovered via nearest-neighbor search against the public embedding table. We propose an orthogonal obfuscation procedure in which the client multiplies embeddings by a secret orthogonal matrix before transmission. To enable correct inference under arbitrary rotations, we introduce ConjFormer, a transformer variant that is exactly $\\mathrm{O}(d)$-equivariant via a lightweight normalization change (scalar RMSNorm) together with blockwise orthogonal conjugation of all linear weights. As a result, the server performs the full forward pass entirely in the rotated basis and never observes unrotated hidden states. Experiments on GPT-2 and Llama 3.2 1B models fine-tuned on PubMed show that orthogonal obfuscation eliminates direct cosine nearest-neighbor inversion and reduces token recovery from over 35% top-10 to at most 1.3%, while increasing perplexity by only 0.4% after fine-tuning. These results indicate that enforcing symmetry at the architectural level can provide a practical defense for privacy-preserving LLM inference without noise injection or heavy cryptographic machinery.",
+      "authors": [
+        "Alexander Yukhimchuk",
+        "Andrey Shulga",
+        "Mladen Kolar",
+        "Martin Takáč"
+      ],
+      "published": "2026-06-15T09:31:24Z",
+      "updated": "2026-06-15T09:31:24Z",
+      "categories": [
+        "cs.LG"
+      ],
+      "primary_category": "cs.LG",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2606.16461",
+      "pdf_url": "https://arxiv.org/pdf/2606.16461v1"
+    },
+    {
+      "arxiv_id": "2606.09135",
+      "versioned_id": "2606.09135v1",
+      "title": "Steganography Without Modification: Hidden Communication via LLM Seeds",
+      "abstract": "We demonstrate that widely deployed Large Language Model (LLM) inference stacks harbor a steganographic channel that requires no modification to model weights, sampling code, or output distributions. The channel exploits a structural property of deterministic decoding: pseudo-random number generators (PRNGs) used in inverse-transform sampling produce a seed-dependent sequence of token-level probability intervals that can be reconstructed from the generated text alone. A sender encodes a secret message in the PRNG seed before generation; a receiver reconstructs the intervals and recovers the seed, and thus the hidden payload, by exhaustive search over the seed space. We formalize two operational modes. In the known-prompt setting, sender and receiver share the prompt, enabling exact interval reconstruction and perfect seed recovery via forced alignment. In the unknown-prompt setting, only the generated text is available; approximate interval reconstruction combined with a maximum-hit-count scoring strategy still permits reliable recovery from sufficiently long outputs. Extensive experiments across six model families and five heterogeneous text domains show that, in the known-prompt setting, full 32-bit seed recovery from the complete 2^32 candidate space achieves up to 100% accuracy, depending on model and text domain, within 300 tokens and under 35 seconds on a single GPU. In the unknown-prompt setting, recovery reaches near-perfect accuracy at 600-800 tokens in about 12 seconds. We further analyze the influence of prompting strategies, tokenization ambiguities, and sampling hyperparameters on channel reliability. Moreover, we discuss several applications of our results: First, it allows for the steganographic transmission of 32 bits, but also shows that ignorance of the prompt is not a valid security assumption.",
+      "authors": [
+        "Felix Mächtle",
+        "Jonas Sander",
+        "Sebastian Berndt",
+        "Ben Weimar",
+        "Nils Loose",
+        "Thomas Eisenbarth"
+      ],
+      "published": "2026-06-08T07:32:44Z",
+      "updated": "2026-06-08T07:32:44Z",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "primary_category": "cs.CR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2606.09135",
+      "pdf_url": "https://arxiv.org/pdf/2606.09135v1"
+    },
+    {
+      "arxiv_id": "2606.11244",
+      "versioned_id": "2606.11244v1",
+      "title": "SPEAR: A System for Post-Quantization Error-Adaptive Recovery Enabling Efficient Low-Bit LLM Serving",
+      "abstract": "Efficient large language model (LLM) serving is increasingly constrained by deployment cost. Quantization is a key technique for reducing serving cost, yet even state-of-the-art 4-bit quantizers exhibit a noticeable quality gap from FP16, particularly for smaller models where low-bit serving is most beneficial. We identify a fundamental cause of this gap: quantization error is highly input-dependent and varies substantially across tokens, while existing post-quantization compensation methods are static and apply identical corrections to all inputs. As a result, easy tokens are over-corrected while hard tokens remain under-corrected. We present SPEAR, a system for post-quantization error-adaptive recovery that improves low-bit LLM serving. SPEAR introduces lightweight Error Compensators (ECs) modulated by per-token gates and places them only at the most error-sensitive layers identified through a CKA-guided entropy-aware diagnostic. This focuses a small parameter budget where it is most effective. Efficient deployment of ECs presents several systems challenges, including additional computation, tensor-parallel synchronization caused by input-dependent gating, and latency instability across configurations. SPEAR addresses these issues through adaptive kernel-fusion dispatch, combining an epilogue-integrated peer-reduction kernel with P2P dual-write to fuse the post-EC computation into low-bit GEMMs, and an SLO-constrained EC-aware scheduler for predictable serving performance. Across challenging per-channel quantization settings, SPEAR recovers 56-75% of the perplexity gap between W4 and FP16 while adding less than 1% model memory overhead and maintaining latency comparable to a widely used 4-bit serving deployment.",
+      "authors": [
+        "Hongyuan Liu",
+        "Yawei Li",
+        "Zhiqiang Que",
+        "Qinli Yang",
+        "Junming Shao",
+        "Guosheng Hu"
+      ],
+      "published": "2026-06-04T22:38:53Z",
+      "updated": "2026-06-04T22:38:53Z",
+      "categories": [
+        "cs.AR",
+        "cs.AI"
+      ],
+      "primary_category": "cs.AR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2606.11244",
+      "pdf_url": "https://arxiv.org/pdf/2606.11244v1"
+    },
+    {
+      "arxiv_id": "2606.04238",
+      "versioned_id": "2606.04238v1",
+      "title": "Recover-LoRA for Aggressive Quantization: Reclaiming Accuracy in 2-Bit Language Models via Low-Rank Adaptation with Knowledge Distillation on Synthetic Data",
+      "abstract": "Aggressive weight quantization to 2-bit precision offers substantial throughput and memory gains for large language model (LLM) inference, but typically incurs severe accuracy degradation. These gains are particularly relevant for edge and on-device deployment, where memory capacity and bandwidth are primary constraints. In this work, we extend Recover-LoRA -- a lightweight, data-free accuracy recovery method originally developed for general model weight corruption -- to the setting of ultra-low-bit quantization. We propose a selective mixed-precision strategy in which only gate and up projection layers of the MLP are quantized to 2-bit (W2), while all other linear layers remain at higher precision, yielding a mixed-precision GateUp configuration. We demonstrate via roofline analysis across three model families (4B--20B) and two hardware platforms that a W4/W2-GateUp deployment (4-bit base with 2-bit gate/up) delivers 7.5--23.3\\% TPS improvement over uniform W4 depending on model and context length, while confining quantization error to a predictable subset of layers. We then apply Recover-LoRA -- training low-rank adapters on the quantized layers via logit distillation with synthetic data -- to recover accuracy lost from 2-bit quantization of the gate and up layers. In a case study on Qwen3-4B, Recover-LoRA achieves 80--95\\% accuracy recovery on 9 of 12 benchmarks, using only 10k synthetic training samples and no labeled data. We further demonstrate that synthetic data performs comparably to curated labeled data for distillation-based recovery, and that recovery generalizes to out-of-distribution evaluation tasks. Our results present Recover-LoRA as a practical post-quantization accuracy recovery tool for aggressive weight compression in deployment settings.",
+      "authors": [
+        "Devleena Das",
+        "Rajeev Patwari",
+        "Elliott Delaye",
+        "Ashish Sirasao"
+      ],
+      "published": "2026-06-02T21:37:56Z",
+      "updated": "2026-06-02T21:37:56Z",
+      "categories": [
+        "cs.LG",
+        "cs.AI"
+      ],
+      "primary_category": "cs.LG",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2606.04238",
+      "pdf_url": "https://arxiv.org/pdf/2606.04238v1"
+    },
+    {
+      "arxiv_id": "2606.00405",
+      "versioned_id": "2606.00405v1",
+      "title": "From Talking Words to Sharing Thoughts: Scalable Multi-LLM Aggregation via Structured Message Passing",
+      "abstract": "The emergence of specialized, domain-tuned Large Language Models (LLMs) has demonstrated that smaller models can achieve expert-level performance in specific tasks, while struggling in out-of-domain settings. Current ensemble methods to combine their complementary expertise primarily rely on iterative re-prompting or cross-model refinement. These approaches suffer from high computational costs and latency because they require repeated LLM inference calls. Furthermore, naive aggregation often leads to anchor corruption, in which noise propagated from weaker models degrades the performance of the most accurate expert. To address these challenges, we propose a framework that integrates model predictions at the semantic layer using a bipartite factor graph. In this architecture, individual LLMs are represented as variable nodes, while a set of check nodes assess their consistency based on diverse epistemic criteria. We develop a message-passing protocol inspired by error-recovery systems to resolve disagreements iteratively. Furthermore, we introduce an asymmetric damping mechanism that protects high-reliability anchor nodes from being overridden by the ensemble majority. Unlike existing methods, our approach operates on output distributions and requires no additional LLM calls during the refinement phase. Evaluating on four benchmarks, including MMLU, MMLU-Pro, GPQA, and MedMCQA, our method demonstrates a 97% reduction in token usage and up to a 6X decrease in API calls, reducing inference time from several minutes to mere milliseconds while consistently outperforming leading multi-agent baselines. These results suggest that graph-based belief propagation is a robust, high-speed, and scalable alternative to the current multi-agent LLM systems. The full pipeline and code will be made public.",
+      "authors": [
+        "Niloufar Mehrabi",
+        "Sayed Pedram Haeri Boroujeni",
+        "Abolfazl Razi"
+      ],
+      "published": "2026-05-29T22:47:04Z",
+      "updated": "2026-05-29T22:47:04Z",
+      "categories": [
+        "cs.GT"
+      ],
+      "primary_category": "cs.GT",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2606.00405",
+      "pdf_url": "https://arxiv.org/pdf/2606.00405v1"
+    },
+    {
+      "arxiv_id": "2607.20468",
+      "versioned_id": "2607.20468v1",
+      "title": "InferenceBench: A Benchmark for Open-Ended LLM Inference Optimization by AI Agents",
+      "abstract": "AI agents are increasingly used to automate research and development tasks, yet existing benchmarks typically evaluate them on prescribed workflows or narrow action spaces. Even nominally open-ended tasks can often be solved by retrieving a well-known recipe and tuning a few hyperparameters, making it unclear whether strong results reflect genuine optimization or memorized solutions. We introduce InferenceBench, where an agent must deploy an OpenAI-compatible inference server and optimize the speed of LLM inference. Each agent receives a target LLM, one H100 GPU, an optimization scenario, and a wall-clock time budget of two hours. Three optimization scenarios isolate distinct bottlenecks of inference (prefill latency, decode latency, and concurrent request throughput) and a fourth balances all three at the same time. Across 15 frontier agent configurations, agents reliably improve over a naive PyTorch baseline (up to $8.08\\times$) and often match or exceed serving engines with default settings ($4.05\\times$ for vLLM), but still fall below a simple hyperparameter search under the same time budget (up to $11.53\\times$). Qualitative analysis of agent trajectories shows that although agents enumerate many relevant optimization techniques, they overwhelmingly converge on a single inference framework. They test only a few distinct configurations and spend the remaining budget re-measuring, repairing, or optimizing hyperparameters rather than exploring substantially different strategies. This suggests the bottleneck is not domain knowledge, but the ability to propose diverse configurations, evaluate them systematically, and submit the best identified solution. Overall, InferenceBench reflects the ability of agents to operate in an open-ended AI engineering setting, where memorized solutions lead to limited improvements.",
+      "authors": [
+        "Jehyeok Yeon",
+        "Ben Rank",
+        "Maksym Andriushchenko"
+      ],
+      "published": "2026-05-20T15:55:21Z",
+      "updated": "2026-05-20T15:55:21Z",
+      "categories": [
+        "cs.AI"
+      ],
+      "primary_category": "cs.AI",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2607.20468",
+      "pdf_url": "https://arxiv.org/pdf/2607.20468v1"
+    },
+    {
+      "arxiv_id": "2605.24022",
+      "versioned_id": "2605.24022v1",
+      "title": "Adaptive KV Cache Reuse for Fast Long-Context LLM Serving",
+      "abstract": "In long-context Large Language Model (LLM) inference, the Time-To-First-Token (TTFT) latency incurred by the prefill stage has become the foremost bottleneck limiting interactive performance and deployment cost. KV Cache reuse offers a direct path to reduce redundant prefill, yet traditional prefix caching applies only to strict-prefix scenarios; directly reusing KV Cache in non-prefix settings breaks the cross-chunk global attention relationships and causes significant degradation in generation quality. When reusable KV Cache is offloaded to GPU-external cache pools, I/O overheads across heterogeneous hardware tiers further emerge as a new TTFT bottleneck. Efficient non-prefix KV Cache reuse therefore requires both semantic-consistency recovery and compute-I/O co-optimization. This paper presents CacheTune, a frequency-guided and hardware-aware KV Cache reuse system for long-context LLM serving. CacheTune first identifies, offline, the KV pairs most critical to cross-attention recovery through frequency-domain analysis, and then selectively recomputes only these semantic-critical tokens online while reusing the remaining KVs. To turn this semantic selection into end-to-end latency reduction, CacheTune further combines sparse KV transfer, multi-stream asynchronous overlap, deferred positional-encoding recovery, and hardware-aware adaptive recomputation-ratio tuning to balance computation and data movement across heterogeneous cache pools. Evaluations on mainstream LLMs and long-context tasks show that CacheTune achieves 3.72x-4.86x TTFT speedup and 3.93x-6.21x higher throughput while maintaining generation quality close to full recompute. Even when caches are offloaded to I/O-bound SSD/HDD storage, CacheTune sustains 2.34x-2.36x TTFT speedup through adaptive recomputation.",
+      "authors": [
+        "Fei li",
+        "Song Liu",
+        "Yan Liu",
+        "Jinhua Cui",
+        "Shiqiang Nie",
+        "Jinyu Wang",
+        "Weiguo Wu"
+      ],
+      "published": "2026-05-20T08:59:48Z",
+      "updated": "2026-05-20T08:59:48Z",
+      "categories": [
+        "cs.AR",
+        "cs.DC"
+      ],
+      "primary_category": "cs.AR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2605.24022",
+      "pdf_url": "https://arxiv.org/pdf/2605.24022v1"
+    },
+    {
+      "arxiv_id": "2604.07988",
+      "versioned_id": "2604.07988v1",
+      "title": "LogAct: Enabling Agentic Reliability via Shared Logs",
+      "abstract": "Agents are LLM-driven components that can mutate environments in powerful, arbitrary ways. Extracting guarantees for the execution of agents in production environments can be challenging due to asynchrony and failures. In this paper, we propose a new abstraction called LogAct, where each agent is a deconstructed state machine playing a shared log. In LogAct, agentic actions are visible in the shared log before they are executed; can be stopped prior to execution by pluggable, decoupled voters; and recovered consistently in the case of agent or environment failure. LogAct enables agentic introspection, allowing the agent to analyze its own execution history using LLM inference, which in turn enables semantic variants of recovery, health check, and optimization. In our evaluation, LogAct agents recover efficiently and correctly from failures; debug their own performance; optimize token usage in swarms; and stop all unwanted actions for a target model on a representative benchmark with just a 3% drop in benign utility.",
+      "authors": [
+        "Mahesh Balakrishnan",
+        "Ashwin Bharambe",
+        "Davide Testuggine",
+        "David Geraghty",
+        "David Mao",
+        "Vidhya Venkat",
+        "Ilya Mironov",
+        "Rithesh Baradi",
+        "Gayathri Aiyer",
+        "Victoria Dudin"
+      ],
+      "published": "2026-04-09T08:58:23Z",
+      "updated": "2026-04-09T08:58:23Z",
+      "categories": [
+        "cs.DC",
+        "cs.AI"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2604.07988",
+      "pdf_url": "https://arxiv.org/pdf/2604.07988v1"
+    },
+    {
+      "arxiv_id": "2605.00831",
+      "versioned_id": "2605.00831v1",
+      "title": "GhostServe: A Lightweight Checkpointing System in the Shadow for Fault-Tolerant LLM Serving",
+      "abstract": "The rise of million-token, agent-based applications has placed unprecedented demands on large language model (LLM) inference services. The long-running nature of these tasks increases their susceptibility to hardware and software faults, leading to costly job failures, wasted resources, and degraded user experience. The stateful key-value (KV) cache, which grows with the sequence length, presents a central challenge as it is a critical and vulnerable component in distributed serving systems. In this work, we propose GhostServe, a novel checkpointing solution to facilitate fault-tolerant LLM serving. Specifically, GhostServe protects the streaming KV cache in the shadow by applying erasure coding to generate and store the parity shards in host memory. In the event of device failures, GhostServe enables fast reconstruction of the lost KV cache, allowing the inference process to resume seamlessly without costly full recomputation or state replication. Evaluations demonstrate that GhostServe reduces checkpointing latency by up to 2.7x and recovery latency by 2.1x for a single batch, and 1.2x median response latency compared to existing methods, in the presence of system failures, paving the way for high-availability and cost-effective LLM serving at scale.",
+      "authors": [
+        "Shakya Jayakody",
+        "Youpeng Zhao",
+        "Chinmay Dhanraj Nehate",
+        "Jun Wang"
+      ],
+      "published": "2026-03-26T13:27:57Z",
+      "updated": "2026-03-26T13:27:57Z",
+      "categories": [
+        "cs.DC",
+        "cs.AI",
+        "cs.PF"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2605.00831",
+      "pdf_url": "https://arxiv.org/pdf/2605.00831v1"
+    },
+    {
+      "arxiv_id": "2604.14156",
+      "versioned_id": "2604.14156v1",
+      "title": "Compressed-Sensing-Guided, Inference-Aware Structured Reduction for Large Language Models",
+      "abstract": "Large language models deliver strong generative performance but at the cost of massive parameter counts, memory use, and decoding latency. Prior work has shown that pruning and structured sparsity can preserve accuracy under substantial compression, while prompt-compression methods reduce latency by removing redundant input tokens. However, these two directions remain largely separate. Most model-compression methods are static and optimized offline, and they do not exploit the fact that different prompts and decoding steps activate different latent computational pathways. Prompt-compression methods reduce sequence length, but they do not adapt the executed model subnetwork. We propose a unified compressed-sensing-guided framework for dynamic LLM execution. Random measurement operators probe latent model usage, sparse recovery estimates task-conditioned and token-adaptive support sets, and the recovered supports are compiled into hardware-efficient sparse execution paths over blocks, attention heads, channels, and feed-forward substructures. The framework introduces five key contributions: task-conditioned measurements, so different prompts induce different sparse supports; token-adaptive recovery, so active substructures are re-estimated during decoding; formal sample-complexity bounds under restricted isometry or mutual incoherence assumptions; compile-to-hardware constraints that restrict recovery to GPU-efficient structures; and a joint objective that unifies prompt compression with model reduction. Together, these components recast LLM inference as a measurement-and-recovery problem with explicit approximation guarantees and deployment-oriented speedup constraints.",
+      "authors": [
+        "Andrew Kiruluta"
+      ],
+      "published": "2026-03-22T14:27:24Z",
+      "updated": "2026-03-22T14:27:24Z",
+      "categories": [
+        "cs.CL"
+      ],
+      "primary_category": "cs.CL",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2604.14156",
+      "pdf_url": "https://arxiv.org/pdf/2604.14156v1"
+    },
+    {
+      "arxiv_id": "2603.03148",
+      "versioned_id": "2603.03148v1",
+      "title": "From Language to Action: Can LLM-Based Agents Be Used for Embodied Robot Cognition?",
+      "abstract": "In order to flexibly act in an everyday environment, a robotic agent needs a variety of cognitive capabilities that enable it to reason about plans and perform execution recovery. Large language models (LLMs) have been shown to demonstrate emergent cognitive aspects, such as reasoning and language understanding; however, the ability to control embodied robotic agents requires reliably bridging high-level language to low-level functionalities for perception and control. In this paper, we investigate the extent to which an LLM can serve as a core component for planning and execution reasoning in a cognitive robot architecture. For this purpose, we propose a cognitive architecture in which an agentic LLM serves as the core component for planning and reasoning, while components for working and episodic memories support learning from experience and adaptation. An instance of the architecture is then used to control a mobile manipulator in a simulated household environment, where environment interaction is done through a set of high-level tools for perception, reasoning, navigation, grasping, and placement, all of which are made available to the LLM-based agent. We evaluate our proposed system on two household tasks (object placement and object swapping), which evaluate the agent's reasoning, planning, and memory utilisation. The results demonstrate that the LLM-driven agent can complete structured tasks and exhibits emergent adaptation and memory-guided planning, but also reveal significant limitations, such as hallucinations about the task success and poor instruction following by refusing to acknowledge and complete sequential tasks. These findings highlight both the potential and challenges of employing LLMs as embodied cognitive controllers for autonomous robots.",
+      "authors": [
+        "Shinas Shaji",
+        "Fabian Huppertz",
+        "Alex Mitrevski",
+        "Sebastian Houben"
+      ],
+      "published": "2026-03-03T16:36:06Z",
+      "updated": "2026-03-03T16:36:06Z",
+      "categories": [
+        "cs.RO"
+      ],
+      "primary_category": "cs.RO",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2603.03148",
+      "pdf_url": "https://arxiv.org/pdf/2603.03148v1"
+    },
+    {
+      "arxiv_id": "2603.02057",
+      "versioned_id": "2603.02057v1",
+      "title": "Beyond Microservices: Testing Web-Scale RCA Methods on GPU-Driven LLM Workloads",
+      "abstract": "Large language model (LLM) services have become an integral part of search, assistance, and decision-making applications. However, unlike traditional web or microservices, the hardware and software stack enabling LLM inference deployment is of higher complexity and far less field-tested, making it more susceptible to failures that are difficult to resolve. Keeping outage costs and quality of service degradations in check depends on shortening mean time to repair, which in practice is gated by how quickly the fault is identified, located, and diagnosed. Automated root cause analysis (RCA) accelerates failure localization by identifying the system component that failed and tracing how the failure propagated. Numerous RCA methods have been developed for traditional services, using request path tracing, resource metric and log data analysis. Yet, existing RCA methods have not been designed for LLM deployments that present distinct runtime characteristics. In this study, we evaluate the effectiveness of RCA methods on a best-practice LLM inference deployment under controlled failure injections. Across 24 methods (20 metric-based, two trace-based, and two multi-source), we find that multi-source approaches achieve the highest accuracy, metric-based methods show fault-type-dependent performance, and trace-based methods largely fail. These results reveal that existing RCA tools do not generalize to LLM systems, motivating tailored analysis techniques and enhanced observability, for which we formulate guidelines.",
+      "authors": [
+        "Dominik Scheinert",
+        "Alexander Acker",
+        "Thorsten Wittkopp",
+        "Soeren Becker",
+        "Hamza Yous",
+        "Karnakar Reddy",
+        "Ibrahim Farhat",
+        "Hakim Hacid",
+        "Odej Kao"
+      ],
+      "published": "2026-03-02T16:47:28Z",
+      "updated": "2026-03-02T16:47:28Z",
+      "categories": [
+        "cs.DC"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2603.02057",
+      "pdf_url": "https://arxiv.org/pdf/2603.02057v1"
+    },
+    {
+      "arxiv_id": "2601.22438",
+      "versioned_id": "2601.22438v1",
+      "title": "Towards Resiliency in Large Language Model Serving with KevlarFlow",
+      "abstract": "Large Language Model (LLM) serving systems remain fundamentally fragile, where frequent hardware faults in hyperscale clusters trigger disproportionate service outages in the software stack. Current recovery mechanisms are prohibitively slow, often requiring up to 10 minutes to reinitialize resources and reload massive model weights. We introduce KevlarFlow, a fault tolerant serving architecture designed to bridge the gap between hardware unreliability and service availability. KevlarFlow leverages 1) decoupled model parallelism initialization, 2) dynamic traffic rerouting, and 3) background KV cache replication to maintain high throughput during partial failures. Our evaluation demonstrates that KevlarFlow reduces mean-time-to-recovery (MTTR) by 20x and, under failure conditions, improves average latency by 3.1x, 99th percentile (p99) latency by 2.8x, average time-to-first-token (TTFT) by 378.9x, and p99 TTFT by 574.6x with negligible runtime overhead in comparison to state-of-the-art LLM serving systems.",
+      "authors": [
+        "Shangshu Qian",
+        "Kipling Liu",
+        "P. C. Sruthi",
+        "Lin Tan",
+        "Yongle Zhang"
+      ],
+      "published": "2026-01-30T01:17:27Z",
+      "updated": "2026-01-30T01:17:27Z",
+      "categories": [
+        "cs.DC",
+        "cs.CL",
+        "cs.LG"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2601.22438",
+      "pdf_url": "https://arxiv.org/pdf/2601.22438v1"
+    },
+    {
+      "arxiv_id": "2601.01310",
+      "versioned_id": "2601.01310v2",
+      "title": "Making MoE-based LLM Inference Resilient with Tarragon",
+      "abstract": "Mixture-of-Experts (MoE) models are increasingly used to serve LLMs at scale, but failures become common as deployment scale grows. Existing systems exhibit poor failure resilience: even a single worker failure triggers a coarse-grained, service-wide restart, discarding accumulated progress and halting the entire inference pipeline during recovery--an approach clearly ill-suited for latency-sensitive, LLM services. We present Tarragon, a resilient MoE inference framework that confines the failures impact to individual workers while allowing the rest of the pipeline to continue making forward progress. Tarragon exploits the natural separation between the attention and expert computation in MoE-based transformers, treating attention workers (AWs) and expert workers (EWs) as distinct failure domains. Tarragon introduces a reconfigurable datapath to mask failures by rerouting requests to healthy workers. On top of this datapath, Tarragon implements a self-healing mechanism that relaxes the tightly synchronized execution of existing MoE frameworks. For stateful AWs, Tarragon performs asynchronous, incremental KV cache checkpointing with per-request restoration, and for stateless EWs, it leverages residual GPU memory to deploy shadow experts. These together keep recovery cost and recomputation overhead extremely low. Our evaluation shows that, compared to state-of-the-art MegaScale-Infer, Tarragon reduces failure-induced stalls by 160-213x (from ~64 s down to 0.3-0.4 s) while preserving performance when no failures occur.",
+      "authors": [
+        "Songyu Zhang",
+        "Aaron Tam",
+        "Myungjin Lee",
+        "Shixiong Qi",
+        "K. K. Ramakrishnan"
+      ],
+      "published": "2026-01-04T00:13:31Z",
+      "updated": "2026-01-06T04:01:10Z",
+      "categories": [
+        "cs.DC",
+        "cs.LG"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2601.01310",
+      "pdf_url": "https://arxiv.org/pdf/2601.01310v2"
+    },
+    {
+      "arxiv_id": "2512.18152",
+      "versioned_id": "2512.18152v1",
+      "title": "Making Strong Error-Correcting Codes Work Effectively for HBM in AI Inference",
+      "abstract": "LLM inference is increasingly memory bound, and HBM cost per GB dominates system cost. Current HBM stacks include short on-die ECC that tightens binning, raises price, and fixes reliability policy inside the device. This paper asks whether a system can tolerate a much higher raw HBM bit error rate and still keep end-to-end correctness and throughput, without changing the HBM PHY or the fixed 32 B transaction size. We propose REACH, a controller managed ECC design that keeps the HBM link and 32 B transfers unchanged. REACH uses a two level Reed-Solomon scheme: each 32 B chunk uses an inner code to check and correct most faults locally, while chunks that cannot be fixed are marked as erasures. An outer code spans kilobytes and runs in erasure only mode, repairing only flagged chunks and avoiding the expensive locator step. For small random writes, REACH updates outer parity with differential parity to avoid recomputing parity over the whole span, and an optional importance adaptive bit plane policy can protect only critical fields such as BF16 exponents to reduce ECC work and traffic. On three LLMs at 8K context, REACH keeps about 79 percent of on-die ECC throughput at zero BER and remains qualified up to a raw BER of 1e-3, extending tolerable device error rates by about three orders of magnitude while keeping tokens per second nearly flat. In ASAP7, a full REACH controller occupies 15.2 mm2 and consumes 17.5 W at 3.56 TB/s, and it reduces ECC area by 11.6x and power by about 60 percent compared to a naive long Reed-Solomon baseline. By moving strong ECC into the controller, REACH turns long code reliability into a system choice that can enable lower cost HBM under the same standard interface.",
+      "authors": [
+        "Rui Xie",
+        "Yunhua Fang",
+        "Asad Ul Haq",
+        "Linsen Ma",
+        "Sanchari Sen",
+        "Swagath Venkataramani",
+        "Liu Liu",
+        "Tong Zhang"
+      ],
+      "published": "2025-12-20T00:28:11Z",
+      "updated": "2025-12-20T00:28:11Z",
+      "categories": [
+        "cs.AR"
+      ],
+      "primary_category": "cs.AR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2512.18152",
+      "pdf_url": "https://arxiv.org/pdf/2512.18152v1"
+    },
+    {
+      "arxiv_id": "2511.22118",
+      "versioned_id": "2511.22118v1",
+      "title": "Statistical Independence Aware Caching for LLM Workflows",
+      "abstract": "Large language models (LLMs) inference is both expensive and slow. Local caching of responses offers a practical solution to reduce the cost and latency of LLM queries. In research contexts, caching also enhances reproducibility and provides flexibility for experimentation. However, naive reuse of cached responses compromises statistical independence, a critical property for probabilistic workflows. In applications of LLM for code, it underpins performance metrics such as Pass@k and uncertainty estimation, as well as algorithms like program repair loops and retries. Existing LLM caching systems lack ways to enforce statistical independence constraints. To address this, we introduce Mnimi, a cache design pattern that supports modular LLM workflows while ensuring statistical integrity at the component level. Its core innovation lies in encapsulating statistical constraints within the type of LLM references, allowing users to manage and transform these types according to the scope and requirements of their algorithm. We implemented this design pattern in Python using a combination of decorators and iterators over infinite sequences. A case study on SpecFix, an recent automated program specification repair system, highlights how Mnimi improves reproducibility, ease of debugging, time and cost efficiency while preserving statistical correctness.",
+      "authors": [
+        "Yihan Dai",
+        "Dimitrios Stamatios Bouras",
+        "Haoxiang Jia",
+        "Sergey Mechtaev"
+      ],
+      "published": "2025-11-27T05:16:28Z",
+      "updated": "2025-11-27T05:16:28Z",
+      "categories": [
+        "cs.SE"
+      ],
+      "primary_category": "cs.SE",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2511.22118",
+      "pdf_url": "https://arxiv.org/pdf/2511.22118v1"
+    },
+    {
+      "arxiv_id": "2512.22125",
+      "versioned_id": "2512.22125v1",
+      "title": "GPU-Virt-Bench: A Comprehensive Benchmarking Framework for Software-Based GPU Virtualization Systems",
+      "abstract": "The proliferation of GPU-accelerated workloads, particularly in artificial intelligence and large language model (LLM) inference, has created unprecedented demand for efficient GPU resource sharing in cloud and container environments. While NVIDIA's Multi-Instance GPU (MIG) technology provides hardware-level isolation, its availability is limited to high-end datacenter GPUs. Software-based virtualization solutions such as HAMi-core and BUD-FCSP offer alternatives for broader GPU families but lack standardized evaluation methodologies. We present GPU-Virt-Bench, a comprehensive benchmarking framework that evaluates GPU virtualization systems across 56 performance metrics organized into 10 categories. Our framework measures overhead, isolation quality, LLM-specific performance, memory bandwidth, cache behavior, PCIe throughput, multi-GPU communication, scheduling efficiency, memory fragmentation, and error recovery. GPU-Virt-Bench enables systematic comparison between software virtualization approaches and ideal MIG behavior, providing actionable insights for practitioners deploying GPU resources in multi-tenant environments. We demonstrate the framework's utility through evaluation of HAMi-core, BUD-FCSP, and simulated MIG baselines, revealing performance characteristics critical for production deployment decisions.",
+      "authors": [
+        "Jithin VG",
+        "Ditto PS"
+      ],
+      "published": "2025-11-26T09:42:05Z",
+      "updated": "2025-11-26T09:42:05Z",
+      "categories": [
+        "cs.DC",
+        "cs.AI"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2512.22125",
+      "pdf_url": "https://arxiv.org/pdf/2512.22125v1"
+    },
+    {
+      "arxiv_id": "2511.14116",
+      "versioned_id": "2511.14116v1",
+      "title": "FailSafe: High-performance Resilient Serving",
+      "abstract": "Tensor parallelism (TP) enables large language models (LLMs) to scale inference efficiently across multiple GPUs, but its tight coupling makes systems fragile: a single GPU failure can halt execution, trigger costly KVCache recomputation, and introduce long-term compute and memory imbalance. We present FailSafe, a fault-tolerant TP serving system that sustains high performance under irregular GPU availability. FailSafe introduces three techniques to balance computation and memory across GPUs: (1) Cyclic KVCache Placement for uniform memory utilization, (2) Hybrid Attention combining tensor- and data-parallel attention to eliminate stragglers, and (3) Fine-Grained Load-Aware Routing to dynamically balance requests. It further employs proactive KVCache backup and on-demand weight recovery to avoid expensive recomputation and redundant data transfers. We implement these techniques in a lightweight serving engine compatible with existing LLM infrastructures. Evaluated on an 8xH100 DGX system with real-world fault traces and representative workloads, FailSafe achieves up to 2x higher throughput and two orders of magnitude lower recovery latency compared to standard fault handling approaches. Even with up to three GPU failures, FailSafe sustains high throughput and balanced utilization, demonstrating robust and efficient LLM serving under dynamic and unreliable hardware conditions.",
+      "authors": [
+        "Ziyi Xu",
+        "Zhiqiang Xie",
+        "Swapnil Gandhi",
+        "Christos Kozyrakis"
+      ],
+      "published": "2025-11-18T04:01:46Z",
+      "updated": "2025-11-18T04:01:46Z",
+      "categories": [
+        "cs.DC"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2511.14116",
+      "pdf_url": "https://arxiv.org/pdf/2511.14116v1"
+    },
+    {
+      "arxiv_id": "2511.09873",
+      "versioned_id": "2511.09873v1",
+      "title": "HierRouter: Coordinated Routing of Specialized Large Language Models via Reinforcement Learning",
+      "abstract": "Large Language Models (LLMs) deliver state-of-the-art performance across many tasks but impose high computational and memory costs, limiting their deployment in resource-constrained or real-time settings. To address this, we propose HierRouter, a hierarchical routing approach that dynamically assembles inference pipelines from a pool of specialized, lightweight language models. Formulated as a finite-horizon Markov Decision Process (MDP), our approach trains a Proximal Policy Optimization (PPO)-based reinforcement learning agent to iteratively select which models to invoke at each stage of multi-hop inference. The agent conditions on the evolving context and accumulated cost to make context-aware routing decisions. Experiments with three open-source candidate LLMs across six benchmarks, including QA, code generation, and mathematical reasoning, show that HierRouter improves response quality by up to 2.4x compared to using individual models independently, while incurring only a minimal additional inference cost on average. These results highlight the promise of hierarchical routing for cost-efficient, high-performance LLM inference. All codes can be found here https://github.com/ Nikunj-Gupta/hierouter.",
+      "authors": [
+        "Nikunj Gupta",
+        "Bill Guo",
+        "Rajgopal Kannan",
+        "Viktor K. Prasanna"
+      ],
+      "published": "2025-11-13T02:12:14Z",
+      "updated": "2025-11-13T02:12:14Z",
+      "categories": [
+        "cs.CL",
+        "cs.LG"
+      ],
+      "primary_category": "cs.CL",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2511.09873",
+      "pdf_url": "https://arxiv.org/pdf/2511.09873v1"
+    },
+    {
+      "arxiv_id": "2511.11617",
+      "versioned_id": "2511.11617v1",
+      "title": "AnchorTP: Resilient LLM Inference with State-Preserving Elastic Tensor Parallelism",
+      "abstract": "Large Language Model (LLM) inference services demand exceptionally high availability and low latency, yet multi-GPU Tensor Parallelism (TP) makes them vulnerable to single-GPU failures. We present AnchorTP, a state-preserving elastic TP framework for fast recovery. It (i) enables Elastic Tensor Parallelism (ETP) with unequal-width partitioning over any number of GPUs and compatibility with Mixture-of-Experts (MoE), and (ii) preserves model parameters and KV caches in GPU memory via a daemon decoupled from the inference process. To minimize downtime, we propose a bandwidth-aware planner based on a Continuous Minimal Migration (CMM) algorithm that minimizes reload bytes under a byte-cost dominance assumption, and an execution scheduler that pipelines P2P transfers with reloads. These components jointly restore service quickly with minimal data movement and without changing service interfaces. In typical failure scenarios, AnchorTP reduces Time to First Success (TFS) by up to 11x and Time to Peak (TTP) by up to 59% versus restart-and-reload.",
+      "authors": [
+        "Wendong Xu",
+        "Chujie Chen",
+        "He Xiao",
+        "Kuan Li",
+        "Jing Xiong",
+        "Chen Zhang",
+        "Wenyong Zhou",
+        "Chaofan Tao",
+        "Yang Bai",
+        "Bei Yu",
+        "Ngai Wong"
+      ],
+      "published": "2025-11-05T13:21:34Z",
+      "updated": "2025-11-05T13:21:34Z",
+      "categories": [
+        "cs.DC"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2511.11617",
+      "pdf_url": "https://arxiv.org/pdf/2511.11617v1"
+    },
+    {
+      "arxiv_id": "2511.00460",
+      "versioned_id": "2511.00460v1",
+      "title": "Proactive DDoS Detection and Mitigation in Decentralized Software-Defined Networking via Port-Level Monitoring and Zero-Training Large Language Models",
+      "abstract": "Centralized Software-Defined Networking (cSDN) offers flexible and programmable control of networks but suffers from scalability and reliability issues due to its reliance on centralized controllers. Decentralized SDN (dSDN) alleviates these concerns by distributing control across multiple local controllers, yet this architecture remains highly vulnerable to Distributed Denial-of-Service (DDoS) attacks. In this paper, we propose a novel detection and mitigation framework tailored for dSDN environments. The framework leverages lightweight port-level statistics combined with prompt engineering and in-context learning, enabling the DeepSeek-v3 Large Language Model (LLM) to classify traffic as benign or malicious without requiring fine-tuning or retraining. Once an anomaly is detected, mitigation is enforced directly at the attacker's port, ensuring that malicious traffic is blocked at their origin while normal traffic remains unaffected. An automatic recovery mechanism restores normal operation after the attack inactivity, ensuring both security and availability. Experimental evaluation under diverse DDoS attack scenarios demonstrates that the proposed approach achieves near-perfect detection, with 99.99% accuracy, 99.97% precision, 100% recall, 99.98% F1-score, and an AUC of 1.0. These results highlight the effectiveness of combining distributed monitoring with zero-training LLM inference, providing a proactive and scalable defense mechanism for securing dSDN infrastructures against DDoS threats.",
+      "authors": [
+        "Mohammed N. Swileh",
+        "Shengli Zhang"
+      ],
+      "published": "2025-11-01T08:57:29Z",
+      "updated": "2025-11-01T08:57:29Z",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "primary_category": "cs.CR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2511.00460",
+      "pdf_url": "https://arxiv.org/pdf/2511.00460v1"
+    },
+    {
+      "arxiv_id": "2511.07424",
+      "versioned_id": "2511.07424v1",
+      "title": "Enhancing reliability in AI inference services: An empirical study on real production incidents",
+      "abstract": "Hyperscale large language model (LLM) inference places extraordinary demands on cloud systems, where even brief failures can translate into significant user and business impact. To better understand and mitigate these risks, we present one of the first provider-internal, practice-based analysis of LLM inference incidents. We developed a taxonomy and methodology grounded in a year of operational experience, validating it on 156 high-severity incidents, and conducted a focused quantitative study of Apr-Jun 2025 to ensure recency and relevance. Our approach achieves high labeling consistency (Cohen's K ~0.89), identifies dominant failure modes (in our dataset ~60% inference engine failures, within that category ~40% timeouts), and surfaces mitigation levers (~74% auto-detected; ~28% required hotfix). Beyond hotfixes, many incidents were mitigated via traffic routing, node rebalancing, or capacity increase policies, indicating further automation opportunities. We also show how the taxonomy guided targeted strategies such as connection liveness, GPU capacity-aware routing, and per-endpoint isolation and reduced incident impact and accelerated recovery. Finally, we contribute a practitioner-oriented adoption checklist that enables others to replicate our taxonomy, analysis, and automation opportunities in their own systems. This study demonstrates how systematic, empirically grounded analysis of inference operations can drive more reliable and cost-efficient LLM serving at scale.",
+      "authors": [
+        "Bhala Ranganathan",
+        "Mickey Zhang",
+        "Kai Wu"
+      ],
+      "published": "2025-10-17T23:16:29Z",
+      "updated": "2025-10-17T23:16:29Z",
+      "categories": [
+        "cs.DC",
+        "cs.CY"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2511.07424",
+      "pdf_url": "https://arxiv.org/pdf/2511.07424v1"
+    },
+    {
+      "arxiv_id": "2509.20321",
+      "versioned_id": "2509.20321v2",
+      "title": "Conversational Speech Reveals Structural Robustness Failures in SpeechLLM Backbones",
+      "abstract": "LLMs serve as the backbone in SpeechLLMs, yet their behavior on spontaneous conversational input remains poorly understood. Conversational speech contains pervasive disfluencies -- interjections, edits, and parentheticals -- that are rare in the written corpora used for pre-training. Because gold disfluency removal is a deletion-only task, it serves as a controlled probe to determine whether a model performs faithful structural repair or biased reinterpretation. Using the DRES evaluation framework, we evaluate proprietary and open-source LLMs across architectures and scales. We show that model performance clusters into stable precision-recall regimes reflecting distinct editing policies. Notably, reasoning models systematically over-delete fluent content, revealing a bias toward semantic abstraction over structural fidelity. While fine-tuning achieves SOTA results, it harms generalization. Our findings demonstrate that robustness to speech is shaped by specific training objectives.",
+      "authors": [
+        "Maria Teleki",
+        "Sai Janjur",
+        "Haoran Liu",
+        "Oliver Grabner",
+        "Ketan Verma",
+        "Thomas Docog",
+        "Xiangjue Dong",
+        "Lingfeng Shi",
+        "Cong Wang",
+        "Stephanie Birkelbach",
+        "Jason Kim",
+        "Yin Zhang",
+        "Éva Székely",
+        "James Caverlee"
+      ],
+      "published": "2025-09-24T17:08:12Z",
+      "updated": "2026-03-05T05:34:38Z",
+      "categories": [
+        "cs.CL",
+        "cs.AI",
+        "eess.AS"
+      ],
+      "primary_category": "cs.CL",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2509.20321",
+      "pdf_url": "https://arxiv.org/pdf/2509.20321v2"
+    },
+    {
+      "arxiv_id": "2508.19087",
+      "versioned_id": "2508.19087v1",
+      "title": "APT-LLM: Exploiting Arbitrary-Precision Tensor Core Computing for LLM Acceleration",
+      "abstract": "Large language models (LLMs) have revolutionized AI applications, yet their enormous computational demands severely limit deployment and real-time performance. Quantization methods can help reduce computational costs, however, attaining the extreme efficiency associated with ultra-low-bit quantized LLMs at arbitrary precision presents challenges on GPUs. This is primarily due to the limited support for GPU Tensor Cores, inefficient memory management, and inflexible kernel optimizations. To tackle these challenges, we propose a comprehensive acceleration scheme for arbitrary precision LLMs, namely APT-LLM. Firstly, we introduce a novel data format, bipolar-INT, which allows for efficient and lossless conversion with signed INT, while also being more conducive to parallel computation. We also develop a matrix multiplication (MatMul) method allowing for arbitrary precision by dismantling and reassembling matrices at the bit level. This method provides flexible precision and optimizes the utilization of GPU Tensor Cores. In addition, we propose a memory management system focused on data recovery, which strategically employs fast shared memory to substantially increase kernel execution speed and reduce memory access latency. Finally, we develop a kernel mapping method that dynamically selects the optimal configurable hyperparameters of kernels for varying matrix sizes, enabling optimal performance across different LLM architectures and precision settings. In LLM inference, APT-LLM achieves up to a 3.99$\\times$ speedup compared to FP16 baselines and a 2.16$\\times$ speedup over NVIDIA CUTLASS INT4 acceleration on RTX 3090. On RTX 4090 and H800, APT-LLM achieves up to 2.44$\\times$ speedup over FP16 and 1.65$\\times$ speedup over CUTLASS integer baselines.",
+      "authors": [
+        "Shaobo Ma",
+        "Chao Fang",
+        "Haikuo Shao",
+        "Zhongfeng Wang"
+      ],
+      "published": "2025-08-26T14:48:29Z",
+      "updated": "2025-08-26T14:48:29Z",
+      "categories": [
+        "cs.LG",
+        "cs.AI",
+        "cs.AR"
+      ],
+      "primary_category": "cs.LG",
+      "doi": "10.1109/TCAD.2025.3604321",
+      "url": "https://arxiv.org/abs/2508.19087",
+      "pdf_url": "https://arxiv.org/pdf/2508.19087v1"
+    },
+    {
+      "arxiv_id": "2507.18957",
+      "versioned_id": "2507.18957v1",
+      "title": "SLICEMATE: Accurate and Scalable Static Program Slicing via LLM-Powered Agents",
+      "abstract": "Static program slicing, which extracts the executable portions of a program that affect the values at a specific location, supports many software analysis tasks such as debugging and security auditing. However, traditional slicing tools rely on computationally expensive reachability analysis over dependency graphs, which struggle to scale to large programs and often fail to handle code with incomplete syntax. Recently emerged learning-based methods, while more robust to such cases, still fall short of achieving comparable performance to traditional methods on well-formed code. In this work, we propose SliceMate, a novel static program slicing solution powered by Large Language Model (LLM) agents. It bypasses the need for explicit dependency graph construction and achieving superior slicing accuracy. Concretely, SliceMate integrates three specialized agents: (1) a synthesis agent that produces candidate slices by incrementally expanding the scan scope across functions and files guided by LLM-inferred dependencies; (2) a verification agent that performs conciseness and completeness checks of the candidate slices, detecting missing or irrelevant statements; and (3) a refinement agent that repairs the slices with minimal edits in accordance with the verification results. These agents are orchestrated by a control module that ensures timely convergence and outputs high-quality slices without manual intervention. For rigorous evaluation, we construct a new and high-quality benchmark, SliceBench, comprising 2,200 manually annotated Java and Python programs, with program lengths ranging from 5 to 8,577 lines, significantly larger than those in existing slicing benchmarks. Experimental results show that SliceMate greatly outperforms both traditional and learning-based slicing tools.",
+      "authors": [
+        "Jianming Chang",
+        "Jieke Shi",
+        "Yunbo Lyu",
+        "Xin Zhou",
+        "Lulu Wang",
+        "Zhou Yang",
+        "Bixin Li",
+        "David Lo"
+      ],
+      "published": "2025-07-25T04:51:47Z",
+      "updated": "2025-07-25T04:51:47Z",
+      "categories": [
+        "cs.SE"
+      ],
+      "primary_category": "cs.SE",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2507.18957",
+      "pdf_url": "https://arxiv.org/pdf/2507.18957v1"
+    },
+    {
+      "arxiv_id": "2507.01299",
+      "versioned_id": "2507.01299v2",
+      "title": "La RoSA: Enhancing LLM Efficiency via Layerwise Rotated Sparse Activation",
+      "abstract": "Activation sparsity can reduce the computational overhead and memory transfers during the forward pass of Large Language Model (LLM) inference. Existing methods face limitations, either demanding time-consuming recovery training that hinders real-world adoption, or relying on empirical magnitude-based pruning, which causes fluctuating sparsity and unstable inference speed-up. This paper introduces LaRoSA (Layerwise Rotated Sparse Activation), a novel method for activation sparsification designed to improve LLM efficiency without requiring additional training or magnitude-based pruning. We leverage layerwise orthogonal rotations to transform input activations into rotated forms that are more suitable for sparsification. By employing a Top-K selection approach within the rotated activations, we achieve consistent model-level sparsity and reliable wall-clock time speed-up. LaRoSA is effective across various sizes and types of LLMs, demonstrating minimal performance degradation and robust inference acceleration. Specifically, for LLaMA2-7B at 40% sparsity, LaRoSA achieves a mere 0.17 perplexity gap with a consistent 1.30x wall-clock time speed-up, and reduces the accuracy gap in zero-shot tasks compared to the dense model to just 0.54%, while surpassing TEAL by 1.77% and CATS by 17.14%.",
+      "authors": [
+        "Kai Liu",
+        "Bowen Xu",
+        "Shaoyu Wu",
+        "Xin Chen",
+        "Hao Zhou",
+        "Yongliang Tao",
+        "Lulu Hu"
+      ],
+      "published": "2025-07-02T02:36:03Z",
+      "updated": "2026-01-04T10:21:16Z",
+      "categories": [
+        "cs.CL"
+      ],
+      "primary_category": "cs.CL",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2507.01299",
+      "pdf_url": "https://arxiv.org/pdf/2507.01299v2"
+    },
+    {
+      "arxiv_id": "2506.17642",
+      "versioned_id": "2506.17642v4",
+      "title": "May the Feedback Be with You! Unlocking the Power of Feedback-Driven Deep Learning Framework Fuzzing via LLMs",
+      "abstract": "Deep Learning (DL) frameworks have served as fundamental components in DL systems over the last decade. However, bugs in DL frameworks could lead to catastrophic consequences in critical scenarios. A simple yet effective way to find bugs in DL frameworks is fuzz testing (Fuzzing). Existing approaches focus on test generation, leaving execution results with high semantic value (e.g., coverage information, bug reports, and exception logs) in the wild, which can serve as multiple types of feedback. To fill this gap, we propose FUEL to effectively utilize the feedback information, which comprises two Large Language Models (LLMs): analysis LLM and generation LLM. Specifically, analysis LLM infers analysis summaries from feedback information, while the generation LLM creates tests guided by these summaries. Furthermore, based on multiple feedback guidance, we design two additional components: (i) a feedback-aware simulated annealing algorithm to select operators for test generation, enriching test diversity. (ii) a program self-repair strategy to automatically repair invalid tests, enhancing test validity. We evaluate FUEL on the two most popular DL frameworks, and experiment results show that FUEL can improve line code coverage of PyTorch and TensorFlow by 4.48% and 9.14% over four state-of-the-art baselines. By the time of submission, FUEL has detected 104 previously unknown bugs for PyTorch and TensorFlow, with 93 confirmed as new bugs, 53 already fixed. 14 vulnerabilities have been assigned CVE IDs, among which 7 are rated as high-severity with a CVSS score of \"7.5 HIGH\". Our artifact is available at https://github.com/NJU-iSE/FUEL",
+      "authors": [
+        "Shaoyu Yang",
+        "Chunrong Fang",
+        "Haifeng Lin",
+        "Xiang Chen",
+        "Jia Liu",
+        "Zhenyu Chen"
+      ],
+      "published": "2025-06-21T08:51:53Z",
+      "updated": "2026-01-17T07:37:13Z",
+      "categories": [
+        "cs.SE"
+      ],
+      "primary_category": "cs.SE",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2506.17642",
+      "pdf_url": "https://arxiv.org/pdf/2506.17642v4"
+    },
+    {
+      "arxiv_id": "2505.17420",
+      "versioned_id": "2505.17420v1",
+      "title": "DASH: Input-Aware Dynamic Layer Skipping for Efficient LLM Inference with Markov Decision Policies",
+      "abstract": "Large language models (LLMs) have achieved remarkable performance across a wide range of NLP tasks. However, their substantial inference cost poses a major barrier to real-world deployment, especially in latency-sensitive scenarios. To address this challenge, we propose \\textbf{DASH}, an adaptive layer-skipping framework that dynamically selects computation paths conditioned on input characteristics. We model the skipping process as a Markov Decision Process (MDP), enabling fine-grained token-level decisions based on intermediate representations. To mitigate potential performance degradation caused by skipping, we introduce a lightweight compensation mechanism that injects differential rewards into the decision process. Furthermore, we design an asynchronous execution strategy that overlaps layer computation with policy evaluation to minimize runtime overhead. Experiments on multiple LLM architectures and NLP benchmarks show that our method achieves significant inference acceleration while maintaining competitive task performance, outperforming existing methods.",
+      "authors": [
+        "Ning Yang",
+        "Fangxin Liu",
+        "Junjie Wang",
+        "Tao Yang",
+        "Kan Liu",
+        "Haibing Guan",
+        "Li Jiang"
+      ],
+      "published": "2025-05-23T03:10:11Z",
+      "updated": "2025-05-23T03:10:11Z",
+      "categories": [
+        "cs.CL",
+        "cs.LG"
+      ],
+      "primary_category": "cs.CL",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2505.17420",
+      "pdf_url": "https://arxiv.org/pdf/2505.17420v1"
+    },
+    {
+      "arxiv_id": "2505.00817",
+      "versioned_id": "2505.00817v1",
+      "title": "Spill The Beans: Exploiting CPU Cache Side-Channels to Leak Tokens from Large Language Models",
+      "abstract": "Side-channel attacks on shared hardware resources increasingly threaten confidentiality, especially with the rise of Large Language Models (LLMs). In this work, we introduce Spill The Beans, a novel application of cache side-channels to leak tokens generated by an LLM. By co-locating an attack process on the same hardware as the victim model, we flush and reload embedding vectors from the embedding layer, where each token corresponds to a unique embedding vector. When accessed during token generation, it results in a cache hit detectable by our attack on shared lower-level caches. A significant challenge is the massive size of LLMs, which, by nature of their compute intensive operation, quickly evicts embedding vectors from the cache. We address this by balancing the number of tokens monitored against the amount of information leaked. Monitoring more tokens increases potential vocabulary leakage but raises the chance of missing cache hits due to eviction; monitoring fewer tokens improves detection reliability but limits vocabulary coverage. Through extensive experimentation, we demonstrate the feasibility of leaking tokens from LLMs via cache side-channels. Our findings reveal a new vulnerability in LLM deployments, highlighting that even sophisticated models are susceptible to traditional side-channel attacks. We discuss the implications for privacy and security in LLM-serving infrastructures and suggest considerations for mitigating such threats. For proof of concept we consider two concrete attack scenarios: Our experiments show that an attacker can recover as much as 80%-90% of a high entropy API key with single shot monitoring. As for English text we can reach a 40% recovery rate with a single shot. We should note that the rate highly depends on the monitored token set and these rates can be improved by targeting more specialized output domains.",
+      "authors": [
+        "Andrew Adiletta",
+        "Berk Sunar"
+      ],
+      "published": "2025-05-01T19:18:56Z",
+      "updated": "2025-05-01T19:18:56Z",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "primary_category": "cs.CR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2505.00817",
+      "pdf_url": "https://arxiv.org/pdf/2505.00817v1"
+    },
+    {
+      "arxiv_id": "2503.24053",
+      "versioned_id": "2503.24053v2",
+      "title": "ReaLM: Reliable and Efficient Large Language Model Inference with Statistical Algorithm-Based Fault Tolerance",
+      "abstract": "The demand for efficient large language model (LLM) inference has propelled the development of dedicated accelerators. As accelerators are vulnerable to hardware faults due to aging, variation, etc, existing accelerator designs often reserve a large voltage margin or leverage algorithm-based fault tolerance (ABFT) techniques to ensure LLM inference correctness. However, previous methods often overlook the inherent fault tolerance of LLMs, leading to high computation and energy overhead. To enable reliable yet efficient LLM inference, in this paper, we propose a novel algorithm/circuit co-design framework, dubbed ReaLM. For the first time, we systematically characterize the fault tolerance of LLMs by performing a large-scale error injection study of representative LLMs and natural language understanding tasks. Then, we propose a statistical ABFT algorithm that fully leverages the error robustness to minimize error recovery as much as possible. We also customize the error detection circuits to enable a low-cost online collection of error statistics. Extensive experiments show that with only 1.42% circuit area and 1.79% power overhead, our ReaLM can reduce perplexity degradation from 18.54 to 0.29. Compared to existing methods, ReaLM consistently reduces recovery costs across different operating voltages and improves energy efficiency by up to 35.83% without compromising LLM performance. Our error injection code is available at https://github.com/PKU-SEC-Lab/ReaLM_DAC25/",
+      "authors": [
+        "Tong Xie",
+        "Jiawang Zhao",
+        "Zishen Wan",
+        "Zuodong Zhang",
+        "Yuan Wang",
+        "Runsheng Wang",
+        "Ru Huang",
+        "Meng Li"
+      ],
+      "published": "2025-03-31T13:15:03Z",
+      "updated": "2025-04-06T08:26:17Z",
+      "categories": [
+        "cs.AR"
+      ],
+      "primary_category": "cs.AR",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2503.24053",
+      "pdf_url": "https://arxiv.org/pdf/2503.24053v2"
+    },
+    {
+      "arxiv_id": "2502.19159",
+      "versioned_id": "2502.19159v4",
+      "title": "Sliding-Window Merging for Compacting Patch-Redundant Layers in LLMs",
+      "abstract": "Depth-wise pruning accelerates LLM inference in resource-constrained scenarios but suffers from performance degradation due to direct removal of entire Transformer layers. This paper reveals ``Patch-like'' redundancy across layers via correlation analysis of the outputs of different layers in reproducing kernel Hilbert space, demonstrating consecutive layers exhibit high functional similarity. Building on this observation, this paper proposes Sliding-Window Merging (SWM) - a dynamic compression method that selects consecutive layers from top to bottom using a pre-defined similarity threshold, and compacts patch-redundant layers through a parameter consolidation, thereby simplifying the model structure while maintaining its performance. Extensive experiments on LLMs with various architectures and different parameter scales show that our method outperforms existing pruning techniques in both zero-shot inference performance and retraining recovery quality after pruning. In particular, in the experiment with 35% pruning on the Vicuna-7B model, our method achieved a 1.654% improvement in average performance on zero-shot tasks compared to the existing method. Moreover, we further reveal the potential of combining depth pruning with width pruning to enhance the pruning effect. Our codes are available at https://github.com/920927/SLM-a-sliding-layer-merging-method.",
+      "authors": [
+        "Xuan Ding",
+        "Rui Sun",
+        "Yunjian Zhang",
+        "Xiu Yan",
+        "Yueqi Zhou",
+        "Kaihao Huang",
+        "Suzhong Fu",
+        "Angelica I Aviles-Rivero",
+        "Chuanlong Xie",
+        "Yao Zhu"
+      ],
+      "published": "2025-02-26T14:15:24Z",
+      "updated": "2025-12-04T08:33:28Z",
+      "categories": [
+        "cs.CV"
+      ],
+      "primary_category": "cs.CV",
+      "doi": "10.1609/aaai.v40i25.39222",
+      "url": "https://arxiv.org/abs/2502.19159",
+      "pdf_url": "https://arxiv.org/pdf/2502.19159v4"
+    },
+    {
+      "arxiv_id": "2502.08142",
+      "versioned_id": "2502.08142v1",
+      "title": "Bridging the Safety Gap: A Guardrail Pipeline for Trustworthy LLM Inferences",
+      "abstract": "We present Wildflare GuardRail, a guardrail pipeline designed to enhance the safety and reliability of Large Language Model (LLM) inferences by systematically addressing risks across the entire processing workflow. Wildflare GuardRail integrates several core functional modules, including Safety Detector that identifies unsafe inputs and detects hallucinations in model outputs while generating root-cause explanations, Grounding that contextualizes user queries with information retrieved from vector databases, Customizer that adjusts outputs in real time using lightweight, rule-based wrappers, and Repairer that corrects erroneous LLM outputs using hallucination explanations provided by Safety Detector. Results show that our unsafe content detection model in Safety Detector achieves comparable performance with OpenAI API, though trained on a small dataset constructed with several public datasets. Meanwhile, the lightweight wrappers can address malicious URLs in model outputs in 1.06s per query with 100% accuracy without costly model calls. Moreover, the hallucination fixing model demonstrates effectiveness in reducing hallucinations with an accuracy of 80.7%.",
+      "authors": [
+        "Shanshan Han",
+        "Salman Avestimehr",
+        "Chaoyang He"
+      ],
+      "published": "2025-02-12T05:48:57Z",
+      "updated": "2025-02-12T05:48:57Z",
+      "categories": [
+        "cs.AI"
+      ],
+      "primary_category": "cs.AI",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2502.08142",
+      "pdf_url": "https://arxiv.org/pdf/2502.08142v1"
+    },
+    {
+      "arxiv_id": "2502.07832",
+      "versioned_id": "2502.07832v1",
+      "title": "SHARP: Accelerating Language Model Inference by SHaring Adjacent layers with Recovery Parameters",
+      "abstract": "While Large language models (LLMs) have advanced natural language processing tasks, their growing computational and memory demands make deployment on resource-constrained devices like mobile phones increasingly challenging. In this paper, we propose SHARP (SHaring Adjacent Layers with Recovery Parameters), a novel approach to accelerate LLM inference by sharing parameters across adjacent layers, thus reducing memory load overhead, while introducing low-rank recovery parameters to maintain performance. Inspired by observations that consecutive layers have similar outputs, SHARP employs a two-stage recovery process: Single Layer Warmup (SLW), and Supervised Fine-Tuning (SFT). The SLW stage aligns the outputs of the shared layers using L_2 loss, providing a good initialization for the following SFT stage to further restore the model performance. Extensive experiments demonstrate that SHARP can recover the model's perplexity on various in-distribution tasks using no more than 50k fine-tuning data while reducing the number of stored MLP parameters by 38% to 65%. We also conduct several ablation studies of SHARP and show that replacing layers towards the later parts of the model yields better performance retention, and that different recovery parameterizations perform similarly when parameter counts are matched. Furthermore, SHARP saves 42.8% in model storage and reduces the total inference time by 42.2% compared to the original Llama2-7b model on mobile devices. Our results highlight SHARP as an efficient solution for reducing inference costs in deploying LLMs without the need for pretraining-scale resources.",
+      "authors": [
+        "Yiping Wang",
+        "Hanxian Huang",
+        "Yifang Chen",
+        "Jishen Zhao",
+        "Simon Shaolei Du",
+        "Yuandong Tian"
+      ],
+      "published": "2025-02-11T00:21:40Z",
+      "updated": "2025-02-11T00:21:40Z",
+      "categories": [
+        "cs.LG",
+        "cs.AI"
+      ],
+      "primary_category": "cs.LG",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2502.07832",
+      "pdf_url": "https://arxiv.org/pdf/2502.07832v1"
+    },
+    {
+      "arxiv_id": "2501.10069",
+      "versioned_id": "2501.10069v4",
+      "title": "A Survey on LLM Test-Time Compute via Search: Tasks, LLM Profiling, Search Algorithms, and Relevant Frameworks",
+      "abstract": "LLM test-time compute (or LLM inference) via search has emerged as a promising research area with rapid developments. However, current frameworks often adopt distinct perspectives on three key aspects: task definition, LLM profiling, and search procedures, making direct comparisons challenging. Moreover, the search algorithms employed often diverge from standard implementations, and their specific characteristics are not thoroughly specified. This survey aims to provide a comprehensive but integrated technical review on existing LIS frameworks. Specifically, we unify task definitions under Markov Decision Process (MDP) and provides modular definitions of LLM profiling and search procedures. The definitions enable precise comparisons of various LLM inference frameworks while highlighting their departures from conventional search algorithms. We also discuss the applicability, performance, and efficiency of these methods. For ongoing paper updates, please refer to our GitHub repository: https://github.com/xinzhel/LLM-Search.",
+      "authors": [
+        "Xinzhe Li"
+      ],
+      "published": "2025-01-17T09:42:48Z",
+      "updated": "2025-04-27T08:55:07Z",
+      "categories": [
+        "cs.AI"
+      ],
+      "primary_category": "cs.AI",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2501.10069",
+      "pdf_url": "https://arxiv.org/pdf/2501.10069v4"
+    },
+    {
+      "arxiv_id": "2408.15907",
+      "versioned_id": "2408.15907v1",
+      "title": "Decentralized LLM Inference over Edge Networks with Energy Harvesting",
+      "abstract": "Large language models have significantly transformed multiple fields with their exceptional performance in natural language tasks, but their deployment in resource-constrained environments like edge networks presents an ongoing challenge. Decentralized techniques for inference have emerged, distributing the model blocks among multiple devices to improve flexibility and cost effectiveness. However, energy limitations remain a significant concern for edge devices. We propose a sustainable model for collaborative inference on interconnected, battery-powered edge devices with energy harvesting. A semi-Markov model is developed to describe the states of the devices, considering processing parameters and average green energy arrivals. This informs the design of scheduling algorithms that aim to minimize device downtimes and maximize network throughput. Through empirical evaluations and simulated runs, we validate the effectiveness of our approach, paving the way for energy-efficient decentralized inference over edge networks.",
+      "authors": [
+        "Aria Khoshsirat",
+        "Giovanni Perin",
+        "Michele Rossi"
+      ],
+      "published": "2024-08-28T16:20:45Z",
+      "updated": "2024-08-28T16:20:45Z",
+      "categories": [
+        "cs.DC"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "10.1109/GLOBECOM52923.2024.10901542",
+      "url": "https://arxiv.org/abs/2408.15907",
+      "pdf_url": "https://arxiv.org/pdf/2408.15907v1"
+    },
+    {
+      "arxiv_id": "2408.10495",
+      "versioned_id": "2408.10495v2",
+      "title": "How Well Do Large Language Models Serve as End-to-End Secure Code Agents for Python?",
+      "abstract": "The rapid advancement of large language models (LLMs) such as GPT-4 has revolutionized the landscape of software engineering, positioning these models at the core of modern development practices. As we anticipate these models to evolve into the primary and trustworthy tools used in software development, ensuring the security of the code they produce becomes paramount. How well can LLMs serve as end-to-end secure code producers? This paper presents a systematic investigation into LLMs' inherent potential to generate code with fewer vulnerabilities. Specifically, We studied GPT-3.5 and GPT-4's capability to identify and repair vulnerabilities in the code generated by four popular LLMs including themselves (GPT-3.5, GPT-4, Code Llama, and CodeGeeX2). By manually or automatically reviewing 4,900 pieces of code, our study reveals that: (1) large language models lack awareness of scenario-relevant security risks, which leads to the generation of over 75% vulnerable code on the SecurityEval benchmark; (2) LLMs such as GPT-3.5 and GPT-4 are unable to precisely identify vulnerabilities in the code they generated; (3) GPT-3.5 and GPT-4 can achieve 33.2%~59.6% success rates in repairing the insecure code produced by the 4 LLMs, but they both perform poorly when repairing self-produced code, indicating self-repair \"blind spots\". To address the limitation of a single round of repair, we developed a lightweight tool that prompts LLMs to construct safer source code through an iterative repair procedure based on the insights gained from our study. Experiments show that assisted by semantic analysis engines, our tool significantly improves the success rates of repair to 65.9%~85.5%.",
+      "authors": [
+        "Jianian Gong",
+        "Nachuan Duan",
+        "Ziheng Tao",
+        "Zhaohui Gong",
+        "Yuan Yuan",
+        "Minlie Huang"
+      ],
+      "published": "2024-08-20T02:42:29Z",
+      "updated": "2025-06-13T04:51:06Z",
+      "categories": [
+        "cs.SE",
+        "cs.AI"
+      ],
+      "primary_category": "cs.SE",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2408.10495",
+      "pdf_url": "https://arxiv.org/pdf/2408.10495v2"
+    },
+    {
+      "arxiv_id": "2402.02834",
+      "versioned_id": "2402.02834v2",
+      "title": "Shortened LLaMA: Depth Pruning for Large Language Models with Comparison of Retraining Methods",
+      "abstract": "Structured pruning of modern large language models (LLMs) has emerged as a way of decreasing their high computational needs. Width pruning reduces the size of projection weight matrices (e.g., by removing attention heads) while maintaining the number of layers. Depth pruning, in contrast, removes entire layers or blocks, while keeping the size of the remaining weights unchanged. Most current research focuses on either width-only or a blend of width and depth pruning, with little comparative analysis between the two units (width vs. depth) concerning their impact on LLM inference efficiency. In this work, we show that simple depth pruning can effectively compress LLMs while achieving comparable or superior performance to recent width pruning studies. Our pruning method boosts inference speeds, especially under memory-constrained conditions that require limited batch sizes for running LLMs, where width pruning is ineffective. In retraining pruned models for quality recovery, continued pretraining on a large corpus markedly outperforms LoRA-based tuning, particularly at severe pruning ratios. We hope this work can help build compact yet capable LLMs. Code and models can be found at: https://github.com/Nota-NetsPresso/shortened-llm",
+      "authors": [
+        "Bo-Kyeong Kim",
+        "Geonmin Kim",
+        "Tae-Ho Kim",
+        "Thibault Castells",
+        "Shinkook Choi",
+        "Junho Shin",
+        "Hyoung-Kyu Song"
+      ],
+      "published": "2024-02-05T09:44:49Z",
+      "updated": "2024-06-23T08:45:33Z",
+      "categories": [
+        "cs.LG",
+        "cs.CL"
+      ],
+      "primary_category": "cs.LG",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2402.02834",
+      "pdf_url": "https://arxiv.org/pdf/2402.02834v2"
+    },
+    {
+      "arxiv_id": "2311.15566",
+      "versioned_id": "2311.15566v1",
+      "title": "SpotServe: Serving Generative Large Language Models on Preemptible Instances",
+      "abstract": "The high computational and memory requirements of generative large language models (LLMs) make it challenging to serve them cheaply. This paper aims to reduce the monetary cost for serving LLMs by leveraging preemptible GPU instances on modern clouds, which offer accesses to spare GPUs at a much cheaper price than regular instances but may be preempted by the cloud at any time. Serving LLMs on preemptible instances requires addressing challenges induced by frequent instance preemptions and the necessity of migrating instances to handle these preemptions. This paper presents SpotServe, the first distributed LLM serving system on preemptible instances. Several key techniques in SpotServe realize fast and reliable serving of generative LLMs on cheap preemptible instances. First, SpotServe dynamically adapts the LLM parallelization configuration for dynamic instance availability and fluctuating workload, while balancing the trade-off among the overall throughput, inference latency and monetary costs. Second, to minimize the cost of migrating instances for dynamic reparallelization, the task of migrating instances is formulated as a bipartite graph matching problem, which uses the Kuhn-Munkres algorithm to identify an optimal migration plan that minimizes communications. Finally, to take advantage of the grace period offered by modern clouds, we introduce stateful inference recovery, a new inference mechanism that commits inference progress at a much finer granularity and allows SpotServe to cheaply resume inference upon preemption. We evaluate on real spot instance preemption traces and various popular LLMs and show that SpotServe can reduce the P99 tail latency by 2.4 - 9.1x compared with the best existing LLM serving systems. We also show that SpotServe can leverage the price advantage of preemptive instances, saving 54% monetary cost compared with only using on-demand instances.",
+      "authors": [
+        "Xupeng Miao",
+        "Chunan Shi",
+        "Jiangfei Duan",
+        "Xiaoli Xi",
+        "Dahua Lin",
+        "Bin Cui",
+        "Zhihao Jia"
+      ],
+      "published": "2023-11-27T06:31:17Z",
+      "updated": "2023-11-27T06:31:17Z",
+      "categories": [
+        "cs.DC",
+        "cs.CL",
+        "cs.LG"
+      ],
+      "primary_category": "cs.DC",
+      "doi": "",
+      "url": "https://arxiv.org/abs/2311.15566",
+      "pdf_url": "https://arxiv.org/pdf/2311.15566v1"
+    }
+  ]
+}

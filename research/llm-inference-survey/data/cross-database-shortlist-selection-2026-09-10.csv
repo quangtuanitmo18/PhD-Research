@@ -1,0 +1,41 @@
+cluster_id,primary_rq,selection_reason
+XDB-C6EDD42D48E1,RQ1,Analytical provisioning under stochastic workloads is directly aligned with Paper 1
+XDB-43C1A8A20960,RQ1,Trace-driven simulation can validate service and queueing assumptions
+XDB-1483DB3A207E,RQ1,Explicit lightweight performance model for LLM serving
+XDB-3C56AC8E2D1C,RQ1,Interpretable latency model provides a close analytical baseline
+XDB-E481D69D979C,RQ1,State-aware end-to-end latency prediction supports model validation
+XDB-BC9437FEF9D4,RQ1,Production workload dataset can test workload and token assumptions
+XDB-AE13B84F39A6,RQ1,Profile-driven runtime emulation is relevant to portable calibration
+XDB-D7F3AFFCF5A3,RQ1,Controlled measurement across hardware supports the experimental design
+XDB-71142298B2FB,RQ1,Prefill and decode characterization is central to token-dependent service time
+XDB-A1C4EE2FFBA4,RQ1,Output-length uncertainty directly affects service-time distributions
+XDB-3DBB944EC35C,RQ2,Prefix-aware batching is directly relevant to continuous batching
+XDB-415D93438676,RQ2,Constraint-aware scheduling is a major prior-art baseline
+XDB-49208796621C,RQ2,Multi-SLO serving connects scheduling with deadline attainment
+XDB-55D6B78B3A69,RQ2,Speculative scheduling is relevant to state-dependent service dynamics
+XDB-BA5BDF673327,RQ2,Bursty heterogeneous load and SLO scheduling match the planned queue experiments
+XDB-06BEE15C05BA,RQ2,Goodput and SLO-aware scheduling support deadline-based evaluation
+XDB-1E869F33829C,RQ2,Latency-budget allocation is close to timely-completion analysis
+XDB-19362B6BE4A1,RQ2,Theoretical online scheduling provides a useful analytical comparison
+XDB-69870C9E42E9,RQ2,Request bursts and preemption are important queueing stress cases
+XDB-39CFD8F62303,RQ2,Queueing-theory fleet planning is a close mathematical prior-art candidate
+XDB-977549394656,RQ3,Preemptible serving provides an operational degradation and recovery setting
+XDB-7F2CACF477DA,RQ3,Transient hardware faults and inference duplication directly test resilience
+XDB-9CE9A75E59E9,RQ3,Statistical fault tolerance is close prior art for system reliability
+XDB-08436B4067C0,RQ3,Production-service availability is directly aligned with Paper 2
+XDB-9573473906E4,RQ3,Measured CPU-induced slowdowns provide a fail-slow mechanism
+XDB-86822B326542,RQ3,Hot standby and heterogeneous serving connect recovery with resource cost
+XDB-BE3C711E1F0B,RQ3,Checkpointing and fault-tolerant inference provide a recovery baseline
+XDB-86E47FBEFD37,RQ3,State-preserving elastic inference is relevant to recovery-state modeling
+XDB-DEFF3C06DFEA,RQ3,Degrading-server queues are a transferable foundation for Paper 2
+XDB-808DBC767772,RQ3,Semi-Markov random environments test the limits of CTMC assumptions
+XDB-C73F1B1135EC,RQ4,Dependence-aware caching directly challenges workflow independence assumptions
+XDB-3F426DEB5E62,RQ4,Explicit multi-stage inference is central to Paper 3
+XDB-1E9F15749115,RQ4,Future-state-aware scheduling for heterogeneous LLM workflows
+XDB-01352DD2093E,RQ4,Resource-deterministic multi-stage RAG is relevant to end-to-end composition
+XDB-B47A45245DCB,RQ4,Aggregate LLM pipelines provide a workflow-serving composition case
+XDB-D42BC9AFE34D,RQ4,Agentic LLM serving links workflow structure with heterogeneous scheduling
+XDB-B371E13BBBA8,RQ4,Prefix-state scheduling exposes dependence across workflow stages
+XDB-57298E5DB73E,RQ4,Trace-driven diagnosis provides tail-latency evidence for agentic services
+XDB-06A1E824FB36,RQ4,Slack-aware overload control connects workflows with deadline reliability
+XDB-58346D982BDA,RQ4,Fork-join busy-cycle maxima provide a transferable composition baseline

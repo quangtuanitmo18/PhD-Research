@@ -1,0 +1,126 @@
+% !TEX program = xelatex
+% !TEX encoding = UTF-8 Unicode
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{russian}
+\setotherlanguage{english}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont{Courier New}[Scale=MatchLowercase]
+\newfontfamily\cyrillicfont{Times New Roman}[Script=Cyrillic]
+\newfontfamily\cyrillicfontsf{Arial}[Script=Cyrillic]
+\newfontfamily\cyrillicfonttt{Courier New}[Script=Cyrillic,Scale=MatchLowercase]
+
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,longtable,tabularx,array}
+\usepackage{ragged2e}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{csquotes}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage[hidelinks,unicode]{hyperref}
+\usepackage[nameinlink,noabbrev]{cleveref}
+\AtBeginDocument{%
+  \crefname{equation}{формула}{формулы}%
+  \Crefname{equation}{Формула}{Формулы}%
+  \crefname{figure}{рисунок}{рисунки}%
+  \Crefname{figure}{Рисунок}{Рисунки}%
+  \crefname{table}{таблица}{таблицы}%
+  \Crefname{table}{Таблица}{Таблицы}%
+  \crefname{section}{раздел}{разделы}%
+  \Crefname{section}{Раздел}{Разделы}%
+  \crefname{appendix}{приложение}{приложения}%
+  \Crefname{appendix}{Приложение}{Приложения}%
+}
+
+\usepackage[
+  backend=biber,
+  style=numeric,
+  sorting=nyt,
+  giveninits=true,
+  doi=true,
+  url=true
+]{biblatex}
+\addbibresource{bibliography/references.zotero.bib}
+
+\graphicspath{{figures/}}
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0pt}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+\emergencystretch=2em
+\newcolumntype{L}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\AtBeginEnvironment{longtable}{\footnotesize}
+\AtBeginBibliography{\sloppy}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  showstringspaces=false
+}
+
+\newcommand{\englishtitle}{Stochastic Performance and Reliability Models for Large Language Model Inference under Token-Dependent Workloads, Resource Degradation, and Recovery: A Systematic Scoping Review}
+
+\title{Стохастические модели производительности и надёжности инференса больших языковых моделей при токен-зависимых нагрузках, деградации и восстановлении ресурсов: систематический обзор предметного поля}
+\author{Нгуен Куанг Туан\\
+\small Университет ИТМО, Санкт-Петербург, Россия}
+\date{Рабочая версия --- \today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\textbf{Цель.} Систематизировать модели производительности и системной надёжности инференса больших языковых моделей и проверить, насколько их предпосылки соответствуют механизмам современных систем обслуживания. \textbf{Методы.} Выполнен систематический обзор предметного поля по заданному протоколу. Корпус разделён на основной слой работ об LLM-инференсе 2022--2026 годов и фундаментальный слой переносимых методов теории массового обслуживания, надёжности и стохастической композиции. В 82 маршрутах экспортировано 6979 записей; после межбазовой дедупликации осталось 6019. Из 948 отчётов, прошедших отбор по названию и аннотации, 160 оценены по полному тексту и 145 включены; 788 ожидают полнотекстовой оценки, ещё 798 неоднозначных записей оставлены на ручной проверке. \textbf{Результаты.} Сопоставлены токен-зависимое время обслуживания, непрерывное пакетирование и планирование, деградация и восстановление, performability и композиция многоэтапных процессов. Показано, что перенос аналитического результата требует явно фиксировать процесс поступления, границу измерения, состояние пакета и ресурсов, ограничения KV-кеша и зависимости между запросами или стадиями. DAG, fork--join, повторные попытки и механизмы восстановления уже представлены в литературе и не рассматриваются как самостоятельные свободные ниши. Выделены три ограниченных направления: прогнозная проверка условного распределения времени обслуживания в очереди с непрерывным пакетированием; эмпирическая калибровка зависящей от состояния performability; композиция ограниченного LLM-процесса с проверкой полной сквозной функции распределения и чувствительности к зависимости. \textbf{Выводы.} Обзор формирует воспроизводимую основу для трёх связанных исследований, но не доказывает универсальное отсутствие предшествующих работ. Выводы ограничены выбранными источниками, незавершённым отсевом и датой; Scopus и Web of Science в контур не входят.
+
+\noindent В рамках зафиксированного корпуса выполнены 74 из 82 маршрутов.
+
+\medskip
+\noindent\textbf{Ключевые слова:} большие языковые модели, инференс, время обслуживания, теория массового обслуживания, непрерывное пакетирование, системная надёжность, восстановление, performability, композиция многоэтапных процессов.
+\end{abstract}
+
+\begin{otherlanguage}{english}
+\begin{center}
+  \large\bfseries \englishtitle
+\end{center}
+
+\section*{Abstract}
+\textbf{Objective.} To classify performance and system-reliability models for large language model inference and assess whether their assumptions reflect contemporary serving mechanisms. \textbf{Methods.} A systematic scoping review followed a predefined protocol. The corpus combines LLM-inference studies from 2022--2026 with transferable queueing, reliability, and stochastic-composition methods. Across 82 routes, 6,979 records were exported and 6,019 remained after cross-database deduplication. Of 948 reports retained after title/abstract screening, 160 were assessed in full text and 145 were included; 788 await full-text assessment, while 798 ambiguous records remain under manual review. \textbf{Results.} The synthesis compares token-dependent service time, continuous batching and scheduling, degradation and recovery, performability, and multi-stage composition. Transfer requires explicit arrivals, measurement boundaries, batch/resource states, KV-cache constraints, and request/stage dependence. DAGs, fork-join structures, retries, and recovery already appear in prior work and are not open topics by themselves. Three search-bounded directions remain: predictive validation of a conditional request-service-time distribution in a continuous-batching queue; empirical calibration of state-conditioned performability; and composition of a bounded LLM workflow with validation of its full end-to-end distribution and dependence sensitivity. \textbf{Conclusions.} The review provides a reproducible basis for three connected studies without claiming universal absence of prior work. Conclusions are limited to the selected sources, unfinished screening, and cutoff; Scopus and Web of Science are outside the chosen source set.
+
+\noindent Within the frozen corpus, 74 of 82 routes were completed.
+
+\medskip
+\noindent\textbf{Keywords:} large language models, inference, service time, queueing theory, continuous batching, system reliability, recovery, performability, workflow composition.
+\end{otherlanguage}
+
+\tableofcontents
+\clearpage
+
+\input{sections/01-introduction}
+\input{sections/02-methodology}
+\input{sections/03-conceptual-model}
+\input{sections/04-service-models}
+\input{sections/05-queueing-models}
+\input{sections/06-reliability-recovery}
+\input{sections/07-workflows}
+\input{sections/08-comparative-analysis}
+\input{sections/09-research-gaps}
+\input{sections/10-limitations}
+\input{sections/11-conclusion}
+\input{sections/12-declarations}
+
+\appendix
+\input{appendices/search-strategies}
+\input{appendices/prisma-scr-checklist}
+\input{appendices/prisma-s-checklist}
+
+\printbibliography[title={Литература}]
+
+\end{document}

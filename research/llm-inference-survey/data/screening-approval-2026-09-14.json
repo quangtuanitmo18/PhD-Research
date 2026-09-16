@@ -1,0 +1,16 @@
+{
+  "approval_date": "2026-09-14",
+  "approval_text": "duyệt screening cuối",
+  "proposal_file": "cross-database-master-screening-proposals-2026-09-12.csv",
+  "proposal_sha256": "72152dc3c518dfa5bf1a2b4a00d0f387ef475ce12fc91015aa9addcc7de8760a",
+  "cluster_count": 5682,
+  "decision_counts": {
+    "DUPLICATE": 70,
+    "FULLTEXT_EXCLUDE": 3,
+    "FULLTEXT_INCLUDE": 37,
+    "PENDING_REVIEW": 798,
+    "TITLE_ABSTRACT_EXCLUDE": 3986,
+    "TITLE_ABSTRACT_INCLUDE": 788
+  },
+  "unresolved_policy": "PENDING_REVIEW records remain unresolved and receive no final decision"
+}

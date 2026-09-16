@@ -1,0 +1,213 @@
+{
+  "database": "ACM Digital Library",
+  "retrieved_at": "2026-09-10",
+  "query_id": "SF4-ACM-EN-001",
+  "search_family": "SF4",
+  "mapped_rq": "RQ3",
+  "retrieval_mode": "FULL_EXPORT",
+  "prisma_source_type": "DATABASE",
+  "field": "Abstract",
+  "date_filter": "2022-2026",
+  "query": "(\"LLM inference\" OR \"LLM serving\") AND (reliability OR availability OR performability) AND (Markov OR \"semi-Markov\" OR \"random environment\" OR repair OR recovery OR \"state-dependent\")",
+  "results_total": 13,
+  "records": [
+    {
+      "abstract": "Speculative decoding enables collaborative Large Language Model (LLM) inference across cloud and edge by separating lightweight token drafting from heavyweight verification. While prior systems show performance and cost benefits, practical deployment ...",
+      "authors": [
+        "Xiangchen Li",
+        "Saeid Ghafouri",
+        "Jiakun Fan",
+        "Babar Ali",
+        "Hans Vandierendonck"
+      ],
+      "doi": "10.1145/3802513.3803483",
+      "publication": "TDIS '26: Proceedings of the 4th International Workshop on Testing Distributed Internet of Things\n                     Systems",
+      "publication_date": "26 April 2026",
+      "record_type": "research-article",
+      "title": "ConfigSpec: Profiling-Based Configuration Selection for Distributed Edge-Cloud Speculative\n                     LLM Serving",
+      "url": "https://dl.acm.org/doi/10.1145/3802513.3803483"
+    },
+    {
+      "abstract": "Meeting growing demands for low latency and cost efficiency in production-grade large language model (LLM) serving systems requires integrating advanced optimization techniques. However, dynamic and unpredictable input-output lengths of LLM, compounded by ...",
+      "authors": [
+        "Mingcong Song",
+        "Xinru Tang",
+        "Fengfan Hou",
+        "Jing Li",
+        "Wei Wei"
+      ],
+      "doi": "10.1145/3760250.3762228",
+      "publication": "ASPLOS '26: Proceedings of the 31st ACM International Conference on Architectural Support for\n                     Programming Languages and Operating Systems, Volume 1",
+      "publication_date": "11 December 2025",
+      "record_type": "research-article",
+      "title": "XY-Serve: End-to-End Versatile Production Serving for Dynamic LLM Workloads",
+      "url": "https://dl.acm.org/doi/10.1145/3760250.3762228"
+    },
+    {
+      "abstract": "Large language model (LLM) services have become an integral part of search, assistance, and decision-making applications. However, unlike traditional web or microservices, the hardware and software stack enabling LLM inference deployment is of higher ...",
+      "authors": [
+        "Dominik Scheinert",
+        "Alexander Acker",
+        "Thorsten Wittkopp",
+        "Soeren Becker"
+      ],
+      "doi": "10.1145/3777911.3800637",
+      "publication": "ICPE Companion '26: Companion of the 17th ACM/SPEC International Conference on Performance Engineering",
+      "publication_date": "03 May 2026",
+      "record_type": "research-article",
+      "title": "Beyond Microservices: Testing Web-Scale RCA Methods on GPU-Driven LLM Workloads",
+      "url": "https://dl.acm.org/doi/10.1145/3777911.3800637"
+    },
+    {
+      "abstract": "The rapid development of Large Language Models (LLMs) has led to the wide adoption of autonomous AI agents. These agents increasingly form decentralized Agent-to-Agent (A2A) networks to collaborate on complex tasks. However, a key bottleneck is the cost ...",
+      "authors": [
+        "Xiaoxue Zhang",
+        "Chen Qian"
+      ],
+      "doi": "10.1145/3789240.3830292",
+      "publication": "SIGCOMM '26: Proceedings of the ACM SIGCOMM 2026 Conference",
+      "publication_date": "11 August 2026",
+      "record_type": "short-paper",
+      "title": "Poster: The Case for Accountable Agent-to-Agent Networks",
+      "url": "https://dl.acm.org/doi/10.1145/3789240.3830292"
+    },
+    {
+      "abstract": "The high computational and memory requirements of generative large language models (LLMs) make it challenging to serve them cheaply. This paper aims to reduce the monetary cost for serving LLMs by leveraging preemptible GPU instances on modern clouds, ...",
+      "authors": [
+        "Xupeng Miao",
+        "Chunan Shi",
+        "Jiangfei Duan",
+        "Xiaoli Xi",
+        "Dahua Lin"
+      ],
+      "doi": "10.1145/3620665.3640411",
+      "publication": "ASPLOS '24: Proceedings of the 29th ACM International Conference on Architectural Support for\n                     Programming Languages and Operating Systems, Volume 2",
+      "publication_date": "27 April 2024",
+      "record_type": "research-article",
+      "title": "SpotServe: Serving Generative Large Language Models on Preemptible Instances",
+      "url": "https://dl.acm.org/doi/10.1145/3620665.3640411"
+    },
+    {
+      "abstract": "The demand for efficient large language model (LLM) inference has propelled the development of dedicated accelerators. As accelerators are vulnerable to hardware faults due to aging, variation, etc, existing accelerator designs often reserve a large ...",
+      "authors": [
+        "Tong Xie",
+        "Jiawang Zhao",
+        "Zishen Wan",
+        "Zuodong Zhang",
+        "Yuan Wang"
+      ],
+      "doi": "10.1109/DAC63849.2025.11132610",
+      "publication": "DAC '25: Proceedings of the 62nd Annual ACM/IEEE Design Automation Conference",
+      "publication_date": "26 November 2025",
+      "record_type": "research-article",
+      "title": "ReaLM: Reliable and Efficient Large Language Model Inference with Statistical Algorithm-Based\n                     Fault Tolerance",
+      "url": "https://dl.acm.org/doi/10.1109/DAC63849.2025.11132610"
+    },
+    {
+      "abstract": "Large language models (LLMs) have led to ground-breaking improvements in the capabilities of generative AI (Gen-AI) applications, leading to their increased adoption, which in turn is leading to increasing volumes of user requests at LLM inference ...",
+      "authors": [
+        "Moonmoon Mohanty",
+        "Gautham Bolar",
+        "Preetam Patil",
+        "UmaMaheswari Devi"
+      ],
+      "doi": "10.1145/3721146.3721962",
+      "publication": "EuroMLSys '25: Proceedings of the 5th Workshop on Machine Learning and Systems",
+      "publication_date": "01 April 2025",
+      "record_type": "research-article",
+      "title": "Deferred prefill for throughput maximization in LLM inference",
+      "url": "https://dl.acm.org/doi/10.1145/3721146.3721962"
+    },
+    {
+      "abstract": "Large-scale language model (LLM) inference faces challenges such as high latency, high cost, dynamic workloads, and hardware diversity. Existing approaches typically optimise independently at a single layer, lacking cross-layer coordination, resulting in ...",
+      "authors": [
+        "Ming Chen"
+      ],
+      "doi": "10.1145/3788910.3788915",
+      "publication": "ICDSIC '25: Proceedings of the 2025 International Conference on Digital Society and Intelligent\n                     Computing",
+      "publication_date": "19 February 2026",
+      "record_type": "research-article",
+      "title": "OmniOpt: Towards a Holistic Optimization Framework for Efficient and Elastic Large\n                     Language Model Inference",
+      "url": "https://dl.acm.org/doi/10.1145/3788910.3788915"
+    },
+    {
+      "abstract": "Transformer-based large language model (LLM) inference serving is now the backbone of many cloud services. LLM inference consists of a prefill phase and a decode phase. However, existing LLM deployment practices often overlook the distinct characteristics ...",
+      "authors": [
+        "Cunchen Hu",
+        "Heyang Huang",
+        "Liangliang Xu",
+        "Xusheng Chen",
+        "Chenxi Wang"
+      ],
+      "doi": "10.1145/3732941",
+      "publication": "ACM Transactions on Architecture and Code Optimization (TACO), Volume 22, Issue 2",
+      "publication_date": "01 July 2025",
+      "record_type": "research-article",
+      "title": "ShuffleInfer: Disaggregate LLM Inference for Mixed Downstream Workloads",
+      "url": "https://dl.acm.org/doi/10.1145/3732941"
+    },
+    {
+      "abstract": "Mixture-of-Experts (MoE) architectures achieve efficient LLM inference through sparse activation, but this transforms static computation graphs into dynamic, token-dependent control flows that create new hardware security vulnerabilities. We present a ...",
+      "authors": [
+        "Weimin Fu",
+        "Zelin Lu",
+        "Gang Qu",
+        "Xiaolong Guo"
+      ],
+      "doi": "10.1145/3787109.3815216",
+      "publication": "GLSVLSI '26: Proceedings of the Great Lakes Symposium on VLSI 2026",
+      "publication_date": "22 June 2026",
+      "record_type": "research-article",
+      "title": "Control-Flow Collapse: Exploiting Gating Logic in MoE Accelerators via Instruction-Level\n                     Fault Injection",
+      "url": "https://dl.acm.org/doi/10.1145/3787109.3815216"
+    },
+    {
+      "abstract": "Large Language Models (LLMs) inference increasingly require mechanisms that provide runtime visibility into what is actually executing, without exposing model weights or code. We present WAVE, a hardware-grounded monitoring framework that leverages GPU ...",
+      "authors": [
+        "Haoxuan Xu",
+        "Chen Gong",
+        "Beijie Liu",
+        "Haizhong Zheng",
+        "Beidi Chen"
+      ],
+      "doi": "10.1145/3779212.3790247",
+      "publication": "ASPLOS '26: Proceedings of the 31st ACM International Conference on Architectural Support for\n                     Programming Languages and Operating Systems, Volume 2",
+      "publication_date": "22 March 2026",
+      "record_type": "research-article",
+      "title": "Wave: Leveraging Architecture Observation for Privacy-Preserving Model Oversight",
+      "url": "https://dl.acm.org/doi/10.1145/3779212.3790247"
+    },
+    {
+      "abstract": "Speculative decoding is a promising paradigm that accelerates LLM inference by generating drafts and performing verification. However, such systems still face three major challenges: (1) The imbalance in resource requirements between draft and ...",
+      "authors": [
+        "Shaoqiang Lu",
+        "Yangbo Wei",
+        "Junhong Qian",
+        "Dongge Qin",
+        "Shiji Gao"
+      ],
+      "doi": "10.1145/3779212.3790153",
+      "publication": "ASPLOS '26: Proceedings of the 31st ACM International Conference on Architectural Support for\n                     Programming Languages and Operating Systems, Volume 2",
+      "publication_date": "22 March 2026",
+      "record_type": "research-article",
+      "title": "DFVG: A Heterogeneous Architecture for Speculative Decoding with Draft-on-FPGA and Verify-on-GPU",
+      "url": "https://dl.acm.org/doi/10.1145/3779212.3790153"
+    },
+    {
+      "abstract": "Transformer-based large language models (LLMs) have achieved impressive performance in various natural language processing (NLP) applications. However, the high memory and computation cost induced by the KV cache limits the inference efficiency, ...",
+      "authors": [
+        "Weikai Xu",
+        "Wenxuan Zeng",
+        "Qianqian Huang",
+        "Meng Li",
+        "Ru Huang"
+      ],
+      "doi": "10.1109/DAC63849.2025.11133273",
+      "publication": "DAC '25: Proceedings of the 62nd Annual ACM/IEEE Design Automation Conference",
+      "publication_date": "26 November 2025",
+      "record_type": "research-article",
+      "title": "UniCAIM: A Unified CAM/CIM Architecture with Static-Dynamic KV Cache Pruning for Efficient\n                     Long-Context LLM Inference",
+      "url": "https://dl.acm.org/doi/10.1109/DAC63849.2025.11133273"
+    }
+  ]
+}

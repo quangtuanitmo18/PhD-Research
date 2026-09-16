@@ -1,0 +1,9 @@
+left_url,right_url,decision,reason
+https://dl.acm.org/doi/10.1145/3676641.3716252,https://arxiv.org/abs/2410.12168,MERGE,Same COMET work with a typographical title variant
+https://arxiv.org/abs/2508.08457,https://doi.org/10.1109/mm.2026.3669502,MERGE,Same title authors and publication lineage with expanded LLM wording
+https://arxiv.org/abs/2504.09590,https://doi.org/10.1109/infocom59046.2026.11571463,MERGE,Same work with a publisher prefix added to the title
+https://arxiv.org/abs/2409.04992,https://doi.org/10.1109/hpca61900.2025.00113,MERGE,Same authors year and renamed publisher version
+https://arxiv.org/abs/2605.14866,https://doi.org/10.1109/tdsc.2026.3706572,MERGE,Same title authors and year with singular plural variation
+https://arxiv.org/abs/2501.04762,https://arxiv.org/abs/2405.00824,MERGE,Same work represented by two arXiv-version records
+https://doi.org/10.1109/24.589946,https://doi.org/10.1109/dftvs.1995.476955,KEEP_SEPARATE,Different publication years and distinct records despite similar repair-algorithm titles
+https://doi.org/10.1109/iciea.2008.4582500,https://doi.org/10.1109/wcica.2008.4594030,KEEP_SEPARATE,Different authors and distinct conference records

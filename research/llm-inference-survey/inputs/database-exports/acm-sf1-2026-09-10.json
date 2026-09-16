@@ -1,0 +1,79 @@
+{
+  "database": "ACM Digital Library",
+  "retrieved_at": "2026-09-10",
+  "query_id": "SF1-ACM-EN-001",
+  "search_family": "SF1",
+  "mapped_rq": "RQ1",
+  "retrieval_mode": "FULL_EXPORT",
+  "prisma_source_type": "DATABASE",
+  "field": "Abstract",
+  "date_filter": "2022-2026",
+  "query": "(\"large language model\" OR LLM) AND (inference OR serving) AND (\"service time\" OR \"service-time distribution\" OR stochastic OR \"latency model\") AND (token OR prefill OR decode OR \"output length\")",
+  "results_total": 4,
+  "records": [
+    {
+      "abstract": "In this study, we present a characterization of serving traces collected from Public Al's serving of Apertus, an open source Large Language Model (LLM). The trace spans roughly five months (September 2025-January 2026) and contains 337K requests. We ...",
+      "authors": [
+        "Büşra Karatay Demiray",
+        "Ehsan Yousefzadeh-Asl-Miandoab",
+        "Benoît Garbinato"
+      ],
+      "doi": "10.1145/3805621.3807650",
+      "publication": "EuroMLSys '26: Proceedings of the Sixth European Workshop on Machine Learning and Systems",
+      "publication_date": "28 April 2026",
+      "record_type": "research-article",
+      "title": "Where the Time Goes: Analysis of a Public LLM Serving System",
+      "url": "https://dl.acm.org/doi/10.1145/3805621.3807650"
+    },
+    {
+      "abstract": "In recent years, Large Language Models (LLM) such as ChatGPT, Copilot, and Gemini have been widely adopted in different areas. As the use of LLMs continues to grow, many efforts have focused on reducing the massive training overheads of these models. But ...",
+      "authors": [
+        "Hayden Moore",
+        "Sirui Qi",
+        "Ninad Hogade",
+        "Dejan Milojicic",
+        "Cullen Bash"
+      ],
+      "doi": "10.1145/3716368.3735301",
+      "publication": "GLSVLSI '25: Proceedings of the Great Lakes Symposium on VLSI 2025",
+      "publication_date": "29 June 2025",
+      "record_type": "research-article",
+      "title": "Sustainable Carbon-Aware and Water-Efficient LLM Scheduling in Geo-Distributed Cloud\n                     Datacenters",
+      "url": "https://dl.acm.org/doi/10.1145/3716368.3735301"
+    },
+    {
+      "abstract": "Multi-Agentic AI systems, powered by large language models (LLMs), are inherently non-deterministic due to stochastic generation, evolving internal states, and complex inter-agent interactions. This non-determinism can lead to silent failures such as ...",
+      "authors": [
+        "Divya Pathak",
+        "Felix George",
+        "Harshit Kumar",
+        "Anuska Roy",
+        "Kaustabha Ray"
+      ],
+      "doi": "10.1145/3777911.3801104",
+      "publication": "ICPE Companion '26: Companion of the 17th ACM/SPEC International Conference on Performance Engineering",
+      "publication_date": "03 May 2026",
+      "record_type": "research-article",
+      "title": "Detecting Silent Failures in Multi-Agentic AI Trajectories (Work In Progress Paper)",
+      "url": "https://dl.acm.org/doi/10.1145/3777911.3801104"
+    },
+    {
+      "abstract": "While Large Language Models (LLMs) possess remarkable generative capabilities, generating diversified and engaging ad headlines in industrial applications remains challenging. Conventional training paradigms often suffer from mode collapse, converging on ...",
+      "authors": [
+        "Chang Wang",
+        "Siyu Yan",
+        "Depeng Yuan",
+        "Yuqi Chen",
+        "Yanhua Huang",
+        "Yuanhang Zheng",
+        "Shuhao Li"
+      ],
+      "doi": "10.1145/3805712.3808496",
+      "publication": "SIGIR '26: Proceedings of the 49th International ACM SIGIR Conference on Research and Development\n                     in Information Retrieval",
+      "publication_date": "19 July 2026",
+      "record_type": "short-paper",
+      "title": "DIVER: Unlocking Diversity in Ad Headline Generation with Large Language Models",
+      "url": "https://dl.acm.org/doi/10.1145/3805712.3808496"
+    }
+  ]
+}

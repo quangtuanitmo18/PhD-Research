@@ -1,0 +1,2791 @@
+{
+  "database": "ACM Digital Library",
+  "retrieved_at": "2026-09-10",
+  "query_id": "SF6-ACM-EN-001",
+  "search_family": "SF6",
+  "mapped_rq": "RQ1;RQ2;RQ3;RQ4",
+  "retrieval_mode": "FULL_EXPORT",
+  "prisma_source_type": "DATABASE",
+  "field": "Abstract",
+  "date_filter": "none",
+  "query": "(queueing AND (\"random environment\" OR \"Markov-modulated service\" OR breakdown OR repair OR \"server vacation\") AND (performance OR reliability OR performability)) OR ((\"stochastic workflow\" OR \"workflow performance\") AND (convolution OR \"fork-join\" OR retry OR deadline OR \"completion time distribution\"))",
+  "results_total": 199,
+  "records": [
+    {
+      "abstract": "In free-floating (FF) car-sharing systems, FF cars share parking spaces in public space with much more numerous private cars. The system is modelled as a closed queuing network with two classes of customers, FF and private cars, with different orders of ...",
+      "authors": [
+        "Christine Fricker",
+        "Hanene Mohamed",
+        "Alessia Rigonat"
+      ],
+      "doi": "10.1145/3797823.3797844",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 53, Issue 4",
+      "publication_date": "31 March 2026",
+      "record_type": "article",
+      "title": "Large-scale analysis of load-balancing policies for free-floating car-sharing models",
+      "url": "https://dl.acm.org/doi/10.1145/3797823.3797844"
+    },
+    {
+      "abstract": "Describing exogenous variability in the resources used by a cloud application leads to stochastic performance models that are difficult to solve. In this paper, we describe the blending algorithm, a novel approximation for queueing network models ...",
+      "authors": [
+        "Giuliano Casale",
+        "Mirco Tribastone"
+      ],
+      "doi": "10.1145/2479942.2479951",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 40, Issue 4",
+      "publication_date": "29 April 2013",
+      "record_type": "research-article",
+      "title": "Modelling exogenous variability in cloud deployments",
+      "url": "https://dl.acm.org/doi/10.1145/2479942.2479951"
+    },
+    {
+      "abstract": "A server subject to random breakdowns and repairs offers services to incoming jobs whose lengths are highly variable. A checkpointing policy is in operation, aiming to protect against possibly lengthy recovery periods by backing up the current state at ...",
+      "authors": [
+        "Paul Ezhilchelvan",
+        "Isi Mitrani"
+      ],
+      "doi": "10.1145/3658667",
+      "publication": "ACM Transactions on Modeling and Performance Evaluation of Computing Systems (TOMPECS), Volume 9, Issue 3",
+      "publication_date": "21 May 2024",
+      "record_type": "research-article",
+      "title": "Checkpointing models for tasks of different types",
+      "url": "https://dl.acm.org/doi/10.1145/3658667"
+    },
+    {
+      "abstract": "Against the background of the deep integration of smart city and smart tourism, theme parks are generally confronted with practical problems such as unbalanced spatiotemporal distribution of passenger flow, differentiated demands of tourist experience, ...",
+      "authors": [
+        "Wen Liu",
+        "Chunxiao Feng",
+        "Xuxu Cao",
+        "Daning Wang"
+      ],
+      "doi": "10.1145/3821835.3821961",
+      "publication": "SCSD '26: Proceedings of the 2nd International Conference on Smart City and Sustainable Development",
+      "publication_date": "18 July 2026",
+      "record_type": "research-article",
+      "title": "Research on Tourist Experience Risk Early Warning Model of Theme Parks Based on Multi-source\n                     Data Fusion — A Case Study of Tianjin Fantawild Adventure",
+      "url": "https://dl.acm.org/doi/10.1145/3821835.3821961"
+    },
+    {
+      "abstract": "Accurate short-term traffic prediction is central to achieving effective adaptive traffic signal control (ATSC) in modern urban networks. To enhance predictive reliability, a multi-source fusion framework is introduced that integrates heterogeneous data ...",
+      "authors": [
+        "Zhen Sun"
+      ],
+      "doi": "10.1145/3783998.3784011",
+      "publication": "ICAA '25: Proceedings of the International Conference on Intelligent Control and Automation\n                     Applications",
+      "publication_date": "31 January 2026",
+      "record_type": "research-article",
+      "title": "Adaptive Traffic Signal Control Using Multi-Source Traffic State Prediction Under\n                     Urban Intelligent Transportation Systems",
+      "url": "https://dl.acm.org/doi/10.1145/3783998.3784011"
+    },
+    {
+      "abstract": "We present a knowledge-base (KB)–driven learning analytics system for an introductory image processing course offered in blended/online mode. The pipeline consolidates assignment logs (tool choice, iterations, time-on-task, submission status, grades) and ...",
+      "authors": [
+        "Yan Huang",
+        "Liuqiao Chen",
+        "Jing Wu",
+        "Hailing Zhang",
+        "Ying Chen"
+      ],
+      "doi": "10.1145/3775073.3775140",
+      "publication": "ISAIE '25: Proceedings of the 2025 2nd International Symposium on Artificial Intelligence for\n                     Education",
+      "publication_date": "10 December 2025",
+      "record_type": "research-article",
+      "title": "KB-Driven Learning Analytics Dashboard for an Introductory Image Processing Course:\n                     Early Risk Detection and TA Interventions",
+      "url": "https://dl.acm.org/doi/10.1145/3775073.3775140"
+    },
+    {
+      "abstract": "Address translation has become a significant and growing performance bottleneck in modern GPUs, especially for emerging irregular applications with high TLB miss rates. The limited concurrency of hardware Page Table Walkers (PTWs), due to their small and ...",
+      "authors": [
+        "Sungbin Jang",
+        "Junhyeok Park",
+        "Yongho Lee",
+        "Osang Kwon",
+        "Donghyun Kim"
+      ],
+      "doi": "10.1145/3725843.3756056",
+      "publication": "MICRO '25: Proceedings of the 58th IEEE/ACM International Symposium on Microarchitecture",
+      "publication_date": "17 October 2025",
+      "record_type": "research-article",
+      "title": "SoftWalker: Supporting Software Page Table Walk for Irregular GPU Applications",
+      "url": "https://dl.acm.org/doi/10.1145/3725843.3756056"
+    },
+    {
+      "abstract": "Designing and tuning cloud-based analytical systems requires understanding complex cost-latency trade-offs across architectures (from fixed-size clusters to serverless), caching designs, and workload management policies. Running every configuration is ...",
+      "authors": [
+        "Michail Georgoulakis Misegiannis",
+        "Daniel Ritter",
+        "Jana Giceva"
+      ],
+      "doi": "10.1145/3788853.3801603",
+      "publication": "SIGMOD Companion '26: Companion of the International Conference on Management of Data",
+      "publication_date": "30 May 2026",
+      "record_type": "short-paper",
+      "title": "Demonstrating CloudGlide: Interactive Exploration of Cloud Analytics Architectures",
+      "url": "https://dl.acm.org/doi/10.1145/3788853.3801603"
+    },
+    {
+      "abstract": "TCP Prague is a congestion control algorithm (CCA) for the low latency, low loss and scalable throughput (L4S) architecture, which targets very low queuing delay by leveraging fine-grained explicit congestion notification (ECN) signals. Most prior ...",
+      "authors": [
+        "Danesh Zeynali",
+        "Balakrishnan Chandrasekaran",
+        "Chia-Yu Chang"
+      ],
+      "doi": "10.1145/3822163.3827934",
+      "publication": "ANRW '26: Proceedings of the 2026 Applied Networking Research Workshop",
+      "publication_date": "20 July 2026",
+      "record_type": "research-article",
+      "title": "Small Packets, Big Difference: L4S Congestion Control at Low Bandwidth",
+      "url": "https://dl.acm.org/doi/10.1145/3822163.3827934"
+    },
+    {
+      "abstract": "Domain experts are often untrained in big data technologies and this limits their ability to exploit the data they have available. Workflow systems hide the complexities of high-end computing and software engineering by offering pre-packaged analytic ...",
+      "authors": [
+        "Yolanda Gil",
+        "Varun Ratnakar",
+        "Rishi Verma",
+        "Andrew Hart",
+        "Paul Ramirez"
+      ],
+      "doi": "10.1145/2534248.2534257",
+      "publication": "WORKS '13: Proceedings of the 8th Workshop on Workflows in Support of Large-Scale Science",
+      "publication_date": "17 November 2013",
+      "record_type": "research-article",
+      "title": "Time-bound analytic tasks on large datasets through dynamic configuration of workflows",
+      "url": "https://dl.acm.org/doi/10.1145/2534248.2534257"
+    },
+    {
+      "abstract": "Cloud computing has established itself as a solid computational model that allows for scientists to use a series of distributed virtual resources to execute a wide range of scientific experiments. In several cases, there is a demand for high performance ...",
+      "authors": [
+        "Daniel de Oliveira",
+        "Vitor Viana",
+        "Eduardo Ogasawara",
+        "Kary Ocana",
+        "Marta Mattoso"
+      ],
+      "doi": "10.1145/2465848.2465852",
+      "publication": "Science Cloud '13: Proceedings of the 4th ACM workshop on Scientific cloud computing",
+      "publication_date": "17 June 2013",
+      "record_type": "research-article",
+      "title": "Dimensioning the virtual cluster for parallel scientific workflows in clouds",
+      "url": "https://dl.acm.org/doi/10.1145/2465848.2465852"
+    },
+    {
+      "abstract": "Next-generation wireless networks are expected to enable new applications with strict latency constraints. However, existing transport layer protocols are unable to meet the stringent Quality of Service (QoS) requirements on throughput and maximum latency:...",
+      "authors": [
+        "Federico Chiariotti",
+        "Andrea Zanella",
+        "Stepan Kucera",
+        "Kariem Fahmi"
+      ],
+      "doi": "10.1109/TNET.2021.3084450",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 29, Issue 5",
+      "publication_date": "10 June 2021",
+      "record_type": "research-article",
+      "title": "The HOP Protocol: Reliable Latency-Bounded End-to-End Multipath Communication",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2021.3084450"
+    },
+    {
+      "abstract": "Scientific workflows often involve large data transfers, which increasingly require completion-time guarantees. To support these time-sensitive flows, the Energy Science Network (ESnet) has implemented on-demand circuits with packet priority, allowing ...",
+      "authors": [
+        "Vijeth Kumbarahally Lakshminarayana",
+        "Carolina Minami Oguchi",
+        "Alex Sim"
+      ],
+      "doi": "10.1109/SCW63240.2024.00110",
+      "publication": "SC-W '24: Proceedings of the SC '24 Workshops of the International Conference on High Performance\n                     Computing, Network, Storage, and Analysis",
+      "publication_date": "11 February 2025",
+      "record_type": "research-article",
+      "title": "A Study of a Deterministic Networking Framework for Latency Critical Large Scientific\n                     Data Transfers",
+      "url": "https://dl.acm.org/doi/10.1109/SCW63240.2024.00110"
+    },
+    {
+      "abstract": "We consider an extension of the classic machine-repair model, where we explicitly model the fact that machines, apart from requiring service from a single repairer, also supply service themselves to products. Due to this dual role of the machines, the ...",
+      "authors": [
+        "L. R. van Kreveld",
+        "O. J. Boxma",
+        "J. L. Dorsman",
+        "M. R.H. Mandjes"
+      ],
+      "doi": "10.1145/3388831.3388835",
+      "publication": "VALUETOOLS '20: Proceedings of the 13th EAI International Conference on Performance Evaluation Methodologies\n                     and Tools",
+      "publication_date": "29 May 2020",
+      "record_type": "research-article",
+      "title": "Scaling analysis of an extended machine-repair model",
+      "url": "https://dl.acm.org/doi/10.1145/3388831.3388835"
+    },
+    {
+      "abstract": "This work investigates the distribution of the maximum response time during a busy cycle in a Fork-Join queueing system with two parallel servers having heterogeneous deterministic service times and Poisson arrivals. We formulate a renewal-type Fredholm ...",
+      "authors": [
+        "Pierre M. Fiorini"
+      ],
+      "doi": "10.1145/3764944.3764972",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 53, Issue 2",
+      "publication_date": "27 August 2025",
+      "record_type": "article",
+      "title": "On the Busy Cycle Maxima in a Heterogeneous Fork-Join Queue",
+      "url": "https://dl.acm.org/doi/10.1145/3764944.3764972"
+    },
+    {
+      "abstract": "Autoscaling is a core capability in cloud computing with significant impact on service quality and cost. Modern applications, like microservices and serverless functions, consist of many containers that enable fine-grained, component-wise scaling. ...",
+      "authors": [
+        "Martin Straesser",
+        "Stefan Geissler",
+        "Stanislav Lange",
+        "Lukas Kilian Schumann"
+      ],
+      "doi": "10.1145/3777911.3799725",
+      "publication": "ICPE Companion '26: Companion of the 17th ACM/SPEC International Conference on Performance Engineering",
+      "publication_date": "03 May 2026",
+      "record_type": "abstract",
+      "title": "Trust Your Local Scaler: A Continuous, Decentralized Approach to Autoscaling",
+      "url": "https://dl.acm.org/doi/10.1145/3777911.3799725"
+    },
+    {
+      "abstract": "Time-Sensitive Networking (TSN), as an enhancement based on Ethernet, can ensure deterministic traffic transmission with low delays and minimal jitters. However, TSN switches have only eight priority queues inherited from Ethernet at each egress port, ...",
+      "authors": [
+        "Wenxue Wu",
+        "Tong Zhang",
+        "Zhen Li",
+        "Xiaoqin Feng",
+        "Liwei Zhang",
+        "Fengyuan Ren"
+      ],
+      "doi": "10.1145/3718087",
+      "publication": "ACM Transactions on Design Automation of Electronic Systems (TODAES), Volume 30, Issue 3",
+      "publication_date": "19 March 2025",
+      "record_type": "research-article",
+      "title": "Dynamic Per-Flow Queues in Shared Buffer TSN Switches",
+      "url": "https://dl.acm.org/doi/10.1145/3718087"
+    },
+    {
+      "abstract": "While high levels of automation in modern manufacturing systems increase the reliability of production, tool failure and preventive maintenance (PM) events remain a significant source of production variability. It is well known for production systems, ...",
+      "authors": [
+        "Taehyung Kim",
+        "James R. Morrison"
+      ],
+      "doi": "",
+      "publication": "WSC '19: Proceedings of the Winter Simulation Conference",
+      "publication_date": "18 May 2020",
+      "record_type": "research-article",
+      "title": "A numerical study on the structure of optimal preventive maintenance policies in prototype\n                     tandem queues",
+      "url": "https://dl.acm.org/doi/10.5555/3400397.3400582"
+    },
+    {
+      "abstract": "Rack-scale interconnects serve as critical datapaths for emerging communication-intensive systems to scale up. Innovative solutions for this datapath are rising at a rapid pace, especially those based on Ethernet. However, existing hardware-based ...",
+      "authors": [
+        "Chenxingyu Zhao",
+        "Yibo Wu",
+        "Hongtao Zhang",
+        "Jaehong Min",
+        "Ming Liu"
+      ],
+      "doi": "10.1145/3789240.3829160",
+      "publication": "SIGCOMM '26: Proceedings of the ACM SIGCOMM 2026 Conference",
+      "publication_date": "11 August 2026",
+      "record_type": "research-article",
+      "title": "Efficient and Flexible Datapaths for Fine-Grained Rack-Scale Interconnects with Elastic\n                     QP",
+      "url": "https://dl.acm.org/doi/10.1145/3789240.3829160"
+    },
+    {
+      "abstract": "This paper is concerned with the queueing analysis as well as reliability evaluation of an M/G/1//K retrial queue with a finite number of sources in which the server is subject to breakdowns and repairs. The server has a exponentially distributed life ...",
+      "authors": [
+        "Jinting Wang",
+        "Linfei Zhao",
+        "Feng Zhang"
+      ],
+      "doi": "10.1145/1837856.1837881",
+      "publication": "QTNA '10: Proceedings of the 5th International Conference on Queueing Theory and Network Applications",
+      "publication_date": "24 July 2010",
+      "record_type": "research-article",
+      "title": "Performance analysis of the finite source retrial queue with server breakdowns and\n                     repairs",
+      "url": "https://dl.acm.org/doi/10.1145/1837856.1837881"
+    },
+    {
+      "abstract": "In the Queueing systems, the system having the standby server (SS) whenever the main server (MS) caused by breakdowns in many real life situations in the area of computer network systems. The customers arrival follows Markovian arrival process and the ...",
+      "authors": [
+        "G. Ayyappan",
+        "K. Thilagavathy"
+      ],
+      "doi": "10.1145/3484824.3484872",
+      "publication": "DSMLAI '21': Proceedings of the International Conference on Data Science, Machine Learning and\n                     Artificial Intelligence",
+      "publication_date": "13 January 2022",
+      "record_type": "research-article",
+      "title": "Machine learning analysis of queues with MAP, Reneging, Phase Type services, vacations\n                     and repairs",
+      "url": "https://dl.acm.org/doi/10.1145/3484824.3484872"
+    },
+    {
+      "abstract": "Early programming models for software-defined networking (SDN) focused on basic features for controlling network-wide forwarding paths, but more recent work has considered richer features, such as packet scheduling and queueing, that affect performance. ...",
+      "authors": [
+        "Anshuman Mohan",
+        "Yunhe Liu",
+        "Nate Foster",
+        "Tobias Kappé",
+        "Dexter Kozen"
+      ],
+      "doi": "10.1145/3622845",
+      "publication": "Proceedings of the ACM on Programming Languages (PACMPL), Volume 7, Issue OOPSLA2",
+      "publication_date": "16 October 2023",
+      "record_type": "research-article",
+      "title": "Formal Abstractions for Packet Scheduling",
+      "url": "https://dl.acm.org/doi/10.1145/3622845"
+    },
+    {
+      "abstract": "Block-interface RAID systems built on ZNS SSDs allow applications and filesystems to access ZNS drives through a conventional block interface, but existing designs face two major limitations: (1) Fixed-size small RAID chunks fragment large I/O requests, ...",
+      "authors": [
+        "Xiangqun Zhang",
+        "Bryan S. Kim"
+      ],
+      "doi": "10.1145/3793230.3839383",
+      "publication": "SYSTOR '26: Proceedings of the 19th ACM International Systems and Storage Conference",
+      "publication_date": "02 September 2026",
+      "record_type": "research-article",
+      "title": "Revisiting Block-Interface ZNS RAID Systems with Dynamically-Sized RAID (DS-RAID)\n                     and Random Accessible Unified Memory (RAUM)",
+      "url": "https://dl.acm.org/doi/10.1145/3793230.3839383"
+    },
+    {
+      "abstract": "Network virtualization stacks are the linchpins of public clouds. A key goal is to provide performance isolation so that workloads on one Virtual Machine (VM) do not adversely impact the network experience of another VM. Using data from a major public ...",
+      "authors": [
+        "Praveen Kumar",
+        "Nandita Dukkipati",
+        "Nathan Lewis",
+        "Yi Cui",
+        "Yaogong Wang"
+      ],
+      "doi": "10.1145/3341302.3342093",
+      "publication": "SIGCOMM '19: Proceedings of the ACM Special Interest Group on Data Communication",
+      "publication_date": "19 August 2019",
+      "record_type": "research-article",
+      "title": "PicNIC",
+      "url": "https://dl.acm.org/doi/10.1145/3341302.3342093"
+    },
+    {
+      "abstract": "Bitcoin is a virtual cryptocurrency built on the blockchain, a transaction-ledger database. The blockchain is updated and maintained by a miner passing through a mining process in which a group of miners competes to solve a tough puzzle-like challenge. ...",
+      "authors": [
+        "Veena Goswami",
+        "B. B. Dash",
+        "Subhranshu S. Tripathy",
+        "Barun Bikram Dash"
+      ],
+      "doi": "10.1145/3549206.3549247",
+      "publication": "IC3-2022: Proceedings of the 2022 Fourteenth International Conference on Contemporary Computing",
+      "publication_date": "24 October 2022",
+      "record_type": "research-article",
+      "title": "Leveraging Towards Analytical Approach of Fixed batch-based Queueing assisted Blockchain\n                     System",
+      "url": "https://dl.acm.org/doi/10.1145/3549206.3549247"
+    },
+    {
+      "abstract": "Identifying performance problems in modern software systems is nontrivial, even more so when looking at specific application domains, such as cyber-physical systems. The heterogeneity of software and hardware components makes the process of performance ...",
+      "authors": [
+        "Riccardo Pinciroli",
+        "Connie U. Smith",
+        "Catia Trubiani"
+      ],
+      "doi": "10.1145/3427921.3450251",
+      "publication": "ICPE '21: Proceedings of the ACM/SPEC International Conference on Performance Engineering",
+      "publication_date": "09 April 2021",
+      "record_type": "research-article",
+      "title": "QN-based Modeling and Analysis of Software Performance Antipatterns for Cyber-Physical\n                     Systems",
+      "url": "https://dl.acm.org/doi/10.1145/3427921.3450251"
+    },
+    {
+      "abstract": "\"Input uncertainty\" refers to the (often unmeasured) effect of not knowing the true, correct distributions of the basic stochastic processes that drive the simulation. These include, for instance, interarrival-time and service-time distributions in ...",
+      "authors": [
+        "Eunhye Song",
+        "Barry L. Nelson",
+        "C. Dennis Pegden"
+      ],
+      "doi": "",
+      "publication": "WSC '14: Proceedings of the 2014 Winter Simulation Conference",
+      "publication_date": "07 December 2014",
+      "record_type": "research-article",
+      "title": "Input uncertainty quantification",
+      "url": "https://dl.acm.org/doi/10.5555/2693848.2693880"
+    },
+    {
+      "abstract": "We study the linearizability monitoring problem, which asks whether a given concurrent history of a data structure is equivalent to some sequential execution of the same data structure. In general, this problem is NP-hard, even for simple objects such as ...",
+      "authors": [
+        "Zheng Han Lee",
+        "Umang Mathur"
+      ],
+      "doi": "10.1145/3808315",
+      "publication": "Proceedings of the ACM on Programming Languages (PACMPL), Volume 10, Issue PLDI",
+      "publication_date": "08 June 2026",
+      "record_type": "research-article",
+      "title": "Fixed Parameter Tractable Linearizability Monitoring",
+      "url": "https://dl.acm.org/doi/10.1145/3808315"
+    },
+    {
+      "abstract": "We propose a passive methodology to estimate the queueing delay incurred by TCP traffic, and additionally leverage DPI classification to breakdown the delay across different applications. Ultimately, we correlate the queueing delay to the performance ...",
+      "authors": [
+        "Andrea Giuseppe Araldo",
+        "Dario Rossi"
+      ],
+      "doi": "10.1145/2537148.2537785",
+      "publication": "CoNEXT Student Workhop '13: Proceedings of the 2013 workshop on Student workhop",
+      "publication_date": "09 December 2013",
+      "record_type": "short-paper",
+      "title": "Dissecting Bufferbloat",
+      "url": "https://dl.acm.org/doi/10.1145/2537148.2537785"
+    },
+    {
+      "abstract": "We present the results of a series of simulation experiments examining the impact of product mix changes on global performance measures such as costs and profit. In these experiments, we apply three production planning models in a rolling horizon setting ...",
+      "authors": [
+        "Tobias Völker",
+        "Lars Mönch",
+        "Reha Uzsoy"
+      ],
+      "doi": "",
+      "publication": "WSC '22: Proceedings of the Winter Simulation Conference",
+      "publication_date": "02 March 2023",
+      "record_type": "research-article",
+      "title": "Impact of Production Planning Approaches on Wafer Fab Performance during Product Mix\n                     Changes",
+      "url": "https://dl.acm.org/doi/10.5555/3586210.3586500"
+    },
+    {
+      "abstract": "TCP congestion control algorithms implicitly assume that the per-flow throughput is at least a few packets per round trip time. Environments where this assumption does not hold, which we refer to as small packet regimes, are common in the contexts of ...",
+      "authors": [
+        "Jay Chen",
+        "Lakshmi Subramanian",
+        "Janardhan Iyengar",
+        "Bryan Ford"
+      ],
+      "doi": "10.1145/2592798.2592819",
+      "publication": "EuroSys '14: Proceedings of the Ninth European Conference on Computer Systems",
+      "publication_date": "14 April 2014",
+      "record_type": "research-article",
+      "title": "TAQ",
+      "url": "https://dl.acm.org/doi/10.1145/2592798.2592819"
+    },
+    {
+      "abstract": "Molecular dynamics (MD) is a cornerstone of scientific computing, but strong scaling often collapses at high parallelism because communication is bursty and highly sensitive to tail latency. MD advances by repeating a fixed timestep loop (one iteration ...",
+      "authors": [
+        "Tao Jiang",
+        "Shixiong Qi",
+        "Zhan Wang",
+        "Ning Kang",
+        "Fan Yang",
+        "Yuanzhe Wang",
+        "Zejun Li"
+      ],
+      "doi": "10.1145/3789240.3829210",
+      "publication": "SIGCOMM '26: Proceedings of the ACM SIGCOMM 2026 Conference",
+      "publication_date": "11 August 2026",
+      "record_type": "research-article",
+      "title": "Credit-Guided Congestion Control on Wafer-Scale On-Chip Networks for Molecular Dynamics",
+      "url": "https://dl.acm.org/doi/10.1145/3789240.3829210"
+    },
+    {
+      "abstract": "Queueing models can be used to evaluate the performance of manufacturing systems. Due to the emergence of cluster tools in contemporary production systems, proper queueing models have to be derived to evaluate the performance of machines with complex ...",
+      "authors": [
+        "Kan Wu",
+        "Ning Zhao"
+      ],
+      "doi": "",
+      "publication": "WSC '16: Proceedings of the 2016 Winter Simulation Conference",
+      "publication_date": "11 December 2016",
+      "record_type": "research-article",
+      "title": "Mean queue time approximation for a workstation with cascading",
+      "url": "https://dl.acm.org/doi/10.5555/3042094.3042427"
+    },
+    {
+      "abstract": "LSM-tree-based key-value (KV) stores mainly employ sorting-based operations (e.g., flush and compaction) to manage the KV pairs on disk. Through analysis and experiments with RocksDB, we identify that the sorting operations cause critical issues of ...",
+      "authors": [
+        "Qingyang Zhang",
+        "Yongkun Li",
+        "Yubiao Pan",
+        "Haoting Tang",
+        "Yinlong Xu"
+      ],
+      "doi": "10.1145/3815118",
+      "publication": "ACM Transactions on Storage (TOS), Volume 22, Issue 3",
+      "publication_date": "25 July 2026",
+      "record_type": "research-article",
+      "title": "On Optimizing Sorting-based KV Stores on Hybrid Storage Devices by Breaking Resource\n                     Usage Dependency with Operation Decoupling and Adaptive Scheduling",
+      "url": "https://dl.acm.org/doi/10.1145/3815118"
+    },
+    {
+      "abstract": "With the growing demand for oceanic development and exploration, underwater acoustic networks are envisioned to support various missions, primarily including regular sensing and emergency detection. As sampling rates may vary for different sensing targets,...",
+      "authors": [
+        "Hua Yu",
+        "Hongpeng Pan",
+        "Yan Wang"
+      ],
+      "doi": "10.1145/3784941.3784964",
+      "publication": "WUWNet '25: Proceedings of the 19th International Conference on Underwater Networks and Systems",
+      "publication_date": "22 May 2026",
+      "record_type": "short-paper",
+      "title": "A Reservation-Based Adaptive Scheduling MAC Protocol for Underwater Acoustic Sensor\n                     Networks",
+      "url": "https://dl.acm.org/doi/10.1145/3784941.3784964"
+    },
+    {
+      "abstract": "We propose FQUEST, a fully automated fixed-sample-size procedure for computing confidence intervals (CIs) for steady-state quantiles. The user provides a (simulation-generated) dataset of arbitrary size and specifies the required quantile and nominal ...",
+      "authors": [
+        "Athanasios Lolos",
+        "Christos Alexopoulos",
+        "David Goldsman",
+        "Kemal Dinçer Dingeç"
+      ],
+      "doi": "",
+      "publication": "WSC '23: Proceedings of the Winter Simulation Conference",
+      "publication_date": "02 February 2024",
+      "record_type": "research-article",
+      "title": "A Fixed-Sample-Size Method for Estimating Steady-State Quantiles",
+      "url": "https://dl.acm.org/doi/10.5555/3643142.3643180"
+    },
+    {
+      "abstract": "We study the matching of jobs to workers waiting in a queue, for example a ridesharing platform dispatching drivers to pick up riders at an airport. Under FIFO dispatching, the heterogeneity in earnings from different trips incentivizes drivers to ...",
+      "authors": [
+        "Francisco Castro",
+        "Hongyao Ma",
+        "Hamid Nazerzadeh",
+        "Chiwei Yan"
+      ],
+      "doi": "10.1145/3490486.3538353",
+      "publication": "EC '22: Proceedings of the 23rd ACM Conference on Economics and Computation",
+      "publication_date": "13 July 2022",
+      "record_type": "extended-abstract",
+      "title": "Randomized FIFO Mechanisms",
+      "url": "https://dl.acm.org/doi/10.1145/3490486.3538353"
+    },
+    {
+      "abstract": "Datacenter networks load balances traffic to mitigate congestion and improve resource utilization. Conventional and recent load-balancing methods are designed to be oblivious to the change of traffic demands between switch pairs. This potentially causes ...",
+      "authors": [
+        "Chayanon Chanapal",
+        "Kasidetch Thanyacharoen",
+        "Sucha Supittayapornpong"
+      ],
+      "doi": "10.1145/3763400.3763448",
+      "publication": "AINTEC '25: Proceedings of the 20th Asian Internet Engineering Conference",
+      "publication_date": "24 November 2025",
+      "record_type": "research-article",
+      "title": "Demand-aware Traffic Load Balancing for Datacenter Networks",
+      "url": "https://dl.acm.org/doi/10.1145/3763400.3763448"
+    },
+    {
+      "abstract": "We investigate routing in networks modeled as a set of stations sharing a channel. Packets are injected continually into stations. Each packet needs to be delivered to its destination station via the channel, possibly passing through relay stations. A ...",
+      "authors": [
+        "Bogdan S. Chlebus",
+        "Elijah Hradovich",
+        "Tomasz Jurdzinski",
+        "Marek Klonowski"
+      ],
+      "doi": "10.1145/3730986",
+      "publication": "ACM Transactions on Parallel Computing (TOPC), Volume 12, Issue 3",
+      "publication_date": "14 June 2025",
+      "record_type": "research-article",
+      "title": "Energy Efficient Adversarial Routing in Shared Channels",
+      "url": "https://dl.acm.org/doi/10.1145/3730986"
+    },
+    {
+      "abstract": "Round robin (RR) is a widely adopted scheduling policy in modern computer systems. The scheduler handles the concurrency by alternating the run processes in such a way that they can use the processor continuously for at most a quantum of time. When the ...",
+      "authors": [
+        "Simonetta Balsamo",
+        "Andrea Marin",
+        "Isi Mitrani"
+      ],
+      "doi": "10.1145/3489525.3511678",
+      "publication": "ICPE '22: Proceedings of the 2022 ACM/SPEC on International Conference on Performance Engineering",
+      "publication_date": "09 April 2022",
+      "record_type": "research-article",
+      "title": "A Mixed PS-FCFS Policy for CPU Intensive Workloads",
+      "url": "https://dl.acm.org/doi/10.1145/3489525.3511678"
+    },
+    {
+      "abstract": "QUIC has emerged as the de-facto standard for video streaming, especially with 5G enabling 4K content delivery. However, fluctuations between 4G and 5G due to congestion, mobility, or obstructions cause bandwidth variations that pose challenges for HTTP ...",
+      "authors": [
+        "Jashanjot Singh Sidhu",
+        "Abdelhak Bentaleb"
+      ],
+      "doi": "10.1145/3715675.3715843",
+      "publication": "MHV '25: Proceedings of the 4th Mile-High Video Conference",
+      "publication_date": "20 March 2025",
+      "record_type": "short-paper",
+      "title": "What Makes QUIC Configurations Better for Streaming?",
+      "url": "https://dl.acm.org/doi/10.1145/3715675.3715843"
+    },
+    {
+      "abstract": "We consider a system with n unit-rate servers where jobs arrive according a Poisson process with rate nλ (λ < 1). In the standard Power-of-two or Po2 scheme, for each incoming job, a job dispatcher samples two servers uniformly at random and sends the ...",
+      "authors": [
+        "Sanidhay Bhambay",
+        "Arpan Mukhopadhyay",
+        "Thirupathaiah Vasantam"
+      ],
+      "doi": "10.1145/3565287.3610259",
+      "publication": "MobiHoc '23: Proceedings of the Twenty-fourth International Symposium on Theory, Algorithmic Foundations,\n                     and Protocol Design for Mobile Networks and Mobile Computing",
+      "publication_date": "16 October 2023",
+      "record_type": "research-article",
+      "title": "The Power of Two Choices with Load Comparison Errors",
+      "url": "https://dl.acm.org/doi/10.1145/3565287.3610259"
+    },
+    {
+      "abstract": "Programmable packet scheduling enables the integration of scheduling algorithms into switches without the need for hardware redesign. The Push-In First-Out (PIFO) queue facilitates a programmable packet scheduler, supporting a single scheduling algorithm ...",
+      "authors": [
+        "Zhiyu Zhang",
+        "Shili Chen",
+        "Ruyi Yao",
+        "Ruoshi Sun",
+        "Hao Mei",
+        "Hao Wang"
+      ],
+      "doi": "10.1145/3651890.3672270",
+      "publication": "ACM SIGCOMM '24: Proceedings of the ACM SIGCOMM 2024 Conference",
+      "publication_date": "04 August 2024",
+      "record_type": "research-article",
+      "title": "vPIFO: Virtualized Packet Scheduler for Programmable Hierarchical Scheduling in High-Speed\n                     Networks",
+      "url": "https://dl.acm.org/doi/10.1145/3651890.3672270"
+    },
+    {
+      "abstract": "<?tight?>Fork-join systems play a pivotal role in the analysis of distributed systems, telecommunication infrastructures, and storage systems. In this article, we consider a fork-join system consisting of K parallel servers, each of which works on one ...",
+      "authors": [
+        "Andrea Marin",
+        "Sabina Rossi",
+        "Matteo Sottana"
+      ],
+      "doi": "10.1145/3372376",
+      "publication": "ACM Transactions on Modeling and Performance Evaluation of Computing Systems (TOMPECS), Volume 5, Issue 1",
+      "publication_date": "04 February 2020",
+      "record_type": "research-article",
+      "title": "Dynamic Resource Allocation in Fork-Join Queues",
+      "url": "https://dl.acm.org/doi/10.1145/3372376"
+    },
+    {
+      "abstract": "To offer flexible quality of service to several classes of applications, the medium access control (MAC) protocol of IEEE 802.15.4 wireless sensor networks (WSNs) combines the advantages of a random access with contention with a time division multiple ...",
+      "authors": [
+        "Pangun Park",
+        "Carlo Fischione",
+        "Karl Henrik Johansson"
+      ],
+      "doi": "10.1145/2422966.2422970",
+      "publication": "ACM Transactions on Sensor Networks (TOSN), Volume 9, Issue 2",
+      "publication_date": "01 April 2013",
+      "record_type": "research-article",
+      "title": "Modeling and stability analysis of hybrid multiple access in the IEEE 802.15.4 protocol",
+      "url": "https://dl.acm.org/doi/10.1145/2422966.2422970"
+    },
+    {
+      "abstract": "Serverless computing is a rapidly growing paradigm that easily harnesses the power of the cloud. With serverless computing, developers simply provide an event-driven function to cloud providers, and the provider seamlessly scales function invocations to ...",
+      "authors": [
+        "Ali Tariq",
+        "Austin Pahl",
+        "Sharat Nimmagadda",
+        "Eric Rozner",
+        "Siddharth Lanka"
+      ],
+      "doi": "10.1145/3419111.3421306",
+      "publication": "SoCC '20: Proceedings of the 11th ACM Symposium on Cloud Computing",
+      "publication_date": "12 October 2020",
+      "record_type": "research-article",
+      "title": "Sequoia",
+      "url": "https://dl.acm.org/doi/10.1145/3419111.3421306"
+    },
+    {
+      "abstract": "Several functional correctness criteria have been proposed for relaxed-memory consistency libraries, but most lack support for modular client reasoning. Mével and Jourdan recently showed that logical atomicity can be used to give strong modular Hoare-...",
+      "authors": [
+        "Hoang-Hai Dang",
+        "Jaehwang Jung",
+        "Jaemin Choi",
+        "Duc-Than Nguyen"
+      ],
+      "doi": "10.1145/3519939.3523451",
+      "publication": "PLDI 2022: Proceedings of the 43rd ACM SIGPLAN International Conference on Programming Language\n                     Design and Implementation",
+      "publication_date": "09 June 2022",
+      "record_type": "research-article",
+      "title": "Compass: strong and compositional library specifications in relaxed memory separation\n                     logic",
+      "url": "https://dl.acm.org/doi/10.1145/3519939.3523451"
+    },
+    {
+      "abstract": "With the rapid development of the modern economy and the significant increase number of transportation options, the changes in traffic flow are also affecting people's daily lives. Therefore, the accuracy of traffic flow prediction has become extremely ...",
+      "authors": [
+        "Tianhao Wang",
+        "Wanyu Li",
+        "Kaifeng Zhao",
+        "Shanshan Guan"
+      ],
+      "doi": "10.1145/3662739.3669988",
+      "publication": "MIDA '24: Proceedings of the 2024 International Conference on Machine Intelligence and Digital\n                     Applications",
+      "publication_date": "03 August 2024",
+      "record_type": "research-article",
+      "title": "A Traffic Flow Prediction Method Based on BA-LSTM-Attention Combination Model",
+      "url": "https://dl.acm.org/doi/10.1145/3662739.3669988"
+    },
+    {
+      "abstract": "Asynchronous programming has gained significant popularity over the last decade: support for this programming pattern is available in many popular languages via libraries and native language implementations, typically in the form of coroutines or the ...",
+      "authors": [
+        "Nikita Koval",
+        "Dan Alistarh",
+        "Roman Elizarov"
+      ],
+      "doi": "10.1145/3572848.3577481",
+      "publication": "PPoPP '23: Proceedings of the 28th ACM SIGPLAN Annual Symposium on Principles and Practice of\n                     Parallel Programming",
+      "publication_date": "21 February 2023",
+      "record_type": "research-article",
+      "title": "Fast and Scalable Channels in Kotlin Coroutines",
+      "url": "https://dl.acm.org/doi/10.1145/3572848.3577481"
+    },
+    {
+      "abstract": "We provide an analysis of thread-management techniques that increase performance or reduce energy in multicore and Simultaneous Multithreaded (SMT) cores. Thread delaying reduces energy consumption by running the core containing the critical thread at ...",
+      "authors": [
+        "R. Rakvic",
+        "Q. Cai",
+        "J. González",
+        "G. Magklis",
+        "P. Chaparro",
+        "A. González"
+      ],
+      "doi": "10.1145/1839667.1839671",
+      "publication": "ACM Transactions on Architecture and Code Optimization (TACO), Volume 7, Issue 2",
+      "publication_date": "05 October 2010",
+      "record_type": "research-article",
+      "title": "Thread-management techniques to maximize efficiency in multicore and simultaneous\n                     multithreaded microprocessors",
+      "url": "https://dl.acm.org/doi/10.1145/1839667.1839671"
+    },
+    {
+      "abstract": "Stochastic fluid-flow models have been widely used as an important tool for the analysis of a variety of computer and communication models. In particular, when the event rates of the system under investigation vary in orders of magnitude, the use of ...",
+      "authors": [
+        "Ana Paula Couto da Silva",
+        "Rosa M. M. Leäo",
+        "Edmundo de Souza e Silva"
+      ],
+      "doi": "10.1145/1035334.1035338",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 32, Issue 2",
+      "publication_date": "01 September 2004",
+      "record_type": "article",
+      "title": "An efficient approximate technique for solving fluid models",
+      "url": "https://dl.acm.org/doi/10.1145/1035334.1035338"
+    },
+    {
+      "abstract": "The modern NVMe SSDs have a multi-queue architecture to increase overall performance, where a submission queue can serve a stream from the host. Because of the asymmetry of read/write latency in NAND flash memory, the modern NVMe SSDs usually use the ...",
+      "authors": [
+        "Ming-Yan Wu",
+        "Chin-Hsien Wu"
+      ],
+      "doi": "10.1145/3599957.3606209",
+      "publication": "RACS '23: Proceedings of the 2023 International Conference on Research in Adaptive and Convergent\n                     Systems",
+      "publication_date": "29 August 2023",
+      "record_type": "research-article",
+      "title": "A Multi-Stream-aware DRAM Allocation Strategy inside Solid-State Drives (SSDs)",
+      "url": "https://dl.acm.org/doi/10.1145/3599957.3606209"
+    },
+    {
+      "abstract": "Philosophically, our approaches to acceleration focus on the extreme. We must optimise accelerators to the maximum, leaving software to fix any hardware-software mismatches. Today’s software abstractions for programming accelerators leak hardware details,...",
+      "authors": [
+        "Tianrui Wei",
+        "Nazerke Turtayeva",
+        "Marcelo Orenes-Vera",
+        "Omkar Lonkar"
+      ],
+      "doi": "10.1145/3582016.3582059",
+      "publication": "ASPLOS 2023: Proceedings of the 28th ACM International Conference on Architectural Support for\n                     Programming Languages and Operating Systems, Volume 3",
+      "publication_date": "25 March 2023",
+      "record_type": "research-article",
+      "title": "Cohort: Software-Oriented Acceleration for Heterogeneous SoCs",
+      "url": "https://dl.acm.org/doi/10.1145/3582016.3582059"
+    },
+    {
+      "abstract": "Motivated by the need to study traffic flow affected by incidents we consider M/M/C queueing system where servers operate in a Markovian environment. When a traffic incident happens, either all lanes or part of a lane is closed to the traffic. As such, ...",
+      "authors": [
+        "Melike Baykal-Gursoy",
+        "Zhe Duan"
+      ],
+      "doi": "10.1145/1190095.1190143",
+      "publication": "valuetools '06: Proceedings of the 1st international conference on Performance evaluation methodolgies\n                     and tools",
+      "publication_date": "11 October 2006",
+      "record_type": "Article",
+      "title": "M/M/C queues with Markov modulated service processes",
+      "url": "https://dl.acm.org/doi/10.1145/1190095.1190143"
+    },
+    {
+      "abstract": "We analyze the performance of a class of multiprocessing systems. The systems serve a fixed number of customers that have jobs to execute; each job consists of several tasks, that can break into a random number of subtasks. Classical queueing models are ...",
+      "authors": [
+        "Athanasios N. Nikolakopoulos",
+        "John D. Garofalakis"
+      ],
+      "doi": "10.1145/3003733.3003788",
+      "publication": "PCI '16: Proceedings of the 20th Pan-Hellenic Conference on Informatics",
+      "publication_date": "10 November 2016",
+      "record_type": "research-article",
+      "title": "On the Multi-Level Near Complete Decomposability of a Class of Multiprocessing Systems",
+      "url": "https://dl.acm.org/doi/10.1145/3003733.3003788"
+    },
+    {
+      "abstract": "The ever-increasing needs of supporting real-time applications have spurred new studies on minimizing Age-of-Information (AoI), a novel metric characterizing the data freshness of the system. This work studies the single-queue information update system ...",
+      "authors": [
+        "Cho-Hsin Tsai",
+        "Chih-Chun Wang"
+      ],
+      "doi": "10.1109/TNET.2022.3230009",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 31, Issue 4",
+      "publication_date": "09 January 2023",
+      "record_type": "research-article",
+      "title": "Distribution-Oblivious Online Algorithms for Age-of-Information Penalty Minimization",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2022.3230009"
+    },
+    {
+      "abstract": "Web applications are vulnerable to failures and low performance due to the large population of users and the widespread distribution of Internet. Transaction technology provides Web applications with high reliability and improved performance. This paper ...",
+      "authors": [
+        "I. Awan",
+        "M. Younas"
+      ],
+      "doi": "10.1145/967900.967969",
+      "publication": "SAC '04: Proceedings of the 2004 ACM symposium on Applied computing",
+      "publication_date": "14 March 2004",
+      "record_type": "Article",
+      "title": "Analytical modelling of priority commit protocol for reliable Web applications",
+      "url": "https://dl.acm.org/doi/10.1145/967900.967969"
+    },
+    {
+      "abstract": "Sentence representation learning can transform sentences into fixed format vectors, and provides foundation for downstream tasks such as information retrieval, semantic similarity analysis, etc. With the popularity of contrastive learning, sentence ...",
+      "authors": [
+        "Shibo Qi",
+        "Rize Jin",
+        "Joon-Young Paik"
+      ],
+      "doi": "10.1145/3569966.3570013",
+      "publication": "CSSE '22: Proceedings of the 5th International Conference on Computer Science and Software Engineering",
+      "publication_date": "20 December 2022",
+      "record_type": "research-article",
+      "title": "eMoCo: Sentence Representation Learning With Enhanced Momentum Contrast",
+      "url": "https://dl.acm.org/doi/10.1145/3569966.3570013"
+    },
+    {
+      "abstract": "In recent years, cloud computing becomes a new computing model emerged from the rapid development of the internet. Users can reach their resources with high flexibility using the cloud computing systems all over the world. However, such systems are prone ...",
+      "authors": [
+        "Yonal Kirsal",
+        "Yoney Kirsal Ever",
+        "Leonardo Mostarda",
+        "Orhan Gemikonakli"
+      ],
+      "doi": "",
+      "publication": "UCC '15: Proceedings of the 8th IEEE/ACM International Conference on Utility and Cloud Computing",
+      "publication_date": "07 December 2015",
+      "record_type": "research-article",
+      "title": "Analytical modelling and performability analysis for cloud computing using queuing\n                     system",
+      "url": "https://dl.acm.org/doi/10.5555/3233397.3233523"
+    },
+    {
+      "abstract": "Today Wireless Sensor Networks (WSNs) can be found in many application areas, e.g. they are used in smart home systems or in industrial settings in order to monitor and control machinery. The latter usually requires a guaranteed performance of the ...",
+      "authors": [
+        "Fabian Giertzsch",
+        "Leo Krüger",
+        "Andreas Timm-Giel"
+      ],
+      "doi": "10.1145/3242102.3242144",
+      "publication": "MSWIM '18: Proceedings of the 21st ACM International Conference on Modeling, Analysis and Simulation\n                     of Wireless and Mobile Systems",
+      "publication_date": "25 October 2018",
+      "record_type": "short-paper",
+      "title": "Analytical Model for Performance Evaluation of Random Wireless Sensor Networks",
+      "url": "https://dl.acm.org/doi/10.1145/3242102.3242144"
+    },
+    {
+      "abstract": "We use Iris, an implementation of concurrent separation logic in the Coq proof assistant, to verify two queue data structures used for inter-process communication in an operating system under development. Our motivations are twofold. First, we wish to ...",
+      "authors": [
+        "Quentin Carbonneaux",
+        "Noam Zilberstein",
+        "Christoph Klee",
+        "Peter W. O'Hearn"
+      ],
+      "doi": "10.1145/3497775.3503681",
+      "publication": "CPP 2022: Proceedings of the 11th ACM SIGPLAN International Conference on Certified Programs\n                     and Proofs",
+      "publication_date": "11 January 2022",
+      "record_type": "research-article",
+      "title": "Applying formal verification to microkernel IPC at meta",
+      "url": "https://dl.acm.org/doi/10.1145/3497775.3503681"
+    },
+    {
+      "abstract": "Reducing the processing time of instances at critical activities is essential for many application domains. We refer to an activity as being critical if due to restricted resources assigned to the activity, the arrival of a certain number of process ...",
+      "authors": [
+        "Johannes Pflug",
+        "Stefanie Rinderle-Ma"
+      ],
+      "doi": "10.1145/2480362.2480629",
+      "publication": "SAC '13: Proceedings of the 28th Annual ACM Symposium on Applied Computing",
+      "publication_date": "18 March 2013",
+      "record_type": "research-article",
+      "title": "Dynamic instance queuing in process-aware information systems",
+      "url": "https://dl.acm.org/doi/10.1145/2480362.2480629"
+    },
+    {
+      "abstract": "Scarcity of bandwidth for fixed allocation of frequency and also current growth trends in wireless communications shows that Cognitive Radio Networks (CRNs) are followed strictly. Fluctuating nature of the radio spectrum with a variety of quality ...",
+      "authors": [
+        "Leila Yousefi"
+      ],
+      "doi": "10.1145/2393216.2393342",
+      "publication": "CCSEIT '12: Proceedings of the Second International Conference on Computational Science, Engineering\n                     and Information Technology",
+      "publication_date": "26 October 2012",
+      "record_type": "research-article",
+      "title": "A fair spectrum sharing approach in Cognitive Radio Networks",
+      "url": "https://dl.acm.org/doi/10.1145/2393216.2393342"
+    },
+    {
+      "abstract": "In this paper, we present an appointment scheduling problem faced by a medical imaging center in a major hospital in Macau. We developed an empirically calibrated simulation model to represent the appointment and medical diagnosis procedure as a multi-...",
+      "authors": [
+        "Yan Chen",
+        "Yong-Hong Kuo",
+        "Hari Balasubramanian",
+        "Chaobai Wen"
+      ],
+      "doi": "",
+      "publication": "WSC '15: Proceedings of the 2015 Winter Simulation Conference",
+      "publication_date": "06 December 2015",
+      "record_type": "research-article",
+      "title": "Using simulation to examine appointment overbooking schemes for a medical imaging\n                     center",
+      "url": "https://dl.acm.org/doi/10.5555/2888619.2888766"
+    },
+    {
+      "abstract": "Multi-producer multi-consumer FIFO queue is one of the fundamental concurrent data structures used in software systems. A lot of progress has been done on designing concurrent bounded and unbounded queues [1--10]. As previous works show, it is extremely ...",
+      "authors": [
+        "Nikita Koval",
+        "Vitaly Aksenov"
+      ],
+      "doi": "10.1145/3332466.3374508",
+      "publication": "PPoPP '20: Proceedings of the 25th ACM SIGPLAN Symposium on Principles and Practice of Parallel\n                     Programming",
+      "publication_date": "19 February 2020",
+      "record_type": "poster",
+      "title": "Restricted memory-friendly lock-free bounded queues",
+      "url": "https://dl.acm.org/doi/10.1145/3332466.3374508"
+    },
+    {
+      "abstract": "Multi-tiered storage, where each tier consists of one type of storage device (e.g., SSD, HDD, or disk arrays), is a commonly used approach to achieve both high performance and cost efficiency in large-scale systems that need to store data with vastly ...",
+      "authors": [
+        "Ilias Iliadis",
+        "Jens Jelitto",
+        "Yusik Kim",
+        "Slavisa Sarafijanovic",
+        "Vinodh Venkatesan"
+      ],
+      "doi": "10.1145/3078839",
+      "publication": "ACM Transactions on Storage (TOS), Volume 13, Issue 2",
+      "publication_date": "22 May 2017",
+      "record_type": "research-article",
+      "title": "ExaPlan",
+      "url": "https://dl.acm.org/doi/10.1145/3078839"
+    },
+    {
+      "abstract": "We describe an interactive computing environment called JetLag. JetLag implements the following features of Phylanx project: (1) Phylanx, a Python-based asynchronous array computing toolkit; (2) the APEX performance measurement library; (3) a performance ...",
+      "authors": [
+        "Steven R. Brandt",
+        "Alex Bigelow",
+        "Sayef Azad Sakin",
+        "Katy Williams"
+      ],
+      "doi": "10.1145/3311790.3396657",
+      "publication": "PEARC '20: Practice and Experience in Advanced Research Computing 2020: Catch the Wave",
+      "publication_date": "26 July 2020",
+      "record_type": "research-article",
+      "title": "JetLag: An Interactive, Asynchronous Array Computing Environment",
+      "url": "https://dl.acm.org/doi/10.1145/3311790.3396657"
+    },
+    {
+      "abstract": "In this paper, the problem of performance analysis of the developed mandatory access control system (DBMS) is considered. An additional program module (access manager), which implements the principle of mandatory access instead of the existing ...",
+      "authors": [
+        "Babenko Ludmila",
+        "Basan Alexandr",
+        "Oleg Makarevich"
+      ],
+      "doi": "10.1145/2523514.2527015",
+      "publication": "SIN '13: Proceedings of the 6th International Conference on Security of Information and Networks",
+      "publication_date": "26 November 2013",
+      "record_type": "extended-abstract",
+      "title": "Performance analysis of the developed mandatory access control system in the DBMS",
+      "url": "https://dl.acm.org/doi/10.1145/2523514.2527015"
+    },
+    {
+      "abstract": "Consider a system with N identical single-server queues and M(N) task types, where each server is able to process only a small subset of possible task types. Arriving tasks select d≥2 random compatible servers, and join the shortest queue among them. The ...",
+      "authors": [
+        "Daan Rutten",
+        "Debankur Mukherjee"
+      ],
+      "doi": "10.1145/3410220.3456275",
+      "publication": "SIGMETRICS '21: Abstract Proceedings of the 2021 ACM SIGMETRICS / International Conference on Measurement\n                     and Modeling of Computer Systems",
+      "publication_date": "06 June 2021",
+      "record_type": "abstract",
+      "title": "Load Balancing Under Strict Compatibility Constraints",
+      "url": "https://dl.acm.org/doi/10.1145/3410220.3456275"
+    },
+    {
+      "abstract": "Run-time resource allocation requires the availability of system performance models that are both accurate and inexpensive to solve. We here propose a new methodology for run-time performance evaluation based on a class of closed queueing networks. ...",
+      "authors": [
+        "Giuliano Casale",
+        "Peter Harrison"
+      ],
+      "doi": "10.1145/2188286.2188299",
+      "publication": "ICPE '12: Proceedings of the 3rd ACM/SPEC International Conference on Performance Engineering",
+      "publication_date": "22 April 2012",
+      "record_type": "research-article",
+      "title": "A class of tractable models for run-time performance evaluation",
+      "url": "https://dl.acm.org/doi/10.1145/2188286.2188299"
+    },
+    {
+      "abstract": "In this paper, we consider a single server queuing system with inventory where customers arrive according to a Poisson process. Inventory is served at an exponential rate provided there are customers. Inventory is replenished according to the (s, S) ...",
+      "authors": [
+        "A. Krishnamoorthy",
+        "Sajeev S. Nair",
+        "Viswanath C. Narayanan"
+      ],
+      "doi": "10.1145/1837856.1837876",
+      "publication": "QTNA '10: Proceedings of the 5th International Conference on Queueing Theory and Network Applications",
+      "publication_date": "24 July 2010",
+      "record_type": "research-article",
+      "title": "An inventory model with server interruptions",
+      "url": "https://dl.acm.org/doi/10.1145/1837856.1837876"
+    },
+    {
+      "abstract": "The workflows of the predominant user-facing datacenter services, including web searching and social networking, are underlaid by various Fork-Join structures. Due to the lack of understanding the performance of Fork-Join structures in general, today's ...",
+      "authors": [
+        "Minh Nguyen",
+        "Sami Alesawi",
+        "Ning Li",
+        "Hao Che",
+        "Hong Jiang"
+      ],
+      "doi": "10.1145/3208040.3208058",
+      "publication": "HPDC '18: Proceedings of the 27th International Symposium on High-Performance Parallel and Distributed\n                     Computing",
+      "publication_date": "11 June 2018",
+      "record_type": "research-article",
+      "title": "ForkTail",
+      "url": "https://dl.acm.org/doi/10.1145/3208040.3208058"
+    },
+    {
+      "abstract": "We study a multi-server model with n flexible servers and rn queues, connected through a fixed bipartite graph, where the level of flexibility is captured by the average degree, d(n), of the queues. Applications in content replication in data centers, ...",
+      "authors": [
+        "John N. Tsitsiklis",
+        "Kuang Xu"
+      ],
+      "doi": "10.1145/2465529.2465757",
+      "publication": "SIGMETRICS '13: Proceedings of the ACM SIGMETRICS/international conference on Measurement and modeling\n                     of computer systems",
+      "publication_date": "17 June 2013",
+      "record_type": "research-article",
+      "title": "Queueing system topologies with limited flexibility",
+      "url": "https://dl.acm.org/doi/10.1145/2465529.2465757"
+    },
+    {
+      "abstract": "Our paper presents solutions that can significantly improve the delay performance of putting and retrieving data in and out of cloud storage. We first focus on measuring the delay performance of a very popular cloud storage service Amazon S3. We ...",
+      "authors": [
+        "Guanfeng Liang",
+        "Ulaş C. Kozat"
+      ],
+      "doi": "10.1109/TNET.2013.2289382",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 22, Issue 6",
+      "publication_date": "01 December 2014",
+      "record_type": "article",
+      "title": "Fast cloud",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2013.2289382"
+    },
+    {
+      "abstract": "In this paper we analyze the dynamics of P2P file exchange networks, considering both queueing and fluid models. In such systems, the service rate depends on one mostly fixed component (servers or seeders), and another that scales with the number of ...",
+      "authors": [
+        "Andres Ferragut",
+        "Fernando Paganini"
+      ],
+      "doi": "",
+      "publication": "ITC '12: Proceedings of the 24th International Teletraffic Congress",
+      "publication_date": "04 September 2012",
+      "record_type": "research-article",
+      "title": "Content dynamics in P2P networks from queueing and fluid perspectives",
+      "url": "https://dl.acm.org/doi/10.5555/2414276.2414290"
+    },
+    {
+      "abstract": "Conventional tile-based 360° video streaming methods, including deep reinforcement learning (DRL) based, ignore the interactive nature of 360° video streaming and download tiles following fixed sequential orders, thus failing to respond to the user's ...",
+      "authors": [
+        "Chenglei Wu",
+        "Zhi Wang",
+        "Lifeng Sun"
+      ],
+      "doi": "10.1145/3458306.3460995",
+      "publication": "NOSSDAV '21: Proceedings of the 31st ACM Workshop on Network and Operating Systems Support for\n                     Digital Audio and Video",
+      "publication_date": "02 July 2021",
+      "record_type": "research-article",
+      "title": "PAAS",
+      "url": "https://dl.acm.org/doi/10.1145/3458306.3460995"
+    },
+    {
+      "abstract": "The literature on queueing systems with finite buffers addresses mostly asymptotic performance metrics on an aggregate flow, and/or generally relies on a convenient, but provably inaccurate, approximation of the loss probability by the overflow ...",
+      "authors": [
+        "Yashar Ghiassi-Farrokhfal",
+        "Florin Ciucu"
+      ],
+      "doi": "",
+      "publication": "ITC '12: Proceedings of the 24th International Teletraffic Congress",
+      "publication_date": "04 September 2012",
+      "record_type": "research-article",
+      "title": "On the impact of finite buffers on per-flow delays in FIFO queues",
+      "url": "https://dl.acm.org/doi/10.5555/2414276.2414313"
+    },
+    {
+      "abstract": "Networked applications are ubiquitous and their performance requirements are becoming increasingly stringent. Network congestion can seriously impact performance contributing to increased latency, packet loss and poor throughput. To address these ...",
+      "authors": [
+        "Mohit P. Tahiliani",
+        "Vishal Misra",
+        "K. K. Ramakrishnan"
+      ],
+      "doi": "10.1145/3375235.3375243",
+      "publication": "BS '19: Proceedings of the 2019 Workshop on Buffer Sizing",
+      "publication_date": "29 January 2020",
+      "record_type": "research-article",
+      "title": "A Principled Look at the Utility of Feedback in Congestion Control",
+      "url": "https://dl.acm.org/doi/10.1145/3375235.3375243"
+    },
+    {
+      "abstract": "This talk is about scheduling and load balancing in a multi-server system, with the goal of minimizing mean response time in a general stochastic setting. We will specifically concentrate on the common case of a load balancing system, where a front-end ...",
+      "authors": [
+        "Isaac Grosof",
+        "Ziv Scully",
+        "Mor Harchol-Balter"
+      ],
+      "doi": "10.1145/3406325.3465359",
+      "publication": "STOC 2021: Proceedings of the 53rd Annual ACM SIGACT Symposium on Theory of Computing",
+      "publication_date": "15 June 2021",
+      "record_type": "abstract",
+      "title": "Load balancing guardrails: keeping your heavy traffic on the road to low response\n                     times (invited paper)",
+      "url": "https://dl.acm.org/doi/10.1145/3406325.3465359"
+    },
+    {
+      "abstract": "Queueing models provide a useful tool for predicting the performance of many service systems including computer systems, telecommunication systems, computer/communication networks and flexible manufacturing systems. Traditional queueing models predict ...",
+      "authors": [
+        "Victor F. Nicola",
+        "V. G. Kulkarni",
+        "Kishor S. Trivedi"
+      ],
+      "doi": "10.1145/317499.317553",
+      "publication": "SIGMETRICS '86/PERFORMANCE '86: Proceedings of the 1986 ACM SIGMETRICS joint international conference on Computer\n                     performance modelling, measurement and evaluation",
+      "publication_date": "01 May 1986",
+      "record_type": "Article",
+      "title": "Queueing analysis of fault-tolerant computer systems (extended abstract)",
+      "url": "https://dl.acm.org/doi/10.1145/317499.317553"
+    },
+    {
+      "abstract": "Time-sensitive networking (TSN) is a set of standardised communication protocols developed under the IEEE 802.1 working group. TSN aims to support deterministic communication based on network schedules that are distributively configured. It is widely ...",
+      "authors": [
+        "Xiaotian Dai",
+        "Shuai Zhao",
+        "Yu Jiang",
+        "Xun Jiao",
+        "Xiaobo Sharon Hu",
+        "Wanli Chang"
+      ],
+      "doi": "10.1145/3400302.3415715",
+      "publication": "ICCAD '20: Proceedings of the 39th International Conference on Computer-Aided Design",
+      "publication_date": "17 December 2020",
+      "record_type": "research-article",
+      "title": "Fixed-priority scheduling and controller co-design for time-sensitive networks",
+      "url": "https://dl.acm.org/doi/10.1145/3400302.3415715"
+    },
+    {
+      "abstract": "The back-pressure algorithm is a well-known throughput-optimal algorithm. However, its implementation requires that each node has to maintain a separate queue for each commodity in the network, and only one queue is served at a time. This fact may lead ...",
+      "authors": [
+        "Loc X. Bui",
+        "R. Srikant",
+        "Alexander Stolyar"
+      ],
+      "doi": "10.1109/TNET.2011.2126593",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 19, Issue 6",
+      "publication_date": "01 December 2011",
+      "record_type": "article",
+      "title": "A novel architecture for reduction of delay and queueing structure complexity in the\n                     back-pressure algorithm",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2011.2126593"
+    },
+    {
+      "abstract": "We present an aggregation-based algorithm for the exact analysis of Markov chains with GI/G/1-type pattern in their repetitive structure, i.e., chains that exhibit both M/G/1-type and GI/M/1-type patterns and cannot be solved with existing techniques. ...",
+      "authors": [
+        "Alma Riska",
+        "Evgenia Smirni",
+        "Gianfranco Ciardo"
+      ],
+      "doi": "10.1145/959143.959161",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 31, Issue 2",
+      "publication_date": "01 September 2003",
+      "record_type": "article",
+      "title": "An aggregation-based method for the exact analysis of a class of GI/G/1-type processes",
+      "url": "https://dl.acm.org/doi/10.1145/959143.959161"
+    },
+    {
+      "abstract": "Load balancing algorithms play a vital role in enhancing performance in data centers and cloud networks. Due to the massive size of these systems, scalability challenges, and especially the communication overhead associated with load balancing mechanisms,...",
+      "authors": [
+        "Mark van der Boor",
+        "Sem Borst",
+        "Johan van Leeuwaarden"
+      ],
+      "doi": "10.1145/3376930.3376970",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 47, Issue 1",
+      "publication_date": "17 December 2019",
+      "record_type": "research-article",
+      "title": "Hyper-Scalable JSQ with Sparse Feedback",
+      "url": "https://dl.acm.org/doi/10.1145/3376930.3376970"
+    },
+    {
+      "abstract": "Crossbar-based switches are commonly used to implement routers with throughputs up to about 1 Tb/s. The advent of crossbar scheduling algorithms that provide strong performance guarantees now makes it possible to engineer systems that perform well, even ...",
+      "authors": [
+        "Jonathan S. Turner"
+      ],
+      "doi": "10.1109/TNET.2008.2006221",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 17, Issue 4",
+      "publication_date": "01 August 2009",
+      "record_type": "article",
+      "title": "Strong performance guarantees for asynchronous buffered crossbar scheduler",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2008.2006221"
+    },
+    {
+      "abstract": "Queuing systems are an important building block for performance evaluation in various application areas, due to their powerful, yet simple nature. Although it is often possible to perform an analytical evaluation of a queuing model, simulation of queuing ...",
+      "authors": [
+        "Tobias Kiesling",
+        "Thomas Krieger"
+      ],
+      "doi": "",
+      "publication": "WSC '06: Proceedings of the 38th conference on Winter simulation",
+      "publication_date": "03 December 2006",
+      "record_type": "Article",
+      "title": "Efficient parallel queuing system simulation",
+      "url": "https://dl.acm.org/doi/10.5555/1218112.1218299"
+    },
+    {
+      "abstract": "A single server batch service finite source queueing model with feedback mechanism has been studied. The inter arrival times and the service times are negative exponential random variables and the service is given in batches of fixed size. For this ...",
+      "authors": [
+        "R. Kalyanaraman"
+      ],
+      "doi": "10.1145/2021216.2021228",
+      "publication": "QTNA '11: Proceedings of the 6th International Conference on Queueing Theory and Network Applications",
+      "publication_date": "23 August 2011",
+      "record_type": "research-article",
+      "title": "A single server batch service finite source queue with feedback",
+      "url": "https://dl.acm.org/doi/10.1145/2021216.2021228"
+    },
+    {
+      "abstract": "The complexity of computer systems, networks and applications, as well as the advancements in computer technology, continue to grow at a rapid pace. Mathematical analysis, modeling and optimization have been playing, and continue to play, an important ...",
+      "authors": [
+        "Mark S. Squillante"
+      ],
+      "doi": "10.1145/3263877",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 44, Issue 2",
+      "publication_date": "29 September 2016",
+      "record_type": "section",
+      "title": "Session details: Special Issue on the Workshop on MAthematical performance Modeling\n                     and Analysis (MAMA 2016)",
+      "url": "https://dl.acm.org/doi/10.1145/3263877"
+    },
+    {
+      "abstract": "Load balancing algorithms play a vital role in enhancing performance in data centers and cloud networks. Due to the massive size of these systems, scalability challenges, and especially the communication overhead associated with load balancing ...",
+      "authors": [
+        "Mark van der Boor",
+        "Sem Borst",
+        "Johan van Leeuwaarden"
+      ],
+      "doi": "10.1145/3309697.3331477",
+      "publication": "SIGMETRICS '19: Abstracts of the 2019 SIGMETRICS/Performance Joint International Conference on Measurement\n                     and Modeling of Computer Systems",
+      "publication_date": "20 June 2019",
+      "record_type": "extended-abstract",
+      "title": "Hyper-Scalable JSQ with Sparse Feedback",
+      "url": "https://dl.acm.org/doi/10.1145/3309697.3331477"
+    },
+    {
+      "abstract": "A complete queueing model for radio link layer performance analysis is developed assuming adaptive modulation and coding (AMC) at the physical layer and truncated automatic repeat request (ARQ)-based error control at the link layer. From the analysis ...",
+      "authors": [
+        "Long B. Le",
+        "Ekram Hossain",
+        "Tho Le-Ngoc"
+      ],
+      "doi": "10.1145/1185373.1185432",
+      "publication": "QShine '06: Proceedings of the 3rd international conference on Quality of service in heterogeneous\n                     wired/wireless networks",
+      "publication_date": "07 August 2006",
+      "record_type": "Article",
+      "title": "Effects of link-level queueing and truncated ARQ on TCP throughput in multi-rate wireless\n                     networks",
+      "url": "https://dl.acm.org/doi/10.1145/1185373.1185432"
+    },
+    {
+      "abstract": "Load balancing algorithms play a vital role in enhancing performance in data centers and cloud networks. Due to the massive size of these systems, scalability challenges, and especially the communication overhead associated with load balancing mechanisms,...",
+      "authors": [
+        "Mark van der Boor",
+        "Sem Borst",
+        "Johan van Leeuwaarden"
+      ],
+      "doi": "10.1145/3322205.3311075",
+      "publication": "Proceedings of the ACM on Measurement and Analysis of Computing Systems (POMACS), Volume 3, Issue 1",
+      "publication_date": "26 March 2019",
+      "record_type": "research-article",
+      "title": "Hyper-Scalable JSQ with Sparse Feedback",
+      "url": "https://dl.acm.org/doi/10.1145/3322205.3311075"
+    },
+    {
+      "abstract": "We assess the performance of a discrete-time queueing system with train arrivals. Arrivals at the queue stem from a number of active sessions, each generating a packet in a slot with fixed probability q. Since an exact analysis is not feasible for q ≠ 1,...",
+      "authors": [
+        "Koen De Turck",
+        "Dieter Fiems",
+        "Sabine Wittevrongel",
+        "Herwig Bruneel"
+      ],
+      "doi": "",
+      "publication": "VALUETOOLS '11: Proceedings of the 5th International ICST Conference on Performance Evaluation Methodologies\n                     and Tools",
+      "publication_date": "16 May 2011",
+      "record_type": "research-article",
+      "title": "A Taylor series expansions approach to queues with train arrivals",
+      "url": "https://dl.acm.org/doi/10.5555/2151688.2151739"
+    },
+    {
+      "abstract": "The development of software for Wireless Sensor Networks (WSN) is mostly based on code-and-fix techniques. Up today model-driven engineering techniques have only been limitedly considered in this domain, although they would enable a set of activities ...",
+      "authors": [
+        "Luca Berardinelli",
+        "Vittorio Cortellessa",
+        "Stefano Pace"
+      ],
+      "doi": "10.1145/1988051.1988055",
+      "publication": "SESENA '11: Proceedings of the 2nd Workshop on Software Engineering for Sensor Network Applications",
+      "publication_date": "22 May 2011",
+      "record_type": "research-article",
+      "title": "Modeling and analyzing performance of software for wireless sensor networks",
+      "url": "https://dl.acm.org/doi/10.1145/1988051.1988055"
+    },
+    {
+      "abstract": "In this paper, we analyze packet traces of widely used voice codecs and present analytical source models which describe their output by stochastic processes. Both the G.711 and the G.729.1 codec yield periodic packet streams with a fixed packet size, ...",
+      "authors": [
+        "Michael Menth",
+        "Andreas Binzenhöfer",
+        "Stefan Mühleck"
+      ],
+      "doi": "10.1109/TNET.2008.2006222",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 17, Issue 4",
+      "publication_date": "01 August 2009",
+      "record_type": "article",
+      "title": "Source models for speech traffic revisited",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2008.2006222"
+    },
+    {
+      "abstract": "We study delay of jobs that consist of multiple parallel tasks, which is a critical performance metric in a wide range of applications such as data file retrieval in coded storage systems and parallel computing. In this problem, each job is completed ...",
+      "authors": [
+        "Weina Wang",
+        "Mor Harchol-Balter",
+        "Haotian Jiang",
+        "Alan Scheller-Wolf",
+        "R. Srikant"
+      ],
+      "doi": "10.1145/3308897.3308901",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 46, Issue 3",
+      "publication_date": "25 January 2019",
+      "record_type": "research-article",
+      "title": "Delay Asymptotics and Bounds for Multi-Task Parallel Jobs",
+      "url": "https://dl.acm.org/doi/10.1145/3308897.3308901"
+    },
+    {
+      "abstract": "This paper describes the self-healing mechanism for components in reliable systems. Each component in a self-healing system is designed as a layered architecture, structured with the healing layer and the service layer. The healing layer of a self-...",
+      "authors": [
+        "Michael E. Shin",
+        "Daniel Cooke"
+      ],
+      "doi": "10.1145/1083063.1083068",
+      "publication": "DEAS '05: Proceedings of the 2005 workshop on Design and evolution of autonomic application\n                     software",
+      "publication_date": "21 May 2005",
+      "record_type": "Article",
+      "title": "Connector-based self-healing mechanism for components of a reliable system",
+      "url": "https://dl.acm.org/doi/10.1145/1083063.1083068"
+    },
+    {
+      "abstract": "We examine a canonical scenario where several wireless data sources generate sporadic delay-sensitive messages that need to be transmitted to a common access point. The access point operates in a time-slotted fashion, and can instruct the various ...",
+      "authors": [
+        "Sem Borst",
+        "Martin Zubeldia"
+      ],
+      "doi": "10.1145/3219617.3219626",
+      "publication": "SIGMETRICS '18: Abstracts of the 2018 ACM International Conference on Measurement and Modeling of\n                     Computer Systems",
+      "publication_date": "12 June 2018",
+      "record_type": "extended-abstract",
+      "title": "Delay Scaling in Many-Sources Wireless Networks without Queue State Information",
+      "url": "https://dl.acm.org/doi/10.1145/3219617.3219626"
+    },
+    {
+      "abstract": "We examine a canonical scenario where several wireless data sources generate sporadic delay-sensitive messages that need to be transmitted to a common access point. The access point operates in a time-slotted fashion, and can instruct the various sources ...",
+      "authors": [
+        "Sem Borst",
+        "Martin Zubeldia"
+      ],
+      "doi": "10.1145/3224429",
+      "publication": "Proceedings of the ACM on Measurement and Analysis of Computing Systems (POMACS), Volume 2, Issue 2",
+      "publication_date": "13 June 2018",
+      "record_type": "research-article",
+      "title": "Delay Scaling in Many-Sources Wireless Networks without Queue State Information",
+      "url": "https://dl.acm.org/doi/10.1145/3224429"
+    },
+    {
+      "abstract": "This paper proposes a massively parallel hardware architecture for efficient tracing of incoherent rays, e.g. for global illumination. The general approach is centered around hierarchical treelet subdivision of the acceleration structure and repeated ...",
+      "authors": [
+        "Timo Aila",
+        "Tero Karras"
+      ],
+      "doi": "",
+      "publication": "HPG '10: Proceedings of the Conference on High Performance Graphics",
+      "publication_date": "25 June 2010",
+      "record_type": "research-article",
+      "title": "Architecture considerations for tracing incoherent rays",
+      "url": "https://dl.acm.org/doi/10.5555/1921479.1921497"
+    },
+    {
+      "abstract": "In cellular networks, handoff is the mechanism that transfers an on going call from the current cell to the next cell as the Mobile Unit (MU) moves through the coverage area of the cellular system. A handoff procedure results in a call termination in the ...",
+      "authors": [
+        "Debabrata Sarddar",
+        "Tapas Jana",
+        "Utpal Biswas",
+        "Joydeep Banerjee"
+      ],
+      "doi": "10.1145/1947940.1947943",
+      "publication": "ICCCS '11: Proceedings of the 2011 International Conference on Communication, Computing & Security",
+      "publication_date": "12 February 2011",
+      "record_type": "research-article",
+      "title": "Reducing handoff call blocking probability by hybrid channel allocation",
+      "url": "https://dl.acm.org/doi/10.1145/1947940.1947943"
+    },
+    {
+      "abstract": "We propose a model-based methodology to size and plan enterprise applications subject to Service Level Agreements (SLAs). Our approach is illustrated using a real-world Enterprise Resource Planning (ERP) application, namely SAP ERP. Firstly, we develop ...",
+      "authors": [
+        "Hui Li",
+        "Giuliano Casale",
+        "Tariq Ellahi"
+      ],
+      "doi": "10.1145/1712605.1712625",
+      "publication": "WOSP/SIPEW '10: Proceedings of the first joint WOSP/SIPEW international conference on Performance\n                     engineering",
+      "publication_date": "28 January 2010",
+      "record_type": "research-article",
+      "title": "SLA-driven planning and optimization of enterprise applications",
+      "url": "https://dl.acm.org/doi/10.1145/1712605.1712625"
+    },
+    {
+      "abstract": "We investigate routing on networks modeled as multiple access channels, when packets are injected continually. An energy cap is a component of the system, understood as a bound on the number of stations that can be switched on simultaneously. Each ...",
+      "authors": [
+        "Bogdan S. Chlebus",
+        "Elijah Hradovich",
+        "Tomasz Jurdziński",
+        "Marek Klonowski"
+      ],
+      "doi": "10.1145/3323165.3323190",
+      "publication": "SPAA '19: The 31st ACM Symposium on Parallelism in Algorithms and Architectures",
+      "publication_date": "17 June 2019",
+      "record_type": "research-article",
+      "title": "Energy Efficient Adversarial Routing in Shared Channels",
+      "url": "https://dl.acm.org/doi/10.1145/3323165.3323190"
+    },
+    {
+      "abstract": "We consider the model of a token-based joint auto-scaling and load balancing strategy, proposed in a recent paper by Mukherjee, Dhara, Borst, and van Leeuwaarden [4] (SIGMETRICS '17), which offers an efficient scalable implementation and yet achieves ...",
+      "authors": [
+        "Debankur Mukherjee",
+        "Alexander Stolyar"
+      ],
+      "doi": "10.1145/3305218.3305226",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 46, Issue 2",
+      "publication_date": "17 January 2019",
+      "record_type": "research-article",
+      "title": "Join-Idle-Queue with Service Elasticity",
+      "url": "https://dl.acm.org/doi/10.1145/3305218.3305226"
+    },
+    {
+      "abstract": "This paper studies input-queued packet switches loaded with both unicast and multicast traffic. The packet switch architecture is assumed to comprise a switching fabric with multicast (and broadcast) capabilities, operating in a synchronous slotted ...",
+      "authors": [
+        "Marco Ajmone Marsan",
+        "Andrea Bianco",
+        "Paolo Giaccone",
+        "Emilio Leonardi"
+      ],
+      "doi": "10.1109/TNET.2003.813048",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 11, Issue 3",
+      "publication_date": "01 June 2003",
+      "record_type": "article",
+      "title": "Multicast traffic in input-queued switches",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2003.813048"
+    },
+    {
+      "abstract": "Throughput-optimal transmission scheduling in wireless networks has been a well considered problem in the literature, and the method for achieving optimality, MaxWeight scheduling, has been known for several decades. This algorithm achieves optimality by ...",
+      "authors": [
+        "Thomas Stahlbuhk",
+        "Brooke Shrader",
+        "Eytan Modiano"
+      ],
+      "doi": "10.1109/TNET.2020.3012273",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 28, Issue 6",
+      "publication_date": "15 December 2020",
+      "record_type": "research-article",
+      "title": "Throughput Maximization in Uncooperative Spectrum Sharing Networks",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2020.3012273"
+    },
+    {
+      "abstract": "Services that allow advance reservations (AR) over the Internet differ in the information provided to customers about future availability of servers. In some services, customers observe the exact number of currently available servers prior to making ...",
+      "authors": [
+        "Eran Simhon",
+        "David Starobinski"
+      ],
+      "doi": "10.1145/2847220.2847248",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 43, Issue 3",
+      "publication_date": "19 November 2015",
+      "record_type": "short-paper",
+      "title": "On the Impact of Sharing Information in Advance Reservation Systems",
+      "url": "https://dl.acm.org/doi/10.1145/2847220.2847248"
+    },
+    {
+      "abstract": "Motivated by distributed schedulers that combine the power-of-d-choices with late binding and systems that use replication with cancellation-on-start, we study the performance of the LL(d) policy which assigns a job to a server that currently has the ...",
+      "authors": [
+        "Tim Hellemans",
+        "Benny Van Houdt"
+      ],
+      "doi": "10.1145/3219617.3219664",
+      "publication": "SIGMETRICS '18: Abstracts of the 2018 ACM International Conference on Measurement and Modeling of\n                     Computer Systems",
+      "publication_date": "12 June 2018",
+      "record_type": "extended-abstract",
+      "title": "On the Power-of-d-choices with Least Loaded Server Selection",
+      "url": "https://dl.acm.org/doi/10.1145/3219617.3219664"
+    },
+    {
+      "abstract": "In this paper we analyze the performance of mobile users in a LTE macrocell with different transmission zones. To this end, we develop a simple model based on a muticlass Processor Sharing queue, that captures mobility of users between zones through the ...",
+      "authors": [
+        "Narcisse Nya",
+        "Bruno Baynat"
+      ],
+      "doi": "10.1145/2801694.2801708",
+      "publication": "S3 '15: Proceedings of the 2015 Workshop on Wireless of the Students, by the Students, & for\n                     the Students",
+      "publication_date": "11 September 2015",
+      "record_type": "research-article",
+      "title": "A PS Queue Model for Lte Macrocells Taking into Account Mobility of Users",
+      "url": "https://dl.acm.org/doi/10.1145/2801694.2801708"
+    },
+    {
+      "abstract": "This paper surveys efficient techniques for estimating, via simulation, the probabilities of certain rare events in queueing and reliability models. The rare events of interest are long waiting times or buffer overflows in queueing systems, and system ...",
+      "authors": [
+        "Philip Heidelberger"
+      ],
+      "doi": "10.1145/203091.203094",
+      "publication": "ACM Transactions on Modeling and Computer Simulation (TOMACS), Volume 5, Issue 1",
+      "publication_date": "01 January 1995",
+      "record_type": "article",
+      "title": "Fast simulation of rare events in queueing and reliability models",
+      "url": "https://dl.acm.org/doi/10.1145/203091.203094"
+    },
+    {
+      "abstract": "Recording the frequency of items in highly skewed data streams is a fundamental and hot problem in recent years. The literature demonstrates that sketch is the most promising solution. The typical metrics to measure a sketch are accuracy and speed, but ...",
+      "authors": [
+        "Haoyu Li",
+        "Qizhi Chen",
+        "Yixin Zhang",
+        "Tong Yang",
+        "Bin Cui"
+      ],
+      "doi": "10.14778/3523210.3523220",
+      "publication": "Proceedings of the VLDB Endowment (PVLDB), Volume 15, Issue 7",
+      "publication_date": "01 March 2022",
+      "record_type": "research-article",
+      "title": "Stingy sketch",
+      "url": "https://dl.acm.org/doi/10.14778/3523210.3523220"
+    },
+    {
+      "abstract": "In this paper, we study the power efficiency and delay performance of the burst mode transmission BTR strategy for the IEEE 802.3az energy efficient Ethernet EEE protocol. In the BTR strategy, the Ethernet interface goes to sleep once its transmission ...",
+      "authors": [
+        "Xiaodan Pan",
+        "Tong Ye",
+        "Tony T. Lee",
+        "Weisheng Hu",
+        "Xiaodan Pan"
+      ],
+      "doi": "10.1109/TNET.2017.2703928",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 25, Issue 5",
+      "publication_date": "01 October 2017",
+      "record_type": "research-article",
+      "title": "Power Efficiency and Delay Tradeoff of 10GBase-T Energy Efficient Ethernet Protocol",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2017.2703928"
+    },
+    {
+      "abstract": "Wireless network protocol research typically requires evaluating performance over a set of controlled wireless link conditions. Although ns-3 provides wireless models like WiFi and WiMax, they have dozens of parameters that affect performance and it is ...",
+      "authors": [
+        "Patricia Deutsch",
+        "Leonid Veytser",
+        "Bow-Nan Cheng"
+      ],
+      "doi": "10.1145/2915371.2915376",
+      "publication": "WNS3 '16: Proceedings of the 2016 Workshop on ns-3",
+      "publication_date": "15 June 2016",
+      "record_type": "research-article",
+      "title": "LL SimpleWireless",
+      "url": "https://dl.acm.org/doi/10.1145/2915371.2915376"
+    },
+    {
+      "abstract": "Recent studies in wireless scheduling have shown that carrier-sense multiple access CSMA can be made throughput optimal by optimizing over activation rates. However, those throughput optimal CSMA algorithms were found to suffer from poor delay ...",
+      "authors": [
+        "Sherif ElAzzouni",
+        "Eylem Ekici"
+      ],
+      "doi": "10.1109/TNET.2018.2834302",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 26, Issue 3",
+      "publication_date": "01 June 2018",
+      "record_type": "research-article",
+      "title": "Node-Based Distributed Channel Access With Enhanced Delay Characteristics",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2018.2834302"
+    },
+    {
+      "abstract": "Motivated by distributed schedulers that combine the power-of-d-choices with late binding and systems that use replication with cancellation-on-start, we study the performance of the LL(d) policy which assigns a job to a server that currently has the ...",
+      "authors": [
+        "Tim Hellemans",
+        "Benny Van Houdt"
+      ],
+      "doi": "10.1145/3224422",
+      "publication": "Proceedings of the ACM on Measurement and Analysis of Computing Systems (POMACS), Volume 2, Issue 2",
+      "publication_date": "13 June 2018",
+      "record_type": "research-article",
+      "title": "On the Power-of-d-choices with Least Loaded Server Selection",
+      "url": "https://dl.acm.org/doi/10.1145/3224422"
+    },
+    {
+      "abstract": "We study the optimal control of communication networks in the presence of heterogeneous traffic requirements. Specifically, we distinguish the flows into two crucial classes: inelastic for modeling high-priority, delay-sensitive, and fixed-throughput ...",
+      "authors": [
+        "Ruogu Li",
+        "Atilla Eryilmaz",
+        "Lei Ying",
+        "Ness B. Shroff"
+      ],
+      "doi": "10.1109/TNET.2010.2059038",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 19, Issue 1",
+      "publication_date": "01 February 2011",
+      "record_type": "article",
+      "title": "A unified approach to optimizing performance in networks serving heterogeneous flows",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2010.2059038"
+    },
+    {
+      "abstract": "We present Grouped Distributed Queues (GDQ), the first proportional share scheduler for multiprocessor systems that scales well with a large number of processors and processes. GDQ uses a distributed queue architecture, and achieves accurate ...",
+      "authors": [
+        "Bogdan Caprita",
+        "Jason Nieh",
+        "Clifford Stein"
+      ],
+      "doi": "10.1145/1146381.1146396",
+      "publication": "PODC '06: Proceedings of the twenty-fifth annual ACM symposium on Principles of distributed\n                     computing",
+      "publication_date": "23 July 2006",
+      "record_type": "Article",
+      "title": "Grouped distributed queues",
+      "url": "https://dl.acm.org/doi/10.1145/1146381.1146396"
+    },
+    {
+      "abstract": "Flash-based solid-state drives (SSDs) are getting popular to be deployed as the second-level cache in storage systems because of the noticeable performance acceleration and transparency for the original software. However, the frequent data updates of ...",
+      "authors": [
+        "Yushi Liang",
+        "Yunpeng Chai",
+        "Ning Bao",
+        "Hengyu Chen",
+        "Yaohong Liu"
+      ],
+      "doi": "10.1145/2928275.2928286",
+      "publication": "SYSTOR '16: Proceedings of the 9th ACM International on Systems and Storage Conference",
+      "publication_date": "06 June 2016",
+      "record_type": "research-article",
+      "title": "Elastic Queue",
+      "url": "https://dl.acm.org/doi/10.1145/2928275.2928286"
+    },
+    {
+      "abstract": "Staffing problems arise in a wide range of applications including job shops, call centres, and hospital emergency departments. They are characterised by the need to allocate shift workers with varying skills to handle an arrival stream of tasks having ...",
+      "authors": [
+        "G. Boyer",
+        "A. N. Arnason"
+      ],
+      "doi": "",
+      "publication": "WSC '02: Proceedings of the 34th conference on Winter simulation: exploring new frontiers",
+      "publication_date": "08 December 2002",
+      "record_type": "Article",
+      "title": "Maintenance and repair",
+      "url": "https://dl.acm.org/doi/10.5555/1030453.1030730"
+    },
+    {
+      "abstract": "Speech traffic is often used in simulations to evaluate the performance of control mechanisms in communication networks. Therefore, trustworthy models are required that capture the fundamental statistical properties of typical voice sources. The G.723.1 ...",
+      "authors": [
+        "Michael Menth",
+        "Andreas Binzenhöfer",
+        "Stefan Mühleck"
+      ],
+      "doi": "10.1145/1328690.1328699",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 35, Issue 3",
+      "publication_date": "01 December 2007",
+      "record_type": "extended-abstract",
+      "title": "A note on source models for speech traffic",
+      "url": "https://dl.acm.org/doi/10.1145/1328690.1328699"
+    },
+    {
+      "abstract": "It is difficult to improve the single-thread performance of a processor in memory-intensive programs because processors have hit the memory wall, i.e., the large speed discrepancy between the processors and the main memory. Exploiting memory-level ...",
+      "authors": [
+        "Yuya Kora",
+        "Kyohei Yamaguchi",
+        "Hideki Ando"
+      ],
+      "doi": "10.1145/2540708.2540713",
+      "publication": "MICRO-46: Proceedings of the 46th Annual IEEE/ACM International Symposium on Microarchitecture",
+      "publication_date": "07 December 2013",
+      "record_type": "research-article",
+      "title": "MLP-aware dynamic instruction window resizing for adaptively exploiting both ILP and\n                     MLP",
+      "url": "https://dl.acm.org/doi/10.1145/2540708.2540713"
+    },
+    {
+      "abstract": "We consider the problem of admission control in resource sharing systems, such as web servers and transaction processing systems, when the job size distribution has high variability, with the aim of minimizing the mean response time. It is well known ...",
+      "authors": [
+        "Varun Gupta",
+        "Mor Harchol-Balter"
+      ],
+      "doi": "10.1145/1555349.1555385",
+      "publication": "SIGMETRICS '09: Proceedings of the eleventh international joint conference on Measurement and modeling\n                     of computer systems",
+      "publication_date": "15 June 2009",
+      "record_type": "research-article",
+      "title": "Self-adaptive admission control policies for resource-sharing systems",
+      "url": "https://dl.acm.org/doi/10.1145/1555349.1555385"
+    },
+    {
+      "abstract": "Existing high-level synthesis (HLS) tools are mostly effective on algorithm-dominated programs that only use primitive data structures such as fixed size arrays and queues. However, many widely used data structures such as priority queues, heaps, and ...",
+      "authors": [
+        "Ritchie Zhao",
+        "Gai Liu",
+        "Shreesha Srinath",
+        "Christopher Batten",
+        "Zhiru Zhang"
+      ],
+      "doi": "10.1145/2897937.2898030",
+      "publication": "DAC '16: Proceedings of the 53rd Annual Design Automation Conference",
+      "publication_date": "05 June 2016",
+      "record_type": "research-article",
+      "title": "Improving high-level synthesis with decoupled data structure optimization",
+      "url": "https://dl.acm.org/doi/10.1145/2897937.2898030"
+    },
+    {
+      "abstract": "This paper focuses on scheduling in multihop wireless networks where flows are associated with fixed routes. The well-known back-pressure scheduling algorithm is throughput-optimal, but requires constant exchange of queue length information among ...",
+      "authors": [
+        "Shihuan Liu",
+        "Eylem Ekici",
+        "Lei Ying"
+      ],
+      "doi": "10.1109/TNET.2013.2278840",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 22, Issue 5",
+      "publication_date": "01 October 2014",
+      "record_type": "article",
+      "title": "Scheduling in multihop wireless networks without back-pressure",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2013.2278840"
+    },
+    {
+      "abstract": "The trend in computing architectures has been toward multi-core central processing units (CPUs) and graphics processing units (GPUs). An affordable and highly parallelizable GPU is practical example of Single Instruction, Multiple Data (SIMD) ...",
+      "authors": [
+        "Hyungwook Park",
+        "Paul A. Fishwick"
+      ],
+      "doi": "",
+      "publication": "WSC '08: Proceedings of the 40th Conference on Winter Simulation",
+      "publication_date": "07 December 2008",
+      "record_type": "research-article",
+      "title": "A fast hybrid time-synchronous/event approach to parallel discrete event simulation\n                     of queuing networks",
+      "url": "https://dl.acm.org/doi/10.5555/1516744.1516889"
+    },
+    {
+      "abstract": "Server farms today consume more than 1.5% of the total electricity in the U.S. at a cost of nearly $4.5 billion. Given the rising cost of energy, many industries are now seeking solutions for how to best make use of their available power. An important ...",
+      "authors": [
+        "Anshul Gandhi",
+        "Mor Harchol-Balter",
+        "Rajarshi Das",
+        "Charles Lefurgy"
+      ],
+      "doi": "10.1145/1555349.1555368",
+      "publication": "SIGMETRICS '09: Proceedings of the eleventh international joint conference on Measurement and modeling\n                     of computer systems",
+      "publication_date": "15 June 2009",
+      "record_type": "research-article",
+      "title": "Optimal power allocation in server farms",
+      "url": "https://dl.acm.org/doi/10.1145/1555349.1555368"
+    },
+    {
+      "abstract": "A key problem in the control of packet-switched data networks is to schedule the data so that the queue sizes remain bounded over time. Scheduling policies have been developed in a number of different models that ensure network stability as long as no ...",
+      "authors": [
+        "Matthew Andrews",
+        "Spyridon Antonakopoulos",
+        "Lisa Zhang"
+      ],
+      "doi": "10.1109/TNET.2014.2346507",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 23, Issue 6",
+      "publication_date": "01 December 2015",
+      "record_type": "research-article",
+      "title": "Rate-adaptive scheduling policies for network stability and energy efficiency",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2014.2346507"
+    },
+    {
+      "abstract": "To make efficient use of CMPs with tens to hundreds of cores, it is often necessary to exploit fine-grain parallelism. However, managing tasks of a few thousand instructions is particularly challenging, as the runtime must ensure load balance without ...",
+      "authors": [
+        "Daniel Sanchez",
+        "Richard M. Yoo",
+        "Christos Kozyrakis"
+      ],
+      "doi": "10.1145/1736020.1736055",
+      "publication": "ASPLOS XV: Proceedings of the fifteenth International Conference on Architectural support for\n                     programming languages and operating systems",
+      "publication_date": "13 March 2010",
+      "record_type": "research-article",
+      "title": "Flexible architectural support for fine-grain scheduling",
+      "url": "https://dl.acm.org/doi/10.1145/1736020.1736055"
+    },
+    {
+      "abstract": "Virtualization of custom logic computations (i.e., by sharing a fixed function across distinct data streams), provides a means of reusing limited hardware resources. This is common practice in traditional processors where more than one user can share ...",
+      "authors": [
+        "Michael J. Hall",
+        "Roger D. Chamberlain"
+      ],
+      "doi": "10.1145/2591513.2591570",
+      "publication": "GLSVLSI '14: Proceedings of the 24th edition of the great lakes symposium on VLSI",
+      "publication_date": "20 May 2014",
+      "record_type": "poster",
+      "title": "Performance modeling of virtualized custom logic computations",
+      "url": "https://dl.acm.org/doi/10.1145/2591513.2591570"
+    },
+    {
+      "abstract": "The Shortest Remaining Processing Time (SRPT) scheduling disciplineis optimal and its superior performance, compared with the policies that do not use the knowledge of job sizes, can be quantified using mean-value analysis as well as our new a symptotic ...",
+      "authors": [
+        "Predrag R. Jelenkovic",
+        "Xiaozhu Kang",
+        "Jian Tan"
+      ],
+      "doi": "10.1145/1254882.1254907",
+      "publication": "SIGMETRICS '07: Proceedings of the 2007 ACM SIGMETRICS international conference on Measurement and\n                     modeling of computer systems",
+      "publication_date": "12 June 2007",
+      "record_type": "Article",
+      "title": "Adaptive and scalable comparison scheduling",
+      "url": "https://dl.acm.org/doi/10.1145/1254882.1254907"
+    },
+    {
+      "abstract": "Being able to model contention for software resources (e.g., a critical section or database lock) is paramount to building performance models that capture all aspects of the delay encountered by a process as it executes. Several methods have been ...",
+      "authors": [
+        "Daniel A. Menascé"
+      ],
+      "doi": "10.1145/512840.512844",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 29, Issue 4",
+      "publication_date": "01 March 2002",
+      "record_type": "article",
+      "title": "Simple analytic modeling of software contention",
+      "url": "https://dl.acm.org/doi/10.1145/512840.512844"
+    },
+    {
+      "abstract": "Scheduling is a critical and challenging resource allocation mechanism for multihop wireless networks. It is well known that scheduling schemes that favor links with larger queue length can achieve high throughput performance. However, these queue-length-...",
+      "authors": [
+        "Bo Ji",
+        "Changhee Joo",
+        "Ness B. Shroff"
+      ],
+      "doi": "10.1109/TNET.2012.2227790",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 21, Issue 5",
+      "publication_date": "01 October 2013",
+      "record_type": "article",
+      "title": "Delay-based back-pressure scheduling in multihop wireless networks",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2012.2227790"
+    },
+    {
+      "abstract": "The General Packet Radio Service (GPRS) is being deployed by GSM network operators world-wide, and promises to offer users \"always-on\" data access at bandwidths comparable to that of conventional fixed-line telephone modems. Unfortunately, many users ...",
+      "authors": [
+        "Rajiv Chakravorty",
+        "Andrew Clark",
+        "Ian Pratt"
+      ],
+      "doi": "10.1145/1066116.1066128",
+      "publication": "MobiSys '03: Proceedings of the 1st international conference on Mobile systems, applications and\n                     services",
+      "publication_date": "05 May 2003",
+      "record_type": "Article",
+      "title": "GPRSWeb",
+      "url": "https://dl.acm.org/doi/10.1145/1066116.1066128"
+    },
+    {
+      "abstract": "In order to improve the performance of MapReduce, we design DynMR. It addresses the following problems that persist in the existing implementations: 1) difficulty in selecting optimal performance parameters for a single job in a fixed, dedicated ...",
+      "authors": [
+        "Jian Tan",
+        "Alicia Chin",
+        "Zane Zhenhua Hu",
+        "Yonggang Hu",
+        "Shicong Meng"
+      ],
+      "doi": "10.1145/2592798.2592805",
+      "publication": "EuroSys '14: Proceedings of the Ninth European Conference on Computer Systems",
+      "publication_date": "14 April 2014",
+      "record_type": "research-article",
+      "title": "DynMR",
+      "url": "https://dl.acm.org/doi/10.1145/2592798.2592805"
+    },
+    {
+      "abstract": "Recent studies in wireless scheduling have shown that CSMA can be made throughput optimal by optimizing over activation rates. However, those throughput optimal CSMA algorithms were found to suffer from poor delay performance, especially at high ...",
+      "authors": [
+        "Sherif ElAzzouni",
+        "Eylem Ekici"
+      ],
+      "doi": "10.1145/2942358.2942359",
+      "publication": "MobiHoc '16: Proceedings of the 17th ACM International Symposium on Mobile Ad Hoc Networking and\n                     Computing",
+      "publication_date": "05 July 2016",
+      "record_type": "research-article",
+      "title": "A node-based CSMA algorithm for improved delay performance in wireless networks",
+      "url": "https://dl.acm.org/doi/10.1145/2942358.2942359"
+    },
+    {
+      "abstract": "As different workloads require different processor resources for better execution efficiency, recent work has proposed composable chip multiprocessors (CCMPs), which provide the capability to configure different number and types of processing cores at ...",
+      "authors": [
+        "Tao Sun",
+        "Hong An",
+        "Tao Wang",
+        "Haibo Zhang",
+        "Xiufeng Sui"
+      ],
+      "doi": "10.1145/2304576.2304600",
+      "publication": "ICS '12: Proceedings of the 26th ACM international conference on Supercomputing",
+      "publication_date": "25 June 2012",
+      "record_type": "research-article",
+      "title": "CRQ-based fair scheduling on composable multicore architectures",
+      "url": "https://dl.acm.org/doi/10.1145/2304576.2304600"
+    },
+    {
+      "abstract": "A new modeling idea for comparing infinite-source, ample-server models (∞/∞) and finite-source, finite-server models (f/f) is considered. This comparison provides an estimate of the error when approximating an f/f system with an ∞/∞ system, and allows ...",
+      "authors": [
+        "Mohamed A. Ahmed",
+        "Douglas R. Miller"
+      ],
+      "doi": "10.1145/318242.318453",
+      "publication": "WSC '86: Proceedings of the 18th conference on Winter simulation",
+      "publication_date": "01 December 1986",
+      "record_type": "Article",
+      "title": "Infinite-source, ample-server control variate models for fininte-source, finite-server\n                     repairable item systems",
+      "url": "https://dl.acm.org/doi/10.1145/318242.318453"
+    },
+    {
+      "abstract": "A ring buffer or cyclical queue is a First In, First Out (FIFO) queue that stores elements on a fixed-length array. This allows for efficient O(1) operations, cache-aware optimizations, and low memory overhead. Because ring buffers are limited to only ...",
+      "authors": [
+        "Andrew Barrington",
+        "Steven Feldman",
+        "Damian Dechev"
+      ],
+      "doi": "10.1145/2695664.2695924",
+      "publication": "SAC '15: Proceedings of the 30th Annual ACM Symposium on Applied Computing",
+      "publication_date": "13 April 2015",
+      "record_type": "research-article",
+      "title": "A scalable multi-producer multi-consumer wait-free ring buffer",
+      "url": "https://dl.acm.org/doi/10.1145/2695664.2695924"
+    },
+    {
+      "abstract": "Research on lot sizing has mostly assumed single echelon systems. Even when multiple echelon systems have been used, capacity constraints are seldom considered. However, in manufacturing capacity constraints can lead to significant queuing effects. ...",
+      "authors": [
+        "S. T. Enns",
+        "Pattita Suwanruji"
+      ],
+      "doi": "",
+      "publication": "WSC '05: Proceedings of the 37th conference on Winter simulation",
+      "publication_date": "04 December 2005",
+      "record_type": "Article",
+      "title": "Lot-sizing within capacity-constrained manufacturing systems using time-phased planning",
+      "url": "https://dl.acm.org/doi/10.5555/1162708.1162961"
+    },
+    {
+      "abstract": "In many industrial applications, the dynamic control of queuing and routing presents difficult challenges. We describe a novel ant colony control system for a multiobjective sorting problem using an Emergent Sorting Network (ESN) designed by Sven ...",
+      "authors": [
+        "William A. Tozier",
+        "Michael R. Chesher",
+        "Tejinderpal S. Devgan"
+      ],
+      "doi": "10.1145/1143997.1144013",
+      "publication": "GECCO '06: Proceedings of the 8th annual conference on Genetic and evolutionary computation",
+      "publication_date": "08 July 2006",
+      "record_type": "Article",
+      "title": "The Brueckner network",
+      "url": "https://dl.acm.org/doi/10.1145/1143997.1144013"
+    },
+    {
+      "abstract": "The need to allow threads to abort an attempt to acquire a lock (sometimes called a timeout) is an interesting new requirement driven by state-of-the-art database applications with soft real-time constraints. This paper presents a new composite ...",
+      "authors": [
+        "Virendra J. Marathe",
+        "Mark Moir",
+        "Nir Shavit"
+      ],
+      "doi": "",
+      "publication": "IPDPS'06: Proceedings of the 20th international conference on Parallel and distributed processing",
+      "publication_date": "25 April 2006",
+      "record_type": "Article",
+      "title": "Composite abortable locks",
+      "url": "https://dl.acm.org/doi/10.5555/1898953.1899063"
+    },
+    {
+      "abstract": "Traditionally, research focusing on the design of routing and staffing policies for service systems has modeled servers as having fixed (possibly heterogeneous) service rates. However, service systems are generally staffed by people. Furthermore, people ...",
+      "authors": [
+        "Ragavendran Gopalakrishnan",
+        "Sherwin Doroudi",
+        "Amy R. Ward",
+        "Adam Wierman"
+      ],
+      "doi": "10.1145/2600057.2602831",
+      "publication": "EC '14: Proceedings of the fifteenth ACM conference on Economics and computation",
+      "publication_date": "01 June 2014",
+      "record_type": "abstract",
+      "title": "Routing and staffing when servers are strategic",
+      "url": "https://dl.acm.org/doi/10.1145/2600057.2602831"
+    },
+    {
+      "abstract": "Network processors generated huge excitement, interest and investment in the late 90's and into 2000, promising to replace fixed-function ASIC chips in networking equipment by high-performance programmable devices. The sheer performance requirements of ...",
+      "authors": [
+        "Nevin Heintze"
+      ],
+      "doi": "10.1145/1017753.1017757",
+      "publication": "EMSOFT '04: Proceedings of the 4th ACM international conference on Embedded software",
+      "publication_date": "27 September 2004",
+      "record_type": "Article",
+      "title": "Network processors",
+      "url": "https://dl.acm.org/doi/10.1145/1017753.1017757"
+    },
+    {
+      "abstract": "Robots are deployed by a Web search engine for collecting information from different Web servers in order to maintain the currency of its data base of Web pages. In this paper, we investigate the number of robots to be used by a search engine so as to ...",
+      "authors": [
+        "J. Talim",
+        "Z. Liu",
+        "Ph. Nain",
+        "E. G. Coffman"
+      ],
+      "doi": "10.1145/378420.378788",
+      "publication": "SIGMETRICS '01: Proceedings of the 2001 ACM SIGMETRICS international conference on Measurement and\n                     modeling of computer systems",
+      "publication_date": "01 June 2001",
+      "record_type": "Article",
+      "title": "Controlling the robots of Web search engines",
+      "url": "https://dl.acm.org/doi/10.1145/378420.378788"
+    },
+    {
+      "abstract": "We analyze the delay performance of a multihop wireless network with a fixed route between each source-destination pair. We develop a new queue grouping technique to handle the complex correlations of the service process resulting from the multihop ...",
+      "authors": [
+        "Gagan Raj Gupta",
+        "Ness B. Shroff"
+      ],
+      "doi": "10.1109/TNET.2010.2095506",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 19, Issue 1",
+      "publication_date": "01 February 2011",
+      "record_type": "article",
+      "title": "Delay analysis and optimality of scheduling policies for multihop wireless networks",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2010.2095506"
+    },
+    {
+      "abstract": "In this work we address the problem of fast and fair transmission of ows in a router, which is a fundamental issue in networks like the Internet. We model the interaction between a TCP source and a bottleneck queue with the objective of designing optimal ...",
+      "authors": [
+        "K. Avrachenkov",
+        "U. Ayesta",
+        "J. Doncel",
+        "P. Jacko"
+      ],
+      "doi": "10.1145/2425248.2425263",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 40, Issue 3",
+      "publication_date": "04 January 2012",
+      "record_type": "column",
+      "title": "Optimal congestion control of TCP flows for internet routers",
+      "url": "https://dl.acm.org/doi/10.1145/2425248.2425263"
+    },
+    {
+      "abstract": "Given a fixed CPU architecture and a fixed DRAM timing specification, there is still a large design space for a DRAM system organization. Parameters include the number of memory channels, the bandwidth of each channel, burst sizes, queue sizes and ...",
+      "authors": [
+        "Vinodh Cuppu",
+        "Bruce Jacob"
+      ],
+      "doi": "10.1145/379240.379252",
+      "publication": "ISCA '01: Proceedings of the 28th annual international symposium on Computer architecture",
+      "publication_date": "01 May 2001",
+      "record_type": "Article",
+      "title": "Concurrency, latency, or system overhead",
+      "url": "https://dl.acm.org/doi/10.1145/379240.379252"
+    },
+    {
+      "abstract": "As design complexity rapidly grows, a modern design contains more complex constraints and has more clock domains. To these stringent timing requirements, a design is iteratively optimized. Along with intensive optimizations, fast timing analysis guiding ...",
+      "authors": [
+        "Pei-Yu Lee",
+        "Iris Hui-Ru Jiang",
+        "Tung-Chieh Chen"
+      ],
+      "doi": "",
+      "publication": "ASPDAC '18: Proceedings of the 23rd Asia and South Pacific Design Automation Conference",
+      "publication_date": "22 January 2018",
+      "record_type": "research-article",
+      "title": "Fastpass",
+      "url": "https://dl.acm.org/doi/10.5555/3201607.3201643"
+    },
+    {
+      "abstract": "Randomized load balancing greatly improves the sharing of resources in a number of applications while being simple to implement. One model that has been extensively used to study randomized load balancing schemes is the supermarket model. In this model, ...",
+      "authors": [
+        "Maury Bramson",
+        "Yi Lu",
+        "Balaji Prabhakar"
+      ],
+      "doi": "10.1145/1811039.1811071",
+      "publication": "SIGMETRICS '10: Proceedings of the ACM SIGMETRICS international conference on Measurement and modeling\n                     of computer systems",
+      "publication_date": "14 June 2010",
+      "record_type": "research-article",
+      "title": "Randomized load balancing with general service time distributions",
+      "url": "https://dl.acm.org/doi/10.1145/1811039.1811071"
+    },
+    {
+      "abstract": "Cognitive radio (CR) allows unlicensed users to access the licensed spectrum opportunistically (i.e., when the spectrum is left unused by the licensed users) to enhance the spectrum utilization efficiency. In this paper, the problem of allocating ...",
+      "authors": [
+        "Wei Wang",
+        "Kang G. Shin",
+        "Wenbo Wang"
+      ],
+      "doi": "10.1109/TNET.2011.2167983",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 20, Issue 3",
+      "publication_date": "01 June 2012",
+      "record_type": "article",
+      "title": "Distributed resource allocation based on queue balancing in multihop cognitive radio\n                     networks",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2011.2167983"
+    },
+    {
+      "abstract": "Our work is motivated by the desire to design packet switches with large aggregate capacity and fast line rates. In this paper, we consider building a packet switch from multiple lower speed packet switches operating independently and in parallel. In ...",
+      "authors": [
+        "Sundar Iyer",
+        "Nick W. McKeown"
+      ],
+      "doi": "10.1109/TNET.2003.810315",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 11, Issue 2",
+      "publication_date": "01 April 2003",
+      "record_type": "article",
+      "title": "Analysis of the parallel packet switch architecture",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2003.810315"
+    },
+    {
+      "abstract": "Random Medium-Access-Control (MAC) algorithms have played an increasingly important role in the development of wired and wireless Local Area Networks (LANs) and yet the performance of even the simplest of these algorithms, such as slotted-Aloha, are ...",
+      "authors": [
+        "Charles Bordenave",
+        "David McDonald",
+        "Alexandre Proutiere"
+      ],
+      "doi": "10.1145/1375457.1375459",
+      "publication": "SIGMETRICS '08: Proceedings of the 2008 ACM SIGMETRICS international conference on Measurement and\n                     modeling of computer systems",
+      "publication_date": "02 June 2008",
+      "record_type": "research-article",
+      "title": "Performance of random medium access control, an asymptotic approach",
+      "url": "https://dl.acm.org/doi/10.1145/1375457.1375459"
+    },
+    {
+      "abstract": "We consider the problem of optimizing the performance of a latency-insensitive system (LIS) where the addition of backpressure has caused throughput degradation. Previous works have addressed the problem of LIS performance in different ways. In ...",
+      "authors": [
+        "Rebecca L. Collins",
+        "Luca P. Carloni"
+      ],
+      "doi": "10.1145/1278480.1278586",
+      "publication": "DAC '07: Proceedings of the 44th annual Design Automation Conference",
+      "publication_date": "04 June 2007",
+      "record_type": "Article",
+      "title": "Topology-based optimization of maximal sustainable throughput in a latency-insensitive\n                     system",
+      "url": "https://dl.acm.org/doi/10.1145/1278480.1278586"
+    },
+    {
+      "abstract": "Synchronization algorithms that are efficient across a wide range of applications and operating conditions are hard to design because their performance depends on unpredictable run-time factors. The designer of a synchronization algorithm has a choice of ...",
+      "authors": [
+        "Beng-Hong Lim",
+        "Anant Agarwal"
+      ],
+      "doi": "10.1145/195473.195490",
+      "publication": "ASPLOS VI: Proceedings of the sixth international conference on Architectural support for programming\n                     languages and operating systems",
+      "publication_date": "01 November 1994",
+      "record_type": "Article",
+      "title": "Reactive synchronization algorithms for multiprocessors",
+      "url": "https://dl.acm.org/doi/10.1145/195473.195490"
+    },
+    {
+      "abstract": "The main objective of this paper is to demonstrate in the context of a simple TCP/IP-based network that depending on the underlying assumptions about the inherent nature of the dynamics of network traffic, very different conclusions can be derived for a ...",
+      "authors": [
+        "Youngmi Joo",
+        "Vinay Ribeiro",
+        "Anja Feldmann",
+        "Anna C. Gilbert",
+        "Walter Willinger"
+      ],
+      "doi": "10.1145/505666.505670",
+      "publication": "ACM SIGCOMM Computer Communication Review (SIGCOMM-CCR), Volume 31, Issue 2",
+      "publication_date": "01 April 2001",
+      "record_type": "article",
+      "title": "TCP/IP traffic dynamics and network performance",
+      "url": "https://dl.acm.org/doi/10.1145/505666.505670"
+    },
+    {
+      "abstract": "As transistors keep shrinking and on-chip caches keep growing, static power dissipation resulting from leakage of caches takes an increasing fraction of total power in processors. Several techniques have already been proposed to reduce leakage power by ...",
+      "authors": [
+        "Yuan-Shin Hwang",
+        "Jia-Jhe Li"
+      ],
+      "doi": "10.1145/1216544.1216549",
+      "publication": "ACM Transactions on Architecture and Code Optimization (TACO), Volume 4, Issue 1",
+      "publication_date": "01 March 2007",
+      "record_type": "article",
+      "title": "Snug set-associative caches",
+      "url": "https://dl.acm.org/doi/10.1145/1216544.1216549"
+    },
+    {
+      "abstract": "In chip multiprocessors (CMPs), limiting the number of off-chip cache misses is crucial for good performance. Many multithreaded programs provide opportunities for constructive cache sharing, in which concurrently scheduled threads share a largely ...",
+      "authors": [
+        "Vasileios Liaskovitis",
+        "Shimin Chen",
+        "Phillip B. Gibbons",
+        "Anastassia Ailamaki"
+      ],
+      "doi": "10.1145/1148109.1148167",
+      "publication": "SPAA '06: Proceedings of the eighteenth annual ACM symposium on Parallelism in algorithms and\n                     architectures",
+      "publication_date": "30 July 2006",
+      "record_type": "Article",
+      "title": "Parallel depth first vs. work stealing schedulers on CMP architectures",
+      "url": "https://dl.acm.org/doi/10.1145/1148109.1148167"
+    },
+    {
+      "abstract": "We consider the vector fixed point equations arising out of the analysis of the saturation throughput of a single cell IEEE 802.11e (EDCA) wireless local area network with nodes that have different backoff parameters, including different Arbitration ...",
+      "authors": [
+        "Venkatesh Ramaiyan",
+        "Anurag Kumar",
+        "Eitan Altman"
+      ],
+      "doi": "10.1109/TNET.2007.911429",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 16, Issue 5",
+      "publication_date": "01 October 2008",
+      "record_type": "article",
+      "title": "Fixed point analysis of single cell IEEE 802.11e WLANs",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2007.911429"
+    },
+    {
+      "abstract": "We introduce GRAMPS, a programming model that generalizes concepts from modern real-time graphics pipelines by exposing a model of execution containing both fixed-function and application-programmable processing stages that exchange data via queues. ...",
+      "authors": [
+        "Jeremy Sugerman",
+        "Kayvon Fatahalian",
+        "Solomon Boulos",
+        "Kurt Akeley",
+        "Pat Hanrahan"
+      ],
+      "doi": "10.1145/1477926.1477930",
+      "publication": "ACM Transactions on Graphics (TOG), Volume 28, Issue 1",
+      "publication_date": "09 February 2009",
+      "record_type": "research-article",
+      "title": "GRAMPS",
+      "url": "https://dl.acm.org/doi/10.1145/1477926.1477930"
+    },
+    {
+      "abstract": "Measurement, simulation and analytical models are the techniques and tools that can be used to understand and investigate the Internet and its performance. Measurements become costly and inflexible with the growth and complexity of the Internet. ...",
+      "authors": [
+        "Debessay Fesehaye Kassa",
+        "A. E. Krzesinski"
+      ],
+      "doi": "",
+      "publication": "SAICSIT '05: Proceedings of the 2005 annual research conference of the South African institute\n                     of computer scientists and information technologists on IT research in developing\n                     countries",
+      "publication_date": "20 July 2005",
+      "record_type": "Article",
+      "title": "A queueing network model of TCP performance",
+      "url": "https://dl.acm.org/doi/10.5555/1145675.1145682"
+    },
+    {
+      "abstract": "Opportunistic scheduling is a key mechanism for improving the performance of wireless systems. However, this mechanism requires that transmitters are aware of channel conditions (or CSI, Channel State Information) to the various possible receivers. CSI ...",
+      "authors": [
+        "Prasanna Chaporkar",
+        "Alexandre Proutiere",
+        "Himanshu Asnani",
+        "Abhay Karandikar"
+      ],
+      "doi": "10.1145/1530748.1530759",
+      "publication": "MobiHoc '09: Proceedings of the tenth ACM international symposium on Mobile ad hoc networking and\n                     computing",
+      "publication_date": "18 May 2009",
+      "record_type": "research-article",
+      "title": "Scheduling with limited information in wireless systems",
+      "url": "https://dl.acm.org/doi/10.1145/1530748.1530759"
+    },
+    {
+      "abstract": "We have developed a multithreaded implementation of breadth-first search (BFS) of a sparse graph using the Cilk++ extensions to C++. Our PBFS program on a single processor runs as quickly as a standar. C++ breadth-first search implementation. PBFS ...",
+      "authors": [
+        "Charles E. Leiserson",
+        "Tao B. Schardl"
+      ],
+      "doi": "10.1145/1810479.1810534",
+      "publication": "SPAA '10: Proceedings of the twenty-second annual ACM symposium on Parallelism in algorithms\n                     and architectures",
+      "publication_date": "13 June 2010",
+      "record_type": "research-article",
+      "title": "A work-efficient parallel breadth-first search algorithm (or how to cope with the\n                     nondeterminism of reducers)",
+      "url": "https://dl.acm.org/doi/10.1145/1810479.1810534"
+    },
+    {
+      "abstract": "Buffered crossbar switches are a special type of crossbar switches. In such a switch, besides normal input queues and output queues, a small buffer is associated with each crosspoint. Due to the introduction of crosspoint buffers, output and input ...",
+      "authors": [
+        "Deng Pan",
+        "Yuanyuan Yang"
+      ],
+      "doi": "10.1145/1185347.1185368",
+      "publication": "ANCS '06: Proceedings of the 2006 ACM/IEEE symposium on Architecture for networking and communications\n                     systems",
+      "publication_date": "03 December 2006",
+      "record_type": "Article",
+      "title": "Localized asynchronous packet scheduling for buffered crossbar switches",
+      "url": "https://dl.acm.org/doi/10.1145/1185347.1185368"
+    },
+    {
+      "abstract": "The performance communication networks including wireless network have been conceived to carry traffic sources and support a continuum of transport rates ranging from low bit-rate to high bit-rate traffic. As a number of telecommunications traffic (...",
+      "authors": [
+        "Somchai Lekcharoen",
+        "Chalida Chaochanchaikul",
+        "Chanintorn Jittawiriyanukoon"
+      ],
+      "doi": "10.1145/1292331.1292386",
+      "publication": "Mobility '06: Proceedings of the 3rd international conference on Mobile technology, applications\n                     & systems",
+      "publication_date": "25 October 2006",
+      "record_type": "Article",
+      "title": "A design fuzzy control policing mechanisms on quality of service support in wireless\n                     networks",
+      "url": "https://dl.acm.org/doi/10.1145/1292331.1292386"
+    },
+    {
+      "abstract": "In this paper, we analyze the performance of random load resampling and migration strategies in parallel server systems. Clients initially attach to an arbitrary server, but may switch servers independently at random instants of time in an attempt to ...",
+      "authors": [
+        "Ayalvadi Ganesh",
+        "Sarah Lilienthal",
+        "D. Manjunath",
+        "Alexandre Proutiere"
+      ],
+      "doi": "10.1145/1811039.1811072",
+      "publication": "SIGMETRICS '10: Proceedings of the ACM SIGMETRICS international conference on Measurement and modeling\n                     of computer systems",
+      "publication_date": "14 June 2010",
+      "record_type": "research-article",
+      "title": "Load balancing via random local search in closed and open systems",
+      "url": "https://dl.acm.org/doi/10.1145/1811039.1811072"
+    },
+    {
+      "abstract": "Memory overload is one of the key challenges in managing enterprise application server performance such as in J2EE environment. Realizing this issue, J2EE middleware providers introduced management solutions to prevent memory overload. However, such ...",
+      "authors": [
+        "Yixin Diao",
+        "Xiaolei Hu",
+        "Asser Tantawi",
+        "Haishan Wu"
+      ],
+      "doi": "10.1145/1555228.1555234",
+      "publication": "ICAC '09: Proceedings of the 6th international conference on Autonomic computing",
+      "publication_date": "15 June 2009",
+      "record_type": "research-article",
+      "title": "An adaptive feedback controller for SIP server memory overload protection",
+      "url": "https://dl.acm.org/doi/10.1145/1555228.1555234"
+    },
+    {
+      "abstract": "As transistors keep shrinking and on-chip data caches keep growing, static power dissipation due to leakage of caches takes an increasing fraction of total power in processors. Several techniques have already been proposed to reduce leakage power by ...",
+      "authors": [
+        "Jia-Jhe Li",
+        "Yuan-Shin Hwang"
+      ],
+      "doi": "10.1145/1077603.1077687",
+      "publication": "ISLPED '05: Proceedings of the 2005 international symposium on Low power electronics and design",
+      "publication_date": "08 August 2005",
+      "record_type": "Article",
+      "title": "Snug set-associative caches",
+      "url": "https://dl.acm.org/doi/10.1145/1077603.1077687"
+    },
+    {
+      "abstract": "In most network models for quality of service support, the communication links interconnecting the switches and gateways are assumed to have fixed bandwidth and zero error rate. This assumption of steadiness, especially in a heterogeneous internet-...",
+      "authors": [
+        "Kam Lee"
+      ],
+      "doi": "10.1145/217382.217422",
+      "publication": "SIGCOMM '95: Proceedings of the conference on Applications, technologies, architectures, and protocols\n                     for computer communication",
+      "publication_date": "01 October 1995",
+      "record_type": "Article",
+      "title": "Performance bounds in communication networks with variable-rate links",
+      "url": "https://dl.acm.org/doi/10.1145/217382.217422"
+    },
+    {
+      "abstract": "Microprocessors are traditionally designed to provide \"best overall\" performance across a wide range of applications and operating environments. Several groups have proposed hardware techniques that save energy by \"downsizing\" hardware resources that ...",
+      "authors": [
+        "Steven Dropsho",
+        "Greg Semeraro",
+        "David H. Albonesi",
+        "Grigorios Magklis"
+      ],
+      "doi": "10.1109/MICRO.2004.18",
+      "publication": "MICRO 37: Proceedings of the 37th annual IEEE/ACM International Symposium on Microarchitecture",
+      "publication_date": "04 December 2004",
+      "record_type": "Article",
+      "title": "Dynamically Trading Frequency for Complexity in a GALS Microprocessor",
+      "url": "https://dl.acm.org/doi/10.1109/MICRO.2004.18"
+    },
+    {
+      "abstract": "DIRAC (Distributed Infrastructure with Remote Agent Control) is the grid solution designed to support production activities as well as user data analysis for the Large Hadron Collider \"beauty\" experiment. It consists of cooperating distributed services ...",
+      "authors": [
+        "Daniela Remenska",
+        "Tim A. C. Willemse",
+        "Kees Verstoep",
+        "Wan Fokkink"
+      ],
+      "doi": "10.1109/CCGrid.2012.90",
+      "publication": "CCGRID '12: Proceedings of the 2012 12th IEEE/ACM International Symposium on Cluster, Cloud and\n                     Grid Computing (ccgrid 2012)",
+      "publication_date": "13 May 2012",
+      "record_type": "Article",
+      "title": "Using Model Checking to Analyze the System Behavior of the LHC Production Grid",
+      "url": "https://dl.acm.org/doi/10.1109/CCGrid.2012.90"
+    },
+    {
+      "abstract": "Lock-free data structures ensure system wide progress, synchronizing the operations of concurrent processes without the use of mutual exclusion. Lock-free FIFO queues are one of the most highly studied concurrent data structures. Elimination techniques ...",
+      "authors": [
+        "V. V. N. Pavan Kumar",
+        "K. Gopinath"
+      ],
+      "doi": "10.1145/2459118.2459120",
+      "publication": "COMPUTE '12: Proceedings of the 5th ACM COMPUTE Conference: Intelligent & scalable system technologies",
+      "publication_date": "23 January 2012",
+      "record_type": "research-article",
+      "title": "Scalable lock-free FIFO queues using efficient elimination techniques",
+      "url": "https://dl.acm.org/doi/10.1145/2459118.2459120"
+    },
+    {
+      "abstract": "Placement is a critical component of today's physical synthesis flow with tremendous impact on the final performance of VLSI designs. However, it accounts for a significant portion of the over-all physical synthesis runtime. With complexity and netlist ...",
+      "authors": [
+        "Charles Alpert",
+        "Andrew Kahng",
+        "Gi-Joon Nam",
+        "Sherief Reda",
+        "Paul Villarrubia"
+      ],
+      "doi": "10.1145/1055137.1055179",
+      "publication": "ISPD '05: Proceedings of the 2005 international symposium on Physical design",
+      "publication_date": "03 April 2005",
+      "record_type": "Article",
+      "title": "A semi-persistent clustering technique for VLSI circuit placement",
+      "url": "https://dl.acm.org/doi/10.1145/1055137.1055179"
+    },
+    {
+      "abstract": "Speculatively issued instructions may be particularly sensitive to increases in pipeline depth. Our results indicate that as pipeline depth increases, speculation increases the percentage of issue queue instructions that are waiting to be potentially re-...",
+      "authors": [
+        "Tali Moreshet",
+        "R. Iris Bahar"
+      ],
+      "doi": "10.1145/775832.775991",
+      "publication": "DAC '03: Proceedings of the 40th annual Design Automation Conference",
+      "publication_date": "02 June 2003",
+      "record_type": "Article",
+      "title": "Power-aware issue queue design for speculative instructions",
+      "url": "https://dl.acm.org/doi/10.1145/775832.775991"
+    },
+    {
+      "abstract": "One of the most fundamental operations when simulating a stochastic discrete-event dynamic system is the generation of a nonuniform discrete random variate. The simplest form of this operation can be stated as follows: Generate a random variable X that ...",
+      "authors": [
+        "Sanguthevar Rajasekaran",
+        "Keith W. Ross"
+      ],
+      "doi": "10.1145/151527.151529",
+      "publication": "ACM Transactions on Modeling and Computer Simulation (TOMACS), Volume 3, Issue 1",
+      "publication_date": "02 January 1993",
+      "record_type": "article",
+      "title": "Fast algorithms for generating discrete random variates with changing distributions",
+      "url": "https://dl.acm.org/doi/10.1145/151527.151529"
+    },
+    {
+      "abstract": "In applications of queueing network models to computer system performance prediction, the computational effort required to obtain an exact equilibrium solution of a model may not be justified by the accuracy actually required. In these cases, there is a ...",
+      "authors": [
+        "D. L. Eager",
+        "K. C. Sevcik"
+      ],
+      "doi": "10.1145/1035293.1035324",
+      "publication": "SIGMETRICS '82: Proceedings of the 1982 ACM SIGMETRICS conference on Measurement and modeling of computer\n                     systems",
+      "publication_date": "30 August 1982",
+      "record_type": "Article",
+      "title": "Performance bound hierarchies for queueing networks",
+      "url": "https://dl.acm.org/doi/10.1145/1035293.1035324"
+    },
+    {
+      "abstract": "A distributed program consists of processes, many of which can execute concurrently on different processors in a distributed system of processors. When several processes from the same or different distributed programs have been assigned to a processor ...",
+      "authors": [
+        "Elizabeth Williams"
+      ],
+      "doi": "10.1145/800264.809319",
+      "publication": "SIGMETRICS '84: Proceedings of the 1984 ACM SIGMETRICS conference on Measurement and modeling of computer\n                     systems",
+      "publication_date": "01 January 1984",
+      "record_type": "Article",
+      "title": "Processor queueing disciplines in distributed systems",
+      "url": "https://dl.acm.org/doi/10.1145/800264.809319"
+    },
+    {
+      "abstract": "A stochastic method for optimal graph alignment at analysis of embedded discrete-time Markov chain is presented. The method works by generating paths through a graph according to a Markov chain. Each path is assigned a score, and these scores are used ...",
+      "authors": [
+        "Dimitar Radev",
+        "Svetla Radeva"
+      ],
+      "doi": "10.1145/1050330.1050378",
+      "publication": "CompSysTech '04: Proceedings of the 5th international conference on Computer systems and technologies",
+      "publication_date": "17 June 2004",
+      "record_type": "Article",
+      "title": "Alignment graph analysis of embedded discrete-time Markov Chains",
+      "url": "https://dl.acm.org/doi/10.1145/1050330.1050378"
+    },
+    {
+      "abstract": "Input-queued switches are used extensively in the design of high-speed routers. As switch speeds and sizes increase, the design of the switch scheduler becomes a primary challenge, because the time interval for the matching computations needed for ...",
+      "authors": [
+        "Isaac Keslassy",
+        "Murali Kodialam",
+        "T. V. Lakshman",
+        "Dimitrios Stiliadis"
+      ],
+      "doi": "10.1109/TNET.2005.860104",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 13, Issue 6",
+      "publication_date": "01 December 2005",
+      "record_type": "article",
+      "title": "On guaranteed smooth scheduling for input-queued switches",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2005.860104"
+    },
+    {
+      "abstract": "There are two basic representations of workload populations in load independent, separable queueing network models. These correspond to the notions of open and closed classes, an open class being one in which customers may arrive and depart the model, ...",
+      "authors": [
+        "John Zahorjan"
+      ],
+      "doi": "10.1145/800040.801396",
+      "publication": "SIGMETRICS '83: Proceedings of the 1983 ACM SIGMETRICS conference on Measurement and modeling of computer\n                     systems",
+      "publication_date": "29 August 1983",
+      "record_type": "Article",
+      "title": "Workload representations in queueing models of computer systems",
+      "url": "https://dl.acm.org/doi/10.1145/800040.801396"
+    },
+    {
+      "abstract": "This note is devoted to a few remarks on the performance evaluation of systems with service interruptions such as priority queues for lower priority customers, systems subject to breakdowns, etc. Recent work on priority queues has shown that a popular ...",
+      "authors": [
+        "Alexandre Branwajn",
+        "Yung-Li Lily Jow"
+      ],
+      "doi": "10.1145/317795.317986",
+      "publication": "SIGMETRICS '85: Proceedings of the 1985 ACM SIGMETRICS conference on Measurement and modeling of computer\n                     systems",
+      "publication_date": "01 August 1985",
+      "record_type": "Article",
+      "title": "A note on service interruptions",
+      "url": "https://dl.acm.org/doi/10.1145/317795.317986"
+    },
+    {
+      "abstract": "Three parallel production line configurations are compared by simulation: parallel but independent, dual line without expediting, and a dual line with expediting possible around a failure station. Each facility within a stage draws parts from a common ...",
+      "authors": [
+        "F. Paul Wyman",
+        "Lawrence E. Moberly"
+      ],
+      "doi": "10.1145/800294.811440",
+      "publication": "WSC '71: Proceedings of the 5th conference on Winter simulation",
+      "publication_date": "01 January 1971",
+      "record_type": "Article",
+      "title": "An application of simulation to compare production line configurations with failures\n                     and repairs",
+      "url": "https://dl.acm.org/doi/10.1145/800294.811440"
+    },
+    {
+      "abstract": "Active Queue Management (AQM) is a very active research area in networking. The main objective of an AQM mechanism is to provide low delay and low loss service in best-effort service networks. In this paper we propose a new AQM algorithm based on the ...",
+      "authors": [
+        "Zhang Heying",
+        "Liu Baohong",
+        "Dou Wenhua"
+      ],
+      "doi": "10.1145/863955.863987",
+      "publication": "SIGCOMM '03: Proceedings of the 2003 conference on Applications, technologies, architectures, and\n                     protocols for computer communications",
+      "publication_date": "25 August 2003",
+      "record_type": "Article",
+      "title": "Design of a robust active queue management algorithm based on feedback compensation",
+      "url": "https://dl.acm.org/doi/10.1145/863955.863987"
+    },
+    {
+      "abstract": "A centralized parallel processing system with job splitting is considered. In such a system, jobs wait in a central queue, which is accessible by all the processors, and are split into independent tasks that can be executed on separate processors. This ...",
+      "authors": [
+        "R. Nelson",
+        "D. Towsley",
+        "A. N. Tantawi"
+      ],
+      "doi": "10.1145/29903.29916",
+      "publication": "SIGMETRICS '87: Proceedings of the 1987 ACM SIGMETRICS conference on Measurement and modeling of computer\n                     systems",
+      "publication_date": "01 May 1987",
+      "record_type": "Article",
+      "title": "Performance analysis of parallel processing systems",
+      "url": "https://dl.acm.org/doi/10.1145/29903.29916"
+    },
+    {
+      "abstract": "In this paper, we explore the use of fixed point methods to evaluate the performance of a large population of TCP flows traversing a network of routers implementing active queue management (AQM) such as RED (random early detection). Both AQM routers ...",
+      "authors": [
+        "Tian Bu",
+        "Don Towsley"
+      ],
+      "doi": "10.1145/378420.378786",
+      "publication": "SIGMETRICS '01: Proceedings of the 2001 ACM SIGMETRICS international conference on Measurement and\n                     modeling of computer systems",
+      "publication_date": "01 June 2001",
+      "record_type": "Article",
+      "title": "Fixed point approximations for TCP behavior in an AQM network",
+      "url": "https://dl.acm.org/doi/10.1145/378420.378786"
+    },
+    {
+      "abstract": "We introduce a new data structuring paradigm in which operations can be performed on a data structure not only in the present, but also in the past. In this new paradigm, called retroactive data structures, the historical sequence of operations ...",
+      "authors": [
+        "Erik D. Demaine",
+        "John Iacono",
+        "Stefan Langerman"
+      ],
+      "doi": "10.1145/1240233.1240236",
+      "publication": "ACM Transactions on Algorithms (TALG), Volume 3, Issue 2",
+      "publication_date": "01 May 2007",
+      "record_type": "article",
+      "title": "Retroactive data structures",
+      "url": "https://dl.acm.org/doi/10.1145/1240233.1240236"
+    },
+    {
+      "abstract": "In [2], we proposed the load balanced Birkhoff-von Neumann switch with one-stage buffering (see Figure 1). Such a switch consists of two stages of crossbar switching fabrics and one stage of buffering. The buffer at the input port of the second stage uses ...",
+      "authors": [
+        "Cheng-Shang Chang",
+        "Duan-Shin Lee",
+        "Ching-Ming Lien"
+      ],
+      "doi": "10.1145/507553.507563",
+      "publication": "ACM SIGMETRICS Performance Evaluation Review (SIGMETRICS), Volume 29, Issue 3",
+      "publication_date": "01 December 2001",
+      "record_type": "article",
+      "title": "Load balanced Birkhoff-von Neumann switches with resequencing",
+      "url": "https://dl.acm.org/doi/10.1145/507553.507563"
+    },
+    {
+      "abstract": "Given the sequential implementation of any data structure, we show how to obtain an efficient, wait-free implementation of that data structure shared by any fixed number of processes using only shared registers and CAS objects. Our universal ...",
+      "authors": [
+        "Phong Chuong",
+        "Faith Ellen",
+        "Vijaya Ramachandran"
+      ],
+      "doi": "10.1145/1810479.1810538",
+      "publication": "SPAA '10: Proceedings of the twenty-second annual ACM symposium on Parallelism in algorithms\n                     and architectures",
+      "publication_date": "13 June 2010",
+      "record_type": "research-article",
+      "title": "A universal construction for wait-free transaction friendly data structures",
+      "url": "https://dl.acm.org/doi/10.1145/1810479.1810538"
+    },
+    {
+      "abstract": "Current microprocessor designs set the functionality and clock rate of the chip at design time based on the configuration that achieves the best overall performance over a range of target applications. The result may be poor performance when running ...",
+      "authors": [
+        "David H. Albonesi"
+      ],
+      "doi": "10.1145/279358.279397",
+      "publication": "ISCA '98: Proceedings of the 25th annual international symposium on Computer architecture",
+      "publication_date": "16 April 1998",
+      "record_type": "Article",
+      "title": "Dynamic IPC/clock rate optimization",
+      "url": "https://dl.acm.org/doi/10.1145/279358.279397"
+    },
+    {
+      "abstract": "The Lineariser is an MVA-based technique developed for the approximate solution of large multiclass product form queueing networks. The Lineariser is capable of computing accurate solutions for networks of fixed rate centres. However, problems arise ...",
+      "authors": [
+        "A. Krzesinski",
+        "J. Greyling"
+      ],
+      "doi": "10.1145/800264.809312",
+      "publication": "SIGMETRICS '84: Proceedings of the 1984 ACM SIGMETRICS conference on Measurement and modeling of computer\n                     systems",
+      "publication_date": "01 January 1984",
+      "record_type": "Article",
+      "title": "Improved lineariser methods for queueing networks with queue dependent centres",
+      "url": "https://dl.acm.org/doi/10.1145/800264.809312"
+    },
+    {
+      "abstract": "Routing systems for datagram packet-switched networks' iteratively applying Shortest Path First (SPF) algorithms on load-based link cost metrics exhibit poor stabilization and convergence properties at moderate traffic loads without the addition of ...",
+      "authors": [
+        "Arthur S. Olsen"
+      ],
+      "doi": "10.1145/263932.264024",
+      "publication": "ACM SIGCOMM Computer Communication Review (SIGCOMM-CCR), Volume 27, Issue 3",
+      "publication_date": "01 July 1997",
+      "record_type": "article",
+      "title": "Adaptive feedback compensation for distributed load-based routing systems in datagram\n                     packet-switched communications networks",
+      "url": "https://dl.acm.org/doi/10.1145/263932.264024"
+    },
+    {
+      "abstract": "The simple definition of Ada optimization is uncontroversially stated as the generation of optimal code sequences and data representations for each and every source code program written by the user. In the embedded systems marketplace, `optimal` is ...",
+      "authors": [
+        "Lawrence Collingbourne"
+      ],
+      "doi": "10.1145/255471.255620",
+      "publication": "TRI-Ada '90: Proceedings of the conference on TRI-ADA '90",
+      "publication_date": "01 December 1990",
+      "record_type": "Article",
+      "title": "Ada optimizations—an embedded systems view",
+      "url": "https://dl.acm.org/doi/10.1145/255471.255620"
+    },
+    {
+      "abstract": "In this paper, we will first prqpase a new organization of processors and memories for hardware realization of the relational join operation. Algorithmic analysis of the time complexity of the join operation shows that it is linear in the cardinalities ...",
+      "authors": [
+        "M. J. Menon",
+        "Menon K. Hsiao"
+      ],
+      "doi": "",
+      "publication": "VLDB '81: Proceedings of the seventh international conference on Very Large Data Bases - Volume\n                     7",
+      "publication_date": "09 September 1981",
+      "record_type": "Article",
+      "title": "Design and analysis of a relational join operation for VLSI",
+      "url": "https://dl.acm.org/doi/10.5555/1286831.1286836"
+    },
+    {
+      "abstract": "Time-shared computer (or processing) facilities are treated as stochastic queueing systems under priority service disciplines, and the performance measure of these systems is taken to be the average time spent in the system. Models are analyzed in which ...",
+      "authors": [
+        "Leonard Kleinrock"
+      ],
+      "doi": "10.1145/321386.321388",
+      "publication": "Journal of the ACM (JACM), Volume 14, Issue 2",
+      "publication_date": "01 April 1967",
+      "record_type": "article",
+      "title": "Time-shared Systems",
+      "url": "https://dl.acm.org/doi/10.1145/321386.321388"
+    },
+    {
+      "abstract": "This special section deals with the simulation of complex systems, such as computer, communications, and manufacturing systems—specifically focusing on stochastic discrete event simulation. Such systems are typically (but not always) modeled by a ...",
+      "authors": [
+        "Philip Heidelberger"
+      ],
+      "doi": "10.1145/84537.214948",
+      "publication": "Communications of the ACM (CACM), Volume 33, Issue 10",
+      "publication_date": "01 October 1990",
+      "record_type": "article",
+      "title": "Introduction—discrete event simulation",
+      "url": "https://dl.acm.org/doi/10.1145/84537.214948"
+    },
+    {
+      "abstract": "This paper proposes a technique for sequential logic equivalence checking by a structural fixed point iteration. Verification is performed by expanding the circuit into an iterative circuit array and by proving equivalence of each time frame by well-...",
+      "authors": [
+        "Dominik Stoffel",
+        "Wolfgang Kunz"
+      ],
+      "doi": "",
+      "publication": "ICCAD '97: Proceedings of the 1997 IEEE/ACM international conference on Computer-aided design",
+      "publication_date": "13 November 1997",
+      "record_type": "Article",
+      "title": "Record & play",
+      "url": "https://dl.acm.org/doi/10.5555/266388.266514"
+    },
+    {
+      "abstract": "The paper considers the problem of minimizing the energy used to transmit packets over a wireless link via lazy schedules that judiciously vary packet transmission times. The problem is motivated by the following observation. With many channel coding ...",
+      "authors": [
+        "Elif Uysal-Biyikoglu",
+        "Balaji Prabhakar",
+        "Abbas El Gamal"
+      ],
+      "doi": "10.1109/TNET.2002.801419",
+      "publication": "IEEE/ACM Transactions on Networking (TON), Volume 10, Issue 4",
+      "publication_date": "01 August 2002",
+      "record_type": "article",
+      "title": "Energy-efficient packet transmission over a wireless link",
+      "url": "https://dl.acm.org/doi/10.1109/TNET.2002.801419"
+    },
+    {
+      "abstract": "Pure time sharing (PTS) disciplines are those which involve in some way the simultaneous sharing of a processor or other service facility by more than one job at a time. Implicit is the requirement that the total processor capacity is fixed so that ...",
+      "authors": [
+        "E. G. Coffman",
+        "R. R. Muntz"
+      ],
+      "doi": "10.1145/800195.805934",
+      "publication": "ACM '69: Proceedings of the 1969 24th national conference",
+      "publication_date": "26 August 1969",
+      "record_type": "Article",
+      "title": "Models of Pure time-sharing disciplines for resource allocation",
+      "url": "https://dl.acm.org/doi/10.1145/800195.805934"
+    },
+    {
+      "abstract": "Design considerations for statistical multiplexors with Poisson message arrivals and the following three types of messages are considered: 1) constant length messages, 2) random length messages, and 3) segmented random length messages with fixed-size ...",
+      "authors": [
+        "Wesley W. Chu"
+      ],
+      "doi": "10.1145/800165.805238",
+      "publication": "Proceedings of the first ACM symposium on Problems in the optimization of data communications\n                     systems",
+      "publication_date": "13 October 1969",
+      "record_type": "Article",
+      "title": "Design considerations of statistical multiplexors",
+      "url": "https://dl.acm.org/doi/10.1145/800165.805238"
+    },
+    {
+      "abstract": "This paper discusses a simulation approach to production planning and scheduling utilized at Raytheon's Missile Systems Plant in Andover, Mass.* A GPSS model and computer program has been developed to simulate the production of some 35,000 printed ...",
+      "authors": [
+        "Russell M. Tahmoush",
+        "John Price Rudy"
+      ],
+      "doi": "",
+      "publication": "Proceedings of the fourth annual conference on Applications of simulation",
+      "publication_date": "09 December 1970",
+      "record_type": "Article",
+      "title": "Simulation for planning and scheduling",
+      "url": "https://dl.acm.org/doi/10.5555/800240.807210"
+    },
+    {
+      "abstract": "Considerable effort has been invested in devising and analyzing sequencing rules for multiprogrammed or time-shared systems. A much studied discipline of this kind is the so-called system with feedback to lower priority queues. This discipline contains ...",
+      "authors": [
+        "J. A. Michel",
+        "E. G. Coffman"
+      ],
+      "doi": "10.1145/321812.321828",
+      "publication": "Journal of the ACM (JACM), Volume 21, Issue 2",
+      "publication_date": "01 April 1974",
+      "record_type": "article",
+      "title": "Synthesis of a Feedback Queueing Discipline for Computer Operation",
+      "url": "https://dl.acm.org/doi/10.1145/321812.321828"
+    }
+  ]
+}
