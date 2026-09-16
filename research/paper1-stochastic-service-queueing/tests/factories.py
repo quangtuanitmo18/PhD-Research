@@ -28,7 +28,7 @@ def make_run(**overrides: object) -> RunRecord:
         "measurement_window_end_at": datetime(2026, 9, 16, 0, 4, tzinfo=UTC),
         "arrival_process": "poisson",
         "target_load": 0.8,
-        "generation_mode": "GREEDY",
+        "generation_mode": "FIXED_LENGTH",
         "deadlines_ms": [50.0, 100.0],
         "logs_json": '{"engine":"engine.log"}',
         "checksums_json": '{"engine.log":"sha256"}',

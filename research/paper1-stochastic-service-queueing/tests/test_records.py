@@ -30,6 +30,13 @@ def test_records_reject_negative_measurements() -> None:
         make_iteration(batch_size=-1)
 
 
+def test_generation_modes_match_the_termination_contract() -> None:
+    assert make_run(generation_mode="FIXED_LENGTH").generation_mode.value == "FIXED_LENGTH"
+    assert make_run(generation_mode="NATURAL_EOS").generation_mode.value == "NATURAL_EOS"
+    with pytest.raises(ValidationError):
+        make_run(generation_mode="GREEDY")
+
+
 def test_server_timing_is_immutable_and_preserves_qualification() -> None:
     timing = ServerTiming(
         queue_ms=2.0,

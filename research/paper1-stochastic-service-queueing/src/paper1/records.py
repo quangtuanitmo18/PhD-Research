@@ -24,8 +24,8 @@ class BackendKind(str, Enum):
 
 
 class GenerationMode(str, Enum):
-    GREEDY = "GREEDY"
-    SAMPLING = "SAMPLING"
+    FIXED_LENGTH = "FIXED_LENGTH"
+    NATURAL_EOS = "NATURAL_EOS"
 
 
 class RequestStatus(str, Enum):
