@@ -47,7 +47,7 @@ def finalize_run_bundle(run_dir: Path, manifest: Mapping[str, object]) -> Path:
     """Write immutable finalization metadata and checksums for a run bundle."""
     manifest_path = run_dir / "manifest.json"
     checksums_path = run_dir / "SHA256SUMS"
-    if manifest_path.exists() or checksums_path.exists():
+    if os.path.lexists(manifest_path) or os.path.lexists(checksums_path):
         raise FileExistsError("run bundle has already been finalized")
     if not run_dir.is_dir():
         raise NotADirectoryError(run_dir)

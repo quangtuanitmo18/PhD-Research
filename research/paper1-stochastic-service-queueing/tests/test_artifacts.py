@@ -39,6 +39,26 @@ def test_finalized_bundle_cannot_be_finalized_twice(tmp_path) -> None:
         finalize_run_bundle(run_dir, {"run_id": "run-001"})
 
 
+@pytest.mark.parametrize("finalization_filename", ["manifest.json", "SHA256SUMS"])
+def test_finalize_refuses_dangling_finalization_symlink_before_writing(
+    tmp_path, finalization_filename: str
+) -> None:
+    """Catches replacing a dangling finalization symlink with finalized output."""
+    run_dir = tmp_path / "run-001"
+    run_dir.mkdir()
+    dangling_path = run_dir / finalization_filename
+    dangling_path.symlink_to(tmp_path / "missing-finalization-file")
+    other_finalization_path = run_dir / (
+        {"manifest.json", "SHA256SUMS"} - {finalization_filename}
+    ).pop()
+
+    with pytest.raises(FileExistsError):
+        finalize_run_bundle(run_dir, {"run_id": "run-001", "schema_version": "1.0.0"})
+
+    assert dangling_path.is_symlink()
+    assert not other_finalization_path.exists()
+
+
 def test_finalize_rejects_normalized_secret_keys_without_echoing_value(tmp_path) -> None:
     """Catches secrets being persisted while allowing scientific token count fields."""
     run_dir = tmp_path / "run-001"
