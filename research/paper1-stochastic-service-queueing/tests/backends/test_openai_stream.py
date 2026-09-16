@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 
 import httpx2
 import pytest
@@ -14,6 +15,29 @@ from tests.fakes import (
     backend_with_fake_stream,
     make_spec,
 )
+
+
+class SuspendedAsyncStream:
+    """Stream that exposes a deterministic suspension point to its test."""
+
+    def __init__(self, chunk: FakeChunk | None = None) -> None:
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self._chunk = chunk
+        self._finished = False
+
+    def __aiter__(self) -> "SuspendedAsyncStream":
+        return self
+
+    async def __anext__(self) -> FakeChunk:
+        if self._finished:
+            raise StopAsyncIteration
+        self.entered.set()
+        await self.release.wait()
+        self._finished = True
+        if self._chunk is None:
+            raise StopAsyncIteration
+        return self._chunk
 
 
 @pytest.mark.asyncio
@@ -60,6 +84,35 @@ async def test_first_token_time_ignores_empty_content_chunks(monkeypatch) -> Non
     assert result.client_send_ns == 10
     assert result.client_first_token_ns == 20
     assert result.client_received_ns == 30
+
+
+@pytest.mark.asyncio
+async def test_success_timestamp_precedes_metadata_parsing(monkeypatch) -> None:
+    backend = backend_with_fake_stream(
+        FakeAsyncStream.from_payloads(
+            content_chunks=["token"],
+            usage={"prompt_tokens": 8, "completion_tokens": 1},
+        )
+    )
+    clock = iter([10, 20, 30, 40])
+    parse_times: list[int] = []
+    original_parser = openai_stream.OpenAIStreamingBackend._final_metadata
+
+    def recording_parser(chunk: object) -> tuple[int | None, int | None, dict[str, object]]:
+        parse_times.append(openai_stream.time.perf_counter_ns())
+        return original_parser(chunk)
+
+    monkeypatch.setattr(openai_stream.time, "perf_counter_ns", lambda: next(clock))
+    monkeypatch.setattr(
+        openai_stream.OpenAIStreamingBackend,
+        "_final_metadata",
+        staticmethod(recording_parser),
+    )
+
+    result = await backend.generate(make_spec())
+
+    assert result.client_received_ns == 30
+    assert parse_times == [40]
 
 
 @pytest.mark.asyncio
@@ -176,6 +229,32 @@ async def test_failures_return_censored_results(
 
 
 @pytest.mark.asyncio
+async def test_failure_timestamp_precedes_metadata_parsing(monkeypatch) -> None:
+    backend = backend_with_fake_stream(
+        FakeAsyncStream([], terminal_error=APITimeoutError(_request()))
+    )
+    clock = iter([10, 20, 30])
+    parse_times: list[int] = []
+    original_parser = openai_stream.OpenAIStreamingBackend._final_metadata
+
+    def recording_parser(chunk: object) -> tuple[int | None, int | None, dict[str, object]]:
+        parse_times.append(openai_stream.time.perf_counter_ns())
+        return original_parser(chunk)
+
+    monkeypatch.setattr(openai_stream.time, "perf_counter_ns", lambda: next(clock))
+    monkeypatch.setattr(
+        openai_stream.OpenAIStreamingBackend,
+        "_final_metadata",
+        staticmethod(recording_parser),
+    )
+
+    result = await backend.generate(make_spec())
+
+    assert result.client_received_ns == 20
+    assert parse_times == [30]
+
+
+@pytest.mark.asyncio
 async def test_connection_failure_during_stream_creation_returns_a_result() -> None:
     backend = backend_with_fake_stream(FakeAsyncStream([]))
 
@@ -220,6 +299,42 @@ async def test_cancellation_returns_a_censored_result() -> None:
     assert result.request_status is RequestStatus.CANCELLED
     assert result.error_type == "CancelledError"
     assert result.censored is True
+
+
+@pytest.mark.asyncio
+async def test_task_cancellation_result_clears_all_accepted_cancel_requests() -> None:
+    stream = SuspendedAsyncStream()
+    backend = backend_with_fake_stream(stream)
+    task = asyncio.create_task(backend.generate(make_spec(request_id="req-task-cancelled")))
+    await stream.entered.wait()
+
+    # Two accepted requests establish that returning a normal result must drain
+    # the complete pending count, rather than decrementing it only once.
+    assert task.cancel() is True
+    assert task.cancel() is True
+    assert task.cancelling() == 2
+
+    result = await task
+
+    assert result.request_status is RequestStatus.CANCELLED
+    assert task.done() is True
+    assert task.cancelled() is False
+    assert task.cancelling() == 0
+
+
+@pytest.mark.asyncio
+async def test_deadline_is_not_used_as_a_transport_timeout() -> None:
+    stream = SuspendedAsyncStream(FakeChunk(choices=[]))
+    backend = backend_with_fake_stream(stream)
+    spec = replace(make_spec(request_id="req-zero-deadline"), deadline_ms=0.0)
+    task = asyncio.create_task(backend.generate(spec))
+    await stream.entered.wait()
+
+    stream.release.set()
+    result = await task
+
+    assert result.request_status is RequestStatus.COMPLETED
+    assert result.error_type is None
 
 
 def test_localhost_uses_dummy_key_instead_of_ambient_openai_key(

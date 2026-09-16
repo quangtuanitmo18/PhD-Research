@@ -46,20 +46,22 @@ class OpenAIStreamingBackend:
         last_chunk: Any | None = None
 
         try:
-            async with asyncio.timeout(spec.deadline_ms / 1_000):
-                stream = await self._create_stream(spec)
-                async for chunk in stream:
-                    last_chunk = chunk
-                    for choice in chunk.choices:
-                        choice_finish_reason = getattr(choice, "finish_reason", None)
-                        if choice_finish_reason is not None:
-                            finish_reason = choice_finish_reason
-                        chunk_content = getattr(choice.delta, "content", None)
-                        if chunk_content:
-                            if client_first_token_ns is None:
-                                client_first_token_ns = time.perf_counter_ns()
-                            content_parts.append(chunk_content)
+            stream = await self._create_stream(spec)
+            async for chunk in stream:
+                last_chunk = chunk
+                for choice in chunk.choices:
+                    choice_finish_reason = getattr(choice, "finish_reason", None)
+                    if choice_finish_reason is not None:
+                        finish_reason = choice_finish_reason
+                    chunk_content = getattr(choice.delta, "content", None)
+                    if chunk_content:
+                        if client_first_token_ns is None:
+                            client_first_token_ns = time.perf_counter_ns()
+                        content_parts.append(chunk_content)
+            client_received_ns = time.perf_counter_ns()
         except asyncio.CancelledError as exc:
+            client_received_ns = time.perf_counter_ns()
+            self._clear_current_task_cancellation()
             return self._failure_result(
                 spec=spec,
                 exc=exc,
@@ -67,10 +69,12 @@ class OpenAIStreamingBackend:
                 content_parts=content_parts,
                 client_send_ns=client_send_ns,
                 client_first_token_ns=client_first_token_ns,
+                client_received_ns=client_received_ns,
                 finish_reason=finish_reason,
                 last_chunk=last_chunk,
             )
         except Exception as exc:  # noqa: BLE001 - unknown failures must still produce a record
+            client_received_ns = time.perf_counter_ns()
             return self._failure_result(
                 spec=spec,
                 exc=exc,
@@ -78,6 +82,7 @@ class OpenAIStreamingBackend:
                 content_parts=content_parts,
                 client_send_ns=client_send_ns,
                 client_first_token_ns=client_first_token_ns,
+                client_received_ns=client_received_ns,
                 finish_reason=finish_reason,
                 last_chunk=last_chunk,
             )
@@ -90,7 +95,7 @@ class OpenAIStreamingBackend:
             raw_metrics=raw_metrics,
             client_send_ns=client_send_ns,
             client_first_token_ns=client_first_token_ns,
-            client_received_ns=time.perf_counter_ns(),
+            client_received_ns=client_received_ns,
             finish_reason=finish_reason,
             request_status=RequestStatus.COMPLETED,
             metric_qualification=self._qualification(raw_metrics),
@@ -139,6 +144,18 @@ class OpenAIStreamingBackend:
             return RequestStatus.HTTP_ERROR
         return RequestStatus.FAILED
 
+    @staticmethod
+    def _clear_current_task_cancellation() -> None:
+        task = asyncio.current_task()
+        if task is None:
+            return
+        # Returning a CANCELLED result consumes cancellation as data. Drain the
+        # exact pending-count snapshot; cancellation requests arriving later are
+        # separate events and are not consumed by this synchronous operation.
+        pending_requests = task.cancelling()
+        for _ in range(pending_requests):
+            task.uncancel()
+
     @classmethod
     def _failure_result(
         cls,
@@ -149,6 +166,7 @@ class OpenAIStreamingBackend:
         content_parts: list[str],
         client_send_ns: int,
         client_first_token_ns: int | None,
+        client_received_ns: int,
         finish_reason: str | None,
         last_chunk: Any | None,
     ) -> BackendResult:
@@ -161,7 +179,7 @@ class OpenAIStreamingBackend:
             raw_metrics=raw_metrics,
             client_send_ns=client_send_ns,
             client_first_token_ns=client_first_token_ns,
-            client_received_ns=time.perf_counter_ns(),
+            client_received_ns=client_received_ns,
             finish_reason=finish_reason,
             request_status=status,
             metric_qualification=cls._qualification(raw_metrics),
