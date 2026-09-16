@@ -3,6 +3,7 @@ from itertools import pairwise
 
 import pytest
 
+from paper1 import workload
 from paper1.records import GenerationMode
 from paper1.workload import (
     RequestSpec,
@@ -31,6 +32,19 @@ def test_poisson_schedule_rejects_nonpositive_rate() -> None:
 
 def test_poisson_schedule_zero_count_returns_empty() -> None:
     assert poisson_schedule(5.0, 0, 11) == []
+
+
+def test_poisson_schedule_repairs_zero_interarrival(monkeypatch) -> None:
+    class ZeroIntervalRandom:
+        def __init__(self, seed: int) -> None:
+            self.seed = seed
+
+        def expovariate(self, rate: float) -> float:
+            return 0.0
+
+    monkeypatch.setattr(workload.random, "Random", ZeroIntervalRandom)
+    offsets = poisson_schedule(5.0, 3, 11)
+    assert all(a < b for a, b in pairwise(offsets))
 
 
 def test_build_scheduled_requests_preserves_specs_and_offsets() -> None:

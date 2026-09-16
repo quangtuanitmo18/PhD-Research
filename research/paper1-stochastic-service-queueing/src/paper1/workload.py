@@ -3,7 +3,7 @@
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import isfinite
+from math import isfinite, nextafter
 
 from .records import GenerationMode
 
@@ -64,7 +64,10 @@ def poisson_schedule(rate_per_second: float, count: int, seed: int) -> list[floa
     offset = 0.0
     offsets: list[float] = []
     for _ in range(count):
-        offset += rng.expovariate(rate_per_second)
+        candidate = offset + rng.expovariate(rate_per_second)
+        if candidate <= offset:
+            candidate = nextafter(offset, float("inf"))
+        offset = candidate
         offsets.append(offset)
     return offsets
 
