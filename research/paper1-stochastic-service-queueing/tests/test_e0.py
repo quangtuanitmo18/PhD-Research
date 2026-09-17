@@ -1,0 +1,162 @@
+import json
+from pathlib import Path
+
+import pyarrow.parquet as pq
+
+from paper1.e0 import E0Config, run_e0
+from paper1.records import BackendKind
+from tests.fakes import E0FakeBackend, run_e0_with_backend, valid_vllm_metrics
+
+
+def test_vllm_e0_requires_server_metrics(tmp_path) -> None:
+    """Catches certifying a main backend without qualified server timing."""
+    report = run_e0_with_backend(tmp_path, backend="vllm", metrics=None)
+
+    assert report.status == "FAILED"
+    assert "qualified server timing" in report.reasons
+
+
+def test_mlx_e0_is_explicitly_pilot_only(tmp_path) -> None:
+    """Catches promoting an MLX result to a main-experiment qualification."""
+    report = run_e0_with_backend(tmp_path, backend="mlx", metrics=None)
+
+    assert report.status == "PILOT_ONLY"
+
+
+def test_vllm_e0_passes_with_consistent_metrics(tmp_path) -> None:
+    """Catches rejecting a fully evidenced, internally consistent vLLM probe."""
+    report = run_e0_with_backend(tmp_path, backend="vllm", metrics=valid_vllm_metrics())
+
+    assert report.status == "QUALIFIED_MAIN"
+
+
+def test_e0_persists_each_attempt_with_fixed_smoke_parameters(tmp_path: Path) -> None:
+    """Catches a smoke run that drops burst attempts or changes its fixed workload."""
+    backend = E0FakeBackend(None)
+    report = run_e0(
+        _config(tmp_path, backend=backend, backend_kind=BackendKind.MLX, request_count=4)
+    )
+
+    assert report.status == "PILOT_ONLY"
+    assert report.attempted_requests == 4
+    assert len({spec.request_id for spec in backend.specs}) == 4
+    assert all(spec.output_tokens_max == 16 for spec in backend.specs)
+    assert all(spec.temperature == 0.0 for spec in backend.specs)
+    assert all(spec.deadline_ms == 1_000.0 for spec in backend.specs)
+    assert all(spec.prompt == "Reply with the number one." for spec in backend.specs)
+
+    assert report.run_dir is not None
+    requests = pq.read_table(report.run_dir / "requests.parquet")
+    run = pq.read_table(report.run_dir / "run.parquet").to_pylist()[0]
+    manifest = json.loads((report.run_dir / "manifest.json").read_text())
+    assert requests.num_rows == 4
+    assert run["started_at"] < run["measurement_window_start_at"]
+    assert run["measurement_window_end_at"] <= run["finished_at"]
+    assert manifest["parquet_files"]["requests.parquet"]["row_count"] == 4
+    assert "Reply with the number one." not in (report.run_dir / "manifest.json").read_text()
+
+
+def test_e0_retains_a_failed_burst_attempt_in_the_final_bundle(tmp_path: Path) -> None:
+    """Catches filtering failed attempts before the immutable E0 bundle is written."""
+    run_id = "e0-failure-retention"
+    backend = E0FakeBackend(None, failed_request_ids={f"{run_id}-burst-1"})
+    report = run_e0(
+        _config(
+            tmp_path,
+            backend=backend,
+            backend_kind=BackendKind.MLX,
+            request_count=4,
+            run_id=run_id,
+        )
+    )
+
+    assert report.run_dir is not None
+    assert pq.read_table(report.run_dir / "requests.parquet").column("request_status").to_pylist() == [
+        "COMPLETED",
+        "COMPLETED",
+        "REJECTED",
+        "COMPLETED",
+    ]
+
+
+def test_e0_does_not_qualify_when_no_request_provides_token_usage(tmp_path: Path) -> None:
+    """Catches a pilot qualification with no completed sanity observation."""
+    run_id = "e0-no-usage"
+    report = run_e0(
+        _config(
+            tmp_path,
+            backend=E0FakeBackend(
+                None,
+                failed_request_ids={
+                    f"{run_id}-sanity",
+                    f"{run_id}-burst-0",
+                    f"{run_id}-burst-1",
+                    f"{run_id}-burst-2",
+                },
+            ),
+            backend_kind=BackendKind.MLX,
+            run_id=run_id,
+        )
+    )
+
+    assert report.status == "FAILED"
+    assert "token usage" in report.reasons
+
+
+def test_e0_rejects_a_model_missing_from_the_live_models_probe(tmp_path: Path) -> None:
+    """Catches beginning a run for a model that the server did not advertise."""
+    report = run_e0(
+        _config(
+            tmp_path,
+            backend=E0FakeBackend(None),
+            backend_kind=BackendKind.MLX,
+            models_probe=lambda: ("different-model",),
+        )
+    )
+
+    assert report.status == "FAILED"
+    assert report.run_dir is None
+    assert "model identifier is not available from /models" in report.reasons
+
+
+def test_vllm_e0_requires_explicit_parser_version_compatibility_evidence(tmp_path: Path) -> None:
+    """Catches treating field-shaped metrics as proof of parser-version compatibility."""
+    report = run_e0(
+        _config(
+            tmp_path,
+            backend=E0FakeBackend(valid_vllm_metrics()),
+            backend_kind=BackendKind.VLLM,
+            vllm_version_compatibility_verified=False,
+        )
+    )
+
+    assert report.status == "FAILED"
+    assert "qualified server timing" in report.reasons
+    assert report.capability is not None
+    assert report.capability.version_compatibility_verified is False
+
+
+def _config(
+    tmp_path: Path,
+    *,
+    backend: E0FakeBackend,
+    backend_kind: BackendKind,
+    request_count: int = 4,
+    run_id: str = "e0-test-run",
+    models_probe=lambda: ("unit-test-model",),
+    vllm_version_compatibility_verified: bool = True,
+) -> E0Config:
+    return E0Config(
+        backend=backend,
+        backend_kind=backend_kind,
+        model="unit-test-model",
+        protocol_path=Path(__file__).parents[1] / "configs" / "protocol-v1.toml",
+        output_root=tmp_path,
+        seed=11,
+        request_count=request_count,
+        models_probe=models_probe,
+        run_id=run_id,
+        vllm_version="0.25.0",
+        vllm_command_line_flags=("--enable-per-request-metrics",),
+        vllm_version_compatibility_verified=vllm_version_compatibility_verified,
+    )

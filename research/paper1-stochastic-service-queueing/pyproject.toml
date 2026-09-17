@@ -9,6 +9,9 @@ dependencies = [
     "openai>=1.40",
 ]
 
+[project.scripts]
+paper1 = "paper1.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8",

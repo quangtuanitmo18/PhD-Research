@@ -4,11 +4,12 @@ import asyncio
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from paper1.backends import BackendResult
 from paper1.backends.openai_stream import OpenAIStreamingBackend
-from paper1.records import GenerationMode, RequestStatus
+from paper1.records import BackendKind, GenerationMode, MetricQualification, RequestStatus
 from paper1.workload import RequestSpec, ScheduledRequest
 
 
@@ -212,3 +213,92 @@ def make_schedule(offsets_s: Sequence[float]) -> list[ScheduledRequest]:
         ScheduledRequest(spec=make_spec(request_id=f"req-{index}"), offset_s=offset_s)
         for index, offset_s in enumerate(offsets_s)
     ]
+
+
+class E0FakeBackend:
+    """Deterministic, socket-free E0 backend with fixed usage observations."""
+
+    def __init__(
+        self,
+        metrics: Mapping[str, object] | None,
+        *,
+        failed_request_ids: Sequence[str] = (),
+    ) -> None:
+        self.metrics = dict(metrics or {})
+        self.failed_request_ids = set(failed_request_ids)
+        self.specs: list[RequestSpec] = []
+        self._next_send_ns = 1_000
+
+    async def generate(self, spec: RequestSpec) -> BackendResult:
+        self.specs.append(spec)
+        send_ns = self._next_send_ns
+        self._next_send_ns += 10
+        if spec.request_id in self.failed_request_ids:
+            return BackendResult(
+                request_id=spec.request_id,
+                content="",
+                input_tokens=None,
+                output_tokens_actual=None,
+                client_send_ns=send_ns,
+                client_received_ns=send_ns + 1,
+                request_status=RequestStatus.REJECTED,
+                censored=True,
+                error_type="Overloaded",
+            )
+        return BackendResult(
+            request_id=spec.request_id,
+            content="ok",
+            input_tokens=4,
+            output_tokens_actual=3,
+            raw_metrics=dict(self.metrics),
+            client_send_ns=send_ns,
+            client_first_token_ns=send_ns + 1,
+            client_received_ns=send_ns + 2,
+            finish_reason="stop",
+            request_status=RequestStatus.COMPLETED,
+            metric_qualification=(
+                MetricQualification.UNQUALIFIED_SERVER
+                if self.metrics
+                else MetricQualification.CLIENT_ONLY
+            ),
+        )
+
+
+def valid_vllm_metrics() -> dict[str, object]:
+    """Return hand-checked, single-sequence vLLM request metrics."""
+
+    return {
+        "queue_time_ms": 3.0,
+        "time_to_first_token_ms": 20.0,
+        "generation_time_ms": 70.0,
+        "n": 1,
+    }
+
+
+def run_e0_with_backend(
+    tmp_path: Path,
+    *,
+    backend: str,
+    metrics: Mapping[str, object] | None,
+):
+    """Run E0 through its public API using a deterministic local fake."""
+
+    from paper1.e0 import E0Config, run_e0
+
+    backend_kind = BackendKind(backend.upper())
+    fake_backend = E0FakeBackend(metrics)
+    return run_e0(
+        E0Config(
+            backend=fake_backend,
+            backend_kind=backend_kind,
+            model="unit-test-model",
+            protocol_path=Path(__file__).parents[1] / "configs" / "protocol-v1.toml",
+            output_root=tmp_path,
+            seed=11,
+            request_count=4,
+            models_probe=lambda: ("unit-test-model",),
+            vllm_version="0.25.0",
+            vllm_command_line_flags=("--enable-per-request-metrics",),
+            vllm_version_compatibility_verified=True,
+        )
+    )
