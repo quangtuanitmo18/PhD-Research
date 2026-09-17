@@ -17,6 +17,12 @@ def test_schemas_are_versioned_and_preserve_required_types() -> None:
     for schema in (run, request, iteration):
         assert schema.metadata == {b"schema_version": b"1.0.0"}
     assert run.field("started_at").type == pa.timestamp("us", tz="UTC")
+    assert request.field("input_tokens").type == pa.int32()
+    assert request.field("input_tokens").nullable is True
+    assert request.field("expected_input_tokens").type == pa.int32()
+    assert request.field("expected_input_tokens").nullable is False
+    assert request.field("offered_concurrency").type == pa.int32()
+    assert request.field("offered_concurrency").nullable is True
     assert request.field("client_send_ns").type == pa.int64()
     assert request.field("server_total_ms").type == pa.float64()
     assert iteration.field("iteration_index").type == pa.int32()

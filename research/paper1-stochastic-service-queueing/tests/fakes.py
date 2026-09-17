@@ -1,12 +1,15 @@
 """Deterministic test doubles shared by backend and runner tests."""
 
+import asyncio
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from paper1.backends import BackendResult
 from paper1.backends.openai_stream import OpenAIStreamingBackend
-from paper1.records import GenerationMode
-from paper1.workload import RequestSpec
+from paper1.records import GenerationMode, RequestStatus
+from paper1.workload import RequestSpec, ScheduledRequest
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,3 +135,54 @@ def make_spec(request_id: str = "req-1") -> RequestSpec:
         temperature=0.0,
         deadline_ms=1_000.0,
     )
+
+
+class ControlledBackend:
+    """Backend with per-request delays and outcomes for open-loop runner tests."""
+
+    def __init__(
+        self,
+        completion_delay_s: float = 0.0,
+        *,
+        completion_delays_s: Mapping[str, float] | None = None,
+        outcomes: Mapping[str, BackendResult | BaseException] | None = None,
+    ) -> None:
+        self.completion_delay_s = completion_delay_s
+        self.completion_delays_s = dict(completion_delays_s or {})
+        self.outcomes = dict(outcomes or {})
+        self.dispatch_times: list[float] = []
+        self.completion_order: list[str] = []
+
+    async def generate(self, spec: RequestSpec) -> BackendResult:
+        loop = asyncio.get_running_loop()
+        self.dispatch_times.append(loop.time())
+        client_send_ns = time.perf_counter_ns()
+        await asyncio.sleep(self.completion_delays_s.get(spec.request_id, self.completion_delay_s))
+        self.completion_order.append(spec.request_id)
+
+        outcome = self.outcomes.get(spec.request_id)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        if outcome is not None:
+            return outcome
+
+        return BackendResult(
+            request_id=spec.request_id,
+            content="ok",
+            input_tokens=spec.expected_input_tokens,
+            output_tokens_actual=spec.output_tokens_max,
+            client_send_ns=client_send_ns,
+            client_first_token_ns=client_send_ns,
+            client_received_ns=time.perf_counter_ns(),
+            finish_reason="stop",
+            request_status=RequestStatus.COMPLETED,
+        )
+
+
+def make_schedule(offsets_s: Sequence[float]) -> list[ScheduledRequest]:
+    """Build a deterministic schedule whose IDs preserve the input order."""
+
+    return [
+        ScheduledRequest(spec=make_spec(request_id=f"req-{index}"), offset_s=offset_s)
+        for index, offset_s in enumerate(offsets_s)
+    ]

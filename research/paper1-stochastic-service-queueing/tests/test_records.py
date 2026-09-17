@@ -13,6 +13,25 @@ def test_request_keeps_max_and_actual_output_separate() -> None:
     assert row.output_tokens_actual == 187
 
 
+def test_request_keeps_expected_and_observed_input_tokens_separate() -> None:
+    row = make_request(input_tokens=None, expected_input_tokens=512)
+
+    assert row.input_tokens is None
+    assert row.expected_input_tokens == 512
+
+
+def test_request_tracks_offered_concurrency_separately_from_server_state() -> None:
+    row = make_request(
+        offered_concurrency=7,
+        admitted_concurrency=None,
+        admitted_queue_length=None,
+    )
+
+    assert row.offered_concurrency == 7
+    assert row.admitted_concurrency is None
+    assert row.admitted_queue_length is None
+
+
 def test_completed_request_rejects_output_beyond_max() -> None:
     with pytest.raises(ValidationError):
         RequestRecord.model_validate(

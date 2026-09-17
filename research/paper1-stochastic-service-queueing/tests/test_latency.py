@@ -18,6 +18,7 @@ def test_client_metrics_use_only_client_clock() -> None:
             "seed": 11,
             "workload_cell_id": "e0",
             "input_tokens": 8,
+            "expected_input_tokens": 8,
             "output_tokens_max": 4,
             "output_tokens_actual": 4,
             "request_status": "COMPLETED",

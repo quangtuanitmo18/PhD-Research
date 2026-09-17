@@ -150,9 +150,11 @@ class RequestRecord(_Record):
     request_id: str = Field(min_length=1)
     seed: int = Field(ge=0)
     workload_cell_id: str = Field(min_length=1)
-    input_tokens: int = Field(ge=0)
+    input_tokens: int | None = Field(default=None, ge=0)
+    expected_input_tokens: int = Field(ge=0)
     output_tokens_max: int = Field(ge=0)
     output_tokens_actual: int | None = Field(default=None, ge=0)
+    offered_concurrency: int | None = Field(default=None, ge=0)
     admitted_concurrency: int | None = Field(default=None, ge=0)
     admitted_queue_length: int | None = Field(default=None, ge=0)
     request_status: RequestStatus
