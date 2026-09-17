@@ -179,6 +179,11 @@ def test_vllm_cli_rejects_invalid_server_manifest_without_printing_contents(
         (["--token=token-inline"], "token-inline"),
         (["--password", "password-split"], "password-split"),
         (["--secret=secret-inline"], "secret-inline"),
+        (["--enable-per-request-metrics=true"], "enable-value-secret"),
+        (["--enable-per-request-metrics", "value-secret"], "value-secret"),
+        (["--unknown-flag"], "unknown-flag"),
+        (["--model", "model-secret"], "model-secret"),
+        (["positional-secret"], "positional-secret"),
     ],
 )
 def test_vllm_cli_rejects_credential_bearing_flags_without_leaking_them(
