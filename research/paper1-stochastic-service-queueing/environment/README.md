@@ -25,7 +25,7 @@ Before starting E0, create a separate non-secret JSON manifest and pass it with 
 }
 ```
 
-Every `*_json` value is a non-empty JSON object encoded as a string so it can be retained in the typed run record. The producer accepts no arbitrary commands, names, external paths, or digest/reference objects: it accepts only the backend-specific capture keys below, stores their non-empty raw output (including its trailing command newline), and recomputes the digest map itself. It rejects common credential-bearing keys and values; never include credentials, headers, tokens, private URLs, or launch arguments in captures.
+Every `*_json` value is a non-empty JSON object encoded as a string so it can be retained in the typed run record. The producer rejects duplicate keys at every JSON-object level, validates the object, and persists its canonical JSON representation rather than the input spelling. It accepts no arbitrary commands, names, external paths, or digest/reference objects: it accepts only the backend-specific capture keys below, stores their non-empty raw output (including its trailing command newline) unchanged, and recomputes the digest map itself. It rejects common credential-bearing keys and values; never include credentials, headers, tokens, private URLs, or launch arguments in captures.
 
 The exact required structured keys and raw capture names are:
 
@@ -34,7 +34,7 @@ The exact required structured keys and raw capture names are:
 | MLX | `platform`, `chip` | `power_mode`, `thermal_state` | `context_length`, `generation_mode` | `macos_version`, `system_info`, `mlx_version` |
 | vLLM | `gpu_name`, `gpu_uuid` | `power_limit_w`, `thermal_state` | `max_num_seqs`, `scheduler_policy` | `linux_release`, `nvidia_smi`, `cuda_version`, `vllm_version` |
 
-The model revision must differ from the model name and must not be a mutable alias. Engine versions must be concrete rather than placeholders. For vLLM, driver and CUDA versions are required, and `engine_version` must equal the qualified vLLM version. Readiness reparses the typed evidence, requires these exact key sets, rejects file-like references, recomputes every capture hash, and compares it with the embedded map.
+The model revision must differ from the model name and must not be a mutable alias. Engine versions must be concrete rather than placeholders. For vLLM, driver and CUDA versions are required, and `engine_version` must equal the qualified vLLM version. Readiness reparses the typed evidence with the same duplicate-key rejection, requires these exact key sets, normalizes surrounding whitespace only when classifying a capture as a path/reference, recomputes every capture hash over the unchanged stored output, and compares it with the embedded map.
 
 ## Mac / Apple Silicon / MLX pilot
 

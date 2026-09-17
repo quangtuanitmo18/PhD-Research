@@ -220,6 +220,48 @@ def test_readiness_rejects_forged_environment_capture_evidence(
     assert expected_reason in report.reasons
 
 
+def test_readiness_rejects_duplicate_environment_object_keys(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches accepting a manually forged bundle whose JSON hides duplicate keys."""
+    _rewrite_run_fields(
+        valid_bundle,
+        hardware_json='{"gpu_name":"test-gpu","gpu_name":"forged-gpu","gpu_uuid":"GPU-test"}',
+    )
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert "required environment/config fields are invalid" in report.reasons
+
+
+@pytest.mark.parametrize(
+    "capture_reference",
+    ["/tmp/file\n", "server.log\n", "./server.txt\r\n", "../capture.json\t\n", "file:///tmp/file\n"],
+)
+def test_readiness_rejects_whitespace_padded_capture_references(
+    valid_bundle: Path, report_root: Path, capture_reference: str
+) -> None:
+    """Catches a forged bundle bypassing capture-path checks with whitespace."""
+    table = pq.read_table(valid_bundle / "run.parquet")
+    run = table.to_pylist()[0]
+    captures = json.loads(run["logs_json"])
+    captures["vllm_version"] = capture_reference
+    _rewrite_run_fields(
+        valid_bundle,
+        logs_json=json.dumps(captures, sort_keys=True),
+        checksums_json=json.dumps(
+            {key: hashlib.sha256(value.encode("utf-8")).hexdigest() for key, value in captures.items()},
+            sort_keys=True,
+        ),
+    )
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert "environment capture evidence is invalid" in report.reasons
+
+
 def test_readiness_marks_an_validated_mlx_bundle_pilot_only(
     valid_bundle: Path, report_root: Path
 ) -> None:

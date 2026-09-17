@@ -8,7 +8,7 @@ import json
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 
 from paper1.artifacts import sha256_file
 from paper1.backends import BackendResult, InferenceBackend
+from paper1.json_evidence import canonical_json_object, strict_json_loads
 from paper1.latency import validate_request_timing
 from paper1.protocol import ProtocolSnapshot, load_protocol_snapshot
 from paper1.records import (
@@ -127,6 +128,16 @@ def run_e0(config: E0Config) -> QualificationReport:
 
 
 async def _run_e0(config: E0Config) -> QualificationReport:
+    try:
+        config = replace(config, environment=canonicalize_environment_evidence(config.environment))
+    except ValueError:
+        return QualificationReport(
+            status="FAILED",
+            reasons=("environment JSON evidence is invalid",),
+            run_id=config.run_id,
+            run_dir=None,
+            attempted_requests=0,
+        )
     protocol, reasons = _preflight(config)
     if reasons:
         return QualificationReport(
@@ -370,7 +381,7 @@ def _run_record(
         model_name=config.model,
         model_revision=config.environment.model_revision,
         engine_version=config.environment.engine_version,
-        serving_config_json=json.dumps(serving_config, sort_keys=True),
+        serving_config_json=json.dumps(serving_config, sort_keys=True, separators=(",", ":")),
         workload_generator_version="paper1-e0-v1",
         workload_config_json=json.dumps(
             {
@@ -388,13 +399,14 @@ def _run_record(
         target_load=0.0,
         generation_mode=GenerationMode.NATURAL_EOS,
         deadlines_ms=[_DEADLINE_MS],
-        logs_json=json.dumps(config.environment.raw_captures, sort_keys=True),
+        logs_json=json.dumps(config.environment.raw_captures, sort_keys=True, separators=(",", ":")),
         checksums_json=json.dumps(
             {
                 key: hashlib.sha256(value.encode("utf-8")).hexdigest()
                 for key, value in sorted(config.environment.raw_captures.items())
             },
             sort_keys=True,
+            separators=(",", ":"),
         ),
     )
 
@@ -549,10 +561,25 @@ def _validate_environment_evidence(config: E0Config) -> list[str]:
     return reasons
 
 
+def canonicalize_environment_evidence(environment: EnvironmentEvidence | None) -> EnvironmentEvidence | None:
+    """Reject duplicate JSON keys and retain canonical structured evidence only."""
+
+    if environment is None:
+        return None
+    return replace(
+        environment,
+        hardware_json=canonical_json_object(environment.hardware_json, require_nonempty=True),
+        power_thermal_settings_json=canonical_json_object(
+            environment.power_thermal_settings_json, require_nonempty=True
+        ),
+        serving_config_json=canonical_json_object(environment.serving_config_json, require_nonempty=True),
+    )
+
+
 def _parse_nonempty_json_object(value: str) -> dict[str, object] | None:
     try:
-        payload = json.loads(value)
-    except (TypeError, json.JSONDecodeError):
+        payload = strict_json_loads(value)
+    except (TypeError, ValueError, json.JSONDecodeError):
         return None
     return payload if type(payload) is dict and payload else None
 
@@ -591,7 +618,17 @@ def _matches_raw_captures(captures: object, required_keys: tuple[str, ...]) -> b
 
 
 def _looks_like_file_reference(value: str) -> bool:
-    return "\n" not in value and value.strip().casefold().endswith((".log", ".txt", ".json"))
+    normalized = value.strip()
+    if "\n" in normalized or "\r" in normalized:
+        return False
+    lowered = normalized.casefold()
+    return (
+        lowered.startswith("file://")
+        or normalized.startswith(("/", "./", "../", "~"))
+        or "/" in normalized
+        or "\\" in normalized
+        or lowered.endswith((".log", ".txt", ".json"))
+    )
 
 
 def _contains_sensitive_value(value: object) -> bool:

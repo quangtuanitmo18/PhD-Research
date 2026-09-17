@@ -11,7 +11,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from paper1.backends.openai_stream import OpenAIStreamingBackend
-from paper1.e0 import E0Config, EnvironmentEvidence, run_e0
+from paper1.e0 import E0Config, EnvironmentEvidence, canonicalize_environment_evidence, run_e0
+from paper1.json_evidence import strict_json_loads
 from paper1.readiness import validate_readiness
 from paper1.records import BackendKind
 
@@ -142,7 +143,7 @@ def _load_environment_manifest(path: Path | None) -> EnvironmentEvidence | None:
     if path is None:
         return None
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = strict_json_loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("environment manifest could not be read") from exc
     if type(payload) is not dict or set(payload) != _ENVIRONMENT_MANIFEST_KEYS:
@@ -157,7 +158,10 @@ def _load_environment_manifest(path: Path | None) -> EnvironmentEvidence | None:
         raise ValueError("environment manifest field types are invalid")
     if type(payload["raw_captures"]) is not dict:
         raise ValueError("environment manifest field types are invalid")
-    return EnvironmentEvidence(**payload)
+    try:
+        return canonicalize_environment_evidence(EnvironmentEvidence(**payload))
+    except ValueError as exc:
+        raise ValueError("environment manifest JSON is invalid") from exc
 
 
 def _load_server_manifest(path: Path | None) -> _ServerManifest:

@@ -124,6 +124,98 @@ def test_vllm_cli_passes_valid_server_manifest_evidence_to_e0(
     assert config.environment.model_revision == "unit-test-revision"
 
 
+def test_e0_cli_rejects_nested_duplicate_environment_keys_without_exposing_payload(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """Catches accepting a duplicate-key secret hidden inside environment JSON."""
+    environment_path = tmp_path / "environment.json"
+    environment_path.write_text(
+        json.dumps(
+            _environment_manifest_payload()
+            | {
+                "hardware_json": (
+                    '{"gpu_name":"test-gpu","gpu_name":"Authorization: Bearer secret-value",'
+                    '"gpu_uuid":"GPU-test"}'
+                )
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "paper1.cli.run_e0",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("duplicate manifest must not reach E0")),
+    )
+
+    exit_code = main(
+        [
+            "e0",
+            "--base-url",
+            "http://127.0.0.1:8080/v1",
+            "--model",
+            "test-model",
+            "--backend",
+            "mlx",
+            "--protocol",
+            "configs/protocol-v1.toml",
+            "--seed",
+            "11",
+            "--output-root",
+            str(tmp_path / "raw"),
+            "--environment-manifest",
+            str(environment_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "valid environment manifest evidence is required" in captured.out
+    assert "secret-value" not in captured.out
+    assert "secret-value" not in captured.err
+    assert not (tmp_path / "raw").exists()
+
+
+def test_e0_cli_rejects_duplicate_outer_environment_keys_without_exposing_payload(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """Catches duplicate keys in the manifest object before nested evidence is read."""
+    environment_path = tmp_path / "environment.json"
+    environment_path.write_text(
+        '{"model_revision":"unit-test-revision","model_revision":"secret-value"}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "paper1.cli.run_e0",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("duplicate manifest must not reach E0")),
+    )
+
+    exit_code = main(
+        [
+            "e0",
+            "--base-url",
+            "http://127.0.0.1:8080/v1",
+            "--model",
+            "test-model",
+            "--backend",
+            "mlx",
+            "--protocol",
+            "configs/protocol-v1.toml",
+            "--seed",
+            "11",
+            "--output-root",
+            str(tmp_path / "raw"),
+            "--environment-manifest",
+            str(environment_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "valid environment manifest evidence is required" in captured.out
+    assert "secret-value" not in captured.out
+    assert "secret-value" not in captured.err
+    assert not (tmp_path / "raw").exists()
+
+
 def _environment_manifest_payload() -> dict[str, object]:
     return {
         "model_revision": "unit-test-revision",

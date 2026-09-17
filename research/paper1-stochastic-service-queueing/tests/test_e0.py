@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pyarrow.parquet as pq
+import pytest
 
 from paper1.artifacts import sha256_file
 from paper1.e0 import E0Config, EnvironmentEvidence, run_e0
@@ -130,6 +131,50 @@ def test_e0_embeds_allowlisted_raw_captures_with_computed_digests(tmp_path: Path
         key: hashlib.sha256(value.encode("utf-8")).hexdigest()
         for key, value in config.environment.raw_captures.items()
     }
+
+
+def test_e0_persists_canonical_environment_json_from_validated_evidence(tmp_path: Path) -> None:
+    """Catches copying noncanonical manifest JSON directly into the run bundle."""
+    config = _config(tmp_path, backend=E0FakeBackend(None), backend_kind=BackendKind.MLX)
+    assert config.environment is not None
+    environment = replace(
+        config.environment,
+        hardware_json='{"platform":"macOS","chip":"Apple M3"}',
+        power_thermal_settings_json='{"thermal_state":"nominal","power_mode":"default"}',
+        serving_config_json='{"generation_mode":"natural_eos","context_length":"8192"}',
+    )
+
+    report = run_e0(replace(config, environment=environment))
+
+    assert report.run_dir is not None
+    run = pq.read_table(report.run_dir / "run.parquet").to_pylist()[0]
+    assert run["hardware_json"] == '{"chip":"Apple M3","platform":"macOS"}'
+    assert run["power_thermal_settings_json"] == '{"power_mode":"default","thermal_state":"nominal"}'
+    assert json.loads(run["serving_config_json"])["settings"] == {
+        "context_length": "8192",
+        "generation_mode": "natural_eos",
+    }
+
+
+@pytest.mark.parametrize(
+    "capture_reference",
+    ["/tmp/file\n", "server.log\n", "./server.txt\r\n", "../capture.json\t\n", "file:///tmp/file\n"],
+)
+def test_e0_rejects_whitespace_padded_capture_references_before_dispatch(
+    tmp_path: Path, capture_reference: str
+) -> None:
+    """Catches trailing whitespace disguising a path as raw command output."""
+    backend = E0FakeBackend(None)
+    config = _config(tmp_path, backend=backend, backend_kind=BackendKind.MLX)
+    assert config.environment is not None
+    raw_captures = dict(config.environment.raw_captures)
+    raw_captures["mlx_version"] = capture_reference
+
+    report = run_e0(replace(config, environment=replace(config.environment, raw_captures=raw_captures)))
+
+    assert report.status == "FAILED"
+    assert "environment capture evidence is invalid" in report.reasons
+    assert backend.specs == []
 
 
 def test_e0_persists_each_attempt_with_fixed_smoke_parameters(tmp_path: Path) -> None:

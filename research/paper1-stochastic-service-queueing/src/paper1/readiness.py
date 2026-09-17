@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from paper1.arrow_schemas import iteration_schema, request_schema, run_schema
 from paper1.artifacts import sha256_file, write_json_atomic
+from paper1.json_evidence import strict_json_loads
 from paper1.latency import validate_request_timing
 from paper1.records import (
     BackendKind,
@@ -372,8 +373,8 @@ def _validate_vllm(run: RunRecord, requests: list[RequestRecord], reasons: list[
 
 def _parse_json_object(value: str) -> dict[str, Any] | None:
     try:
-        payload = json.loads(value)
-    except (TypeError, json.JSONDecodeError):
+        payload = strict_json_loads(value)
+    except (TypeError, ValueError, json.JSONDecodeError):
         return None
     return payload if type(payload) is dict else None
 
@@ -527,7 +528,17 @@ def _matches_raw_captures(captures: object, required_keys: tuple[str, ...]) -> b
 
 
 def _looks_like_file_reference(value: str) -> bool:
-    return "\n" not in value and value.strip().casefold().endswith((".log", ".txt", ".json"))
+    normalized = value.strip()
+    if "\n" in normalized or "\r" in normalized:
+        return False
+    lowered = normalized.casefold()
+    return (
+        lowered.startswith("file://")
+        or normalized.startswith(("/", "./", "../", "~"))
+        or "/" in normalized
+        or "\\" in normalized
+        or lowered.endswith((".log", ".txt", ".json"))
+    )
 
 
 def _contains_sensitive_value(value: object) -> bool:
