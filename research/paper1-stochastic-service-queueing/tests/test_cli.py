@@ -5,6 +5,7 @@ import pytest
 
 from paper1.cli import build_parser, main
 from paper1.e0 import QualificationReport
+from paper1.readiness import ReadinessReport
 
 
 def test_e0_cli_accepts_the_declared_public_arguments(tmp_path: Path) -> None:
@@ -32,6 +33,29 @@ def test_e0_cli_accepts_the_declared_public_arguments(tmp_path: Path) -> None:
     assert args.command == "e0"
     assert args.model == "test-model"
     assert args.output_root == tmp_path
+
+
+def test_readiness_cli_reports_the_external_report_without_writing_raw_bundle(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """Catches the public readiness command bypassing the read-only validator boundary."""
+    captured = {}
+    report_path = tmp_path / "results" / "reports" / "e0-test-readiness.json"
+
+    def fake_validate(run_dir: Path, *, backend: str) -> ReadinessReport:
+        captured["run_dir"] = run_dir
+        captured["backend"] = backend
+        return ReadinessReport(False, "PILOT_ONLY", ("MLX is pilot-only and not main-ready",), "e0-test", report_path)
+
+    monkeypatch.setattr("paper1.cli.validate_readiness", fake_validate)
+    run_dir = tmp_path / "data" / "raw" / "e0-test"
+    exit_code = main(["validate-readiness", "--run-dir", str(run_dir), "--backend", "mlx"])
+
+    assert exit_code == 0
+    assert captured == {"run_dir": run_dir, "backend": "mlx"}
+    output = capsys.readouterr().out
+    assert "Readiness status: PILOT_ONLY" in output
+    assert str(report_path) in output
 
 
 def test_vllm_cli_passes_valid_server_manifest_evidence_to_e0(

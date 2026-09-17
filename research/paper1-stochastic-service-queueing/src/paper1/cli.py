@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 
 from paper1.backends.openai_stream import OpenAIStreamingBackend
 from paper1.e0 import E0Config, run_e0
+from paper1.readiness import validate_readiness
 from paper1.records import BackendKind
 
 _SERVER_MANIFEST_KEYS = frozenset(
@@ -51,6 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="strict vLLM version/flags/parser evidence JSON (required for vLLM)",
     )
+    readiness = commands.add_parser("validate-readiness", help="validate a finalized E0 bundle")
+    readiness.add_argument("--run-dir", type=Path, required=True)
+    readiness.add_argument("--backend", choices=("mlx", "vllm"), required=True)
     return parser
 
 
@@ -58,6 +62,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run a command and print only artifact paths and qualification reasons."""
 
     args = build_parser().parse_args(argv)
+    if args.command == "validate-readiness":
+        report = validate_readiness(args.run_dir, backend=args.backend)
+        print(f"Readiness status: {report.status}")
+        print(f"Readiness report: {report.path}")
+        for reason in report.reasons:
+            print(f"Reason: {reason}")
+        return 0 if report.status in {"PILOT_ONLY", "QUALIFIED_MAIN"} else 2
     if args.command != "e0":  # pragma: no cover - argparse constrains commands
         raise ValueError(f"unsupported command: {args.command}")
     server_manifest: _ServerManifest | None = None

@@ -329,7 +329,12 @@ def _run_record(
         serving_config_json=json.dumps(serving_config, sort_keys=True),
         workload_generator_version="paper1-e0-v1",
         workload_config_json=json.dumps(
-            {"phase": "E0", "request_count": config.request_count, "protocol": protocol.schema_version},
+            {
+                "phase": "E0",
+                "request_count": config.request_count,
+                "protocol": protocol.schema_version,
+                "protocol_digest": sha256_file(config.protocol_path),
+            },
             sort_keys=True,
         ),
         warmup_policy_json='{"kind":"none"}',
