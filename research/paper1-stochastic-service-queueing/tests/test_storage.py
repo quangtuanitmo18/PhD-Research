@@ -4,6 +4,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
+from paper1 import storage
 from paper1.storage import write_run_bundle
 from tests.factories import make_iteration, make_request, make_run
 
@@ -35,6 +36,35 @@ def test_run_bundle_refuses_existing_directory(tmp_path: Path) -> None:
 
     with pytest.raises(FileExistsError):
         write_run_bundle(run_dir, make_run(), [make_request()], [])
+
+
+def test_run_bundle_does_not_replace_target_created_at_publication_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches a competing empty target being overwritten between check and rename."""
+    run_dir = tmp_path / "run-001"
+    original_reject = storage._reject_existing_target
+    checks = 0
+    competing_target_inode: int | None = None
+
+    def create_competing_target_after_final_check(path: Path) -> None:
+        nonlocal checks, competing_target_inode
+        original_reject(path)
+        checks += 1
+        if checks == 2:
+            path.mkdir()
+            competing_target_inode = path.stat().st_ino
+
+    monkeypatch.setattr(storage, "_reject_existing_target", create_competing_target_after_final_check)
+
+    with pytest.raises(FileExistsError):
+        write_run_bundle(run_dir, make_run(), [make_request()], [])
+
+    assert run_dir.stat().st_ino == competing_target_inode
+    assert list(run_dir.iterdir()) == []
+    staging_directories = list(tmp_path.glob(".run-001.staging-*"))
+    assert len(staging_directories) == 1
+    assert (staging_directories[0] / "manifest.json").exists()
 
 
 def test_run_bundle_rejects_duplicate_request_ids_before_publication(tmp_path: Path) -> None:

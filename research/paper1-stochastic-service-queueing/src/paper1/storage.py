@@ -1,7 +1,10 @@
 """Atomic, schema-validated Parquet bundles for immutable experiment runs."""
 
+import ctypes
+import errno
 import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Sequence
 from datetime import datetime
@@ -53,7 +56,7 @@ def write_run_bundle(
         )
         finalized = True
         _reject_existing_target(run_dir)
-        os.rename(staging_dir, run_dir)
+        _rename_no_replace(staging_dir, run_dir)
     except Exception:
         if not finalized:
             shutil.rmtree(staging_dir, ignore_errors=True)
@@ -63,6 +66,40 @@ def write_run_bundle(
 def _reject_existing_target(run_dir: Path) -> None:
     if os.path.lexists(run_dir):
         raise FileExistsError(run_dir)
+
+
+def _rename_no_replace(source: Path, target: Path) -> None:
+    """Atomically rename a directory, failing if ``target`` exists."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        rename = libc.renameatx_np
+        source_directory_fd = target_directory_fd = -2  # AT_FDCWD on macOS
+        no_replace_flag = 0x00000004  # RENAME_EXCL
+    elif sys.platform.startswith("linux"):
+        try:
+            rename = libc.renameat2
+        except AttributeError as exc:
+            raise OSError(errno.ENOTSUP, "renameat2 is unavailable on this host") from exc
+        source_directory_fd = target_directory_fd = -100  # AT_FDCWD on Linux
+        no_replace_flag = 0x00000001  # RENAME_NOREPLACE
+    else:
+        raise OSError(errno.ENOTSUP, "atomic no-replace directory publication is unsupported")
+
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(
+        source_directory_fd,
+        os.fsencode(source),
+        target_directory_fd,
+        os.fsencode(target),
+        no_replace_flag,
+    ) == 0:
+        return
+
+    error_number = ctypes.get_errno()
+    if error_number == errno.EEXIST:
+        raise FileExistsError(error_number, os.strerror(error_number), target)
+    raise OSError(error_number, os.strerror(error_number), target)
 
 
 def _validate_records(
