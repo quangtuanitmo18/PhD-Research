@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from paper1.cli import build_parser, main
 from paper1.e0 import QualificationReport
 
@@ -163,3 +165,65 @@ def test_vllm_cli_rejects_invalid_server_manifest_without_printing_contents(
     assert "E0 status: FAILED" in output
     assert "server manifest" in output
     assert "do-not-print" not in output
+
+
+@pytest.mark.parametrize(
+    ("flags", "secret"),
+    [
+        (["--api-key=sk-inline-123"], "sk-inline-123"),
+        (["--api-key", "sk-split-123"], "sk-split-123"),
+        (["--authorization=Bearer inline-auth"], "inline-auth"),
+        (["--authorization", "Bearer split-auth"], "split-auth"),
+        (["--header", "Authorization: Bearer split-header"], "split-header"),
+        (["-H", "header-secret"], "header-secret"),
+        (["--token=token-inline"], "token-inline"),
+        (["--password", "password-split"], "password-split"),
+        (["--secret=secret-inline"], "secret-inline"),
+    ],
+)
+def test_vllm_cli_rejects_credential_bearing_flags_without_leaking_them(
+    tmp_path: Path, monkeypatch, capsys, flags: list[str], secret: str
+) -> None:
+    manifest_path = tmp_path / "server-manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "vllm_version": "0.25.0",
+                "command_line_flags": flags,
+                "parser_identifier": "vllm-per-request-metrics-v1",
+                "version_compatibility_verified": True,
+            }
+        )
+    )
+
+    def fail_if_e0_runs(*_args):
+        raise AssertionError("credential-bearing manifest must be rejected before E0")
+
+    monkeypatch.setattr("paper1.cli.run_e0", fail_if_e0_runs)
+    output_root = tmp_path / "raw"
+    exit_code = main(
+        [
+            "e0",
+            "--base-url",
+            "http://127.0.0.1:8080/v1",
+            "--model",
+            "test-model",
+            "--backend",
+            "vllm",
+            "--protocol",
+            "configs/protocol-v1.toml",
+            "--seed",
+            "11",
+            "--output-root",
+            str(output_root),
+            "--server-manifest",
+            str(manifest_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "E0 status: FAILED" in captured.out
+    assert secret not in captured.out
+    assert secret not in captured.err
+    assert not output_root.exists()

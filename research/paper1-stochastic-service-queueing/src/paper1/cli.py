@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,24 @@ _SERVER_MANIFEST_KEYS = frozenset(
         "parser_identifier",
         "version_compatibility_verified",
     }
+)
+_SENSITIVE_FLAG_FRAGMENTS = (
+    "access-token",
+    "api-key",
+    "authorization",
+    "cookie",
+    "credential",
+    "header",
+    "password",
+    "secret",
+    "token",
+)
+_CREDENTIAL_VALUE_PREFIXES = (
+    "authorization:",
+    "bearer ",
+    "basic ",
+    "proxy-authorization:",
+    "x-api-key:",
 )
 
 
@@ -126,11 +145,48 @@ def _load_server_manifest(path: Path | None) -> _ServerManifest:
         or type(compatibility_verified) is not bool
     ):
         raise ValueError("server manifest field types are invalid")
+    safe_flags = _sanitize_command_line_flags(flags)
     return _ServerManifest(
         vllm_version=version,
-        command_line_flags=tuple(flags),
+        command_line_flags=safe_flags,
         parser_identifier=parser_identifier,
         version_compatibility_verified=compatibility_verified,
+    )
+
+
+def _sanitize_command_line_flags(flags: list[object]) -> tuple[str, ...]:
+    """Reject credential-bearing options before they can enter E0 artifacts."""
+
+    for flag in flags:
+        assert type(flag) is str
+        if _is_sensitive_option(flag) or _looks_like_credential_value(flag):
+            raise ValueError("server manifest contains a sensitive command flag")
+    return tuple(flags)  # type check above establishes the safe string tuple
+
+
+def _is_sensitive_option(flag: str) -> bool:
+    """Detect sensitive options structurally, including split option/value forms."""
+
+    if not flag.startswith("-"):
+        return False
+    option = flag.split("=", maxsplit=1)[0].lstrip("-")
+    normalized = re.sub(r"[_-]+", "-", option.casefold())
+    if normalized == "h":
+        return True
+    return any(
+        normalized == fragment
+        or normalized.startswith(f"{fragment}-")
+        or normalized.endswith(f"-{fragment}")
+        for fragment in _SENSITIVE_FLAG_FRAGMENTS
+    )
+
+
+def _looks_like_credential_value(flag: str) -> bool:
+    """Catch credential-shaped values even when supplied by a generic option."""
+
+    normalized = flag.strip().casefold()
+    return normalized.startswith(_CREDENTIAL_VALUE_PREFIXES) or bool(
+        re.fullmatch(r"(?:sk|gh[opusr]|xox[baprs])-[a-z0-9_-]+", normalized)
     )
 
 
