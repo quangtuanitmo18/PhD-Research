@@ -18,7 +18,14 @@ from paper1.artifacts import sha256_file
 from paper1.backends import BackendResult, InferenceBackend
 from paper1.latency import validate_request_timing
 from paper1.protocol import ProtocolConfig, load_protocol
-from paper1.records import BackendKind, GenerationMode, MetricQualification, RunRecord, RunStatus
+from paper1.records import (
+    BackendKind,
+    GenerationMode,
+    MetricQualification,
+    RequestStatus,
+    RunRecord,
+    RunStatus,
+)
 from paper1.runner import run_open_loop
 from paper1.storage import write_run_bundle
 from paper1.telemetry import VllmCapabilityRecord, build_vllm_capability_record
@@ -47,6 +54,7 @@ class E0Config:
     run_id: str = field(default_factory=lambda: f"e0-{uuid.uuid4().hex}")
     vllm_version: str | None = None
     vllm_command_line_flags: tuple[str, ...] = ()
+    vllm_parser_identifier: str = "vllm-per-request-metrics-v1"
     vllm_version_compatibility_verified: bool = False
 
 
@@ -186,7 +194,11 @@ def _preflight(config: E0Config) -> tuple[ProtocolConfig | None, list[str]]:
         reasons.append("request_count must include a sanity request and burst")
     if config.seed < 0:
         reasons.append("seed must be non-negative")
-    if not config.run_id or Path(config.run_id).name != config.run_id or config.run_id in {".", ".."}:
+    if (
+        not config.run_id.strip()
+        or Path(config.run_id).name != config.run_id
+        or config.run_id in {".", ".."}
+    ):
         reasons.append("run ID must be a unique filename")
     protocol: ProtocolConfig | None = None
     if not config.protocol_path.is_file():
@@ -241,10 +253,13 @@ def _vllm_capability(
         streaming_usage_enabled=True,
         usage_bearing_final_chunk_observed=(
             probe is not None
+            and probe.request_status is RequestStatus.COMPLETED
+            and not probe.censored
             and probe.input_tokens is not None
             and probe.output_tokens_actual is not None
         ),
         raw_metrics=raw_metrics,
+        parser_identifier=config.vllm_parser_identifier,
         version_compatibility_verified=config.vllm_version_compatibility_verified,
     )
 

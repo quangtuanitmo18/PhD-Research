@@ -1,10 +1,11 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pyarrow.parquet as pq
 
 from paper1.e0 import E0Config, run_e0
-from paper1.records import BackendKind
+from paper1.records import BackendKind, RequestStatus
 from tests.fakes import E0FakeBackend, run_e0_with_backend, valid_vllm_metrics
 
 
@@ -134,6 +135,51 @@ def test_vllm_e0_requires_explicit_parser_version_compatibility_evidence(tmp_pat
     assert "qualified server timing" in report.reasons
     assert report.capability is not None
     assert report.capability.version_compatibility_verified is False
+
+
+def test_vllm_e0_rejects_failed_sanity_probe_with_residual_metrics(tmp_path: Path) -> None:
+    """Catches qualifying metrics that came from a failed probe response."""
+
+    class FailedSanityProbeBackend(E0FakeBackend):
+        async def generate(self, spec):
+            result = await super().generate(spec)
+            if spec.request_id.endswith("-sanity"):
+                return replace(
+                    result,
+                    request_status=RequestStatus.FAILED,
+                    censored=True,
+                    error_type="ProtocolError",
+                )
+            return result
+
+    report = run_e0(
+        _config(
+            tmp_path,
+            backend=FailedSanityProbeBackend(valid_vllm_metrics()),
+            backend_kind=BackendKind.VLLM,
+        )
+    )
+
+    assert report.status == "FAILED"
+    assert "qualified server timing" in report.reasons
+    assert report.capability is not None
+    assert report.capability.usage_bearing_final_chunk_observed is False
+
+
+def test_e0_rejects_whitespace_only_run_id_before_path_use(tmp_path: Path) -> None:
+    """Catches creating a bundle whose run ID is only whitespace."""
+    report = run_e0(
+        _config(
+            tmp_path,
+            backend=E0FakeBackend(None),
+            backend_kind=BackendKind.MLX,
+            run_id="   ",
+        )
+    )
+
+    assert report.status == "FAILED"
+    assert report.run_dir is None
+    assert "run ID must be a unique filename" in report.reasons
 
 
 def _config(

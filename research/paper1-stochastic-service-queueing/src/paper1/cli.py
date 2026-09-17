@@ -3,16 +3,33 @@
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
 import json
 import os
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 from paper1.backends.openai_stream import OpenAIStreamingBackend
 from paper1.e0 import E0Config, run_e0
 from paper1.records import BackendKind
+
+_SERVER_MANIFEST_KEYS = frozenset(
+    {
+        "vllm_version",
+        "command_line_flags",
+        "parser_identifier",
+        "version_compatibility_verified",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ServerManifest:
+    vllm_version: str
+    command_line_flags: tuple[str, ...]
+    parser_identifier: str
+    version_compatibility_verified: bool
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,6 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
     e0.add_argument("--seed", type=int, required=True)
     e0.add_argument("--requests", type=int, default=20)
     e0.add_argument("--output-root", type=Path, required=True)
+    e0.add_argument(
+        "--server-manifest",
+        type=Path,
+        help="strict vLLM version/flags/parser evidence JSON (required for vLLM)",
+    )
     return parser
 
 
@@ -37,8 +59,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command != "e0":  # pragma: no cover - argparse constrains commands
         raise ValueError(f"unsupported command: {args.command}")
+    server_manifest: _ServerManifest | None = None
+    if args.backend == "vllm":
+        try:
+            server_manifest = _load_server_manifest(args.server_manifest)
+        except ValueError:
+            print("E0 status: FAILED")
+            print("Reason: valid server manifest evidence is required for vLLM")
+            return 2
     api_key_env = os.environ.get("PAPER1_API_KEY_ENV")
     backend = OpenAIStreamingBackend(args.base_url, args.model, api_key_env)
+    manifest_values = (
+        {}
+        if server_manifest is None
+        else {
+            "vllm_version": server_manifest.vllm_version,
+            "vllm_command_line_flags": server_manifest.command_line_flags,
+            "vllm_parser_identifier": server_manifest.parser_identifier,
+            "vllm_version_compatibility_verified": server_manifest.version_compatibility_verified,
+        }
+    )
     report = run_e0(
         E0Config(
             backend=backend,
@@ -49,7 +89,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             seed=args.seed,
             request_count=args.requests,
             models_probe=lambda: _probe_models(args.base_url, api_key_env),
-            vllm_version=_installed_vllm_version() if args.backend == "vllm" else None,
+            **manifest_values,
         )
     )
     print(f"E0 status: {report.status}")
@@ -58,6 +98,40 @@ def main(argv: Sequence[str] | None = None) -> int:
     for reason in report.reasons:
         print(f"Reason: {reason}")
     return 0 if report.status in {"PILOT_ONLY", "QUALIFIED_MAIN"} else 2
+
+
+def _load_server_manifest(path: Path | None) -> _ServerManifest:
+    """Read strict, user-supplied vLLM evidence without exposing its contents."""
+
+    if path is None:
+        raise ValueError("server manifest is required")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("server manifest could not be read") from exc
+    if type(payload) is not dict or set(payload) != _SERVER_MANIFEST_KEYS:
+        raise ValueError("server manifest schema is invalid")
+
+    version = payload["vllm_version"]
+    flags = payload["command_line_flags"]
+    parser_identifier = payload["parser_identifier"]
+    compatibility_verified = payload["version_compatibility_verified"]
+    if (
+        type(version) is not str
+        or not version.strip()
+        or type(parser_identifier) is not str
+        or not parser_identifier.strip()
+        or type(flags) is not list
+        or any(type(flag) is not str or not flag.strip() for flag in flags)
+        or type(compatibility_verified) is not bool
+    ):
+        raise ValueError("server manifest field types are invalid")
+    return _ServerManifest(
+        vllm_version=version,
+        command_line_flags=tuple(flags),
+        parser_identifier=parser_identifier,
+        version_compatibility_verified=compatibility_verified,
+    )
 
 
 def _probe_models(base_url: str, api_key_env: str | None) -> tuple[str, ...]:
@@ -79,12 +153,3 @@ def _probe_models(base_url: str, api_key_env: str | None) -> tuple[str, ...]:
         for item in data
         if isinstance(item, dict) and isinstance((model_id := item.get("id")), str)
     )
-
-
-def _installed_vllm_version() -> str | None:
-    """Record only a locally observed vLLM package version; never infer one remotely."""
-
-    try:
-        return importlib.metadata.version("vllm")
-    except importlib.metadata.PackageNotFoundError:
-        return None
