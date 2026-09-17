@@ -49,6 +49,28 @@ def _failure_status(exc: BaseException) -> RequestStatus:
     return RequestStatus.FAILED
 
 
+def _consume_current_task_cancellation() -> None:
+    task = asyncio.current_task()
+    if task is None:
+        return
+    pending_requests = task.cancelling()
+    for _ in range(pending_requests):
+        task.uncancel()
+
+
+async def _cancel_and_drain(
+    tasks: Sequence[asyncio.Task[_AttemptOutcome]],
+) -> list[_AttemptOutcome | BaseException]:
+    while True:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        try:
+            return await asyncio.gather(*tasks, return_exceptions=True)
+        except asyncio.CancelledError:
+            _consume_current_task_cancellation()
+
+
 def _failure_record(
     *,
     scheduled: ScheduledRequest,
@@ -211,21 +233,39 @@ async def run_open_loop(
 
     loop = asyncio.get_running_loop()
     origin = loop.time()
+    dispatched: list[ScheduledRequest] = []
     tasks: list[asyncio.Task[_AttemptOutcome]] = []
     offered_concurrency: list[int] = []
     outstanding: set[asyncio.Task[_AttemptOutcome]] = set()
 
-    for scheduled in schedule:
-        delay_s = origin + scheduled.offset_s - loop.time()
-        if delay_s > 0:
-            await asyncio.sleep(delay_s)
-        task = asyncio.create_task(_invoke_backend(backend, scheduled.spec))
-        tasks.append(task)
-        outstanding.add(task)
-        offered_concurrency.append(len(outstanding))
-        task.add_done_callback(outstanding.discard)
+    cancelled = False
+    try:
+        for scheduled in schedule:
+            delay_s = origin + scheduled.offset_s - loop.time()
+            if delay_s > 0:
+                await asyncio.sleep(delay_s)
+            outstanding.difference_update(
+                task for task in tuple(outstanding) if task.done()
+            )
+            task = asyncio.create_task(_invoke_backend(backend, scheduled.spec))
+            dispatched.append(scheduled)
+            tasks.append(task)
+            outstanding.add(task)
+            offered_concurrency.append(len(outstanding))
+            task.add_done_callback(outstanding.discard)
+    except asyncio.CancelledError:
+        _consume_current_task_cancellation()
+        cancelled = True
 
-    outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+    if cancelled:
+        outcomes = await _cancel_and_drain(tasks)
+    else:
+        try:
+            outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        except asyncio.CancelledError:
+            _consume_current_task_cancellation()
+            outcomes = await _cancel_and_drain(tasks)
+
     return [
         _normalize_outcome(
             scheduled=scheduled,
@@ -236,6 +276,6 @@ async def run_open_loop(
             offered_concurrency=offered,
         )
         for scheduled, outcome, offered in zip(
-            schedule, outcomes, offered_concurrency, strict=True
+            dispatched, outcomes, offered_concurrency, strict=True
         )
     ]

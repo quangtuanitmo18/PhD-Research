@@ -152,31 +152,57 @@ class ControlledBackend:
         self.outcomes = dict(outcomes or {})
         self.dispatch_times: list[float] = []
         self.completion_order: list[str] = []
+        self.active_tasks: set[asyncio.Task[object]] = set()
+        self._dispatch_condition = asyncio.Condition()
 
     async def generate(self, spec: RequestSpec) -> BackendResult:
         loop = asyncio.get_running_loop()
-        self.dispatch_times.append(loop.time())
-        client_send_ns = time.perf_counter_ns()
-        await asyncio.sleep(self.completion_delays_s.get(spec.request_id, self.completion_delay_s))
-        self.completion_order.append(spec.request_id)
+        current_task = asyncio.current_task()
+        assert current_task is not None
+        self.active_tasks.add(current_task)
+        async with self._dispatch_condition:
+            self.dispatch_times.append(loop.time())
+            self._dispatch_condition.notify_all()
+        try:
+            client_send_ns = time.perf_counter_ns()
+            await asyncio.sleep(
+                self.completion_delays_s.get(spec.request_id, self.completion_delay_s)
+            )
+            self.completion_order.append(spec.request_id)
 
-        outcome = self.outcomes.get(spec.request_id)
-        if isinstance(outcome, BaseException):
-            raise outcome
-        if outcome is not None:
-            return outcome
+            outcome = self.outcomes.get(spec.request_id)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            if outcome is not None:
+                return outcome
 
-        return BackendResult(
-            request_id=spec.request_id,
-            content="ok",
-            input_tokens=spec.expected_input_tokens,
-            output_tokens_actual=spec.output_tokens_max,
-            client_send_ns=client_send_ns,
-            client_first_token_ns=client_send_ns,
-            client_received_ns=time.perf_counter_ns(),
-            finish_reason="stop",
-            request_status=RequestStatus.COMPLETED,
-        )
+            return BackendResult(
+                request_id=spec.request_id,
+                content="ok",
+                input_tokens=spec.expected_input_tokens,
+                output_tokens_actual=spec.output_tokens_max,
+                client_send_ns=client_send_ns,
+                client_first_token_ns=client_send_ns,
+                client_received_ns=time.perf_counter_ns(),
+                finish_reason="stop",
+                request_status=RequestStatus.COMPLETED,
+            )
+        finally:
+            self.active_tasks.discard(current_task)
+
+    async def wait_for_dispatch_count(self, count: int) -> None:
+        """Wait deterministically until at least ``count`` calls have started."""
+
+        async with self._dispatch_condition:
+            await self._dispatch_condition.wait_for(lambda: len(self.dispatch_times) >= count)
+
+    async def cancel_active_tasks(self) -> None:
+        """Clean up active fake calls after an intentionally failing test."""
+
+        tasks = tuple(self.active_tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def make_schedule(offsets_s: Sequence[float]) -> list[ScheduledRequest]:

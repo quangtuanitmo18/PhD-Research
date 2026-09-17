@@ -8,6 +8,18 @@ from paper1.runner import run_open_loop
 from tests.fakes import ControlledBackend, make_schedule
 
 
+class _DiscardCallbackSuppressedTask(asyncio.Task[object]):
+    """Task that withholds set.discard callbacks while delivering all others."""
+
+    def add_done_callback(self, callback: object, *, context: object = None) -> None:
+        if (
+            getattr(callback, "__name__", None) == "discard"
+            and isinstance(getattr(callback, "__self__", None), set)
+        ):
+            return
+        super().add_done_callback(callback, context=context)  # type: ignore[arg-type]
+
+
 def _backend_result(
     request_id: str,
     status: RequestStatus,
@@ -70,6 +82,92 @@ async def test_runner_offered_concurrency_excludes_completed_attempts() -> None:
     )
 
     assert [row.offered_concurrency for row in rows] == [1, 1]
+
+
+@pytest.mark.asyncio
+async def test_runner_purges_done_tasks_before_counting_offered_concurrency() -> None:
+    loop = asyncio.get_running_loop()
+    original_factory = loop.get_task_factory()
+
+    def suppress_discard_callback_factory(
+        loop: asyncio.AbstractEventLoop,
+        coroutine: object,
+        context: object = None,
+    ) -> asyncio.Task[object]:
+        return _DiscardCallbackSuppressedTask(  # type: ignore[arg-type]
+            coroutine,
+            loop=loop,
+            context=context,  # type: ignore[arg-type]
+        )
+
+    loop.set_task_factory(suppress_discard_callback_factory)  # type: ignore[arg-type]
+    try:
+        rows = await run_open_loop(
+            make_schedule(offsets_s=[0.0, 0.02]),
+            ControlledBackend(completion_delay_s=0.001),
+            run_id="r",
+            seed=11,
+            workload_cell_id="cell-1",
+        )
+    finally:
+        loop.set_task_factory(original_factory)
+
+    assert [row.offered_concurrency for row in rows] == [1, 1]
+
+
+@pytest.mark.asyncio
+async def test_runner_cancellation_during_dispatch_sleep_drains_attempted_requests() -> None:
+    backend = ControlledBackend(completion_delay_s=10.0)
+    runner_task = asyncio.create_task(
+        run_open_loop(
+            make_schedule(offsets_s=[0.0, 1.0]),
+            backend,
+            run_id="r",
+            seed=11,
+            workload_cell_id="cell-1",
+        )
+    )
+    await backend.wait_for_dispatch_count(1)
+    runner_task.cancel()
+
+    try:
+        rows = await runner_task
+    finally:
+        await backend.cancel_active_tasks()
+
+    assert [row.request_id for row in rows] == ["req-0"]
+    assert [row.request_status for row in rows] == [RequestStatus.CANCELLED]
+    assert backend.active_tasks == set()
+    assert runner_task.cancelling() == 0
+
+
+@pytest.mark.asyncio
+async def test_runner_cancellation_during_drain_returns_every_dispatched_request() -> None:
+    backend = ControlledBackend(completion_delay_s=10.0)
+    runner_task = asyncio.create_task(
+        run_open_loop(
+            make_schedule(offsets_s=[0.0, 0.001]),
+            backend,
+            run_id="r",
+            seed=11,
+            workload_cell_id="cell-1",
+        )
+    )
+    await backend.wait_for_dispatch_count(2)
+    runner_task.cancel()
+
+    try:
+        rows = await runner_task
+    finally:
+        await backend.cancel_active_tasks()
+
+    assert [row.request_id for row in rows] == ["req-0", "req-1"]
+    assert [row.request_status for row in rows] == [
+        RequestStatus.CANCELLED,
+        RequestStatus.CANCELLED,
+    ]
+    assert backend.active_tasks == set()
+    assert runner_task.cancelling() == 0
 
 
 @pytest.mark.asyncio
