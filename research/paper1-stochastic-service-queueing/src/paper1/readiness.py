@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -48,6 +49,12 @@ _SERVER_METRIC_FIELDS = (
     "server_ttft_after_schedule_ms",
     "server_decode_ms",
 )
+_EXPECTED_VLLM_QUALIFICATION_FLAGS = ("--enable-per-request-metrics",)
+_EXPECTED_VLLM_PARSER_IDENTIFIER = "vllm-per-request-metrics-v1"
+_EXPECTED_VLLM_METRIC_SOURCE = "vllm.per_request_metrics"
+_NON_CONCRETE_VERSION_VALUES = frozenset(
+    {"unknown", "unavailable", "not-installed", "latest", "main", "master", "dev", "development"}
+)
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -74,6 +81,8 @@ def validate_readiness(
     normalized_backend = backend.upper()
     if normalized_backend not in {"MLX", "VLLM"}:
         raise ValueError("backend must be 'mlx' or 'vllm'")
+    root = Path(report_root) if report_root is not None else _PROJECT_ROOT / "results" / "reports"
+    _require_report_root_outside_bundle(bundle, root)
 
     reasons: list[str] = []
     manifest = _read_manifest(bundle, reasons)
@@ -88,8 +97,8 @@ def validate_readiness(
         _validate_request_rows(requests, reasons)
         if normalized_backend == "VLLM":
             _validate_vllm(run, requests, reasons)
-        elif run.backend_kind is not BackendKind.MLX:
-            reasons.append("backend does not match run bundle")
+        else:
+            _validate_mlx(run, requests, reasons)
     else:
         reasons.append("run record is unavailable")
 
@@ -103,7 +112,6 @@ def validate_readiness(
         ready = status == "QUALIFIED_MAIN"
 
     report_id = _safe_report_id(run.run_id if run is not None else bundle.name)
-    root = Path(report_root) if report_root is not None else _PROJECT_ROOT / "results" / "reports"
     report_path = root / f"{report_id}-readiness.json"
     final_reasons = tuple(dict.fromkeys(reasons))
     write_json_atomic(
@@ -234,15 +242,26 @@ def _validate_bundle_contract(
         reasons.append("duplicate iteration_index")
     request_id_set = set(request_ids)
     for iteration in iterations:
-        references = (
+        request_states = (
             *iteration.running_request_ids,
             *iteration.waiting_request_ids,
             *iteration.admitted_request_ids,
             *iteration.preempted_request_ids,
             *iteration.completed_request_ids,
         )
-        if set(references) - request_id_set:
+        if set(request_states) - request_id_set:
             reasons.append("iteration references unknown request_id")
+        state_lists = (
+            iteration.running_request_ids,
+            iteration.waiting_request_ids,
+            iteration.admitted_request_ids,
+            iteration.preempted_request_ids,
+            iteration.completed_request_ids,
+        )
+        if any(len(state) != len(set(state)) for state in state_lists):
+            reasons.append("iteration request state contains duplicate request_id")
+        if len(request_states) != len(set(request_states)):
+            reasons.append("iteration request states overlap")
         if (
             iteration.running_request_count != len(iteration.running_request_ids)
             or iteration.waiting_request_count != len(iteration.waiting_request_ids)
@@ -265,13 +284,12 @@ def _validate_protocol_digest(run: RunRecord, protocol_path: Path, reasons: list
 
 
 def _validate_environment_fields(run: RunRecord, reasons: list[str]) -> None:
-    if not run.model_revision.strip() or run.model_revision.strip().lower() in {
-        "unknown",
-        "unavailable",
-        "not-installed",
-    }:
+    if (
+        not _is_concrete_version(run.model_revision)
+        or run.model_revision.strip().casefold() == run.model_name.strip().casefold()
+    ):
         reasons.append("model revision is not immutable")
-    if any(_parse_json_object(getattr(run, field)) is None for field in _REQUIRED_JSON_FIELDS):
+    if any(not _parse_json_object(getattr(run, field)) for field in _REQUIRED_JSON_FIELDS):
         reasons.append("required environment/config fields are invalid")
     if (
         run.finished_at is None
@@ -313,26 +331,28 @@ def _validate_request_rows(requests: list[RequestRecord], reasons: list[str]) ->
             or request.output_tokens_actual > request.output_tokens_max
         ):
             reasons.append("completed token-count constraint failed")
+        if request.request_status is RequestStatus.COMPLETED and not _has_client_completion_timing(request):
+            reasons.append("completed client timing is invalid")
 
 
 def _validate_vllm(run: RunRecord, requests: list[RequestRecord], reasons: list[str]) -> None:
     if run.backend_kind is not BackendKind.VLLM:
         reasons.append("backend does not match run bundle")
     serving_config = _parse_json_object(run.serving_config_json)
+    _validate_vllm_environment(run, serving_config, reasons)
     capability_payload = serving_config.get("vllm_capability") if serving_config else None
-    try:
-        capability = VllmCapabilityRecord(**capability_payload)
-    except (TypeError, ValueError):
+    capability = _parse_vllm_capability(capability_payload)
+    if capability is None:
         reasons.append("vLLM capability evidence is invalid")
-        capability = None
     completed = [request for request in requests if request.request_status is RequestStatus.COMPLETED]
     if not completed:
         reasons.append("vLLM requires completed requests")
-    if capability is None or not capability.main_server_timing_qualified:
-        reasons.append("vLLM server timing is not qualified")
+    if capability is None or not _is_exact_vllm_capability(capability, run):
+        reasons.append("vLLM capability evidence is not exact")
     for request in completed:
         if (
             request.metric_qualification is not MetricQualification.QUALIFIED_SERVER
+            or request.metric_source != _EXPECTED_VLLM_METRIC_SOURCE
             or any(getattr(request, field) is None for field in _SERVER_METRIC_FIELDS)
         ):
             reasons.append("vLLM server timing is not qualified")
@@ -347,4 +367,89 @@ def _parse_json_object(value: str) -> dict[str, Any] | None:
 
 
 def _safe_report_id(value: str) -> str:
-    return value if value.strip() and Path(value).name == value and value not in {".", ".."} else "invalid-run"
+    if (
+        value.strip()
+        and Path(value).name == value
+        and value not in {".", ".."}
+        and not any(ord(character) < 32 or ord(character) == 127 for character in value)
+    ):
+        return value
+    return f"invalid-run-{hashlib.sha256(value.encode('utf-8')).hexdigest()[:16]}"
+
+
+def _require_report_root_outside_bundle(bundle: Path, report_root: Path) -> None:
+    """Reject a report destination that resolves into immutable raw evidence."""
+    try:
+        report_root.resolve().relative_to(bundle.resolve())
+    except ValueError:
+        return
+    raise ValueError("report_root must resolve outside the finalized run bundle")
+
+
+def _is_concrete_version(value: str | None) -> bool:
+    return bool(value and value.strip() and value.strip().casefold() not in _NON_CONCRETE_VERSION_VALUES)
+
+
+def _has_client_completion_timing(request: RequestRecord) -> bool:
+    if request.client_received_ns is None or request.client_total_ms is None:
+        return False
+    if validate_request_timing(request):
+        return False
+    return abs(request.client_total_ms - (request.client_received_ns - request.client_send_ns) / 1_000_000) <= 0.01
+
+
+def _validate_mlx(run: RunRecord, requests: list[RequestRecord], reasons: list[str]) -> None:
+    if run.backend_kind is not BackendKind.MLX:
+        reasons.append("backend does not match run bundle")
+        return
+    if not any(
+        request.request_status is RequestStatus.COMPLETED
+        and not request.censored
+        and request.input_tokens is not None
+        and request.output_tokens_actual is not None
+        and _has_client_completion_timing(request)
+        for request in requests
+    ):
+        reasons.append("MLX requires successful token-bearing completion")
+
+
+def _validate_vllm_environment(
+    run: RunRecord, serving_config: dict[str, Any] | None, reasons: list[str]
+) -> None:
+    hardware = _parse_json_object(run.hardware_json)
+    if (
+        not _is_concrete_version(run.driver_version)
+        or not _is_concrete_version(run.cuda_version)
+        or not hardware
+        or not {"gpu", "platform", "accelerator"}.intersection(hardware)
+        or not serving_config
+        or serving_config.get("backend") != BackendKind.VLLM.value
+    ):
+        reasons.append("vLLM environment evidence is invalid")
+
+
+def _is_exact_vllm_capability(capability: VllmCapabilityRecord, run: RunRecord) -> bool:
+    return (
+        capability.command_line_flags == _EXPECTED_VLLM_QUALIFICATION_FLAGS
+        and capability.parser_identifier == _EXPECTED_VLLM_PARSER_IDENTIFIER
+        and capability.version_compatibility_verified is True
+        and _is_concrete_version(capability.vllm_version)
+        and _is_concrete_version(run.engine_version)
+        and capability.vllm_version == run.engine_version
+        and capability.streaming_usage_enabled is True
+        and capability.usage_bearing_final_chunk_observed is True
+        and capability.required_timing_fields_observed is True
+        and capability.single_sequence is True
+    )
+
+
+def _parse_vllm_capability(payload: object) -> VllmCapabilityRecord | None:
+    if type(payload) is not dict:
+        return None
+    flags = payload.get("command_line_flags")
+    if type(flags) is not list or any(type(flag) is not str for flag in flags):
+        return None
+    try:
+        return VllmCapabilityRecord(**(payload | {"command_line_flags": tuple(flags)}))
+    except (TypeError, ValueError):
+        return None

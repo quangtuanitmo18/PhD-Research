@@ -28,7 +28,7 @@ python -m pip show vllm torch
 python -c 'import vllm, torch; print(vllm.__version__); print(torch.version.cuda)'
 ```
 
-Pin the model to an immutable revision/hash and record the complete non-secret serving configuration: quantization, tensor parallelism, KV-cache settings, scheduler policy, generation parameters, and engine version. Never place API keys, tokens, headers, private URLs, or credential-bearing launch arguments in the bundle.
+Pin the model to an immutable revision/hash distinct from its mutable model name/tag. Record non-empty hardware, power/thermal, serving, workload, warm-up, logs, and checksums JSON objects; concrete driver, CUDA, and engine versions; plus the complete non-secret serving configuration: quantization, tensor parallelism, KV-cache settings, scheduler policy, and generation parameters. The readiness gate rejects placeholders such as `latest`, `main`, `dev`, `unknown`, `unavailable`, and `not-installed`. Never place API keys, tokens, headers, private URLs, or credential-bearing launch arguments in the bundle.
 
 ## Per-request vLLM timing and overhead
 

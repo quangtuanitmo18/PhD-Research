@@ -5,6 +5,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 from paper1.e0 import E0Config, run_e0
+from paper1.protocol import load_protocol_snapshot
 from paper1.records import BackendKind, RequestStatus
 from tests.fakes import E0FakeBackend, run_e0_with_backend, valid_vllm_metrics
 
@@ -180,6 +181,33 @@ def test_e0_rejects_whitespace_only_run_id_before_path_use(tmp_path: Path) -> No
     assert report.status == "FAILED"
     assert report.run_dir is None
     assert "run ID must be a unique filename" in report.reasons
+
+
+def test_e0_attests_the_protocol_snapshot_loaded_before_the_path_changes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Catches hashing a protocol path after its validated bytes have changed."""
+    protocol_path = tmp_path / "protocol-v1.toml"
+    source_protocol = Path(__file__).parents[1] / "configs" / "protocol-v1.toml"
+    protocol_path.write_bytes(source_protocol.read_bytes())
+    original_digest = __import__("hashlib").sha256(protocol_path.read_bytes()).hexdigest()
+    original_loader = load_protocol_snapshot
+
+    def load_then_mutate(path: Path):
+        snapshot = original_loader(path)
+        path.write_text('schema_version = "changed"\n', encoding="utf-8")
+        return snapshot
+
+    monkeypatch.setattr("paper1.e0.load_protocol_snapshot", load_then_mutate)
+    config = _config(tmp_path, backend=E0FakeBackend(None), backend_kind=BackendKind.MLX)
+    config = replace(config, protocol_path=protocol_path)
+
+    report = run_e0(config)
+
+    assert report.status == "PILOT_ONLY"
+    assert report.run_dir is not None
+    workload = json.loads(pq.read_table(report.run_dir / "run.parquet").to_pylist()[0]["workload_config_json"])
+    assert workload["protocol_digest"] == original_digest
 
 
 def _config(

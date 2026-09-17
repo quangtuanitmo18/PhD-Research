@@ -17,7 +17,7 @@ import pyarrow.parquet as pq
 from paper1.artifacts import sha256_file
 from paper1.backends import BackendResult, InferenceBackend
 from paper1.latency import validate_request_timing
-from paper1.protocol import ProtocolConfig, load_protocol
+from paper1.protocol import ProtocolSnapshot, load_protocol_snapshot
 from paper1.records import (
     BackendKind,
     GenerationMode,
@@ -186,7 +186,7 @@ async def _run_e0(config: E0Config) -> QualificationReport:
     )
 
 
-def _preflight(config: E0Config) -> tuple[ProtocolConfig | None, list[str]]:
+def _preflight(config: E0Config) -> tuple[ProtocolSnapshot | None, list[str]]:
     reasons: list[str] = []
     if not config.model.strip():
         reasons.append("model identifier must be concrete")
@@ -200,12 +200,12 @@ def _preflight(config: E0Config) -> tuple[ProtocolConfig | None, list[str]]:
         or config.run_id in {".", ".."}
     ):
         reasons.append("run ID must be a unique filename")
-    protocol: ProtocolConfig | None = None
+    protocol: ProtocolSnapshot | None = None
     if not config.protocol_path.is_file():
         reasons.append("protocol file is required")
     else:
         try:
-            protocol = load_protocol(config.protocol_path)
+            protocol = load_protocol_snapshot(config.protocol_path)
         except Exception as exc:  # noqa: BLE001 - invalid protocol blocks data collection
             reasons.append(f"protocol file is invalid ({type(exc).__name__})")
     try:
@@ -298,7 +298,7 @@ def _vllm_rows_qualified(
 
 def _run_record(
     config: E0Config,
-    protocol: ProtocolConfig,
+    protocol: ProtocolSnapshot,
     *,
     run_status: RunStatus,
     started_at: datetime,
@@ -332,8 +332,8 @@ def _run_record(
             {
                 "phase": "E0",
                 "request_count": config.request_count,
-                "protocol": protocol.schema_version,
-                "protocol_digest": sha256_file(config.protocol_path),
+                "protocol": protocol.config.schema_version,
+                "protocol_digest": protocol.digest,
             },
             sort_keys=True,
         ),
@@ -351,7 +351,7 @@ def _run_record(
 
 def _write_bundle(
     config: E0Config,
-    protocol: ProtocolConfig,
+    protocol: ProtocolSnapshot,
     rows: Sequence[object],
     started_at: datetime,
     measurement_window_start_at: datetime,
@@ -380,7 +380,7 @@ def _write_bundle(
 
 def _verify_bundle(
     config: E0Config,
-    protocol: ProtocolConfig,
+    protocol: ProtocolSnapshot,
     rows: Sequence[object],
     started_at: datetime,
     measurement_window_start_at: datetime,
@@ -427,7 +427,7 @@ def _verify_bundle(
 
 def _write_bundle_for_failed_qualification(
     config: E0Config,
-    protocol: ProtocolConfig,
+    protocol: ProtocolSnapshot,
     rows: Sequence[object],
     started_at: datetime,
     measurement_window_start_at: datetime,

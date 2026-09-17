@@ -1,4 +1,6 @@
+import hashlib
 import tomllib
+from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from typing import Self
@@ -86,6 +88,22 @@ class ProtocolConfig(BaseModel):
         return self
 
 
+@dataclass(frozen=True, slots=True)
+class ProtocolSnapshot:
+    """Validated values and the digest of the exact protocol bytes that produced them."""
+
+    config: ProtocolConfig
+    digest: str
+
+
 def load_protocol(path: Path) -> ProtocolConfig:
-    with path.open("rb") as handle:
-        return ProtocolConfig.model_validate(tomllib.load(handle))
+    return load_protocol_snapshot(path).config
+
+
+def load_protocol_snapshot(path: Path) -> ProtocolSnapshot:
+    """Read, parse, and attest one in-memory protocol snapshot."""
+    protocol_bytes = path.read_bytes()
+    return ProtocolSnapshot(
+        config=ProtocolConfig.model_validate(tomllib.loads(protocol_bytes.decode("utf-8"))),
+        digest=hashlib.sha256(protocol_bytes).hexdigest(),
+    )

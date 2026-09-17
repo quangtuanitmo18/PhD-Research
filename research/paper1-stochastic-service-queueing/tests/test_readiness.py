@@ -32,6 +32,7 @@ def valid_bundle(tmp_path: Path) -> Path:
         version_compatibility_verified=True,
     )
     run = make_run(
+        engine_version="0.25.0",
         workload_config_json=json.dumps(
             {
                 "phase": "E0",
@@ -45,7 +46,12 @@ def valid_bundle(tmp_path: Path) -> Path:
         ),
     )
     bundle = tmp_path / "raw" / run.run_id
-    write_run_bundle(bundle, run, [make_request()], [make_iteration()])
+    write_run_bundle(
+        bundle,
+        run,
+        [make_request(metric_source="vllm.per_request_metrics")],
+        [make_iteration(admitted_request_ids=[], admitted_request_count=0)],
+    )
     return bundle
 
 
@@ -136,6 +142,142 @@ def test_readiness_marks_an_validated_mlx_bundle_pilot_only(
     assert "MLX is pilot-only and not main-ready" in report.reasons
 
 
+def test_readiness_rejects_a_report_root_inside_the_finalized_bundle(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches the validator adding a report file to immutable raw evidence."""
+    before = {
+        path.relative_to(valid_bundle).as_posix(): sha256_file(path)
+        for path in valid_bundle.rglob("*")
+        if path.is_file()
+    }
+
+    with pytest.raises(ValueError, match="outside"):
+        validate_readiness(valid_bundle, backend="vllm", report_root=valid_bundle / "reports")
+
+    after = {
+        path.relative_to(valid_bundle).as_posix(): sha256_file(path)
+        for path in valid_bundle.rglob("*")
+        if path.is_file()
+    }
+    assert after == before
+    assert not report_root.exists()
+
+
+def test_readiness_rejects_a_symlinked_report_root_inside_the_finalized_bundle(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches bypassing raw-bundle protection through a report-root symlink."""
+    report_root.symlink_to(valid_bundle, target_is_directory=True)
+    before = sorted(path.relative_to(valid_bundle).as_posix() for path in valid_bundle.rglob("*"))
+
+    with pytest.raises(ValueError, match="outside"):
+        validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert sorted(path.relative_to(valid_bundle).as_posix() for path in valid_bundle.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    ("capability_change", "engine_version"),
+    [
+        ({"command_line_flags": ["--enable-per-request-metrics", "--other"]}, "0.25.0"),
+        ({"vllm_version": "latest"}, "latest"),
+        ({}, "0.24.0"),
+    ],
+)
+def test_readiness_rejects_non_exact_vllm_capability_evidence(
+    valid_bundle: Path,
+    report_root: Path,
+    capability_change: dict[str, object],
+    engine_version: str,
+) -> None:
+    """Catches accepting capability data that merely resembles the qualification record."""
+    _rewrite_run_fields(valid_bundle, engine_version=engine_version)
+    _rewrite_vllm_capability(valid_bundle, capability_change)
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert "vLLM capability evidence is not exact" in report.reasons
+
+
+def test_readiness_rejects_arbitrary_metric_source_for_completed_vllm_request(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches treating an arbitrary metric-source label as parser-produced telemetry."""
+    _rewrite_request_fields(valid_bundle, metric_source="other.metrics")
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert "vLLM server timing is not qualified" in report.reasons
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected_reason"),
+    [
+        ("model_revision", "latest", "model revision is not immutable"),
+        ("model_revision", "example-model", "model revision is not immutable"),
+        ("driver_version", None, "vLLM environment evidence is invalid"),
+        ("hardware_json", "{}", "required environment/config fields are invalid"),
+    ],
+)
+def test_readiness_rejects_incomplete_vllm_environment_evidence(
+    valid_bundle: Path, report_root: Path, field: str, value: object, expected_reason: str
+) -> None:
+    """Catches qualification without immutable platform and configuration evidence."""
+    _rewrite_run_fields(valid_bundle, **{field: value})
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert expected_reason in report.reasons
+
+
+def test_readiness_requires_completed_request_client_receive_and_total_timing(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches a completed request with no client-side completion observation."""
+    _rewrite_request_fields(valid_bundle, client_received_ns=None, client_total_ms=None)
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert "completed client timing is invalid" in report.reasons
+
+
+def test_readiness_rejects_an_mlx_pilot_without_a_successful_token_bearing_completion(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches a pilot-only result despite every MLX request failing."""
+    _rewrite_as_mlx_bundle(valid_bundle)
+    _rewrite_request_fields(
+        valid_bundle,
+        request_status="FAILED",
+        censored=True,
+        input_tokens=None,
+        output_tokens_actual=None,
+    )
+
+    report = validate_readiness(valid_bundle, backend="mlx", report_root=report_root)
+
+    assert report.ready is False
+    assert report.status == "FAILED"
+    assert "MLX requires successful token-bearing completion" in report.reasons
+
+
+def test_readiness_rejects_overlapping_iteration_request_states(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches ambiguous scheduler state that places a request in two state lists."""
+    _rewrite_iteration_fields(valid_bundle, waiting_request_ids=["req-001"], waiting_request_count=1)
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert "iteration request states overlap" in report.reasons
+
+
 def _rewrite_parquet_metadata(path: Path, metadata: dict[bytes, bytes]) -> None:
     table = pq.read_table(path)
     pq.write_table(table.replace_schema_metadata(metadata), path)
@@ -147,6 +289,47 @@ def _rewrite_run_json(bundle: Path, workload_config: dict[str, object]) -> None:
     columns = {name: table.column(name).to_pylist() for name in table.column_names}
     columns["workload_config_json"][0] = json.dumps(workload_config, sort_keys=True)
     pq.write_table(pa.table(columns, schema=table.schema), path)
+
+
+def _rewrite_run_fields(bundle: Path, **updates: object) -> None:
+    path = bundle / "run.parquet"
+    table = pq.read_table(path)
+    columns = {name: table.column(name).to_pylist() for name in table.column_names}
+    for field, value in updates.items():
+        columns[field][0] = value
+    pq.write_table(pa.table(columns, schema=table.schema), path)
+    _rewrite_checksums(bundle)
+
+
+def _rewrite_request_fields(bundle: Path, **updates: object) -> None:
+    path = bundle / "requests.parquet"
+    table = pq.read_table(path)
+    columns = {name: table.column(name).to_pylist() for name in table.column_names}
+    for field, value in updates.items():
+        columns[field][0] = value
+    pq.write_table(pa.table(columns, schema=table.schema), path)
+    _rewrite_checksums(bundle)
+
+
+def _rewrite_iteration_fields(bundle: Path, **updates: object) -> None:
+    path = bundle / "iterations.parquet"
+    table = pq.read_table(path)
+    columns = {name: table.column(name).to_pylist() for name in table.column_names}
+    for field, value in updates.items():
+        columns[field][0] = value
+    pq.write_table(pa.table(columns, schema=table.schema), path)
+    _rewrite_checksums(bundle)
+
+
+def _rewrite_vllm_capability(bundle: Path, updates: dict[str, object]) -> None:
+    path = bundle / "run.parquet"
+    table = pq.read_table(path)
+    columns = {name: table.column(name).to_pylist() for name in table.column_names}
+    serving_config = json.loads(columns["serving_config_json"][0])
+    serving_config["vllm_capability"].update(updates)
+    columns["serving_config_json"][0] = json.dumps(serving_config, sort_keys=True)
+    pq.write_table(pa.table(columns, schema=table.schema), path)
+    _rewrite_checksums(bundle)
 
 
 def _update_manifest_count(bundle: Path, filename: str, count: int) -> None:
