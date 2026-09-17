@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from paper1.arrow_schemas import iteration_schema, request_schema, run_schema
 from paper1.artifacts import sha256_file, write_json_atomic
 from paper1.json_evidence import strict_json_loads
-from paper1.latency import validate_request_timing
+from paper1.latency import derive_deadline_indicators, validate_request_timing
 from paper1.records import (
     BackendKind,
     IterationRecord,
@@ -193,7 +193,7 @@ def _read_parquet(
             continue
         tables[filename] = table
         expected_schema = _SCHEMAS[filename]
-        if table.schema.metadata != expected_schema.metadata:
+        if not table.schema.equals(expected_schema, check_metadata=True):
             reasons.append("schema version mismatch")
         if manifest_files and isinstance(manifest_files.get(filename), dict):
             file_manifest = manifest_files[filename]
@@ -346,6 +346,12 @@ def _validate_request_rows(requests: list[RequestRecord], reasons: list[str]) ->
             reasons.append("completed token-count constraint failed")
         if request.request_status is RequestStatus.COMPLETED and not _has_client_completion_timing(request):
             reasons.append("completed client timing is invalid")
+        expected_deadlines = derive_deadline_indicators(request)
+        if (
+            request.client_deadline_met != expected_deadlines.client_deadline_met
+            or request.server_deadline_met != expected_deadlines.server_deadline_met
+        ):
+            reasons.append("deadline completion indicator invariant failed")
 
 
 def _validate_vllm(run: RunRecord, requests: list[RequestRecord], reasons: list[str]) -> None:

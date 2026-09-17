@@ -153,6 +153,7 @@ class RequestRecord(_Record):
     input_tokens: int | None = Field(default=None, ge=0)
     expected_input_tokens: int = Field(ge=0)
     output_tokens_max: int = Field(ge=0)
+    deadline_ms: float = Field(ge=0)
     output_tokens_actual: int | None = Field(default=None, ge=0)
     offered_concurrency: int | None = Field(default=None, ge=0)
     admitted_concurrency: int | None = Field(default=None, ge=0)
@@ -164,9 +165,11 @@ class RequestRecord(_Record):
     client_received_ns: int | None = Field(default=None, ge=0)
     client_ttft_ms: float | None = Field(default=None, ge=0)
     client_total_ms: float | None = Field(default=None, ge=0)
+    client_deadline_met: bool | None = None
     server_queue_ms: float | None = Field(default=None, ge=0)
     server_service_ms: float | None = Field(default=None, ge=0)
     server_total_ms: float | None = Field(default=None, ge=0)
+    server_deadline_met: bool | None = None
     server_ttft_after_schedule_ms: float | None = Field(default=None, ge=0)
     server_decode_ms: float | None = Field(default=None, ge=0)
     server_tpot_ms: float | None = Field(default=None, ge=0)

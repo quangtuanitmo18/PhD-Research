@@ -90,6 +90,25 @@ def mutate_bundle():
 
         if mutation == "wrong_schema":
             _rewrite_parquet_metadata(bundle / "requests.parquet", {b"schema_version": b"9.9.9"})
+        elif mutation == "schema_type":
+            _rewrite_request_schema(bundle, lambda schema: schema.set(
+                schema.get_field_index("deadline_ms"), pa.field("deadline_ms", pa.int64(), nullable=False)
+            ))
+        elif mutation == "schema_extra":
+            table = pq.read_table(bundle / "requests.parquet")
+            table = table.append_column("schema_extra", pa.array(["unexpected"]))
+            pq.write_table(table, bundle / "requests.parquet")
+        elif mutation == "schema_missing":
+            table = pq.read_table(bundle / "requests.parquet").drop(["deadline_ms"])
+            pq.write_table(table, bundle / "requests.parquet")
+        elif mutation == "schema_reordered":
+            table = pq.read_table(bundle / "requests.parquet")
+            names = list(reversed(table.column_names))
+            pq.write_table(table.select(names), bundle / "requests.parquet")
+        elif mutation == "schema_nullable":
+            _rewrite_request_schema(bundle, lambda schema: schema.set(
+                schema.get_field_index("deadline_ms"), pa.field("deadline_ms", pa.float64())
+            ))
         elif mutation == "duplicate_request":
             table = pq.read_table(bundle / "requests.parquet")
             duplicated = pa.concat_tables([table, table])
@@ -119,6 +138,11 @@ def mutate_bundle():
     [
         ("missing_checksum", "checksum verification failed"),
         ("wrong_schema", "schema version mismatch"),
+        ("schema_type", "schema version mismatch"),
+        ("schema_extra", "schema version mismatch"),
+        ("schema_missing", "schema version mismatch"),
+        ("schema_reordered", "schema version mismatch"),
+        ("schema_nullable", "schema version mismatch"),
         ("duplicate_request", "duplicate request_id"),
         ("missing_request", "attempted/completed accounting mismatch"),
         ("bad_timing", "server timing invariant failed"),
@@ -378,6 +402,18 @@ def test_readiness_requires_completed_request_client_receive_and_total_timing(
     assert "completed client timing is invalid" in report.reasons
 
 
+def test_readiness_rejects_inconsistent_deadline_completion_indicators(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches deadline labels that disagree with their recorded durations."""
+    _rewrite_request_fields(valid_bundle, client_deadline_met=False)
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert "deadline completion indicator invariant failed" in report.reasons
+
+
 def test_readiness_rejects_an_mlx_pilot_without_a_successful_token_bearing_completion(
     valid_bundle: Path, report_root: Path
 ) -> None:
@@ -435,6 +471,13 @@ def _rewrite_run_json(bundle: Path, workload_config: dict[str, object]) -> None:
     columns = {name: table.column(name).to_pylist() for name in table.column_names}
     columns["workload_config_json"][0] = json.dumps(workload_config, sort_keys=True)
     pq.write_table(pa.table(columns, schema=table.schema), path)
+
+
+def _rewrite_request_schema(bundle: Path, mutate) -> None:
+    path = bundle / "requests.parquet"
+    table = pq.read_table(path)
+    schema = mutate(table.schema)
+    pq.write_table(pa.Table.from_arrays(table.columns, schema=schema), path)
 
 
 def _rewrite_run_fields(bundle: Path, **updates: object) -> None:

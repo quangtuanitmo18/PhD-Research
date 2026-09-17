@@ -306,6 +306,9 @@ One record per request, containing:
 - \(W\), \(S\), \(T_{\mathrm{server}}\), \(T_{\mathrm{client}}\), TTFT, and TPOT;
 - response status, timeout, rejection, cancellation, and censoring indicators;
 - deadline values and completion indicators;
+- the non-null finite `deadline_ms` copied from the request specification;
+- `client_deadline_met` (nullable): for a completed request, `client_total_ms <= deadline_ms`; for a non-completed attempt with an observed client total it is `false`, and it is `null` when the client completion measurement is unavailable;
+- `server_deadline_met` (nullable): the same inclusive comparison using `server_total_ms`, but only when server timing is `QUALIFIED_SERVER`; client-only rows remain `null` on the server indicator;
 - model-prediction version when predictions are materialized.
 
 ### 12.3 `iterations.parquet`

@@ -53,6 +53,10 @@ E0 receives this run evidence through a separate strict, non-secret environment 
 
 `admitted_concurrency` and `admitted_queue_length` remain nullable until request-attributed engine telemetry exists. MLX is development/pilot-only and is never a main-ready result; even `PILOT_ONLY` requires at least one uncensored, token-bearing completed request with valid client completion timing. Readiness reports are written only outside finalized raw bundles; report roots resolving inside a bundle, including through symlinks, are rejected.
 
+Each request persists the exact finite, non-negative `deadline_ms` from its `RequestSpec`. `client_deadline_met` is an inclusive `client_total_ms <= deadline_ms` comparison for completed rows; a non-completed row with an observed client total is `false`, and an unavailable client total produces `null`. `server_deadline_met` uses the same inclusive comparison against `server_total_ms` only for `QUALIFIED_SERVER` timing; completed client-only rows remain `null` for this field. These indicators are derived after client/server timing normalization and are checked for consistency by readiness.
+
+Schema v1 was corrected to include these deadline provenance and indicator fields before experimental collection began. No migration of live data is defined or fabricated: the protocol status remains not started, so the corrected schema is the only v1 schema accepted for the first run.
+
 Before E3, a paired vLLM metrics-on/metrics-off experiment quantifies telemetry overhead. A failed E0 or missing evidence blocks E1–E5 collection; it is not downgraded to a warning.
 
 ## Main-configuration signature required before freeze

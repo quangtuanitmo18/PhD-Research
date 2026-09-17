@@ -24,3 +24,29 @@ def test_protocol_rejects_inadequate_tail_sample() -> None:
     valid["tail_cell_completions"] = 1999
     with pytest.raises(ValidationError):
         ProtocolConfig.model_validate(valid)
+
+
+@pytest.mark.parametrize("field", [
+    "mean_relative_error_max",
+    "p95_relative_error_max",
+    "p99_relative_error_max",
+    "deadline_probability_absolute_error_max",
+])
+@pytest.mark.parametrize("value", [-0.01, float("inf"), float("nan")])
+def test_protocol_rejects_non_finite_or_negative_adequacy_thresholds(
+    field: str, value: float
+) -> None:
+    valid = load_protocol(Path("configs/protocol-v1.toml")).model_dump()
+    valid["adequacy"][field] = value
+
+    with pytest.raises(ValidationError):
+        ProtocolConfig.model_validate(valid)
+
+
+def test_toml_protocol_rejects_non_finite_adequacy_threshold(tmp_path: Path) -> None:
+    source = Path("configs/protocol-v1.toml").read_text()
+    protocol_path = tmp_path / "protocol.toml"
+    protocol_path.write_text(source.replace("p99_relative_error_max = 0.20", "p99_relative_error_max = inf"))
+
+    with pytest.raises(ValidationError):
+        load_protocol(protocol_path)

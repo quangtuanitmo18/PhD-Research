@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -262,6 +263,9 @@ async def test_runner_applies_client_latency_and_qualified_server_timing() -> No
 
     assert row.input_tokens == 7
     assert row.expected_input_tokens == 8
+    assert row.deadline_ms == 1_000.0
+    assert row.client_deadline_met is True
+    assert row.server_deadline_met is True
     assert row.client_ttft_ms == 2.0
     assert row.client_total_ms == 5.0
     assert row.server_queue_ms == 3.0
@@ -271,6 +275,18 @@ async def test_runner_applies_client_latency_and_qualified_server_timing() -> No
     assert row.metric_qualification is MetricQualification.QUALIFIED_SERVER
     assert row.admitted_concurrency is None
     assert row.admitted_queue_length is None
+
+
+@pytest.mark.asyncio
+async def test_runner_propagates_each_request_deadline_exactly() -> None:
+    schedule = make_schedule(offsets_s=[0.0])
+    schedule[0] = replace(schedule[0], spec=replace(schedule[0].spec, deadline_ms=17.25))
+
+    [row] = await run_open_loop(
+        schedule, ControlledBackend(), run_id="r", seed=11, workload_cell_id="cell-1"
+    )
+
+    assert row.deadline_ms == 17.25
 
 
 @pytest.mark.asyncio

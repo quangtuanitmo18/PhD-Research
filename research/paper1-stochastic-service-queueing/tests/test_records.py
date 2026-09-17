@@ -20,6 +20,23 @@ def test_request_keeps_expected_and_observed_input_tokens_separate() -> None:
     assert row.expected_input_tokens == 512
 
 
+def test_request_preserves_deadline_provenance_and_indicators() -> None:
+    row = make_request(deadline_ms=17.5, client_deadline_met=False, server_deadline_met=None)
+
+    assert row.deadline_ms == 17.5
+    assert row.client_deadline_met is False
+    assert row.server_deadline_met is None
+
+
+def test_request_rejects_missing_or_non_finite_deadline() -> None:
+    with pytest.raises(ValidationError):
+        RequestRecord.model_validate(make_request().model_dump(exclude={"deadline_ms"}))
+    with pytest.raises(ValidationError):
+        make_request(deadline_ms=float("inf"))
+    with pytest.raises(ValidationError):
+        make_request(deadline_ms=-1.0)
+
+
 def test_request_tracks_offered_concurrency_separately_from_server_state() -> None:
     row = make_request(
         offered_concurrency=7,

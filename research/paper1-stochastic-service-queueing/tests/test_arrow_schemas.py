@@ -8,6 +8,7 @@ def test_request_arrow_schema_has_clock_domains_and_qualification() -> None:
     assert {"client_send_ns", "client_received_ns"} <= names
     assert {"server_queue_ms", "server_service_ms", "server_total_ms"} <= names
     assert {"metric_source", "metric_qualification"} <= names
+    assert {"deadline_ms", "client_deadline_met", "server_deadline_met"} <= names
 
 
 def test_schemas_are_versioned_and_preserve_required_types() -> None:
@@ -21,6 +22,10 @@ def test_schemas_are_versioned_and_preserve_required_types() -> None:
     assert request.field("input_tokens").nullable is True
     assert request.field("expected_input_tokens").type == pa.int32()
     assert request.field("expected_input_tokens").nullable is False
+    assert request.field("deadline_ms").type == pa.float64()
+    assert request.field("deadline_ms").nullable is False
+    assert request.field("client_deadline_met").type == pa.bool_()
+    assert request.field("server_deadline_met").type == pa.bool_()
     assert request.field("offered_concurrency").type == pa.int32()
     assert request.field("offered_concurrency").nullable is True
     assert request.field("client_send_ns").type == pa.int64()

@@ -5,7 +5,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Self
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def _validate_positive_increasing(values: list[int | float]) -> list[int | float]:
@@ -16,7 +16,11 @@ def _validate_positive_increasing(values: list[int | float]) -> list[int | float
     return values
 
 
-class WorkloadGrid(BaseModel):
+class _ProtocolModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class WorkloadGrid(_ProtocolModel):
     input_lengths: list[int]
     optional_input_lengths: list[int]
     output_max_lengths: list[int]
@@ -29,7 +33,7 @@ class WorkloadGrid(BaseModel):
         return self
 
 
-class SamplingPolicy(BaseModel):
+class SamplingPolicy(_ProtocolModel):
     warmup_min_completions: int
     ordinary_cell_completions: int
     tail_cell_completions: int
@@ -45,14 +49,14 @@ class SamplingPolicy(BaseModel):
         return self
 
 
-class AdequacyThresholds(BaseModel):
-    mean_relative_error_max: float
-    p95_relative_error_max: float
-    p99_relative_error_max: float
-    deadline_probability_absolute_error_max: float
+class AdequacyThresholds(_ProtocolModel):
+    mean_relative_error_max: float = Field(ge=0)
+    p95_relative_error_max: float = Field(ge=0)
+    p99_relative_error_max: float = Field(ge=0)
+    deadline_probability_absolute_error_max: float = Field(ge=0)
 
 
-class ProtocolConfig(BaseModel):
+class ProtocolConfig(_ProtocolModel):
     schema_version: str
     seeds: list[int]
     warmup_min_completions: int

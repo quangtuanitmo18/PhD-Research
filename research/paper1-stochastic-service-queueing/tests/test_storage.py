@@ -20,6 +20,9 @@ def test_run_bundle_round_trips_declared_schemas_and_manifest_counts(tmp_path: P
     manifest = json.loads((run_dir / "manifest.json").read_text())
     assert requests.schema.metadata == {b"schema_version": b"1.0.0"}
     assert requests.column("request_id").to_pylist() == ["req-001"]
+    assert requests.column("deadline_ms").to_pylist() == [100.0]
+    assert requests.column("client_deadline_met").to_pylist() == [True]
+    assert requests.column("server_deadline_met").to_pylist() == [True]
     assert iterations.column("running_request_ids").to_pylist() == [["req-001"]]
     assert manifest["parquet_files"] == {
         "iterations.parquet": {"row_count": 1, "schema_version": "1.0.0"},

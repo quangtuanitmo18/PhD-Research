@@ -2,7 +2,7 @@
 
 from math import isfinite
 
-from paper1.records import MetricQualification, RequestRecord, ServerTiming
+from paper1.records import MetricQualification, RequestRecord, RequestStatus, ServerTiming
 
 _NANOSECONDS_PER_MILLISECOND = 1_000_000
 
@@ -46,10 +46,43 @@ def derive_client_metrics(record: RequestRecord) -> RequestRecord:
             record.client_received_ns - record.client_send_ns
         ) / _NANOSECONDS_PER_MILLISECOND
 
-    return record.model_copy(
+    return derive_deadline_indicators(record.model_copy(
         update={
             "client_ttft_ms": client_ttft_ms,
             "client_total_ms": client_total_ms,
+        }
+    ))
+
+
+def derive_deadline_indicators(record: RequestRecord) -> RequestRecord:
+    """Derive deadline outcomes without mixing client and server clock domains.
+
+    Client outcomes use client-total time whenever it is observed. Server outcomes
+    are populated only for qualified server timing; a client-only row therefore
+    remains explicitly unavailable on the server side. Non-completed attempts with
+    an observed duration are recorded as not timely completed (``False``).
+    """
+    client_deadline_met = None
+    if record.client_total_ms is not None:
+        client_deadline_met = (
+            record.request_status is RequestStatus.COMPLETED
+            and record.client_total_ms <= record.deadline_ms
+        )
+
+    server_deadline_met = None
+    if (
+        record.metric_qualification is MetricQualification.QUALIFIED_SERVER
+        and record.server_total_ms is not None
+    ):
+        server_deadline_met = (
+            record.request_status is RequestStatus.COMPLETED
+            and record.server_total_ms <= record.deadline_ms
+        )
+
+    return record.model_copy(
+        update={
+            "client_deadline_met": client_deadline_met,
+            "server_deadline_met": server_deadline_met,
         }
     )
 
@@ -64,7 +97,7 @@ def apply_server_metrics(record: RequestRecord, metrics: ServerTiming) -> Reques
     ):
         server_tpot_ms = metrics.decode_ms / (record.output_tokens_actual - 1)
 
-    return record.model_copy(
+    return derive_deadline_indicators(record.model_copy(
         update={
             "server_queue_ms": metrics.queue_ms,
             "server_service_ms": metrics.service_ms,
@@ -75,7 +108,7 @@ def apply_server_metrics(record: RequestRecord, metrics: ServerTiming) -> Reques
             "metric_source": metrics.source,
             "metric_qualification": metrics.qualification,
         }
-    )
+    ))
 
 
 def validate_request_timing(record: RequestRecord, tolerance_ms: float = 0.01) -> list[str]:
