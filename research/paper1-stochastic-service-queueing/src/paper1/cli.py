@@ -22,7 +22,7 @@ _SERVER_MANIFEST_KEYS = frozenset(
         "version_compatibility_verified",
     }
 )
-_SAFE_VLLM_QUALIFICATION_FLAGS = frozenset({"--enable-per-request-metrics"})
+_EXPECTED_VLLM_QUALIFICATION_FLAGS = ("--enable-per-request-metrics",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,9 +141,10 @@ def _validate_qualification_flags(flags: list[object]) -> tuple[str, ...]:
 
     for flag in flags:
         assert type(flag) is str
-        if flag not in _SAFE_VLLM_QUALIFICATION_FLAGS:
-            raise ValueError("server manifest contains an unsupported qualification flag")
-    return tuple(flags)  # type check above establishes the safe string tuple
+    validated_flags = tuple(flags)  # type check above establishes string values
+    if validated_flags != _EXPECTED_VLLM_QUALIFICATION_FLAGS:
+        raise ValueError("server manifest qualification flags are not exact")
+    return validated_flags
 
 
 def _probe_models(base_url: str, api_key_env: str | None) -> tuple[str, ...]:

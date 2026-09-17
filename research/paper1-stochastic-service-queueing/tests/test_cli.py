@@ -91,6 +91,60 @@ def test_vllm_cli_passes_valid_server_manifest_evidence_to_e0(
     assert config.vllm_version_compatibility_verified is True
 
 
+@pytest.mark.parametrize(
+    "flags",
+    [
+        [],
+        ["--enable-per-request-metrics", "--enable-per-request-metrics"],
+    ],
+)
+def test_vllm_cli_rejects_empty_or_duplicate_qualification_flags(
+    tmp_path: Path, monkeypatch, capsys, flags: list[str]
+) -> None:
+    manifest_path = tmp_path / "server-manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "vllm_version": "0.25.0",
+                "command_line_flags": flags,
+                "parser_identifier": "vllm-per-request-metrics-v1",
+                "version_compatibility_verified": True,
+            }
+        )
+    )
+
+    def fail_if_e0_runs(*_args):
+        raise AssertionError("invalid qualification flags must be rejected before E0")
+
+    monkeypatch.setattr("paper1.cli.run_e0", fail_if_e0_runs)
+    output_root = tmp_path / "raw"
+    exit_code = main(
+        [
+            "e0",
+            "--base-url",
+            "http://127.0.0.1:8080/v1",
+            "--model",
+            "test-model",
+            "--backend",
+            "vllm",
+            "--protocol",
+            "configs/protocol-v1.toml",
+            "--seed",
+            "11",
+            "--output-root",
+            str(output_root),
+            "--server-manifest",
+            str(manifest_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "E0 status: FAILED" in captured.out
+    assert captured.err == ""
+    assert not output_root.exists()
+
+
 def test_vllm_cli_without_server_manifest_fails_closed(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
