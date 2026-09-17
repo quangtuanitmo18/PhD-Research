@@ -34,8 +34,7 @@ _ENVIRONMENT_MANIFEST_KEYS = frozenset(
         "power_thermal_settings_json",
         "engine_version",
         "serving_config_json",
-        "logs_json",
-        "checksums_json",
+        "raw_captures",
     }
 )
 
@@ -148,13 +147,15 @@ def _load_environment_manifest(path: Path | None) -> EnvironmentEvidence | None:
         raise ValueError("environment manifest could not be read") from exc
     if type(payload) is not dict or set(payload) != _ENVIRONMENT_MANIFEST_KEYS:
         raise ValueError("environment manifest schema is invalid")
-    required_strings = _ENVIRONMENT_MANIFEST_KEYS - {"driver_version", "cuda_version"}
+    required_strings = _ENVIRONMENT_MANIFEST_KEYS - {"driver_version", "cuda_version", "raw_captures"}
     if any(type(payload[key]) is not str or not payload[key].strip() for key in required_strings):
         raise ValueError("environment manifest field types are invalid")
     if any(
         payload[key] is not None and type(payload[key]) is not str
         for key in ("driver_version", "cuda_version")
     ):
+        raise ValueError("environment manifest field types are invalid")
+    if type(payload["raw_captures"]) is not dict:
         raise ValueError("environment manifest field types are invalid")
     return EnvironmentEvidence(**payload)
 

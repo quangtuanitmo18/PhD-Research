@@ -1,3 +1,4 @@
+import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -85,6 +86,50 @@ def test_e0_requires_environment_evidence_before_dispatching_requests(tmp_path: 
     assert report.status == "FAILED"
     assert "environment evidence is required" in report.reasons
     assert backend.specs == []
+
+
+def test_e0_rejects_unverifiable_log_references_before_dispatch(tmp_path: Path) -> None:
+    """Catches accepting caller-supplied log/checksum references instead of raw captures."""
+    backend = E0FakeBackend(None)
+    config = _config(tmp_path, backend=backend, backend_kind=BackendKind.MLX)
+    assert config.environment is not None
+    report = run_e0(
+        replace(config, environment=replace(config.environment, raw_captures={"server": "server.log"}))
+    )
+
+    assert report.status == "FAILED"
+    assert "environment capture evidence is invalid" in report.reasons
+    assert backend.specs == []
+
+
+def test_e0_rejects_capture_without_raw_command_output(tmp_path: Path) -> None:
+    """Catches treating a bare value as a captured command result."""
+    backend = E0FakeBackend(None)
+    config = _config(tmp_path, backend=backend, backend_kind=BackendKind.MLX)
+    assert config.environment is not None
+    raw_captures = dict(config.environment.raw_captures)
+    raw_captures["mlx_version"] = "mlx-lm 0.1.0"
+
+    report = run_e0(replace(config, environment=replace(config.environment, raw_captures=raw_captures)))
+
+    assert report.status == "FAILED"
+    assert "environment capture evidence is invalid" in report.reasons
+    assert backend.specs == []
+
+
+def test_e0_embeds_allowlisted_raw_captures_with_computed_digests(tmp_path: Path) -> None:
+    """Catches publishing external references or caller-supplied capture digests."""
+    config = _config(tmp_path, backend=E0FakeBackend(None), backend_kind=BackendKind.MLX)
+    assert config.environment is not None
+    report = run_e0(config)
+
+    assert report.run_dir is not None
+    run = pq.read_table(report.run_dir / "run.parquet").to_pylist()[0]
+    assert json.loads(run["logs_json"]) == config.environment.raw_captures
+    assert json.loads(run["checksums_json"]) == {
+        key: hashlib.sha256(value.encode("utf-8")).hexdigest()
+        for key, value in config.environment.raw_captures.items()
+    }
 
 
 def test_e0_persists_each_attempt_with_fixed_smoke_parameters(tmp_path: Path) -> None:
@@ -275,6 +320,7 @@ def _config(
     models_probe=lambda: ("unit-test-model",),
     vllm_version_compatibility_verified: bool = True,
 ) -> E0Config:
+    is_vllm = backend_kind is BackendKind.VLLM
     return E0Config(
         backend=backend,
         backend_kind=backend_kind,
@@ -290,14 +336,38 @@ def _config(
         vllm_version_compatibility_verified=vllm_version_compatibility_verified,
         environment=EnvironmentEvidence(
             model_revision="unit-test-revision",
-            hardware_json='{"gpu":"test-gpu"}',
+            hardware_json=(
+                '{"gpu_name":"test-gpu","gpu_uuid":"GPU-test"}'
+                if is_vllm
+                else '{"platform":"macOS","chip":"Apple M3"}'
+            ),
             os_version="test-os",
-            driver_version="570.00" if backend_kind is BackendKind.VLLM else None,
-            cuda_version="12.8" if backend_kind is BackendKind.VLLM else None,
-            power_thermal_settings_json='{"mode":"fixed"}',
-            engine_version="0.25.0" if backend_kind is BackendKind.VLLM else "mlx-lm-0.1.0",
-            serving_config_json='{"max_num_seqs":32}',
-            logs_json='{"server":"server.log"}',
-            checksums_json='{"server.log":"reference"}',
+            driver_version="570.00" if is_vllm else None,
+            cuda_version="12.8" if is_vllm else None,
+            power_thermal_settings_json=(
+                '{"power_limit_w":"300","thermal_state":"nominal"}'
+                if is_vllm
+                else '{"power_mode":"default","thermal_state":"nominal"}'
+            ),
+            engine_version="0.25.0" if is_vllm else "mlx-lm-0.1.0",
+            serving_config_json=(
+                '{"max_num_seqs":"32","scheduler_policy":"fcfs"}'
+                if is_vllm
+                else '{"context_length":"8192","generation_mode":"natural_eos"}'
+            ),
+            raw_captures=(
+                {
+                    "linux_release": "NAME=Test Linux\n",
+                    "nvidia_smi": "GPU test-gpu\n",
+                    "cuda_version": "CUDA Version 12.8\n",
+                    "vllm_version": "vLLM 0.25.0\n",
+                }
+                if is_vllm
+                else {
+                    "macos_version": "ProductVersion: 15.0\n",
+                    "system_info": "Chip: Apple M3\n",
+                    "mlx_version": "mlx-lm 0.1.0\n",
+                }
+            ),
         ),
     )

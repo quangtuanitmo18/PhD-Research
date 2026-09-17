@@ -33,15 +33,6 @@ _SCHEMAS = {
     "iterations.parquet": iteration_schema(),
 }
 _FINALIZATION_FILES = frozenset({"manifest.json", "SHA256SUMS"})
-_REQUIRED_JSON_FIELDS = (
-    "hardware_json",
-    "power_thermal_settings_json",
-    "serving_config_json",
-    "workload_config_json",
-    "warmup_policy_json",
-    "logs_json",
-    "checksums_json",
-)
 _SERVER_METRIC_FIELDS = (
     "server_queue_ms",
     "server_service_ms",
@@ -55,6 +46,21 @@ _EXPECTED_VLLM_METRIC_SOURCE = "vllm.per_request_metrics"
 _NON_CONCRETE_VERSION_VALUES = frozenset(
     {"unknown", "unavailable", "not-installed", "latest", "main", "master", "dev", "development"}
 )
+_SENSITIVE_VALUE_MARKERS = ("authorization:", "bearer ", "api_key", "api-key", "password=", "token=")
+_BACKEND_ENVIRONMENT_SCHEMAS = {
+    BackendKind.MLX: {
+        "hardware": ("platform", "chip"),
+        "power": ("power_mode", "thermal_state"),
+        "serving": ("context_length", "generation_mode"),
+        "captures": ("macos_version", "system_info", "mlx_version"),
+    },
+    BackendKind.VLLM: {
+        "hardware": ("gpu_name", "gpu_uuid"),
+        "power": ("power_limit_w", "thermal_state"),
+        "serving": ("max_num_seqs", "scheduler_policy"),
+        "captures": ("linux_release", "nvidia_smi", "cuda_version", "vllm_version"),
+    },
+}
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -289,8 +295,14 @@ def _validate_environment_fields(run: RunRecord, reasons: list[str]) -> None:
         or run.model_revision.strip().casefold() == run.model_name.strip().casefold()
     ):
         reasons.append("model revision is not immutable")
-    if any(not _parse_json_object(getattr(run, field)) for field in _REQUIRED_JSON_FIELDS):
+    if not _is_concrete_version(run.engine_version):
+        reasons.append("engine version is not immutable")
+    if any(
+        not _parse_json_object(getattr(run, field))
+        for field in ("workload_config_json", "warmup_policy_json")
+    ):
         reasons.append("required environment/config fields are invalid")
+    _validate_embedded_environment(run, reasons)
     if (
         run.finished_at is None
         or run.measurement_window_start_at is None
@@ -416,12 +428,9 @@ def _validate_mlx(run: RunRecord, requests: list[RequestRecord], reasons: list[s
 def _validate_vllm_environment(
     run: RunRecord, serving_config: dict[str, Any] | None, reasons: list[str]
 ) -> None:
-    hardware = _parse_json_object(run.hardware_json)
     if (
         not _is_concrete_version(run.driver_version)
         or not _is_concrete_version(run.cuda_version)
-        or not hardware
-        or not {"gpu", "platform", "accelerator"}.intersection(hardware)
         or not serving_config
         or serving_config.get("backend") != BackendKind.VLLM.value
     ):
@@ -453,3 +462,84 @@ def _parse_vllm_capability(payload: object) -> VllmCapabilityRecord | None:
         return VllmCapabilityRecord(**(payload | {"command_line_flags": tuple(flags)}))
     except (TypeError, ValueError):
         return None
+
+
+def _validate_embedded_environment(run: RunRecord, reasons: list[str]) -> None:
+    schema = _BACKEND_ENVIRONMENT_SCHEMAS.get(run.backend_kind)
+    if schema is None:
+        reasons.append("required environment/config fields are invalid")
+        return
+    serving = _parse_json_object(run.serving_config_json)
+    structured_values = (
+        (run.hardware_json, schema["hardware"]),
+        (run.power_thermal_settings_json, schema["power"]),
+        (json.dumps(serving.get("settings")) if serving else "", schema["serving"]),
+    )
+    if any(
+        not _matches_structured_evidence(value, required_keys)
+        for value, required_keys in structured_values
+    ):
+        reasons.append("required environment/config fields are invalid")
+    captures = _parse_json_object(run.logs_json)
+    checksum_map = _parse_json_object(run.checksums_json)
+    if _contains_sensitive_value(
+        (
+            run.model_revision,
+            run.os_version,
+            run.driver_version,
+            run.cuda_version,
+            run.engine_version,
+            *(_parse_json_object(value) for value, _required_keys in structured_values),
+            captures,
+        )
+    ):
+        reasons.append("environment evidence contains prohibited key")
+    if not _matches_raw_captures(captures, schema["captures"]):
+        reasons.append("environment capture evidence is invalid")
+        return
+    expected_checksums = {
+        key: hashlib.sha256(value.encode("utf-8")).hexdigest() for key, value in captures.items()
+    }
+    if checksum_map != expected_checksums:
+        reasons.append("environment capture checksum mismatch")
+
+
+def _matches_structured_evidence(value: str, required_keys: tuple[str, ...]) -> bool:
+    payload = _parse_json_object(value)
+    return bool(
+        payload
+        and set(payload) == set(required_keys)
+        and all(type(item) is str and item.strip() for item in payload.values())
+    )
+
+
+def _matches_raw_captures(captures: object, required_keys: tuple[str, ...]) -> bool:
+    if type(captures) is not dict or set(captures) != set(required_keys):
+        return False
+    return all(
+        type(value) is str
+        and value.strip()
+        and value.endswith("\n")
+        and not _looks_like_file_reference(value)
+        and not _contains_sensitive_value(value)
+        for value in captures.values()
+    )
+
+
+def _looks_like_file_reference(value: str) -> bool:
+    return "\n" not in value and value.strip().casefold().endswith((".log", ".txt", ".json"))
+
+
+def _contains_sensitive_value(value: object) -> bool:
+    if isinstance(value, str):
+        return any(marker in value.casefold() for marker in _SENSITIVE_VALUE_MARKERS)
+    if isinstance(value, Mapping):
+        return any(
+            key.casefold() in {"api_key", "access_token", "auth_token", "secret", "password", "authorization"}
+            or _contains_sensitive_value(item)
+            for key, item in value.items()
+            if isinstance(key, str)
+        )
+    if isinstance(value, (list, tuple)):
+        return any(_contains_sensitive_value(item) for item in value)
+    return False

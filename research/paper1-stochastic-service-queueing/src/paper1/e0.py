@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import tempfile
 import uuid
@@ -42,6 +43,21 @@ _NON_CONCRETE_VERSION_VALUES = frozenset(
 _SECRET_KEYS = frozenset(
     {"api_key", "access_token", "auth_token", "secret", "password", "authorization"}
 )
+_SENSITIVE_VALUE_MARKERS = ("authorization:", "bearer ", "api_key", "api-key", "password=", "token=")
+_BACKEND_ENVIRONMENT_SCHEMAS = {
+    BackendKind.MLX: {
+        "hardware": ("platform", "chip"),
+        "power": ("power_mode", "thermal_state"),
+        "serving": ("context_length", "generation_mode"),
+        "captures": ("macos_version", "system_info", "mlx_version"),
+    },
+    BackendKind.VLLM: {
+        "hardware": ("gpu_name", "gpu_uuid"),
+        "power": ("power_limit_w", "thermal_state"),
+        "serving": ("max_num_seqs", "scheduler_policy"),
+        "captures": ("linux_release", "nvidia_smi", "cuda_version", "vllm_version"),
+    },
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,8 +92,7 @@ class EnvironmentEvidence:
     power_thermal_settings_json: str
     engine_version: str
     serving_config_json: str
-    logs_json: str
-    checksums_json: str
+    raw_captures: dict[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,8 +388,14 @@ def _run_record(
         target_load=0.0,
         generation_mode=GenerationMode.NATURAL_EOS,
         deadlines_ms=[_DEADLINE_MS],
-        logs_json=config.environment.logs_json,
-        checksums_json=config.environment.checksums_json,
+        logs_json=json.dumps(config.environment.raw_captures, sort_keys=True),
+        checksums_json=json.dumps(
+            {
+                key: hashlib.sha256(value.encode("utf-8")).hexdigest()
+                for key, value in sorted(config.environment.raw_captures.items())
+            },
+            sort_keys=True,
+        ),
     )
 
 
@@ -493,16 +514,30 @@ def _validate_environment_evidence(config: E0Config) -> list[str]:
         reasons.append("model revision must be immutable evidence")
     if not environment.os_version.strip() or not _is_concrete_version(environment.engine_version):
         reasons.append("environment version evidence is invalid")
-    json_values = (
-        environment.hardware_json,
-        environment.power_thermal_settings_json,
-        environment.serving_config_json,
-        environment.logs_json,
-        environment.checksums_json,
+    schema = _BACKEND_ENVIRONMENT_SCHEMAS[config.backend_kind]
+    structured_values = (
+        (environment.hardware_json, schema["hardware"]),
+        (environment.power_thermal_settings_json, schema["power"]),
+        (environment.serving_config_json, schema["serving"]),
     )
-    if any(_parse_nonempty_json_object(value) is None for value in json_values):
+    if any(not _matches_structured_evidence(value, required_keys) for value, required_keys in structured_values):
         reasons.append("environment JSON evidence is invalid")
-    if any(_contains_secret_key(_parse_nonempty_json_object(value)) for value in json_values):
+    if not _matches_raw_captures(environment.raw_captures, schema["captures"]):
+        reasons.append("environment capture evidence is invalid")
+    if any(
+        _contains_secret_key(_parse_nonempty_json_object(value))
+        or _contains_sensitive_value(_parse_nonempty_json_object(value))
+        for value, _required_keys in structured_values
+    ) or _contains_sensitive_value(
+        (
+            environment.model_revision,
+            environment.os_version,
+            environment.driver_version,
+            environment.cuda_version,
+            environment.engine_version,
+            environment.raw_captures,
+        )
+    ):
         reasons.append("environment evidence contains prohibited key")
     if config.backend_kind is BackendKind.VLLM and (
         not _is_concrete_version(environment.driver_version)
@@ -531,6 +566,44 @@ def _contains_secret_key(value: object) -> bool:
         )
     if isinstance(value, list):
         return any(_contains_secret_key(item) for item in value)
+    return False
+
+
+def _matches_structured_evidence(value: str, required_keys: tuple[str, ...]) -> bool:
+    payload = _parse_nonempty_json_object(value)
+    return bool(
+        payload
+        and set(payload) == set(required_keys)
+        and all(type(item) is str and item.strip() for item in payload.values())
+    )
+
+
+def _matches_raw_captures(captures: object, required_keys: tuple[str, ...]) -> bool:
+    if type(captures) is not dict or set(captures) != set(required_keys):
+        return False
+    return all(
+        type(value) is str
+        and value.strip()
+        and value.endswith("\n")
+        and not _looks_like_file_reference(value)
+        for value in captures.values()
+    )
+
+
+def _looks_like_file_reference(value: str) -> bool:
+    return "\n" not in value and value.strip().casefold().endswith((".log", ".txt", ".json"))
+
+
+def _contains_sensitive_value(value: object) -> bool:
+    if isinstance(value, str):
+        return any(marker in value.casefold() for marker in _SENSITIVE_VALUE_MARKERS)
+    if isinstance(value, Mapping):
+        return any(
+            _contains_secret_key(key) or _contains_sensitive_value(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, (list, tuple)):
+        return any(_contains_sensitive_value(item) for item in value)
     return False
 
 

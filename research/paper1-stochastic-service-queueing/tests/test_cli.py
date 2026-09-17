@@ -124,18 +124,22 @@ def test_vllm_cli_passes_valid_server_manifest_evidence_to_e0(
     assert config.environment.model_revision == "unit-test-revision"
 
 
-def _environment_manifest_payload() -> dict[str, str | None]:
+def _environment_manifest_payload() -> dict[str, object]:
     return {
         "model_revision": "unit-test-revision",
-        "hardware_json": '{"gpu":"test-gpu"}',
+        "hardware_json": '{"gpu_name":"test-gpu","gpu_uuid":"GPU-test"}',
         "os_version": "test-os",
         "driver_version": "570.00",
         "cuda_version": "12.8",
-        "power_thermal_settings_json": '{"mode":"fixed"}',
+        "power_thermal_settings_json": '{"power_limit_w":"300","thermal_state":"nominal"}',
         "engine_version": "0.25.0",
-        "serving_config_json": '{"max_num_seqs":32}',
-        "logs_json": '{"server":"server.log"}',
-        "checksums_json": '{"server.log":"reference"}',
+        "serving_config_json": '{"max_num_seqs":"32","scheduler_policy":"fcfs"}',
+        "raw_captures": {
+            "linux_release": "NAME=Test Linux\n",
+            "nvidia_smi": "GPU test-gpu\n",
+            "cuda_version": "CUDA Version 12.8\n",
+            "vllm_version": "vLLM 0.25.0\n",
+        },
     }
 
 

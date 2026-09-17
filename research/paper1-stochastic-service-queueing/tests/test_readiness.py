@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -31,8 +32,16 @@ def valid_bundle(tmp_path: Path) -> Path:
         single_sequence=True,
         version_compatibility_verified=True,
     )
+    raw_captures = {
+        "linux_release": "NAME=Test Linux\n",
+        "nvidia_smi": "GPU test-gpu\n",
+        "cuda_version": "CUDA Version 12.8\n",
+        "vllm_version": "vLLM 0.25.0\n",
+    }
     run = make_run(
         engine_version="0.25.0",
+        hardware_json='{"gpu_name":"test-gpu","gpu_uuid":"GPU-test"}',
+        power_thermal_settings_json='{"power_limit_w":"300","thermal_state":"nominal"}',
         workload_config_json=json.dumps(
             {
                 "phase": "E0",
@@ -42,7 +51,17 @@ def valid_bundle(tmp_path: Path) -> Path:
             sort_keys=True,
         ),
         serving_config_json=json.dumps(
-            {"backend": "VLLM", "vllm_capability": asdict(capability)}, sort_keys=True
+            {
+                "backend": "VLLM",
+                "settings": {"max_num_seqs": "32", "scheduler_policy": "fcfs"},
+                "vllm_capability": asdict(capability),
+            },
+            sort_keys=True,
+        ),
+        logs_json=json.dumps(raw_captures, sort_keys=True),
+        checksums_json=json.dumps(
+            {key: hashlib.sha256(value.encode("utf-8")).hexdigest() for key, value in raw_captures.items()},
+            sort_keys=True,
         ),
     )
     bundle = tmp_path / "raw" / run.run_id
@@ -128,6 +147,77 @@ def test_readiness_qualifies_a_complete_vllm_e0_bundle(
     assert report.status == "QUALIFIED_MAIN"
     assert json.loads(report.path.read_text(encoding="utf-8"))["ready"] is True
     assert not (valid_bundle / "readiness.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("logs_json", "checksums_json", "expected_reason"),
+    [
+        (
+            json.dumps({"server": "environment/server.log"}),
+            json.dumps({"server": "reference"}),
+            "environment capture evidence is invalid",
+        ),
+        (
+            json.dumps(
+                {
+                    "linux_release": "NAME=Test Linux\n",
+                    "nvidia_smi": "GPU test-gpu\n",
+                    "cuda_version": "CUDA Version 12.8\n",
+                    "vllm_version": "vLLM 0.25.0\n",
+                },
+                sort_keys=True,
+            ),
+            json.dumps(
+                {
+                    "linux_release": "reference",
+                    "nvidia_smi": "reference",
+                    "cuda_version": "reference",
+                    "vllm_version": "reference",
+                },
+                sort_keys=True,
+            ),
+            "environment capture checksum mismatch",
+        ),
+        (
+            json.dumps(
+                {
+                    "linux_release": "NAME=Test Linux\n",
+                    "nvidia_smi": "GPU test-gpu\n",
+                    "cuda_version": "CUDA Version 12.8\n",
+                    "vllm_version": "vLLM 0.25.0",
+                },
+                sort_keys=True,
+            ),
+            json.dumps(
+                {
+                    key: hashlib.sha256(value.encode("utf-8")).hexdigest()
+                    for key, value in {
+                        "linux_release": "NAME=Test Linux\n",
+                        "nvidia_smi": "GPU test-gpu\n",
+                        "cuda_version": "CUDA Version 12.8\n",
+                        "vllm_version": "vLLM 0.25.0",
+                    }.items()
+                },
+                sort_keys=True,
+            ),
+            "environment capture evidence is invalid",
+        ),
+    ],
+)
+def test_readiness_rejects_forged_environment_capture_evidence(
+    valid_bundle: Path,
+    report_root: Path,
+    logs_json: str,
+    checksums_json: str,
+    expected_reason: str,
+) -> None:
+    """Catches accepting external references or caller-supplied capture digests."""
+    _rewrite_run_fields(valid_bundle, logs_json=logs_json, checksums_json=checksums_json)
+
+    report = validate_readiness(valid_bundle, backend="vllm", report_root=report_root)
+
+    assert report.ready is False
+    assert expected_reason in report.reasons
 
 
 def test_readiness_marks_an_validated_mlx_bundle_pilot_only(
@@ -266,6 +356,20 @@ def test_readiness_rejects_an_mlx_pilot_without_a_successful_token_bearing_compl
     assert "MLX requires successful token-bearing completion" in report.reasons
 
 
+def test_readiness_rejects_an_mlx_bundle_with_a_placeholder_engine_version(
+    valid_bundle: Path, report_root: Path
+) -> None:
+    """Catches accepting a standalone MLX pilot without concrete engine evidence."""
+    _rewrite_as_mlx_bundle(valid_bundle)
+    _rewrite_run_fields(valid_bundle, engine_version="unknown")
+
+    report = validate_readiness(valid_bundle, backend="mlx", report_root=report_root)
+
+    assert report.ready is False
+    assert report.status == "FAILED"
+    assert "engine version is not immutable" in report.reasons
+
+
 def test_readiness_rejects_overlapping_iteration_request_states(
     valid_bundle: Path, report_root: Path
 ) -> None:
@@ -344,7 +448,28 @@ def _rewrite_as_mlx_bundle(bundle: Path) -> None:
     table = pq.read_table(path)
     columns = {name: table.column(name).to_pylist() for name in table.column_names}
     columns["backend_kind"][0] = "MLX"
-    columns["serving_config_json"][0] = json.dumps({"backend": "MLX"}, sort_keys=True)
+    raw_captures = {
+        "macos_version": "ProductVersion: 15.0\n",
+        "system_info": "Chip: Apple M3\n",
+        "mlx_version": "mlx-lm 0.1.0\n",
+    }
+    columns["hardware_json"][0] = '{"platform":"macOS","chip":"Apple M3"}'
+    columns["driver_version"][0] = None
+    columns["cuda_version"][0] = None
+    columns["power_thermal_settings_json"][0] = '{"power_mode":"default","thermal_state":"nominal"}'
+    columns["engine_version"][0] = "mlx-lm-0.1.0"
+    columns["serving_config_json"][0] = json.dumps(
+        {
+            "backend": "MLX",
+            "settings": {"context_length": "8192", "generation_mode": "natural_eos"},
+        },
+        sort_keys=True,
+    )
+    columns["logs_json"][0] = json.dumps(raw_captures, sort_keys=True)
+    columns["checksums_json"][0] = json.dumps(
+        {key: hashlib.sha256(value.encode("utf-8")).hexdigest() for key, value in raw_captures.items()},
+        sort_keys=True,
+    )
     pq.write_table(pa.table(columns, schema=table.schema), path)
     _rewrite_checksums(bundle)
 

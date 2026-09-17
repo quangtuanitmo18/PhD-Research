@@ -287,6 +287,7 @@ def run_e0_with_backend(
 
     backend_kind = BackendKind(backend.upper())
     fake_backend = E0FakeBackend(metrics)
+    is_vllm = backend_kind is BackendKind.VLLM
     return run_e0(
         E0Config(
             backend=fake_backend,
@@ -302,15 +303,39 @@ def run_e0_with_backend(
             vllm_version_compatibility_verified=True,
             environment=EnvironmentEvidence(
                 model_revision="unit-test-revision",
-                hardware_json='{"gpu":"test-gpu"}',
+                hardware_json=(
+                    '{"gpu_name":"test-gpu","gpu_uuid":"GPU-test"}'
+                    if is_vllm
+                    else '{"platform":"macOS","chip":"Apple M3"}'
+                ),
                 os_version="test-os",
-                driver_version="570.00" if backend_kind is BackendKind.VLLM else None,
-                cuda_version="12.8" if backend_kind is BackendKind.VLLM else None,
-                power_thermal_settings_json='{"mode":"fixed"}',
-                engine_version="0.25.0" if backend_kind is BackendKind.VLLM else "mlx-lm-0.1.0",
-                serving_config_json='{"max_num_seqs":32}',
-                logs_json='{"server":"server.log"}',
-                checksums_json='{"server.log":"reference"}',
+                driver_version="570.00" if is_vllm else None,
+                cuda_version="12.8" if is_vllm else None,
+                power_thermal_settings_json=(
+                    '{"power_limit_w":"300","thermal_state":"nominal"}'
+                    if is_vllm
+                    else '{"power_mode":"default","thermal_state":"nominal"}'
+                ),
+                engine_version="0.25.0" if is_vllm else "mlx-lm-0.1.0",
+                serving_config_json=(
+                    '{"max_num_seqs":"32","scheduler_policy":"fcfs"}'
+                    if is_vllm
+                    else '{"context_length":"8192","generation_mode":"natural_eos"}'
+                ),
+                raw_captures=(
+                    {
+                        "linux_release": "NAME=Test Linux\n",
+                        "nvidia_smi": "GPU test-gpu\n",
+                        "cuda_version": "CUDA Version 12.8\n",
+                        "vllm_version": "vLLM 0.25.0\n",
+                    }
+                    if is_vllm
+                    else {
+                        "macos_version": "ProductVersion: 15.0\n",
+                        "system_info": "Chip: Apple M3\n",
+                        "mlx_version": "mlx-lm 0.1.0\n",
+                    }
+                ),
             ),
         )
     )

@@ -1,6 +1,6 @@
 # Environment evidence capture
 
-Capture raw command output before a run is finalized and retain it as checksummed evidence in that run bundle (for example under `environment/`). Do not transcribe command output manually into the manuscript. The finalized bundle is immutable; collection happens in its staging area before finalization.
+Capture raw command output before a run is finalized. E0 embeds the allowed raw captures in `run.parquet` (`logs_json`) and computes their SHA-256 map in `checksums_json`; because `run.parquet` is itself covered by the bundle's `SHA256SUMS`, this retains the evidence in the immutable finalized bundle without dangling file references. Do not transcribe command output manually into the manuscript. Collection happens in the staging area before finalization.
 
 ## E0 environment manifest
 
@@ -9,19 +9,32 @@ Before starting E0, create a separate non-secret JSON manifest and pass it with 
 ```json
 {
   "model_revision": "immutable-revision-or-commit",
-  "hardware_json": "{\"gpu\":\"NVIDIA GPU UUID\"}",
+  "hardware_json": "{\"gpu_name\":\"NVIDIA H100\",\"gpu_uuid\":\"GPU-immutable-id\"}",
   "os_version": "captured OS version",
   "driver_version": "captured driver version or null for MLX",
   "cuda_version": "captured CUDA version or null for MLX",
-  "power_thermal_settings_json": "{\"power_limit_w\":300}",
+  "power_thermal_settings_json": "{\"power_limit_w\":\"300\",\"thermal_state\":\"nominal\"}",
   "engine_version": "captured MLX-LM or vLLM version",
-  "serving_config_json": "{\"max_num_seqs\":32}",
-  "logs_json": "{\"server\":\"environment/server.log\"}",
-  "checksums_json": "{\"environment/server.log\":\"reference\"}"
+  "serving_config_json": "{\"max_num_seqs\":\"32\",\"scheduler_policy\":\"fcfs\"}",
+  "raw_captures": {
+    "linux_release": "NAME=Example Linux\\n",
+    "nvidia_smi": "GPU 0: NVIDIA H100 (UUID: GPU-immutable-id)\\n",
+    "cuda_version": "CUDA Version 12.8\\n",
+    "vllm_version": "vLLM 0.25.0\\n"
+  }
 }
 ```
 
-Every `*_json` value is a non-empty JSON object encoded as a string so it can be retained in the typed run record. The model revision must differ from the model name and must not be a mutable alias. For vLLM, driver and CUDA versions are required, and `engine_version` must equal the qualified vLLM version. Do not include secret-bearing keys or credential values.
+Every `*_json` value is a non-empty JSON object encoded as a string so it can be retained in the typed run record. The producer accepts no arbitrary commands, names, external paths, or digest/reference objects: it accepts only the backend-specific capture keys below, stores their non-empty raw output (including its trailing command newline), and recomputes the digest map itself. It rejects common credential-bearing keys and values; never include credentials, headers, tokens, private URLs, or launch arguments in captures.
+
+The exact required structured keys and raw capture names are:
+
+| Backend | `hardware_json` | `power_thermal_settings_json` | `serving_config_json` | `raw_captures` |
+| --- | --- | --- | --- | --- |
+| MLX | `platform`, `chip` | `power_mode`, `thermal_state` | `context_length`, `generation_mode` | `macos_version`, `system_info`, `mlx_version` |
+| vLLM | `gpu_name`, `gpu_uuid` | `power_limit_w`, `thermal_state` | `max_num_seqs`, `scheduler_policy` | `linux_release`, `nvidia_smi`, `cuda_version`, `vllm_version` |
+
+The model revision must differ from the model name and must not be a mutable alias. Engine versions must be concrete rather than placeholders. For vLLM, driver and CUDA versions are required, and `engine_version` must equal the qualified vLLM version. Readiness reparses the typed evidence, requires these exact key sets, rejects file-like references, recomputes every capture hash, and compares it with the embedded map.
 
 ## Mac / Apple Silicon / MLX pilot
 
@@ -49,7 +62,7 @@ python -m pip show vllm torch
 python -c 'import vllm, torch; print(vllm.__version__); print(torch.version.cuda)'
 ```
 
-Pin the model to an immutable revision/hash distinct from its mutable model name/tag. Record non-empty hardware, power/thermal, serving, workload, warm-up, logs, and checksums JSON objects; concrete driver, CUDA, and engine versions; plus the complete non-secret serving configuration: quantization, tensor parallelism, KV-cache settings, scheduler policy, and generation parameters. The readiness gate rejects placeholders such as `latest`, `main`, `dev`, `unknown`, `unavailable`, and `not-installed`. Never place API keys, tokens, headers, private URLs, or credential-bearing launch arguments in the bundle.
+Pin the model to an immutable revision/hash distinct from its mutable model name/tag. Record the exact non-empty hardware, power/thermal, serving, and capture fields above; concrete driver, CUDA, and engine versions; and the complete non-secret serving configuration needed by the experiment. The readiness gate rejects placeholders such as `latest`, `main`, `dev`, `unknown`, `unavailable`, and `not-installed`. Never place API keys, tokens, headers, private URLs, or credential-bearing launch arguments in the bundle.
 
 ## Per-request vLLM timing and overhead
 
