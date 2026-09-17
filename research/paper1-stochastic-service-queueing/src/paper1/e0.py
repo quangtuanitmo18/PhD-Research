@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import platform
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -37,6 +36,12 @@ _PROMPT = "Reply with the number one."
 _OUTPUT_TOKENS_MAX = 16
 _TEMPERATURE = 0.0
 _DEADLINE_MS = 1_000.0
+_NON_CONCRETE_VERSION_VALUES = frozenset(
+    {"unknown", "unavailable", "not-installed", "latest", "main", "master", "dev", "development"}
+)
+_SECRET_KEYS = frozenset(
+    {"api_key", "access_token", "auth_token", "secret", "password", "authorization"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +61,23 @@ class E0Config:
     vllm_command_line_flags: tuple[str, ...] = ()
     vllm_parser_identifier: str = "vllm-per-request-metrics-v1"
     vllm_version_compatibility_verified: bool = False
+    environment: EnvironmentEvidence | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EnvironmentEvidence:
+    """Explicit, non-secret run environment evidence captured before finalization."""
+
+    model_revision: str
+    hardware_json: str
+    os_version: str
+    driver_version: str | None
+    cuda_version: str | None
+    power_thermal_settings_json: str
+    engine_version: str
+    serving_config_json: str
+    logs_json: str
+    checksums_json: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +216,7 @@ def _preflight(config: E0Config) -> tuple[ProtocolSnapshot | None, list[str]]:
         reasons.append("request_count must include a sanity request and burst")
     if config.seed < 0:
         reasons.append("seed must be non-negative")
+    reasons.extend(_validate_environment_evidence(config))
     if (
         not config.run_id.strip()
         or Path(config.run_id).name != config.run_id
@@ -307,7 +330,13 @@ def _run_record(
     finished_at: datetime,
     capability: VllmCapabilityRecord | None,
 ) -> RunRecord:
-    serving_config: dict[str, object] = {"backend": config.backend_kind.value}
+    assert config.environment is not None
+    serving_settings = _parse_nonempty_json_object(config.environment.serving_config_json)
+    assert serving_settings is not None
+    serving_config: dict[str, object] = {
+        "backend": config.backend_kind.value,
+        "settings": serving_settings,
+    }
     if capability is not None:
         serving_config["vllm_capability"] = asdict(capability)
     return RunRecord(
@@ -318,14 +347,14 @@ def _run_record(
         started_at=started_at,
         finished_at=finished_at,
         backend_kind=config.backend_kind,
-        hardware_json=json.dumps({"platform": platform.machine()}, sort_keys=True),
-        os_version=platform.platform(),
-        driver_version=None,
-        cuda_version=None,
-        power_thermal_settings_json="{}",
+        hardware_json=config.environment.hardware_json,
+        os_version=config.environment.os_version,
+        driver_version=config.environment.driver_version,
+        cuda_version=config.environment.cuda_version,
+        power_thermal_settings_json=config.environment.power_thermal_settings_json,
         model_name=config.model,
-        model_revision=config.model,
-        engine_version=(config.vllm_version or "unavailable") if capability else "unavailable",
+        model_revision=config.environment.model_revision,
+        engine_version=config.environment.engine_version,
         serving_config_json=json.dumps(serving_config, sort_keys=True),
         workload_generator_version="paper1-e0-v1",
         workload_config_json=json.dumps(
@@ -344,8 +373,8 @@ def _run_record(
         target_load=0.0,
         generation_mode=GenerationMode.NATURAL_EOS,
         deadlines_ms=[_DEADLINE_MS],
-        logs_json="{}",
-        checksums_json="{}",
+        logs_json=config.environment.logs_json,
+        checksums_json=config.environment.checksums_json,
     )
 
 
@@ -450,3 +479,60 @@ def _write_bundle_for_failed_qualification(
     except Exception as exc:  # noqa: BLE001 - preserve an explicit failed qualification reason
         return [f"failed qualification bundle could not be written ({type(exc).__name__})"]
     return []
+
+
+def _validate_environment_evidence(config: E0Config) -> list[str]:
+    environment = config.environment
+    if environment is None:
+        return ["environment evidence is required"]
+    reasons: list[str] = []
+    if (
+        not _is_concrete_version(environment.model_revision)
+        or environment.model_revision.strip().casefold() == config.model.strip().casefold()
+    ):
+        reasons.append("model revision must be immutable evidence")
+    if not environment.os_version.strip() or not _is_concrete_version(environment.engine_version):
+        reasons.append("environment version evidence is invalid")
+    json_values = (
+        environment.hardware_json,
+        environment.power_thermal_settings_json,
+        environment.serving_config_json,
+        environment.logs_json,
+        environment.checksums_json,
+    )
+    if any(_parse_nonempty_json_object(value) is None for value in json_values):
+        reasons.append("environment JSON evidence is invalid")
+    if any(_contains_secret_key(_parse_nonempty_json_object(value)) for value in json_values):
+        reasons.append("environment evidence contains prohibited key")
+    if config.backend_kind is BackendKind.VLLM and (
+        not _is_concrete_version(environment.driver_version)
+        or not _is_concrete_version(environment.cuda_version)
+        or not _is_concrete_version(config.vllm_version)
+        or environment.engine_version != config.vllm_version
+    ):
+        reasons.append("vLLM environment evidence is invalid")
+    return reasons
+
+
+def _parse_nonempty_json_object(value: str) -> dict[str, object] | None:
+    try:
+        payload = json.loads(value)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return payload if type(payload) is dict and payload else None
+
+
+def _contains_secret_key(value: object) -> bool:
+    if isinstance(value, Mapping):
+        return any(
+            (isinstance(key, str) and key.casefold() in _SECRET_KEYS)
+            or _contains_secret_key(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(_contains_secret_key(item) for item in value)
+    return False
+
+
+def _is_concrete_version(value: str | None) -> bool:
+    return bool(value and value.strip() and value.strip().casefold() not in _NON_CONCRETE_VERSION_VALUES)

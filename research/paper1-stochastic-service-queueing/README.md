@@ -58,3 +58,4 @@ paper1-stochastic-service-queueing/
 - Secrets, access tokens, and licensed traces are never committed.
 - The survey project is a prior-art resource, not part of this paper's executable pipeline.
 - Validate a finalized E0 bundle with `paper1 validate-readiness --run-dir "$PAPER1_E0_RUN_DIR" --backend "$PAPER1_BACKEND"`; reports never modify raw bundles.
+- Run E0 only with its separate non-secret environment evidence manifest; see [environment capture](environment/README.md).

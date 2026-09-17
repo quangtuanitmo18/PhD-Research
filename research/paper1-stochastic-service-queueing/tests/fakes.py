@@ -283,7 +283,7 @@ def run_e0_with_backend(
 ):
     """Run E0 through its public API using a deterministic local fake."""
 
-    from paper1.e0 import E0Config, run_e0
+    from paper1.e0 import E0Config, EnvironmentEvidence, run_e0
 
     backend_kind = BackendKind(backend.upper())
     fake_backend = E0FakeBackend(metrics)
@@ -300,5 +300,17 @@ def run_e0_with_backend(
             vllm_version="0.25.0",
             vllm_command_line_flags=("--enable-per-request-metrics",),
             vllm_version_compatibility_verified=True,
+            environment=EnvironmentEvidence(
+                model_revision="unit-test-revision",
+                hardware_json='{"gpu":"test-gpu"}',
+                os_version="test-os",
+                driver_version="570.00" if backend_kind is BackendKind.VLLM else None,
+                cuda_version="12.8" if backend_kind is BackendKind.VLLM else None,
+                power_thermal_settings_json='{"mode":"fixed"}',
+                engine_version="0.25.0" if backend_kind is BackendKind.VLLM else "mlx-lm-0.1.0",
+                serving_config_json='{"max_num_seqs":32}',
+                logs_json='{"server":"server.log"}',
+                checksums_json='{"server.log":"reference"}',
+            ),
         )
     )

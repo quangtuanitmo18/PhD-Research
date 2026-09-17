@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from paper1.backends.openai_stream import OpenAIStreamingBackend
-from paper1.e0 import E0Config, run_e0
+from paper1.e0 import E0Config, EnvironmentEvidence, run_e0
 from paper1.readiness import validate_readiness
 from paper1.records import BackendKind
 
@@ -24,6 +24,20 @@ _SERVER_MANIFEST_KEYS = frozenset(
     }
 )
 _EXPECTED_VLLM_QUALIFICATION_FLAGS = ("--enable-per-request-metrics",)
+_ENVIRONMENT_MANIFEST_KEYS = frozenset(
+    {
+        "model_revision",
+        "hardware_json",
+        "os_version",
+        "driver_version",
+        "cuda_version",
+        "power_thermal_settings_json",
+        "engine_version",
+        "serving_config_json",
+        "logs_json",
+        "checksums_json",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
     e0.add_argument("--requests", type=int, default=20)
     e0.add_argument("--output-root", type=Path, required=True)
     e0.add_argument(
+        "--environment-manifest",
+        type=Path,
+        help="strict non-secret immutable environment evidence JSON",
+    )
+    e0.add_argument(
         "--server-manifest",
         type=Path,
         help="strict vLLM version/flags/parser evidence JSON (required for vLLM)",
@@ -71,6 +90,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if report.status in {"PILOT_ONLY", "QUALIFIED_MAIN"} else 2
     if args.command != "e0":  # pragma: no cover - argparse constrains commands
         raise ValueError(f"unsupported command: {args.command}")
+    try:
+        environment = _load_environment_manifest(args.environment_manifest)
+    except ValueError:
+        print("E0 status: FAILED")
+        print("Reason: valid environment manifest evidence is required")
+        return 2
     server_manifest: _ServerManifest | None = None
     if args.backend == "vllm":
         try:
@@ -101,6 +126,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             seed=args.seed,
             request_count=args.requests,
             models_probe=lambda: _probe_models(args.base_url, api_key_env),
+            environment=environment,
             **manifest_values,
         )
     )
@@ -110,6 +136,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     for reason in report.reasons:
         print(f"Reason: {reason}")
     return 0 if report.status in {"PILOT_ONLY", "QUALIFIED_MAIN"} else 2
+
+
+def _load_environment_manifest(path: Path | None) -> EnvironmentEvidence | None:
+    """Load typed non-secret environment evidence without printing its contents."""
+    if path is None:
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("environment manifest could not be read") from exc
+    if type(payload) is not dict or set(payload) != _ENVIRONMENT_MANIFEST_KEYS:
+        raise ValueError("environment manifest schema is invalid")
+    required_strings = _ENVIRONMENT_MANIFEST_KEYS - {"driver_version", "cuda_version"}
+    if any(type(payload[key]) is not str or not payload[key].strip() for key in required_strings):
+        raise ValueError("environment manifest field types are invalid")
+    if any(
+        payload[key] is not None and type(payload[key]) is not str
+        for key in ("driver_version", "cuda_version")
+    ):
+        raise ValueError("environment manifest field types are invalid")
+    return EnvironmentEvidence(**payload)
 
 
 def _load_server_manifest(path: Path | None) -> _ServerManifest:

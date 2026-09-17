@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from paper1.e0 import E0Config, run_e0
+from paper1.artifacts import sha256_file
+from paper1.e0 import E0Config, EnvironmentEvidence, run_e0
 from paper1.protocol import load_protocol_snapshot
+from paper1.readiness import validate_readiness
 from paper1.records import BackendKind, RequestStatus
 from tests.fakes import E0FakeBackend, run_e0_with_backend, valid_vllm_metrics
 
@@ -30,6 +32,59 @@ def test_vllm_e0_passes_with_consistent_metrics(tmp_path) -> None:
     report = run_e0_with_backend(tmp_path, backend="vllm", metrics=valid_vllm_metrics())
 
     assert report.status == "QUALIFIED_MAIN"
+
+
+def test_mlx_e0_bundle_validates_as_pilot_only_without_raw_bundle_mutation(tmp_path: Path) -> None:
+    """Catches E0 producing a pilot bundle that its own readiness gate rejects."""
+    e0_report = run_e0_with_backend(tmp_path / "raw", backend="mlx", metrics=None)
+
+    assert e0_report.run_dir is not None
+    raw_checksums_before = {
+        path.relative_to(e0_report.run_dir).as_posix(): sha256_file(path)
+        for path in e0_report.run_dir.rglob("*")
+        if path.is_file()
+    }
+    readiness = validate_readiness(
+        e0_report.run_dir,
+        backend="mlx",
+        report_root=tmp_path / "reports",
+    )
+
+    assert readiness.ready is False
+    assert readiness.status == "PILOT_ONLY"
+    assert {
+        path.relative_to(e0_report.run_dir).as_posix(): sha256_file(path)
+        for path in e0_report.run_dir.rglob("*")
+        if path.is_file()
+    } == raw_checksums_before
+
+
+def test_vllm_e0_bundle_validates_as_main_ready(tmp_path: Path) -> None:
+    """Catches E0 producing qualified vLLM evidence that readiness cannot consume."""
+    e0_report = run_e0_with_backend(tmp_path / "raw", backend="vllm", metrics=valid_vllm_metrics())
+
+    assert e0_report.status == "QUALIFIED_MAIN"
+    assert e0_report.run_dir is not None
+    readiness = validate_readiness(
+        e0_report.run_dir,
+        backend="vllm",
+        report_root=tmp_path / "reports",
+    )
+
+    assert readiness.ready is True
+    assert readiness.status == "QUALIFIED_MAIN"
+
+
+def test_e0_requires_environment_evidence_before_dispatching_requests(tmp_path: Path) -> None:
+    """Catches E0 running requests before immutable environment evidence is supplied."""
+    backend = E0FakeBackend(None)
+    report = run_e0(
+        replace(_config(tmp_path, backend=backend, backend_kind=BackendKind.MLX), environment=None)
+    )
+
+    assert report.status == "FAILED"
+    assert "environment evidence is required" in report.reasons
+    assert backend.specs == []
 
 
 def test_e0_persists_each_attempt_with_fixed_smoke_parameters(tmp_path: Path) -> None:
@@ -233,4 +288,16 @@ def _config(
         vllm_version="0.25.0",
         vllm_command_line_flags=("--enable-per-request-metrics",),
         vllm_version_compatibility_verified=vllm_version_compatibility_verified,
+        environment=EnvironmentEvidence(
+            model_revision="unit-test-revision",
+            hardware_json='{"gpu":"test-gpu"}',
+            os_version="test-os",
+            driver_version="570.00" if backend_kind is BackendKind.VLLM else None,
+            cuda_version="12.8" if backend_kind is BackendKind.VLLM else None,
+            power_thermal_settings_json='{"mode":"fixed"}',
+            engine_version="0.25.0" if backend_kind is BackendKind.VLLM else "mlx-lm-0.1.0",
+            serving_config_json='{"max_num_seqs":32}',
+            logs_json='{"server":"server.log"}',
+            checksums_json='{"server.log":"reference"}',
+        ),
     )

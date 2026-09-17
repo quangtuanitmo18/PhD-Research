@@ -27,12 +27,15 @@ def test_e0_cli_accepts_the_declared_public_arguments(tmp_path: Path) -> None:
             "20",
             "--output-root",
             str(tmp_path),
+            "--environment-manifest",
+            str(tmp_path / "environment.json"),
         ]
     )
 
     assert args.command == "e0"
     assert args.model == "test-model"
     assert args.output_root == tmp_path
+    assert args.environment_manifest == tmp_path / "environment.json"
 
 
 def test_readiness_cli_reports_the_external_report_without_writing_raw_bundle(
@@ -72,6 +75,8 @@ def test_vllm_cli_passes_valid_server_manifest_evidence_to_e0(
             }
         )
     )
+    environment_path = tmp_path / "environment.json"
+    environment_path.write_text(json.dumps(_environment_manifest_payload()))
     captured = {}
 
     def fake_run_e0(config):
@@ -102,6 +107,8 @@ def test_vllm_cli_passes_valid_server_manifest_evidence_to_e0(
             "11",
             "--output-root",
             str(tmp_path / "raw"),
+            "--environment-manifest",
+            str(environment_path),
             "--server-manifest",
             str(manifest_path),
         ]
@@ -113,6 +120,23 @@ def test_vllm_cli_passes_valid_server_manifest_evidence_to_e0(
     assert config.vllm_command_line_flags == ("--enable-per-request-metrics",)
     assert config.vllm_parser_identifier == "vllm-per-request-metrics-v1"
     assert config.vllm_version_compatibility_verified is True
+    assert config.environment is not None
+    assert config.environment.model_revision == "unit-test-revision"
+
+
+def _environment_manifest_payload() -> dict[str, str | None]:
+    return {
+        "model_revision": "unit-test-revision",
+        "hardware_json": '{"gpu":"test-gpu"}',
+        "os_version": "test-os",
+        "driver_version": "570.00",
+        "cuda_version": "12.8",
+        "power_thermal_settings_json": '{"mode":"fixed"}',
+        "engine_version": "0.25.0",
+        "serving_config_json": '{"max_num_seqs":32}',
+        "logs_json": '{"server":"server.log"}',
+        "checksums_json": '{"server.log":"reference"}',
+    }
 
 
 @pytest.mark.parametrize(
