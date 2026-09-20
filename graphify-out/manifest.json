@@ -1,0 +1,1364 @@
+{
+  ".codex/hooks.json": {
+    "mtime": 1789826542.0890381,
+    "seen": 1789870280.3908522,
+    "ast_hash": "005ac71c84af2cae38e255e2b9de2411",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/.vscode/settings.json": {
+    "mtime": 1788253600.137636,
+    "seen": 1789870280.3908548,
+    "ast_hash": "c2f16cc611043731b9cf7f941cb21935",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/baseline-review-2026-09-08.json": {
+    "mtime": 1788868612.1576421,
+    "seen": 1789870280.390856,
+    "ast_hash": "980b0327d0173c01372126b82b7e993c",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/prisma-counts.json": {
+    "mtime": 1789362182.123581,
+    "seen": 1789870280.390856,
+    "ast_hash": "cf8f1a8159ec989fa2380a920b1698e6",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/screening-approval-2026-09-14.json": {
+    "mtime": 1789362171.28705,
+    "seen": 1789870280.390856,
+    "ast_hash": "cdc74ce99a1cfc0791cfad5e926ed435",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/zotero-collection-snapshot-2026-09-08.json": {
+    "mtime": 1788878713.6513882,
+    "seen": 1789870280.390857,
+    "ast_hash": "cffe59051d30d13c9ab7e2c90a13f7e6",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/zotero-collection-snapshot-2026-09-09.json": {
+    "mtime": 1788944402.0830717,
+    "seen": 1789870280.390857,
+    "ast_hash": "e8dd6b86f794a84c9c51a2d5757ac486",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/zotero-collection-snapshot-2026-09-11-post-attachments.json": {
+    "mtime": 1789118855.7868578,
+    "seen": 1789870280.390858,
+    "ast_hash": "76e0f2b856e9a91b2d0d66d6522fde37",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/zotero-collection-snapshot-2026-09-11-post-core-update.json": {
+    "mtime": 1789118728.1841168,
+    "seen": 1789870280.390858,
+    "ast_hash": "76e0f2b856e9a91b2d0d66d6522fde37",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/zotero-collection-snapshot-2026-09-11-post-sync.json": {
+    "mtime": 1789122747.6854763,
+    "seen": 1789870280.3908591,
+    "ast_hash": "3da7b1ad1d032960083344f3979fa33a",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/zotero-manuscript-items-2026-09-08.json": {
+    "mtime": 1788870085.8064198,
+    "seen": 1789870280.3908591,
+    "ast_hash": "8849b0a9ed5a37517802e09a894ab18b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/acm-2026-09-10.json": {
+    "mtime": 1788975510.5967596,
+    "seen": 1789870280.3908591,
+    "ast_hash": "7785681f08f554dfee285f73e03555a5",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/acm-sf1-2026-09-10.json": {
+    "mtime": 1788975253.2836978,
+    "seen": 1789870280.39086,
+    "ast_hash": "029a45ddc764ded909b9b0b04dad5535",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/acm-sf2-2026-09-10.json": {
+    "mtime": 1788975273.9966452,
+    "seen": 1789870280.39086,
+    "ast_hash": "ead3acf23b5eb1312d0e7bed3e564976",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/acm-sf3-2026-09-10.json": {
+    "mtime": 1788975296.0114582,
+    "seen": 1789870280.39086,
+    "ast_hash": "83672feaf278431b255603b2a261426a",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/acm-sf4-2026-09-10.json": {
+    "mtime": 1788975302.9533112,
+    "seen": 1789870280.390861,
+    "ast_hash": "e89961d941cd6ffbd3171f26c0343369",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/acm-sf5-2026-09-10.json": {
+    "mtime": 1788975342.4977894,
+    "seen": 1789870280.390861,
+    "ast_hash": "11e37642d4716c29fe48d9cb02d36e50",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/acm-sf6-2026-09-10.json": {
+    "mtime": 1788975398.0917442,
+    "seen": 1789870280.390861,
+    "ast_hash": "801bb6e08440aa6dbdccda554956804f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/arxiv-2026-09-10.json": {
+    "mtime": 1789012393.5440702,
+    "seen": 1789870280.390862,
+    "ast_hash": "91695e2b44e5ebaba85ba458324decf4",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/arxiv-sf1-2026-09-10.json": {
+    "mtime": 1789012036.086962,
+    "seen": 1789870280.390862,
+    "ast_hash": "004b2fd45abda5f5fe94f168632c68c9",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/arxiv-sf2-2026-09-10.json": {
+    "mtime": 1789012078.7817037,
+    "seen": 1789870280.390862,
+    "ast_hash": "f6d782633111bbe8038eee0a041bda51",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/arxiv-sf3-2026-09-10.json": {
+    "mtime": 1789012184.9888537,
+    "seen": 1789870280.3908632,
+    "ast_hash": "5e067027c8e9763dfc0f1e08be2495b5",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/arxiv-sf4-2026-09-10.json": {
+    "mtime": 1789012189.07407,
+    "seen": 1789870280.3908632,
+    "ast_hash": "e6ee09d6f47065a43842e12be97caa4f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/arxiv-sf5-2026-09-10.json": {
+    "mtime": 1789012223.8628685,
+    "seen": 1789870280.390864,
+    "ast_hash": "4fa5242a3dfefc150f4032362bbb01c7",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/cyberleninka-2026-09-08.json": {
+    "mtime": 1788877409.535929,
+    "seen": 1789870280.390864,
+    "ast_hash": "d38c489ccf577a1b259764eee3335c6c",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/ieee-2026-09-10.json": {
+    "mtime": 1789014634.7819517,
+    "seen": 1789870280.390864,
+    "ast_hash": "0715c71a45ca3c835e40b50564ffc519",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/sciencedirect-sf1-2026-09-10.json": {
+    "mtime": 1789015689.9582233,
+    "seen": 1789870280.390864,
+    "ast_hash": "f37ecfe79ae9176c6f30c107b71d72e0",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/sciencedirect-sf1-page1-2026-09-10.json": {
+    "mtime": 1789015224.3117952,
+    "seen": 1789870280.3908648,
+    "ast_hash": "90e52e9409a1bf0ed89d53b93ead4ac8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/sciencedirect-sf1-page2-2026-09-10.json": {
+    "mtime": 1789015275.8176763,
+    "seen": 1789870280.3908648,
+    "ast_hash": "f6e96acc363c97346511df9047b16165",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_approved_cross_database_screening.py": {
+    "mtime": 1789362152.6936862,
+    "seen": 1789870280.3908648,
+    "ast_hash": "44f0baea6b28d123d6672a97948b33d6",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_gate3_evidence.py": {
+    "mtime": 1788079543.2421777,
+    "seen": 1789870280.3908658,
+    "ast_hash": "066718c4c4a9620437ba1b9ee472b6b8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_gate4_evidence.py": {
+    "mtime": 1788054503.8290076,
+    "seen": 1789870280.3908658,
+    "ast_hash": "ad8a160b530b1a11452c51c11b47f59b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_gate5_evidence.py": {
+    "mtime": 1788056811.2622623,
+    "seen": 1789870280.3908658,
+    "ast_hash": "72bbc439769a07dec7cfa3ebb2124572",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_gate6_evidence.py": {
+    "mtime": 1788060563.930764,
+    "seen": 1789870280.390867,
+    "ast_hash": "433fd4e14c75eecd7dc9c5fe369824f5",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_preprint_version_audit.py": {
+    "mtime": 1788176323.3612633,
+    "seen": 1789870280.390867,
+    "ast_hash": "cec2e4edf18682ba6bb9df40a0488edd",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_retrieved_fulltexts.py": {
+    "mtime": 1788923253.2202065,
+    "seen": 1789870280.390867,
+    "ast_hash": "1eb6e3fd68ec7764d30b51fe61537cce",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_submission_evidence.py": {
+    "mtime": 1788176062.0787702,
+    "seen": 1789870280.390868,
+    "ast_hash": "c0ac3e138e7cb657f83b697daf9d36c6",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/apply_update_search.py": {
+    "mtime": 1788177644.4680383,
+    "seen": 1789870280.390868,
+    "ast_hash": "1a2fba2d76f36c0d0845d48880a82d11",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/backfill_zotero_keys.py": {
+    "mtime": 1788870053.9743352,
+    "seen": 1789870280.390868,
+    "ast_hash": "752b599bcbdd99d00d8b19e6ff61ae3f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/build_cross_database_shortlist.py": {
+    "mtime": 1789032910.017186,
+    "seen": 1789870280.390868,
+    "ast_hash": "4dafcfe36328407273a0a7a80d226ee8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/build_fulltext_screening_priority.py": {
+    "mtime": 1789201533.2755535,
+    "seen": 1789870280.390869,
+    "ast_hash": "9114c1e6885beb6637feab141a61c798",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/build_openalex_corpus.py": {
+    "mtime": 1788010399.9402149,
+    "seen": 1789870280.390869,
+    "ast_hash": "0d524109e77344cd24aec03119943bd2",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/convert_ieee_exports.py": {
+    "mtime": 1789014594.5390513,
+    "seen": 1789870280.390869,
+    "ast_hash": "e5d2650569bfc4d4203b8cffa0b1f576",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/enrich_sciencedirect_metadata.py": {
+    "mtime": 1789200968.6476102,
+    "seen": 1789870280.39087,
+    "ast_hash": "26701a08fb90169e71cf47757defd5ee",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/fetch_cyberleninka_abstracts.py": {
+    "mtime": 1788973706.6417828,
+    "seen": 1789870280.39087,
+    "ast_hash": "3121d317c7a99674fd45fd2e98b98643",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/merge_verified_external_seeds.py": {
+    "mtime": 1788010450.9710019,
+    "seen": 1789870280.390871,
+    "ast_hash": "2af6423c1cc4fce45b64127328443358",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/migrate_review_taxonomy.py": {
+    "mtime": 1788868576.0696893,
+    "seen": 1789870280.390871,
+    "ast_hash": "48b9b39e4ffee4b8c52c3f3d813319f0",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/ocr_pdf_pages.swift": {
+    "mtime": 1788012606.0061612,
+    "seen": 1789870280.390871,
+    "ast_hash": "b4345df637c25a26f64c7946e6a2db65",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/prepare_database_screening.py": {
+    "mtime": 1789007067.3145585,
+    "seen": 1789870280.390872,
+    "ast_hash": "6a6c2e06b8ccfab76ee88aca07f6f3c8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/recompute_prisma_counts.py": {
+    "mtime": 1789362132.7676997,
+    "seen": 1789870280.390872,
+    "ast_hash": "bf28210e27be7c1e84f331aff65c5dd4",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/screen_cross_database_records.py": {
+    "mtime": 1789201243.548481,
+    "seen": 1789870280.390872,
+    "ast_hash": "44b66507944eb52c938dc02a864d108b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/search_arxiv.py": {
+    "mtime": 1789012364.3729575,
+    "seen": 1789870280.3908732,
+    "ast_hash": "b052da406217587cba8d258b900cbd44",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/snapshot_zotero_collections.py": {
+    "mtime": 1788878706.2112343,
+    "seen": 1789870280.3908732,
+    "ast_hash": "8657b678ee9ef9062196f856533eb559",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/sync_claim_links.py": {
+    "mtime": 1788185760.37818,
+    "seen": 1789870280.3908732,
+    "ast_hash": "cd73e3c83337288fc08ef6256188016b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/validate_gate3.py": {
+    "mtime": 1789362471.1240582,
+    "seen": 1789870280.3908732,
+    "ast_hash": "d24484d16f3e9709c014087c31f49034",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/validate_gate4.py": {
+    "mtime": 1788253185.2844849,
+    "seen": 1789870280.3908741,
+    "ast_hash": "10514a2fc4153404835c99304276a7c8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/validate_gate5.py": {
+    "mtime": 1788253185.2849746,
+    "seen": 1789870280.3908741,
+    "ast_hash": "83e4672f3dd0348d85e0792c16a22674",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/validate_gate6.py": {
+    "mtime": 1788253185.2854044,
+    "seen": 1789870280.3908741,
+    "ast_hash": "864e53bcf4f897fde3c8a8c91bfab4c9",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/validate_gate7.py": {
+    "mtime": 1789362438.1704974,
+    "seen": 1789870280.3908749,
+    "ast_hash": "fd3c11089792c722d7d4368ffb28dd2f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/validate_submission_readiness.py": {
+    "mtime": 1788923766.1532109,
+    "seen": 1789870280.3908749,
+    "ast_hash": "3bad307e4793efc3fdb2d034a54f183c",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/scripts/validate_supervisor_readiness.py": {
+    "mtime": 1789028842.0884564,
+    "seen": 1789870280.3908749,
+    "ast_hash": "d8fdd10d3ad1eaede727105e5146ba0e",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_approved_cross_database_screening.py": {
+    "mtime": 1789362152.693352,
+    "seen": 1789870280.3908758,
+    "ast_hash": "953da2886b82a4252d67487e6262e206",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_gate3_evidence.py": {
+    "mtime": 1788054080.3744626,
+    "seen": 1789870280.3908758,
+    "ast_hash": "87814734e9b820fbd731b551531d360e",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_gate4_evidence.py": {
+    "mtime": 1788054492.0050125,
+    "seen": 1789870280.3908758,
+    "ast_hash": "cf238c2b4fa036f32247e3db1f603641",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_gate5_evidence.py": {
+    "mtime": 1788056811.2625616,
+    "seen": 1789870280.3908758,
+    "ast_hash": "9afc092f72583f7d4d3e5c3b28a2c8fc",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_gate6_evidence.py": {
+    "mtime": 1788060330.4624567,
+    "seen": 1789870280.390877,
+    "ast_hash": "fd37d8fb4d729c01e7f1ad660dbc92b5",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_preprint_version_audit.py": {
+    "mtime": 1788176263.3809798,
+    "seen": 1789870280.390877,
+    "ast_hash": "bc627c976b4883de204e9aba2800b212",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_retrieved_fulltexts.py": {
+    "mtime": 1788923225.701928,
+    "seen": 1789870280.390877,
+    "ast_hash": "df5bcb3070d087de2a0f7bd4088df899",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_submission_evidence.py": {
+    "mtime": 1788176007.5585322,
+    "seen": 1789870280.390878,
+    "ast_hash": "e30f8d2aea2b68584b7ce2d097e2d1e1",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_apply_update_search.py": {
+    "mtime": 1788177644.468676,
+    "seen": 1789870280.390878,
+    "ast_hash": "fa24edb07f5f342a887543eaf630d85f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_backfill_zotero_keys.py": {
+    "mtime": 1788870069.4364452,
+    "seen": 1789870280.390878,
+    "ast_hash": "63ed6d3c905c843383b8c12317bcbf28",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_build_cross_database_shortlist.py": {
+    "mtime": 1789032823.1973956,
+    "seen": 1789870280.390879,
+    "ast_hash": "b468370bae62f6f63205e83486997d95",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_build_fulltext_screening_priority.py": {
+    "mtime": 1789201515.7410016,
+    "seen": 1789870280.390879,
+    "ast_hash": "99fb04ee563bbbce50eebd2437c21772",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_build_openalex_corpus.py": {
+    "mtime": 1788010450.9713514,
+    "seen": 1789870280.390879,
+    "ast_hash": "42987683a78166ed73793b5312700283",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_convert_ieee_exports.py": {
+    "mtime": 1789014550.8448415,
+    "seen": 1789870280.39088,
+    "ast_hash": "25a244ec521426737587aea16ef4fd86",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_enrich_sciencedirect_metadata.py": {
+    "mtime": 1789200896.2573612,
+    "seen": 1789870280.39088,
+    "ast_hash": "3cf3d22493e5e5fbedea32391cbe7283",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_fetch_cyberleninka_abstracts.py": {
+    "mtime": 1788973659.15614,
+    "seen": 1789870280.39088,
+    "ast_hash": "49c574b97dba701430008d21796b1067",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_migrate_review_taxonomy.py": {
+    "mtime": 1788868576.0692065,
+    "seen": 1789870280.390881,
+    "ast_hash": "b56de83a957d5d1758769a8a1df030cc",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_prepare_database_screening.py": {
+    "mtime": 1789007049.540485,
+    "seen": 1789870280.390881,
+    "ast_hash": "3ffd0cbdcf6cda584c47c1a7431e1fed",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_recompute_prisma_counts.py": {
+    "mtime": 1789362012.18842,
+    "seen": 1789870280.390881,
+    "ast_hash": "6ebda0b4d95a0c928348dac9414e6065",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_screen_cross_database_records.py": {
+    "mtime": 1789201225.9408433,
+    "seen": 1789870280.390882,
+    "ast_hash": "5929e0f18df06f8c95e83d8dd6de81be",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_search_arxiv.py": {
+    "mtime": 1789012328.8621912,
+    "seen": 1789870280.390882,
+    "ast_hash": "a44301ca70c4fd023ffd1aab5d81b257",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_sync_claim_links.py": {
+    "mtime": 1788185760.378666,
+    "seen": 1789870280.390883,
+    "ast_hash": "0cae17d1042c84a58492d3da2db91ca0",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_validate_gate3_cli.py": {
+    "mtime": 1788058289.7566116,
+    "seen": 1789870280.390883,
+    "ast_hash": "3a692cb039189f1d4c0b28ba5a84946d",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_validate_gate4_cli.py": {
+    "mtime": 1788055117.7737422,
+    "seen": 1789870280.390883,
+    "ast_hash": "1e732a4a6e61de0b4872e947706fe3d9",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_validate_gate5_cli.py": {
+    "mtime": 1788057921.622836,
+    "seen": 1789870280.3908842,
+    "ast_hash": "8b837b0e0d267e63df6fc59191176da6",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_validate_gate6_cli.py": {
+    "mtime": 1788060814.8595119,
+    "seen": 1789870280.3908842,
+    "ast_hash": "b1e43992f270fb7e98c160ca907504aa",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_validate_gate7_cli.py": {
+    "mtime": 1789362471.1246023,
+    "seen": 1789870280.390885,
+    "ast_hash": "9b9f097d76da2c4291c1d5cf876c978c",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_validate_submission_readiness_cli.py": {
+    "mtime": 1789362471.1251493,
+    "seen": 1789870280.390885,
+    "ast_hash": "43928edd28e54dcd33009fdce3ad0fee",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tests/test_validate_supervisor_readiness.py": {
+    "mtime": 1789016330.4144628,
+    "seen": 1789870280.390885,
+    "ast_hash": "3701d69d682ec779b9b5957692c78db4",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/SKILL.md": {
+    "mtime": 1789826542.087298,
+    "seen": 1789870280.3908858,
+    "ast_hash": "212b55d95333d84e14262f8ec83faa2b",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/references/add-watch.md": {
+    "mtime": 1789822642.6058218,
+    "seen": 1789870280.3908858,
+    "ast_hash": "d59d027fe449f06aa03905a01184e779",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/references/exports.md": {
+    "mtime": 1789822642.6059747,
+    "seen": 1789870280.3908858,
+    "ast_hash": "9da2a2152e60a22f07f05fed5158f287",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/references/extraction-spec.md": {
+    "mtime": 1789822642.6067276,
+    "seen": 1789870280.390887,
+    "ast_hash": "bf895ec4d4e40f5f66f7d31c2a9bd4a7",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/references/github-and-merge.md": {
+    "mtime": 1789822642.6069176,
+    "seen": 1789870280.390887,
+    "ast_hash": "cde13df085e4c492aeb7ba298a996d0d",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/references/hooks.md": {
+    "mtime": 1789822642.6070952,
+    "seen": 1789870280.390887,
+    "ast_hash": "3f545db6ce646650bb9de588f5512a27",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/references/query.md": {
+    "mtime": 1789822642.607314,
+    "seen": 1789870280.390888,
+    "ast_hash": "3c46f8ad006874260614ed8657d02307",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/references/transcribe.md": {
+    "mtime": 1789822642.6075284,
+    "seen": 1789870280.390888,
+    "ast_hash": "67b6a5fa6c0974e18f60db9f8932fbd8",
+    "semantic_hash": ""
+  },
+  ".codex/skills/graphify/references/update.md": {
+    "mtime": 1789822642.6080756,
+    "seen": 1789870280.390888,
+    "ast_hash": "9378bd03d56baaf78bd738ab3848f142",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1789822688.5239062,
+    "seen": 1789870280.390889,
+    "ast_hash": "6a47d64fcc136324ca395065a707ef76",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/README.md": {
+    "mtime": 1789362359.2145061,
+    "seen": 1789870280.390889,
+    "ast_hash": "7c712c7daee0c916829777d84cdf6c63",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/acm-screening-review-2026-09-10.md": {
+    "mtime": 1788975753.6633892,
+    "seen": 1789870280.390889,
+    "ast_hash": "3ca0fa92ac0fec3004b22bb8afea6008",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/cross-database-screening-gate-2026-09-12.md": {
+    "mtime": 1789201260.0729897,
+    "seen": 1789870280.390889,
+    "ast_hash": "6affcb3d04ec041d2cf7bb90b24a19bf",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/cross-database-screening-qa-2026-09-12.md": {
+    "mtime": 1789201655.1670928,
+    "seen": 1789870280.39089,
+    "ast_hash": "ed903f15e4f476ed25729b5fbe37280b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/cross-database-shortlist-review-2026-09-10.md": {
+    "mtime": 1789033463.1628215,
+    "seen": 1789870280.39089,
+    "ast_hash": "3de4438792b9db5d64560637a3be145f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/cyberleninka-screening-review-2026-09-10.md": {
+    "mtime": 1788974481.5300374,
+    "seen": 1789870280.39089,
+    "ast_hash": "97c812e7f7fccd7889a5a141092bd69b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/final-core-paper-selection-report-2026-09-11.md": {
+    "mtime": 1789123453.4618921,
+    "seen": 1789870280.390891,
+    "ast_hash": "c2d88936323592f193b06e09a9755334",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/gate4-service-queueing-summary.md": {
+    "mtime": 1788055774.7842805,
+    "seen": 1789870280.390891,
+    "ast_hash": "9c97fabdb7134dad03194065696f95e8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/gate5-reliability-workflow-summary.md": {
+    "mtime": 1788058853.7058437,
+    "seen": 1789870280.390891,
+    "ast_hash": "d8e16820e4e6466dde6f8531823cbaeb",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/gate6-synthesis-gaps-summary.md": {
+    "mtime": 1789016182.8090572,
+    "seen": 1789870280.390892,
+    "ast_hash": "6024f4a9f3722b3dbc109ae5926e49d9",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/gate7-finalization-summary.md": {
+    "mtime": 1789362359.2148864,
+    "seen": 1789870280.390892,
+    "ast_hash": "36015d07a04ae62b7658e516a14e4783",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/russian-journal-target-audit-2026-08-31.md": {
+    "mtime": 1788186219.501085,
+    "seen": 1789870280.390892,
+    "ast_hash": "89154dd06706bde0eed343ebd1a0f386",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/russian-language-audit-2026-08-31.md": {
+    "mtime": 1788175529.694851,
+    "seen": 1789870280.390892,
+    "ast_hash": "52e56b616d5fb44f6a647bcdbfb2d94c",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/russian-language-audit-resolution-2026-08-31.md": {
+    "mtime": 1788184999.0817683,
+    "seen": 1789870280.390893,
+    "ast_hash": "51f5a6ef3c300412959ee99223319b8e",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/screening-implementation-summary-2026-09-14.md": {
+    "mtime": 1789362420.6806014,
+    "seen": 1789870280.390893,
+    "ast_hash": "3de211d4974382c0c59ff8372a88910b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/snowball-update-2026-08-31.md": {
+    "mtime": 1788178774.0348353,
+    "seen": 1789870280.390893,
+    "ast_hash": "91337b5f77fdad774a96eecec01e010f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/springerlink-targeted-review-2026-09-10.md": {
+    "mtime": 1789016119.7544265,
+    "seen": 1789870280.3908942,
+    "ast_hash": "965e393b3525758093263585ad29d7f8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/docs/superpowers/plans/2026-09-08-supervisor-readiness.md": {
+    "mtime": 1788868612.1579645,
+    "seen": 1789870280.3908942,
+    "ast_hash": "c34f392e1b6ddffd55d2e2e712e68f37",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/figures/README.md": {
+    "mtime": 1787988945.0418265,
+    "seen": 1789870280.3908942,
+    "ast_hash": "82f64981aad7608ebbbba256b352b8bb",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/database-exports/README.md": {
+    "mtime": 1789016285.1717036,
+    "seen": 1789870280.3908951,
+    "ast_hash": "f348e13d701faf08e45dbf69d60dd1f4",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/README.md": {
+    "mtime": 1788869855.1610417,
+    "seen": 1789870280.3908951,
+    "ast_hash": "92a7c0a81774acca6a4d791881eb2ba0",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/journal/README.md": {
+    "mtime": 1788184901.8418393,
+    "seen": 1789870280.3908951,
+    "ast_hash": "fac504f4e07ac7ebd418c5d9d466c652",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/journal/crm-presubmission-inquiry-ru.md": {
+    "mtime": 1788878660.7994888,
+    "seen": 1789870280.390896,
+    "ast_hash": "38942a603be5dde3bea6b3c57c11df95",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/outputs/supervisor-package-draft/README.md": {
+    "mtime": 1788944709.1249528,
+    "seen": 1789870280.390896,
+    "ast_hash": "bf14c87e55f6fed1730415e9ca9d609f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/outputs/supervisor-package-draft/gaps-and-questions-ru.md": {
+    "mtime": 1788944709.1245735,
+    "seen": 1789870280.390896,
+    "ast_hash": "f245128deea4257f0b3b31718d70922e",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/outputs/supervisor-package-draft/remaining-limitations.md": {
+    "mtime": 1788944709.1248136,
+    "seen": 1789870280.3908968,
+    "ast_hash": "429f5aecbc286edc516ababa51a80533",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/outputs/supervisor-package-draft/summary-ru.md": {
+    "mtime": 1788944645.2461963,
+    "seen": 1789870280.3908968,
+    "ast_hash": "147065e2ec71e5f29a3cc2fb0eba3180",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/protocol/review-protocol.md": {
+    "mtime": 1789015841.9003415,
+    "seen": 1789870280.3908968,
+    "ast_hash": "f72bdab2f5b2b0d58d4a24b7386d2f60",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/tables/README.md": {
+    "mtime": 1787988945.0419838,
+    "seen": 1789870280.3908968,
+    "ast_hash": "2c78b26698ad1b54eb37eac6c4de431a",
+    "semantic_hash": ""
+  },
+  "research/paper1-stochastic-service-queueing/README.md": {
+    "mtime": 1789563633.2302773,
+    "seen": 1789870280.390898,
+    "ast_hash": "64f6b01c095e700d38e5a96720c213b7",
+    "semantic_hash": ""
+  },
+  "research/paper1-stochastic-service-queueing/docs/plans/2026-09-16-wp0-wp1-research-foundation-implementation-plan.md": {
+    "mtime": 1789566143.8120737,
+    "seen": 1789870280.390898,
+    "ast_hash": "36cfc4e7e3232e6eed97227725658785",
+    "semantic_hash": ""
+  },
+  "research/paper1-stochastic-service-queueing/docs/specs/2026-09-16-paper1-research-design.md": {
+    "mtime": 1789563633.2304926,
+    "seen": 1789870280.390898,
+    "ast_hash": "9d2f8961f479e8caa2c0514fe9f3e8cb",
+    "semantic_hash": ""
+  },
+  "Papers/K\u1ebf ho\u1ea1ch nghi\u00ean c\u1ee9u ti\u1ebfn s\u0129 3 n\u0103m-legacy-b\u1ea3n c\u0169 (tham kh\u1ea3o).pdf": {
+    "mtime": 1785585289.8083754,
+    "seen": 1789870280.390904,
+    "ast_hash": "b7e6d201538975abbdf61d112f752749",
+    "semantic_hash": ""
+  },
+  "Papers/K\u1ebf ho\u1ea1ch nghi\u00ean c\u1ee9u ti\u1ebfn s\u0129 ba n\u0103m -\u0111\u00e3 s\u1eeda (b\u1ea3n c\u1ee7 tham kh\u1ea3o).pdf": {
+    "mtime": 1787490520.9696171,
+    "seen": 1789870280.390906,
+    "ast_hash": "cd72b86acce4d793c5bfd6539d6724e6",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u0411\u043e\u0433\u0430\u0442\u044b\u0440\u0435\u0432, \u0412.\u0410. \u041e\u0446\u0435\u043d\u043a\u0430 \u043d\u0430\u0434\u0435\u0436\u043d\u043e\u0441\u0442\u0438 \u0432\u043e\u0441\u0441\u0442\u0430\u043d\u0430\u0432\u043b\u0438\u0432\u0430\u0435\u043c\u043e\u0433\u043e \u043a\u043b\u0430\u0441\u0442\u0435\u0440\u0430 \u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440\u043d\u043e\u0439 \u0432\u0438\u0440\u0442\u0443\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0435\u0439 .pdf": {
+    "mtime": 1785209289.4404383,
+    "seen": 1789870280.3909109,
+    "ast_hash": "8b9c88d2a9ec2bbe3bbcf504df58374e",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u0411\u043e\u0433\u0430\u0442\u044b\u0440\u0435\u0432, \u0412.\u0410. \u041f\u0440\u0438\u0431\u043b\u0438\u0436\u0435\u043d\u043d\u0430\u044f \u043e\u0446\u0435\u043d\u043a\u0430 \u0437\u0430\u0434\u0435\u0440\u0436\u0435\u043a \u0432 \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u043d\u043e\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u0435 \u0441 \u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440\u043d\u043e\u0439 \u0432\u0438\u0440\u0442\u0443\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0435\u0439 : \u0412.\u0410. \u0411\u043e\u0433\u0430\u0442\u044b\u0440\u0435\u0432, \u0412. \u0424\u0443\u043d\u0433 .pdf": {
+    "mtime": 1785209057.5852463,
+    "seen": 1789870280.390917,
+    "ast_hash": "12f8caeaebce28dcce3f3df31959c353",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u0414\u043e, \u041c. \u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u043f\u0440\u0435\u0434\u043e\u0442\u0432\u0440\u0430\u0449\u0435\u043d\u0438\u044f \u0432\u0442\u043e\u0440\u0436\u0435\u043d\u0438\u0439 fortigate.pdf": {
+    "mtime": 1785208540.8470032,
+    "seen": 1789870280.390919,
+    "ast_hash": "d12dc2530e3d13daf1f30642d561aebd",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u0417\u0430\u0434\u0435\u0440\u0436\u043a\u0438 \u0438 \u043d\u0430\u0434\u0435\u0436\u043d\u043e\u0441\u0442\u044c \u043e\u0431\u0441\u043b\u0443\u0436\u0438\u0432\u0430\u043d\u0438\u044f \u0437\u0430\u043f\u0440\u043e\u0441\u043e\u0432 \u0432 \u0432\u0438\u0440\u0442\u0443\u0430\u043b\u044c\u043d\u043e\u043c \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u043d\u043e\u043c \u043a\u043b\u0430\u0441\u0442\u0435\u0440\u0435.pdf": {
+    "mtime": 1785211989.6559846,
+    "seen": 1789870280.390923,
+    "ast_hash": "130eeefd5f1034daee6662a9519eae2c",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u0418\u043c\u0438\u0442\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0435 \u043c\u043e\u0434\u0435\u043b\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u043e\u0442\u043a\u0430\u0437\u043e\u0443\u0441\u0442\u043e\u0439\u0447\u0438\u0432\u043e\u0433\u043e \u0432\u044b\u0447\u0438\u0441\u043b\u0438\u0442\u0435\u043b\u044c\u043d\u043e\u0433\u043e \u043a\u043b\u0430\u0441\u0442\u0435\u0440\u0430 \u0441 \u0434\u0432\u0443\u0445\u0443\u0440\u043e\u0432\u043d\u0435\u0432\u043e\u0439 \u0431\u0430\u043b\u0430\u043d\u0441\u0438\u0440\u043e\u0432\u043a\u043e\u0439 \u043d\u0430\u0433\u0440\u0443\u0437\u043a\u0438 \u0438 \u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440\u043d\u043e\u0439 \u0432\u0438\u0440\u0442\u0443\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0435\u0439.pdf": {
+    "mtime": 1785211896.7828898,
+    "seen": 1789870280.390929,
+    "ast_hash": "ab28a90fc95f806c30366224e7cf57b3",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u041c\u0430\u043c\u0435\u0434\u043e\u0432 \u0412.\u0412., \u0411\u043e\u0433\u0430\u0442\u044b\u0440\u0435\u0432 \u0412.\u0410., \u0414\u043e \u041c. \u0418\u043c\u0438\u0442\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0435 \u043c\u043e\u0434\u0435\u043b\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u043e\u0442\u043a\u0430\u0437\u043e\u0443\u0441\u0442\u043e\u0439\u0447\u0438\u0432\u043e\u0433\u043e \u0432\u044b\u0447\u0438\u0441\u043b\u0438\u0442\u0435\u043b\u044c\u043d\u043e\u0433\u043e \u043a\u043b\u0430\u0441\u0442\u0435\u0440\u0430 \u0441 \u0434\u0432\u0443\u0445\u0443\u0440\u043e\u0432\u043d\u0435\u0432\u043e\u0439 \u0431\u0430\u043b\u0430\u043d\u0441\u0438\u0440\u043e\u0432\u043a\u043e\u0439 \u043d\u0430\u0433\u0440\u0443\u0437\u043a\u0438 \u0438 \u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440\u043d\u043e\u0439 \u0432\u0438\u0440\u0442\u0443\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0435\u0439.pdf": {
+    "mtime": 1785212379.6170044,
+    "seen": 1789870280.390935,
+    "ast_hash": "6320328b0b49e8c150bd8ca43d4136a4",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u041d\u0410\u0414\u0415\u0416\u041d\u041e\u0421\u0422\u042c \u041a\u041b\u0410\u0421\u0422\u0415\u0420\u0410 \u041f\u0420\u0418 \u0412\u041e\u0421\u0421\u0422\u0410\u041d\u041e\u0412\u041b\u0415\u041d\u0418\u0418 \u0421 \u041c\u0418\u0413\u0420\u0410\u0426\u0418\u0415\u0419 \u041a\u041e\u041d\u0422\u0415\u0419\u041d\u0415\u0420\u041e\u0412.pdf": {
+    "mtime": 1785375917.4035213,
+    "seen": 1789870280.390938,
+    "ast_hash": "d8452bc755b1f0124e60cdd670450455",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u0424\u0443\u043d\u0433 \u0412., \u0411\u043e\u0433\u0430\u0442\u044b\u0440\u0435\u0432 \u0412.\u0410. \u042d\u043a\u0441\u043f\u0435\u0440\u0438\u043c\u0435\u043d\u0442\u0430\u043b\u044c\u043d\u043e\u0435 \u0438\u0441\u0441\u043b\u0435\u0434\u043e\u0432\u0430\u043d\u0438\u0435 \u043f\u0440\u043e\u0438\u0437\u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u0438 \u043a\u043b\u0430\u0441\u0442\u0435\u0440\u0430 \u0441 \u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440\u043d\u043e\u0439 \u0432\u0438\u0440\u0442\u0443\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0435\u0439 :: \u0418\u0437\u0432\u0435\u0441\u0442\u0438\u044f \u0432\u044b\u0441\u0448\u0438\u0445 \u0443\u0447\u0435\u0431\u043d\u044b\u0445 \u0437\u0430\u0432\u0435\u0434\u0435\u043d\u0438\u0439.pdf": {
+    "mtime": 1785207441.7541676,
+    "seen": 1789870280.390944,
+    "ast_hash": "ec368c448610757db1a2ed2e3b0fe2ae",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u0424\u0443\u043d\u0433 \u0412., \u0411\u043e\u0433\u0430\u0442\u044b\u0440\u0435\u0432 \u0412.\u0410., \u041a\u0430\u0440\u043c\u0430\u043d\u043e\u0432\u0441\u043a\u0438\u0439 \u041d.\u0421., \u041b\u044d \u0412. \u041e\u0446\u0435\u043d\u043a\u0430 \u0432\u0435\u0440\u043e\u044f\u0442\u043d\u043e\u0441\u0442\u043d\u043e-\u0432\u0440\u0435\u043c\u0435\u043d\u043d\u044b\u0445 \u0445\u0430\u0440\u0430\u043a\u0442\u0435\u0440\u0438\u0441\u0442\u0438\u043a \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u043d\u043e\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u044b \u0441 \u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440\u043d\u043e\u0439 \u0432\u0438\u0440\u0442\u0443\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0435\u0439.pdf": {
+    "mtime": 1785207981.7461493,
+    "seen": 1789870280.390949,
+    "ast_hash": "201f95e1a6d4e997f13322949e49ab8b",
+    "semantic_hash": ""
+  },
+  "Papers/a (Qu\u00fd + Ki\u1ebfm)/\u0424\u0443\u043d\u0433, \u0412. \u0417\u0430\u0434\u0435\u0440\u0436\u043a\u0438 \u0438 \u043d\u0430\u0434\u0435\u0436\u043d\u043e\u0441\u0442\u044c \u043e\u0431\u0441\u043b\u0443\u0436\u0438\u0432\u0430\u043d\u0438\u044f \u0437\u0430\u043f\u0440\u043e\u0441\u043e\u0432 \u0432 \u0432\u0438\u0440\u0442\u0443\u0430\u043b\u044c\u043d\u043e\u043c \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u043d\u043e\u043c \u043a\u043b\u0430\u0441\u0442\u0435\u0440\u0435.pdf": {
+    "mtime": 1785211718.0596426,
+    "seen": 1789870280.390953,
+    "ast_hash": "130eeefd5f1034daee6662a9519eae2c",
+    "semantic_hash": ""
+  },
+  "Papers/ke-hoach-nghien-cuu-phd-llm-performance-reliability-ch\u00ednh th\u1ee9c.pdf": {
+    "mtime": 1787974487.2055852,
+    "seen": 1789870280.390955,
+    "ast_hash": "ab1e3ed3aa33ee3240d1c04e477f186d",
+    "semantic_hash": ""
+  },
+  "books/\u0422\u0435\u043e\u0440\u0438\u044f \u043d\u0430\u0434\u0451\u0436\u043d\u043e\u0441\u0442\u0438.pdf": {
+    "mtime": 1785228002.8258615,
+    "seen": 1789870280.390956,
+    "ast_hash": "ca8a4b9f789a7905746ffcf5a5b6b28b",
+    "semantic_hash": ""
+  },
+  "books/\u0422\u0435\u043e\u0440\u0438\u044f_\u0421\u041c\u041e.pdf": {
+    "mtime": 1785227994.759162,
+    "seen": 1789870280.390957,
+    "ast_hash": "17c27060e81554b53657534b673a0195",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/archive/2026-09-09/main-stale-before-fulltext-sync.pdf": {
+    "mtime": 1788925303.5796683,
+    "seen": 1789870280.390957,
+    "ast_hash": "f27f1bcc8c08e069d3cd0d161acd2566",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/README.md": {
+    "mtime": 1789362420.6800435,
+    "seen": 1789870280.390957,
+    "ast_hash": "c94f26de6df9a063b569213e46f545a1",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/database-search-status-2026-09-08.md": {
+    "mtime": 1789362420.6804686,
+    "seen": 1789870280.390958,
+    "ast_hash": "ef70f8e1975188d723c035da2275af37",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/gate2-screening-summary.md": {
+    "mtime": 1788013451.7952275,
+    "seen": 1789870280.390958,
+    "ast_hash": "eb17ba91255106c0ec86c82f6c300247",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/gate3-conceptual-summary.md": {
+    "mtime": 1788014329.785315,
+    "seen": 1789870280.390958,
+    "ast_hash": "50da4311a9874b26350b6a4393fd2d84",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/data/preprint-version-audit-2026-08-31.md": {
+    "mtime": 1788175731.4815915,
+    "seen": 1789870280.390958,
+    "ast_hash": "9bad8581e6ae7645280dd5de1283bd98",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/docs/superpowers/plans/2026-08-30-submission-readiness.md": {
+    "mtime": 1788184999.0809057,
+    "seen": 1789870280.390959,
+    "ast_hash": "36aa6d04fb0e47b17286305a5a4c7b98",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0094-d2moe-arxiv.pdf": {
+    "mtime": 1788869396.379002,
+    "seen": 1789870280.390959,
+    "ast_hash": "86758f9526b3cbd8a7a633aea1e3f471",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0153-generalized-product-form-stationary-distributions-for-markov-chains-in-random-environments-with-queueing-applications.pdf": {
+    "mtime": 1788881146.4351745,
+    "seen": 1789870280.390959,
+    "ast_hash": "77377c4d1c88e42ac08ccc7024a5a9ac",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0166-heterogeneous-multiprocessor-newcastle.pdf": {
+    "mtime": 1788869568.7260375,
+    "seen": 1789870280.3909602,
+    "ast_hash": "d6e75b2f8f670135c0d48687635176c6",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0223-managing-quality-properties-web-service-compositions.pdf": {
+    "mtime": 1788881636.3680263,
+    "seen": 1789870280.3909602,
+    "ast_hash": "e5b65f4876f0e86db3990bee362bc175",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0227-modified-t-vacation-policy.pdf": {
+    "mtime": 1788881280.284263,
+    "seen": 1789870280.3909602,
+    "ast_hash": "b20b5436f9053a1203b2f9e685cb66e5",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0243-bulk-arrival-queue-repair.pdf": {
+    "mtime": 1788881379.8333776,
+    "seen": 1789870280.390961,
+    "ast_hash": "2a7e11a008e87fee3f34c28524887bc9",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0316-mg1-disasters-working-breakdowns.pdf": {
+    "mtime": 1788881444.5262995,
+    "seen": 1789870280.390961,
+    "ast_hash": "542b09fdef3bfe681cf91a700ae1eea7",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0347-windserve.pdf": {
+    "mtime": 1788881636.3445148,
+    "seen": 1789870280.390961,
+    "ast_hash": "9d04551a9f3297f3dbd218a111444e1e",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0348-working-vacations-multiple-breakdowns.pdf": {
+    "mtime": 1788881532.6438122,
+    "seen": 1789870280.390962,
+    "ast_hash": "e7f78e0a275340f5d2dab0a380387e3b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0399-high-reliability-network-distributed-moe-llm.pdf": {
+    "mtime": 1788881636.3219862,
+    "seen": 1789870280.390962,
+    "ast_hash": "7da07d6346c9c4875c7ea92f8b38960c",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0405-workflow-provisioning-author.pdf": {
+    "mtime": 1788869625.6589031,
+    "seen": 1789870280.390962,
+    "ast_hash": "985387d55098768afa3ae9ebad0b85cb",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/P0407-cedar-author.pdf": {
+    "mtime": 1788869489.2939095,
+    "seen": 1789870280.3909628,
+    "ast_hash": "f23e1da0ee6c0c10524c090a4786064f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S01-arxiv-2601.21351.pdf": {
+    "mtime": 1789040764.7863078,
+    "seen": 1789870280.3909628,
+    "ast_hash": "8714da5cdd664e26e8b4b10d3dc8fcb4",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S02-author-ReaLLM.pdf": {
+    "mtime": 1789113945.1463788,
+    "seen": 1789870280.3909628,
+    "ast_hash": "2899fd47de013a46e4cbf233cd48f721",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S03-arxiv-2607.29575.pdf": {
+    "mtime": 1789040913.1115174,
+    "seen": 1789870280.390964,
+    "ast_hash": "2d96b4e52fe7390ea7ae9988d4798b0c",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S04-arxiv-2605.15051.pdf": {
+    "mtime": 1789040993.0841236,
+    "seen": 1789870280.390964,
+    "ast_hash": "011f789b61406f3d319cd23dcf31f5ac",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S05-ieee-11662520.pdf": {
+    "mtime": 1789123066.1557946,
+    "seen": 1789870280.390964,
+    "ast_hash": "66f3a4ee6a0d3be8e4b8b5c940b90897",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S06-arxiv-2607.19349.pdf": {
+    "mtime": 1789040944.742085,
+    "seen": 1789870280.390966,
+    "ast_hash": "b77c30e272719d1ae6f63f1a6da64410",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S07-arxiv-2605.00616.pdf": {
+    "mtime": 1789040959.3860052,
+    "seen": 1789870280.390966,
+    "ast_hash": "37d54fd62088fc58017ecdcbbb0594f9",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S08-arxiv-2609.08307.pdf": {
+    "mtime": 1789040912.508967,
+    "seen": 1789870280.390966,
+    "ast_hash": "c931e4210e59d9102bf43acc83e8b740",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S09-ieee-11591742.pdf": {
+    "mtime": 1789123113.314816,
+    "seen": 1789870280.390966,
+    "ast_hash": "f0c1b914de7f40f5ae184d30f8b6f701",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S10-arxiv-2607.16892.pdf": {
+    "mtime": 1789040931.9463904,
+    "seen": 1789870280.3909671,
+    "ast_hash": "c2f841944d52985ce300feec534ca4f4",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S11-arxiv-2605.23389.pdf": {
+    "mtime": 1789040966.8627062,
+    "seen": 1789870280.3909671,
+    "ast_hash": "66c009c355acd4075b5c021054f42a36",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S12-arxiv-2404.07947.pdf": {
+    "mtime": 1789040934.643046,
+    "seen": 1789870280.3909671,
+    "ast_hash": "6ae2d9113801deda540cad75d79a750a",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S13-arxiv-2501.12162.pdf": {
+    "mtime": 1789040918.880027,
+    "seen": 1789870280.390968,
+    "ast_hash": "050c9418af310de0dc0ca31a2b31579d",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S14-arxiv-2410.23537.pdf": {
+    "mtime": 1789040936.7068267,
+    "seen": 1789870280.390968,
+    "ast_hash": "85492a20f29fd6cfdf9cac0dfe671061",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S16-ieee-11684999.pdf": {
+    "mtime": 1789123126.843091,
+    "seen": 1789870280.390968,
+    "ast_hash": "e86d262809eb8d659c886ff0da50e62a",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S17-arxiv-2608.06557.pdf": {
+    "mtime": 1789040967.894459,
+    "seen": 1789870280.390969,
+    "ast_hash": "1515904a7a557d23384b4480ff7afd58",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S18-arxiv-2606.22327.pdf": {
+    "mtime": 1789040938.3958983,
+    "seen": 1789870280.390969,
+    "ast_hash": "d750ec23af317771c2d9cf6f719d3d36",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S19-arxiv-2510.02758.pdf": {
+    "mtime": 1789040945.5998764,
+    "seen": 1789870280.390969,
+    "ast_hash": "ee59300b15fd03c763648ad77ce3f206",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S20-arxiv-2603.16054.pdf": {
+    "mtime": 1789040909.9818506,
+    "seen": 1789870280.3909702,
+    "ast_hash": "6e585bd5bcbe4eaef7f4e87e1a41ded9",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S21-arxiv-2311.15566.pdf": {
+    "mtime": 1789040956.752403,
+    "seen": 1789870280.3909702,
+    "ast_hash": "ed3500924af1ab3a82c71795585b8006",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S22-publisher-RetryTrigger.pdf": {
+    "mtime": 1789114110.5396392,
+    "seen": 1789870280.3909702,
+    "ast_hash": "77bf6896472d736414e4ad92289fc770",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S23-arxiv-2503.24053.pdf": {
+    "mtime": 1789040947.5195405,
+    "seen": 1789870280.390971,
+    "ast_hash": "df454ddb2ac042c9dde9d13837398d37",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S24-author-availability-risks.pdf": {
+    "mtime": 1789114952.420059,
+    "seen": 1789870280.390971,
+    "ast_hash": "94da0df903177aa1d276622cc54befa9",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S25-arxiv-2603.22774.pdf": {
+    "mtime": 1789040907.0694683,
+    "seen": 1789870280.390971,
+    "ast_hash": "48f17170006c40fd27b20443ff4ba8e5",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S26-ieee-11619107.pdf": {
+    "mtime": 1789123137.5701017,
+    "seen": 1789870280.390972,
+    "ast_hash": "6359f914c1f39ecd5f20c36d8e8e0698",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S27-arxiv-2606.23521.pdf": {
+    "mtime": 1789040922.6767461,
+    "seen": 1789870280.390972,
+    "ast_hash": "5f260c97382c4d8815b3270ea2a5944d",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S28-arxiv-2511.11617.pdf": {
+    "mtime": 1789040903.7068615,
+    "seen": 1789870280.390972,
+    "ast_hash": "730e63daae8eff6cd26bb051cd176c97",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S30-author-semi-markov-environments.pdf": {
+    "mtime": 1789114535.504541,
+    "seen": 1789870280.3909729,
+    "ast_hash": "dc07e8ad80d0d2a0235a6cf30ca26e70",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S31-arxiv-2511.22118.pdf": {
+    "mtime": 1789040930.5435362,
+    "seen": 1789870280.3909729,
+    "ast_hash": "ddac983b24fb6446bed84c8ab349a835",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S32-arxiv-2504.09775.pdf": {
+    "mtime": 1789040932.5931163,
+    "seen": 1789870280.3909729,
+    "ast_hash": "dd373af4017557207ab65c7b1919a6ab",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S33-arxiv-2605.07238.pdf": {
+    "mtime": 1789040903.6513424,
+    "seen": 1789870280.390974,
+    "ast_hash": "81a1d346785460967f3bb443fda04810",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S34-arxiv-2608.08340.pdf": {
+    "mtime": 1789040913.1116567,
+    "seen": 1789870280.390974,
+    "ast_hash": "6503e668d0eb527249c2f9f024962020",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S35-arxiv-2604.15186.pdf": {
+    "mtime": 1789040942.4075444,
+    "seen": 1789870280.390974,
+    "ast_hash": "9891833f6a2348468b99d629efd36bc8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S36-arxiv-2605.16637.pdf": {
+    "mtime": 1789040913.3036807,
+    "seen": 1789870280.390975,
+    "ast_hash": "7b42980aac6f9d0f844ad6a64e7d1bfc",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S37-arxiv-2608.25523.pdf": {
+    "mtime": 1789040903.473953,
+    "seen": 1789870280.390975,
+    "ast_hash": "b2d6d49f4985ed4e99beaee4507f58c3",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S38-ieee-11670158.pdf": {
+    "mtime": 1789123147.2095675,
+    "seen": 1789870280.390975,
+    "ast_hash": "bb846841e39e0682fa5000e1ae364fde",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S39-ieee-11662939.pdf": {
+    "mtime": 1789123165.6441934,
+    "seen": 1789870280.390976,
+    "ast_hash": "3903dce536761a63b4c369baeef5ae5f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-003.pdf": {
+    "mtime": 1788973999.610854,
+    "seen": 1789870280.390976,
+    "ast_hash": "8634c19efc19c3eca2074577c1d55366",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-004.pdf": {
+    "mtime": 1788974001.1058588,
+    "seen": 1789870280.390976,
+    "ast_hash": "ef1d17e566477856bc75f58e66d50932",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-006.pdf": {
+    "mtime": 1788974003.5582964,
+    "seen": 1789870280.390976,
+    "ast_hash": "69c2024b821d3c70439db99816f79573",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-018.pdf": {
+    "mtime": 1788974005.1246912,
+    "seen": 1789870280.390977,
+    "ast_hash": "e88e9b1c193098616c99972196f29695",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-025.pdf": {
+    "mtime": 1788974006.7765105,
+    "seen": 1789870280.390977,
+    "ast_hash": "7ec4e2380b3f6165ac07d2264ae43d2b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-040.pdf": {
+    "mtime": 1788974008.8312685,
+    "seen": 1789870280.390977,
+    "ast_hash": "0a4ba2e0e15cfc5b029587eb9a835ff1",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-041.pdf": {
+    "mtime": 1788974011.7332,
+    "seen": 1789870280.390978,
+    "ast_hash": "2c60f180209408bfccd20fb616be81ac",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-042.pdf": {
+    "mtime": 1788974013.0310175,
+    "seen": 1789870280.390978,
+    "ast_hash": "68e293f470d35d1e3f68b77cc7d7256b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-043.pdf": {
+    "mtime": 1788974014.7237701,
+    "seen": 1789870280.390979,
+    "ast_hash": "c8df374f5e395202fdc065d7b13e41c1",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-044.pdf": {
+    "mtime": 1788974015.9057667,
+    "seen": 1789870280.390979,
+    "ast_hash": "b26c0936fd58641bd17cde65f72d52be",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-045.pdf": {
+    "mtime": 1788974016.8268335,
+    "seen": 1789870280.390979,
+    "ast_hash": "a8f66140d6b2c0fbf56d42c0d5023e17",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-046.pdf": {
+    "mtime": 1788974018.8132946,
+    "seen": 1789870280.39098,
+    "ast_hash": "22b1a455655c7d724b9bcf58699d0338",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-047.pdf": {
+    "mtime": 1788974020.3157105,
+    "seen": 1789870280.39098,
+    "ast_hash": "cb1ffd0064567d55f174184a6eea324f",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-049.pdf": {
+    "mtime": 1788974022.1370416,
+    "seen": 1789870280.39098,
+    "ast_hash": "f4af92b35a81b6be4351a29d84e517e8",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-053.pdf": {
+    "mtime": 1788974023.402761,
+    "seen": 1789870280.39098,
+    "ast_hash": "575306d948de4bc76b697d56d7977636",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-055.pdf": {
+    "mtime": 1788974024.3846562,
+    "seen": 1789870280.3909812,
+    "ast_hash": "742913f9e97eb2c3f4dc6d3b59501ec3",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-066.pdf": {
+    "mtime": 1788974026.487827,
+    "seen": 1789870280.3909812,
+    "ast_hash": "938f305ea1beaea2e1507953a5553138",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-070.pdf": {
+    "mtime": 1788974027.7719128,
+    "seen": 1789870280.390982,
+    "ast_hash": "f6b9faee27dba558d047d8e9e1f1171b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-073.pdf": {
+    "mtime": 1788974028.826517,
+    "seen": 1789870280.390982,
+    "ast_hash": "4d87035d256c97fb61647db938823e6b",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-074.pdf": {
+    "mtime": 1788974030.8018436,
+    "seen": 1789870280.390982,
+    "ast_hash": "74f9e2c9b93a02a73d6493f71bca3c54",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-075.pdf": {
+    "mtime": 1788974032.0263753,
+    "seen": 1789870280.3909829,
+    "ast_hash": "d40415ac4d63640ae78b451935efc686",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-085.pdf": {
+    "mtime": 1788974035.930822,
+    "seen": 1789870280.3909829,
+    "ast_hash": "cb357ae9a82eacba0270ce41ee86d661",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/main.pdf": {
+    "mtime": 1789362572.3108544,
+    "seen": 1789870280.3909829,
+    "ast_hash": "80df79ec930211d99884c4514ae9f949",
+    "semantic_hash": ""
+  },
+  "research/llm-inference-survey/outputs/supervisor-package-draft/survey-working-draft-2026-09-09.pdf": {
+    "mtime": 1788944619.7090635,
+    "seen": 1789870280.3909838,
+    "ast_hash": "393b03e32356470a2a8ac0e0a6c3d00e",
+    "semantic_hash": ""
+  }
+}

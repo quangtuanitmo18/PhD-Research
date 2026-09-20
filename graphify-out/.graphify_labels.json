@@ -1,0 +1,22 @@
+{
+  "0": "Research Design: Stochastic Service-Time and Queueing Modeling for LLM Inference",
+  "1": "Planned File Map",
+  "2": "What You Must Do When Invoked",
+  "3": "/graphify",
+  "4": "graphify reference: extra exports and benchmark",
+  "5": "Paper 1 — Stochastic Service-Time and Queueing Modeling for LLM Inference",
+  "6": "graphify reference: query, path, explain",
+  "7": "9. Workload design",
+  "8": "graphify reference: add a URL and watch a folder",
+  "9": "graphify reference: commit hook and native CLAUDE.md integration",
+  "10": "graphify reference: incremental update and cluster-only",
+  "11": "11. Queueing models and baselines",
+  "12": "12. Data products",
+  "13": "6. Measurement model",
+  "14": "7. Oracle and online service models",
+  "15": "8. Candidate statistical models",
+  "16": "graphify reference: GitHub clone and cross-repo merge",
+  "17": "graphify reference: transcribe video and audio",
+  "18": "AGENTS.md",
+  "19": "extraction-spec.md"
+}
