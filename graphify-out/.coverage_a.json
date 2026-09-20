@@ -1,0 +1,812 @@
+[
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/SKILL.md",
+    "chunk": 1,
+    "index": 0,
+    "partial": true,
+    "chars_available": 41258,
+    "chars_examined": 3600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/add-watch.md",
+    "chunk": 1,
+    "index": 1,
+    "partial": false,
+    "chars_available": 2474,
+    "chars_examined": 2474,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/exports.md",
+    "chunk": 1,
+    "index": 2,
+    "partial": false,
+    "chars_available": 3360,
+    "chars_examined": 3360,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/extraction-spec.md",
+    "chunk": 1,
+    "index": 3,
+    "partial": true,
+    "chars_available": 4417,
+    "chars_examined": 3600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/github-and-merge.md",
+    "chunk": 1,
+    "index": 4,
+    "partial": false,
+    "chars_available": 2163,
+    "chars_examined": 2163,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/hooks.md",
+    "chunk": 1,
+    "index": 5,
+    "partial": false,
+    "chars_available": 1267,
+    "chars_examined": 1267,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/query.md",
+    "chunk": 1,
+    "index": 6,
+    "partial": true,
+    "chars_available": 13410,
+    "chars_examined": 3600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/transcribe.md",
+    "chunk": 1,
+    "index": 7,
+    "partial": true,
+    "chars_available": 3165,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/update.md",
+    "chunk": 1,
+    "index": 8,
+    "partial": true,
+    "chars_available": 10401,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/AGENTS.md",
+    "chunk": 1,
+    "index": 9,
+    "partial": false,
+    "chars_available": 1129,
+    "chars_examined": 1129,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/Kế hoạch nghiên cứu tiến sĩ 3 năm-legacy-bản cũ (tham khảo).pdf",
+    "chunk": 1,
+    "index": 10,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 9,
+    "partial": true,
+    "chars_available": 2660,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/Kế hoạch nghiên cứu tiến sĩ ba năm -đã sửa (bản củ tham khảo).pdf",
+    "chunk": 1,
+    "index": 11,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 6,
+    "partial": true,
+    "chars_available": 4296,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Богатырев, В.А. Оценка надежности восстанавливаемого кластера контейнерной виртуализацией .pdf",
+    "chunk": 1,
+    "index": 12,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 8,
+    "partial": true,
+    "chars_available": 9862,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Богатырев, В.А. Приближенная оценка задержек в компьютерной системе с контейнерной виртуализацией : В.А. Богатырев, В. Фунг .pdf",
+    "chunk": 1,
+    "index": 13,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 37,
+    "partial": true,
+    "chars_available": 5901,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/До, М. Система предотвращения вторжений fortigate.pdf",
+    "chunk": 1,
+    "index": 14,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 408,
+    "partial": true,
+    "chars_available": 3465,
+    "chars_examined": 2300,
+    "coverage_note": "Filename mentions Fortigate but read pages are conference-proceedings front matter only; no Fortigate-specific claim extracted.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Задержки и надежность обслуживания запросов в виртуальном компьютерном кластере.pdf",
+    "chunk": 1,
+    "index": 15,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 11,
+    "partial": true,
+    "chars_available": 7219,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Имитационное моделирование отказоустойчивого вычислительного кластера с двухуровневой балансировкой нагрузки и контейнерной виртуализацией.pdf",
+    "chunk": 1,
+    "index": 16,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 12,
+    "partial": true,
+    "chars_available": 9259,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Мамедов В.В., Богатырев В.А., До М. Имитационное моделирование отказоустойчивого вычислительного кластера с двухуровневой балансировкой нагрузки и контейнерной виртуализацией.pdf",
+    "chunk": 1,
+    "index": 17,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 12,
+    "partial": true,
+    "chars_available": 9259,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/НАДЕЖНОСТЬ КЛАСТЕРА ПРИ ВОССТАНОВЛЕНИИ С МИГРАЦИЕЙ КОНТЕЙНЕРОВ.pdf",
+    "chunk": 1,
+    "index": 18,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 11,
+    "partial": true,
+    "chars_available": 8116,
+    "chars_examined": 2300,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Фунг В., Богатырев В.А. Экспериментальное исследование производительности кластера с контейнерной виртуализацией :: Известия высших учебных заведений.pdf",
+    "chunk": 1,
+    "index": 19,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 10,
+    "partial": true,
+    "chars_available": 8287,
+    "chars_examined": 3600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Фунг В., Богатырев В.А., Кармановский Н.С., Лэ В. Оценка вероятностно-временных характеристик компьютерной системы с контейнерной виртуализацией.pdf",
+    "chunk": 1,
+    "index": 20,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 7,
+    "partial": true,
+    "chars_available": 10576,
+    "chars_examined": 3600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Фунг, В. Задержки и надежность обслуживания запросов в виртуальном компьютерном кластере.pdf",
+    "chunk": 1,
+    "index": 21,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 11,
+    "partial": true,
+    "chars_available": 7219,
+    "chars_examined": 3600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/Papers/ke-hoach-nghien-cuu-phd-llm-performance-reliability-chính thức.pdf",
+    "chunk": 2,
+    "index": 0,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 13,
+    "partial": true,
+    "chars_available": 2924,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/books/Теория надёжности.pdf",
+    "chunk": 2,
+    "index": 1,
+    "pages_read": [
+      1,
+      3
+    ],
+    "total_pages": 318,
+    "partial": true,
+    "chars_available": 19,
+    "chars_examined": null,
+    "coverage_note": "PDF pages 1 and 3 rendered and visually read; text layer absent. Title and contents/abstract only; pages 1-7 attempted text extraction.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/books/Теория_СМО.pdf",
+    "chunk": 2,
+    "index": 2,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 268,
+    "partial": true,
+    "chars_available": 129,
+    "chars_examined": 129,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/README.md",
+    "chunk": 2,
+    "index": 3,
+    "partial": true,
+    "chars_available": 4091,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/archive/2026-09-09/main-stale-before-fulltext-sync.pdf",
+    "chunk": 2,
+    "index": 4,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 49,
+    "partial": true,
+    "chars_available": 5649,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/README.md",
+    "chunk": 2,
+    "index": 5,
+    "partial": true,
+    "chars_available": 10872,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/acm-screening-review-2026-09-10.md",
+    "chunk": 2,
+    "index": 6,
+    "partial": true,
+    "chars_available": 20653,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/cross-database-screening-gate-2026-09-12.md",
+    "chunk": 2,
+    "index": 7,
+    "partial": false,
+    "chars_available": 1742,
+    "chars_examined": 1742,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/cross-database-screening-qa-2026-09-12.md",
+    "chunk": 2,
+    "index": 8,
+    "partial": true,
+    "chars_available": 4177,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/cross-database-shortlist-review-2026-09-10.md",
+    "chunk": 2,
+    "index": 9,
+    "partial": true,
+    "chars_available": 7463,
+    "chars_examined": 4200,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/cyberleninka-screening-review-2026-09-10.md",
+    "chunk": 2,
+    "index": 10,
+    "partial": true,
+    "chars_available": 10907,
+    "chars_examined": 4200,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/database-search-status-2026-09-08.md",
+    "chunk": 2,
+    "index": 11,
+    "partial": false,
+    "chars_available": 3892,
+    "chars_examined": 3892,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/final-core-paper-selection-report-2026-09-11.md",
+    "chunk": 2,
+    "index": 12,
+    "partial": true,
+    "chars_available": 12536,
+    "chars_examined": 4200,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate2-screening-summary.md",
+    "chunk": 2,
+    "index": 13,
+    "partial": true,
+    "chars_available": 5302,
+    "chars_examined": 4200,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate3-conceptual-summary.md",
+    "chunk": 2,
+    "index": 14,
+    "partial": false,
+    "chars_available": 3499,
+    "chars_examined": 3499,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate4-service-queueing-summary.md",
+    "chunk": 2,
+    "index": 15,
+    "partial": true,
+    "chars_available": 4039,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate5-reliability-workflow-summary.md",
+    "chunk": 2,
+    "index": 16,
+    "partial": true,
+    "chars_available": 4599,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate6-synthesis-gaps-summary.md",
+    "chunk": 2,
+    "index": 17,
+    "partial": true,
+    "chars_available": 5184,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate7-finalization-summary.md",
+    "chunk": 2,
+    "index": 18,
+    "partial": true,
+    "chars_available": 7201,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/preprint-version-audit-2026-08-31.md",
+    "chunk": 2,
+    "index": 19,
+    "partial": false,
+    "chars_available": 2339,
+    "chars_examined": 2339,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/russian-journal-target-audit-2026-08-31.md",
+    "chunk": 2,
+    "index": 20,
+    "partial": true,
+    "chars_available": 16250,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/russian-language-audit-2026-08-31.md",
+    "chunk": 2,
+    "index": 21,
+    "partial": true,
+    "chars_available": 20340,
+    "chars_examined": 2400,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/russian-language-audit-resolution-2026-08-31.md",
+    "chunk": 3,
+    "index": 0,
+    "partial": false,
+    "chars_available": 1824,
+    "chars_examined": 1824,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/screening-implementation-summary-2026-09-14.md",
+    "chunk": 3,
+    "index": 1,
+    "partial": false,
+    "chars_available": 1842,
+    "chars_examined": 1842,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/snowball-update-2026-08-31.md",
+    "chunk": 3,
+    "index": 2,
+    "partial": false,
+    "chars_available": 1121,
+    "chars_examined": 1121,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/springerlink-targeted-review-2026-09-10.md",
+    "chunk": 3,
+    "index": 3,
+    "partial": false,
+    "chars_available": 2561,
+    "chars_examined": 2561,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/docs/superpowers/plans/2026-08-30-submission-readiness.md",
+    "chunk": 3,
+    "index": 4,
+    "partial": true,
+    "chars_available": 7627,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/docs/superpowers/plans/2026-09-08-supervisor-readiness.md",
+    "chunk": 3,
+    "index": 5,
+    "partial": false,
+    "chars_available": 1080,
+    "chars_examined": 1080,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/figures/README.md",
+    "chunk": 3,
+    "index": 6,
+    "partial": false,
+    "chars_available": 172,
+    "chars_examined": 172,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/database-exports/README.md",
+    "chunk": 3,
+    "index": 7,
+    "partial": false,
+    "chars_available": 2110,
+    "chars_examined": 2110,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0094-d2moe-arxiv.pdf",
+    "chunk": 3,
+    "index": 8,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 15,
+    "partial": true,
+    "chars_available": 9571,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0153-generalized-product-form-stationary-distributions-for-markov-chains-in-random-environments-with-queueing-applications.pdf",
+    "chunk": 3,
+    "index": 9,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 27,
+    "partial": true,
+    "chars_available": 7066,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0166-heterogeneous-multiprocessor-newcastle.pdf",
+    "chunk": 3,
+    "index": 10,
+    "pages_read": [
+      1,
+      3
+    ],
+    "total_pages": 22,
+    "partial": true,
+    "chars_available": 19,
+    "chars_examined": null,
+    "coverage_note": "PDF pages 1 and 3 rendered and visually read; text layer absent. Title and contents/abstract only; pages 1-7 attempted text extraction.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0223-managing-quality-properties-web-service-compositions.pdf",
+    "chunk": 3,
+    "index": 11,
+    "pages_read": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "total_pages": 187,
+    "partial": true,
+    "chars_available": 511,
+    "chars_examined": 511,
+    "coverage_note": "Title page, table-of-contents openings and abstract page 7 read; concepts from abstract and contents.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0227-modified-t-vacation-policy.pdf",
+    "chunk": 3,
+    "index": 12,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 11,
+    "partial": true,
+    "chars_available": 6906,
+    "chars_examined": 3500,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0243-bulk-arrival-queue-repair.pdf",
+    "chunk": 3,
+    "index": 13,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 11,
+    "partial": true,
+    "chars_available": 12195,
+    "chars_examined": 3500,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0316-mg1-disasters-working-breakdowns.pdf",
+    "chunk": 3,
+    "index": 14,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 11,
+    "partial": true,
+    "chars_available": 10454,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0347-windserve.pdf",
+    "chunk": 3,
+    "index": 15,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 13,
+    "partial": true,
+    "chars_available": 11841,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0348-working-vacations-multiple-breakdowns.pdf",
+    "chunk": 3,
+    "index": 16,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 13,
+    "partial": true,
+    "chars_available": 8128,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0399-high-reliability-network-distributed-moe-llm.pdf",
+    "chunk": 3,
+    "index": 17,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 2,
+    "partial": true,
+    "chars_available": 10959,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0405-workflow-provisioning-author.pdf",
+    "chunk": 3,
+    "index": 18,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 18,
+    "partial": true,
+    "chars_available": 12244,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0407-cedar-author.pdf",
+    "chunk": 3,
+    "index": 19,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 7,
+    "partial": true,
+    "chars_available": 6158,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/README.md",
+    "chunk": 3,
+    "index": 20,
+    "partial": false,
+    "chars_available": 662,
+    "chars_examined": 662,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  },
+  {
+    "file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S01-arxiv-2601.21351.pdf",
+    "chunk": 3,
+    "index": 21,
+    "pages_read": [
+      1,
+      2
+    ],
+    "total_pages": 18,
+    "partial": true,
+    "chars_available": 7210,
+    "chars_examined": 2600,
+    "coverage_note": "Conservative recorded coverage: opening text window; concept extraction does not imply full-text verification.",
+    "represented": true
+  }
+]

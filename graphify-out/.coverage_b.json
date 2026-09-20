@@ -1,0 +1,442 @@
+[
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S02-author-ReaLLM.pdf",
+    "total_pages": 8,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S03-arxiv-2607.29575.pdf",
+    "total_pages": 15,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S04-arxiv-2605.15051.pdf",
+    "total_pages": 17,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S05-ieee-11662520.pdf",
+    "total_pages": 11,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S06-arxiv-2607.19349.pdf",
+    "total_pages": 14,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S07-arxiv-2605.00616.pdf",
+    "total_pages": 6,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S08-arxiv-2609.08307.pdf",
+    "total_pages": 15,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S09-ieee-11591742.pdf",
+    "total_pages": 6,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S10-arxiv-2607.16892.pdf",
+    "total_pages": 10,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S11-arxiv-2605.23389.pdf",
+    "total_pages": 25,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S12-arxiv-2404.07947.pdf",
+    "total_pages": 16,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 4000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S13-arxiv-2501.12162.pdf",
+    "total_pages": 17,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S14-arxiv-2410.23537.pdf",
+    "total_pages": 9,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S16-ieee-11684999.pdf",
+    "total_pages": 18,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S17-arxiv-2608.06557.pdf",
+    "total_pages": 14,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S18-arxiv-2606.22327.pdf",
+    "total_pages": 26,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": "Complete PDF page 1 reread",
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S19-arxiv-2510.02758.pdf",
+    "total_pages": 17,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S20-arxiv-2603.16054.pdf",
+    "total_pages": 14,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S21-arxiv-2311.15566.pdf",
+    "total_pages": 14,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S22-publisher-RetryTrigger.pdf",
+    "total_pages": 18,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S23-arxiv-2503.24053.pdf",
+    "total_pages": 7,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S24-author-availability-risks.pdf",
+    "total_pages": 12,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 3000,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S25-arxiv-2603.22774.pdf",
+    "total_pages": 14,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S26-ieee-11619107.pdf",
+    "total_pages": 11,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S27-arxiv-2606.23521.pdf",
+    "total_pages": 16,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S28-arxiv-2511.11617.pdf",
+    "total_pages": 8,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S30-author-semi-markov-environments.pdf",
+    "total_pages": 8,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S31-arxiv-2511.22118.pdf",
+    "total_pages": 6,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S32-arxiv-2504.09775.pdf",
+    "total_pages": 12,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S33-arxiv-2605.07238.pdf",
+    "total_pages": 24,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S34-arxiv-2608.08340.pdf",
+    "total_pages": 14,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S35-arxiv-2604.15186.pdf",
+    "total_pages": 15,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S36-arxiv-2605.16637.pdf",
+    "total_pages": 20,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S37-arxiv-2608.25523.pdf",
+    "total_pages": 8,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S38-ieee-11670158.pdf",
+    "total_pages": 8,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S39-ieee-11662939.pdf",
+    "total_pages": 9,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-003.pdf",
+    "total_pages": 6,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-004.pdf",
+    "total_pages": 10,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": "First 5000 characters of PDF page 1 reread",
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-006.pdf",
+    "total_pages": 12,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": "First 5500 characters reviewed",
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-018.pdf",
+    "total_pages": 7,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": "First 5500 characters reviewed",
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-025.pdf",
+    "total_pages": 13,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": "First 5500 characters reviewed",
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-040.pdf",
+    "total_pages": 5,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-041.pdf",
+    "total_pages": 9,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": null,
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-042.pdf",
+    "total_pages": 6,
+    "status": "partial",
+    "scope": "Title, abstract and opening introduction; not full-paper semantic review",
+    "reviewed_text_prefix_chars": 2800,
+    "additional_scope": "Last 5000 characters reviewed including English abstract",
+    "parser": "PyMuPDF",
+    "limitations": "Equations, figures, tables and remaining full text were not reviewed; text parser emitted PDF syntax/XObject warnings on corpus"
+  }
+]

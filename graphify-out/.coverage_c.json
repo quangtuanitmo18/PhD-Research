@@ -1,0 +1,153 @@
+[
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-043.pdf",
+    "status": "partial",
+    "pages_total": 5,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-044.pdf",
+    "status": "partial",
+    "pages_total": 5,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-045.pdf",
+    "status": "partial",
+    "pages_total": 4,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-046.pdf",
+    "status": "partial",
+    "pages_total": 19,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-047.pdf",
+    "status": "partial",
+    "pages_total": 17,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-049.pdf",
+    "status": "partial",
+    "pages_total": 8,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-053.pdf",
+    "status": "partial",
+    "pages_total": 7,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-055.pdf",
+    "status": "partial",
+    "pages_total": 4,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-066.pdf",
+    "status": "partial",
+    "pages_total": 17,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-070.pdf",
+    "status": "partial",
+    "pages_total": 6,
+    "coverage": "PDF page 1 title only; body text encoding corrupt; visual recovery pending"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-073.pdf",
+    "status": "partial",
+    "pages_total": 4,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-074.pdf",
+    "status": "partial",
+    "pages_total": 15,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-075.pdf",
+    "status": "partial",
+    "pages_total": 12,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-085.pdf",
+    "status": "partial",
+    "pages_total": 17,
+    "coverage": "PDF page 1 abstract and introduction only; body and bibliography not exhaustively analyzed"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/journal/README.md",
+    "status": "complete",
+    "coverage": "Full markdown document"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/journal/crm-presubmission-inquiry-ru.md",
+    "status": "complete",
+    "coverage": "Full markdown document"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/main.pdf",
+    "status": "partial",
+    "pages_total": 50,
+    "coverage": "PDF pages 1-2 abstracts and start of contents only"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/README.md",
+    "status": "complete",
+    "coverage": "Full markdown document"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/gaps-and-questions-ru.md",
+    "status": "complete",
+    "coverage": "Full markdown document"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/remaining-limitations.md",
+    "status": "complete",
+    "coverage": "Full markdown document"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/summary-ru.md",
+    "status": "complete",
+    "coverage": "Full markdown document"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/survey-working-draft-2026-09-09.pdf",
+    "status": "partial",
+    "pages_total": 57,
+    "coverage": "PDF pages 1-2 abstracts and start of contents only"
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/protocol/review-protocol.md",
+    "status": "complete",
+    "coverage": "Full markdown content reviewed; extraction summarizes major scientific concepts and decisions."
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/tables/README.md",
+    "status": "complete",
+    "coverage": "Full markdown content reviewed; extraction summarizes major scientific concepts and decisions."
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/README.md",
+    "status": "complete",
+    "coverage": "Full markdown content reviewed; extraction summarizes major scientific concepts and decisions."
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/docs/plans/2026-09-16-wp0-wp1-research-foundation-implementation-plan.md",
+    "status": "partial",
+    "coverage": "Lines 1-116; task headings and interface declarations for Tasks 2-12; acceptance criteria lines 986-1013. Embedded detailed implementation/test bodies not exhaustively analyzed."
+  },
+  {
+    "source_file": "/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/docs/specs/2026-09-16-paper1-research-design.md",
+    "status": "complete",
+    "coverage": "Full markdown content reviewed; extraction summarizes major scientific concepts and decisions."
+  }
+]

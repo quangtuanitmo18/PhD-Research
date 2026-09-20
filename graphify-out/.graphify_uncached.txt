@@ -1,0 +1,137 @@
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/SKILL.md
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/add-watch.md
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/exports.md
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/extraction-spec.md
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/github-and-merge.md
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/hooks.md
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/query.md
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/transcribe.md
+/Users/quangtuan/Workspace/University/PhD/.codex/skills/graphify/references/update.md
+/Users/quangtuan/Workspace/University/PhD/AGENTS.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/README.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/acm-screening-review-2026-09-10.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/cross-database-screening-gate-2026-09-12.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/cross-database-screening-qa-2026-09-12.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/cross-database-shortlist-review-2026-09-10.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/cyberleninka-screening-review-2026-09-10.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/final-core-paper-selection-report-2026-09-11.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate4-service-queueing-summary.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate5-reliability-workflow-summary.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate6-synthesis-gaps-summary.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate7-finalization-summary.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/russian-journal-target-audit-2026-08-31.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/russian-language-audit-2026-08-31.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/russian-language-audit-resolution-2026-08-31.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/screening-implementation-summary-2026-09-14.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/snowball-update-2026-08-31.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/springerlink-targeted-review-2026-09-10.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/docs/superpowers/plans/2026-09-08-supervisor-readiness.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/figures/README.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/database-exports/README.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/README.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/journal/README.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/journal/crm-presubmission-inquiry-ru.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/README.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/gaps-and-questions-ru.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/remaining-limitations.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/summary-ru.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/protocol/review-protocol.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/tables/README.md
+/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/README.md
+/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/docs/plans/2026-09-16-wp0-wp1-research-foundation-implementation-plan.md
+/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/docs/specs/2026-09-16-paper1-research-design.md
+/Users/quangtuan/Workspace/University/PhD/Papers/Kế hoạch nghiên cứu tiến sĩ 3 năm-legacy-bản cũ (tham khảo).pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/Kế hoạch nghiên cứu tiến sĩ ba năm -đã sửa (bản củ tham khảo).pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Богатырев, В.А. Оценка надежности восстанавливаемого кластера контейнерной виртуализацией .pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Богатырев, В.А. Приближенная оценка задержек в компьютерной системе с контейнерной виртуализацией : В.А. Богатырев, В. Фунг .pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/До, М. Система предотвращения вторжений fortigate.pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Задержки и надежность обслуживания запросов в виртуальном компьютерном кластере.pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Имитационное моделирование отказоустойчивого вычислительного кластера с двухуровневой балансировкой нагрузки и контейнерной виртуализацией.pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Мамедов В.В., Богатырев В.А., До М. Имитационное моделирование отказоустойчивого вычислительного кластера с двухуровневой балансировкой нагрузки и контейнерной виртуализацией.pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/НАДЕЖНОСТЬ КЛАСТЕРА ПРИ ВОССТАНОВЛЕНИИ С МИГРАЦИЕЙ КОНТЕЙНЕРОВ.pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Фунг В., Богатырев В.А. Экспериментальное исследование производительности кластера с контейнерной виртуализацией :: Известия высших учебных заведений.pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Фунг В., Богатырев В.А., Кармановский Н.С., Лэ В. Оценка вероятностно-временных характеристик компьютерной системы с контейнерной виртуализацией.pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/a (Quý + Kiếm)/Фунг, В. Задержки и надежность обслуживания запросов в виртуальном компьютерном кластере.pdf
+/Users/quangtuan/Workspace/University/PhD/Papers/ke-hoach-nghien-cuu-phd-llm-performance-reliability-chính thức.pdf
+/Users/quangtuan/Workspace/University/PhD/books/Теория надёжности.pdf
+/Users/quangtuan/Workspace/University/PhD/books/Теория_СМО.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/archive/2026-09-09/main-stale-before-fulltext-sync.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/README.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/database-search-status-2026-09-08.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate2-screening-summary.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/gate3-conceptual-summary.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/data/preprint-version-audit-2026-08-31.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/docs/superpowers/plans/2026-08-30-submission-readiness.md
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0094-d2moe-arxiv.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0153-generalized-product-form-stationary-distributions-for-markov-chains-in-random-environments-with-queueing-applications.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0166-heterogeneous-multiprocessor-newcastle.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0223-managing-quality-properties-web-service-compositions.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0227-modified-t-vacation-policy.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0243-bulk-arrival-queue-repair.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0316-mg1-disasters-working-breakdowns.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0347-windserve.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0348-working-vacations-multiple-breakdowns.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0399-high-reliability-network-distributed-moe-llm.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0405-workflow-provisioning-author.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/P0407-cedar-author.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S01-arxiv-2601.21351.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S02-author-ReaLLM.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S03-arxiv-2607.29575.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S04-arxiv-2605.15051.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S05-ieee-11662520.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S06-arxiv-2607.19349.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S07-arxiv-2605.00616.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S08-arxiv-2609.08307.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S09-ieee-11591742.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S10-arxiv-2607.16892.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S11-arxiv-2605.23389.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S12-arxiv-2404.07947.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S13-arxiv-2501.12162.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S14-arxiv-2410.23537.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S16-ieee-11684999.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S17-arxiv-2608.06557.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S18-arxiv-2606.22327.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S19-arxiv-2510.02758.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S20-arxiv-2603.16054.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S21-arxiv-2311.15566.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S22-publisher-RetryTrigger.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S23-arxiv-2503.24053.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S24-author-availability-risks.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S25-arxiv-2603.22774.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S26-ieee-11619107.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S27-arxiv-2606.23521.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S28-arxiv-2511.11617.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S30-author-semi-markov-environments.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S31-arxiv-2511.22118.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S32-arxiv-2504.09775.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S33-arxiv-2605.07238.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S34-arxiv-2608.08340.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S35-arxiv-2604.15186.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S36-arxiv-2605.16637.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S37-arxiv-2608.25523.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S38-ieee-11670158.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cross-database-shortlist-2026-09-10/S39-ieee-11662939.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-003.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-004.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-006.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-018.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-025.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-040.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-041.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-042.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-043.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-044.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-045.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-046.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-047.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-049.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-053.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-055.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-066.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-070.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-073.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-074.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-075.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/inputs/fulltext-inbox/cyberleninka-2026-09-10/CYB-085.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/main.pdf
+/Users/quangtuan/Workspace/University/PhD/research/llm-inference-survey/outputs/supervisor-package-draft/survey-working-draft-2026-09-09.pdf
