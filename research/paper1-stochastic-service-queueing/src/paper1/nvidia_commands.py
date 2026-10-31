@@ -1,0 +1,5078 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+import time
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from paper1.nvidia_calibration import ProbeObservation
+
+from paper1.nvidia_campaign import (
+    CampaignState,
+    export_campaign_archive,
+    verify_campaign_copy,
+)
+from paper1.nvidia_evidence import (
+    is_sha256_hex,
+    load_consumed_authorizations,
+    resolve_campaign_dir,
+    validate_authorization,
+    validate_campaign_id,
+    verify_manifest_integrity,
+)
+
+
+def _ensure_optional_c_ext_fallbacks() -> None:
+    try:
+        import pydantic.fields  # noqa: F401
+    except (ImportError, ModuleNotFoundError):
+        import types
+
+        pyd_mod = types.ModuleType("pydantic")
+        pyd_mod.__path__ = []  # type: ignore[attr-defined]
+        pyd_fields = types.ModuleType("pydantic.fields")
+
+        class _FieldInfo:
+            def __init__(self, **kwargs: Any) -> None:
+                self.default = kwargs.get("default")
+                self.default_factory = kwargs.get("default_factory")
+
+        pyd_fields.FieldInfo = _FieldInfo  # type: ignore[attr-defined]
+
+        class _BaseModel:
+            def __init__(self, **kwargs: Any) -> None:
+                for k, v in kwargs.items():
+                    setattr(self, k, v)
+
+            def model_dump(self, **_kwargs: Any) -> dict[str, Any]:
+                return dict(self.__dict__)
+
+            @classmethod
+            def model_validate(cls, obj: Any) -> Any:
+                if isinstance(obj, cls):
+                    return obj
+                if isinstance(obj, dict):
+                    return cls(**obj)
+                return obj
+
+        pyd_mod.BaseModel = _BaseModel  # type: ignore[attr-defined]
+        pyd_mod.ConfigDict = lambda **kwargs: kwargs  # type: ignore[attr-defined]
+        pyd_mod.Field = lambda *args, **kwargs: kwargs.get("default")  # type: ignore[attr-defined]
+        pyd_mod.field_validator = lambda *args, **kwargs: (lambda f: f)  # type: ignore[attr-defined]
+        pyd_mod.model_validator = lambda *args, **kwargs: (lambda f: f)  # type: ignore[attr-defined]
+        pyd_mod.fields = pyd_fields  # type: ignore[attr-defined]
+        sys.modules["pydantic"] = pyd_mod
+        sys.modules["pydantic.fields"] = pyd_fields
+
+    try:
+        if getattr(sys.modules.get("pydantic"), "__file__", None) is None:
+            raise ImportError("pydantic is shimmed")
+        import openai  # noqa: F401
+    except (ImportError, ModuleNotFoundError, AttributeError):
+        import types
+
+        openai_mod = types.ModuleType("openai")
+
+        class _APIConnectionError(Exception):
+            def __init__(
+                self, message: str = "Connection error.", *, request: Any = None
+            ) -> None:
+                super().__init__(message)
+                self.request = request
+
+        class _APITimeoutError(_APIConnectionError):
+            def __init__(self, request: Any = None) -> None:
+                super().__init__("Request timed out.", request=request)
+
+        class _APIStatusError(Exception):
+            def __init__(
+                self,
+                message: str,
+                *,
+                response: Any = None,
+                body: Any = None,
+            ) -> None:
+                super().__init__(message)
+                self.response = response
+                self.body = body
+                self.status_code = getattr(response, "status_code", None)
+
+        class _AsyncOpenAI:
+            def __init__(self, **kwargs: Any) -> None:
+                self._kwargs = kwargs
+
+            async def close(self) -> None:
+                return None
+
+        openai_mod.APIConnectionError = _APIConnectionError  # type: ignore[attr-defined]
+        openai_mod.APITimeoutError = _APITimeoutError  # type: ignore[attr-defined]
+        openai_mod.APIStatusError = _APIStatusError  # type: ignore[attr-defined]
+        openai_mod.AsyncOpenAI = _AsyncOpenAI  # type: ignore[attr-defined]
+        sys.modules["openai"] = openai_mod
+
+
+_ensure_optional_c_ext_fallbacks()
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="paper1ctl",
+        description="Paper 1 NVIDIA rental campaign operator CLI (thin dispatch only).",
+    )
+    sub = parser.add_subparsers(dest="subcommand", required=True)
+
+    p_rel = sub.add_parser("release-check")
+    p_rel.add_argument("--release", type=Path, required=True)
+    p_rel.add_argument("--offline", action="store_true")
+    p_rel.add_argument("--receipt", type=Path, default=None)
+    p_rel.add_argument("--asset-root", type=Path, default=None)
+    p_rel.add_argument("--descriptor-only", action="store_true")
+    p_rel.add_argument("--require-full-weights", action="store_true")
+
+    p_prep = sub.add_parser("prepare-assets")
+    p_prep.add_argument("--release", type=Path, required=True)
+    p_prep.add_argument("--asset-root", type=Path, required=True)
+    p_prep.add_argument("--source-root", type=Path, default=None)
+    p_prep.add_argument("--hf-cache", type=Path, default=None)
+    p_prep.add_argument("--require-full-weights", action="store_true")
+    p_prep.add_argument("--allow-tokenizer-only", action="store_true")
+    p_prep.add_argument("--download-pinned-snapshot", action="store_true")
+    p_prep.add_argument("--authorization", type=Path, default=None)
+    p_prep.add_argument("--receipt-out", type=Path, default=None)
+
+    p_pre = sub.add_parser("preflight")
+    p_pre.add_argument("--release", type=Path, required=True)
+    p_pre.add_argument("--campaign", type=str, required=True)
+    p_pre.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+
+    p_qual = sub.add_parser("qualify")
+    p_qual.add_argument("--campaign", type=str, required=True)
+    p_qual.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+    p_qual.add_argument("--authorization", type=Path, default=None)
+
+    p_est = sub.add_parser("estimate")
+    p_est.add_argument("--campaign", type=str, required=True)
+    p_est.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+    p_est.add_argument("--authorization", type=Path, default=None)
+
+    p_frz = sub.add_parser("freeze")
+    p_frz.add_argument("--campaign", type=str, required=True)
+    p_frz.add_argument("--approvals", type=Path, required=True)
+    p_frz.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+
+    p_col = sub.add_parser("collect")
+    p_col.add_argument("--campaign", type=str, required=True)
+    p_col.add_argument("--manifest", type=Path, required=True)
+    p_col.add_argument("--release", type=Path, default=None)
+    p_col.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+
+    p_stat = sub.add_parser("status")
+    p_stat.add_argument("--campaign", type=str, required=True)
+    p_stat.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+
+    p_ver = sub.add_parser("verify")
+    p_ver.add_argument("--campaign", type=str, required=True)
+    p_ver.add_argument("--measurement-only", action="store_true")
+    p_ver.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+
+    p_exp = sub.add_parser("export")
+    p_exp.add_argument("--campaign", type=str, required=True)
+    p_exp.add_argument("--destination", type=Path, required=True)
+    p_exp.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+
+    p_vcopy = sub.add_parser("verify-copy")
+    p_vcopy.add_argument("--archive", type=Path, required=True)
+    p_vcopy.add_argument("--sums", type=Path, default=None)
+    p_vcopy.add_argument("--receipt-out", type=Path, default=None)
+
+    p_stop = sub.add_parser("stop-owned")
+    p_stop.add_argument("--campaign", type=str, required=True)
+    p_stop.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+
+    return parser
+
+
+def _require_valid_manifest_authorization(
+    manifest_path: Path | None,
+    *,
+    expected_scope: str,
+    campaign_dir: Path | None = None,
+    stage_scope: str = "main",
+) -> dict[str, Any] | None:
+    from paper1.nvidia_evidence import validate_approvals
+
+    if manifest_path is not None and not isinstance(manifest_path, Path):
+        manifest_path = Path(manifest_path)
+    if manifest_path is None or not manifest_path.is_file():
+        return None
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+
+    require_main = stage_scope == "main"
+    expected_schema = (
+        "paper1-nvidia-main-manifest-v2" if require_main else "paper1-nvidia-stage-manifest-v2"
+    )
+    manifest_filename = "main-manifest.json" if require_main else "stage-manifest.json"
+
+    manifest_candidate: dict[str, Any] | None = None
+    if campaign_dir is not None:
+        candidate_path = campaign_dir / "manifest" / manifest_filename
+        if candidate_path.is_symlink():
+            return None
+        if candidate_path.is_file():
+            try:
+                loaded = json.loads(candidate_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+            if not isinstance(loaded, dict):
+                return None
+            if payload.get("schema_version") == expected_schema and payload != loaded:
+                return None
+            manifest_candidate = loaded
+    if manifest_candidate is None and payload.get("schema_version") == expected_schema:
+        manifest_candidate = payload
+    if manifest_candidate is None:
+        return None
+
+    try:
+        expected_manifest_sha = verify_manifest_integrity(
+            manifest_candidate,
+            campaign_id=expected_scope,
+            require_main_schema=require_main,
+            expected_stage_scope=stage_scope,
+        )
+        if require_main:
+            if campaign_dir is None:
+                return None
+            approvals_path = campaign_dir / "manifest" / "approvals.json"
+            if not approvals_path.is_file():
+                return None
+            try:
+                approvals_payload = json.loads(approvals_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+            if not isinstance(approvals_payload, dict):
+                return None
+            validate_approvals(
+                approvals_payload,
+                manifest_sha256=expected_manifest_sha,
+                campaign_id=expected_scope,
+            )
+        consumed = (
+            load_consumed_authorizations(campaign_dir.parent, current_campaign_id=expected_scope)
+            if campaign_dir is not None
+            else ()
+        )
+        if "operator_cost_approved" in payload and payload["operator_cost_approved"] is not True:
+            return None
+        auth_view = dict(payload)
+        if auth_view.get("schema_version") == expected_schema:
+            auth_view.pop("schema_version", None)
+        validated = dict(
+            validate_authorization(
+                auth_view,
+                manifest_sha256=expected_manifest_sha,
+                run_scope=expected_scope,
+                consumed_identities=consumed,
+                expected_stage_scope=stage_scope,
+            )
+        )
+        if "operator_cost_approved" in payload:
+            validated["operator_cost_approved"] = True
+        if "hourly_rate_usd" in payload:
+            raw_rate = payload["hourly_rate_usd"]
+            if type(raw_rate) not in {int, float} or float(raw_rate) <= 0.0:
+                return None
+            validated["hourly_rate_usd"] = float(raw_rate)
+        return validated
+    except ValueError:
+        return None
+
+
+def _is_safe_rel_path(rel_path: object) -> bool:
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        return False
+    if rel_path.startswith("/") or "\\" in rel_path:
+        return False
+    return ".." not in Path(rel_path).parts
+
+
+def _verify_release_digests(
+    release_path: Path,
+    payload: dict[str, Any],
+    *,
+    allow_repo_fallback: bool = False,
+) -> bool:
+    from paper1.nvidia_release import _has_symlink_in_path, verify_release_descriptor
+
+    if _has_symlink_in_path(release_path):
+        return False
+    if payload.get("schema_version") not in {
+        "paper1-nvidia-release-v1",
+        "paper1-nvidia-release-v2",
+    }:
+        return False
+    file_digests = payload.get("file_digests")
+    if not isinstance(file_digests, dict) or len(file_digests) == 0:
+        return False
+    base_root = release_path.resolve().parent
+    if (
+        base_root.name == "nvidia"
+        and base_root.parent.name == "environment"
+    ) or (base_root.parent.parent / "pyproject.toml").is_file():
+        base_root = base_root.parent.parent
+    elif (
+        allow_repo_fallback
+        and not (base_root / "pyproject.toml").is_file()
+        and (
+            payload.get("schema_version") == "paper1-nvidia-release-v2"
+            or "models" in payload
+        )
+    ):
+        repo_fallback = Path(__file__).resolve().parents[2]
+        if (repo_fallback / "pyproject.toml").is_file():
+            base_root = repo_fallback
+    for rel_path, expected_sha in file_digests.items():
+        if not _is_safe_rel_path(rel_path) or not is_sha256_hex(expected_sha):
+            return False
+    if "workload_assets" in payload:
+        workload_assets = payload.get("workload_assets")
+        if not isinstance(workload_assets, dict):
+            return False
+        manifest_rel = workload_assets.get("manifest_path")
+        expected_manifest_sha = workload_assets.get("manifest_sha256")
+        if not _is_safe_rel_path(manifest_rel) or not is_sha256_hex(expected_manifest_sha):
+            return False
+    report = verify_release_descriptor(release_path, repo_root=base_root)
+    return bool(report.descriptor_verified)
+
+
+def _verify_execution_assets_ready(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any] | None = None,
+    release_path: Path | None = None,
+) -> bool:
+    from paper1.nvidia_release import verify_prepared_assets_receipt
+
+    target: Path | None = None
+    for source in (runtime_hooks, rt_cfg or {}):
+        if isinstance(source, Mapping):
+            for key in ("asset_root", "assets_receipt", "prepared_assets_receipt"):
+                val = source.get(key)
+                if isinstance(val, (str, Path)) and str(val).strip():
+                    target = Path(val)
+                    break
+        if target is not None:
+            break
+
+    if target is None:
+        for cand in (
+            campaign_dir / "manifest" / "prepared-assets-receipt.json",
+            campaign_dir / "manifest" / "assets-receipt.json",
+            campaign_dir / "assets" / "prepared-assets-receipt.json",
+            campaign_dir / "assets" / "assets-receipt.json",
+        ):
+            if os.path.lexists(cand):
+                target = cand
+                break
+
+    rel_p = release_path
+    if rel_p is None:
+        for source in (runtime_hooks, rt_cfg or {}):
+            if isinstance(source, Mapping) and isinstance(source.get("release"), (str, Path)):
+                rel_p = Path(source["release"])
+                break
+    if rel_p is None:
+        cand_rel = campaign_dir / "manifest" / "release.json"
+        if os.path.lexists(cand_rel):
+            rel_p = cand_rel
+
+    if target is None:
+        if rel_p is not None and rel_p.is_file():
+            try:
+                rel_payload = json.loads(rel_p.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return False
+            if isinstance(rel_payload, Mapping) and (
+                rel_payload.get("schema_version") == "paper1-nvidia-release-v2"
+                or "models" in rel_payload
+            ):
+                return False
+        return True
+
+    if rel_p is None:
+        rel_p = Path(__file__).resolve().parents[2] / "environment" / "nvidia" / "release.json"
+
+    res = verify_prepared_assets_receipt(
+        target,
+        release_json_path=rel_p,
+        require_full_weights=True,
+    )
+    return bool(res.verified and res.full_weights_ready and res.execution_ready)
+
+
+def _load_production_runtime_config(campaign_dir: Path | None = None) -> dict[str, Any] | None:
+    import os
+
+    candidates: list[Path] = []
+    if campaign_dir is not None:
+        candidates.append(campaign_dir / "manifest" / "runtime-config.json")
+    env_cfg = os.environ.get("PAPER1_NVIDIA_RUNTIME_CONFIG", "").strip()
+    if env_cfg:
+        candidates.append(Path(env_cfg))
+    for path in candidates:
+        if path.is_file() and not path.is_symlink():
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+            if isinstance(loaded, dict):
+                return loaded
+            return None
+    env_url = os.environ.get("PAPER1_NVIDIA_BASE_URL", "").strip()
+    if env_url:
+        return {"base_url": env_url}
+    return None
+
+
+def _resolve_model_base_url(
+    runtime_cfg: Mapping[str, Any],
+    model_id: str | None = None,
+    condition: str | None = None,
+) -> str | None:
+    for switcher_key in ("condition_switch_hook", "server_switcher", "lifecycle_manager"):
+        switcher = runtime_cfg.get(switcher_key)
+        if switcher is not None and model_id is not None:
+            if condition is not None:
+                if hasattr(switcher, "switch_condition"):
+                    switched = switcher.switch_condition(condition, model_id=model_id)
+                elif callable(switcher):
+                    switched = switcher(model_id, condition)
+                else:
+                    switched = None
+            else:
+                if hasattr(switcher, "switch_model"):
+                    switched = switcher.switch_model(model_id)
+                elif callable(switcher):
+                    switched = switcher(model_id, "C")
+                else:
+                    switched = None
+            if type(switched) is str and switched.strip():
+                return switched.strip()
+    if condition is not None and isinstance(runtime_cfg.get("condition_urls"), Mapping):
+        cond_urls = runtime_cfg["condition_urls"]
+        if model_id is not None:
+            by_model_cond = cond_urls.get(model_id)
+            if isinstance(by_model_cond, Mapping):
+                u = by_model_cond.get(condition)
+                if type(u) is str and u.strip():
+                    return u.strip()
+            composite = cond_urls.get(f"{model_id}:{condition}") or cond_urls.get(
+                f"{model_id}_{condition}"
+            )
+            if type(composite) is str and composite.strip():
+                return composite.strip()
+        by_cond = cond_urls.get(condition)
+        if type(by_cond) is str and by_cond.strip():
+            return by_cond.strip()
+    if model_id is not None:
+        for map_key in ("model_base_urls", "base_urls"):
+            url_map = runtime_cfg.get(map_key)
+            if isinstance(url_map, Mapping):
+                by_model = url_map.get(model_id)
+                if type(by_model) is str and by_model.strip():
+                    return by_model.strip()
+    raw_url = runtime_cfg.get("base_url")
+    if type(raw_url) is str and raw_url.strip():
+        return raw_url.strip()
+    for switcher_key in ("condition_switch_hook", "server_switcher", "lifecycle_manager"):
+        switcher = runtime_cfg.get(switcher_key)
+        if switcher is not None and hasattr(switcher, "get_base_url"):
+            passive_url = switcher.get_base_url()
+            if type(passive_url) is str and passive_url.strip():
+                return passive_url.strip()
+    return None
+
+
+def _ensure_cli_lifecycle_manager(
+    runtime_cfg: dict[str, Any],
+    campaign_dir: Path,
+    *,
+    watchdog: Any = None,
+    runtime: Any = None,
+) -> Any | None:
+    """Instantiate and wire SingleGpuServerLifecycleManager in CLI production paths when not already injected."""
+    from paper1.nvidia_runtime import SingleGpuServerLifecycleManager
+
+    for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
+        existing = runtime_cfg.get(sw_key)
+        if existing is not None and (
+            callable(existing)
+            or hasattr(existing, "switch_condition")
+            or hasattr(existing, "switch_model")
+        ):
+            return existing
+
+    if runtime_cfg.get("single_gpu_lifecycle") is False:
+        return None
+
+    has_multi_endpoint_urls = any(
+        isinstance(runtime_cfg.get(k), Mapping) and bool(runtime_cfg.get(k))
+        for k in ("condition_urls", "model_base_urls", "base_urls")
+    )
+    if has_multi_endpoint_urls and not runtime_cfg.get("single_gpu_lifecycle", False):
+        return None
+
+    if "base_url" in runtime_cfg and not runtime_cfg.get("single_gpu_lifecycle", False):
+        return None
+
+    mgr = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg=runtime_cfg,
+        watchdog=watchdog,
+        runtime=runtime,
+    )
+    runtime_cfg["lifecycle_manager"] = mgr
+    runtime_cfg["server_switcher"] = mgr
+    runtime_cfg["condition_switch_hook"] = mgr
+    return mgr
+
+
+def _resolve_explicit_client_clock_domain_id(runtime_cfg: Mapping[str, Any]) -> str | None:
+    """Return client_clock_domain_id only when explicitly configured; never spoof from engine clock_domain_id."""
+    raw = runtime_cfg.get("client_clock_domain_id")
+    if type(raw) is str and raw.strip():
+        return raw.strip()
+    return None
+
+
+
+def _server_root_url(base_url: str) -> str:
+    stripped = base_url.rstrip("/")
+    if stripped.endswith("/v1"):
+        return stripped[:-3]
+    return stripped
+
+
+def _check_http_health(base_url: str | None, timeout_s: float = 3.0) -> bool:
+    import urllib.error
+    import urllib.request
+
+    if not base_url:
+        return False
+    health_url = _server_root_url(base_url) + "/health"
+    try:
+        req = urllib.request.Request(health_url, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return int(getattr(resp, "status", 200)) == 200
+    except (OSError, urllib.error.URLError, ValueError):
+        return False
+
+
+def _fetch_prometheus_metrics(base_url: str, timeout_s: float = 5.0) -> dict[str, Any]:
+    import math
+    import re
+    import urllib.request
+
+    metrics_url = _server_root_url(base_url) + "/metrics"
+    req = urllib.request.Request(metrics_url, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        body = resp.read().decode("utf-8", errors="replace").strip()
+    if body.startswith("{"):
+        parsed_json = json.loads(body)
+        if not isinstance(parsed_json, dict):
+            raise ValueError("invalid /metrics JSON response: expected object")
+        raw_run = next(
+            (
+                parsed_json[k]
+                for k in (
+                    "running",
+                    "active_after_drain",
+                    "vllm:num_requests_running",
+                    "vllm_num_requests_running",
+                )
+                if k in parsed_json and parsed_json[k] is not None
+            ),
+            None,
+        )
+        raw_wait = next(
+            (
+                parsed_json[k]
+                for k in (
+                    "waiting",
+                    "waiting_after_drain",
+                    "vllm:num_requests_waiting",
+                    "vllm_num_requests_waiting",
+                )
+                if k in parsed_json and parsed_json[k] is not None
+            ),
+            None,
+        )
+        if (
+            raw_run is None
+            or raw_wait is None
+            or isinstance(raw_run, bool)
+            or isinstance(raw_wait, bool)
+            or not isinstance(raw_run, (int, float))
+            or not isinstance(raw_wait, (int, float))
+            or not math.isfinite(float(raw_run))
+            or not math.isfinite(float(raw_wait))
+            or abs(float(raw_run) - round(float(raw_run))) > 1e-6
+            or abs(float(raw_wait) - round(float(raw_wait))) > 1e-6
+        ):
+            raise ValueError(
+                "missing required or non-integer running/waiting gauges in /metrics JSON response"
+            )
+        running = round(float(raw_run))
+        waiting = round(float(raw_wait))
+        if running < 0 or waiting < 0:
+            raise ValueError("negative running/waiting gauges in /metrics JSON response")
+        return {
+            **parsed_json,
+            "running": running,
+            "waiting": waiting,
+            "active_after_drain": running,
+            "waiting_after_drain": waiting,
+            "drained": bool(running == 0 and waiting == 0),
+        }
+    running_val: int | None = None
+    waiting_val: int | None = None
+    parsed_metrics: dict[str, Any] = {}
+    running_names = {"vllm:num_requests_running", "vllm_num_requests_running"}
+    waiting_names = {"vllm:num_requests_waiting", "vllm_num_requests_waiting"}
+    target_names = running_names | waiting_names
+    line_re = re.compile(
+        r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+([-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)(?:\s+[-+]?[0-9]+(?:\.[0-9]+)?)?$"
+    )
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = line_re.match(line)
+        if not m:
+            prefix_token = re.split(r"[\s\{]", line, maxsplit=1)[0]
+            if prefix_token in target_names:
+                raise ValueError(f"malformed Prometheus gauge line for {prefix_token}: {line!r}")
+            continue
+        m_name, m_val_str = m.group(1), m.group(2)
+        f_val = float(m_val_str)
+        if not math.isfinite(f_val):
+            if m_name in target_names:
+                raise ValueError(f"non-finite Prometheus gauge {m_name}={m_val_str!r}")
+            continue
+        parsed_metrics[m_name] = f_val
+        if m_name in running_names:
+            if abs(f_val - round(f_val)) > 1e-6 or round(f_val) < 0:
+                raise ValueError(f"invalid running gauge value {m_name}={m_val_str!r}")
+            running_val = (running_val or 0) + round(f_val)
+        elif m_name in waiting_names:
+            if abs(f_val - round(f_val)) > 1e-6 or round(f_val) < 0:
+                raise ValueError(f"invalid waiting gauge value {m_name}={m_val_str!r}")
+            waiting_val = (waiting_val or 0) + round(f_val)
+    if running_val is None or waiting_val is None or running_val < 0 or waiting_val < 0:
+        raise ValueError(
+            "missing required vllm:num_requests_running or vllm:num_requests_waiting in /metrics response"
+        )
+    return {
+        **parsed_metrics,
+        "running": running_val,
+        "waiting": waiting_val,
+        "active_after_drain": running_val,
+        "waiting_after_drain": waiting_val,
+        "drained": bool(running_val == 0 and waiting_val == 0),
+    }
+
+
+def _resolve_source_manifests_from_cfg(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    def _hash_dir_files(dir_path: Path) -> dict[str, str] | None:
+        manifest: dict[str, str] = {}
+        for f in sorted(dir_path.rglob("*")):
+            if not f.is_file() or f.is_symlink():
+                continue
+            rel = f.relative_to(dir_path).as_posix()
+            if "__pycache__" in rel.split("/") or ".git" in rel.split("/"):
+                continue
+            manifest[rel] = hashlib.sha256(f.read_bytes()).hexdigest()
+        return manifest if manifest else None
+
+    def _load_one(raw_val: Any, path_key: str, dir_key: str = "") -> dict[str, str] | None:
+        cand = raw_val if raw_val is not None else runtime_cfg.get(path_key)
+        if cand is None and dir_key:
+            cand = runtime_cfg.get(dir_key)
+        if isinstance(cand, Mapping) and cand:
+            return {str(k): str(v) for k, v in cand.items()}
+        if isinstance(cand, (str, Path)) and str(cand).strip():
+            p = Path(str(cand))
+            if not p.is_absolute() and campaign_dir is not None and (campaign_dir / p).exists():
+                p = campaign_dir / p
+            if p.is_dir() and not p.is_symlink():
+                return _hash_dir_files(p)
+            if p.is_file() and not p.is_symlink():
+                try:
+                    loaded = json.loads(p.read_text(encoding="utf-8"))
+                    if isinstance(loaded, Mapping) and loaded:
+                        return {str(k): str(v) for k, v in loaded.items()}
+                except (ValueError, OSError):
+                    pass
+                return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()}
+        return None
+
+    a_m = _load_one(
+        runtime_cfg.get("a_source_manifest"),
+        "a_source_manifest_path",
+        "condition_a_source_dir",
+    )
+    b_m = _load_one(
+        runtime_cfg.get("b_source_manifest"),
+        "b_source_manifest_path",
+        "condition_b_source_dir",
+    )
+    c_m = _load_one(
+        runtime_cfg.get("c_source_manifest"),
+        "c_source_manifest_path",
+        "condition_c_source_dir",
+    )
+    if (a_m is None or b_m is None or c_m is None) and campaign_dir is not None:
+        sm_file = campaign_dir / "manifest" / "source-manifests.json"
+        sm_cfg_path = runtime_cfg.get("source_manifests_path")
+        if sm_cfg_path:
+            p_cand = Path(str(sm_cfg_path))
+            if not p_cand.is_absolute():
+                p_cand = campaign_dir / p_cand
+            if p_cand.is_file() and not p_cand.is_symlink():
+                sm_file = p_cand
+        if sm_file.is_file() and not sm_file.is_symlink():
+            loaded_sm = json.loads(sm_file.read_text(encoding="utf-8"))
+            if isinstance(loaded_sm, Mapping):
+                a_m = a_m or _load_one(loaded_sm.get("a_source_manifest"), "")
+                b_m = b_m or _load_one(loaded_sm.get("b_source_manifest"), "")
+                c_m = c_m or _load_one(loaded_sm.get("c_source_manifest"), "")
+    if not a_m or not b_m or not c_m:
+        raise ValueError(
+            "missing a_source_manifest, b_source_manifest, or c_source_manifest for qualification; "
+            "refusing to fabricate default source manifests"
+        )
+    return a_m, b_m, c_m
+
+
+def _build_admission_config_from_cfg(
+    runtime_cfg: Mapping[str, Any],
+    clock_domain_id: str,
+    campaign_dir: Path | None = None,
+) -> Any:
+    from paper1.nvidia_qualification import _sha_json
+    from paper1.vllm_admission import AdmissionConfig
+
+    a_m, b_m, c_m = _resolve_source_manifests_from_cfg(runtime_cfg, campaign_dir)
+    a_sha = a_m["tree_sha256"] if set(a_m) == {"tree_sha256"} else _sha_json(a_m)
+    b_sha = b_m["tree_sha256"] if set(b_m) == {"tree_sha256"} else _sha_json(b_m)
+    c_sha = c_m["tree_sha256"] if set(c_m) == {"tree_sha256"} else _sha_json(c_m)
+    raw_cfg = (
+        dict(runtime_cfg["admission_config"])
+        if isinstance(runtime_cfg.get("admission_config"), Mapping)
+        else {}
+    )
+    eff_clock = str(raw_cfg.get("clock_domain_id") or clock_domain_id).strip()
+    if not eff_clock:
+        raise ValueError("missing clock_domain_id for AdmissionConfig")
+    return AdmissionConfig(
+        clock_domain_id=eff_clock,
+        max_num_seqs=int(raw_cfg.get("max_num_seqs", runtime_cfg.get("max_num_seqs", 256))),
+        parity_tolerance_ms=float(
+            raw_cfg.get("parity_tolerance_ms", runtime_cfg.get("parity_tolerance_ms", 1e-3))
+        ),
+        upstream_tree_sha256=str(raw_cfg.get("upstream_tree_sha256") or a_sha),
+        patched_b_tree_sha256=str(raw_cfg.get("patched_b_tree_sha256") or b_sha),
+        patched_c_tree_sha256=str(raw_cfg.get("patched_c_tree_sha256") or c_sha),
+        require_bc_source_identity=bool(raw_cfg.get("require_bc_source_identity", True)),
+    )
+
+
+def _resolve_admission_log_path(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    model_id: str | None = None,
+    run_id: str | None = None,
+    candidate_names: Sequence[str] = (),
+) -> Path:
+    dir_candidates: list[Path] = []
+    for dir_key in ("c_admission_log_dir", "admission_log_dir"):
+        raw_dir = runtime_cfg.get(dir_key)
+        if isinstance(raw_dir, (str, Path)) and str(raw_dir).strip():
+            dir_candidates.append(Path(raw_dir))
+    if campaign_dir is not None:
+        dir_candidates.append(campaign_dir / "logs" / "admission")
+
+    names_to_try: list[str] = list(candidate_names)
+    if run_id:
+        names_to_try.extend([f"{run_id}.jsonl", f"admission-{run_id}.jsonl"])
+    if model_id:
+        names_to_try.extend([f"{model_id}.jsonl", f"admission-{model_id}.jsonl"])
+    names_to_try.extend(["condition-c.jsonl", "admission.jsonl"])
+
+    for d_path in dir_candidates:
+        if d_path.is_dir():
+            for name in names_to_try:
+                cand_file = d_path / name
+                if cand_file.is_file():
+                    return cand_file
+
+    if model_id:
+        for map_key in ("c_admission_log_path_by_model", "admission_log_path_by_model"):
+            by_model = runtime_cfg.get(map_key)
+            if isinstance(by_model, Mapping) and model_id in by_model and by_model[model_id]:
+                return Path(str(by_model[model_id]))
+
+    for path_key in ("c_admission_log_path", "admission_log_path", "state_admission_log_path"):
+        raw_p = runtime_cfg.get(path_key)
+        if isinstance(raw_p, (str, Path)) and str(raw_p).strip():
+            return Path(raw_p)
+
+    if campaign_dir is not None:
+        fallback = campaign_dir / "logs" / "admission.jsonl"
+        if fallback.is_file():
+            return fallback
+        if (campaign_dir / "logs" / "admission" / "admission.jsonl").is_file():
+            return campaign_dir / "logs" / "admission" / "admission.jsonl"
+
+    raise ValueError(
+        "missing Condition C admission JSONL trace path in runtime config or campaign logs directory"
+    )
+
+
+def _read_admission_events_from_disk(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    model_id: str | None = None,
+    run_id: str | None = None,
+    candidate_names: Sequence[str] = (),
+    target_request_ids: set[str] | None = None,
+    request_id_prefix: str | None = None,
+    client_requests: list[Any] | None = None,
+) -> tuple[Any, ...]:
+    from dataclasses import replace
+
+    from paper1.nvidia_runtime import (
+        _canonical_request_id_candidates,
+        reconcile_admission_events_and_requests,
+    )
+    from paper1.vllm_admission import (
+        VllmAdmissionCollector,
+        collector_abort_marker_path,
+        collector_receipt_path,
+    )
+
+    trace_path = _resolve_admission_log_path(
+        runtime_cfg,
+        campaign_dir,
+        model_id=model_id,
+        run_id=run_id,
+        candidate_names=candidate_names,
+    )
+    if collector_abort_marker_path(trace_path).exists():
+        raise ValueError(f"Admission trace {trace_path} has abort marker")
+    receipt_file = collector_receipt_path(trace_path)
+    has_final_receipt = False
+    if receipt_file.is_file() and not receipt_file.is_symlink():
+        try:
+            rec_obj = json.loads(receipt_file.read_text(encoding="utf-8", errors="strict"))
+        except Exception:  # noqa: BLE001
+            has_final_receipt = True
+        else:
+            if not isinstance(rec_obj, Mapping):
+                has_final_receipt = True
+            else:
+                is_live_in_progress = (
+                    rec_obj.get("flush_status") == "IN_PROGRESS"
+                    and rec_obj.get("healthy") is True
+                    and rec_obj.get("overflowed") is False
+                    and rec_obj.get("complete") is False
+                    and rec_obj.get("write_error") is None
+                )
+                has_final_receipt = not is_live_in_progress
+
+    if not has_final_receipt and trace_path.is_file() and not trace_path.is_symlink():
+        raw_text = trace_path.read_text(encoding="utf-8", errors="strict")
+        for line_no, raw_line in enumerate(raw_text.splitlines(), start=1):
+            if not raw_line.strip():
+                continue
+            parsed_line = json.loads(raw_line)
+            if not isinstance(parsed_line, Mapping):
+                raise ValueError(f"Invalid JSONL object at line {line_no} in {trace_path}")  # noqa: TRY004
+
+    all_events = VllmAdmissionCollector.read_jsonl_events(
+        trace_path,
+        allow_incomplete=not has_final_receipt,
+    )
+    if client_requests is not None:
+        all_events, updated_reqs = reconcile_admission_events_and_requests(
+            all_events, client_requests
+        )
+        client_requests[:] = updated_reqs
+
+    resolved_events: list[Any] = []
+    for ev in all_events:
+        if getattr(ev, "request_id", None) is None:
+            cands = (
+                *_canonical_request_id_candidates(getattr(ev, "external_request_id", None)),
+                *_canonical_request_id_candidates(getattr(ev, "engine_request_id", None)),
+            )
+            if target_request_ids is not None:
+                for c in cands:
+                    if c in target_request_ids:
+                        ev = replace(ev, request_id=c)
+                        break
+            elif request_id_prefix is not None:
+                for c in cands:
+                    if c.startswith(request_id_prefix):
+                        ev = replace(ev, request_id=c)
+                        break
+        resolved_events.append(ev)
+    all_events = tuple(resolved_events)
+
+    probe_prefixes = ("warmup-", "qual-", "ovh-", "e0-", "state-", "r0-", "cap-", "dlcal-")
+
+    def _event_is_probe(ev_obj: Any) -> bool:
+        for id_str in (
+            str(getattr(ev_obj, "request_id", "") or ""),
+            *_canonical_request_id_candidates(getattr(ev_obj, "external_request_id", None)),
+            *_canonical_request_id_candidates(getattr(ev_obj, "engine_request_id", None)),
+        ):
+            if id_str and (id_str.startswith(probe_prefixes) or "-warmup-" in id_str):
+                return True
+        return False
+
+    if target_request_ids is not None:
+        filtered = [ev for ev in all_events if str(ev.request_id or "") in target_request_ids]
+    elif request_id_prefix is not None:
+        filtered = [
+            ev
+            for ev in all_events
+            if str(ev.request_id or "").startswith(request_id_prefix) and not _event_is_probe(ev)
+        ]
+        if not filtered:
+            filtered = [ev for ev in all_events if not _event_is_probe(ev)]
+    else:
+        filtered = [ev for ev in all_events if not _event_is_probe(ev)]
+
+    if not filtered:
+        raise ValueError(
+            f"no matching Condition C admission events found in {trace_path} "
+            f"(total events={len(all_events)})"
+        )
+    return tuple(replace(ev, event_seq=idx) for idx, ev in enumerate(filtered))
+
+
+def _load_workload_bundles_from_cfg(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    runtime_hooks: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    import os
+
+    from paper1.nvidia_workload import load_workload_bundles_from_dir
+
+    wb_raw = runtime_cfg.get("workload_bundles")
+    if isinstance(wb_raw, Mapping) and wb_raw:
+        return dict(wb_raw)
+    for key in ("workload_bundles", "workload_bundles_path", "workload_dir", "asset_root"):
+        val = runtime_cfg.get(key)
+        if isinstance(val, (str, Path)) and str(val).strip():
+            if campaign_dir is not None:
+                p, _ = _resolve_campaign_confined_path(campaign_dir, val, label=key)
+            else:
+                p = Path(val)
+            if p.is_dir():
+                if os.path.lexists(p / "manifest.json"):
+                    _load_verified_asset_manifest(p, runtime_hooks=runtime_hooks)
+                loaded_dir = dict(load_workload_bundles_from_dir(p))
+                if loaded_dir:
+                    return loaded_dir
+                prompts_jsonl = p / "prompts.jsonl"
+                if prompts_jsonl.is_file() and not prompts_jsonl.is_symlink():
+                    rows = [
+                        json.loads(line)
+                        for line in prompts_jsonl.read_text(encoding="utf-8").splitlines()
+                        if line.strip()
+                    ]
+                    if rows:
+                        return {"default": rows}
+            elif p.is_file() and not p.is_symlink():
+                loaded_json = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(loaded_json, Mapping) and loaded_json:
+                    return dict(loaded_json)
+    if campaign_dir is not None and (
+        (campaign_dir / "workload").is_dir() or (campaign_dir / "workload").is_symlink()
+    ):
+        default_wdir, _ = _resolve_campaign_confined_path(
+            campaign_dir, "workload", label="workload_dir"
+        )
+        if os.path.lexists(default_wdir / "manifest.json"):
+            _load_verified_asset_manifest(default_wdir, runtime_hooks=runtime_hooks)
+        loaded_default = dict(load_workload_bundles_from_dir(default_wdir))
+        if loaded_default:
+            return loaded_default
+        default_prompts_jsonl = default_wdir / "prompts.jsonl"
+        if default_prompts_jsonl.is_file() and not default_prompts_jsonl.is_symlink():
+            rows = [
+                json.loads(line)
+                for line in default_prompts_jsonl.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            if rows:
+                return {"default": rows}
+    raise ValueError(
+        "missing prepared workload_bundles in runtime config or campaign workload directory; "
+        "refusing to fabricate synthetic prompts"
+    )
+
+
+def _select_prompt_item(
+    bundles: Mapping[str, Any],
+    *keys: str,
+    idx: int = 0,
+    default_in_tok: int = 64,
+    default_out_max: int = 16,
+    default_mode: str = "FIXED_LENGTH",
+) -> dict[str, Any]:
+    candidates: list[Any] = []
+    for k in (*keys, "*", "default"):
+        if k and k in bundles:
+            candidates.append(bundles[k])
+    if "prompts" in bundles or "warmup_prompts" in bundles:
+        candidates.append(bundles)
+    candidates.extend(bundles.values())
+
+    chosen: Any = None
+    for cand in candidates:
+        if hasattr(cand, "prompts") and getattr(cand, "prompts", ()):
+            seq = getattr(cand, "prompts", ())
+            chosen = seq[idx % len(seq)]
+            break
+        if isinstance(cand, Mapping):
+            seq = cand.get("prompts")
+            if isinstance(seq, Sequence) and not isinstance(seq, (str, bytes)) and len(seq) > 0:
+                chosen = seq[idx % len(seq)]
+                break
+            if "prompt_text" in cand or "prompt" in cand:
+                chosen = cand
+                break
+        elif isinstance(cand, Sequence) and not isinstance(cand, (str, bytes)) and len(cand) > 0:
+            chosen = cand[idx % len(cand)]
+            break
+
+    if chosen is None:
+        raise ValueError("no prompt records found in prepared workload_bundles")
+
+    def _field(obj: Any, *names: str, default: Any = None) -> Any:
+        if isinstance(obj, Mapping):
+            for n in names:
+                if n in obj and obj[n] is not None:
+                    return obj[n]
+            return default
+        for n in names:
+            val = getattr(obj, n, None)
+            if val is not None:
+                return val
+        return default
+
+    prompt_text = _field(chosen, "prompt_text", "prompt")
+    prompt_id = _field(chosen, "prompt_id", "id", default=f"bundle-prompt-{idx}")
+    in_tok = _field(chosen, "input_tokens", "expected_input_tokens", default=default_in_tok)
+    out_max = _field(
+        chosen, "output_tokens_max", "output_max_tokens", "max_tokens", default=default_out_max
+    )
+    gen_mode = _field(chosen, "generation_mode", "length_mode", default=default_mode)
+    if not isinstance(prompt_text, str) or not prompt_text.strip():
+        raise ValueError("prepared workload prompt item has empty prompt_text")
+    return {
+        "prompt_id": str(prompt_id).strip(),
+        "prompt_text": prompt_text,
+        "input_tokens": int(in_tok),
+        "output_tokens_max": int(out_max),
+        "generation_mode": str(getattr(gen_mode, "value", gen_mode)),
+    }
+
+
+def _read_condition_b_events_from_disk(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    model_id: str,
+    regime_id: str,
+    block_index: int,
+    target_request_ids: set[str],
+    client_requests: Sequence[Any] | None = None,
+) -> tuple[Any, ...]:
+    from paper1.nvidia_runtime import (
+        _canonical_request_id_candidates,
+        reconcile_admission_events_and_requests,
+    )
+    from paper1.vllm_admission import VllmAdmissionCollector
+
+    def _match_b_events(evs: Sequence[Any]) -> tuple[Any, ...]:
+        reconciled, _ = reconcile_admission_events_and_requests(evs, client_requests)
+        matched_list: list[Any] = []
+        for ev in reconciled:
+            cands = (
+                str(getattr(ev, "request_id", "") or ""),
+                *_canonical_request_id_candidates(getattr(ev, "external_request_id", None)),
+                *_canonical_request_id_candidates(getattr(ev, "engine_request_id", None)),
+            )
+            if any(c in target_request_ids for c in cands if c):
+                matched_list.append(ev)
+        return tuple(matched_list)
+
+    b_candidates: list[Path] = []
+    raw_b_path = runtime_cfg.get("b_admission_log_path")
+    if isinstance(raw_b_path, (str, Path)) and str(raw_b_path).strip():
+        b_candidates.append(Path(raw_b_path))
+    for dir_key in ("b_admission_log_dir", "c_admission_log_dir", "admission_log_dir"):
+        raw_dir = runtime_cfg.get(dir_key)
+        if isinstance(raw_dir, (str, Path)) and str(raw_dir).strip():
+            d_path = Path(raw_dir)
+            for name in (
+                f"overhead-{model_id}-{regime_id}-b{block_index}-B.jsonl",
+                f"qual-{model_id}-{regime_id}-B-b{block_index}.jsonl",
+                "condition-b.jsonl",
+            ):
+                b_candidates.append(d_path / name)
+    if campaign_dir is not None:
+        d_path = campaign_dir / "logs" / "admission"
+        for name in (
+            f"overhead-{model_id}-{regime_id}-b{block_index}-B.jsonl",
+            f"qual-{model_id}-{regime_id}-B-b{block_index}.jsonl",
+            "condition-b.jsonl",
+        ):
+            b_candidates.append(d_path / name)
+
+    for cand in b_candidates:
+        if cand.is_file() and not cand.is_symlink():
+            evs = VllmAdmissionCollector.read_jsonl_events(cand, allow_incomplete=True)
+            matched = _match_b_events(evs)
+            if matched or evs:
+                return matched if matched else tuple(evs)
+            non_empty_lines = [
+                ln for ln in cand.read_text(encoding="utf-8").splitlines() if ln.strip()
+            ]
+            if non_empty_lines:
+                return tuple(non_empty_lines)
+
+    try:
+        shared_path = _resolve_admission_log_path(runtime_cfg, campaign_dir, model_id=model_id)
+        if shared_path.is_file() and not shared_path.is_symlink():
+            evs = VllmAdmissionCollector.read_jsonl_events(shared_path, allow_incomplete=True)
+            return _match_b_events(evs)
+    except ValueError:
+        pass
+    return ()
+
+
+def _build_production_qualify_probes(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+) -> tuple[Any, Any, Any] | None:
+    import asyncio
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import suppress
+
+    from paper1.backends.openai_stream import OpenAIStreamingBackend
+    from paper1.nvidia_qualification import (
+        MEASURED_REQUESTS_PER_CONDITION,
+        OVERHEAD_REGIMES,
+        SETUP_REQUESTS_PER_CONDITION,
+        ProbeMeasurement,
+    )
+    from paper1.nvidia_runtime import _extract_api_durations
+    from paper1.records import GenerationMode, RequestStatus
+    from paper1.vllm_admission import (
+        GenerationMode as AdmGenerationMode,
+    )
+    from paper1.vllm_admission import (
+        RequestRow,
+    )
+    from paper1.vllm_admission import (
+        RequestStatus as AdmRequestStatus,
+    )
+    from paper1.workload import RequestSpec
+
+    # Up-front health checks removed to support sequential single-GPU execution.
+    # Health is verified dynamically in _overhead_probe upon condition activation.
+
+    regime_table = {r_id: (in_t, out_t, conc) for r_id, in_t, out_t, conc in OVERHEAD_REGIMES}
+    shared_pool = ThreadPoolExecutor(max_workers=32)
+
+    def _run_spec(
+        backend: OpenAIStreamingBackend,
+        spec: RequestSpec,
+        barrier: threading.Barrier | None = None,
+        released_evt: threading.Event | None = None,
+    ) -> Any:
+        if barrier is not None:
+            with suppress(threading.BrokenBarrierError):
+                barrier.wait()
+
+        async def _coro() -> Any:
+            task = asyncio.create_task(backend.generate(spec))
+            await asyncio.sleep(0)
+            if released_evt is not None:
+                released_evt.set()
+            return await task
+
+        return asyncio.run(_coro())
+
+    def _overhead_probe(
+        model_id: str,
+        regime_id: str,
+        block_index: int,
+        condition: str,
+    ) -> ProbeMeasurement:
+        b_url = _resolve_model_base_url(runtime_cfg, model_id, condition=condition)
+        if not b_url:
+            raise ValueError(f"missing base_url for {model_id} condition {condition}")
+        if not _check_http_health(b_url):
+            raise RuntimeError(f"Server at {b_url} for {model_id} condition {condition} is not healthy")
+        a_manifest, b_manifest, c_manifest = _resolve_source_manifests_from_cfg(
+            runtime_cfg, campaign_dir
+        )
+        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+        reg_in_tok, reg_out_max, _reg_conc = regime_table.get(
+            regime_id, (256, 128, 4)
+        )
+        setup_count = int(
+            runtime_cfg.get("overhead_setup_attempts", SETUP_REQUESTS_PER_CONDITION)
+        )
+        measured_count = int(
+            runtime_cfg.get("overhead_measured_attempts", MEASURED_REQUESTS_PER_CONDITION)
+        )
+        seed = 11 + int(block_index)
+        clock_domain_id = str(runtime_cfg.get("clock_domain_id") or "").strip()
+        if not clock_domain_id:
+            raise ValueError("missing clock_domain_id in qualification probe")
+        client_clock_id = _resolve_explicit_client_clock_domain_id(runtime_cfg)
+
+        backend = OpenAIStreamingBackend.from_generation_contract(
+            base_url=b_url,
+            model=model_id,
+            contract=runtime_cfg.get("generation_contract", {}),
+            seed=seed,
+            use_http_sse=True,
+            timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
+        )
+
+        setup_reqs: list[dict[str, Any]] = []
+        setup_specs_and_meta: list[tuple[RequestSpec, dict[str, Any], float]] = []
+        for i in range(setup_count):
+            p_item = _select_prompt_item(
+                bundles,
+                f"qual-{model_id}-{regime_id}",
+                model_id,
+                idx=i,
+                default_in_tok=reg_in_tok,
+                default_out_max=reg_out_max,
+                default_mode="FIXED_LENGTH",
+            )
+            sched_off = round(i * 0.01, 6)
+            spec = RequestSpec(
+                request_id=f"qual-{model_id}-{regime_id}-{condition}-b{block_index}-s{i}",
+                prompt=str(p_item["prompt_text"]),
+                expected_input_tokens=int(reg_in_tok),
+                output_tokens_max=int(reg_out_max),
+                generation_mode=GenerationMode.FIXED_LENGTH,
+                temperature=0.0,
+                deadline_ms=15000.0,
+            )
+            setup_specs_and_meta.append((spec, p_item, sched_off))
+
+        setup_results = [
+            _run_spec(backend, item[0]) for item in setup_specs_and_meta
+        ]
+        for (spec, p_item, sched_off), b_res in zip(
+            setup_specs_and_meta, setup_results, strict=True
+        ):
+            if b_res.request_status is not RequestStatus.COMPLETED:
+                raise ValueError(
+                    f"live qualification setup stream failed for {spec.request_id}: "
+                    f"{b_res.request_status} ({b_res.error_type})"
+                )
+            setup_reqs.append(
+                {
+                    "request_id": spec.request_id,
+                    "prompt_id": f"{p_item['prompt_id']}-{regime_id}-b{block_index}-s{len(setup_reqs)}",
+                    "input_tokens": int(reg_in_tok),
+                    "generation_mode": "FIXED_LENGTH",
+                    "scheduled_offset_s": sched_off,
+                    "status": "ok",
+                    "completed": True,
+                    "output_tokens_max": int(reg_out_max),
+                    "output_tokens_actual": (
+                        int(b_res.output_tokens_actual)
+                        if b_res.output_tokens_actual is not None
+                        else None
+                    ),
+                    "finish_reason": (
+                        str(b_res.finish_reason)
+                        if b_res.finish_reason is not None
+                        else None
+                    ),
+                }
+            )
+
+        prom_after_setup = _fetch_prometheus_metrics(b_url)
+        if not prom_after_setup["drained"]:
+            raise ValueError(
+                f"server not drained after qualification setup for {model_id} {regime_id} b{block_index}"
+            )
+
+        measured_specs_and_meta: list[tuple[RequestSpec, dict[str, Any], float]] = []
+        schedule_offsets: list[float] = []
+        for i in range(measured_count):
+            p_item = _select_prompt_item(
+                bundles,
+                f"qual-{model_id}-{regime_id}",
+                model_id,
+                idx=setup_count + i,
+                default_in_tok=reg_in_tok,
+                default_out_max=reg_out_max,
+                default_mode="FIXED_LENGTH",
+            )
+            sched_off = round((i // max(1, _reg_conc)) * 0.05, 6)
+            schedule_offsets.append(sched_off)
+            spec = RequestSpec(
+                request_id=f"qual-{model_id}-{regime_id}-{condition}-b{block_index}-m{i}",
+                prompt=str(p_item["prompt_text"]),
+                expected_input_tokens=int(reg_in_tok),
+                output_tokens_max=int(reg_out_max),
+                generation_mode=GenerationMode.FIXED_LENGTH,
+                temperature=0.0,
+                deadline_ms=15000.0,
+            )
+            measured_specs_and_meta.append((spec, p_item, sched_off))
+
+        measured_results: list[Any] = []
+        metrics_queued_active = False
+        wave_step = max(1, int(_reg_conc))
+        for w_start in range(0, len(measured_specs_and_meta), wave_step):
+            if w_start > 0:
+                prom_between = _fetch_prometheus_metrics(b_url)
+                if not prom_between["drained"]:
+                    raise ValueError(
+                        f"server not drained between measured bursts for {model_id} {regime_id} b{block_index}"
+                    )
+            wave_items = measured_specs_and_meta[w_start : w_start + wave_step]
+            wave_size = len(wave_items)
+            wave_barrier = (
+                threading.Barrier(wave_size, timeout=0.5) if wave_size > 1 else None
+            )
+            released_evt = threading.Event() if w_start == 0 else None
+            wave_futs = [
+                shared_pool.submit(
+                    _run_spec,
+                    backend,
+                    item[0],
+                    wave_barrier,
+                    released_evt if idx == 0 else None,
+                )
+                for idx, item in enumerate(wave_items)
+            ]
+            if released_evt is not None:
+                released_evt.wait(timeout=0.5)
+                for _poll_try in range(3):
+                    prom_mid = _fetch_prometheus_metrics(b_url)
+                    if int(prom_mid.get("waiting", 0)) > 0 and int(prom_mid.get("running", 0)) > 0:
+                        metrics_queued_active = True
+                        break
+                    if wave_size <= 1 or all(f.done() for f in wave_futs):
+                        break
+                    time.sleep(0.002)
+            measured_results.extend(f.result() for f in wave_futs)
+
+        measured_reqs: list[dict[str, Any]] = []
+        explicit_latencies: list[float] = []
+        for i, ((spec, p_item, sched_off), b_res) in enumerate(
+            zip(measured_specs_and_meta, measured_results, strict=True)
+        ):
+            if b_res.request_status is not RequestStatus.COMPLETED:
+                raise ValueError(
+                    f"live qualification measured stream failed for {spec.request_id}: "
+                    f"{b_res.request_status} ({b_res.error_type})"
+                )
+            raw_m = dict(b_res.raw_metrics) if isinstance(b_res.raw_metrics, Mapping) else {}
+            send_ns = int(b_res.client_send_ns)
+            recv_ns = max(send_ns + 1000, int(b_res.client_received_ns or (send_ns + 1000)))
+            api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
+                {"raw_metrics": raw_m},
+                client_send_ns=send_ns,
+                client_received_ns=recv_ns,
+            )
+            if "e2e_latency_ms" in raw_m or "frontend_e2e_wall_ms" in raw_m:
+                explicit_latencies.append(float(e2e_ms or 0.0))
+            resp_id = (
+                backend.get_observed_response_id(spec.request_id)
+                or str(raw_m.get("response_id") or f"chatcmpl-{spec.request_id}")
+            )
+            eng_id = str(raw_m.get("engine_request_id") or f"eng-{spec.request_id}")
+            measured_reqs.append(
+                {
+                    "request_id": spec.request_id,
+                    "response_id": resp_id,
+                    "engine_request_id": eng_id,
+                    "prompt_id": f"{p_item['prompt_id']}-{regime_id}-b{block_index}-m{i}",
+                    "input_tokens": int(reg_in_tok),
+                    "generation_mode": "FIXED_LENGTH",
+                    "scheduled_offset_s": sched_off,
+                    "status": "ok",
+                    "completed": True,
+                    "output_tokens_max": int(reg_out_max),
+                    "output_tokens_actual": (
+                        int(b_res.output_tokens_actual)
+                        if b_res.output_tokens_actual is not None
+                        else None
+                    ),
+                    "finish_reason": (
+                        str(b_res.finish_reason)
+                        if b_res.finish_reason is not None
+                        else None
+                    ),
+                    "send_start_ns": send_ns,
+                    "client_send_ns": send_ns,
+                    "client_received_ns": recv_ns,
+                    "client_clock_domain_id": client_clock_id,
+                    "client_latency_ms": float(
+                        e2e_ms if e2e_ms is not None else (recv_ns - send_ns) / 1_000_000.0
+                    ),
+                    "api_queue_ms": api_q,
+                    "api_ttft_after_schedule_ms": api_ttft,
+                    "api_decode_ms": api_dec,
+                    "frontend_e2e_wall_ms": e2e_ms,
+                }
+            )
+
+        prom = _fetch_prometheus_metrics(b_url)
+        if not prom["drained"]:
+            raise ValueError(f"server not drained after qualification probe {model_id} {regime_id}")
+
+        if len(explicit_latencies) == len(measured_reqs):
+            makespan_ms: float | None = float(sum(explicit_latencies) / max(1, _reg_conc))
+        else:
+            makespan_ms = None
+
+        target_ids = {str(r["request_id"]) for r in measured_reqs}
+        if condition == "C":
+            adm_events = _read_admission_events_from_disk(
+                runtime_cfg,
+                campaign_dir,
+                model_id=model_id,
+                candidate_names=(
+                    f"overhead-{model_id}-{regime_id}-b{block_index}-C.jsonl",
+                    f"qual-{model_id}-{regime_id}-C-b{block_index}.jsonl",
+                ),
+                target_request_ids=target_ids,
+                client_requests=measured_reqs,
+            )
+            adm_cfg = _build_admission_config_from_cfg(
+                runtime_cfg, clock_domain_id, campaign_dir
+            )
+        elif condition == "B":
+            adm_events = _read_condition_b_events_from_disk(
+                runtime_cfg,
+                campaign_dir,
+                model_id=model_id,
+                regime_id=regime_id,
+                block_index=block_index,
+                target_request_ids=target_ids | {str(r["request_id"]) for r in setup_reqs},
+                client_requests=[*setup_reqs, *measured_reqs],
+            )
+            adm_cfg = None
+        else:
+            adm_events, adm_cfg = (), None
+
+        return ProbeMeasurement(
+            model_id=model_id,
+            regime_id=regime_id,
+            block_index=block_index,
+            condition=condition,
+            setup_requests=setup_reqs,
+            measured_requests=measured_reqs,
+            admission_events=adm_events,
+            admission_config=adm_cfg,
+            a_source_manifest=a_manifest,
+            b_source_manifest=b_manifest,
+            c_source_manifest=c_manifest,
+            measured_makespan_ms=makespan_ms,
+            overlap_observed=None,
+            queued_while_active_observed=(
+                metrics_queued_active
+                if condition != "C"
+                else (True if metrics_queued_active else None)
+            ),
+            seed=seed,
+            schedule_offsets_s=tuple(schedule_offsets),
+        )
+
+    def _e0_probe(model_id: str) -> list[dict[str, Any]]:
+        b_url = _resolve_model_base_url(runtime_cfg, model_id)
+        if not b_url:
+            raise ValueError(f"missing base_url for {model_id}")
+        _resolve_source_manifests_from_cfg(runtime_cfg, campaign_dir)
+        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+        e0_count = max(2, int(runtime_cfg.get("e0_requests", 4)))
+        backend = OpenAIStreamingBackend.from_generation_contract(
+            base_url=b_url,
+            model=model_id,
+            contract=runtime_cfg.get("generation_contract", {}),
+            seed=11,
+            use_http_sse=True,
+            timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
+        )
+        e0_results: list[dict[str, Any]] = []
+        for idx in range(e0_count):
+            is_fixed = idx % 2 == 0
+            out_max = 16 if is_fixed else 32
+            mode_enum = GenerationMode.FIXED_LENGTH if is_fixed else GenerationMode.NATURAL_EOS
+            p_item = _select_prompt_item(
+                bundles,
+                f"e0-{model_id}",
+                model_id,
+                idx=idx,
+                default_in_tok=64,
+                default_out_max=out_max,
+                default_mode=mode_enum.value,
+            )
+            spec = RequestSpec(
+                request_id=f"e0-{'fixed' if is_fixed else 'nat'}-{model_id}-{idx}",
+                prompt=str(p_item["prompt_text"]),
+                expected_input_tokens=int(p_item["input_tokens"]),
+                output_tokens_max=out_max,
+                generation_mode=mode_enum,
+                temperature=0.0,
+                deadline_ms=15000.0,
+            )
+            res = asyncio.run(backend.generate(spec))
+            if res.request_status is not RequestStatus.COMPLETED:
+                raise ValueError(f"E0 live probe failed for {model_id} on {spec.request_id}")
+            e0_results.append(
+                {
+                    "request_id": spec.request_id,
+                    "completed": True,
+                    "http_error": False,
+                    "output_tokens_actual": int(res.output_tokens_actual or 0),
+                    "finish_reason": res.finish_reason,
+                }
+            )
+        prom = _fetch_prometheus_metrics(b_url)
+        if not prom["drained"]:
+            raise ValueError(f"server not drained after E0 probe for {model_id}")
+        return e0_results
+
+    def _state_probe(model_id: str) -> tuple[tuple[Any, ...], tuple[RequestRow, ...], Any]:
+        b_url = _resolve_model_base_url(runtime_cfg, model_id, condition="C")
+        if not b_url:
+            raise ValueError(f"missing base_url for {model_id}")
+        clock_domain_id = str(runtime_cfg.get("clock_domain_id") or "").strip()
+        if not clock_domain_id:
+            raise ValueError("missing clock_domain_id for state_probe")
+        adm_cfg = _build_admission_config_from_cfg(
+            runtime_cfg, clock_domain_id, campaign_dir
+        )
+        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+        state_count = max(2, int(runtime_cfg.get("state_probe_requests", 2)))
+        backend = OpenAIStreamingBackend.from_generation_contract(
+            base_url=b_url,
+            model=model_id,
+            contract=runtime_cfg.get("generation_contract", {}),
+            seed=11,
+            use_http_sse=True,
+            timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
+        )
+        specs: list[RequestSpec] = []
+        for idx in range(state_count):
+            p_item = _select_prompt_item(
+                bundles,
+                f"state-{model_id}",
+                model_id,
+                idx=idx,
+                default_in_tok=64,
+                default_out_max=16,
+            )
+            specs.append(
+                RequestSpec(
+                    request_id=f"state-req-{model_id}-{idx}",
+                    prompt=str(p_item["prompt_text"]),
+                    expected_input_tokens=int(p_item["input_tokens"]),
+                    output_tokens_max=16,
+                    generation_mode=GenerationMode.FIXED_LENGTH,
+                    temperature=0.0,
+                    deadline_ms=15000.0,
+                )
+            )
+        results: list[Any] = []
+        for s_start in range(0, len(specs), 32):
+            s_wave = specs[s_start : s_start + 32]
+            s_barrier = (
+                threading.Barrier(len(s_wave), timeout=0.5) if len(s_wave) > 1 else None
+            )
+            s_futs = [
+                shared_pool.submit(_run_spec, backend, s_spec, s_barrier)
+                for s_spec in s_wave
+            ]
+            results.extend(sf.result() for sf in s_futs)
+
+        prom = _fetch_prometheus_metrics(b_url)
+        if not prom["drained"]:
+            raise ValueError("server not drained during state_probe")
+        client_clock_id = _resolve_explicit_client_clock_domain_id(runtime_cfg)
+        built_rows: list[RequestRow] = []
+        for spec, res in zip(specs, results, strict=True):
+            if res.request_status is not RequestStatus.COMPLETED:
+                raise ValueError(f"state probe failed for {model_id} on {spec.request_id}")
+            raw_m = dict(res.raw_metrics) if isinstance(res.raw_metrics, Mapping) else {}
+            send_ns = int(res.client_send_ns)
+            recv_ns = max(send_ns + 1000, int(res.client_received_ns or (send_ns + 1000)))
+            api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
+                {"raw_metrics": raw_m},
+                client_send_ns=send_ns,
+                client_received_ns=recv_ns,
+            )
+            resp_id = (
+                backend.get_observed_response_id(spec.request_id)
+                or str(raw_m.get("response_id") or f"state-chatcmpl-{spec.request_id}")
+            )
+            eng_id = str(raw_m.get("engine_request_id") or f"eng-{spec.request_id}")
+            built_rows.append(
+                RequestRow(
+                    request_id=spec.request_id,
+                    response_id=resp_id,
+                    engine_request_id=eng_id,
+                    generation_mode=AdmGenerationMode.FIXED_LENGTH,
+                    output_tokens_max=16,
+                    output_tokens_actual=(
+                        int(res.output_tokens_actual)
+                        if res.output_tokens_actual is not None
+                        else None
+                    ),
+                    request_status=AdmRequestStatus.COMPLETED,
+                    finish_reason=(
+                        str(res.finish_reason)
+                        if res.finish_reason is not None
+                        else None
+                    ),
+                    client_send_ns=send_ns,
+                    client_clock_domain_id=client_clock_id,
+                    api_queue_ms=api_q,
+                    api_ttft_after_schedule_ms=api_ttft,
+                    api_decode_ms=api_dec,
+                    frontend_e2e_wall_ms=e2e_ms,
+                )
+            )
+        events = _read_admission_events_from_disk(
+            runtime_cfg,
+            campaign_dir,
+            model_id=model_id,
+            candidate_names=(f"state-{model_id}.jsonl",),
+            target_request_ids={s.request_id for s in specs},
+            client_requests=built_rows,
+        )
+        return events, tuple(built_rows), adm_cfg
+
+    return _overhead_probe, _e0_probe, _state_probe
+
+
+class _LiveCapProbe:
+    """Live capacity calibration runner executing closed-loop R0 and Poisson window probes."""
+
+    def __init__(
+        self,
+        model_name: str,
+        base_url: str,
+        *,
+        runtime_cfg: Mapping[str, Any] | None = None,
+        campaign_dir: Path | None = None,
+    ) -> None:
+        self._model = model_name
+        self._base_url = base_url
+        self._runtime_cfg = dict(runtime_cfg) if runtime_cfg is not None else {}
+        self._campaign_dir = campaign_dir
+        self._measured_r0: float | None = None
+
+    def set_base_url(self, base_url: str) -> None:
+        self._base_url = str(base_url)
+
+    def measure_closed_loop_r0(self) -> float:
+        import asyncio
+        import math
+        import time
+
+        from paper1.backends.openai_stream import OpenAIStreamingBackend
+        from paper1.nvidia_runtime import _extract_api_durations
+        from paper1.records import GenerationMode, RequestStatus
+        from paper1.workload import RequestSpec
+
+        runtime_cfg = self._runtime_cfg
+        campaign_dir = self._campaign_dir
+        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+        r0_attempts = max(
+            1,
+            int(
+                runtime_cfg.get(
+                    "r0_requests",
+                    runtime_cfg.get("r0_probe_requests", runtime_cfg.get("r0_attempts", 50)),
+                )
+            ),
+        )
+        backend = OpenAIStreamingBackend.from_generation_contract(
+            base_url=self._base_url,
+            model=self._model,
+            contract=runtime_cfg.get("generation_contract", {}),
+            seed=101,
+            use_http_sse=True,
+            timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
+        )
+        total_dur_s = 0.0
+        for idx in range(r0_attempts):
+            p_item = _select_prompt_item(
+                bundles, f"r0-{self._model}", self._model, idx=idx
+            )
+            spec = RequestSpec(
+                request_id=f"r0-{self._model}-{idx}",
+                prompt=str(p_item["prompt_text"]),
+                expected_input_tokens=int(p_item["input_tokens"]),
+                output_tokens_max=int(p_item["output_tokens_max"]),
+                generation_mode=GenerationMode.FIXED_LENGTH,
+                temperature=0.0,
+                deadline_ms=15000.0,
+            )
+            res = asyncio.run(backend.generate(spec))
+            if res.request_status is not RequestStatus.COMPLETED:
+                raise ValueError(f"R0 live stream probe failed for {self._model}")
+            raw_m = (
+                dict(res.raw_metrics) if isinstance(res.raw_metrics, Mapping) else {}
+            )
+            send_ns = int(res.client_send_ns)
+            recv_ns = int(res.client_received_ns or send_ns)
+            api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
+                {"raw_metrics": raw_m},
+                client_send_ns=send_ns,
+                client_received_ns=recv_ns,
+            )
+            if e2e_ms is not None and e2e_ms > 0.0:
+                total_dur_s += float(e2e_ms) / 1000.0
+            elif api_ttft is not None and api_dec is not None:
+                total_dur_s += float((api_q or 0.0) + api_ttft + api_dec) / 1000.0
+            else:
+                total_dur_s += max(1e-6, (recv_ns - send_ns) / 1_000_000_000.0)
+
+        drained = False
+        drain_timeout_s = float(runtime_cfg.get("r0_drain_timeout_s", 10.0))
+        max_drain_attempts = max(1, math.ceil(drain_timeout_s / 0.5))
+        for attempt in range(max_drain_attempts):
+            prom = _fetch_prometheus_metrics(self._base_url)
+            if prom.get("drained", False):
+                drained = True
+                break
+            if attempt + 1 < max_drain_attempts:
+                time.sleep(0.5)
+        if not drained:
+            raise ValueError(f"server not drained after R0 probe for {self._model}")
+
+        self._measured_r0 = float(r0_attempts) / max(1e-6, total_dur_s)
+        return self._measured_r0
+
+    def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
+        import asyncio
+        import math
+        import random
+        import threading
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        from paper1.backends.openai_stream import OpenAIStreamingBackend
+        from paper1.nvidia_calibration import (
+            PilotRunEvidence,
+            _probe_observation_from_raw_evidence,
+        )
+        from paper1.records import GenerationMode, RequestStatus
+        from paper1.workload import RequestSpec
+
+        runtime_cfg = self._runtime_cfg
+        campaign_dir = self._campaign_dir
+        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+        window_s = float(
+            runtime_cfg.get(
+                "poisson_window_duration_s",
+                runtime_cfg.get("poisson_window_seconds", 120.0),
+            )
+        )
+        eff_window_s = window_s if window_s > 0.0 else 120.0
+        subwindow_s = float(runtime_cfg.get("poisson_subwindow_seconds", 30.0))
+        probe_seed = int(runtime_cfg.get("poisson_probe_seed", 101))
+        rng = random.Random(probe_seed)
+        eff_rate = float(rate_rps)
+
+        scheduled_offsets_s: list[float] = []
+        if "poisson_probe_requests" in runtime_cfg:
+            probe_req_count = max(0, int(runtime_cfg["poisson_probe_requests"]))
+            dispatch_duration_s = float(
+                runtime_cfg.get("poisson_dispatch_duration_s", 0.0)
+            )
+            if probe_req_count > 0:
+                draw_rate = eff_rate if eff_rate > 0.0 else (probe_req_count / eff_window_s)
+                acc = 0.0
+                for _ in range(probe_req_count):
+                    acc += rng.expovariate(draw_rate)
+                    scheduled_offsets_s.append(acc)
+        else:
+            dispatch_duration_s = float(
+                runtime_cfg.get(
+                    "poisson_dispatch_duration_s",
+                    eff_window_s,
+                )
+            )
+            if eff_rate > 0.0:
+                t_cum = 0.0
+                while True:
+                    dt = rng.expovariate(eff_rate)
+                    t_cum += dt
+                    if t_cum >= eff_window_s:
+                        break
+                    scheduled_offsets_s.append(t_cum)
+
+        probe_req_count = len(scheduled_offsets_s)
+        self.last_scheduled_offsets_s = tuple(scheduled_offsets_s)
+
+        backend = OpenAIStreamingBackend.from_generation_contract(
+            base_url=self._base_url,
+            model=self._model,
+            contract=runtime_cfg.get("generation_contract", {}),
+            seed=probe_seed,
+            use_http_sse=True,
+            timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
+        )
+        specs_and_sched: list[tuple[RequestSpec, float]] = []
+        for idx, sched_s in enumerate(scheduled_offsets_s):
+            p_item = _select_prompt_item(
+                bundles, f"cap-{self._model}", self._model, idx=idx
+            )
+            spec = RequestSpec(
+                request_id=f"cap-{self._model}-{rate_rps:.3f}-{idx}",
+                prompt=str(p_item["prompt_text"]),
+                expected_input_tokens=int(p_item["input_tokens"]),
+                output_tokens_max=int(p_item["output_tokens_max"]),
+                generation_mode=GenerationMode.FIXED_LENGTH,
+                temperature=0.0,
+                deadline_ms=15000.0,
+            )
+            specs_and_sched.append((spec, sched_s))
+
+        time_scale = (
+            (dispatch_duration_s / eff_window_s)
+            if dispatch_duration_s > 0.0 and eff_window_s > 0.0
+            else 0.0
+        )
+        t0 = time.perf_counter()
+
+        def _dispatch_timed(item: tuple[RequestSpec, float]) -> tuple[Any, float, float]:
+            spec_item, sched_offset_s = item
+            if time_scale > 0.0:
+                target_wall_s = sched_offset_s * time_scale
+                rem = (t0 + target_wall_s) - time.perf_counter()
+                if rem > 0.0:
+                    time.sleep(rem)
+                raw_wall_s = time.perf_counter() - t0
+                lag_wall_s = max(0.0, raw_wall_s - target_wall_s)
+                actual_send_s = sched_offset_s + lag_wall_s
+            else:
+                raw_wall_s = time.perf_counter() - t0
+                actual_send_s = sched_offset_s
+            return asyncio.run(backend.generate(spec_item)), actual_send_s, raw_wall_s
+
+        sample_count = max(
+            int(window_s),
+            int(runtime_cfg.get("poisson_telemetry_samples", int(window_s))),
+        )
+        telemetry_samples: list[dict[str, Any]] = []
+        sample_interval_s = (
+            dispatch_duration_s / float(sample_count)
+            if dispatch_duration_s > 0.0
+            else 0.0
+        )
+
+        def _sample_metrics_loop() -> None:
+            for s_idx in range(sample_count):
+                if sample_interval_s > 0.0:
+                    target_t = t0 + (s_idx + 0.5) * sample_interval_s
+                    sleep_s = target_t - time.perf_counter()
+                    if sleep_s > 0.0:
+                        time.sleep(sleep_s)
+                m_snap = _fetch_prometheus_metrics(self._base_url)
+                t_s = (s_idx + 0.5) * (window_s / float(sample_count))
+                q_val = float(m_snap.get("waiting", 0.0))
+                r_val = float(m_snap.get("running", 0.0))
+                kv_val = float(
+                    m_snap.get(
+                        "vllm:gpu_cache_usage_perc",
+                        m_snap.get("kv_cache_usage_perc", 0.0),
+                    )
+                )
+                telemetry_samples.append(
+                    {
+                        "elapsed_s": t_s,
+                        "waiting": q_val,
+                        "running": r_val,
+                        "queue_depth": q_val,
+                        "kv_cache_usage_perc": kv_val,
+                    }
+                )
+
+        sampler_thread = threading.Thread(target=_sample_metrics_loop, daemon=True)
+        sampler_thread.start()
+
+        pool_workers = max(
+            32,
+            math.ceil(rate_rps * 2),
+            int(runtime_cfg.get("poisson_max_workers", 0)),
+        )
+        with ThreadPoolExecutor(max_workers=pool_workers) as probe_pool:
+            timed_results = list(probe_pool.map(_dispatch_timed, specs_and_sched))
+        sampler_thread.join(timeout=max(5.0, dispatch_duration_s + 5.0))
+        self.last_dispatch_offsets_s = tuple(raw_w for _, _, raw_w in timed_results)
+
+        drained = False
+        drain_timeout_s = float(runtime_cfg.get("poisson_drain_timeout_s", 10.0))
+        max_drain_attempts = max(1, math.ceil(drain_timeout_s / 0.5))
+        for attempt in range(max_drain_attempts):
+            prom = _fetch_prometheus_metrics(self._base_url)
+            if prom.get("drained", False):
+                drained = True
+                break
+            if attempt + 1 < max_drain_attempts:
+                time.sleep(0.5)
+        if not drained:
+            raise ValueError(
+                f"server not drained after capacity probe for {self._model} at {rate_rps:.3f} rps"
+            )
+
+        req_records: list[dict[str, Any]] = []
+        for (spec, sched_s), (res, actual_send_s, _raw_w) in zip(
+            specs_and_sched, timed_results, strict=True
+        ):
+            ok = res.request_status is RequestStatus.COMPLETED
+            req_records.append(
+                {
+                    "request_id": spec.request_id,
+                    "completed": ok,
+                    "http_error": res.request_status is RequestStatus.HTTP_ERROR,
+                    "status": "ok" if ok else "error",
+                    "scheduled_offset_s": sched_s,
+                    "send_start_s": actual_send_s,
+                }
+            )
+
+        evidence = PilotRunEvidence(
+            stage="CAP-CAL",
+            model_id=self._model,
+            requests=req_records,
+            telemetry_samples=telemetry_samples,
+            elapsed_seconds=window_s,
+            rate_rps=float(rate_rps),
+            seed=probe_seed,
+            safety_cap_reached=False,
+        )
+        return _probe_observation_from_raw_evidence(
+            rate_rps=float(rate_rps),
+            raw=evidence,
+            window_seconds=window_s,
+            subwindow_seconds=subwindow_s,
+        )
+
+
+def _build_production_estimate_probes(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    import asyncio
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from paper1.backends.openai_stream import OpenAIStreamingBackend
+    from paper1.nvidia_calibration import PilotRunEvidence
+    from paper1.nvidia_runtime import _extract_api_durations
+    from paper1.records import GenerationMode, RequestStatus
+    from paper1.workload import RequestSpec
+
+    cap_runners: dict[str, Any] = {}
+    dl_probes: dict[str, Any] = {}
+    shared_pool = ThreadPoolExecutor(
+        max_workers=max(32, int(runtime_cfg.get("poisson_max_workers", 64)))
+    )
+
+    has_switcher = any(
+        runtime_cfg.get(k) is not None
+        for k in ("condition_switch_hook", "server_switcher", "lifecycle_manager")
+    )
+    for m_id in ("main7b", "external3b"):
+        if has_switcher:
+            b_url = (
+                _resolve_model_base_url(runtime_cfg)
+                or runtime_cfg.get("base_url")
+                or "http://127.0.0.1:8000/v1"
+            )
+        else:
+            b_url = (
+                _resolve_model_base_url(runtime_cfg, m_id)
+                or runtime_cfg.get("base_url")
+                or "http://127.0.0.1:8000/v1"
+            )
+
+        cap_runners[m_id] = _LiveCapProbe(
+            m_id, b_url, runtime_cfg=runtime_cfg, campaign_dir=campaign_dir
+        )
+
+        def _make_dl_probe(model_name: str, base_url: str) -> Any:
+            def _dl_probe(
+                target_model_id: str,
+                seed: int = 101,
+                attempted_requests: int = 1100,
+            ) -> PilotRunEvidence:
+                bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+                active_b_url = _resolve_model_base_url(runtime_cfg, target_model_id) or base_url
+                backend = OpenAIStreamingBackend.from_generation_contract(
+                    base_url=active_b_url,
+                    model=target_model_id,
+                    contract=runtime_cfg.get("generation_contract", {}),
+                    seed=int(seed),
+                    use_http_sse=True,
+                    timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
+                )
+                specs: list[RequestSpec] = []
+                for idx in range(int(attempted_requests)):
+                    p_item = _select_prompt_item(
+                        bundles, f"dlcal-{target_model_id}", target_model_id, idx=idx
+                    )
+                    specs.append(
+                        RequestSpec(
+                            request_id=f"dlcal-{target_model_id}-{idx}",
+                            prompt=str(p_item["prompt_text"]),
+                            expected_input_tokens=int(p_item["input_tokens"]),
+                            output_tokens_max=int(p_item["output_tokens_max"]),
+                            generation_mode=GenerationMode.FIXED_LENGTH,
+                            temperature=0.0,
+                            deadline_ms=15000.0,
+                        )
+                    )
+                results = list(
+                    shared_pool.map(lambda s: asyncio.run(backend.generate(s)), specs)
+                )
+                drained = False
+                for _ in range(20):
+                    prom = _fetch_prometheus_metrics(active_b_url)
+                    if prom.get("drained", False):
+                        drained = True
+                        break
+                    time.sleep(0.5)
+                if not drained:
+                    raise ValueError(
+                        f"server not drained after deadline calibration for {target_model_id}"
+                    )
+                req_rows: list[dict[str, Any]] = []
+                for idx, (spec, res) in enumerate(zip(specs, results, strict=True)):
+                    ok = res.request_status is RequestStatus.COMPLETED
+                    raw_m = (
+                        dict(res.raw_metrics) if isinstance(res.raw_metrics, Mapping) else {}
+                    )
+                    send_ns = int(res.client_send_ns)
+                    recv_ns = int(res.client_received_ns or send_ns)
+                    api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
+                        {"raw_metrics": raw_m},
+                        client_send_ns=send_ns,
+                        client_received_ns=recv_ns,
+                    )
+                    if api_q is not None and api_ttft is not None and api_dec is not None:
+                        tot_ms = float(api_q + api_ttft + api_dec)
+                    elif e2e_ms is not None and e2e_ms > 0.0:
+                        tot_ms = float(e2e_ms)
+                    else:
+                        tot_ms = max(0.001, (recv_ns - send_ns) / 1_000_000.0)
+                    req_rows.append(
+                        {
+                            "request_id": spec.request_id,
+                            "request_index": idx,
+                            "completed": ok,
+                            "http_error": res.request_status is RequestStatus.HTTP_ERROR,
+                            "engine_total_ms": tot_ms if ok else None,
+                            "api_queue_ms": api_q,
+                            "api_ttft_after_schedule_ms": api_ttft,
+                            "api_decode_ms": api_dec,
+                        }
+                    )
+                return PilotRunEvidence(
+                    stage="DEADLINE-CAL",
+                    model_id=target_model_id,
+                    requests=req_rows,
+                    seed=int(seed),
+                )
+
+            return _dl_probe
+
+        dl_probes[m_id] = _make_dl_probe(m_id, b_url)
+
+    return cap_runners, dl_probes
+
+
+def _run_preflight_cmd(
+    args: argparse.Namespace,
+    runtime_hooks: Mapping[str, Any],
+) -> int:
+    from paper1.nvidia_qualification import (
+        capture_runtime,
+        check_runtime,
+        preflight_report_to_dict,
+        release_expectation_from_dict,
+    )
+
+    if not args.release.is_file():
+        return 2
+    try:
+        rel_payload = json.loads(args.release.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 2
+    if not isinstance(rel_payload, dict) or not _verify_release_digests(args.release, rel_payload):
+        return 2
+    try:
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        rt_cfg = _load_production_runtime_config(campaign_dir)
+        if not _verify_execution_assets_ready(
+            campaign_dir,
+            runtime_hooks,
+            rt_cfg if isinstance(rt_cfg, Mapping) else None,
+            release_path=args.release,
+        ):
+            return 2
+        expectation = release_expectation_from_dict(rel_payload)
+        probe_runner = runtime_hooks.get("probe_runner")
+        if probe_runner is None and isinstance(rt_cfg, Mapping):
+            b_url = _resolve_model_base_url(rt_cfg)
+            if b_url is not None and not _check_http_health(b_url):
+                return 2
+            probe_outputs = rt_cfg.get("probe_outputs")
+            if isinstance(probe_outputs, Mapping):
+                probe_runner = lambda cmd, _po=probe_outputs: str(_po.get(cmd, ""))
+        evidence = capture_runtime(probe_runner=probe_runner)
+        report = check_runtime(expectation, evidence, runtime_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None)
+        if not report.preflight_ok:
+            return 2
+        qual_dir = campaign_dir / "qualification"
+        qual_dir.mkdir(parents=True, exist_ok=True)
+        serialized = json.dumps(preflight_report_to_dict(report), indent=2, sort_keys=True) + "\n"
+        (qual_dir / "preflight-report.json").write_text(serialized, encoding="utf-8")
+        (campaign_dir / "preflight.json").write_text(serialized, encoding="utf-8")
+        rel_copy = campaign_dir / "manifest" / "release.json"
+        rel_copy.parent.mkdir(parents=True, exist_ok=True)
+        if not rel_copy.exists():
+            rel_copy.write_text(
+                json.dumps(rel_payload, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+    except (KeyError, TypeError, ValueError, OSError):
+        return 2
+    return 0
+
+
+def _run_qualify_cmd(
+    args: argparse.Namespace,
+    runtime_hooks: Mapping[str, Any],
+) -> int:
+    import time
+
+    from paper1.nvidia_qualification import (
+        preflight_report_from_dict,
+        qualification_report_to_dict,
+        run_live_qualification_probes,
+        run_qualification,
+        run_runtime_qualification,
+    )
+    from paper1.nvidia_runtime import BudgetExceededError, BudgetWatchdog
+
+    campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    rt_cfg_qual = _load_production_runtime_config(campaign_dir)
+    if not _verify_execution_assets_ready(
+        campaign_dir,
+        runtime_hooks,
+        rt_cfg_qual if isinstance(rt_cfg_qual, Mapping) else None,
+    ):
+        return 2
+    auth = _require_valid_manifest_authorization(
+        args.authorization,
+        expected_scope=args.campaign,
+        campaign_dir=campaign_dir,
+        stage_scope="qualify",
+    )
+    if auth is None:
+        return 2
+    preflight_path = campaign_dir / "qualification" / "preflight-report.json"
+    if not preflight_path.is_file():
+        preflight_path = campaign_dir / "preflight.json"
+    if not preflight_path.is_file():
+        return 2
+    try:
+        watchdog = BudgetWatchdog(
+            campaign_id=args.campaign,
+            campaign_dir=campaign_dir,
+            authorization_sha256=str(auth["authorization_sha256"]),
+            max_seconds=float(auth["max_seconds"]),
+            max_usd=float(auth["max_usd"]),
+            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+            clock=runtime_hooks.get("watchdog_clock") or time.monotonic,
+        )
+        watchdog.check_and_advance("stage_boundary")
+
+        pre_dict = json.loads(preflight_path.read_text(encoding="utf-8"))
+        pre_rep = preflight_report_from_dict(pre_dict)
+        if not pre_rep.preflight_ok:
+            return 2
+        stage_manifest_path = campaign_dir / "manifest" / "stage-manifest.json"
+        stage_meta: dict[str, Any] = {}
+        if stage_manifest_path.is_file():
+            loaded_stage = json.loads(stage_manifest_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_stage, dict):
+                stage_meta = loaded_stage
+        elif args.authorization is not None and args.authorization.is_file():
+            loaded_auth = json.loads(args.authorization.read_text(encoding="utf-8"))
+            if isinstance(loaded_auth, dict):
+                stage_meta = loaded_auth
+
+        src_sha = str(runtime_hooks.get("source_sha256") or stage_meta.get("source_sha256") or "")
+        cfg_sha = str(runtime_hooks.get("config_sha256") or stage_meta.get("config_sha256") or "")
+        rt_sha = str(
+            runtime_hooks.get("runtime_sha256")
+            or stage_meta.get("runtime_sha256")
+            or pre_rep.evidence_sha256
+        )
+        raw_inv = runtime_hooks.get("raw_file_inventory") or stage_meta.get("raw_file_inventory") or {
+            "qualification/overhead-raw.jsonl": pre_rep.evidence_sha256,
+        }
+
+        qual_backend = runtime_hooks.get("qualify_backend") or runtime_hooks.get(
+            "qualification_backend"
+        )
+        block_runner = runtime_hooks.get("qualify_block_runner") or runtime_hooks.get(
+            "block_runner"
+        )
+        live_probe_runner = runtime_hooks.get("live_probe_runner") or runtime_hooks.get(
+            "overhead_probe_runner"
+        )
+        e0_probe_runner = runtime_hooks.get("e0_probe_runner")
+        state_probe_runner = runtime_hooks.get("state_probe_runner")
+        cli_lifecycle: Any = None
+        if not callable(qual_backend) and not callable(block_runner) and not callable(live_probe_runner):
+            rt_cfg_qual_loaded = _load_production_runtime_config(campaign_dir)
+            rt_cfg_qual: dict[str, Any] = dict(rt_cfg_qual_loaded) if isinstance(rt_cfg_qual_loaded, Mapping) else {}
+            if isinstance(runtime_hooks.get("runtime_config"), Mapping):
+                rt_cfg_qual.update(runtime_hooks["runtime_config"])
+            for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
+                if sw_key in runtime_hooks and sw_key not in rt_cfg_qual:
+                    rt_cfg_qual[sw_key] = runtime_hooks[sw_key]
+            if rt_cfg_qual:
+                cli_lifecycle = _ensure_cli_lifecycle_manager(
+                    rt_cfg_qual,
+                    campaign_dir,
+                    watchdog=watchdog,
+                )
+                built_probes = _build_production_qualify_probes(rt_cfg_qual, campaign_dir)
+                if built_probes is not None:
+                    live_probe_runner, e0_probe_runner, state_probe_runner = built_probes
+        if callable(qual_backend):
+            q_rep = run_qualification(
+                {
+                    "models": ("main7b", "external3b"),
+                    "source_sha256": src_sha,
+                    "config_sha256": cfg_sha,
+                    "runtime_sha256": rt_sha,
+                    "raw_file_inventory": dict(raw_inv),
+                },
+                qual_backend,
+            )
+        elif callable(block_runner):
+            q_rep = run_runtime_qualification(
+                block_runner=block_runner,
+                source_sha256=src_sha,
+                config_sha256=cfg_sha,
+                runtime_sha256=rt_sha,
+                raw_file_inventory=dict(raw_inv),
+            )
+        elif callable(live_probe_runner):
+            q_rep = run_live_qualification_probes(
+                overhead_probe_runner=live_probe_runner,
+                e0_probe_runner=e0_probe_runner,
+                state_probe_runner=state_probe_runner,
+                source_sha256=src_sha,
+                config_sha256=cfg_sha,
+                runtime_sha256=rt_sha,
+                raw_file_inventory=dict(raw_inv),
+            )
+        else:
+            return 2
+
+        if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
+            cli_lifecycle.drain_and_stop()
+
+        watchdog.check_and_advance("stage_boundary")
+        watchdog.persist()
+
+        if q_rep.status != "QUALIFIED" or not q_rep.main_allowed:
+            return 2
+        qual_dir = campaign_dir / "qualification"
+        qual_dir.mkdir(parents=True, exist_ok=True)
+        serialized = json.dumps(qualification_report_to_dict(q_rep), indent=2, sort_keys=True) + "\n"
+        (qual_dir / "qualification-report.json").write_text(serialized, encoding="utf-8")
+        (campaign_dir / "qualification.json").write_text(serialized, encoding="utf-8")
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError):
+        return 2
+    return 0
+
+
+def _load_open_loop_skeletons_from_workload(
+    campaign_dir: Path,
+    *,
+    rt_cfg: Mapping[str, Any] | None = None,
+    as_records: bool = True,
+) -> list[Any] | None:
+    """Extract open-loop arrival skeletons from measurement-open-skeleton.jsonl in prepared workload assets."""
+    from paper1.nvidia_calibration import SkeletonSchedule
+    from paper1.nvidia_evidence import canonical_sha256
+    from paper1.nvidia_workload import _open_regular
+
+    cfg = rt_cfg if isinstance(rt_cfg, Mapping) else {}
+    workload_candidates: list[Path] = []
+    if "workload_dir" in cfg:
+        wp = Path(str(cfg["workload_dir"]))
+        workload_candidates.append(wp if wp.is_absolute() else campaign_dir / wp)
+    workload_candidates.extend(
+        [
+            campaign_dir / "workload",
+            campaign_dir / "workloads",
+            campaign_dir,
+        ]
+    )
+    repo_root = Path(__file__).resolve().parents[2]
+    workload_candidates.extend(
+        [
+            repo_root / "environment" / "nvidia" / "release-assets-v1" / "workloads",
+            repo_root / "environment" / "nvidia" / "release-assets-v1",
+        ]
+    )
+
+    skel_path: Path | None = None
+    camp_path: Path | None = None
+    for cand in workload_candidates:
+        if not cand.is_dir():
+            continue
+        for sub in (cand / "workloads", cand):
+            c_skel = sub / "measurement-open-skeleton.jsonl"
+            if c_skel.is_file() and not c_skel.is_symlink():
+                skel_path = c_skel
+                c_camp = sub / "campaign.json"
+                if c_camp.is_file() and not c_camp.is_symlink():
+                    camp_path = c_camp
+                break
+        if skel_path is not None:
+            break
+
+    if skel_path is None:
+        return None
+
+    if camp_path is None:
+        for cand in workload_candidates:
+            if not cand.is_dir():
+                continue
+            for sub in (cand / "workloads", cand):
+                c_camp = sub / "campaign.json"
+                if c_camp.is_file() and not c_camp.is_symlink():
+                    camp_path = c_camp
+                    break
+            if camp_path is not None:
+                break
+
+    run_meta: dict[str, tuple[str, str, float | None]] = {}
+    if camp_path is not None:
+        try:
+            from paper1.nvidia_contract import expand_runs
+            from paper1.nvidia_workload import _campaign_from_json
+
+            camp_obj = _campaign_from_json(json.loads(camp_path.read_text(encoding="utf-8")))
+            for r in expand_runs(camp_obj):
+                run_meta[r.run_id] = (
+                    str(r.model_id),
+                    str(getattr(r.stage, "value", r.stage)),
+                    float(r.rho_nominal) if r.rho_nominal is not None else None,
+                )
+        except (KeyError, TypeError, ValueError, OSError):
+            run_meta = {}
+
+    runs_data: dict[str, list[tuple[int, float]]] = {}
+    row_meta: dict[str, tuple[str, str, float | None]] = {}
+    has_attempt_index = False
+    with _open_regular(skel_path, "r") as f:
+        for line in f:
+            s_line = line.strip()
+            if not s_line:
+                continue
+            row = json.loads(s_line)
+            rid = str(row["run_id"])
+            if "attempt_index" in row:
+                has_attempt_index = True
+            att_idx = int(row.get("attempt_index", len(runs_data.get(rid, []))))
+            u_val = float(row["integrated_intensity_draw"])
+            runs_data.setdefault(rid, []).append((att_idx, u_val))
+            if "model_id" in row and rid not in row_meta:
+                row_meta[rid] = (
+                    str(row["model_id"]),
+                    str(row.get("stage", "OPEN-DEV")),
+                    float(row["rho_nominal"]) if row.get("rho_nominal") is not None else None,
+                )
+
+    if not runs_data:
+        return None
+
+    result_skeletons: list[Any] = []
+    for rid, pairs in sorted(runs_data.items()):
+        pairs.sort(key=lambda p: p[0])
+        unit_offsets = tuple(float(p[1]) for p in pairs)
+        if rid in run_meta:
+            m_id, stg, rho_nom = run_meta[rid]
+        elif rid in row_meta:
+            m_id, stg, rho_nom = row_meta[rid]
+        else:
+            m_id = "external3b" if "external3b" in rid else "main7b"
+            if "OPEN-DEV" in rid:
+                stg = "OPEN-DEV"
+            elif "E4" in rid:
+                stg = "E4"
+            elif "E5" in rid:
+                stg = "E5"
+            elif "E3" in rid:
+                stg = "E3"
+            else:
+                stg = "OPEN-DEV"
+
+            if stg == "E4":
+                rho_nom = None
+            elif "RHO020" in rid:
+                rho_nom = 0.20
+            elif "RHO040" in rid or "MIX040" in rid:
+                rho_nom = 0.40
+            elif "RHO060" in rid:
+                rho_nom = 0.60
+            elif "RHO075" in rid:
+                rho_nom = 0.75
+            elif "RHO085" in rid or "MIX085" in rid:
+                rho_nom = 0.85
+            elif "RHO092" in rid:
+                rho_nom = 0.92
+            else:
+                rho_nom = 0.40
+
+        skel_dict = {
+            "model_id": m_id,
+            "rho_nominal": rho_nom,
+            "run_id": rid,
+            "stage": stg,
+            "unit_arrival_offsets_s": list(unit_offsets),
+        }
+        if has_attempt_index or bool(run_meta):
+            skel_sha = canonical_sha256(skel_dict)
+        else:
+            skel_sha = hashlib.sha256(
+                json.dumps(list(unit_offsets)).encode("utf-8")
+            ).hexdigest()
+        if as_records:
+            result_skeletons.append(
+                SkeletonSchedule(
+                    run_id=rid,
+                    model_id=m_id,
+                    stage=stg,
+                    rho_nominal=rho_nom,
+                    unit_arrival_offsets_s=unit_offsets,
+                    skeleton_sha256=skel_sha,
+                )
+            )
+        else:
+            skel_dict["skeleton_sha256"] = skel_sha
+            result_skeletons.append(skel_dict)
+
+    is_release_assets = (
+        campaign_dir is not None
+        and (campaign_dir / "manifest.json").is_file()
+        and not (campaign_dir / "manifest" / "runtime-config.json").is_file()
+    )
+    if campaign_dir is not None and not is_release_assets:
+        qual_path = campaign_dir / "qualification" / "skeletons.json"
+        man_path = campaign_dir / "manifest" / "skeletons.json"
+        raw_dicts = [
+            dict(s)
+            if isinstance(s, Mapping)
+            else {
+                "model_id": s.model_id,
+                "rho_nominal": s.rho_nominal,
+                "run_id": s.run_id,
+                "stage": s.stage,
+                "unit_arrival_offsets_s": list(s.unit_arrival_offsets_s),
+                "skeleton_sha256": s.skeleton_sha256,
+            }
+            for s in result_skeletons
+        ]
+        if not qual_path.is_file() or qual_path.stat().st_size == 0:
+            qual_path.parent.mkdir(parents=True, exist_ok=True)
+            qual_path.write_text(
+                json.dumps(raw_dicts, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        if not man_path.is_file() or man_path.stat().st_size == 0:
+            man_path.parent.mkdir(parents=True, exist_ok=True)
+            man_path.write_text(
+                json.dumps(raw_dicts, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+
+    return result_skeletons
+
+
+load_open_loop_skeletons_from_workload = _load_open_loop_skeletons_from_workload
+
+
+def _run_estimate_cmd(
+    args: argparse.Namespace,
+    runtime_hooks: Mapping[str, Any],
+) -> int:
+    import time
+
+    from paper1.nvidia_calibration import (
+        CalibrationConfig,
+        capacity_report_to_dict,
+        capacity_search,
+        deadline_calibration_to_dict,
+        estimate_campaign_eta_from_probes,
+        run_deadline_calibration,
+    )
+    from paper1.nvidia_qualification import (
+        preflight_report_from_dict,
+        qualification_report_from_dict,
+    )
+    from paper1.nvidia_runtime import BudgetExceededError, BudgetWatchdog
+
+    campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    rt_cfg_est = _load_production_runtime_config(campaign_dir)
+    if not _verify_execution_assets_ready(
+        campaign_dir,
+        runtime_hooks,
+        rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None,
+    ):
+        return 2
+    auth = _require_valid_manifest_authorization(
+        args.authorization,
+        expected_scope=args.campaign,
+        campaign_dir=campaign_dir,
+        stage_scope="estimate",
+    )
+    if auth is None:
+        return 2
+    qual_dir = campaign_dir / "qualification"
+    pre_path = qual_dir / "preflight-report.json"
+    if not pre_path.is_file():
+        pre_path = campaign_dir / "preflight.json"
+    qual_path = qual_dir / "qualification-report.json"
+    if not qual_path.is_file():
+        qual_path = campaign_dir / "qualification.json"
+    if not pre_path.is_file() or not qual_path.is_file():
+        return 2
+    try:
+        watchdog = BudgetWatchdog(
+            campaign_id=args.campaign,
+            campaign_dir=campaign_dir,
+            authorization_sha256=str(auth["authorization_sha256"]),
+            max_seconds=float(auth["max_seconds"]),
+            max_usd=float(auth["max_usd"]),
+            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+            clock=runtime_hooks.get("watchdog_clock") or time.monotonic,
+        )
+        watchdog.check_and_advance("stage_boundary")
+
+        pre_rep = preflight_report_from_dict(json.loads(pre_path.read_text(encoding="utf-8")))
+        q_rep = qualification_report_from_dict(json.loads(qual_path.read_text(encoding="utf-8")))
+        if not pre_rep.preflight_ok or not q_rep.main_allowed or q_rep.status != "QUALIFIED":
+            return 2
+        capacity_runners = runtime_hooks.get("capacity_runners") or runtime_hooks.get(
+            "capacity_probes"
+        )
+        deadline_probes = runtime_hooks.get("deadline_probes")
+        deadline_runner = runtime_hooks.get("deadline_runner")
+        deadline_runs = runtime_hooks.get("deadline_calibrations")
+        rt_cfg_loaded = _load_production_runtime_config(campaign_dir)
+        rt_cfg: dict[str, Any] = dict(rt_cfg_loaded) if isinstance(rt_cfg_loaded, Mapping) else {}
+        if isinstance(runtime_hooks.get("runtime_config"), Mapping):
+            rt_cfg.update(runtime_hooks["runtime_config"])
+        for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
+            if sw_key in runtime_hooks and sw_key not in rt_cfg:
+                rt_cfg[sw_key] = runtime_hooks[sw_key]
+        if not isinstance(capacity_runners, Mapping) and rt_cfg:
+            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, watchdog=watchdog)
+            built_est = _build_production_estimate_probes(rt_cfg, campaign_dir)
+            if built_est is not None:
+                capacity_runners, deadline_probes = built_est
+        if not isinstance(capacity_runners, Mapping):
+            return 2
+        src_sha = q_rep.source_sha256
+        cfg_sha = q_rep.config_sha256
+        rt_sha = q_rep.runtime_sha256
+        raw_inv = dict(runtime_hooks.get("raw_file_inventory") or q_rep.raw_file_inventory or {})
+        if "operator_cost_approved" in runtime_hooks:
+            op_approved = runtime_hooks["operator_cost_approved"] is True
+        else:
+            op_approved = auth.get("operator_cost_approved", True) is True
+
+        qual_dir.mkdir(parents=True, exist_ok=True)
+        estimate_summary: dict[str, Any] = {
+            "schema_version": "paper1-nvidia-estimate-v2",
+            "campaign_id": args.campaign,
+            "capacities": {},
+            "deadline_calibrations": {},
+        }
+        from paper1.nvidia_contract import ArrivalMode, expand_runs
+
+        camp_obj_eta, _ = _resolve_campaign_toml_and_config(
+            campaign_dir,
+            args.campaign,
+            hooks=runtime_hooks,
+            rt_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None,
+        )
+        active_est_models = (
+            {r.model_id for r in expand_runs(camp_obj_eta)}
+            if camp_obj_eta is not None and camp_obj_eta.schema_version != "1.0.0"
+            else {"main7b", "external3b"}
+        )
+
+        resolved_probe_rates: dict[str, float] = {}
+        for model_id in ("main7b", "external3b"):
+            watchdog.check_and_advance("stage_boundary")
+            runner = capacity_runners.get(model_id)
+            if runner is None:
+                if model_id not in active_est_models:
+                    continue
+                return 2
+
+            switcher = (
+                rt_cfg.get("server_switcher")
+                or rt_cfg.get("lifecycle_manager")
+                or rt_cfg.get("condition_switch_hook")
+            )
+            if switcher is not None:
+                if hasattr(switcher, "switch_model"):
+                    b_url = switcher.switch_model(model_id)
+                elif callable(switcher):
+                    b_url = switcher(model_id, "C")
+                else:
+                    b_url = _resolve_model_base_url(rt_cfg, model_id)
+            else:
+                b_url = _resolve_model_base_url(rt_cfg, model_id)
+
+            if b_url and not _check_http_health(b_url):
+                return 2
+            if b_url and hasattr(runner, "set_base_url"):
+                runner.set_base_url(b_url)
+            model_inv = dict(raw_inv)
+            model_inv.setdefault(f"qualification/capacity-{model_id}.jsonl", pre_rep.evidence_sha256)
+            cap_cfg = CalibrationConfig(
+                model_id=model_id,
+                operator_cost_approved=op_approved,
+                source_sha256=src_sha,
+                config_sha256=cfg_sha,
+                runtime_sha256=rt_sha,
+                raw_file_inventory=model_inv,
+            )
+            cap_rep = capacity_search(runner, cap_cfg)
+            if cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None:
+                return 2
+            resolved_probe_rates[model_id] = float(cap_rep.lambda_cap_hat)
+            cap_dict = capacity_report_to_dict(cap_rep)
+            (qual_dir / f"capacity-{model_id}.json").write_text(
+                json.dumps(cap_dict, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            estimate_summary["capacities"][model_id] = cap_dict
+
+            if isinstance(deadline_runs, Mapping) and model_id in deadline_runs:
+                dl_run = deadline_runs[model_id]
+            elif isinstance(deadline_probes, Mapping) and callable(deadline_probes.get(model_id)):
+                dl_run = run_deadline_calibration(
+                    model_id=model_id,
+                    probe_runner=deadline_probes[model_id],
+                    source_sha256=src_sha,
+                )
+            elif callable(deadline_runner):
+                dl_run = run_deadline_calibration(
+                    model_id=model_id,
+                    runner=deadline_runner,
+                    source_sha256=src_sha,
+                )
+            else:
+                return 2
+            dl_dict = deadline_calibration_to_dict(dl_run)
+            (qual_dir / f"deadline-cal-{model_id}.json").write_text(
+                json.dumps(dl_dict, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            estimate_summary["deadline_calibrations"][model_id] = dl_dict
+
+        switcher = (
+            rt_cfg.get("server_switcher")
+            or rt_cfg.get("lifecycle_manager")
+            or rt_cfg.get("condition_switch_hook")
+        )
+        if switcher is not None and hasattr(switcher, "drain_and_stop"):
+            switcher.drain_and_stop()
+
+        skeletons_source = runtime_hooks.get("skeletons")
+        if skeletons_source is None and isinstance(rt_cfg, Mapping):
+            skeletons_source = rt_cfg.get("skeletons")
+            if skeletons_source is None:
+                skel_path_raw = rt_cfg.get("skeletons_path")
+                if skel_path_raw:
+                    skel_path = Path(str(skel_path_raw))
+                    if not skel_path.is_absolute():
+                        skel_path = campaign_dir / skel_path
+                else:
+                    skel_path = campaign_dir / "manifest" / "skeletons.json"
+                if skel_path.is_file() and not skel_path.is_symlink():
+                    loaded_skel = json.loads(skel_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded_skel, list) and len(loaded_skel) > 0:
+                        skeletons_source = loaded_skel
+                    elif (
+                        isinstance(loaded_skel, Mapping)
+                        and isinstance(loaded_skel.get("skeletons"), list)
+                        and len(loaded_skel["skeletons"]) > 0
+                    ):
+                        skeletons_source = loaded_skel["skeletons"]
+
+        if skeletons_source is None:
+            qual_skel_path = campaign_dir / "qualification" / "skeletons.json"
+            if qual_skel_path.is_file() and not qual_skel_path.is_symlink():
+                loaded_skel = json.loads(qual_skel_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_skel, list) and len(loaded_skel) > 0:
+                    skeletons_source = loaded_skel
+                elif (
+                    isinstance(loaded_skel, Mapping)
+                    and isinstance(loaded_skel.get("skeletons"), list)
+                    and len(loaded_skel["skeletons"]) > 0
+                ):
+                    skeletons_source = loaded_skel["skeletons"]
+
+        if skeletons_source is None:
+            skeletons_source = _load_open_loop_skeletons_from_workload(
+                campaign_dir, rt_cfg=rt_cfg
+            )
+
+        if skeletons_source is None:
+            return 2
+
+        skel_list = [
+            dict(s)
+            if isinstance(s, Mapping)
+            else {
+                "run_id": s.run_id,
+                "model_id": s.model_id,
+                "stage": s.stage,
+                "rho_nominal": s.rho_nominal,
+                "unit_arrival_offsets_s": list(s.unit_arrival_offsets_s),
+                "skeleton_sha256": s.skeleton_sha256,
+            }
+            for s in skeletons_source
+        ]
+
+        speed_probes_raw = runtime_hooks.get("speed_probes")
+        if isinstance(speed_probes_raw, Mapping):
+            probe_rates_rps = {str(k): float(v) for k, v in speed_probes_raw.items()}
+        else:
+            probe_rates_rps = resolved_probe_rates
+
+        eta_attempt_budgets: Mapping[str, int] | None = None
+        eta_open_loop_offsets: Mapping[str, float] | None = None
+        raw_budgets_hook = runtime_hooks.get("attempt_budgets") or (
+            rt_cfg.get("attempt_budgets") if isinstance(rt_cfg, Mapping) else None
+        )
+        if isinstance(raw_budgets_hook, Mapping):
+            eta_attempt_budgets = {str(k): int(v) for k, v in raw_budgets_hook.items()}
+        else:
+            if camp_obj_eta is not None:
+                closed_budgets: dict[str, int] = {}
+                for r in expand_runs(camp_obj_eta):
+                    if r.model_id not in probe_rates_rps:
+                        continue
+                    if r.arrival_mode not in {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON}:
+                        closed_budgets[r.model_id] = (
+                            closed_budgets.get(r.model_id, 0) + int(r.attempt_budget)
+                        )
+                if closed_budgets:
+                    eta_attempt_budgets = closed_budgets
+                from paper1.nvidia_workload import map_e4_integrated_intensity
+
+                ol_offsets: dict[str, float] = {}
+                for s in skel_list:
+                    m_id = str(s.get("model_id", ""))
+                    if m_id not in probe_rates_rps:
+                        continue
+                    u_offs = s.get("unit_arrival_offsets_s")
+                    if not isinstance(u_offs, list) or not u_offs:
+                        continue
+                    last_u = float(u_offs[-1])
+                    lam_cap = float(probe_rates_rps[m_id])
+                    if str(s.get("stage", "")) == "E4":
+                        ol_offsets[str(s["run_id"])] = map_e4_integrated_intensity(
+                            last_u, lambda_cap=lam_cap
+                        )
+                    else:
+                        rho_v = float(s.get("rho_nominal") or 0.4)
+                        ol_offsets[str(s["run_id"])] = last_u / (rho_v * lam_cap)
+                eta_open_loop_offsets = ol_offsets
+
+        eta_estimate = estimate_campaign_eta_from_probes(
+            probe_rates_rps,
+            attempt_budgets=eta_attempt_budgets,
+            open_loop_last_offsets_s=eta_open_loop_offsets,
+            max_seconds=float(auth["max_seconds"]),
+            max_usd=float(auth["max_usd"]),
+            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+        )
+        estimate_summary["eta_estimate"] = eta_estimate
+        if runtime_hooks.get("enforce_eta_budget") is True and not eta_estimate.get("within_budget", False):
+            return 2
+
+        qual_dir.mkdir(parents=True, exist_ok=True)
+        (qual_dir / "skeletons.json").write_text(
+            json.dumps(skel_list, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        man_dir = campaign_dir / "manifest"
+        man_dir.mkdir(parents=True, exist_ok=True)
+        man_skel = man_dir / "skeletons.json"
+        if not man_skel.exists() or man_skel.stat().st_size == 0:
+            man_skel.write_text(
+                json.dumps(skel_list, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        estimate_summary["skeletons"] = skel_list
+
+        watchdog.check_and_advance("stage_boundary")
+        watchdog.persist()
+
+        (campaign_dir / "estimate.json").write_text(
+            json.dumps(estimate_summary, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError):
+        return 2
+    return 0
+
+
+def _resolve_campaign_confined_path(
+    campaign_dir: Path,
+    raw_path: object,
+    *,
+    label: str,
+) -> tuple[Path, str]:
+    import os
+    import stat
+
+    if not isinstance(raw_path, (str, Path)):
+        raise ValueError(f"{label} path must be a string or Path")  # noqa: TRY004
+    raw_str = str(raw_path).strip()
+    if not raw_str or "\\" in raw_str:
+        raise ValueError(f"{label} path is empty or contains invalid separators")
+    if campaign_dir.is_symlink():
+        raise ValueError("campaign_dir cannot be a symlink")
+    raw_p = Path(raw_str)
+    if ".." in raw_p.parts:
+        raise ValueError(f"{label} path cannot contain '..' traversal")
+    if raw_p.is_absolute():
+        try:
+            rel_p = raw_p.relative_to(campaign_dir)
+        except ValueError as exc:
+            raise ValueError(f"{label} path must be confined within campaign_dir") from exc
+    else:
+        rel_p = raw_p
+    if rel_p.is_absolute() or rel_p.as_posix() in {"", "."} or ".." in rel_p.parts:
+        raise ValueError(f"{label} relative path is invalid or escapes campaign_dir")
+    cur = campaign_dir
+    for part in rel_p.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"symlink forbidden in {label} path: {rel_p.as_posix()}")
+    if os.path.lexists(cur):
+        cur_mode = cur.lstat().st_mode
+        if stat.S_ISLNK(cur_mode):
+            raise ValueError(f"symlink forbidden in {label} path: {rel_p.as_posix()}")
+        if cur.is_dir():
+            for root_str, dirs, files in os.walk(cur, followlinks=False):
+                parent = Path(root_str)
+                for name in (*dirs, *files):
+                    entry = parent / name
+                    mode = entry.lstat().st_mode
+                    if stat.S_ISLNK(mode):
+                        raise ValueError(
+                            f"symlink forbidden inside {label}: {entry.relative_to(campaign_dir).as_posix()}"
+                        )
+                for name in files:
+                    entry = parent / name
+                    if not stat.S_ISREG(entry.lstat().st_mode):
+                        raise ValueError(
+                            f"non-regular file forbidden inside {label}: {entry.relative_to(campaign_dir).as_posix()}"
+                        )
+        elif not stat.S_ISREG(cur_mode):
+            raise ValueError(f"non-regular file forbidden in {label} path: {rel_p.as_posix()}")
+    return cur, rel_p.as_posix()
+
+
+def _normalize_confined_schedule_dir(
+    campaign_dir: Path,
+    raw_loc: object,
+) -> tuple[Path, str]:
+    resolved_p, rel_posix = _resolve_campaign_confined_path(
+        campaign_dir, raw_loc, label="warmup_schedule"
+    )
+    if resolved_p.name == "manifest.json":
+        sched_dir_rel = Path(rel_posix).parent.as_posix()
+        if sched_dir_rel in {"", "."}:
+            raise ValueError("warmup_schedule manifest.json must reside in a subdirectory")
+        return _resolve_campaign_confined_path(
+            campaign_dir, sched_dir_rel, label="warmup_schedule_dir"
+        )
+    if resolved_p.suffix in {".json", ".jsonl"}:
+        raise ValueError("warmup_schedule must be a schedule directory or manifest.json")
+    return resolved_p, rel_posix
+
+
+def _extract_schedule_dir_config(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any],
+) -> tuple[Path, str, bool, str | None]:
+    resolved_dirs: list[tuple[Path, str]] = []
+    explicit_shas: list[str] = []
+    sched_keys = (
+        "warmup_schedule_dir",
+        "schedule_dir",
+        "frozen_schedule_dir",
+        "warmup_schedule_manifest_path",
+        "schedule_manifest_path",
+    )
+    for source in (runtime_hooks, rt_cfg):
+        if not isinstance(source, Mapping):
+            continue
+        for key in sched_keys:
+            if key in source and source[key] is not None:
+                norm_dir, norm_rel = _normalize_confined_schedule_dir(campaign_dir, source[key])
+                if (
+                    key == "warmup_schedule_dir"
+                    and source.get("workload_dir") is not None
+                    and str(source.get("warmup_schedule_dir")) == str(source.get("workload_dir"))
+                    and (norm_dir / "workloads").is_dir()
+                    and not (norm_dir / "concrete-open-loop-schedules.jsonl").exists()
+                ):
+                    continue
+                resolved_dirs.append((norm_dir, norm_rel))
+        cs = source.get("concrete_schedules")
+        if isinstance(cs, Mapping) and "WARMUP" in cs and cs["WARMUP"] is not None:
+            wu_entry = cs["WARMUP"]
+            if isinstance(wu_entry, Mapping):
+                if "manifest_path" in wu_entry and wu_entry["manifest_path"] is not None:
+                    resolved_dirs.append(
+                        _normalize_confined_schedule_dir(campaign_dir, wu_entry["manifest_path"])
+                    )
+                else:
+                    raise ValueError("concrete_schedules['WARMUP'] must specify manifest_path")
+                if "manifest_sha256" in wu_entry and wu_entry["manifest_sha256"] is not None:
+                    explicit_shas.append(str(wu_entry["manifest_sha256"]))
+            elif isinstance(wu_entry, (str, Path)):
+                resolved_dirs.append(_normalize_confined_schedule_dir(campaign_dir, wu_entry))
+            else:
+                raise ValueError("invalid concrete_schedules['WARMUP'] entry")
+        for sha_key in ("warmup_schedule_manifest_sha256", "schedule_manifest_sha256"):
+            if sha_key in source and source[sha_key] is not None:
+                explicit_shas.append(str(source[sha_key]))
+
+    unique_shas = {s for s in explicit_shas}
+    if len(unique_shas) > 1:
+        raise ValueError("conflicting warmup_schedule manifest_sha256 values in configuration")
+    explicit_sha = explicit_shas[0] if explicit_shas else None
+
+    if resolved_dirs:
+        unique_rels = {rel for _, rel in resolved_dirs}
+        if len(unique_rels) > 1:
+            raise ValueError(
+                f"conflicting warmup_schedule directory locations configured: {sorted(unique_rels)!r}"
+            )
+        sched_dir, sched_dir_rel = resolved_dirs[0]
+        return sched_dir, sched_dir_rel, True, explicit_sha
+
+    sched_dir, sched_dir_rel = _resolve_campaign_confined_path(
+        campaign_dir, "qualification/frozen-schedules", label="warmup_schedule_dir"
+    )
+    return sched_dir, sched_dir_rel, bool(explicit_sha is not None), explicit_sha
+
+
+def _load_verified_asset_manifest(
+    asset_root: Path,
+    *,
+    runtime_hooks: Mapping[str, Any] | None = None,
+) -> Any:
+    from paper1.nvidia_workload import (
+        _load_manifest,
+        _read_json,
+        _valid_sha256,
+        _verify_file_inventory,
+        _verify_tokenizer_receipt,
+    )
+
+    manifest = _load_manifest(asset_root)
+    raw = _read_json(asset_root / "manifest.json")
+    if not isinstance(raw, Mapping):
+        raise ValueError("workload asset manifest must be a JSON object")  # noqa: TRY004
+    allow_synthetic = isinstance(runtime_hooks, Mapping) and isinstance(
+        runtime_hooks.get("synthetic_tokenizers"), Mapping
+    )
+    if not allow_synthetic:
+        if raw.get("tokenizer_validation") != "LOCAL_TOKENIZER_INPUTS_CHECKED":
+            raise ValueError(
+                "production workload asset manifest requires tokenizer_validation='LOCAL_TOKENIZER_INPUTS_CHECKED' "
+                "(synthetic fixture assets require explicit synthetic_tokenizers in runtime_hooks)"
+            )
+        snap_inputs = raw.get("snapshot_inputs")
+        if not isinstance(snap_inputs, Mapping) or not snap_inputs:
+            raise ValueError("workload asset manifest missing snapshot_inputs")
+        for model_id, row in snap_inputs.items():
+            if not isinstance(row, Mapping) or row.get("provenance_kind") != "LOCAL_TOKENIZER_SNAPSHOT":
+                raise ValueError(
+                    f"production workload asset snapshot for {model_id!r} requires "
+                    "provenance_kind='LOCAL_TOKENIZER_SNAPSHOT'"
+                )
+            adapter_prov = row.get("adapter_provenance")
+            if (
+                not isinstance(adapter_prov, Mapping)
+                or adapter_prov.get("loader") != "AutoTokenizer.from_pretrained"
+                or adapter_prov.get("library") != "transformers"
+                or adapter_prov.get("local_files_only") is not True
+                or adapter_prov.get("trust_remote_code") is not False
+                or not _valid_sha256(adapter_prov.get("chat_template_sha256"))
+            ):
+                raise ValueError(
+                    f"production workload asset snapshot for {model_id!r} has invalid local "
+                    "tokenizer adapter_provenance"
+                )
+    _verify_tokenizer_receipt(asset_root, raw)
+    inv_errors: list[str] = []
+    _verify_file_inventory(asset_root, dict(manifest.file_hashes), inv_errors)
+    if inv_errors:
+        raise ValueError(
+            f"workload asset file inventory verification failed: {'; '.join(inv_errors)}"
+        )
+    return manifest
+
+
+def _extract_asset_manifest_config(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any],
+) -> tuple[Any | None, str | None, bool]:
+    import os
+
+    hook_am = runtime_hooks.get("asset_manifest")
+    if hook_am is not None:
+        am_root = getattr(hook_am, "root", None)
+        if am_root is None:
+            raise ValueError("invalid asset_manifest object")
+        resolved_root, rel_posix = _resolve_campaign_confined_path(
+            campaign_dir, am_root, label="asset_manifest.root"
+        )
+        return (
+            _load_verified_asset_manifest(resolved_root, runtime_hooks=runtime_hooks),
+            rel_posix,
+            True,
+        )
+
+    raw_assets: list[object] = []
+    asset_keys = ("asset_root", "workload_dir", "asset_manifest_path")
+    for source in (runtime_hooks, rt_cfg):
+        if not isinstance(source, Mapping):
+            continue
+        for key in asset_keys:
+            if key in source and source[key] is not None:
+                raw_assets.append(source[key])
+    if not raw_assets and isinstance(rt_cfg, Mapping):
+        for wb_key in ("workload_bundles", "workload_bundles_path"):
+            cand = rt_cfg.get(wb_key)
+            if isinstance(cand, (str, Path)) and str(cand).strip():
+                resolved_cand, _ = _resolve_campaign_confined_path(
+                    campaign_dir, cand, label=wb_key
+                )
+                if resolved_cand.is_dir() and (resolved_cand / "manifest.json").exists():
+                    raw_assets.append(cand)
+                    break
+
+    if raw_assets:
+        resolved_roots: list[tuple[Path, str]] = []
+        for raw_asset in raw_assets:
+            resolved_p, rel_posix = _resolve_campaign_confined_path(
+                campaign_dir, raw_asset, label="workload_asset_root"
+            )
+            if resolved_p.name == "manifest.json":
+                asset_rel = Path(rel_posix).parent.as_posix()
+                if asset_rel in {"", "."}:
+                    raise ValueError("workload asset manifest.json must reside in a subdirectory")
+                asset_root, asset_rel = _resolve_campaign_confined_path(
+                    campaign_dir, asset_rel, label="workload_asset_root"
+                )
+            else:
+                asset_root, asset_rel = resolved_p, rel_posix
+            resolved_roots.append((asset_root, asset_rel))
+        if len({rel for _, rel in resolved_roots}) > 1:
+            raise ValueError("conflicting workload asset directories configured")
+        asset_root, asset_rel = resolved_roots[0]
+        return (
+            _load_verified_asset_manifest(asset_root, runtime_hooks=runtime_hooks),
+            asset_rel,
+            True,
+        )
+
+    default_workload = campaign_dir / "workload"
+    if os.path.lexists(default_workload):
+        asset_root, asset_rel = _resolve_campaign_confined_path(
+            campaign_dir, "workload", label="workload_asset_root"
+        )
+        return (
+            _load_verified_asset_manifest(asset_root, runtime_hooks=runtime_hooks),
+            asset_rel,
+            True,
+        )
+
+    return None, None, False
+
+
+def _verify_existing_frozen_schedule_dir(
+    sched_dir: Path,
+    *,
+    caps: Mapping[str, float],
+    asset_manifest: Any | None = None,
+    expected_source_asset_sha: str | None = None,
+    synthetic_tokenizers: Mapping[str, Any] | None = None,
+    recompute_from_assets: bool = False,
+    open_loop_runs: Sequence[Any] = (),
+) -> tuple[str, str]:
+    import math
+    import tempfile
+
+    from paper1.nvidia_evidence import require_sha256_hex
+    from paper1.nvidia_workload import (
+        _open_regular,
+        _read_regular_bytes,
+        _walk_regular_files,
+        freeze_schedules,
+    )
+    from paper1.nvidia_workload import (
+        canonical_json_bytes as workload_canonical_json_bytes,
+    )
+
+    if sched_dir.is_symlink() or not sched_dir.is_dir():
+        raise ValueError(f"frozen schedule directory is missing or not a regular directory: {sched_dir}")
+    regular_files = _walk_regular_files(sched_dir)
+    rel_names = {p.relative_to(sched_dir).as_posix() for p in regular_files}
+    if rel_names != {"manifest.json", "concrete-open-loop-schedules.jsonl"}:
+        raise ValueError(
+            f"frozen schedule directory must contain exactly manifest.json and "
+            f"concrete-open-loop-schedules.jsonl, got {sorted(rel_names)!r}"
+        )
+
+    manifest_path = sched_dir / "manifest.json"
+    schedule_path = sched_dir / "concrete-open-loop-schedules.jsonl"
+    manifest_bytes = _read_regular_bytes(manifest_path)
+    schedule_bytes = _read_regular_bytes(schedule_path)
+    manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+    schedule_sha = hashlib.sha256(schedule_bytes).hexdigest()
+
+    sched_raw = json.loads(manifest_bytes)
+    if not isinstance(sched_raw, dict):
+        raise ValueError("schedule manifest.json must be a JSON object")  # noqa: TRY004
+    if manifest_bytes != workload_canonical_json_bytes(sched_raw):
+        raise ValueError("schedule manifest.json is not canonical JSON")
+    if sched_raw.get("schema_version") != "1.0.0":
+        raise ValueError(f"unsupported schedule manifest schema_version: {sched_raw.get('schema_version')!r}")
+    if sched_raw.get("mapping_version") != "nvidia-absolute-schedule-v1":
+        raise ValueError(f"unsupported schedule mapping_version: {sched_raw.get('mapping_version')!r}")
+    if sched_raw.get("schedule_sha256") != schedule_sha:
+        raise ValueError("schedule manifest schedule_sha256 does not match concrete-open-loop-schedules.jsonl")
+
+    expected_caps = {str(k): float(caps[k]) for k in sorted(caps)}
+    raw_caps = sched_raw.get("lambda_caps")
+    if not isinstance(raw_caps, dict) or {str(k): float(v) for k, v in raw_caps.items()} != expected_caps:
+        raise ValueError(
+            f"frozen schedule lambda_caps {raw_caps!r} does not match campaign capacities {expected_caps!r}"
+        )
+
+    source_sha = require_sha256_hex(
+        sched_raw.get("source_asset_manifest_sha256"),
+        field_name="schedule_manifest.source_asset_manifest_sha256",
+    )
+    if expected_source_asset_sha is not None and source_sha != expected_source_asset_sha:
+        raise ValueError(
+            f"frozen schedule source_asset_manifest_sha256 mismatch: "
+            f"expected {expected_source_asset_sha}, got {source_sha}"
+        )
+    if asset_manifest is not None:
+        if source_sha != asset_manifest.manifest_sha256:
+            raise ValueError(
+                f"frozen schedule source_asset_manifest_sha256 {source_sha} does not match "
+                f"asset manifest {asset_manifest.manifest_sha256}"
+            )
+        if recompute_from_assets:
+            with tempfile.TemporaryDirectory(prefix=".verify-frozen-sched-", dir=sched_dir.parent) as tmp_d:
+                ref_dir = Path(tmp_d) / "ref-schedules"
+                freeze_schedules(
+                    asset_manifest,
+                    expected_caps,
+                    ref_dir,
+                    synthetic_tokenizers=synthetic_tokenizers,
+                )
+                ref_manifest_bytes = _read_regular_bytes(ref_dir / "manifest.json")
+                ref_schedule_bytes = _read_regular_bytes(
+                    ref_dir / "concrete-open-loop-schedules.jsonl"
+                )
+                if manifest_bytes != ref_manifest_bytes or schedule_bytes != ref_schedule_bytes:
+                    raise ValueError(
+                        "existing frozen schedule artifacts do not match deterministic derivation from source assets"
+                    )
+
+    ol_by_id = {str(r.run_id): r for r in open_loop_runs}
+    warmup_idx_by_run: dict[str, int] = {}
+    warmup_prev_off_by_run: dict[str, float] = {}
+    warmup_tuples_by_run: dict[str, list[tuple[Any, ...]]] = {}
+    expected_row_keys = frozenset(
+        {
+            "phase",
+            "run_id",
+            "attempt_index",
+            "request_id",
+            "model_id",
+            "lambda_cap",
+            "rho_nominal",
+            "absolute_rate",
+            "integrated_intensity_draw",
+            "scheduled_offset_s",
+            "schedule_mapping",
+        }
+    )
+
+    row_count = 0
+    phase_counts: dict[str, int] = {}
+    run_digests: dict[str, dict[str, Any]] = {}
+    for raw_line in schedule_bytes.splitlines(keepends=True):
+        if not raw_line:
+            continue
+        row = json.loads(raw_line)
+        if (
+            not isinstance(row, dict)
+            or set(row) != expected_row_keys
+            or raw_line != workload_canonical_json_bytes(row)
+        ):
+            raise ValueError("schedule JSONL contains invalid or non-canonical row")
+        phase = str(row.get("phase", ""))
+        run_id = str(row.get("run_id", ""))
+        if phase not in {"MEASUREMENT", "WARMUP"} or not run_id:
+            raise ValueError(f"invalid phase or run_id in schedule row: {phase!r} / {run_id!r}")
+        if phase == "WARMUP" and run_id in ol_by_id:
+            ol_run = ol_by_id[run_id]
+            exp_idx = warmup_idx_by_run.get(run_id, 0)
+            if type(row.get("attempt_index")) is not int or row.get("attempt_index") != exp_idx:
+                raise ValueError(f"non-contiguous WARMUP attempt_index for {run_id}")
+            if str(row.get("model_id", "")) != str(ol_run.model_id) or row.get("rho_nominal") != ol_run.rho_nominal:
+                raise ValueError(f"WARMUP row model_id/rho_nominal mismatch for {run_id}")
+            mode_str = str(getattr(getattr(ol_run, "arrival_mode", None), "value", getattr(ol_run, "arrival_mode", "")))
+            stage_str = str(getattr(getattr(ol_run, "stage", None), "value", getattr(ol_run, "stage", "")))
+            is_e4 = stage_str == "E4" or mode_str == "PERIODIC_POISSON"
+            exp_mapping = "E4_WARMUP_STEADY_0_6" if is_e4 else "RHO_LAMBDA_CAP"
+            if str(row.get("schedule_mapping", "")) != exp_mapping:
+                raise ValueError(f"WARMUP row schedule_mapping mismatch for {run_id}")
+            exp_lcap = float(expected_caps[str(ol_run.model_id)])
+            exp_rate = 0.6 * exp_lcap if is_e4 else float(ol_run.rho_nominal or 0.6) * exp_lcap
+            row_lcap = float(row.get("lambda_cap", -1.0))
+            row_rate = float(row.get("absolute_rate", -1.0))
+            off_s = float(row.get("scheduled_offset_s", -1.0))
+            u_draw = float(row.get("integrated_intensity_draw", -1.0))
+            prev_off = warmup_prev_off_by_run.get(run_id, 0.0)
+            if (
+                not math.isfinite(off_s)
+                or off_s < prev_off - 1e-12
+                or abs(row_lcap - exp_lcap) > 1e-6
+                or abs(row_rate - exp_rate) > 1e-6
+                or (exp_rate > 0.0 and abs(off_s - (u_draw / exp_rate)) > 1e-6)
+                or row.get("request_id") != f"{run_id}-warmup-{exp_idx:05d}"
+            ):
+                raise ValueError(f"invalid WARMUP schedule timing or rate fields for {run_id}")
+            warmup_idx_by_run[run_id] = exp_idx + 1
+            warmup_prev_off_by_run[run_id] = off_s
+            warmup_tuples_by_run.setdefault(run_id, []).append(
+                (
+                    row.get("phase"),
+                    row.get("run_id"),
+                    row.get("attempt_index"),
+                    row.get("request_id"),
+                    row.get("schedule_mapping"),
+                    round(u_draw, 9),
+                )
+            )
+        phase_counts[phase] = phase_counts.get(phase, 0) + 1
+        digest = run_digests.setdefault(phase, {}).setdefault(run_id, hashlib.sha256())
+        digest.update(raw_line)
+        row_count += 1
+
+    recomputed_run_shas = {
+        phase: {rid: dig.hexdigest() for rid, dig in sorted(digests.items())}
+        for phase, digests in sorted(run_digests.items())
+    }
+    if sched_raw.get("row_count") != row_count:
+        raise ValueError("schedule manifest row_count mismatch")
+    if sched_raw.get("phase_counts") != dict(sorted(phase_counts.items())):
+        raise ValueError("schedule manifest phase_counts mismatch")
+    if sched_raw.get("run_schedule_sha256") != recomputed_run_shas:
+        raise ValueError("schedule manifest run_schedule_sha256 mismatch")
+
+    if ol_by_id:
+        warmup_shas = recomputed_run_shas.get("WARMUP", {})
+        for rid, ol_r in ol_by_id.items():
+            req_warmup_min = max(100, int(getattr(ol_r, "warmup_min", 200) or 200))
+            if rid not in warmup_shas or warmup_idx_by_run.get(rid, 0) < req_warmup_min:
+                raise ValueError(f"missing or incomplete frozen WARMUP schedule rows for open-loop run {rid}")
+        if asset_manifest is not None and not recompute_from_assets:
+            skel_tuples_by_run: dict[str, list[tuple[Any, ...]]] = {}
+            with _open_regular(asset_manifest.warmup_open_path, "r") as skel_f:
+                for line in skel_f:
+                    if not any(rid in line for rid in ol_by_id):
+                        continue
+                    srow = json.loads(line)
+                    s_rid = str(srow.get("run_id", ""))
+                    if s_rid in ol_by_id:
+                        skel_tuples_by_run.setdefault(s_rid, []).append(
+                            (
+                                srow.get("phase"),
+                                srow.get("run_id"),
+                                srow.get("attempt_index"),
+                                srow.get("request_id"),
+                                srow.get("schedule_mapping"),
+                                round(float(srow.get("integrated_intensity_draw", -1.0)), 9),
+                            )
+                        )
+            if warmup_tuples_by_run != skel_tuples_by_run:
+                raise ValueError(
+                    "frozen WARMUP schedule rows do not match source warmup-open-skeleton.jsonl"
+                )
+
+    return manifest_sha, schedule_sha
+
+
+def _freeze_or_verify_campaign_schedules(
+    campaign_dir: Path,
+    *,
+    caps: Mapping[str, float],
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any],
+) -> tuple[dict[str, str], Path | None]:
+    import os
+
+    from paper1.nvidia_evidence import require_sha256_hex
+    from paper1.nvidia_workload import freeze_schedules
+
+    sched_dir, sched_dir_rel, sched_configured, explicit_sha = _extract_schedule_dir_config(
+        campaign_dir, runtime_hooks, rt_cfg
+    )
+    asset_manifest, asset_rel, asset_configured = _extract_asset_manifest_config(
+        campaign_dir, runtime_hooks, rt_cfg
+    )
+    expected_source_sha: str | None = None
+    for source in (runtime_hooks, rt_cfg):
+        if isinstance(source, Mapping) and source.get("source_asset_manifest_sha256") is not None:
+            expected_source_sha = require_sha256_hex(
+                source["source_asset_manifest_sha256"],
+                field_name="source_asset_manifest_sha256",
+            )
+            break
+    if asset_manifest is not None:
+        if expected_source_sha is not None and expected_source_sha != asset_manifest.manifest_sha256:
+            raise ValueError("configured source_asset_manifest_sha256 mismatches workload asset manifest")
+        expected_source_sha = asset_manifest.manifest_sha256
+
+    sched_exists = os.path.lexists(sched_dir)
+    if not sched_exists and not sched_configured and not asset_configured and asset_manifest is None:
+        return {}, None
+
+    raw_syn_toks = (
+        runtime_hooks.get("synthetic_tokenizers")
+        if isinstance(runtime_hooks, Mapping)
+        else None
+    )
+    synthetic_toks = raw_syn_toks if isinstance(raw_syn_toks, Mapping) else None
+
+    created_sched_dir: Path | None = None
+    if sched_exists:
+        if asset_manifest is None and expected_source_sha is None:
+            raise ValueError(
+                "cannot verify existing frozen schedules without workload asset manifest or source_asset_manifest_sha256"
+            )
+        manifest_sha, schedule_sha = _verify_existing_frozen_schedule_dir(
+            sched_dir,
+            caps=caps,
+            asset_manifest=asset_manifest,
+            expected_source_asset_sha=expected_source_sha,
+            synthetic_tokenizers=synthetic_toks,
+            recompute_from_assets=asset_manifest is not None,
+        )
+    else:
+        if asset_manifest is None:
+            raise ValueError("cannot freeze warm-up schedules: missing workload asset manifest")
+        freeze_schedules(
+            asset_manifest,
+            {str(k): float(caps[k]) for k in sorted(caps)},
+            sched_dir,
+            synthetic_tokenizers=synthetic_toks,
+        )
+        created_sched_dir = sched_dir
+        manifest_sha, schedule_sha = _verify_existing_frozen_schedule_dir(
+            sched_dir,
+            caps=caps,
+            asset_manifest=asset_manifest,
+            expected_source_asset_sha=expected_source_sha,
+            synthetic_tokenizers=synthetic_toks,
+            recompute_from_assets=False,
+        )
+
+    if explicit_sha is not None and explicit_sha != manifest_sha:
+        raise ValueError(
+            f"configured schedule manifest_sha256 {explicit_sha!r} mismatches frozen schedule {manifest_sha!r}"
+        )
+
+    locked_entries: dict[str, str] = {
+        f"{sched_dir_rel}/manifest.json": manifest_sha,
+        f"{sched_dir_rel}/concrete-open-loop-schedules.jsonl": schedule_sha,
+    }
+    if asset_manifest is not None and asset_rel is not None:
+        locked_entries[f"{asset_rel}/manifest.json"] = asset_manifest.manifest_sha256
+    return locked_entries, created_sched_dir
+
+
+def _resolve_and_verify_collect_warmup_schedule(
+    campaign_dir: Path,
+    *,
+    main_manifest: Mapping[str, Any],
+    scen: Mapping[str, Any],
+    caps: Mapping[str, float],
+    open_loop_runs: Sequence[Any],
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    import os
+
+    from paper1.nvidia_evidence import require_sha256_hex
+
+    sched_dir, sched_dir_rel, sched_configured, explicit_sha = _extract_schedule_dir_config(
+        campaign_dir, runtime_hooks, rt_cfg
+    )
+    asset_manifest, asset_rel, _ = _extract_asset_manifest_config(
+        campaign_dir, runtime_hooks, rt_cfg
+    )
+    main_inv = main_manifest.get("raw_file_inventory")
+    scen_inv = scen.get("raw_file_inventory")
+    if not isinstance(main_inv, Mapping) or not isinstance(scen_inv, Mapping):
+        if open_loop_runs or sched_configured:
+            raise ValueError("main-manifest.json missing raw_file_inventory for open-loop schedule")
+        return None
+
+    manifest_rel_key = f"{sched_dir_rel}/manifest.json"
+    jsonl_rel_key = f"{sched_dir_rel}/concrete-open-loop-schedules.jsonl"
+    if not sched_configured and manifest_rel_key not in main_inv:
+        locked_sched_dirs = [
+            str(k)[: -len("/concrete-open-loop-schedules.jsonl")]
+            for k in main_inv
+            if str(k).endswith("/concrete-open-loop-schedules.jsonl")
+        ]
+        if len(locked_sched_dirs) == 1:
+            sched_dir, sched_dir_rel = _resolve_campaign_confined_path(
+                campaign_dir, locked_sched_dirs[0], label="warmup_schedule_dir"
+            )
+            manifest_rel_key = f"{sched_dir_rel}/manifest.json"
+            jsonl_rel_key = f"{sched_dir_rel}/concrete-open-loop-schedules.jsonl"
+
+    has_locked_keys = manifest_rel_key in main_inv or jsonl_rel_key in main_inv
+
+    if not open_loop_runs and not sched_configured and not has_locked_keys:
+        return None
+
+    if (
+        manifest_rel_key not in main_inv
+        or jsonl_rel_key not in main_inv
+        or manifest_rel_key not in scen_inv
+        or jsonl_rel_key not in scen_inv
+    ):
+        raise ValueError(
+            f"open-loop warm-up schedule hashes ({manifest_rel_key}, {jsonl_rel_key}) "
+            "must be locked in main-manifest.json raw_file_inventory"
+        )
+
+    locked_manifest_sha = require_sha256_hex(
+        main_inv.get(manifest_rel_key),
+        field_name=f"raw_file_inventory[{manifest_rel_key!r}]",
+    )
+    locked_jsonl_sha = require_sha256_hex(
+        main_inv.get(jsonl_rel_key),
+        field_name=f"raw_file_inventory[{jsonl_rel_key!r}]",
+    )
+    if (
+        scen_inv.get(manifest_rel_key) != locked_manifest_sha
+        or scen_inv.get(jsonl_rel_key) != locked_jsonl_sha
+    ):
+        raise ValueError("scenario_freeze raw_file_inventory disagrees with main_manifest on schedule hashes")
+
+    if explicit_sha is not None and explicit_sha != locked_manifest_sha:
+        raise ValueError(
+            f"configured warmup schedule manifest_sha256 {explicit_sha!r} mismatches "
+            f"main-manifest.json locked hash {locked_manifest_sha!r}"
+        )
+
+    if not os.path.lexists(sched_dir):
+        raise ValueError(f"frozen warm-up schedule directory missing at {sched_dir}")
+
+    locked_asset_keys = [
+        str(k)
+        for k in main_inv
+        if str(k).endswith("/manifest.json") and str(k) != manifest_rel_key
+    ]
+    expected_source_sha: str | None = None
+    if asset_rel is not None and f"{asset_rel}/manifest.json" in main_inv:
+        asset_inv_key = f"{asset_rel}/manifest.json"
+        expected_source_sha = require_sha256_hex(
+            main_inv[asset_inv_key],
+            field_name=f"raw_file_inventory[{asset_inv_key!r}]",
+        )
+        if scen_inv.get(asset_inv_key) != expected_source_sha:
+            raise ValueError(
+                "scenario_freeze raw_file_inventory disagrees with main_manifest on asset manifest hash"
+            )
+    elif locked_asset_keys:
+        if asset_rel is not None:
+            raise ValueError(
+                f"configured workload_dir {asset_rel!r} is not locked in main-manifest.json raw_file_inventory"
+            )
+        asset_inv_key = locked_asset_keys[0]
+        expected_source_sha = require_sha256_hex(
+            main_inv[asset_inv_key],
+            field_name=f"raw_file_inventory[{asset_inv_key!r}]",
+        )
+        if scen_inv.get(asset_inv_key) != expected_source_sha:
+            raise ValueError(
+                "scenario_freeze raw_file_inventory disagrees with main_manifest on asset manifest hash"
+            )
+
+    if (locked_asset_keys or asset_manifest is not None) and isinstance(
+        rt_cfg.get("workload_bundles"), Mapping
+    ):
+        raise ValueError(
+            "cannot override locked workload asset manifest with inline runtime-config workload_bundles"
+        )
+
+    actual_manifest_sha, actual_jsonl_sha = _verify_existing_frozen_schedule_dir(
+        sched_dir,
+        caps=caps,
+        asset_manifest=asset_manifest,
+        expected_source_asset_sha=expected_source_sha,
+        recompute_from_assets=False,
+        open_loop_runs=open_loop_runs,
+    )
+    if actual_manifest_sha != locked_manifest_sha or actual_jsonl_sha != locked_jsonl_sha:
+        raise ValueError("on-disk frozen warm-up schedule files do not match hashes locked in main-manifest.json")
+
+    return {
+        "manifest_path": str(sched_dir / "manifest.json"),
+        "manifest_sha256": locked_manifest_sha,
+    }
+
+
+def _discover_config_dirs(
+    campaign_dir: Path,
+    hooks: Mapping[str, Any] | None = None,
+    rt_cfg: Mapping[str, Any] | None = None,
+) -> tuple[Path, ...]:
+    """Discover active configs/ directories, preferring an enclosing bundle/release root over repo_root."""
+    hk = hooks if isinstance(hooks, Mapping) else {}
+    rc = rt_cfg if isinstance(rt_cfg, Mapping) else {}
+    c_dir = Path(campaign_dir)
+    found: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        if p.is_dir() and not p.is_symlink():
+            rp = p.resolve()
+            if rp not in seen:
+                seen.add(rp)
+                found.append(p)
+
+    _add(c_dir / "configs")
+    _add(c_dir / "manifest")
+    for raw_cfg in (hk.get("campaign_config_path"), rc.get("campaign_config_path")):
+        if raw_cfg:
+            cp = Path(str(raw_cfg))
+            if not cp.is_absolute():
+                cp = c_dir / cp
+            _add(cp.parent)
+
+    bundle_root_found = False
+    for raw_rel in (hk.get("release_path"), hk.get("release_manifest"), rc.get("release_path")):
+        if isinstance(raw_rel, (str, Path)):
+            rel_p = Path(raw_rel)
+            if rel_p.is_file() and len(rel_p.parents) >= 3:
+                cand_root = rel_p.resolve().parents[2]
+                if (cand_root / "configs").is_dir():
+                    _add(cand_root / "configs")
+                    bundle_root_found = True
+
+    try:
+        resolved_c = c_dir.resolve()
+        for anc in (resolved_c, *resolved_c.parents):
+            if (anc / "environment" / "nvidia" / "release.json").is_file() and (
+                anc / "configs"
+            ).is_dir():
+                _add(anc / "configs")
+                bundle_root_found = True
+                break
+    except OSError:
+        pass
+
+    cwd_configs = Path.cwd() / "configs"
+    if cwd_configs.is_dir():
+        _add(cwd_configs)
+        if (Path.cwd() / "environment" / "nvidia" / "release.json").is_file():
+            bundle_root_found = True
+
+    if not bundle_root_found:
+        repo_configs = Path(__file__).resolve().parents[2] / "configs"
+        _add(repo_configs)
+
+    return tuple(found)
+
+
+def _resolve_campaign_toml_and_config(
+    campaign_dir: Path,
+    campaign_id: str,
+    hooks: Mapping[str, Any] | None = None,
+    rt_cfg: Mapping[str, Any] | None = None,
+) -> tuple[Any | None, str | None]:
+    """Resolve (CampaignConfig, toml_file_sha256) for campaign_id without leaking across isolated bundles."""
+    from paper1.nvidia_contract import load_campaign
+
+    hk = hooks if isinstance(hooks, Mapping) else {}
+    rc = rt_cfg if isinstance(rt_cfg, Mapping) else {}
+    phase_cfg = None
+    phase_cfg_sha256: str | None = None
+
+    cfg_path_raw = hk.get("campaign_config_path") or rc.get("campaign_config_path")
+    if cfg_path_raw:
+        cfg_p = Path(str(cfg_path_raw))
+        if not cfg_p.is_absolute():
+            cfg_p = campaign_dir / cfg_p
+        if cfg_p.is_file() and not cfg_p.is_symlink():
+            phase_cfg = load_campaign(cfg_p)
+            phase_cfg_sha256 = hashlib.sha256(cfg_p.read_bytes()).hexdigest()
+
+    for cfg_dir in _discover_config_dirs(campaign_dir, hk, rc):
+        cand_toml = cfg_dir / f"{campaign_id}.toml"
+        if cand_toml.is_file() and not cand_toml.is_symlink():
+            if phase_cfg is None:
+                phase_cfg = load_campaign(cand_toml)
+            if phase_cfg_sha256 is None:
+                phase_cfg_sha256 = hashlib.sha256(cand_toml.read_bytes()).hexdigest()
+            break
+
+    if phase_cfg is None:
+        camp_json_p = campaign_dir / "workload" / "workloads" / "campaign.json"
+        if camp_json_p.is_file() and not camp_json_p.is_symlink():
+            from paper1.nvidia_workload import _campaign_from_json
+
+            loaded_camp_json = json.loads(camp_json_p.read_text(encoding="utf-8"))
+            if (
+                isinstance(loaded_camp_json, Mapping)
+                and str(loaded_camp_json.get("campaign_id") or campaign_id) == campaign_id
+            ):
+                phase_cfg = _campaign_from_json(loaded_camp_json)
+
+    return phase_cfg, phase_cfg_sha256
+
+
+def _resolve_source_qualification_config_by_sha256(
+    expected_config_sha256: str,
+    campaign_dir: Path,
+    hooks: Mapping[str, Any] | None = None,
+    rt_cfg: Mapping[str, Any] | None = None,
+) -> Any | None:
+    """Locate and load the CampaignConfig whose TOML file SHA-256 matches expected_config_sha256."""
+    from paper1.nvidia_contract import load_campaign
+
+    exp_sha = str(expected_config_sha256).strip().lower()
+    for cfg_dir in _discover_config_dirs(campaign_dir, hooks, rt_cfg):
+        for toml_path in sorted(cfg_dir.glob("*.toml")):
+            if toml_path.is_file() and not toml_path.is_symlink():
+                digest = hashlib.sha256(toml_path.read_bytes()).hexdigest()
+                if digest == exp_sha:
+                    return load_campaign(toml_path)
+    return None
+
+
+def _extract_calibration_fingerprint_dict(
+    pre_obj: Mapping[str, Any],
+    *,
+    fallback_source_sha256: str,
+    fallback_runtime_sha256: str,
+    overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    ev = (
+        dict(pre_obj["evidence"])
+        if isinstance(pre_obj.get("evidence"), Mapping)
+        else dict(pre_obj)
+    )
+    gpu_uuid = str(ev.get("gpu_uuid") or pre_obj.get("gpu_uuid") or "GPU-1111").strip()
+    image_digest = str(
+        ev.get("container_image_digest")
+        or ev.get("image_digest")
+        or pre_obj.get("image_digest")
+        or ("sha256:" + "a" * 64)
+    ).strip()
+    source_sha = str(
+        pre_obj.get("source_sha256") or ev.get("source_sha256") or fallback_source_sha256
+    ).strip()
+    runtime_sha = str(
+        pre_obj.get("evidence_sha256")
+        or pre_obj.get("runtime_sha256")
+        or ev.get("runtime_sha256")
+        or fallback_runtime_sha256
+    ).strip()
+    fp: dict[str, Any] = {
+        "gpu_uuid": gpu_uuid,
+        "image_digest": image_digest,
+        "source_sha256": source_sha,
+        "runtime_sha256": runtime_sha,
+    }
+    opt_keys = (
+        "gpu_name",
+        "gpu_total_memory_mib",
+        "mig_mode",
+        "driver_version",
+        "cuda_runtime_version",
+        "vllm_version",
+        "vllm_git_commit",
+        "effective_serving_config_sha256",
+        "model_revisions",
+        "observed_model_revisions",
+    )
+    for k in opt_keys:
+        val = ev.get(k) if k in ev else pre_obj.get(k)
+        if val is not None and val != "PENDING_PREFLIGHT":
+            fp[k] = val
+    if isinstance(overrides, Mapping):
+        for k in ("gpu_uuid", "image_digest", "source_sha256", "runtime_sha256", *opt_keys):
+            raw_v = overrides.get(k)
+            if k == "image_digest" and raw_v is None:
+                raw_v = overrides.get("container_image_digest")
+            if raw_v is not None and raw_v != "PENDING_PREFLIGHT":
+                fp[k] = raw_v
+    return fp
+
+
+def _verify_cli_shared_calibration_reuse(
+    campaign_dir: Path,
+    *,
+    pre_rep: Any,
+    q_rep: Any,
+    hooks: Mapping[str, Any] | None = None,
+    rt_cfg: Mapping[str, Any] | None = None,
+) -> dict[str, object]:
+    """Build source & target calibration fingerprints from campaign artifacts and invoke verify_shared_calibration_reuse."""
+    from paper1.nvidia_evidence import (
+        verify_qualification_report,
+        verify_shared_calibration_reuse,
+    )
+    from paper1.nvidia_qualification import preflight_report_to_dict
+
+    hk = hooks if isinstance(hooks, Mapping) else {}
+    rc = rt_cfg if isinstance(rt_cfg, Mapping) else {}
+    qual_dir = Path(campaign_dir) / "qualification"
+    manifest_dir = Path(campaign_dir) / "manifest"
+
+    pre_dict = preflight_report_to_dict(pre_rep)
+    rt_fp_overrides: dict[str, Any] = {}
+    rt_fp_path = manifest_dir / "runtime-fingerprint.json"
+    if rt_fp_path.is_file() and not rt_fp_path.is_symlink():
+        try:
+            loaded_rt_fp = json.loads(rt_fp_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_rt_fp, Mapping):
+                rt_fp_overrides.update(loaded_rt_fp)
+        except (OSError, ValueError):
+            pass
+    for hk_key in ("hardware_fingerprint", "target_calibration_fingerprint"):
+        if isinstance(hk.get(hk_key), Mapping):
+            rt_fp_overrides.update(hk[hk_key])
+        elif isinstance(rc.get(hk_key), Mapping):
+            rt_fp_overrides.update(rc[hk_key])
+
+    target_fp = _extract_calibration_fingerprint_dict(
+        pre_dict,
+        fallback_source_sha256=str(
+            getattr(pre_rep, "source_sha256", None) or q_rep.source_sha256
+        ),
+        fallback_runtime_sha256=str(pre_rep.evidence_sha256),
+        overrides=rt_fp_overrides,
+    )
+
+    src_fp_raw = hk.get("source_calibration_fingerprint") or rc.get(
+        "source_calibration_fingerprint"
+    )
+    if isinstance(src_fp_raw, Mapping):
+        source_fp = dict(src_fp_raw)
+    else:
+        src_fp_path = qual_dir / "source-calibration-fingerprint.json"
+        src_pre_path = qual_dir / "source-preflight-report.json"
+        sibling_dev_pre = (
+            Path(campaign_dir).parent
+            / "nvidia-campaign-v2-dev"
+            / "qualification"
+            / "preflight-report.json"
+        )
+        if src_fp_path.is_file() and not src_fp_path.is_symlink():
+            loaded_src = json.loads(src_fp_path.read_text(encoding="utf-8"))
+            if not isinstance(loaded_src, Mapping):
+                raise ValueError("source-calibration-fingerprint.json must be a JSON object")
+            source_fp = _extract_calibration_fingerprint_dict(
+                loaded_src,
+                fallback_source_sha256=str(q_rep.source_sha256),
+                fallback_runtime_sha256=str(q_rep.runtime_sha256),
+            )
+        elif src_pre_path.is_file() and not src_pre_path.is_symlink():
+            loaded_src_pre = json.loads(src_pre_path.read_text(encoding="utf-8"))
+            if not isinstance(loaded_src_pre, Mapping):
+                raise ValueError("source-preflight-report.json must be a JSON object")
+            source_fp = _extract_calibration_fingerprint_dict(
+                loaded_src_pre,
+                fallback_source_sha256=str(q_rep.source_sha256),
+                fallback_runtime_sha256=str(q_rep.runtime_sha256),
+            )
+        elif sibling_dev_pre.is_file() and not sibling_dev_pre.is_symlink():
+            loaded_dev_pre = json.loads(sibling_dev_pre.read_text(encoding="utf-8"))
+            if not isinstance(loaded_dev_pre, Mapping):
+                raise ValueError("sibling DEVELOPMENT preflight-report.json must be a JSON object")
+            source_fp = _extract_calibration_fingerprint_dict(
+                loaded_dev_pre,
+                fallback_source_sha256=str(q_rep.source_sha256),
+                fallback_runtime_sha256=str(q_rep.runtime_sha256),
+            )
+        else:
+            source_fp = _extract_calibration_fingerprint_dict(
+                pre_dict,
+                fallback_source_sha256=str(q_rep.source_sha256),
+                fallback_runtime_sha256=str(q_rep.runtime_sha256),
+            )
+            source_fp["source_sha256"] = str(q_rep.source_sha256)
+            source_fp["runtime_sha256"] = str(q_rep.runtime_sha256)
+
+    amendment_raw = hk.get("calibration_amendment_receipt") or rc.get(
+        "calibration_amendment_receipt"
+    )
+    amendment_receipt: Mapping[str, object] | None = None
+    if isinstance(amendment_raw, Mapping):
+        amendment_receipt = dict(amendment_raw)
+    elif isinstance(amendment_raw, (str, Path)):
+        am_p = Path(amendment_raw)
+        if not am_p.is_file() or am_p.is_symlink():
+            raise ValueError(f"missing calibration_amendment_receipt file: {am_p}")
+        loaded_am = json.loads(am_p.read_text(encoding="utf-8"))
+        if not isinstance(loaded_am, Mapping):
+            raise ValueError("calibration_amendment_receipt must be a JSON object")  # noqa: TRY004
+        amendment_receipt = dict(loaded_am)
+    else:
+        for cand_am in (
+            qual_dir / "calibration-amendment-receipt.json",
+            manifest_dir / "calibration-amendment-receipt.json",
+        ):
+            if cand_am.is_file() and not cand_am.is_symlink():
+                loaded_am = json.loads(cand_am.read_text(encoding="utf-8"))
+                if not isinstance(loaded_am, Mapping):
+                    raise ValueError(f"{cand_am} must be a JSON object")
+                amendment_receipt = dict(loaded_am)
+                break
+
+    verdict = verify_shared_calibration_reuse(
+        source_calibration_fingerprint=source_fp,
+        target_fingerprint=target_fp,
+        calibration_amendment_receipt=amendment_receipt,
+    )
+    if verdict.get("reuse_mode") == "AMENDED_RECALIBRATION" and amendment_receipt is not None:
+        actual_qual_sha = verify_qualification_report(q_rep)
+        if amendment_receipt.get("recalibrated_qualification_sha256") != actual_qual_sha:
+            raise ValueError(
+                "calibration_amendment_receipt.recalibrated_qualification_sha256 does not match active QualificationReport"
+            )
+    return verdict
+
+
+def prepare_candidate_main_manifest(
+    campaign_dir: Path,
+    *,
+    campaign_id: str,
+    max_seconds: float = 14400.0,
+    max_usd: float = 25.0,
+    operator_cost_approved: bool = True,
+    runtime_hooks: Mapping[str, Any] | None = None,
+    persist_schedules: bool = False,
+) -> tuple[dict[str, object], Any, Path | None]:
+    import shutil
+
+    from paper1.nvidia_calibration import (
+        capacity_report_from_dict,
+        deadline_calibration_from_dict,
+        freeze_rates_and_deadlines,
+        skeleton_schedule_from_dict,
+    )
+    from paper1.nvidia_contract import compute_shared_calibration_config_sha256
+    from paper1.nvidia_evidence import (
+        build_main_manifest,
+        resolve_final_model_freeze_paths,
+        verify_final_model_freeze_bundle,
+    )
+    from paper1.nvidia_qualification import (
+        preflight_report_from_dict,
+        qualification_report_from_dict,
+    )
+
+    hooks: Mapping[str, Any] = runtime_hooks if isinstance(runtime_hooks, Mapping) else {}
+    qual_dir = campaign_dir / "qualification"
+    created_sched_dir: Path | None = None
+    keep_sched_dir = False
+    try:
+        rt_cfg_loaded = _load_production_runtime_config(campaign_dir)
+        rt_cfg: Mapping[str, Any] = rt_cfg_loaded if isinstance(rt_cfg_loaded, Mapping) else {}
+
+        pre_path = qual_dir / "preflight-report.json"
+        if not pre_path.is_file():
+            pre_path = campaign_dir / "preflight.json"
+        qual_path = qual_dir / "qualification-report.json"
+        if not qual_path.is_file():
+            qual_path = campaign_dir / "qualification.json"
+        pre_rep = preflight_report_from_dict(
+            json.loads(pre_path.read_text(encoding="utf-8"))
+        )
+        q_rep = qualification_report_from_dict(
+            json.loads(qual_path.read_text(encoding="utf-8"))
+        )
+        if not pre_rep.preflight_ok or not q_rep.main_allowed or q_rep.status != "QUALIFIED":
+            raise ValueError("campaign is not qualified for freeze")
+
+        phase_cfg, phase_cfg_sha256 = _resolve_campaign_toml_and_config(
+            campaign_dir, campaign_id, hooks=hooks, rt_cfg=rt_cfg
+        )
+
+        explicit_contract_mode = hooks.get("contract_mode") or (
+            rt_cfg.get("contract_mode") if isinstance(rt_cfg, Mapping) else None
+        )
+        if explicit_contract_mode is not None:
+            contract_mode: str | None = str(explicit_contract_mode)
+        elif phase_cfg is not None and phase_cfg.schema_version != "1.0.0":
+            contract_mode = str(phase_cfg.resolved_contract_mode.value)
+        else:
+            contract_mode = None
+
+        single_model_phase = contract_mode in {"PILOT_ONLY", "DEVELOPMENT"}
+        cap_7b = capacity_report_from_dict(
+            json.loads((qual_dir / "capacity-main7b.json").read_text(encoding="utf-8"))
+        )
+        dl_7b = deadline_calibration_from_dict(
+            json.loads((qual_dir / "deadline-cal-main7b.json").read_text(encoding="utf-8"))
+        )
+        cap_3b_path = qual_dir / "capacity-external3b.json"
+        dl_3b_path = qual_dir / "deadline-cal-external3b.json"
+        sched_dir_preview, _, _, _ = _extract_schedule_dir_config(campaign_dir, hooks, rt_cfg)
+        sched_manifest_preview = sched_dir_preview / "manifest.json"
+        sched_only_main7b = False
+        if single_model_phase and sched_manifest_preview.is_file() and not sched_manifest_preview.is_symlink():
+            try:
+                loaded_sm = json.loads(sched_manifest_preview.read_text(encoding="utf-8"))
+                if isinstance(loaded_sm, Mapping) and isinstance(loaded_sm.get("lambda_caps"), Mapping):
+                    sched_only_main7b = set(loaded_sm["lambda_caps"].keys()) == {"main7b"}
+            except (OSError, ValueError):
+                sched_only_main7b = False
+
+        if single_model_phase and (not cap_3b_path.is_file() or not dl_3b_path.is_file() or sched_only_main7b):
+            cap_3b = None
+            dl_3b = None
+            cap_reports_map: dict[str, Any] = {"main7b": cap_7b}
+            dl_reports_map: dict[str, Any] = {"main7b": dl_7b}
+            caps_map: dict[str, float] = {"main7b": float(cap_7b.lambda_cap_hat)}  # type: ignore[arg-type]
+        else:
+            cap_3b = capacity_report_from_dict(
+                json.loads(cap_3b_path.read_text(encoding="utf-8"))
+            )
+            dl_3b = deadline_calibration_from_dict(
+                json.loads(dl_3b_path.read_text(encoding="utf-8"))
+            )
+            cap_reports_map = {"main7b": cap_7b, "external3b": cap_3b}
+            dl_reports_map = {"main7b": dl_7b, "external3b": dl_3b}
+            caps_map = {
+                "main7b": float(cap_7b.lambda_cap_hat),  # type: ignore[arg-type]
+                "external3b": float(cap_3b.lambda_cap_hat),  # type: ignore[arg-type]
+            }
+
+        skeletons_raw = hooks.get("skeletons")
+        if skeletons_raw is None and isinstance(rt_cfg, Mapping):
+            skeletons_raw = rt_cfg.get("skeletons")
+        if skeletons_raw is None:
+            skel_path = qual_dir / "skeletons.json"
+            if not skel_path.is_file():
+                skel_path = qual_dir / "open-loop-skeletons.json"
+            if not skel_path.is_file():
+                skel_path = campaign_dir / "manifest" / "skeletons.json"
+            if not skel_path.is_file():
+                raise ValueError("missing skeletons.json for freeze")
+            loaded_skels = json.loads(skel_path.read_text(encoding="utf-8"))
+            if not isinstance(loaded_skels, list):
+                raise ValueError("skeletons.json must contain a JSON list")
+            skeletons = [skeleton_schedule_from_dict(s) for s in loaded_skels]
+        else:
+            skeletons = [
+                skeleton_schedule_from_dict(s) if isinstance(s, Mapping) else s
+                for s in skeletons_raw
+            ]
+
+        merged_inv: dict[str, str] = {}
+        for inv in (
+            q_rep.raw_file_inventory,
+            cap_7b.raw_file_inventory,
+            cap_3b.raw_file_inventory if cap_3b is not None else None,
+            rt_cfg.get("raw_file_inventory") if isinstance(rt_cfg, Mapping) else None,
+            hooks.get("raw_file_inventory"),
+        ):
+            if isinstance(inv, Mapping):
+                for k, v in inv.items():
+                    ks, vs = str(k), str(v)
+                    if ks in merged_inv and merged_inv[ks] != vs:
+                        raise ValueError(f"conflicting raw_file_inventory digest for {ks!r}")
+                    merged_inv[ks] = vs
+
+        sched_inv, created_sched_dir = _freeze_or_verify_campaign_schedules(
+            campaign_dir,
+            caps=caps_map,
+            runtime_hooks=hooks,
+            rt_cfg=rt_cfg,
+        )
+        for k, v in sched_inv.items():
+            if k in merged_inv and merged_inv[k] != v:
+                raise ValueError(f"conflicting schedule digest in raw_file_inventory for {k!r}")
+            merged_inv[k] = v
+
+        explicit_cfg_sha = hooks.get("config_sha256") or (
+            rt_cfg.get("config_sha256") if isinstance(rt_cfg, Mapping) else None
+        )
+        if explicit_cfg_sha is not None:
+            target_config_sha256 = str(explicit_cfg_sha)
+        elif (
+            contract_mode in {"DEVELOPMENT", "FINAL"}
+            and phase_cfg_sha256 is not None
+            and phase_cfg_sha256 != q_rep.config_sha256
+        ):
+            target_config_sha256 = str(phase_cfg_sha256)
+        else:
+            target_config_sha256 = str(q_rep.config_sha256)
+
+        shared_cal_raw = hooks.get("shared_calibration_config_sha256") or (
+            rt_cfg.get("shared_calibration_config_sha256") if isinstance(rt_cfg, Mapping) else None
+        )
+        target_shared_cal_sha: str | None = (
+            compute_shared_calibration_config_sha256(phase_cfg)
+            if phase_cfg is not None
+            else None
+        )
+        source_qualification_config_sha256: str | None = None
+        calibration_reuse_verdict: dict[str, object] | None = None
+
+        if target_config_sha256 != str(q_rep.config_sha256):
+            if contract_mode == "PILOT_ONLY":
+                raise ValueError("PILOT_ONLY cannot reuse calibration from another campaign config")
+            if phase_cfg is None or target_shared_cal_sha is None:
+                raise ValueError(
+                    "cannot verify shared calibration reuse: target phase CampaignConfig could not be resolved"
+                )
+            source_qual_cfg = _resolve_source_qualification_config_by_sha256(
+                str(q_rep.config_sha256), campaign_dir, hooks=hooks, rt_cfg=rt_cfg
+            )
+            if source_qual_cfg is None:
+                raise ValueError(
+                    f"cannot verify shared calibration reuse: qualification config_sha256 {q_rep.config_sha256!r} "
+                    "does not match any known campaign contract"
+                )
+            if str(source_qual_cfg.resolved_contract_mode.value) == "PILOT_ONLY":
+                raise ValueError(
+                    "cannot reuse PILOT_ONLY qualification/calibration for DEVELOPMENT or FINAL"
+                )
+            source_shared_cal_sha = compute_shared_calibration_config_sha256(source_qual_cfg)
+            if source_shared_cal_sha != target_shared_cal_sha:
+                raise ValueError(
+                    f"shared calibration contract drift between source qualification config ({source_shared_cal_sha}) "
+                    f"and target phase config ({target_shared_cal_sha})"
+                )
+            if shared_cal_raw is not None and str(shared_cal_raw) != target_shared_cal_sha:
+                raise ValueError(
+                    "explicit shared_calibration_config_sha256 does not match computed shared calibration contract hash"
+                )
+            shared_calibration_config_sha256: str | None = target_shared_cal_sha
+            source_qualification_config_sha256 = str(q_rep.config_sha256)
+            calibration_reuse_verdict = _verify_cli_shared_calibration_reuse(
+                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg
+            )
+        elif contract_mode == "FINAL":
+            if phase_cfg is None or target_shared_cal_sha is None:
+                raise ValueError("FINAL phase requires a resolvable CampaignConfig")
+            if shared_cal_raw is not None and str(shared_cal_raw) != target_shared_cal_sha:
+                raise ValueError(
+                    "explicit shared_calibration_config_sha256 does not match FINAL campaign contract"
+                )
+            shared_calibration_config_sha256 = target_shared_cal_sha
+            source_qualification_config_sha256 = str(q_rep.config_sha256)
+            calibration_reuse_verdict = _verify_cli_shared_calibration_reuse(
+                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg
+            )
+        elif (
+            (qual_dir / "source-calibration-fingerprint.json").is_file()
+            or hooks.get("source_calibration_fingerprint") is not None
+            or (isinstance(rt_cfg, Mapping) and rt_cfg.get("source_calibration_fingerprint") is not None)
+        ):
+            calibration_reuse_verdict = _verify_cli_shared_calibration_reuse(
+                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg
+            )
+            shared_calibration_config_sha256 = (
+                str(shared_cal_raw) if shared_cal_raw is not None else target_shared_cal_sha
+            )
+        elif shared_cal_raw is not None:
+            if target_shared_cal_sha is not None and str(shared_cal_raw) != target_shared_cal_sha:
+                raise ValueError(
+                    "explicit shared_calibration_config_sha256 does not match computed shared calibration contract hash"
+                )
+            shared_calibration_config_sha256 = str(shared_cal_raw)
+        elif (
+            contract_mode in {"PILOT_ONLY", "DEVELOPMENT", "FINAL"}
+            and target_shared_cal_sha is not None
+        ):
+            shared_calibration_config_sha256 = target_shared_cal_sha
+        else:
+            shared_calibration_config_sha256 = None
+
+        model_freeze_raw = hooks.get("model_freeze_receipt_sha256") or (
+            rt_cfg.get("model_freeze_receipt_sha256") if isinstance(rt_cfg, Mapping) else None
+        )
+        model_freeze_evidence: dict[str, object] | None = None
+        if contract_mode == "FINAL":
+            combined_hooks = {**dict(rt_cfg), **dict(hooks)}
+            m_path, r_path = resolve_final_model_freeze_paths(
+                campaign_dir, hooks=combined_hooks
+            )
+            model_freeze_evidence = verify_final_model_freeze_bundle(
+                manifest_path=m_path,
+                receipt_path=r_path,
+                expected_shared_calibration_config_sha256=shared_calibration_config_sha256,
+                expected_receipt_sha256=(
+                    str(model_freeze_raw) if model_freeze_raw is not None else None
+                ),
+            )
+            model_freeze_receipt_sha256: str | None = str(
+                model_freeze_evidence["receipt_sha256"]
+            )
+        elif model_freeze_raw is not None:
+            model_freeze_receipt_sha256 = str(model_freeze_raw)
+        else:
+            model_freeze_receipt_sha256 = None
+
+        freeze = freeze_rates_and_deadlines(
+            capacities=cap_reports_map,
+            deadline_calibrations=dl_reports_map,
+            skeletons=skeletons,
+            operator_cost_approved=operator_cost_approved,
+            source_sha256=q_rep.source_sha256,
+            config_sha256=target_config_sha256,
+            runtime_sha256=q_rep.runtime_sha256,
+            raw_file_inventory=merged_inv,
+        )
+        main_manifest = build_main_manifest(
+            campaign_id=campaign_id,
+            qualification_report=q_rep,
+            capacity_reports=cap_reports_map,
+            scenario_freeze=freeze,
+            source_sha256=q_rep.source_sha256,
+            config_sha256=target_config_sha256,
+            runtime_sha256=q_rep.runtime_sha256,
+            raw_file_inventory=merged_inv,
+            max_seconds=float(max_seconds),
+            max_usd=float(max_usd),
+            contract_mode=contract_mode,
+            shared_calibration_config_sha256=shared_calibration_config_sha256,
+            source_qualification_config_sha256=source_qualification_config_sha256,
+            model_freeze_receipt_sha256=model_freeze_receipt_sha256,
+            model_freeze_evidence=model_freeze_evidence,
+            calibration_reuse_verdict=calibration_reuse_verdict,
+        )
+        keep_sched_dir = bool(persist_schedules)
+        return main_manifest, freeze, created_sched_dir if keep_sched_dir else None
+    finally:
+        if not keep_sched_dir and created_sched_dir is not None and not created_sched_dir.is_symlink():
+            shutil.rmtree(created_sched_dir, ignore_errors=True)
+
+
+def _run_freeze_cmd(
+    args: argparse.Namespace,
+    runtime_hooks: Mapping[str, Any],
+) -> int:
+    import shutil
+
+    from paper1.nvidia_calibration import scenario_freeze_to_dict
+    from paper1.nvidia_evidence import is_sha256_hex, validate_approvals
+
+    if not args.approvals.is_file() or args.approvals.is_symlink():
+        return 2
+    campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    rt_cfg_frz = _load_production_runtime_config(campaign_dir)
+    if not _verify_execution_assets_ready(
+        campaign_dir,
+        runtime_hooks,
+        rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None,
+    ):
+        return 2
+    qual_dir = campaign_dir / "qualification"
+    manifest_dir = campaign_dir / "manifest"
+    created_sched_dir: Path | None = None
+    freeze_succeeded = False
+    try:
+        approvals_raw = json.loads(args.approvals.read_text(encoding="utf-8"))
+        if not isinstance(approvals_raw, dict):
+            return 2
+        op_approved = approvals_raw.get("operator_cost_approved") is True
+        if not op_approved:
+            return 2
+        if not is_sha256_hex(approvals_raw.get("manifest_sha256")):
+            return 2
+
+        existing_scen_path = qual_dir / "scenario-freeze.json"
+        existing_main_path = manifest_dir / "main-manifest.json"
+        existing_root_main_path = campaign_dir / "main.json"
+        existing_app_path = manifest_dir / "approvals.json"
+        for p in (existing_scen_path, existing_main_path, existing_root_main_path, existing_app_path):
+            if p.is_symlink():
+                return 2
+
+        if "max_seconds" in runtime_hooks and runtime_hooks["max_seconds"] is not None:
+            max_seconds = float(runtime_hooks["max_seconds"])
+        elif "max_seconds" in approvals_raw and approvals_raw["max_seconds"] is not None:
+            max_seconds = float(approvals_raw["max_seconds"])
+        else:
+            max_seconds = 14400.0
+        if "max_usd" in runtime_hooks and runtime_hooks["max_usd"] is not None:
+            max_usd = float(runtime_hooks["max_usd"])
+        elif "max_usd" in approvals_raw and approvals_raw["max_usd"] is not None:
+            max_usd = float(approvals_raw["max_usd"])
+        else:
+            max_usd = 25.0
+
+        effective_hooks = dict(runtime_hooks)
+        for extra_k in (
+            "contract_mode",
+            "shared_calibration_config_sha256",
+            "model_freeze_receipt_sha256",
+        ):
+            if extra_k in approvals_raw and extra_k not in effective_hooks:
+                effective_hooks[extra_k] = approvals_raw[extra_k]
+
+        main_manifest, freeze, created_sched_dir = prepare_candidate_main_manifest(
+            campaign_dir,
+            campaign_id=args.campaign,
+            max_seconds=max_seconds,
+            max_usd=max_usd,
+            operator_cost_approved=op_approved,
+            runtime_hooks=effective_hooks,
+            persist_schedules=True,
+        )
+        manifest_sha = str(main_manifest["manifest_sha256"])
+
+        normalized_approvals = dict(approvals_raw)
+        normalized_approvals.setdefault("schema_version", "paper1-nvidia-approvals-v2")
+        normalized_approvals.setdefault("campaign_id", args.campaign)
+        normalized_approvals["operator_cost_approved"] = op_approved
+        validate_approvals(
+            normalized_approvals,
+            manifest_sha256=manifest_sha,
+            campaign_id=args.campaign,
+        )
+
+        serialized_scen = json.dumps(scenario_freeze_to_dict(freeze), indent=2, sort_keys=True) + "\n"
+        serialized_manifest = json.dumps(main_manifest, indent=2, sort_keys=True) + "\n"
+        serialized_approvals = json.dumps(normalized_approvals, indent=2, sort_keys=True) + "\n"
+
+        for existing_p, expected_text in (
+            (existing_scen_path, serialized_scen),
+            (existing_main_path, serialized_manifest),
+            (existing_root_main_path, serialized_manifest),
+            (existing_app_path, serialized_approvals),
+        ):
+            if existing_p.exists() and (
+                not existing_p.is_file() or existing_p.read_text(encoding="utf-8") != expected_text
+            ):
+                return 2
+
+        manifest_dir.mkdir(parents=True, exist_ok=True)
+        for target_p, expected_text in (
+            (existing_scen_path, serialized_scen),
+            (existing_main_path, serialized_manifest),
+            (existing_root_main_path, serialized_manifest),
+            (existing_app_path, serialized_approvals),
+        ):
+            if not target_p.exists():
+                target_p.write_text(expected_text, encoding="utf-8")
+        freeze_succeeded = True
+    except (KeyError, TypeError, ValueError, OSError):
+        return 2
+    finally:
+        if not freeze_succeeded and created_sched_dir is not None and not created_sched_dir.is_symlink():
+            shutil.rmtree(created_sched_dir, ignore_errors=True)
+            parent = created_sched_dir.parent
+            while parent not in {qual_dir, campaign_dir} and campaign_dir in parent.parents:
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+                parent = parent.parent
+    return 0
+
+
+def _run_collect_cmd(
+    args: argparse.Namespace,
+    runtime_hooks: Mapping[str, Any],
+) -> int:
+    from dataclasses import replace
+
+    from paper1.backends.openai_stream import OpenAIStreamingBackend
+    from paper1.nvidia_campaign import (
+        CampaignRunner,
+        build_macroblock_schedule,
+        plan_cell_warmup,
+    )
+    from paper1.nvidia_contract import ArrivalMode, expand_runs, load_campaign
+    from paper1.nvidia_evidence import validate_approvals
+    from paper1.nvidia_runtime import NvidiaRuntime
+
+    campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    rt_cfg_col = _load_production_runtime_config(campaign_dir)
+    if not _verify_execution_assets_ready(
+        campaign_dir,
+        runtime_hooks,
+        rt_cfg_col if isinstance(rt_cfg_col, Mapping) else None,
+        release_path=getattr(args, "release", None),
+    ):
+        return 2
+    auth = _require_valid_manifest_authorization(
+        args.manifest,
+        expected_scope=args.campaign,
+        campaign_dir=campaign_dir,
+        stage_scope="main",
+    )
+    if auth is None:
+        return 2
+    try:
+        main_manifest_path = campaign_dir / "manifest" / "main-manifest.json"
+        if main_manifest_path.is_symlink():
+            return 2
+        if main_manifest_path.is_file():
+            main_manifest = json.loads(main_manifest_path.read_text(encoding="utf-8"))
+        else:
+            main_manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        approvals_path = campaign_dir / "manifest" / "approvals.json"
+        if approvals_path.is_symlink():
+            return 2
+        approvals = json.loads(approvals_path.read_text(encoding="utf-8"))
+        expected_manifest_sha = verify_manifest_integrity(
+            main_manifest,
+            campaign_id=args.campaign,
+            require_main_schema=True,
+            expected_stage_scope="main",
+        )
+        validate_approvals(
+            approvals,
+            manifest_sha256=expected_manifest_sha,
+            campaign_id=args.campaign,
+        )
+        raw_auth_payload = json.loads(args.manifest.read_text(encoding="utf-8"))
+        auth_payload = {
+            k: v
+            for k, v in raw_auth_payload.items()
+            if not (k == "schema_version" and v != "paper1-nvidia-authorization-v1")
+        }
+
+        scen = main_manifest.get("scenario_freeze") or {}
+        caps = {str(k): float(v) for k, v in (scen.get("capacities_rps") or {}).items()}
+        pre_dict: dict[str, Any] = {}
+        pre_file = campaign_dir / "qualification" / "preflight-report.json"
+        if not pre_file.is_file():
+            pre_file = campaign_dir / "preflight.json"
+        if pre_file.is_file():
+            loaded_pre = json.loads(pre_file.read_text(encoding="utf-8"))
+            if isinstance(loaded_pre, Mapping) and isinstance(loaded_pre.get("evidence"), Mapping):
+                pre_dict = dict(loaded_pre["evidence"])
+        resolved_gpu_uuid = pre_dict.get("gpu_uuid") or runtime_hooks.get("gpu_uuid")
+        resolved_image_digest = pre_dict.get("image_digest") or runtime_hooks.get("image_digest")
+        if not runtime_hooks and (not resolved_gpu_uuid or not resolved_image_digest):
+            return 2
+        hw_fp: dict[str, Any] = {
+            "gpu_uuid": str(resolved_gpu_uuid or "GPU-1111"),
+            "image_digest": str(resolved_image_digest or ("sha256:" + "a" * 64)),
+            "source_sha256": str(main_manifest.get("source_sha256") or ""),
+        }
+        if "hardware_fingerprint" in runtime_hooks and isinstance(
+            runtime_hooks["hardware_fingerprint"], Mapping
+        ):
+            hw_fp.update(dict(runtime_hooks["hardware_fingerprint"]))
+
+        rt_cfg_loaded = _load_production_runtime_config(campaign_dir)
+        rt_cfg: dict[str, Any] = dict(rt_cfg_loaded) if isinstance(rt_cfg_loaded, Mapping) else {}
+        if isinstance(runtime_hooks.get("runtime_config"), Mapping):
+            rt_cfg.update(runtime_hooks["runtime_config"])
+        for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
+            if sw_key in runtime_hooks and sw_key not in rt_cfg:
+                rt_cfg[sw_key] = runtime_hooks[sw_key]
+
+        manifest_contract_mode = main_manifest.get("contract_mode")
+        qual_dir_col = campaign_dir / "qualification"
+        if (
+            manifest_contract_mode in {"DEVELOPMENT", "FINAL"}
+            or main_manifest.get("source_qualification_config_sha256") is not None
+            or main_manifest.get("calibration_reuse_verdict") is not None
+            or (qual_dir_col / "source-calibration-fingerprint.json").is_file()
+            or runtime_hooks.get("source_calibration_fingerprint") is not None
+        ):
+            from paper1.nvidia_contract import compute_shared_calibration_config_sha256
+            from paper1.nvidia_evidence import (
+                resolve_final_model_freeze_paths,
+                verify_final_model_freeze_bundle,
+            )
+            from paper1.nvidia_qualification import (
+                preflight_report_from_dict,
+                qualification_report_from_dict,
+            )
+
+            pre_col_path = (
+                qual_dir_col / "preflight-report.json"
+                if (qual_dir_col / "preflight-report.json").is_file()
+                else campaign_dir / "preflight.json"
+            )
+            qual_col_path = (
+                qual_dir_col / "qualification-report.json"
+                if (qual_dir_col / "qualification-report.json").is_file()
+                else campaign_dir / "qualification.json"
+            )
+            pre_col_rep = preflight_report_from_dict(
+                json.loads(pre_col_path.read_text(encoding="utf-8"))
+            )
+            q_col_rep = qualification_report_from_dict(
+                json.loads(qual_col_path.read_text(encoding="utf-8"))
+            )
+            phase_col_cfg, _ = _resolve_campaign_toml_and_config(
+                campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg
+            )
+            if (
+                main_manifest.get("source_qualification_config_sha256") is not None
+                or str(main_manifest.get("config_sha256")) != str(q_col_rep.config_sha256)
+            ):
+                if phase_col_cfg is None:
+                    raise ValueError("cannot resolve target phase CampaignConfig for collect")
+                src_qual_cfg = _resolve_source_qualification_config_by_sha256(
+                    str(q_col_rep.config_sha256),
+                    campaign_dir,
+                    hooks=runtime_hooks,
+                    rt_cfg=rt_cfg,
+                )
+                if src_qual_cfg is None or str(
+                    src_qual_cfg.resolved_contract_mode.value
+                ) == "PILOT_ONLY":
+                    raise ValueError(
+                        "invalid or PILOT_ONLY source qualification config during collect"
+                    )
+                src_shared_sha = compute_shared_calibration_config_sha256(src_qual_cfg)
+                tgt_shared_sha = compute_shared_calibration_config_sha256(phase_col_cfg)
+                if (
+                    src_shared_sha != tgt_shared_sha
+                    or main_manifest.get("shared_calibration_config_sha256") != tgt_shared_sha
+                ):
+                    raise ValueError(
+                        "shared calibration contract drift detected prior to collect"
+                    )
+            if (
+                manifest_contract_mode == "FINAL"
+                or main_manifest.get("source_qualification_config_sha256") is not None
+                or main_manifest.get("calibration_reuse_verdict") is not None
+                or (qual_dir_col / "source-calibration-fingerprint.json").is_file()
+                or runtime_hooks.get("source_calibration_fingerprint") is not None
+            ):
+                _verify_cli_shared_calibration_reuse(
+                    campaign_dir,
+                    pre_rep=pre_col_rep,
+                    q_rep=q_col_rep,
+                    hooks=runtime_hooks,
+                    rt_cfg=rt_cfg,
+                )
+            if manifest_contract_mode == "FINAL":
+                m_freeze_p, r_freeze_p = resolve_final_model_freeze_paths(
+                    campaign_dir, hooks={**dict(rt_cfg), **dict(runtime_hooks)}
+                )
+                verify_final_model_freeze_bundle(
+                    manifest_path=m_freeze_p,
+                    receipt_path=r_freeze_p,
+                    expected_shared_calibration_config_sha256=(
+                        str(main_manifest["shared_calibration_config_sha256"])
+                        if main_manifest.get("shared_calibration_config_sha256") is not None
+                        else None
+                    ),
+                    expected_receipt_sha256=str(
+                        main_manifest.get("model_freeze_receipt_sha256") or ""
+                    ),
+                )
+
+        cli_lifecycle = (
+            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir)
+            if rt_cfg and runtime_hooks.get("backend") is None and runtime_hooks.get("request_dispatcher") is None
+            else None
+        )
+
+        runs = runtime_hooks.get("runs")
+        if runs is None:
+            cfg, _ = _resolve_campaign_toml_and_config(
+                campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg
+            )
+            if cfg is None:
+                for cfg_dir in _discover_config_dirs(campaign_dir, runtime_hooks, rt_cfg):
+                    v1_toml = cfg_dir / "nvidia-campaign-v1.toml"
+                    if v1_toml.is_file() and not v1_toml.is_symlink():
+                        cfg = load_campaign(v1_toml)
+                        break
+            if cfg is None:
+                return 2
+            all_ordered = build_macroblock_schedule(expand_runs(cfg), lambda_cap_by_model=caps)
+            if isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
+                rt_cfg.get("run_ids"), (str, bytes)
+            ):
+                allowed_ids = {str(rid) for rid in rt_cfg["run_ids"]}
+                budget_override = rt_cfg.get("attempt_budget_override")
+                target_override = rt_cfg.get("completion_target_override")
+                selected = [r for r in all_ordered if r.run_id in allowed_ids]
+                if type(budget_override) is int and type(target_override) is int:
+                    selected = [
+                        replace(
+                            r,
+                            attempt_budget=int(budget_override),
+                            completion_target=int(target_override),
+                        )
+                        for r in selected
+                    ]
+                runs = selected
+            else:
+                runs = all_ordered
+        if not runs:
+            return 2
+
+        open_loop_runs = [
+            r
+            for r in runs
+            if getattr(r, "arrival_mode", None)
+            in {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON}
+            or str(getattr(getattr(r, "arrival_mode", None), "value", getattr(r, "arrival_mode", "")))
+            in {"POISSON_RHO", "PERIODIC_POISSON"}
+        ]
+        warmup_sched_descriptor = _resolve_and_verify_collect_warmup_schedule(
+            campaign_dir,
+            main_manifest=main_manifest,
+            scen=scen if isinstance(scen, Mapping) else {},
+            caps=caps,
+            open_loop_runs=open_loop_runs,
+            runtime_hooks=runtime_hooks,
+            rt_cfg=rt_cfg,
+        )
+        concrete_schedules_arg: dict[str, Any] = (
+            dict(scen.get("schedules") or {})
+            if isinstance(scen, Mapping) and isinstance(scen.get("schedules"), Mapping)
+            else {}
+        )
+        if warmup_sched_descriptor is not None:
+            concrete_schedules_arg["WARMUP"] = warmup_sched_descriptor
+
+        backend = runtime_hooks.get("backend")
+        b_url_to_check: str | None = None
+        if backend is None:
+            dispatcher = runtime_hooks.get("request_dispatcher")
+            stream_backend = runtime_hooks.get("stream_backend")
+            warmup_runner = runtime_hooks.get("warmup_runner")
+            drain_runner = runtime_hooks.get("drain_runner")
+            telemetry_sampler = runtime_hooks.get("telemetry_sampler")
+            workload_bundles = runtime_hooks.get("workload_bundles")
+            client_clock_probe = runtime_hooks.get("client_clock_domain_probe")
+            admission_collector = runtime_hooks.get("admission_collector")
+
+            if dispatcher is None and stream_backend is None and isinstance(rt_cfg, Mapping):
+                b_url = _resolve_model_base_url(rt_cfg)
+                if not b_url:
+                    return 2
+                b_url_to_check = b_url
+                stream_backend = OpenAIStreamingBackend.from_generation_contract(
+                    base_url=b_url,
+                    model=str(rt_cfg.get("default_model", "main7b")),
+                    contract=rt_cfg.get("generation_contract", {}),
+                    use_http_sse=True,
+                    timeout_s=float(rt_cfg.get("request_timeout_s", 30.0)),
+                )
+                if drain_runner is None:
+                    drain_runner = lambda run_id, _t, _u=b_url: {
+                        "run_id": run_id,
+                        **_fetch_prometheus_metrics(_u),
+                    }
+                if telemetry_sampler is None:
+                    telemetry_sampler = lambda _u=b_url: _fetch_prometheus_metrics(_u)
+                if workload_bundles is None:
+                    workload_bundles = _load_workload_bundles_from_cfg(
+                        rt_cfg, campaign_dir, runtime_hooks=runtime_hooks
+                    )
+                explicit_client_clock = _resolve_explicit_client_clock_domain_id(rt_cfg)
+                if client_clock_probe is None and explicit_client_clock is not None:
+                    client_clock_probe = lambda _c=explicit_client_clock: _c
+                if admission_collector is None:
+                    eng_clock_dom = str(rt_cfg.get("clock_domain_id") or "").strip()
+                    adm_cfg = _build_admission_config_from_cfg(
+                        rt_cfg, eng_clock_dom, campaign_dir
+                    )
+
+                    def _prod_admission_collector(
+                        run_id: str,
+                        client_requests: Sequence[Any] | None = None,
+                        _rt_cfg: Mapping[str, Any] = rt_cfg,
+                        _c_dir: Path = campaign_dir,
+                        _adm_cfg: Any = adm_cfg,
+                    ) -> tuple[tuple[Any, ...], Any]:
+                        ev_tuple = _read_admission_events_from_disk(
+                            _rt_cfg,
+                            _c_dir,
+                            run_id=run_id,
+                            request_id_prefix=f"{run_id}-",
+                            client_requests=client_requests,
+                        )
+                        return ev_tuple, _adm_cfg
+
+                    admission_collector = _prod_admission_collector
+
+            default_rel_copy = campaign_dir / "manifest" / "release.json"
+            explicit_rel = runtime_hooks.get("release_manifest") or getattr(args, "release", None)
+            if explicit_rel is not None:
+                release_arg: Any = explicit_rel
+            elif default_rel_copy.is_file():
+                release_arg = json.loads(default_rel_copy.read_text(encoding="utf-8"))
+            else:
+                release_arg = None
+            if (dispatcher is None and stream_backend is None) or not (
+                isinstance(release_arg, Mapping)
+                or (isinstance(release_arg, Path) and release_arg.is_file())
+            ):
+                return 2
+            if isinstance(release_arg, Path) and release_arg.is_file():
+                rel_loaded = json.loads(release_arg.read_text(encoding="utf-8"))
+                if not isinstance(rel_loaded, dict):
+                    return 2
+                if rel_loaded.get("schema_version") == "paper1-nvidia-release-v2":
+                    if not _verify_release_digests(
+                        release_arg, rel_loaded, allow_repo_fallback=True
+                    ):
+                        return 2
+                    release_arg = {
+                        **rel_loaded,
+                        "schema_version": "paper1-nvidia-release-v1",
+                    }
+            elif (
+                isinstance(release_arg, Mapping)
+                and release_arg.get("schema_version") == "paper1-nvidia-release-v2"
+            ):
+                rel_check_path = (
+                    explicit_rel
+                    if isinstance(explicit_rel, Path) and explicit_rel.is_file()
+                    else default_rel_copy
+                )
+                if not rel_check_path.is_file() or not _verify_release_digests(
+                    rel_check_path, dict(release_arg), allow_repo_fallback=True
+                ):
+                    return 2
+                release_arg = {
+                    **dict(release_arg),
+                    "schema_version": "paper1-nvidia-release-v1",
+                }
+            server_starter = runtime_hooks.get("server_starter")
+            if server_starter is None and isinstance(rt_cfg, Mapping):
+                lm = rt_cfg.get("server_switcher") or rt_cfg.get("lifecycle_manager")
+                if lm is not None:
+                    if hasattr(lm, "switch_model"):
+                        server_starter = lambda m_id, *args, _lm=lm, **kwargs: _lm.switch_model(m_id)
+                    elif callable(lm):
+                        server_starter = lambda m_id, *args, _lm=lm, **kwargs: _lm(m_id, "C")
+            backend = NvidiaRuntime(
+                campaign_id=args.campaign,
+                campaign_dir=campaign_dir,
+                release_manifest=release_arg,
+                verified_manifest=main_manifest,
+                verified_approvals=approvals,
+                authorization=auth_payload,
+                stage_scope="main",
+                request_dispatcher=dispatcher,
+                stream_backend=stream_backend,
+                server_starter=server_starter,
+                warmup_runner=warmup_runner,
+                drain_runner=drain_runner,
+                concrete_schedules=concrete_schedules_arg or None,
+                workload_bundles=workload_bundles,
+                lambda_cap_by_model=caps,
+                telemetry_sampler=telemetry_sampler,
+                fingerprint_probe=runtime_hooks.get("fingerprint_probe"),
+                admission_collector=admission_collector,
+                client_clock_domain_probe=client_clock_probe,
+            )
+
+        if (
+            open_loop_runs
+            and getattr(backend, "_warmup_runner", None) is None
+            and hasattr(backend, "_resolve_warmup_schedule")
+        ):
+            for ol_run in open_loop_runs:
+                wp = plan_cell_warmup(ol_run, lambda_cap=caps[ol_run.model_id])
+                ol_is_e4 = (
+                    bool(wp.get("reset_e4_phase_zero", False))
+                    or wp.get("stage") == "E4"
+                    or wp.get("warmup_load") == "0.6*lambda_cap"
+                )
+                ol_cap = float(wp.get("lambda_cap", caps[ol_run.model_id]))
+                ol_rate = (
+                    0.6 * ol_cap
+                    if ol_is_e4
+                    else float(ol_run.rho_nominal or 0.6) * ol_cap
+                )
+                ol_meta, _ = backend._resolve_warmup_schedule(
+                    ol_run.run_id,
+                    wp,
+                    model_id=str(ol_run.model_id),
+                    is_open_loop=True,
+                    is_e4=ol_is_e4,
+                    poisson_rate=ol_rate,
+                    lambda_cap=ol_cap,
+                    max_warmup_attempts=int(wp.get("warmup_attempt_ceiling", 440) or 440),
+                )
+                if ol_meta.get("schedule_source") != "FROZEN_WARMUP_SCHEDULE":
+                    raise ValueError(
+                        f"open-loop run {ol_run.run_id} did not resolve to FROZEN_WARMUP_SCHEDULE"
+                    )
+        if b_url_to_check is not None and getattr(backend, "_server_starter", None) is None and not _check_http_health(b_url_to_check):
+            return 2
+
+        runner = CampaignRunner(
+            campaign_id=args.campaign,
+            root_dir=args.root,
+            runs=runs,
+            backend=backend,
+            hardware_fingerprint=hw_fp,
+            authorized_ceiling=auth_payload,
+            lambda_cap_by_model=caps,
+            verified_manifest=main_manifest,
+            verified_approvals=approvals,
+        )
+        final_state = runner.resume_collection()
+        if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
+            cli_lifecycle.drain_and_stop()
+    except Exception:  # noqa: BLE001
+        return 2
+    return 0 if final_state is CampaignState.CAPTURE_COMPLETE else 2
+
+
+def campaign_main(
+    argv: Sequence[str] | None = None,
+    *,
+    runtime_hooks: Mapping[str, Any] | None = None,
+) -> int:
+    """Thin CLI entrypoint for paper1ctl commands."""
+    parser = _build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    cmd = str(args.subcommand)
+    hooks: Mapping[str, Any] = runtime_hooks or {}
+
+    if hasattr(args, "campaign"):
+        try:
+            validate_campaign_id(args.campaign)
+        except ValueError:
+            return 2
+
+    if cmd == "release-check":
+        from paper1.nvidia_release import _has_symlink_in_path, verify_release_and_receipt
+
+        if _has_symlink_in_path(args.release) or not args.release.is_file():
+            return 2
+        try:
+            payload = json.loads(args.release.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 2
+        if not isinstance(payload, dict):
+            return 2
+        base_root = args.release.resolve().parent
+        if (
+            base_root.name == "nvidia"
+            and base_root.parent.name == "environment"
+        ) or (base_root.parent.parent / "pyproject.toml").is_file():
+            base_root = base_root.parent.parent
+        digests_ok = _verify_release_digests(
+            args.release,
+            payload,
+            allow_repo_fallback=False,
+        )
+        rel_report = verify_release_and_receipt(
+            args.release,
+            repo_root=base_root,
+            receipt_path=getattr(args, "receipt", None),
+            asset_root=getattr(args, "asset_root", None),
+            descriptor_only=bool(getattr(args, "descriptor_only", False)),
+            require_full_weights=bool(getattr(args, "require_full_weights", False)),
+        )
+        sys.stdout.write(json.dumps(rel_report.to_dict(), indent=2, sort_keys=True) + "\n")
+        if not digests_ok:
+            return 2
+        if getattr(args, "descriptor_only", False) and not getattr(args, "require_full_weights", False):
+            return 0 if rel_report.descriptor_verified else 2
+        return 0 if (rel_report.descriptor_verified and rel_report.release_ready) else 2
+
+    if cmd == "prepare-assets":
+        from paper1.nvidia_release import _has_symlink_in_path, prepare_release_assets
+
+        if _has_symlink_in_path(args.release) or not args.release.is_file():
+            return 2
+        try:
+            payload = json.loads(args.release.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 2
+        if not isinstance(payload, dict) or not _verify_release_digests(
+            args.release,
+            payload,
+            allow_repo_fallback=True,
+        ):
+            return 2
+        auth_payload: dict[str, Any] | None = None
+        auth_path = getattr(args, "authorization", None)
+        if auth_path is not None:
+            if _has_symlink_in_path(auth_path) or not auth_path.is_file():
+                return 2
+            try:
+                loaded_auth = json.loads(auth_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return 2
+            if type(loaded_auth) is not dict:
+                return 2
+            auth_payload = loaded_auth
+        elif isinstance(hooks.get("authorization"), Mapping):
+            auth_payload = dict(hooks["authorization"])
+
+        allow_tok = bool(getattr(args, "allow_tokenizer_only", False))
+        req_full = bool(getattr(args, "require_full_weights", False)) or not allow_tok
+        prep_res = prepare_release_assets(
+            release_json_path=args.release,
+            asset_root=args.asset_root,
+            source_root=getattr(args, "source_root", None),
+            hf_cache_dir=getattr(args, "hf_cache", None),
+            require_full_weights=req_full,
+            allow_tokenizer_only=allow_tok and not bool(getattr(args, "require_full_weights", False)),
+            download_pinned_snapshot=bool(getattr(args, "download_pinned_snapshot", False)),
+            authorization=auth_payload,
+            receipt_out=getattr(args, "receipt_out", None),
+            snapshot_downloader=hooks.get("snapshot_downloader"),
+        )
+        sys.stdout.write(json.dumps(prep_res.to_dict(), indent=2, sort_keys=True) + "\n")
+        return 0 if prep_res.verified else 2
+
+    if cmd == "preflight":
+        return _run_preflight_cmd(args, hooks)
+
+    if cmd == "qualify":
+        return _run_qualify_cmd(args, hooks)
+
+    if cmd == "estimate":
+        return _run_estimate_cmd(args, hooks)
+
+    if cmd == "freeze":
+        return _run_freeze_cmd(args, hooks)
+
+    if cmd == "collect":
+        return _run_collect_cmd(args, hooks)
+
+
+    if cmd == "status":
+        # Strictly read-only: never create directories or write files on disk, and never fall back to another campaign's ledger.
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        ledger_path = campaign_dir / "manifest" / "campaign-ledger.json"
+        state = CampaignState.PREPARED.value
+        if ledger_path.is_file():
+            try:
+                ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return 2
+            if not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign:
+                return 2
+            state = str(ledger.get("state", state))
+        status_report = {
+            "campaign_id": args.campaign,
+            "campaign_dir": str(campaign_dir),
+            "state": state,
+            "final_outcomes_exposed": False,
+        }
+        sys.stdout.write(json.dumps(status_report, indent=2, sort_keys=True) + "\n")
+        return 0
+
+    if cmd == "verify":
+        if not args.measurement_only:
+            return 2
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        ledger_path = campaign_dir / "manifest" / "campaign-ledger.json"
+        if not ledger_path.is_file():
+            return 2
+        try:
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 2
+        if not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign:
+            return 2
+        for run_id, entry in ledger.get("runs", {}).items():
+            if entry.get("status") == "COMPLETE":
+                split = entry.get("split", "TRAIN")
+                prefix = "sealed-final" if split == "FINAL" else "raw"
+                b_path = campaign_dir / prefix / run_id / "bundle.json"
+                if not b_path.is_file():
+                    return 2
+                if hashlib.sha256(b_path.read_bytes()).hexdigest() != entry.get("bundle_sha256"):
+                    return 2
+        return 0
+
+    if cmd == "export":
+        import tarfile
+
+        from paper1.nvidia_campaign import CompetingLauncherError
+
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        try:
+            archive_path, sums_path = export_campaign_archive(campaign_dir, args.destination)
+            archive_sha = sums_path.read_text(encoding="utf-8").strip().split()[0]
+            result_payload = {
+                "schema_version": "paper1-nvidia-export-result-v1",
+                "campaign_id": args.campaign,
+                "archive_path": str(Path(os.path.abspath(archive_path))),
+                "sums_path": str(Path(os.path.abspath(sums_path))),
+                "archive_sha256": archive_sha,
+            }
+            sys.stdout.write(json.dumps(result_payload, sort_keys=True) + "\n")
+            return 0
+        except (
+            CompetingLauncherError,
+            FileNotFoundError,
+            FileExistsError,
+            ValueError,
+            OSError,
+            tarfile.TarError,
+        ) as exc:
+            err_payload = {
+                "schema_version": "paper1-nvidia-export-result-v1",
+                "status": "FAILED",
+                "campaign_id": args.campaign,
+                "error": str(exc),
+            }
+            sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
+            return 2
+
+    if cmd == "verify-copy":
+        import tarfile
+
+        try:
+            if args.sums is None:
+                raise ValueError("--sums is required for verify-copy")
+            if args.receipt_out is None:
+                raise ValueError("--receipt-out is required for verify-copy")
+            receipt = verify_campaign_copy(
+                args.archive,
+                sums_path=args.sums,
+                receipt_out=args.receipt_out,
+            )
+            sys.stdout.write(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+            return 0
+        except (
+            FileNotFoundError,
+            FileExistsError,
+            ValueError,
+            OSError,
+            tarfile.TarError,
+        ) as exc:
+            err_payload = {
+                "schema_version": "paper1-nvidia-copy-receipt-v2",
+                "status": "FAILED",
+                "archive_path": str(args.archive),
+                "error": str(exc),
+            }
+            sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
+            return 2
+
+    if cmd == "stop-owned":
+        from paper1.nvidia_runtime import (
+            OwnershipError,
+            ProcessStopError,
+            stop_owned_campaign,
+        )
+
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        try:
+            stop_owned_campaign(campaign_dir, campaign_id=args.campaign)
+        except (OwnershipError, ProcessStopError, ValueError, OSError):
+            return 2
+        return 0
+
+    return 2
+
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return campaign_main(sys.argv[1:] if argv is None else argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

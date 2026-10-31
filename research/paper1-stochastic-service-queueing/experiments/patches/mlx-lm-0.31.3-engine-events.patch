@@ -1,0 +1,793 @@
+--- a/mlx_lm/server.py
++++ b/mlx_lm/server.py
+@@ -3,6 +3,8 @@
+ import argparse
+ import json
+ import logging
++import os
+ import pickle
+ import platform
++import signal
+ import socket
+@@ -15,7 +17,7 @@
+ from pathlib import Path
+ from queue import Empty as QueueEmpty
+ from queue import Queue
+-from threading import Thread
++from threading import Lock, Thread
+ from typing import (
+     Any,
+     Callable,
+@@ -33,6 +35,7 @@
+ from huggingface_hub import scan_cache_dir
+ 
+ from ._version import __version__
++from ._paper1_events import InvalidRequestIdentity, configure_runtime, get_runtime
+ from .generate import (
+     BatchGenerator,
+     SequenceStateMachine,
+@@ -194,6 +197,110 @@
+     chat_template_kwargs: Optional[Dict[str, Any]]
+ 
+ 
++_paper1_control = None  # Immutable process configuration, never request identity.
++
++
++def _paper1_configure():
++    names = ("RUN_ID", "SERVER_INSTANCE_ID", "ENABLED", "STAGING_DIR")
++    values = tuple(os.environ.get("PAPER1_MEI_" + name) for name in names)
++    if all(value is None for value in values):
++        return None
++    if not all(values) or values[2] not in {"0", "1"}:
++        raise ValueError("malformed or partial PAPER1_MEI controls")
++    for value in values[:2]:
++        if not (1 <= len(value) <= 128 and value[0].isascii() and value[0].isalnum()
++                and all(c.isascii() and (c.isalnum() or c in "._-") for c in value)):
++            raise ValueError("invalid PAPER1_MEI identity controls")
++    staging = Path(values[3])
++    if not staging.is_absolute() or ".." in staging.parts:
++        raise ValueError("PAPER1_MEI staging must be an absolute, non-traversing path")
++    if os.path.lexists(staging) or not staging.parent.is_dir():
++        raise ValueError("PAPER1_MEI staging must be a new directory under an existing parent")
++    if any(path.is_symlink() for path in (staging, *staging.parents)):
++        raise ValueError("PAPER1_MEI staging cannot contain a symlink")
++    enabled = values[2] == "1"
++    configure_runtime(values[0], values[1], enabled, staging)
++    return enabled, staging
++
++
++class _Paper1Request:
++    """Explicit HTTP/engine identity with one synchronized terminal outcome."""
++
++    def __init__(self, recorder, attempt_id):
++        self.recorder = recorder
++        self.attempt_id = attempt_id
++        self.server_request_id = None
++        self.epoch = self.uid = None
++        self.finished = self.terminated = self.http_done = False
++        self.submitted = False
++        self.pending = None
++        self.ctx = self.response_queue = None
++        self.lock = Lock()
++
++    def bind_server(self, server_request_id):
++        self.recorder.bind_server(self.attempt_id, server_request_id)
++        self.server_request_id = server_request_id
++
++    def bind_engine(self, epoch, uid):
++        with self.lock:
++            self.epoch, self.uid = epoch, uid
++
++    def frontend(self):
++        self.submitted = True
++        self.recorder.record("FRONTEND_SUBMITTED", producer_id=self.attempt_id,
++                             attempt_id=self.attempt_id, server_request_id=self.server_request_id)
++
++    def _terminal(self, step_id=None):
++        if self.terminated or self.http_done:
++            return
++        outcome, reason = self.pending or ("cancelled", "engine_removed")
++        self.recorder.record(
++            "REQUEST_TERMINATED", producer_id=(
++                f"engine-{self.epoch}" if step_id is not None else self.attempt_id
++            ), attempt_id=self.attempt_id, server_request_id=self.server_request_id,
++            epoch=self.epoch, engine_uid=self.uid, engine_step_id=step_id,
++            payload={"outcome": outcome, "reason_code": reason},
++        )
++        self.terminated = True
++
++    def terminate(self, outcome, reason):
++        with self.lock:
++            if self.terminated or self.http_done:
++                return
++            if self.pending is None:
++                self.pending = (outcome, reason)
++            # A disconnect is not proof the engine stopped. Defer an active
++            # request's single outcome to actual removal or terminal detection.
++            if (self.epoch is None and not self.submitted) or self.finished:
++                self._terminal()
++
++    def cancel_requested(self):
++        with self.lock:
++            return self.pending is not None
++
++    def engine_finished(self, step_id):
++        with self.lock:
++            self.finished = True
++            if self.pending is not None:
++                self._terminal(step_id)
++
++    def engine_removed(self, step_id):
++        with self.lock:
++            self._terminal(step_id)
++
++    def http_finished(self, emitted_count):
++        with self.lock:
++            if self.pending is not None or self.terminated:
++                return
++            self.recorder.record(
++                "HTTP_STREAM_FINISHED", producer_id=self.attempt_id,
++                attempt_id=self.attempt_id, server_request_id=self.server_request_id,
++                epoch=self.epoch, engine_uid=self.uid,
++                payload={"emitted_completion_tokens": emitted_count},
++            )
++            self.http_done = True
++
++
+ @dataclass
+ class CompletionRequest:
+     request_type: Literal["chat", "text"]
+@@ -203,6 +310,7 @@
+     messages: List[Any]
+     tools: Optional[List[Any]]
+     role_mapping: Optional[Dict[str, Any]]
++    paper1: Optional[_Paper1Request] = None
+ 
+ 
+ @dataclass
+@@ -448,6 +556,16 @@
+         self._is_distributed = mx.distributed.init().size() > 1
+         self._rank = mx.distributed.init().rank()
+         self._stop = False
++        self._paper1_lock = Lock()
++        self._paper1_owned = {}
++        self._paper1_batch = None
++        recorder = get_runtime()
++        if recorder is not None and recorder.enabled:
++            cli = self.model_provider.cli_args
++            if (self._is_distributed or cli.draft_model is not None
++                    or cli.chat_template or cli.chat_template_args
++                    or cli.prompt_cache_size != 0):
++                raise ValueError("paper1 unsupported server path/configuration")
+         self._generation_thread = Thread(target=self._generate)
+         self._generation_thread.start()
+ 
+@@ -686,6 +804,56 @@
+         return self.model_provider.is_batchable and args.seed is None
+ 
+     def _generate(self):
++        recorder = get_runtime()
++        if recorder is None or not recorder.enabled:
++            return self._generate_loop()
++        reason = "server_shutdown"
++        worker_error = None
++        cleanup_errors = []
++        try:
++            self._generate_loop()
++        except Exception as error:
++            worker_error = error
++            reason = "engine_exception"
++            logging.error("Paper1 generation worker failed; retained request outcomes")
++        finally:
++            with self._paper1_lock:
++                self._stop = True
++                owned = list(self._paper1_owned.values())
++            try:
++                for request in owned:
++                    if not request.http_done:
++                        request.terminate("engine_error" if reason == "engine_exception" else "cancelled", reason)
++                        if request.ctx is not None:
++                            request.ctx.stop()
++                if self._paper1_batch is not None:
++                    batch = self._paper1_batch
++                    try:
++                        batch.remove(list(batch._paper1_context.requests))
++                    except Exception:
++                        cleanup_errors.append("remove")
++                        logging.error("Paper1 engine cleanup failed: remove")
++                    try:
++                        batch.close()
++                    except Exception:
++                        cleanup_errors.append("close")
++                        logging.error("Paper1 engine cleanup failed: close")
++            finally:
++                self._paper1_worker_error = worker_error
++                self._paper1_cleanup_errors = tuple(cleanup_errors)
++                for request in owned:
++                    if not request.http_done:
++                        try:
++                            # If cleanup could not prove actual removal, retain
++                            # a terminal worker outcome with unknown stop step.
++                            request.engine_removed(None)
++                        except Exception:
++                            logging.error("Paper1 engine cleanup failed: terminal_record")
++                        finally:
++                            error = RuntimeError("paper1 generation worker stopped")
++                            request.response_queue.put(error)
++
++    def _generate_loop(self):
+         # Local thread stream that we 'll pass to the BatchGenerator to make
+         # sure that all generation runs in the same stream as the
+         # synchronization messages.
+@@ -715,6 +883,9 @@
+             mx.random.seed(seed)
+ 
+         while not self._stop:
++            recorder = get_runtime()
++            if recorder is not None and recorder.enabled and recorder.health()["stop_requested"]:
++                break
+             request = None
+             if not drain_batch:
+                 timeout = (
+@@ -727,6 +898,19 @@
+             # We got a request
+             if request is not None:
+                 rqueue, request, args = request
++                if request.paper1 is not None and request.paper1.cancel_requested():
++                    request.paper1.engine_removed(None)
++                    rqueue.put(RuntimeError("paper1 request cancelled before engine insertion"))
++                    continue
++                if request.paper1 is not None and (
++                    self._is_distributed or args.seed is not None or request.tools
++                    or request.role_mapping or args.chat_template_kwargs
++                    or args.model.draft not in (None, "default_model")
++                ):
++                    request.paper1.terminate("unsupported_path", "unsupported_request_path")
++                    request.paper1.engine_removed(None)
++                    rqueue.put(ValueError("paper1 unsupported request path"))
++                    continue
+ 
+                 # Can it be added to the current batch?
+                 if (
+@@ -739,6 +923,9 @@
+                             current_tokenizer, request, args
+                         )
+                     except Exception as e:
++                        if request.paper1 is not None:
++                            request.paper1.terminate("engine_error", "tokenization_error")
++                            request.paper1.engine_removed(None)
+                         rqueue.put(e)
+                         continue
+ 
+@@ -754,6 +941,11 @@
+                         current_model_key, prompt
+                     )
+                     prompt_cache_count = len(prompt) - len(rest)
++                    if request.paper1 is not None and (cache is not None or prompt_cache_count):
++                        request.paper1.terminate("unsupported_path", "resumption_cache")
++                        request.paper1.engine_removed(None)
++                        rqueue.put(ValueError("paper1 unsupported resumption/cache path"))
++                        continue
+                     N = prompt_cache_count
+                     while N > 0:
+                         if N >= len(segments[0]):
+@@ -771,6 +963,8 @@
+                         prompt=prompt,
+                         prompt_cache_count=prompt_cache_count,
+                     )
++                    if request.paper1 is not None:
++                        request.paper1.ctx = ctx
+                     rqueue.put(ctx)
+ 
+                     (uid,) = batch_generator.insert_segments(
+@@ -782,6 +976,8 @@
+                         logits_processors=[_make_logits_processors(args)],
+                         state_machines=[sm],
+                     )
++                    if request.paper1 is not None:
++                        batch_generator._paper1_context.bind(uid, request.paper1)
+                     batch_results[uid] = {
+                         "ctx": ctx,
+                         "rqueue": rqueue,
+@@ -807,10 +1003,18 @@
+                             args.model.model, args.model.adapter, args.model.draft
+                         )
+                     except Exception as e:
++                        if request.paper1 is not None:
++                            request.paper1.terminate("engine_error", "model_load_error")
++                            request.paper1.engine_removed(None)
+                         rqueue.put(e)
+                         continue
+ 
+                     if not self._is_batchable(args):
++                        if request.paper1 is not None:
++                            request.paper1.terminate("unsupported_path", "nonbatchable")
++                            request.paper1.engine_removed(None)
++                            rqueue.put(ValueError("paper1 unsupported nonbatchable path"))
++                            continue
+                         self._serve_single((rqueue, request, args))
+                         continue
+ 
+@@ -825,6 +1029,8 @@
+                         prefill_step_size=self.cli_args.prefill_step_size,
+                         stream=generation_stream,
+                     )
++                    if request.paper1 is not None:
++                        self._paper1_batch = batch_generator
+                     unprocessed_requests.append((rqueue, request, args))
+                     continue
+ 
+@@ -848,7 +1054,11 @@
+                         drain_batch = False
+                     continue
+ 
+-                uids_to_remove = []
++                uids_to_remove = (
++                    [uid for uid, req in batch_generator._paper1_context.requests.items()
++                     if uid in batch_results and req.cancel_requested()]
++                    if batch_generator._paper1_context is not None else []
++                )
+                 for _ in self._time_budget:
+                     prompt_responses, gen_responses = batch_generator.next()
+                     if not prompt_responses and not gen_responses:
+@@ -1030,7 +1240,17 @@
+         progress_callback: Optional[Callable[[int, int], None]] = None,
+     ):
+         response_queue = Queue()
+-        self.requests.put((response_queue, request, generation_args))
++        if request.paper1 is None:
++            self.requests.put((response_queue, request, generation_args))
++        else:
++            with self._paper1_lock:
++                if self._stop:
++                    request.paper1.terminate("cancelled", "worker_stopped")
++                    raise RuntimeError("paper1 generation worker stopped")
++                request.paper1.response_queue = response_queue
++                self._paper1_owned[request.paper1.attempt_id] = request.paper1
++                request.paper1.frontend()
++                self.requests.put((response_queue, request, generation_args))
+ 
+         def _inner():
+             while True:
+@@ -1099,6 +1319,33 @@
+         self.end_headers()
+ 
+     def do_POST(self):
++        recorder = get_runtime()
++        self._paper1_request = None
++        if recorder is None or not recorder.enabled:
++            return self._paper1_do_POST_body()
++        try:
++            attempt = recorder.register_attempt(self.headers.get_all("X-Paper1-Request-ID", []), None)
++        except InvalidRequestIdentity as error:
++            request = _Paper1Request(recorder, error.attempt_id)
++            request.terminate("rejected", "request_id_" + error.reason)
++            self._set_completion_headers(400)
++            self.end_headers()
++            self.wfile.write(b'{"error":"Invalid X-Paper1-Request-ID"}')
++            return
++        self._paper1_request = _Paper1Request(recorder, attempt)
++        try:
++            return self._paper1_do_POST_body()
++        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
++            self._paper1_request.terminate("disconnected", "http_disconnect")
++            raise
++        except Exception:
++            self._paper1_request.terminate("error", "http_error")
++            raise
++        finally:
++            if not self._paper1_request.http_done:
++                self._paper1_request.terminate("rejected", "http_incomplete")
++
++    def _paper1_do_POST_body(self):
+         """
+         Respond to a POST request from a client.
+         """
+@@ -1136,7 +1383,10 @@
+         try:
+             self.body = json.loads(raw_body.decode())
+         except json.JSONDecodeError as e:
+-            logging.error(f"JSONDecodeError: {e} - Raw body: {raw_body.decode()}")
++            if self._paper1_request is None:
++                logging.error(f"JSONDecodeError: {e} - Raw body: {raw_body.decode()}")
++            else:
++                logging.error("Invalid JSON in instrumented request")
+             self._set_completion_headers(400)
+             self.end_headers()
+             self.wfile.write(
+@@ -1144,12 +1394,13 @@
+             )
+             return
+ 
+-        if logging.getLogger().isEnabledFor(logging.DEBUG):
++        if self._paper1_request is None and logging.getLogger().isEnabledFor(logging.DEBUG):
+             debug_body = json.dumps(self.body, indent="\t")
+             logging.debug(f"Incoming Request Body: {debug_body}")
+         if not isinstance(self.body, dict):
+-            debug_body = json.dumps(self.body, indent="\t")
+-            logging.error(f"Invalid Request Body: {debug_body}")
++            if self._paper1_request is None:
++                debug_body = json.dumps(self.body, indent="\t")
++                logging.error(f"Invalid Request Body: {debug_body}")
+             self._set_completion_headers(400)
+             self.end_headers()
+             self.wfile.write(
+@@ -1199,6 +1450,9 @@
+ 
+         # Create the completion request
+         request = request_factories[self.path]()
++        if self._paper1_request is not None:
++            self._paper1_request.bind_server(self.request_id)
++            request.paper1 = self._paper1_request
+         self.handle_completion(request, stop_words)
+ 
+     def _validate(
+@@ -1422,6 +1676,8 @@
+                 progress_callback=keepalive_callback,
+             )
+         except Exception as e:
++            if request.paper1 is not None:
++                request.paper1.terminate("engine_error", "generation_request_error")
+             self._set_completion_headers(404)
+             self.end_headers()
+             self.wfile.write(json.dumps({"error": str(e)}).encode())
+@@ -1453,7 +1709,8 @@
+ 
+         try:
+             for gen in response:
+-                logging.debug(gen.text)
++                if request.paper1 is None:
++                    logging.debug(gen.text)
+ 
+                 # Collect the text according to our current state and state
+                 # transitions. Reasoning or tool or normal text.
+@@ -1539,7 +1796,7 @@
+                     reasoning_text=reasoning_text,
+                     tool_calls=tool_formatter(tool_calls),
+                 )
+-                if logging.getLogger().isEnabledFor(logging.DEBUG):
++                if request.paper1 is None and logging.getLogger().isEnabledFor(logging.DEBUG):
+                     response_debug = json.dumps(resp, indent="\t")
+                     logging.debug(f"Outgoing Response: {response_debug}")
+ 
+@@ -1548,6 +1805,8 @@
+                 self.end_headers()
+                 self.wfile.write(response_json)
+                 self.wfile.flush()
++            if request.paper1 is not None:
++                request.paper1.http_finished(len(tokens))
+         finally:
+             ctx.stop()
+ 
+@@ -1706,20 +1965,87 @@
+     server_class=ThreadingHTTPServer,
+     handler_class=APIHandler,
+ ):
++    recorder = get_runtime()
++    enabled = recorder is not None and recorder.enabled
++    def _paper1_cleanup(httpd=None):
++        # One bounded wait covers handler cancellation, worker/handler joins
++        # and flush. A wedged worker cannot earn a successful flush; the
++        # owning launcher escalates only this process within its shared cap.
++        errors = []
++
++        def finish():
++            try:
++                if httpd is not None:
++                    httpd.socket.close()
++                    httpd.cancel_owned_handlers()
++                response_generator.stop_and_join()
++                if httpd is not None:
++                    httpd.server_close()
++                recorder.flush(_paper1_control[1])
++                if (getattr(response_generator, "_paper1_worker_error", None) is not None
++                        or getattr(response_generator, "_paper1_cleanup_errors", ())):
++                    # Available evidence is flushed before the owned server fails.
++                    raise RuntimeError("paper1 worker or cleanup failed")
++            except BaseException as error:
++                errors.append(error)
++
++        cleanup = Thread(target=finish, daemon=True, name="paper1-owned-cleanup")
++        cleanup.start()
++        cleanup.join(timeout=55.0)
++        if cleanup.is_alive() or errors:
++            raise RuntimeError("paper1 owned cleanup incomplete")
++
++    if enabled:
++        class OwnedServer(server_class):
++            daemon_threads = False
++
++            def __init__(self, *args, **kwargs):
++                self._paper1_connections = set()
++                self._paper1_connections_lock = Lock()
++                super().__init__(*args, **kwargs)
++
++            def get_request(self):
++                connection, address = super().get_request()
++                with self._paper1_connections_lock:
++                    self._paper1_connections.add(connection)
++                return connection, address
++
++            def close_request(self, request):
++                try:
++                    super().close_request(request)
++                finally:
++                    with self._paper1_connections_lock:
++                        self._paper1_connections.discard(request)
++
++            def cancel_owned_handlers(self):
++                with self._paper1_connections_lock:
++                    connections = tuple(self._paper1_connections)
++                for connection in connections:
++                    try:
++                        connection.shutdown(socket.SHUT_RDWR)
++                    except OSError:
++                        pass
++
++        server_class = OwnedServer
+     server_address = (host, port)
+     infos = socket.getaddrinfo(
+         *server_address, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE
+     )
+     server_class.address_family, _, _, _, server_address = next(iter(infos))
+-    httpd = server_class(
+-        server_address,
+-        lambda *args, **kwargs: handler_class(
+-            response_generator,
+-            system_fingerprint=get_system_fingerprint(),
+-            *args,
+-            **kwargs,
+-        ),
+-    )
++    try:
++        httpd = server_class(
++            server_address,
++            lambda *args, **kwargs: handler_class(
++                response_generator,
++                system_fingerprint=get_system_fingerprint(),
++                *args,
++                **kwargs,
++            ),
++        )
++    except BaseException:
++        if enabled:
++            _paper1_cleanup()
++        raise
+     warnings.warn(
+         "mlx_lm.server is not recommended for production as "
+         "it only implements basic security checks."
+@@ -1728,8 +2054,32 @@
++    _paper1_previous_signals = {}
++    _paper1_signal_count = [0]
++
++    def _paper1_signal(signum, _frame):
++        # First signal enters the one flush-safe cleanup path. Repeated
++        # signals are retained but cannot bypass the bounded owner cleanup.
++        _paper1_signal_count[0] += 1
++        if _paper1_signal_count[0] == 1:
++            raise KeyboardInterrupt
++
++    if enabled:
++        for _paper1_signum in (signal.SIGINT, signal.SIGTERM):
++            _paper1_previous_signals[_paper1_signum] = signal.getsignal(_paper1_signum)
++            signal.signal(_paper1_signum, _paper1_signal)
++
+     try:
+         httpd.serve_forever()
+     except KeyboardInterrupt:
+-        httpd.shutdown()
+-        response_generator.stop_and_join()
++        if not enabled:
++            httpd.shutdown()
++            response_generator.stop_and_join()
++    finally:
++        if enabled:
++            _paper1_signal_count[0] = max(1, _paper1_signal_count[0])
++            try:
++                _paper1_cleanup(httpd)
++            finally:
++                for _paper1_signum, _paper1_handler in _paper1_previous_signals.items():
++                    signal.signal(_paper1_signum, _paper1_handler)
+ 
+ 
+ def run(
+@@ -1739,7 +2089,11 @@
+     server_class=ThreadingHTTPServer,
+     handler_class=APIHandler,
+ ):
++    global _paper1_control
++    _paper1_control = _paper1_configure()
+     group = mx.distributed.init()
++    if _paper1_control is not None and _paper1_control[0] and group.size() != 1:
++        raise ValueError("paper1 unsupported distributed path")
+     prompt_cache = LRUPromptCache(model_provider.cli_args.prompt_cache_size)
+     response_generator = ResponseGenerator(model_provider, prompt_cache)
+     if group.rank() == 0:
+--- a/mlx_lm/generate.py
++++ b/mlx_lm/generate.py
+@@ -26,6 +26,7 @@
+ from mlx.utils import tree_reduce
+ from transformers import PreTrainedTokenizer
+ 
++from ._paper1_events import get_runtime
+ from .models import cache
+ from .models.cache import (
+     ArraysCache,
+@@ -1001,6 +1002,69 @@
+         return (s, n, states), seq, s
+ 
+ 
++class _Paper1EngineContext:
++    """Single-engine-thread epoch/step owner; never a global current request."""
++
++    def __init__(self, recorder):
++        self.recorder = recorder
++        self.epoch = recorder.new_epoch()
++        self.step_id = None
++        self.requests = {}
++        self.ended = set()
++
++    def bind(self, uid, request):
++        self.recorder.bind_engine(request.attempt_id, self.epoch, uid)
++        self.requests[uid] = request
++        request.bind_engine(self.epoch, uid)
++
++    def record(self, kind, uid=None, *, step=True, decision=None, payload=None):
++        request = self.requests.get(uid)
++        self.recorder.record(
++            kind, producer_id=f"engine-{self.epoch}", epoch=self.epoch,
++            engine_uid=uid, engine_step_id=self.step_id if step else None,
++            admission_decision_id=decision,
++            attempt_id=request.attempt_id if request else None,
++            server_request_id=request.server_request_id if request else None,
++            payload=payload,
++        )
++
++    def begin_step(self):
++        self.step_id = self.recorder.begin_step(self.epoch)
++
++    def admitted(self, active, waiting, admitted):
++        decision = self.recorder.next_admission_decision(self.epoch)
++        active, waiting, admitted = sorted(set(active)), list(waiting), list(admitted)
++        counts = {"C_adm": len(active), "Q_adm": len(waiting)}
++        self.record("ADMISSION_SNAPSHOT", decision=decision, payload=dict(
++            counts, active_uids=active, waiting_uids=waiting, newly_admitted_uids=admitted
++        ))
++        for uid in admitted:
++            self.record("FIRST_ADMITTED", uid, decision=decision, payload=counts)
++
++    def token_ready(self, uid, count, finish_reason):
++        if count == 1:
++            self.record("FIRST_TOKEN_READY", uid, payload={"raw_generation_token_count": count})
++        if finish_reason is not None:
++            self.record("GENERATION_FINISHED", uid, payload={
++                "finish_reason": finish_reason, "raw_generation_token_count": count,
++            })
++            self.ended.add(uid)
++            if uid in self.requests:
++                self.requests[uid].engine_finished(self.step_id)
++
++    def removed(self, uids):
++        for uid in uids:
++            if uid in self.ended:
++                continue
++            self.ended.add(uid)
++            if uid in self.requests:
++                self.requests[uid].engine_removed(self.step_id)
++            else:
++                self.record("REQUEST_TERMINATED", uid, payload={
++                    "outcome": "cancelled", "reason_code": "engine_removed",
++                })
++
++
+ class PromptProcessingBatch:
+     """
+     A batch processor for prompt tokens with support for incremental processing.
+@@ -1091,6 +1155,7 @@
+         new_batch.logits_processors = list(self.logits_processors)
+         new_batch.state_machines = list(self.state_machines)
+         new_batch.max_tokens = list(self.max_tokens)
++        new_batch._paper1_context = getattr(self, "_paper1_context", None)
+         return new_batch
+ 
+     def split(self, indices: List[int]):
+@@ -1195,6 +1260,7 @@
+             self.state_machines,
+             self.max_tokens,
+         )
++        generation._paper1_context = getattr(self, "_paper1_context", None)
+ 
+         self.uids = []
+         self.prompt_cache = []
+@@ -1429,6 +1495,12 @@
+             )
+             if match_sequence is not None and current_state is None:
+                 finish_reason = "stop"
++
++            # _step already eval'ed and converted this token with tolist().
++            # Next-token work is asynchronous: this is NOT a GPU-idle stamp.
++            paper1 = getattr(self, "_paper1_context", None)
++            if paper1 is not None:
++                paper1.token_ready(self.uids[i], self._num_tokens[i], finish_reason)
+ 
+             if finish_reason is not None:
+                 responses.append(
+@@ -1536,6 +1608,13 @@
+         self._unprocessed_sequences = deque()
+         self._currently_processing = []
+ 
++        recorder = get_runtime()
++        self._paper1_context = (
++            _Paper1EngineContext(recorder) if recorder is not None and recorder.enabled else None
++        )
++        self._prompt_batch._paper1_context = self._paper1_context
++        self._generation_batch._paper1_context = self._paper1_context
++
+         self._prompt_tokens_counter = 0
+         self._prompt_time_counter = 0
+         self._gen_tokens_counter = 0
+@@ -1617,6 +1696,10 @@
+         state_machines: Optional[List[SequenceStateMachine]] = None,
+     ):
+         uids = []
++        if self._paper1_context is not None and (
++            any(c is not None for c in (caches or [])) or any(all_tokens or [])
++        ):
++            raise ValueError("paper1 unsupported resumption/cache path")
+ 
+         max_tokens = max_tokens or [self.max_tokens] * len(segments)
+         all_tokens = all_tokens or [[] for _ in segments]
+@@ -1649,6 +1732,8 @@
+             self._unprocessed_sequences.append(
+                 (self._uid_count, seq, m, c, at, s, lp, sm)
+             )
++            if self._paper1_context is not None:
++                self._paper1_context.record("ENGINE_ENQUEUED", self._uid_count, step=False)
+             uids.append(self._uid_count)
+             self._uid_count += 1
+ 
+@@ -1699,6 +1784,7 @@
+         return results
+ 
+     def remove(self, uids, return_prompt_caches=False):
++        paper1_removed = list(self._find_uids(uids)) if self._paper1_context is not None else []
+         caches = {}
+         if return_prompt_caches:
+             caches = self.extract_cache(uids)
+@@ -1723,6 +1809,8 @@
+         if len(keep[2]) < len(self._generation_batch):
+             self._generation_batch.filter(sorted(keep[2]))
+ 
++        if self._paper1_context is not None:
++            self._paper1_context.removed(paper1_removed)
+         return caches
+ 
+     @property
+@@ -1767,6 +1855,10 @@
+         )
+ 
+     def _next(self):
++        if self._paper1_context is not None:
++            self._paper1_context.begin_step()
++            self.remove([uid for uid, request in self._paper1_context.requests.items()
++                         if uid not in self._paper1_context.ended and request.cancel_requested()])
+         generation_responses = []
+         prompt_responses = []
+ 
+@@ -1789,7 +1881,16 @@
+             len(self._unprocessed_sequences),
+         )
+         if n > 0:
++            paper1_admitted = (
++                [seq[0] for seq in list(self._unprocessed_sequences)[:n]]
++                if self._paper1_context is not None else []
++            )
+             self._prompt_batch.extend(self._make_batch(n))
++            if self._paper1_context is not None:
++                self._paper1_context.admitted(
++                    self._prompt_batch.uids + self._generation_batch.uids,
++                    [seq[0] for seq in self._unprocessed_sequences], paper1_admitted,
++                )
+ 
+         # Split the prompt sequences to the ones moving to generation and the rest
+         keep = []

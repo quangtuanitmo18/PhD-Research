@@ -1,0 +1,1643 @@
+"""Frozen offline prompt and schedule assets for the locked NVIDIA campaign.
+
+This module never downloads a model or invokes inference. Synthetic adapters are
+accepted only when explicitly labelled as fixtures. A real local snapshot loads
+its tokenizer from its verified path with offline, no-remote-code settings.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import random
+import shutil
+import stat
+import tempfile
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path, PurePosixPath
+from typing import Literal
+
+from paper1.nvidia_contract import (
+    ArrivalMode,
+    CampaignConfig,
+    RunPlan,
+    _parse_config,
+    canonical_json_bytes,
+    expand_runs,
+)
+from paper1.nvidia_release import (
+    _open_directory,
+    _rename_no_replace,
+    package_release_sources,
+)
+from paper1.tokenization import ChatTokenizer, count_chat_input_tokens
+
+TaskClass = Literal["SYNTHETIC_RETRIEVAL", "BOUNDED_SUMMARIZATION", "TEXT_CONTINUATION"]
+SnapshotRole = Literal["TOKENIZER_INPUT", "LICENSE", "REVISION"]
+SnapshotProvenance = Literal["SYNTHETIC_FIXTURE", "LOCAL_TOKENIZER_SNAPSHOT"]
+_TASK_CLASSES: tuple[TaskClass, ...] = (
+    "SYNTHETIC_RETRIEVAL",
+    "BOUNDED_SUMMARIZATION",
+    "TEXT_CONTINUATION",
+)
+_SPLITS = ("TRAIN", "SELECTION", "FINAL", "WARMUP")
+_MIX_MARKS = ((64, 32), (256, 128), (1024, 256), (4096, 512))
+_VARIANTS_PER_CLASS = 8
+_MAX_CONTENT_REPETITIONS = 8192
+_OPEN_MODES = frozenset({ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON})
+_MODEL_WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".gguf")
+_IDENTITIES = {
+    "TRAIN": ("amber", "cloud", "coal", "delta", "ember", "gold", "hill", "iron"),
+    "SELECTION": ("iris", "lake", "leaf", "moon", "nova", "opal", "peak", "pond"),
+    "FINAL": ("rain", "river", "rock", "root", "rose", "ruby", "sand", "umber"),
+    "WARMUP": ("brook", "elm", "fern", "seed", "snow", "star", "tree", "vale"),
+}
+_TASK_PREFIXES = {
+    "SYNTHETIC_RETRIEVAL": "Fact",
+    "BOUNDED_SUMMARIZATION": "Sum",
+    "TEXT_CONTINUATION": "Next",
+}
+_CONTENT_UNITS = {
+    "SYNTHETIC_RETRIEVAL": " fact",
+    "BOUNDED_SUMMARIZATION": " note",
+    "TEXT_CONTINUATION": " word",
+}
+_MANIFEST_FIELDS = frozenset(
+    {
+        "schema_version",
+        "campaign_sha256",
+        "tokenizer_validation",
+        "tokenizer_label",
+        "tokenizer_input_receipt",
+        "full_weights_verified",
+        "production_main_assets",
+        "repeated_prompts_within_split",
+        "prompt_bank_policy",
+        "attempt_counts",
+        "run_inventory_sha256",
+        "snapshot_inputs",
+        "source_inventory",
+        "source_inventory_digest",
+        "lock_inventory",
+        "known_limitations",
+        "files",
+    }
+)
+_PROMPT_BANK_POLICY = {
+    "version": "nvidia-prompt-bank-v2",
+    "variants_per_class_target_split_model": _VARIANTS_PER_CLASS,
+    "selection": "balanced_24_item_class_variant_cycle_then_seeded_shuffle",
+    "max_content_repetitions": _MAX_CONTENT_REPETITIONS,
+}
+_KNOWN_LIMITATIONS = [
+    "Repeated prompts within each protected split are intentional and are not IID samples.",
+    "Eight deterministic variants per class reduce variant-zero collapse but remain one synthetic family.",
+    "Tokenizer-input validation is not model-weight, inference, GPU, or rental qualification.",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotFile:
+    path: str
+    role: SnapshotRole
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotPath:
+    path: Path
+    tokenizer: ChatTokenizer | None
+    provenance_kind: SnapshotProvenance
+    revision: str
+    files: tuple[SnapshotFile, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AssetBuildConfig:
+    campaign: CampaignConfig
+    source_root: Path
+    source_allowlist: tuple[str, ...]
+    tokenizer_label: str
+
+
+@dataclass(frozen=True, slots=True)
+class AssetManifest:
+    root: Path
+    manifest_path: Path
+    manifest_sha256: str
+    campaign_path: Path
+    prompt_bank_path: Path
+    measurement_closed_path: Path
+    measurement_open_path: Path
+    warmup_closed_path: Path
+    warmup_open_path: Path
+    tokenizer_validation: str
+    repeated_prompts_within_split: bool
+    file_hashes: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationReport:
+    ok: bool
+    errors: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduleManifest:
+    root: Path
+    manifest_path: Path
+    schedule_path: Path
+    schedule_sha256: str
+    manifest_sha256: str
+    row_count: int
+    source_asset_manifest_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class PromptSpecRecord:
+    request_id: str
+    prompt_id: str
+    prompt_text: str
+    input_tokens: int
+    output_tokens_max: int
+    generation_mode: str = "FIXED_LENGTH"
+    scheduled_offset_s: float | None = None
+    integrated_intensity_draw: float | None = None
+    task_class: str | None = None
+    split: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkloadBundle:
+    run_id: str
+    model_id: str
+    cell_id: str
+    phase: str
+    generation_mode: str
+    prompts: tuple[PromptSpecRecord, ...]
+    warmup_prompts: tuple[PromptSpecRecord, ...] = ()
+
+
+def load_workload_bundles_from_dir(
+    root: Path,
+    *,
+    schedule_dir: Path | None = None,
+) -> dict[str, WorkloadBundle]:
+    """Load prepared per-run workload bundles from an offline asset tree or workload directory."""
+    root = Path(root)
+    workloads_dir = root / "workloads"
+    if not workloads_dir.is_dir():
+        if (root / "workload" / "workloads").is_dir():
+            workloads_dir = root / "workload" / "workloads"
+        elif (root / "workload").is_dir():
+            workloads_dir = root / "workload"
+        else:
+            workloads_dir = root
+
+    prompt_bank_path = workloads_dir / "prompt-bank.json"
+    if not prompt_bank_path.is_file():
+        return {}
+
+    raw_prompts = _read_json(prompt_bank_path)
+    if not isinstance(raw_prompts, list):
+        raise TypeError(f"prompt-bank.json at {prompt_bank_path} must be a list")
+
+    prompt_map: dict[str, dict[str, object]] = {}
+    for row in raw_prompts:
+        if not isinstance(row, dict) or type(row.get("prompt_id")) is not str:
+            raise ValueError(f"invalid prompt row in {prompt_bank_path}")
+        messages = row.get("messages")
+        if (
+            isinstance(messages, list)
+            and len(messages) >= 1
+            and isinstance(messages[0], dict)
+            and type(messages[0].get("content")) is str
+        ):
+            text = str(messages[0]["content"])
+        elif type(row.get("prompt_text")) is str:
+            text = str(row["prompt_text"])
+        else:
+            raise ValueError(f"prompt {row['prompt_id']} missing messages[0].content")
+        prompt_map[row["prompt_id"]] = {
+            "prompt_text": text,
+            "input_tokens": int(row["expected_input_tokens"]),
+            "output_tokens_max": int(row["output_tokens_max"]),
+            "model_id": str(row.get("model_id", "")),
+            "task_class": str(row.get("task_class", "")),
+            "split": str(row.get("split", "")),
+        }
+
+    run_meta: dict[str, tuple[str, str, str]] = {}
+    campaign_path = workloads_dir / "campaign.json"
+    if campaign_path.is_file():
+        campaign = _campaign_from_json(_read_json(campaign_path))
+        for r in expand_runs(campaign):
+            run_meta[r.run_id] = (
+                r.cell_id,
+                r.model_id,
+                r.generation_mode.value,
+            )
+
+    concrete_offsets: dict[tuple[str, str, int], float] = {}
+    sched_candidates = []
+    if schedule_dir is not None:
+        sched_candidates.append(Path(schedule_dir) / "concrete-open-loop-schedules.jsonl")
+    sched_candidates.extend(
+        [
+            root / "concrete-open-loop-schedules.jsonl",
+            root / "workload" / "concrete-open-loop-schedules.jsonl",
+            workloads_dir / "concrete-open-loop-schedules.jsonl",
+        ]
+    )
+    for cand in sched_candidates:
+        if cand.is_file() and not cand.is_symlink():
+            with _open_regular(cand, "r") as handle:
+                for line in handle:
+                    s_text = line.strip()
+                    if not s_text:
+                        continue
+                    s_row = json.loads(s_text)
+                    if isinstance(s_row, dict) and "scheduled_offset_s" in s_row:
+                        key = (
+                            str(s_row.get("phase", "MEASUREMENT")),
+                            str(s_row.get("run_id", "")),
+                            int(s_row.get("attempt_index", 0)),
+                        )
+                        concrete_offsets[key] = float(s_row["scheduled_offset_s"])
+            break
+
+    meas_by_run: dict[str, list[PromptSpecRecord]] = {}
+    warm_by_run: dict[str, list[PromptSpecRecord]] = {}
+    inventory_files = (
+        ("MEASUREMENT", workloads_dir / "measurement-closed-inventory.jsonl"),
+        ("MEASUREMENT", workloads_dir / "measurement-open-skeleton.jsonl"),
+        ("WARMUP", workloads_dir / "warmup-closed-inventory.jsonl"),
+        ("WARMUP", workloads_dir / "warmup-open-skeleton.jsonl"),
+    )
+    for default_phase, inv_path in inventory_files:
+        if not inv_path.is_file():
+            continue
+        with _open_regular(inv_path, "r") as handle:
+            for line in handle:
+                s_text = line.strip()
+                if not s_text:
+                    continue
+                row = json.loads(s_text)
+                if not isinstance(row, dict):
+                    continue
+                run_id = str(row["run_id"])
+                phase = str(row.get("phase", default_phase))
+                attempt_idx = int(row["attempt_index"])
+                pid = str(row["prompt_id"])
+                if pid not in prompt_map:
+                    raise ValueError(f"inventory references unknown prompt_id={pid!r}")
+                pinfo = prompt_map[pid]
+                cell_id, model_id, gen_mode = run_meta.get(
+                    run_id,
+                    (run_id, str(pinfo["model_id"]), "FIXED_LENGTH"),
+                )
+                in_tok = int(row.get("input_tokens", pinfo["input_tokens"]))
+                out_tok = int(row.get("output_tokens_max", pinfo["output_tokens_max"]))
+                offset_s = concrete_offsets.get((phase, run_id, attempt_idx))
+                if offset_s is None and "scheduled_offset_s" in row and row["scheduled_offset_s"] is not None:
+                    offset_s = float(row["scheduled_offset_s"])
+                integrated = (
+                    float(row["integrated_intensity_draw"])
+                    if row.get("integrated_intensity_draw") is not None
+                    else None
+                )
+                rec = PromptSpecRecord(
+                    request_id=str(row["request_id"]),
+                    prompt_id=pid,
+                    prompt_text=str(pinfo["prompt_text"]),
+                    input_tokens=in_tok,
+                    output_tokens_max=out_tok,
+                    generation_mode=gen_mode,
+                    scheduled_offset_s=offset_s,
+                    integrated_intensity_draw=integrated,
+                    task_class=str(row.get("task_class", pinfo["task_class"])),
+                    split=str(row.get("split", pinfo["split"])),
+                )
+                if phase == "WARMUP":
+                    warm_by_run.setdefault(run_id, []).append(rec)
+                else:
+                    meas_by_run.setdefault(run_id, []).append(rec)
+
+    bundles: dict[str, WorkloadBundle] = {}
+    all_run_ids = sorted(set(meas_by_run) | set(warm_by_run))
+    for run_id in all_run_ids:
+        cell_id, model_id, gen_mode = run_meta.get(run_id, (run_id, "", "FIXED_LENGTH"))
+        meas_list = meas_by_run.get(run_id, [])
+        warm_list = warm_by_run.get(run_id, [])
+        if not model_id and (meas_list or warm_list):
+            first_pid = (meas_list[0] if meas_list else warm_list[0]).prompt_id
+            model_id = str(prompt_map[first_pid]["model_id"])
+        bundles[run_id] = WorkloadBundle(
+            run_id=run_id,
+            model_id=model_id,
+            cell_id=cell_id,
+            phase="MEASUREMENT",
+            generation_mode=gen_mode,
+            prompts=tuple(meas_list),
+            warmup_prompts=tuple(warm_list),
+        )
+    return bundles
+
+
+
+def build_assets(
+    config: AssetBuildConfig,
+    snapshot_paths: Mapping[str, SnapshotPath],
+    destination: Path,
+) -> AssetManifest:
+    """Build deterministic offline assets with an atomic no-replace publication."""
+    tokenizers, snapshot_inputs = _validate_inputs(config, snapshot_paths, destination)
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    parent_fd = _open_directory(destination.parent)
+    staging: Path | None = None
+    try:
+        staging = Path(
+            tempfile.mkdtemp(prefix=f".{destination.name}.staging-", dir=destination.parent)
+        )
+        staging_identity = staging.lstat()
+        prompt_rows = _prompt_rows(config.campaign, tokenizers)
+        _write_json(staging / "workloads" / "campaign.json", json.loads(config.campaign.to_json_bytes()))
+        _write_json(staging / "workloads" / "prompt-bank.json", prompt_rows)
+        for model_id, snapshot in sorted(snapshot_paths.items()):
+            retained_root = staging / "snapshots" / model_id
+            _retain_snapshot_files(snapshot, retained_root)
+            snapshot_inputs[model_id]["retained_root"] = (
+                Path("snapshots") / model_id
+            ).as_posix()
+        snapshot_inventory_digest = _snapshot_inventory_digest(snapshot_inputs)
+        tokenizer_receipt = {
+            "schema_version": "nvidia-tokenizer-input-receipt-v1",
+            "label": config.tokenizer_label,
+            "snapshot_inventory_sha256": snapshot_inventory_digest,
+            "snapshot_inputs": snapshot_inputs,
+        }
+        tokenizer_receipt_path = staging / "workloads" / "tokenizer-input-receipt.json"
+        _write_json(tokenizer_receipt_path, tokenizer_receipt)
+        source_inventory = package_release_sources(
+            config.source_root, config.source_allowlist, staging / "source"
+        )
+
+        runs = expand_runs(config.campaign)
+        counts: dict[str, int] = {}
+        run_hashes: dict[str, dict[str, str]] = {"MEASUREMENT": {}, "WARMUP": {}}
+        inventory_specs = (
+            (
+                "MEASUREMENT_CLOSED",
+                staging / "workloads" / "measurement-closed-inventory.jsonl",
+                "MEASUREMENT",
+                False,
+            ),
+            (
+                "MEASUREMENT_OPEN",
+                staging / "workloads" / "measurement-open-skeleton.jsonl",
+                "MEASUREMENT",
+                True,
+            ),
+            (
+                "WARMUP_CLOSED",
+                staging / "workloads" / "warmup-closed-inventory.jsonl",
+                "WARMUP",
+                False,
+            ),
+            (
+                "WARMUP_OPEN",
+                staging / "workloads" / "warmup-open-skeleton.jsonl",
+                "WARMUP",
+                True,
+            ),
+        )
+        for name, path, phase, open_loop in inventory_specs:
+            count, hashes = _write_attempts(
+                path, runs, prompt_rows, phase=phase, open_loop=open_loop
+            )
+            counts[name] = count
+            run_hashes[phase].update(hashes)
+
+        expected_measurement = (
+            369_600
+            if config.campaign.schema_version == "1.0.0"
+            else sum(r.attempt_budget for r in runs)
+        )
+        expected_warmup = (
+            58_080
+            if config.campaign.schema_version == "1.0.0"
+            else sum(r.warmup_attempt_ceiling for r in runs)
+        )
+        if counts["MEASUREMENT_CLOSED"] + counts["MEASUREMENT_OPEN"] != expected_measurement:
+            raise ValueError(
+                f"measurement inventory does not retain {expected_measurement} attempts"
+            )
+        if counts["WARMUP_CLOSED"] + counts["WARMUP_OPEN"] != expected_warmup:
+            raise ValueError(
+                f"warmup inventory does not retain {expected_warmup} potential attempts"
+            )
+
+        hashes = _inventory_hashes(staging)
+        provenance_kinds = {item["provenance_kind"] for item in snapshot_inputs.values()}
+        if len(provenance_kinds) != 1:
+            raise ValueError("mixed synthetic and local tokenizer snapshots are unsupported")
+        synthetic = provenance_kinds == {"SYNTHETIC_FIXTURE"}
+        manifest = {
+            "schema_version": "2.0.0",
+            "campaign_sha256": hashlib.sha256(config.campaign.to_json_bytes()).hexdigest(),
+            "tokenizer_validation": (
+                "SYNTHETIC_FIXTURE_ONLY" if synthetic else "LOCAL_TOKENIZER_INPUTS_CHECKED"
+            ),
+            "tokenizer_label": config.tokenizer_label,
+            "full_weights_verified": False,
+            "production_main_assets": False,
+            "repeated_prompts_within_split": True,
+            "tokenizer_input_receipt": {
+                "path": tokenizer_receipt_path.relative_to(staging).as_posix(),
+                "sha256": _sha256_regular(tokenizer_receipt_path),
+                "label": config.tokenizer_label,
+                "snapshot_inventory_sha256": snapshot_inventory_digest,
+            },
+            "prompt_bank_policy": _PROMPT_BANK_POLICY,
+            "attempt_counts": counts
+            | {"MEASUREMENT": expected_measurement, "WARMUP_POTENTIAL": expected_warmup},
+            "run_inventory_sha256": run_hashes,
+            "snapshot_inputs": snapshot_inputs,
+            "source_inventory": [asdict(item) for item in source_inventory.files],
+            "source_inventory_digest": source_inventory.build_code_sha256,
+            "lock_inventory": list(source_inventory.lock_files),
+            "known_limitations": _KNOWN_LIMITATIONS,
+            "files": hashes,
+        }
+        _write_json(staging / "manifest.json", manifest)
+        _publish_staging(staging, destination, parent_fd, staging_identity)
+        staging = None
+    except Exception:
+        if staging is not None and staging.exists() and not staging.is_symlink():
+            shutil.rmtree(staging)
+        raise
+    finally:
+        os.close(parent_fd)
+    return _load_manifest(destination)
+
+
+def verify_assets(
+    manifest: AssetManifest,
+    *,
+    synthetic_tokenizers: Mapping[str, ChatTokenizer] | None = None,
+    snapshot_paths: Mapping[str, SnapshotPath] | None = None,
+) -> VerificationReport:
+    """Independently re-hash and semantically replay one untrusted asset tree."""
+    errors: list[str] = []
+    try:
+        synthetic_tokenizers = _resolve_synthetic_tokenizers(
+            synthetic_tokenizers, snapshot_paths, errors
+        )
+        loaded = _load_manifest(manifest.root)
+        if loaded.manifest_sha256 != manifest.manifest_sha256:
+            errors.append("root manifest descriptor hash mismatch")
+        if loaded != manifest:
+            errors.append("manifest object does not match on-disk manifest")
+        raw = _read_json(manifest.root / "manifest.json")
+        if set(raw) != _MANIFEST_FIELDS or raw.get("schema_version") != "2.0.0":
+            errors.append("manifest schema mismatch")
+        if raw.get("full_weights_verified") is not False:
+            errors.append("Task2 must never claim full model weights verified")
+        if raw.get("production_main_assets") is not False:
+            errors.append("Task2 assets must remain non-production until later gates")
+        if raw.get("repeated_prompts_within_split") is not True:
+            errors.append("repeated prompt policy must remain true")
+        if raw.get("prompt_bank_policy") != _PROMPT_BANK_POLICY:
+            errors.append("prompt bank policy is not the locked Task2 policy")
+        if raw.get("known_limitations") != _KNOWN_LIMITATIONS:
+            errors.append("known limitations metadata mismatch")
+        _verify_file_inventory(manifest.root, raw.get("files"), errors)
+
+        campaign_bytes = _read_regular_bytes(manifest.root / "workloads" / "campaign.json")
+        campaign_raw = json.loads(campaign_bytes)
+        campaign = _campaign_from_json(campaign_raw)
+        if campaign_bytes != campaign.to_json_bytes():
+            errors.append("campaign is not canonical")
+        if hashlib.sha256(campaign_bytes).hexdigest() != raw.get("campaign_sha256"):
+            errors.append("campaign checksum provenance mismatch")
+
+        prompts = _read_json(manifest.root / "workloads" / "prompt-bank.json")
+        if not isinstance(prompts, list):
+            raise TypeError("prompt bank must be a list")
+        _validate_prompt_rows(prompts, campaign)
+        tokenizers = _validate_retained_snapshots(
+            manifest.root, raw, campaign, synthetic_tokenizers
+        )
+        _verify_prompt_token_counts(prompts, tokenizers)
+        _verify_tokenizer_receipt(manifest.root, raw)
+        _verify_source_inventory(manifest.root, raw, errors)
+        runs = expand_runs(campaign)
+        replay_specs = (
+            (manifest.measurement_closed_path, "MEASUREMENT", False),
+            (manifest.measurement_open_path, "MEASUREMENT", True),
+            (manifest.warmup_closed_path, "WARMUP", False),
+            (manifest.warmup_open_path, "WARMUP", True),
+        )
+        replay_counts: dict[str, int] = {}
+        replay_hashes: dict[str, dict[str, str]] = {"MEASUREMENT": {}, "WARMUP": {}}
+        for path, phase, open_loop in replay_specs:
+            count, hashes = _replay_inventory(
+                path, runs, prompts, phase=phase, open_loop=open_loop
+            )
+            replay_counts[f"{phase}_{'OPEN' if open_loop else 'CLOSED'}"] = count
+            replay_hashes[phase].update(hashes)
+        if replay_counts != {
+            key: raw["attempt_counts"][key]
+            for key in (
+                "MEASUREMENT_CLOSED",
+                "MEASUREMENT_OPEN",
+                "WARMUP_CLOSED",
+                "WARMUP_OPEN",
+            )
+        }:
+            errors.append("semantic replay attempt counts mismatch")
+        expected_measurement = (
+            369_600
+            if campaign.schema_version == "1.0.0"
+            else sum(r.attempt_budget for r in runs)
+        )
+        expected_warmup = (
+            58_080
+            if campaign.schema_version == "1.0.0"
+            else sum(r.warmup_attempt_ceiling for r in runs)
+        )
+        if replay_counts["MEASUREMENT_CLOSED"] + replay_counts["MEASUREMENT_OPEN"] != expected_measurement:
+            errors.append("semantic replay measurement total mismatch")
+        if replay_counts["WARMUP_CLOSED"] + replay_counts["WARMUP_OPEN"] != expected_warmup:
+            errors.append("semantic replay warmup total mismatch")
+        if replay_hashes != raw.get("run_inventory_sha256"):
+            errors.append("semantic replay per-run hashes mismatch")
+    except Exception as error:  # noqa: BLE001 - untrusted verifier must report, not crash
+        errors.append(f"semantic replay verification failed: {type(error).__name__}: {error}")
+    return VerificationReport(not errors, tuple(errors))
+
+
+def freeze_schedules(
+    manifest: AssetManifest,
+    lambda_caps: Mapping[str, float],
+    destination: Path,
+    *,
+    synthetic_tokenizers: Mapping[str, ChatTokenizer] | None = None,
+    snapshot_paths: Mapping[str, SnapshotPath] | None = None,
+) -> ScheduleManifest:
+    """Map frozen unit-intensity draws to absolute offsets after calibration."""
+    verification = verify_assets(
+        manifest,
+        synthetic_tokenizers=synthetic_tokenizers,
+        snapshot_paths=snapshot_paths,
+    )
+    if not verification.ok:
+        raise ValueError("asset verification must pass before schedule freeze")
+    campaign = _campaign_from_json(_read_json(manifest.campaign_path))
+    model_ids = {model.model_id for model in campaign.models}
+    active_model_ids = {run.model_id for run in expand_runs(campaign)}
+    required_models = model_ids if campaign.schema_version == "1.0.0" else active_model_ids
+    if (
+        not isinstance(lambda_caps, Mapping)
+        or not required_models.issubset(set(lambda_caps))
+        or not set(lambda_caps).issubset(model_ids)
+        or any(not _finite_positive(value) for value in lambda_caps.values())
+    ):
+        raise ValueError("lambda_caps must define one finite positive value per model")
+    destination = Path(destination)
+    if os.path.lexists(destination):
+        raise FileExistsError(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    parent_fd = _open_directory(destination.parent)
+    staging: Path | None = None
+    try:
+        staging = Path(
+            tempfile.mkdtemp(prefix=f".{destination.name}.staging-", dir=destination.parent)
+        )
+        identity = staging.lstat()
+        schedule_path = staging / "concrete-open-loop-schedules.jsonl"
+        run_lookup = {run.run_id: run for run in expand_runs(campaign)}
+        row_count = 0
+        phase_counts: dict[str, int] = {}
+        run_schedule_digests: dict[str, dict[str, hashlib._Hash]] = {}
+        schedule_path.parent.mkdir(parents=True, exist_ok=True)
+        with schedule_path.open("xb") as target:
+            for source_path in (manifest.measurement_open_path, manifest.warmup_open_path):
+                with _open_regular(source_path, "r") as source:
+                    for line in source:
+                        row = json.loads(line)
+                        run = run_lookup[row["run_id"]]
+                        lambda_cap = float(lambda_caps[run.model_id])
+                        integrated = float(row["integrated_intensity_draw"])
+                        frozen = _concrete_schedule_row(row, run, integrated, lambda_cap)
+                        encoded = canonical_json_bytes(frozen)
+                        target.write(encoded)
+                        phase = frozen["phase"]
+                        phase_counts[phase] = phase_counts.get(phase, 0) + 1
+                        digest = run_schedule_digests.setdefault(phase, {}).setdefault(
+                            frozen["run_id"], hashlib.sha256()
+                        )
+                        digest.update(encoded)
+                        row_count += 1
+        schedule_sha256 = _sha256_regular(schedule_path)
+        schedule_manifest = {
+            "schema_version": "1.0.0",
+            "source_asset_manifest_sha256": manifest.manifest_sha256,
+            "lambda_caps": {key: float(lambda_caps[key]) for key in sorted(lambda_caps)},
+            "row_count": row_count,
+            "phase_counts": dict(sorted(phase_counts.items())),
+            "run_schedule_sha256": {
+                phase: {
+                    run_id: digest.hexdigest()
+                    for run_id, digest in sorted(digests.items())
+                }
+                for phase, digests in sorted(run_schedule_digests.items())
+            },
+            "schedule_sha256": schedule_sha256,
+            "mapping_version": "nvidia-absolute-schedule-v1",
+        }
+        _write_json(staging / "manifest.json", schedule_manifest)
+        _publish_staging(staging, destination, parent_fd, identity)
+        staging = None
+    except Exception:
+        if staging is not None and staging.exists() and not staging.is_symlink():
+            shutil.rmtree(staging)
+        raise
+    finally:
+        os.close(parent_fd)
+    return ScheduleManifest(
+        root=destination,
+        manifest_path=destination / "manifest.json",
+        schedule_path=destination / "concrete-open-loop-schedules.jsonl",
+        schedule_sha256=schedule_sha256,
+        manifest_sha256=_sha256_regular(destination / "manifest.json"),
+        row_count=row_count,
+        source_asset_manifest_sha256=manifest.manifest_sha256,
+    )
+
+
+def map_e4_integrated_intensity(integrated_intensity: float, *, lambda_cap: float) -> float:
+    """Map E4 measurement draws through its frozen 0.2/1.0 periodic intensity."""
+    if not _finite_nonnegative(integrated_intensity) or not _finite_positive(lambda_cap):
+        raise ValueError("integrated intensity and lambda_cap must be finite")
+    target = integrated_intensity / lambda_cap
+    cycles, remaining = divmod(target, 12.0)  # 10*0.2 + 10*1.0
+    if remaining <= 2.0:
+        return cycles * 20.0 + remaining / 0.2
+    return cycles * 20.0 + 10.0 + (remaining - 2.0)
+
+
+def _validate_inputs(
+    config: AssetBuildConfig,
+    snapshots: Mapping[str, SnapshotPath],
+    destination: Path,
+) -> tuple[dict[str, ChatTokenizer], dict[str, dict[str, object]]]:
+    if type(config) is not AssetBuildConfig or type(config.campaign) is not CampaignConfig:
+        raise ValueError("AssetBuildConfig with a locked CampaignConfig is required")
+    runs = expand_runs(config.campaign)
+    if config.campaign.schema_version == "1.0.0" and (
+        len(runs) != 132 or sum(run.attempt_budget for run in runs) != 369_600
+    ):
+        raise ValueError("campaign does not retain the fixed core inventory")
+    if type(config.tokenizer_label) is not str or not config.tokenizer_label:
+        raise ValueError("tokenizer label is required")
+    models = {model.model_id: model for model in config.campaign.models}
+    if set(snapshots) != set(models):
+        raise ValueError("local snapshot paths must match configured model aliases")
+    if os.path.lexists(destination):
+        raise FileExistsError(destination)
+
+    tokenizers: dict[str, ChatTokenizer] = {}
+    inventory: dict[str, dict[str, object]] = {}
+    for model_id, snapshot in sorted(snapshots.items()):
+        if type(snapshot) is not SnapshotPath or type(snapshot.files) is not tuple:
+            raise ValueError("SnapshotPath values with immutable file inventories are required")
+        if snapshot.provenance_kind not in {"SYNTHETIC_FIXTURE", "LOCAL_TOKENIZER_SNAPSHOT"}:
+            raise ValueError("snapshot provenance kind is invalid")
+        if type(snapshot.revision) is not str or not snapshot.revision:
+            raise ValueError("snapshot revision is required")
+        if (
+            snapshot.provenance_kind == "LOCAL_TOKENIZER_SNAPSHOT"
+            and snapshot.tokenizer is not None
+        ):
+            raise ValueError("LOCAL_TOKENIZER_SNAPSHOT loads its own tokenizer from verified files")
+        root_fd = _open_directory(snapshot.path)
+        os.close(root_fd)
+        file_rows = _validate_snapshot_files(snapshot)
+
+        if snapshot.provenance_kind == "SYNTHETIC_FIXTURE":
+            if snapshot.tokenizer is None or not hasattr(snapshot.tokenizer, "apply_chat_template"):
+                raise ValueError("synthetic fixtures require a supplied tokenizer adapter")
+            tokenizer = snapshot.tokenizer
+            adapter_provenance = _synthetic_adapter_provenance(tokenizer)
+        else:
+            if snapshot.revision != models[model_id].revision:
+                raise ValueError("local tokenizer snapshot revision must match campaign revision")
+            tokenizer, adapter_provenance = _load_local_tokenizer(snapshot.path)
+        tokenizers[model_id] = tokenizer
+        inventory[model_id] = {
+            "configured_repository_id": models[model_id].repository_id,
+            "configured_revision": models[model_id].revision,
+            "snapshot_revision": snapshot.revision,
+            "provenance_kind": snapshot.provenance_kind,
+            "full_weights_verified": False,
+            "adapter_provenance": adapter_provenance,
+            "files": file_rows,
+        }
+    return tokenizers, inventory
+
+
+def _retain_snapshot_files(snapshot: SnapshotPath, destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    for item in sorted(snapshot.files, key=lambda value: value.path):
+        relative = _safe_relative(item.path, "snapshot file")
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as handle:
+            handle.write(_read_regular_bytes(snapshot.path / relative))
+
+
+def _snapshot_inventory_digest(value: object) -> str:
+    if not isinstance(value, dict):
+        raise TypeError("snapshot inventory must be an object")
+    return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+
+
+def _validate_snapshot_files(snapshot: SnapshotPath) -> list[dict[str, object]]:
+    if any(type(item) is not SnapshotFile for item in snapshot.files):
+        raise ValueError("snapshot files must contain SnapshotFile values")
+    paths = [item.path for item in snapshot.files]
+    roles = {item.role for item in snapshot.files}
+    if len(paths) != len(set(paths)) or not {"TOKENIZER_INPUT", "LICENSE", "REVISION"} <= roles:
+        raise ValueError("snapshot requires unique tokenizer, license, and revision file inventory")
+    if any(item.role not in {"TOKENIZER_INPUT", "LICENSE", "REVISION"} for item in snapshot.files):
+        raise ValueError("snapshot file role is invalid")
+    visible_nonweight = {
+        path.relative_to(snapshot.path).as_posix()
+        for path in _walk_regular_files(snapshot.path)
+        if not path.name.lower().endswith(_MODEL_WEIGHT_SUFFIXES)
+    }
+    if set(paths) != visible_nonweight:
+        raise ValueError("snapshot descriptor must bind the exact non-weight file inventory")
+    rows: list[dict[str, object]] = []
+    revision_contents: list[str] = []
+    for item in sorted(snapshot.files, key=lambda value: value.path):
+        relative = _safe_relative(item.path, "snapshot file")
+        if not _valid_sha256(item.sha256):
+            raise ValueError("snapshot file SHA256 is malformed")
+        path = snapshot.path / relative
+        digest = _sha256_regular(path)
+        if digest != item.sha256:
+            raise ValueError(f"snapshot file hash mismatch: {item.path}")
+        if item.role == "REVISION":
+            revision_contents.append(_read_regular_bytes(path).decode("utf-8").strip())
+        rows.append(asdict(item) | {"size_bytes": path.stat(follow_symlinks=False).st_size})
+    if revision_contents != [snapshot.revision]:
+        raise ValueError("snapshot revision file must exactly bind the declared revision")
+    return rows
+
+
+def _load_local_tokenizer(path: Path) -> tuple[ChatTokenizer, dict[str, object]]:
+    try:
+        import transformers
+        from transformers import AutoTokenizer
+    except ImportError as error:
+        raise RuntimeError(
+            "LOCAL_TOKENIZER_SNAPSHOT requires an already-installed transformers runtime"
+        ) from error
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(
+            str(path), local_files_only=True, trust_remote_code=False
+        )
+    except Exception as error:
+        raise RuntimeError("verified local tokenizer could not be loaded offline") from error
+    template = getattr(tokenizer, "chat_template", None)
+    if type(template) is not str or not template:
+        raise ValueError("local tokenizer must expose a non-empty chat_template")
+    return tokenizer, {
+        "loader": "AutoTokenizer.from_pretrained",
+        "library": "transformers",
+        "version": transformers.__version__,
+        "local_files_only": True,
+        "trust_remote_code": False,
+        "adapter_class": type(tokenizer).__qualname__,
+        "chat_template_sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
+    }
+
+
+def _synthetic_adapter_provenance(tokenizer: ChatTokenizer) -> dict[str, object]:
+    if not hasattr(tokenizer, "apply_chat_template"):
+        raise ValueError("synthetic fixtures require a supplied tokenizer adapter")
+    return {
+        "loader": "supplied_synthetic_fixture_adapter",
+        "library": type(tokenizer).__module__,
+        "version": None,
+        "adapter_class": type(tokenizer).__qualname__,
+        "chat_template_sha256": None,
+    }
+
+
+def _resolve_synthetic_tokenizers(
+    synthetic_tokenizers: Mapping[str, ChatTokenizer] | None,
+    snapshot_paths: Mapping[str, SnapshotPath] | None,
+    errors: list[str],
+) -> Mapping[str, ChatTokenizer] | None:
+    if synthetic_tokenizers is not None and snapshot_paths is not None:
+        errors.append("provide synthetic_tokenizers or snapshot_paths, not both")
+        return synthetic_tokenizers
+    if snapshot_paths is None:
+        return synthetic_tokenizers
+    resolved: dict[str, ChatTokenizer] = {}
+    for model_id, snapshot in snapshot_paths.items():
+        if type(snapshot) is not SnapshotPath or snapshot.provenance_kind != "SYNTHETIC_FIXTURE":
+            errors.append("snapshot_paths may provide only explicit synthetic fixture adapters")
+            continue
+        if snapshot.tokenizer is None:
+            errors.append(f"synthetic snapshot {model_id} has no explicit tokenizer adapter")
+            continue
+        resolved[model_id] = snapshot.tokenizer
+    return resolved
+
+
+def _validate_retained_snapshots(
+    root: Path,
+    raw: Mapping[str, object],
+    campaign: CampaignConfig,
+    synthetic_tokenizers: Mapping[str, ChatTokenizer] | None,
+) -> dict[str, ChatTokenizer]:
+    value = raw.get("snapshot_inputs")
+    model_ids = {model.model_id for model in campaign.models}
+    if not isinstance(value, dict) or set(value) != model_ids:
+        raise ValueError("snapshot manifest model inventory mismatch")
+    if synthetic_tokenizers is not None and set(synthetic_tokenizers) != model_ids:
+        raise ValueError("synthetic tokenizer adapters must match configured model aliases")
+
+    tokenizers: dict[str, ChatTokenizer] = {}
+    derived_rows: dict[str, dict[str, object]] = {}
+    for model in campaign.models:
+        model_id = model.model_id
+        row = value[model_id]
+        if not isinstance(row, dict):
+            raise TypeError("snapshot manifest row must be an object")
+        expected_fields = {
+            "configured_repository_id",
+            "configured_revision",
+            "snapshot_revision",
+            "provenance_kind",
+            "full_weights_verified",
+            "adapter_provenance",
+            "files",
+            "retained_root",
+        }
+        if set(row) != expected_fields:
+            raise ValueError("snapshot manifest metadata schema mismatch")
+        if row["full_weights_verified"] is not False:
+            raise ValueError("snapshot manifest cannot claim full weights")
+        if row["configured_repository_id"] != model.repository_id:
+            raise ValueError("snapshot configured repository mismatch")
+        if row["configured_revision"] != model.revision:
+            raise ValueError("snapshot configured revision mismatch")
+        if row["provenance_kind"] not in {"SYNTHETIC_FIXTURE", "LOCAL_TOKENIZER_SNAPSHOT"}:
+            raise ValueError("snapshot provenance missing")
+        retained_name = f"snapshots/{model_id}"
+        if row["retained_root"] != retained_name:
+            raise ValueError("snapshot retained root mismatch")
+        retained_root = root / _safe_relative(row["retained_root"], "retained snapshot")
+        files = row["files"]
+        if not isinstance(files, list) or any(not isinstance(item, dict) for item in files):
+            raise ValueError("snapshot file inventory malformed")
+        if any(set(item) != {"path", "role", "sha256", "size_bytes"} for item in files):
+            raise ValueError("snapshot file metadata schema mismatch")
+        if [item["path"] for item in files] != sorted(item["path"] for item in files):
+            raise ValueError("snapshot file inventory must be sorted")
+        if len({item["path"] for item in files}) != len(files):
+            raise ValueError("snapshot file inventory contains duplicates")
+        if {item["role"] for item in files} != {"TOKENIZER_INPUT", "LICENSE", "REVISION"}:
+            raise ValueError("snapshot manifest role inventory mismatch")
+        actual_files = {
+            path.relative_to(retained_root).as_posix(): path
+            for path in _walk_regular_files(retained_root)
+        }
+        if set(actual_files) != {item["path"] for item in files}:
+            raise ValueError("retained snapshot file inventory mismatch")
+        revision_values: list[str] = []
+        checked_files: list[dict[str, object]] = []
+        for item in files:
+            relative = _safe_relative(item["path"], "snapshot file")
+            if item["role"] not in {"TOKENIZER_INPUT", "LICENSE", "REVISION"}:
+                raise ValueError("snapshot file role is invalid")
+            if not _valid_sha256(item["sha256"]):
+                raise ValueError("snapshot file SHA256 is malformed")
+            path = retained_root / relative
+            digest = _sha256_regular(path)
+            size_bytes = path.stat(follow_symlinks=False).st_size
+            if digest != item["sha256"] or size_bytes != item["size_bytes"]:
+                raise ValueError(f"retained snapshot file hash mismatch: {item['path']}")
+            if item["role"] == "REVISION":
+                revision_values.append(_read_regular_bytes(path).decode("utf-8").strip())
+            checked_files.append(dict(item))
+        if len(revision_values) != 1 or revision_values[0] != row["snapshot_revision"]:
+            raise ValueError("retained snapshot revision is not bound")
+
+        provenance = row["provenance_kind"]
+        if provenance == "SYNTHETIC_FIXTURE":
+            if synthetic_tokenizers is None:
+                raise ValueError(
+                    "synthetic verification requires explicit synthetic_tokenizers"
+                )
+            tokenizer = synthetic_tokenizers[model_id]
+            adapter_provenance = _synthetic_adapter_provenance(tokenizer)
+        else:
+            if row["snapshot_revision"] != model.revision:
+                raise ValueError("local tokenizer snapshot revision must match campaign revision")
+            tokenizer, adapter_provenance = _load_local_tokenizer(retained_root)
+        if row["adapter_provenance"] != adapter_provenance:
+            raise ValueError("snapshot adapter provenance mismatch")
+        tokenizers[model_id] = tokenizer
+        derived_rows[model_id] = {
+            "configured_repository_id": model.repository_id,
+            "configured_revision": model.revision,
+            "snapshot_revision": row["snapshot_revision"],
+            "provenance_kind": provenance,
+            "full_weights_verified": False,
+            "adapter_provenance": adapter_provenance,
+            "files": checked_files,
+            "retained_root": retained_name,
+        }
+
+    if value != derived_rows:
+        raise ValueError("snapshot manifest metadata is not derived from retained inputs")
+    expected_status = _tokenizer_validation_for(derived_rows)
+    if raw.get("tokenizer_validation") != expected_status:
+        raise ValueError("tokenizer validation status is not derived from retained inputs")
+    return tokenizers
+
+
+def _tokenizer_validation_for(rows: Mapping[str, Mapping[str, object]]) -> str:
+    kinds = {row["provenance_kind"] for row in rows.values()}
+    if kinds == {"SYNTHETIC_FIXTURE"}:
+        return "SYNTHETIC_FIXTURE_ONLY"
+    if kinds == {"LOCAL_TOKENIZER_SNAPSHOT"}:
+        return "LOCAL_TOKENIZER_INPUTS_CHECKED"
+    raise ValueError("mixed tokenizer provenance is unsupported")
+
+
+def _verify_prompt_token_counts(
+    prompts: Sequence[dict[str, object]], tokenizers: Mapping[str, ChatTokenizer]
+) -> None:
+    for row in prompts:
+        model_id = row["model_id"]
+        if model_id not in tokenizers:
+            raise ValueError(f"missing tokenizer for prompt model {model_id}")
+        messages = row["messages"]
+        if (
+            not isinstance(messages, list)
+            or len(messages) != 1
+            or not isinstance(messages[0], dict)
+            or messages[0].get("role") != "user"
+            or type(messages[0].get("content")) is not str
+        ):
+            raise ValueError("prompt messages must contain one user message")
+        observed = count_chat_input_tokens(tokenizers[model_id], messages[0]["content"])
+        if observed != row["expected_input_tokens"]:
+            raise ValueError(
+                f"token count mismatch for {row['prompt_id']}: "
+                f"expected {row['expected_input_tokens']}, observed {observed}"
+            )
+
+
+def _verify_tokenizer_receipt(root: Path, raw: Mapping[str, object]) -> None:
+    descriptor = raw.get("tokenizer_input_receipt")
+    expected_fields = {"path", "sha256", "label", "snapshot_inventory_sha256"}
+    if not isinstance(descriptor, dict) or set(descriptor) != expected_fields:
+        raise ValueError("tokenizer input receipt metadata schema mismatch")
+    if descriptor["path"] != "workloads/tokenizer-input-receipt.json":
+        raise ValueError("tokenizer input receipt path mismatch")
+    if not _valid_sha256(descriptor["sha256"]):
+        raise ValueError("tokenizer input receipt hash is malformed")
+    receipt_path = root / _safe_relative(descriptor["path"], "tokenizer input receipt")
+    if _sha256_regular(receipt_path) != descriptor["sha256"]:
+        raise ValueError("tokenizer input receipt hash mismatch")
+    receipt = _read_json(receipt_path)
+    if not isinstance(receipt, dict) or set(receipt) != {
+        "schema_version",
+        "label",
+        "snapshot_inventory_sha256",
+        "snapshot_inputs",
+    }:
+        raise ValueError("tokenizer input receipt schema mismatch")
+    if receipt["schema_version"] != "nvidia-tokenizer-input-receipt-v1":
+        raise ValueError("tokenizer input receipt version mismatch")
+    if receipt["label"] != descriptor["label"] or receipt["label"] != raw.get("tokenizer_label"):
+        raise ValueError("tokenizer label is not bound by the input receipt")
+    if receipt["snapshot_inputs"] != raw.get("snapshot_inputs"):
+        raise ValueError("tokenizer input receipt snapshot inventory mismatch")
+    digest = _snapshot_inventory_digest(receipt["snapshot_inputs"])
+    if receipt["snapshot_inventory_sha256"] != digest or descriptor["snapshot_inventory_sha256"] != digest:
+        raise ValueError("tokenizer input receipt digest mismatch")
+
+
+def _verify_source_inventory(root: Path, raw: Mapping[str, object], errors: list[str]) -> None:
+    source_root = root / "source"
+    actual_rows = [
+        {
+            "path": path.relative_to(source_root).as_posix(),
+            "sha256": _sha256_regular(path),
+            "size_bytes": path.stat(follow_symlinks=False).st_size,
+        }
+        for path in _walk_regular_files(source_root)
+    ]
+    actual_rows.sort(key=lambda row: row["path"])
+    if raw.get("source_inventory") != actual_rows:
+        errors.append("source inventory is not derived from retained source bytes")
+    expected_locks = [
+        row["path"]
+        for row in actual_rows
+        if PurePosixPath(row["path"]).name.lower().endswith(".lock")
+        or PurePosixPath(row["path"]).name.lower()
+        in {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"}
+    ]
+    if raw.get("lock_inventory") != expected_locks:
+        errors.append("lock inventory is not derived from retained source bytes")
+    digest = hashlib.sha256(canonical_json_bytes(actual_rows)).hexdigest()
+    if raw.get("source_inventory_digest") != digest:
+        errors.append("source inventory digest mismatch")
+
+
+def _prompt_rows(
+    campaign: CampaignConfig, tokenizers: Mapping[str, ChatTokenizer]
+) -> list[dict[str, object]]:
+    targets = sorted({value for run in expand_runs(campaign) for value in _targets_for_run(run)})
+    rows: list[dict[str, object]] = []
+    for model_id, tokenizer in sorted(tokenizers.items()):
+        counter = lambda prompt, current=tokenizer: count_chat_input_tokens(current, prompt)
+        for split in _SPLITS:
+            for task_class in _TASK_CLASSES:
+                output_by_target = {
+                    target: max(_outputs_for_target(campaign, target)) for target in targets
+                }
+                for variant_index, identity in enumerate(_IDENTITIES[split]):
+                    fitted = _fit_variant_targets(
+                        targets, split, task_class, identity, counter
+                    )
+                    group = f"{split.lower()}-{task_class.lower()}-{identity}-group-v1"
+                    variant = (
+                        f"{split.lower()}-{task_class.lower()}-{identity}-v{variant_index:02d}"
+                    )
+                    for target in targets:
+                        text, repetitions = fitted[target]
+                        output_max = output_by_target[target]
+                        if target + output_max > campaign.serving.max_model_len:
+                            raise ValueError(f"target {target} exceeds context validation")
+                        prompt_id = f"{model_id}-{variant}-lin-{target}"
+                        rows.append(
+                            {
+                                "prompt_id": prompt_id,
+                                "model_id": model_id,
+                                "split": split,
+                                "task_class": task_class,
+                                "variant_index": variant_index,
+                                "variant_id": variant,
+                                "prompt_group_id": group,
+                                "template_identity": identity,
+                                "content_unit": _CONTENT_UNITS[task_class],
+                                "content_repetitions": repetitions,
+                                "max_content_repetitions": _MAX_CONTENT_REPETITIONS,
+                                "messages": [{"role": "user", "content": text}],
+                                "expected_input_tokens": target,
+                                "output_tokens_max": output_max,
+                                "prompt_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                            }
+                        )
+    _validate_prompt_rows(rows, campaign)
+    return rows
+
+
+def _fit_variant_targets(
+    targets: Sequence[int],
+    split: str,
+    task_class: TaskClass,
+    identity: str,
+    count_tokens,
+) -> dict[int, tuple[str, int]]:
+    base = f"{_TASK_PREFIXES[task_class]}:{identity}"
+    unit = _CONTENT_UNITS[task_class]
+    cache: dict[int, int] = {}
+
+    def count(repetitions: int) -> int:
+        if repetitions not in cache:
+            value = count_tokens(base + unit * repetitions)
+            if type(value) is not int or value < 0:
+                raise ValueError("token counter must return a non-negative integer")
+            cache[repetitions] = value
+        return cache[repetitions]
+
+    result: dict[int, tuple[str, int]] = {}
+    previous = 0
+    for target in sorted(targets):
+        if count(0) > target:
+            raise ValueError(
+                f"target {target} cannot retain {split}/{task_class}/{identity} semantics"
+            )
+        low, high = previous, max(1, previous)
+        while high < _MAX_CONTENT_REPETITIONS and count(high) < target:
+            low, high = high, min(_MAX_CONTENT_REPETITIONS, high * 2)
+        left, right = low, high
+        while left <= right:
+            middle = (left + right) // 2
+            if count(middle) < target:
+                left = middle + 1
+            else:
+                right = middle - 1
+        candidates = range(max(0, left - 8), min(_MAX_CONTENT_REPETITIONS, left + 8) + 1)
+        found = next((value for value in candidates if count(value) == target), None)
+        if found is None:
+            found = next(
+                (
+                    value
+                    for value in range(_MAX_CONTENT_REPETITIONS + 1)
+                    if count(value) == target
+                ),
+                None,
+            )
+        if found is None:
+            raise ValueError(
+                f"target {target} unreachable for {split}/{task_class}/{identity} within "
+                f"{_MAX_CONTENT_REPETITIONS} content repetitions"
+            )
+        result[target] = (base + unit * found, found)
+        previous = found
+    return result
+
+
+def _write_attempts(
+    path: Path,
+    runs: Sequence[RunPlan],
+    prompts: Sequence[dict[str, object]],
+    *,
+    phase: Literal["MEASUREMENT", "WARMUP"],
+    open_loop: bool,
+) -> tuple[int, dict[str, str]]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    run_hashes: dict[str, str] = {}
+    with path.open("xb") as handle:
+        for run in runs:
+            if (run.arrival_mode in _OPEN_MODES) != open_loop:
+                continue
+            digest = hashlib.sha256()
+            for row in _iter_attempt_rows((run,), prompts, phase=phase, open_loop=open_loop):
+                encoded = canonical_json_bytes(row)
+                handle.write(encoded)
+                digest.update(encoded)
+                count += 1
+            run_hashes[run.run_id] = digest.hexdigest()
+    return count, run_hashes
+
+
+def _iter_attempt_rows(
+    runs: Sequence[RunPlan],
+    prompts: Sequence[dict[str, object]],
+    *,
+    phase: Literal["MEASUREMENT", "WARMUP"],
+    open_loop: bool,
+) -> Iterator[dict[str, object]]:
+    prompt_lookup = {
+        (
+            row["model_id"],
+            row["split"],
+            row["task_class"],
+            row["expected_input_tokens"],
+            row["variant_index"],
+        ): (row["prompt_id"], row["variant_id"])
+        for row in prompts
+    }
+    cycle = tuple(
+        (task_class, variant_index)
+        for variant_index in range(_VARIANTS_PER_CLASS)
+        for task_class in _TASK_CLASSES
+    )
+    for run in runs:
+        if (run.arrival_mode in _OPEN_MODES) != open_loop:
+            continue
+        attempts = run.attempt_budget if phase == "MEASUREMENT" else run.warmup_attempt_ceiling
+        assignments = list(cycle * ((attempts + len(cycle) - 1) // len(cycle)))[:attempts]
+        random.Random(_seed(run.run_id, phase, "class-variants")).shuffle(assignments)
+        mark_rng = random.Random(_seed(run.run_id, phase, "mix-marks"))
+        schedule_rng = random.Random(_seed(run.run_id, phase, "unit-exponential"))
+        cumulative = 0.0
+        split = run.split.value if phase == "MEASUREMENT" else "WARMUP"
+        for index, (task_class, variant_index) in enumerate(assignments):
+            input_tokens, output_max = _mark_for(run, mark_rng)
+            prompt_id, variant_id = prompt_lookup[
+                (run.model_id, split, task_class, input_tokens, variant_index)
+            ]
+            row: dict[str, object] = {
+                "phase": phase,
+                "run_id": run.run_id,
+                "attempt_index": index,
+                "request_id": f"{run.run_id}-{phase.lower()}-{index:05d}",
+                "split": split,
+                "task_class": task_class,
+                "variant_id": variant_id,
+                "input_tokens": input_tokens,
+                "output_tokens_max": output_max,
+                "prompt_id": prompt_id,
+                "arrival_mode": run.arrival_mode.value,
+            }
+            if open_loop:
+                increment = schedule_rng.expovariate(1.0)
+                cumulative += increment
+                row["unit_rate_exponential_increment"] = increment
+                row["integrated_intensity_draw"] = cumulative
+                if run.arrival_mode is ArrivalMode.PERIODIC_POISSON:
+                    row["schedule_mapping"] = (
+                        "E4_MEASUREMENT_PIECEWISE_0_2_1_0"
+                        if phase == "MEASUREMENT"
+                        else "E4_WARMUP_STEADY_0_6"
+                    )
+                else:
+                    row["schedule_mapping"] = "RHO_LAMBDA_CAP"
+            else:
+                row["schedule_mapping"] = (
+                    "CLOSED_LOOP_INVENTORY"
+                    if run.arrival_mode is ArrivalMode.CLOSED_LOOP
+                    else "SEQUENTIAL_INVENTORY"
+                )
+            yield row
+
+
+def _replay_inventory(
+    path: Path,
+    runs: Sequence[RunPlan],
+    prompts: Sequence[dict[str, object]],
+    *,
+    phase: Literal["MEASUREMENT", "WARMUP"],
+    open_loop: bool,
+) -> tuple[int, dict[str, str]]:
+    expected = _iter_attempt_rows(runs, prompts, phase=phase, open_loop=open_loop)
+    digests: dict[str, hashlib._Hash] = {}
+    count = 0
+    with _open_regular(path, "r") as handle:
+        for expected_row in expected:
+            line = handle.readline()
+            if not line:
+                raise ValueError(f"semantic replay missing row in {path.name}")
+            actual = json.loads(line)
+            if actual != expected_row or line.encode("utf-8") != canonical_json_bytes(actual):
+                raise ValueError(f"semantic replay row mismatch in {path.name}")
+            digest = digests.setdefault(expected_row["run_id"], hashlib.sha256())
+            digest.update(line.encode("utf-8"))
+            count += 1
+        if handle.readline():
+            raise ValueError(f"semantic replay found extra row in {path.name}")
+    return count, {run_id: digest.hexdigest() for run_id, digest in digests.items()}
+
+
+def _validate_prompt_rows(
+    rows: Sequence[dict[str, object]], campaign: CampaignConfig
+) -> None:
+    expected_targets = sorted(
+        {value for run in expand_runs(campaign) for value in _targets_for_run(run)}
+    )
+    expected_count = (
+        len(campaign.models)
+        * len(_SPLITS)
+        * len(_TASK_CLASSES)
+        * len(expected_targets)
+        * _VARIANTS_PER_CLASS
+    )
+    if len(rows) != expected_count or any(not isinstance(row, dict) for row in rows):
+        raise ValueError("prompt bank cardinality mismatch")
+    identifiers: set[str] = set()
+    observed_keys: set[tuple[object, ...]] = set()
+    for row in rows:
+        required = {
+            "prompt_id",
+            "model_id",
+            "split",
+            "task_class",
+            "variant_index",
+            "variant_id",
+            "prompt_group_id",
+            "template_identity",
+            "content_unit",
+            "content_repetitions",
+            "max_content_repetitions",
+            "messages",
+            "expected_input_tokens",
+            "output_tokens_max",
+            "prompt_sha256",
+        }
+        if set(row) != required:
+            raise ValueError("prompt row schema mismatch")
+        model_id, split, task_class = row["model_id"], row["split"], row["task_class"]
+        variant_index, target = row["variant_index"], row["expected_input_tokens"]
+        if (
+            model_id not in {model.model_id for model in campaign.models}
+            or split not in _SPLITS
+            or task_class not in _TASK_CLASSES
+            or type(variant_index) is not int
+            or not 0 <= variant_index < _VARIANTS_PER_CLASS
+            or target not in expected_targets
+        ):
+            raise ValueError("prompt identity dimensions are invalid")
+        identity = _IDENTITIES[split][variant_index]
+        group = f"{split.lower()}-{task_class.lower()}-{identity}-group-v1"
+        variant = f"{split.lower()}-{task_class.lower()}-{identity}-v{variant_index:02d}"
+        prompt_id = f"{model_id}-{variant}-lin-{target}"
+        repetitions = row["content_repetitions"]
+        if type(repetitions) is not int or not 0 <= repetitions <= _MAX_CONTENT_REPETITIONS:
+            raise ValueError("prompt content repetition bound is invalid")
+        text = f"{_TASK_PREFIXES[task_class]}:{identity}" + _CONTENT_UNITS[task_class] * repetitions
+        if (
+            row["template_identity"] != identity
+            or row["prompt_group_id"] != group
+            or row["variant_id"] != variant
+            or row["prompt_id"] != prompt_id
+            or row["content_unit"] != _CONTENT_UNITS[task_class]
+            or row["max_content_repetitions"] != _MAX_CONTENT_REPETITIONS
+            or row["messages"] != [{"role": "user", "content": text}]
+            or row["prompt_sha256"] != hashlib.sha256(text.encode("utf-8")).hexdigest()
+            or row["output_tokens_max"] != max(_outputs_for_target(campaign, target))
+            or target + row["output_tokens_max"] > campaign.serving.max_model_len
+        ):
+            raise ValueError("prompt semantic identity mismatch")
+        if prompt_id in identifiers:
+            raise ValueError("duplicate deterministic prompt IDs")
+        identifiers.add(prompt_id)
+        observed_keys.add((model_id, split, task_class, target, variant_index))
+    if len(observed_keys) != expected_count:
+        raise ValueError("prompt bank dimensions are incomplete")
+    for left, right in (("TRAIN", "SELECTION"), ("TRAIN", "FINAL"), ("SELECTION", "FINAL")):
+        for field in ("prompt_group_id", "variant_id", "prompt_sha256"):
+            left_values = {row[field] for row in rows if row["split"] == left}
+            right_values = {row[field] for row in rows if row["split"] == right}
+            if left_values & right_values:
+                raise ValueError("related prompt identity or text leakage across protected splits")
+
+
+def _validate_snapshot_manifest(value: object, campaign: CampaignConfig) -> None:
+    if not isinstance(value, dict) or set(value) != {model.model_id for model in campaign.models}:
+        raise ValueError("snapshot manifest model inventory mismatch")
+    for model in campaign.models:
+        row = value[model.model_id]
+        if not isinstance(row, dict) or row.get("full_weights_verified") is not False:
+            raise ValueError("snapshot manifest cannot claim full weights")
+        if row.get("configured_revision") != model.revision:
+            raise ValueError("snapshot configured revision mismatch")
+        if row.get("provenance_kind") not in {
+            "SYNTHETIC_FIXTURE",
+            "LOCAL_TOKENIZER_SNAPSHOT",
+        }:
+            raise ValueError("snapshot provenance missing")
+        files = row.get("files")
+        if not isinstance(files, list) or not {item.get("role") for item in files} >= {
+            "TOKENIZER_INPUT",
+            "LICENSE",
+            "REVISION",
+        }:
+            raise ValueError("snapshot manifest role inventory mismatch")
+
+
+def _concrete_schedule_row(
+    row: Mapping[str, object], run: RunPlan, integrated: float, lambda_cap: float
+) -> dict[str, object]:
+    if row["phase"] == "WARMUP" and run.arrival_mode is ArrivalMode.PERIODIC_POISSON:
+        absolute_rate = 0.6 * lambda_cap
+        offset = integrated / absolute_rate
+        rule = "E4_WARMUP_STEADY_0_6"
+    elif run.arrival_mode is ArrivalMode.PERIODIC_POISSON:
+        absolute_rate = None
+        offset = map_e4_integrated_intensity(integrated, lambda_cap=lambda_cap)
+        rule = "E4_MEASUREMENT_PIECEWISE_0_2_1_0"
+    else:
+        if run.rho_nominal is None:
+            raise ValueError("open-loop run is missing rho_nominal")
+        absolute_rate = run.rho_nominal * lambda_cap
+        offset = integrated / absolute_rate
+        rule = "RHO_LAMBDA_CAP"
+    return {
+        "phase": row["phase"],
+        "run_id": row["run_id"],
+        "attempt_index": row["attempt_index"],
+        "request_id": row["request_id"],
+        "model_id": run.model_id,
+        "lambda_cap": lambda_cap,
+        "rho_nominal": run.rho_nominal,
+        "absolute_rate": absolute_rate,
+        "integrated_intensity_draw": integrated,
+        "scheduled_offset_s": offset,
+        "schedule_mapping": rule,
+    }
+
+
+def _mark_for(run: RunPlan, rng: random.Random) -> tuple[int, int]:
+    if run.input_tokens is not None and run.output_max_tokens is not None:
+        return run.input_tokens, run.output_max_tokens
+    return _MIX_MARKS[rng.randrange(len(_MIX_MARKS))]
+
+
+def _targets_for_run(run: RunPlan) -> tuple[int, ...]:
+    return (run.input_tokens,) if run.input_tokens is not None else tuple(mark[0] for mark in _MIX_MARKS)
+
+
+def _outputs_for_target(campaign: CampaignConfig, target: int) -> tuple[int, ...]:
+    values = [run.output_max_tokens for run in expand_runs(campaign) if run.input_tokens == target]
+    values.extend(output for input_tokens, output in _MIX_MARKS if input_tokens == target)
+    return tuple(value for value in values if value is not None)
+
+
+def _inventory_hashes(root: Path) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): _sha256_regular(path)
+        for path in _walk_regular_files(root)
+    }
+
+
+def _verify_file_inventory(root: Path, value: object, errors: list[str]) -> None:
+    if not isinstance(value, dict) or any(
+        type(name) is not str or not _valid_sha256(digest) for name, digest in value.items()
+    ):
+        raise ValueError("manifest file inventory malformed")
+    actual = {
+        path.relative_to(root).as_posix(): path
+        for path in _walk_regular_files(root)
+        if path.name != "manifest.json"
+    }
+    if set(actual) != set(value):
+        errors.append("missing or unexpected inventory file")
+    for name in sorted(set(actual) & set(value)):
+        if _sha256_regular(actual[name]) != value[name]:
+            errors.append(f"hash mismatch: {name}")
+
+
+def _walk_regular_files(root: Path) -> tuple[Path, ...]:
+    root_fd = _open_directory(root)
+    os.close(root_fd)
+    result: list[Path] = []
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        parent = Path(directory)
+        for name in [*dirs, *files]:
+            mode = (parent / name).lstat().st_mode
+            if stat.S_ISLNK(mode):
+                raise ValueError(f"symlink forbidden: {(parent / name).relative_to(root)}")
+        dirs.sort()
+        for name in sorted(files):
+            path = parent / name
+            if not stat.S_ISREG(path.lstat().st_mode):
+                raise ValueError(f"non-regular file forbidden: {path.relative_to(root)}")
+            result.append(path)
+    return tuple(result)
+
+
+def _load_manifest(root: Path) -> AssetManifest:
+    root = Path(root)
+    manifest_path = root / "manifest.json"
+    raw = _read_json(manifest_path)
+    hashes = raw["files"]
+    if not isinstance(hashes, dict) or any(
+        type(key) is not str or type(value) is not str for key, value in hashes.items()
+    ):
+        raise ValueError("manifest file inventory malformed")
+    workload = root / "workloads"
+    return AssetManifest(
+        root=root,
+        manifest_path=manifest_path,
+        manifest_sha256=_sha256_regular(manifest_path),
+        campaign_path=workload / "campaign.json",
+        prompt_bank_path=workload / "prompt-bank.json",
+        measurement_closed_path=workload / "measurement-closed-inventory.jsonl",
+        measurement_open_path=workload / "measurement-open-skeleton.jsonl",
+        warmup_closed_path=workload / "warmup-closed-inventory.jsonl",
+        warmup_open_path=workload / "warmup-open-skeleton.jsonl",
+        tokenizer_validation=raw["tokenizer_validation"],
+        repeated_prompts_within_split=raw["repeated_prompts_within_split"],
+        file_hashes=tuple(sorted(hashes.items())),
+    )
+
+
+def _campaign_from_json(value: object) -> CampaignConfig:
+    """Reparse canonical dataclass JSON through Task1's strict config validator."""
+    if not isinstance(value, dict) or not isinstance(value.get("cells"), list):
+        raise TypeError("campaign JSON must contain a cell list")
+    normalized = dict(value)
+    if normalized.get("contract_mode") is None:
+        normalized.pop("contract_mode", None)
+    normalized_cells = []
+    for cell in value["cells"]:
+        if not isinstance(cell, dict):
+            normalized_cells.append(cell)
+            continue
+        cleaned = {key: item for key, item in cell.items() if item is not None}
+        seed_splits = cleaned.get("seed_splits")
+        if isinstance(seed_splits, list):
+            cleaned["seed_splits"] = {
+                str(item["seed"]): item["split"]
+                for item in seed_splits
+                if isinstance(item, dict)
+            }
+        normalized_cells.append(cleaned)
+    normalized["cells"] = normalized_cells
+    return _parse_config(normalized)
+
+
+def _publish_staging(
+    staging: Path, destination: Path, parent_fd: int, identity: os.stat_result
+) -> None:
+    _verify_parent_identity(destination.parent, parent_fd)
+    current = staging.lstat()
+    if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+        raise OSError("staging directory changed before publication")
+    _rename_no_replace(staging, destination)
+    _verify_parent_identity(destination.parent, parent_fd)
+    published = os.stat(destination.name, dir_fd=parent_fd, follow_symlinks=False)
+    if (published.st_dev, published.st_ino) != (identity.st_dev, identity.st_ino):
+        raise OSError("published directory identity changed")
+
+
+def _verify_parent_identity(path: Path, held_fd: int) -> None:
+    check_fd = _open_directory(path)
+    try:
+        current, held = os.fstat(check_fd), os.fstat(held_fd)
+        if (current.st_dev, current.st_ino) != (held.st_dev, held.st_ino):
+            raise OSError("destination parent changed during publication")
+    finally:
+        os.close(check_fd)
+
+
+def _open_regular(path: Path, mode: Literal["r", "rb"]):
+    parent_fd = _open_directory(path.parent)
+    try:
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    except BaseException:
+        os.close(parent_fd)
+        raise
+    os.close(parent_fd)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise ValueError("input must be a regular file")
+    return os.fdopen(fd, mode, encoding="utf-8" if mode == "r" else None)
+
+
+def _read_regular_bytes(path: Path) -> bytes:
+    with _open_regular(path, "rb") as handle:
+        before = os.fstat(handle.fileno())
+        contents = handle.read()
+        after = os.fstat(handle.fileno())
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise ValueError("input changed while reading")
+    return contents
+
+
+def _sha256_regular(path: Path) -> str:
+    digest = hashlib.sha256()
+    with _open_regular(path, "rb") as handle:
+        before = os.fstat(handle.fileno())
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+        after = os.fstat(handle.fileno())
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise ValueError("input changed while hashing")
+    return digest.hexdigest()
+
+
+def _read_json(path: Path) -> object:
+    return json.loads(_read_regular_bytes(path))
+
+
+def _write_json(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("xb") as handle:
+        handle.write(canonical_json_bytes(value))
+
+
+def _safe_relative(value: object, context: str) -> PurePosixPath:
+    if type(value) is not str or not value:
+        raise ValueError(f"{context} path must be a non-empty string")
+    path = PurePosixPath(value)
+    if path.is_absolute() or path.as_posix() == "." or ".." in path.parts:
+        raise ValueError(f"{context} path must be relative and cannot escape")
+    return path
+
+
+def _seed(*parts: str) -> int:
+    return int.from_bytes(hashlib.sha256("|".join(parts).encode("utf-8")).digest()[:8], "big")
+
+
+def _valid_sha256(value: object) -> bool:
+    return type(value) is str and len(value) == 64 and all(
+        character in "0123456789abcdef" for character in value
+    )
+
+
+def _finite_nonnegative(value: object) -> bool:
+    return type(value) in {int, float} and math.isfinite(value) and value >= 0
+
+
+def _finite_positive(value: object) -> bool:
+    return type(value) in {int, float} and math.isfinite(value) and value > 0

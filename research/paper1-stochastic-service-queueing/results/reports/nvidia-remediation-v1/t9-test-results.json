@@ -1,0 +1,135 @@
+{
+  "baseline_suite": {
+    "by_module": {
+      "tests/analysis/test_evaluation.py": 8,
+      "tests/analysis/test_length_model.py": 4,
+      "tests/analysis/test_probability_scores.py": 11,
+      "tests/analysis/test_queue_models.py": 4,
+      "tests/analysis/test_service_models.py": 47
+    },
+    "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -p no:cacheprovider tests/analysis (run in a clean temp tree reconstructed from baseline-files/, without tests/analysis/t9_fixtures.py)",
+    "exit_code": 0,
+    "failed": 0,
+    "measured_in_round": 3,
+    "note": "Round-2 value of 77 was incorrect and is withdrawn; baseline-sha256.json does not record test counts.",
+    "passed": 74,
+    "skipped": 0
+  },
+  "data_scope": "OFFLINE_SYNTHETIC_ONLY",
+  "date": "2026-10-26",
+  "final_sha256_manifest": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/final-sha256.json",
+  "gate_status": {
+    "G0": "SAFE_BLOCKED",
+    "G1": "IN_PROGRESS_T0_TO_T9_PENDING_USER_ACCEPTANCE",
+    "G2": "PENDING_DOCKER_BUILD_AND_WEIGHTS",
+    "G5": "PENDING_T10",
+    "T9": "ROUND3_FIX_PENDING_USER_REVIEW",
+    "T10": "NOT_STARTED"
+  },
+  "post_t9_suites": {
+    "analysis_full": {
+      "by_module": {
+        "tests/analysis/test_evaluation.py": {
+          "failed": 0,
+          "passed": 12,
+          "replaced_defective_test": "test_c7_i4_evaluate_final_runs_q0_q1_queue_models_and_checks_adequacy_criteria -> test_t9_queue_ladder_is_stratified_and_leakage_free",
+          "round3_regressions": [
+            "test_t9_multi_run_aggregate_does_not_average_mc_percentile_bounds",
+            "test_t9_evaluate_final_keeps_per_run_mc_spread_for_multi_run_stratum"
+          ],
+          "skipped": 0
+        },
+        "tests/analysis/test_length_model.py": {
+          "failed": 0,
+          "passed": 4,
+          "skipped": 0
+        },
+        "tests/analysis/test_probability_scores.py": {
+          "failed": 0,
+          "passed": 11,
+          "skipped": 0
+        },
+        "tests/analysis/test_queue_models.py": {
+          "failed": 0,
+          "passed": 7,
+          "skipped": 0
+        },
+        "tests/analysis/test_service_models.py": {
+          "failed": 0,
+          "passed": 55,
+          "skipped": 0
+        }
+      },
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q -rs -p no:cacheprovider tests/analysis",
+      "exit_code": 0,
+      "failed": 0,
+      "log_path": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/green-r3-analysis-pytest.log",
+      "passed": 89,
+      "skipped": 0,
+      "warnings": 0
+    },
+    "build_context_verification": {
+      "build_code_sha256": "70af72972c4dc1ec1aa6182e9ef6445b625864facf7190fff8596298c1b3ab72",
+      "command": "PYTHONDONTWRITEBYTECODE=1 bash environment/nvidia/build-release.sh --verify-context-only",
+      "descriptor_verified": true,
+      "errors": [],
+      "exit_code": 0,
+      "release_descriptor_sha256": "dc65811e5bd61e921fd8a006059b35ffbcd764f380ee41fe5ecdb594720978dc",
+      "verified_file_count": 76
+    },
+    "git_diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0,
+      "note": "analysis/main and tests/analysis are untracked, so git diff --check does not cover them; a separate trailing-whitespace/EOF scan of the 7 T9 Python files reported 0 issues in Round 3, and diff replay now fails on any patch warning."
+    },
+    "patch_replay_verification": {
+      "command": "python3 .superpowers/sdd/2026-10-26-t9-queue-moments-baselines/generate_t9_diff_and_verify.py",
+      "diff_path": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/task-t9-queue-moments-baselines.diff",
+      "diff_sha256": "da892a41da969fbb17dfe3d0f7009aa1f6cba8a82cc6fcfde1373bf8cb83e1c7",
+      "exit_code": 0,
+      "patch_replay_verified": true,
+      "patch_replay_warnings": 0,
+      "r1_to_r2_diff_path": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/task-t9-r1-to-r2.diff",
+      "r1_to_r2_diff_sha256": "632c8c45c6b5099c5617a8dfd79742c0fde449fed9766bf199bb51a7ebdbc22d",
+      "r1_to_r2_note": "frozen as reviewed-r1-files -> reviewed-r2-files; carries the historical blank-EOF warning fixed in R3",
+      "r1_to_r2_patch_replay_verified": true,
+      "r2_to_r3_diff_path": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/task-t9-r2-to-r3.diff",
+      "r2_to_r3_diff_sha256": "86a69406e79daa5c7d3218da90867d918aad5fd0940f9b3244131090d4f65f2b",
+      "r2_to_r3_patch_replay_verified": true,
+      "r2_to_r3_patch_replay_warnings": 0,
+      "read_only_and_checkpoints_unchanged": true
+    },
+    "release_and_operator_workflow": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q -rs -p no:cacheprovider tests/test_nvidia_release.py tests/test_nvidia_release_integration.py tests/test_nvidia_operator_workflow.py",
+      "exit_code": 0,
+      "failed": 0,
+      "log_path": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/green-r3-release-pytest.log",
+      "passed": 76,
+      "skipped": 0,
+      "warnings": 1
+    },
+    "ruff_check": {
+      "command": ".venv/bin/ruff check --no-cache analysis/main tests/analysis .superpowers/sdd/2026-10-26-t9-queue-moments-baselines/generate_t9_validation.py .superpowers/sdd/2026-10-26-t9-queue-moments-baselines/generate_t9_diff_and_verify.py",
+      "exit_code": 0
+    }
+  },
+  "red_green_logs": {
+    "available": {
+      "green_r3_analysis": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/green-r3-analysis-pytest.log",
+      "green_r3_release": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/green-r3-release-pytest.log",
+      "green_release_r1": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/green-release-pytest.log",
+      "green_t9_4_5_r1": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/green-t9-4-5-pytest.log",
+      "red_r3": ".superpowers/sdd/2026-10-26-t9-queue-moments-baselines/red-r3-pytest.log"
+    },
+    "missing_not_saved": [
+      "red-t9-1-2-pytest.log",
+      "green-t9-1-2-pytest.log",
+      "red-t9-3-pytest.log",
+      "green-t9-3-pytest.log",
+      "red-t9-4-5-pytest.log"
+    ],
+    "missing_note": "These per-stage logs were listed in earlier handoffs but were never written to disk; RED evidence for T9.1-T9.5 is not available as saved logs."
+  },
+  "schema_version": "paper1-t9-test-results-v1",
+  "task": "T9"
+}

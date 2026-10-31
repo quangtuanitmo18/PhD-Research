@@ -2,8 +2,8 @@
 
 import asyncio
 import time
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +11,54 @@ from paper1.backends import BackendResult
 from paper1.backends.openai_stream import OpenAIStreamingBackend
 from paper1.records import BackendKind, GenerationMode, MetricQualification, RequestStatus
 from paper1.workload import RequestSpec, ScheduledRequest
+
+
+class PilotTrackingBackend:
+    """Controlled client observations, including cancellation converted into a result."""
+
+    def __init__(
+        self, *, delay_s: float = 0.0, return_partial_on_cancel: bool = False,
+        statuses: Sequence[RequestStatus] = (), result_updates: Mapping[str, object] | None = None,
+        on_complete: Callable[[], object] | None = None,
+    ) -> None:
+        self.delay_s = delay_s
+        self.return_partial_on_cancel = return_partial_on_cancel
+        self.statuses = statuses
+        self.result_updates = dict(result_updates or {})
+        self.on_complete = on_complete
+        self.specs: list[RequestSpec] = []
+        self.active = self.maximum_active = self.cancelled = 0
+        self.started = asyncio.Event()
+
+    async def generate(self, spec: RequestSpec) -> BackendResult:
+        index = len(self.specs)
+        self.specs.append(spec)
+        self.active += 1
+        self.maximum_active = max(self.maximum_active, self.active)
+        self.started.set()
+        send = time.perf_counter_ns()
+        status = self.statuses[index] if index < len(self.statuses) else RequestStatus.COMPLETED
+        result = BackendResult(
+            request_id=spec.request_id, content="ok", input_tokens=spec.expected_input_tokens,
+            output_tokens_actual=2, client_send_ns=send, client_first_token_ns=send + 1_000_000,
+            client_received_ns=send + 10_000_000, request_status=status,
+            censored=status is not RequestStatus.COMPLETED, finish_reason="stop",
+        )
+        try:
+            await asyncio.sleep(self.delay_s)
+            if self.on_complete is not None:
+                self.on_complete()
+            return replace(result, **self.result_updates)
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            if not self.return_partial_on_cancel:
+                raise
+            return replace(
+                result, content="partial", output_tokens_actual=1,
+                request_status=RequestStatus.CANCELLED, censored=True,
+            )
+        finally:
+            self.active -= 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +85,7 @@ class FakeChunk:
     choices: Sequence[FakeChoice]
     usage: FakeUsage | None = None
     model_extra: Mapping[str, object] | None = None
+    id: str | None = None
 
 
 class FakeAsyncStream:

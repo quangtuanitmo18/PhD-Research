@@ -1,0 +1,72 @@
+# syntax=docker/dockerfile:1.7
+FROM vllm/vllm-openai:v0.25.0@sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1
+
+COPY --from=ghcr.io/astral-sh/uv:0.6.6 /uv /usr/local/bin/uv
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_HUB_OFFLINE=1 \
+    PAPER1_RELEASE_ROOT=/opt/paper1 \
+    PAPER1_UPSTREAM_PYTHON=/usr/bin/python3 \
+    PAPER1_HARNESS_VENV=/opt/paper1-harness-venv \
+    PATH="/opt/paper1-harness-venv/bin:${PATH}"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    coreutils \
+    curl \
+    git \
+    iproute2 \
+    jq \
+    lsof \
+    openssh-client \
+    openssh-server \
+    patch \
+    procps \
+    python3-venv \
+    rsync \
+    tmux \
+    zstd \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /run/sshd /root/.ssh /workspace "${PAPER1_RELEASE_ROOT}" \
+    && chmod 700 /root/.ssh
+
+WORKDIR /opt/paper1
+
+COPY pyproject.toml uv.lock README.md /opt/paper1/
+COPY src /opt/paper1/src
+COPY analysis /opt/paper1/analysis
+COPY configs /opt/paper1/configs
+COPY experiments/patches /opt/paper1/experiments/patches
+COPY environment/nvidia /opt/paper1/environment/nvidia
+COPY inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer
+COPY inputs/upstream/qwen2.5-3b-instruct-aa8e7253-tokenizer /opt/paper1/inputs/upstream/qwen2.5-3b-instruct-aa8e7253-tokenizer
+COPY inputs/upstream/vllm-0.25.0-702f4814-source /opt/paper1/inputs/upstream/vllm-0.25.0-702f4814-source
+
+# Step 1: Locate and patch vLLM in the upstream system Python BEFORE creating the harness venv.
+# Never rely on bare `python3` on PATH when PAPER1_HARNESS_VENV is configured.
+RUN set -euo pipefail \
+    && test -x "${PAPER1_UPSTREAM_PYTHON}" \
+    && vllm_site_dir="$("${PAPER1_UPSTREAM_PYTHON}" -c 'import pathlib, vllm; assert vllm.__version__ == "0.25.0", vllm.__version__; print(pathlib.Path(vllm.__file__).resolve().parent.parent)')" \
+    && echo "/opt/paper1/src" > "${vllm_site_dir}/paper1_release.pth" \
+    && patch -d "${vllm_site_dir}" -p1 --dry-run -f -F 0 < "${PAPER1_RELEASE_ROOT}/experiments/patches/vllm-0.25.0-admission.patch" \
+    && patch -d "${vllm_site_dir}" -p1 -f -F 0 < "${PAPER1_RELEASE_ROOT}/experiments/patches/vllm-0.25.0-admission.patch" \
+    && "${PAPER1_UPSTREAM_PYTHON}" -c 'import paper1.vllm_admission, vllm; assert vllm.__version__ == "0.25.0"' \
+    && help_out="$("${PAPER1_UPSTREAM_PYTHON}" -m vllm.entrypoints.cli.main serve --help=all)" \
+    && for flag in --scheduling-policy --no-async-scheduling --enable-chunked-prefill --no-enable-prefix-caching --enable-per-request-metrics; do \
+         printf '%s' "${help_out}" | grep -q -- "${flag}"; \
+       done
+
+# Step 2: Populate PAPER1_HARNESS_VENV strictly from locked uv.lock (--frozen --no-dev --no-editable).
+RUN set -euo pipefail \
+    && test -x /usr/local/bin/uv \
+    && UV_PROJECT_ENVIRONMENT="${PAPER1_HARNESS_VENV}" /usr/local/bin/uv sync --frozen --no-dev --no-editable --python "${PAPER1_UPSTREAM_PYTHON}" \
+    && "${PAPER1_HARNESS_VENV}/bin/python" -c 'import paper1, paper1.nvidia_release, paper1.nvidia_commands, paper1.vllm_admission' \
+    && "${PAPER1_HARNESS_VENV}/bin/paper1ctl" --help >/dev/null \
+    && "${PAPER1_HARNESS_VENV}/bin/paper1" --help >/dev/null \
+    && chmod 0755 /opt/paper1/environment/nvidia/entrypoint.sh
+
+EXPOSE 22
+ENTRYPOINT ["/opt/paper1/environment/nvidia/entrypoint.sh"]

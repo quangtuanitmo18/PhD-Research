@@ -1,0 +1,285 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage{iftex}
+\ifTUTeX
+  \usepackage{fontspec}
+  \defaultfontfeatures{Ligatures=TeX}
+  \setmainfont{Times New Roman}
+  \setsansfont{Arial}
+  \setmonofont{Courier New}
+  \usepackage[english,russian]{babel}
+\else
+  \usepackage[T2A,T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage[english,russian]{babel}
+\fi
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{geometry}
+\usepackage{indentfirst}
+\usepackage{setspace}
+\usepackage{hyperref}
+\geometry{top=20mm,bottom=25mm,left=25mm,right=25mm}
+\setlength{\parindent}{10mm}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{3em}
+\singlespacing
+\let\origunderscore\_
+\renewcommand{\_}{\origunderscore\penalty0\relax}
+
+% Macro for pre-registered NVIDIA A100 result slots pending live GPU capture (Gates G2-G5).
+% Never replace with synthetic or fabricated numbers.
+\newcommand{\PendingGpuCapture}[1]{\texttt{[PENDING\_GPU\_CAPTURE: #1]}}
+
+\begin{document}
+
+\noindent УДК 004.942
+
+\vspace{0.6em}
+\begin{center}
+{\large\bfseries Стохастическое моделирование времени обслуживания и задержек в очереди в системах вывода больших языковых моделей с непрерывным пакетированием}\\[0.5em]
+{\normalsize\bfseries Владимир Анатольевич Богатырев\textsuperscript{1}, Куанг Туан Чан\textsuperscript{1}}\\[0.3em]
+{\footnotesize \textsuperscript{1}Национальный исследовательский университет ИТМО, Санкт-Петербург, 197101, Российская Федерация\\
+Профиль предрегистрационной кампании: \texttt{nvidia-campaign-v1} (\texttt{8c19724fdb20}), статус гейта: \texttt{G0 SAFE\_BLOCKED}, \texttt{scientific\_acceptance = False}}
+\end{center}
+
+\vspace{0.4em}
+{\footnotesize
+\noindent\textbf{Аннотация.}
+\textbf{Введение.} Вычислительные серверы вывода больших языковых моделей с непрерывным пакетированием запросов на уровне шагов генерации характеризуются случайной длительностью обслуживания, зависящей от длины входного текста, установленного ограничения на число генерируемых токенов, фактического числа созданных токенов и загрузки планировщика в момент первого включения запроса в активный пакет. Актуальной научной задачей является строгое разделение информационных границ между моментом поступления запроса, моментом первого допуска к вычислениям и моментом завершения генерации при прогнозировании квантилей времени ожидания и полного времени отклика.
+\textbf{Метод.} Разработан и программно верифицирован воспроизводимый метод стохастического моделирования, объединяющий двухрежимную гребневую регрессию на логарифмической шкале времени обслуживания с усечённой среднеквадратической оценкой дисперсии логарифмических остатков, согласованный переход через эталонный параметр связи к распределениям логнормальному, гамма и Вейбулла, а также дискретную цензурированную справа логистическую модель интенсивности остановки генерации. Распространение задержек в очереди исследуется на лестнице моделей от аналитической формулы Поллачека--Хинчина и одноканальной имитации с изолированным законом обслуживания до имитации с зависимым от состояния ядром и эталонных измерений непрерывного пакетирования. Оценка статистической неопределённости выполняется двухэтапным иерархическим кластерно-блочным бутстрепом по независимым прогонам и последовательным блокам запросов.
+\textbf{Основные результаты.} Выполнена полная офлайн-верификация программного комплекса, математических ядер, правил иерархического бутстрепа и генераторов воспроизводимых таблиц по задачам \texttt{T0}--\texttt{T11} для замороженной конфигурации кампании из 132 прогонов (336\,000 целевых завершённых запросов при бюджете 369\,600 попыток). На локальном разведочном наборе из 72 запросов с фиксированным потолком длины подтверждена корректность извлечения границ времени пребывания в движке при явной фиксации отсутствия калибровки распределения длины. Все эмпирические ячейки основной кампании на графическом процессоре сохраняют защищённый статус ожидания аппаратного сбора без подстановки синтетических чисел.
+\textbf{Обсуждение.} Предложенная методология исключает утечку будущих исходов в прогнозы очередей, разделяет прямое применение модели на меньшей архитектуре без дообучения и калиброванный перенос на отдельной выборке разработки, а также задаёт фальсифицируемые критерии инженерной адекватности и перехода к пошаговой модели.
+
+\vspace{0.4em}
+\noindent\textbf{Ключевые слова:} большие языковые модели, непрерывное пакетирование, теория массового обслуживания, время обслуживания, иерархический бутстреп, хвостовая задержка, цензурированные данные
+
+\vspace{0.4em}
+\noindent\textbf{Благодарности:} работа выполнена в рамках диссертационного исследования в Национальном исследовательском университете ИТМО. Аппаратный сбор данных на арендованном сервере заблокирован предохранительным гейтом до завершения внешней приёмки и ручной авторизации бюджета.
+}
+
+\vspace{0.8em}
+\begin{otherlanguage}{english}
+\begin{center}
+{\normalsize\bfseries Stochastic Service-Time and Queueing Latency Modeling in Continuous-Batching Large Language Model Inference Systems}\\[0.3em]
+{\small\bfseries Vladimir Anatolievich Bogatyrev\textsuperscript{1}, Quang Tuan Tran\textsuperscript{1}}\\[0.2em]
+{\footnotesize \textsuperscript{1}ITMO University, Saint Petersburg, 197101, Russian Federation}
+\end{center}
+
+{\footnotesize
+\noindent\textbf{Abstract.}
+\textbf{Background.} Inference servers for large language models operating under iteration-level continuous batching exhibit random request service durations that depend jointly on input prompt token length, configured output token ceiling, realized generated token count, and the scheduler active and waiting state at the instant of first admission into the running batch. Formulating a falsifiable queueing and latency prediction framework requires strict separation between arrival-time request attributes, first-admission scheduler state, and post-completion oracle generation outcomes.
+\textbf{Method.} We formulate and software-verify a reproducible stochastic modeling and evaluation pipeline for the continuous-batching engine version~0.25.0. The conditional service-time model combines separate fixed-length and natural-stop ridge regression predictors on the logarithmic time scale, a mode-averaged clipped logarithmic-residual root-mean-square dispersion estimator, and a positive reference link parameter that maps consistently into Lognormal, Gamma, and Weibull distribution families while marginalizing online over a right-censored discrete-time logistic hazard output-length distribution. Queueing delay propagation is evaluated across a four-level model ladder comprising the Pollaczek--Khinchine analytical baseline, an isolated-service single-server discrete-event simulation on frozen arrival schedules, a gated state-dependent simulation contract, and empirical continuous-batching measurements. Statistical uncertainty is quantified by a two-stage hierarchical cluster-block bootstrap across independent runs and consecutive request blocks.
+\textbf{Main Results.} Full offline remediation and verification across tasks \texttt{T0}--\texttt{T11} are completed under the safety gate \texttt{G0 SAFE\_BLOCKED} for the frozen 132-run experimental campaign configuration (\texttt{8c19724fdb20}, comprising 336\,000 target completed requests within a budget of 369\,600 attempts). Local exploratory engine residence-time diagnostics on a 72-request fixed-length trace confirm boundary extraction while explicitly recording unestablished length calibration, and all empirical hardware result cells remain protected as \texttt{PENDING\_GPU\_CAPTURE} with \texttt{scientific\_acceptance = False}.
+\textbf{Discussion.} Per-stratum single-estimand reporting, trust-anchored output package reproduction, and explicit separation of zero-shot versus calibrated cross-scale transfer prevent cross-regime pooling, future-outcome leakage, and synthetic-to-empirical conflation prior to live hardware execution.
+
+\vspace{0.4em}
+\noindent\textbf{Keywords:} large language models, continuous batching, queueing theory, service-time distribution, hierarchical bootstrap, tail latency, censored output length
+
+\vspace{0.4em}
+\noindent\textbf{Acknowledgements:} This research was conducted at ITMO University. Paid GPU execution remains blocked under Gate \texttt{G0 SAFE\_BLOCKED} pending live container build and weight verification.
+}
+\end{otherlanguage}
+
+\vspace{0.6em}
+\section*{Введение}
+Современные вычислительные системы вывода больших языковых моделей (LLM) обрабатывают неоднородные потоки запросов, в которых начальная стадия обработки входного контекста (prefill) создаёт вычислительную нагрузку, зависящую от числа входных токенов $L_{\text{in}}$, а пошаговая стадия авторегрессионной генерации (decode) определяется фактическим числом созданных выходных токенов $N$ при установленном верхнем ограничении $M$. В отличие от классических одноканальных и многоканальных систем массового обслуживания с независимым временем обслуживания, планировщики уровня итераций формируют динамический пакет совместно выполняемых запросов на каждом шаге вычислений.
+
+Целью настоящей работы (первой статьи диссертационного исследования) является построение, калибровка и фальсифицируемая статистическая проверка моделей распределения времени обслуживания запросов $S$ и порождаемых ими характеристик ожидания в очереди $W$ и полного времени отклика $T = W + S$ (включая средние значения, квантили $p_{95}$, $p_{99}$ и вероятность уложиться в заданный дедлайн $d$) с точным определением границ применимости приближений уровня запросов. На момент выпуска настоящей редакции рукописи офлайн-верификация программного кода и статистических процедур (\texttt{T0}--\texttt{T11}) завершена при активном предохранительном гейте \texttt{G0 SAFE\_BLOCKED}, тогда как сборка рабочего контейнера и сверка полных весов моделей (\texttt{G2}), аппаратная квалификация накладных расходов (\texttt{G3}), основной сбор данных из 132 прогонов (\texttt{G4}) и итоговая научная приёмка на реальной выборке \texttt{FINAL} (\texttt{G5}) находятся в статусе \texttt{PENDING\_GPU\_CAPTURE} (\texttt{scientific\_acceptance = False}).
+
+\section*{Обзор литературы и границы новизны}
+Механизм итерационного планирования запросов к трансформенным моделям был предложен в системе Orca~\cite{yu2022orca} и получил развитие в движке vLLM~\cite{kwon2023vllm} благодаря страничной организации кэша ключей и значений (PagedAttention), снизившей фрагментацию видеопамяти~\cite{dao2022flashattention}. В системах Sarathi-Serve~\cite{agrawal2024sarathi}, Splitwise~\cite{patel2024splitwise} и DistServe~\cite{zhong2024distserve} исследовались кусочный префилл и дезагрегация фаз вычислений, а в симуляторе Vidur~\cite{agrawal2024vidur} и аналитических работах по очередям и надёжности вычислительных кластеров~\cite{kleinrock1975queueing, liarokapis2025llmqueue} рассматривались оценки пропускной способности и средних задержек на основе профилирования операторов~\cite{dean2013tail, harchol2013performance}. Для вероятностной калибровки распределений и оценки неопределённости при зависимых наблюдениях в стохастических моделях применяются строго собственные функции потерь~\cite{gneiting2007strictly, jordan2019scoringrules}, блочный бутстреп~\cite{kunsch1989jackknife, lahiri2003resampling}, непараметрические правила вычисления выборочных квантилей~\cite{hyndman1996sample} и методы кластерного вывода при малом числе групп~\cite{cameron2008bootstrap, clopper1934confidence}.
+
+Научная новизна настоящей работы строго ограничена следующими проверяемыми положениями:
+\begin{enumerate}
+    \item формализовано разделение информационных границ между признаками момента поступления запроса $x_{\text{arr}}$, состоянием планировщика в момент первого допуска в активный пакет $Z_{\text{adm}} = (C_{\text{adm}}, Q_{\text{adm}})$ и апостериорной длиной генерации $N$ после завершения ответа;
+    \item предложена декомпозиция ошибки прогнозирования распределения времени обслуживания на погрешность условного параметрического ядра $F_S^{\text{ora}}(s \mid x_{\text{adm}}, z_{\text{adm}}, N)$ и вклад стохастической неопределённости длины ответа $p_{\psi}(N \mid x_{\text{adm}}, z_{\text{adm}}, M)$ при цензурировании справа потолком $M$;
+    \item сформулирован протокол иерархической кластерно-блочной оценки погрешностей на лестнице моделей очередей ($Q_0$, $Q_1\text{-serial}$, $Q_1\text{-state}$, $Q_2$) без усреднения границ доверительных интервалов между стратами и без смешения показателей различных физических размерностей.
+\end{enumerate}
+
+\section*{Архитектура системы и граница измерений}
+Для каждого запроса $i$, поступающего в сервер vLLM~0.25.0 (зафиксированный коммит \texttt{702f4814fe54fabff350d43cb753ae3e47c0c276}), в едином монотонном часовом домене движка регистрируются три ключевые временные отметки: момент постановки запроса во входную очередь движка $t_{\text{arr}, i}$ (\texttt{QUEUED}), момент завершения первого шага планировщика, переводящего запрос в активный набор $t_{\text{adm}, i}$ (\texttt{FIRST\_SCHEDULED}), и момент терминального завершения генерации $t_{\text{fin}, i}$ (\texttt{COMPLETED} или \texttt{CANCELLED}). Время первичного ожидания до допуска определяется как $W_i = t_{\text{adm}, i} - t_{\text{arr}, i}$ (не менее $0\text{ с}$), время пребывания в движке после первого допуска равно $S_i = t_{\text{fin}, i} - t_{\text{adm}, i}$ (более $0\text{ с}$, включая возможные последующие интервалы вытеснения \texttt{PREEMPTED} $\to$ \texttt{READMITTED}), а полное время отклика движка составляет $T_i = W_i + S_i$.
+
+Верификатор трассы (\texttt{T3}--\texttt{T4}) воспроизводит полный конечный автомат жизненного цикла всех запросов в движке и проверяет атомарность совместных решений планировщика с общим идентификатором \texttt{decision\_id}. Вектор состояния при первом допуске $Z_{\text{adm}, i} = (C_{\text{adm}, i}, Q_{\text{adm}, i})$ включает мощность активного множества $C_{\text{adm}, i}$ (не менее $1$) и число ожидающих и вытесненных запросов $Q_{\text{adm}, i}$ (не менее $0$) без двойного учёта множества \texttt{preempted\_ids}. При любом нарушении монотонности времени, появлении неизвестных идентификаторов или обрыве подтверждения двухфазной квитанции записи не получают статус \texttt{state\_qualified = True}, а поля $C_{\text{adm}}$ и $Q_{\text{adm}}$ остаются пустыми (\texttt{None}).
+
+\section*{Условная стохастическая модель времени обслуживания и длины генерации}
+Пусть $x_{\text{adm}} = (L_{\text{in}}, M, g, c_{\text{task}})$ обозначает вектор доступных при допуске признаков запроса, где $g \in \{\text{\texttt{FIXED\_LENGTH}}, \text{\texttt{NATURAL\_EOS}}\}$, а $c_{\text{task}}$ принимает одно из трёх нормализованных значений класса задачи (\texttt{SYNTHETIC\_RETRIEVAL}, \texttt{BOUNDED\_SUMMARIZATION}, \texttt{TEXT\_CONTINUATION}).
+
+\subsection*{Двухрежимная гребневая регрессия и параметризация семейств при известном числе токенов}
+В соответствии с верифицированной реализацией модуля \path{analysis/main/service_model.py} (\texttt{T8}--\texttt{T9}) оценивание параметров модели времени обслуживания выполняется исключительно на выборке \texttt{TRAIN} отдельно для режима фиксированной длины $m = \text{fixed}$ (\texttt{FIXED\_LENGTH}) и режима естественной остановки $m = \text{natural}$ (\texttt{NATURAL\_EOS}). Для каждого завершённого запроса $i$ с квалифицированным состоянием формируется логарифмический отклик $y_{\log, i} = \ln(\max(10^{-6};\, S_i))$ и линейный предиктор логарифмического масштаба:
+{\small
+\begin{equation}
+    \eta_m(x_{\text{adm}}, z_{\text{adm}}, N) = \beta_{0,m} + \beta_{1,m}\ln(1 + L_{\text{in}}) + \beta_{2,m}\ln(1 + N) + \beta_{3,m}\ln C_{\text{adm}} + \gamma_{c_{\text{task}},m} + \delta_m\ln(1 + Q_{\text{adm}}),
+    \label{eq:eta_predictor}
+\end{equation}
+}%
+где дополнительный признак очереди $\ln(1 + Q_{\text{adm}})$ присутствует только в семействах с суффиксом \texttt{\_q} (\texttt{lognormal\_q}, \texttt{gamma\_q}, \texttt{weibull\_q}). Коэффициенты в уравнении~(\ref{eq:eta_predictor}) находятся методом гребневой регрессии (L2-регуляризации) с диагональным штрафом $10^{-8}$ для свободного члена $\beta_{0,m}$ и $\max(\lambda_{\text{L2}} n_m;\, 10^{-6})$ при $\lambda_{\text{L2}}$ равном $10^{-3}$ для всех остальных признаков, где $n_m$ --- объём выборки режима $m$.
+
+Для каждого режима $m \in \{\text{fixed}, \text{natural}\}$ вычисляется усечённая среднеквадратическая погрешность (RMS) логарифмических остатков $\hat{\sigma}_m$, после чего единый параметр дисперсии параметрического семейства $\sigma$ определяется как усечённое среднее арифметическое двух режимов:
+{\small
+\begin{equation}
+    \hat{\sigma}_m = \operatorname{clip}_{[0{,}05;\, 2{,}0]}\!\left(\sqrt{\frac{1}{n_m}\sum_{i=1}^{n_m}\bigl(y_{\log,i} - \eta_m(x_i, z_i, N_i)\bigr)^2}\right), \quad
+    \sigma = \operatorname{clip}_{[0{,}05;\, 2{,}0]}\!\left(\frac{\hat{\sigma}_{\text{fixed}} + \hat{\sigma}_{\text{natural}}}{2}\right).
+    \label{eq:sigma_rms}
+\end{equation}
+}%
+Для базового семейства \texttt{token\_linear} параметр $\sigma$ фиксирован и равен $0{,}15$. При прогнозировании линейный предиктор из формулы~(\ref{eq:eta_predictor}) ограничивается отрезком $\tilde{\eta} = \operatorname{clip}_{[-20;\, 20]}(\eta_m(x_{\text{adm}}, z_{\text{adm}}, N))$, на основе которого задаются положительный \textbf{эталонный параметр связи} (reference/link parameter) $m = \exp(\tilde{\eta})$ и согласованное эталонное среднее $\mu_{\text{ref}} = m \exp(\sigma^2 / 2)$ при параметре $\sigma$ из выражения~(\ref{eq:sigma_rms}):
+\begin{enumerate}
+    \item \textbf{Семейства \texttt{lognormal}, \texttt{lognormal\_q} и \texttt{token\_linear}:} величина $m = \exp(\tilde{\eta})$ является условной медианой распределения $\mathrm{LogNormal}(\tilde{\eta}, \sigma)$, при этом математическое ожидание равно $\mathbb{E}[S] = \mu_{\text{ref}} = m \exp(\sigma^2 / 2)$, второй начальный момент равен $\mathbb{E}[S^2] = m^2 \exp(2\sigma^2) = \mu_{\text{ref}}^2 \exp(\sigma^2)$, а квадрат коэффициента вариации составляет $\mathrm{SCV}(S) = \exp(\sigma^2) - 1$.
+    \item \textbf{Семейства \texttt{gamma} и \texttt{gamma\_q}:} величина $m = \exp(\tilde{\eta})$ выступает в роли положительного эталонного параметра связи (и не является медианой гамма-распределения), задающего среднее $\mu_{\text{ref}} = m \exp(\sigma^2 / 2)$ при параметре формы $k = \max(0{,}5;\, 1/\sigma^2)$ и масштабе $\theta = \mu_{\text{ref}} / k$; тогда $\mathbb{E}[S] = k\theta = \mu_{\text{ref}}$, $\mathbb{E}[S^2] = k(k + 1)\theta^2 = \mu_{\text{ref}}^2(1 + 1/k)$ и $\mathrm{SCV}(S) = 1/k$.
+    \item \textbf{Семейства \texttt{weibull} и \texttt{weibull\_q}:} параметр $m = \exp(\tilde{\eta})$ также служит эталонным параметром связи (а не медианой распределения Вейбулла), определяющим $\mu_{\text{ref}} = m \exp(\sigma^2 / 2)$ при параметре формы $k = \max(0{,}5;\, 1/\sigma)$ и масштабе $\lambda_{\text{scale}} = \max(10^{-9};\, \mu_{\text{ref}} / \Gamma(1 + 1/k))$; в этом случае $\mathbb{E}[S] = \lambda_{\text{scale}}\,\Gamma(1 + 1/k)$, $\mathbb{E}[S^2] = \lambda_{\text{scale}}^2\,\Gamma(1 + 2/k)$ и $\mathrm{SCV}(S) = \Gamma(1 + 2/k) / \Gamma(1 + 1/k)^2 - 1$.
+\end{enumerate}
+
+\subsection*{Дискретная цензурированная модель длины ответа и онлайн-маргинализация}
+В режиме \texttt{FIXED\_LENGTH} распределение длины ответа вырождается в точечную массу $p_{\psi}(N = M \mid x_{\text{adm}}, z_{\text{adm}}, M)$ равную $1$. В режиме \texttt{NATURAL\_EOS} наблюдения на верхней границе $N = M$ цензурированы справа. Для каждого шага $n \in \{0, 1, \dots, M - 1\}$ условная вероятность остановки $h_{\psi}(n \mid x_{\text{adm}}, z_{\text{adm}}, M) = \operatorname{logit}^{-1}(\alpha_0 + \alpha_1 \ln(1 + n) + \alpha_2 \ln(1 + L_{\text{in}}) + \alpha_3 \ln(1 + M) + \alpha_4 \ln C_{\text{adm}} + \xi_{c_{\text{task}}})$ определяет распределение вероятностей $p_{\psi}(N = n \mid x_{\text{adm}}, z_{\text{adm}}, M) = h_{\psi}(n)\prod_{j=0}^{n-1}(1 - h_{\psi}(j))$ и терминальную массу $p_{\psi}(N = M \mid x_{\text{adm}}, z_{\text{adm}}, M) = \prod_{j=0}^{M-1}(1 - h_{\psi}(j))$. Онлайн-функция распределения времени обслуживания на границе допуска имеет вид конечной смеси:
+\begin{equation}
+    F_S^{\text{onl}}(s \mid x_{\text{adm}}, z_{\text{adm}}, M) = \sum_{n=0}^{M} F_S^{\text{ora}}(s \mid x_{\text{adm}}, z_{\text{adm}}, n)\, p_{\psi}(N = n \mid x_{\text{adm}}, z_{\text{adm}}, M),
+    \label{eq:online_cdf}
+\end{equation}
+а первые два начальных момента онлайн-распределения находятся по формуле полного математического ожидания $\mathbb{E}_{\text{onl}}[S^r] = \sum_{n=0}^{M} p_{\psi}(N = n \mid x_{\text{adm}}, z_{\text{adm}}, M)\,\mathbb{E}_{\text{ora}}[S^r \mid N = n]$ для $r \in \{1, 2\}$. Оценка качества вероятностных прогнозов по распределению~(\ref{eq:online_cdf}) выполняется по аналитическим формулам непрерывного рангового вероятностного показателя (CRPS) и квадратурному интегрированию с аналитическим контролем остатка хвоста (\texttt{T8}).
+
+\section*{Распространение задержек в очереди и условия применимости}
+Для прогнозирования времени ожидания $W$ и полного времени отклика $T = W + S$ в расчёте на каждую страту (\texttt{model\_id}, \texttt{stage}, \texttt{arrival\_mode}, \texttt{generation\_mode}, $\rho_{\text{target}}$, \texttt{transfer\_mode}) сопоставляются четыре уровня лестницы моделей очередей (\texttt{T9}):
+\begin{enumerate}
+    \item \textbf{Аналитическая база $Q_0$ ($M/G/1$):} опирается на изолированный закон обслуживания $S_0$, обученный исключительно на записях сплита \texttt{TRAIN} стадии \texttt{SEQUENTIAL} (\texttt{E1}) при $C_{\text{adm}}$ равном $1$ и $Q_{\text{adm}}$ равном $0$ (требуется не менее $200$ квалифицированных запросов на каждый режим генерации с удалением признака $\ln(1 + Q_{\text{adm}})$; при нехватке данных или неподдерживаемой паре $(g, L_{\text{in}}, M)$ возвращается статус \texttt{UNSUPPORTED\_S0}). Для стационарного пуассоновского потока (\texttt{POISSON\_RHO}) при $\rho = \lambda \mathbb{E}[S_0]$ менее $1$ и конечном втором моменте $\mathbb{E}[S_0^2]$ стационарное среднее время ожидания вычисляется по формуле Поллачека--Хинчина (статус \texttt{STATIONARY\_MEAN}):
+    \begin{equation}
+        \mathbb{E}[W]_{Q_0} = \frac{\lambda \mathbb{E}[S_0^2]}{2(1 - \rho)}.
+        \label{eq:pk}
+    \end{equation}
+    Если в формуле~(\ref{eq:pk}) загрузка $\rho$ не менее $1$, возвращается статус \texttt{NO\_STATIONARY\_MEAN}; для нестационарных потоков стадии \texttt{E4} (\texttt{PERIODIC\_POISSON}) фиксируется статус \texttt{NOT\_APPLICABLE\_ARRIVALS}, а для стадий \texttt{E1} и \texttt{E2} --- статус \texttt{NOT\_APPLICABLE\_CLOSED\_OR\_SEQUENTIAL}.
+    \item \textbf{Последовательная имитация $Q_1\text{-serial}$:} дискретно-событийная имитация дисциплины FCFS с одним каналом и тем же изолированным законом $S_0$, начинающая работу из пустого состояния на конечном окне замороженного расписания приходов (\texttt{FROZEN\_CONCRETE\_SCHEDULE}, $200$ репликаций Монте-Карло с детерминированным зерном от базового значения \texttt{20261013}).
+    \item \textbf{Состояние-зависимая имитация $Q_1\text{-state}$:} имитация с $K$ слотами допуска и порядком обработки одновременных событий «уходы $\to$ приходы $\to$ совместный допуск». До подписания отдельного контракта поддержки многомерной сетки состояний WP5 модель $Q_1\text{-state}$ возвращает явно задекларированный статус \texttt{UNSUPPORTED\_STATE\_CONTRACT} без подстановки нулевых задержек.
+    \item \textbf{Эмпирический эталон $Q_2$:} прямые измерения сертифицированного сервера vLLM~0.25.0 с непрерывным пакетированием (\texttt{max\_num\_seqs} равно $16$, \texttt{chunked\_prefill} включён).
+\end{enumerate}
+
+\section*{Методология эксперимента, иерархический бутстреп и правила адекватности}
+Контракт основной кампании \texttt{configs/nvidia-campaign-v1.toml} с контрольной суммой SHA-256\\
+{\small\texttt{8c19724fdb20e79bb1918b65eb383486ce46af3ff303bba6bea2075577c62a21}} и проверенный пакет расписаний \texttt{environment/nvidia/release-assets-v1} с контрольной суммой манифеста\\
+{\small\texttt{ae468d4dee39dae357166091bbae0f31d7f909d031c5148b896866ab7c640d1b}} (статус проверки токенизаторов: \texttt{LOCAL\_TOKENIZER\_INPUTS\_CHECKED}) фиксируют 30 экспериментальных ячеек и 132 прогона с тремя независимыми репликами по зернам $s \in \{11, 29, 47\}$ (табл.~1).
+
+\begin{table}[htbp]
+\centering
+{\footnotesize\bfseries Таблица 1. Структура и объём замороженной кампании \texttt{nvidia-campaign-v1} (\texttt{8c19724fdb20})\\
+Table 1. Structure and volume of the frozen campaign \texttt{nvidia-campaign-v1} (\texttt{8c19724fdb20})\par}
+\label{tab:campaign_accounting}
+\vspace{0.3em}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{6.2cm}rrr}
+\toprule
+Стадия / Stage & Назначение и режим поступления / Regime & Прогонов & Целевых $N_{\text{comp}}$ & Бюджет попыток \\
+\midrule
+E1 (P01--P06, H01--H02) & Изолированное обслуживание ($C_{\text{client}}$ равно $1$) & 48 & 96\,000 & 105\,600 \\
+E2 (Q01--Q06) & Замкнутый цикл ($C_{\text{client}} \in \{2, 4, 8, 16\}$) & 36 & 72\,000 & 79\,200 \\
+OPEN-DEV & Пуассоновский поток ($\rho_{\text{nom}} \in \{0{,}40;\, 0{,}75;\, 0{,}92\}$) & 9 & 18\,000 & 19\,800 \\
+E3 (Final) & Пуассоновский поток ($\rho_{\text{nom}}$ от $0{,}20$ до $0{,}92$) & 18 & 84\,000 & 92\,400 \\
+E4 (Final) & Периодический пуассоновский поток ($0{,}2 / 1{,}0\,\hat{\lambda}_{\text{cap}}$) & 3 & 30\,000 & 33\,000 \\
+E5 (Final, 3B) & Внешняя проверка на \texttt{Qwen2.5-3B-Instruct} & 18 & 36\,000 & 39\,600 \\
+\midrule
+\textbf{Итого (Core)} & \textbf{Две модели, разделение TRAIN / SELECTION / FINAL} & \textbf{132} & \textbf{336\,000} & \textbf{369\,600} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Оценка статистической неопределённости и проверка инженерной адекватности (\texttt{T10} Round~5) выполняются строго на уровне отдельных страт без объединения разнородных режимов:
+\begin{enumerate}
+    \item \textbf{Двухэтапный иерархический кластерно-блочный бутстреп:} для каждой страты с $k$ независимыми прогонами выполняется $B = 2\,000$ итераций (базовое зерно \texttt{20261013}); на первом шаге выбираются $k$ прогонов с возвращением, на втором шаге внутри каждого выбранного прогона выбираются последовательные блоки длины $b$ равной $100$ запросам с анализом чувствительности при $b \in \{50, 200\}$. Парная выборка применяется синхронно к измеренным и предсказанным величинам, а границы 95\%-го интервала вычисляются по правилу квантилей Хиндмана--Фана типа~7~\cite{hyndman1996sample} для равновесного среднего по прогонам. При числе кластеров $k$ менее $5$ (в частности, при $k$ равном $3$, где потолок покрытия знаковой выпуклой оболочки равен $0{,}75$) автоматически выставляется диагностический флаг \texttt{FEW\_CLUSTERS\_COVERAGE\_NOT\_GUARANTEED}.
+    \item \textbf{Пороги адекватности и правило вырожденных интервалов (\texttt{D6-A2}):} относительная погрешность среднего не должна превышать $0{,}10$, квантиля $p_{95}$ --- не более $0{,}15$, хвостового квантиля $p_{99}$ в целевых хвостовых ячейках $\rho_{\text{target}} \in \{0{,}75;\, 0{,}92\}$ --- не более $0{,}20$ (при полуширине интервала не более $0{,}20$ и не менее $10\,000$ завершённых запросов на прогон), абсолютная погрешность вероятности выполнения дедлайна --- не более $0{,}05$. Для времён ожидания с эталонным средним менее $0{,}001\text{ с}$ применяются абсолютные допуски $0{,}001\text{ с}$ (среднее, $p_{95}$) и $0{,}002\text{ с}$ ($p_{99}$). Любой интервал, пересекающий границу допуска, даёт вердикт \texttt{INCONCLUSIVE}. Согласно поправке \texttt{D6-A2}, вырожденный интервал нулевой ширины вне полосы допуска $[-\tau, +\tau]$ классифицируется как \texttt{FAIL}, тогда как любой вырожденный интервал нулевой ширины внутри $[-\tau, +\tau]$ (включая граничные вероятности $0$ или $1$ при зависимых наблюдениях внутри прогонов) сохраняет статус \texttt{INCONCLUSIVE} с причиной \texttt{DEGENERATE\_UNCERTAINTY} без применения биномиальной формулы независимых испытаний Бернулли.
+    \item \textbf{Правило систематического смещения остатков (\texttt{D9}) и гейт эскалации (\texttt{D10}):} для каждой модели очереди проверяется наличие одинакового знака относительного смещения (при абсолютной величине более $0{,}10$) в двух соседних стратах по оси загрузки $\rho_{\text{target}}$ для метрик \texttt{mean\_wait\_s} и \texttt{mean\_total\_s} (прогоны с измеренным средним менее $0{,}001\text{ с}$ исключаются из расчёта относительного смещения отдельного прогона), а для модели обслуживания --- в двух соседних уровнях $C_{\text{adm}}$. Кроме того, в пакете \texttt{T11} формируются описательные диагностические таблицы остатков (\texttt{diagnostic\_only = True}) по осям $L_{\text{in}}$, корзинам $N$ (\texttt{[1, 32]}, \texttt{[33, 128]}, \texttt{[129, 512]}, \texttt{>512}), классу задачи $c_{\text{task}}$ и окнам порядка прихода по $100$ запросов. Гейт эскалации к модели Model~B (\texttt{D10}) использует парный кластерно-блочный бутстреп на выборке \texttt{SELECTION} и разрешает эскалацию только при нижней границе 95\%-го интервала относительного улучшения CRPS более $0{,}10$.
+\end{enumerate}
+
+\section*{Результаты и матрица прослеживаемости}
+\subsection*{Разведочная диагностика времени пребывания на локальном стенде}
+На этапе отладки инструментария выполнена строго изолированная разведочная диагностика \texttt{EXPLORATORY\_V10\_ENGINE\_RESIDENCE\_ONLY} на локальном стенде Mac/MLX (\texttt{mei-v10-mlx-instrumented-v1}, манифест \texttt{7e2f2df7bb40}, отчёт \texttt{ea31f056da17}, статус \texttt{MODEL\_CALIBRATION\_UNESTABLISHED}, 72 завершённых измерительных запроса: 24 последовательных и 48 пакетных при $C_{\text{client}}$ равном $4$). Во всех 72 запросах фактическая длина ответа достигала установленного потолка $N = M = 32$, вследствие чего закон распределения длины генерации и разрыв между оракульной и онлайн-моделями на этих данных не идентифицируемы. Указанные наблюдения подтверждают только работоспособность извлечения границ времени пребывания и никогда не объединяются с данными основной кампании на графическом процессоре NVIDIA A100.
+
+\subsection*{Матрица прослеживаемости требований и результатов основной кампании}
+{\sloppy В схеме итогового отчёта \texttt{paper1-final-evaluation-report-v3} (\texttt{T11}) каждая строка таблицы исследовательских вопросов привязана к одной конкретной страте и согласованной паре «основная метрика --- оцениваемая погрешность» без усреднения границ доверительных интервалов между стратами (табл.~2). Вопрос внешнего переноса на модель \texttt{Qwen2.5-3B-Instruct} на стадии \texttt{E5} разделён на строку \texttt{RQ4a} (\texttt{transfer\_mode = ZERO\_SHOT}, прямое оценивание замороженного манифеста \texttt{main7b}) и строку \texttt{RQ4b} (\texttt{transfer\_mode = CALIBRATED}, оценивание отдельного калиброванного отчёта 3B с обязательным доказательством изоляции сплитов \texttt{EXTERNAL3B\_DEV\_ONLY\_NO\_E5\_FINAL}). До выполнения аппаратной сессии все эмпирические ячейки защищены макросом \texttt{\textbackslash PendingGpuCapture} (табл.~2).\par}
+
+\begin{table}[htbp]
+\centering
+{\footnotesize\bfseries Таблица 2. Постратовая матрица прослеживаемости исследовательских вопросов RQ1--RQ4b (схема \texttt{v3}, до выполнения аппаратного сбора)\\
+Table 2. Per-stratum requirements-to-results traceability matrix for RQ1--RQ4b (schema \texttt{v3}, prior to live GPU capture)\par}
+\label{tab:rq_traceability}
+\vspace{0.3em}
+\tiny
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.8cm}>{\raggedright\arraybackslash}p{2.75cm}>{\raggedright\arraybackslash}p{2.55cm}>{\raggedright\arraybackslash}p{2.05cm}>{\raggedright\arraybackslash}p{2.05cm}>{\raggedright\arraybackslash}p{2.05cm}>{\raggedright\arraybackslash}p{2.05cm}}
+\toprule
+RQ & Целевая страта и режим переноса / Stratum & Основная метрика и оцениваемая погрешность & Семейство / Family & Значение метрики & 95\% интервал погрешности & Вердикт / Манифест \\
+\midrule
+RQ1 & \texttt{main7b}, \texttt{E1}/\texttt{E2}/\texttt{E3}, \texttt{NOT\_APPLICABLE} (постратово) & \texttt{service\_mean} ($\text{с}$); отн. погр. $\mathbb{E}[S]$ (+ онлайн/оракул CRPS) & \PendingGpuCapture{FAMILY\_RQ1} & \PendingGpuCapture{VAL\_RQ1} & \PendingGpuCapture{CI\_RQ1} & \PendingGpuCapture{ADEQ\_RQ1} \\
+RQ2 & \texttt{main7b}, \texttt{E3} ($\rho_{\text{target}} \in \{0{,}75;\, 0{,}92\}$), \texttt{NOT\_APPLICABLE} & \texttt{p99\_total\_s} ($\text{с}$); отн. погр. $p_{99}(T)$ ($Q_1\text{-serial}$) & \PendingGpuCapture{FAMILY\_RQ2} & \PendingGpuCapture{VAL\_RQ2} & \PendingGpuCapture{CI\_RQ2} & \PendingGpuCapture{ADEQ\_RQ2} \\
+RQ3 & \texttt{main7b}, \texttt{E4} (\texttt{PERIODIC\_POISSON}), \texttt{NOT\_APPLICABLE} & \texttt{p95\_total\_s} ($\text{с}$); отн. погр. $p_{95}(T)$ (пустой старт) & \PendingGpuCapture{FAMILY\_RQ3} & \PendingGpuCapture{VAL\_RQ3} & \PendingGpuCapture{CI\_RQ3} & \PendingGpuCapture{ADEQ\_RQ3} \\
+RQ4a & \texttt{external3b}, \texttt{E5}, \texttt{ZERO\_SHOT} (манифест \texttt{main7b}) & \texttt{deadline\_d0} (вер.); абс. погр. $\mathbb{P}(T \le d_0)$ & \PendingGpuCapture{FAMILY\_RQ4A} & \PendingGpuCapture{VAL\_RQ4A} & \PendingGpuCapture{CI\_RQ4A} & \PendingGpuCapture{ADEQ\_RQ4A} \\
+RQ4b & \texttt{external3b}, \texttt{E5}, \texttt{CALIBRATED} (\texttt{EXTERNAL3B\_DEV\_ONLY\_NO\_E5\_FINAL}) & \texttt{deadline\_d0} (вер.); абс. погр. $\mathbb{P}(T \le d_0)$ & \PendingGpuCapture{FAMILY\_RQ4B} & \PendingGpuCapture{VAL\_RQ4B} & \PendingGpuCapture{CI\_RQ4B} & \PendingGpuCapture{ADEQ\_RQ4B} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{Обсуждение}
+Ключевым методологическим результатом выполненной офлайн-ремедиации (\texttt{T0}--\texttt{T11}) является устранение трёх типичных угроз конструктивной и статистической валидности при моделировании систем вывода языковых моделей. Во-первых, разделение эталонного параметра связи $m = \exp(\tilde{\eta})$ и согласованного среднего $\mu_{\text{ref}} = m \exp(\sigma^2 / 2)$ в сочетании с усечённой среднеквадратической оценкой $\sigma$ из формулы~(\ref{eq:sigma_rms}) обеспечивает точное соответствие между аналитическими моментами семейств распределений и программным кодом без некорректного отождествления параметра $m$ с медианой распределений гамма или Вейбулла. Во-вторых, постратовая структура отчёта \texttt{paper1-final-evaluation-report-v3} исключает объединение выборок различных стадий (\texttt{E3}, \texttt{E4}, \texttt{E5}) и запрещает усреднение границ процентильных бутстреп-интервалов между стратами. В-третьих, функция воспроизведения пакета \texttt{reproduce\_package\_from\_files} разделяет три режима работы: строгий режим с обязательным внешним якорем доверия (\texttt{STRICT\_VERIFIED\_V3}), режим синтетической демонстрации с неудаляемым баннером (\texttt{SYNTHETIC\_V3\_DEMO}) и режим аудита исторических версий (\texttt{LEGACY\_AUDIT}), сохраняющий побайтовую идентичность артефактов \texttt{v1}/\texttt{v2}.
+
+Интерпретация будущих эмпирических результатов подчинена четырём заранее зафиксированным ограничениям: исключению переполняющей контекст ячейки $L_{\text{in}}$ равной $8\,192$ и опциональных режимов перегрузки $\rho_{\text{nom}} \in \{1{,}00;\, 1{,}10\}$ (\texttt{SKIPPED\_CELLS}), конечному окну наблюдения при старте из пустой очереди (\texttt{FINITE\_WINDOW\_EMPTY\_START\_NOT\_STATIONARY}), синтетическому характеру банка запросов (\texttt{lack\_of\_production\_traffic = True}) и ограничению внешнего переноса одним семейством моделей \texttt{Qwen2.5} на одном ускорителе NVIDIA A100 SXM 80~GB (\texttt{SINGLE\_A100\_SXM\_80GB\_SAME\_FAMILY\_QWEN25\_ONLY}).
+
+\section*{Заключение}
+В работе сформулирован, программно реализован и полностью верифицирован на центральном процессоре воспроизводимый методологический комплекс для стохастического моделирования времени обслуживания и задержек в очереди в системах вывода больших языковых моделей с непрерывным пакетированием. Все контракты конфигурации кампании с контрольной суммой\\
+{\small\texttt{8c19724fdb20e79bb1918b65eb383486ce46af3ff303bba6bea2075577c62a21}}, локальные снимки токенизаторов, патчи телеметрии планировщика, процедуры калибровки, статистические модели длины и времени обслуживания, имитаторы очередей, процедуры двухэтапного иерархического кластерно-блочного бутстрепа и генераторы атомарных выходных пакетов прошли модульную и сквозную проверку на синтетических контрольных примерах (\texttt{T0}--\texttt{T11}). Система удерживается в безопасном состоянии \texttt{G0 SAFE\_BLOCKED} (\texttt{scientific\_acceptance = False}); переход к этапам \texttt{G2}--\texttt{G5} возможен только после внешней приёмки и явной авторизации аппаратной сессии.
+
+\renewcommand{\refname}{Литература}
+\begin{thebibliography}{99}
+\bibitem{yu2022orca}
+Yu~G.-I., Jeong~J.~S., Kim~G.-W., Kim~S., Chun~B.-G. Orca: A Distributed Serving System for Transformer-Based Generative Models // Proc. 16th USENIX Symposium on Operating Systems Design and Implementation (OSDI). 2022. P.~521--538.
+
+\bibitem{kwon2023vllm}
+Kwon~W., Li~Z., Zhuang~S., Sheng~Y., Zheng~L., Yu~C.~H., Gonzalez~J.~E., Zhang~H., Stoica~I. Efficient Memory Management for Large Language Model Serving with PagedAttention // Proc. 29th ACM Symposium on Operating Systems Principles (SOSP). 2023. P.~611--626. doi:~10.1145/3600006.3613165
+
+\bibitem{dao2022flashattention}
+Dao~T., Fu~D.~Y., Ermon~S., Rudra~A., R{\'e}~C. FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness // Advances in Neural Information Processing Systems (NeurIPS). 2022. Vol.~35. P.~16344--16359.
+
+\bibitem{agrawal2024sarathi}
+Agrawal~A., Kedia~N., Panwar~A., Mohan~J., Kwatra~N., Gulavani~B., Tumanov~A., Ramjee~R. Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve // Proc. 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI). 2024. P.~117--134.
+
+\bibitem{patel2024splitwise}
+Patel~P., Choukse~E., Zhang~C., Shah~A., Goiri~{\'I}., Maleki~S., Bianchini~R. Splitwise: Efficient Generative LLM Inference Using Phase Splitting // Proc. 51st Annual International Symposium on Computer Architecture (ISCA). 2024. P.~118--132. doi:~10.1109/ISCA59077.2024.00019
+
+\bibitem{zhong2024distserve}
+Zhong~Y., Liu~S., Chen~J., Hu~J., Zhu~Y., Liu~X., Jin~X., Zhang~H. DistServe: Disaggregating Prefill and Decoding for Goodput-Optimized Large Language Model Serving // Proc. 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI). 2024. P.~193--210.
+
+\bibitem{agrawal2024vidur}
+Agrawal~A., Kedia~N., Mohan~J., Panwar~A., Kwatra~N., Gulavani~B., Ramjee~R., Tumanov~A. Vidur: A Large-Scale Simulation Framework for LLM Inference // Proc. Machine Learning and Systems (MLSys). 2024. Vol.~6. P.~351--366.
+
+\bibitem{kleinrock1975queueing}
+Kleinrock~L. Queueing Systems. Vol.~1: Theory. New York: John Wiley \& Sons, 1975. 417~p.
+
+\bibitem{liarokapis2025llmqueue}
+Богатырев~В.~А., Фунг~В.~К. Оценка надежности восстанавливаемого кластера контейнерной виртуализацией // Научно-технический вестник информационных технологий, механики и оптики. 2025. Т.~25, №~5. С.~988--995. doi:~10.17586/2226-1494-2025-25-5-988-995
+
+\bibitem{dean2013tail}
+Dean~J., Barroso~L.~A. The Tail at Scale // Communications of the ACM. 2013. Vol.~56, no.~2. P.~74--80. doi:~10.1145/2408776.2408794
+
+\bibitem{harchol2013performance}
+Harchol-Balter~M. Performance Modeling and Design of Computer Systems: Queueing Theory in Action. Cambridge: Cambridge University Press, 2013. 576~p. doi:~10.1017/CBO9781139226424
+
+\bibitem{gneiting2007strictly}
+Gneiting~T., Raftery~A.~E. Strictly Proper Scoring Rules, Prediction, and Estimation // Journal of the American Statistical Association. 2007. Vol.~102, no.~477. P.~359--378. doi:~10.1198/016214506000001437
+
+\bibitem{jordan2019scoringrules}
+Jordan~A., Kr{\"u}ger~F., Lerch~S. Evaluating Probabilistic Forecasts with scoringRules // Journal of Statistical Software. 2019. Vol.~90, no.~12. P.~1--37. doi:~10.18637/jss.v090.i12
+
+\bibitem{kunsch1989jackknife}
+K{\"u}nsch~H.~R. The Jackknife and the Bootstrap for General Stationary Observations // The Annals of Statistics. 1989. Vol.~17, no.~3. P.~1217--1241. doi:~10.1214/aos/1176347265
+
+\bibitem{lahiri2003resampling}
+Lahiri~S.~N. Resampling Methods for Dependent Data. New York: Springer, 2003. 374~p. doi:~10.1007/978-1-4757-3803-2
+
+\bibitem{hyndman1996sample}
+Hyndman~R.~J., Fan~Y. Sample Quantiles in Statistical Packages // The American Statistician. 1996. Vol.~50, no.~4. P.~361--365. doi:~10.1080/00031305.1996.10473566
+
+\bibitem{cameron2008bootstrap}
+Cameron~A.~C., Gelbach~J.~B., Miller~D.~L. Bootstrap-Based Improvements for Inference with Clustered Errors // The Review of Economics and Statistics. 2008. Vol.~90, no.~3. P.~414--427. doi:~10.1162/rest.90.3.414
+
+\bibitem{clopper1934confidence}
+Clopper~C.~J., Pearson~E.~S. The Use of Confidence or Fiducial Limits Illustrated in the Case of the Binomial // Biometrika. 1934. Vol.~26, no.~4. P.~404--413. doi:~10.1093/biomet/26.4.404
+\end{thebibliography}
+
+\end{document}

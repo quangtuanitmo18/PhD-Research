@@ -1,0 +1,207 @@
+{
+  "cases": [
+    {
+      "absolute_error": 0.0,
+      "case": "point",
+      "diagnostics": {
+        "converged": true,
+        "error_estimate_s": 2.2737367544323206e-13,
+        "evaluations": 1,
+        "method": "closed_form_point",
+        "policy_version": "paper1-crps-policy-v1",
+        "tail_bound_s": 0.0,
+        "upper_s": null,
+        "value_s": 99.0
+      },
+      "expected": 99.0,
+      "inputs": {
+        "location": 100,
+        "y": 1
+      },
+      "observed": 99.0,
+      "reference": "absolute error",
+      "test_tolerance_s": 1e-12
+    },
+    {
+      "absolute_error": 0.0,
+      "case": "empirical",
+      "diagnostics": {
+        "converged": true,
+        "error_estimate_s": 7.105427357601002e-15,
+        "evaluations": 2,
+        "method": "exact_finite_support",
+        "policy_version": "paper1-crps-policy-v1",
+        "tail_bound_s": 0.0,
+        "upper_s": 2.0,
+        "value_s": 0.625
+      },
+      "expected": 0.625,
+      "inputs": {
+        "support": [
+          0,
+          2
+        ],
+        "weights": [
+          0.25,
+          0.75
+        ],
+        "y": 1
+      },
+      "observed": 0.625,
+      "reference": "exact rational energy form",
+      "test_tolerance_s": 1e-12
+    },
+    {
+      "absolute_error": 2.220446049250313e-16,
+      "case": "exponential",
+      "diagnostics": {
+        "converged": true,
+        "error_estimate_s": 7.105427357601002e-15,
+        "evaluations": 1,
+        "method": "closed_form_gamma",
+        "policy_version": "paper1-crps-policy-v1",
+        "tail_bound_s": 0.0,
+        "upper_s": null,
+        "value_s": 0.4261226388505339
+      },
+      "expected": 0.4261226388505337,
+      "inputs": {
+        "scale": 2,
+        "y": 1
+      },
+      "observed": 0.4261226388505339,
+      "reference": "Decimal50 closed form",
+      "test_tolerance_s": 1e-12
+    },
+    {
+      "absolute_error": 0.0,
+      "case": "weibull_y0",
+      "diagnostics": {
+        "converged": true,
+        "error_estimate_s": 3.552713678800501e-15,
+        "evaluations": 1,
+        "method": "closed_form_weibull",
+        "policy_version": "paper1-crps-policy-v1",
+        "tail_bound_s": 0.0,
+        "upper_s": null,
+        "value_s": 0.6266570686577501
+      },
+      "expected": 0.6266570686577501,
+      "inputs": {
+        "scale": 1,
+        "shape": 2,
+        "y": 0
+      },
+      "observed": 0.6266570686577501,
+      "reference": "integral exp(-2*s*s) over nonnegative support",
+      "test_tolerance_s": 1e-12
+    },
+    {
+      "absolute_error": 3.371081191971825e-11,
+      "case": "exponential_mixture",
+      "diagnostics": {
+        "converged": true,
+        "error_estimate_s": 6.744636382383513e-10,
+        "evaluations": 934,
+        "method": "adaptive_simpson_mixture",
+        "policy_version": "paper1-crps-policy-v1",
+        "tail_bound_s": 6.436675853925893e-14,
+        "upper_s": 360.0,
+        "value_s": 2.4411600820679165
+      },
+      "expected": 2.4411600820342056,
+      "inputs": {
+        "scales": [
+          1,
+          10
+        ],
+        "weights": [
+          0.25,
+          0.75
+        ],
+        "y": 1
+      },
+      "observed": 2.4411600820679165,
+      "reference": "Decimal50 energy form",
+      "test_tolerance_s": 1e-08
+    },
+    {
+      "absolute_error": 3.24376747684596e-10,
+      "case": "exponential_mixture",
+      "diagnostics": {
+        "converged": true,
+        "error_estimate_s": 9.01428065953546e-10,
+        "evaluations": 906,
+        "method": "adaptive_simpson_mixture",
+        "policy_version": "paper1-crps-policy-v1",
+        "tail_bound_s": 4.2911172359505947e-14,
+        "upper_s": 360.0,
+        "value_s": 1.2457990764008693
+      },
+      "expected": 1.2457990760764925,
+      "inputs": {
+        "scales": [
+          1,
+          10
+        ],
+        "weights": [
+          0.5,
+          0.5
+        ],
+        "y": 1
+      },
+      "observed": 1.2457990764008693,
+      "reference": "Decimal50 energy form",
+      "test_tolerance_s": 1e-08
+    },
+    {
+      "absolute_error": 4.440892098500626e-16,
+      "case": "lognormal",
+      "diagnostics": {
+        "converged": true,
+        "error_estimate_s": 1.4210854715202004e-14,
+        "evaluations": 1,
+        "method": "closed_form_lognormal",
+        "policy_version": "paper1-crps-policy-v1",
+        "tail_bound_s": 0.0,
+        "upper_s": null,
+        "value_s": 0.826088662765524
+      },
+      "expected": 0.8260886627655235,
+      "inputs": {
+        "mu": 0,
+        "sigma": 2,
+        "y": 1
+      },
+      "observed": 0.826088662765524,
+      "reference": {
+        "method": "independent GL8 analytic CDF/SF",
+        "panels": 2048,
+        "refinement_difference": 1.1102230246251565e-16,
+        "upper_s": 26489122129.84347
+      },
+      "test_tolerance_s": 1e-06
+    }
+  ],
+  "evidence_kind": "OFFLINE_SYNTHETIC",
+  "exponential_tail_check": {
+    "expected_first_tail_moment": 0.8120116994196762,
+    "first_tail_moment": 0.8120116994196767,
+    "scale": 2,
+    "stop_loss_for_comparison_only": 0.2706705664732254,
+    "upper_s": 4
+  },
+  "policy": {
+    "abs_tol_s": 1e-08,
+    "max_depth": 30,
+    "max_evaluations": 131072,
+    "max_tail_doublings": 80,
+    "rel_tol": 1e-07,
+    "schema_version": "paper1-crps-policy-v1",
+    "selection_abs_cap_s": 1e-08
+  },
+  "source_sha256": {
+    "analysis/main/probability_scores.py": "5b26666900f5ff754295522b54da589609fd60f82f801432a2bdec7b27d7a2b3",
+    "tests/analysis/t8_fixtures.py": "96967cda7266a64bf4891585086c97f270544428598eb225ba8504890ea4efd7"
+  }
+}

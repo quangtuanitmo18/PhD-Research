@@ -1,0 +1,154 @@
+{
+  "block_size_sensitivity_ar1": {
+    "b=1": {
+      "block_size": 1,
+      "lower": 0.996036,
+      "point": 1.016144,
+      "upper": 1.036351,
+      "width": 0.040315
+    },
+    "b=100": {
+      "block_size": 100,
+      "lower": 0.980164,
+      "point": 1.016144,
+      "upper": 1.048219,
+      "width": 0.068054
+    },
+    "b=200": {
+      "block_size": 200,
+      "lower": 0.979935,
+      "point": 1.016144,
+      "upper": 1.049706,
+      "width": 0.069771
+    },
+    "b=50": {
+      "block_size": 50,
+      "lower": 0.987197,
+      "point": 1.016144,
+      "upper": 1.046113,
+      "width": 0.058916
+    }
+  },
+  "coverage_study_random_effects_ar1": {
+    "k=10": {
+      "bootstrap_repetitions": 400,
+      "empirical_coverage_95": 0.902,
+      "k_runs": 10,
+      "mc_se": 0.0133,
+      "mean_interval_width": 0.2869,
+      "n_per_run": 600,
+      "n_simulated_cells": 500,
+      "sign_convex_hull_upper_bound": 0.998
+    },
+    "k=3": {
+      "bootstrap_repetitions": 400,
+      "empirical_coverage_95": 0.718,
+      "k_runs": 3,
+      "mc_se": 0.0201,
+      "mean_interval_width": 0.4148,
+      "n_per_run": 600,
+      "n_simulated_cells": 500,
+      "sign_convex_hull_upper_bound": 0.75
+    },
+    "k=30": {
+      "bootstrap_repetitions": 400,
+      "empirical_coverage_95": 0.92,
+      "k_runs": 30,
+      "mc_se": 0.0121,
+      "mean_interval_width": 0.1721,
+      "n_per_run": 600,
+      "n_simulated_cells": 500,
+      "sign_convex_hull_upper_bound": 1.0
+    }
+  },
+  "d6_a2_degenerate_and_boundary_probability": {
+    "boundary_n2000_label": "INCONCLUSIVE",
+    "boundary_n2000_reasons": [
+      "FEW_CLUSTERS_COVERAGE_NOT_GUARANTEED",
+      "DEGENERATE_UNCERTAINTY",
+      "INTERVAL_WITHIN_THRESHOLD"
+    ],
+    "boundary_n40_label": "INCONCLUSIVE",
+    "boundary_n40_reasons": [
+      "FEW_CLUSTERS_COVERAGE_NOT_GUARANTEED",
+      "DEGENERATE_UNCERTAINTY",
+      "INTERVAL_WITHIN_THRESHOLD"
+    ],
+    "cluster_all_miss_p10_zero_observed_3runs_prob": 0.729,
+    "zero_width_outside_tolerance_cell_adequacy": "NOT_ADEQUATE",
+    "zero_width_outside_tolerance_label": "FAIL",
+    "zero_width_outside_tolerance_reasons": [
+      "FEW_CLUSTERS_COVERAGE_NOT_GUARANTEED",
+      "DEGENERATE_UNCERTAINTY",
+      "INTERVAL_OUTSIDE_THRESHOLD"
+    ]
+  },
+  "exact_27_point_vs_bootstrap": {
+    "frequencies": [
+      {
+        "abs_z_score": 1.4491,
+        "binomial_se": 0.01021,
+        "bootstrap_freq": 0.2815,
+        "exact_prob": 0.296296,
+        "value": 1.0
+      },
+      {
+        "abs_z_score": 1.535,
+        "binomial_se": 0.011111,
+        "bootstrap_freq": 0.4615,
+        "exact_prob": 0.444444,
+        "value": 4.0
+      },
+      {
+        "abs_z_score": 0.245,
+        "binomial_se": 0.009296,
+        "bootstrap_freq": 0.2245,
+        "exact_prob": 0.222222,
+        "value": 7.0
+      },
+      {
+        "abs_z_score": 1.0744,
+        "binomial_se": 0.004223,
+        "bootstrap_freq": 0.0325,
+        "exact_prob": 0.037037,
+        "value": 10.0
+      }
+    ],
+    "lower": 1.0,
+    "point": 4.0,
+    "upper": 10.0,
+    "width": 9.0
+  },
+  "legacy_pooled_vs_hierarchical": {
+    "hierarchical_interval": [
+      1.0,
+      10.0
+    ],
+    "hierarchical_width": 9.0,
+    "legacy_pooled_interval": [
+      2.5,
+      5.5
+    ],
+    "legacy_pooled_width": 3.0,
+    "narrowing_ratio_legacy_over_hierarchical": 0.333333
+  },
+  "model_b_r20_counterexample": {
+    "decision": "NOT_SUPPORTED",
+    "escalate_to_model_b": false,
+    "n_clusters": 4,
+    "n_usable": 2000,
+    "point_relative_crps_reduction": 0.001
+  },
+  "platform": "macOS-26.5.2-arm64-arm-64bit-Mach-O",
+  "python_version": "3.14.4 (main, Apr  7 2026, 13:13:20) [Clang 21.0.0 (clang-2100.0.123.102)]",
+  "tail_cell_3x10000_b2000_benchmark": {
+    "bootstrap_repetitions": 2000,
+    "completions_per_run": 10000,
+    "elapsed_seconds": 9.4451,
+    "includes_sensitivity_b50_b200": true,
+    "p95_label": "PASS",
+    "p99_label": "PASS",
+    "p99_observed_relative_half_width": 0.021608,
+    "runs": 3
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "record_status": "HISTORICAL_R2_SUPERSEDED",
+  "superseded_by": "t8-closeout-2026-10-26.md",
+  "date": "2026-10-26",
+  "diff_artifact": {
+    "path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-26-t8-model-freeze-crps/task-t8-model-freeze-crps.diff",
+    "replay_verified": true,
+    "round2_delta_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-26-t8-model-freeze-crps/task-t8-r1-to-r2.diff",
+    "round2_delta_sha256": "15553c9c6e7cfd397dcda7313d9a97d00565aaac41c637500a12632d432b2147",
+    "round2_delta_size_bytes": 11860,
+    "sha256": "de9aed8b67c65049439bca261f7e34723f83e014a04180a5798f0341e3a1caab",
+    "size_bytes": 221201
+  },
+  "gate_status": {
+    "G0": "SAFE_BLOCKED",
+    "G1": "IN_PROGRESS",
+    "G2": "PENDING_DOCKER_BUILD_AND_WEIGHTS",
+    "T8": "T8_OFFLINE_READY_FOR_EXTERNAL_REVIEW",
+    "T9": "PENDING",
+    "T10": "PENDING"
+  },
+  "mathematical_oracles": {
+    "empirical_fraction_double_sum_max_abs_err": 0.0,
+    "exponential_mixture_1_10_y1": {
+      "oracle": 2.4411600820342057,
+      "tolerance": 1e-06,
+      "verified": true
+    },
+    "exponential_scale2_y1": {
+      "oracle": 0.4261226388505337,
+      "tolerance": 1e-12,
+      "verified": true
+    },
+    "lognormal_mu0_sigma2_y1": {
+      "oracle": 0.826088662765524,
+      "tolerance": 1e-10,
+      "verified": true
+    },
+    "point_mass_100_at_1": {
+      "crps_from_cdf_with_support": 99.0,
+      "crps_point_mass": 99.0,
+      "uncontracted_raises": "UnsupportedTailContractError",
+      "verified": true
+    }
+  },
+  "protected_checkpoints_verified": 8,
+  "read_only_dependencies": {
+    "analysis/main/length_model.py": {
+      "sha256": "51aafdfd7760662f7cd5f0bacc572deb21afe2dbacd082e271a66671ef150ed8",
+      "unchanged": true
+    },
+    "analysis/main/queue_models.py": {
+      "sha256": "60ea2aa21e57274354aeadf040c734b195914266c1a2532a2b2a7656de2a412a",
+      "unchanged": true
+    }
+  },
+  "release_check": {
+    "build_code_sha256": "448b17e2adab37bbe9a2854dc11a32d84cbd20282434d3f11fece17f127ca2c0",
+    "descriptor_verified": true,
+    "release_descriptor_sha256": "7958fe99cdbda8b5a0f4efdad56650e40eba3b966ceb08a3e2d8aade95cab97d",
+    "verified_file_count": 76
+  },
+  "schema_version": "paper1-t8-test-results-v1",
+  "suites": {
+    "analysis_full_suite": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q -rs -p no:cacheprovider tests/analysis",
+      "exit_code": 0,
+      "failed": 0,
+      "passed": 31,
+      "skipped": 0
+    },
+    "git_diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    "probability_scores_unit": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q -rs -p no:cacheprovider tests/analysis/test_probability_scores.py",
+      "exit_code": 0,
+      "failed": 0,
+      "passed": 8,
+      "skipped": 0
+    },
+    "release_and_operator_regression": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q -rs -p no:cacheprovider tests/test_nvidia_release.py tests/test_nvidia_release_integration.py tests/test_nvidia_operator_workflow.py",
+      "exit_code": 0,
+      "failed": 0,
+      "passed": 76,
+      "skipped": 0
+    },
+    "ruff_check": {
+      "command": ".venv/bin/ruff check --no-cache analysis/main/service_model.py analysis/main/probability_scores.py analysis/main/evaluate.py tests/analysis/test_service_models.py tests/analysis/test_probability_scores.py tests/analysis/test_evaluation.py tests/analysis/t8_fixtures.py src/paper1/nvidia_release.py",
+      "exit_code": 0,
+      "status": "All checks passed!"
+    }
+  }
+}

@@ -10,11 +10,13 @@
 
 **Spec:** `docs/specs/2026-09-16-paper1-research-design.md`
 
+**Documentation correction (2026-09-20):** [P1-A01](../decisions/2026-09-20-p1-a01-information-queueing-amendment.md) supersedes the original arrival-only wording for the later service-model comparison. WP0/WP1 code, schema and TOML remain unchanged; this plan still does not implement model fitting or queue simulators.
+
 ## Global Constraints
 
 - Paper 1 covers service-time modeling and queueing prediction only; degradation/recovery and multi-stage workflows remain outside this project.
 - The Mac/MLX-LM path is for development and pilot qualification; the main experiment uses vLLM on one NVIDIA GPU.
-- Oracle records may use actual output length after completion; online features contain arrival-time information only.
+- Oracle records may use actual output length after completion. Under P1-A01 the online service predictor uses only request metadata and state available at first admission; matched oracle comparisons share that state. Any arrival-time predictor may use only arrival-time information. Predictive queue simulation must generate, not read from test outcomes, future admission states.
 - `L_out_max` and `L_out_actual` are always separate fields.
 - Client and server clock values are never subtracted across clock domains.
 - `W`, `S`, and `T_server` are accepted only from qualified server telemetry or derived from qualified server durations.

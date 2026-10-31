@@ -4,12 +4,13 @@ import ctypes
 import errno
 import os
 import shutil
+import stat
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pyarrow as pa
@@ -26,6 +27,11 @@ _ITERATION_REQUEST_ID_FIELDS = (
     "preempted_request_ids",
     "completed_request_ids",
 )
+_FINALIZATION_FILENAMES = frozenset({"manifest.json", "SHA256SUMS"})
+_RESERVED_ARTIFACT_ROOT_NAMES = frozenset(
+    {"manifest.json", "SHA256SUMS", "run.parquet", "requests.parquet", "iterations.parquet"}
+)
+_CHECKSUM_LINE_SEPARATORS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
 
 
 def write_run_bundle(
@@ -33,11 +39,14 @@ def write_run_bundle(
     run: RunRecord,
     requests: Sequence[RequestRecord],
     iterations: Sequence[IterationRecord],
+    *,
+    artifacts: Mapping[str, bytes] | None = None,
 ) -> None:
     """Write a finalized run bundle without replacing an existing target directory."""
     run_dir = Path(run_dir)
     _reject_existing_target(run_dir)
     _validate_records(run, requests, iterations)
+    artifact_specs = _validate_artifacts(artifacts)
 
     run_dir.parent.mkdir(parents=True, exist_ok=True)
     staging_dir = Path(
@@ -46,13 +55,17 @@ def write_run_bundle(
     finalized = False
     try:
         parquet_files = _write_parquet_files(staging_dir, run, requests, iterations)
+        artifact_files = _write_artifact_files(staging_dir, artifact_specs)
+        manifest: dict[str, object] = {
+            "run_id": run.run_id,
+            "schema_version": run.schema_version,
+            "parquet_files": parquet_files,
+        }
+        if artifact_files:
+            manifest["artifact_files"] = artifact_files
         finalize_run_bundle(
             staging_dir,
-            {
-                "run_id": run.run_id,
-                "schema_version": run.schema_version,
-                "parquet_files": parquet_files,
-            },
+            manifest,
         )
         finalized = True
         _reject_existing_target(run_dir)
@@ -170,6 +183,102 @@ def _write_parquet_files(
             "schema_version": _schema_version(persisted_schema),
         }
     return parquet_files
+
+
+def _validate_artifacts(
+    artifacts: Mapping[str, bytes] | None,
+) -> tuple[tuple[str, bytes], ...]:
+    if artifacts is None:
+        return ()
+    if not isinstance(artifacts, Mapping):
+        raise TypeError("artifacts must be a mapping of paths to bytes")
+
+    validated: list[tuple[str, bytes]] = []
+    normalized_paths: set[str] = set()
+    for raw_path, content in artifacts.items():
+        if not isinstance(raw_path, str):
+            raise TypeError("artifact paths must be strings")
+        if not isinstance(content, bytes):
+            raise TypeError("artifact contents must be bytes")
+        if _contains_checksum_line_separator(raw_path):
+            raise ValueError("artifact path contains a checksum line separator")
+
+        path = PurePosixPath(raw_path)
+        if path.is_absolute():
+            raise ValueError("artifact paths must be relative")
+        if raw_path == "" or path.as_posix() == ".":
+            raise ValueError("artifact paths must not be empty or dot paths")
+        if ".." in path.parts:
+            raise ValueError("artifact paths must not contain '..'")
+
+        normalized_path = path.as_posix()
+        if path.parts[0] in _RESERVED_ARTIFACT_ROOT_NAMES or path.name in _FINALIZATION_FILENAMES:
+            raise ValueError("artifact path collides with a reserved bundle file")
+        if normalized_path in normalized_paths:
+            raise ValueError("artifact paths must be unique after normalization")
+        normalized_paths.add(normalized_path)
+        validated.append((normalized_path, content))
+
+    for normalized_path in normalized_paths:
+        parent = PurePosixPath(normalized_path).parent
+        while parent.as_posix() != ".":
+            if parent.as_posix() in normalized_paths:
+                raise ValueError("artifact paths must not collide with artifact directories")
+            parent = parent.parent
+    return tuple(validated)
+
+
+def _contains_checksum_line_separator(path: str) -> bool:
+    """Return whether ``str.splitlines()`` would split a SHA256SUMS path."""
+    return any(character in _CHECKSUM_LINE_SEPARATORS for character in path)
+
+
+def _write_artifact_files(
+    staging_dir: Path, artifacts: Sequence[tuple[str, bytes]]
+) -> dict[str, dict[str, int]]:
+    artifact_files: dict[str, dict[str, int]] = {}
+    for relative_path, content in artifacts:
+        _write_artifact_file(staging_dir, relative_path, content)
+        artifact_files[relative_path] = {"byte_count": len(content)}
+    return artifact_files
+
+
+def _write_artifact_file(staging_dir: Path, relative_path: str, content: bytes) -> None:
+    components = PurePosixPath(relative_path).parts
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory_fd = os.open(staging_dir, directory_flags)
+    try:
+        for component in components[:-1]:
+            try:
+                os.mkdir(component, dir_fd=directory_fd)
+            except FileExistsError:
+                pass
+
+            mode = os.lstat(component, dir_fd=directory_fd).st_mode
+            if stat.S_ISLNK(mode):
+                raise ValueError("artifact path collides with a symlink")
+            if not stat.S_ISDIR(mode):
+                raise ValueError("artifact path collides with a non-directory")
+
+            child_fd = os.open(component, directory_flags, dir_fd=directory_fd)
+            os.close(directory_fd)
+            directory_fd = child_fd
+
+        try:
+            artifact_fd = os.open(
+                components[-1],
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=directory_fd,
+            )
+        except FileExistsError as exc:
+            raise ValueError("artifact path collides with an existing file or symlink") from exc
+        with os.fdopen(artifact_fd, "wb") as artifact_file:
+            artifact_file.write(content)
+            artifact_file.flush()
+            os.fsync(artifact_file.fileno())
+    finally:
+        os.close(directory_fd)
 
 
 def _schema_version(schema: pa.Schema) -> str:

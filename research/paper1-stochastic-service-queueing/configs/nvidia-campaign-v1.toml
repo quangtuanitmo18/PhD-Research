@@ -1,0 +1,416 @@
+schema_version = "1.0.0"
+campaign_id = "nvidia-campaign-v1"
+seeds = [11, 29, 47]
+
+[hardware]
+gpu = "NVIDIA_A100_SXM_80GB"
+gpu_count = 1
+min_vcpu = 16
+min_ram_gb = 64
+container_disk_gb = 80
+persistent_volume_gb = 200
+
+[serving]
+engine = "vLLM"
+engine_version = "0.25.0"
+image = "vllm/vllm-openai:v0.25.0"
+precision = "BF16"
+tensor_parallel_size = 1
+pipeline_parallel_size = 1
+replicas = 1
+max_model_len = 8192
+max_num_seqs = 16
+max_num_batched_tokens = 8192
+scheduler = "FCFS"
+chunked_prefill = true
+prefix_cache = false
+async_scheduling = false
+gpu_memory_utilization = 0.90
+kv_cache_dtype = "auto"
+
+[generation]
+temperature = 0.0
+top_p = 1.0
+top_k = -1
+repetition_penalty = 1.0
+presence_penalty = 0.0
+frequency_penalty = 0.0
+n = 1
+request_seed_enabled = true
+
+[limits]
+request_timeout_s = 300
+drain_timeout_s = 600
+warmup_min_completions = 200
+warmup_max_completions = 400
+warmup_attempt_ceiling = 440
+warmup_timeout_s = 1800
+outstanding_cap = 512
+
+[sampling]
+ordinary_completion_target = 2000
+ordinary_attempt_budget = 2200
+tail_completion_target = 10000
+tail_attempt_budget = 11000
+
+[[models]]
+model_id = "main7b"
+repository_id = "Qwen/Qwen2.5-7B-Instruct"
+revision = "a09a35458c702b33eeacc393d103063234e8bc28"
+
+[[models]]
+model_id = "external3b"
+repository_id = "Qwen/Qwen2.5-3B-Instruct"
+revision = "aa8e72537993ba99e69dfaafa59ed015b17504d1"
+
+[[cells]]
+stage = "E1"
+cell_id = "P01"
+model_id = "main7b"
+input_tokens = 32
+output_max_tokens = 16
+client_concurrency = 1
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E1"
+cell_id = "P02"
+model_id = "main7b"
+input_tokens = 64
+output_max_tokens = 32
+client_concurrency = 1
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E1"
+cell_id = "P03"
+model_id = "main7b"
+input_tokens = 256
+output_max_tokens = 128
+client_concurrency = 1
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E1"
+cell_id = "P04"
+model_id = "main7b"
+input_tokens = 1024
+output_max_tokens = 256
+client_concurrency = 1
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E1"
+cell_id = "P05"
+model_id = "main7b"
+input_tokens = 4096
+output_max_tokens = 512
+client_concurrency = 1
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E1"
+cell_id = "P06"
+model_id = "main7b"
+input_tokens = 64
+output_max_tokens = 1024
+client_concurrency = 1
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E1"
+cell_id = "H01"
+model_id = "main7b"
+input_tokens = 128
+output_max_tokens = 64
+client_concurrency = 1
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E1"
+cell_id = "H02"
+model_id = "main7b"
+input_tokens = 2048
+output_max_tokens = 512
+client_concurrency = 1
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E2"
+cell_id = "Q01"
+model_id = "main7b"
+input_tokens = 256
+output_max_tokens = 128
+client_concurrency = 2
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E2"
+cell_id = "Q02"
+model_id = "main7b"
+input_tokens = 256
+output_max_tokens = 128
+client_concurrency = 4
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E2"
+cell_id = "Q03"
+model_id = "main7b"
+input_tokens = 256
+output_max_tokens = 128
+client_concurrency = 8
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E2"
+cell_id = "Q04"
+model_id = "main7b"
+input_tokens = 256
+output_max_tokens = 128
+client_concurrency = 16
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E2"
+cell_id = "Q05"
+model_id = "main7b"
+input_tokens = 4096
+output_max_tokens = 512
+client_concurrency = 4
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E2"
+cell_id = "Q06"
+model_id = "main7b"
+input_tokens = 4096
+output_max_tokens = 512
+client_concurrency = 16
+generation_modes = ["FIXED_LENGTH", "NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "OPEN-DEV"
+cell_id = "RHO040"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.40
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "OPEN-DEV"
+cell_id = "RHO075"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.75
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "OPEN-DEV"
+cell_id = "RHO092"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.92
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION" }
+
+[[cells]]
+stage = "E3"
+cell_id = "RHO020"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.20
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E3"
+cell_id = "RHO040"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.40
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E3"
+cell_id = "RHO060"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.60
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E3"
+cell_id = "RHO075"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.75
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "TAIL"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E3"
+cell_id = "RHO085"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.85
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E3"
+cell_id = "RHO092"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.92
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "TAIL"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E4"
+cell_id = "MIX1-PERIODIC"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.60
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "PERIODIC_POISSON"
+phase_period_s = 20
+phase_low_seconds = 10
+phase_low_rho = 0.20
+phase_high_rho = 1.00
+sampling_class = "TAIL"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E5"
+cell_id = "S01"
+model_id = "external3b"
+input_tokens = 256
+output_max_tokens = 128
+client_concurrency = 1
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E5"
+cell_id = "S02"
+model_id = "external3b"
+input_tokens = 4096
+output_max_tokens = 512
+client_concurrency = 1
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E5"
+cell_id = "S03"
+model_id = "external3b"
+input_tokens = 256
+output_max_tokens = 128
+client_concurrency = 4
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E5"
+cell_id = "S04"
+model_id = "external3b"
+input_tokens = 256
+output_max_tokens = 128
+client_concurrency = 16
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E5"
+cell_id = "MIX040"
+model_id = "external3b"
+workload_id = "MIX1"
+rho_nominal = 0.40
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }
+
+[[cells]]
+stage = "E5"
+cell_id = "MIX085"
+model_id = "external3b"
+workload_id = "MIX1"
+rho_nominal = 0.85
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL" }

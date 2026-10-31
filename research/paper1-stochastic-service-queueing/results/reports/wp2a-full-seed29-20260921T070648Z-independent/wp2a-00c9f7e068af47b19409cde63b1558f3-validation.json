@@ -1,0 +1,2416 @@
+{
+  "attempted_measurement": 240,
+  "completed_measurement": 240,
+  "observation_sha256": "1101fe25978292fdce79f5026186dcc62c8ed757a99f286f1e50d8f1fcba5388",
+  "phase": "MEASUREMENT",
+  "planned_measurement": 240,
+  "planned_workload": [
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-0-loutmax-128",
+      "round_index": 0,
+      "sequence_index": 0,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-0-loutmax-32",
+      "round_index": 0,
+      "sequence_index": 1,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-0-loutmax-32",
+      "round_index": 0,
+      "sequence_index": 2,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-0-loutmax-32",
+      "round_index": 0,
+      "sequence_index": 3,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-0-loutmax-32",
+      "round_index": 0,
+      "sequence_index": 4,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-0-loutmax-512",
+      "round_index": 0,
+      "sequence_index": 5,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-0-loutmax-512",
+      "round_index": 0,
+      "sequence_index": 6,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-0-loutmax-128",
+      "round_index": 0,
+      "sequence_index": 7,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-0-loutmax-128",
+      "round_index": 0,
+      "sequence_index": 8,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-0-loutmax-512",
+      "round_index": 0,
+      "sequence_index": 9,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-0-loutmax-128",
+      "round_index": 0,
+      "sequence_index": 10,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-0",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-0-loutmax-512",
+      "round_index": 0,
+      "sequence_index": 11,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-1-loutmax-128",
+      "round_index": 1,
+      "sequence_index": 12,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-1-loutmax-32",
+      "round_index": 1,
+      "sequence_index": 13,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-1-loutmax-512",
+      "round_index": 1,
+      "sequence_index": 14,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-1-loutmax-32",
+      "round_index": 1,
+      "sequence_index": 15,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-1-loutmax-128",
+      "round_index": 1,
+      "sequence_index": 16,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-1-loutmax-512",
+      "round_index": 1,
+      "sequence_index": 17,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-1-loutmax-32",
+      "round_index": 1,
+      "sequence_index": 18,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-1-loutmax-512",
+      "round_index": 1,
+      "sequence_index": 19,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-1-loutmax-512",
+      "round_index": 1,
+      "sequence_index": 20,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-1-loutmax-32",
+      "round_index": 1,
+      "sequence_index": 21,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-1-loutmax-128",
+      "round_index": 1,
+      "sequence_index": 22,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-1",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-1-loutmax-128",
+      "round_index": 1,
+      "sequence_index": 23,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-2-loutmax-32",
+      "round_index": 2,
+      "sequence_index": 24,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-2-loutmax-32",
+      "round_index": 2,
+      "sequence_index": 25,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-2-loutmax-128",
+      "round_index": 2,
+      "sequence_index": 26,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-2-loutmax-128",
+      "round_index": 2,
+      "sequence_index": 27,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-2-loutmax-128",
+      "round_index": 2,
+      "sequence_index": 28,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-2-loutmax-512",
+      "round_index": 2,
+      "sequence_index": 29,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-2-loutmax-512",
+      "round_index": 2,
+      "sequence_index": 30,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-2-loutmax-512",
+      "round_index": 2,
+      "sequence_index": 31,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-2-loutmax-32",
+      "round_index": 2,
+      "sequence_index": 32,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-2-loutmax-32",
+      "round_index": 2,
+      "sequence_index": 33,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-2-loutmax-512",
+      "round_index": 2,
+      "sequence_index": 34,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-2",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-2-loutmax-128",
+      "round_index": 2,
+      "sequence_index": 35,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-3-loutmax-32",
+      "round_index": 3,
+      "sequence_index": 36,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-3-loutmax-512",
+      "round_index": 3,
+      "sequence_index": 37,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-3-loutmax-512",
+      "round_index": 3,
+      "sequence_index": 38,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-3-loutmax-128",
+      "round_index": 3,
+      "sequence_index": 39,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-3-loutmax-128",
+      "round_index": 3,
+      "sequence_index": 40,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-3-loutmax-32",
+      "round_index": 3,
+      "sequence_index": 41,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-3-loutmax-128",
+      "round_index": 3,
+      "sequence_index": 42,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-3-loutmax-32",
+      "round_index": 3,
+      "sequence_index": 43,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-3-loutmax-32",
+      "round_index": 3,
+      "sequence_index": 44,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-3-loutmax-512",
+      "round_index": 3,
+      "sequence_index": 45,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-3-loutmax-512",
+      "round_index": 3,
+      "sequence_index": 46,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-3",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-3-loutmax-128",
+      "round_index": 3,
+      "sequence_index": 47,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-4-loutmax-32",
+      "round_index": 4,
+      "sequence_index": 48,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-4-loutmax-128",
+      "round_index": 4,
+      "sequence_index": 49,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-4-loutmax-32",
+      "round_index": 4,
+      "sequence_index": 50,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-4-loutmax-512",
+      "round_index": 4,
+      "sequence_index": 51,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-4-loutmax-512",
+      "round_index": 4,
+      "sequence_index": 52,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-4-loutmax-512",
+      "round_index": 4,
+      "sequence_index": 53,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-4-loutmax-512",
+      "round_index": 4,
+      "sequence_index": 54,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-4-loutmax-128",
+      "round_index": 4,
+      "sequence_index": 55,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-4-loutmax-32",
+      "round_index": 4,
+      "sequence_index": 56,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-4-loutmax-128",
+      "round_index": 4,
+      "sequence_index": 57,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-4-loutmax-128",
+      "round_index": 4,
+      "sequence_index": 58,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-4",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-4-loutmax-32",
+      "round_index": 4,
+      "sequence_index": 59,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-5-loutmax-128",
+      "round_index": 5,
+      "sequence_index": 60,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-5-loutmax-32",
+      "round_index": 5,
+      "sequence_index": 61,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-5-loutmax-512",
+      "round_index": 5,
+      "sequence_index": 62,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-5-loutmax-128",
+      "round_index": 5,
+      "sequence_index": 63,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-5-loutmax-32",
+      "round_index": 5,
+      "sequence_index": 64,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-5-loutmax-128",
+      "round_index": 5,
+      "sequence_index": 65,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-5-loutmax-512",
+      "round_index": 5,
+      "sequence_index": 66,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-5-loutmax-32",
+      "round_index": 5,
+      "sequence_index": 67,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-5-loutmax-512",
+      "round_index": 5,
+      "sequence_index": 68,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-5-loutmax-32",
+      "round_index": 5,
+      "sequence_index": 69,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-5-loutmax-512",
+      "round_index": 5,
+      "sequence_index": 70,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-5",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-5-loutmax-128",
+      "round_index": 5,
+      "sequence_index": 71,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-6-loutmax-512",
+      "round_index": 6,
+      "sequence_index": 72,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-6-loutmax-128",
+      "round_index": 6,
+      "sequence_index": 73,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-6-loutmax-512",
+      "round_index": 6,
+      "sequence_index": 74,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-6-loutmax-512",
+      "round_index": 6,
+      "sequence_index": 75,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-6-loutmax-32",
+      "round_index": 6,
+      "sequence_index": 76,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-6-loutmax-128",
+      "round_index": 6,
+      "sequence_index": 77,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-6-loutmax-32",
+      "round_index": 6,
+      "sequence_index": 78,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-6-loutmax-32",
+      "round_index": 6,
+      "sequence_index": 79,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-6-loutmax-128",
+      "round_index": 6,
+      "sequence_index": 80,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-6-loutmax-32",
+      "round_index": 6,
+      "sequence_index": 81,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-6-loutmax-128",
+      "round_index": 6,
+      "sequence_index": 82,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-6",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-6-loutmax-512",
+      "round_index": 6,
+      "sequence_index": 83,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-7-loutmax-128",
+      "round_index": 7,
+      "sequence_index": 84,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-7-loutmax-32",
+      "round_index": 7,
+      "sequence_index": 85,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-7-loutmax-32",
+      "round_index": 7,
+      "sequence_index": 86,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-7-loutmax-512",
+      "round_index": 7,
+      "sequence_index": 87,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-7-loutmax-128",
+      "round_index": 7,
+      "sequence_index": 88,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-7-loutmax-128",
+      "round_index": 7,
+      "sequence_index": 89,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-7-loutmax-512",
+      "round_index": 7,
+      "sequence_index": 90,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-7-loutmax-512",
+      "round_index": 7,
+      "sequence_index": 91,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-7-loutmax-32",
+      "round_index": 7,
+      "sequence_index": 92,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-7-loutmax-128",
+      "round_index": 7,
+      "sequence_index": 93,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-7-loutmax-512",
+      "round_index": 7,
+      "sequence_index": 94,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-7",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-7-loutmax-32",
+      "round_index": 7,
+      "sequence_index": 95,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-8-loutmax-128",
+      "round_index": 8,
+      "sequence_index": 96,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-8-loutmax-32",
+      "round_index": 8,
+      "sequence_index": 97,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-8-loutmax-32",
+      "round_index": 8,
+      "sequence_index": 98,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-8-loutmax-128",
+      "round_index": 8,
+      "sequence_index": 99,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-8-loutmax-128",
+      "round_index": 8,
+      "sequence_index": 100,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-8-loutmax-32",
+      "round_index": 8,
+      "sequence_index": 101,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-8-loutmax-512",
+      "round_index": 8,
+      "sequence_index": 102,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-8-loutmax-128",
+      "round_index": 8,
+      "sequence_index": 103,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-8-loutmax-512",
+      "round_index": 8,
+      "sequence_index": 104,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-8-loutmax-512",
+      "round_index": 8,
+      "sequence_index": 105,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-8-loutmax-512",
+      "round_index": 8,
+      "sequence_index": 106,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-8",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-8-loutmax-32",
+      "round_index": 8,
+      "sequence_index": 107,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-9-loutmax-512",
+      "round_index": 9,
+      "sequence_index": 108,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-9-loutmax-128",
+      "round_index": 9,
+      "sequence_index": 109,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-9-loutmax-32",
+      "round_index": 9,
+      "sequence_index": 110,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-9-loutmax-512",
+      "round_index": 9,
+      "sequence_index": 111,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-9-loutmax-512",
+      "round_index": 9,
+      "sequence_index": 112,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-9-loutmax-32",
+      "round_index": 9,
+      "sequence_index": 113,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-9-loutmax-128",
+      "round_index": 9,
+      "sequence_index": 114,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-summarize_notes-variant-9-loutmax-32",
+      "round_index": 9,
+      "sequence_index": 115,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-summarize_notes-variant-9-loutmax-128",
+      "round_index": 9,
+      "sequence_index": 116,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-9-loutmax-128",
+      "round_index": 9,
+      "sequence_index": 117,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-summarize_notes-variant-9-loutmax-32",
+      "round_index": 9,
+      "sequence_index": 118,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-9",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-summarize_notes-variant-9-loutmax-512",
+      "round_index": 9,
+      "sequence_index": 119,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-10-loutmax-128",
+      "round_index": 10,
+      "sequence_index": 120,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-10-loutmax-512",
+      "round_index": 10,
+      "sequence_index": 121,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-10-loutmax-32",
+      "round_index": 10,
+      "sequence_index": 122,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-10-loutmax-128",
+      "round_index": 10,
+      "sequence_index": 123,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-10-loutmax-32",
+      "round_index": 10,
+      "sequence_index": 124,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-10-loutmax-128",
+      "round_index": 10,
+      "sequence_index": 125,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-10-loutmax-512",
+      "round_index": 10,
+      "sequence_index": 126,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-10-loutmax-32",
+      "round_index": 10,
+      "sequence_index": 127,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-10-loutmax-512",
+      "round_index": 10,
+      "sequence_index": 128,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-10-loutmax-128",
+      "round_index": 10,
+      "sequence_index": 129,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-10-loutmax-512",
+      "round_index": 10,
+      "sequence_index": 130,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-10",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-10-loutmax-32",
+      "round_index": 10,
+      "sequence_index": 131,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-11-loutmax-512",
+      "round_index": 11,
+      "sequence_index": 132,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-11-loutmax-128",
+      "round_index": 11,
+      "sequence_index": 133,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-11-loutmax-32",
+      "round_index": 11,
+      "sequence_index": 134,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-11-loutmax-128",
+      "round_index": 11,
+      "sequence_index": 135,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-11-loutmax-128",
+      "round_index": 11,
+      "sequence_index": 136,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-11-loutmax-512",
+      "round_index": 11,
+      "sequence_index": 137,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-11-loutmax-128",
+      "round_index": 11,
+      "sequence_index": 138,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-11-loutmax-512",
+      "round_index": 11,
+      "sequence_index": 139,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-11-loutmax-32",
+      "round_index": 11,
+      "sequence_index": 140,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-11-loutmax-32",
+      "round_index": 11,
+      "sequence_index": 141,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-11-loutmax-32",
+      "round_index": 11,
+      "sequence_index": 142,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-11",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-11-loutmax-512",
+      "round_index": 11,
+      "sequence_index": 143,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-12-loutmax-128",
+      "round_index": 12,
+      "sequence_index": 144,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-12-loutmax-512",
+      "round_index": 12,
+      "sequence_index": 145,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-12-loutmax-512",
+      "round_index": 12,
+      "sequence_index": 146,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-12-loutmax-512",
+      "round_index": 12,
+      "sequence_index": 147,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-12-loutmax-512",
+      "round_index": 12,
+      "sequence_index": 148,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-12-loutmax-128",
+      "round_index": 12,
+      "sequence_index": 149,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-12-loutmax-32",
+      "round_index": 12,
+      "sequence_index": 150,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-12-loutmax-32",
+      "round_index": 12,
+      "sequence_index": 151,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-12-loutmax-32",
+      "round_index": 12,
+      "sequence_index": 152,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-12-loutmax-32",
+      "round_index": 12,
+      "sequence_index": 153,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-12-loutmax-128",
+      "round_index": 12,
+      "sequence_index": 154,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-12",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-12-loutmax-128",
+      "round_index": 12,
+      "sequence_index": 155,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-13-loutmax-32",
+      "round_index": 13,
+      "sequence_index": 156,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-13-loutmax-128",
+      "round_index": 13,
+      "sequence_index": 157,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-13-loutmax-512",
+      "round_index": 13,
+      "sequence_index": 158,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-13-loutmax-128",
+      "round_index": 13,
+      "sequence_index": 159,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-13-loutmax-32",
+      "round_index": 13,
+      "sequence_index": 160,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-13-loutmax-128",
+      "round_index": 13,
+      "sequence_index": 161,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-13-loutmax-32",
+      "round_index": 13,
+      "sequence_index": 162,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-13-loutmax-32",
+      "round_index": 13,
+      "sequence_index": 163,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-13-loutmax-128",
+      "round_index": 13,
+      "sequence_index": 164,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-13-loutmax-512",
+      "round_index": 13,
+      "sequence_index": 165,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-13-loutmax-512",
+      "round_index": 13,
+      "sequence_index": 166,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-13",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-13-loutmax-512",
+      "round_index": 13,
+      "sequence_index": 167,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-14-loutmax-32",
+      "round_index": 14,
+      "sequence_index": 168,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-14-loutmax-512",
+      "round_index": 14,
+      "sequence_index": 169,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-14-loutmax-512",
+      "round_index": 14,
+      "sequence_index": 170,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-14-loutmax-512",
+      "round_index": 14,
+      "sequence_index": 171,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-14-loutmax-128",
+      "round_index": 14,
+      "sequence_index": 172,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-14-loutmax-512",
+      "round_index": 14,
+      "sequence_index": 173,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-14-loutmax-128",
+      "round_index": 14,
+      "sequence_index": 174,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-14-loutmax-128",
+      "round_index": 14,
+      "sequence_index": 175,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-14-loutmax-32",
+      "round_index": 14,
+      "sequence_index": 176,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-14-loutmax-32",
+      "round_index": 14,
+      "sequence_index": 177,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-14-loutmax-128",
+      "round_index": 14,
+      "sequence_index": 178,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-14",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-14-loutmax-32",
+      "round_index": 14,
+      "sequence_index": 179,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-15-loutmax-32",
+      "round_index": 15,
+      "sequence_index": 180,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-15-loutmax-32",
+      "round_index": 15,
+      "sequence_index": 181,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-15-loutmax-128",
+      "round_index": 15,
+      "sequence_index": 182,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-15-loutmax-128",
+      "round_index": 15,
+      "sequence_index": 183,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-15-loutmax-512",
+      "round_index": 15,
+      "sequence_index": 184,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-15-loutmax-512",
+      "round_index": 15,
+      "sequence_index": 185,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-15-loutmax-512",
+      "round_index": 15,
+      "sequence_index": 186,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-15-loutmax-32",
+      "round_index": 15,
+      "sequence_index": 187,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-15-loutmax-512",
+      "round_index": 15,
+      "sequence_index": 188,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-15-loutmax-128",
+      "round_index": 15,
+      "sequence_index": 189,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-15-loutmax-128",
+      "round_index": 15,
+      "sequence_index": 190,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-15",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-15-loutmax-32",
+      "round_index": 15,
+      "sequence_index": 191,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-16-loutmax-128",
+      "round_index": 16,
+      "sequence_index": 192,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-16-loutmax-512",
+      "round_index": 16,
+      "sequence_index": 193,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-16-loutmax-32",
+      "round_index": 16,
+      "sequence_index": 194,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-16-loutmax-128",
+      "round_index": 16,
+      "sequence_index": 195,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-16-loutmax-32",
+      "round_index": 16,
+      "sequence_index": 196,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-16-loutmax-32",
+      "round_index": 16,
+      "sequence_index": 197,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-16-loutmax-512",
+      "round_index": 16,
+      "sequence_index": 198,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-16-loutmax-512",
+      "round_index": 16,
+      "sequence_index": 199,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-16-loutmax-128",
+      "round_index": 16,
+      "sequence_index": 200,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-16-loutmax-128",
+      "round_index": 16,
+      "sequence_index": 201,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-16-loutmax-32",
+      "round_index": 16,
+      "sequence_index": 202,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-16",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-16-loutmax-512",
+      "round_index": 16,
+      "sequence_index": 203,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-17-loutmax-512",
+      "round_index": 17,
+      "sequence_index": 204,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-17-loutmax-32",
+      "round_index": 17,
+      "sequence_index": 205,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-17-loutmax-32",
+      "round_index": 17,
+      "sequence_index": 206,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-17-loutmax-128",
+      "round_index": 17,
+      "sequence_index": 207,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-17-loutmax-128",
+      "round_index": 17,
+      "sequence_index": 208,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-17-loutmax-128",
+      "round_index": 17,
+      "sequence_index": 209,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-17-loutmax-128",
+      "round_index": 17,
+      "sequence_index": 210,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-17-loutmax-512",
+      "round_index": 17,
+      "sequence_index": 211,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-17-loutmax-32",
+      "round_index": 17,
+      "sequence_index": 212,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-17-loutmax-512",
+      "round_index": 17,
+      "sequence_index": 213,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-17-loutmax-512",
+      "round_index": 17,
+      "sequence_index": 214,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-17",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-17-loutmax-32",
+      "round_index": 17,
+      "sequence_index": 215,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-18-loutmax-32",
+      "round_index": 18,
+      "sequence_index": 216,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-18-loutmax-512",
+      "round_index": 18,
+      "sequence_index": 217,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-18-loutmax-512",
+      "round_index": 18,
+      "sequence_index": 218,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-18-loutmax-128",
+      "round_index": 18,
+      "sequence_index": 219,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-18-loutmax-128",
+      "round_index": 18,
+      "sequence_index": 220,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-18-loutmax-32",
+      "round_index": 18,
+      "sequence_index": 221,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-18-loutmax-512",
+      "round_index": 18,
+      "sequence_index": 222,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-18-loutmax-32",
+      "round_index": 18,
+      "sequence_index": 223,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-18-loutmax-128",
+      "round_index": 18,
+      "sequence_index": 224,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-18-loutmax-128",
+      "round_index": 18,
+      "sequence_index": 225,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-18-loutmax-32",
+      "round_index": 18,
+      "sequence_index": 226,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-18",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-18-loutmax-512",
+      "round_index": 18,
+      "sequence_index": 227,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-19-loutmax-128",
+      "round_index": 19,
+      "sequence_index": 228,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-19-loutmax-32",
+      "round_index": 19,
+      "sequence_index": 229,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-19-loutmax-512",
+      "round_index": 19,
+      "sequence_index": 230,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-19-loutmax-128",
+      "round_index": 19,
+      "sequence_index": 231,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-19-loutmax-512",
+      "round_index": 19,
+      "sequence_index": 232,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-1024-family-list_properties-variant-19-loutmax-128",
+      "round_index": 19,
+      "sequence_index": 233,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-19-loutmax-32",
+      "round_index": 19,
+      "sequence_index": 234,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-19-loutmax-512",
+      "round_index": 19,
+      "sequence_index": 235,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-19-loutmax-32",
+      "round_index": 19,
+      "sequence_index": 236,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-256-family-list_properties-variant-19-loutmax-32",
+      "round_index": 19,
+      "sequence_index": 237,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-4096-family-list_properties-variant-19-loutmax-512",
+      "round_index": 19,
+      "sequence_index": 238,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "MEASUREMENT",
+      "prompt_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-19",
+      "request_id": "measurement-v1-0-0-seed-29-lin-64-family-list_properties-variant-19-loutmax-128",
+      "round_index": 19,
+      "sequence_index": 239,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    }
+  ],
+  "reasons": [],
+  "report_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing/results/reports/wp2a-full-seed29-20260921T070648Z-independent/wp2a-00c9f7e068af47b19409cde63b1558f3-validation.json",
+  "run_id": "wp2a-00c9f7e068af47b19409cde63b1558f3",
+  "status": "PILOT_PIPELINE_VERIFIED",
+  "undispatched_measurement": 0,
+  "valid": true,
+  "warmup_attempted": 200
+}

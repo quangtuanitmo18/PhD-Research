@@ -1,0 +1,4 @@
+# Paper 1 Main CPU Analysis Dependency Lock
+# Pure Python 3.12 standard library math/statistics/random + existing uv.lock environment.
+# No extra GPU or third-party numerical packages required in runtime container.
+python>=3.11,<3.13

@@ -11,6 +11,7 @@ dependencies = [
 
 [project.scripts]
 paper1 = "paper1.cli:main"
+paper1ctl = "paper1.nvidia_commands:main"
 
 [dependency-groups]
 dev = [
@@ -28,6 +29,7 @@ packages = ["src/paper1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 asyncio_mode = "auto"
 
 [tool.ruff]

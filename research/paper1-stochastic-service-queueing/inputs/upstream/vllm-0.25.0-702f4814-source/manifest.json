@@ -1,0 +1,165 @@
+{
+  "commit": "702f4814fe54fabff350d43cb753ae3e47c0c276",
+  "files": [
+    {
+      "git_blob_sha1": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "path": "LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "size_bytes": 11357
+    },
+    {
+      "git_blob_sha1": "3819ad7fc8e7524608f51bc3f880f96e132c837a",
+      "path": "pyproject.toml",
+      "sha256": "eaf27ad259878f18ad961f9d892f8c102fc3bd7f156df0ea8f4c5fb91d3fb820",
+      "size_bytes": 5395
+    },
+    {
+      "git_blob_sha1": "cce51157f845abd46873dd83005f11be8e04b4a2",
+      "path": "vllm/entrypoints/openai/chat_completion/protocol.py",
+      "sha256": "ce7d0f91bbbe883c94e9a9257704365e943d0088d6c9fddd67e2fdecf9effbe7",
+      "size_bytes": 43902
+    },
+    {
+      "git_blob_sha1": "caa3f724da4582e4fee425f4fc3f54e9aa7a4041",
+      "path": "vllm/entrypoints/openai/chat_completion/serving.py",
+      "sha256": "6239fae503211193942d0e2037f7b0edcf71ed70271604701283bfc0453d202b",
+      "size_bytes": 49931
+    },
+    {
+      "git_blob_sha1": "5908e20f71c1b98b15519b7c92e60bbebc1c9a22",
+      "path": "vllm/entrypoints/serve/engine/serving.py",
+      "sha256": "cc51f6f898eb6c9e7b43df4fa38d31efedf55fa4574871ee4a02c0247e14a98f",
+      "size_bytes": 7275
+    },
+    {
+      "git_blob_sha1": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "path": "vllm/entrypoints/serve/utils/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size_bytes": 0
+    },
+    {
+      "git_blob_sha1": "15de1b0690d93025e2f3ad77e3064b9ee6f2564a",
+      "path": "vllm/entrypoints/serve/utils/api_utils.py",
+      "sha256": "188370c7229b69f38a2efb2c2b40f5ac69a4b064befe7fd72c686454fe941144",
+      "size_bytes": 13348
+    },
+    {
+      "git_blob_sha1": "5726ee0735d4c31abe7e6c78bda382999efadd88",
+      "path": "vllm/entrypoints/serve/utils/constants.py",
+      "sha256": "eeb24623967104426bdbfed88c8247cd56915fff4f0a153b68e498a7de6fead1",
+      "size_bytes": 356
+    },
+    {
+      "git_blob_sha1": "fc17a75c75aaa45eb7a0309193080efee8a6c064",
+      "path": "vllm/entrypoints/serve/utils/error_response.py",
+      "sha256": "b5c086413085a3b37da653a3d936269f4fdf685e6910e7edcb3a28e2d6fc060b",
+      "size_bytes": 2704
+    },
+    {
+      "git_blob_sha1": "e858e667d06c46ac542c7ce512367d8b77450922",
+      "path": "vllm/entrypoints/serve/utils/fingerprint.py",
+      "sha256": "407da02d6d050781bf6bd4b364162b574302e6de4c42534289351562a0a26b15",
+      "size_bytes": 2804
+    },
+    {
+      "git_blob_sha1": "3808262bf31f265ec7ab502d13812c5944cfa5f4",
+      "path": "vllm/entrypoints/serve/utils/orca_metrics.py",
+      "sha256": "a8b266682e1258b49fbc6b70384091f037b19c25c156a619b8435820d3916202",
+      "size_bytes": 4509
+    },
+    {
+      "git_blob_sha1": "c2a77fbb4e5668781b371026eee16b5cb2c47d08",
+      "path": "vllm/entrypoints/serve/utils/request_logger.py",
+      "sha256": "199a9a310132aa438f44256949d55ed8d3c3e87555d9298aa3438b6921b2f7e0",
+      "size_bytes": 3297
+    },
+    {
+      "git_blob_sha1": "4479c576adaff04075ab81accdc0e498c887f53b",
+      "path": "vllm/entrypoints/serve/utils/server_utils.py",
+      "sha256": "cf93a59d8f57596e9435220ea5542e124bd1fa29edf85524978a5718d491d013",
+      "size_bytes": 20070
+    },
+    {
+      "git_blob_sha1": "4d947bc620cf18d1261cf12f9a7f16a208855d09",
+      "path": "vllm/entrypoints/serve/utils/ssl.py",
+      "sha256": "3fa02954601014b1c446725ea0b369664f87408d6736a59d945f14010a670b8f",
+      "size_bytes": 2712
+    },
+    {
+      "git_blob_sha1": "42106f43340589bc3c638fe8dc65faf526610226",
+      "path": "vllm/entrypoints/serve/utils/tool_calls_utils.py",
+      "sha256": "8439c3798fefaecd689f499b48ed4e151fff104b4c92c992ce4455ded25cb186",
+      "size_bytes": 1210
+    },
+    {
+      "git_blob_sha1": "bc65250f991f499d1a09dd2f32a98ee3eaae8ec0",
+      "path": "vllm/v1/core/sched/interface.py",
+      "sha256": "abee13a3d933224d4ff7575e6796171f8b2bb1b5948b95a996f99e48c1f12a1f",
+      "size_bytes": 9467
+    },
+    {
+      "git_blob_sha1": "291e73bc64b3936c5a83a9d260489c4c39283c2c",
+      "path": "vllm/v1/core/sched/output.py",
+      "sha256": "f2816589726053556dc6eef90e09b901c51f1e08ba41c9b79106d9f4acb89f6d",
+      "size_bytes": 10291
+    },
+    {
+      "git_blob_sha1": "38c7db94a45e5f8e7116660f2d3547ab54138fb6",
+      "path": "vllm/v1/core/sched/request_queue.py",
+      "sha256": "4b8d938e5fb8152fe61030b8aa991f983fcac9a405c37ed8908045e05e82ae5e",
+      "size_bytes": 6989
+    },
+    {
+      "git_blob_sha1": "8e01035ae68792759cfe96161e67b51c3210679d",
+      "path": "vllm/v1/core/sched/scheduler.py",
+      "sha256": "e25d4c9a95abdbe8e516714ed02574d929ca0d5e8c11c4cc73b84d3a3b905443",
+      "size_bytes": 125101
+    },
+    {
+      "git_blob_sha1": "38ca8dc6da4d584033f93f39f49050ccd4262567",
+      "path": "vllm/v1/engine/__init__.py",
+      "sha256": "9e4e81babe115eaf1f864f8f44d0a667260fe4b6d007dd650ce45d0a2eb9c150",
+      "size_bytes": 9071
+    },
+    {
+      "git_blob_sha1": "61f02092bd1228d40aa2d84a5b9bff29ff776c35",
+      "path": "vllm/v1/engine/async_llm.py",
+      "sha256": "69ea05aea497134204f1c6fd5f53994f4f7bbc35d24f90a768553dd8d6ba0b1a",
+      "size_bytes": 43886
+    },
+    {
+      "git_blob_sha1": "f97f697dedcaaafa03bcb6d0c616d2f02ef4a9a9",
+      "path": "vllm/v1/engine/core.py",
+      "sha256": "27b23827a86fd488f1f7cc9a2722fe76d284087ca7cfefef5a30c5e74f21bc71",
+      "size_bytes": 94387
+    },
+    {
+      "git_blob_sha1": "10a6329f5a0ff3c79228042d29bc7496b64e9950",
+      "path": "vllm/v1/engine/input_processor.py",
+      "sha256": "c5673988c0f7cfec268220e3f044e718702c015a4f236c020937cfd40a793f15",
+      "size_bytes": 20815
+    },
+    {
+      "git_blob_sha1": "e1032cfd1f2be4bdb63db980edf4d6bc4ba86e82",
+      "path": "vllm/v1/engine/output_processor.py",
+      "sha256": "464c3cda347512cf1090f8e6471d0d3f0f65e286eb9a7b97be52efbc1ffd572a",
+      "size_bytes": 31616
+    },
+    {
+      "git_blob_sha1": "a7a5fb7a2d2fcdc51eca2b3662a18aa39b3602e7",
+      "path": "vllm/v1/metrics/stats.py",
+      "sha256": "08eb6bb969ad47e4207ba5568beaec35bdb09192b6db046f046dab4892ac1bf3",
+      "size_bytes": 18538
+    },
+    {
+      "git_blob_sha1": "0e8d4ee006fa8d365ff2677cd282c781645bcb3a",
+      "path": "vllm/v1/request.py",
+      "sha256": "06b1c6ad3cc0223c2036b4a2e317868fa4988391b4b024bc5e5f54672b7d2c80",
+      "size_bytes": 13544
+    }
+  ],
+  "repository": "https://github.com/vllm-project/vllm",
+  "schema_version": "paper1.upstream_source_subset.v1",
+  "scope": "partial source inspection; no runtime or GPU qualification",
+  "tag": "v0.25.0"
+}

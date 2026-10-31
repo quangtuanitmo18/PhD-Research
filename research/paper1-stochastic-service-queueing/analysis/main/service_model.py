@@ -1,0 +1,3288 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import math
+import os
+import random
+import statistics
+import sys
+import uuid
+from collections import defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Self
+
+from analysis.main.length_model import (
+    AnalysisContract,
+    FinalSplitLeakageError,
+    LengthModel,
+    fit_length,
+    normalize_task_class,
+    pmf,
+)
+from analysis.main.probability_scores import (
+    CRPS_IMPLEMENTATION_VERSION,
+    CRPS_POLICY_SCHEMA_VERSION,
+    CrpsNumericalError,
+    CrpsPolicy,
+    CrpsResult,
+    DistributionSpec,
+    UnsupportedTailContractError,
+    crps_distribution,
+    crps_from_cdf,
+    crps_mixture,
+    distribution_cdf,
+    regularized_gamma_pq,
+)
+from analysis.main.uncertainty import UncertaintyPolicy
+
+try:
+    from paper1.storage import _rename_no_replace
+except ImportError:  # pragma: no cover
+    from src.paper1.nvidia_release import _rename_no_replace
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+FROZEN_MANIFEST_SCHEMA_V1 = "paper1-frozen-model-manifest-v1"
+FROZEN_MANIFEST_SCHEMA_V2 = "paper1-frozen-model-manifest-v2"
+MODEL_FREEZE_RECEIPT_SCHEMA_V1 = "paper1-model-freeze-receipt-v1"
+S0_ELIGIBILITY_SCHEMA = "paper1-s0-eligibility-v1"
+S0_POLICY_SCHEMA_VERSION = "paper1-s0-policy-v1"
+QUEUE_POLICY_SCHEMA_VERSION = "paper1-queue-policy-v1"
+
+REQUIRED_ANALYSIS_SOURCE_FILES: tuple[str, ...] = (
+    "analysis/main/length_model.py",
+    "analysis/main/service_model.py",
+    "analysis/main/probability_scores.py",
+    "analysis/main/queue_models.py",
+    "analysis/main/evaluate.py",
+    "analysis/main/uncertainty.py",
+)
+DEPENDENCY_LOCK_RELPATH = "uv.lock"
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+class FutureFeatureLeakageError(RuntimeError):
+    """Raised when forbidden future/outcome features (e.g., wait_s, total_s) are requested."""
+
+
+class ManifestIntegrityError(RuntimeError):
+    """Raised when frozen model manifest or freeze receipt verification fails."""
+
+
+_FORBIDDEN_FEATURES = frozenset(
+    {"wait_s", "w", "total_s", "t", "future_c", "future_q", "heldout_label"}
+)
+_COMPLEXITY_RANK = {
+    "empirical": 0,
+    "token_linear": 1,
+    "lognormal": 2,
+    "gamma": 2,
+    "weibull": 2,
+    "lognormal_q": 3,
+    "gamma_q": 3,
+    "weibull_q": 3,
+}
+_TASK_CLASS_ALIASES = {
+    "short_qa": "SYNTHETIC_RETRIEVAL",
+    "summarization": "BOUNDED_SUMMARIZATION",
+    "continuation": "TEXT_CONTINUATION",
+}
+_VALID_GENERATION_MODES = ("FIXED_LENGTH", "NATURAL_EOS")
+_HEX64_CHARS = frozenset("0123456789abcdef")
+_DEFAULT_CONTRACT = AnalysisContract()
+_DEFAULT_CRPS_POLICY = CrpsPolicy()
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceModel:
+    family: str
+    weights_fixed: tuple[float, ...]
+    weights_natural: tuple[float, ...]
+    dispersion: float
+    empirical_samples: tuple[float, ...]
+    uses_q_adm: bool
+    task_classes: tuple[str, ...]
+    contract: AnalysisContract
+
+
+class ServiceMoments(tuple[float, float]):
+    """Exact (E[S], E[S^2]) tuple with convenience properties .mean_s, .second_moment_s2, .variance_s2, .scv."""
+
+    __slots__ = ()
+
+    def __new__(
+        cls,
+        mean_s: float,
+        second_moment_s2: float,
+        variance_s2: float | None = None,
+        scv: float | None = None,
+    ) -> Self:
+        _ = (variance_s2, scv)
+        return super().__new__(cls, (float(mean_s), float(second_moment_s2)))
+
+    @property
+    def mean_s(self) -> float:
+        return self[0]
+
+    @property
+    def second_moment_s2(self) -> float:
+        return self[1]
+
+    @property
+    def variance_s2(self) -> float:
+        return max(0.0, self[1] - (self[0] * self[0]))
+
+    @property
+    def scv(self) -> float:
+        return self.variance_s2 / (self[0] * self[0])
+
+
+@dataclass(frozen=True, slots=True)
+class S0Policy:
+    schema_version: str = S0_POLICY_SCHEMA_VERSION
+    min_rows: int = 200
+    min_rows_per_mode: int | None = None
+    min_rows_per_generation_mode: int | None = None
+    allowed_stages: tuple[str, ...] = ("E1", "SEQUENTIAL")
+    require_sequential_arrival_mode: bool = True
+    require_isolated_state: bool = True
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.schema_version, str) or self.schema_version != S0_POLICY_SCHEMA_VERSION:
+            raise ValueError(f"unsupported S0Policy schema_version: {self.schema_version!r}")
+        eff_min = (
+            self.min_rows_per_mode
+            if self.min_rows_per_mode is not None
+            else (
+                self.min_rows_per_generation_mode
+                if self.min_rows_per_generation_mode is not None
+                else self.min_rows
+            )
+        )
+        if isinstance(eff_min, bool) or not isinstance(eff_min, int) or eff_min < 1:
+            raise ValueError("min_rows_per_mode must be a positive integer")
+        object.__setattr__(self, "min_rows", int(eff_min))
+        object.__setattr__(self, "min_rows_per_mode", int(eff_min))
+        object.__setattr__(self, "min_rows_per_generation_mode", int(eff_min))
+        if not self.allowed_stages or not all(
+            isinstance(st, str) and st for st in self.allowed_stages
+        ):
+            raise ValueError("allowed_stages must be a non-empty tuple of strings")
+        object.__setattr__(self, "allowed_stages", tuple(str(st) for st in self.allowed_stages))
+        if not isinstance(self.require_sequential_arrival_mode, bool):
+            raise ValueError("require_sequential_arrival_mode must be a bool")  # noqa: TRY004
+        if not isinstance(self.require_isolated_state, bool):
+            raise ValueError("require_isolated_state must be a bool")  # noqa: TRY004
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "schema_version": self.schema_version,
+            "min_rows_per_mode": int(self.min_rows_per_mode),  # type: ignore[arg-type]
+            "min_rows": int(self.min_rows),
+            "allowed_stages": list(self.allowed_stages),
+            "require_sequential_arrival_mode": bool(self.require_sequential_arrival_mode),
+            "require_isolated_state": bool(self.require_isolated_state),
+        }
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, object]) -> S0Policy:
+        if not isinstance(payload, Mapping):
+            raise ValueError("S0Policy payload must be a mapping")  # noqa: TRY004
+        allowed_keys = {
+            "schema_version",
+            "min_rows_per_mode",
+            "min_rows_per_generation_mode",
+            "min_rows",
+            "allowed_stages",
+            "require_sequential_arrival_mode",
+            "require_isolated_state",
+        }
+        required_keys = {
+            "schema_version",
+            "require_sequential_arrival_mode",
+            "require_isolated_state",
+        }
+        if not required_keys.issubset(set(payload.keys())) or not set(payload.keys()).issubset(
+            allowed_keys
+        ):
+            raise ValueError(f"S0Policy keys mismatch: {sorted(payload.keys())}")
+        min_val = payload.get(
+            "min_rows_per_mode",
+            payload.get("min_rows_per_generation_mode", payload.get("min_rows")),
+        )
+        stages_raw = payload.get("allowed_stages", ["E1", "SEQUENTIAL"])
+        if not isinstance(stages_raw, (list, tuple)):
+            raise ValueError("S0Policy.allowed_stages must be a list")  # noqa: TRY004
+        return cls(
+            schema_version=str(payload["schema_version"]),
+            min_rows=min_val,  # type: ignore[arg-type]
+            allowed_stages=tuple(str(s) for s in stages_raw),
+            require_sequential_arrival_mode=payload["require_sequential_arrival_mode"],  # type: ignore[arg-type]
+            require_isolated_state=payload["require_isolated_state"],  # type: ignore[arg-type]
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class S0Eligibility:
+    status: str  # "ELIGIBLE" | "UNSUPPORTED"
+    eligible_rows: tuple[dict[str, Any], ...]
+    eligible_counts_by_mode: Mapping[str, int]
+    support_marks: tuple[tuple[str, int, int], ...]
+    source_run_ids: tuple[str, ...]
+    policy: S0Policy
+    reason: str | None = None
+
+    @property
+    def supported(self) -> bool:
+        return self.status in ("ELIGIBLE", "FROZEN_S0")
+
+    @property
+    def eligible_row_count(self) -> int:
+        return len(self.eligible_rows)
+
+    @property
+    def eligible_run_ids(self) -> tuple[str, ...]:
+        return self.source_run_ids
+
+    @property
+    def supported_keys(self) -> tuple[tuple[str, int, int], ...]:
+        return self.support_marks
+
+    def __iter__(self):
+        """Allow either `elig = select_s0_training_rows(...)` or `rows, elig = select_s0_training_rows(...)`."""
+        yield self.eligible_rows
+        yield self
+
+
+@dataclass(frozen=True, slots=True)
+class S0FitResult:
+    status: str  # "FROZEN_S0" | "UNSUPPORTED"
+    s0_model: ServiceModel | None
+    model_sha256: str | None
+    training_inventory_sha256: str | None
+    eligibility: S0Eligibility
+    reason: str | None = None
+    length_model: LengthModel | None = None
+    base_family: str | None = None
+    policy: S0Policy | None = None
+    s0_family_rule: str = "winning_family_strip_q_suffix"
+
+    @property
+    def service_model(self) -> ServiceModel | None:
+        return self.s0_model
+
+    @property
+    def s0_model_sha256(self) -> str | None:
+        return self.model_sha256
+
+    @property
+    def training_rows_sha256(self) -> str | None:
+        return self.training_inventory_sha256
+
+
+@dataclass(frozen=True, slots=True)
+class QueuePolicy:
+    schema_version: str = QUEUE_POLICY_SCHEMA_VERSION
+    arrival_source: str = "FROZEN_CONCRETE_SCHEDULE"
+    initial_condition: str = "FINITE_WINDOW_EMPTY_START"
+    tie_rule: str = "PLANNED_OFFSET_THEN_REQUEST_ID"
+    event_order: str = "DEPARTURES_ARRIVALS_JOINT_ADMISSIONS"
+    mc_replications: int = 200
+    base_seed: int = 20261013
+    seed_derivation: str = "SHA256(base_seed|run_id|model_id|queue_model|replication)[:16]"
+    final_schedule_sha256_by_run: Mapping[str, str] = field(default_factory=dict)
+    q0_applicable_arrival_modes: tuple[str, ...] = ("POISSON_RHO",)
+    q1_state_contract: Mapping[str, object] = field(
+        default_factory=lambda: {"status": "UNSUPPORTED"}
+    )
+    interpreter: str = field(default_factory=lambda: sys.version)
+    warmup_min_completions: int = 0
+    arrival_time_source_policy: str | None = None
+    initial_condition_policy: str | None = None
+    warmup_min_s: float = 0.0
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.schema_version, str)
+            or self.schema_version != QUEUE_POLICY_SCHEMA_VERSION
+        ):
+            raise ValueError(f"unsupported QueuePolicy schema_version: {self.schema_version!r}")
+        eff_arr = (
+            self.arrival_time_source_policy
+            if self.arrival_time_source_policy is not None
+            else self.arrival_source
+        )
+        if eff_arr not in ("FROZEN_CONCRETE_SCHEDULE", "DIAGNOSTIC_REPLAY"):
+            raise ValueError(f"invalid arrival_source: {eff_arr!r}")
+        object.__setattr__(self, "arrival_source", str(eff_arr))
+        object.__setattr__(self, "arrival_time_source_policy", str(eff_arr))
+
+        eff_init = (
+            self.initial_condition_policy
+            if self.initial_condition_policy is not None
+            else self.initial_condition
+        )
+        if eff_init not in ("FINITE_WINDOW_EMPTY_START", "FROZEN_WARMUP_PREFIX_MIN"):
+            raise ValueError(f"invalid initial_condition: {eff_init!r}")
+        object.__setattr__(self, "initial_condition", str(eff_init))
+        object.__setattr__(self, "initial_condition_policy", str(eff_init))
+
+        if self.tie_rule != "PLANNED_OFFSET_THEN_REQUEST_ID":
+            raise ValueError(f"invalid tie_rule: {self.tie_rule!r}")
+        if self.event_order != "DEPARTURES_ARRIVALS_JOINT_ADMISSIONS":
+            raise ValueError(f"invalid event_order: {self.event_order!r}")
+        if (
+            self.seed_derivation
+            != "SHA256(base_seed|run_id|model_id|queue_model|replication)[:16]"
+        ):
+            raise ValueError(f"invalid seed_derivation: {self.seed_derivation!r}")
+        if (
+            isinstance(self.mc_replications, bool)
+            or not isinstance(self.mc_replications, int)
+            or self.mc_replications < 1
+        ):
+            raise ValueError("mc_replications must be a positive integer")
+        if (
+            isinstance(self.base_seed, bool)
+            or not isinstance(self.base_seed, int)
+            or self.base_seed < 0
+        ):
+            raise ValueError("base_seed must be a non-negative integer")
+        if (
+            isinstance(self.warmup_min_completions, bool)
+            or not isinstance(self.warmup_min_completions, int)
+            or self.warmup_min_completions < 0
+        ):
+            raise ValueError("warmup_min_completions must be a non-negative integer")
+        if (
+            isinstance(self.warmup_min_s, bool)
+            or not isinstance(self.warmup_min_s, (int, float))
+            or not math.isfinite(float(self.warmup_min_s))
+            or float(self.warmup_min_s) < 0.0
+        ):
+            raise ValueError("warmup_min_s must be a non-negative finite float")
+        object.__setattr__(self, "warmup_min_s", float(self.warmup_min_s))
+        if tuple(self.q0_applicable_arrival_modes) != ("POISSON_RHO",):
+            raise ValueError(
+                f"q0_applicable_arrival_modes must be ('POISSON_RHO',), got {self.q0_applicable_arrival_modes!r}"
+            )
+        object.__setattr__(self, "q0_applicable_arrival_modes", ("POISSON_RHO",))
+        if not isinstance(self.interpreter, str) or not self.interpreter:
+            raise ValueError("interpreter must be a non-empty string")
+        if not isinstance(self.q1_state_contract, Mapping):
+            raise ValueError("q1_state_contract must be a mapping")  # noqa: TRY004
+        q1_status = self.q1_state_contract.get("status")
+        if q1_status in ("UNSUPPORTED", "UNSUPPORTED_UNTIL_WP5"):
+            pass
+        elif q1_status == "FROZEN_WP5":
+            k_val = self.q1_state_contract.get("K")
+            max_c = self.q1_state_contract.get("max_supported_c_adm")
+            max_q = self.q1_state_contract.get("max_supported_q_adm")
+            if (
+                isinstance(k_val, bool)
+                or not isinstance(k_val, int)
+                or k_val < 1
+                or isinstance(max_c, bool)
+                or not isinstance(max_c, int)
+                or max_c < 1
+            ):
+                raise ValueError(
+                    "FROZEN_WP5 q1_state_contract requires positive int K and max_supported_c_adm"
+                )
+            if max_q is not None and (
+                isinstance(max_q, bool) or not isinstance(max_q, int) or max_q < 0
+            ):
+                raise ValueError(
+                    "FROZEN_WP5 q1_state_contract.max_supported_q_adm must be None or non-negative int"
+                )
+            if "contract_sha256" in self.q1_state_contract and not _is_hex64(
+                self.q1_state_contract["contract_sha256"]
+            ):
+                raise ValueError("FROZEN_WP5 contract_sha256 must be 64-hex")
+        else:
+            raise ValueError(f"invalid q1_state_contract.status: {q1_status!r}")
+        if not isinstance(self.final_schedule_sha256_by_run, Mapping):
+            raise ValueError("final_schedule_sha256_by_run must be a mapping")  # noqa: TRY004
+        clean_sched: dict[str, str] = {}
+        for run_id, sha in self.final_schedule_sha256_by_run.items():
+            if not isinstance(run_id, str) or not run_id:
+                raise ValueError(f"invalid run_id in final_schedule_sha256_by_run: {run_id!r}")
+            if not _is_hex64(sha):
+                raise ValueError(f"invalid sha256 for run {run_id!r}: {sha!r}")
+            clean_sched[run_id] = str(sha)
+        object.__setattr__(self, "final_schedule_sha256_by_run", clean_sched)
+        object.__setattr__(self, "q1_state_contract", dict(self.q1_state_contract))
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "schema_version": self.schema_version,
+            "arrival_source": self.arrival_source,
+            "initial_condition": self.initial_condition,
+            "tie_rule": self.tie_rule,
+            "event_order": self.event_order,
+            "mc_replications": int(self.mc_replications),
+            "base_seed": int(self.base_seed),
+            "seed_derivation": self.seed_derivation,
+            "final_schedule_sha256_by_run": dict(self.final_schedule_sha256_by_run),
+            "q0_applicable_arrival_modes": list(self.q0_applicable_arrival_modes),
+            "q1_state_contract": dict(self.q1_state_contract),
+            "interpreter": str(self.interpreter),
+            "warmup_min_completions": int(self.warmup_min_completions),
+            "warmup_min_s": float(self.warmup_min_s),
+        }
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, object]) -> QueuePolicy:
+        if not isinstance(payload, Mapping):
+            raise ValueError("QueuePolicy payload must be a mapping")  # noqa: TRY004
+        allowed_keys = {
+            "schema_version",
+            "arrival_source",
+            "arrival_time_source_policy",
+            "initial_condition",
+            "initial_condition_policy",
+            "tie_rule",
+            "event_order",
+            "mc_replications",
+            "base_seed",
+            "seed_derivation",
+            "final_schedule_sha256_by_run",
+            "q0_applicable_arrival_modes",
+            "q1_state_contract",
+            "interpreter",
+            "warmup_min_completions",
+            "warmup_min_s",
+        }
+        if not set(payload.keys()).issubset(allowed_keys):
+            raise ValueError(f"QueuePolicy unexpected keys: {sorted(set(payload.keys()) - allowed_keys)}")
+        if "schema_version" not in payload or "mc_replications" not in payload or "base_seed" not in payload or "q1_state_contract" not in payload or "final_schedule_sha256_by_run" not in payload:
+            raise ValueError(f"QueuePolicy missing required keys in {sorted(payload.keys())}")
+        arr_src = payload.get("arrival_source", payload.get("arrival_time_source_policy"))
+        init_cond = payload.get("initial_condition", payload.get("initial_condition_policy"))
+        if arr_src is None or init_cond is None:
+            raise ValueError("QueuePolicy requires arrival_source and initial_condition")
+        q0_modes_raw = payload.get("q0_applicable_arrival_modes", ["POISSON_RHO"])
+        if not isinstance(q0_modes_raw, (list, tuple)):
+            raise ValueError("q0_applicable_arrival_modes must be a list")  # noqa: TRY004
+        return cls(
+            schema_version=str(payload["schema_version"]),
+            arrival_source=str(arr_src),
+            initial_condition=str(init_cond),
+            tie_rule=str(payload.get("tie_rule", "PLANNED_OFFSET_THEN_REQUEST_ID")),
+            event_order=str(payload.get("event_order", "DEPARTURES_ARRIVALS_JOINT_ADMISSIONS")),
+            mc_replications=payload["mc_replications"],  # type: ignore[arg-type]
+            base_seed=payload["base_seed"],  # type: ignore[arg-type]
+            seed_derivation=str(
+                payload.get(
+                    "seed_derivation",
+                    "SHA256(base_seed|run_id|model_id|queue_model|replication)[:16]",
+                )
+            ),
+            final_schedule_sha256_by_run=payload["final_schedule_sha256_by_run"],  # type: ignore[arg-type]
+            q0_applicable_arrival_modes=tuple(str(m) for m in q0_modes_raw),
+            q1_state_contract=payload["q1_state_contract"],  # type: ignore[arg-type]
+            interpreter=str(payload.get("interpreter", sys.version)),
+            warmup_min_completions=payload.get("warmup_min_completions", 0),  # type: ignore[arg-type]
+            warmup_min_s=payload.get("warmup_min_s", 0.0),  # type: ignore[arg-type]
+        )
+
+
+_DEFAULT_S0_POLICY = S0Policy()
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionReport:
+    winning_family: str
+    winning_model: ServiceModel
+    mean_crps_by_family: Mapping[str, float]
+    candidate_failures: Mapping[str, str]
+    per_run_crps_by_family: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
+    candidate_order: tuple[str, ...] = ()
+    scoring_mode: str = "ORACLE"
+    crps_policy: CrpsPolicy = field(default_factory=CrpsPolicy)
+    crps_implementation_version: str = CRPS_IMPLEMENTATION_VERSION
+    numerical_diagnostics_by_family: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
+    tie_break_policy: str = "round_6_then_complexity_rank_then_candidate_order"
+    aggregation_policy: str = "mean_within_run_then_equal_run_mean"
+
+
+@dataclass(frozen=True, slots=True)
+class FreezeContext:
+    feature_policy: Mapping[str, object]
+    selection_provenance: Mapping[str, object]
+    source_file_digests: Mapping[str, str]
+    dependency_lock_sha256: str
+    evaluation_policy: Mapping[str, object]
+    s0_identity: Mapping[str, object]
+    crps_policy: CrpsPolicy
+
+
+@dataclass(frozen=True, slots=True)
+class ModelManifest:
+    schema_version: str
+    frozen: bool
+    winning_family: str
+    service_model: ServiceModel
+    length_model: LengthModel
+    mean_crps_by_family: Mapping[str, float]
+    manifest_sha256: str
+    selection_report: SelectionReport | None = None
+    freeze_context: FreezeContext | None = None
+
+
+def _is_hex64(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in _HEX64_CHARS for ch in value)
+
+
+def _require_hex64(value: object, field_name: str) -> str:
+    if not _is_hex64(value):
+        raise ManifestIntegrityError(
+            f"{field_name} must be a 64-character lowercase hex SHA-256 digest, got {value!r}"
+        )
+    return str(value)
+
+
+def _require_strict_float(value: object, field_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ManifestIntegrityError(f"{field_name} must be a finite float (not bool), got {value!r}")
+    fval = float(value)
+    if not math.isfinite(fval):
+        raise ManifestIntegrityError(f"{field_name} must be finite, got {value!r}")
+    return 0.0 if fval == 0.0 else fval
+
+
+def _require_strict_int(value: object, field_name: str, *, minimum: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ManifestIntegrityError(f"{field_name} must be an int (not bool), got {value!r}")
+    if minimum is not None and value < minimum:
+        raise ManifestIntegrityError(f"{field_name} must be >= {minimum}, got {value}")
+    return value
+
+
+def _deep_normalize_json_value(value: object, field_name: str = "payload") -> object:
+    if value is None or isinstance(value, (str, bool)):
+        return value
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ManifestIntegrityError(f"non-finite float in {field_name}: {value!r}")
+        fval = float(value)
+        return 0.0 if fval == 0.0 else fval
+    if isinstance(value, (list, tuple)):
+        return [_deep_normalize_json_value(item, f"{field_name}[]") for item in value]
+    if isinstance(value, Mapping):
+        out: dict[str, object] = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise ManifestIntegrityError(f"non-string key in {field_name}: {k!r}")
+            out[k] = _deep_normalize_json_value(v, f"{field_name}.{k}")
+        return out
+    raise ManifestIntegrityError(f"unsupported value type in {field_name}: {type(value)!r}")
+
+
+def _canonical_json_bytes(payload: Mapping[str, object]) -> bytes:
+    normalized = _deep_normalize_json_value(payload, "manifest_payload")
+    try:
+        serialized = json.dumps(
+            normalized,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError) as exc:
+        raise ManifestIntegrityError(f"failed canonical JSON serialization: {exc}") from exc
+    return (serialized + "\n").encode("utf-8")
+
+
+def _canonical_payload_sha256(payload: Mapping[str, object]) -> str:
+    return hashlib.sha256(_canonical_json_bytes(payload)).hexdigest()
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for key, val in pairs:
+        if not isinstance(key, str):
+            raise ManifestIntegrityError(f"JSON key must be string, got {key!r}")
+        if key in out:
+            raise ManifestIntegrityError(f"duplicate JSON key detected: {key!r}")
+        out[key] = val
+    return out
+
+
+def _strict_json_loads(raw_text: str, *, context: str) -> dict[str, object]:
+    def _reject_const(const_str: str) -> object:
+        raise ManifestIntegrityError(f"non-finite JSON constant {const_str!r} in {context}")
+
+    try:
+        parsed = json.loads(
+            raw_text,
+            object_pairs_hook=_reject_duplicate_json_keys,
+            parse_constant=_reject_const,
+        )
+    except ManifestIntegrityError:
+        raise
+    except Exception as exc:
+        raise ManifestIntegrityError(f"invalid JSON in {context}: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ManifestIntegrityError(f"{context} root must be a JSON object")
+    return parsed
+
+
+def _assert_no_symlink_chain(path: Path, *, stop_at: Path | None = None) -> None:
+    cur = path
+    stop_resolved = stop_at.resolve() if stop_at is not None and stop_at.exists() else None
+    while True:
+        if cur.is_symlink():
+            raise ManifestIntegrityError(f"symlink path is forbidden: {cur}")
+        if stop_resolved is not None and cur.exists() and cur.resolve() == stop_resolved:
+            break
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+
+
+def _validate_safe_relpath(rel_path: str) -> Path:
+    if (
+        not isinstance(rel_path, str)
+        or not rel_path
+        or rel_path.startswith(("/", "\\"))
+        or "\\" in rel_path
+    ):
+        raise ManifestIntegrityError(f"unsafe relative path: {rel_path!r}")
+    rel = Path(rel_path)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise ManifestIntegrityError(f"path traversal forbidden in relative path: {rel_path!r}")
+    return rel
+
+
+def compute_analysis_source_digests(
+    project_root: Path = _PROJECT_ROOT,
+) -> tuple[dict[str, str], str]:
+    """Compute SHA-256 digests of the fixed T8 analysis source inventory and uv.lock."""
+    digests: dict[str, str] = {}
+    for rel_str in REQUIRED_ANALYSIS_SOURCE_FILES:
+        rel = _validate_safe_relpath(rel_str)
+        full_path = project_root / rel
+        _assert_no_symlink_chain(full_path, stop_at=project_root)
+        if not full_path.is_file():
+            raise ManifestIntegrityError(f"missing required analysis source file: {full_path}")
+        digests[rel_str] = hashlib.sha256(full_path.read_bytes()).hexdigest()
+
+    lock_rel = _validate_safe_relpath(DEPENDENCY_LOCK_RELPATH)
+    lock_path = project_root / lock_rel
+    _assert_no_symlink_chain(lock_path, stop_at=project_root)
+    if not lock_path.is_file():
+        raise ManifestIntegrityError(f"missing dependency lock file: {lock_path}")
+    lock_sha = hashlib.sha256(lock_path.read_bytes()).hexdigest()
+    return digests, lock_sha
+
+
+def _feature_vector(
+    lin: int,
+    n_tok: int,
+    c_adm: int,
+    q_adm: int,
+    task_class: str,
+    task_classes: tuple[str, ...],
+    *,
+    uses_q_adm: bool,
+) -> list[float]:
+    canon = normalize_task_class(task_class)
+    vec = [
+        1.0,
+        math.log1p(max(1, lin)),
+        math.log1p(max(0, n_tok)),
+        math.log(max(1, c_adm)),
+    ]
+    for tc in task_classes:
+        vec.append(1.0 if canon == normalize_task_class(tc) else 0.0)
+    if uses_q_adm:
+        vec.append(math.log1p(max(0, q_adm)))
+    return vec
+
+
+def _fit_ridge_log_mean(
+    rows: Sequence[Mapping[str, Any]],
+    task_classes: tuple[str, ...],
+    *,
+    uses_q_adm: bool,
+    l2_penalty: float,
+) -> tuple[tuple[float, ...], float]:
+    dim = 4 + len(task_classes) + (1 if uses_q_adm else 0)
+    if not rows:
+        return (0.0,) * dim, 0.25
+
+    x_mat: list[list[float]] = []
+    y_log: list[float] = []
+    for r in rows:
+        s_val = max(1e-6, float(r["service_s"]))
+        x_mat.append(
+            _feature_vector(
+                int(r["input_tokens"]),
+                int(r["output_tokens"]),
+                int(r["c_adm"]),
+                int(r.get("q_adm", 0)),
+                str(r.get("task_class", task_classes[0])),
+                task_classes,
+                uses_q_adm=uses_q_adm,
+            )
+        )
+        y_log.append(math.log(s_val))
+
+    n = len(x_mat)
+    xtx = [[0.0] * dim for _ in range(dim)]
+    xty = [0.0] * dim
+    for x_row, target in zip(x_mat, y_log, strict=True):
+        for i in range(dim):
+            xty[i] += x_row[i] * target
+            for j in range(dim):
+                xtx[i][j] += x_row[i] * x_row[j]
+    for i in range(dim):
+        reg = 1e-8 if i == 0 else max(l2_penalty * n, 1e-6)
+        xtx[i][i] += reg
+
+    weights = _solve_linear_system(xtx, xty)
+    residuals_sq: list[float] = []
+    for x_row, target in zip(x_mat, y_log, strict=True):
+        pred = sum(w * f for w, f in zip(weights, x_row, strict=True))
+        residuals_sq.append((target - pred) ** 2)
+    sigma = math.sqrt(sum(residuals_sq) / max(1, len(residuals_sq)))
+    return tuple(weights), max(0.05, min(sigma, 2.0))
+
+
+def _solve_linear_system(a_mat: list[list[float]], b_vec: list[float]) -> list[float]:
+    dim = len(b_vec)
+    aug = [[*a_mat[i], b_vec[i]] for i in range(dim)]
+    for col in range(dim):
+        pivot = max(range(col, dim), key=lambda r: abs(aug[r][col]))
+        aug[col], aug[pivot] = aug[pivot], aug[col]
+        denom = aug[col][col]
+        if abs(denom) < 1e-12:
+            denom = 1e-12
+        for j in range(col, dim + 1):
+            aug[col][j] /= denom
+        for r in range(dim):
+            if r != col:
+                factor = aug[r][col]
+                for j in range(col, dim + 1):
+                    aug[r][j] -= factor * aug[col][j]
+    return [aug[i][dim] for i in range(dim)]
+
+
+def fit_service(
+    train: Sequence[Mapping[str, Any]],
+    family: str,
+    contract: AnalysisContract | None = None,
+    *,
+    extra_features: Sequence[str] = (),
+) -> ServiceModel:
+    """Fit a positive-support conditional service time model on TRAIN records only."""
+    cfg = contract or AnalysisContract()
+    if not train:
+        raise ValueError("train records must not be empty")
+    for feat in extra_features:
+        if feat.lower() in _FORBIDDEN_FEATURES:
+            raise FutureFeatureLeakageError(f"forbidden future/outcome feature requested: {feat!r}")
+    for row in train:
+        if str(row.get("split", "TRAIN")) == "FINAL":
+            raise FinalSplitLeakageError("fit_service forbidden from reading FINAL split")
+        validate_output_token_count(row["output_tokens"])
+        if float(row.get("service_s", 0.0)) <= 0.0:
+            raise ValueError("service_s must be strictly positive")
+
+    if family not in _COMPLEXITY_RANK:
+        raise ValueError(f"unsupported service model family: {family!r}")
+
+    uses_q_adm = family.endswith("_q")
+    fixed_rows = [r for r in train if str(r.get("generation_mode")) == "FIXED_LENGTH"]
+    nat_rows = [r for r in train if str(r.get("generation_mode")) != "FIXED_LENGTH"]
+    w_fixed, disp_f = _fit_ridge_log_mean(
+        fixed_rows or train,
+        cfg.task_classes,
+        uses_q_adm=uses_q_adm,
+        l2_penalty=cfg.l2_penalty,
+    )
+    w_nat, disp_n = _fit_ridge_log_mean(
+        nat_rows or train,
+        cfg.task_classes,
+        uses_q_adm=uses_q_adm,
+        l2_penalty=cfg.l2_penalty,
+    )
+    dispersion = max(cfg.min_dispersion, min(cfg.max_dispersion, 0.5 * (disp_f + disp_n)))
+    empirical_samples = tuple(sorted(float(r["service_s"]) for r in train))
+    return ServiceModel(
+        family=family,
+        weights_fixed=w_fixed,
+        weights_natural=w_nat,
+        dispersion=dispersion,
+        empirical_samples=empirical_samples,
+        uses_q_adm=uses_q_adm,
+        task_classes=cfg.task_classes,
+        contract=cfg,
+    )
+
+
+def _predict_log_location_median(
+    model: ServiceModel,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    N: int,
+) -> float:
+    mode = str(x.get("generation_mode", "NATURAL_EOS"))
+    weights = model.weights_fixed if mode == "FIXED_LENGTH" else model.weights_natural
+    vec = _feature_vector(
+        int(x["input_tokens"]),
+        int(N),
+        int(z["c_adm"]),
+        int(z.get("q_adm", 0)),
+        str(x.get("task_class", model.task_classes[0])),
+        model.task_classes,
+        uses_q_adm=model.uses_q_adm,
+    )
+    eta = sum(w * f for w, f in zip(weights, vec, strict=True))
+    if not math.isfinite(eta):
+        raise CrpsNumericalError(f"non-finite linear predictor eta={eta}")
+    return math.exp(max(-20.0, min(20.0, eta)))
+
+
+def _regularized_gamma_p(a: float, x: float) -> float:
+    """Evaluate regularized lower incomplete gamma P(a, x) on x > 0 with convergence checks."""
+    p_val, _ = regularized_gamma_pq(a, x)
+    return p_val
+
+
+def validate_output_token_count(value: object, *, cap: bool = False) -> int:
+    """Validate a discrete count without coercing floats, strings or booleans."""
+    minimum = 1 if cap else 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        label = "cap M" if cap else "output token count N"
+        domain = "positive" if cap else "non-negative"
+        raise ValueError(f"{label} must be a {domain} integer, got {value!r}")
+    return value
+
+
+def service_distribution_spec(
+    model: ServiceModel,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    N: int,
+) -> DistributionSpec:
+    """Convert a fitted ServiceModel and conditioning state (x, z, N) to a canonical DistributionSpec (§4.1)."""
+    N = validate_output_token_count(N)
+    if model.family not in _COMPLEXITY_RANK:
+        raise UnsupportedTailContractError(f"unsupported service model family: {model.family!r}")
+
+    if model.family == "empirical":
+        if not model.empirical_samples:
+            raise ValueError("empirical service model has empty empirical_samples")
+        n_samp = len(model.empirical_samples)
+        uniform_p = 1.0 / n_samp
+        return DistributionSpec(
+            kind="empirical",
+            parameters=(),
+            support=tuple(float(v) for v in model.empirical_samples),
+            probabilities=tuple(uniform_p for _ in range(n_samp)),
+        )
+
+    median_s = _predict_log_location_median(model, x, z, int(N))
+    eta_clamped = math.log(median_s)
+    sigma = max(0.05, float(model.dispersion))
+    if not math.isfinite(sigma) or sigma <= 0.0:
+        raise CrpsNumericalError(f"invalid service model dispersion: {model.dispersion!r}")
+
+    base_family = model.family.removesuffix("_q")
+    if base_family == "token_linear":
+        return DistributionSpec(kind="lognormal", parameters=(eta_clamped, 0.15))
+    if base_family == "lognormal":
+        return DistributionSpec(kind="lognormal", parameters=(eta_clamped, sigma))
+
+    mean_s = median_s * math.exp(0.5 * (sigma**2))
+    if base_family == "gamma":
+        shape_k = max(0.5, 1.0 / (sigma**2))
+        scale_theta = mean_s / shape_k
+        return DistributionSpec(kind="gamma", parameters=(shape_k, scale_theta))
+
+    if base_family == "weibull":
+        shape_k = max(0.5, 1.0 / sigma)
+        scale_lam = max(1e-9, mean_s / math.gamma(1.0 + 1.0 / shape_k))
+        return DistributionSpec(kind="weibull", parameters=(shape_k, scale_lam))
+
+    raise UnsupportedTailContractError(f"unsupported service model family: {model.family!r}")
+
+
+def distribution_moments(spec: DistributionSpec) -> ServiceMoments:
+    """Compute exact closed-form first and second moments, variance, and SCV of a DistributionSpec."""
+    if not isinstance(spec, DistributionSpec):
+        raise TypeError("spec must be a DistributionSpec")
+
+    if spec.kind == "point":
+        loc = float(spec.parameters[0])
+        if loc <= 0.0 or not math.isfinite(loc):
+            raise ValueError(f"point service distribution location must be > 0, got {loc}")
+        return ServiceMoments(
+            mean_s=loc,
+            second_moment_s2=loc * loc,
+            variance_s2=0.0,
+            scv=0.0,
+        )
+
+    if spec.kind == "lognormal":
+        mu, sigma = spec.parameters
+        if not math.isfinite(mu) or not math.isfinite(sigma) or sigma < 0.0:
+            raise CrpsNumericalError(f"invalid lognormal parameters: {spec.parameters!r}")
+        try:
+            mean_s = math.exp(mu + 0.5 * (sigma**2))
+            second_moment_s2 = math.exp(2.0 * mu + 2.0 * (sigma**2))
+        except OverflowError as exc:
+            raise CrpsNumericalError(f"lognormal moment overflow: {exc}") from exc
+        variance_s2 = max(0.0, second_moment_s2 - (mean_s * mean_s))
+        scv = variance_s2 / (mean_s * mean_s)
+    elif spec.kind == "gamma":
+        shape_k, scale_theta = spec.parameters
+        if shape_k <= 0.0 or scale_theta <= 0.0:
+            raise CrpsNumericalError(f"invalid gamma parameters: {spec.parameters!r}")
+        mean_s = shape_k * scale_theta
+        second_moment_s2 = shape_k * (shape_k + 1.0) * (scale_theta**2)
+        variance_s2 = shape_k * (scale_theta**2)
+        scv = 1.0 / shape_k
+    elif spec.kind == "weibull":
+        shape_k, scale_lam = spec.parameters
+        if shape_k <= 0.0 or scale_lam <= 0.0:
+            raise CrpsNumericalError(f"invalid weibull parameters: {spec.parameters!r}")
+        try:
+            g1 = math.exp(math.lgamma(1.0 + 1.0 / shape_k))
+            g2 = math.exp(math.lgamma(1.0 + 2.0 / shape_k))
+            mean_s = scale_lam * g1
+            second_moment_s2 = (scale_lam**2) * g2
+        except OverflowError as exc:
+            raise CrpsNumericalError(f"weibull moment overflow: {exc}") from exc
+        variance_s2 = max(0.0, second_moment_s2 - (mean_s * mean_s))
+        scv = variance_s2 / (mean_s * mean_s)
+    elif spec.kind == "empirical":
+        if not spec.support or any(s <= 0.0 for s in spec.support):
+            raise ValueError("empirical service distribution requires positive support")
+        mean_s = math.fsum(
+            p * s for s, p in zip(spec.support, spec.probabilities, strict=True)
+        )
+        second_moment_s2 = math.fsum(
+            p * (s * s) for s, p in zip(spec.support, spec.probabilities, strict=True)
+        )
+        variance_s2 = max(0.0, second_moment_s2 - (mean_s * mean_s))
+        scv = variance_s2 / (mean_s * mean_s)
+    else:
+        raise UnsupportedTailContractError(f"unsupported distribution kind: {spec.kind!r}")
+
+    if (
+        not (
+            math.isfinite(mean_s)
+            and math.isfinite(second_moment_s2)
+            and math.isfinite(variance_s2)
+            and math.isfinite(scv)
+        )
+        or mean_s <= 0.0
+        or second_moment_s2 < (mean_s * mean_s) - 1e-12
+    ):
+        raise CrpsNumericalError(
+            f"non-finite or invalid distribution moments for {spec.kind}: mean={mean_s}, E[S^2]={second_moment_s2}"
+        )
+    return ServiceMoments(
+        mean_s=float(mean_s),
+        second_moment_s2=float(second_moment_s2),
+        variance_s2=float(variance_s2),
+        scv=float(scv),
+    )
+
+
+def mixture_moments(
+    specs: Sequence[DistributionSpec],
+    probs: Sequence[float],
+) -> ServiceMoments:
+    """Compute exact moments of a finite mixture via the law of total expectation/second moment."""
+    if not specs or len(specs) != len(probs):
+        raise ValueError("mixture_moments requires non-empty matching specs and probs")
+    norm_probs = [float(p) for p in probs]
+    if any(not math.isfinite(p) or p < 0.0 for p in norm_probs):
+        raise ValueError("mixture probabilities must be finite and non-negative")
+    total_p = math.fsum(norm_probs)
+    if not math.isfinite(total_p) or abs(total_p - 1.0) > 1e-9:
+        raise ValueError(f"mixture probabilities must sum to 1, got {total_p}")
+    weights = [p / total_p for p in norm_probs]
+    comp_moms = [distribution_moments(sp) for sp in specs]
+    mean_s = math.fsum(w * cm.mean_s for w, cm in zip(weights, comp_moms, strict=True))
+    second_moment_s2 = math.fsum(
+        w * cm.second_moment_s2 for w, cm in zip(weights, comp_moms, strict=True)
+    )
+    variance_s2 = max(0.0, second_moment_s2 - (mean_s * mean_s))
+    scv = variance_s2 / (mean_s * mean_s)
+    return ServiceMoments(
+        mean_s=float(mean_s),
+        second_moment_s2=float(second_moment_s2),
+        variance_s2=float(variance_s2),
+        scv=float(scv),
+    )
+
+
+def service_moments(
+    model: ServiceModel,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    N: int,
+) -> ServiceMoments:
+    """Compute exact analytical moments of S | (x, z, N)."""
+    spec = service_distribution_spec(model, x, z, N)
+    return distribution_moments(spec)
+
+
+def online_service_moments(
+    service: ServiceModel,
+    length: LengthModel,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    M: int,
+) -> ServiceMoments:
+    """Compute exact moments of S | (x, z, M) by marginalizing over P(N = n | x, z, M)."""
+    specs, probs = online_mixture_components(service, length, x, z, M)
+    if len(specs) == 1 and abs(probs[0] - 1.0) <= 1e-15:
+        return distribution_moments(specs[0])
+    return mixture_moments(specs, probs)
+
+
+_STANDARD_NORMAL = statistics.NormalDist(0.0, 1.0)
+
+
+def _bisection_distribution_quantile(spec: DistributionSpec, p_val: float) -> float:
+    """Bracket [0, u] by doubling up to 200 times and bisect (>=60 steps or rel width <= 1e-12)."""
+    if spec.kind == "gamma":
+        shape_k, scale_theta = spec.parameters
+        u = max(shape_k * scale_theta, scale_theta, 1e-6)
+    elif spec.kind == "weibull":
+        shape_k, scale_lam = spec.parameters
+        u = max(scale_lam, 1e-6)
+    elif spec.kind == "lognormal":
+        mu, _sigma = spec.parameters
+        u = max(math.exp(mu), 1e-6)
+    else:
+        u = 1.0
+
+    low = 0.0
+    high = float(u)
+    bracketed = False
+    for _ in range(200):
+        if distribution_cdf(spec, high) >= p_val:
+            bracketed = True
+            break
+        low = high
+        high *= 2.0
+        if not math.isfinite(high):
+            raise CrpsNumericalError(f"failed to bracket {spec.kind} quantile at p={p_val}")
+    if not bracketed and distribution_cdf(spec, high) < p_val:
+        raise CrpsNumericalError(
+            f"failed to bracket {spec.kind} quantile after 200 doublings at p={p_val}"
+        )
+
+    for step in range(120):
+        mid = 0.5 * (low + high)
+        cdf_val = distribution_cdf(spec, mid)
+        if cdf_val < p_val:
+            low = mid
+        else:
+            high = mid
+        width = high - low
+        if step >= 59 and (width <= 1e-15 or width <= 1e-12 * max(mid, 1e-15)):
+            break
+    return float(0.5 * (low + high))
+
+
+def distribution_quantile(spec: DistributionSpec, p: float) -> float:
+    """Compute the p-quantile of a positive-support DistributionSpec for p in (0, 1)."""
+    if not isinstance(spec, DistributionSpec):
+        raise TypeError("spec must be a DistributionSpec")
+    if isinstance(p, bool) or not isinstance(p, (int, float)):
+        raise ValueError(f"quantile probability p must be a float in (0, 1), got {p!r}")  # noqa: TRY004
+    p_val = float(p)
+    if not math.isfinite(p_val) or p_val <= 0.0 or p_val >= 1.0:
+        raise ValueError(f"quantile probability p must be strictly in (0, 1), got {p_val}")
+
+    if spec.kind == "point":
+        return float(spec.parameters[0])
+
+    if spec.kind == "lognormal":
+        mu, sigma = spec.parameters
+        z_val = _STANDARD_NORMAL.inv_cdf(p_val)
+        return float(math.exp(mu + sigma * z_val))
+
+    if spec.kind == "weibull":
+        shape_k, scale_lam = spec.parameters
+        return float(scale_lam * ((-math.log1p(-p_val)) ** (1.0 / shape_k)))
+
+    if spec.kind == "empirical":
+        cum = 0.0
+        for s_val, prob in zip(spec.support, spec.probabilities, strict=True):
+            cum += prob
+            if cum >= p_val - 1e-15:
+                return float(s_val)
+        return float(spec.support[-1])
+
+    if spec.kind == "gamma":
+        return _bisection_distribution_quantile(spec, p_val)
+
+    raise UnsupportedTailContractError(f"unsupported distribution kind: {spec.kind!r}")
+
+
+def service_median(
+    model: ServiceModel,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    N: int,
+) -> float:
+    """Compute exact 0.5-quantile median of S | (x, z, N)."""
+    return distribution_quantile(service_distribution_spec(model, x, z, N), 0.5)
+
+
+def sample_distribution(spec: DistributionSpec, rng: random.Random) -> float:
+    """Draw a positive finite random variate from a DistributionSpec using an explicit rng."""
+    if not isinstance(spec, DistributionSpec):
+        raise TypeError("spec must be a DistributionSpec")
+    if not isinstance(rng, random.Random):
+        raise TypeError("rng must be a random.Random instance")
+
+    if spec.kind == "point":
+        draw = float(spec.parameters[0])
+    elif spec.kind == "lognormal":
+        mu, sigma = spec.parameters
+        draw = float(rng.lognormvariate(mu, sigma))
+    elif spec.kind == "gamma":
+        shape_k, scale_theta = spec.parameters
+        draw = float(rng.gammavariate(shape_k, scale_theta))
+    elif spec.kind == "weibull":
+        shape_k, scale_lam = spec.parameters
+        draw = float(rng.weibullvariate(scale_lam, shape_k))
+    elif spec.kind == "empirical":
+        draw = float(rng.choices(spec.support, weights=spec.probabilities, k=1)[0])
+    else:
+        raise UnsupportedTailContractError(f"unsupported distribution kind: {spec.kind!r}")
+
+    if not math.isfinite(draw) or draw <= 0.0:
+        raise CrpsNumericalError(f"invalid sample draw {draw} for {spec.kind}")
+    return draw
+
+
+def sample_service(
+    model: ServiceModel,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    N: int,
+    rng: random.Random,
+) -> float:
+    """Draw S ~ P(S | x, z, N) using an explicit rng."""
+    spec = service_distribution_spec(model, x, z, N)
+    return sample_distribution(spec, rng)
+
+
+def sample_online_service(
+    service: ServiceModel,
+    length: LengthModel,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    M: int,
+    rng: random.Random,
+) -> tuple[int, float]:
+    """Draw (N_draw, S_draw) hierarchically from P(N | x, z, M) then P(S | x, z, N_draw)."""
+    if not isinstance(rng, random.Random):
+        raise TypeError("rng must be a random.Random instance")
+    m_cap = validate_output_token_count(M, cap=True)
+    mode = str(x.get("generation_mode", "NATURAL_EOS"))
+    if mode not in _VALID_GENERATION_MODES:
+        raise ValueError(f"unsupported generation_mode: {mode!r}")
+
+    if mode == "FIXED_LENGTH":
+        n_draw = m_cap
+        s_draw = sample_service(service, x, z, n_draw, rng)
+        return (n_draw, s_draw)
+
+    dist = pmf(length, x, z, m_cap)
+    u = rng.random()
+    cum = 0.0
+    n_draw = m_cap
+    for n_tok, prob in enumerate(dist):
+        if prob > 0.0:
+            cum += float(prob)
+            if u <= cum:
+                n_draw = n_tok
+                break
+    s_draw = sample_service(service, x, z, n_draw, rng)
+    return (n_draw, s_draw)
+
+
+def online_mixture_components(
+    model: ServiceModel,
+    length_model: LengthModel,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    M: int,
+) -> tuple[tuple[DistributionSpec, ...], tuple[float, ...]]:
+    """Build the online conditional mixture components and PMF weights at (x, z, M) without actual N."""
+    m_cap = validate_output_token_count(M, cap=True)
+    mode = str(x.get("generation_mode", "NATURAL_EOS"))
+    if mode not in _VALID_GENERATION_MODES:
+        raise ValueError(f"unsupported generation_mode: {mode!r}")
+
+    dist = pmf(length_model, x, z, m_cap)
+    if model.family == "empirical":
+        return ((service_distribution_spec(model, x, z, m_cap),), (1.0,))
+
+    specs: list[DistributionSpec] = []
+    probs: list[float] = []
+    for n_tok, prob in enumerate(dist):
+        if prob > 0.0:
+            specs.append(service_distribution_spec(model, x, z, n_tok))
+            probs.append(float(prob))
+    if not specs:
+        raise CrpsNumericalError("online length pmf produced no positive probability mass")
+    return (tuple(specs), tuple(probs))
+
+
+def oracle_cdf(
+    model: ServiceModel,
+    s: float,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    N: int,
+) -> float:
+    """Evaluate positive-support conditional CDF P(S <= s | x, z, N)."""
+    N = validate_output_token_count(N)
+    if s <= 0.0:
+        return 0.0
+    spec = service_distribution_spec(model, x, z, N)
+    return distribution_cdf(spec, float(s))
+
+
+def online_cdf(
+    service: ServiceModel,
+    length: LengthModel,
+    s: float,
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    M: int,
+) -> float:
+    """Evaluate online service CDF by marginalizing over discrete output-length PMF without actual N."""
+    M = validate_output_token_count(M, cap=True)
+    if s <= 0.0:
+        return 0.0
+    specs, probs = online_mixture_components(service, length, x, z, M)
+    total = math.fsum(
+        prob * distribution_cdf(spec, float(s))
+        for spec, prob in zip(specs, probs, strict=True)
+    )
+    return min(1.0, max(0.0, total))
+
+
+def score_service_observation(
+    model: ServiceModel,
+    row: Mapping[str, Any],
+    *,
+    length_model: LengthModel | None = None,
+    policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+    for_selection: bool = False,
+) -> CrpsResult:
+    """Score a single observation using oracle law (length_model=None) or online mixture (length_model!=None)."""
+    s_obs = _require_strict_float(row.get("service_s"), "service_s")
+    if s_obs <= 0.0:
+        raise ValueError(f"observed service_s must be > 0, got {s_obs}")
+
+    x = {
+        "input_tokens": int(row["input_tokens"]),
+        "task_class": str(row.get("task_class", model.task_classes[0])),
+        "generation_mode": str(row.get("generation_mode", "NATURAL_EOS")),
+    }
+    z = {"c_adm": int(row["c_adm"]), "q_adm": int(row.get("q_adm", 0))}
+
+    if length_model is not None:
+        m_cap = validate_output_token_count(row["output_max_tokens"], cap=True)
+        specs, probs = online_mixture_components(model, length_model, x, z, m_cap)
+        return crps_mixture(specs, probs, s_obs, policy=policy, for_selection=for_selection)
+
+    n_obs = validate_output_token_count(row["output_tokens"])
+    spec = service_distribution_spec(model, x, z, n_obs)
+    res = crps_distribution(spec, s_obs, policy=policy)
+    if for_selection and res.error_estimate_s > policy.selection_abs_cap_s:
+        raise CrpsNumericalError(
+            f"oracle CRPS error {res.error_estimate_s:.3e} exceeds selection_abs_cap_s={policy.selection_abs_cap_s:.3e}"
+        )
+    return res
+
+
+def _score_fitted_family_on_selection(
+    model: ServiceModel,
+    by_run: Mapping[str, Sequence[Mapping[str, Any]]],
+    *,
+    length_model: LengthModel | None,
+    policy: CrpsPolicy,
+) -> tuple[dict[str, float], float, dict[str, object]]:
+    run_scores: dict[str, float] = {}
+    max_error_est = 0.0
+    max_tail_bound = 0.0
+    total_evals = 0
+    methods_seen: set[str] = set()
+
+    online_cache: dict[tuple[object, ...], tuple[tuple[DistributionSpec, ...], tuple[float, ...]]] = {}
+    oracle_cache: dict[tuple[object, ...], DistributionSpec] = {}
+    crps_obs_cache: dict[tuple[tuple[object, ...], float], Any] = {}
+
+    for run_id, rows in by_run.items():
+        if not rows:
+            raise ValueError(f"selection run {run_id!r} has no rows")
+        row_vals: list[float] = []
+        for row in rows:
+            s_obs = _require_strict_float(row.get("service_s"), "service_s")
+            if s_obs <= 0.0:
+                raise ValueError(f"selection row service_s must be > 0, got {s_obs}")
+            lin = int(row["input_tokens"])
+            tc = str(row.get("task_class", model.task_classes[0]))
+            gmode = str(row.get("generation_mode", "NATURAL_EOS"))
+            cadm = int(row["c_adm"])
+            qadm = int(row.get("q_adm", 0))
+            x = {"input_tokens": lin, "task_class": tc, "generation_mode": gmode}
+            z = {"c_adm": cadm, "q_adm": qadm}
+
+            if length_model is not None:
+                m_cap = validate_output_token_count(row["output_max_tokens"], cap=True)
+                cache_key = (lin, tc, gmode, cadm, qadm, m_cap)
+                obs_key = (cache_key, s_obs)
+                res = crps_obs_cache.get(obs_key)
+                if res is None:
+                    cached_mix = online_cache.get(cache_key)
+                    if cached_mix is None:
+                        cached_mix = online_mixture_components(model, length_model, x, z, m_cap)
+                        online_cache[cache_key] = cached_mix
+                    specs, probs = cached_mix
+                    res = crps_mixture(specs, probs, s_obs, policy=policy, for_selection=True)
+                    crps_obs_cache[obs_key] = res
+            else:
+                n_obs = validate_output_token_count(row["output_tokens"])
+                cache_key = (lin, tc, gmode, cadm, qadm, n_obs)
+                obs_key = (cache_key, s_obs)
+                res = crps_obs_cache.get(obs_key)
+                if res is None:
+                    spec = oracle_cache.get(cache_key)
+                    if spec is None:
+                        spec = service_distribution_spec(model, x, z, n_obs)
+                        oracle_cache[cache_key] = spec
+                    res = crps_distribution(spec, s_obs, policy=policy)
+                    crps_obs_cache[obs_key] = res
+                if res.error_estimate_s > policy.selection_abs_cap_s:
+                    raise CrpsNumericalError(
+                        f"oracle CRPS error {res.error_estimate_s:.3e} exceeds selection_abs_cap_s={policy.selection_abs_cap_s:.3e}"
+                    )
+            row_vals.append(res.value_s)
+            max_error_est = max(max_error_est, res.error_estimate_s)
+            max_tail_bound = max(max_tail_bound, res.tail_bound_s)
+            total_evals += res.evaluations
+            methods_seen.add(res.method)
+        run_scores[run_id] = math.fsum(row_vals) / len(row_vals)
+
+    mean_score = math.fsum(run_scores.values()) / len(run_scores)
+    diag = {
+        "methods": sorted(methods_seen),
+        "max_error_estimate_s": float(max_error_est),
+        "max_tail_bound_s": float(max_tail_bound),
+        "total_evaluations": int(total_evals),
+        "converged": True,
+        "policy_version": policy.schema_version,
+    }
+    return run_scores, mean_score, diag
+
+
+def _crosses_round6_boundary(mean_val: float, err_val: float) -> bool:
+    if err_val <= 0.0:
+        return False
+    low_r = round(mean_val - err_val, 6)
+    high_r = round(mean_val + err_val, 6)
+    return low_r != high_r
+
+
+def select_service_family(
+    train: Sequence[Mapping[str, Any]],
+    selection: Sequence[Mapping[str, Any]],
+    *,
+    families: Sequence[str] = ("token_linear", "lognormal", "gamma", "weibull"),
+    contract: AnalysisContract | None = None,
+    length_model: LengthModel | None = None,
+    crps_policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+) -> SelectionReport:
+    """Fit candidate service families on TRAIN and select by mean per-run CRPS on SELECTION."""
+    cfg = contract or AnalysisContract()
+    if not selection:
+        raise ValueError("selection records must not be empty")
+    if not families:
+        raise ValueError("families must not be empty")
+    if not isinstance(crps_policy, CrpsPolicy):
+        raise TypeError("crps_policy must be a CrpsPolicy")
+
+    for row in train:
+        if str(row.get("split", "TRAIN")) == "FINAL":
+            raise FinalSplitLeakageError("select_service_family forbidden from reading FINAL split")
+    for row in selection:
+        if str(row.get("split", "SELECTION")) == "FINAL":
+            raise FinalSplitLeakageError("select_service_family forbidden from reading FINAL split")
+
+    by_run: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for row in selection:
+        by_run[str(row.get("run_id", "default"))].append(row)
+
+    models: dict[str, ServiceModel] = {}
+    per_run_crps: dict[str, dict[str, float]] = {}
+    mean_crps: dict[str, float] = {}
+    failures: dict[str, str] = {}
+    diagnostics: dict[str, dict[str, object]] = {}
+    candidate_order = tuple(str(f) for f in families)
+
+    for fam in candidate_order:
+        try:
+            model = fit_service(train, fam, cfg)
+        except (FinalSplitLeakageError, FutureFeatureLeakageError):
+            raise
+        except (ValueError, ZeroDivisionError, OverflowError) as exc:
+            failures[fam] = str(exc)
+            continue
+
+        try:
+            run_scores, fam_mean, fam_diag = _score_fitted_family_on_selection(
+                model,
+                by_run,
+                length_model=length_model,
+                policy=crps_policy,
+            )
+        except (CrpsNumericalError, UnsupportedTailContractError) as exc:
+            raise CrpsNumericalError(
+                f"NUMERICAL_SELECTION_UNRESOLVED for fitted candidate family {fam!r}: {exc}"
+            ) from exc
+
+        if (
+            "adaptive_simpson_mixture" in fam_diag["methods"]
+            and _crosses_round6_boundary(fam_mean, float(fam_diag["max_error_estimate_s"]))
+        ):
+            tighter_policy = CrpsPolicy(
+                schema_version=crps_policy.schema_version,
+                abs_tol_s=max(1e-12, crps_policy.abs_tol_s * 0.1),
+                rel_tol=max(1e-12, crps_policy.rel_tol * 0.1),
+                max_evaluations=crps_policy.max_evaluations,
+                max_depth=crps_policy.max_depth,
+                max_tail_doublings=crps_policy.max_tail_doublings,
+                selection_abs_cap_s=max(1e-12, crps_policy.selection_abs_cap_s * 0.1),
+            )
+            try:
+                run_scores, fam_mean, fam_diag = _score_fitted_family_on_selection(
+                    model,
+                    by_run,
+                    length_model=length_model,
+                    policy=tighter_policy,
+                )
+            except (CrpsNumericalError, UnsupportedTailContractError) as exc:
+                raise CrpsNumericalError(
+                    f"NUMERICAL_SELECTION_UNRESOLVED on refinement retry for family {fam!r}: {exc}"
+                ) from exc
+            if _crosses_round6_boundary(fam_mean, float(fam_diag["max_error_estimate_s"])):
+                raise CrpsNumericalError(
+                    f"NUMERICAL_SELECTION_UNRESOLVED: family {fam!r} error {fam_diag['max_error_estimate_s']:.3e} crosses 6-decimal selection boundary around {fam_mean:.9f}"
+                )
+
+        models[fam] = model
+        per_run_crps[fam] = run_scores
+        mean_crps[fam] = fam_mean
+        diagnostics[fam] = fam_diag
+
+    if not mean_crps:
+        raise ValueError(f"all candidate service families failed: {failures}")
+
+    order_index = {fam: idx for idx, fam in enumerate(candidate_order)}
+    best_family = min(
+        mean_crps,
+        key=lambda f: (round(mean_crps[f], 6), _COMPLEXITY_RANK.get(f, 99), order_index.get(f, 999)),
+    )
+    scoring_mode = "ONLINE" if length_model is not None else "ORACLE"
+    return SelectionReport(
+        winning_family=best_family,
+        winning_model=models[best_family],
+        mean_crps_by_family=mean_crps,
+        candidate_failures=failures,
+        per_run_crps_by_family=per_run_crps,
+        candidate_order=candidate_order,
+        scoring_mode=scoring_mode,
+        crps_policy=crps_policy,
+        crps_implementation_version=CRPS_IMPLEMENTATION_VERSION,
+        numerical_diagnostics_by_family=diagnostics,
+        tie_break_policy="round_6_then_complexity_rank_then_candidate_order",
+        aggregation_policy="mean_within_run_then_equal_run_mean",
+    )
+
+
+def _contract_to_payload(contract: AnalysisContract, label: str) -> dict[str, object]:
+    if not isinstance(contract, AnalysisContract):
+        raise ManifestIntegrityError(f"{label} must be an AnalysisContract")
+    if not isinstance(contract.schema_version, str) or not contract.schema_version:
+        raise ManifestIntegrityError(f"{label}.schema_version must be a non-empty string")
+    if not contract.task_classes or not all(
+        isinstance(tc, str) and tc for tc in contract.task_classes
+    ):
+        raise ManifestIntegrityError(f"{label}.task_classes must be non-empty strings")
+    l2_pen = _require_strict_float(contract.l2_penalty, f"{label}.l2_penalty")
+    max_iter = _require_strict_int(contract.max_iter, f"{label}.max_iter", minimum=1)
+    lr = _require_strict_float(contract.learning_rate, f"{label}.learning_rate")
+    tol = _require_strict_float(contract.tol, f"{label}.tol")
+    min_disp = _require_strict_float(contract.min_dispersion, f"{label}.min_dispersion")
+    max_disp = _require_strict_float(contract.max_dispersion, f"{label}.max_dispersion")
+    if l2_pen < 0.0 or lr <= 0.0 or tol <= 0.0 or min_disp <= 0.0 or max_disp < min_disp:
+        raise ManifestIntegrityError(f"{label} numeric fields out of valid domain")
+    return {
+        "schema_version": contract.schema_version,
+        "l2_penalty": l2_pen,
+        "max_iter": max_iter,
+        "learning_rate": lr,
+        "tol": tol,
+        "task_classes": list(contract.task_classes),
+        "min_dispersion": min_disp,
+        "max_dispersion": max_disp,
+    }
+
+
+def _contract_from_payload(payload: Mapping[str, object], label: str) -> AnalysisContract:
+    if not isinstance(payload, Mapping):
+        raise ManifestIntegrityError(f"{label} must be a mapping")
+    expected_keys = {
+        "schema_version",
+        "l2_penalty",
+        "max_iter",
+        "learning_rate",
+        "tol",
+        "task_classes",
+        "min_dispersion",
+        "max_dispersion",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise ManifestIntegrityError(f"{label} keys mismatch: {sorted(payload.keys())}")
+    tasks = payload["task_classes"]
+    if not isinstance(tasks, list):
+        raise ManifestIntegrityError(f"{label}.task_classes must be a list")
+    contract = AnalysisContract(
+        schema_version=str(payload["schema_version"]),
+        l2_penalty=_require_strict_float(payload["l2_penalty"], f"{label}.l2_penalty"),
+        max_iter=_require_strict_int(payload["max_iter"], f"{label}.max_iter", minimum=1),
+        learning_rate=_require_strict_float(payload["learning_rate"], f"{label}.learning_rate"),
+        tol=_require_strict_float(payload["tol"], f"{label}.tol"),
+        task_classes=tuple(str(x) for x in tasks),
+        min_dispersion=_require_strict_float(payload["min_dispersion"], f"{label}.min_dispersion"),
+        max_dispersion=_require_strict_float(payload["max_dispersion"], f"{label}.max_dispersion"),
+    )
+    _contract_to_payload(contract, label)
+    return contract
+
+
+def _validate_contracts_compatible(
+    service_contract: AnalysisContract,
+    length_contract: AnalysisContract,
+) -> None:
+    _contract_to_payload(service_contract, "service_model.contract")
+    _contract_to_payload(length_contract, "length_model.contract")
+    if service_contract.schema_version != length_contract.schema_version:
+        raise ManifestIntegrityError(
+            "service_model.contract and length_model.contract disagree on schema_version"
+        )
+    if service_contract.task_classes != length_contract.task_classes:
+        raise ManifestIntegrityError(
+            "service_model.contract and length_model.contract disagree on task_classes"
+        )
+
+
+def build_default_feature_policy(
+    service_contract: AnalysisContract = _DEFAULT_CONTRACT,
+    length_contract: AnalysisContract = _DEFAULT_CONTRACT,
+) -> dict[str, object]:
+    """Build canonical T8 feature policy dictionary from verified analysis contracts."""
+    _validate_contracts_compatible(service_contract, length_contract)
+    service_task_features = [f"task_{tc}" for tc in service_contract.task_classes]
+    length_task_features = [f"task_{tc}" for tc in length_contract.task_classes]
+    return {
+        "ordered_service_base_features": [
+            "intercept",
+            "log1p_input_tokens",
+            "log1p_output_tokens",
+            "log_c_adm",
+            *service_task_features,
+        ],
+        "ordered_service_q_feature": "log1p_q_adm",
+        "ordered_length_features": [
+            "log1p_step_n",
+            "log1p_input_tokens",
+            "log1p_output_max_tokens",
+            "log_c_adm",
+            *length_task_features,
+        ],
+        "length_weight_order": [
+            "intercept",
+            "log1p_step_n",
+            "log1p_input_tokens",
+            "log1p_output_max_tokens",
+            "log_c_adm",
+            *length_task_features,
+        ],
+        "task_classes": list(service_contract.task_classes),
+        "task_class_aliases": dict(_TASK_CLASS_ALIASES),
+        "numeric_clamps": {
+            "eta_min": -20.0,
+            "eta_max": 20.0,
+            "service_sigma_floor": 0.05,
+            "token_linear_sigma": 0.15,
+            "gamma_shape_floor": 0.5,
+            "weibull_shape_floor": 0.5,
+            "weibull_scale_floor": 1e-9,
+        },
+        "mode_mapping": {
+            "FIXED_LENGTH": "weights_fixed",
+            "NATURAL_EOS": "weights_natural",
+        },
+        "cap_semantics": "FIXED_LENGTH_POINT_MASS_AT_M_NATURAL_EOS_CAPPED_HAZARD_PMF_ON_0_TO_M",
+        "prediction_information_boundary": "NO_ACTUAL_OUTPUT_TOKENS_IN_ONLINE_SCORING_NO_WAIT_OR_TOTAL_LATENCY",
+    }
+
+
+def _service_model_to_payload(model: ServiceModel, label: str = "service_model") -> dict[str, object]:
+    if not isinstance(model, ServiceModel):
+        raise ManifestIntegrityError(f"{label} must be a ServiceModel")
+    if not isinstance(model.family, str) or model.family not in _COMPLEXITY_RANK:
+        raise ManifestIntegrityError(f"{label}.family unsupported: {model.family!r}")
+    if not isinstance(model.uses_q_adm, bool):
+        raise ManifestIntegrityError(f"{label}.uses_q_adm must be bool")
+    expected_uses_q = model.family.endswith("_q")
+    if model.uses_q_adm != expected_uses_q:
+        raise ManifestIntegrityError(
+            f"{label}.uses_q_adm={model.uses_q_adm} inconsistent with family={model.family!r}"
+        )
+    contract_payload = _contract_to_payload(model.contract, f"{label}.contract")
+    if tuple(model.task_classes) != tuple(model.contract.task_classes):
+        raise ManifestIntegrityError(
+            f"{label}.task_classes {tuple(model.task_classes)} != contract.task_classes {tuple(model.contract.task_classes)}"
+        )
+    expected_dim = 4 + len(model.task_classes) + (1 if model.uses_q_adm else 0)
+    w_fixed = [_require_strict_float(w, f"{label}.weights_fixed") for w in model.weights_fixed]
+    w_nat = [_require_strict_float(w, f"{label}.weights_natural") for w in model.weights_natural]
+    if len(w_fixed) != expected_dim or len(w_nat) != expected_dim:
+        raise ManifestIntegrityError(
+            f"{label} weight lengths ({len(w_fixed)}, {len(w_nat)}) != expected {expected_dim}"
+        )
+    disp = _require_strict_float(model.dispersion, f"{label}.dispersion")
+    if disp < model.contract.min_dispersion or disp > model.contract.max_dispersion or disp <= 0.0:
+        raise ManifestIntegrityError(
+            f"{label}.dispersion={disp} out of contract bounds [{model.contract.min_dispersion}, {model.contract.max_dispersion}]"
+        )
+    samples = [_require_strict_float(s, f"{label}.empirical_samples") for s in model.empirical_samples]
+    if not samples or any(s <= 0.0 for s in samples):
+        raise ManifestIntegrityError(f"{label}.empirical_samples must be non-empty and strictly positive")
+
+    return {
+        "family": model.family,
+        "weights_fixed": w_fixed,
+        "weights_natural": w_nat,
+        "dispersion": disp,
+        "empirical_samples": samples,
+        "uses_q_adm": model.uses_q_adm,
+        "task_classes": list(model.task_classes),
+        "contract": contract_payload,
+    }
+
+
+def _service_model_from_payload(
+    payload: Mapping[str, object],
+    label: str = "service_model",
+) -> ServiceModel:
+    if not isinstance(payload, Mapping):
+        raise ManifestIntegrityError(f"{label} must be a mapping")
+    expected_keys = {
+        "family",
+        "weights_fixed",
+        "weights_natural",
+        "dispersion",
+        "empirical_samples",
+        "uses_q_adm",
+        "task_classes",
+        "contract",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise ManifestIntegrityError(f"{label} keys mismatch: {sorted(payload.keys())}")
+    if (
+        not isinstance(payload["weights_fixed"], list)
+        or not isinstance(payload["weights_natural"], list)
+        or not isinstance(payload["empirical_samples"], list)
+        or not isinstance(payload["task_classes"], list)
+    ):
+        raise ManifestIntegrityError(f"{label} array fields must be lists")
+    if not isinstance(payload["uses_q_adm"], bool):
+        raise ManifestIntegrityError(f"{label}.uses_q_adm must be bool")
+    contract = _contract_from_payload(payload["contract"], f"{label}.contract")  # type: ignore[arg-type]
+    model = ServiceModel(
+        family=str(payload["family"]),
+        weights_fixed=tuple(
+            _require_strict_float(w, f"{label}.weights_fixed") for w in payload["weights_fixed"]
+        ),
+        weights_natural=tuple(
+            _require_strict_float(w, f"{label}.weights_natural") for w in payload["weights_natural"]
+        ),
+        dispersion=_require_strict_float(payload["dispersion"], f"{label}.dispersion"),
+        empirical_samples=tuple(
+            _require_strict_float(s, f"{label}.empirical_samples")
+            for s in payload["empirical_samples"]
+        ),
+        uses_q_adm=bool(payload["uses_q_adm"]),
+        task_classes=tuple(str(t) for t in payload["task_classes"]),
+        contract=contract,
+    )
+    _service_model_to_payload(model, label)
+    return model
+
+
+def _length_model_to_payload(model: LengthModel, label: str = "length_model") -> dict[str, object]:
+    if not isinstance(model, LengthModel):
+        raise ManifestIntegrityError(f"{label} must be a LengthModel")
+    if not isinstance(model.converged, bool):
+        raise ManifestIntegrityError(f"{label}.converged must be bool")
+    iterations = _require_strict_int(model.iterations, f"{label}.iterations", minimum=0)
+    contract_payload = _contract_to_payload(model.contract, f"{label}.contract")
+    if tuple(model.task_classes) != tuple(model.contract.task_classes):
+        raise ManifestIntegrityError(
+            f"{label}.task_classes {tuple(model.task_classes)} != contract.task_classes {tuple(model.contract.task_classes)}"
+        )
+    feat_dim = 4 + len(model.task_classes)
+    weights = [_require_strict_float(w, f"{label}.weights") for w in model.weights]
+    means = [_require_strict_float(m, f"{label}.feature_means") for m in model.feature_means]
+    stds = [_require_strict_float(s, f"{label}.feature_stds") for s in model.feature_stds]
+    if len(weights) != 1 + feat_dim or len(means) != feat_dim or len(stds) != feat_dim:
+        raise ManifestIntegrityError(
+            f"{label} vector lengths (weights={len(weights)}, means={len(means)}, stds={len(stds)}) invalid for feat_dim={feat_dim}"
+        )
+    if any(s <= 0.0 for s in stds):
+        raise ManifestIntegrityError(f"{label}.feature_stds must all be > 0")
+    return {
+        "weights": weights,
+        "feature_means": means,
+        "feature_stds": stds,
+        "task_classes": list(model.task_classes),
+        "converged": model.converged,
+        "iterations": iterations,
+        "contract": contract_payload,
+    }
+
+
+def _length_model_from_payload(
+    payload: Mapping[str, object],
+    label: str = "length_model",
+) -> LengthModel:
+    if not isinstance(payload, Mapping):
+        raise ManifestIntegrityError(f"{label} must be a mapping")
+    expected_keys = {
+        "weights",
+        "feature_means",
+        "feature_stds",
+        "task_classes",
+        "converged",
+        "iterations",
+        "contract",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise ManifestIntegrityError(f"{label} keys mismatch: {sorted(payload.keys())}")
+    if (
+        not isinstance(payload["weights"], list)
+        or not isinstance(payload["feature_means"], list)
+        or not isinstance(payload["feature_stds"], list)
+        or not isinstance(payload["task_classes"], list)
+    ):
+        raise ManifestIntegrityError(f"{label} vector fields must be lists")
+    if not isinstance(payload["converged"], bool):
+        raise ManifestIntegrityError(f"{label}.converged must be bool")
+    contract = _contract_from_payload(payload["contract"], f"{label}.contract")  # type: ignore[arg-type]
+    model = LengthModel(
+        weights=tuple(_require_strict_float(w, f"{label}.weights") for w in payload["weights"]),
+        feature_means=tuple(
+            _require_strict_float(m, f"{label}.feature_means") for m in payload["feature_means"]
+        ),
+        feature_stds=tuple(
+            _require_strict_float(s, f"{label}.feature_stds") for s in payload["feature_stds"]
+        ),
+        task_classes=tuple(str(t) for t in payload["task_classes"]),
+        converged=bool(payload["converged"]),
+        iterations=_require_strict_int(payload["iterations"], f"{label}.iterations", minimum=0),
+        contract=contract,
+    )
+    _length_model_to_payload(model, label)
+    return model
+
+
+def _selection_report_to_payload(report: SelectionReport) -> dict[str, object]:
+    if not isinstance(report, SelectionReport):
+        raise ManifestIntegrityError("selection_report must be a SelectionReport")
+    if not isinstance(report.winning_family, str) or report.winning_family not in _COMPLEXITY_RANK:
+        raise ManifestIntegrityError(
+            f"invalid selection_report.winning_family: {report.winning_family!r}"
+        )
+    winning_model_payload = _service_model_to_payload(
+        report.winning_model, "selection_report.winning_model"
+    )
+    if report.winning_model.family != report.winning_family:
+        raise ManifestIntegrityError(
+            f"selection_report.winning_model.family={report.winning_model.family!r} != winning_family={report.winning_family!r}"
+        )
+    if not isinstance(report.mean_crps_by_family, Mapping) or not report.mean_crps_by_family:
+        raise ManifestIntegrityError("selection_report.mean_crps_by_family must be non-empty")
+    if not isinstance(report.per_run_crps_by_family, Mapping) or not report.per_run_crps_by_family:
+        raise ManifestIntegrityError("selection_report.per_run_crps_by_family must be non-empty")
+    if set(report.mean_crps_by_family.keys()) != set(report.per_run_crps_by_family.keys()):
+        raise ManifestIntegrityError(
+            "selection_report mean_crps_by_family and per_run_crps_by_family keys mismatch"
+        )
+    if report.winning_family not in report.mean_crps_by_family:
+        raise ManifestIntegrityError(
+            "selection_report.winning_family missing from mean_crps_by_family"
+        )
+    if report.winning_family in report.candidate_failures:
+        raise ManifestIntegrityError(
+            "selection_report.winning_family cannot be listed in candidate_failures"
+        )
+
+    mean_out: dict[str, float] = {}
+    per_run_out: dict[str, dict[str, float]] = {}
+    expected_runs: set[str] | None = None
+    for fam, mean_val in report.mean_crps_by_family.items():
+        if fam not in _COMPLEXITY_RANK:
+            raise ManifestIntegrityError(f"unknown family in mean_crps_by_family: {fam!r}")
+        m_f = _require_strict_float(mean_val, f"mean_crps_by_family[{fam}]")
+        if m_f < 0.0:
+            raise ManifestIntegrityError(f"negative mean CRPS for family {fam!r}: {m_f}")
+        run_map = report.per_run_crps_by_family.get(fam)
+        if not isinstance(run_map, Mapping) or not run_map:
+            raise ManifestIntegrityError(
+                f"per_run_crps_by_family[{fam}] must be a non-empty mapping"
+            )
+        if expected_runs is None:
+            expected_runs = {str(k) for k in run_map}
+        elif {str(k) for k in run_map} != expected_runs:
+            raise ManifestIntegrityError(
+                f"per_run_crps_by_family[{fam}] run IDs mismatch across families"
+            )
+        clean_runs: dict[str, float] = {}
+        for r_id, r_val in run_map.items():
+            if not isinstance(r_id, str) or not r_id:
+                raise ManifestIntegrityError("selection run_id must be a non-empty string")
+            rf = _require_strict_float(r_val, f"per_run_crps_by_family[{fam}][{r_id}]")
+            if rf < 0.0:
+                raise ManifestIntegrityError(f"negative per-run CRPS for {fam}/{r_id}: {rf}")
+            clean_runs[r_id] = rf
+        recomputed_mean = math.fsum(clean_runs.values()) / len(clean_runs)
+        if abs(recomputed_mean - m_f) > 1e-12:
+            raise ManifestIntegrityError(
+                f"mean_crps_by_family[{fam}]={m_f} does not equal equal-run mean {recomputed_mean}"
+            )
+        mean_out[fam] = m_f
+        per_run_out[fam] = clean_runs
+
+    failures_out: dict[str, str] = {}
+    for fam, reason in report.candidate_failures.items():
+        if fam not in _COMPLEXITY_RANK:
+            raise ManifestIntegrityError(f"unknown family in candidate_failures: {fam!r}")
+        if fam in mean_out:
+            raise ManifestIntegrityError(
+                f"family {fam!r} present in both mean_crps_by_family and candidate_failures"
+            )
+        if not isinstance(reason, str) or not reason:
+            raise ManifestIntegrityError(
+                f"candidate_failures[{fam}] must be a non-empty string"
+            )
+        failures_out[fam] = reason
+
+    cand_order = list(report.candidate_order) if report.candidate_order else list(mean_out.keys())
+    if not all(isinstance(f, str) and f in _COMPLEXITY_RANK for f in cand_order):
+        raise ManifestIntegrityError(f"invalid selection_report.candidate_order: {cand_order!r}")
+    for fam in set(mean_out.keys()) | set(failures_out.keys()):
+        if fam not in cand_order:
+            raise ManifestIntegrityError(
+                f"family {fam!r} missing from selection_report.candidate_order"
+            )
+
+    order_index = {fam: idx for idx, fam in enumerate(cand_order)}
+    expected_winner = min(
+        mean_out.keys(),
+        key=lambda f: (round(mean_out[f], 6), _COMPLEXITY_RANK.get(f, 99), order_index.get(f, 999)),
+    )
+    if report.winning_family != expected_winner:
+        raise ManifestIntegrityError(
+            f"selection_report.winning_family={report.winning_family!r} violates tie-break winner {expected_winner!r}"
+        )
+
+    if report.scoring_mode not in ("ORACLE", "ONLINE"):
+        raise ManifestIntegrityError(
+            f"invalid selection_report.scoring_mode: {report.scoring_mode!r}"
+        )
+    if not isinstance(report.crps_policy, CrpsPolicy):
+        raise ManifestIntegrityError("selection_report.crps_policy must be a CrpsPolicy")
+    if report.tie_break_policy != "round_6_then_complexity_rank_then_candidate_order":
+        raise ManifestIntegrityError(f"unsupported tie_break_policy: {report.tie_break_policy!r}")
+    if report.aggregation_policy != "mean_within_run_then_equal_run_mean":
+        raise ManifestIntegrityError(f"unsupported aggregation_policy: {report.aggregation_policy!r}")
+
+    return {
+        "winning_family": report.winning_family,
+        "winning_model": winning_model_payload,
+        "mean_crps_by_family": mean_out,
+        "per_run_crps_by_family": per_run_out,
+        "candidate_failures": failures_out,
+        "candidate_order": cand_order,
+        "scoring_mode": report.scoring_mode,
+        "crps_policy": report.crps_policy.to_payload(),
+        "crps_implementation_version": str(report.crps_implementation_version),
+        "numerical_diagnostics_by_family": _deep_normalize_json_value(
+            report.numerical_diagnostics_by_family, "numerical_diagnostics_by_family"
+        ),
+        "tie_break_policy": report.tie_break_policy,
+        "aggregation_policy": report.aggregation_policy,
+    }
+
+
+def _selection_report_from_payload(payload: Mapping[str, object]) -> SelectionReport:
+    if not isinstance(payload, Mapping):
+        raise ManifestIntegrityError("selection_report must be a mapping")
+    expected_keys = {
+        "winning_family",
+        "winning_model",
+        "mean_crps_by_family",
+        "per_run_crps_by_family",
+        "candidate_failures",
+        "candidate_order",
+        "scoring_mode",
+        "crps_policy",
+        "crps_implementation_version",
+        "numerical_diagnostics_by_family",
+        "tie_break_policy",
+        "aggregation_policy",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise ManifestIntegrityError(f"selection_report keys mismatch: {sorted(payload.keys())}")
+    winning_model = _service_model_from_payload(
+        payload["winning_model"],  # type: ignore[arg-type]
+        "selection_report.winning_model",
+    )
+    try:
+        crps_policy = CrpsPolicy.from_payload(payload["crps_policy"])  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise ManifestIntegrityError(f"invalid selection_report.crps_policy: {exc}") from exc
+    cand_order_raw = payload["candidate_order"]
+    if not isinstance(cand_order_raw, list):
+        raise ManifestIntegrityError("selection_report.candidate_order must be a list")
+    mean_raw = payload["mean_crps_by_family"]
+    per_run_raw = payload["per_run_crps_by_family"]
+    fail_raw = payload["candidate_failures"]
+    diag_raw = payload["numerical_diagnostics_by_family"]
+    if (
+        not isinstance(mean_raw, Mapping)
+        or not isinstance(per_run_raw, Mapping)
+        or not isinstance(fail_raw, Mapping)
+        or not isinstance(diag_raw, Mapping)
+    ):
+        raise ManifestIntegrityError("selection_report mapping fields must be objects")
+    report = SelectionReport(
+        winning_family=str(payload["winning_family"]),
+        winning_model=winning_model,
+        mean_crps_by_family={
+            str(k): _require_strict_float(v, f"mean_crps_by_family[{k}]")
+            for k, v in mean_raw.items()
+        },
+        candidate_failures={str(k): str(v) for k, v in fail_raw.items()},
+        per_run_crps_by_family={
+            str(k): {
+                str(rk): _require_strict_float(rv, f"per_run_crps_by_family[{k}][{rk}]")
+                for rk, rv in (v.items() if isinstance(v, Mapping) else ())
+            }
+            for k, v in per_run_raw.items()
+        },
+        candidate_order=tuple(str(x) for x in cand_order_raw),
+        scoring_mode=str(payload["scoring_mode"]),
+        crps_policy=crps_policy,
+        crps_implementation_version=str(payload["crps_implementation_version"]),
+        numerical_diagnostics_by_family=copy.deepcopy(dict(diag_raw)),
+        tie_break_policy=str(payload["tie_break_policy"]),
+        aggregation_policy=str(payload["aggregation_policy"]),
+    )
+    _selection_report_to_payload(report)
+    return report
+
+
+def select_s0_training_rows(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    policy: S0Policy = _DEFAULT_S0_POLICY,
+) -> S0Eligibility:
+    """Filter eligible isolated SEQUENTIAL TRAIN rows for S0 fitting and determine support."""
+    if not isinstance(policy, S0Policy):
+        raise TypeError("policy must be an S0Policy")
+    for row in rows:
+        if str(row.get("split", "TRAIN")) == "FINAL":
+            raise FinalSplitLeakageError("select_s0_training_rows forbidden from reading FINAL split")
+
+    eligible_rows: list[dict[str, Any]] = []
+    counts_by_mode: dict[str, int] = {"FIXED_LENGTH": 0, "NATURAL_EOS": 0}
+    run_ids: set[str] = set()
+    support_set: set[tuple[str, int, int]] = set()
+
+    for row in rows:
+        if str(row.get("split", "TRAIN")) != "TRAIN":
+            continue
+        if row.get("completed") is not True:
+            continue
+        if row.get("state_qualified") is not True:
+            continue
+
+        if policy.require_sequential_arrival_mode:
+            arr_mode = row.get("arrival_mode")
+            stage_str = str(row.get("stage", ""))
+            if arr_mode is not None:
+                if str(arr_mode) != "SEQUENTIAL":
+                    continue
+                if stage_str in {"E2", "E3", "E4", "E5", "OPEN_DEV", "OPEN-DEV"}:
+                    continue
+            elif stage_str != "E1":
+                continue
+
+        if policy.require_isolated_state:
+            if "c_adm" not in row or "q_adm" not in row:
+                continue
+            c_val = row["c_adm"]
+            q_val = row["q_adm"]
+            if (
+                isinstance(c_val, bool)
+                or not isinstance(c_val, int)
+                or c_val != 1
+                or isinstance(q_val, bool)
+                or not isinstance(q_val, int)
+                or q_val != 0
+            ):
+                continue
+
+        gmode = str(row.get("generation_mode", ""))
+        if gmode not in _VALID_GENERATION_MODES:
+            continue
+
+        lin_raw = row.get("input_tokens")
+        m_raw = row.get("output_max_tokens")
+        n_raw = row.get("output_tokens")
+        s_raw = row.get("service_s")
+        if (
+            isinstance(lin_raw, bool)
+            or not isinstance(lin_raw, int)
+            or lin_raw < 1
+            or isinstance(m_raw, bool)
+            or not isinstance(m_raw, int)
+            or m_raw < 1
+            or isinstance(n_raw, bool)
+            or not isinstance(n_raw, int)
+            or n_raw < 0
+            or isinstance(s_raw, bool)
+            or not isinstance(s_raw, (int, float))
+            or not math.isfinite(float(s_raw))
+            or float(s_raw) <= 0.0
+        ):
+            continue
+        if gmode == "FIXED_LENGTH" and int(n_raw) != int(m_raw):
+            continue
+
+        clean_row = dict(row)
+        clean_row["service_s"] = float(s_raw)
+        eligible_rows.append(clean_row)
+        counts_by_mode[gmode] += 1
+        run_ids.add(str(row.get("run_id", "default")))
+        support_set.add((gmode, int(lin_raw), int(m_raw)))
+
+    eligible_rows.sort(
+        key=lambda r: (str(r.get("run_id", "default")), str(r.get("request_id", "")))
+    )
+    support_marks = tuple(sorted(support_set))
+    source_run_ids = tuple(sorted(run_ids))
+
+    min_req = policy.min_rows_per_mode
+    if (
+        counts_by_mode["FIXED_LENGTH"] < min_req
+        or counts_by_mode["NATURAL_EOS"] < min_req
+    ):
+        reason = (
+            f"INSUFFICIENT_SEQUENTIAL_ROWS: FIXED_LENGTH={counts_by_mode['FIXED_LENGTH']}, "
+            f"NATURAL_EOS={counts_by_mode['NATURAL_EOS']}, min_required={min_req}"
+        )
+        return S0Eligibility(
+            status="UNSUPPORTED",
+            eligible_rows=tuple(eligible_rows),
+            eligible_counts_by_mode=counts_by_mode,
+            support_marks=support_marks,
+            source_run_ids=source_run_ids,
+            policy=policy,
+            reason=reason,
+        )
+    return S0Eligibility(
+        status="ELIGIBLE",
+        eligible_rows=tuple(eligible_rows),
+        eligible_counts_by_mode=counts_by_mode,
+        support_marks=support_marks,
+        source_run_ids=source_run_ids,
+        policy=policy,
+        reason=None,
+    )
+
+
+def _canonical_s0_rows_sha256(rows: Sequence[Mapping[str, Any]]) -> str:
+    norm_rows = [_deep_normalize_json_value(dict(r), "s0_row") for r in rows]
+    raw = json.dumps(
+        norm_rows,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def fit_s0(
+    eligibility_or_rows: S0Eligibility | Sequence[Mapping[str, Any]],
+    *,
+    winning_family: str,
+    contract: AnalysisContract | None = None,
+    length_model: LengthModel | None = None,
+    policy: S0Policy = _DEFAULT_S0_POLICY,
+) -> S0FitResult:
+    """Fit the isolated single-request baseline S0 on eligible SEQUENTIAL TRAIN rows."""
+    if winning_family not in _COMPLEXITY_RANK:
+        raise ValueError(f"unsupported winning_family for S0: {winning_family!r}")
+    cfg = contract or AnalysisContract()
+    if isinstance(eligibility_or_rows, S0Eligibility):
+        eligibility = eligibility_or_rows
+        eff_policy = eligibility.policy
+    else:
+        eligibility = select_s0_training_rows(eligibility_or_rows, policy=policy)
+        eff_policy = policy
+
+    eligible_rows = eligibility.eligible_rows
+    if not eligibility.supported:
+        return S0FitResult(
+            status="UNSUPPORTED",
+            s0_model=None,
+            model_sha256=None,
+            training_inventory_sha256=None,
+            eligibility=eligibility,
+            reason=eligibility.reason or "UNSUPPORTED_S0",
+            length_model=None,
+            base_family=None,
+            policy=eff_policy,
+        )
+
+    training_sha = _canonical_s0_rows_sha256(eligible_rows)
+    base_family = winning_family.removesuffix("_q")
+    if base_family == "empirical":
+        return S0FitResult(
+            status="UNSUPPORTED",
+            s0_model=None,
+            model_sha256=None,
+            training_inventory_sha256=None,
+            eligibility=eligibility,
+            reason="EMPIRICAL_FAMILY_HAS_NO_PARAMETRIC_COVARIATE_S0",
+            length_model=None,
+            base_family=None,
+            policy=eff_policy,
+        )
+
+    s0_service = fit_service(eligible_rows, base_family, cfg)
+    s0_length = length_model if length_model is not None else fit_length(eligible_rows, cfg)
+    _validate_contracts_compatible(s0_service.contract, s0_length.contract)
+
+    model_sha = _canonical_payload_sha256(
+        _service_model_to_payload(s0_service, "s0_identity.s0_model")
+    )
+    return S0FitResult(
+        status="FROZEN_S0",
+        s0_model=s0_service,
+        model_sha256=model_sha,
+        training_inventory_sha256=training_sha,
+        eligibility=eligibility,
+        reason=None,
+        length_model=s0_length,
+        base_family=base_family,
+        policy=eff_policy,
+    )
+
+
+def s0_identity_payload(s0_fit: S0FitResult) -> dict[str, object]:
+    """Serialize an S0FitResult into the canonical FreezeContext.s0_identity payload."""
+    if not isinstance(s0_fit, S0FitResult):
+        raise TypeError("s0_fit must be an S0FitResult")
+    elig = s0_fit.eligibility
+    eff_policy = s0_fit.policy or elig.policy
+    support_marks_list = [[str(gm), int(lin), int(m_cap)] for gm, lin, m_cap in elig.support_marks]
+    if s0_fit.status == "FROZEN_S0":
+        if (
+            s0_fit.s0_model is None
+            or s0_fit.base_family is None
+            or s0_fit.model_sha256 is None
+            or s0_fit.training_inventory_sha256 is None
+        ):
+            raise ManifestIntegrityError("FROZEN_S0 S0FitResult missing fitted model or hash")
+        return {
+            "status": "FROZEN_S0",
+            "model_sha256": _require_hex64(s0_fit.model_sha256, "s0_fit.model_sha256"),
+            "training_inventory_sha256": _require_hex64(
+                s0_fit.training_inventory_sha256, "s0_fit.training_inventory_sha256"
+            ),
+            "eligible_c_adm": 1,
+            "eligible_q_adm": 0,
+            "eligible_sample_count": int(elig.eligible_row_count),
+            "s0_family_rule": "winning_family_strip_q_suffix",
+            "support_key": ["generation_mode", "input_tokens", "output_max_tokens"],
+            "support_marks": support_marks_list,
+            "eligibility_schema": S0_POLICY_SCHEMA_VERSION,
+            "source_run_ids": list(elig.source_run_ids),
+            "eligible_counts_by_mode": {
+                "FIXED_LENGTH": int(elig.eligible_counts_by_mode["FIXED_LENGTH"]),
+                "NATURAL_EOS": int(elig.eligible_counts_by_mode["NATURAL_EOS"]),
+            },
+            "policy": eff_policy.to_payload(),
+            "base_family": str(s0_fit.base_family),
+            "reason": None,
+            "s0_model": _service_model_to_payload(s0_fit.s0_model, "s0_identity.s0_model"),
+        }
+
+    return {
+        "status": "UNSUPPORTED",
+        "model_sha256": None,
+        "training_inventory_sha256": None,
+        "eligible_c_adm": 1,
+        "eligible_q_adm": 0,
+        "eligible_sample_count": int(elig.eligible_row_count),
+        "s0_family_rule": "winning_family_strip_q_suffix",
+        "support_key": ["generation_mode", "input_tokens", "output_max_tokens"],
+        "support_marks": support_marks_list,
+        "eligibility_schema": S0_POLICY_SCHEMA_VERSION,
+        "source_run_ids": list(elig.source_run_ids),
+        "eligible_counts_by_mode": {
+            "FIXED_LENGTH": int(elig.eligible_counts_by_mode.get("FIXED_LENGTH", 0)),
+            "NATURAL_EOS": int(elig.eligible_counts_by_mode.get("NATURAL_EOS", 0)),
+        },
+        "policy": eff_policy.to_payload(),
+        "base_family": None,
+        "reason": str(s0_fit.reason or elig.reason or "UNSUPPORTED_S0"),
+        "s0_model": None,
+    }
+
+
+def _validate_t9_s0_identity_payload(
+    payload: Mapping[str, object],
+    *,
+    expected_base_family: str | None = None,
+) -> tuple[ServiceModel | None, set[tuple[str, int, int]]]:
+    if not isinstance(payload, Mapping):
+        raise ManifestIntegrityError("s0_identity must be a mapping")
+    required_keys = {
+        "status",
+        "model_sha256",
+        "training_inventory_sha256",
+        "eligible_c_adm",
+        "eligible_q_adm",
+        "eligible_sample_count",
+        "s0_family_rule",
+        "support_key",
+        "support_marks",
+        "eligibility_schema",
+        "source_run_ids",
+        "eligible_counts_by_mode",
+        "policy",
+        "base_family",
+        "reason",
+        "s0_model",
+    }
+    if set(payload.keys()) != required_keys:
+        raise ManifestIntegrityError(
+            f"T9 s0_identity keys mismatch: {sorted(payload.keys())}"
+        )
+    status = payload["status"]
+    if status not in ("FROZEN_S0", "UNSUPPORTED"):
+        raise ManifestIntegrityError(f"invalid T9 s0_identity.status: {status!r}")
+    if payload["eligible_c_adm"] != 1 or payload["eligible_q_adm"] != 0:
+        raise ManifestIntegrityError("s0_identity requires eligible_c_adm=1 and eligible_q_adm=0")
+    if payload["s0_family_rule"] != "winning_family_strip_q_suffix":
+        raise ManifestIntegrityError(
+            f"invalid s0_identity.s0_family_rule: {payload['s0_family_rule']!r}"
+        )
+    if list(payload["support_key"]) != ["generation_mode", "input_tokens", "output_max_tokens"]:  # type: ignore[arg-type]
+        raise ManifestIntegrityError(f"invalid s0_identity.support_key: {payload['support_key']!r}")
+    if payload["eligibility_schema"] != S0_POLICY_SCHEMA_VERSION:
+        raise ManifestIntegrityError(
+            f"invalid s0_identity.eligibility_schema: {payload['eligibility_schema']!r}"
+        )
+    try:
+        policy = S0Policy.from_payload(payload["policy"])  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise ManifestIntegrityError(f"invalid s0_identity.policy: {exc}") from exc
+
+    row_count = _require_strict_int(
+        payload["eligible_sample_count"], "s0_identity.eligible_sample_count", minimum=0
+    )
+    counts_raw = payload["eligible_counts_by_mode"]
+    if not isinstance(counts_raw, Mapping) or set(counts_raw.keys()) != {
+        "FIXED_LENGTH",
+        "NATURAL_EOS",
+    }:
+        raise ManifestIntegrityError(
+            "s0_identity.eligible_counts_by_mode must have FIXED_LENGTH and NATURAL_EOS"
+        )
+    c_fixed = _require_strict_int(
+        counts_raw["FIXED_LENGTH"], "s0_identity.eligible_counts_by_mode.FIXED_LENGTH", minimum=0
+    )
+    c_nat = _require_strict_int(
+        counts_raw["NATURAL_EOS"], "s0_identity.eligible_counts_by_mode.NATURAL_EOS", minimum=0
+    )
+    if c_fixed + c_nat != row_count:
+        raise ManifestIntegrityError(
+            "s0_identity.eligible_sample_count does not equal sum of eligible_counts_by_mode"
+        )
+    run_ids_raw = payload["source_run_ids"]
+    if not isinstance(run_ids_raw, list) or not all(
+        isinstance(r, str) and r for r in run_ids_raw
+    ):
+        raise ManifestIntegrityError("s0_identity.source_run_ids must be a list of strings")
+    if list(run_ids_raw) != sorted(set(run_ids_raw)):
+        raise ManifestIntegrityError("s0_identity.source_run_ids must be sorted and unique")
+
+    supp_raw = payload["support_marks"]
+    if not isinstance(supp_raw, list):
+        raise ManifestIntegrityError("s0_identity.support_marks must be a list")
+    support_list: list[tuple[str, int, int]] = []
+    support_set: set[tuple[str, int, int]] = set()
+    for idx, item in enumerate(supp_raw):
+        if isinstance(item, (list, tuple)) and len(item) == 3:
+            gm = str(item[0])
+            lin = _require_strict_int(
+                item[1], f"s0_identity.support_marks[{idx}][1]", minimum=1
+            )
+            m_cap = _require_strict_int(
+                item[2], f"s0_identity.support_marks[{idx}][2]", minimum=1
+            )
+        elif isinstance(item, Mapping) and set(item.keys()) == {
+            "generation_mode",
+            "input_tokens",
+            "output_max_tokens",
+        }:
+            gm = str(item["generation_mode"])
+            lin = _require_strict_int(
+                item["input_tokens"], f"s0_identity.support_marks[{idx}].input_tokens", minimum=1
+            )
+            m_cap = _require_strict_int(
+                item["output_max_tokens"],
+                f"s0_identity.support_marks[{idx}].output_max_tokens",
+                minimum=1,
+            )
+        else:
+            raise ManifestIntegrityError(f"invalid s0_identity.support_marks[{idx}]")
+        if gm not in _VALID_GENERATION_MODES:
+            raise ManifestIntegrityError(
+                f"invalid generation_mode in s0_identity.support_marks[{idx}]: {gm!r}"
+            )
+        mark_tuple = (gm, lin, m_cap)
+        support_list.append(mark_tuple)
+        support_set.add(mark_tuple)
+    if len(support_list) != len(support_set) or support_list != sorted(support_set):
+        raise ManifestIntegrityError("s0_identity.support_marks must be sorted and unique")
+
+    if status == "UNSUPPORTED":
+        reason = payload["reason"]
+        if not isinstance(reason, str) or not reason:
+            raise ManifestIntegrityError("UNSUPPORTED s0_identity requires non-empty reason string")
+        if (
+            payload["base_family"] is not None
+            or payload["model_sha256"] is not None
+            or payload["training_inventory_sha256"] is not None
+            or payload["s0_model"] is not None
+        ):
+            raise ManifestIntegrityError(
+                "UNSUPPORTED s0_identity must have null base_family, model_sha256, training_inventory_sha256, s0_model"
+            )
+        return (None, support_set)
+
+    # FROZEN_S0 validation
+    if not run_ids_raw:
+        raise ManifestIntegrityError("FROZEN_S0 requires non-empty source_run_ids")
+    if not support_set:
+        raise ManifestIntegrityError("FROZEN_S0 requires non-empty support_marks")
+    if c_fixed < policy.min_rows_per_mode or c_nat < policy.min_rows_per_mode:
+        raise ManifestIntegrityError(
+            f"FROZEN_S0 has insufficient eligible rows ({c_fixed}, {c_nat}) < {policy.min_rows_per_mode}"
+        )
+    if payload["reason"] is not None:
+        raise ManifestIntegrityError("FROZEN_S0 must have reason=None")
+    base_fam = payload["base_family"]
+    if (
+        not isinstance(base_fam, str)
+        or base_fam not in _COMPLEXITY_RANK
+        or base_fam.endswith("_q")
+    ):
+        raise ManifestIntegrityError(f"invalid FROZEN_S0 base_family: {base_fam!r}")
+    if expected_base_family is not None and base_fam != expected_base_family:
+        raise ManifestIntegrityError(
+            f"FROZEN_S0 base_family {base_fam!r} != winning base family {expected_base_family!r}"
+        )
+    s0_sha = _require_hex64(payload["model_sha256"], "s0_identity.model_sha256")
+    _require_hex64(
+        payload["training_inventory_sha256"], "s0_identity.training_inventory_sha256"
+    )
+    svc_raw = payload["s0_model"]
+    if not isinstance(svc_raw, Mapping):
+        raise ManifestIntegrityError("FROZEN_S0 requires s0_model mapping")
+    s0_svc = _service_model_from_payload(svc_raw, "s0_identity.s0_model")
+    if s0_svc.family != base_fam or s0_svc.uses_q_adm:
+        raise ManifestIntegrityError(
+            "FROZEN_S0 s0_model must match base_family and have uses_q_adm=False"
+        )
+    recomputed_sha = _canonical_payload_sha256(
+        _service_model_to_payload(s0_svc, "s0_identity.s0_model")
+    )
+    if recomputed_sha != s0_sha:
+        raise ManifestIntegrityError(
+            "s0_identity.model_sha256 does not match serialized s0_model"
+        )
+    return (s0_svc, support_set)
+
+
+def s0_models_from_identity_payload(
+    payload: Mapping[str, object],
+) -> tuple[ServiceModel | None, set[tuple[str, int, int]]]:
+    """Deserialize and verify S0 service model and support set from s0_identity."""
+    return _validate_t9_s0_identity_payload(payload)
+
+
+def is_s0_mark_supported(
+    s0_identity: Mapping[str, object],
+    *,
+    generation_mode: str,
+    input_tokens: int,
+    output_max_tokens: int,
+    task_class: str,
+) -> bool:
+    """Return True iff s0_identity is FROZEN_S0 and covers (generation_mode, input_tokens, output_max_tokens, task_class)."""
+    s0_svc, support_set = _validate_t9_s0_identity_payload(s0_identity)
+    if s0_svc is None:
+        return False
+    canon_tc = normalize_task_class(task_class)
+    allowed_tcs = {normalize_task_class(tc) for tc in s0_svc.task_classes}
+    if canon_tc not in allowed_tcs:
+        return False
+    return (str(generation_mode), int(input_tokens), int(output_max_tokens)) in support_set
+
+
+def build_t9_evaluation_policy(
+    *,
+    deadlines_s: Sequence[float] = (0.5, 1.0, 2.0),
+    queue_policy: QueuePolicy | None = None,
+) -> dict[str, object]:
+    """Build a canonical T9 evaluation_policy dictionary with frozen queue_policy."""
+    qp = queue_policy or QueuePolicy()
+    if not isinstance(qp, QueuePolicy):
+        raise TypeError("queue_policy must be a QueuePolicy")
+    return {
+        "units": "seconds",
+        "deadlines_s": [float(d) for d in deadlines_s],
+        "queue_validation_status": "QUEUE_POLICY_FROZEN_T9",
+        "uncertainty_validation_status": "PENDING_T10",
+        "scientific_acceptance": False,
+        "queue_policy": qp.to_payload(),
+    }
+
+
+def build_t10_evaluation_policy(
+    *,
+    deadlines_s: Sequence[float] = (0.5, 1.0, 2.0),
+    queue_policy: QueuePolicy | None = None,
+    uncertainty_policy: UncertaintyPolicy | None = None,
+) -> dict[str, object]:
+    """Build a canonical T10 evaluation_policy dictionary with frozen queue_policy and uncertainty_policy."""
+    qp = queue_policy or QueuePolicy()
+    if not isinstance(qp, QueuePolicy):
+        raise TypeError("queue_policy must be a QueuePolicy")
+    up = uncertainty_policy or UncertaintyPolicy()
+    if not isinstance(up, UncertaintyPolicy):
+        raise TypeError("uncertainty_policy must be an UncertaintyPolicy")
+    return {
+        "units": "seconds",
+        "deadlines_s": [float(d) for d in deadlines_s],
+        "queue_validation_status": "QUEUE_POLICY_FROZEN_T9",
+        "uncertainty_validation_status": "HIERARCHICAL_BOOTSTRAP_T10",
+        "scientific_acceptance": False,
+        "queue_policy": qp.to_payload(),
+        "uncertainty_policy": up.to_payload(),
+    }
+
+
+def _validate_freeze_context(
+    ctx: FreezeContext,
+    *,
+    service_model: ServiceModel,
+    length_model: LengthModel,
+    selection_report: SelectionReport,
+) -> dict[str, object]:
+    if not isinstance(ctx, FreezeContext):
+        raise ManifestIntegrityError("freeze_context must be a FreezeContext instance")
+    if not isinstance(ctx.crps_policy, CrpsPolicy):
+        raise ManifestIntegrityError("freeze_context.crps_policy must be a CrpsPolicy")
+    if ctx.crps_policy != selection_report.crps_policy:
+        raise ManifestIntegrityError(
+            "freeze_context.crps_policy does not match selection_report.crps_policy"
+        )
+
+    expected_fp = build_default_feature_policy(service_model.contract, length_model.contract)
+    if not isinstance(ctx.feature_policy, Mapping):
+        raise ManifestIntegrityError("freeze_context.feature_policy must be a mapping")
+    norm_fp = _deep_normalize_json_value(ctx.feature_policy, "freeze_context.feature_policy")
+    if norm_fp != expected_fp:
+        raise ManifestIntegrityError(
+            "freeze_context.feature_policy does not match canonical feature/contract policy"
+        )
+
+    if not isinstance(ctx.selection_provenance, Mapping):
+        raise ManifestIntegrityError("freeze_context.selection_provenance must be a mapping")
+    required_prov_keys = {
+        "train_split_sha256",
+        "selection_split_sha256",
+        "train_run_ids",
+        "selection_run_ids",
+        "evidence_kind",
+    }
+    if not required_prov_keys.issubset(set(ctx.selection_provenance.keys())):
+        raise ManifestIntegrityError(
+            f"freeze_context.selection_provenance missing required keys: {sorted(required_prov_keys - set(ctx.selection_provenance.keys()))}"
+        )
+    for k in ctx.selection_provenance:
+        if "final" in k.lower():
+            raise ManifestIntegrityError(
+                f"FINAL provenance key forbidden in selection_provenance: {k!r}"
+            )
+    _require_hex64(
+        ctx.selection_provenance["train_split_sha256"], "selection_provenance.train_split_sha256"
+    )
+    _require_hex64(
+        ctx.selection_provenance["selection_split_sha256"],
+        "selection_provenance.selection_split_sha256",
+    )
+    train_runs = ctx.selection_provenance["train_run_ids"]
+    sel_runs = ctx.selection_provenance["selection_run_ids"]
+    if (
+        not isinstance(train_runs, (list, tuple))
+        or not train_runs
+        or not all(isinstance(r, str) and r for r in train_runs)
+    ):
+        raise ManifestIntegrityError(
+            "selection_provenance.train_run_ids must be a non-empty list of strings"
+        )
+    if (
+        not isinstance(sel_runs, (list, tuple))
+        or not sel_runs
+        or not all(isinstance(r, str) and r for r in sel_runs)
+    ):
+        raise ManifestIntegrityError(
+            "selection_provenance.selection_run_ids must be a non-empty list of strings"
+        )
+    expected_sel_runs = set(
+        next(iter(selection_report.per_run_crps_by_family.values())).keys()
+    )
+    if {str(r) for r in sel_runs} != expected_sel_runs:
+        raise ManifestIntegrityError(
+            f"selection_provenance.selection_run_ids {sorted(sel_runs)} != scored runs {sorted(expected_sel_runs)}"
+        )
+    ev_kind = ctx.selection_provenance["evidence_kind"]
+    if not isinstance(ev_kind, str) or not ev_kind or "FINAL" in ev_kind.upper():
+        raise ManifestIntegrityError(
+            f"invalid selection_provenance.evidence_kind: {ev_kind!r}"
+        )
+
+    if not isinstance(ctx.source_file_digests, Mapping):
+        raise ManifestIntegrityError("freeze_context.source_file_digests must be a mapping")
+    if set(ctx.source_file_digests.keys()) != set(REQUIRED_ANALYSIS_SOURCE_FILES):
+        raise ManifestIntegrityError(
+            f"source_file_digests keys {sorted(ctx.source_file_digests.keys())} != required {sorted(REQUIRED_ANALYSIS_SOURCE_FILES)}"
+        )
+    clean_source_digests: dict[str, str] = {}
+    for rel_path, digest in ctx.source_file_digests.items():
+        _validate_safe_relpath(rel_path)
+        clean_source_digests[rel_path] = _require_hex64(
+            digest, f"source_file_digests[{rel_path}]"
+        )
+    dep_lock_sha = _require_hex64(ctx.dependency_lock_sha256, "dependency_lock_sha256")
+
+    if not isinstance(ctx.evaluation_policy, Mapping):
+        raise ManifestIntegrityError("freeze_context.evaluation_policy must be a mapping")
+    required_eval_keys = {
+        "units",
+        "deadlines_s",
+        "queue_validation_status",
+        "uncertainty_validation_status",
+        "scientific_acceptance",
+    }
+    if not required_eval_keys.issubset(set(ctx.evaluation_policy.keys())):
+        raise ManifestIntegrityError(
+            f"evaluation_policy missing required keys: {sorted(required_eval_keys - set(ctx.evaluation_policy.keys()))}"
+        )
+    if ctx.evaluation_policy["units"] != "seconds":
+        raise ManifestIntegrityError(
+            f"evaluation_policy.units must be 'seconds', got {ctx.evaluation_policy['units']!r}"
+        )
+    raw_deadlines = ctx.evaluation_policy["deadlines_s"]
+    if not isinstance(raw_deadlines, (list, tuple)) or not raw_deadlines:
+        raise ManifestIntegrityError("evaluation_policy.deadlines_s must be a non-empty list/tuple")
+    deadlines_clean = [
+        _require_strict_float(d, "evaluation_policy.deadlines_s") for d in raw_deadlines
+    ]
+    if (
+        any(d <= 0.0 for d in deadlines_clean)
+        or deadlines_clean != sorted(deadlines_clean)
+        or len(set(deadlines_clean)) != len(deadlines_clean)
+    ):
+        raise ManifestIntegrityError(
+            f"evaluation_policy.deadlines_s must be strictly positive and strictly increasing, got {deadlines_clean}"
+        )
+    q_val_status = ctx.evaluation_policy["queue_validation_status"]
+    if q_val_status not in ("PENDING_T9", "QUEUE_POLICY_FROZEN_T9"):
+        raise ManifestIntegrityError(
+            f"evaluation_policy.queue_validation_status must be 'PENDING_T9' or 'QUEUE_POLICY_FROZEN_T9', got {q_val_status!r}"
+        )
+    u_val_status = ctx.evaluation_policy["uncertainty_validation_status"]
+    if u_val_status not in ("PENDING_T10", "HIERARCHICAL_BOOTSTRAP_T10"):
+        raise ManifestIntegrityError(
+            f"evaluation_policy.uncertainty_validation_status must be 'PENDING_T10' or 'HIERARCHICAL_BOOTSTRAP_T10', got {u_val_status!r}"
+        )
+    if ctx.evaluation_policy["scientific_acceptance"] is not False:
+        raise ManifestIntegrityError("evaluation_policy.scientific_acceptance must be False")
+    if u_val_status == "HIERARCHICAL_BOOTSTRAP_T10":
+        if q_val_status != "QUEUE_POLICY_FROZEN_T9":
+            raise ManifestIntegrityError(
+                "HIERARCHICAL_BOOTSTRAP_T10 requires queue_validation_status='QUEUE_POLICY_FROZEN_T9'"
+            )
+        if "uncertainty_policy" not in ctx.evaluation_policy:
+            raise ManifestIntegrityError(
+                "evaluation_policy with uncertainty_validation_status='HIERARCHICAL_BOOTSTRAP_T10' requires uncertainty_policy"
+            )
+        try:
+            u_pol_obj = UncertaintyPolicy.from_payload(
+                ctx.evaluation_policy["uncertainty_policy"]  # type: ignore[arg-type]
+            )
+        except ValueError as exc:
+            raise ManifestIntegrityError(
+                f"invalid evaluation_policy.uncertainty_policy: {exc}"
+            ) from exc
+        _ = u_pol_obj.to_payload()
+    elif "uncertainty_policy" in ctx.evaluation_policy:
+        raise ManifestIntegrityError(
+            "evaluation_policy with uncertainty_validation_status='PENDING_T10' must not include uncertainty_policy"
+        )
+
+    if not isinstance(ctx.s0_identity, Mapping):
+        raise ManifestIntegrityError("freeze_context.s0_identity must be a mapping")
+    s0_status = ctx.s0_identity.get("status")
+
+    if q_val_status == "QUEUE_POLICY_FROZEN_T9":
+        if "queue_policy" not in ctx.evaluation_policy:
+            raise ManifestIntegrityError(
+                "evaluation_policy with queue_validation_status='QUEUE_POLICY_FROZEN_T9' requires queue_policy"
+            )
+        try:
+            q_pol_obj = QueuePolicy.from_payload(
+                ctx.evaluation_policy["queue_policy"]  # type: ignore[arg-type]
+            )
+        except ValueError as exc:
+            raise ManifestIntegrityError(f"invalid evaluation_policy.queue_policy: {exc}") from exc
+        _ = q_pol_obj.to_payload()
+        if s0_status not in ("FROZEN_S0", "UNSUPPORTED"):
+            raise ManifestIntegrityError(
+                f"QUEUE_POLICY_FROZEN_T9 requires s0_identity.status in ('FROZEN_S0', 'UNSUPPORTED'), got {s0_status!r}"
+            )
+        _validate_t9_s0_identity_payload(
+            ctx.s0_identity,
+            expected_base_family=service_model.family.removesuffix("_q"),
+        )
+    else:
+        if s0_status in ("PENDING_T9", "UNSUPPORTED"):
+            if (
+                ctx.s0_identity.get("model_sha256") is not None
+                or ctx.s0_identity.get("training_inventory_sha256") is not None
+            ):
+                raise ManifestIntegrityError(
+                    f"s0_identity with status={s0_status!r} must have null model/training hashes"
+                )
+        elif s0_status == "FROZEN_S0":
+            if "support_marks" in ctx.s0_identity:
+                _validate_t9_s0_identity_payload(
+                    ctx.s0_identity,
+                    expected_base_family=service_model.family.removesuffix("_q"),
+                )
+            else:
+                model_sha = _require_hex64(
+                    ctx.s0_identity.get("model_sha256"), "s0_identity.model_sha256"
+                )
+                _require_hex64(
+                    ctx.s0_identity.get("training_inventory_sha256"),
+                    "s0_identity.training_inventory_sha256",
+                )
+                if (
+                    ctx.s0_identity.get("eligible_c_adm") != 1
+                    or ctx.s0_identity.get("eligible_q_adm") != 0
+                ):
+                    raise ManifestIntegrityError(
+                        "FROZEN_S0 requires eligible_c_adm=1 and eligible_q_adm=0"
+                    )
+                _require_strict_int(
+                    ctx.s0_identity.get("eligible_sample_count"),
+                    "s0_identity.eligible_sample_count",
+                    minimum=1,
+                )
+                s0_model_raw = ctx.s0_identity.get("s0_model")
+                if not isinstance(s0_model_raw, Mapping):
+                    raise ManifestIntegrityError("FROZEN_S0 requires serialized s0_model mapping")
+                s0_model_obj = _service_model_from_payload(s0_model_raw, "s0_identity.s0_model")
+                if s0_model_obj.uses_q_adm:
+                    raise ManifestIntegrityError(
+                        "FROZEN_S0 model cannot use queue-length feature q_adm"
+                    )
+                recomputed_s0_sha = _canonical_payload_sha256(
+                    _service_model_to_payload(s0_model_obj, "s0_identity.s0_model")
+                )
+                if recomputed_s0_sha != model_sha:
+                    raise ManifestIntegrityError(
+                        "s0_identity.model_sha256 does not match serialized s0_model"
+                    )
+        else:
+            raise ManifestIntegrityError(f"unsupported s0_identity.status: {s0_status!r}")
+
+    return {
+        "feature_policy": norm_fp,
+        "selection_provenance": _deep_normalize_json_value(
+            ctx.selection_provenance, "selection_provenance"
+        ),
+        "source_file_digests": clean_source_digests,
+        "dependency_lock_sha256": dep_lock_sha,
+        "evaluation_policy": {
+            **_deep_normalize_json_value(ctx.evaluation_policy, "evaluation_policy"),  # type: ignore[dict-item]
+            "deadlines_s": deadlines_clean,
+        },
+        "s0_identity": _deep_normalize_json_value(ctx.s0_identity, "s0_identity"),
+        "crps_policy": ctx.crps_policy.to_payload(),
+    }
+
+
+def _freeze_context_from_payload(payload: Mapping[str, object]) -> FreezeContext:
+    if not isinstance(payload, Mapping):
+        raise ManifestIntegrityError("freeze_context must be a mapping")
+    expected_keys = {
+        "feature_policy",
+        "selection_provenance",
+        "source_file_digests",
+        "dependency_lock_sha256",
+        "evaluation_policy",
+        "s0_identity",
+        "crps_policy",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise ManifestIntegrityError(f"freeze_context keys mismatch: {sorted(payload.keys())}")
+    try:
+        crps_policy = CrpsPolicy.from_payload(payload["crps_policy"])  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise ManifestIntegrityError(f"invalid freeze_context.crps_policy: {exc}") from exc
+    src_raw = payload["source_file_digests"]
+    if not isinstance(src_raw, Mapping):
+        raise ManifestIntegrityError("freeze_context.source_file_digests must be a mapping")
+    return FreezeContext(
+        feature_policy=copy.deepcopy(payload["feature_policy"]),  # type: ignore[arg-type]
+        selection_provenance=copy.deepcopy(payload["selection_provenance"]),  # type: ignore[arg-type]
+        source_file_digests={str(k): str(v) for k, v in src_raw.items()},
+        dependency_lock_sha256=str(payload["dependency_lock_sha256"]),
+        evaluation_policy=copy.deepcopy(payload["evaluation_policy"]),  # type: ignore[arg-type]
+        s0_identity=copy.deepcopy(payload["s0_identity"]),  # type: ignore[arg-type]
+        crps_policy=crps_policy,
+    )
+
+
+def model_manifest_payload(manifest: ModelManifest) -> dict[str, object]:
+    """Return the canonical validated payload dictionary for a v2 ModelManifest (excluding manifest_sha256)."""
+    if not isinstance(manifest, ModelManifest):
+        raise ManifestIntegrityError(f"manifest must be a ModelManifest, got {type(manifest)!r}")
+    if manifest.schema_version != FROZEN_MANIFEST_SCHEMA_V2:
+        raise ManifestIntegrityError(
+            f"unsupported or legacy manifest schema_version: {manifest.schema_version!r} (expected {FROZEN_MANIFEST_SCHEMA_V2!r})"
+        )
+    if manifest.frozen is not True:
+        raise ManifestIntegrityError("manifest.frozen must be True")
+    if manifest.selection_report is None or not isinstance(
+        manifest.selection_report, SelectionReport
+    ):
+        raise ManifestIntegrityError("v2 ModelManifest requires a non-null selection_report")
+    if manifest.freeze_context is None:
+        raise ManifestIntegrityError("v2 ModelManifest requires a non-null freeze_context")
+
+    _validate_contracts_compatible(manifest.service_model.contract, manifest.length_model.contract)
+    service_payload = _service_model_to_payload(manifest.service_model, "service_model")
+    length_payload = _length_model_to_payload(manifest.length_model, "length_model")
+    selection_payload = _selection_report_to_payload(manifest.selection_report)
+
+    if manifest.service_model != manifest.selection_report.winning_model:
+        raise ManifestIntegrityError(
+            "manifest.service_model does not match selection_report.winning_model"
+        )
+    if (
+        manifest.winning_family != manifest.service_model.family
+        or manifest.winning_family != manifest.selection_report.winning_family
+    ):
+        raise ManifestIntegrityError(
+            f"manifest winning_family={manifest.winning_family!r} disagrees with service_model.family={manifest.service_model.family!r} or selection_report.winning_family={manifest.selection_report.winning_family!r}"
+        )
+    if dict(manifest.mean_crps_by_family) != dict(manifest.selection_report.mean_crps_by_family):
+        raise ManifestIntegrityError(
+            "manifest.mean_crps_by_family disagrees with selection_report.mean_crps_by_family"
+        )
+
+    freeze_ctx_payload = _validate_freeze_context(
+        manifest.freeze_context,
+        service_model=manifest.service_model,
+        length_model=manifest.length_model,
+        selection_report=manifest.selection_report,
+    )
+
+    return {
+        "schema_version": manifest.schema_version,
+        "frozen": True,
+        "winning_family": manifest.winning_family,
+        "service_model": service_payload,
+        "length_model": length_payload,
+        "mean_crps_by_family": dict(selection_payload["mean_crps_by_family"]),  # type: ignore[arg-type]
+        "selection_report": selection_payload,
+        "freeze_context": freeze_ctx_payload,
+    }
+
+
+def _verify_live_source_inventory(ctx: FreezeContext, project_root: Path = _PROJECT_ROOT) -> None:
+    actual_digests, actual_lock_sha = compute_analysis_source_digests(project_root)
+    for rel_path in REQUIRED_ANALYSIS_SOURCE_FILES:
+        frozen_sha = ctx.source_file_digests.get(rel_path)
+        actual_sha = actual_digests.get(rel_path)
+        if frozen_sha != actual_sha:
+            raise ManifestIntegrityError(
+                f"analysis source digest mismatch for {rel_path}: frozen={frozen_sha!r} != current={actual_sha!r}"
+            )
+    if ctx.dependency_lock_sha256 != actual_lock_sha:
+        raise ManifestIntegrityError(
+            f"dependency_lock_sha256 mismatch: frozen={ctx.dependency_lock_sha256!r} != current={actual_lock_sha!r}"
+        )
+
+
+def verify_model_manifest(manifest: ModelManifest, expected_sha256: str) -> None:
+    """Recompute canonical v2 manifest SHA-256 and verify against both stored and external anchor digests."""
+    exp_sha = _require_hex64(expected_sha256, "expected_sha256")
+    if not isinstance(manifest, ModelManifest):
+        raise ManifestIntegrityError(f"manifest must be a ModelManifest, got {type(manifest)!r}")
+    stored_sha = _require_hex64(manifest.manifest_sha256, "manifest.manifest_sha256")
+    payload = model_manifest_payload(manifest)
+    recomputed_sha = _canonical_payload_sha256(payload)
+    if recomputed_sha != stored_sha:
+        raise ManifestIntegrityError(
+            f"recomputed manifest SHA-256 {recomputed_sha} != stored manifest_sha256 {stored_sha}"
+        )
+    if recomputed_sha != exp_sha:
+        raise ManifestIntegrityError(
+            f"recomputed manifest SHA-256 {recomputed_sha} != expected_sha256 {exp_sha}"
+        )
+    assert manifest.freeze_context is not None
+    _verify_live_source_inventory(manifest.freeze_context)
+
+
+def freeze_models(
+    models: Mapping[str, Any],
+    selection_report: SelectionReport,
+    *,
+    freeze_context: FreezeContext | None = None,
+) -> ModelManifest:
+    """Freeze fitted length and winning service models into an immutable, content-verified v2 ModelManifest."""
+    if freeze_context is None or not isinstance(freeze_context, FreezeContext):
+        raise ManifestIntegrityError("freeze_models requires an explicit FreezeContext")
+    if not isinstance(models, Mapping) or set(models.keys()) != {"length", "service"}:
+        raise ManifestIntegrityError("models must be a mapping with exact keys {'length', 'service'}")
+
+    length_model = models["length"]
+    service_model = models["service"]
+    if not isinstance(length_model, LengthModel) or not isinstance(service_model, ServiceModel):
+        raise ManifestIntegrityError(
+            "models['length'] must be LengthModel and models['service'] must be ServiceModel"
+        )
+    if not isinstance(selection_report, SelectionReport):
+        raise ManifestIntegrityError("selection_report must be a SelectionReport")
+
+    frozen_ctx = _freeze_context_from_payload(
+        _validate_freeze_context(
+            freeze_context,
+            service_model=service_model,
+            length_model=length_model,
+            selection_report=selection_report,
+        )
+    )
+    _verify_live_source_inventory(frozen_ctx)
+
+    frozen_service = _service_model_from_payload(
+        _service_model_to_payload(service_model, "service_model")
+    )
+    frozen_length = _length_model_from_payload(
+        _length_model_to_payload(length_model, "length_model")
+    )
+    frozen_selection = _selection_report_from_payload(
+        _selection_report_to_payload(selection_report)
+    )
+
+    provisional = ModelManifest(
+        schema_version=FROZEN_MANIFEST_SCHEMA_V2,
+        frozen=True,
+        winning_family=frozen_selection.winning_family,
+        service_model=frozen_service,
+        length_model=frozen_length,
+        mean_crps_by_family=dict(frozen_selection.mean_crps_by_family),
+        manifest_sha256="0" * 64,
+        selection_report=frozen_selection,
+        freeze_context=frozen_ctx,
+    )
+    payload = model_manifest_payload(provisional)
+    digest = _canonical_payload_sha256(payload)
+    final_manifest = ModelManifest(
+        schema_version=FROZEN_MANIFEST_SCHEMA_V2,
+        frozen=True,
+        winning_family=frozen_selection.winning_family,
+        service_model=frozen_service,
+        length_model=frozen_length,
+        mean_crps_by_family=dict(frozen_selection.mean_crps_by_family),
+        manifest_sha256=digest,
+        selection_report=frozen_selection,
+        freeze_context=frozen_ctx,
+    )
+    verify_model_manifest(final_manifest, digest)
+    return final_manifest
+
+
+def _write_atomic_file(path: Path, content: bytes) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        os.write(fd, content)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _fsync_directory(directory: Path) -> None:
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_frozen_model_bundle(manifest: ModelManifest, output_dir: Path) -> dict[str, object]:
+    """Atomically publish manifest.json and freeze-receipt.json into a new output_dir without overwrite."""
+    if not isinstance(output_dir, Path):
+        output_dir = Path(output_dir)
+    verify_model_manifest(manifest, manifest.manifest_sha256)
+    assert manifest.freeze_context is not None
+    assert manifest.selection_report is not None
+
+    if output_dir.is_symlink() or output_dir.exists():
+        raise ManifestIntegrityError(
+            f"refusing to overwrite existing freeze output_dir: {output_dir}"
+        )
+    parent_dir = output_dir.parent
+    parent_dir.mkdir(parents=True, exist_ok=True)
+    _assert_no_symlink_chain(output_dir)
+
+    manifest_dict = {
+        **model_manifest_payload(manifest),
+        "manifest_sha256": manifest.manifest_sha256,
+    }
+    manifest_bytes = _canonical_json_bytes(manifest_dict)
+    manifest_file_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+
+    sel_prov_sha = _canonical_payload_sha256(
+        _deep_normalize_json_value(
+            manifest.freeze_context.selection_provenance, "selection_provenance"
+        )  # type: ignore[arg-type]
+    )
+    src_inv_sha = _canonical_payload_sha256(
+        {
+            "source_file_digests": dict(manifest.freeze_context.source_file_digests),
+            "dependency_lock_sha256": manifest.freeze_context.dependency_lock_sha256,
+        }
+    )
+    receipt_core: dict[str, object] = {
+        "schema_version": MODEL_FREEZE_RECEIPT_SCHEMA_V1,
+        "manifest_schema_version": manifest.schema_version,
+        "manifest_payload_sha256": manifest.manifest_sha256,
+        "manifest_file_sha256": manifest_file_sha256,
+        "selection_provenance_sha256": sel_prov_sha,
+        "source_inventory_sha256": src_inv_sha,
+        "crps_policy_schema_version": manifest.freeze_context.crps_policy.schema_version,
+        "crps_implementation_version": manifest.selection_report.crps_implementation_version,
+        "units": str(manifest.freeze_context.evaluation_policy["units"]),
+        "winning_family": manifest.winning_family,
+    }
+    receipt_sha256 = _canonical_payload_sha256(receipt_core)
+    receipt_full = {
+        **receipt_core,
+        "receipt_sha256": receipt_sha256,
+    }
+    receipt_bytes = _canonical_json_bytes(receipt_full)
+
+    staging_dir = parent_dir / f".{output_dir.name}.staging-{uuid.uuid4().hex}"
+    staging_dir.mkdir(parents=False, exist_ok=False)
+    published = False
+    try:
+        _write_atomic_file(staging_dir / "manifest.json", manifest_bytes)
+        _write_atomic_file(staging_dir / "freeze-receipt.json", receipt_bytes)
+        _fsync_directory(staging_dir)
+        _rename_no_replace(staging_dir, output_dir)
+        published = True
+        _fsync_directory(parent_dir)
+    except FileExistsError as exc:
+        raise ManifestIntegrityError(f"freeze output_dir already exists: {output_dir}") from exc
+    finally:
+        if not published and staging_dir.exists():
+            for child in staging_dir.iterdir():
+                try:
+                    child.unlink()
+                except OSError:
+                    pass
+            try:
+                staging_dir.rmdir()
+            except OSError:
+                pass
+
+    return {
+        "manifest_path": output_dir / "manifest.json",
+        "receipt_path": output_dir / "freeze-receipt.json",
+        "manifest_sha256": manifest.manifest_sha256,
+        "manifest_file_sha256": manifest_file_sha256,
+        "receipt_sha256": receipt_sha256,
+        "receipt": receipt_full,
+    }
+
+
+def load_frozen_model_bundle(
+    manifest_path: Path,
+    receipt_path: Path,
+    *,
+    expected_receipt_sha256: str,
+) -> tuple[ModelManifest, str]:
+    """Load and verify a frozen model bundle against an external receipt SHA-256 anchor."""
+    exp_receipt_sha = _require_hex64(expected_receipt_sha256, "expected_receipt_sha256")
+    m_path = Path(manifest_path)
+    r_path = Path(receipt_path)
+    _assert_no_symlink_chain(r_path)
+    _assert_no_symlink_chain(m_path)
+    if not r_path.is_file():
+        raise ManifestIntegrityError(f"missing freeze receipt file: {r_path}")
+    if not m_path.is_file():
+        raise ManifestIntegrityError(f"missing frozen manifest file: {m_path}")
+
+    receipt_raw = r_path.read_text(encoding="utf-8")
+    receipt_obj = _strict_json_loads(receipt_raw, context="freeze-receipt.json")
+    expected_receipt_keys = {
+        "schema_version",
+        "manifest_schema_version",
+        "manifest_payload_sha256",
+        "manifest_file_sha256",
+        "selection_provenance_sha256",
+        "source_inventory_sha256",
+        "crps_policy_schema_version",
+        "crps_implementation_version",
+        "units",
+        "winning_family",
+        "receipt_sha256",
+    }
+    if set(receipt_obj.keys()) != expected_receipt_keys:
+        raise ManifestIntegrityError(
+            f"freeze-receipt.json keys mismatch: {sorted(receipt_obj.keys())}"
+        )
+    if receipt_obj["schema_version"] != MODEL_FREEZE_RECEIPT_SCHEMA_V1:
+        raise ManifestIntegrityError(
+            f"unsupported freeze receipt schema_version: {receipt_obj['schema_version']!r}"
+        )
+    if receipt_obj["manifest_schema_version"] != FROZEN_MANIFEST_SCHEMA_V2:
+        raise ManifestIntegrityError(
+            f"unsupported manifest_schema_version in receipt: {receipt_obj['manifest_schema_version']!r}"
+        )
+    stored_receipt_sha = _require_hex64(receipt_obj["receipt_sha256"], "receipt.receipt_sha256")
+    receipt_core = {k: v for k, v in receipt_obj.items() if k != "receipt_sha256"}
+    recomputed_receipt_sha = _canonical_payload_sha256(receipt_core)
+    if recomputed_receipt_sha != stored_receipt_sha:
+        raise ManifestIntegrityError(
+            f"recomputed receipt_sha256 {recomputed_receipt_sha} != stored {stored_receipt_sha}"
+        )
+    if recomputed_receipt_sha != exp_receipt_sha:
+        raise ManifestIntegrityError(
+            f"recomputed receipt_sha256 {recomputed_receipt_sha} != expected_receipt_sha256 {exp_receipt_sha}"
+        )
+
+    manifest_bytes = m_path.read_bytes()
+    actual_manifest_file_sha = hashlib.sha256(manifest_bytes).hexdigest()
+    expected_manifest_file_sha = _require_hex64(
+        receipt_obj["manifest_file_sha256"], "receipt.manifest_file_sha256"
+    )
+    if actual_manifest_file_sha != expected_manifest_file_sha:
+        raise ManifestIntegrityError(
+            f"manifest.json file SHA-256 {actual_manifest_file_sha} != receipt manifest_file_sha256 {expected_manifest_file_sha}"
+        )
+
+    manifest_obj = _strict_json_loads(manifest_bytes.decode("utf-8"), context="manifest.json")
+    expected_manifest_keys = {
+        "schema_version",
+        "frozen",
+        "winning_family",
+        "service_model",
+        "length_model",
+        "mean_crps_by_family",
+        "selection_report",
+        "freeze_context",
+        "manifest_sha256",
+    }
+    if set(manifest_obj.keys()) != expected_manifest_keys:
+        raise ManifestIntegrityError(
+            f"manifest.json keys mismatch: {sorted(manifest_obj.keys())}"
+        )
+    if manifest_obj["frozen"] is not True:
+        raise ManifestIntegrityError("manifest.json frozen flag must be True")
+    mean_crps_raw = manifest_obj["mean_crps_by_family"]
+    if not isinstance(mean_crps_raw, Mapping):
+        raise ManifestIntegrityError("manifest.json mean_crps_by_family must be an object")
+
+    manifest = ModelManifest(
+        schema_version=str(manifest_obj["schema_version"]),
+        frozen=True,
+        winning_family=str(manifest_obj["winning_family"]),
+        service_model=_service_model_from_payload(manifest_obj["service_model"], "service_model"),  # type: ignore[arg-type]
+        length_model=_length_model_from_payload(manifest_obj["length_model"], "length_model"),  # type: ignore[arg-type]
+        mean_crps_by_family={
+            str(k): _require_strict_float(v, f"manifest.mean_crps_by_family[{k}]")
+            for k, v in mean_crps_raw.items()
+        },
+        manifest_sha256=_require_hex64(manifest_obj["manifest_sha256"], "manifest.manifest_sha256"),
+        selection_report=_selection_report_from_payload(manifest_obj["selection_report"]),  # type: ignore[arg-type]
+        freeze_context=_freeze_context_from_payload(manifest_obj["freeze_context"]),  # type: ignore[arg-type]
+    )
+
+    expected_payload_sha = _require_hex64(
+        receipt_obj["manifest_payload_sha256"], "receipt.manifest_payload_sha256"
+    )
+    verify_model_manifest(manifest, expected_payload_sha)
+    assert manifest.freeze_context is not None
+
+    sel_prov_sha = _canonical_payload_sha256(
+        _deep_normalize_json_value(
+            manifest.freeze_context.selection_provenance, "selection_provenance"
+        )  # type: ignore[arg-type]
+    )
+    if sel_prov_sha != receipt_obj["selection_provenance_sha256"]:
+        raise ManifestIntegrityError(
+            "selection_provenance_sha256 mismatch between manifest and receipt"
+        )
+
+    src_inv_sha = _canonical_payload_sha256(
+        {
+            "source_file_digests": dict(manifest.freeze_context.source_file_digests),
+            "dependency_lock_sha256": manifest.freeze_context.dependency_lock_sha256,
+        }
+    )
+    if src_inv_sha != receipt_obj["source_inventory_sha256"]:
+        raise ManifestIntegrityError(
+            "source_inventory_sha256 mismatch between manifest and receipt"
+        )
+    if receipt_obj["winning_family"] != manifest.winning_family:
+        raise ManifestIntegrityError("winning_family mismatch between manifest and receipt")
+    if receipt_obj["units"] != manifest.freeze_context.evaluation_policy["units"]:
+        raise ManifestIntegrityError("units mismatch between manifest and receipt")
+    if (
+        receipt_obj["crps_policy_schema_version"]
+        != manifest.freeze_context.crps_policy.schema_version
+    ):
+        raise ManifestIntegrityError(
+            "crps_policy_schema_version mismatch between manifest and receipt"
+        )
+
+    return (manifest, expected_payload_sha)
+
+
+__all__ = [
+    "CRPS_IMPLEMENTATION_VERSION",
+    "CRPS_POLICY_SCHEMA_VERSION",
+    "DEPENDENCY_LOCK_RELPATH",
+    "FROZEN_MANIFEST_SCHEMA_V1",
+    "FROZEN_MANIFEST_SCHEMA_V2",
+    "MODEL_FREEZE_RECEIPT_SCHEMA_V1",
+    "QUEUE_POLICY_SCHEMA_VERSION",
+    "REQUIRED_ANALYSIS_SOURCE_FILES",
+    "S0_POLICY_SCHEMA_VERSION",
+    "CrpsNumericalError",
+    "CrpsPolicy",
+    "CrpsResult",
+    "DistributionSpec",
+    "FreezeContext",
+    "FutureFeatureLeakageError",
+    "ManifestIntegrityError",
+    "ModelManifest",
+    "QueuePolicy",
+    "S0Eligibility",
+    "S0FitResult",
+    "S0Policy",
+    "SelectionReport",
+    "ServiceModel",
+    "ServiceMoments",
+    "UncertaintyPolicy",
+    "UnsupportedTailContractError",
+    "build_default_feature_policy",
+    "build_t9_evaluation_policy",
+    "build_t10_evaluation_policy",
+    "compute_analysis_source_digests",
+    "crps_distribution",
+    "crps_from_cdf",
+    "crps_mixture",
+    "distribution_moments",
+    "distribution_quantile",
+    "fit_s0",
+    "fit_service",
+    "freeze_models",
+    "is_s0_mark_supported",
+    "load_frozen_model_bundle",
+    "mixture_moments",
+    "model_manifest_payload",
+    "online_cdf",
+    "online_mixture_components",
+    "online_service_moments",
+    "oracle_cdf",
+    "s0_identity_payload",
+    "s0_models_from_identity_payload",
+    "sample_distribution",
+    "sample_online_service",
+    "sample_service",
+    "score_service_observation",
+    "select_s0_training_rows",
+    "select_service_family",
+    "service_distribution_spec",
+    "service_median",
+    "service_moments",
+    "verify_model_manifest",
+    "write_frozen_model_bundle",
+]

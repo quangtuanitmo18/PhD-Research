@@ -1,0 +1,19 @@
+{
+  "finalized": true,
+  "parquet_files": {
+    "iterations.parquet": {
+      "row_count": 0,
+      "schema_version": "1.0.0"
+    },
+    "requests.parquet": {
+      "row_count": 20,
+      "schema_version": "1.0.0"
+    },
+    "run.parquet": {
+      "row_count": 1,
+      "schema_version": "1.0.0"
+    }
+  },
+  "run_id": "e0-eaae8f016de047959d59529cf84c3aaf",
+  "schema_version": "1.0.0"
+}

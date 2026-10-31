@@ -1,0 +1,4 @@
+Prompt count: 80
+Planned attempts: 240
+Prompt bank SHA256: 5c598f879c161be2fc9843e8573b659817f066a8dcbf1f7620472ee1d04cec4e
+Planned workload SHA256: 22713e8ac2d963737ed0decf1d226ad42893feae6d5475b7e72ef355ba58267e

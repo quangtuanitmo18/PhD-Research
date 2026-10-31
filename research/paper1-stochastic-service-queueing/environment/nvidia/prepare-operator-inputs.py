@@ -1,0 +1,1450 @@
+#!/usr/bin/env python3
+"""Offline helper to prepare reviewable stage and candidate-main manifests and unsigned requests.
+
+This script never fabricates human approvals, never writes live authorization replay
+entries, never advances campaign state, and never starts inference or provider actions.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+import tempfile
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+# Ensure repository src is on sys.path for direct CLI script invocation
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(_REPO_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT / "src"))
+
+if "pydantic" not in sys.modules:
+    try:
+        import pydantic.fields  # noqa: F401
+    except (ImportError, ModuleNotFoundError):
+        import types
+
+        pydantic_shim = types.ModuleType("pydantic")
+        pydantic_shim.__path__ = []  # type: ignore[attr-defined]
+        pydantic_fields_shim = types.ModuleType("pydantic.fields")
+
+        class _FieldInfo:
+            def __init__(self, **kwargs: object) -> None:
+                self.default = kwargs.get("default")
+                self.default_factory = kwargs.get("default_factory")
+
+        pydantic_fields_shim.FieldInfo = _FieldInfo  # type: ignore[attr-defined]
+
+        class _BaseModel:
+            def __init__(self, **kwargs: object) -> None:
+                for k, v in kwargs.items():
+                    setattr(self, k, v)
+
+            def model_dump(self, **_kwargs: object) -> dict[str, object]:
+                return dict(self.__dict__)
+
+        def _ConfigDict(**kwargs: object) -> dict[str, object]:
+            return kwargs
+
+        def _Field(*args: object, **kwargs: object) -> object:
+            return kwargs.get("default")
+
+        def _field_validator(*args: object, **kwargs: object) -> object:
+            return lambda f: f
+
+        def _model_validator(*args: object, **kwargs: object) -> object:
+            return lambda f: f
+
+        pydantic_shim.BaseModel = _BaseModel  # type: ignore[attr-defined]
+        pydantic_shim.ConfigDict = _ConfigDict  # type: ignore[attr-defined]
+        pydantic_shim.Field = _Field  # type: ignore[attr-defined]
+        pydantic_shim.field_validator = _field_validator  # type: ignore[attr-defined]
+        pydantic_shim.model_validator = _model_validator  # type: ignore[attr-defined]
+        pydantic_shim.fields = pydantic_fields_shim  # type: ignore[attr-defined]
+        sys.modules["pydantic"] = pydantic_shim
+        sys.modules["pydantic.fields"] = pydantic_fields_shim
+
+if "pyarrow" not in sys.modules:
+    try:
+        import pyarrow  # noqa: F401
+    except (ImportError, ModuleNotFoundError):
+        import types
+
+        pyarrow_shim = types.ModuleType("pyarrow")
+        pyarrow_parquet_shim = types.ModuleType("pyarrow.parquet")
+        sys.modules["pyarrow"] = pyarrow_shim
+        sys.modules["pyarrow.parquet"] = pyarrow_parquet_shim
+
+from paper1.nvidia_commands import prepare_candidate_main_manifest
+from paper1.nvidia_evidence import (
+    build_stage_manifest,
+    canonical_sha256,
+    require_positive_finite_number,
+    require_sha256_hex,
+    resolve_campaign_dir,
+    validate_campaign_id,
+    verify_manifest_integrity,
+    verify_preflight_report,
+    verify_qualification_report,
+)
+from paper1.nvidia_qualification import (
+    preflight_report_from_dict,
+    qualification_report_from_dict,
+)
+from paper1.nvidia_release import (
+    _atomic_write_no_replace,
+    _has_symlink_in_path,
+    _rename_no_replace,
+    verify_release_descriptor,
+)
+
+
+def _load_strict_json_object(path: Path, *, label: str) -> dict[str, Any]:
+    path = Path(path)
+    if _has_symlink_in_path(path):
+        raise ValueError(f"symlink rejected for {label}: {path}")
+    if not path.is_file():
+        raise FileNotFoundError(f"missing required {label}: {path}")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        st = os.fstat(stream.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"{label} must be a regular file: {path}")
+        raw_bytes = stream.read()
+
+    def _reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        for key, val in pairs:
+            if not isinstance(key, str):
+                raise ValueError(f"non-string key in {label}")  # noqa: TRY004
+            if key in obj:
+                raise ValueError(f"duplicate JSON key {key!r} in {label}")
+            obj[key] = val
+        return obj
+
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=_reject_duplicates)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid JSON in {label}: {exc}") from exc
+    if type(parsed) is not dict:
+        raise ValueError(f"{label} root must be a JSON object")
+    return parsed
+
+
+def _load_verified_preflight(campaign_dir: Path) -> Any:
+    pre_path = campaign_dir / "qualification" / "preflight-report.json"
+    if not pre_path.is_file():
+        pre_path = campaign_dir / "preflight.json"
+    pre_dict = _load_strict_json_object(pre_path, label="preflight-report.json")
+    pre_rep = preflight_report_from_dict(pre_dict)
+    verify_preflight_report(pre_rep)
+    return pre_rep
+
+
+def _load_verified_qualification(campaign_dir: Path) -> Any:
+    qual_path = campaign_dir / "qualification" / "qualification-report.json"
+    if not qual_path.is_file():
+        qual_path = campaign_dir / "qualification.json"
+    qual_dict = _load_strict_json_object(qual_path, label="qualification-report.json")
+    qual_rep = qualification_report_from_dict(qual_dict)
+    verify_qualification_report(qual_rep)
+    return qual_rep
+
+
+def _verify_release_and_extract_bindings(
+    release_path: Path,
+    *,
+    allow_repo_fallback: bool = False,
+    campaign_id: str | None = None,
+) -> tuple[str, str]:
+    rel_payload = _load_strict_json_object(release_path, label="release.json")
+    repo_root: Path | None = None
+    if allow_repo_fallback:
+        cand_parent = release_path.resolve().parent
+        if not (
+            (cand_parent.name == "nvidia" and cand_parent.parent.name == "environment")
+            or (cand_parent / "pyproject.toml").is_file()
+            or (cand_parent.parent.parent / "pyproject.toml").is_file()
+        ) and (
+            rel_payload.get("schema_version") == "paper1-nvidia-release-v2"
+            or "models" in rel_payload
+        ):
+            for fallback in (Path.cwd().resolve(), Path(__file__).resolve().parents[2]):
+                if (fallback / "pyproject.toml").is_file():
+                    repo_root = fallback
+                    break
+    report = verify_release_descriptor(release_path, repo_root=repo_root)
+    if not report.descriptor_verified:
+        raise ValueError(
+            "release descriptor failed verification: " + ", ".join(report.errors)
+        )
+    source_sha = require_sha256_hex(
+        report.build_code_sha256,
+        field_name="release.build_code_sha256",
+    )
+    if "build_code_sha256" in rel_payload:
+        declared_src = require_sha256_hex(
+            rel_payload.get("build_code_sha256"),
+            field_name="release.build_code_sha256",
+        )
+        if declared_src != source_sha:
+            raise ValueError("release build_code_sha256 mismatch")
+
+    file_digests = rel_payload.get("file_digests")
+    contract_rel = str(rel_payload.get("contract_path", "configs/nvidia-campaign-v1.toml"))
+    raw_contract_sha = rel_payload.get("contract_sha256")
+
+    if campaign_id is not None and campaign_id != str(rel_payload.get("campaign_id") or ""):
+        matched_phase = False
+        study_contract = rel_payload.get("study_contract")
+        if (
+            isinstance(study_contract, Mapping)
+            and study_contract.get("campaign_id") == campaign_id
+        ):
+            contract_rel = str(study_contract.get("contract_path") or f"configs/{campaign_id}.toml")
+            raw_contract_sha = study_contract.get("contract_sha256")
+            matched_phase = True
+        if not matched_phase and isinstance(rel_payload.get("phase_campaigns"), Mapping):
+            for p_entry in rel_payload["phase_campaigns"].values():
+                if isinstance(p_entry, Mapping) and p_entry.get("campaign_id") == campaign_id:
+                    contract_rel = str(p_entry.get("contract_path") or f"configs/{campaign_id}.toml")
+                    raw_contract_sha = p_entry.get("contract_sha256")
+                    matched_phase = True
+                    break
+        if (
+            not matched_phase
+            and isinstance(file_digests, Mapping)
+            and f"configs/{campaign_id}.toml" in file_digests
+        ):
+            contract_rel = f"configs/{campaign_id}.toml"
+            raw_contract_sha = file_digests[contract_rel]
+
+    if raw_contract_sha is None and isinstance(file_digests, Mapping):
+        raw_contract_sha = file_digests.get(contract_rel)
+    config_sha = require_sha256_hex(
+        raw_contract_sha,
+        field_name="release.contract_sha256",
+    )
+    if (
+        isinstance(file_digests, Mapping)
+        and contract_rel in file_digests
+        and file_digests[contract_rel] != config_sha
+    ):
+        raise ValueError("release contract_sha256 disagrees with file_digests contract hash")
+    return source_sha, config_sha
+
+
+def _publish_output_directory(output_dir: Path, files: Mapping[str, dict[str, Any]]) -> None:
+    output_dir = Path(output_dir)
+    if _has_symlink_in_path(output_dir):
+        raise ValueError(f"symlink rejected for output_dir: {output_dir}")
+    if os.path.lexists(output_dir):
+        raise FileExistsError(f"refusing to overwrite existing output_dir: {output_dir}")
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
+    if _has_symlink_in_path(output_dir.parent):
+        raise ValueError(f"symlink rejected for output_dir parent: {output_dir.parent}")
+
+    staging: Path | None = Path(
+        tempfile.mkdtemp(
+            prefix=f".{output_dir.name}.staging-",
+            dir=str(output_dir.parent),
+        )
+    )
+    try:
+        for rel_name, payload in sorted(files.items()):
+            serialized = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+            _atomic_write_no_replace(staging / rel_name, serialized)
+        parent_fd = os.open(output_dir.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            _rename_no_replace(staging, output_dir)
+            staging = None
+            os.fsync(parent_fd)
+        finally:
+            os.close(parent_fd)
+    finally:
+        if staging is not None and os.path.lexists(staging) and not os.path.islink(staging):
+            shutil.rmtree(staging, ignore_errors=True)
+
+
+def _require_campaign_quiescent(campaign_dir: Path, *, campaign_id: str) -> None:
+    from paper1.nvidia_campaign import (
+        CompetingLauncherError,
+        _verify_campaign_quiescent_for_export,
+    )
+
+    manifest_dir = campaign_dir / "manifest"
+    dot_lock = campaign_dir / ".campaign.lock"
+    if os.path.lexists(dot_lock):
+        raise ValueError(
+            f"cannot modify active stage-manifest.json while .campaign.lock is present: {dot_lock}"
+        )
+    ledger_path = manifest_dir / "campaign-ledger.json"
+    ledger: Mapping[str, Any] = {}
+    if os.path.lexists(ledger_path):
+        ledger = _load_strict_json_object(ledger_path, label="campaign-ledger.json")
+    try:
+        _verify_campaign_quiescent_for_export(
+            campaign_dir,
+            campaign_id=campaign_id,
+            ledger=ledger,
+        )
+    except CompetingLauncherError as exc:
+        raise ValueError(
+            f"cannot modify active stage-manifest.json for non-quiescent campaign: {exc}"
+        ) from exc
+
+
+def install_active_stage_manifest(
+    campaign_dir: Path,
+    *,
+    campaign_id: str,
+    stage_scope: str,
+    candidate_stage_manifest: Path,
+) -> dict[str, Any]:
+    """Controlled installation/transition of <campaign>/manifest/stage-manifest.json.
+
+    - Qualify: installs candidate stage-manifest.json into an absent active slot.
+    - Estimate: verifies qualification report on disk first, preserves and rehashes the
+      previous qualify stage-manifest.json under manifest/stage-history/, verifies no
+      active launcher lock, and atomically replaces only the active stage-manifest.json.
+    """
+    cid = validate_campaign_id(campaign_id)
+    if stage_scope not in {"qualify", "estimate"}:
+        raise ValueError(f"stage_scope must be 'qualify' or 'estimate', got {stage_scope!r}")
+    campaign_dir = Path(campaign_dir)
+    candidate_stage_manifest = Path(candidate_stage_manifest)
+    if _has_symlink_in_path(campaign_dir) or _has_symlink_in_path(candidate_stage_manifest):
+        raise ValueError("symlink path rejected for active stage installation")
+    if campaign_dir.name != cid:
+        raise ValueError(f"campaign_dir name {campaign_dir.name!r} != campaign_id {cid!r}")
+
+    manifest_dir = campaign_dir / "manifest"
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    if _has_symlink_in_path(manifest_dir):
+        raise ValueError(f"symlink rejected on manifest directory: {manifest_dir}")
+
+    _require_campaign_quiescent(campaign_dir, campaign_id=cid)
+
+    cand_payload = _load_strict_json_object(
+        candidate_stage_manifest,
+        label="candidate stage-manifest.json",
+    )
+    cand_sha = verify_manifest_integrity(
+        cand_payload,
+        campaign_id=cid,
+        require_main_schema=False,
+        expected_stage_scope=stage_scope,
+    )
+    cand_bytes = (json.dumps(cand_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+    active_path = manifest_dir / "stage-manifest.json"
+    if os.path.islink(active_path):
+        raise ValueError(f"active stage-manifest.json is a symlink: {active_path}")
+
+    if stage_scope == "qualify":
+        if os.path.lexists(active_path):
+            raise FileExistsError(f"active stage-manifest.json already exists: {active_path}")
+        _atomic_write_no_replace(active_path, cand_bytes)
+        return {
+            "status": "INSTALLED",
+            "campaign_id": cid,
+            "stage_scope": "qualify",
+            "active_stage_manifest": str(active_path.resolve()),
+            "manifest_sha256": cand_sha,
+            "archived_previous_stage_manifest": None,
+        }
+
+    # stage_scope == "estimate": verify qualification report BEFORE touching active file
+    qual_rep = _load_verified_qualification(campaign_dir)
+    if (
+        cand_payload.get("source_sha256") != qual_rep.source_sha256
+        or cand_payload.get("config_sha256") != qual_rep.config_sha256
+        or cand_payload.get("runtime_sha256") != qual_rep.runtime_sha256
+    ):
+        raise ValueError("estimate candidate stage-manifest provenance disagrees with verified qualification report")
+
+    if not active_path.is_file():
+        raise FileNotFoundError(
+            f"expected existing qualify stage-manifest.json before estimate transition: {active_path}"
+        )
+    old_payload = _load_strict_json_object(active_path, label="active qualify stage-manifest.json")
+    verify_manifest_integrity(
+        old_payload,
+        campaign_id=cid,
+        require_main_schema=False,
+        expected_stage_scope="qualify",
+    )
+    old_bytes = active_path.read_bytes()
+    old_raw_sha = hashlib.sha256(old_bytes).hexdigest()
+
+    history_dir = manifest_dir / "stage-history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    if _has_symlink_in_path(history_dir):
+        raise ValueError(f"symlink rejected on stage-history directory: {history_dir}")
+    history_path = history_dir / "qualify-stage-manifest.json"
+    if os.path.lexists(history_path):
+        raise FileExistsError(f"stage history file already exists: {history_path}")
+    _atomic_write_no_replace(history_path, old_bytes)
+
+    archived_bytes = history_path.read_bytes()
+    if hashlib.sha256(archived_bytes).hexdigest() != old_raw_sha:
+        raise ValueError("archived qualify-stage-manifest.json failed SHA-256 verification")
+    archived_payload = _load_strict_json_object(
+        history_path, label="archived qualify-stage-manifest.json"
+    )
+    verify_manifest_integrity(
+        archived_payload,
+        campaign_id=cid,
+        require_main_schema=False,
+        expected_stage_scope="qualify",
+    )
+
+    _require_campaign_quiescent(campaign_dir, campaign_id=cid)
+
+    tmp_fd, tmp_name = tempfile.mkstemp(
+        prefix=".stage-manifest.json.tmp-",
+        dir=str(manifest_dir),
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(tmp_fd, "wb") as stream:
+            stream.write(cand_bytes)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp_path, active_path)
+        tmp_path = None
+        dir_fd = os.open(manifest_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    finally:
+        if tmp_path is not None and os.path.lexists(tmp_path):
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+    return {
+        "status": "TRANSITIONED",
+        "campaign_id": cid,
+        "stage_scope": "estimate",
+        "active_stage_manifest": str(active_path.resolve()),
+        "manifest_sha256": cand_sha,
+        "archived_previous_stage_manifest": str(history_path.resolve()),
+        "archived_previous_sha256": old_raw_sha,
+    }
+
+
+def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
+    cid = validate_campaign_id(args.campaign)
+    if _has_symlink_in_path(args.root) or _has_symlink_in_path(args.release) or _has_symlink_in_path(args.output_dir):
+        raise ValueError("symlink path rejected")
+    if os.path.lexists(args.output_dir):
+        raise FileExistsError(f"output_dir already exists: {args.output_dir}")
+    max_sec = require_positive_finite_number(args.max_seconds, field_name="max_seconds")
+    max_usd = require_positive_finite_number(args.max_usd, field_name="max_usd")
+    campaign_dir = resolve_campaign_dir(args.root, cid)
+    if _has_symlink_in_path(campaign_dir):
+        raise ValueError(f"symlink campaign_dir rejected: {campaign_dir}")
+
+    source_sha, config_sha = _verify_release_and_extract_bindings(
+        args.release, campaign_id=cid
+    )
+    pre_rep = _load_verified_preflight(campaign_dir)
+    runtime_sha = require_sha256_hex(
+        pre_rep.evidence_sha256,
+        field_name="PreflightReport.evidence_sha256",
+    )
+
+    if args.scope == "estimate":
+        qual_rep = _load_verified_qualification(campaign_dir)
+        if qual_rep.source_sha256 != source_sha:
+            raise ValueError(
+                f"qualification source_sha256 {qual_rep.source_sha256!r} != release build_code_sha256 {source_sha!r}"
+            )
+        if qual_rep.config_sha256 != config_sha:
+            raise ValueError(
+                f"qualification config_sha256 {qual_rep.config_sha256!r} != release contract_sha256 {config_sha!r}"
+            )
+        if qual_rep.runtime_sha256 != runtime_sha:
+            raise ValueError(
+                f"qualification runtime_sha256 {qual_rep.runtime_sha256!r} != preflight evidence_sha256 {runtime_sha!r}"
+            )
+
+    stage_manifest = build_stage_manifest(
+        campaign_id=cid,
+        source_sha256=source_sha,
+        config_sha256=config_sha,
+        runtime_sha256=runtime_sha,
+        max_seconds=max_sec,
+        max_usd=max_usd,
+        stage_scope=args.scope,
+    )
+    manifest_sha = str(stage_manifest["manifest_sha256"])
+    auth_request: dict[str, Any] = {
+        "schema_version": "paper1-nvidia-authorization-request-v1",
+        "target_schema_version": "paper1-nvidia-authorization-v1",
+        "request_status": "UNSIGNED_HUMAN_CHECKPOINT_REQUIRED",
+        "campaign_id": cid,
+        "run_scope": cid,
+        "stage_scope": args.scope,
+        "manifest_sha256": manifest_sha,
+        "max_seconds": float(stage_manifest["max_seconds"]),
+        "max_usd": float(stage_manifest["max_usd"]),
+    }
+
+    _publish_output_directory(
+        args.output_dir,
+        {
+            "stage-manifest.json": dict(stage_manifest),
+            "authorization.request.json": auth_request,
+        },
+    )
+    out_abs = args.output_dir.resolve()
+    return {
+        "schema_version": "paper1-nvidia-prepared-stage-inputs-v1",
+        "campaign_id": cid,
+        "stage_scope": args.scope,
+        "manifest_sha256": manifest_sha,
+        "stage_manifest_path": str(out_abs / "stage-manifest.json"),
+        "authorization_request_path": str(out_abs / "authorization.request.json"),
+    }
+
+
+def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
+    cid = validate_campaign_id(args.campaign)
+    if (
+        _has_symlink_in_path(args.root)
+        or _has_symlink_in_path(args.cost_approval)
+        or _has_symlink_in_path(args.output_dir)
+    ):
+        raise ValueError("symlink path rejected")
+    if os.path.lexists(args.output_dir):
+        raise FileExistsError(f"output_dir already exists: {args.output_dir}")
+    campaign_dir = resolve_campaign_dir(args.root, cid)
+    if _has_symlink_in_path(campaign_dir):
+        raise ValueError(f"symlink campaign_dir rejected: {campaign_dir}")
+
+    cost_payload = _load_strict_json_object(args.cost_approval, label="cost-approval.json")
+    if validate_campaign_id(cost_payload.get("campaign_id")) != cid:
+        raise ValueError("cost_approval campaign_id mismatch")
+    if cost_payload.get("operator_cost_approved") is not True:
+        raise ValueError("cost_approval requires operator_cost_approved=true")
+    approved_by = cost_payload.get("approved_by")
+    if not isinstance(approved_by, str) or not approved_by.strip():
+        raise ValueError("cost_approval requires non-empty approved_by string")
+    max_sec = require_positive_finite_number(
+        cost_payload.get("max_seconds"),
+        field_name="cost_approval.max_seconds",
+    )
+    max_usd = require_positive_finite_number(
+        cost_payload.get("max_usd"),
+        field_name="cost_approval.max_usd",
+    )
+
+    pre_rep = _load_verified_preflight(campaign_dir)
+    qual_rep = _load_verified_qualification(campaign_dir)
+    if qual_rep.runtime_sha256 != pre_rep.evidence_sha256:
+        raise ValueError("qualification runtime_sha256 mismatches preflight evidence_sha256")
+    rel_copy = campaign_dir / "manifest" / "release.json"
+    if rel_copy.is_file():
+        src_sha, cfg_sha = _verify_release_and_extract_bindings(
+            rel_copy,
+            allow_repo_fallback=True,
+            campaign_id=cid,
+        )
+        rel_copy_obj = _load_strict_json_object(rel_copy, label="release.json")
+        allowed_qual_cfgs = {cfg_sha}
+        phase_map = rel_copy_obj.get("phase_campaigns")
+        if isinstance(phase_map, Mapping):
+            dev_entry = phase_map.get("DEVELOPMENT")
+            if isinstance(dev_entry, Mapping) and isinstance(
+                dev_entry.get("contract_sha256"), str
+            ):
+                allowed_qual_cfgs.add(str(dev_entry["contract_sha256"]))
+        if qual_rep.source_sha256 != src_sha or qual_rep.config_sha256 not in allowed_qual_cfgs:
+            raise ValueError("qualification provenance mismatches stored campaign release.json")
+
+    main_manifest, _freeze, _sched = prepare_candidate_main_manifest(
+        campaign_dir,
+        campaign_id=cid,
+        max_seconds=max_sec,
+        max_usd=max_usd,
+        operator_cost_approved=True,
+        runtime_hooks=None,
+        persist_schedules=False,
+    )
+    manifest_sha = str(main_manifest["manifest_sha256"])
+
+    approvals_request: dict[str, Any] = {
+        "schema_version": "paper1-nvidia-approvals-request-v1",
+        "target_schema_version": "paper1-nvidia-approvals-v2",
+        "request_status": "UNSIGNED_HUMAN_CHECKPOINT_REQUIRED",
+        "campaign_id": cid,
+        "manifest_sha256": manifest_sha,
+        "max_seconds": max_sec,
+        "max_usd": max_usd,
+        "operator_cost_approved": True,
+        "cost_approved_by": approved_by.strip(),
+    }
+    main_auth_request: dict[str, Any] = {
+        "schema_version": "paper1-nvidia-authorization-request-v1",
+        "target_schema_version": "paper1-nvidia-authorization-v1",
+        "request_status": "UNSIGNED_HUMAN_CHECKPOINT_REQUIRED",
+        "campaign_id": cid,
+        "run_scope": cid,
+        "stage_scope": "main",
+        "manifest_sha256": manifest_sha,
+        "max_seconds": max_sec,
+        "max_usd": max_usd,
+        "operator_cost_approved": True,
+    }
+
+    _publish_output_directory(
+        args.output_dir,
+        {
+            "candidate-main.json": dict(main_manifest),
+            "approvals.request.json": approvals_request,
+            "main-authorization.request.json": main_auth_request,
+        },
+    )
+    out_abs = args.output_dir.resolve()
+    return {
+        "schema_version": "paper1-nvidia-prepared-candidate-main-v1",
+        "campaign_id": cid,
+        "manifest_sha256": manifest_sha,
+        "candidate_main_path": str(out_abs / "candidate-main.json"),
+        "approvals_request_path": str(out_abs / "approvals.request.json"),
+        "main_authorization_request_path": str(out_abs / "main-authorization.request.json"),
+    }
+
+
+def _parse_skeletons_from_jsonl(skel_path: Path) -> list[dict[str, Any]]:
+    run_meta: dict[str, tuple[str, str, float | None]] = {}
+    for camp_cand in (
+        skel_path.parent / "campaign.json",
+        skel_path.parent / "workloads" / "campaign.json",
+    ):
+        if camp_cand.is_file() and not camp_cand.is_symlink():
+            try:
+                from paper1.nvidia_contract import expand_runs
+                from paper1.nvidia_workload import _campaign_from_json
+
+                camp_obj = _campaign_from_json(
+                    json.loads(camp_cand.read_text(encoding="utf-8"))
+                )
+                for r in expand_runs(camp_obj):
+                    run_meta[r.run_id] = (
+                        str(r.model_id),
+                        str(getattr(r.stage, "value", r.stage)),
+                        float(r.rho_nominal) if r.rho_nominal is not None else None,
+                    )
+                break
+            except (KeyError, TypeError, ValueError, OSError):
+                run_meta = {}
+
+    runs_data: dict[str, list[tuple[int, float]]] = {}
+    row_meta: dict[str, tuple[str, str, float | None]] = {}
+    has_attempt_index = False
+    try:
+        with open(skel_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line_str = line.strip()
+                if not line_str:
+                    continue
+                row = json.loads(line_str)
+                rid = str(row.get("run_id", ""))
+                if not rid:
+                    continue
+                draw = row.get("integrated_intensity_draw")
+                if draw is None:
+                    continue
+                if "attempt_index" in row:
+                    has_attempt_index = True
+                att_idx = int(row.get("attempt_index", len(runs_data.get(rid, []))))
+                runs_data.setdefault(rid, []).append((att_idx, float(draw)))
+                if "model_id" in row and rid not in row_meta:
+                    row_meta[rid] = (
+                        str(row["model_id"]),
+                        str(row.get("stage", "OPEN-DEV")),
+                        float(row["rho_nominal"]) if row.get("rho_nominal") is not None else None,
+                    )
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return []
+
+    result: list[dict[str, Any]] = []
+    for rid, pairs in sorted(runs_data.items()):
+        pairs.sort(key=lambda p: p[0])
+        offsets = [float(p[1]) for p in pairs]
+        if rid in run_meta:
+            m_id, stg, rho_nom = run_meta[rid]
+        elif rid in row_meta:
+            m_id, stg, rho_nom = row_meta[rid]
+        else:
+            m_id = "external3b" if "external3b" in rid else "main7b"
+            if "OPEN-DEV" in rid:
+                stg = "OPEN-DEV"
+            elif "E4" in rid:
+                stg = "E4"
+            elif "E5" in rid:
+                stg = "E5"
+            elif "E3" in rid:
+                stg = "E3"
+            else:
+                stg = "OPEN-DEV"
+
+            if stg == "E4":
+                rho_nom = None
+            elif "RHO020" in rid:
+                rho_nom = 0.20
+            elif "RHO040" in rid or "MIX040" in rid:
+                rho_nom = 0.40
+            elif "RHO060" in rid:
+                rho_nom = 0.60
+            elif "RHO075" in rid:
+                rho_nom = 0.75
+            elif "RHO085" in rid or "MIX085" in rid:
+                rho_nom = 0.85
+            elif "RHO092" in rid:
+                rho_nom = 0.92
+            else:
+                rho_nom = 0.40
+
+        skel_dict: dict[str, Any] = {
+            "model_id": m_id,
+            "rho_nominal": rho_nom,
+            "run_id": rid,
+            "stage": stg,
+            "unit_arrival_offsets_s": offsets,
+        }
+        if has_attempt_index or bool(run_meta):
+            skel_dict["skeleton_sha256"] = canonical_sha256(skel_dict)
+        else:
+            skel_dict["skeleton_sha256"] = hashlib.sha256(
+                json.dumps(offsets).encode("utf-8")
+            ).hexdigest()
+        result.append(skel_dict)
+    return result
+
+
+def _compute_source_manifest(source_path: Path, *, label: str) -> dict[str, str]:
+    p = Path(source_path)
+    if not p.exists() or p.is_symlink():
+        raise FileNotFoundError(f"{label} source path does not exist or is symlink: {p}")
+    if p.is_file():
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(loaded, Mapping) and loaded and all(
+                isinstance(k, str) and isinstance(v, str) for k, v in loaded.items()
+            ):
+                return {str(k): str(v) for k, v in loaded.items()}
+        except (ValueError, OSError):
+            pass
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()}
+    if p.is_dir():
+        manifest: dict[str, str] = {}
+        for f in sorted(p.rglob("*")):
+            if not f.is_file() or f.is_symlink():
+                continue
+            rel = f.relative_to(p).as_posix()
+            if "__pycache__" in rel.split("/") or ".git" in rel.split("/"):
+                continue
+            manifest[rel] = hashlib.sha256(f.read_bytes()).hexdigest()
+        if not manifest:
+            raise ValueError(f"{label} source directory contains no regular files: {p}")
+        return manifest
+    raise ValueError(f"unsupported {label} source path: {p}")
+
+
+def init_campaign(
+    campaign_id: str,
+    root: Path,
+    workload_root: Path,
+    receipt_path: Path | None = None,
+    receipt_dir: Path | None = None,
+    source_manifests_path: Path | None = None,
+    *,
+    condition_a_source: Path | None = None,
+    condition_b_source: Path | None = None,
+    condition_c_source: Path | None = None,
+    release_path: Path | None = None,
+    campaign_config_path: Path | None = None,
+    reuse_calibration_from: Path | None = None,
+    frozen_model_bundle_dir: Path | None = None,
+    synthetic_tokenizers: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    cid = validate_campaign_id(campaign_id)
+    campaign_dir = resolve_campaign_dir(root, cid)
+
+    # 1. Automatically create <campaign>/manifest, <campaign>/qualification, <campaign>/logs/admission, <campaign>/workload
+    manifest_dir = campaign_dir / "manifest"
+    qualification_dir = campaign_dir / "qualification"
+    admission_logs_dir = campaign_dir / "logs" / "admission"
+    workload_dir = campaign_dir / "workload"
+
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    qualification_dir.mkdir(parents=True, exist_ok=True)
+    admission_logs_dir.mkdir(parents=True, exist_ok=True)
+    workload_dir.mkdir(parents=True, exist_ok=True)
+
+    # Discover enclosing bundle/release root when running from a staged bundle or repository
+    bundle_root = Path(__file__).resolve().parents[2]
+    if release_path is not None:
+        rp_abs = Path(release_path).resolve()
+        if len(rp_abs.parents) >= 3 and (rp_abs.parents[2] / "configs").is_dir():
+            bundle_root = rp_abs.parents[2]
+
+    resolved_cfg_toml: Path | None = None
+    if campaign_config_path is not None:
+        cp_in = Path(campaign_config_path)
+        if not cp_in.is_file() or cp_in.is_symlink():
+            raise FileNotFoundError(
+                f"campaign_config_path does not exist or is symlink: {cp_in}"
+            )
+        resolved_cfg_toml = cp_in.resolve()
+    else:
+        cand_cfg = bundle_root / "configs" / f"{cid}.toml"
+        if cand_cfg.is_file() and not cand_cfg.is_symlink():
+            resolved_cfg_toml = cand_cfg.resolve()
+
+    loaded_phase_cfg = None
+    if resolved_cfg_toml is not None:
+        from paper1.nvidia_contract import load_campaign
+
+        loaded_phase_cfg = load_campaign(resolved_cfg_toml)
+        dst_toml = manifest_dir / f"{cid}.toml"
+        if dst_toml.resolve() != resolved_cfg_toml:
+            shutil.copy2(resolved_cfg_toml, dst_toml)
+
+    # 2. Copy or materialize workload assets to <campaign>/workload
+    wl_root = Path(workload_root)
+    is_v2_phase = cid in {
+        "nvidia-campaign-v2-pilot",
+        "nvidia-campaign-v2-dev",
+        "nvidia-campaign-v2-final",
+        "nvidia-campaign-v2-main",
+    }
+    wl_camp_json = wl_root / "workloads" / "campaign.json" if wl_root.exists() else None
+    wl_camp_id: str | None = None
+    if wl_camp_json is not None and wl_camp_json.is_file():
+        try:
+            wl_camp_obj = json.loads(wl_camp_json.read_text(encoding="utf-8"))
+            if isinstance(wl_camp_obj, Mapping) and isinstance(
+                wl_camp_obj.get("campaign_id"), str
+            ):
+                wl_camp_id = str(wl_camp_obj["campaign_id"])
+        except (OSError, ValueError):
+            wl_camp_id = None
+
+    need_materialize_phase_wl = is_v2_phase and (
+        not wl_root.exists() or (wl_camp_id is not None and wl_camp_id != cid)
+    )
+    if need_materialize_phase_wl:
+        tok_7b = (
+            bundle_root
+            / "inputs"
+            / "upstream"
+            / "qwen2.5-7b-instruct-a09a3545-tokenizer"
+        )
+        tok_3b = (
+            bundle_root
+            / "inputs"
+            / "upstream"
+            / "qwen2.5-3b-instruct-aa8e7253-tokenizer"
+        )
+        if (
+            resolved_cfg_toml is None
+            or loaded_phase_cfg is None
+            or not tok_7b.is_dir()
+            or not tok_3b.is_dir()
+        ):
+            if not wl_root.exists():
+                raise FileNotFoundError(f"workload root does not exist: {wl_root}")
+            raise ValueError(
+                f"workload_root campaign_id {wl_camp_id!r} != {cid!r} and local tokenizers/TOML unavailable to materialize phase workload"
+            )
+        from paper1.nvidia_workload import (
+            AssetBuildConfig,
+            SnapshotFile,
+            SnapshotPath,
+            build_assets,
+        )
+
+        tok_dirs = {"main7b": tok_7b, "external3b": tok_3b}
+        snap_paths: dict[str, SnapshotPath] = {}
+        for m_spec in loaded_phase_cfg.models:
+            t_dir = tok_dirs[m_spec.model_id]
+            s_files: list[SnapshotFile] = []
+            for f_path in sorted(t_dir.iterdir()):
+                if not f_path.is_file() or f_path.is_symlink():
+                    continue
+                role_lit: Any = (
+                    "LICENSE"
+                    if f_path.name == "LICENSE"
+                    else ("REVISION" if f_path.name == "REVISION" else "TOKENIZER_INPUT")
+                )
+                s_files.append(
+                    SnapshotFile(
+                        path=f_path.name,
+                        role=role_lit,
+                        sha256=hashlib.sha256(f_path.read_bytes()).hexdigest(),
+                    )
+                )
+            snap_paths[m_spec.model_id] = SnapshotPath(
+                path=t_dir,
+                tokenizer=(
+                    synthetic_tokenizers[m_spec.model_id]
+                    if synthetic_tokenizers is not None
+                    else None
+                ),
+                provenance_kind=(
+                    "SYNTHETIC_FIXTURE"
+                    if synthetic_tokenizers is not None
+                    else "LOCAL_TOKENIZER_SNAPSHOT"
+                ),
+                revision=m_spec.revision,
+                files=tuple(s_files),
+            )
+        shutil.rmtree(workload_dir, ignore_errors=True)
+        build_assets(
+            AssetBuildConfig(
+                campaign=loaded_phase_cfg,
+                source_root=bundle_root,
+                source_allowlist=("pyproject.toml", "uv.lock", f"configs/{cid}.toml"),
+                tokenizer_label=(
+                    "synthetic-v2-fixture"
+                    if synthetic_tokenizers is not None
+                    else "qwen2.5-local-tokenizer-v1"
+                ),
+            ),
+            snap_paths,
+            workload_dir,
+        )
+    else:
+        if not wl_root.exists():
+            raise FileNotFoundError(f"workload root does not exist: {wl_root}")
+        wl_root_resolved = wl_root.resolve()
+        if workload_dir.resolve() != wl_root_resolved:
+            if wl_root_resolved.is_dir():
+                shutil.copytree(wl_root_resolved, workload_dir, dirs_exist_ok=True)
+            else:
+                shutil.copy2(wl_root_resolved, workload_dir)
+
+    # Optional cross-phase calibration reuse from a prior phase (e.g. DEVELOPMENT -> FINAL)
+    if reuse_calibration_from is not None:
+        src_in = Path(reuse_calibration_from).resolve()
+        if (src_in / "qualification").is_dir():
+            src_camp_dir = src_in
+            src_qual_dir = src_in / "qualification"
+        elif (src_in / "qualification-report.json").is_file():
+            src_camp_dir = src_in.parent
+            src_qual_dir = src_in
+        else:
+            raise FileNotFoundError(
+                f"reuse_calibration_from missing qualification directory: {src_in}"
+            )
+        for q_fname in (
+            "preflight-report.json",
+            "qualification-report.json",
+            "capacity-main7b.json",
+            "capacity-external3b.json",
+            "deadline-cal-main7b.json",
+            "deadline-cal-external3b.json",
+            "skeletons.json",
+        ):
+            src_q_file = src_qual_dir / q_fname
+            if src_q_file.is_file() and not src_q_file.is_symlink():
+                shutil.copy2(src_q_file, qualification_dir / q_fname)
+        src_raw_dir = src_camp_dir / "raw"
+        if src_raw_dir.is_dir() and not src_raw_dir.is_symlink():
+            shutil.copytree(src_raw_dir, campaign_dir / "raw", dirs_exist_ok=True)
+        src_pre_file = src_qual_dir / "preflight-report.json"
+        src_qual_file = src_qual_dir / "qualification-report.json"
+        if src_pre_file.is_file() and src_qual_file.is_file():
+            shutil.copy2(src_pre_file, qualification_dir / "source-preflight-report.json")
+            src_pre_obj = _load_strict_json_object(
+                src_pre_file, label="source preflight-report.json"
+            )
+            src_qual_obj = _load_strict_json_object(
+                src_qual_file, label="source qualification-report.json"
+            )
+            src_ev = (
+                dict(src_pre_obj["evidence"])
+                if isinstance(src_pre_obj.get("evidence"), Mapping)
+                else {}
+            )
+            src_fp_payload: dict[str, Any] = {
+                "gpu_uuid": str(src_ev.get("gpu_uuid") or "GPU-1111"),
+                "image_digest": str(
+                    src_ev.get("container_image_digest")
+                    or src_ev.get("image_digest")
+                    or ("sha256:" + "a" * 64)
+                ),
+                "source_sha256": str(src_qual_obj.get("source_sha256") or ""),
+                "runtime_sha256": str(src_qual_obj.get("runtime_sha256") or ""),
+            }
+            for opt_k in (
+                "gpu_name",
+                "gpu_total_memory_mib",
+                "mig_mode",
+                "driver_version",
+                "cuda_runtime_version",
+                "vllm_version",
+                "vllm_git_commit",
+                "effective_serving_config_sha256",
+                "model_revisions",
+                "observed_model_revisions",
+            ):
+                if opt_k in src_ev and src_ev[opt_k] is not None:
+                    src_fp_payload[opt_k] = src_ev[opt_k]
+            (qualification_dir / "source-calibration-fingerprint.json").write_text(
+                json.dumps(src_fp_payload, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+
+    # Optional frozen DEVELOPMENT model bundle installation for FINAL
+    if frozen_model_bundle_dir is not None:
+        from paper1.nvidia_contract import compute_shared_calibration_config_sha256
+        from paper1.nvidia_evidence import verify_final_model_freeze_bundle
+
+        src_bundle = Path(frozen_model_bundle_dir).resolve()
+        src_m = src_bundle / "manifest.json"
+        src_r = src_bundle / "freeze-receipt.json"
+        exp_shared_sha = (
+            compute_shared_calibration_config_sha256(loaded_phase_cfg)
+            if loaded_phase_cfg is not None
+            else None
+        )
+        verify_final_model_freeze_bundle(
+            manifest_path=src_m,
+            receipt_path=src_r,
+            expected_shared_calibration_config_sha256=exp_shared_sha,
+        )
+        dst_bundle = manifest_dir / "frozen-models-main7b"
+        dst_bundle.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_m, dst_bundle / "manifest.json")
+        shutil.copy2(src_r, dst_bundle / "freeze-receipt.json")
+
+    # 3. Resolve prepared assets receipt
+    resolved_receipt: Path | None = None
+    if receipt_path is not None:
+        rp = Path(receipt_path)
+        if rp.is_dir():
+            rp = rp / "prepared-assets-receipt.json"
+        resolved_receipt = rp
+    elif receipt_dir is not None:
+        resolved_receipt = Path(receipt_dir) / "prepared-assets-receipt.json"
+    else:
+        for cand in (
+            workload_dir / "prepared-assets-receipt.json",
+            workload_dir / "workloads" / "prepared-assets-receipt.json",
+            manifest_dir / "prepared-assets-receipt.json",
+            campaign_dir / "assets" / "prepared-assets-receipt.json",
+            Path("/workspace/models/qwen2.5-v1/prepared-assets-receipt.json"),
+        ):
+            if cand.is_file():
+                resolved_receipt = cand
+                break
+    if resolved_receipt is None:
+        resolved_receipt = Path("/workspace/models/qwen2.5-v1/prepared-assets-receipt.json")
+
+    # 4. Write <campaign>/manifest/source-manifests.json ONLY from verified source inputs (never fabricate hardcoded hashes)
+    sm_file = manifest_dir / "source-manifests.json"
+    sm_written = False
+    if source_manifests_path is not None:
+        sm_in = Path(source_manifests_path)
+        if not sm_in.is_file() or sm_in.is_symlink():
+            raise FileNotFoundError(f"source_manifests_path does not exist or is symlink: {sm_in}")
+        sm_content = _load_strict_json_object(sm_in, label="source-manifests")
+        for req_key in ("a_source_manifest", "b_source_manifest", "c_source_manifest"):
+            val = sm_content.get(req_key)
+            if not isinstance(val, Mapping) or not val:
+                raise ValueError(f"source-manifests file missing non-empty {req_key}")
+        sm_file.write_text(json.dumps(sm_content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        sm_written = True
+    elif (
+        condition_a_source is not None
+        or condition_b_source is not None
+        or condition_c_source is not None
+    ):
+        if condition_a_source is None or condition_b_source is None or condition_c_source is None:
+            raise ValueError(
+                "all three of --condition-a-source, --condition-b-source, and --condition-c-source must be provided together"
+            )
+        sm_content = {
+            "schema_version": "paper1-nvidia-source-manifests-v1",
+            "a_source_manifest": _compute_source_manifest(condition_a_source, label="condition-a"),
+            "b_source_manifest": _compute_source_manifest(condition_b_source, label="condition-b"),
+            "c_source_manifest": _compute_source_manifest(condition_c_source, label="condition-c"),
+        }
+        sm_file.write_text(json.dumps(sm_content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        sm_written = True
+    else:
+        if sm_file.exists():
+            sm_file.unlink()
+
+    # 5. Materialize <campaign>/manifest/skeletons.json from workload/workloads/measurement-open-skeleton.jsonl
+    skel_file = manifest_dir / "skeletons.json"
+    candidate_skeleton_paths = (
+        workload_dir / "workloads" / "measurement-open-skeleton.jsonl",
+        workload_dir / "measurement-open-skeleton.jsonl",
+        wl_root / "workloads" / "measurement-open-skeleton.jsonl",
+        wl_root / "measurement-open-skeleton.jsonl",
+    )
+    found_skel_source: Path | None = None
+    for cand in candidate_skeleton_paths:
+        if cand.is_file():
+            found_skel_source = cand
+            break
+
+    skeletons_data: list[dict[str, Any]] = []
+    if found_skel_source is not None:
+        skeletons_data = _parse_skeletons_from_jsonl(found_skel_source)
+    skel_file.write_text(json.dumps(skeletons_data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    # 6. Write <campaign>/manifest/runtime-config.json
+    receipt_str = str(resolved_receipt.resolve()) if resolved_receipt.exists() else str(resolved_receipt)
+    runtime_cfg: dict[str, Any] = {
+        "schema_version": "paper1-nvidia-runtime-config-v1",
+        "campaign_id": cid,
+        "prepared_assets_receipt": receipt_str,
+        "workload_dir": str(workload_dir),
+        "warmup_schedule_dir": str(workload_dir),
+        "skeletons_path": "manifest/skeletons.json",
+        "source_manifests_path": "manifest/source-manifests.json",
+        "admission_log_dir": str(admission_logs_dir),
+        "single_gpu_lifecycle": True,
+    }
+    if resolved_cfg_toml is not None and (manifest_dir / f"{cid}.toml").is_file():
+        runtime_cfg["campaign_config_path"] = f"manifest/{cid}.toml"
+    if loaded_phase_cfg is not None and loaded_phase_cfg.schema_version != "1.0.0":
+        runtime_cfg["contract_mode"] = str(loaded_phase_cfg.resolved_contract_mode.value)
+    if condition_a_source is not None and Path(condition_a_source).exists():
+        runtime_cfg["condition_a_source_dir"] = str(Path(condition_a_source).resolve())
+    if condition_b_source is not None and Path(condition_b_source).exists():
+        runtime_cfg["condition_b_source_dir"] = str(Path(condition_b_source).resolve())
+    if condition_c_source is not None and Path(condition_c_source).exists():
+        runtime_cfg["condition_c_source_dir"] = str(Path(condition_c_source).resolve())
+    rt_cfg_file = manifest_dir / "runtime-config.json"
+    rt_cfg_file.write_text(json.dumps(runtime_cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    return {
+        "schema_version": "paper1-nvidia-initialized-campaign-v1",
+        "campaign_id": cid,
+        "campaign_dir": str(campaign_dir.resolve()),
+        "runtime_config_path": str(rt_cfg_file.resolve()),
+        "source_manifests_path": str(sm_file.resolve()) if sm_written else None,
+        "skeletons_path": str(skel_file.resolve()),
+        "workload_dir": str(workload_dir.resolve()),
+    }
+
+
+def _run_init_campaign_mode(args: argparse.Namespace) -> dict[str, Any]:
+    return init_campaign(
+        campaign_id=args.campaign,
+        root=args.root,
+        workload_root=args.workload_root,
+        receipt_path=args.receipt,
+        receipt_dir=args.receipt_dir,
+        source_manifests_path=getattr(args, "source_manifests", None),
+        condition_a_source=getattr(args, "condition_a_source", None),
+        condition_b_source=getattr(args, "condition_b_source", None),
+        condition_c_source=getattr(args, "condition_c_source", None),
+        release_path=getattr(args, "release", None),
+        campaign_config_path=getattr(args, "campaign_config", None),
+        reuse_calibration_from=getattr(args, "reuse_calibration_from", None),
+        frozen_model_bundle_dir=getattr(args, "frozen_model_bundle", None),
+    )
+
+
+_HEX64_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+
+def lock_weights(
+    *,
+    release_path: Path,
+    assets_root: Path | None = None,
+    hf_cache: Path | None = None,
+    output_path: Path | None = None,
+    download: bool = False,
+) -> dict[str, Any]:
+    """Inspect model weight shards, compute SHA-256 digests, and populate release descriptor."""
+    release_path = Path(release_path)
+    if not release_path.is_file():
+        raise FileNotFoundError(f"Release descriptor not found: {release_path}")
+
+    if assets_root is None and hf_cache is None:
+        raise ValueError("Either --assets-root or --hf-cache must be specified for lock-weights")
+
+    assets_root_p = Path(assets_root) if assets_root is not None else None
+    hf_cache_p = Path(hf_cache) if hf_cache is not None else None
+
+    payload = json.loads(release_path.read_text(encoding="utf-8"))
+    models_dict = payload.get("models")
+    if not isinstance(models_dict, dict):
+        raise TypeError("Release payload missing 'models' dictionary")
+
+    target_models = [m for m in ("external3b", "main7b") if m in models_dict]
+    if not target_models:
+        raise ValueError("No target models ('external3b', 'main7b') found in release descriptor")
+
+    old_offline = os.environ.get("HF_HUB_OFFLINE")
+    try:
+        if download:
+            os.environ["HF_HUB_OFFLINE"] = "0"
+
+        model_results: dict[str, dict[str, str]] = {}
+        total_files = 0
+
+        for model_key in target_models:
+            model_info = models_dict[model_key]
+            required_weight_files = model_info.get("required_weight_files", [])
+            if not required_weight_files:
+                raise ValueError(f"Model {model_key} has empty required_weight_files")
+
+            repo_id = model_info.get("repo_id", "")
+            revision = model_info.get("revision", "")
+            local_tok = model_info.get("local_tokenizer_dir", "")
+
+            candidate_dirs: list[Path] = []
+            if assets_root_p is not None:
+                candidate_dirs.extend([
+                    assets_root_p / "models" / "qwen2.5-v1" / model_key,
+                    assets_root_p / "qwen2.5-v1" / model_key,
+                    assets_root_p / model_key,
+                    assets_root_p / "models" / model_key,
+                ])
+                if local_tok:
+                    candidate_dirs.append(assets_root_p / Path(local_tok).name)
+                    candidate_dirs.append(assets_root_p / local_tok)
+                if repo_id and revision:
+                    org_model = "models--" + repo_id.replace("/", "--")
+                    candidate_dirs.extend([
+                        assets_root_p / org_model / "snapshots" / revision,
+                        assets_root_p / "hub" / org_model / "snapshots" / revision,
+                    ])
+            if hf_cache_p is not None and repo_id and revision:
+                org_model = "models--" + repo_id.replace("/", "--")
+                candidate_dirs.extend([
+                    hf_cache_p / org_model / "snapshots" / revision,
+                    hf_cache_p / "hub" / org_model / "snapshots" / revision,
+                    hf_cache_p / model_key,
+                ])
+
+            found_dir: Path | None = None
+            for cand in candidate_dirs:
+                if cand.is_dir() and all((cand / w).is_file() for w in required_weight_files):
+                    found_dir = cand
+                    break
+
+            if found_dir is None and download and repo_id and revision:
+                try:
+                    from huggingface_hub import snapshot_download
+                except ImportError as exc:
+                    raise RuntimeError(
+                        "huggingface_hub package is required when --download is specified."
+                    ) from exc
+
+                dest_cache = str(hf_cache_p or assets_root_p)
+                downloaded_path = snapshot_download(
+                    repo_id=repo_id,
+                    revision=revision,
+                    cache_dir=dest_cache,
+                )
+                cand = Path(downloaded_path)
+                if all((cand / w).is_file() for w in required_weight_files):
+                    found_dir = cand
+
+            if found_dir is None:
+                raise FileNotFoundError(
+                    f"Cannot locate all required weight files for model '{model_key}' "
+                    f"({required_weight_files}) in candidates: {[str(c) for c in candidate_dirs]}"
+                )
+
+            weight_digests: dict[str, str] = {}
+            for w in required_weight_files:
+                w_path = found_dir / w
+                if not w_path.is_file():
+                    raise FileNotFoundError(f"Missing required weight shard: {w_path}")
+                h = hashlib.sha256()
+                with open(w_path, "rb") as stream:
+                    while chunk := stream.read(65536):
+                        h.update(chunk)
+                digest = h.hexdigest().lower()
+                if not _HEX64_PATTERN.match(digest):
+                    raise ValueError(f"Computed invalid SHA-256 digest for {w_path}: {digest}")
+                weight_digests[w] = digest
+
+            model_info["weight_file_digests"] = weight_digests
+            model_results[model_key] = weight_digests
+            total_files += len(weight_digests)
+
+    finally:
+        if old_offline is not None:
+            os.environ["HF_HUB_OFFLINE"] = old_offline
+        else:
+            os.environ["HF_HUB_OFFLINE"] = "1"
+
+    dest_path = Path(output_path) if output_path is not None else release_path
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=dest_path.parent,
+        prefix=f".{dest_path.name}.",
+        delete=False,
+    ) as temp_file:
+        temp_name = temp_file.name
+        temp_file.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        temp_file.flush()
+        os.fsync(temp_file.fileno())
+
+    try:
+        os.replace(temp_name, dest_path)
+    except Exception:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+        raise
+
+    return {
+        "schema_version": "paper1-nvidia-locked-weights-v1",
+        "release_path": str(dest_path.resolve()),
+        "target_models": target_models,
+        "total_locked_files": total_files,
+        "model_digests": model_results,
+        "status": "LOCKED",
+    }
+
+
+def _run_lock_weights_mode(args: argparse.Namespace) -> dict[str, Any]:
+    return lock_weights(
+        release_path=args.release,
+        assets_root=getattr(args, "assets_root", None),
+        hf_cache=getattr(args, "hf_cache", None),
+        output_path=getattr(args, "output", None),
+        download=getattr(args, "download", False),
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="prepare-operator-inputs.py",
+        description="Prepare reviewable stage and candidate-main manifests and unsigned approval requests.",
+    )
+    sub = parser.add_subparsers(dest="mode", required=True)
+
+    p_stage = sub.add_parser("stage")
+    p_stage.add_argument("--campaign", type=str, required=True)
+    p_stage.add_argument("--root", type=Path, required=True)
+    p_stage.add_argument("--scope", choices=("qualify", "estimate"), required=True)
+    p_stage.add_argument("--release", type=Path, required=True)
+    p_stage.add_argument("--max-seconds", type=float, required=True)
+    p_stage.add_argument("--max-usd", type=float, required=True)
+    p_stage.add_argument("--output-dir", type=Path, required=True)
+
+    p_cand = sub.add_parser("candidate-main")
+    p_cand.add_argument("--campaign", type=str, required=True)
+    p_cand.add_argument("--root", type=Path, required=True)
+    p_cand.add_argument("--cost-approval", type=Path, required=True)
+    p_cand.add_argument("--output-dir", type=Path, required=True)
+
+    p_init = sub.add_parser("init-campaign")
+    p_init.add_argument("--campaign", type=str, required=True)
+    p_init.add_argument("--root", type=Path, required=True)
+    p_init.add_argument("--workload-root", type=Path, required=True)
+    p_init.add_argument("--receipt", type=Path, default=None)
+    p_init.add_argument("--receipt-dir", type=Path, default=None)
+    p_init.add_argument("--source-manifests", type=Path, default=None)
+    p_init.add_argument("--condition-a-source", type=Path, default=None)
+    p_init.add_argument("--condition-b-source", type=Path, default=None)
+    p_init.add_argument("--condition-c-source", type=Path, default=None)
+    p_init.add_argument("--release", type=Path, default=None)
+    p_init.add_argument("--campaign-config", type=Path, default=None)
+    p_init.add_argument("--reuse-calibration-from", type=Path, default=None)
+    p_init.add_argument("--frozen-model-bundle", type=Path, default=None)
+
+    p_lock = sub.add_parser("lock-weights")
+    p_lock.add_argument("--release", type=Path, required=True, help="Path to release descriptor JSON")
+    p_lock.add_argument(
+        "--assets-root",
+        "--asset-root",
+        dest="assets_root",
+        type=Path,
+        default=None,
+        help="Path to assets root directory",
+    )
+    p_lock.add_argument(
+        "--hf-cache",
+        type=Path,
+        default=None,
+        help="Path to HuggingFace cache directory",
+    )
+    p_lock.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional output path for updated release descriptor JSON",
+    )
+    p_lock.add_argument(
+        "--download",
+        action="store_true",
+        default=False,
+        help="Download snapshots from HuggingFace Hub if missing locally",
+    )
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.mode == "stage":
+            result = _run_stage_mode(args)
+        elif args.mode == "candidate-main":
+            result = _run_candidate_main_mode(args)
+        elif args.mode == "init-campaign":
+            result = _run_init_campaign_mode(args)
+        elif args.mode == "lock-weights":
+            result = _run_lock_weights_mode(args)
+        else:
+            raise ValueError(f"unsupported mode: {args.mode!r}")
+    except (FileExistsError, FileNotFoundError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        print(
+            json.dumps(
+                {
+                    "schema_version": "paper1-nvidia-operator-input-error-v1",
+                    "mode": str(getattr(args, "mode", "")),
+                    "status": "FAILED",
+                    "error": str(exc),
+                },
+                sort_keys=True,
+            )
+        )
+        return 2
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+def load_helper_module(script_path: Path | None = None) -> Any:
+    """Helper loader for importing prepare-operator-inputs.py by path."""
+    target = script_path or Path(__file__).resolve()
+    spec = importlib.util.spec_from_file_location("prepare_operator_inputs", target)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Unable to load {target}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

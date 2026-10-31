@@ -1,0 +1,56 @@
+{
+  "analysis_suite": {
+    "command": "TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:src:.venv/lib/python3.12/site-packages python3 -m pytest --basetemp=/tmp/pytest-t10-full -o tmp_path_retention_policy=none -v -rs -p no:cacheprovider tests/analysis",
+    "failed": 0,
+    "log_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/full-analysis-r5-pytest.log",
+    "passed": 112,
+    "returncode": 0,
+    "skipped": 0,
+    "summary": "112 passed in 287.51s (0:04:47)"
+  },
+  "build_release_verify_context_only": {
+    "command": "bash environment/nvidia/build-release.sh --verify-context-only",
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "{\n  \"build_code_sha256\": \"95e5c9f024eac6113d5468130d4b830ca86a1b8cd331f3e9e70e206eb8143fa6\",\n  \"built_image_digest_status\": \"PENDING_DOCKER_DAEMON_BUILD\",\n  \"descriptor_verified\": true,\n  \"errors\": [],\n  \"mismatched_files\": [],\n  \"missing_files\": [],\n  \"pending_gates\": [],\n  \"qualification_status\": \"PENDING_GPU_QUALIFICATION\",\n  \"release_descriptor_sha256\": \"f51d1bbb8a329f4eeb0603c27c640af571fab7c2f1d26bad0d9fb47f7e5c09fa\",\n  \"release_ready\": true,\n  \"schema_version\": \"paper1-nvidia-release-v2\",\n  \"verified_file_count\": 77\n}"
+  },
+  "date": "2026-10-27",
+  "git_diff_check": {
+    "command": "git diff --check",
+    "returncode": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "red_green_logs": {
+    "baseline": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/baseline-pytest.log",
+    "r4_green": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/green-r4-pytest.log",
+    "r4_red": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/red-r4-pytest.log",
+    "r5_green": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/green-r5-pytest.log",
+    "r5_red": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/red-r5-pytest.log",
+    "t10_1_2_green": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/green-t10-1-2-pytest.log",
+    "t10_1_2_red": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/red-t10-1-2-pytest.log",
+    "t10_3_green": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/green-t10-3-pytest.log",
+    "t10_3_red": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/red-t10-3-pytest.log",
+    "t10_4_5_green": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/green-t10-4-5-pytest.log",
+    "t10_4_5_red": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/red-t10-4-5-pytest.log"
+  },
+  "release_operator_suite": {
+    "command": "TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:src:.venv/lib/python3.12/site-packages python3 -m pytest --basetemp=/tmp/pytest-t10-rel -o tmp_path_retention_policy=none -v -rs -p no:cacheprovider -k \"not tokenizer_only and not operator_helper\" tests/test_nvidia_release_integration.py",
+    "failed": 0,
+    "log_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/release-r5-pytest.log",
+    "passed": 8,
+    "returncode": 0,
+    "skipped": 0,
+    "summary": "8 passed, 2 deselected in 5.05s"
+  },
+  "ruff_check": {
+    "command": ".venv/bin/ruff check analysis/main/uncertainty.py analysis/main/service_model.py analysis/main/evaluate.py src/paper1/nvidia_release.py tests/analysis/t10_fixtures.py tests/analysis/test_uncertainty.py tests/analysis/test_service_models.py tests/analysis/test_evaluation.py",
+    "log_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t10-hierarchical-uncertainty/ruff-r5.log",
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "All checks passed!"
+  },
+  "schema_version": "paper1-t10-test-results-v1",
+  "status": "ALL_GREEN",
+  "task": "T10"
+}

@@ -1,0 +1,94 @@
+{
+  "date": "2026-10-25",
+  "g2_status": "PENDING_DOCKER_DAEMON_BUILD_AND_WEIGHTS",
+  "global_gate_status": "G0 SAFE_BLOCKED",
+  "integrity_checks": {
+    "campaign_non_transfer_ast_nodes_total": 27,
+    "campaign_non_transfer_ast_nodes_verified": 27,
+    "diff_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-25-t7-operator-workflow/task-t7-operator-workflow.diff",
+    "diff_replay_verified": true,
+    "diff_sha256": "953a29ebed3526283dbcf2889a01fdcf16eac139d3b61e7213d41f721caf0790",
+    "historical_checkpoints_total": 8,
+    "historical_checkpoints_verified": 8,
+    "intentionally_modified_t5_related_files": [
+      "src/paper1/nvidia_campaign.py",
+      "src/paper1/nvidia_commands.py",
+      "tests/test_nvidia_campaign.py"
+    ],
+    "r1_to_r2_diff_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-25-t7-operator-workflow/task-t7-r1-to-r2.diff",
+    "r1_to_r2_diff_sha256": "ae5f6a498b92cabc7195071752c762d441e3c400c353352ffa63d354d3982db4",
+    "untouched_t5_files_verified": {
+      "src/paper1/nvidia_runtime.py": "7fb2a7dd9b2e3418094da8784a1b94f8c363f6a19b47b3e50c3bade38ccde9eb",
+      "tests/test_nvidia_runtime.py": "801d961271fbd9ffada377f9590756a4f3367ee65d70ce49d39cb636f9cc2780",
+      "tests/test_warmup_clock_contract.py": "5fbbc4f7074c4ec54b643d80b7ca1a50f53a66724f12f822b69f7ddc4a4d26d6"
+    }
+  },
+  "rehearsal_summary": {
+    "complete_variant": {
+      "completed_runs": 2,
+      "evidence_kind": "OFFLINE_FIXTURE",
+      "failed_runs": 0,
+      "missing_runs": 0,
+      "partial_runs": 0,
+      "provider_termination_performed": false,
+      "receipt_schema_version": "paper1-nvidia-copy-receipt-v2",
+      "receipt_state": "COPY_VERIFIED",
+      "source_bytes_unchanged": true,
+      "source_campaign_state": "CAPTURE_COMPLETE",
+      "step_count": 22,
+      "transport_validation": "NOT_SSH_VALIDATED"
+    },
+    "partial_variant": {
+      "completed_runs": 1,
+      "evidence_kind": "OFFLINE_FIXTURE",
+      "failed_runs": 0,
+      "missing_runs": 0,
+      "partial_runs": 1,
+      "provider_termination_performed": false,
+      "receipt_schema_version": "paper1-nvidia-copy-receipt-v2",
+      "receipt_state": "COPY_VERIFIED",
+      "source_bytes_unchanged": true,
+      "source_campaign_state": "PARTIAL",
+      "step_count": 22,
+      "transport_validation": "NOT_SSH_VALIDATED"
+    }
+  },
+  "release_metadata": {
+    "build_code_sha256": "33b8b89e8f011dcef6c0c1bd82ff98de3f898233a20ce021f88093f20db65b43",
+    "built_image_digest_status": "PENDING_DOCKER_DAEMON_BUILD",
+    "external3b_weight_file_digests_count": 0,
+    "main7b_weight_file_digests_count": 0,
+    "qualification_status": "PENDING_GPU_QUALIFICATION",
+    "release_descriptor_sha256": "f363753dfd65dc91d3ec1d625f8339dcfbec0f734df95da8bcc8d83dae902549",
+    "schema_version": "paper1-nvidia-release-v2",
+    "verified_file_count": 75
+  },
+  "session_id": "t7-2026-10-25-r2",
+  "suites": {
+    "broad_t0_t7_regression_suite": {
+      "collected": 309,
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q -rs -p no:cacheprovider tests/test_nvidia_operator_workflow.py tests/test_nvidia_release.py tests/test_nvidia_release_integration.py tests/test_nvidia_campaign.py tests/test_nvidia_evidence.py tests/test_nvidia_qualification.py tests/test_nvidia_runtime.py tests/test_nvidia_contract.py tests/test_nvidia_calibration.py tests/test_vllm_admission.py tests/test_nvidia_workload.py tests/test_warmup_clock_contract.py tests/backends/test_openai_stream.py",
+      "duration_seconds": 231.81,
+      "failed": 0,
+      "passed": 309,
+      "skipped": 0
+    },
+    "operator_workflow_only": {
+      "collected": 36,
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q -rs -p no:cacheprovider tests/test_nvidia_operator_workflow.py",
+      "duration_seconds": 12.41,
+      "failed": 0,
+      "passed": 36,
+      "skipped": 0
+    },
+    "targeted_t7_suite": {
+      "collected": 94,
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q -rs -p no:cacheprovider tests/test_nvidia_operator_workflow.py tests/test_nvidia_campaign.py tests/test_nvidia_release.py tests/test_nvidia_release_integration.py",
+      "duration_seconds": 44.41,
+      "failed": 0,
+      "passed": 94,
+      "skipped": 0
+    }
+  },
+  "task_status": "T7_OFFLINE_READY_FOR_EXTERNAL_REVIEW"
+}

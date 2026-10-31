@@ -1,0 +1,21 @@
+{
+  "git_head": "1fdec1afa06f303742ef4fa4b3ec9b8defa7aa10",
+  "package_name": "paper1-stochastic-service-queueing",
+  "package_version": "0.1.0",
+  "python_version": "3.12.14",
+  "regeneration_command": ".venv/bin/paper1 validate-pilot --run-dir data/interim/wp2a-smoke-20260921T004513Z/raw/wp2a-fd36e5f31e2b400aa83dfd656088da8a --report-root results/reports/wp2a-smoke-20260921-reviewed",
+  "renderer_source": "src/paper1/pilot_report.py",
+  "renderer_source_sha256": "d60b0f1b9aaa2ace850fd825b79e1fff245590e2957792288fb523c5153a1f4c",
+  "report_json": "wp2a-fd36e5f31e2b400aa83dfd656088da8a-validation.json",
+  "report_json_sha256": "198f08349d2c09fcdc7cd83b71805e0349d3952b89a075b970512839d545defd",
+  "report_markdown": "wp2a-fd36e5f31e2b400aa83dfd656088da8a-validation.md",
+  "report_markdown_sha256": "c94f81456a7f59dcfced38e8b344d34f02adcb9c102d9d0d7e675043df1c520e",
+  "run_id": "wp2a-fd36e5f31e2b400aa83dfd656088da8a",
+  "schema_version": "1.0.0",
+  "source_bundle": "data/interim/wp2a-smoke-20260921T004513Z/raw/wp2a-fd36e5f31e2b400aa83dfd656088da8a",
+  "source_checksum_entries_verified": 9,
+  "source_sha256sums_sha256": "f179b9057ed7194934211bbe9993d001dc5dd8acfd7c630d95945c5e11fa72a5",
+  "validation_status": "SMOKE_VERIFIED",
+  "validator_source": "src/paper1/pilot_validation.py",
+  "validator_source_sha256": "3331054982fea199fdc71bb268e04f08f365a75202f0075add7fbb1279983ee5"
+}
