@@ -1,0 +1,13 @@
+.agents
+.agents/
+.superpowers/
+.DS_Store
+**/__pycache__/
+*.py[cod]
+graphify-out/
+research/paper1-stochastic-service-queueing/graphify-out/
+research/paper1-stochastic-service-queueing/outputs/
+research/paper1-stochastic-service-queueing/data/interim/
+research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v1/snapshots/
+research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v1/source/
+research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v1/workloads/
