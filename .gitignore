@@ -1,5 +1,6 @@
-.agents
-.agents/
+.agents/*
+!.agents/rules/
+!.agents/rules/**
 .superpowers/
 .DS_Store
 **/__pycache__/
