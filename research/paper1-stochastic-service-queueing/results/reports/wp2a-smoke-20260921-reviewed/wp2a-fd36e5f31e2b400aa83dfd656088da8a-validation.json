@@ -1,0 +1,136 @@
+{
+  "attempted_measurement": 12,
+  "completed_measurement": 12,
+  "observation_sha256": "9e93412a93b27f84ca64ea27ceae51601a1495a3811c4695aec1a2054daac031",
+  "phase": "SMOKE",
+  "planned_measurement": 12,
+  "planned_workload": [
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 512,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-64-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-64-family-summarize_notes-variant-0-loutmax-512",
+      "round_index": 0,
+      "sequence_index": 0,
+      "workload_cell_id": "lin-64__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 512,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-256-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-256-family-summarize_notes-variant-0-loutmax-512",
+      "round_index": 0,
+      "sequence_index": 1,
+      "workload_cell_id": "lin-256__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 32,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-64-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-64-family-summarize_notes-variant-0-loutmax-32",
+      "round_index": 0,
+      "sequence_index": 2,
+      "workload_cell_id": "lin-64__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 32,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-1024-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-1024-family-summarize_notes-variant-0-loutmax-32",
+      "round_index": 0,
+      "sequence_index": 3,
+      "workload_cell_id": "lin-1024__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 128,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-4096-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-4096-family-summarize_notes-variant-0-loutmax-128",
+      "round_index": 0,
+      "sequence_index": 4,
+      "workload_cell_id": "lin-4096__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 128,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-256-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-256-family-summarize_notes-variant-0-loutmax-128",
+      "round_index": 0,
+      "sequence_index": 5,
+      "workload_cell_id": "lin-256__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 64,
+      "output_tokens_max": 128,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-64-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-64-family-summarize_notes-variant-0-loutmax-128",
+      "round_index": 0,
+      "sequence_index": 6,
+      "workload_cell_id": "lin-64__loutmax-128__natural-eos"
+    },
+    {
+      "input_tokens": 256,
+      "output_tokens_max": 32,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-256-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-256-family-summarize_notes-variant-0-loutmax-32",
+      "round_index": 0,
+      "sequence_index": 7,
+      "workload_cell_id": "lin-256__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 32,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-4096-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-4096-family-summarize_notes-variant-0-loutmax-32",
+      "round_index": 0,
+      "sequence_index": 8,
+      "workload_cell_id": "lin-4096__loutmax-32__natural-eos"
+    },
+    {
+      "input_tokens": 4096,
+      "output_tokens_max": 512,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-4096-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-4096-family-summarize_notes-variant-0-loutmax-512",
+      "round_index": 0,
+      "sequence_index": 9,
+      "workload_cell_id": "lin-4096__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 512,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-1024-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-1024-family-summarize_notes-variant-0-loutmax-512",
+      "round_index": 0,
+      "sequence_index": 10,
+      "workload_cell_id": "lin-1024__loutmax-512__natural-eos"
+    },
+    {
+      "input_tokens": 1024,
+      "output_tokens_max": 128,
+      "phase": "SMOKE",
+      "prompt_id": "smoke-v1-0-0-seed-11-lin-1024-family-summarize_notes-variant-0",
+      "request_id": "smoke-v1-0-0-seed-11-lin-1024-family-summarize_notes-variant-0-loutmax-128",
+      "round_index": 0,
+      "sequence_index": 11,
+      "workload_cell_id": "lin-1024__loutmax-128__natural-eos"
+    }
+  ],
+  "reasons": [],
+  "report_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing/results/reports/wp2a-smoke-20260921-reviewed/wp2a-fd36e5f31e2b400aa83dfd656088da8a-validation.json",
+  "run_id": "wp2a-fd36e5f31e2b400aa83dfd656088da8a",
+  "status": "SMOKE_VERIFIED",
+  "undispatched_measurement": 0,
+  "valid": true,
+  "warmup_attempted": 0
+}

@@ -1,8 +1,13 @@
 # Research Design: Stochastic Service-Time and Queueing Modeling for LLM Inference
 
-**Status:** Approved research design; protocol and implementation are not yet frozen  
-**Date:** 2026-09-16  
-**Project:** PhD Paper 1  
+**Status:** Research design amended under P1-A01; main-platform qualification and researcher/supervisor signature remain pending
+
+**Date:** 2026-09-16
+
+**Amended:** 2026-09-20 — [P1-A01: prediction information and queueing boundaries](../decisions/2026-09-20-p1-a01-information-queueing-amendment.md)
+
+**Project:** PhD Paper 1
+
 **Working language:** technical documentation in English; manuscript in Russian with English title, abstract, and keywords
 
 ## 1. Purpose
@@ -13,14 +18,17 @@ The paper is deliberately bounded. It studies one LLM service and its queue in n
 
 The intended contribution is not a new inference scheduler. It is a calibrated, falsifiable modeling method that connects measured LLM serving behavior to queueing-level predictions and explicitly reports where request-level approximations cease to be adequate under continuous batching.
 
+The primary queueing output is a distribution for a declared workload scenario, not a live completion-time forecast for each arriving request. P1-A01 corrects the prediction-information contract and distinguishes the serial queue baseline from a conditional concurrent approximation. It does not add a mandatory prediction service, change the workload arrays or acceptance constants, or authorize a live run.
+
 ## 2. Scope
 
 ### 2.1 Included
 
 - Request-level stochastic service-time modeling.
-- Dependence on input length, actual or predicted output length, admitted concurrency, queue state, and workload regime.
+- Dependence on input length, actual or uncertain output length, and qualified admitted concurrency; queue state is a candidate covariate, not an automatic requirement.
 - An oracle model using actual output length for mechanism identification.
-- An online model using only information available at request arrival.
+- An admission-time online service model, compared with its actual-output-length oracle at the same information boundary.
+- Scenario-level queueing prediction without using measured future admission states or measured waiting times as prediction inputs.
 - Controlled-concurrency measurements.
 - Open-loop Poisson arrivals for classical queueing analysis.
 - Bursty or trace-driven arrivals for held-out validation.
@@ -36,18 +44,21 @@ The intended contribution is not a new inference scheduler. It is a calibrated, 
 - Resource degradation, fail-slow behavior, failures, repair, and recovery.
 - Multi-stage, fork-join, agentic, or retry-based workflows.
 - Claims of universal transfer across arbitrary hardware, engines, models, or scheduling policies.
+- A mandatory per-request arrival-time latency predictor, KV-cache predictor, or new scheduling policy.
 
 ## 3. Research questions
 
-**RQ1.** How do token lengths and the observable system state at admission affect the conditional distribution and tail of LLM request service time?
+**RQ1.** How do token lengths and the observable system state at admission affect the conditional distribution and tail of LLM request service time within a fixed serving configuration?
 
-**RQ2.** To what extent can a calibrated conditional service-time model predict queueing outcomes, including waiting time, server latency, tail latency, throughput, and deadline-completion probability?
+**RQ2.** To what extent can a calibrated conditional service-time model predict scenario-level queueing outcomes, including waiting time, server latency, tail latency, throughput, and deadline-completion probability?
 
-**RQ3.** How much predictive accuracy is lost when the oracle model based on actual output length is converted into an online model using only arrival-time information?
+**RQ3.** How does predictive accuracy change when actual output length is unavailable, comparing an oracle and an admission-time online service model with identical non-output information, held-out requests, and evaluation conditions?
 
 **RQ4.** Under which loads and batching regimes is a request-level model adequate, and when is an iteration-level continuous-batching model justified?
 
 The research questions are answered empirically. A failure to meet the accuracy criteria is a model-boundary result, not a reason to conceal the regime.
+
+P1-A01 explicitly revises RQ3: comparing an admission-state oracle with an arrival-only predictor would mix output-length uncertainty with future-state uncertainty. Arrival-time individualized forecasting is now an optional, separately gated extension; it is not silently renamed as admission-time forecasting.
 
 ## 4. Scientific claims permitted by the design
 
@@ -55,8 +66,8 @@ If supported by the final evidence, the paper may claim that:
 
 1. a conditional service-time distribution can be calibrated for a fixed hardware, model, engine, and scheduling configuration;
 2. the calibrated distribution improves queueing prediction over simpler token-linear or unconditional baselines in specified operating regimes;
-3. the oracle-to-online accuracy gap can be quantified without leaking actual output length into deployment-time prediction;
-4. systematic failure regions identify when continuous-batching dynamics require a more detailed model.
+3. the oracle-to-online accuracy gap can be quantified at a matched admission-time information boundary without using actual output length in the online predictor;
+4. systematic failure regions motivate testing a more detailed model, after separating service-fit error, output-length error, queue/admission abstraction error, dependence, and measurement error.
 
 The paper must not claim that no prior work exists, that the method is the first worldwide, or that calibration parameters transfer unchanged between platforms. Novelty language must remain bounded by the documented literature search and closest-prior-art comparison.
 
@@ -84,7 +95,7 @@ The engine and model choices become immutable for the main experiment only when 
 For each request, capture where available:
 
 - `t_send`: client sends the request;
-- `t_arrival`: server accepts the request;
+- `t_arrival`: request enters the modeled engine queue, with an explicitly qualified event source;
 - `t_first_scheduled`: request first receives serving capacity;
 - `t_first_token`: first output token becomes available;
 - `t_finish`: server completes generation;
@@ -107,6 +118,8 @@ T_{\mathrm{server}} = t_{\mathrm{finish}}-t_{\mathrm{arrival}} = W+S.
 \]
 
 Here, \(S\) is an operational in-service residence time. Under continuous batching it may include changes in the co-running batch and any scheduler-mediated interruption after first admission. This definition must not be confused with isolated GPU kernel time.
+
+Use one qualified server clock domain or compatible engine-reported durations. If queue timing starts at engine enqueue rather than HTTP acceptance, \(T_{\mathrm{server}}\) covers engine-queue entry to generation completion, not the entire HTTP server path. Record frontend/network overhead separately; do not force an identity by mixing boundaries. Waiting after preemption belongs to \(S\) under this definition and is not counted again in initial \(W\).
 
 Client-observed latency is retained separately:
 
@@ -139,46 +152,84 @@ R_D=\Pr(T_{\mathrm{server}}\leq D).
 
 Deadlines must be specified before test-set evaluation, either as application-relevant fixed values or as a grid derived from calibration data. Test-set quantiles must not be used to choose favorable deadlines.
 
+The deadline starts at the same engine-arrival boundary as \(T_{\mathrm{server}}\). For an all-attempt success metric, define completion as successful completion: definitive failures have \(T=\infty\); unresolved observation censoring remains unknown. A CDF fitted only to completed requests cannot by itself estimate all-attempt deadline success. Report completed-only latency, failure rates and censoring separately. If there are \(m\) known deadline successes and \(u\) unresolved outcomes among \(n\) measured attempts, report the bound \([m/n,(m+u)/n]\) unless a justified censoring model is specified. Stored software flags are not permission to replace missing server evidence.
+
 ## 7. Oracle and online service models
 
-### 7.1 Oracle model
+### 7.1 Prediction boundaries and notation
 
-The diagnostic oracle uses actual output length:
+Let \(X=(L_{\mathrm{in}},M,k,g)\), where \(M=L_{\mathrm{out}}^{\max}\), \(k\) is a workload class assigned without observing the response, and \(g\) denotes generation settings. Fixed settings are recorded in configuration \(h\), not fitted as gratuitous covariates. Let \(N=L_{\mathrm{out}}^{\mathrm{actual}}\). Counts are discrete; do not describe token counts as continuous without an explicit approximation.
 
-\[
-F_S^{\mathrm{oracle}}
-\!\left(s\mid
-L_{\mathrm{in}},L_{\mathrm{out}}^{\mathrm{actual}},
-C_{\mathrm{adm}},Q_{\mathrm{adm}},r;\theta_h
-\right).
-\]
+| Quantity | When available | Permitted role |
+| --- | --- | --- |
+| \(X\), serving configuration \(h\) | Before generation / at arrival | Both oracle and online |
+| \(Z^{arr}\), if independently observable | At arrival | Optional arrival predictor only; not a substitute for admission state |
+| \(Z^{adm}\) | First scheduling decision | Both matched admission models; generated internally in predictive simulation |
+| \(N\) | During/after generation | Only extra feature for the matched diagnostic oracle; never an online input |
+| Realized service/queue time, later batch history | During/after execution | Labels or residual diagnostics; not features in the matched oracle/online comparison |
 
-Variables are:
+The minimal admission-state model uses \(Z^{adm}=C_{\mathrm{adm}}\). \(Q_{\mathrm{adm}}\) is a predeclared ablation candidate. Extra KV-cache or phase features require evidence and a recorded extension; they are not mandatory initial predictors.
 
-- \(L_{\mathrm{in}}\): input-token count;
-- \(L_{\mathrm{out}}^{\mathrm{actual}}\): generated output-token count;
-- \(C_{\mathrm{adm}}\): active concurrency observed at admission;
-- \(Q_{\mathrm{adm}}\): queue length observed at admission;
-- \(r\): workload or arrival regime;
-- \(\theta_h\): parameters calibrated for a fixed hardware/model/engine/policy configuration \(h\).
+The measurement convention is the state immediately after the scheduler decision that first schedules the tagged request: \(C_{\mathrm{adm}}\) counts requests in the running set, including the tagged request and other requests admitted in that decision; \(Q_{\mathrm{adm}}\) counts requests remaining in the waiting set, excluding those just admitted. Distinguish this running-set count from the number actually executing tokens in that iteration and from client concurrency. The version-specific mapping must be request-attributed and checked against scheduler events. An aggregate sampled gauge is not proof of exact per-request state. Missing state stays null and blocks a claim requiring it; it is never imputed as zero.
 
-The oracle estimates the explanatory ceiling of token-aware modeling. It is not a deployment-time predictor because actual output length is unknown at arrival.
+A scenario \(\psi\) specifies arrival law/rate, request-mark distribution, generation mode, warm-up/observation policy and initial conditions for a fixed \(h\). This replaces the ambiguous free predictor \(r\): scenario metadata are known simulation inputs, not future observed load or a fitted held-out-regime label. If a service model uses scenario-specific parameters, report a scenario-specific fit, not unrefitted transfer.
 
-### 7.2 Online model
-
-Let \(\mathcal I_{\mathrm{arrival}}\) contain only information available when the request arrives, including prompt length, maximum generation length, workload class, and observable system state. The online distribution is
+### 7.2 Matched diagnostic oracle
 
 \[
-F_S^{\mathrm{online}}(s\mid\mathcal I_{\mathrm{arrival}})
-=
-\sum_{\ell}
-F_S^{\mathrm{oracle}}(s\mid L_{\mathrm{in}},\ell,C_{\mathrm{adm}},Q_{\mathrm{adm}},r;\theta_h)
-\widehat{P}(L_{\mathrm{out}}^{\mathrm{actual}}=\ell\mid\mathcal I_{\mathrm{arrival}}).
+\widehat F_S^{or}(s\mid x,z,\ell;\theta_h)
+\quad\text{models}\quad
+\Pr(S\leq s\mid X=x,Z^{adm}=z,N=\ell,h).
 \]
 
-For continuous output lengths, the corresponding integral is used. The output-length predictor is intentionally simple and is treated as an input component, not the paper's main contribution. It must be trained only on calibration data.
+All non-output covariates and held-out records are identical to those of the admission-online comparison. The only extra oracle information is \(N\). Later concurrency averages, future preemptions, realized waiting time and test-set labels cannot be added to this comparison.
 
-### 7.3 Model ladder
+This is an information-rich diagnostic reference, not a guaranteed numerical upper bound for fitted estimators and not causal evidence. Report a signed score difference if the fitted oracle performs worse. Service fitting uses the declared successfully completed, uncensored population; the failure/censoring restrictions in Section 6.3 apply to any deadline claim.
+
+### 7.3 Admission-time online service model
+
+Here "online" means information-feasible at engine admission, not an already implemented client-facing prediction endpoint. State logged at the admission event but delivered after completion can support offline evaluation of this information contract; it does not prove live API availability.
+
+The probability identity at a common information boundary is
+
+\[
+F_S^{adm}(s\mid x,z;h)
+=\sum_{\ell=0}^{M}
+F_S^{or}(s\mid x,z,\ell;h)\,
+p_N(\ell\mid x,z;h).
+\]
+
+The implemented estimator replaces both terms with calibration-trained estimates. Unsupported output lengths have probability zero. Normalization, cap enforcement and held-out output-length calibration are checked; unknown output length is marginalized, not replaced with the measured test value or merely its mean.
+
+A simpler \(\widehat p_N(\ell\mid x;h)\) may be used only as a declared approximation to the state-conditioned distribution. Dropping \(z\) asserts \(N\perp Z^{adm}\mid X,h\) for the modeled population; check calibration across state strata and do not assume this merely because the LLM normally ignores queue state. Workload/time correlations and selective failures can break it. Fit the output-length component on calibration data only; reuse the same component across service-family comparisons.
+
+For natural EOS, reaching the output cap is a valid observed length for the capped service, not missing data about that service. Fixed-length generation is a separate, qualified experimental mode with a point mass at the forced length; it cannot establish natural-EOS predictive accuracy. No live inference timing is inferred from configured caps.
+
+### 7.4 Scenario-level queue propagation and its assumptions
+
+The primary target is \(F_T(t\mid\psi,h)\), the latency distribution of requests in a declared scenario. Measured test admission states are allowed to score the service model diagnostically, but not to drive a purported end-to-end queue prediction. Predictive simulation must generate waiting and admission states from its own queue evolution.
+
+By total probability, for the declared completion population,
+
+\[
+F_T(t\mid\psi,h)
+=\int F_{S\mid W,X,Z,\psi,h}(t-w\mid w,x,z,\psi,h)
+\,dP_{W,X,Z\mid\psi,h}(w,x,z).
+\]
+
+This identity assumes neither \(W\perp S\) nor a Markov admission state. A reduced request-level simulator uses
+
+\[
+F_T(t\mid\psi,h)\approx\widehat F_T(t\mid\psi,h)
+:=\int\widehat F_S^{adm}(t-w\mid x,z;h)
+\,d\widehat G_{\psi,h}(w,x,z),
+\]
+
+with the integrand zero for \(w>t\). Here \(\widehat G\) is induced by a fully specified simulator, not independently known from test traces. The approximation requires the selected \(X,Z^{adm}\) to be sufficiently predictive of \(S\), transport from calibration to the declared scenario, and an adequate queue/admission rule. Independent service draws add a conditional-dependence approximation. None follows from the total-probability identity. Diagnose residuals against waiting/history and batch/time blocks; such post-outcome information is diagnostic, not a permitted prediction feature.
+
+The output is Monte Carlo scenario prediction, not a claim to solve the true vLLM queue exactly. An individualized \(F_T(t\mid\mathcal I^{arr})\) additionally needs an observable initial-state contract and a model for future traffic and residual work of running requests; it is deferred unless separately approved. Simply inserting observed future \(C_{\mathrm{adm}},Q_{\mathrm{adm}}\) is prohibited.
+
+### 7.5 Model ladder
 
 The design uses the simplest model that passes the validation gates:
 
@@ -198,7 +249,7 @@ A simple token-linear regression provides the minimum benchmark, for example
 E[S\mid x]=\beta_0+\beta_1L_{\mathrm{in}}+\beta_2L_{\mathrm{out}}+\beta_3C_{\mathrm{adm}},
 \]
 
-with only predeclared interactions. An unconditional empirical distribution is also retained as a weak baseline.
+with only predeclared interactions. An unconditional empirical distribution is also retained as a weak baseline. Instantiate the oracle baseline with actual output length and the online baseline with the same output-length uncertainty treatment as the main model, at the same information boundary. A mean-only fit does not define tail probabilities: either score only its mean or explicitly declare its calibration-derived residual distribution; a deterministic-service version must be labeled as such. Baselines may not receive fewer observations or richer future information selectively.
 
 ### 8.2 Primary request-level family A1
 
@@ -237,10 +288,10 @@ The experiment does not execute the full Cartesian product uniformly. It uses an
 The open-loop Poisson regime targets
 
 \[
-\rho\in\{0.20,0.40,0.60,0.75,0.85,0.92\},
+\rho_{\mathrm{nom}}\in\{0.20,0.40,0.60,0.75,0.85,0.92\},
 \]
 
-where the nominal \(\rho\) is calibrated from an initial service-capacity estimate and subsequently reported with measured utilization. Short stress runs near \(\rho\approx1.0\)–\(1.1\) are allowed for overload characterization but not stationary M/G/1 inference.
+where these values are \(\rho_{\mathrm{nom}}=\lambda/\widehat\lambda_{\mathrm{cap}}(P_X,h)\), an offered-load index using a capacity estimate frozen from calibration for the declared request-mark distribution \(P_X\) and generation configuration. Record that calibration's duration, success/queue-drift checks and uncertainty before choosing test arrival rates. Do not estimate the denominator from final-test throughput. It is not GPU utilization and not the M/G/1 \(\rho_0\) defined below. Short stress runs near \(\rho_{\mathrm{nom}}\approx1.0\)–\(1.1\) are allowed for finite-window overload characterization, not stationary inference. Report any actually measured utilization separately; a target below one does not prove stability.
 
 A bursty or trace-driven arrival process is reserved for held-out validation. The load generator must be open loop so client blocking does not suppress offered load and create coordinated omission.
 
@@ -248,8 +299,8 @@ A bursty or trace-driven arrival process is reserved for held-out validation. Th
 
 - **E0 — Instrumentation qualification:** validate clocks, timestamps, token counts, request IDs, failure recording, and engine telemetry.
 - **E1 — Single-request characterization:** isolate token-length scaling and candidate distribution families.
-- **E2 — Controlled concurrency:** quantify contention and continuous-batching effects without an external arrival queue.
-- **E3 — Open-loop Poisson queue:** estimate queueing metrics across target load levels.
+- **E2 — Controlled concurrency:** quantify contention and continuous-batching effects using a declared closed-loop client population. A client target is not measured \(C_{\mathrm{adm}}\), and absence of an external arrival queue does not imply zero internal engine waiting.
+- **E3 — Open-loop Poisson queue:** estimate queueing metrics across target load levels. Reserve separate calibration/selection runs if the service kernel or admission abstraction needs open-loop state support; never calibrate from the final E3 evaluation runs.
 - **E4 — Bursty/trace validation:** test robustness outside Poisson assumptions.
 - **E5 — External validation:** evaluate the frozen model on a second model or serving configuration without refitting, then optionally report calibrated transfer separately.
 - **E6 — Targeted iteration experiment:** collect additional iteration-level telemetry only if the Model A escalation gate triggers.
@@ -261,24 +312,52 @@ A bursty or trace-driven arrival process is reserved for held-out validation. Th
 The M/G/1 model is a classical reference under single-server, FCFS, stationary Poisson arrivals, IID service times, and stability
 
 \[
-\rho=\lambda E[S]<1.
+\rho_0=\lambda E[S_0]<1.
 \]
 
 The Pollaczek–Khinchine mean-waiting-time result is
 
 \[
-E[W]=\frac{\lambda E[S^2]}{2(1-\rho)}.
+E[W_0]=\frac{\lambda E[S_0^2]}{2(1-\rho_0)}.
 \]
 
-Distributional transforms or numerical inversion are used only when their assumptions and numerical stability are verified. M/G/1 is not treated as a faithful representation of continuous batching.
+Here \(S_0\) is an isolated, qualified single-request service law mixed over the declared workload, with finite first and second moments. It is not a residence time measured under concurrent sharing and silently reused as single-server work. This baseline ignores queue-state effects and uses the same \(S_0\) law as Q1-serial. If \(\rho_0\geq1\), report no stationary Q0 mean even if the real batched engine is stable at that arrival rate.
 
-### 11.2 Q1 — Request-level FCFS discrete-event simulation
+Distributional transforms or numerical inversion are used only when their assumptions and numerical stability are verified. The mean formula alone does not give p95/p99 or deadline probabilities. M/G/1 is not treated as a faithful representation of continuous batching.
 
-Q1 samples from the calibrated conditional service-time model and simulates an FCFS queue. It tests whether distributional service modeling improves full and tail latency prediction while retaining a request-level abstraction.
+### 11.2 Q1-serial — FCFS simulation baseline
 
-### 11.3 Q2 — Continuous-batching reference
+Retain the original simple FCFS baseline: one non-preemptive server, an infinite waiting queue for the baseline, and the same isolated service law as Q0. For ordered arrivals \(a_i\),
 
-Measured engine behavior or trace replay is the empirical continuous-batching reference. If Model A fails its adequacy gate, Q2 is extended to an iteration-level discrete-event model using the E6 telemetry. The higher-complexity simulator is not built merely because it is possible.
+\[
+b_i=\max(a_i,d_{i-1}),\quad
+S_{0,i}\sim\widehat F_{S_0}(\cdot\mid X_i),\quad
+d_i=b_i+S_{0,i},\quad W_i=b_i-a_i.
+\]
+
+Mix over identically distributed workload marks independent of Poisson arrivals to recover Q0's IID-service case. Serial simulated means must agree with Q0 within quantified Monte Carlo error under its assumptions. Q1-serial produces a full finite-sample latency distribution; it does not simulate continuous batching or concurrent \(C_{\mathrm{adm}}>1\). FCFS trace replay using held-out service durations is labeled diagnostic replay, not predictive validation.
+
+### 11.3 Q1-state — gated concurrent request-level approximation
+
+This is a distinct Model A propagation candidate, not a silent replacement of Q1-serial and not a new production scheduler. Only implement it after qualified admission telemetry, calibration-state coverage and a recorded WP5 contract are available. The minimal candidate has an FCFS waiting queue and a fixed maximum of \(K\) concurrently resident requests:
+
+1. Order equal-time events as departures, arrivals, then admission; break arrival ties by a frozen request-ID rule.
+2. Admit the oldest waiting requests into all free slots in one decision. Set \(C_{\mathrm{adm}}\) to the post-decision resident count and \(Q_{\mathrm{adm}}\) to the remaining waiting count, consistently for simultaneous admissions.
+3. Sample each newly admitted request's duration once from the frozen admission-online service kernel; set its departure to admission plus that duration.
+4. Do not resample or retrospectively change existing departures when later requests arrive. This is an explicit frozen-at-admission approximation, not exact resource sharing.
+5. Remove departing requests, free slots and repeat. Waiting and state are generated internally; measured future states and completion times are not supplied.
+
+\(K\) is a declared abstraction parameter fixed from serving constraints/calibration before final evaluation, not the number of GPUs or a fit to test latencies. Record whether it is configured or estimated, its calibration rule and sensitivity. GPU capacity is shared: the slots are not \(K\) independent GPU servers. Match the measured running-set semantics; unsupported preemption or KV-memory admission effects are reported as limitations rather than silently simulated.
+
+Conditional draws approximate joint dependence and future contention. Open-loop calibration must cover the state support used by simulation; closed-loop E2 fit quality alone is not proof of transfer. With a state-independent isolated kernel and \(K=1\), Q1-state must reduce to Q1-serial. Queue drift, finite-window sensitivity and completion accounting must be checked; neither \(\lambda E[S]/K<1\) nor \(\rho_{\mathrm{nom}}<1\) is asserted to prove stability for this model.
+
+The WP5 freeze must name the chosen state subset, \(K\), event rules, calibration provenance, out-of-support policy and uncertainty procedure. If these cannot be qualified, keep Q1-serial as a baseline and report a limitation or invoke the predeclared Model B gate. Do not call scenario prediction demonstrated from a service fit alone.
+
+### 11.4 Q2 — Continuous-batching reference and Model B
+
+Direct held-out engine measurements are the empirical continuous-batching reference. Trace replay is a separately labeled diagnostic reference; it cannot independently validate a model that was given the same trace's service/state outcomes. Model B is a separate iteration-level simulator, fitted only to calibration/E6 development data and validated against untouched measurements. It never replaces measured Q2 as ground truth.
+
+Iteration-level scheduling is documented by [Orca, OSDI 2022](https://www.usenix.org/conference/osdi22/presentation/yu). Request-event and queue-timing semantics must be checked against the pinned engine; the [upstream vLLM metric implementation](https://github.com/vllm-project/vllm/blob/main/vllm/v1/metrics/stats.py) is context, not qualification of an installed version. The conditional mixtures above are standard probability decompositions; Q1-state and its closure assumptions are research approximations, not established laws or novelty evidence.
 
 ## 12. Data products
 
@@ -306,6 +385,9 @@ One record per request, containing:
 - \(W\), \(S\), \(T_{\mathrm{server}}\), \(T_{\mathrm{client}}\), TTFT, and TPOT;
 - response status, timeout, rejection, cancellation, and censoring indicators;
 - deadline values and completion indicators;
+- the non-null finite `deadline_ms` copied from the request specification;
+- `client_deadline_met` (nullable): for a completed request, `client_total_ms <= deadline_ms`; for a non-completed attempt with an observed client total it is `false`, and it is `null` when the client completion measurement is unavailable;
+- `server_deadline_met` (nullable): the same inclusive comparison using `server_total_ms`, but only when server timing is `QUALIFIED_SERVER`; client-only rows remain `null` on the server indicator;
 - model-prediction version when predictions are materialized.
 
 ### 12.3 `iterations.parquet`
@@ -319,7 +401,7 @@ Collected in full when supported and required for E6:
 - KV-cache utilization and available resource telemetry;
 - scheduler event or phase label.
 
-The protocol must define units, nullable fields, clocks, categorical vocabularies, and schema versions before the first main run.
+The protocol must define units, nullable fields, clocks, categorical vocabularies, and schema versions before the first main run. P1-A01 does not change existing Parquet schemas or raw records. Prediction outputs must later carry the information boundary, feature/model version, scenario and amendment identifier. Additional request-attributed telemetry is separately qualified and versioned before use.
 
 ## 13. Data quality and sampling
 
@@ -333,6 +415,8 @@ The protocol must define units, nullable fields, clocks, categorical vocabularie
 - Timestamp ordering and \(T_{\mathrm{server}}=W+S\) must pass automated tolerance checks.
 - Request-to-iteration membership must be consistent when iteration logs are used.
 - Thermal throttling, competing processes, and resource saturation are monitored and reported rather than silently filtered.
+
+Freeze a finite maximum attempt count/duration and the precise stopping rule per main condition before collection; completion targets do not authorize unlimited replacement of failures. Tail sample targets are not precision guarantees. Report effective uncertainty under temporal dependence and classify insufficiently precise regimes as inconclusive, not passing. Existing WP2-A engineering budgets remain separate and unchanged.
 
 ## 14. Training, validation, and test separation
 
@@ -348,17 +432,21 @@ The frozen evaluation structure is:
 
 No model family, interaction, deadline grid, or escalation decision is chosen after inspecting final test outcomes. External results distinguish zero-shot transfer from post-hoc recalibration.
 
+All feature selection (including \(Q_{\mathrm{adm}}\)), output-length fitting, \(K\) selection and decision to build Model B use development/model-selection data only. Final-test failure is reported; any subsequent redesign requires a newly reserved test set and versioned amendment. Where prompts are reused across caps or runs, group related prompt variants in the split or label the resulting task as known-prompt prediction; run separation alone does not establish unseen-prompt generalization.
+
 ## 15. Evaluation metrics
 
 ### 15.1 Service-distribution quality
 
-- Negative log likelihood or log score.
+- Negative log predictive density, \(-\log \widehat f_S(S\mid\cdot)\), with lower values better; do not call a positive log score a lower-is-better metric.
 - Continuous ranked probability score.
 - Probability integral transform diagnostics.
 - Prediction-interval coverage.
 - Quantile error, especially p95 and p99.
 - Wasserstein distance and descriptive KS statistics.
 - Residual plots against lengths, load, concurrency, queue state, batch composition, and time.
+
+Report oracle-versus-online scores on the same held-out admission records, with identical non-output features. Separate output-length calibration, service-kernel fit, and end-to-end queue error; do not attribute their combined error to output uncertainty alone. Measured admission states used here do not make the separate scenario experiment predictive.
 
 ### 15.2 Queueing quality
 
@@ -372,9 +460,11 @@ No model family, interaction, deadline grid, or escalation decision is chosen af
 
 Uncertainty intervals use run-level or time-block bootstrap resampling. Model comparisons are paired on shared held-out runs where possible.
 
+Separate measurement uncertainty, calibration uncertainty and simulation Monte Carlo error. Repeated independent simulation seeds reduce Monte Carlo error but do not create new real-engine replicates. Throughput in an infinite-buffer stable queue is constrained by the offered load and completion accounting; matching it alone is not evidence of correct tail latency or service dynamics.
+
 ## 16. Model-adequacy and escalation gates
 
-Model A is considered adequate in the declared operating region only if held-out errors meet all relevant targets:
+The request-level prediction pipeline (service kernel plus its explicitly named queue abstraction) is considered adequate in the declared operating region only if held-out errors meet all relevant targets:
 
 - mean latency relative error at most 10%;
 - p95 latency relative error at most 15%;
@@ -382,9 +472,11 @@ Model A is considered adequate in the declared operating region only if held-out
 - deadline-completion probability absolute error at most 0.05;
 - acceptable calibration and no strong systematic residual pattern.
 
-Model B is activated when failures are repeated across seeds or adjacent regimes and correlate with load, batch composition, or prefill/decode interaction. Random isolated misses do not trigger a redesign.
+Model B is activated using model-selection runs when failures are repeated across seeds or adjacent regimes and are consistent with missing load, batch-composition or prefill/decode dynamics after checking measurement, output prediction, state support and admission-rule defects. Failure of Q0 or Q1-serial alone is not this trigger. Final tests confirm or reject the frozen model; they do not select its replacement. Random isolated misses do not trigger a redesign.
 
-Model B is retained only if it improves out-of-sample CRPS or log score, or reduces tail error by roughly 10% across relevant regimes, with a complexity and runtime cost justified by the gain.
+Before final testing, fix the nominal coverage levels, allowable calibration deviations, residual checks, interval method and precision criteria in the evaluation manifest. Report uncertainty on each adequacy error and classify a threshold-straddling interval as inconclusive rather than automatically passing it from a favorable point estimate. For near-zero mean/quantile references (especially waiting time), use a predeclared absolute-error criterion rather than an unstable relative percentage. The main latency/deadline thresholds above are unchanged.
+
+Before fitting Model B, record one primary improvement measure: paired relative CRPS reduction of at least 10%, or paired relative p95/p99 prediction-error reduction of at least 10% on designated model-selection regimes, with uncertainty excluding no improvement. A baseline error indistinguishable from zero cannot support a relative-gain claim. Log score and other metrics are secondary checks. Also require no material regression on other adequacy targets and report runtime/complexity cost. Do not pick whichever metric happens to win after seeing results.
 
 Model C is activated only when Model B still fails and diagnostics identify a phase- or resource-state mechanism that Model B cannot represent. Every escalation decision is recorded in `docs/decisions/` before the new model sees the final test set.
 
@@ -403,6 +495,8 @@ Model C is activated only when Model B still fails and diagnostics identify a ph
 The main path is approximately 24 weeks. A justified iteration-level extension adds approximately 6–8 weeks.
 
 Supervisor checkpoints occur after protocol freeze, instrumentation qualification, Mac pilot, NVIDIA calibration, service-model freeze, queueing validation, external validation, and final artifact assembly.
+
+Before WP3 scientific collection, freeze the concrete measurement/sampling/split manifest; before WP4 fitting, freeze the matched admission-information contract; before WP5, freeze Q0/Q1-serial and, if activated, the Q1-state contract from Section 11.3. These are prerequisite decisions, not permission to invent parameters during final evaluation. E5 external validation remains required by this design.
 
 ## 18. Manuscript architecture
 
@@ -436,18 +530,20 @@ The existing survey remains frozen as a prior-art and vocabulary resource. It is
 
 ## 20. Risks and mitigations
 
-- **NVIDIA access is delayed:** complete E0–E2 and the analysis pipeline on Mac; do not generalize Mac results as server-GPU evidence.
+- **NVIDIA access is delayed:** develop the harness and client-only pilot on Mac; do not claim server-side E1/E2 service characterization without qualified server telemetry.
 - **`t_first_scheduled` is unavailable:** add engine instrumentation or revise the measurement boundary and terminology before main data collection.
 - **Experiment matrix becomes too large:** use space-filling selection, adaptive refinement, and protected held-out cells.
 - **p99 estimates are unstable:** increase sample size and report interval width; do not report false precision.
 - **Queue is unstable near saturation:** separate finite-window overload behavior from stationary inference.
 - **Maximum output length is confused with actual length:** store both fields and preserve the oracle/online distinction.
 - **Software or model versions drift:** use immutable revisions and treat changes as new configurations.
-- **Mac thermal behavior or background load contaminates pilots:** monitor and report thermals and competing processes; rerun invalid pilot cells.
+- **Mac thermal behavior or background load contaminates pilots:** monitor and report thermals and competing processes; retain invalid runs and follow the approved pilot restart/version policy, never selectively rerun cells and conceal the originals.
 - **Request service times are dependent:** diagnose temporal and batch-level dependence and use blocked uncertainty estimates.
 - **Output-length prediction dominates error:** report its contribution separately and keep it out of the central novelty claim.
 - **External transfer fails:** publish the transfer boundary and the improvement after explicit recalibration.
 - **Trace licensing prevents release:** publish the generator or derived non-sensitive workload description and clearly state restrictions.
+- **Arrival/admission information is mixed:** enforce prediction-time feature contracts and generate future states inside predictive simulation.
+- **Request-level closure fails:** distinguish admission-rule, missing-state and cross-request dependence errors before escalating; a model failure does not by itself prove its cause.
 
 ## 21. Definition of done
 
@@ -456,29 +552,34 @@ Paper 1 is scientifically complete when:
 1. the protocol, schemas, test splits, deadlines, and escalation criteria were frozen before final testing;
 2. raw data are immutable, checksummed, and linked to exact environment manifests;
 3. all main conditions have independent replicates and adequate tail samples;
-4. oracle and online models are evaluated on held-out data without output-length leakage;
-5. Q0, Q1, and the measured Q2 reference are compared under their stated assumptions;
+4. oracle and admission-online models are evaluated at the same information boundary without output-length leakage;
+5. Q0, Q1-serial, any activated Q1-state/Model B model, and measured Q2 are compared under their stated assumptions, with predictive and replay results separated;
 6. both Poisson and bursty/trace regimes are evaluated;
 7. an external model or configuration is tested;
 8. uncertainty intervals and residual diagnostics accompany central claims;
 9. the Model A/B/C escalation rule is followed and documented;
 10. reported figures and tables are reproduced automatically from frozen processed data;
 11. limitations and negative results are reported explicitly;
-12. the manuscript compiles cleanly and the reproduction instructions work from a clean environment.
+12. the manuscript compiles cleanly and the reproduction instructions work from a clean environment;
+13. scenario predictions use internally generated states, state/dependence assumptions have been tested, and no individualized arrival-time prediction is claimed without its separate contract;
+14. the published scope states supported, failed and inconclusive regimes, and the main manifest references the versioned design and P1-A01 as well as the TOML digest.
 
 ## 22. Approved design decisions
 
 - Paper 1 includes service-time modeling and queueing prediction.
 - The measurement target is a distribution, not only a mean.
-- Oracle and online models are separate and both are required.
+- Oracle and admission-online models are separate and both are required; their non-output information is matched.
 - M/G/1 is an analytical baseline, not the final continuous-batching model.
-- FCFS discrete-event simulation is the second baseline.
-- Measured/replayed continuous batching is the primary empirical reference.
+- Q1-serial FCFS discrete-event simulation is the second baseline; Q1-state is a separately gated concurrent approximation.
+- Measured continuous batching is the primary empirical reference; replay is diagnostic.
+- Scenario-level queueing prediction is primary; individualized arrival-time prediction is deferred.
 - Iteration-level modeling is conditional on a documented failure of the request-level model.
 - The Mac is used for development and pilots; an NVIDIA GPU is used for the main experiments.
 - The project lives at `research/paper1-stochastic-service-queueing/` and contains its own specifications, protocols, plans, and decisions.
 - Venue selection and journal-template conversion occur only after frozen results, external validation, and supervisor feedback.
 
-## 23. Next document
+## 23. Amendment and implementation handoff
 
-After this written design is reviewed, the next artifact is a detailed implementation and experiment plan under `docs/plans/`. That plan will decompose WP0 and WP1 into small, testable tasks with exact files, validation commands, and checkpoints. It must not silently change the scientific scope defined here.
+WP0/WP1 and the WP2-A engineering plan already exist. P1-A01 documents this revision, its information-boundary changes, unchanged frozen artifacts and implementation gates. It does not retroactively qualify telemetry, implement a queue simulator, or authorize Task 7 / the full pilot.
+
+The next scientific implementation plans must satisfy Sections 7, 11 and 14 before fitting models or running final validation. Record concrete platform-dependent choices in a signed, versioned main manifest; preserve historical TOML/configuration snapshots and raw bundles. Researcher approval to correct this spec is not a supervisor signature or a guarantee of publication.

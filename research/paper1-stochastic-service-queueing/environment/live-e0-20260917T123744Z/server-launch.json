@@ -1,0 +1,30 @@
+{
+  "argv": [
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing/.venv-mlx/bin/mlx_lm.server",
+    "--model",
+    "/Users/quangtuan/.cache/huggingface/hub/models--mlx-community--Qwen2.5-3B-Instruct-4bit/snapshots/4f83f8f146fdf28b512a06562b671d7af4fab457",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8080",
+    "--allowed-origins",
+    "http://127.0.0.1",
+    "--temp",
+    "0",
+    "--max-tokens",
+    "16",
+    "--decode-concurrency",
+    "4",
+    "--prompt-concurrency",
+    "1",
+    "--prefill-step-size",
+    "512",
+    "--prompt-cache-size",
+    "0"
+  ],
+  "environment": {
+    "HF_HUB_OFFLINE": "1",
+    "TRANSFORMERS_OFFLINE": "1",
+    "HF_HUB_DISABLE_TELEMETRY": "1"
+  }
+}

@@ -1,0 +1,183 @@
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -93,6 +93,18 @@
+             )
+         self.structured_output_manager = structured_output_manager
+         self.is_encoder_decoder = vllm_config.model_config.is_encoder_decoder
++        from paper1.vllm_admission import maybe_collector_from_env
++        self._paper1_admission_collector = getattr(
++            vllm_config.observability_config,
++            "_paper1_admission_collector",
++            None,
++        ) or maybe_collector_from_env()
++        if (
++            self._paper1_admission_collector is not None
++            and self._paper1_admission_collector.enabled
++        ):
++            self._paper1_admission_collector.start_writer()
++            self._paper1_admission_collector.check_health()
+ 
+         # include_finished_set controls whether a separate set of finished
+         # request ids should be included in the EngineCoreOutputs returned
+@@ -1031,6 +1043,22 @@
+         assert len(scheduled_new_reqs) + len(scheduled_resumed_reqs) + len(
+             scheduled_running_reqs
+         ) <= len(self.running)
++        if (
++            self._paper1_admission_collector is not None
++            and self._paper1_admission_collector.enabled
++        ):
++            if scheduled_new_reqs or scheduled_resumed_reqs:
++                self._paper1_admission_collector.record_schedule_decision(
++                    scheduled_new_reqs=scheduled_new_reqs,
++                    scheduled_resumed_reqs=scheduled_resumed_reqs,
++                    running_reqs=self.running,
++                    waiting_reqs=self.waiting,
++                    skipped_waiting_reqs=self.skipped_waiting,
++                    preempted_req_ids=self.reset_preempted_req_ids,
++                    scheduled_timestamp=scheduled_timestamp,
++                    log_stats_enabled=self.log_stats,
++                )
++            self._paper1_admission_collector.check_health()
+ 
+         # Get the longest common prefix among all requests in the running queue.
+         # This can be potentially used for cascade attention.
+@@ -1160,6 +1188,20 @@
+         # Put the request back to the waiting queue.
+         self.waiting.prepend_request(request)
+         self.reset_preempted_req_ids.add(request.request_id)
++        if (
++            self._paper1_admission_collector is not None
++            and self._paper1_admission_collector.enabled
++        ):
++            self._paper1_admission_collector.record_preempted_request(
++                request=request,
++                running_reqs=self.running,
++                waiting_reqs=self.waiting,
++                skipped_waiting_reqs=self.skipped_waiting,
++                preempted_req_ids=self.reset_preempted_req_ids,
++                preempted_timestamp=timestamp,
++                log_stats_enabled=self.log_stats,
++            )
++            self._paper1_admission_collector.check_health()
+ 
+     def _update_after_schedule(self, scheduler_output: SchedulerOutput) -> None:
+         # Advance the number of computed tokens for the request AFTER
+@@ -1821,6 +1863,21 @@
+             client_index: EngineCoreOutputs(outputs=outs)
+             for client_index, outs in outputs.items()
+         }
++        if (
++            self._paper1_admission_collector is not None
++            and self._paper1_admission_collector.enabled
++        ):
++            if stopped_running_reqs or stopped_preempted_reqs:
++                self._paper1_admission_collector.record_natural_completions(
++                    stopped_running_reqs=stopped_running_reqs,
++                    stopped_preempted_reqs=stopped_preempted_reqs,
++                    engine_core_outputs=engine_core_outputs,
++                    running_reqs=self.running,
++                    waiting_reqs=self.waiting,
++                    skipped_waiting_reqs=self.skipped_waiting,
++                    log_stats_enabled=self.log_stats,
++                )
++            self._paper1_admission_collector.check_health()
+ 
+         finished_req_ids = self.finished_req_ids_dict
+         if finished_req_ids:
+@@ -2032,6 +2089,18 @@
+                 self.connector.on_new_request(request)
+             if self.log_stats:
+                 request.record_event(EngineCoreEventType.QUEUED)
++            if (
++                self._paper1_admission_collector is not None
++                and self._paper1_admission_collector.enabled
++            ):
++                self._paper1_admission_collector.record_enqueued_request(
++                    request=request,
++                    running_reqs=self.running,
++                    waiting_reqs=self.waiting,
++                    skipped_waiting_reqs=self.skipped_waiting,
++                    log_stats_enabled=self.log_stats,
++                )
++                self._paper1_admission_collector.check_health()
+ 
+     def finish_requests(
+         self, request_ids: str | Iterable[str] | None, finished_status: RequestStatus
+@@ -2083,16 +2152,36 @@
+ 
+         # Second pass: set status and free requests
+         for request in valid_requests:
++            pre_finish_status = request.status
+             delay_free_blocks = False
+             if request.status == RequestStatus.WAITING_FOR_REMOTE_KVS:
+                 delay_free_blocks = (
+                     request.request_id not in self.finished_recving_kv_req_ids
+                 )
+                 self.finished_recving_kv_req_ids.discard(request.request_id)
+                 self.failed_recving_kv_req_ids.discard(request.request_id)
+ 
+             request.status = finished_status
+             self._free_request(request, delay_free_blocks=delay_free_blocks)
++            if (
++                self._paper1_admission_collector is not None
++                and self._paper1_admission_collector.enabled
++            ):
++                self._paper1_admission_collector.record_external_finish(
++                    request=request,
++                    pre_finish_status=pre_finish_status,
++                    finished_status=finished_status,
++                    running_reqs=self.running,
++                    waiting_reqs=self.waiting,
++                    skipped_waiting_reqs=self.skipped_waiting,
++                    log_stats_enabled=self.log_stats,
++                    raise_on_unhealthy=False,
++                )
++        if (
++            self._paper1_admission_collector is not None
++            and self._paper1_admission_collector.enabled
++        ):
++            self._paper1_admission_collector.check_health()
+ 
+         return [(r.request_id, r.client_index) for r in valid_requests]
+ 
+@@ -2340,5 +2429,18 @@
+         if self.ec_connector is not None:
+             self.ec_connector.shutdown()
++        if getattr(self, "_paper1_admission_collector", None) is not None:
++            import sys
++            exc_type, exc_val, _ = sys.exc_info()
++            abnormal_shutdown = (
++                exc_type is not None
++                and (
++                    not issubclass(exc_type, SystemExit)
++                    or getattr(exc_val, "code", None) not in (None, 0)
++                )
++            ) or bool(self.running or self.waiting or self.skipped_waiting)
++            self._paper1_admission_collector.close(
++                mark_incomplete=abnormal_shutdown
++            )
+ 
+         logger.debug_once("[shutdown] Scheduler: complete")
+ 
+--- a/vllm/v1/request.py
++++ b/vllm/v1/request.py
+@@ -77,7 +77,10 @@
+         reasoning_ended: bool | None = None,
+         reasoning_parser_kwargs: dict[str, Any] | None = None,
+         abort_immediately: bool = False,
++        external_req_id: str | None = None,
+     ) -> None:
+         self.request_id = request_id
++        self.external_req_id = external_req_id
++        self._paper1_first_admitted = False
+         self.client_index = client_index
+         self.priority = priority
+@@ -219,6 +222,7 @@
+             reasoning_ended=request.reasoning_ended,
+             reasoning_parser_kwargs=request.reasoning_parser_kwargs,
+             abort_immediately=request.abort_immediately,
++            external_req_id=request.external_req_id,
+         )
+ 
+     def append_output_token_ids(

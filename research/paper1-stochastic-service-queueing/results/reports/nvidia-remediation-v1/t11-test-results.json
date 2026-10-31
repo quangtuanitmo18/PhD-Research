@@ -1,0 +1,110 @@
+{
+  "analysis_test_suite": {
+    "command": "PYTHONPATH=.venv/lib/python3.12/site-packages:src:. python3 -m pytest -q tests/analysis",
+    "duration_s": 317.12,
+    "failed": 0,
+    "log_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/full-analysis-r3-pytest.log",
+    "passed": 119,
+    "skipped": 0
+  },
+  "baseline_evaluation_suite": {
+    "command": ".venv/bin/pytest -q tests/analysis/test_evaluation.py",
+    "duration_s": 286.7,
+    "failed": 0,
+    "log_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/baseline-pytest.log",
+    "passed": 19,
+    "skipped": 0
+  },
+  "counterexamples_verified": [
+    "test_t11_ce1_strict_reproduction_trust_anchor_and_no_overwrite: FileExistsError on existing output_dir, STRICT_VERIFIED_V3 external trust anchor enforcement, fail-closed rejection of v2 and OFFLINE_SYNTHETIC/missing/None/empty/whitespace/OFFLINE_FIXTURE/UNRECOGNIZED_EVIDENCE/non-string evidence_kind, legacy-audit re-rendered reports (UNANCHORED_LEGACY_AUDIT_RENDER_ONLY, promotable_to_main_result=False), or implicit-metadata reports, and source vs rendered report SHA-256 recording in package_manifest.json",
+    "test_t11_ce2_tampered_report_fields_and_recomputed_sha256sums_rejected: Tampered winning_family rejected even when sibling SHA256SUMS is recomputed or expected_report_sha256 is replaced with tampered file hash (caught by canonical report_content_sha256)",
+    "test_t11_ce3_per_stratum_rq_rows_no_pooling_and_no_ci_averaging: Per-stratum RQ1/RQ2/RQ3/RQ4a/RQ4b rows pair service_mean (s) with relative_error_service_mean (relative_error) and emit explicit MISSING_STAGE_E4 / MISSING_STAGE_E5_ZERO_SHOT / PENDING_CALIBRATED_3B_EVIDENCE rows without pooling or CI averaging",
+    "test_t11_ce4_calibrated_3b_provenance_guard_and_synthetic_demo_banner: E5 CALIBRATED requires EXTERNAL3B_DEV_ONLY_NO_E5_FINAL on external3b manifest, STRICT_VERIFIED_V3 rejects OFFLINE_SYNTHETIC/missing/None/empty/whitespace/OFFLINE_FIXTURE/UNRECOGNIZED_EVIDENCE/non-string or legacy-audit (UNANCHORED_LEGACY_AUDIT_RENDER_ONLY, promotable_to_main_result=False) calibrated_evaluation_report_path and accepts valid EMPIRICAL_GPU_VERIFIED/QUALIFIED_EMPIRICAL_CAPTURE calibrated report, and SYNTHETIC_V3_DEMO stamps SYNTHETIC_DEMONSTRATION_ONLY banner",
+    "test_t11_ce5_null_unsupported_formatting_escaping_and_residual_diagnostics: Null/unsupported metrics format as explicit status tokens (never 0.0000), LaTeX/Markdown/SVG special characters are escaped, and tables/residual_diagnostics.{json,md} cover all 4 non-blocking axes",
+    "test_t11_ce6_documentation_legacy_plan_and_operator_handoff_sync: README.md, 2026-10-13 legacy plan traceability table, and OPERATOR_HANDOFF.md synchronized while preserving all 13 O01..O13 blocks",
+    "test_t11_ce6_manuscript_math_digest_and_ntv_itmo_invariants: manuscript/paper1_ru.tex and manuscript/paper1_ru.pdf synchronized with T8-T11 mathematical contracts, 8c19724fdb20 digest, PendingGpuCapture guards, RQ4a/RQ4b split, and NTV ITMO formatting invariants"
+  ],
+  "diff_replay": {
+    "all_historical_checkpoints_unchanged": true,
+    "all_readonly_unchanged": true,
+    "diff_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/task-t11-documentation-output-manuscript-sync.diff",
+    "diff_replay_verified": true,
+    "diff_sha256": "5c4d8a66451f04956783136a43913182f77414fc4b1f0341cda779eed019d071",
+    "final_r3_sha256_manifest": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/final-r3-sha256.json",
+    "final_sha256_manifest": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/final-sha256.json",
+    "git_apply_whitespace_error_warnings": 0,
+    "historical_checkpoint_count": 8,
+    "in_scope_modified_count": 9,
+    "patch_dry_run_passed": true,
+    "r1_snapshot_limitation": "R1 snapshot was not persisted before R2 edits; real R2 snapshot and R2->R3 fix-diff are persisted",
+    "r2_snapshot_dir": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/reviewed-r2-files",
+    "r2_snapshot_sha256_manifest": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/reviewed-r2-sha256.json",
+    "r2_to_r3_diff_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/task-t11-r2-to-r3.diff",
+    "r2_to_r3_diff_replay_verified": true,
+    "r2_to_r3_in_scope_diff_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/task-t11-r2-to-r3-in-scope.diff",
+    "r2_to_r3_in_scope_diff_sha256": "80c16024d9928b08361046f1251d37351946e7e7e3e90a8cc05ef05c379699b2",
+    "readonly_file_count": 29
+  },
+  "gates": {
+    "G0": "SAFE_BLOCKED",
+    "G1": "OFFLINE_REMEDIATION_VERIFIED (T0-T10 accepted; T11 pending final external sign-off)",
+    "G2": "PENDING",
+    "G3": "PENDING",
+    "G4": "PENDING",
+    "G5": "PENDING",
+    "scientific_acceptance": false
+  },
+  "generated_at": "2026-10-27",
+  "lint_and_whitespace": {
+    "git_diff_check_passed": true,
+    "ruff_check_passed": true
+  },
+  "manuscript_build": {
+    "build_dir": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/latex-build",
+    "compiler": "/Library/TeX/texbin/xelatex",
+    "english_abstract_words": 290,
+    "errors": 0,
+    "log_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/latex-build/paper1_ru.log",
+    "overfull_boxes": 0,
+    "page_count": 10,
+    "pdf_path": "manuscript/paper1_ru.pdf",
+    "pdf_sha256": "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
+    "reference_count": 18,
+    "rendered_png_dir": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/pdf-pages",
+    "russian_abstract_words": 286,
+    "undefined_citations": 0,
+    "undefined_references": 0,
+    "visually_inspected_pages": 10
+  },
+  "release_and_operator_suite": {
+    "build_code_sha256": "b0de57a25b29f05e6cd83a42cae0684ab32c631417838a4b00103b35378a2604",
+    "command": ".venv/bin/pytest -q tests/test_nvidia_release.py tests/test_nvidia_release_integration.py tests/test_nvidia_operator_workflow.py",
+    "descriptor_verified": true,
+    "duration_s": 19.43,
+    "failed": 0,
+    "passed": 76,
+    "r3_release_integration_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/release-r3-pytest.log",
+    "release_descriptor_sha256": "46d897064b66dfadee88469a2f8036b3dd327d38456f94113b143d76aef99f03",
+    "skipped": 0,
+    "verified_file_count": 77
+  },
+  "task": "T11",
+  "tdd_red_green_logs": {
+    "T11.1": {
+      "green_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/green-t11-1-pytest.log",
+      "red_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/red-t11-1-pytest.log"
+    },
+    "T11.2": {
+      "green_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/green-t11-2-pytest.log",
+      "red_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/red-t11-2-pytest.log"
+    },
+    "T11.3": {
+      "green_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/green-t11-3-pytest.log",
+      "red_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/red-t11-3-pytest.log"
+    },
+    "T11_R3_P2": {
+      "green_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/green-r3-pytest.log",
+      "red_log": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/.superpowers/sdd/2026-10-27-t11-documentation-output-manuscript-sync/red-r3-pytest.log"
+    }
+  }
+}

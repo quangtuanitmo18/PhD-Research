@@ -1,0 +1,36 @@
+[project]
+name = "paper1-stochastic-service-queueing"
+version = "0.1.0"
+description = "Experiments for Paper 1 on stochastic service queueing"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "pydantic>=2.7",
+    "pyarrow>=17",
+    "openai>=1.40",
+]
+
+[project.scripts]
+paper1 = "paper1.cli:main"
+paper1ctl = "paper1.nvidia_commands:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/paper1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100

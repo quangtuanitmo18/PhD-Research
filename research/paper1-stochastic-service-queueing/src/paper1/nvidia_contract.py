@@ -1,0 +1,1320 @@
+"""Immutable, offline NVIDIA campaign configuration and run inventory.
+
+This module only validates the specified design-review campaign contract and expands its static
+inventory.  It deliberately does not resolve capacity, absolute arrival rates,
+hardware identity, or perform any runtime action.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import tomllib
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, is_dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+try:
+    from paper1.pilot_workload import canonical_json_bytes
+except ImportError:  # pragma: no cover
+
+    def canonical_json_bytes(value: object) -> bytes:
+        def _default(item: object) -> object:
+            if is_dataclass(item) and not isinstance(item, type):
+                return asdict(item)
+            if isinstance(item, Enum):
+                return item.value
+            raise TypeError(f"cannot canonically serialize {type(item).__name__}")
+
+        return (
+            json.dumps(
+                value,
+                default=_default,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            ).encode("utf-8")
+            + b"\n"
+        )
+
+
+class GenerationMode(str, Enum):
+    FIXED_LENGTH = "FIXED_LENGTH"
+    NATURAL_EOS = "NATURAL_EOS"
+
+
+class Split(str, Enum):
+    TRAIN = "TRAIN"
+    SELECTION = "SELECTION"
+    FINAL = "FINAL"
+
+
+class ArrivalMode(str, Enum):
+    SEQUENTIAL = "SEQUENTIAL"
+    CLOSED_LOOP = "CLOSED_LOOP"
+    POISSON_RHO = "POISSON_RHO"
+    PERIODIC_POISSON = "PERIODIC_POISSON"
+
+
+class SamplingClass(str, Enum):
+    ORDINARY = "ORDINARY"
+    TAIL = "TAIL"
+
+
+class ContractMode(str, Enum):
+    LEGACY_V1 = "LEGACY_V1"
+    PILOT_ONLY = "PILOT_ONLY"
+    DEVELOPMENT = "DEVELOPMENT"
+    FINAL = "FINAL"
+    FULL_STUDY = "FULL_STUDY"
+
+
+@dataclass(frozen=True, slots=True)
+class HardwareConfig:
+    gpu: str
+    gpu_count: int
+    min_vcpu: int
+    min_ram_gb: int
+    container_disk_gb: int
+    persistent_volume_gb: int
+
+
+@dataclass(frozen=True, slots=True)
+class ServingConfig:
+    engine: str
+    engine_version: str
+    image: str
+    precision: str
+    tensor_parallel_size: int
+    pipeline_parallel_size: int
+    replicas: int
+    max_model_len: int
+    max_num_seqs: int
+    max_num_batched_tokens: int
+    scheduler: str
+    chunked_prefill: bool
+    prefix_cache: bool
+    async_scheduling: bool
+    gpu_memory_utilization: float
+    kv_cache_dtype: str
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationConfig:
+    temperature: float
+    top_p: float
+    top_k: int
+    repetition_penalty: float
+    presence_penalty: float
+    frequency_penalty: float
+    n: int
+    request_seed_enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LimitsConfig:
+    request_timeout_s: int
+    drain_timeout_s: int
+    warmup_min_completions: int
+    warmup_max_completions: int
+    warmup_attempt_ceiling: int
+    warmup_timeout_s: int
+    outstanding_cap: int
+
+
+@dataclass(frozen=True, slots=True)
+class SamplingConfig:
+    ordinary_completion_target: int
+    ordinary_attempt_budget: int
+    tail_completion_target: int
+    tail_attempt_budget: int
+
+
+@dataclass(frozen=True, slots=True)
+class ModelConfig:
+    model_id: str
+    repository_id: str
+    revision: str
+
+
+@dataclass(frozen=True, slots=True)
+class SeedSplit:
+    seed: int
+    split: Split
+
+
+@dataclass(frozen=True, slots=True)
+class CellConfig:
+    stage: str
+    cell_id: str
+    model_id: str
+    input_tokens: int | None
+    output_max_tokens: int | None
+    client_concurrency: int | None
+    workload_id: str | None
+    rho_nominal: float | None
+    generation_modes: tuple[GenerationMode, ...]
+    arrival_mode: ArrivalMode
+    sampling_class: SamplingClass
+    seed_splits: tuple[SeedSplit, ...]
+    phase_period_s: int | None
+    phase_low_seconds: int | None
+    phase_low_rho: float | None
+    phase_high_rho: float | None
+    selection_sampling_class: SamplingClass | None = None
+
+    def split_for(self, seed: int) -> Split:
+        for seed_split in self.seed_splits:
+            if seed_split.seed == seed:
+                return seed_split.split
+        raise ValueError(f"cell {self.stage}/{self.cell_id} does not define seed {seed}")
+
+    def sampling_class_for(self, split: Split) -> SamplingClass:
+        if split is Split.SELECTION and self.selection_sampling_class is not None:
+            return self.selection_sampling_class
+        return self.sampling_class
+
+
+@dataclass(frozen=True, slots=True)
+class CampaignConfig:
+    schema_version: str
+    campaign_id: str
+    seeds: tuple[int, ...]
+    hardware: HardwareConfig
+    serving: ServingConfig
+    generation: GenerationConfig
+    limits: LimitsConfig
+    sampling: SamplingConfig
+    models: tuple[ModelConfig, ...]
+    cells: tuple[CellConfig, ...]
+    contract_mode: ContractMode | None = None
+
+    @property
+    def resolved_contract_mode(self) -> ContractMode:
+        if self.contract_mode is not None:
+            return self.contract_mode
+        return _expected_contract_mode(self.schema_version, self.campaign_id)
+
+    def to_json_bytes(self) -> bytes:
+        """Return stable, checksum-ready serialization of the frozen contract."""
+        payload = asdict(self)
+        if self.contract_mode is None or self.schema_version == "1.0.0":
+            payload.pop("contract_mode", None)
+        if self.schema_version == "1.0.0" and all(
+            cell.selection_sampling_class is None for cell in self.cells
+        ):
+            for cell_dict in payload["cells"]:
+                cell_dict.pop("selection_sampling_class", None)
+        return canonical_json_bytes(payload)
+
+
+@dataclass(frozen=True, slots=True)
+class RunPlan:
+    run_id: str
+    model_id: str
+    stage: str
+    cell_id: str
+    generation_mode: GenerationMode
+    replicate_seed: int
+    split: Split
+    completion_target: int
+    attempt_budget: int
+    timeout_s: int
+    warmup_min: int
+    warmup_max: int
+    input_tokens: int | None
+    output_max_tokens: int | None
+    client_concurrency: int | None
+    workload_id: str | None
+    rho_nominal: float | None
+    arrival_mode: ArrivalMode
+    phase_period_s: int | None
+    phase_low_seconds: int | None
+    phase_low_rho: float | None
+    phase_high_rho: float | None
+    warmup_attempt_ceiling: int
+    warmup_timeout_s: int
+    drain_timeout_s: int
+    outstanding_cap: int
+    actual_lambda: None = None
+
+
+DEFAULT_LIMITS = LimitsConfig(
+    request_timeout_s=300,
+    drain_timeout_s=600,
+    warmup_min_completions=200,
+    warmup_max_completions=400,
+    warmup_attempt_ceiling=440,
+    warmup_timeout_s=1800,
+    outstanding_cap=512,
+)
+PILOT_LIMITS = LimitsConfig(
+    request_timeout_s=300,
+    drain_timeout_s=300,
+    warmup_min_completions=100,
+    warmup_max_completions=200,
+    warmup_attempt_ceiling=220,
+    warmup_timeout_s=600,
+    outstanding_cap=512,
+)
+DEFAULT_SAMPLING = SamplingConfig(
+    ordinary_completion_target=2000,
+    ordinary_attempt_budget=2200,
+    tail_completion_target=10000,
+    tail_attempt_budget=11000,
+)
+PILOT_SAMPLING = SamplingConfig(
+    ordinary_completion_target=200,
+    ordinary_attempt_budget=220,
+    tail_completion_target=500,
+    tail_attempt_budget=550,
+)
+PILOT_E1_CELL_IDS: tuple[str, ...] = ("P02", "P03", "P04", "P05")
+PILOT_E2_CELL_IDS: tuple[str, ...] = ("Q01", "Q03")
+PILOT_OPEN_DEV_CELL_IDS: tuple[str, ...] = ("RHO040", "RHO075", "RHO092")
+PILOT_MIX1_REQUIRED_MARKS: tuple[tuple[int, int], ...] = (
+    (64, 32),
+    (256, 128),
+    (1024, 256),
+    (4096, 512),
+)
+
+_ROOT_REQUIRED_FIELDS = frozenset(
+    {"schema_version", "campaign_id", "seeds", "hardware", "serving", "generation", "limits", "sampling", "models", "cells"}
+)
+_ROOT_OPTIONAL_FIELDS = frozenset({"contract_mode"})
+_HARDWARE_FIELDS = frozenset({"gpu", "gpu_count", "min_vcpu", "min_ram_gb", "container_disk_gb", "persistent_volume_gb"})
+_SERVING_FIELDS = frozenset(
+    {
+        "engine", "engine_version", "image", "precision", "tensor_parallel_size", "pipeline_parallel_size",
+        "replicas", "max_model_len", "max_num_seqs", "max_num_batched_tokens", "scheduler", "chunked_prefill",
+        "prefix_cache", "async_scheduling", "gpu_memory_utilization", "kv_cache_dtype",
+    }
+)
+_GENERATION_FIELDS = frozenset(
+    {"temperature", "top_p", "top_k", "repetition_penalty", "presence_penalty", "frequency_penalty", "n", "request_seed_enabled"}
+)
+_LIMIT_FIELDS = frozenset(
+    {"request_timeout_s", "drain_timeout_s", "warmup_min_completions", "warmup_max_completions", "warmup_attempt_ceiling", "warmup_timeout_s", "outstanding_cap"}
+)
+_SAMPLING_FIELDS = frozenset(
+    {"ordinary_completion_target", "ordinary_attempt_budget", "tail_completion_target", "tail_attempt_budget"}
+)
+_MODEL_FIELDS = frozenset({"model_id", "repository_id", "revision"})
+_CELL_REQUIRED_FIELDS = frozenset(
+    {"stage", "cell_id", "model_id", "generation_modes", "arrival_mode", "sampling_class", "seed_splits"}
+)
+_CELL_OPTIONAL_FIELDS = frozenset(
+    {
+        "input_tokens",
+        "output_max_tokens",
+        "client_concurrency",
+        "workload_id",
+        "rho_nominal",
+        "phase_period_s",
+        "phase_low_seconds",
+        "phase_low_rho",
+        "phase_high_rho",
+        "selection_sampling_class",
+    }
+)
+_SPECIFIED_CELL_MATRIX_SHA256 = "a86423ef6eb108492211d38d8081ac6782cd225b9d94bcf833cd457e7c2d989a"
+_SPECIFIED_CONFIG_SHA256 = "c14cff61c8193d80e76bf797cdb962edf6e8ebe4b07c81ed970f862b10645097"
+
+_CONTRACT_MODE_BY_CAMPAIGN: Mapping[tuple[str, str], ContractMode] = {
+    ("1.0.0", "nvidia-campaign-v1"): ContractMode.LEGACY_V1,
+    ("1.1.0", "nvidia-campaign-v2-pilot"): ContractMode.PILOT_ONLY,
+    ("1.1.0", "nvidia-campaign-v2-dev"): ContractMode.DEVELOPMENT,
+    ("1.1.0", "nvidia-campaign-v2-final"): ContractMode.FINAL,
+    ("1.1.0", "nvidia-campaign-v2-main"): ContractMode.FULL_STUDY,
+}
+
+
+def _expected_contract_mode(schema_version: str, campaign_id: str) -> ContractMode:
+    mode = _CONTRACT_MODE_BY_CAMPAIGN.get((schema_version, campaign_id))
+    if mode is None:
+        raise ValueError("campaign schema_version and campaign_id are locked")
+    return mode
+
+
+def _mapping(value: object, context: str) -> Mapping[str, object]:
+    if not isinstance(value, dict) or any(type(key) is not str for key in value):
+        raise ValueError(f"{context} must be a table")
+    return value
+
+
+def _fields(
+    value: object,
+    expected: frozenset[str],
+    context: str,
+    *,
+    optional: frozenset[str] = frozenset(),
+) -> Mapping[str, object]:
+    raw = _mapping(value, context)
+    unknown = set(raw) - (expected | optional)
+    missing = expected - set(raw)
+    if unknown:
+        raise ValueError(f"{context} contains unknown fields: {sorted(unknown)}")
+    if missing:
+        raise ValueError(f"{context} is missing fields: {sorted(missing)}")
+    return raw
+
+
+def _string(value: object, context: str) -> str:
+    if type(value) is not str or not value:
+        raise ValueError(f"{context} must be a non-empty string")
+    return value
+
+
+def _integer(value: object, context: str, *, positive: bool = False) -> int:
+    if type(value) is not int:
+        raise ValueError(f"{context} must be an integer, not bool or another type")
+    if positive and value <= 0:
+        raise ValueError(f"{context} must be positive")
+    return value
+
+
+def _number(value: object, context: str, *, positive: bool = False, nonnegative: bool = False) -> float:
+    if type(value) not in {int, float} or not math.isfinite(value):
+        raise ValueError(f"{context} must be finite number, not bool")
+    number = float(value)
+    if positive and number <= 0:
+        raise ValueError(f"{context} must be positive")
+    if nonnegative and number < 0:
+        raise ValueError(f"{context} must be non-negative")
+    return number
+
+
+def _boolean(value: object, context: str) -> bool:
+    if type(value) is not bool:
+        raise ValueError(f"{context} must be a boolean")
+    return value
+
+
+def _enum(enum_type: type[Enum], value: object, context: str) -> Any:
+    try:
+        return enum_type(_string(value, context))
+    except ValueError as error:
+        raise ValueError(f"{context} has an invalid value") from error
+
+
+def _optional_integer(raw: Mapping[str, object], name: str) -> int | None:
+    return None if name not in raw else _integer(raw[name], name, positive=True)
+
+
+def _optional_number(raw: Mapping[str, object], name: str) -> float | None:
+    return None if name not in raw else _number(raw[name], name, positive=True)
+
+
+def _parse_seed_splits(
+    value: object,
+    seeds: tuple[int, ...],
+    context: str,
+    *,
+    allow_subset: bool = False,
+) -> tuple[SeedSplit, ...]:
+    raw = _mapping(value, f"{context}.seed_splits")
+    expected = {str(seed) for seed in seeds}
+    if allow_subset:
+        if not raw or not set(raw).issubset(expected):
+            raise ValueError(
+                f"{context}.seed_splits must define a non-empty subset of the configured seeds"
+            )
+        return tuple(
+            SeedSplit(
+                seed=seed,
+                split=_enum(Split, raw[str(seed)], f"{context}.seed_splits.{seed}"),
+            )
+            for seed in seeds
+            if str(seed) in raw
+        )
+    if set(raw) != expected:
+        raise ValueError(f"{context}.seed_splits must define exactly the configured seeds")
+    return tuple(
+        SeedSplit(seed=seed, split=_enum(Split, raw[str(seed)], f"{context}.seed_splits.{seed}"))
+        for seed in seeds
+    )
+
+
+def _parse_cell(
+    value: object,
+    seeds: tuple[int, ...],
+    index: int,
+    *,
+    schema_version: str = "1.0.0",
+) -> CellConfig:
+    context = f"cells[{index}]"
+    raw = _mapping(value, context)
+    unknown = set(raw) - (_CELL_REQUIRED_FIELDS | _CELL_OPTIONAL_FIELDS)
+    missing = _CELL_REQUIRED_FIELDS - set(raw)
+    if unknown:
+        raise ValueError(f"{context} contains unknown fields: {sorted(unknown)}")
+    if missing:
+        raise ValueError(f"{context} is missing fields: {sorted(missing)}")
+    if schema_version == "1.0.0" and "selection_sampling_class" in raw:
+        raise ValueError(
+            f"{context}.selection_sampling_class requires schema_version 1.1.0"
+        )
+    generation_values = raw["generation_modes"]
+    if not isinstance(generation_values, list) or not generation_values:
+        raise ValueError(f"{context}.generation_modes must be a non-empty array")
+    generation_modes = tuple(
+        _enum(GenerationMode, item, f"{context}.generation_modes") for item in generation_values
+    )
+    if len(set(generation_modes)) != len(generation_modes):
+        raise ValueError(f"{context}.generation_modes contains duplicates")
+    return CellConfig(
+        stage=_string(raw["stage"], f"{context}.stage"),
+        cell_id=_string(raw["cell_id"], f"{context}.cell_id"),
+        model_id=_string(raw["model_id"], f"{context}.model_id"),
+        input_tokens=_optional_integer(raw, "input_tokens"),
+        output_max_tokens=_optional_integer(raw, "output_max_tokens"),
+        client_concurrency=_optional_integer(raw, "client_concurrency"),
+        workload_id=None if "workload_id" not in raw else _string(raw["workload_id"], f"{context}.workload_id"),
+        rho_nominal=_optional_number(raw, "rho_nominal"),
+        generation_modes=generation_modes,
+        arrival_mode=_enum(ArrivalMode, raw["arrival_mode"], f"{context}.arrival_mode"),
+        sampling_class=_enum(SamplingClass, raw["sampling_class"], f"{context}.sampling_class"),
+        seed_splits=_parse_seed_splits(
+            raw["seed_splits"],
+            seeds,
+            context,
+            allow_subset=(schema_version == "1.1.0"),
+        ),
+        phase_period_s=_optional_integer(raw, "phase_period_s"),
+        phase_low_seconds=_optional_integer(raw, "phase_low_seconds"),
+        phase_low_rho=_optional_number(raw, "phase_low_rho"),
+        phase_high_rho=_optional_number(raw, "phase_high_rho"),
+        selection_sampling_class=(
+            None
+            if "selection_sampling_class" not in raw
+            else _enum(
+                SamplingClass,
+                raw["selection_sampling_class"],
+                f"{context}.selection_sampling_class",
+            )
+        ),
+    )
+
+
+def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
+    root = _fields(
+        raw,
+        _ROOT_REQUIRED_FIELDS,
+        "campaign",
+        optional=_ROOT_OPTIONAL_FIELDS,
+    )
+    schema_version = _string(root["schema_version"], "schema_version")
+    if schema_version == "1.0.0" and "contract_mode" in root:
+        raise ValueError("contract_mode requires schema_version 1.1.0")
+    contract_mode = (
+        None
+        if "contract_mode" not in root
+        else _enum(ContractMode, root["contract_mode"], "contract_mode")
+    )
+    seed_values = root["seeds"]
+    if not isinstance(seed_values, list) or not seed_values:
+        raise ValueError("seeds must be a non-empty array")
+    seeds = tuple(_integer(seed, "seeds", positive=True) for seed in seed_values)
+    if len(set(seeds)) != len(seeds):
+        raise ValueError("seeds must be unique")
+    hardware = _fields(root["hardware"], _HARDWARE_FIELDS, "hardware")
+    serving = _fields(root["serving"], _SERVING_FIELDS, "serving")
+    generation = _fields(root["generation"], _GENERATION_FIELDS, "generation")
+    limits = _fields(root["limits"], _LIMIT_FIELDS, "limits")
+    sampling = _fields(root["sampling"], _SAMPLING_FIELDS, "sampling")
+    models_value = root["models"]
+    if not isinstance(models_value, list) or not models_value:
+        raise ValueError("models must be a non-empty array")
+    models = tuple(
+        ModelConfig(
+            model_id=_string(_fields(value, _MODEL_FIELDS, f"models[{index}]")["model_id"], f"models[{index}].model_id"),
+            repository_id=_string(_fields(value, _MODEL_FIELDS, f"models[{index}]")["repository_id"], f"models[{index}].repository_id"),
+            revision=_string(_fields(value, _MODEL_FIELDS, f"models[{index}]")["revision"], f"models[{index}].revision"),
+        )
+        for index, value in enumerate(models_value)
+    )
+    cells_value = root["cells"]
+    if not isinstance(cells_value, list) or not cells_value:
+        raise ValueError("cells must be a non-empty array")
+    config = CampaignConfig(
+        schema_version=schema_version,
+        campaign_id=_string(root["campaign_id"], "campaign_id"),
+        seeds=seeds,
+        hardware=HardwareConfig(
+            gpu=_string(hardware["gpu"], "hardware.gpu"),
+            gpu_count=_integer(hardware["gpu_count"], "hardware.gpu_count", positive=True),
+            min_vcpu=_integer(hardware["min_vcpu"], "hardware.min_vcpu", positive=True),
+            min_ram_gb=_integer(hardware["min_ram_gb"], "hardware.min_ram_gb", positive=True),
+            container_disk_gb=_integer(hardware["container_disk_gb"], "hardware.container_disk_gb", positive=True),
+            persistent_volume_gb=_integer(hardware["persistent_volume_gb"], "hardware.persistent_volume_gb", positive=True),
+        ),
+        serving=ServingConfig(
+            engine=_string(serving["engine"], "serving.engine"),
+            engine_version=_string(serving["engine_version"], "serving.engine_version"),
+            image=_string(serving["image"], "serving.image"),
+            precision=_string(serving["precision"], "serving.precision"),
+            tensor_parallel_size=_integer(serving["tensor_parallel_size"], "tensor_parallel_size", positive=True),
+            pipeline_parallel_size=_integer(serving["pipeline_parallel_size"], "pipeline_parallel_size", positive=True),
+            replicas=_integer(serving["replicas"], "replicas", positive=True),
+            max_model_len=_integer(serving["max_model_len"], "max_model_len", positive=True),
+            max_num_seqs=_integer(serving["max_num_seqs"], "max_num_seqs", positive=True),
+            max_num_batched_tokens=_integer(serving["max_num_batched_tokens"], "max_num_batched_tokens", positive=True),
+            scheduler=_string(serving["scheduler"], "scheduler"),
+            chunked_prefill=_boolean(serving["chunked_prefill"], "chunked_prefill"),
+            prefix_cache=_boolean(serving["prefix_cache"], "prefix_cache"),
+            async_scheduling=_boolean(serving["async_scheduling"], "async_scheduling"),
+            gpu_memory_utilization=_number(serving["gpu_memory_utilization"], "gpu_memory_utilization", positive=True),
+            kv_cache_dtype=_string(serving["kv_cache_dtype"], "kv_cache_dtype"),
+        ),
+        generation=GenerationConfig(
+            temperature=_number(generation["temperature"], "temperature", nonnegative=True),
+            top_p=_number(generation["top_p"], "top_p", positive=True),
+            top_k=_integer(generation["top_k"], "top_k"),
+            repetition_penalty=_number(generation["repetition_penalty"], "repetition_penalty", positive=True),
+            presence_penalty=_number(generation["presence_penalty"], "presence_penalty"),
+            frequency_penalty=_number(generation["frequency_penalty"], "frequency_penalty"),
+            n=_integer(generation["n"], "n", positive=True),
+            request_seed_enabled=_boolean(generation["request_seed_enabled"], "request_seed_enabled"),
+        ),
+        limits=LimitsConfig(**{name: _integer(limits[name], name, positive=True) for name in _LIMIT_FIELDS}),
+        sampling=SamplingConfig(**{name: _integer(sampling[name], name, positive=True) for name in _SAMPLING_FIELDS}),
+        models=models,
+        cells=tuple(
+            _parse_cell(value, seeds, index, schema_version=schema_version)
+            for index, value in enumerate(cells_value)
+        ),
+        contract_mode=contract_mode,
+    )
+    _validate_campaign(config)
+    return config
+
+
+def _validate_typed_immutable_config(config: CampaignConfig) -> None:
+    """Reject direct dataclass construction that canonical JSON cannot distinguish."""
+    if (
+        type(config) is not CampaignConfig
+        or type(config.seeds) is not tuple
+        or type(config.models) is not tuple
+        or type(config.cells) is not tuple
+        or any(type(seed) is not int for seed in config.seeds)
+        or type(config.hardware) is not HardwareConfig
+        or type(config.serving) is not ServingConfig
+        or type(config.generation) is not GenerationConfig
+        or type(config.limits) is not LimitsConfig
+        or type(config.sampling) is not SamplingConfig
+        or any(type(model) is not ModelConfig for model in config.models)
+        or (config.contract_mode is not None and type(config.contract_mode) is not ContractMode)
+    ):
+        raise ValueError("campaign must be a typed immutable CampaignConfig")
+    for cell in config.cells:
+        if (
+            type(cell) is not CellConfig
+            or type(cell.generation_modes) is not tuple
+            or type(cell.seed_splits) is not tuple
+            or any(type(mode) is not GenerationMode for mode in cell.generation_modes)
+            or type(cell.arrival_mode) is not ArrivalMode
+            or type(cell.sampling_class) is not SamplingClass
+            or (
+                cell.selection_sampling_class is not None
+                and type(cell.selection_sampling_class) is not SamplingClass
+            )
+            or any(
+                type(seed_split) is not SeedSplit
+                or type(seed_split.seed) is not int
+                or type(seed_split.split) is not Split
+                for seed_split in cell.seed_splits
+            )
+        ):
+            raise ValueError("campaign must be a typed immutable CampaignConfig")
+
+
+def _canonical_cells_bytes(config: CampaignConfig) -> bytes:
+    if config.schema_version == "1.0.0" and all(
+        cell.selection_sampling_class is None for cell in config.cells
+    ):
+        cells_payload = []
+        for cell in config.cells:
+            d = asdict(cell)
+            d.pop("selection_sampling_class", None)
+            cells_payload.append(d)
+        return canonical_json_bytes(cells_payload)
+    return canonical_json_bytes(config.cells)
+
+
+def _validate_campaign(config: CampaignConfig) -> None:
+    _validate_typed_immutable_config(config)
+    expected_mode = _expected_contract_mode(config.schema_version, config.campaign_id)
+    if config.contract_mode is not None and config.contract_mode is not expected_mode:
+        raise ValueError(
+            f"contract_mode {config.contract_mode.value} does not match campaign {config.campaign_id}"
+        )
+    is_v1 = expected_mode is ContractMode.LEGACY_V1
+    if is_v1 and config.seeds != (11, 29, 47):
+        raise ValueError("seeds do not match the locked campaign")
+    if expected_mode is ContractMode.PILOT_ONLY and config.seeds != (11, 47):
+        raise ValueError("seeds do not match the pilot campaign contract (expected [11, 47])")
+    if expected_mode in {ContractMode.DEVELOPMENT, ContractMode.FULL_STUDY} and config.seeds != (11, 29, 47, 61, 79):
+        raise ValueError("seeds do not match the amended v2 campaign contract")
+    if expected_mode is ContractMode.FINAL and config.seeds not in {(11, 29, 47), (11, 29, 47, 61, 79)}:
+        raise ValueError("seeds do not match the final campaign contract")
+    if config.hardware != HardwareConfig("NVIDIA_A100_SXM_80GB", 1, 16, 64, 80, 200):
+        raise ValueError("hardware configuration is locked")
+    expected_serving = ServingConfig(
+        "vLLM", "0.25.0", "vllm/vllm-openai:v0.25.0", "BF16", 1, 1, 1, 8192, 16, 8192,
+        "FCFS", True, False, False, 0.90, "auto",
+    )
+    if config.serving != expected_serving:
+        raise ValueError("serving configuration is locked, including max_model_len")
+    expected_generation = GenerationConfig(0.0, 1.0, -1, 1.0, 0.0, 0.0, 1, True)
+    if config.generation != expected_generation:
+        raise ValueError("generation configuration is locked")
+    if expected_mode is ContractMode.PILOT_ONLY:
+        if config.limits not in {PILOT_LIMITS, DEFAULT_LIMITS}:
+            raise ValueError("pilot campaign limits are locked")
+        if config.sampling != PILOT_SAMPLING:
+            raise ValueError("pilot completion and attempt budgets are locked")
+    elif expected_mode in {ContractMode.DEVELOPMENT, ContractMode.FULL_STUDY}:
+        if config.limits != DEFAULT_LIMITS:
+            raise ValueError("finite campaign limits are locked")
+        if (
+            config.sampling.ordinary_completion_target < 2000
+            or config.sampling.ordinary_attempt_budget <= config.sampling.ordinary_completion_target
+            or config.sampling.tail_completion_target < 10000
+            or config.sampling.tail_attempt_budget <= config.sampling.tail_completion_target
+        ):
+            raise ValueError("completion and attempt budgets violate minimum v2 contract floors")
+    else:
+        if config.limits != DEFAULT_LIMITS:
+            raise ValueError("finite campaign limits are locked")
+        if config.sampling != DEFAULT_SAMPLING:
+            raise ValueError("completion and attempt budgets are locked")
+    expected_models = (
+        ModelConfig("main7b", "Qwen/Qwen2.5-7B-Instruct", "a09a35458c702b33eeacc393d103063234e8bc28"),
+        ModelConfig("external3b", "Qwen/Qwen2.5-3B-Instruct", "aa8e72537993ba99e69dfaafa59ed015b17504d1"),
+    )
+    if config.models != expected_models:
+        raise ValueError("model aliases and revisions are locked")
+    identifiers = [(cell.stage, cell.cell_id) for cell in config.cells]
+    if len(identifiers) != len(set(identifiers)):
+        raise ValueError("duplicate stage/cell identifier")
+    if any(cell.model_id not in {model.model_id for model in config.models} for cell in config.cells):
+        raise ValueError("cell references an unknown model")
+    for cell in config.cells:
+        if is_v1 and cell.selection_sampling_class is not None:
+            raise ValueError("selection_sampling_class is forbidden in v1.0.0")
+        has_fixed_workload = cell.input_tokens is not None or cell.output_max_tokens is not None
+        if has_fixed_workload != (cell.input_tokens is not None and cell.output_max_tokens is not None):
+            raise ValueError("cell input and output caps must be present together")
+        if has_fixed_workload and cell.input_tokens + cell.output_max_tokens > config.serving.max_model_len:
+            raise ValueError("cell context exceeds max_model_len")
+        if cell.arrival_mode in {ArrivalMode.SEQUENTIAL, ArrivalMode.CLOSED_LOOP}:
+            if cell.client_concurrency is None or cell.rho_nominal is not None:
+                raise ValueError("closed or sequential cell has invalid concurrency or rho")
+        else:
+            if cell.workload_id != "MIX1" or cell.rho_nominal is None or cell.client_concurrency is not None:
+                raise ValueError("open-loop cell must carry MIX1 and rho without client concurrency")
+        if cell.arrival_mode is ArrivalMode.PERIODIC_POISSON:
+            if (cell.phase_period_s, cell.phase_low_seconds, cell.phase_low_rho, cell.phase_high_rho) != (20, 10, 0.20, 1.00):
+                raise ValueError("periodic arrival settings are locked")
+        elif any(value is not None for value in (cell.phase_period_s, cell.phase_low_seconds, cell.phase_low_rho, cell.phase_high_rho)):
+            raise ValueError("only periodic cells may define phase settings")
+    runs = _expand_runs_unchecked(config)
+    if any(run.split is not Split.FINAL for run in runs if run.stage in {"E3", "E4", "E5"}):
+        raise ValueError("final-stage split integrity violation")
+    if is_v1:
+        if len(runs) != 132 or sum(run.completion_target for run in runs) != 336_000:
+            raise ValueError("cell matrix does not match the 132-run specified campaign")
+        if sum(run.attempt_budget for run in runs) != 369_600:
+            raise ValueError("attempt budgets do not match the specified campaign")
+        if hashlib.sha256(_canonical_cells_bytes(config)).hexdigest() != _SPECIFIED_CELL_MATRIX_SHA256:
+            raise ValueError("canonical cell matrix does not match the specified design-review contract")
+        if hashlib.sha256(config.to_json_bytes()).hexdigest() != _SPECIFIED_CONFIG_SHA256:
+            raise ValueError("canonical campaign configuration does not match the specified design-review contract")
+    elif expected_mode is ContractMode.PILOT_ONLY:
+        if (
+            any(run.split is Split.FINAL for run in runs)
+            or any(cell.stage in {"E3", "E4", "E5"} for cell in config.cells)
+            or any(cell.cell_id in {"H01", "H02"} for cell in config.cells)
+        ):
+            raise ValueError("pilot campaign contract forbids FINAL splits and final stages")
+        e1_marks_by_mode: dict[GenerationMode, set[tuple[int, int]]] = {
+            GenerationMode.FIXED_LENGTH: set(),
+            GenerationMode.NATURAL_EOS: set(),
+        }
+        for cell in config.cells:
+            if cell.model_id != "main7b":
+                raise ValueError("pilot campaign contract is restricted to main7b")
+            expected_splits = (SeedSplit(11, Split.TRAIN), SeedSplit(47, Split.SELECTION))
+            if cell.seed_splits != expected_splits:
+                raise ValueError(
+                    f"pilot cell {cell.stage}/{cell.cell_id} must define seed_splits 11=TRAIN, 47=SELECTION"
+                )
+            if cell.stage == "E1" and cell.input_tokens is not None and cell.output_max_tokens is not None:
+                for mode in cell.generation_modes:
+                    e1_marks_by_mode[mode].add((cell.input_tokens, cell.output_max_tokens))
+            if (cell.stage, cell.cell_id) == ("OPEN-DEV", "RHO092"):
+                if cell.sampling_class_for(Split.SELECTION) is not SamplingClass.TAIL:
+                    raise ValueError("pilot OPEN-DEV/RHO092 must use TAIL sampling for SELECTION")
+            elif cell.sampling_class_for(Split.SELECTION) is not SamplingClass.ORDINARY:
+                raise ValueError(
+                    f"pilot cell {cell.stage}/{cell.cell_id} must use ORDINARY sampling"
+                )
+        required_marks = set(PILOT_MIX1_REQUIRED_MARKS)
+        if any(not required_marks.issubset(marks) for marks in e1_marks_by_mode.values()):
+            raise ValueError(
+                "pilot E1 cells must cover all 4 MIX1 marks (64,32), (256,128), (1024,256), (4096,512) for S0 support"
+            )
+        if len(runs) != 30 or sum(run.completion_target for run in runs) != 6_300:
+            raise ValueError("pilot cell matrix must expand to 30 runs and 6,300 completions")
+        if sum(run.attempt_budget for run in runs) != 6_930:
+            raise ValueError("pilot attempt budgets must total 6,930 attempts")
+    elif expected_mode is ContractMode.DEVELOPMENT:
+        if (
+            any(run.split is Split.FINAL for run in runs)
+            or any(cell.stage in {"E3", "E4", "E5"} for cell in config.cells)
+            or any(cell.cell_id in {"H01", "H02"} for cell in config.cells)
+        ):
+            raise ValueError("development campaign contract forbids FINAL splits and final stages")
+        for cell in config.cells:
+            train_seeds = [s.seed for s in cell.seed_splits if s.split is Split.TRAIN]
+            sel_seeds = [s.seed for s in cell.seed_splits if s.split is Split.SELECTION]
+            if len(train_seeds) < 2 or len(sel_seeds) < 3:
+                raise ValueError(
+                    f"development cell {cell.stage}/{cell.cell_id} must define >=2 TRAIN and >=3 SELECTION seeds"
+                )
+            if (
+                cell.arrival_mode is ArrivalMode.POISSON_RHO
+                and cell.rho_nominal is not None
+                and cell.rho_nominal >= 0.75
+                and cell.sampling_class_for(Split.SELECTION) is not SamplingClass.TAIL
+            ):
+                raise ValueError(
+                    f"tail open-loop development cell {cell.stage}/{cell.cell_id} must use TAIL sampling for SELECTION"
+                )
+        if len(runs) != 135:
+            raise ValueError("development cell matrix must expand to 135 runs")
+    elif expected_mode is ContractMode.FINAL:
+        if any(run.split is not Split.FINAL for run in runs):
+            raise ValueError("final campaign contract forbids TRAIN and SELECTION splits")
+        for cell in config.cells:
+            splits = [s.split for s in cell.seed_splits]
+            if any(sp is not Split.FINAL for sp in splits) or len(splits) != 3:
+                raise ValueError(
+                    f"final cell {cell.stage}/{cell.cell_id} must define exactly 3 FINAL seeds"
+                )
+        if len(runs) != 51 or sum(run.completion_target for run in runs) != 174_000:
+            raise ValueError("final cell matrix must expand to 51 runs and 174,000 completions")
+        if sum(run.attempt_budget for run in runs) != 191_400:
+            raise ValueError("final attempt budgets must total 191,400 attempts")
+    else:
+        for cell in config.cells:
+            splits = [s.split for s in cell.seed_splits]
+            if Split.FINAL in splits:
+                if any(sp is not Split.FINAL for sp in splits) or len(splits) != 3:
+                    raise ValueError(
+                        f"final cell {cell.stage}/{cell.cell_id} must define exactly 3 FINAL seeds"
+                    )
+            else:
+                train_seeds = [s.seed for s in cell.seed_splits if s.split is Split.TRAIN]
+                sel_seeds = [s.seed for s in cell.seed_splits if s.split is Split.SELECTION]
+                if len(train_seeds) < 2 or len(sel_seeds) < 3:
+                    raise ValueError(
+                        f"development cell {cell.stage}/{cell.cell_id} must define >=2 TRAIN and >=3 SELECTION seeds"
+                    )
+                if (
+                    cell.arrival_mode is ArrivalMode.POISSON_RHO
+                    and cell.rho_nominal is not None
+                    and cell.rho_nominal >= 0.75
+                    and cell.sampling_class_for(Split.SELECTION) is not SamplingClass.TAIL
+                ):
+                    raise ValueError(
+                        f"tail open-loop development cell {cell.stage}/{cell.cell_id} must use TAIL sampling for SELECTION"
+                    )
+        if len(runs) != 186:
+            raise ValueError("full-study v2 cell matrix must expand to 186 runs")
+
+
+def load_campaign(path: Path) -> CampaignConfig:
+    """Load one strict, fully locked TOML campaign contract."""
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"invalid campaign TOML: {error}") from error
+    return _parse_config(_mapping(raw, "campaign"))
+
+
+def _expand_runs_unchecked(config: CampaignConfig) -> tuple[RunPlan, ...]:
+    """Expand a config already validated by this module's private validator."""
+    runs: list[RunPlan] = []
+    for cell in config.cells:
+        for generation_mode in cell.generation_modes:
+            for seed_split in cell.seed_splits:
+                seed = seed_split.seed
+                split = seed_split.split
+                eff_class = cell.sampling_class_for(split)
+                if eff_class is SamplingClass.TAIL:
+                    completion_target = config.sampling.tail_completion_target
+                    attempt_budget = config.sampling.tail_attempt_budget
+                else:
+                    completion_target = config.sampling.ordinary_completion_target
+                    attempt_budget = config.sampling.ordinary_attempt_budget
+                runs.append(
+                    RunPlan(
+                        run_id=(f"{config.campaign_id}-{cell.model_id}-{cell.stage}-{cell.cell_id}-"
+                                f"{generation_mode.value}-seed{seed}"),
+                        model_id=cell.model_id,
+                        stage=cell.stage,
+                        cell_id=cell.cell_id,
+                        generation_mode=generation_mode,
+                        replicate_seed=seed,
+                        split=split,
+                        completion_target=completion_target,
+                        attempt_budget=attempt_budget,
+                        timeout_s=config.limits.request_timeout_s,
+                        warmup_min=config.limits.warmup_min_completions,
+                        warmup_max=config.limits.warmup_max_completions,
+                        input_tokens=cell.input_tokens,
+                        output_max_tokens=cell.output_max_tokens,
+                        client_concurrency=cell.client_concurrency,
+                        workload_id=cell.workload_id,
+                        rho_nominal=cell.rho_nominal,
+                        arrival_mode=cell.arrival_mode,
+                        phase_period_s=cell.phase_period_s,
+                        phase_low_seconds=cell.phase_low_seconds,
+                        phase_low_rho=cell.phase_low_rho,
+                        phase_high_rho=cell.phase_high_rho,
+                        warmup_attempt_ceiling=config.limits.warmup_attempt_ceiling,
+                        warmup_timeout_s=config.limits.warmup_timeout_s,
+                        drain_timeout_s=config.limits.drain_timeout_s,
+                        outstanding_cap=config.limits.outstanding_cap,
+                    )
+                )
+    run_ids = [run.run_id for run in runs]
+    if len(run_ids) != len(set(run_ids)):
+        raise ValueError("expanded run IDs are not globally unique")
+    return tuple(runs)
+
+
+def expand_runs(config: CampaignConfig) -> tuple[RunPlan, ...]:
+    """Purely expand one validated static matrix; absolute rates remain unresolved."""
+    _validate_campaign(config)
+    return _expand_runs_unchecked(config)
+
+
+def compute_shared_calibration_config_sha256(config: CampaignConfig) -> str:
+    """Return canonical SHA-256 of the calibration-determining contract sections shared across study phases."""
+    _validate_typed_immutable_config(config)
+    payload = {
+        "schema_version": config.schema_version,
+        "hardware": asdict(config.hardware),
+        "serving": asdict(config.serving),
+        "generation": asdict(config.generation),
+        "models": [asdict(m) for m in config.models],
+        "calibration_limits": {
+            "request_timeout_s": config.limits.request_timeout_s,
+            "outstanding_cap": config.limits.outstanding_cap,
+        },
+    }
+    return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+
+
+def derive_phase_campaign_config(
+    study_config: CampaignConfig,
+    mode: ContractMode | str,
+    *,
+    sampling: SamplingConfig | None = None,
+    limits: LimitsConfig | None = None,
+) -> CampaignConfig:
+    """Deterministically project the shared study contract into PILOT, DEVELOPMENT, FINAL, or FULL_STUDY."""
+    _validate_campaign(study_config)
+    target_mode = ContractMode(mode) if isinstance(mode, str) else mode
+    dev_seed_splits = (
+        SeedSplit(11, Split.TRAIN),
+        SeedSplit(29, Split.TRAIN),
+        SeedSplit(47, Split.SELECTION),
+        SeedSplit(61, Split.SELECTION),
+        SeedSplit(79, Split.SELECTION),
+    )
+    pilot_seed_splits = (
+        SeedSplit(11, Split.TRAIN),
+        SeedSplit(47, Split.SELECTION),
+    )
+    final_seed_splits = (
+        SeedSplit(11, Split.FINAL),
+        SeedSplit(29, Split.FINAL),
+        SeedSplit(47, Split.FINAL),
+    )
+
+    projected_cells: list[CellConfig] = []
+    if target_mode is ContractMode.PILOT_ONLY:
+        pilot_allowed = (
+            {("E1", cid) for cid in PILOT_E1_CELL_IDS}
+            | {("E2", cid) for cid in PILOT_E2_CELL_IDS}
+            | {("OPEN-DEV", cid) for cid in PILOT_OPEN_DEV_CELL_IDS}
+        )
+        for cell in study_config.cells:
+            if (cell.stage, cell.cell_id) not in pilot_allowed:
+                continue
+            sel_class = (
+                SamplingClass.TAIL
+                if (cell.stage, cell.cell_id) == ("OPEN-DEV", "RHO092")
+                else None
+            )
+            projected_cells.append(
+                CellConfig(
+                    stage=cell.stage,
+                    cell_id=cell.cell_id,
+                    model_id=cell.model_id,
+                    input_tokens=cell.input_tokens,
+                    output_max_tokens=cell.output_max_tokens,
+                    client_concurrency=cell.client_concurrency,
+                    workload_id=cell.workload_id,
+                    rho_nominal=cell.rho_nominal,
+                    generation_modes=cell.generation_modes,
+                    arrival_mode=cell.arrival_mode,
+                    sampling_class=SamplingClass.ORDINARY,
+                    seed_splits=pilot_seed_splits,
+                    phase_period_s=cell.phase_period_s,
+                    phase_low_seconds=cell.phase_low_seconds,
+                    phase_low_rho=cell.phase_low_rho,
+                    phase_high_rho=cell.phase_high_rho,
+                    selection_sampling_class=sel_class,
+                )
+            )
+        derived = CampaignConfig(
+            schema_version="1.1.0",
+            campaign_id="nvidia-campaign-v2-pilot",
+            seeds=(11, 47),
+            hardware=study_config.hardware,
+            serving=study_config.serving,
+            generation=study_config.generation,
+            limits=limits or PILOT_LIMITS,
+            sampling=sampling or PILOT_SAMPLING,
+            models=study_config.models,
+            cells=tuple(projected_cells),
+            contract_mode=ContractMode.PILOT_ONLY,
+        )
+    elif target_mode is ContractMode.DEVELOPMENT:
+        for cell in study_config.cells:
+            if any(s.split is Split.FINAL for s in cell.seed_splits):
+                continue
+            sel_class = (
+                SamplingClass.TAIL
+                if cell.stage == "OPEN-DEV" and cell.cell_id in {"RHO075", "RHO092"}
+                else cell.selection_sampling_class
+            )
+            projected_cells.append(
+                CellConfig(
+                    stage=cell.stage,
+                    cell_id=cell.cell_id,
+                    model_id=cell.model_id,
+                    input_tokens=cell.input_tokens,
+                    output_max_tokens=cell.output_max_tokens,
+                    client_concurrency=cell.client_concurrency,
+                    workload_id=cell.workload_id,
+                    rho_nominal=cell.rho_nominal,
+                    generation_modes=cell.generation_modes,
+                    arrival_mode=cell.arrival_mode,
+                    sampling_class=cell.sampling_class,
+                    seed_splits=dev_seed_splits,
+                    phase_period_s=cell.phase_period_s,
+                    phase_low_seconds=cell.phase_low_seconds,
+                    phase_low_rho=cell.phase_low_rho,
+                    phase_high_rho=cell.phase_high_rho,
+                    selection_sampling_class=sel_class,
+                )
+            )
+        derived = CampaignConfig(
+            schema_version="1.1.0",
+            campaign_id="nvidia-campaign-v2-dev",
+            seeds=(11, 29, 47, 61, 79),
+            hardware=study_config.hardware,
+            serving=study_config.serving,
+            generation=study_config.generation,
+            limits=limits or DEFAULT_LIMITS,
+            sampling=sampling or DEFAULT_SAMPLING,
+            models=study_config.models,
+            cells=tuple(projected_cells),
+            contract_mode=ContractMode.DEVELOPMENT,
+        )
+    elif target_mode is ContractMode.FINAL:
+        for cell in study_config.cells:
+            if not any(s.split is Split.FINAL for s in cell.seed_splits):
+                continue
+            projected_cells.append(
+                CellConfig(
+                    stage=cell.stage,
+                    cell_id=cell.cell_id,
+                    model_id=cell.model_id,
+                    input_tokens=cell.input_tokens,
+                    output_max_tokens=cell.output_max_tokens,
+                    client_concurrency=cell.client_concurrency,
+                    workload_id=cell.workload_id,
+                    rho_nominal=cell.rho_nominal,
+                    generation_modes=cell.generation_modes,
+                    arrival_mode=cell.arrival_mode,
+                    sampling_class=cell.sampling_class,
+                    seed_splits=final_seed_splits,
+                    phase_period_s=cell.phase_period_s,
+                    phase_low_seconds=cell.phase_low_seconds,
+                    phase_low_rho=cell.phase_low_rho,
+                    phase_high_rho=cell.phase_high_rho,
+                    selection_sampling_class=None,
+                )
+            )
+        derived = CampaignConfig(
+            schema_version="1.1.0",
+            campaign_id="nvidia-campaign-v2-final",
+            seeds=(11, 29, 47),
+            hardware=study_config.hardware,
+            serving=study_config.serving,
+            generation=study_config.generation,
+            limits=limits or DEFAULT_LIMITS,
+            sampling=sampling or DEFAULT_SAMPLING,
+            models=study_config.models,
+            cells=tuple(projected_cells),
+            contract_mode=ContractMode.FINAL,
+        )
+    elif target_mode is ContractMode.FULL_STUDY:
+        for cell in study_config.cells:
+            if any(s.split is Split.FINAL for s in cell.seed_splits):
+                projected_cells.append(
+                    CellConfig(
+                        stage=cell.stage,
+                        cell_id=cell.cell_id,
+                        model_id=cell.model_id,
+                        input_tokens=cell.input_tokens,
+                        output_max_tokens=cell.output_max_tokens,
+                        client_concurrency=cell.client_concurrency,
+                        workload_id=cell.workload_id,
+                        rho_nominal=cell.rho_nominal,
+                        generation_modes=cell.generation_modes,
+                        arrival_mode=cell.arrival_mode,
+                        sampling_class=cell.sampling_class,
+                        seed_splits=final_seed_splits,
+                        phase_period_s=cell.phase_period_s,
+                        phase_low_seconds=cell.phase_low_seconds,
+                        phase_low_rho=cell.phase_low_rho,
+                        phase_high_rho=cell.phase_high_rho,
+                        selection_sampling_class=None,
+                    )
+                )
+            else:
+                sel_class = (
+                    SamplingClass.TAIL
+                    if cell.stage == "OPEN-DEV" and cell.cell_id in {"RHO075", "RHO092"}
+                    else cell.selection_sampling_class
+                )
+                projected_cells.append(
+                    CellConfig(
+                        stage=cell.stage,
+                        cell_id=cell.cell_id,
+                        model_id=cell.model_id,
+                        input_tokens=cell.input_tokens,
+                        output_max_tokens=cell.output_max_tokens,
+                        client_concurrency=cell.client_concurrency,
+                        workload_id=cell.workload_id,
+                        rho_nominal=cell.rho_nominal,
+                        generation_modes=cell.generation_modes,
+                        arrival_mode=cell.arrival_mode,
+                        sampling_class=cell.sampling_class,
+                        seed_splits=dev_seed_splits,
+                        phase_period_s=cell.phase_period_s,
+                        phase_low_seconds=cell.phase_low_seconds,
+                        phase_low_rho=cell.phase_low_rho,
+                        phase_high_rho=cell.phase_high_rho,
+                        selection_sampling_class=sel_class,
+                    )
+                )
+        derived = CampaignConfig(
+            schema_version="1.1.0",
+            campaign_id="nvidia-campaign-v2-main",
+            seeds=(11, 29, 47, 61, 79),
+            hardware=study_config.hardware,
+            serving=study_config.serving,
+            generation=study_config.generation,
+            limits=limits or DEFAULT_LIMITS,
+            sampling=sampling or DEFAULT_SAMPLING,
+            models=study_config.models,
+            cells=tuple(projected_cells),
+            contract_mode=ContractMode.FULL_STUDY,
+        )
+    else:
+        raise ValueError(f"unsupported target contract mode: {target_mode}")
+
+    _validate_campaign(derived)
+    return derived
+
+
+def _format_float(value: float) -> str:
+    if value in {0.20, 0.40, 0.60, 0.75, 0.85, 0.90, 0.92, 1.00}:
+        return f"{value:.2f}"
+    return f"{value:.1f}" if value.is_integer() else repr(value)
+
+
+def render_phase_campaign_toml(config: CampaignConfig) -> str:
+    """Render a validated CampaignConfig as deterministic TOML."""
+    _validate_campaign(config)
+    seeds_str = ", ".join(str(s) for s in config.seeds)
+    lines: list[str] = [
+        f'schema_version = "{config.schema_version}"',
+        f'campaign_id = "{config.campaign_id}"',
+    ]
+    if config.contract_mode is not None:
+        lines.append(f'contract_mode = "{config.contract_mode.value}"')
+    lines.extend(
+        [
+            f"seeds = [{seeds_str}]",
+            "",
+            "[hardware]",
+            f'gpu = "{config.hardware.gpu}"',
+            f"gpu_count = {config.hardware.gpu_count}",
+            f"min_vcpu = {config.hardware.min_vcpu}",
+            f"min_ram_gb = {config.hardware.min_ram_gb}",
+            f"container_disk_gb = {config.hardware.container_disk_gb}",
+            f"persistent_volume_gb = {config.hardware.persistent_volume_gb}",
+            "",
+            "[serving]",
+            f'engine = "{config.serving.engine}"',
+            f'engine_version = "{config.serving.engine_version}"',
+            f'image = "{config.serving.image}"',
+            f'precision = "{config.serving.precision}"',
+            f"tensor_parallel_size = {config.serving.tensor_parallel_size}",
+            f"pipeline_parallel_size = {config.serving.pipeline_parallel_size}",
+            f"replicas = {config.serving.replicas}",
+            f"max_model_len = {config.serving.max_model_len}",
+            f"max_num_seqs = {config.serving.max_num_seqs}",
+            f"max_num_batched_tokens = {config.serving.max_num_batched_tokens}",
+            f'scheduler = "{config.serving.scheduler}"',
+            f"chunked_prefill = {'true' if config.serving.chunked_prefill else 'false'}",
+            f"prefix_cache = {'true' if config.serving.prefix_cache else 'false'}",
+            f"async_scheduling = {'true' if config.serving.async_scheduling else 'false'}",
+            f"gpu_memory_utilization = {_format_float(config.serving.gpu_memory_utilization)}",
+            f'kv_cache_dtype = "{config.serving.kv_cache_dtype}"',
+            "",
+            "[generation]",
+            f"temperature = {_format_float(config.generation.temperature)}",
+            f"top_p = {_format_float(config.generation.top_p)}",
+            f"top_k = {config.generation.top_k}",
+            f"repetition_penalty = {_format_float(config.generation.repetition_penalty)}",
+            f"presence_penalty = {_format_float(config.generation.presence_penalty)}",
+            f"frequency_penalty = {_format_float(config.generation.frequency_penalty)}",
+            f"n = {config.generation.n}",
+            f"request_seed_enabled = {'true' if config.generation.request_seed_enabled else 'false'}",
+            "",
+            "[limits]",
+            f"request_timeout_s = {config.limits.request_timeout_s}",
+            f"drain_timeout_s = {config.limits.drain_timeout_s}",
+            f"warmup_min_completions = {config.limits.warmup_min_completions}",
+            f"warmup_max_completions = {config.limits.warmup_max_completions}",
+            f"warmup_attempt_ceiling = {config.limits.warmup_attempt_ceiling}",
+            f"warmup_timeout_s = {config.limits.warmup_timeout_s}",
+            f"outstanding_cap = {config.limits.outstanding_cap}",
+            "",
+            "[sampling]",
+            f"ordinary_completion_target = {config.sampling.ordinary_completion_target}",
+            f"ordinary_attempt_budget = {config.sampling.ordinary_attempt_budget}",
+            f"tail_completion_target = {config.sampling.tail_completion_target}",
+            f"tail_attempt_budget = {config.sampling.tail_attempt_budget}",
+        ]
+    )
+    for model in config.models:
+        lines.extend(
+            [
+                "",
+                "[[models]]",
+                f'model_id = "{model.model_id}"',
+                f'repository_id = "{model.repository_id}"',
+                f'revision = "{model.revision}"',
+            ]
+        )
+    for cell in config.cells:
+        modes_str = ", ".join(f'"{m.value}"' for m in cell.generation_modes)
+        splits_str = ", ".join(
+            f'"{s.seed}" = "{s.split.value}"' for s in cell.seed_splits
+        )
+        lines.extend(
+            [
+                "",
+                "[[cells]]",
+                f'stage = "{cell.stage}"',
+                f'cell_id = "{cell.cell_id}"',
+                f'model_id = "{cell.model_id}"',
+            ]
+        )
+        if cell.input_tokens is not None:
+            lines.append(f"input_tokens = {cell.input_tokens}")
+        if cell.output_max_tokens is not None:
+            lines.append(f"output_max_tokens = {cell.output_max_tokens}")
+        if cell.client_concurrency is not None:
+            lines.append(f"client_concurrency = {cell.client_concurrency}")
+        if cell.workload_id is not None:
+            lines.append(f'workload_id = "{cell.workload_id}"')
+        if cell.rho_nominal is not None:
+            lines.append(f"rho_nominal = {_format_float(cell.rho_nominal)}")
+        if cell.phase_period_s is not None:
+            lines.append(f"phase_period_s = {cell.phase_period_s}")
+        if cell.phase_low_seconds is not None:
+            lines.append(f"phase_low_seconds = {cell.phase_low_seconds}")
+        if cell.phase_low_rho is not None:
+            lines.append(f"phase_low_rho = {_format_float(cell.phase_low_rho)}")
+        if cell.phase_high_rho is not None:
+            lines.append(f"phase_high_rho = {_format_float(cell.phase_high_rho)}")
+        lines.append(f"generation_modes = [{modes_str}]")
+        lines.append(f'arrival_mode = "{cell.arrival_mode.value}"')
+        lines.append(f'sampling_class = "{cell.sampling_class.value}"')
+        if cell.selection_sampling_class is not None:
+            lines.append(
+                f'selection_sampling_class = "{cell.selection_sampling_class.value}"'
+            )
+        lines.append(f"seed_splits = {{ {splits_str} }}")
+    return "\n".join(lines) + "\n"
+
+
+def _load_base_study_config(base_path: Path | None = None) -> CampaignConfig:
+    if base_path is None:
+        base_path = Path(__file__).resolve().parents[2] / "configs" / "nvidia-campaign-v1.toml"
+    base_cfg = load_campaign(Path(base_path))
+    if base_cfg.resolved_contract_mode is ContractMode.FULL_STUDY:
+        return base_cfg
+    return derive_phase_campaign_config(base_cfg, ContractMode.FULL_STUDY)
+
+
+def build_amended_pilot_campaign_toml(base_path: Path | None = None) -> str:
+    """Render the v1.1.0 diagnostic PILOT_ONLY TOML contract (30 runs, 6,300 completions, 0 FINAL)."""
+    study_cfg = _load_base_study_config(base_path)
+    pilot_cfg = derive_phase_campaign_config(study_cfg, ContractMode.PILOT_ONLY)
+    return render_phase_campaign_toml(pilot_cfg)
+
+
+def build_amended_development_campaign_toml(
+    base_path: Path | None = None,
+    *,
+    sampling: SamplingConfig | None = None,
+) -> str:
+    """Render the v1.1.0 DEVELOPMENT phase TOML contract (135 runs, 0 FINAL)."""
+    study_cfg = _load_base_study_config(base_path)
+    dev_cfg = derive_phase_campaign_config(
+        study_cfg, ContractMode.DEVELOPMENT, sampling=sampling
+    )
+    return render_phase_campaign_toml(dev_cfg)
+
+
+def build_amended_final_campaign_toml(base_path: Path | None = None) -> str:
+    """Render the v1.1.0 FINAL phase TOML contract (51 FINAL runs, 0 TRAIN/SELECTION)."""
+    study_cfg = _load_base_study_config(base_path)
+    final_cfg = derive_phase_campaign_config(study_cfg, ContractMode.FINAL)
+    return render_phase_campaign_toml(final_cfg)
+
+
+def build_amended_main_campaign_toml(base_path: Path | None = None) -> str:
+    """Render the v1.1.0 Shared Study Contract TOML (186 runs = 135 DEVELOPMENT + 51 FINAL)."""
+    study_cfg = _load_base_study_config(base_path)
+    return render_phase_campaign_toml(study_cfg)
+
+

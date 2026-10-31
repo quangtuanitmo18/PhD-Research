@@ -1,0 +1,234 @@
+{
+  "scope": "POST_EVALUATION_CLIENT_DIAGNOSTICS_ONLY",
+  "parts_same_OLS_design": {
+    "ttft_s": {
+      "coefficients_scaled": [
+        0.05374795907557914,
+        2.0180442205798155,
+        0.0037325682743522244,
+        0.0010122927821654146
+      ],
+      "evaluations": {
+        "11": {
+          "observed_mean_s": 2.766315431966667,
+          "predicted_mean_s": 2.804651817529924,
+          "bias_pred_minus_observed_s": 0.03833638556325723
+        },
+        "29": {
+          "observed_mean_s": 2.804682300170833,
+          "predicted_mean_s": 2.8046823001708314,
+          "bias_pred_minus_observed_s": -2.2130445624194787e-15
+        },
+        "47": {
+          "observed_mean_s": 3.242821840229167,
+          "predicted_mean_s": 2.804408111926344,
+          "bias_pred_minus_observed_s": -0.4384137283028223
+        }
+      }
+    },
+    "after_first_content_s": {
+      "coefficients_scaled": [
+        -0.09884021836279727,
+        0.08016835012536462,
+        2.053163648896815,
+        -0.00018213101772373788
+      ],
+      "evaluations": {
+        "11": {
+          "observed_mean_s": 2.3139275211624994,
+          "predicted_mean_s": 2.2629567720215107,
+          "bias_pred_minus_observed_s": -0.05097074914098941
+        },
+        "29": {
+          "observed_mean_s": 2.279724275154167,
+          "predicted_mean_s": 2.2797242751541678,
+          "bias_pred_minus_observed_s": 1.1990408665951691e-15
+        },
+        "47": {
+          "observed_mean_s": 2.3453246210291665,
+          "predicted_mean_s": 2.1289022954456227,
+          "bias_pred_minus_observed_s": -0.216422325583544
+        }
+      }
+    }
+  },
+  "cap32_equal_actual_token_comparison": [
+    {
+      "lin": 64,
+      "cap": 32,
+      "runs": {
+        "11": {
+          "n": 20,
+          "total_mean_s": 0.8555751666,
+          "ttft_mean_s": 0.23659088335,
+          "after_first_content_mean_s": 0.61898428325
+        },
+        "29": {
+          "n": 20,
+          "total_mean_s": 0.85195665815,
+          "ttft_mean_s": 0.2364696624,
+          "after_first_content_mean_s": 0.61548699575
+        },
+        "47": {
+          "n": 20,
+          "total_mean_s": 0.91147563755,
+          "ttft_mean_s": 0.2491478583,
+          "after_first_content_mean_s": 0.6623277792500001
+        }
+      },
+      "change47_vs29_pct": {
+        "total_mean_s": 6.986151094733373,
+        "ttft_mean_s": 5.361447118131468,
+        "after_first_content_mean_s": 7.610361197464854
+      }
+    },
+    {
+      "lin": 256,
+      "cap": 32,
+      "runs": {
+        "11": {
+          "n": 20,
+          "total_mean_s": 1.20417952495,
+          "ttft_mean_s": 0.57373537715,
+          "after_first_content_mean_s": 0.6304441478
+        },
+        "29": {
+          "n": 20,
+          "total_mean_s": 1.2150919771,
+          "ttft_mean_s": 0.5865029021,
+          "after_first_content_mean_s": 0.628589075
+        },
+        "47": {
+          "n": 20,
+          "total_mean_s": 1.33369254795,
+          "ttft_mean_s": 0.66359947085,
+          "after_first_content_mean_s": 0.6700930771
+        }
+      },
+      "change47_vs29_pct": {
+        "total_mean_s": 9.76062496380381,
+        "ttft_mean_s": 13.145129968488177,
+        "after_first_content_mean_s": 6.602724061025067
+      }
+    },
+    {
+      "lin": 1024,
+      "cap": 32,
+      "runs": {
+        "11": {
+          "n": 20,
+          "total_mean_s": 2.6134043814,
+          "ttft_mean_s": 1.9705172751,
+          "after_first_content_mean_s": 0.6428871062999999
+        },
+        "29": {
+          "n": 20,
+          "total_mean_s": 2.66098033345,
+          "ttft_mean_s": 2.01888950425,
+          "after_first_content_mean_s": 0.6420908292
+        },
+        "47": {
+          "n": 20,
+          "total_mean_s": 3.0610638333,
+          "ttft_mean_s": 2.37329132495,
+          "after_first_content_mean_s": 0.68777250835
+        }
+      },
+      "change47_vs29_pct": {
+        "total_mean_s": 15.03519191106857,
+        "ttft_mean_s": 17.55429506934094,
+        "after_first_content_mean_s": 7.114519795729857
+      }
+    },
+    {
+      "lin": 4096,
+      "cap": 32,
+      "runs": {
+        "11": {
+          "n": 20,
+          "total_mean_s": 9.0193508,
+          "ttft_mean_s": 8.28783987075,
+          "after_first_content_mean_s": 0.7315109292499999
+        },
+        "29": {
+          "n": 20,
+          "total_mean_s": 9.07786746045,
+          "ttft_mean_s": 8.3590721938,
+          "after_first_content_mean_s": 0.7187952666500002
+        },
+        "47": {
+          "n": 20,
+          "total_mean_s": 10.4109096104,
+          "ttft_mean_s": 9.62776244995,
+          "after_first_content_mean_s": 0.7831471604500001
+        }
+      },
+      "change47_vs29_pct": {
+        "total_mean_s": 14.684529772633613,
+        "ttft_mean_s": 15.177405180098802,
+        "after_first_content_mean_s": 8.952743122518992
+      }
+    }
+  ],
+  "family_order_confounding": [
+    {
+      "seed": 11,
+      "family": "SUMMARIZE_NOTES",
+      "order_min": 0,
+      "order_max": 119,
+      "n": 120,
+      "bias_pred_minus_observed_s": -0.03210619243037221
+    },
+    {
+      "seed": 11,
+      "family": "LIST_PROPERTIES",
+      "order_min": 120,
+      "order_max": 239,
+      "n": 120,
+      "bias_pred_minus_observed_s": 0.006837465274906834
+    },
+    {
+      "seed": 29,
+      "family": "SUMMARIZE_NOTES",
+      "order_min": 0,
+      "order_max": 119,
+      "n": 120,
+      "bias_pred_minus_observed_s": -0.054870729432055426
+    },
+    {
+      "seed": 29,
+      "family": "LIST_PROPERTIES",
+      "order_min": 120,
+      "order_max": 239,
+      "n": 120,
+      "bias_pred_minus_observed_s": 0.054870729432052366
+    },
+    {
+      "seed": 47,
+      "family": "SUMMARIZE_NOTES",
+      "order_min": 0,
+      "order_max": 119,
+      "n": 120,
+      "bias_pred_minus_observed_s": -0.4180599130916919
+    },
+    {
+      "seed": 47,
+      "family": "LIST_PROPERTIES",
+      "order_min": 120,
+      "order_max": 239,
+      "n": 120,
+      "bias_pred_minus_observed_s": -0.8916121946810418
+    }
+  ],
+  "display_rounding": {
+    "display_formula_seconds": "-0.045 + 0.00210*Lin + 0.0206*Nactual + 0.00000830*Mcap",
+    "max_abs_difference_seconds_on_720_rows": 0.023304109528485384
+  },
+  "structured_configuration_differences": {},
+  "inspected_source_sha256": {
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing/.venv-mlx/lib/python3.12/site-packages/mlx_lm/server.py": "cdfcb4ac848636f9927851a0ec7a951584526530cb7832ba58049e4a9144db8b",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing/.venv-mlx/lib/python3.12/site-packages/mlx_lm/generate.py": "270778ad53eaca55a8533d82e6752660fe5d2605c4aa0879b48a50a91f69345f",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing/src/paper1/backends/openai_stream.py": "40dd12907db3de835c4da0ff3685546dc786e83770e95da4e1da725a400a1d38"
+  },
+  "raw_checksums_verified": 30
+}

@@ -1,0 +1,847 @@
+from __future__ import annotations
+
+import hashlib
+import math
+import random
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from analysis.main.service_model import QueuePolicy
+
+
+class NoStationaryMean(ValueError):
+    """Raised when M/G/1 stationary waiting time does not exist (rho >= 1 or invalid moments)."""
+
+
+class UnsupportedStateContractError(RuntimeError):
+    """Raised when Q1-state simulation is invoked before state support contract is verified."""
+
+
+class UnsupportedStateError(RuntimeError):
+    """Raised when simulated admission state (C_adm, Q_adm) exceeds verified support."""
+
+
+@dataclass(frozen=True, slots=True)
+class StateSimulationContract:
+    state_support_verified: bool
+    max_supported_c_adm: int = 16
+    max_supported_q_adm: int | None = None
+    contract_sha256: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedAttempt:
+    attempt_index: int
+    request_id: str
+    phase: str  # "WARMUP" | "MEASUREMENT"
+    planned_offset_s: float
+    input_tokens: int
+    output_max_tokens: int
+    task_class: str
+    generation_mode: str
+    oracle_output_tokens: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class QueueScenario:
+    run_id: str
+    model_id: str
+    stage: str
+    arrival_mode: str
+    generation_mode: str
+    rho_target: float | None
+    planned_rate_rps: float | None
+    schedule_sha256: str
+    arrival_source: str  # "FROZEN_CONCRETE_SCHEDULE" | "DIAGNOSTIC_REPLAY"
+    initial_condition: str
+    warmup_attempts: tuple[PlannedAttempt, ...]
+    measurement_attempts: tuple[PlannedAttempt, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Q0Result:
+    status: str  # "STATIONARY_MEAN" | "NO_STATIONARY_MEAN" | "NOT_APPLICABLE_ARRIVALS" | "NOT_APPLICABLE_CLOSED_OR_SEQUENTIAL" | "UNSUPPORTED_S0"
+    rho0: float | None
+    mean_wait_s: float | None
+    mean_total_s: float | None
+    lambda_rps: float
+    es_s: float | None
+    es2_s2: float | None
+    reason: str | None = None
+
+    @property
+    def rho(self) -> float | None:
+        return self.rho0
+
+    @property
+    def mean_service_s(self) -> float | None:
+        return self.es_s
+
+    @property
+    def second_moment_s2(self) -> float | None:
+        return self.es2_s2
+
+    @property
+    def mean_queue_len(self) -> float | None:
+        if self.mean_wait_s is None:
+            return None
+        return float(self.lambda_rps * self.mean_wait_s)
+
+    @property
+    def mean_system_len(self) -> float | None:
+        if self.mean_total_s is None:
+            return None
+        return float(self.lambda_rps * self.mean_total_s)
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "status": self.status,
+            "rho0": self.rho0,
+            "mean_wait_s": self.mean_wait_s,
+            "mean_total_s": self.mean_total_s,
+            "lambda_rps": self.lambda_rps,
+            "es_s": self.es_s,
+            "es2_s2": self.es2_s2,
+            "mean_queue_len": self.mean_queue_len,
+            "mean_system_len": self.mean_system_len,
+            "reason": self.reason,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class QueuePrediction:
+    queue_model: str  # "Q1-serial" | "Q1-state"
+    status: str  # "SIMULATED" | "UNSUPPORTED_S0" | "UNSUPPORTED_STATE_CONTRACT" | "OUT_OF_SUPPORT_STATE" | "NOT_APPLICABLE"
+    regime_label: str
+    arrival_source: str
+    replications: int
+    seed: int
+    mean_wait_s: float | None
+    p95_wait_s: float | None
+    p99_wait_s: float | None
+    mean_total_s: float | None
+    p95_total_s: float | None
+    p99_total_s: float | None
+    mean_service_s: float | None
+    p50_wait_s: float | None = None
+    p50_total_s: float | None = None
+    miss_prob_by_deadline: Mapping[str, float] = field(default_factory=dict)
+    reason: str | None = None
+    mc_se_wait_s: float | None = None
+    mc_se_total_s: float | None = None
+    mc_quantile_spread: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "queue_model": self.queue_model,
+            "status": self.status,
+            "regime_label": self.regime_label,
+            "arrival_source": self.arrival_source,
+            "replications": int(self.replications),
+            "seed": int(self.seed),
+            "mean_wait_s": self.mean_wait_s,
+            "p50_wait_s": self.p50_wait_s,
+            "p95_wait_s": self.p95_wait_s,
+            "p99_wait_s": self.p99_wait_s,
+            "mean_total_s": self.mean_total_s,
+            "p50_total_s": self.p50_total_s,
+            "p95_total_s": self.p95_total_s,
+            "p99_total_s": self.p99_total_s,
+            "mean_service_s": self.mean_service_s,
+            "miss_prob_by_deadline": dict(self.miss_prob_by_deadline),
+            "reason": self.reason,
+            "mc_se_wait_s": self.mc_se_wait_s,
+            "mc_se_total_s": self.mc_se_total_s,
+            "mc_quantile_spread": {
+                str(k): [float(v[0]), float(v[1])]
+                for k, v in self.mc_quantile_spread.items()
+            },
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Simulation:
+    arrivals: list[float]
+    waits: list[float]
+    services: list[float]
+    departures: list[float]
+    responses: list[float]
+    admission_states: list[tuple[int, int]]
+    regime_label: str = "finite-window empty-start"
+
+
+def _empirical_quantile(values: Sequence[float], q: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(float(v) for v in values)
+    idx = min(len(ordered) - 1, max(0, math.ceil(q * len(ordered)) - 1))
+    return float(ordered[idx])
+
+
+def _sample_se(values: Sequence[float]) -> float:
+    n = len(values)
+    if n <= 1:
+        return 0.0
+    mean_v = math.fsum(values) / n
+    var_v = math.fsum((v - mean_v) ** 2 for v in values) / (n - 1)
+    return float(math.sqrt(var_v / n))
+
+
+def derive_replication_seed(
+    base_seed: int,
+    run_id: str,
+    model_id: str,
+    queue_model: str,
+    replication: int,
+) -> int:
+    """Derive deterministic per-replication seed via SHA256(base_seed|run_id|model_id|queue_model|replication)[:16]."""
+    token = f"{int(base_seed)}|{run_id}|{model_id}|{queue_model}|{int(replication)}"
+    digest_hex = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return int(digest_hex[:16], 16)
+
+
+def mg1_mean(lambda_: float, ES: float, ES2: float) -> float:
+    """Compute Pollaczek-Khinchine M/G/1 mean waiting time or raise NoStationaryMean."""
+    if (
+        isinstance(lambda_, bool)
+        or isinstance(ES, bool)
+        or isinstance(ES2, bool)
+        or not math.isfinite(lambda_)
+        or not math.isfinite(ES)
+        or not math.isfinite(ES2)
+        or lambda_ < 0.0
+        or ES <= 0.0
+        or ES2 < (ES * ES) - 1e-12
+    ):
+        raise NoStationaryMean("invalid arrival rate or service moments for M/G/1")
+    rho = lambda_ * ES
+    if rho >= 1.0:
+        raise NoStationaryMean(f"M/G/1 unstable: rho={rho:.6f} >= 1.0")
+    return (lambda_ * ES2) / (2.0 * (1.0 - rho))
+
+
+def q0_mg1(
+    lambda_: float,
+    ES: float | None,
+    ES2: float | None,
+    *,
+    arrival_mode: str = "POISSON_RHO",
+    s0_supported: bool = True,
+    s0_reason: str | None = None,
+) -> Q0Result:
+    """Evaluate structured Q0 M/G/1 Pollaczek-Khinchine baseline without fallback on instability."""
+    if isinstance(lambda_, bool) or not isinstance(lambda_, (int, float)) or not math.isfinite(float(lambda_)) or float(lambda_) < 0.0:
+        raise NoStationaryMean(f"invalid arrival rate lambda_={lambda_!r}")
+    lam_val = float(lambda_)
+
+    if not s0_supported:
+        return Q0Result(
+            status="UNSUPPORTED_S0",
+            rho0=None,
+            mean_wait_s=None,
+            mean_total_s=None,
+            lambda_rps=lam_val,
+            es_s=None,
+            es2_s2=None,
+            reason=str(s0_reason or "UNSUPPORTED_S0"),
+        )
+
+    arr_mode = str(arrival_mode)
+    es_opt = float(ES) if ES is not None and math.isfinite(float(ES)) else None
+    es2_opt = float(ES2) if ES2 is not None and math.isfinite(float(ES2)) else None
+
+    if arr_mode in ("SEQUENTIAL", "CONCURRENCY_CAP", "CLOSED_LOOP"):
+        return Q0Result(
+            status="NOT_APPLICABLE_CLOSED_OR_SEQUENTIAL",
+            rho0=None,
+            mean_wait_s=None,
+            mean_total_s=None,
+            lambda_rps=lam_val,
+            es_s=es_opt,
+            es2_s2=es2_opt,
+            reason=f"Q0 M/G/1 stationary formula is not applicable to arrival_mode={arr_mode}",
+        )
+
+    if arr_mode != "POISSON_RHO":
+        return Q0Result(
+            status="NOT_APPLICABLE_ARRIVALS",
+            rho0=None,
+            mean_wait_s=None,
+            mean_total_s=None,
+            lambda_rps=lam_val,
+            es_s=es_opt,
+            es2_s2=es2_opt,
+            reason=f"Q0 M/G/1 stationary formula is not applicable to arrival_mode={arr_mode}",
+        )
+
+    if (
+        ES is None
+        or ES2 is None
+        or isinstance(ES, bool)
+        or isinstance(ES2, bool)
+        or not math.isfinite(float(ES))
+        or not math.isfinite(float(ES2))
+        or float(ES) <= 0.0
+        or float(ES2) < (float(ES) * float(ES)) - 1e-12
+    ):
+        raise NoStationaryMean("invalid service moments for Q0 M/G/1")
+
+    es_f = float(ES)
+    es2_f = max(es_f * es_f, float(ES2))
+    rho0 = lam_val * es_f
+    if rho0 >= 1.0:
+        return Q0Result(
+            status="NO_STATIONARY_MEAN",
+            rho0=float(rho0),
+            mean_wait_s=None,
+            mean_total_s=None,
+            lambda_rps=lam_val,
+            es_s=es_f,
+            es2_s2=es2_f,
+            reason=f"M/G/1 stationary mean does not exist because rho0={rho0:.6f} >= 1.0",
+        )
+
+    mean_wait = mg1_mean(lam_val, es_f, es2_f)
+    mean_total = mean_wait + es_f
+    return Q0Result(
+        status="STATIONARY_MEAN",
+        rho0=float(rho0),
+        mean_wait_s=float(mean_wait),
+        mean_total_s=float(mean_total),
+        lambda_rps=lam_val,
+        es_s=es_f,
+        es2_s2=es2_f,
+        reason=None,
+    )
+
+
+def simulate_serial(
+    arrivals: Sequence[float],
+    service_law: Callable[[int, random.Random], float],
+    seed: int,
+    *,
+    regime_label: str = "finite-window empty-start",
+    request_ids: Sequence[str] | None = None,
+) -> Simulation:
+    """Simulate FCFS serial single-server queue from empty initial state."""
+    rng = random.Random(seed)
+    arr_list = [float(a) for a in arrivals]
+    n = len(arr_list)
+    if request_ids is not None and len(request_ids) != n:
+        raise ValueError("request_ids length must match arrivals length")
+    for i in range(1, n):
+        if arr_list[i] < arr_list[i - 1]:
+            raise ValueError("arrivals must be sorted non-decreasing")
+
+    order = list(range(n))
+    if request_ids is not None:
+        order.sort(key=lambda idx: (arr_list[idx], str(request_ids[idx]), idx))
+
+    waits = [0.0] * n
+    services = [0.0] * n
+    departures = [0.0] * n
+    responses = [0.0] * n
+    admission_states: list[tuple[int, int]] = [(1, 0)] * n
+    free_at = 0.0
+
+    for req_idx in order:
+        arr_t = arr_list[req_idx]
+        start_t = max(arr_t, free_at)
+        wait_t = start_t - arr_t
+        svc_t = float(service_law(req_idx, rng))
+        if svc_t <= 0.0 or not math.isfinite(svc_t):
+            raise ValueError(f"non-positive or non-finite service draw at idx={req_idx}: {svc_t}")
+        dep_t = start_t + svc_t
+        free_at = dep_t
+        waits[req_idx] = wait_t
+        services[req_idx] = svc_t
+        departures[req_idx] = dep_t
+        responses[req_idx] = wait_t + svc_t
+        admission_states[req_idx] = (1, 0)
+
+    return Simulation(
+        arrivals=arr_list,
+        waits=waits,
+        services=services,
+        departures=departures,
+        responses=responses,
+        admission_states=admission_states,
+        regime_label=regime_label,
+    )
+
+
+def simulate_state(
+    arrivals: Sequence[float],
+    kernel: Callable[[int, int, int, random.Random], float],
+    K: int,
+    seed: int,
+    contract: StateSimulationContract,
+    *,
+    regime_label: str = "finite-window empty-start",
+    request_ids: Sequence[str] | None = None,
+) -> Simulation:
+    """Simulate K-slot state-dependent queue with departures -> arrivals -> joint admissions."""
+    if not contract.state_support_verified:
+        raise UnsupportedStateContractError("Q1-state requires state_support_verified=True")
+    if K <= 0:
+        raise ValueError("K must be positive")
+    arr_list = [float(a) for a in arrivals]
+    n = len(arr_list)
+    if request_ids is not None and len(request_ids) != n:
+        raise ValueError("request_ids length must match arrivals length")
+    for i in range(1, n):
+        if arr_list[i] < arr_list[i - 1]:
+            raise ValueError("arrivals must be sorted non-decreasing")
+
+    order = list(range(n))
+    if request_ids is not None:
+        order.sort(key=lambda idx: (arr_list[idx], str(request_ids[idx]), idx))
+
+    waits = [0.0] * n
+    services = [0.0] * n
+    departures = [0.0] * n
+    responses = [0.0] * n
+    admission_states: list[tuple[int, int]] = [(0, 0)] * n
+
+    rng = random.Random(seed)
+    next_pos = 0
+    waiting_queue: list[int] = []
+    active_departures: list[float] = []
+
+    while next_pos < n or waiting_queue or active_departures:
+        next_arr_t = arr_list[order[next_pos]] if next_pos < n else math.inf
+        next_dep_t = min(active_departures) if active_departures else math.inf
+        t = min(next_arr_t, next_dep_t)
+        if not math.isfinite(t):
+            break
+
+        # 1. Departures at timestamp t
+        active_departures = [dep for dep in active_departures if dep > t + 1e-12]
+
+        # 2. Arrivals at timestamp t (ordered by (planned_offset_s, request_id))
+        while next_pos < n and abs(arr_list[order[next_pos]] - t) <= 1e-12:
+            waiting_queue.append(order[next_pos])
+            next_pos += 1
+
+        # 3. Joint admissions at timestamp t
+        free_slots = K - len(active_departures)
+        if free_slots > 0 and waiting_queue:
+            admitted_batch = waiting_queue[:free_slots]
+            waiting_queue = waiting_queue[free_slots:]
+            c_adm = len(active_departures) + len(admitted_batch)
+            q_adm = len(waiting_queue)
+            if c_adm > contract.max_supported_c_adm:
+                raise UnsupportedStateError(
+                    f"post-decision c_adm={c_adm} exceeds max_supported_c_adm={contract.max_supported_c_adm}"
+                )
+            if contract.max_supported_q_adm is not None and q_adm > contract.max_supported_q_adm:
+                raise UnsupportedStateError(
+                    f"post-decision q_adm={q_adm} exceeds max_supported_q_adm={contract.max_supported_q_adm}"
+                )
+            for req_idx in admitted_batch:
+                svc_t = float(kernel(req_idx, c_adm, q_adm, rng))
+                if svc_t <= 0.0 or not math.isfinite(svc_t):
+                    raise ValueError(f"invalid service draw at idx={req_idx}: {svc_t}")
+                wait_t = max(0.0, t - arr_list[req_idx])
+                dep_t = t + svc_t
+                waits[req_idx] = wait_t
+                services[req_idx] = svc_t
+                departures[req_idx] = dep_t
+                responses[req_idx] = wait_t + svc_t
+                admission_states[req_idx] = (c_adm, q_adm)
+                active_departures.append(dep_t)
+
+    return Simulation(
+        arrivals=arr_list,
+        waits=waits,
+        services=services,
+        departures=departures,
+        responses=responses,
+        admission_states=admission_states,
+        regime_label=regime_label,
+    )
+
+
+def _prepare_scenario_attempts(
+    scenario: QueueScenario,
+    policy: QueuePolicy,
+) -> tuple[list[PlannedAttempt], list[PlannedAttempt]]:
+    warm = sorted(
+        scenario.warmup_attempts,
+        key=lambda a: (float(a.planned_offset_s), str(a.request_id), int(a.attempt_index)),
+    )
+    meas = sorted(
+        scenario.measurement_attempts,
+        key=lambda a: (float(a.planned_offset_s), str(a.request_id), int(a.attempt_index)),
+    )
+    if scenario.initial_condition == "FROZEN_WARMUP_PREFIX_MIN" and warm:
+        if policy.warmup_min_completions > 0:
+            warm = warm[: min(len(warm), int(policy.warmup_min_completions))]
+        return warm, meas
+    return [], meas
+
+
+def simulate_scenario_serial(
+    scenario: QueueScenario,
+    s0_sampler: Callable[[PlannedAttempt, random.Random], float],
+    *,
+    policy: QueuePolicy,
+    deadlines_s: Sequence[float] = (),
+) -> QueuePrediction:
+    """Run Q1-serial FCFS single-server simulation over a QueueScenario drawing service once per request."""
+    if scenario.arrival_mode in ("SEQUENTIAL", "CONCURRENCY_CAP", "CLOSED_LOOP"):
+        return QueuePrediction(
+            queue_model="Q1-serial",
+            status="NOT_APPLICABLE",
+            regime_label=scenario.initial_condition,
+            arrival_source=scenario.arrival_source,
+            replications=0,
+            seed=policy.base_seed,
+            mean_wait_s=None,
+            p95_wait_s=None,
+            p99_wait_s=None,
+            mean_total_s=None,
+            p95_total_s=None,
+            p99_total_s=None,
+            mean_service_s=None,
+            p50_wait_s=None,
+            p50_total_s=None,
+            miss_prob_by_deadline={},
+            reason=f"Q1-serial open-loop simulation is not applicable to arrival_mode={scenario.arrival_mode}",
+        )
+
+    warm_attempts, meas_attempts = _prepare_scenario_attempts(scenario, policy)
+    if not meas_attempts:
+        raise ValueError(f"QueueScenario {scenario.run_id!r} has no measurement_attempts")
+
+    rep_mean_waits: list[float] = []
+    rep_p50_waits: list[float] = []
+    rep_p95_waits: list[float] = []
+    rep_p99_waits: list[float] = []
+    rep_mean_totals: list[float] = []
+    rep_p50_totals: list[float] = []
+    rep_p95_totals: list[float] = []
+    rep_p99_totals: list[float] = []
+    rep_mean_services: list[float] = []
+    pooled_waits: list[float] = []
+    pooled_totals: list[float] = []
+    rep_miss_by_d: dict[str, list[float]] = {f"{float(d):g}": [] for d in deadlines_s}
+
+    for rep_idx in range(policy.mc_replications):
+        rep_seed = derive_replication_seed(
+            policy.base_seed,
+            scenario.run_id,
+            scenario.model_id,
+            "Q1-serial",
+            rep_idx,
+        )
+        rng = random.Random(rep_seed)
+        free_at = 0.0
+        meas_origin_s = 0.0
+
+        if warm_attempts:
+            for w_att in warm_attempts:
+                arr_t = float(w_att.planned_offset_s)
+                start_t = max(arr_t, free_at)
+                svc_t = float(s0_sampler(w_att, rng))
+                if svc_t <= 0.0 or not math.isfinite(svc_t):
+                    raise ValueError(f"invalid warmup service draw: {svc_t}")
+                free_at = start_t + svc_t
+            meas_origin_s = max(
+                float(warm_attempts[-1].planned_offset_s),
+                float(policy.warmup_min_s),
+            )
+
+        waits: list[float] = []
+        services: list[float] = []
+        totals: list[float] = []
+        for m_att in meas_attempts:
+            arr_t = meas_origin_s + float(m_att.planned_offset_s)
+            start_t = max(arr_t, free_at)
+            wait_t = start_t - arr_t
+            svc_t = float(s0_sampler(m_att, rng))
+            if svc_t <= 0.0 or not math.isfinite(svc_t):
+                raise ValueError(f"invalid measurement service draw: {svc_t}")
+            free_at = start_t + svc_t
+            tot_t = wait_t + svc_t
+            waits.append(wait_t)
+            services.append(svc_t)
+            totals.append(tot_t)
+
+        n_m = len(meas_attempts)
+        pooled_waits.extend(waits)
+        pooled_totals.extend(totals)
+        rep_mean_waits.append(math.fsum(waits) / n_m)
+        rep_p50_waits.append(_empirical_quantile(waits, 0.50))
+        rep_p95_waits.append(_empirical_quantile(waits, 0.95))
+        rep_p99_waits.append(_empirical_quantile(waits, 0.99))
+        rep_mean_totals.append(math.fsum(totals) / n_m)
+        rep_p50_totals.append(_empirical_quantile(totals, 0.50))
+        rep_p95_totals.append(_empirical_quantile(totals, 0.95))
+        rep_p99_totals.append(_empirical_quantile(totals, 0.99))
+        rep_mean_services.append(math.fsum(services) / n_m)
+        for d in deadlines_s:
+            d_val = float(d)
+            d_key = f"{d_val:g}"
+            rep_miss_by_d[d_key].append(sum(1 for t_val in totals if t_val > d_val) / n_m)
+
+    n_rep = policy.mc_replications
+    return QueuePrediction(
+        queue_model="Q1-serial",
+        status="SIMULATED",
+        regime_label=scenario.initial_condition,
+        arrival_source=scenario.arrival_source,
+        replications=n_rep,
+        seed=policy.base_seed,
+        mean_wait_s=float(math.fsum(rep_mean_waits) / n_rep),
+        p50_wait_s=_empirical_quantile(pooled_waits, 0.50),
+        p95_wait_s=_empirical_quantile(pooled_waits, 0.95),
+        p99_wait_s=_empirical_quantile(pooled_waits, 0.99),
+        mean_total_s=float(math.fsum(rep_mean_totals) / n_rep),
+        p50_total_s=_empirical_quantile(pooled_totals, 0.50),
+        p95_total_s=_empirical_quantile(pooled_totals, 0.95),
+        p99_total_s=_empirical_quantile(pooled_totals, 0.99),
+        mean_service_s=float(math.fsum(rep_mean_services) / n_rep),
+        miss_prob_by_deadline={
+            k: float(math.fsum(vals) / n_rep) for k, vals in rep_miss_by_d.items()
+        },
+        reason=None,
+        mc_se_wait_s=_sample_se(rep_mean_waits),
+        mc_se_total_s=_sample_se(rep_mean_totals),
+        mc_quantile_spread={
+            "p50_wait_s": (
+                _empirical_quantile(rep_p50_waits, 0.025),
+                _empirical_quantile(rep_p50_waits, 0.975),
+            ),
+            "p95_wait_s": (
+                _empirical_quantile(rep_p95_waits, 0.025),
+                _empirical_quantile(rep_p95_waits, 0.975),
+            ),
+            "p99_wait_s": (
+                _empirical_quantile(rep_p99_waits, 0.025),
+                _empirical_quantile(rep_p99_waits, 0.975),
+            ),
+            "p50_total_s": (
+                _empirical_quantile(rep_p50_totals, 0.025),
+                _empirical_quantile(rep_p50_totals, 0.975),
+            ),
+            "p95_total_s": (
+                _empirical_quantile(rep_p95_totals, 0.025),
+                _empirical_quantile(rep_p95_totals, 0.975),
+            ),
+            "p99_total_s": (
+                _empirical_quantile(rep_p99_totals, 0.025),
+                _empirical_quantile(rep_p99_totals, 0.975),
+            ),
+        },
+    )
+
+
+def simulate_scenario_state(
+    scenario: QueueScenario,
+    state_kernel: Callable[[PlannedAttempt, int, int, random.Random], float],
+    *,
+    policy: QueuePolicy,
+    deadlines_s: Sequence[float] = (),
+) -> QueuePrediction:
+    """Run Q1-state simulation when a FROZEN_WP5 state contract is present, or return UNSUPPORTED_STATE_CONTRACT."""
+    q1_contract_map = policy.q1_state_contract
+    status_str = str(q1_contract_map.get("status", "UNSUPPORTED"))
+    if status_str != "FROZEN_WP5":
+        return QueuePrediction(
+            queue_model="Q1-state",
+            status="UNSUPPORTED_STATE_CONTRACT",
+            regime_label=scenario.initial_condition,
+            arrival_source=scenario.arrival_source,
+            replications=0,
+            seed=policy.base_seed,
+            mean_wait_s=None,
+            p95_wait_s=None,
+            p99_wait_s=None,
+            mean_total_s=None,
+            p95_total_s=None,
+            p99_total_s=None,
+            mean_service_s=None,
+            p50_wait_s=None,
+            p50_total_s=None,
+            miss_prob_by_deadline={},
+            reason="Q1-state requires a frozen WP5 admission-state contract (q1_state_contract.status='FROZEN_WP5')",
+        )
+
+    if scenario.arrival_mode in ("SEQUENTIAL", "CONCURRENCY_CAP", "CLOSED_LOOP"):
+        return QueuePrediction(
+            queue_model="Q1-state",
+            status="NOT_APPLICABLE",
+            regime_label=scenario.initial_condition,
+            arrival_source=scenario.arrival_source,
+            replications=0,
+            seed=policy.base_seed,
+            mean_wait_s=None,
+            p95_wait_s=None,
+            p99_wait_s=None,
+            mean_total_s=None,
+            p95_total_s=None,
+            p99_total_s=None,
+            mean_service_s=None,
+            p50_wait_s=None,
+            p50_total_s=None,
+            miss_prob_by_deadline={},
+            reason=f"Q1-state open-loop simulation is not applicable to arrival_mode={scenario.arrival_mode}",
+        )
+
+    k_slots = int(q1_contract_map["K"])  # type: ignore[arg-type]
+    max_c = int(q1_contract_map["max_supported_c_adm"])  # type: ignore[arg-type]
+    max_q_raw = q1_contract_map.get("max_supported_q_adm")
+    max_q = int(max_q_raw) if isinstance(max_q_raw, int) and not isinstance(max_q_raw, bool) else None
+    contract = StateSimulationContract(
+        state_support_verified=True,
+        max_supported_c_adm=max_c,
+        max_supported_q_adm=max_q,
+        contract_sha256=str(q1_contract_map["contract_sha256"])
+        if "contract_sha256" in q1_contract_map
+        else None,
+    )
+
+    warm_attempts, meas_attempts = _prepare_scenario_attempts(scenario, policy)
+    if not meas_attempts:
+        raise ValueError(f"QueueScenario {scenario.run_id!r} has no measurement_attempts")
+
+    meas_origin_s = 0.0
+    if warm_attempts:
+        meas_origin_s = max(
+            float(warm_attempts[-1].planned_offset_s),
+            float(policy.warmup_min_s),
+        )
+    combined_attempts: list[PlannedAttempt] = [*warm_attempts, *meas_attempts]
+    combined_arrivals: list[float] = [
+        *(float(a.planned_offset_s) for a in warm_attempts),
+        *(meas_origin_s + float(a.planned_offset_s) for a in meas_attempts),
+    ]
+    combined_req_ids: list[str] = [str(a.request_id) for a in combined_attempts]
+    warm_count = len(warm_attempts)
+
+    rep_mean_waits: list[float] = []
+    rep_p50_waits: list[float] = []
+    rep_p95_waits: list[float] = []
+    rep_p99_waits: list[float] = []
+    rep_mean_totals: list[float] = []
+    rep_p50_totals: list[float] = []
+    rep_p95_totals: list[float] = []
+    rep_p99_totals: list[float] = []
+    rep_mean_services: list[float] = []
+    pooled_waits: list[float] = []
+    pooled_totals: list[float] = []
+    rep_miss_by_d: dict[str, list[float]] = {f"{float(d):g}": [] for d in deadlines_s}
+
+    for rep_idx in range(policy.mc_replications):
+        rep_seed = derive_replication_seed(
+            policy.base_seed,
+            scenario.run_id,
+            scenario.model_id,
+            "Q1-state",
+            rep_idx,
+        )
+        sim = simulate_state(
+            combined_arrivals,
+            lambda idx, c_adm, q_adm, r, _atts=combined_attempts: state_kernel(
+                _atts[idx], c_adm, q_adm, r
+            ),
+            k_slots,
+            rep_seed,
+            contract,
+            regime_label=scenario.initial_condition,
+            request_ids=combined_req_ids,
+        )
+        waits = sim.waits[warm_count:]
+        services = sim.services[warm_count:]
+        totals = sim.responses[warm_count:]
+        n_m = len(meas_attempts)
+        pooled_waits.extend(waits)
+        pooled_totals.extend(totals)
+        rep_mean_waits.append(math.fsum(waits) / n_m)
+        rep_p50_waits.append(_empirical_quantile(waits, 0.50))
+        rep_p95_waits.append(_empirical_quantile(waits, 0.95))
+        rep_p99_waits.append(_empirical_quantile(waits, 0.99))
+        rep_mean_totals.append(math.fsum(totals) / n_m)
+        rep_p50_totals.append(_empirical_quantile(totals, 0.50))
+        rep_p95_totals.append(_empirical_quantile(totals, 0.95))
+        rep_p99_totals.append(_empirical_quantile(totals, 0.99))
+        rep_mean_services.append(math.fsum(services) / n_m)
+        for d in deadlines_s:
+            d_val = float(d)
+            d_key = f"{d_val:g}"
+            rep_miss_by_d[d_key].append(sum(1 for t_val in totals if t_val > d_val) / n_m)
+
+    n_rep = policy.mc_replications
+    return QueuePrediction(
+        queue_model="Q1-state",
+        status="SIMULATED",
+        regime_label=scenario.initial_condition,
+        arrival_source=scenario.arrival_source,
+        replications=n_rep,
+        seed=policy.base_seed,
+        mean_wait_s=float(math.fsum(rep_mean_waits) / n_rep),
+        p50_wait_s=_empirical_quantile(pooled_waits, 0.50),
+        p95_wait_s=_empirical_quantile(pooled_waits, 0.95),
+        p99_wait_s=_empirical_quantile(pooled_waits, 0.99),
+        mean_total_s=float(math.fsum(rep_mean_totals) / n_rep),
+        p50_total_s=_empirical_quantile(pooled_totals, 0.50),
+        p95_total_s=_empirical_quantile(pooled_totals, 0.95),
+        p99_total_s=_empirical_quantile(pooled_totals, 0.99),
+        mean_service_s=float(math.fsum(rep_mean_services) / n_rep),
+        miss_prob_by_deadline={
+            k: float(math.fsum(vals) / n_rep) for k, vals in rep_miss_by_d.items()
+        },
+        reason=None,
+        mc_se_wait_s=_sample_se(rep_mean_waits),
+        mc_se_total_s=_sample_se(rep_mean_totals),
+        mc_quantile_spread={
+            "p50_wait_s": (
+                _empirical_quantile(rep_p50_waits, 0.025),
+                _empirical_quantile(rep_p50_waits, 0.975),
+            ),
+            "p95_wait_s": (
+                _empirical_quantile(rep_p95_waits, 0.025),
+                _empirical_quantile(rep_p95_waits, 0.975),
+            ),
+            "p99_wait_s": (
+                _empirical_quantile(rep_p99_waits, 0.025),
+                _empirical_quantile(rep_p99_waits, 0.975),
+            ),
+            "p50_total_s": (
+                _empirical_quantile(rep_p50_totals, 0.025),
+                _empirical_quantile(rep_p50_totals, 0.975),
+            ),
+            "p95_total_s": (
+                _empirical_quantile(rep_p95_totals, 0.025),
+                _empirical_quantile(rep_p95_totals, 0.975),
+            ),
+            "p99_total_s": (
+                _empirical_quantile(rep_p99_totals, 0.025),
+                _empirical_quantile(rep_p99_totals, 0.975),
+            ),
+        },
+    )
+
+
+__all__ = [
+    "NoStationaryMean",
+    "PlannedAttempt",
+    "Q0Result",
+    "QueuePrediction",
+    "QueueScenario",
+    "Simulation",
+    "StateSimulationContract",
+    "UnsupportedStateContractError",
+    "UnsupportedStateError",
+    "derive_replication_seed",
+    "mg1_mean",
+    "q0_mg1",
+    "simulate_scenario_serial",
+    "simulate_scenario_state",
+    "simulate_serial",
+    "simulate_state",
+]

@@ -1,0 +1,1142 @@
+"""Bounded capacity calibration, DEADLINE-CAL quantiles, and pre-main schedule freeze."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+LADDER_MULTIPLIERS: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0)
+
+
+@dataclass(frozen=True, slots=True)
+class CalibrationConfig:
+    model_id: str
+    window_seconds: float = 120.0
+    subwindow_seconds: float = 30.0
+    bisection_steps: int = 3
+    operator_cost_approved: bool = False
+    source_sha256: str = ""
+    config_sha256: str = ""
+    runtime_sha256: str = ""
+    raw_file_inventory: Mapping[str, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeObservation:
+    rate_rps: float
+    attempted_requests: int
+    completed_requests: int
+    model_or_server_errors: int
+    safety_cap_reached: bool
+    dispatch_lag_p99_s: float
+    window_mean_q: tuple[float, float, float, float]
+    resource_samples_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeEvaluation:
+    rate_rps: float
+    passed: bool
+    completion_ratio: float
+    queue_slope_per_s: float
+    reasons: tuple[str, ...]
+    observation: ProbeObservation
+
+
+@dataclass(frozen=True, slots=True)
+class CapacityReport:
+    model_id: str
+    status: str
+    initial_r0: float
+    lambda_cap_hat: float | None
+    bracket: tuple[float, float] | None
+    probe_count: int
+    probes: tuple[ProbeEvaluation, ...]
+    evidence_sha256: str
+    source_sha256: str = ""
+    config_sha256: str = ""
+    runtime_sha256: str = ""
+    raw_file_inventory: Mapping[str, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DeadlineCalibrationRun:
+    model_id: str
+    stage: str
+    seed: int
+    attempted_requests: int
+    completed_requests: int
+    engine_total_ms: tuple[float, ...]
+    source_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class SkeletonSchedule:
+    run_id: str
+    model_id: str
+    stage: str
+    rho_nominal: float | None
+    unit_arrival_offsets_s: tuple[float, ...]
+    skeleton_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class ConcreteSchedule:
+    run_id: str
+    model_id: str
+    stage: str
+    rho_nominal: float | None
+    actual_lambda: float
+    arrival_offsets_s: tuple[float, ...]
+    schedule_sha256: str
+    skeleton_sha256: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ScenarioFreeze:
+    capacities: Mapping[str, float]
+    deadline_grids: Mapping[str, tuple[float, ...]]
+    concrete_schedules: Mapping[str, ConcreteSchedule]
+    freeze_sha256: str
+    capacity_evidence_sha256: Mapping[str, str] = ()  # type: ignore[assignment]
+    deadline_source_sha256: Mapping[str, str] = ()  # type: ignore[assignment]
+    source_sha256: str = ""
+    config_sha256: str = ""
+    runtime_sha256: str = ""
+    raw_file_inventory: Mapping[str, str] | None = None
+
+
+
+class CapacityProbeRunner(Protocol):
+    def measure_closed_loop_r0(self) -> float: ...
+    def run_poisson_probe(self, rate_rps: float) -> ProbeObservation: ...
+
+
+def _queue_slope_per_second(
+    window_mean_q: tuple[float, float, float, float],
+    subwindow_seconds: float = 30.0,
+) -> float:
+    """Ordinary least squares slope of mean queue length across four 30s subwindows."""
+    times = tuple((i + 0.5) * subwindow_seconds for i in range(4))
+    t_bar = sum(times) / 4.0
+    q_bar = sum(window_mean_q) / 4.0
+    num = sum((t - t_bar) * (q - q_bar) for t, q in zip(times, window_mean_q, strict=True))
+    den = sum((t - t_bar) ** 2 for t in times)
+    return num / den
+
+
+def evaluate_probe_pass(
+    obs: ProbeObservation,
+    *,
+    window_seconds: float = 120.0,
+    subwindow_seconds: float = 30.0,
+) -> ProbeEvaluation:
+    """Evaluate the runbook Section 9 technical pass inequalities for a single probe."""
+    reasons: list[str] = []
+    lam = obs.rate_rps
+    if not math.isfinite(lam) or lam <= 0:
+        raise ValueError("probe rate_rps must be positive and finite")
+    if obs.attempted_requests < 0:
+        raise ValueError("attempted_requests must be non-negative")
+    if len(obs.window_mean_q) != 4:
+        raise ValueError("window_mean_q must have 4 subwindows")
+
+    comp_ratio = (
+        obs.completed_requests / obs.attempted_requests
+        if obs.attempted_requests > 0
+        else 0.0
+    )
+    if obs.attempted_requests < 4:
+        reasons.append("INSUFFICIENT_PROBE_ARRIVALS")
+    if not math.isfinite(obs.dispatch_lag_p99_s) or any(
+        not math.isfinite(q) for q in obs.window_mean_q
+    ):
+        reasons.append("NONFINITE_METRIC")
+        return ProbeEvaluation(
+            rate_rps=lam,
+            passed=False,
+            completion_ratio=comp_ratio,
+            queue_slope_per_s=float("nan"),
+            reasons=tuple(reasons),
+            observation=obs,
+        )
+
+    if comp_ratio < 0.99:
+        reasons.append("COMPLETION_RATIO_BELOW_099")
+    if obs.model_or_server_errors > 0:
+        reasons.append("MODEL_OR_SERVER_ERROR")
+    if obs.safety_cap_reached:
+        reasons.append("SAFETY_CAP_REACHED")
+    if obs.resource_samples_count < int(window_seconds):
+        reasons.append("INSUFFICIENT_RESOURCE_SAMPLES")
+
+    max_lag_s = max(0.005, 0.05 / lam)
+    if obs.dispatch_lag_p99_s > max_lag_s:
+        reasons.append("DISPATCH_LAG_EXCEEDED")
+
+    slope = _queue_slope_per_second(obs.window_mean_q, subwindow_seconds)
+    if not math.isfinite(slope):
+        reasons.append("NONFINITE_METRIC")
+    elif slope > 0.01 * lam:
+        reasons.append("QUEUE_SLOPE_EXCEEDED")
+
+    q_first, _, _, q_last = obs.window_mean_q
+    if q_last > q_first + max(2.0, 0.02 * lam * window_seconds):
+        reasons.append("QUEUE_DRIFT_EXCEEDED")
+
+    return ProbeEvaluation(
+        rate_rps=lam,
+        passed=len(reasons) == 0,
+        completion_ratio=comp_ratio,
+        queue_slope_per_s=slope,
+        reasons=tuple(reasons),
+        observation=obs,
+    )
+
+
+def _sha_json(payload: object) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def capacity_search(
+    probe: CapacityProbeRunner,
+    config: CalibrationConfig,
+) -> CapacityReport:
+    """Run bounded 4-step ladder + 3-step bisection capacity calibration (max 7 Poisson probes)."""
+    from paper1.nvidia_evidence import canonical_sha256, capacity_report_payload
+
+    if type(config.operator_cost_approved) is not bool or config.operator_cost_approved is not True:
+        raise ValueError("operator_cost_approved is required before running capacity_search")
+    r0 = float(probe.measure_closed_loop_r0())
+    if not math.isfinite(r0) or r0 <= 0:
+        raise ValueError("closed-loop initial rate r0 must be positive and finite")
+
+    evaluations: list[ProbeEvaluation] = []
+    last_pass_rate: float | None = None
+    first_fail_rate: float | None = None
+
+    for mult in LADDER_MULTIPLIERS:
+        rate = mult * r0
+        obs = probe.run_poisson_probe(rate)
+        ev = evaluate_probe_pass(
+            obs,
+            window_seconds=config.window_seconds,
+            subwindow_seconds=config.subwindow_seconds,
+        )
+        evaluations.append(ev)
+        if ev.passed:
+            last_pass_rate = rate
+        else:
+            first_fail_rate = rate
+            break
+
+    if last_pass_rate is None or first_fail_rate is None:
+        return CapacityReport(
+            model_id=config.model_id,
+            status="CAPACITY_UNRESOLVED",
+            initial_r0=r0,
+            lambda_cap_hat=None,
+            bracket=None,
+            probe_count=len(evaluations),
+            probes=tuple(evaluations),
+            evidence_sha256="",
+        )
+
+    low = last_pass_rate
+    high = first_fail_rate
+    for _ in range(config.bisection_steps):
+        mid = 0.5 * (low + high)
+        obs = probe.run_poisson_probe(mid)
+        ev = evaluate_probe_pass(
+            obs,
+            window_seconds=config.window_seconds,
+            subwindow_seconds=config.subwindow_seconds,
+        )
+        evaluations.append(ev)
+        if ev.passed:
+            low = mid
+        else:
+            high = mid
+
+    raw_inv = dict(config.raw_file_inventory) if config.raw_file_inventory is not None else None
+    provisional = CapacityReport(
+        model_id=config.model_id,
+        status="RESOLVED",
+        initial_r0=r0,
+        lambda_cap_hat=low,
+        bracket=(low, high),
+        probe_count=len(evaluations),
+        probes=tuple(evaluations),
+        evidence_sha256="",
+        source_sha256=config.source_sha256,
+        config_sha256=config.config_sha256,
+        runtime_sha256=config.runtime_sha256,
+        raw_file_inventory=raw_inv,
+    )
+    digest = canonical_sha256(capacity_report_payload(provisional))
+    return CapacityReport(
+        model_id=config.model_id,
+        status="RESOLVED",
+        initial_r0=r0,
+        lambda_cap_hat=low,
+        bracket=(low, high),
+        probe_count=len(evaluations),
+        probes=tuple(evaluations),
+        evidence_sha256=digest,
+        source_sha256=config.source_sha256,
+        config_sha256=config.config_sha256,
+        runtime_sha256=config.runtime_sha256,
+        raw_file_inventory=raw_inv,
+    )
+
+
+def _quantile(sorted_vals: Sequence[float], q: float) -> float:
+    n = len(sorted_vals)
+    pos = q * (n - 1)
+    lo = math.floor(pos)
+    hi = math.ceil(pos)
+    if lo == hi:
+        return float(sorted_vals[lo])
+    frac = pos - lo
+    return float(sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac)
+
+
+def _compute_deadline_grid(dl_run: DeadlineCalibrationRun) -> tuple[float, ...]:
+    if dl_run.stage != "DEADLINE-CAL":
+        raise ValueError("deadline grid must come exclusively from stage DEADLINE-CAL")
+    if dl_run.seed != 101:
+        raise ValueError("DEADLINE-CAL requires seed 101")
+    if dl_run.attempted_requests != 1100 or dl_run.completed_requests < 1000:
+        raise ValueError("DEADLINE-CAL requires 1100 attempts and >= 1000 completions")
+    if len(dl_run.engine_total_ms) != dl_run.completed_requests:
+        raise ValueError("DEADLINE-CAL engine_total_ms length must match completed_requests")
+    if not _SHA256_RE.fullmatch(dl_run.source_sha256):
+        raise ValueError("DEADLINE-CAL source_sha256 must be a valid SHA-256 hex digest")
+
+    vals = sorted(float(x) for x in dl_run.engine_total_ms)
+    if any(not math.isfinite(v) or v <= 0 for v in vals):
+        raise ValueError("DEADLINE-CAL durations must be positive and finite")
+    q50 = _quantile(vals, 0.50)
+    q90 = _quantile(vals, 0.90)
+    q95 = _quantile(vals, 0.95)
+    grid = tuple(sorted({round(q50, 6), round(q90, 6), round(q95, 6), round(2.0 * q95, 6)}))
+    return grid
+
+
+def freeze_rates_and_deadlines(
+    capacities: Mapping[str, CapacityReport],
+    deadline_calibrations: Mapping[str, DeadlineCalibrationRun],
+    skeletons: Sequence[SkeletonSchedule],
+    *,
+    operator_cost_approved: bool = False,
+    source_sha256: str = "",
+    config_sha256: str = "",
+    runtime_sha256: str = "",
+    raw_file_inventory: Mapping[str, str] | None = None,
+) -> ScenarioFreeze:
+    """Bind both-model capacity calibrations, DEADLINE-CAL grids, and concrete schedules."""
+    from paper1.nvidia_evidence import (
+        canonical_sha256,
+        scenario_freeze_payload,
+        verify_capacity_report,
+    )
+    from paper1.nvidia_workload import map_e4_integrated_intensity
+
+    if type(operator_cost_approved) is not bool or operator_cost_approved is not True:
+        raise ValueError("operator_cost_approved is required before freezing main schedules")
+    allowed_model_sets = ({"main7b", "external3b"}, {"main7b"})
+    if set(capacities) not in allowed_model_sets or set(deadline_calibrations) != set(capacities):
+        raise ValueError("both main7b and external3b calibrations are required")
+    active_models = tuple(m for m in ("main7b", "external3b") if m in capacities)
+
+    cap_map: dict[str, float] = {}
+    cap_sha_map: dict[str, str] = {}
+    grid_map: dict[str, tuple[float, ...]] = {}
+    dl_sha_map: dict[str, str] = {}
+    for model_id in active_models:
+        cap = capacities[model_id]
+        if (
+            cap.model_id != model_id
+            or cap.status != "RESOLVED"
+            or cap.lambda_cap_hat is None
+            or cap.lambda_cap_hat <= 0
+        ):
+            raise ValueError(f"capacity is unresolved for {model_id}")
+        cap_sha_map[model_id] = verify_capacity_report(cap)
+        dl = deadline_calibrations[model_id]
+        if dl.model_id != model_id:
+            raise ValueError(f"deadline calibration model_id mismatch for {model_id}")
+        cap_map[model_id] = float(cap.lambda_cap_hat)
+        grid_map[model_id] = _compute_deadline_grid(dl)
+        dl_sha_map[model_id] = canonical_sha256(
+            {
+                "model_id": dl.model_id,
+                "stage": dl.stage,
+                "seed": dl.seed,
+                "attempted_requests": dl.attempted_requests,
+                "completed_requests": dl.completed_requests,
+                "engine_total_ms": [float(x) for x in dl.engine_total_ms],
+                "source_sha256": dl.source_sha256,
+            }
+        )
+
+    c7 = capacities["main7b"]
+    c3 = capacities.get("external3b")
+    for attr in ("source_sha256", "config_sha256", "runtime_sha256"):
+        v7 = getattr(c7, attr, "")
+        v3 = getattr(c3, attr, "") if c3 is not None else ""
+        if v7 and v3 and v7 != v3:
+            raise ValueError(f"conflicting {attr} between main7b and external3b capacity reports")
+
+    eff_src = source_sha256 or getattr(c7, "source_sha256", "") or (getattr(c3, "source_sha256", "") if c3 is not None else "")
+    eff_cfg = config_sha256 or getattr(c7, "config_sha256", "") or (getattr(c3, "config_sha256", "") if c3 is not None else "")
+    eff_rt = runtime_sha256 or getattr(c7, "runtime_sha256", "") or (getattr(c3, "runtime_sha256", "") if c3 is not None else "")
+    merged_inv: dict[str, str] = {}
+    for inv in (
+        getattr(c7, "raw_file_inventory", None),
+        getattr(c3, "raw_file_inventory", None) if c3 is not None else None,
+        raw_file_inventory,
+    ):
+        if isinstance(inv, Mapping):
+            for k, v in inv.items():
+                if k in merged_inv and merged_inv[k] != v:
+                    raise ValueError(f"conflicting raw_file_inventory digest for {k!r}")
+                merged_inv[str(k)] = str(v)
+    eff_inv = merged_inv if merged_inv else None
+
+    concrete: dict[str, ConcreteSchedule] = {}
+    for skel in skeletons:
+        if skel.model_id not in cap_map:
+            raise ValueError(f"unknown model_id on skeleton: {skel.model_id}")
+        if not _SHA256_RE.fullmatch(skel.skeleton_sha256):
+            raise ValueError("skeleton_sha256 must be a valid SHA-256 digest")
+        if skel.stage == "E4" or skel.rho_nominal is None:
+            lam = cap_map[skel.model_id]
+            offsets = tuple(
+                map_e4_integrated_intensity(u, lambda_cap=lam)
+                for u in skel.unit_arrival_offsets_s
+            )
+        else:
+            lam = skel.rho_nominal * cap_map[skel.model_id]
+            if lam <= 0:
+                raise ValueError("derived actual_lambda must be positive")
+            offsets = tuple(u / lam for u in skel.unit_arrival_offsets_s)
+        sched_sha = canonical_sha256(
+            {
+                "run_id": skel.run_id,
+                "model_id": skel.model_id,
+                "stage": skel.stage,
+                "rho_nominal": float(skel.rho_nominal) if skel.rho_nominal is not None else None,
+                "actual_lambda_rps": lam,
+                "offsets_s": [float(x) for x in offsets],
+                "skeleton_sha256": skel.skeleton_sha256,
+            }
+        )
+        concrete[skel.run_id] = ConcreteSchedule(
+            run_id=skel.run_id,
+            model_id=skel.model_id,
+            stage=skel.stage,
+            rho_nominal=skel.rho_nominal,
+            actual_lambda=lam,
+            arrival_offsets_s=offsets,
+            schedule_sha256=sched_sha,
+            skeleton_sha256=skel.skeleton_sha256,
+        )
+
+    provisional_freeze = ScenarioFreeze(
+        capacities=cap_map,
+        deadline_grids=grid_map,
+        concrete_schedules=concrete,
+        freeze_sha256="",
+        capacity_evidence_sha256=cap_sha_map,
+        deadline_source_sha256=dl_sha_map,
+        source_sha256=eff_src,
+        config_sha256=eff_cfg,
+        runtime_sha256=eff_rt,
+        raw_file_inventory=eff_inv,
+    )
+    freeze_sha = canonical_sha256(scenario_freeze_payload(provisional_freeze))
+    return ScenarioFreeze(
+        capacities=cap_map,
+        deadline_grids=grid_map,
+        concrete_schedules=concrete,
+        freeze_sha256=freeze_sha,
+        capacity_evidence_sha256=cap_sha_map,
+        deadline_source_sha256=dl_sha_map,
+        source_sha256=eff_src,
+        config_sha256=eff_cfg,
+        runtime_sha256=eff_rt,
+        raw_file_inventory=eff_inv,
+    )
+
+
+def estimate_campaign_eta_from_probes(
+    probe_rates_rps: Mapping[str, float] | None = None,
+    *,
+    cell_probe_rps: Mapping[str, float] | None = None,
+    attempt_budgets: Mapping[str, int] | None = None,
+    open_loop_last_offsets_s: Mapping[str, float] | None = None,
+    total_requests_by_model: Mapping[str, int] | None = None,
+    drain_s: float = 60.0,
+    fixed_overhead_s: float = 1200.0,
+    hourly_rate_usd: float = 1.79,
+    max_seconds: float | None = None,
+    max_usd: float | None = None,
+) -> dict[str, Any]:
+    """Compute wall-clock ETA and upper planning cost from 32-request cell probes and frozen offsets."""
+    rates = cell_probe_rps if cell_probe_rps is not None else (probe_rates_rps or {})
+    if attempt_budgets is not None:
+        budgets: Mapping[str, int] = attempt_budgets
+    elif total_requests_by_model is not None:
+        budgets = total_requests_by_model
+    else:
+        budgets = {k: 1000 for k in rates}
+
+    closed_s = 0.0
+    for cell, n_attempts in budgets.items():
+        rps = float(rates[cell])
+        if not math.isfinite(rps) or rps <= 0:
+            raise ValueError(f"invalid probe throughput for {cell}")
+        closed_s += float(n_attempts) / rps
+
+    open_s = 0.0
+    for last_offset_s in (open_loop_last_offsets_s or {}).values():
+        if not math.isfinite(last_offset_s) or last_offset_s < 0:
+            raise ValueError("open_loop_last_offsets_s must be non-negative and finite")
+        open_s += float(last_offset_s) + float(drain_s)
+
+    variable_seconds = closed_s + open_s
+    base_seconds = float(fixed_overhead_s) + variable_seconds
+    upper_planning_seconds = float(fixed_overhead_s) + 1.5 * variable_seconds
+    base_usd = (base_seconds / 3600.0) * float(hourly_rate_usd)
+    upper_planning_usd = (upper_planning_seconds / 3600.0) * float(hourly_rate_usd)
+    within_budget = (
+        max_seconds is None or upper_planning_seconds <= float(max_seconds)
+    ) and (
+        max_usd is None or upper_planning_usd <= float(max_usd)
+    )
+    return {
+        "fixed_seconds": float(fixed_overhead_s),
+        "fixed_overhead_s": float(fixed_overhead_s),
+        "variable_seconds": variable_seconds,
+        "base_seconds": base_seconds,
+        "upper_planning_seconds": upper_planning_seconds,
+        "base_usd": base_usd,
+        "upper_planning_usd": upper_planning_usd,
+        "within_budget": within_budget,
+    }
+
+
+def capacity_report_to_dict(report: CapacityReport) -> dict[str, Any]:
+    """Serialize a CapacityReport to a canonical JSON-compatible dictionary."""
+    from paper1.nvidia_evidence import capacity_report_payload
+
+    payload = capacity_report_payload(report)
+    payload["evidence_sha256"] = report.evidence_sha256
+    return payload
+
+
+def capacity_report_from_dict(payload: Mapping[str, Any]) -> CapacityReport:
+    """Deserialize and verify a CapacityReport from a dictionary."""
+    from paper1.nvidia_evidence import verify_capacity_report
+
+    probes_raw = payload.get("probes")
+    if not isinstance(probes_raw, Sequence):
+        raise ValueError("capacity report missing 'probes' sequence")  # noqa: TRY004
+    probes: list[ProbeEvaluation] = []
+    for p in probes_raw:
+        obs_raw = p["observation"]
+        wq = tuple(float(q) for q in obs_raw["window_mean_q"])
+        if len(wq) != 4:
+            raise ValueError("window_mean_q must have 4 elements")
+        obs = ProbeObservation(
+            rate_rps=float(obs_raw["rate_rps"]),
+            attempted_requests=int(obs_raw["attempted_requests"]),
+            completed_requests=int(obs_raw["completed_requests"]),
+            model_or_server_errors=int(obs_raw["model_or_server_errors"]),
+            safety_cap_reached=bool(obs_raw["safety_cap_reached"]),
+            dispatch_lag_p99_s=float(obs_raw["dispatch_lag_p99_s"]),
+            window_mean_q=(wq[0], wq[1], wq[2], wq[3]),
+            resource_samples_count=int(obs_raw["resource_samples_count"]),
+        )
+        probes.append(
+            ProbeEvaluation(
+                rate_rps=float(p["rate_rps"]),
+                passed=bool(p["passed"]),
+                completion_ratio=float(p["completion_ratio"]),
+                queue_slope_per_s=float(p["queue_slope_per_s"]),
+                reasons=tuple(str(r) for r in p.get("reasons", ())),
+                observation=obs,
+            )
+        )
+    bracket_raw = payload.get("bracket_rps")
+    bracket = (
+        (float(bracket_raw[0]), float(bracket_raw[1]))
+        if isinstance(bracket_raw, Sequence) and len(bracket_raw) == 2
+        else None
+    )
+    raw_inv_obj = payload.get("raw_file_inventory")
+    raw_inv = (
+        {str(k): str(v) for k, v in raw_inv_obj.items()}
+        if isinstance(raw_inv_obj, Mapping)
+        else None
+    )
+    lam_hat = payload.get("lambda_cap_hat_rps")
+    report = CapacityReport(
+        model_id=str(payload["model_id"]),
+        status=str(payload["status"]),
+        initial_r0=float(payload["initial_r0_rps"]),
+        lambda_cap_hat=float(lam_hat) if lam_hat is not None else None,
+        bracket=bracket,
+        probe_count=int(payload["probe_count"]),
+        probes=tuple(probes),
+        evidence_sha256=str(payload.get("evidence_sha256", "")),
+        source_sha256=str(payload.get("source_sha256", "")),
+        config_sha256=str(payload.get("config_sha256", "")),
+        runtime_sha256=str(payload.get("runtime_sha256", "")),
+        raw_file_inventory=raw_inv,
+    )
+    if report.status == "RESOLVED":
+        verify_capacity_report(report)
+    return report
+
+
+def scenario_freeze_to_dict(freeze: ScenarioFreeze) -> dict[str, Any]:
+    """Serialize a ScenarioFreeze to a canonical JSON-compatible dictionary."""
+    from paper1.nvidia_evidence import scenario_freeze_payload
+
+    payload = scenario_freeze_payload(freeze)
+    payload["freeze_sha256"] = freeze.freeze_sha256
+    return payload
+
+
+def scenario_freeze_from_dict(payload: Mapping[str, Any]) -> ScenarioFreeze:
+    """Deserialize and verify a ScenarioFreeze from a dictionary."""
+    from paper1.nvidia_evidence import verify_scenario_freeze
+
+    schedules_raw = payload.get("schedules")
+    if not isinstance(schedules_raw, Mapping):
+        raise ValueError("scenario freeze missing 'schedules' mapping")  # noqa: TRY004
+    schedules: dict[str, ConcreteSchedule] = {}
+    for run_id, s in schedules_raw.items():
+        rho = s.get("rho_nominal")
+        schedules[str(run_id)] = ConcreteSchedule(
+            run_id=str(s["run_id"]),
+            model_id=str(s["model_id"]),
+            stage=str(s["stage"]),
+            rho_nominal=float(rho) if rho is not None else None,
+            actual_lambda=float(s["actual_lambda_rps"]),
+            arrival_offsets_s=tuple(float(x) for x in s["arrival_offsets_s"]),
+            schedule_sha256=str(s["schedule_sha256"]),
+            skeleton_sha256=str(s.get("skeleton_sha256", "")),
+        )
+    raw_inv_obj = payload.get("raw_file_inventory")
+    raw_inv = (
+        {str(k): str(v) for k, v in raw_inv_obj.items()}
+        if isinstance(raw_inv_obj, Mapping)
+        else None
+    )
+    freeze = ScenarioFreeze(
+        capacities={str(k): float(v) for k, v in payload["capacities_rps"].items()},
+        deadline_grids={
+            str(k): tuple(float(x) for x in v)
+            for k, v in payload["deadline_grids_ms"].items()
+        },
+        concrete_schedules=schedules,
+        freeze_sha256=str(payload["freeze_sha256"]),
+        capacity_evidence_sha256={
+            str(k): str(v) for k, v in payload.get("capacity_evidence_sha256", {}).items()
+        },
+        deadline_source_sha256={
+            str(k): str(v) for k, v in payload.get("deadline_source_sha256", {}).items()
+        },
+        source_sha256=str(payload.get("source_sha256", "")),
+        config_sha256=str(payload.get("config_sha256", "")),
+        runtime_sha256=str(payload.get("runtime_sha256", "")),
+        raw_file_inventory=raw_inv,
+    )
+    verify_scenario_freeze(freeze)
+    return freeze
+
+
+def deadline_calibration_to_dict(cal: DeadlineCalibrationRun) -> dict[str, Any]:
+    """Serialize a DeadlineCalibrationRun to a JSON-compatible dictionary."""
+    return {
+        "model_id": cal.model_id,
+        "stage": cal.stage,
+        "seed": cal.seed,
+        "attempted_requests": cal.attempted_requests,
+        "completed_requests": cal.completed_requests,
+        "engine_total_ms": [float(x) for x in cal.engine_total_ms],
+        "source_sha256": cal.source_sha256,
+    }
+
+
+def deadline_calibration_from_dict(payload: Mapping[str, Any]) -> DeadlineCalibrationRun:
+    """Deserialize a DeadlineCalibrationRun from a dictionary."""
+    return DeadlineCalibrationRun(
+        model_id=str(payload["model_id"]),
+        stage=str(payload["stage"]),
+        seed=int(payload["seed"]),
+        attempted_requests=int(payload["attempted_requests"]),
+        completed_requests=int(payload["completed_requests"]),
+        engine_total_ms=tuple(float(x) for x in payload["engine_total_ms"]),
+        source_sha256=str(payload["source_sha256"]),
+    )
+
+
+def skeleton_schedule_from_dict(payload: Mapping[str, Any]) -> SkeletonSchedule:
+    """Deserialize a SkeletonSchedule from a dictionary."""
+    rho = payload.get("rho_nominal")
+    return SkeletonSchedule(
+        run_id=str(payload["run_id"]),
+        model_id=str(payload["model_id"]),
+        stage=str(payload["stage"]),
+        rho_nominal=float(rho) if rho is not None else None,
+        unit_arrival_offsets_s=tuple(float(x) for x in payload["unit_arrival_offsets_s"]),
+        skeleton_sha256=str(payload["skeleton_sha256"]),
+    )
+
+
+class RuntimeCapacityProbe:
+    """Adapter bridging CapacityProbeRunner to runtime closed-loop R0 and Poisson probe callbacks."""
+
+    def __init__(
+        self,
+        *,
+        r0_probe: Callable[[], float] | None = None,
+        poisson_probe: Callable[[float], ProbeObservation] | None = None,
+        closed_loop_runner: Callable[[], Mapping[str, Any] | float] | None = None,
+        poisson_window_runner: Callable[..., Mapping[str, Any] | ProbeObservation] | None = None,
+        window_seconds: float = 120.0,
+        subwindow_seconds: float = 30.0,
+    ) -> None:
+        if r0_probe is None and closed_loop_runner is None:
+            raise ValueError("RuntimeCapacityProbe requires r0_probe or closed_loop_runner")
+        if poisson_probe is None and poisson_window_runner is None:
+            raise ValueError(
+                "RuntimeCapacityProbe requires poisson_probe or poisson_window_runner"
+            )
+        self._r0_probe = r0_probe
+        self._poisson_probe = poisson_probe
+        self._closed_loop_runner = closed_loop_runner
+        self._poisson_window_runner = poisson_window_runner
+        self._window_seconds = float(window_seconds)
+        self._subwindow_seconds = float(subwindow_seconds)
+
+    def measure_closed_loop_r0(self) -> float:
+        if self._r0_probe is not None:
+            r0 = float(self._r0_probe())
+        else:
+            assert self._closed_loop_runner is not None
+            raw = self._closed_loop_runner()
+            if isinstance(raw, Mapping):
+                comp = float(raw["completed_requests"])
+                el = float(raw["elapsed_seconds"])
+                if not math.isfinite(el) or el <= 0.0:
+                    raise ValueError("closed_loop_runner elapsed_seconds must be > 0")
+                r0 = comp / el
+            else:
+                r0 = float(raw)
+        if not math.isfinite(r0) or r0 <= 0.0:
+            raise ValueError(f"closed-loop R0 must be finite and > 0 (got {r0!r})")
+        return r0
+
+    def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
+        lam = float(rate_rps)
+        if self._poisson_probe is not None:
+            return self._poisson_probe(lam)
+        assert self._poisson_window_runner is not None
+        raw = self._poisson_window_runner(
+            lam, self._window_seconds, self._subwindow_seconds
+        )
+        if isinstance(raw, ProbeObservation):
+            return raw
+        if not isinstance(raw, Mapping):
+            raise ValueError("poisson_window_runner must return a Mapping or ProbeObservation")  # noqa: TRY004
+        if "window_mean_q" in raw and "dispatch_lag_p99_s" in raw:
+            wq = tuple(float(q) for q in raw["window_mean_q"])
+            if len(wq) != 4:
+                raise ValueError("window_mean_q must have 4 subwindows")
+            return ProbeObservation(
+                rate_rps=lam,
+                attempted_requests=int(raw["attempted_requests"]),
+                completed_requests=int(raw["completed_requests"]),
+                model_or_server_errors=int(raw.get("model_or_server_errors", 0)),
+                safety_cap_reached=bool(raw.get("safety_cap_reached", False)),
+                dispatch_lag_p99_s=float(raw["dispatch_lag_p99_s"]),
+                window_mean_q=(wq[0], wq[1], wq[2], wq[3]),
+                resource_samples_count=int(raw["resource_samples_count"]),
+            )
+        return _probe_observation_from_raw_evidence(
+            rate_rps=lam,
+            raw=raw,
+            window_seconds=self._window_seconds,
+            subwindow_seconds=self._subwindow_seconds,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PilotRunEvidence:
+    """Raw pilot run observations and telemetry for capacity search or deadline calibration."""
+
+    stage: str = "CAP-CAL"
+    model_id: str = "main7b"
+    requests: Sequence[Mapping[str, Any]] = ()
+    telemetry_samples: Sequence[Mapping[str, Any]] = ()
+    elapsed_seconds: float = 0.0
+    rate_rps: float | None = None
+    seed: int = 101
+    safety_cap_reached: bool = False
+
+
+def _probe_observation_from_raw_evidence(
+    *,
+    rate_rps: float,
+    raw: Mapping[str, Any] | PilotRunEvidence,
+    window_seconds: float = 120.0,
+    subwindow_seconds: float = 30.0,
+) -> ProbeObservation:
+    reqs = (
+        raw.requests
+        if isinstance(raw, PilotRunEvidence)
+        else tuple(raw.get("requests", raw.get("observations", ())))
+    )
+    tels = (
+        raw.telemetry_samples
+        if isinstance(raw, PilotRunEvidence)
+        else tuple(raw.get("telemetry_samples", ()))
+    )
+    cap_hit = (
+        raw.safety_cap_reached
+        if isinstance(raw, PilotRunEvidence)
+        else bool(raw.get("safety_cap_reached", False))
+    )
+    attempted = len(reqs)
+    completed = 0
+    errors = 0
+    lags: list[float] = []
+    for r in reqs:
+        if bool(r.get("http_error", False)) or str(r.get("status", "ok")).lower() in {
+            "error",
+            "http_error",
+            "connection_error",
+            "failed",
+        }:
+            errors += 1
+        elif bool(r.get("completed", True)):
+            completed += 1
+        if int(r.get("outstanding_requests", 0)) > 512:
+            cap_hit = True
+        sched_s = float(r.get("scheduled_offset_s", 0.0))
+        send_s = float(r.get("send_start_s", r.get("arrival_s", sched_s)))
+        lags.append(max(0.0, send_s - sched_s))
+
+    if lags:
+        sorted_lags = sorted(lags)
+        p99_idx = min(len(sorted_lags) - 1, max(0, math.ceil(0.99 * len(sorted_lags)) - 1))
+        lag_p99 = sorted_lags[p99_idx]
+    else:
+        lag_p99 = 0.0
+
+    sub_qs: list[list[float]] = [[], [], [], []]
+    for s in tels:
+        t_s = float(s.get("elapsed_s", s.get("timestamp_s", 0.0)))
+        if 0.0 <= t_s < window_seconds:
+            w_idx = min(3, max(0, int(t_s // subwindow_seconds)))
+            raw_q = s.get(
+                "queue_depth",
+                s.get("waiting", s.get("waiting_count", s.get("Q_adm"))),
+            )
+            q_val = float(raw_q) if raw_q is not None else float("nan")
+            sub_qs[w_idx].append(q_val)
+    wq = tuple(
+        (sum(bucket) / len(bucket)) if bucket else float("nan") for bucket in sub_qs
+    )
+    return ProbeObservation(
+        rate_rps=float(rate_rps),
+        attempted_requests=attempted,
+        completed_requests=completed,
+        model_or_server_errors=errors,
+        safety_cap_reached=cap_hit,
+        dispatch_lag_p99_s=lag_p99,
+        window_mean_q=(wq[0], wq[1], wq[2], wq[3]),
+        resource_samples_count=len(tels),
+    )
+
+
+def run_pilot_calibration(
+    *,
+    config: CalibrationConfig,
+    r0_runner: Callable[[], PilotRunEvidence | Mapping[str, Any] | float],
+    poisson_runner: Callable[[float], PilotRunEvidence | Mapping[str, Any] | ProbeObservation],
+    deadline_runner: Callable[[str, int, int], PilotRunEvidence | Mapping[str, Any]],
+) -> tuple[CapacityReport, DeadlineCalibrationRun]:
+    """Run bounded capacity calibration and DEADLINE-CAL from raw PilotRunEvidence."""
+
+    def _r0_cb() -> float:
+        res = r0_runner()
+        if isinstance(res, PilotRunEvidence):
+            if res.stage != "CAP-CAL":
+                raise ValueError(f"r0_runner PilotRunEvidence stage must be 'CAP-CAL', got {res.stage!r}")
+            if res.model_id != config.model_id:
+                raise ValueError(
+                    f"r0_runner PilotRunEvidence model_id {res.model_id!r} != {config.model_id!r}"
+                )
+            comp = sum(1 for r in res.requests if bool(r.get("completed", True)))
+            if not math.isfinite(res.elapsed_seconds) or res.elapsed_seconds <= 0.0:
+                raise ValueError("PilotRunEvidence elapsed_seconds must be > 0")
+            return float(comp) / float(res.elapsed_seconds)
+        if isinstance(res, Mapping):
+            comp = float(res["completed_requests"])
+            el = float(res["elapsed_seconds"])
+            if not math.isfinite(el) or el <= 0.0:
+                raise ValueError("elapsed_seconds must be > 0")
+            return comp / el
+        return float(res)
+
+    def _poisson_cb(rate_rps: float) -> ProbeObservation:
+        res = poisson_runner(rate_rps)
+        if isinstance(res, ProbeObservation):
+            return res
+        if isinstance(res, PilotRunEvidence):
+            if res.stage != "CAP-CAL":
+                raise ValueError(
+                    f"poisson_runner PilotRunEvidence stage must be 'CAP-CAL', got {res.stage!r}"
+                )
+            if res.model_id != config.model_id:
+                raise ValueError(
+                    f"poisson_runner PilotRunEvidence model_id {res.model_id!r} != {config.model_id!r}"
+                )
+        return _probe_observation_from_raw_evidence(
+            rate_rps=rate_rps,
+            raw=res,
+            window_seconds=config.window_seconds,
+            subwindow_seconds=config.subwindow_seconds,
+        )
+
+    probe = RuntimeCapacityProbe(
+        r0_probe=_r0_cb,
+        poisson_probe=_poisson_cb,
+        window_seconds=config.window_seconds,
+        subwindow_seconds=config.subwindow_seconds,
+    )
+    cap_report = capacity_search(probe, config)
+
+    dl_run = run_deadline_calibration(
+        model_id=config.model_id,
+        runner=deadline_runner,
+        source_sha256=config.source_sha256,
+        seed=101,
+        attempted_requests=1100,
+    )
+    return cap_report, dl_run
+
+
+def run_deadline_calibration(
+    *,
+    model_id: str,
+    runner: Callable[..., Any] | None = None,
+    probe_runner: Callable[..., Any] | None = None,
+    source_sha256: str = "",
+    seed: int = 101,
+    attempted_requests: int = 1100,
+) -> DeadlineCalibrationRun:
+    """Execute DEADLINE-CAL (seed=101, 1100 attempts, >=1000 completions) for a model."""
+    import hashlib
+    import inspect
+    import json
+
+    if int(seed) != 101:
+        raise ValueError(f"DEADLINE-CAL requires seed=101, got {seed!r}")
+    if int(attempted_requests) != 1100:
+        raise ValueError(f"DEADLINE-CAL requires attempted_requests=1100, got {attempted_requests!r}")
+
+    cb = runner or probe_runner
+    if not callable(cb):
+        raise ValueError("run_deadline_calibration requires runner or probe_runner")  # noqa: TRY004
+    n_params = len(inspect.signature(cb).parameters)
+    if n_params >= 3:
+        raw = cb(model_id, seed, attempted_requests)
+    else:
+        raw = cb(model_id)
+
+    if isinstance(raw, PilotRunEvidence):
+        if raw.stage != "DEADLINE-CAL":
+            raise ValueError(
+                f"PilotRunEvidence stage must be 'DEADLINE-CAL', got {raw.stage!r}"
+            )
+        if raw.model_id != model_id:
+            raise ValueError(
+                f"PilotRunEvidence model_id {raw.model_id!r} does not match expected {model_id!r}"
+            )
+        if int(raw.seed) != int(seed) or int(raw.seed) != 101:
+            raise ValueError(
+                f"PilotRunEvidence seed {raw.seed!r} does not match expected seed {seed!r} (101)"
+            )
+        if len(raw.requests) != int(attempted_requests) or len(raw.requests) != 1100:
+            raise ValueError(
+                f"PilotRunEvidence len(requests)={len(raw.requests)} does not match attempted_requests={attempted_requests} (1100)"
+            )
+        samples_list: list[float] = []
+        for idx, r in enumerate(raw.requests):
+            if not isinstance(r, Mapping) or "completed" not in r or type(r["completed"]) is not bool:
+                raise ValueError(
+                    f"PilotRunEvidence requests[{idx}] must be a Mapping with explicit bool 'completed'"
+                )
+            if r["completed"] and not bool(r.get("http_error", False)):
+                if "engine_total_ms" in r and r["engine_total_ms"] is not None:
+                    val = float(r["engine_total_ms"])
+                elif (
+                    r.get("api_queue_ms") is not None
+                    and r.get("api_ttft_after_schedule_ms") is not None
+                    and r.get("api_decode_ms") is not None
+                ):
+                    val = (
+                        float(r["api_queue_ms"])
+                        + float(r["api_ttft_after_schedule_ms"])
+                        + float(r["api_decode_ms"])
+                    )
+                else:
+                    raise ValueError(
+                        f"PilotRunEvidence completed request[{idx}] missing engine_total_ms or API phase breakdown"
+                    )
+                if not math.isfinite(val) or val <= 0.0:
+                    raise ValueError(
+                        f"PilotRunEvidence request[{idx}] has non-positive or non-finite engine_total_ms={val!r}"
+                    )
+                samples_list.append(val)
+        samples = tuple(samples_list)
+        completed = len(samples)
+        obs_stage = raw.stage
+        obs_model_id = raw.model_id
+        obs_seed = int(raw.seed)
+        obs_attempted = len(raw.requests)
+    elif isinstance(raw, Mapping):
+        for req_key in (
+            "stage",
+            "model_id",
+            "seed",
+            "attempted_requests",
+            "completed_requests",
+            "engine_total_ms",
+        ):
+            if req_key not in raw:
+                raise ValueError(
+                    f"deadline calibration mapping missing required field {req_key!r}"
+                )
+        if str(raw["stage"]) != "DEADLINE-CAL":
+            raise ValueError(
+                f"deadline calibration stage must be 'DEADLINE-CAL', got {raw['stage']!r}"
+            )
+        if str(raw["model_id"]) != model_id:
+            raise ValueError(
+                f"deadline calibration model_id {raw['model_id']!r} != expected {model_id!r}"
+            )
+        if (
+            type(raw["seed"]) is not int
+            or int(raw["seed"]) != int(seed)
+            or int(raw["seed"]) != 101
+        ):
+            raise ValueError(
+                f"deadline calibration seed {raw['seed']!r} != expected {seed!r} (101)"
+            )
+        if (
+            type(raw["attempted_requests"]) is not int
+            or int(raw["attempted_requests"]) != int(attempted_requests)
+            or int(raw["attempted_requests"]) != 1100
+        ):
+            raise ValueError(
+                f"deadline calibration attempted_requests {raw['attempted_requests']!r} != expected {attempted_requests!r} (1100)"
+            )
+        raw_samples = raw["engine_total_ms"]
+        if not isinstance(raw_samples, Sequence) or isinstance(raw_samples, (str, bytes)):
+            raise ValueError("deadline calibration engine_total_ms must be a sequence")  # noqa: TRY004
+        samples = tuple(float(x) for x in raw_samples)
+        if any(not math.isfinite(v) or v <= 0.0 for v in samples):
+            raise ValueError("deadline calibration engine_total_ms must contain finite positive values")
+        if type(raw["completed_requests"]) is not int or int(raw["completed_requests"]) != len(samples):
+            raise ValueError(
+                f"deadline calibration completed_requests {raw['completed_requests']!r} != len(engine_total_ms)={len(samples)}"
+            )
+        if "requests" in raw:
+            if (
+                not isinstance(raw["requests"], Sequence)
+                or isinstance(raw["requests"], (str, bytes))
+                or len(raw["requests"]) != int(attempted_requests)
+            ):
+                raise ValueError(
+                    f"deadline calibration len(requests) != attempted_requests={attempted_requests}"
+                )
+            req_completed_cnt = sum(
+                1
+                for r in raw["requests"]
+                if isinstance(r, Mapping)
+                and bool(r.get("completed", False))
+                and not bool(r.get("http_error", False))
+            )
+            if req_completed_cnt != int(raw["completed_requests"]):
+                raise ValueError(
+                    f"deadline calibration requests completed count {req_completed_cnt} != completed_requests={raw['completed_requests']}"
+                )
+        completed = int(raw["completed_requests"])
+        obs_stage = str(raw["stage"])
+        obs_model_id = str(raw["model_id"])
+        obs_seed = int(raw["seed"])
+        obs_attempted = int(raw["attempted_requests"])
+    else:
+        raise ValueError(  # noqa: TRY004
+            "deadline calibration runner must return PilotRunEvidence or a Mapping with "
+            "explicit stage, model_id, seed, attempted_requests, completed_requests, and engine_total_ms"
+        )
+
+    effective_sha = source_sha256
+    if not effective_sha and isinstance(raw, Mapping) and isinstance(raw.get("source_sha256"), str):
+        effective_sha = str(raw["source_sha256"]).strip()
+    if not effective_sha:
+        effective_sha = hashlib.sha256(
+            json.dumps(
+                {
+                    "model_id": obs_model_id,
+                    "seed": obs_seed,
+                    "attempted_requests": obs_attempted,
+                    "engine_total_ms": list(samples),
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
+
+    cal = DeadlineCalibrationRun(
+        model_id=obs_model_id,
+        stage=obs_stage,
+        seed=obs_seed,
+        attempted_requests=obs_attempted,
+        completed_requests=completed,
+        engine_total_ms=samples,
+        source_sha256=effective_sha,
+    )
+    _compute_deadline_grid(cal)
+    return cal
+
+
+def load_open_loop_skeletons_from_workload(
+    campaign_dir: Any,
+    *,
+    rt_cfg: Mapping[str, Any] | None = None,
+    as_records: bool = True,
+) -> list[Any] | None:
+    """Helper delegating to paper1.nvidia_commands._load_open_loop_skeletons_from_workload."""
+    from paper1.nvidia_commands import _load_open_loop_skeletons_from_workload
+
+    return _load_open_loop_skeletons_from_workload(
+        campaign_dir, rt_cfg=rt_cfg, as_records=as_records
+    )
+
+

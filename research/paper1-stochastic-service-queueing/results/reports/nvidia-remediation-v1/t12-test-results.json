@@ -1,0 +1,84 @@
+{
+  "schema_version": "paper1-t12-release-audit-results-v1",
+  "task_id": "T12",
+  "date": "2026-10-27",
+  "gate_status": {
+    "G0": "SAFE_BLOCKED (ENFORCED)",
+    "G1": "OFFLINE_VERIFIED",
+    "G2": "PENDING_DOCKER_BUILD_AND_WEIGHTS",
+    "G3": "PENDING_LIVE_GPU_QUALIFICATION_AND_APPROVAL",
+    "G4": "PENDING_LIVE_CAPTURE_AND_COPY_VERIFY",
+    "G5": "PENDING_SEALED_FINAL_EMPIRICAL_EVALUATION"
+  },
+  "scientific_acceptance": false,
+  "independent_reviewers": {
+    "reviewer1_runtime_authorization": {
+      "conversation_id": "46927bf8-8a73-41d7-a7a3-6d66c3381832",
+      "scope": ["R01", "R02", "R03", "R04", "R05", "R06", "R10", "R11", "R12", "R13"],
+      "verdict": "APPROVED",
+      "open_issues": 0
+    },
+    "reviewer2_measurement_source_patch": {
+      "conversation_id": "13c85ff2-bbe2-4131-b4f8-21e76b3411f9",
+      "scope": ["R07", "R08", "R09"],
+      "verdict": "APPROVED",
+      "open_issues": 0
+    },
+    "reviewer3_mathematics_statistics": {
+      "conversation_id": "81e34e6f-2dd7-4aca-8658-d295e88ef7da",
+      "scope": ["R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21"],
+      "verdict": "APPROVED",
+      "open_issues": 0
+    }
+  },
+  "suites": {
+    "t12_audit_suite_green": {
+      "files": 1,
+      "ast_test_functions": 7,
+      "collected_items": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    "r01_to_r21_counterexample_regressions": {
+      "files": 16,
+      "mapped_pairs": 83,
+      "unique_ast_test_functions": 80,
+      "collected_items": 101,
+      "passed": 101,
+      "failed": 0,
+      "skipped": 0
+    },
+    "remediation_scoped_suite": {
+      "files": 23,
+      "ast_test_functions": 390,
+      "collected_items": 507,
+      "passed": 507,
+      "failed": 0,
+      "skipped": 0
+    },
+    "full_repository_suite": {
+      "files": 68,
+      "ast_test_functions": 1067,
+      "collected_items": 2148,
+      "passed": 2148,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "passed": 2148,
+  "failed": 0,
+  "skipped": 0,
+  "readonly_integrity": {
+    "release_json_sha256": "41d0e18a6e89e1fe53e51a1bd8a2a2a5cb1599b3d65257d4c7a09aeb63b423ac",
+    "build_code_sha256": "34416249e1fb78e5e3b3fb397f25897538fbb7f4221fa6ca7802e5bf009decbe",
+    "release_tracked_files_count": 77,
+    "all_release_tracked_files_unchanged": true,
+    "protected_historical_checkpoints_count": 8,
+    "all_historical_checkpoints_unchanged": true,
+    "preexisting_test_files_count": 67,
+    "all_existing_tests_unchanged": true,
+    "manuscript_tex_sha256": "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
+    "manuscript_pdf_sha256": "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839"
+  }
+}

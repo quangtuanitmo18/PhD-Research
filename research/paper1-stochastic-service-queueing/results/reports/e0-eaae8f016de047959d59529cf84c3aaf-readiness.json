@@ -1,0 +1,9 @@
+{
+  "backend": "MLX",
+  "ready": false,
+  "reasons": [
+    "MLX is pilot-only and not main-ready"
+  ],
+  "run_id": "e0-eaae8f016de047959d59529cf84c3aaf",
+  "status": "PILOT_ONLY"
+}

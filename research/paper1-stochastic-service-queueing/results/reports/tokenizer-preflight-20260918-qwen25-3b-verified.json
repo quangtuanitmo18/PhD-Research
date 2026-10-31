@@ -1,0 +1,100 @@
+{
+  "purpose": "TOKENIZER_CONTRACT_ONLY_NOT_SCIENTIFIC_SAMPLING",
+  "started_at": "2026-09-18T01:59:11.391153+00:00",
+  "finished_at": "2026-09-18T01:59:23.578724+00:00",
+  "workload_file": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing/data/interim/tokenizer-preflight-20260917-qwen25-3b.json",
+  "workload_sha256": "2471f9df5b201d3acc00cb756b0353eb8afc6f13d313b6bd560d0676e1d47a07",
+  "model_snapshot": "/Users/quangtuan/.cache/huggingface/hub/models--mlx-community--Qwen2.5-3B-Instruct-4bit/snapshots/4f83f8f146fdf28b512a06562b671d7af4fab457",
+  "backend": "MLX_LOCAL_OPENAI_COMPATIBLE",
+  "dispatch": "SEQUENTIAL_ONE_REQUEST_PER_INPUT_LENGTH",
+  "generation_mode": "NATURAL_EOS",
+  "output_tokens_max": 16,
+  "temperature": 0.0,
+  "deadline_evaluated": false,
+  "server_service_time_evaluated": false,
+  "passed": true,
+  "requests": [
+    {
+      "expected_input_tokens": 64,
+      "prompt_sha256": "34665cb25c9f50fb08236ebeb42e61415a5650dfaa6cb0bf9c9bdd57e381963a",
+      "passed": true,
+      "observed": {
+        "request_id": "token-contract-64",
+        "content": "The notes consist of repeated detail entries repeated multiple times.",
+        "input_tokens": 64,
+        "output_tokens_actual": 12,
+        "raw_metrics": {},
+        "client_send_ns": 218221576395791,
+        "client_first_token_ns": 218222106595666,
+        "client_received_ns": 218222328577166,
+        "finish_reason": "stop",
+        "request_status": "COMPLETED",
+        "metric_qualification": "CLIENT_ONLY",
+        "censored": false,
+        "error_type": null
+      }
+    },
+    {
+      "expected_input_tokens": 256,
+      "prompt_sha256": "d964fcf941ba976403b8e5e189a8a2b30cf5ee3b8cf3c209980d87ed052d7aa5",
+      "passed": true,
+      "observed": {
+        "request_id": "token-contract-256",
+        "content": "The notes contain a very detailed and repetitive description, essentially stating that something is described",
+        "input_tokens": 256,
+        "output_tokens_actual": 16,
+        "raw_metrics": {},
+        "client_send_ns": 218222328704416,
+        "client_first_token_ns": 218222887493250,
+        "client_received_ns": 218223199210833,
+        "finish_reason": "length",
+        "request_status": "COMPLETED",
+        "metric_qualification": "CLIENT_ONLY",
+        "censored": false,
+        "error_type": null
+      }
+    },
+    {
+      "expected_input_tokens": 1024,
+      "prompt_sha256": "9b90f0ed73fc2e77db8639a7cc509b887ec3715a177ed373eee34a75e7074e30",
+      "passed": true,
+      "observed": {
+        "request_id": "token-contract-1024",
+        "content": "The notes are overwhelmingly filled with repetitive details, suggesting a need for more varied content",
+        "input_tokens": 1024,
+        "output_tokens_actual": 16,
+        "raw_metrics": {},
+        "client_send_ns": 218223199268333,
+        "client_first_token_ns": 218225108893916,
+        "client_received_ns": 218225426068750,
+        "finish_reason": "length",
+        "request_status": "COMPLETED",
+        "metric_qualification": "CLIENT_ONLY",
+        "censored": false,
+        "error_type": null
+      }
+    },
+    {
+      "expected_input_tokens": 4096,
+      "prompt_sha256": "59a5aa2e92b79aab64333abaf64b45cb6615a9da519a935e855ff784bff831f1",
+      "passed": true,
+      "observed": {
+        "request_id": "token-contract-4096",
+        "content": "detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail",
+        "input_tokens": 4096,
+        "output_tokens_actual": 16,
+        "raw_metrics": {},
+        "client_send_ns": 218225426121041,
+        "client_first_token_ns": 218233408555833,
+        "client_received_ns": 218233763722500,
+        "finish_reason": "length",
+        "request_status": "COMPLETED",
+        "metric_qualification": "CLIENT_ONLY",
+        "censored": false,
+        "error_type": null
+      }
+    }
+  ],
+  "script_sha256": "d450a7753795e383887f9cddbb53fe8bed42cd445eea6d55a437a689e6e5eb71",
+  "tokenization_module_sha256": "9129dd4be45a584aedb5e407f85138a824aa204074fc7243cafa8c7fc8e75f5d"
+}
