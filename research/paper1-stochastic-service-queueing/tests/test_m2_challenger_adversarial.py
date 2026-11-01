@@ -117,10 +117,11 @@ def mock_streaming_backend(monkeypatch: pytest.MonkeyPatch):
 DUMMY_BUNDLES = {
     "cap_cal": [
         {
-            "prompt_text": "Sample prompt for testing capacity probe",
-            "input_tokens": 64,
-            "output_tokens_max": 32,
+            "prompt_text": f"Sample prompt for testing capacity probe {in_tok}x{out_tok}",
+            "input_tokens": in_tok,
+            "output_tokens_max": out_tok,
         }
+        for in_tok, out_tok in ((64, 32), (256, 128), (1024, 256), (4096, 512))
     ]
 }
 

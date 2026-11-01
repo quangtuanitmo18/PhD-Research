@@ -997,18 +997,40 @@ def run_deadline_calibration(
                     f"PilotRunEvidence requests[{idx}] must be a Mapping with explicit bool 'completed'"
                 )
             if r["completed"] and not bool(r.get("http_error", False)):
-                if "engine_total_ms" in r and r["engine_total_ms"] is not None:
-                    val = float(r["engine_total_ms"])
-                elif (
+                if r.get("status") == "missing_engine_telemetry":
+                    raise ValueError(
+                        f"PilotRunEvidence completed request[{idx}] is missing valid engine telemetry"
+                    )
+                has_phases = (
                     r.get("api_queue_ms") is not None
                     and r.get("api_ttft_after_schedule_ms") is not None
                     and r.get("api_decode_ms") is not None
-                ):
-                    val = (
-                        float(r["api_queue_ms"])
-                        + float(r["api_ttft_after_schedule_ms"])
-                        + float(r["api_decode_ms"])
-                    )
+                )
+                phase_sum: float | None = None
+                if has_phases:
+                    q_ms = float(r["api_queue_ms"])
+                    ttft_ms = float(r["api_ttft_after_schedule_ms"])
+                    dec_ms = float(r["api_decode_ms"])
+                    if (
+                        not (math.isfinite(q_ms) and math.isfinite(ttft_ms) and math.isfinite(dec_ms))
+                        or q_ms < 0.0
+                        or ttft_ms < 0.0
+                        or dec_ms < 0.0
+                    ):
+                        raise ValueError(
+                            f"PilotRunEvidence request[{idx}] has invalid API phase durations: "
+                            f"queue={q_ms!r}, ttft={ttft_ms!r}, decode={dec_ms!r}"
+                        )
+                    phase_sum = q_ms + ttft_ms + dec_ms
+                if "engine_total_ms" in r and r["engine_total_ms"] is not None:
+                    val = float(r["engine_total_ms"])
+                    if phase_sum is not None and abs(val - phase_sum) > 1e-6:
+                        raise ValueError(
+                            f"PilotRunEvidence request[{idx}] engine_total_ms={val!r} disagrees with "
+                            f"API phase sum={phase_sum!r}"
+                        )
+                elif phase_sum is not None:
+                    val = phase_sum
                 else:
                     raise ValueError(
                         f"PilotRunEvidence completed request[{idx}] missing engine_total_ms or API phase breakdown"
@@ -1080,13 +1102,20 @@ def run_deadline_calibration(
                 raise ValueError(
                     f"deadline calibration len(requests) != attempted_requests={attempted_requests}"
                 )
-            req_completed_cnt = sum(
-                1
-                for r in raw["requests"]
-                if isinstance(r, Mapping)
-                and bool(r.get("completed", False))
-                and not bool(r.get("http_error", False))
-            )
+            req_completed_cnt = 0
+            for idx, r in enumerate(raw["requests"]):
+                if (
+                    isinstance(r, Mapping)
+                    and bool(r.get("completed", False))
+                    and not bool(r.get("http_error", False))
+                ):
+                    if r.get("status") == "missing_engine_telemetry" or (
+                        "engine_total_ms" in r and r["engine_total_ms"] is None
+                    ):
+                        raise ValueError(
+                            f"deadline calibration requests[{idx}] is missing valid engine telemetry"
+                        )
+                    req_completed_cnt += 1
             if req_completed_cnt != int(raw["completed_requests"]):
                 raise ValueError(
                     f"deadline calibration requests completed count {req_completed_cnt} != completed_requests={raw['completed_requests']}"
@@ -1230,6 +1259,64 @@ def _normalise_cap_cal_prompt(obj: Any, *, default_mode: str) -> dict[str, Any]:
     }
 
 
+def _validate_mix1_pool_composition(
+    pool: Sequence[Mapping[str, Any]],
+    *,
+    source_label: str,
+) -> dict[str, int]:
+    """Verify that ``pool`` satisfies the campaign MIX1 4-mark composition and balance rule.
+
+    A prompt pool is construct-valid as ``MIX1`` only if:
+    1. Every prompt mark ``(input_tokens, output_tokens_max)`` is in ``PILOT_MIX1_REQUIRED_MARKS``.
+    2. All 4 canonical MIX1 marks ``((64, 32), (256, 128), (1024, 256), (4096, 512))`` are present.
+    3. The empirical mark distribution matches the campaign's uniform 4-mark MIX1 law
+       (target share ``0.25`` per mark):
+       - For ``N < 32``, counts across the 4 marks differ by at most 1 (``max(c) - min(c) <= 1``).
+       - For ``N >= 32``, each mark share ``p_m = c_m / N`` lies within the 4-sigma binomial band
+         ``|p_m - 0.25| <= 4 * sqrt(0.25 * 0.75 / N)``.
+    """
+    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+
+    if not pool:
+        raise CapCalWorkloadError(f"{source_label} has no prompts")
+    required_marks = tuple(PILOT_MIX1_REQUIRED_MARKS)
+    required_set = set(required_marks)
+    counts: dict[tuple[int, int], int] = {m: 0 for m in required_marks}
+    outside: set[tuple[int, int]] = set()
+    for item in pool:
+        mark = (int(item["input_tokens"]), int(item["output_tokens_max"]))
+        if mark not in required_set:
+            outside.add(mark)
+        else:
+            counts[mark] = counts.get(mark, 0) + 1
+    if outside:
+        raise CapCalWorkloadError(
+            f"{source_label} contains prompts outside the MIX1 marks: {sorted(outside)}"
+        )
+    missing = [f"{a}x{b}" for (a, b) in required_marks if counts[(a, b)] == 0]
+    if missing:
+        raise CapCalWorkloadError(
+            f"{source_label} cannot be labelled {CAP_CAL_WORKLOAD_ID}: missing required MIX1 marks {missing}"
+        )
+    n = len(pool)
+    c_vals = list(counts.values())
+    if n < 32:
+        if max(c_vals) - min(c_vals) > 1:
+            raise CapCalWorkloadError(
+                f"{source_label} violates MIX1 uniform 4-mark balance for N={n}: counts={counts}"
+            )
+    else:
+        tol = 4.0 * math.sqrt(0.25 * 0.75 / float(n))
+        for (a, b), c in counts.items():
+            share = float(c) / float(n)
+            if abs(share - 0.25) > tol + 1e-12:
+                raise CapCalWorkloadError(
+                    f"{source_label} violates MIX1 uniform 4-mark distribution on mark {a}x{b}: "
+                    f"share={share:.4f} outside 0.25 +/- {tol:.4f} (N={n})"
+                )
+    return {f"{a}x{b}": int(counts[(a, b)]) for (a, b) in sorted(required_marks)}
+
+
 def _cap_cal_pool_fingerprint(
     pool: Sequence[Mapping[str, Any]],
     *,
@@ -1240,11 +1327,11 @@ def _cap_cal_pool_fingerprint(
     source_split: str,
     cross_model_tokenizer_equivalent: bool,
 ) -> dict[str, Any]:
-    mark_counts: dict[str, int] = {}
+    mark_counts = _validate_mix1_pool_composition(
+        pool, source_label=f"CAP-CAL pool ({source}:{source_ref})"
+    )
     content: list[list[object]] = []
     for item in pool:
-        mark = f"{int(item['input_tokens'])}x{int(item['output_tokens_max'])}"
-        mark_counts[mark] = mark_counts.get(mark, 0) + 1
         content.append(
             [
                 str(item["prompt_id"]),
@@ -1253,9 +1340,12 @@ def _cap_cal_pool_fingerprint(
                 hashlib.sha256(str(item["prompt_text"]).encode("utf-8")).hexdigest(),
             ]
         )
+    n = len(pool)
+    mark_proportions = {k: round(float(v) / float(n), 6) for k, v in sorted(mark_counts.items())}
     return {
         "schema_version": CAP_CAL_WORKLOAD_SCHEMA,
         "workload_id": CAP_CAL_WORKLOAD_ID,
+        "distribution_rule": "UNIFORM_4_MARK_MIX1",
         "generation_mode": CAP_CAL_GENERATION_MODE,
         "target_model_id": target_model_id,
         "source_model_id": source_model_id,
@@ -1265,6 +1355,7 @@ def _cap_cal_pool_fingerprint(
         "source_split": source_split,
         "prompt_count": len(pool),
         "mark_counts": dict(sorted(mark_counts.items())),
+        "mark_proportions": mark_proportions,
         "prompt_pool_sha256": _sha_json(content),
     }
 
@@ -1281,15 +1372,11 @@ def select_cap_cal_prompt_pool(
 
     1. An explicit ``cap_cal:<model_id>`` or ``cap_cal`` entry (prompt rows or a bundle).
     2. The lexicographically first TRAIN (then SELECTION) prepared bundle of ``model_id``
-       whose generation mode is NATURAL_EOS and whose prompts all carry MIX1 marks
-       (at least two distinct marks) and one non-FINAL split label.
+       whose generation mode is NATURAL_EOS and whose prompts satisfy the full 4-mark
+       MIX1 composition and uniform balance rule and one non-FINAL split label.
     3. The same search over other models, only if ``tokenizer_equivalent(source, target)``
        confirms identical tokenizer inputs, so that token marks carry over exactly.
     """
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
-
-    mix1_marks = set(PILOT_MIX1_REQUIRED_MARKS)
-
     for key in (f"cap_cal:{model_id}", "cap_cal"):
         if key not in bundles:
             continue
@@ -1306,14 +1393,11 @@ def select_cap_cal_prompt_pool(
         bundle_split = str(_item_field(raw, "split", default="")).upper()
         if bundle_split == "FINAL" or any(p["split"] == "FINAL" for p in pool):
             raise CapCalWorkloadError(f"explicit CAP-CAL bundle {key!r} contains FINAL prompts")
-        if not {(p["input_tokens"], p["output_tokens_max"]) for p in pool} <= mix1_marks:
-            raise CapCalWorkloadError(
-                f"explicit CAP-CAL bundle {key!r} contains prompts outside the MIX1 marks"
-            )
         if any(p["generation_mode"] != CAP_CAL_GENERATION_MODE for p in pool):
             raise CapCalWorkloadError(
                 f"explicit CAP-CAL bundle {key!r} must use {CAP_CAL_GENERATION_MODE} only"
             )
+        _validate_mix1_pool_composition(pool, source_label=f"explicit CAP-CAL bundle {key!r}")
         splits = sorted({p["split"] for p in pool})
         return pool, _cap_cal_pool_fingerprint(
             pool,
@@ -1342,8 +1426,9 @@ def select_cap_cal_prompt_pool(
             continue
         if any(p["generation_mode"] != CAP_CAL_GENERATION_MODE for p in pool):
             continue
-        marks = {(p["input_tokens"], p["output_tokens_max"]) for p in pool}
-        if len(marks) < 2 or not marks <= mix1_marks:
+        try:
+            _validate_mix1_pool_composition(pool, source_label=f"bundle {key!r}")
+        except CapCalWorkloadError:
             continue
         splits = {p["split"] for p in pool}
         if len(splits) != 1:
@@ -1422,6 +1507,7 @@ class DispatchOutcome:
     raw_wall_offsets_s: tuple[float | None, ...]
     safety_cap_reached: bool
     peak_in_flight: int
+    submit_wall_offsets_s: tuple[float | None, ...] = ()
 
 
 def dispatch_scheduled_requests(
@@ -1437,6 +1523,12 @@ def dispatch_scheduled_requests(
     and the pool is sized to ``outstanding_cap``. If the in-flight count reaches the cap at a
     scheduled send time, dispatch stops (generator safety cap) and the remaining requests are
     reported as never sent, so the offered load is never silently converted to closed-loop.
+
+    Send timestamps (``raw_wall_offsets_s`` and ``actual_send_offsets_s``) are recorded on the
+    worker thread immediately before ``run_one`` executes on the same ``perf_counter`` clock
+    anchored at ``t0``, so any thread-startup or worker-scheduling delay is captured in
+    dispatch-lag checks. Submission timestamps before ``pool.submit`` are retained separately
+    in ``submit_wall_offsets_s`` for diagnostics.
     """
     import concurrent.futures
     import threading
@@ -1447,13 +1539,19 @@ def dispatch_scheduled_requests(
     n = len(items)
     actual: list[float | None] = [None] * n
     raw: list[float | None] = [None] * n
+    submit_raw: list[float | None] = [None] * n
     results: list[Any] = [None] * n
     lock = threading.Lock()
     state = {"in_flight": 0, "peak": 0}
     cap_hit = False
+    t0 = time.perf_counter()
 
-    def _task(spec: Any) -> Any:
+    def _task(idx: int, spec: Any, sched_s: float, target_s: float, submit_s: float) -> Any:
         try:
+            send_wall_s = time.perf_counter() - t0
+            raw[idx] = send_wall_s
+            baseline_s = target_s if time_scale > 0.0 else submit_s
+            actual[idx] = float(sched_s) + max(0.0, send_wall_s - baseline_s)
             return run_one(spec)
         finally:
             with lock:
@@ -1474,12 +1572,9 @@ def dispatch_scheduled_requests(
                     break
                 state["in_flight"] += 1
                 state["peak"] = max(state["peak"], state["in_flight"])
-            raw_wall_s = time.perf_counter() - t0
-            raw[idx] = raw_wall_s
-            actual[idx] = (
-                float(sched_s) + max(0.0, raw_wall_s - target_s) if time_scale > 0.0 else float(sched_s)
-            )
-            futures[idx] = pool.submit(_task, spec)
+            submit_wall_s = time.perf_counter() - t0
+            submit_raw[idx] = submit_wall_s
+            futures[idx] = pool.submit(_task, idx, spec, float(sched_s), target_s, submit_wall_s)
         for idx, fut in futures.items():
             results[idx] = fut.result()
     return DispatchOutcome(
@@ -1488,6 +1583,7 @@ def dispatch_scheduled_requests(
         raw_wall_offsets_s=tuple(raw),
         safety_cap_reached=cap_hit,
         peak_in_flight=int(state["peak"]),
+        submit_wall_offsets_s=tuple(submit_raw),
     )
 
 

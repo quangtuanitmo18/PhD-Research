@@ -957,6 +957,8 @@ def init_campaign(
             "qualification-report.json",
             "capacity-main7b.json",
             "capacity-external3b.json",
+            "capacity-workload-main7b.json",
+            "capacity-workload-external3b.json",
             "deadline-cal-main7b.json",
             "deadline-cal-external3b.json",
             "skeletons.json",

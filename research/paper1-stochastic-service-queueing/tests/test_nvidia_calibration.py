@@ -685,10 +685,11 @@ def test_live_cap_probe_request_scaling_worker_sizing_and_override(
     dummy_bundles = {
         "cap_cal": [
             {
-                "prompt_text": "Sample prompt for testing capacity probe",
-                "input_tokens": 64,
-                "output_tokens_max": 32,
+                "prompt_text": f"Sample prompt for testing capacity probe {in_tok}x{out_tok}",
+                "input_tokens": in_tok,
+                "output_tokens_max": out_tok,
             }
+            for in_tok, out_tok in ((64, 32), (256, 128), (1024, 256), (4096, 512))
         ]
     }
 
@@ -869,10 +870,11 @@ def test_live_cap_probe_drain_polling_and_timeout(
     dummy_bundles = {
         "cap_cal": [
             {
-                "prompt_text": "Sample prompt",
-                "input_tokens": 64,
-                "output_tokens_max": 32,
+                "prompt_text": f"Sample prompt {in_tok}x{out_tok}",
+                "input_tokens": in_tok,
+                "output_tokens_max": out_tok,
             }
+            for in_tok, out_tok in ((64, 32), (256, 128), (1024, 256), (4096, 512))
         ]
     }
 

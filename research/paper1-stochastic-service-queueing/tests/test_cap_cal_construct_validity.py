@@ -127,15 +127,23 @@ def test_cap_cal_cross_model_pool_requires_tokenizer_equivalence() -> None:
 
 
 def test_explicit_cap_cal_bundle_rejects_final_and_fixed_length() -> None:
-    row = {"prompt_text": "x", "input_tokens": 64, "output_tokens_max": 32}
-    pool, fp = select_cap_cal_prompt_pool({"cap_cal": [row]}, "main7b")
+    rows = [
+        {"prompt_text": f"x-{in_t}x{out_t}", "input_tokens": in_t, "output_tokens_max": out_t}
+        for in_t, out_t in MIX1
+    ]
+    pool, fp = select_cap_cal_prompt_pool({"cap_cal": rows}, "main7b")
     assert fp["source"] == "EXPLICIT_CAP_CAL_BUNDLE"
+    assert fp["distribution_rule"] == "UNIFORM_4_MARK_MIX1"
+    assert fp["mark_counts"] == {"1024x256": 1, "256x128": 1, "4096x512": 1, "64x32": 1}
     assert pool[0]["generation_mode"] == "NATURAL_EOS"
     with pytest.raises(CapCalWorkloadError, match="FINAL"):
-        select_cap_cal_prompt_pool({"cap_cal": [{**row, "split": "FINAL"}]}, "main7b")
+        select_cap_cal_prompt_pool(
+            {"cap_cal": [{**r, "split": "FINAL"} for r in rows]}, "main7b"
+        )
     with pytest.raises(CapCalWorkloadError, match="NATURAL_EOS"):
         select_cap_cal_prompt_pool(
-            {"cap_cal:main7b": [{**row, "generation_mode": "FIXED_LENGTH"}]}, "main7b"
+            {"cap_cal:main7b": [{**r, "generation_mode": "FIXED_LENGTH"} for r in rows]},
+            "main7b",
         )
 
 
@@ -457,3 +465,214 @@ def test_closed_loop_reports_truncation_by_request_ceiling_even_during_warmup() 
         server.run, concurrency=4, warmup_seconds=0.0, window_seconds=0.1
     )
     assert full.truncated_by_max_requests is False
+
+
+def test_deadline_cal_rejects_missing_engine_telemetry_and_never_uses_client_latency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ChatGPT review P1-1: missing engine phase timings must not substitute client latency."""
+    from paper1.backends.openai_stream import OpenAIStreamingBackend
+    from paper1.nvidia_commands import _LiveCapProbe, _LiveDeadlineProbe
+    from paper1.records import RequestStatus
+
+    class _NoEngineMetricsResult:
+        def __init__(self) -> None:
+            now_ns = time.time_ns()
+            self.request_status = RequestStatus.COMPLETED
+            self.raw_metrics = {}
+            self.client_send_ns = now_ns
+            self.client_received_ns = now_ns + 1_000_000_000  # 1000 ms client latency
+            self.output_tokens_actual = 16
+            self.finish_reason = "stop"
+
+    class _NoEngineBackend:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        async def generate(self, _spec: Any) -> Any:
+            return _NoEngineMetricsResult()
+
+        @classmethod
+        def from_generation_contract(cls, **kwargs: object) -> _NoEngineBackend:
+            return cls(**kwargs)
+
+    monkeypatch.setattr(
+        OpenAIStreamingBackend,
+        "from_generation_contract",
+        _NoEngineBackend.from_generation_contract,
+    )
+    monkeypatch.setattr(
+        "paper1.nvidia_commands._fetch_prometheus_metrics",
+        lambda base_url, timeout_s=5.0: {"drained": True, "waiting": 0.0, "running": 0.0},
+    )
+
+    cap_probe = _LiveCapProbe(
+        "main7b",
+        "http://127.0.0.1:8000/v1",
+        runtime_cfg={
+            "workload_bundles": _dev_like_bundles(),
+            "deadline_cal_time_scale": 0.0,
+            "allow_compressed_calibration_time": True,
+            "outstanding_cap": 2048,
+            "deadline_cal_drain_timeout_s": 0.5,
+        },
+    )
+    dl_probe = _LiveDeadlineProbe(cap_probe)
+    dl_probe.set_lambda_cap(10.0)
+    ev = dl_probe("main7b", 101, 4)
+    assert [r["engine_total_ms"] for r in ev.requests] == [None, None, None, None]
+    assert [r["status"] for r in ev.requests] == ["missing_engine_telemetry"] * 4
+    assert all(r["client_e2e_ms"] == pytest.approx(1000.0) for r in ev.requests)
+
+    with pytest.raises(ValueError, match="missing valid engine telemetry"):
+        run_deadline_calibration(
+            model_id="main7b",
+            probe_runner=dl_probe,
+            source_sha256="",
+        )
+
+    # Also verify the Mapping path rejects rows flagged as missing engine telemetry.
+    with pytest.raises(ValueError, match="missing valid engine telemetry"):
+        run_deadline_calibration(
+            model_id="main7b",
+            runner=lambda *_a: {
+                "stage": "DEADLINE-CAL",
+                "model_id": "main7b",
+                "seed": 101,
+                "attempted_requests": 1100,
+                "completed_requests": 1100,
+                "engine_total_ms": [1000.0] * 1100,
+                "requests": [
+                    {
+                        "completed": True,
+                        "http_error": False,
+                        "status": "missing_engine_telemetry",
+                        "engine_total_ms": None,
+                        "client_e2e_ms": 1000.0,
+                    }
+                    for _ in range(1100)
+                ],
+            },
+        )
+
+
+def test_dispatch_scheduled_requests_captures_worker_startup_delay_in_send_offset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ChatGPT review P1-2: worker startup/scheduling lag must appear in actual_send_offsets_s."""
+    import concurrent.futures
+
+    from paper1.nvidia_calibration import (
+        PilotRunEvidence,
+        _probe_observation_from_raw_evidence,
+        evaluate_probe_pass,
+    )
+
+    real_pool = concurrent.futures.ThreadPoolExecutor
+
+    class _SlowStartExecutor(real_pool):
+        def submit(self, fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+            def _delayed() -> Any:
+                time.sleep(0.085)  # ~85 ms worker startup / scheduling delay
+                return fn(*args, **kwargs)
+
+            return super().submit(_delayed)
+
+    monkeypatch.setattr(concurrent.futures, "ThreadPoolExecutor", _SlowStartExecutor)
+
+    cb_starts: list[float] = []
+    t_ref = time.perf_counter()
+
+    def _run_one(spec: int) -> int:
+        cb_starts.append(time.perf_counter() - t_ref)
+        return spec
+
+    out = dispatch_scheduled_requests(
+        _run_one,
+        [(0, 0.0), (1, 0.01), (2, 0.02), (3, 0.03)],
+        time_scale=1.0,
+        outstanding_cap=8,
+    )
+    assert out.submit_wall_offsets_s[0] is not None
+    assert out.raw_wall_offsets_s[0] is not None
+    assert out.actual_send_offsets_s[0] is not None
+    # Submit happened immediately (< 25 ms), whereas worker send started after ~85 ms.
+    assert out.submit_wall_offsets_s[0] < 0.025
+    assert out.raw_wall_offsets_s[0] >= 0.075
+    assert out.actual_send_offsets_s[0] >= 0.075
+
+    # And when evaluated as a CAP-CAL probe, the 85 ms worker delay exceeds the 25 ms lag threshold.
+    ev = PilotRunEvidence(
+        stage="CAP-CAL",
+        model_id="main7b",
+        requests=[
+            {
+                "request_id": f"r-{i}",
+                "completed": True,
+                "http_error": False,
+                "status": "ok",
+                "scheduled_offset_s": sched_s,
+                "send_start_s": send_s,
+            }
+            for i, ((_, sched_s), send_s) in enumerate(
+                zip([(0, 0.0), (1, 0.01), (2, 0.02), (3, 0.03)], out.actual_send_offsets_s, strict=True)
+            )
+        ],
+        telemetry_samples=[
+            {
+                "elapsed_s": i / 120.0,
+                "waiting": 0.0,
+                "running": 0.0,
+                "gpu_cache_usage_perc": 0.1,
+            }
+            for i in range(120)
+        ],
+        elapsed_seconds=1.0,
+        rate_rps=4.0,
+        seed=101,
+    )
+    obs = _probe_observation_from_raw_evidence(
+        rate_rps=4.0, raw=ev, window_seconds=1.0, subwindow_seconds=0.25
+    )
+    assert obs.dispatch_lag_p99_s >= 0.075
+    verdict = evaluate_probe_pass(obs, window_seconds=1.0, subwindow_seconds=0.25)
+    assert verdict.passed is False
+    assert "DISPATCH_LAG_EXCEEDED" in verdict.reasons
+
+
+def test_select_cap_cal_prompt_pool_rejects_single_mark_subset_and_skewed_mix1() -> None:
+    """ChatGPT review P1-3: a 1-mark or skewed subset must never be labelled MIX1."""
+    single_mark = [{"prompt_text": "only-64x32", "input_tokens": 64, "output_tokens_max": 32}]
+    with pytest.raises(CapCalWorkloadError, match="missing required MIX1 marks"):
+        select_cap_cal_prompt_pool({"cap_cal": single_mark}, "main7b")
+
+    two_marks = [
+        {"prompt_text": "a", "input_tokens": 64, "output_tokens_max": 32},
+        {"prompt_text": "b", "input_tokens": 256, "output_tokens_max": 128},
+    ]
+    with pytest.raises(CapCalWorkloadError, match="missing required MIX1 marks"):
+        select_cap_cal_prompt_pool({"cap_cal": two_marks}, "main7b")
+
+    # Prepared bundle with only 2 of the 4 MIX1 marks is also rejected.
+    partial_bundle = _bundle(
+        "d-main7b-PARTIAL",
+        "main7b",
+        "NATURAL_EOS",
+        "TRAIN",
+        marks=((64, 32), (256, 128)),
+        n=4,
+    )
+    with pytest.raises(CapCalWorkloadError, match="no construct-valid CAP-CAL prompt pool"):
+        select_cap_cal_prompt_pool({"b0": partial_bundle}, "main7b")
+
+    # All 4 marks present, but heavily skewed (97 of 64x32 and 1 of each other mark).
+    skewed = [
+        {"prompt_text": f"s-{i}", "input_tokens": 64, "output_tokens_max": 32}
+        for i in range(97)
+    ] + [
+        {"prompt_text": "m2", "input_tokens": 256, "output_tokens_max": 128},
+        {"prompt_text": "m3", "input_tokens": 1024, "output_tokens_max": 256},
+        {"prompt_text": "m4", "input_tokens": 4096, "output_tokens_max": 512},
+    ]
+    with pytest.raises(CapCalWorkloadError, match="violates MIX1 uniform 4-mark distribution"):
+        select_cap_cal_prompt_pool({"cap_cal": skewed}, "main7b")

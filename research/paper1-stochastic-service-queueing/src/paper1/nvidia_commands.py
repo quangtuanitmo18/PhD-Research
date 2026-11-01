@@ -1724,6 +1724,7 @@ class _LiveCapProbe:
         self.last_r0_evidence: dict[str, Any] | None = None
         self.last_scheduled_offsets_s: tuple[float, ...] = ()
         self.last_dispatch_offsets_s: tuple[float | None, ...] = ()
+        self.last_submit_offsets_s: tuple[float | None, ...] = ()
         self.last_peak_in_flight: int = 0
 
     def set_base_url(self, base_url: str) -> None:
@@ -1965,6 +1966,7 @@ class _LiveCapProbe:
         )
         sampler_thread.join(timeout=max(5.0, dispatch_duration_s + 5.0))
         self.last_dispatch_offsets_s = outcome.raw_wall_offsets_s
+        self.last_submit_offsets_s = outcome.submit_wall_offsets_s
         self.last_peak_in_flight = outcome.peak_in_flight
 
         drained = False
@@ -1982,9 +1984,14 @@ class _LiveCapProbe:
                 f"server not drained after capacity probe for {self._model} at {rate_rps:.3f} rps"
             )
 
+        submit_offsets = outcome.submit_wall_offsets_s or (None,) * len(specs_and_sched)
         req_records: list[dict[str, Any]] = []
-        for (spec, sched_s), res, actual_send_s in zip(
-            specs_and_sched, outcome.results, outcome.actual_send_offsets_s, strict=True
+        for (spec, sched_s), res, actual_send_s, submit_wall_s in zip(
+            specs_and_sched,
+            outcome.results,
+            outcome.actual_send_offsets_s,
+            submit_offsets,
+            strict=True,
         ):
             if res is None:
                 req_records.append(
@@ -2006,6 +2013,7 @@ class _LiveCapProbe:
                     "status": "ok" if ok else "error",
                     "scheduled_offset_s": sched_s,
                     "send_start_s": actual_send_s,
+                    "submit_wall_s": submit_wall_s,
                 }
             )
 
@@ -2146,19 +2154,42 @@ class _LiveDeadlineProbe:
                 client_send_ns=send_ns,
                 client_received_ns=recv_ns,
             )
-            if api_q is not None and api_ttft is not None and api_dec is not None:
-                tot_ms = float(api_q + api_ttft + api_dec)
-            elif e2e_ms is not None and e2e_ms > 0.0:
-                tot_ms = float(e2e_ms)
-            else:
-                tot_ms = max(0.001, (recv_ns - send_ns) / 1_000_000.0)
+            client_e2e_ms = (
+                float(e2e_ms)
+                if e2e_ms is not None and math.isfinite(float(e2e_ms)) and float(e2e_ms) > 0.0
+                else max(0.001, (recv_ns - send_ns) / 1_000_000.0)
+            )
+            has_valid_engine_phases = (
+                api_q is not None
+                and api_ttft is not None
+                and api_dec is not None
+                and math.isfinite(float(api_q))
+                and math.isfinite(float(api_ttft))
+                and math.isfinite(float(api_dec))
+                and float(api_q) >= 0.0
+                and float(api_ttft) >= 0.0
+                and float(api_dec) >= 0.0
+                and (float(api_q) + float(api_ttft) + float(api_dec)) > 0.0
+            )
+            engine_tot_ms = (
+                float(api_q) + float(api_ttft) + float(api_dec)
+                if (ok and has_valid_engine_phases)
+                else None
+            )
+            row_status = (
+                ("ok" if has_valid_engine_phases else "missing_engine_telemetry")
+                if ok
+                else "error"
+            )
             req_rows.append(
                 {
                     "request_id": spec.request_id,
                     "request_index": idx,
                     "completed": ok,
                     "http_error": res.request_status is RequestStatus.HTTP_ERROR,
-                    "engine_total_ms": tot_ms if ok else None,
+                    "status": row_status,
+                    "engine_total_ms": engine_tot_ms,
+                    "client_e2e_ms": client_e2e_ms if ok else None,
                     "api_queue_ms": api_q,
                     "api_ttft_after_schedule_ms": api_ttft,
                     "api_decode_ms": api_dec,

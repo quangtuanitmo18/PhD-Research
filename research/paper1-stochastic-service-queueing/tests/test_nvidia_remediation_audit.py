@@ -553,7 +553,7 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_engine_overhead_workload.py": "8c213f041c9e413a085c377b0fa9c413b60a606e0f9826c82f8a0cf0b7f82043",
     "tests/test_latency.py": "d84e8b3b45603549af8122e4de6f6f29e79855f9a0c6c21a25de78534a57602b",
     "tests/test_mlx_instrumented_timing_export.py": "fee6cdd4a9987f87e5cd26cb610f8c2ff273df26a6abfe64b774633a022c6958",
-    "tests/test_nvidia_calibration.py": "1aae8ed6de8f20a41be95c92c5c63492d76b5586cc2ba932492e709007e86ed6",
+    "tests/test_nvidia_calibration.py": "948beb5e5b0b974808be371d1083cc6e58ea92d1f0d3e405685d36f52b7bb3f6",
     "tests/test_nvidia_campaign.py": "c2b65720b13888ba72960f8dce7c297b20b5e38e22acadb3243427b7f6b2e92d",
     "tests/test_nvidia_contract.py": "f1f4f64fdb45df2572a0f4bb4f90b70d94fc68f3899dd81cf27014b19ecb594e",
     "tests/test_nvidia_evidence.py": "3516cae8617fbe8924050f2813051e769c9b998eaf034846230152b9c64180f1",
@@ -733,7 +733,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "31868d1f9bc74d8ff93057e9f5f13076250b794daf6e481b62e4386f31eab338"
+        == "2da9184a67eec1011b939ad9e0c1bd8524fb9effaced4287976a0efb837f8b96"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -772,7 +772,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "0d9186c800529e55e1697ddc565cc07f474e8bf6ad62e899bd8bcefae58d05f4"
+        == "3096b3121fc7ba6ffa3d7a64f24d1dfaba072a89ccf4685378702db4c0299dee"
     )
     assert report.verified_file_count == 81
     assert report.missing_files == ()
@@ -938,8 +938,8 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "31868d1f9bc74d8ff93057e9f5f13076250b794daf6e481b62e4386f31eab338",
-        "0d9186c800529e55e1697ddc565cc07f474e8bf6ad62e899bd8bcefae58d05f4",
+        "2da9184a67eec1011b939ad9e0c1bd8524fb9effaced4287976a0efb837f8b96",
+        "3096b3121fc7ba6ffa3d7a64f24d1dfaba072a89ccf4685378702db4c0299dee",
         "2c5e6d88d6e43d7e9bdd3b16d820331444891697aa90271492323a8b940231c2",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
