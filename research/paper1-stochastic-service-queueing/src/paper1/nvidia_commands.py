@@ -1697,7 +1697,12 @@ def _build_production_qualify_probes(
 
 
 class _LiveCapProbe:
-    """Live capacity calibration runner executing closed-loop R0 and Poisson window probes."""
+    """Live CAP-CAL runner: closed-loop C16 R0 and open-loop Poisson window probes.
+
+    All calibration traffic uses the construct-valid MIX1 / NATURAL_EOS / non-FINAL prompt
+    pool resolved by ``select_cap_cal_prompt_pool`` so that ``lambda_cap_hat`` normalises the
+    same workload that the open-loop cells execute.
+    """
 
     def __init__(
         self,
@@ -1706,79 +1711,109 @@ class _LiveCapProbe:
         *,
         runtime_cfg: Mapping[str, Any] | None = None,
         campaign_dir: Path | None = None,
+        tokenizer_equivalent: Any = None,
     ) -> None:
         self._model = model_name
         self._base_url = base_url
         self._runtime_cfg = dict(runtime_cfg) if runtime_cfg is not None else {}
         self._campaign_dir = campaign_dir
+        self._tokenizer_equivalent = tokenizer_equivalent
         self._measured_r0: float | None = None
+        self._prompt_pool: tuple[dict[str, Any], ...] | None = None
+        self.workload_fingerprint: dict[str, Any] | None = None
+        self.last_r0_evidence: dict[str, Any] | None = None
+        self.last_scheduled_offsets_s: tuple[float, ...] = ()
+        self.last_dispatch_offsets_s: tuple[float | None, ...] = ()
+        self.last_peak_in_flight: int = 0
 
     def set_base_url(self, base_url: str) -> None:
         self._base_url = str(base_url)
 
+    def prompt_pool(self) -> tuple[dict[str, Any], ...]:
+        """Resolve (once) the CAP-CAL prompt pool and record its workload fingerprint."""
+        from paper1.nvidia_calibration import select_cap_cal_prompt_pool
+
+        if self._prompt_pool is None:
+            bundles = _load_workload_bundles_from_cfg(self._runtime_cfg, self._campaign_dir)
+            pool, fingerprint = select_cap_cal_prompt_pool(
+                bundles, self._model, tokenizer_equivalent=self._tokenizer_equivalent
+            )
+            self._prompt_pool = pool
+            self.workload_fingerprint = fingerprint
+        return self._prompt_pool
+
+    def _request_spec(self, request_id: str, idx: int) -> Any:
+        from paper1.nvidia_calibration import resolve_calibration_request_timeout_s
+        from paper1.records import GenerationMode
+        from paper1.workload import RequestSpec
+
+        pool = self.prompt_pool()
+        item = pool[idx % len(pool)]
+        return RequestSpec(
+            request_id=request_id,
+            prompt=str(item["prompt_text"]),
+            expected_input_tokens=int(item["input_tokens"]),
+            output_tokens_max=int(item["output_tokens_max"]),
+            generation_mode=GenerationMode.NATURAL_EOS,
+            temperature=0.0,
+            deadline_ms=1000.0 * resolve_calibration_request_timeout_s(self._runtime_cfg),
+        )
+
+    def _backend(self, seed: int) -> Any:
+        from paper1.backends.openai_stream import OpenAIStreamingBackend
+        from paper1.nvidia_calibration import resolve_calibration_request_timeout_s
+
+        return OpenAIStreamingBackend.from_generation_contract(
+            base_url=self._base_url,
+            model=self._model,
+            contract=self._runtime_cfg.get("generation_contract", {}),
+            seed=seed,
+            use_http_sse=True,
+            timeout_s=resolve_calibration_request_timeout_s(self._runtime_cfg),
+        )
+
     def measure_closed_loop_r0(self) -> float:
+        """Measure R0 as closed-loop C16 completions/s after warm-up (runbook section 9)."""
         import asyncio
         import math
         import time
 
-        from paper1.backends.openai_stream import OpenAIStreamingBackend
-        from paper1.nvidia_runtime import _extract_api_durations
-        from paper1.records import GenerationMode, RequestStatus
-        from paper1.workload import RequestSpec
+        from paper1.nvidia_calibration import (
+            R0_CLOSED_LOOP_CONCURRENCY,
+            R0_WARMUP_SECONDS,
+            R0_WINDOW_SECONDS,
+            measure_closed_loop_throughput,
+        )
+        from paper1.records import RequestStatus
 
         runtime_cfg = self._runtime_cfg
-        campaign_dir = self._campaign_dir
-        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
-        r0_attempts = max(
-            1,
-            int(
-                runtime_cfg.get(
-                    "r0_requests",
-                    runtime_cfg.get("r0_probe_requests", runtime_cfg.get("r0_attempts", 50)),
-                )
-            ),
+        concurrency = int(runtime_cfg.get("r0_concurrency", R0_CLOSED_LOOP_CONCURRENCY))
+        warmup_s = float(runtime_cfg.get("r0_warmup_s", R0_WARMUP_SECONDS))
+        window_s = float(runtime_cfg.get("r0_window_s", R0_WINDOW_SECONDS))
+        # Only an explicit smoke-test ceiling may truncate the closed-loop window; legacy
+        # sequential-R0 keys (r0_requests, r0_probe_requests, r0_attempts) are ignored.
+        raw_cap = (
+            int(runtime_cfg["r0_max_requests"])
+            if runtime_cfg.get("r0_max_requests") is not None
+            else None
         )
-        backend = OpenAIStreamingBackend.from_generation_contract(
-            base_url=self._base_url,
-            model=self._model,
-            contract=runtime_cfg.get("generation_contract", {}),
-            seed=101,
-            use_http_sse=True,
-            timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
-        )
-        total_dur_s = 0.0
-        for idx in range(r0_attempts):
-            p_item = _select_prompt_item(
-                bundles, f"r0-{self._model}", self._model, idx=idx
-            )
-            spec = RequestSpec(
-                request_id=f"r0-{self._model}-{idx}",
-                prompt=str(p_item["prompt_text"]),
-                expected_input_tokens=int(p_item["input_tokens"]),
-                output_tokens_max=int(p_item["output_tokens_max"]),
-                generation_mode=GenerationMode.FIXED_LENGTH,
-                temperature=0.0,
-                deadline_ms=15000.0,
-            )
+        self.prompt_pool()
+        backend = self._backend(seed=101)
+
+        def _run_one(idx: int) -> bool:
+            spec = self._request_spec(f"r0-{self._model}-{idx}", idx)
             res = asyncio.run(backend.generate(spec))
             if res.request_status is not RequestStatus.COMPLETED:
                 raise ValueError(f"R0 live stream probe failed for {self._model}")
-            raw_m = (
-                dict(res.raw_metrics) if isinstance(res.raw_metrics, Mapping) else {}
-            )
-            send_ns = int(res.client_send_ns)
-            recv_ns = int(res.client_received_ns or send_ns)
-            api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
-                {"raw_metrics": raw_m},
-                client_send_ns=send_ns,
-                client_received_ns=recv_ns,
-            )
-            if e2e_ms is not None and e2e_ms > 0.0:
-                total_dur_s += float(e2e_ms) / 1000.0
-            elif api_ttft is not None and api_dec is not None:
-                total_dur_s += float((api_q or 0.0) + api_ttft + api_dec) / 1000.0
-            else:
-                total_dur_s += max(1e-6, (recv_ns - send_ns) / 1_000_000_000.0)
+            return True
+
+        thr = measure_closed_loop_throughput(
+            _run_one,
+            concurrency=concurrency,
+            warmup_seconds=warmup_s,
+            window_seconds=window_s,
+            max_requests=raw_cap,
+        )
 
         drained = False
         drain_timeout_s = float(runtime_cfg.get("r0_drain_timeout_s", 10.0))
@@ -1793,7 +1828,20 @@ class _LiveCapProbe:
         if not drained:
             raise ValueError(f"server not drained after R0 probe for {self._model}")
 
-        self._measured_r0 = float(r0_attempts) / max(1e-6, total_dur_s)
+        self.last_r0_evidence = {
+            "method": "CLOSED_LOOP",
+            "concurrency": thr.concurrency,
+            "warmup_seconds": thr.warmup_seconds,
+            "window_seconds": thr.window_seconds,
+            "issued_requests": thr.issued_requests,
+            "completed_requests": thr.completed_requests,
+            "completed_in_window": thr.completed_in_window,
+            "measured_seconds": thr.measured_seconds,
+            "peak_in_flight": thr.peak_in_flight,
+            "truncated_by_max_requests": thr.truncated_by_max_requests,
+            "r0_rps": thr.throughput_rps,
+        }
+        self._measured_r0 = float(thr.throughput_rps)
         return self._measured_r0
 
     def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
@@ -1802,19 +1850,16 @@ class _LiveCapProbe:
         import random
         import threading
         import time
-        from concurrent.futures import ThreadPoolExecutor
 
-        from paper1.backends.openai_stream import OpenAIStreamingBackend
         from paper1.nvidia_calibration import (
             PilotRunEvidence,
             _probe_observation_from_raw_evidence,
+            dispatch_scheduled_requests,
+            resolve_calibration_outstanding_cap,
         )
-        from paper1.records import GenerationMode, RequestStatus
-        from paper1.workload import RequestSpec
+        from paper1.records import RequestStatus
 
         runtime_cfg = self._runtime_cfg
-        campaign_dir = self._campaign_dir
-        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
         window_s = float(
             runtime_cfg.get(
                 "poisson_window_duration_s",
@@ -1855,32 +1900,14 @@ class _LiveCapProbe:
                         break
                     scheduled_offsets_s.append(t_cum)
 
-        probe_req_count = len(scheduled_offsets_s)
         self.last_scheduled_offsets_s = tuple(scheduled_offsets_s)
-
-        backend = OpenAIStreamingBackend.from_generation_contract(
-            base_url=self._base_url,
-            model=self._model,
-            contract=runtime_cfg.get("generation_contract", {}),
-            seed=probe_seed,
-            use_http_sse=True,
-            timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
-        )
-        specs_and_sched: list[tuple[RequestSpec, float]] = []
-        for idx, sched_s in enumerate(scheduled_offsets_s):
-            p_item = _select_prompt_item(
-                bundles, f"cap-{self._model}", self._model, idx=idx
-            )
-            spec = RequestSpec(
-                request_id=f"cap-{self._model}-{rate_rps:.3f}-{idx}",
-                prompt=str(p_item["prompt_text"]),
-                expected_input_tokens=int(p_item["input_tokens"]),
-                output_tokens_max=int(p_item["output_tokens_max"]),
-                generation_mode=GenerationMode.FIXED_LENGTH,
-                temperature=0.0,
-                deadline_ms=15000.0,
-            )
-            specs_and_sched.append((spec, sched_s))
+        if scheduled_offsets_s:
+            self.prompt_pool()
+        backend = self._backend(seed=probe_seed)
+        specs_and_sched = [
+            (self._request_spec(f"cap-{self._model}-{rate_rps:.3f}-{idx}", idx), sched_s)
+            for idx, sched_s in enumerate(scheduled_offsets_s)
+        ]
 
         time_scale = (
             (dispatch_duration_s / eff_window_s)
@@ -1888,21 +1915,6 @@ class _LiveCapProbe:
             else 0.0
         )
         t0 = time.perf_counter()
-
-        def _dispatch_timed(item: tuple[RequestSpec, float]) -> tuple[Any, float, float]:
-            spec_item, sched_offset_s = item
-            if time_scale > 0.0:
-                target_wall_s = sched_offset_s * time_scale
-                rem = (t0 + target_wall_s) - time.perf_counter()
-                if rem > 0.0:
-                    time.sleep(rem)
-                raw_wall_s = time.perf_counter() - t0
-                lag_wall_s = max(0.0, raw_wall_s - target_wall_s)
-                actual_send_s = sched_offset_s + lag_wall_s
-            else:
-                raw_wall_s = time.perf_counter() - t0
-                actual_send_s = sched_offset_s
-            return asyncio.run(backend.generate(spec_item)), actual_send_s, raw_wall_s
 
         sample_count = max(
             int(window_s),
@@ -1945,15 +1957,15 @@ class _LiveCapProbe:
         sampler_thread = threading.Thread(target=_sample_metrics_loop, daemon=True)
         sampler_thread.start()
 
-        pool_workers = max(
-            32,
-            math.ceil(rate_rps * 2),
-            int(runtime_cfg.get("poisson_max_workers", 0)),
+        outcome = dispatch_scheduled_requests(
+            lambda spec: asyncio.run(backend.generate(spec)),
+            specs_and_sched,
+            time_scale=time_scale,
+            outstanding_cap=resolve_calibration_outstanding_cap(runtime_cfg),
         )
-        with ThreadPoolExecutor(max_workers=pool_workers) as probe_pool:
-            timed_results = list(probe_pool.map(_dispatch_timed, specs_and_sched))
         sampler_thread.join(timeout=max(5.0, dispatch_duration_s + 5.0))
-        self.last_dispatch_offsets_s = tuple(raw_w for _, _, raw_w in timed_results)
+        self.last_dispatch_offsets_s = outcome.raw_wall_offsets_s
+        self.last_peak_in_flight = outcome.peak_in_flight
 
         drained = False
         drain_timeout_s = float(runtime_cfg.get("poisson_drain_timeout_s", 10.0))
@@ -1971,9 +1983,20 @@ class _LiveCapProbe:
             )
 
         req_records: list[dict[str, Any]] = []
-        for (spec, sched_s), (res, actual_send_s, _raw_w) in zip(
-            specs_and_sched, timed_results, strict=True
+        for (spec, sched_s), res, actual_send_s in zip(
+            specs_and_sched, outcome.results, outcome.actual_send_offsets_s, strict=True
         ):
+            if res is None:
+                req_records.append(
+                    {
+                        "request_id": spec.request_id,
+                        "completed": False,
+                        "http_error": False,
+                        "status": "unsent_generator_cap",
+                        "scheduled_offset_s": sched_s,
+                    }
+                )
+                continue
             ok = res.request_status is RequestStatus.COMPLETED
             req_records.append(
                 {
@@ -1994,7 +2017,7 @@ class _LiveCapProbe:
             elapsed_seconds=window_s,
             rate_rps=float(rate_rps),
             seed=probe_seed,
-            safety_cap_reached=False,
+            safety_cap_reached=outcome.safety_cap_reached,
         )
         return _probe_observation_from_raw_evidence(
             rate_rps=float(rate_rps),
@@ -2004,25 +2027,210 @@ class _LiveCapProbe:
         )
 
 
+class _LiveDeadlineProbe:
+    """DEADLINE-CAL runner: MIX1 / NATURAL_EOS Poisson arrivals at rho=0.40 of lambda_cap_hat.
+
+    Requires ``set_lambda_cap`` (called after CAP-CAL resolves) and reuses the CAP-CAL prompt
+    pool of the corresponding capacity probe, so both calibrations share one workload identity.
+    """
+
+    def __init__(self, cap_probe: _LiveCapProbe) -> None:
+        self._cap_probe = cap_probe
+        self._lambda_cap: float | None = None
+        self.last_rate_rps: float | None = None
+        self.last_peak_in_flight: int = 0
+
+    def set_lambda_cap(self, lambda_cap_rps: float) -> None:
+        import math
+
+        lam = float(lambda_cap_rps)
+        if not math.isfinite(lam) or lam <= 0.0:
+            raise ValueError(f"lambda_cap must be finite and > 0, got {lambda_cap_rps!r}")
+        self._lambda_cap = lam
+
+    def __call__(
+        self,
+        target_model_id: str,
+        seed: int = 101,
+        attempted_requests: int = 1100,
+    ) -> Any:
+        import asyncio
+        import math
+        import random
+        import time
+
+        from paper1.nvidia_calibration import (
+            DEADLINE_CAL_RHO,
+            PilotRunEvidence,
+            dispatch_scheduled_requests,
+            resolve_calibration_outstanding_cap,
+        )
+        from paper1.nvidia_runtime import _extract_api_durations
+        from paper1.records import RequestStatus
+
+        probe = self._cap_probe
+        if str(target_model_id) != probe._model:
+            raise ValueError(
+                f"DEADLINE-CAL probe for {probe._model!r} cannot run model {target_model_id!r}"
+            )
+        if self._lambda_cap is None:
+            raise ValueError(
+                f"DEADLINE-CAL for {target_model_id!r} requires a resolved lambda_cap (run CAP-CAL first)"
+            )
+        runtime_cfg = probe._runtime_cfg
+        rate_rps = DEADLINE_CAL_RHO * self._lambda_cap
+        self.last_rate_rps = rate_rps
+        rng = random.Random(int(seed))
+        offsets: list[float] = []
+        acc = 0.0
+        for _ in range(int(attempted_requests)):
+            acc += rng.expovariate(rate_rps)
+            offsets.append(acc)
+
+        active_b_url = _resolve_model_base_url(runtime_cfg, target_model_id) or probe._base_url
+        probe.set_base_url(active_b_url)
+        probe.prompt_pool()
+        backend = probe._backend(seed=int(seed))
+        specs = [
+            probe._request_spec(f"dlcal-{target_model_id}-{idx}", idx)
+            for idx in range(int(attempted_requests))
+        ]
+        time_scale = float(runtime_cfg.get("deadline_cal_time_scale", 1.0))
+        if time_scale != 1.0 and runtime_cfg.get("allow_compressed_calibration_time") is not True:
+            raise ValueError(
+                "DEADLINE-CAL must pace Poisson arrivals in real time (deadline_cal_time_scale=1); "
+                "compressed time is only allowed for offline fixtures"
+            )
+        outcome = dispatch_scheduled_requests(
+            lambda spec: asyncio.run(backend.generate(spec)),
+            list(zip(specs, offsets, strict=True)),
+            time_scale=time_scale,
+            outstanding_cap=resolve_calibration_outstanding_cap(runtime_cfg),
+        )
+        self.last_peak_in_flight = outcome.peak_in_flight
+
+        drained = False
+        drain_timeout_s = float(runtime_cfg.get("deadline_cal_drain_timeout_s", 10.0))
+        for attempt in range(max(1, math.ceil(drain_timeout_s / 0.5))):
+            prom = _fetch_prometheus_metrics(active_b_url)
+            if prom.get("drained", False):
+                drained = True
+                break
+            if (attempt + 1) * 0.5 < drain_timeout_s:
+                time.sleep(0.5)
+        if not drained:
+            raise ValueError(
+                f"server not drained after deadline calibration for {target_model_id}"
+            )
+
+        req_rows: list[dict[str, Any]] = []
+        for idx, (spec, res) in enumerate(zip(specs, outcome.results, strict=True)):
+            if res is None:
+                req_rows.append(
+                    {
+                        "request_id": spec.request_id,
+                        "request_index": idx,
+                        "completed": False,
+                        "http_error": False,
+                        "engine_total_ms": None,
+                        "status": "unsent_generator_cap",
+                    }
+                )
+                continue
+            ok = res.request_status is RequestStatus.COMPLETED
+            raw_m = dict(res.raw_metrics) if isinstance(res.raw_metrics, Mapping) else {}
+            send_ns = int(res.client_send_ns)
+            recv_ns = int(res.client_received_ns or send_ns)
+            api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
+                {"raw_metrics": raw_m},
+                client_send_ns=send_ns,
+                client_received_ns=recv_ns,
+            )
+            if api_q is not None and api_ttft is not None and api_dec is not None:
+                tot_ms = float(api_q + api_ttft + api_dec)
+            elif e2e_ms is not None and e2e_ms > 0.0:
+                tot_ms = float(e2e_ms)
+            else:
+                tot_ms = max(0.001, (recv_ns - send_ns) / 1_000_000.0)
+            req_rows.append(
+                {
+                    "request_id": spec.request_id,
+                    "request_index": idx,
+                    "completed": ok,
+                    "http_error": res.request_status is RequestStatus.HTTP_ERROR,
+                    "engine_total_ms": tot_ms if ok else None,
+                    "api_queue_ms": api_q,
+                    "api_ttft_after_schedule_ms": api_ttft,
+                    "api_decode_ms": api_dec,
+                }
+            )
+        return PilotRunEvidence(
+            stage="DEADLINE-CAL",
+            model_id=target_model_id,
+            requests=req_rows,
+            rate_rps=rate_rps,
+            seed=int(seed),
+            safety_cap_reached=outcome.safety_cap_reached,
+        )
+
+
+def _load_cap_cal_tokenizer_receipt(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+) -> dict[str, Any] | None:
+    """Locate the prepared-asset tokenizer-input receipt used to prove tokenizer equivalence.
+
+    Paths are confined to the campaign directory (same rule as workload bundle loading); a
+    receipt outside it is never used to authorise cross-model prompt reuse.
+    """
+    roots: list[Path] = []
+    for key in ("workload_dir", "workload_bundles_path", "asset_root"):
+        val = runtime_cfg.get(key)
+        if isinstance(val, (str, Path)) and str(val).strip():
+            if campaign_dir is not None:
+                try:
+                    p, _ = _resolve_campaign_confined_path(campaign_dir, val, label=key)
+                except ValueError:
+                    continue
+            else:
+                p = Path(str(val))
+            roots.append(p)
+    if campaign_dir is not None and os.path.lexists(campaign_dir / "workload"):
+        try:
+            default_root, _ = _resolve_campaign_confined_path(
+                campaign_dir, "workload", label="workload_dir"
+            )
+            roots.append(default_root)
+        except ValueError:
+            pass
+    for root in roots:
+        for cand in (
+            root / "workloads" / "tokenizer-input-receipt.json",
+            root / "workload" / "workloads" / "tokenizer-input-receipt.json",
+            root / "tokenizer-input-receipt.json",
+        ):
+            if cand.is_file() and not cand.is_symlink():
+                loaded = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    return loaded
+    return None
+
+
 def _build_production_estimate_probes(
     runtime_cfg: Mapping[str, Any],
     campaign_dir: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    import asyncio
-    import time
-    from concurrent.futures import ThreadPoolExecutor
-
-    from paper1.backends.openai_stream import OpenAIStreamingBackend
-    from paper1.nvidia_calibration import PilotRunEvidence
-    from paper1.nvidia_runtime import _extract_api_durations
-    from paper1.records import GenerationMode, RequestStatus
-    from paper1.workload import RequestSpec
+    from paper1.nvidia_calibration import tokenizers_equivalent_by_receipt
 
     cap_runners: dict[str, Any] = {}
     dl_probes: dict[str, Any] = {}
-    shared_pool = ThreadPoolExecutor(
-        max_workers=max(32, int(runtime_cfg.get("poisson_max_workers", 64)))
-    )
+
+    receipt = _load_cap_cal_tokenizer_receipt(runtime_cfg, campaign_dir)
+
+    def _tokenizer_equivalent(source_model_id: str, target_model_id: str) -> bool:
+        if receipt is None:
+            return False
+        return tokenizers_equivalent_by_receipt(receipt, source_model_id, target_model_id)
 
     has_switcher = any(
         runtime_cfg.get(k) is not None
@@ -2042,97 +2250,15 @@ def _build_production_estimate_probes(
                 or "http://127.0.0.1:8000/v1"
             )
 
-        cap_runners[m_id] = _LiveCapProbe(
-            m_id, b_url, runtime_cfg=runtime_cfg, campaign_dir=campaign_dir
+        cap_probe = _LiveCapProbe(
+            m_id,
+            b_url,
+            runtime_cfg=runtime_cfg,
+            campaign_dir=campaign_dir,
+            tokenizer_equivalent=_tokenizer_equivalent,
         )
-
-        def _make_dl_probe(model_name: str, base_url: str) -> Any:
-            def _dl_probe(
-                target_model_id: str,
-                seed: int = 101,
-                attempted_requests: int = 1100,
-            ) -> PilotRunEvidence:
-                bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
-                active_b_url = _resolve_model_base_url(runtime_cfg, target_model_id) or base_url
-                backend = OpenAIStreamingBackend.from_generation_contract(
-                    base_url=active_b_url,
-                    model=target_model_id,
-                    contract=runtime_cfg.get("generation_contract", {}),
-                    seed=int(seed),
-                    use_http_sse=True,
-                    timeout_s=float(runtime_cfg.get("request_timeout_s", 15.0)),
-                )
-                specs: list[RequestSpec] = []
-                for idx in range(int(attempted_requests)):
-                    p_item = _select_prompt_item(
-                        bundles, f"dlcal-{target_model_id}", target_model_id, idx=idx
-                    )
-                    specs.append(
-                        RequestSpec(
-                            request_id=f"dlcal-{target_model_id}-{idx}",
-                            prompt=str(p_item["prompt_text"]),
-                            expected_input_tokens=int(p_item["input_tokens"]),
-                            output_tokens_max=int(p_item["output_tokens_max"]),
-                            generation_mode=GenerationMode.FIXED_LENGTH,
-                            temperature=0.0,
-                            deadline_ms=15000.0,
-                        )
-                    )
-                results = list(
-                    shared_pool.map(lambda s: asyncio.run(backend.generate(s)), specs)
-                )
-                drained = False
-                for _ in range(20):
-                    prom = _fetch_prometheus_metrics(active_b_url)
-                    if prom.get("drained", False):
-                        drained = True
-                        break
-                    time.sleep(0.5)
-                if not drained:
-                    raise ValueError(
-                        f"server not drained after deadline calibration for {target_model_id}"
-                    )
-                req_rows: list[dict[str, Any]] = []
-                for idx, (spec, res) in enumerate(zip(specs, results, strict=True)):
-                    ok = res.request_status is RequestStatus.COMPLETED
-                    raw_m = (
-                        dict(res.raw_metrics) if isinstance(res.raw_metrics, Mapping) else {}
-                    )
-                    send_ns = int(res.client_send_ns)
-                    recv_ns = int(res.client_received_ns or send_ns)
-                    api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
-                        {"raw_metrics": raw_m},
-                        client_send_ns=send_ns,
-                        client_received_ns=recv_ns,
-                    )
-                    if api_q is not None and api_ttft is not None and api_dec is not None:
-                        tot_ms = float(api_q + api_ttft + api_dec)
-                    elif e2e_ms is not None and e2e_ms > 0.0:
-                        tot_ms = float(e2e_ms)
-                    else:
-                        tot_ms = max(0.001, (recv_ns - send_ns) / 1_000_000.0)
-                    req_rows.append(
-                        {
-                            "request_id": spec.request_id,
-                            "request_index": idx,
-                            "completed": ok,
-                            "http_error": res.request_status is RequestStatus.HTTP_ERROR,
-                            "engine_total_ms": tot_ms if ok else None,
-                            "api_queue_ms": api_q,
-                            "api_ttft_after_schedule_ms": api_ttft,
-                            "api_decode_ms": api_dec,
-                        }
-                    )
-                return PilotRunEvidence(
-                    stage="DEADLINE-CAL",
-                    model_id=target_model_id,
-                    requests=req_rows,
-                    seed=int(seed),
-                )
-
-            return _dl_probe
-
-        dl_probes[m_id] = _make_dl_probe(m_id, b_url)
+        cap_runners[m_id] = cap_probe
+        dl_probes[m_id] = _LiveDeadlineProbe(cap_probe)
 
     return cap_runners, dl_probes
 
@@ -2565,6 +2691,7 @@ def _run_estimate_cmd(
     import time
 
     from paper1.nvidia_calibration import (
+        DEADLINE_CAL_RHO,
         CalibrationConfig,
         capacity_report_to_dict,
         capacity_search,
@@ -2634,6 +2761,14 @@ def _run_estimate_cmd(
                 rt_cfg[sw_key] = runtime_hooks[sw_key]
         if not isinstance(capacity_runners, Mapping) and rt_cfg:
             _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, watchdog=watchdog)
+            # Calibration traffic obeys the campaign [limits] (request timeout, outstanding cap).
+            camp_limits_cfg, _ = _resolve_campaign_toml_and_config(
+                campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg
+            )
+            camp_limits = getattr(camp_limits_cfg, "limits", None)
+            if camp_limits is not None:
+                rt_cfg.setdefault("request_timeout_s", float(camp_limits.request_timeout_s))
+                rt_cfg.setdefault("outstanding_cap", int(camp_limits.outstanding_cap))
             built_est = _build_production_estimate_probes(rt_cfg, campaign_dir)
             if built_est is not None:
                 capacity_runners, deadline_probes = built_est
@@ -2718,6 +2853,12 @@ def _run_estimate_cmd(
             )
             estimate_summary["capacities"][model_id] = cap_dict
 
+            dl_probe_obj = (
+                deadline_probes.get(model_id) if isinstance(deadline_probes, Mapping) else None
+            )
+            if hasattr(dl_probe_obj, "set_lambda_cap"):
+                dl_probe_obj.set_lambda_cap(float(cap_rep.lambda_cap_hat))
+
             if isinstance(deadline_runs, Mapping) and model_id in deadline_runs:
                 dl_run = deadline_runs[model_id]
             elif isinstance(deadline_probes, Mapping) and callable(deadline_probes.get(model_id)):
@@ -2740,6 +2881,24 @@ def _run_estimate_cmd(
                 encoding="utf-8",
             )
             estimate_summary["deadline_calibrations"][model_id] = dl_dict
+
+            cap_workload = getattr(runner, "workload_fingerprint", None)
+            if isinstance(cap_workload, Mapping):
+                cap_cal_evidence = {
+                    "schema_version": "paper1-cap-cal-evidence-v1",
+                    "model_id": model_id,
+                    "workload": dict(cap_workload),
+                    "r0": getattr(runner, "last_r0_evidence", None),
+                    "lambda_cap_hat_rps": float(cap_rep.lambda_cap_hat),
+                    "bracket_rps": list(cap_rep.bracket) if cap_rep.bracket else None,
+                    "deadline_cal_rho": DEADLINE_CAL_RHO,
+                    "deadline_cal_rate_rps": getattr(dl_probe_obj, "last_rate_rps", None),
+                }
+                (qual_dir / f"capacity-workload-{model_id}.json").write_text(
+                    json.dumps(cap_cal_evidence, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                estimate_summary.setdefault("capacity_workloads", {})[model_id] = cap_cal_evidence
 
         switcher = (
             rt_cfg.get("server_switcher")
@@ -4977,7 +5136,9 @@ def campaign_main(
             return 2
         for run_id, entry in ledger.get("runs", {}).items():
             if entry.get("status") == "COMPLETE":
-                split = entry.get("split", "TRAIN")
+                split = entry.get("split")
+                if split not in {"TRAIN", "SELECT", "SELECTION", "FINAL"}:
+                    return 2  # never default an unlabelled run to TRAIN
                 prefix = "sealed-final" if split == "FINAL" else "raw"
                 b_path = campaign_dir / prefix / run_id / "bundle.json"
                 if not b_path.is_file():

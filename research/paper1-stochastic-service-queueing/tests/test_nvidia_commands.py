@@ -464,6 +464,27 @@ def test_estimate_cmd_instantiates_production_lifecycle_manager_from_json_config
         "single_gpu_lifecycle": True,
         "port": 18081,
         "r0_probe_attempts": 4,
+        # CAP-CAL R0 is a closed-loop C16 measurement; bound it for the offline fixture.
+        "r0_max_requests": 8,
+        "r0_warmup_s": 0.0,
+        "r0_window_s": 5.0,
+        # CAP-CAL/DEADLINE-CAL require an explicit MIX1/NATURAL_EOS prompt identity.
+        "workload_bundles": {
+            "cap_cal": [
+                {
+                    "prompt_id": f"cap-cal-{i}",
+                    "prompt_text": f"CAP-CAL MIX1 prompt {i}",
+                    "input_tokens": mark[0],
+                    "output_tokens_max": mark[1],
+                    "generation_mode": "NATURAL_EOS",
+                    "split": "TRAIN",
+                }
+                for i, mark in enumerate(((64, 32), (256, 128), (1024, 256), (4096, 512)))
+            ]
+        },
+        "deadline_cal_time_scale": 0.0,
+        "allow_compressed_calibration_time": True,
+        "outstanding_cap": 4096,
         "poisson_window_duration_s": 4.0,
         "poisson_subwindow_seconds": 1.0,
         "poisson_dispatch_duration_s": 0.0,
@@ -516,11 +537,19 @@ def test_estimate_cmd_instantiates_production_lifecycle_manager_from_json_config
 
     monkeypatch.setattr(_LiveCapProbe, "run_poisson_probe", _tracked_run_poisson)
 
+    import threading
+
+    single_slot = threading.Semaphore(1)
+
     class _FakeStreamBackend:
         def __init__(self, **kwargs: object) -> None:
             pass
 
         async def generate(self, spec: RequestSpec) -> Any:
+            if str(spec.request_id).startswith("r0-"):
+                # One-slot fake server with 0.1 s service: closed-loop C16 R0 ~= 10 rps.
+                with single_slot:
+                    time.sleep(0.1)  # noqa: ASYNC251 - blocking like the urllib SSE backend
             now_ns = time.time_ns()
             overloaded = str(spec.request_id).startswith("cap-") and current_probe_rate["rate"] > 12.5
 

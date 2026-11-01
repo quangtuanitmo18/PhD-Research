@@ -19,9 +19,11 @@ from analysis.main.length_model import (
     AnalysisContract,
     FinalSplitLeakageError,
     LengthModel,
+    SplitIsolationError,
     fit_length,
     normalize_task_class,
     pmf,
+    require_split,
 )
 from analysis.main.probability_scores import (
     CRPS_IMPLEMENTATION_VERSION,
@@ -710,55 +712,6 @@ def _feature_vector(
     return vec
 
 
-def _fit_ridge_log_mean(
-    rows: Sequence[Mapping[str, Any]],
-    task_classes: tuple[str, ...],
-    *,
-    uses_q_adm: bool,
-    l2_penalty: float,
-) -> tuple[tuple[float, ...], float]:
-    dim = 4 + len(task_classes) + (1 if uses_q_adm else 0)
-    if not rows:
-        return (0.0,) * dim, 0.25
-
-    x_mat: list[list[float]] = []
-    y_log: list[float] = []
-    for r in rows:
-        s_val = max(1e-6, float(r["service_s"]))
-        x_mat.append(
-            _feature_vector(
-                int(r["input_tokens"]),
-                int(r["output_tokens"]),
-                int(r["c_adm"]),
-                int(r.get("q_adm", 0)),
-                str(r.get("task_class", task_classes[0])),
-                task_classes,
-                uses_q_adm=uses_q_adm,
-            )
-        )
-        y_log.append(math.log(s_val))
-
-    n = len(x_mat)
-    xtx = [[0.0] * dim for _ in range(dim)]
-    xty = [0.0] * dim
-    for x_row, target in zip(x_mat, y_log, strict=True):
-        for i in range(dim):
-            xty[i] += x_row[i] * target
-            for j in range(dim):
-                xtx[i][j] += x_row[i] * x_row[j]
-    for i in range(dim):
-        reg = 1e-8 if i == 0 else max(l2_penalty * n, 1e-6)
-        xtx[i][i] += reg
-
-    weights = _solve_linear_system(xtx, xty)
-    residuals_sq: list[float] = []
-    for x_row, target in zip(x_mat, y_log, strict=True):
-        pred = sum(w * f for w, f in zip(weights, x_row, strict=True))
-        residuals_sq.append((target - pred) ** 2)
-    sigma = math.sqrt(sum(residuals_sq) / max(1, len(residuals_sq)))
-    return tuple(weights), max(0.05, min(sigma, 2.0))
-
-
 def _solve_linear_system(a_mat: list[list[float]], b_vec: list[float]) -> list[float]:
     dim = len(b_vec)
     aug = [[*a_mat[i], b_vec[i]] for i in range(dim)]
@@ -792,9 +745,8 @@ def fit_service(
     for feat in extra_features:
         if feat.lower() in _FORBIDDEN_FEATURES:
             raise FutureFeatureLeakageError(f"forbidden future/outcome feature requested: {feat!r}")
+    require_split(train, "TRAIN", caller="fit_service")
     for row in train:
-        if str(row.get("split", "TRAIN")) == "FINAL":
-            raise FinalSplitLeakageError("fit_service forbidden from reading FINAL split")
         validate_output_token_count(row["output_tokens"])
         if float(row.get("service_s", 0.0)) <= 0.0:
             raise ValueError("service_s must be strictly positive")
@@ -803,21 +755,23 @@ def fit_service(
         raise ValueError(f"unsupported service model family: {family!r}")
 
     uses_q_adm = family.endswith("_q")
+    base_family = family.removesuffix("_q")
     fixed_rows = [r for r in train if str(r.get("generation_mode")) == "FIXED_LENGTH"]
     nat_rows = [r for r in train if str(r.get("generation_mode")) != "FIXED_LENGTH"]
-    w_fixed, disp_f = _fit_ridge_log_mean(
-        fixed_rows or train,
-        cfg.task_classes,
-        uses_q_adm=uses_q_adm,
-        l2_penalty=cfg.l2_penalty,
-    )
-    w_nat, disp_n = _fit_ridge_log_mean(
-        nat_rows or train,
-        cfg.task_classes,
-        uses_q_adm=uses_q_adm,
-        l2_penalty=cfg.l2_penalty,
-    )
-    dispersion = max(cfg.min_dispersion, min(cfg.max_dispersion, 0.5 * (disp_f + disp_n)))
+    # Each generation mode has its own location weights; the dispersion is shared. A mode
+    # without TRAIN rows falls back to all TRAIN rows (unchanged legacy behaviour).
+    blocks = (fixed_rows or list(train), nat_rows or list(train))
+    designs = tuple(_design_matrix(rows, cfg.task_classes, uses_q_adm=uses_q_adm) for rows in blocks)
+    if base_family in {"gamma", "weibull"}:
+        # Family-specific maximum likelihood (gamma GLM with log link; Weibull AFT), so that
+        # all parametric families are compared under the same estimation criterion.
+        fitter = _fit_gamma_glm_mle if base_family == "gamma" else _fit_weibull_aft_mle
+        (w_fixed, w_nat), disp = fitter(designs, l2_penalty=cfg.l2_penalty)
+    else:
+        # Lognormal / token_linear: penalised least squares on log S is the lognormal MLE for
+        # the location; the shared log-scale sigma is the pooled residual RMS (its MLE).
+        w_fixed, w_nat, disp = _fit_lognormal_mle(designs, l2_penalty=cfg.l2_penalty)
+    dispersion = max(cfg.min_dispersion, min(cfg.max_dispersion, disp))
     empirical_samples = tuple(sorted(float(r["service_s"]) for r in train))
     return ServiceModel(
         family=family,
@@ -831,12 +785,321 @@ def fit_service(
     )
 
 
+# Dispersion bounds expressed on a common log-scale standard deviation of [0.05, 2.0]:
+# lognormal sigma and gamma CV (~log-sd for small CV) use it directly; the Weibull AFT scale b has
+# log-sd pi*b/sqrt(6), so its bounds are rescaled to keep the floor/ceiling family-neutral.
+_LOG_SD_BOUNDS = (0.05, 2.0)
+_WEIBULL_LOG_SD_PER_B = math.pi / math.sqrt(6.0)
+_FAMILY_DISPERSION_BOUNDS = {
+    "lognormal": _LOG_SD_BOUNDS,
+    "token_linear": _LOG_SD_BOUNDS,
+    "gamma": _LOG_SD_BOUNDS,
+    "weibull": (
+        _LOG_SD_BOUNDS[0] / _WEIBULL_LOG_SD_PER_B,
+        _LOG_SD_BOUNDS[1] / _WEIBULL_LOG_SD_PER_B,
+    ),
+}
+_MLE_MAX_ITER = 200
+_MLE_TOL = 1e-10
+
+
+def _design_matrix(
+    rows: Sequence[Mapping[str, Any]],
+    task_classes: tuple[str, ...],
+    *,
+    uses_q_adm: bool,
+) -> tuple[list[list[float]], list[float]]:
+    x_mat: list[list[float]] = []
+    y_log: list[float] = []
+    for r in rows:
+        x_mat.append(
+            _feature_vector(
+                int(r["input_tokens"]),
+                int(r["output_tokens"]),
+                int(r["c_adm"]),
+                int(r.get("q_adm", 0)),
+                str(r.get("task_class", task_classes[0])),
+                task_classes,
+                uses_q_adm=uses_q_adm,
+            )
+        )
+        y_log.append(math.log(max(1e-6, float(r["service_s"]))))
+    return x_mat, y_log
+
+
+def _penalised_normal_equations(
+    x_mat: Sequence[Sequence[float]],
+    target: Sequence[float],
+    weights: Sequence[float] | None,
+    l2_penalty: float,
+) -> list[float]:
+    """Solve (X'WX + P) b = X'W t with the ridge structure used for the log-OLS fit."""
+    dim = len(x_mat[0])
+    n = len(x_mat)
+    xtx = [[0.0] * dim for _ in range(dim)]
+    xty = [0.0] * dim
+    for idx, (x_row, t_val) in enumerate(zip(x_mat, target, strict=True)):
+        w_val = 1.0 if weights is None else weights[idx]
+        for i in range(dim):
+            xty[i] += w_val * x_row[i] * t_val
+            for j in range(dim):
+                xtx[i][j] += w_val * x_row[i] * x_row[j]
+    for i in range(dim):
+        xtx[i][i] += 1e-8 if i == 0 else max(l2_penalty * n, 1e-6)
+    return _solve_linear_system(xtx, xty)
+
+
+def _linear_predictor(x_row: Sequence[float], weights: Sequence[float]) -> float:
+    return sum(w * f for w, f in zip(weights, x_row, strict=True))
+
+
+def _clamp_fit_dispersion(value: float, base_family: str = "lognormal") -> float:
+    lo, hi = _FAMILY_DISPERSION_BOUNDS[base_family]
+    if not math.isfinite(value):
+        return hi
+    return max(lo, min(value, hi))
+
+
+def _fit_lognormal_mle(
+    designs: Sequence[tuple[list[list[float]], list[float]]],
+    *,
+    l2_penalty: float,
+) -> tuple[tuple[float, ...], tuple[float, ...], float]:
+    weights: list[tuple[float, ...]] = []
+    ssr = 0.0
+    n_total = 0
+    for x_mat, y_log in designs:
+        w = _penalised_normal_equations(x_mat, y_log, None, l2_penalty)
+        weights.append(tuple(w))
+        ssr += sum((y - _linear_predictor(x, w)) ** 2 for x, y in zip(x_mat, y_log, strict=True))
+        n_total += len(y_log)
+    sigma = math.sqrt(ssr / max(1, n_total))
+    return weights[0], weights[1], _clamp_fit_dispersion(sigma)
+
+
+def _digamma(x: float) -> float:
+    acc = 0.0
+    while x < 6.0:
+        acc -= 1.0 / x
+        x += 1.0
+    f = 1.0 / (x * x)
+    return acc + math.log(x) - 0.5 / x - f * (
+        1.0 / 12.0 - f * (1.0 / 120.0 - f * (1.0 / 252.0 - f * (1.0 / 240.0 - f / 132.0)))
+    )
+
+
+def _trigamma(x: float) -> float:
+    acc = 0.0
+    while x < 6.0:
+        acc += 1.0 / (x * x)
+        x += 1.0
+    f = 1.0 / (x * x)
+    return acc + 1.0 / x + 0.5 * f + (f / x) * (
+        1.0 / 6.0 - f * (1.0 / 30.0 - f * (1.0 / 42.0 - f / 30.0))
+    )
+
+
+def _gamma_shape_mle(mean_deviance_term: float) -> float:
+    """Solve log k - digamma(k) = D for the gamma shape k (D = mean of y/mu - 1 - log(y/mu))."""
+    d_val = max(mean_deviance_term, 1e-12)
+    k_val = (3.0 - d_val + math.sqrt((d_val - 3.0) ** 2 + 24.0 * d_val)) / (12.0 * d_val)
+    for _ in range(_MLE_MAX_ITER):
+        g_val = math.log(k_val) - _digamma(k_val) - d_val
+        g_prime = 1.0 / k_val - _trigamma(k_val)
+        step = g_val / g_prime
+        k_new = k_val - step
+        if k_new <= 0.0:
+            k_new = 0.5 * k_val
+        if abs(k_new - k_val) <= 1e-12 * max(1.0, k_val):
+            return k_new
+        k_val = k_new
+    return k_val
+
+
+def _fit_gamma_glm_mle(
+    designs: Sequence[tuple[list[list[float]], list[float]]],
+    *,
+    l2_penalty: float,
+) -> tuple[tuple[tuple[float, ...], tuple[float, ...]], float]:
+    """Gamma GLM (log link) by penalised IRLS per block, then the shared-shape MLE.
+
+    Stored parameterisation: weights give log E[S | x]; dispersion is the gamma coefficient
+    of variation 1/sqrt(k).
+    """
+    weights: list[tuple[float, ...]] = []
+    dev_sum = 0.0
+    n_total = 0
+    for x_mat, y_log in designs:
+        y_vals = [math.exp(v) for v in y_log]
+        n_block = len(y_vals)
+        regs = [
+            1e-8 if i == 0 else max(l2_penalty * n_block, 1e-6) for i in range(len(x_mat[0]))
+        ]
+
+        def _objective(cand_w: Sequence[float], y_vals: list[float] = y_vals,
+                       x_mat: list[list[float]] = x_mat, regs: list[float] = regs) -> float:
+            # Penalised gamma deviance: IRLS with ridge (X'X + R) b = X'z is Fisher scoring on it.
+            dev = 0.0
+            for x, y in zip(x_mat, y_vals, strict=True):
+                mu = math.exp(max(-30.0, min(30.0, _linear_predictor(x, cand_w))))
+                dev += y / mu - 1.0 - math.log(y / mu)
+            return dev + 0.5 * sum(r * c * c for r, c in zip(regs, cand_w, strict=True))
+
+        # Start from the penalised log-OLS fit (log-median scale); IRLS moves it to the mean.
+        w = _penalised_normal_equations(x_mat, y_log, None, l2_penalty)
+        obj = _objective(w)
+        for _ in range(_MLE_MAX_ITER):
+            etas = [max(-30.0, min(30.0, _linear_predictor(x, w))) for x in x_mat]
+            mus = [math.exp(e) for e in etas]
+            z_work = [e + (y - mu) / mu for e, y, mu in zip(etas, y_vals, mus, strict=True)]
+            w_new = _penalised_normal_equations(x_mat, z_work, None, l2_penalty)
+            obj_new = _objective(w_new)
+            # Step-halving guards the (rare) non-monotone scoring step.
+            for _half in range(30):
+                if obj_new <= obj + 1e-12 * max(1.0, abs(obj)):
+                    break
+                w_new = [0.5 * (a + b) for a, b in zip(w, w_new, strict=True)]
+                obj_new = _objective(w_new)
+            converged = abs(obj - obj_new) <= _MLE_TOL * max(1.0, abs(obj_new))
+            w, obj = w_new, obj_new
+            if converged:
+                break
+        weights.append(tuple(w))
+        mus = [math.exp(max(-30.0, min(30.0, _linear_predictor(x, w)))) for x in x_mat]
+        dev_sum += sum(y / mu - 1.0 - math.log(y / mu) for y, mu in zip(y_vals, mus, strict=True))
+        n_total += len(y_vals)
+    shape_k = _gamma_shape_mle(dev_sum / max(1, n_total))
+    return (weights[0], weights[1]), _clamp_fit_dispersion(1.0 / math.sqrt(shape_k), "gamma")
+
+
+def _weibull_block_loglik(
+    x_mat: Sequence[Sequence[float]], y_log: Sequence[float], w: Sequence[float], b_val: float
+) -> float:
+    total = 0.0
+    for x, y in zip(x_mat, y_log, strict=True):
+        z = max(-50.0, min(50.0, (y - _linear_predictor(x, w)) / b_val))
+        total += z - math.exp(z) - math.log(b_val)
+    return total
+
+
+def _weibull_penalised_loglik(
+    x_mat: Sequence[Sequence[float]],
+    y_log: Sequence[float],
+    w: Sequence[float],
+    b_val: float,
+    regs: Sequence[float],
+) -> float:
+    pen = sum(r * wi * wi for r, wi in zip(regs, w, strict=True))
+    return _weibull_block_loglik(x_mat, y_log, w, b_val) - 0.5 * pen
+
+
+def _fit_weibull_aft_mle(
+    designs: Sequence[tuple[list[list[float]], list[float]]],
+    *,
+    l2_penalty: float,
+) -> tuple[tuple[tuple[float, ...], tuple[float, ...]], float]:
+    """Weibull accelerated-failure-time MLE: log S = x'beta + b * eps, eps ~ min-Gumbel.
+
+    Block-coordinate ascent: penalised Newton steps for each block's beta given the shared
+    scale b (concave), then a monotone 1-D root solve for b given beta. Stored
+    parameterisation: weights give the log Weibull scale; dispersion is b = 1/k.
+    """
+    blocks_w: list[list[float]] = []
+    resid_sq = 0.0
+    n_total = 0
+    for x_mat, y_log in designs:
+        w0 = _penalised_normal_equations(x_mat, y_log, None, l2_penalty)
+        blocks_w.append(list(w0))
+        resid_sq += sum((y - _linear_predictor(x, w0)) ** 2 for x, y in zip(x_mat, y_log, strict=True))
+        n_total += len(y_log)
+    # Moment start: sd(log S) = pi * b / sqrt(6) for the extreme-value error.
+    b_val = _clamp_fit_dispersion(
+        math.sqrt(resid_sq / max(1, n_total)) / _WEIBULL_LOG_SD_PER_B, "weibull"
+    )
+    # Shift intercepts so the start is centred on the Gumbel mean (-Euler-gamma * b).
+    for w in blocks_w:
+        w[0] += 0.5772156649015329 * b_val
+
+    prev_obj = -math.inf
+    for _ in range(_MLE_MAX_ITER):
+        for (x_mat, y_log), w in zip(designs, blocks_w, strict=True):
+            dim = len(w)
+            n_block = len(y_log)
+            for _newton in range(50):
+                grad_num = [0.0] * dim
+                hess = [[0.0] * dim for _ in range(dim)]
+                for x, y in zip(x_mat, y_log, strict=True):
+                    z = max(-50.0, min(50.0, (y - _linear_predictor(x, w)) / b_val))
+                    ez = math.exp(z)
+                    for i in range(dim):
+                        grad_num[i] += b_val * (ez - 1.0) * x[i]
+                        for j in range(dim):
+                            hess[i][j] += ez * x[i] * x[j]
+                # Penalised objective: loglik - 0.5 * sum(reg_i * beta_i^2) (b-independent, so
+                # the b-update below maximises the same objective). Newton system scaled by b^2.
+                regs = [1e-8 if i == 0 else max(l2_penalty * n_block, 1e-6) for i in range(dim)]
+                for i in range(dim):
+                    hess[i][i] += regs[i] * b_val * b_val
+                    grad_num[i] -= regs[i] * b_val * b_val * w[i]
+                step = _solve_linear_system(hess, grad_num)
+                base_obj = _weibull_penalised_loglik(x_mat, y_log, w, b_val, regs)
+                scale = 1.0
+                for _half in range(30):
+                    cand = [wi + scale * si for wi, si in zip(w, step, strict=True)]
+                    cand_obj = _weibull_penalised_loglik(x_mat, y_log, cand, b_val, regs)
+                    if cand_obj >= base_obj - 1e-12 * max(1.0, abs(base_obj)):
+                        break
+                    scale *= 0.5
+                w[:] = cand
+                if max(abs(scale * s) for s in step) <= 1e-10:
+                    break
+
+        # Shared scale b: g(b) = sum z (e^z - 1) - n is decreasing in b; bisect on log b.
+        resid = [
+            y - _linear_predictor(x, w)
+            for (x_mat, y_log), w in zip(designs, blocks_w, strict=True)
+            for x, y in zip(x_mat, y_log, strict=True)
+        ]
+
+        def _score(b_try: float, resid: list[float] = resid) -> float:
+            acc = 0.0
+            for r in resid:
+                z = max(-50.0, min(50.0, r / b_try))
+                acc += z * (math.exp(z) - 1.0)
+            return acc - len(resid)
+
+        lo, hi = 1e-4, 10.0
+        if _score(lo) <= 0.0:
+            b_val = lo
+        elif _score(hi) >= 0.0:
+            b_val = hi
+        else:
+            for _bis in range(200):
+                mid = math.sqrt(lo * hi)
+                if _score(mid) > 0.0:
+                    lo = mid
+                else:
+                    hi = mid
+                if hi / lo - 1.0 <= 1e-12:
+                    break
+            b_val = math.sqrt(lo * hi)
+        obj = sum(
+            _weibull_block_loglik(x_mat, y_log, w, b_val)
+            for (x_mat, y_log), w in zip(designs, blocks_w, strict=True)
+        )
+        if abs(obj - prev_obj) <= _MLE_TOL * max(1.0, abs(obj)):
+            break
+        prev_obj = obj
+    return (tuple(blocks_w[0]), tuple(blocks_w[1])), _clamp_fit_dispersion(b_val, "weibull")
+
+
 def _predict_log_location_median(
     model: ServiceModel,
     x: Mapping[str, Any],
     z: Mapping[str, Any],
     N: int,
 ) -> float:
+    """Return exp(x'w): lognormal median, gamma mean or Weibull scale, depending on family."""
     mode = str(x.get("generation_mode", "NATURAL_EOS"))
     weights = model.weights_fixed if mode == "FIXED_LENGTH" else model.weights_natural
     vec = _feature_vector(
@@ -893,28 +1156,30 @@ def service_distribution_spec(
             probabilities=tuple(uniform_p for _ in range(n_samp)),
         )
 
-    median_s = _predict_log_location_median(model, x, z, int(N))
-    eta_clamped = math.log(median_s)
-    sigma = max(0.05, float(model.dispersion))
+    location_s = _predict_log_location_median(model, x, z, int(N))
+    eta_clamped = math.log(location_s)
+    base_family = model.family.removesuffix("_q")
+    floor = _FAMILY_DISPERSION_BOUNDS.get(base_family, _LOG_SD_BOUNDS)[0]
+    sigma = max(floor, float(model.dispersion))
     if not math.isfinite(sigma) or sigma <= 0.0:
         raise CrpsNumericalError(f"invalid service model dispersion: {model.dispersion!r}")
 
-    base_family = model.family.removesuffix("_q")
     if base_family == "token_linear":
         return DistributionSpec(kind="lognormal", parameters=(eta_clamped, 0.15))
     if base_family == "lognormal":
+        # exp(eta) is the lognormal median; dispersion is the log-scale sigma.
         return DistributionSpec(kind="lognormal", parameters=(eta_clamped, sigma))
 
-    mean_s = median_s * math.exp(0.5 * (sigma**2))
     if base_family == "gamma":
-        shape_k = max(0.5, 1.0 / (sigma**2))
-        scale_theta = mean_s / shape_k
+        # Gamma GLM MLE: exp(eta) is E[S | x]; dispersion is the coefficient of variation.
+        shape_k = 1.0 / (sigma**2)
+        scale_theta = location_s / shape_k
         return DistributionSpec(kind="gamma", parameters=(shape_k, scale_theta))
 
     if base_family == "weibull":
-        shape_k = max(0.5, 1.0 / sigma)
-        scale_lam = max(1e-9, mean_s / math.gamma(1.0 + 1.0 / shape_k))
-        return DistributionSpec(kind="weibull", parameters=(shape_k, scale_lam))
+        # Weibull AFT MLE: exp(eta) is the Weibull scale; dispersion is b = 1/k.
+        shape_k = 1.0 / sigma
+        return DistributionSpec(kind="weibull", parameters=(shape_k, max(1e-9, location_s)))
 
     raise UnsupportedTailContractError(f"unsupported service model family: {model.family!r}")
 
@@ -1428,12 +1693,8 @@ def select_service_family(
     if not isinstance(crps_policy, CrpsPolicy):
         raise TypeError("crps_policy must be a CrpsPolicy")
 
-    for row in train:
-        if str(row.get("split", "TRAIN")) == "FINAL":
-            raise FinalSplitLeakageError("select_service_family forbidden from reading FINAL split")
-    for row in selection:
-        if str(row.get("split", "SELECTION")) == "FINAL":
-            raise FinalSplitLeakageError("select_service_family forbidden from reading FINAL split")
+    require_split(train, "TRAIN", caller="select_service_family")
+    require_split(selection, "SELECTION", caller="select_service_family")
 
     by_run: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in selection:
@@ -1449,7 +1710,7 @@ def select_service_family(
     for fam in candidate_order:
         try:
             model = fit_service(train, fam, cfg)
-        except (FinalSplitLeakageError, FutureFeatureLeakageError):
+        except (FinalSplitLeakageError, SplitIsolationError, FutureFeatureLeakageError):
             raise
         except (ValueError, ZeroDivisionError, OverflowError) as exc:
             failures[fam] = str(exc)
@@ -2040,8 +2301,8 @@ def select_s0_training_rows(
     support_set: set[tuple[str, int, int]] = set()
 
     for row in rows:
-        if str(row.get("split", "TRAIN")) != "TRAIN":
-            continue
+        if row.get("split") != "TRAIN":
+            continue  # unlabelled rows are never treated as TRAIN
         if row.get("completed") is not True:
             continue
         if row.get("state_qualified") is not True:

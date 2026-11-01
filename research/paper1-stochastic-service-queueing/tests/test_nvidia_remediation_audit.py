@@ -513,11 +513,11 @@ REMEDIATION_18_TEST_FUNCTION_COUNTS: dict[str, int] = {
 }
 
 PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
-    "tests/analysis/test_evaluation.py": "1da95c429bf4519b1955f5022f3ddba045b53afb2ffcd64c4a8ff3fc2bf9569f",
+    "tests/analysis/test_evaluation.py": "91c7384a0e880cad55f1965c46a35d92efd3ece34aa97a032085285505b55320",
     "tests/analysis/test_length_model.py": "8b733082a4e65571cf6460d2dc6fa80936b293e1bb90f555ba90d3cfd0c7badd",
     "tests/analysis/test_probability_scores.py": "af52fad6af29360a472afec29b861f48e881283f81dfb097f55c62de72a5f8ac",
     "tests/analysis/test_queue_models.py": "ee0ff92ef95100021e5b9afc0e6a193c8f5df4fdd36e4be867052fd2e9b37b42",
-    "tests/analysis/test_service_models.py": "b62e0ce58b3fb0339a1cfabf27ec84c82a8981bc9a72386baddde5601ac94e24",
+    "tests/analysis/test_service_models.py": "d03d6fc80dbf91ca183f597de65b5b6b29fa881482d221d7fd54abdf9b881b57",
     "tests/analysis/test_uncertainty.py": "28ec3096f341af4a9fb0af008fc13a07635dd93e8009538759e970b4a4e06390",
     "tests/backends/test_openai_stream.py": "5178303c06c951ecde0be416fb4f3233697de834ea3762af8fab6820a8321e98",
     "tests/test_arrow_schemas.py": "94835fc6825d06cc882b2e57a09d98a5fdf720ea90826eaea0f403c3405c2383",
@@ -553,8 +553,8 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_engine_overhead_workload.py": "8c213f041c9e413a085c377b0fa9c413b60a606e0f9826c82f8a0cf0b7f82043",
     "tests/test_latency.py": "d84e8b3b45603549af8122e4de6f6f29e79855f9a0c6c21a25de78534a57602b",
     "tests/test_mlx_instrumented_timing_export.py": "fee6cdd4a9987f87e5cd26cb610f8c2ff273df26a6abfe64b774633a022c6958",
-    "tests/test_nvidia_calibration.py": "6c2435557f52eebbbd55e0f7b7f6079b5f0fd0570cb9e27efc6ed2a6d0318b6a",
-    "tests/test_nvidia_campaign.py": "f1f37dfba0d55a8a17832981fb30affd7ada1720c50876e8b77ab498d35f9527",
+    "tests/test_nvidia_calibration.py": "1aae8ed6de8f20a41be95c92c5c63492d76b5586cc2ba932492e709007e86ed6",
+    "tests/test_nvidia_campaign.py": "c2b65720b13888ba72960f8dce7c297b20b5e38e22acadb3243427b7f6b2e92d",
     "tests/test_nvidia_contract.py": "f1f4f64fdb45df2572a0f4bb4f90b70d94fc68f3899dd81cf27014b19ecb594e",
     "tests/test_nvidia_evidence.py": "3516cae8617fbe8924050f2813051e769c9b998eaf034846230152b9c64180f1",
     "tests/test_nvidia_operator_workflow.py": "aa9ddf540cf5d2f6eb94e0a039cf382ae5b3ec48ead19adac6c2ee1e66a2bca1",
@@ -733,7 +733,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "d9a56de62327ebd05ad3990ffb8edb654309effffaf53fce8ae494b7ee3d4d2e"
+        == "31868d1f9bc74d8ff93057e9f5f13076250b794daf6e481b62e4386f31eab338"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -756,11 +756,11 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
 
     assert (
         _sha256_file(ROOT / "manuscript" / "paper1_ru.tex")
-        == "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349"
+        == "9b575f7b439326a97267567daa68a8ca7e745de19b21911c9bd2530647797fb6"
     )
     assert (
         _sha256_file(ROOT / "manuscript" / "paper1_ru.pdf")
-        == "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839"
+        == "46bba2d423b122bb7609b33e21dbab91a6863eea28b563ffa14b9d44b37e7cb2"
     )
 
 
@@ -772,7 +772,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "1a36ca68fbe11e578c09cb3543ac441fe21b07c7cf74dbd286d71f1dce37fd3e"
+        == "0d9186c800529e55e1697ddc565cc07f474e8bf6ad62e899bd8bcefae58d05f4"
     )
     assert report.verified_file_count == 81
     assert report.missing_files == ()
@@ -938,9 +938,9 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "d9a56de62327ebd05ad3990ffb8edb654309effffaf53fce8ae494b7ee3d4d2e",
-        "1a36ca68fbe11e578c09cb3543ac441fe21b07c7cf74dbd286d71f1dce37fd3e",
-        "026fe1883dab0a8ac3c0e5c8d034b1dfb7b160fe0126e95841afd711865fef00",
+        "31868d1f9bc74d8ff93057e9f5f13076250b794daf6e481b62e4386f31eab338",
+        "0d9186c800529e55e1697ddc565cc07f474e8bf6ad62e899bd8bcefae58d05f4",
+        "2c5e6d88d6e43d7e9bdd3b16d820331444891697aa90271492323a8b940231c2",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
         *PROTECTED_HISTORICAL_CHECKPOINTS.values(),
@@ -2434,6 +2434,7 @@ def test_p1_finding2_bootstrap_uses_resampled_block_indices_and_rejects_fake_com
     fake_24_rows = [
         {
             "attempt_index": i,
+            "split": "SELECTION",
             "request_id": f"r{r}-req-{i}",
             "run_id": f"fake-r{r}",
             "stage": "E2",
@@ -2844,6 +2845,7 @@ def test_selection_adequacy_edge_cases_and_source_data_cross_verification() -> N
             [
                 {
                     "attempt_index": 0,
+                    "split": "SELECTION",
                     "run_id": "dup-r1",
                     "stage": "E2",
                     "arrival_mode": "CONCURRENCY_CAP",
@@ -2853,6 +2855,7 @@ def test_selection_adequacy_edge_cases_and_source_data_cross_verification() -> N
                 },
                 {
                     "attempt_index": 0,
+                    "split": "SELECTION",
                     "run_id": "dup-r1",
                     "stage": "E2",
                     "arrival_mode": "CONCURRENCY_CAP",
@@ -2867,6 +2870,7 @@ def test_selection_adequacy_edge_cases_and_source_data_cross_verification() -> N
             [
                 {
                     "attempt_index": 0,
+                    "split": "SELECTION",
                     "run_id": "inc-r1",
                     "stage": "E3",
                     "arrival_mode": "POISSON_RHO",
@@ -2878,6 +2882,7 @@ def test_selection_adequacy_edge_cases_and_source_data_cross_verification() -> N
                 },
                 {
                     "attempt_index": 0,
+                    "split": "SELECTION",
                     "run_id": "inc-r2",
                     "stage": "E3",
                     "arrival_mode": "POISSON_RHO",

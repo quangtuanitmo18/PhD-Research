@@ -247,6 +247,14 @@ Pass kỹ thuật: completion ratio ≥0.99 sau drain, không model/server error
 
 Final λ=ρ_nom×lambda_cap_hat. Sau CAP-CAL, chạy **DEADLINE-CAL riêng cho mỗi model**: MIX1 Poissonρ=.40,1.100 attempts, target≥1.000 completions, seed101, request/drain/warm-up ceilings như mục7. Đây là calibration bổ sung, không phải một run OPEN-DEV/main hay FINAL. Thiếu completions/measurement integrity thì không freeze main. Deadline grid mỗi model = quantile0.50/0.90/0.95 của T_engine trong DEADLINE-CAL cộng `2×q95`; sort unique. Đó là deadline theo calibration, không application SLA. Không dùng test hoặc OPEN-DEV chưa chạy để tạo deadline.
 
+**Construct validity của CAP-CAL/DEADLINE-CAL (sửa đổi 2026-11-01, `docs/decisions/2026-11-01-paper1-methodology-revisions.md`):**
+
+- *Workload:* toàn bộ traffic R0, Poisson probes và DEADLINE-CAL dùng đúng workload mà các cell open-loop chạy: prompt MIX1 (bốn mark `(64,32)`, `(256,128)`, `(1024,256)`, `(4096,512)`) ở `NATURAL_EOS`, lấy từ bundle TRAIN (ưu tiên) rồi SELECTION của chính model, **không bao giờ** từ FINAL và không fallback sang bundle bất kỳ. Nếu model không có bundle riêng (ví dụ `external3b` trong pha DEVELOPMENT) thì chỉ được mượn bundle của model khác khi `tokenizer-input-receipt.json` chứng minh tokenizer inputs + chat template trùng hash; nếu không thì CAP-CAL fail closed. Fingerprint (nguồn, split, mark counts, `prompt_pool_sha256`) được ghi vào `qualification/capacity-workload-<model>.json`.
+- *R0:* closed-loop thật với 16 client (= `max_num_seqs`), warm-up 30 giây rồi đo completions trong cửa sổ 120 giây; lưu `peak_in_flight`. R0 tuần tự (một request một lúc) không được dùng vì thang `≤2×R0` sẽ không bao giờ bracket được capacity của 16 slot.
+- *Poisson probe:* dispatcher open-loop, pool bằng `[limits].outstanding_cap` (512); chạm cap thì dừng dispatch, đánh dấu `SAFETY_CAP_REACHED` và ghi các request chưa gửi là `unsent_generator_cap` — không dùng pool chặn nhỏ biến probe thành closed-loop.
+- *Timeout:* request timeout của calibration lấy từ `[limits].request_timeout_s` (300 giây), `deadline_ms` = timeout; không dùng fallback 15 giây.
+- *Diễn giải:* `ρ_nom` là nhãn điểm làm việc so với `lambda_cap_hat` (kèm bracket), khác `ρ_MG1=λE[S0]` và không phải GPU utilization.
+
 **Hai lớp khóa:** release khóa RNG seeds, unit-rate exponential draws/marks, intensity rule và mapping algorithm trước thuê; `main.json` khóa các absolute rate/time offsets, schedule hashes, deadline grid và source calibration hashes **sau CAP-CAL/DEADLINE-CAL nhưng trước bất kỳ main run**. Như vậy cả E5 chạy sớm cũng có deadline và schedule đã khóa. Trong raw requests dùng `deadline_ms=300000` như operational timeout indicator; grid khoa học tính trong derived evaluation bằng timestamps, không sửa raw deadline.
 
 ### ETA trước phần thu dài

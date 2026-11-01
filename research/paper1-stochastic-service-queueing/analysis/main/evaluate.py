@@ -3744,12 +3744,14 @@ def _partition_selection_cells(
     for idx, r in enumerate(selection_records):
         if not isinstance(r, Mapping):
             raise TypeError(f"selection_records[{idx}] must be a mapping")
-        if str(r.get("split", "SELECTION")).upper() == "FINAL":
+        if str(r.get("split", "")).upper() == "FINAL":
             raise FinalSplitLeakageError(
                 "SELECTION adequacy evaluation is forbidden from reading FINAL split"
             )
-        if r.get("split", "SELECTION") != "SELECTION":
-            raise ValueError(f"selection_records[{idx}] must belong to SELECTION")
+        if r.get("split") != "SELECTION":
+            raise ValueError(
+                f"selection_records[{idx}] must carry an explicit split='SELECTION' label"
+            )
         if type(r.get("completed", True)) is not bool:
             raise ValueError(f"selection_records[{idx}].completed must be a boolean")
     expected_run_ids = sorted({str(r["run_id"]) for r in selection_records})

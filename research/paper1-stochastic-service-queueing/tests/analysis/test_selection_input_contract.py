@@ -23,6 +23,12 @@ def test_selection_partition_rejects_non_boolean_completion(completed):
 def test_selection_partition_rejects_duplicate_request_identity():
     with pytest.raises(ValueError, match="request_id"):
         _partition_selection_cells([
-            {"run_id": "r1", "request_id": "same", "attempt_index": i}
+            {"run_id": "r1", "split": "SELECTION", "request_id": "same", "attempt_index": i}
             for i in range(2)
         ])
+
+
+def test_selection_partition_rejects_unlabelled_split():
+    """A missing split label is never defaulted to SELECTION."""
+    with pytest.raises(ValueError, match="SELECTION"):
+        _partition_selection_cells([{"run_id": "r1", "request_id": "a", "attempt_index": 0}])

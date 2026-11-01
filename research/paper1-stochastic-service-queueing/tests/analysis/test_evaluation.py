@@ -2855,20 +2855,34 @@ def test_t11_ce6_manuscript_math_digest_and_ntv_itmo_invariants() -> None:
     assert "8c19724fdb20e79bb1918b65eb383486ce46af3ff303bba6bea2075577c62a21" in tex
     assert "8c19724fdb20" in tex
     assert "c14cff61c819" not in tex
+    # (a2) The authoritative design is the v2 FULL_STUDY contract (186 runs, 492 000 completions);
+    #      v1 (132 runs) is cited only as a historical audit profile.
+    assert "b5f35cd14a9cc8f69865b2a5c14ce216015a3cdf522d3948670dcc410af490af" in tex
+    assert r"\textbf{186} & \textbf{492\,000} & \textbf{541\,200}" in tex
+    assert r"\textbf{132} & \textbf{336\,000}" not in tex
 
     # (b) \PendingGpuCapture guards all empirical NVIDIA cells in Table 2
     assert r"\newcommand{\PendingGpuCapture}[1]{\texttt{[PENDING\_GPU\_CAPTURE: #1]}}" in tex
     assert tex.count(r"\PendingGpuCapture{") >= 15
 
-    # (c) RQ4a (ZERO_SHOT) and RQ4b (CALIBRATED) separated
+    # (c) RQ4a (ZERO_SHOT) and RQ4b (CALIBRATED) separated; RQ4b deferred (no 3B DEVELOPMENT split in v2)
     assert "RQ4a" in tex
     assert "RQ4b" in tex
     assert r"EXTERNAL3B\_DEV\_ONLY\_NO\_E5\_FINAL" in tex
+    assert r"PENDING\_CALIBRATED\_3B\_EVIDENCE" in tex
 
-    # (d) Exact service_model.py dispersion & reference link parameterization (no MLE claim, no Gamma/Weibull median claim)
-    assert r"\hat{\sigma}_{\text{fixed}} + \hat{\sigma}_{\text{natural}}" in tex
-    assert r"\mu_{\text{ref}} = m \exp(\sigma^2 / 2)" in tex
+    # (d) Family-specific likelihood estimation (methodology revision 2026-11-01): pooled lognormal
+    #     sigma, gamma shape likelihood equation, Weibull AFT; the legacy lognormal-derived
+    #     reference-link mapping is gone. Prose stays abbreviation-free (no "MLE").
+    assert r"\label{eq:sigma_pooled}" in tex
+    assert r"\ln k - \psi(k)" in tex
+    assert "ускоренного времени отказа" in tex
+    assert r"\hat{\sigma}_{\text{fixed}} + \hat{\sigma}_{\text{natural}}" not in tex
+    assert r"\mu_{\text{ref}} = m \exp(\sigma^2 / 2)" not in tex
     assert "MLE" not in tex
+
+    # (d2) CAP-CAL construct validity: lambda_cap measured on MIX1 / NATURAL_EOS
+    assert r"\texttt{CAP-CAL}" in tex and r"\texttt{DEADLINE-CAL}" in tex
 
     # (e) T9 & T10 status tokens and gate honesty
     for token in (

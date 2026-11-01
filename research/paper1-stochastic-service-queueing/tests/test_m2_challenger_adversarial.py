@@ -115,11 +115,11 @@ def mock_streaming_backend(monkeypatch: pytest.MonkeyPatch):
 
 
 DUMMY_BUNDLES = {
-    "default": [
+    "cap_cal": [
         {
             "prompt_text": "Sample prompt for testing capacity probe",
-            "input_tokens": 10,
-            "output_tokens_max": 16,
+            "input_tokens": 64,
+            "output_tokens_max": 32,
         }
     ]
 }
@@ -150,14 +150,14 @@ def test_rate_boundary_extremely_low_0_0001_rps(mock_streaming_backend) -> None:
 
     assert obs.attempted_requests == 0
     assert len(dispatched) == 0
-    assert pool_workers[-1] == 32
+    assert pool_workers[-1] == 512  # outstanding-cap-sized open-loop dispatcher
     ev = evaluate_probe_pass(obs)
     assert ev.passed is False
     assert "INSUFFICIENT_PROBE_ARRIVALS" in ev.reasons
 
 
 def test_rate_boundary_high_50_rps_sizes_6000_requests(mock_streaming_backend) -> None:
-    """Verify rate_rps=50.0 generates genuine exponential Poisson arrivals over 120s and expands pool to 100."""
+    """Verify rate_rps=50.0 generates genuine exponential Poisson arrivals over 120s with the outstanding-cap-sized dispatcher pool."""
     import random
 
     dispatched = mock_streaming_backend["dispatched"]
@@ -170,6 +170,9 @@ def test_rate_boundary_high_50_rps_sizes_6000_requests(mock_streaming_backend) -
             "workload_bundles": DUMMY_BUNDLES,
             "poisson_telemetry_samples": 2,
             "poisson_drain_timeout_s": 1.0,
+            # time.sleep is patched out, so all ~6000 arrivals are dispatched as one burst;
+            # raise the generator cap so this test isolates Poisson arrival generation.
+            "outstanding_cap": 8192,
         },
     )
     t0 = time.perf_counter()
@@ -194,8 +197,8 @@ def test_rate_boundary_high_50_rps_sizes_6000_requests(mock_streaming_backend) -
     ]
     assert max(interarrivals) > 5.0 * min(interarrivals)
     assert len(dispatched) == len(expected_offsets)
-    # pool_workers = max(32, ceil(50.0 * 2), 0) = 100
-    assert pool_workers[-1] == 100
+    # dispatcher pool = configured outstanding cap, independent of rate
+    assert pool_workers[-1] == 8192
     assert dur < 10.0, f"Execution took too long: {dur:.2f}s"
 
 
@@ -227,7 +230,7 @@ def test_rate_boundary_poisson_probe_requests_override_1_clamps_to_4(
 
 
 def test_rate_boundary_extreme_100_rps_and_zero_rps(mock_streaming_backend) -> None:
-    """Verify rate_rps=100.0 generates genuine Poisson arrivals (pool 200) and rate_rps=0.0 produces 0 arrivals without fabrication."""
+    """Verify rate_rps=100.0 generates genuine Poisson arrivals (outstanding-cap pool) and rate_rps=0.0 produces 0 arrivals without fabrication."""
     import random
 
     dispatched = mock_streaming_backend["dispatched"]
@@ -256,7 +259,7 @@ def test_rate_boundary_extreme_100_rps_and_zero_rps(mock_streaming_backend) -> N
     obs_100 = probe.run_poisson_probe(rate_rps=100.0)
     assert obs_100.attempted_requests == expected_100
     assert 11500 <= obs_100.attempted_requests <= 12500
-    assert pool_workers[-1] == 200
+    assert pool_workers[-1] == 512
 
     # 2. 0 rps
     dispatched.clear()

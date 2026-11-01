@@ -682,7 +682,16 @@ def test_t9_distribution_moments_match_closed_form_oracles() -> None:
         assert es == mom.mean_s and es2 == mom.second_moment_s2
         med = sm.service_median(mdl, x, z, 128)
         assert mom.mean_s > med
-        assert abs(mom.mean_s - math.exp(0.5 * (max(0.05, 0.15 if fam == "token_linear" else 0.8) ** 2))) <= 1e-12
+        # Family-specific parameterisation (decision 2026-11-01, D8) with eta = 0:
+        # lognormal exp(eta) = median; gamma exp(eta) = mean (dispersion = CV);
+        # Weibull exp(eta) = scale and dispersion = 1/k.
+        expected_mean = {
+            "token_linear": math.exp(0.5 * 0.15**2),
+            "lognormal": math.exp(0.5 * 0.8**2),
+            "gamma": 1.0,
+            "weibull": math.gamma(1.0 + 0.8),
+        }[fam]
+        assert abs(mom.mean_s - expected_mean) <= 1e-12
 
 
 def test_t9_lognormal_mean_is_not_median() -> None:

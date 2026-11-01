@@ -2168,6 +2168,7 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
         "poll_idx": 0,
     }
     warmup_pacing_state: dict[str, float] = {"origin_s": 0.0, "step": 0.0}
+    r0_slot = threading.Semaphore(1)
 
     def _serve_http_request(
         method: str,
@@ -2283,6 +2284,10 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
                 dec_ms = base_lat + float(dl_idx % 400)
                 e2e_ms = w_ms + ttft_ms + dec_ms
             elif req_id.startswith("r0-"):
+                # Emulate a one-slot engine so the closed-loop C16 R0 measures wall-clock
+                # capacity (~10 rps main7b, ~20 rps external3b) like the metrics model below.
+                with r0_slot:
+                    time.sleep(0.1 if "main7b" in req_id else 0.05)
                 w_ms = 5.0
                 ttft_ms = 10.0
                 if "external3b" in req_id:
@@ -2544,7 +2549,12 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
             "client_clock_domain_id": clock_domain_id,
             "c_admission_log_path": str(adm_log_path),
             "r0_probe_requests": 8,
+            "r0_max_requests": 8,
+            "r0_warmup_s": 0.0,
             "poisson_probe_requests": 8,
+            "deadline_cal_time_scale": 0.002,
+            "allow_compressed_calibration_time": True,
+            "outstanding_cap": 1024,
             "run_ids": [first_run.run_id],
             "attempt_budget_override": 2,
             "completion_target_override": 2,
@@ -2559,6 +2569,17 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
                 }
             ],
             "workload_bundles": {
+                "cap_cal": [
+                    {
+                        "prompt_id": f"cap-cal-{i}",
+                        "prompt_text": f"CAP-CAL MIX1 prompt {i}",
+                        "input_tokens": mark[0],
+                        "output_tokens_max": mark[1],
+                        "generation_mode": "NATURAL_EOS",
+                        "split": "TRAIN",
+                    }
+                    for i, mark in enumerate(((64, 32), (256, 128), (1024, 256), (4096, 512)))
+                ],
                 first_run.run_id: [
                     {
                         "request_id": f"{first_run.run_id}-req-0",

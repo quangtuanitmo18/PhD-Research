@@ -981,6 +981,11 @@ def run_deadline_calibration(
             raise ValueError(
                 f"PilotRunEvidence seed {raw.seed!r} does not match expected seed {seed!r} (101)"
             )
+        if raw.safety_cap_reached:
+            raise ValueError(
+                "DEADLINE-CAL hit the generator outstanding cap; the deadline grid would be built "
+                "from a truncated, non-Poisson sample"
+            )
         if len(raw.requests) != int(attempted_requests) or len(raw.requests) != 1100:
             raise ValueError(
                 f"PilotRunEvidence len(requests)={len(raw.requests)} does not match attempted_requests={attempted_requests} (1100)"
@@ -1137,6 +1142,462 @@ def load_open_loop_skeletons_from_workload(
 
     return _load_open_loop_skeletons_from_workload(
         campaign_dir, rt_cfg=rt_cfg, as_records=as_records
+    )
+
+
+# ---------------------------------------------------------------------------
+# CAP-CAL / DEADLINE-CAL workload identity and load generation.
+#
+# Construct-validity contract (methodology revision 2026-11-01): the capacity that
+# normalises rho_nom = lambda / lambda_cap_hat and the deadline grid must be measured on
+# the same workload that the open-loop cells execute, i.e. MIX1 prompts in NATURAL_EOS
+# mode, drawn only from non-FINAL (TRAIN/SELECTION) inventories. R0 is a genuine
+# closed-loop C16 throughput measurement after warm-up, and Poisson probes dispatch
+# open-loop up to the campaign outstanding cap instead of a small blocking thread pool.
+# ---------------------------------------------------------------------------
+
+CAP_CAL_WORKLOAD_ID = "MIX1"
+CAP_CAL_GENERATION_MODE = "NATURAL_EOS"
+CAP_CAL_WORKLOAD_SCHEMA = "paper1-cap-cal-workload-v1"
+R0_CLOSED_LOOP_CONCURRENCY = 16
+R0_WARMUP_SECONDS = 30.0
+R0_WINDOW_SECONDS = 120.0
+DEADLINE_CAL_RHO = 0.40
+DEFAULT_CALIBRATION_REQUEST_TIMEOUT_S = 300.0
+DEFAULT_CALIBRATION_OUTSTANDING_CAP = 512
+_ELIGIBLE_CAP_CAL_SPLITS = ("TRAIN", "SELECTION")
+_TOKENIZER_IDENTITY_FILES = ("tokenizer.json", "vocab.json", "merges.txt", "tokenizer_config.json")
+
+
+class CapCalWorkloadError(ValueError):
+    """Raised when no construct-valid CAP-CAL/DEADLINE-CAL prompt pool can be resolved."""
+
+
+def _cfg_lookup(runtime_cfg: Mapping[str, Any], *keys: str) -> Any:
+    for key in keys:
+        if key in runtime_cfg and runtime_cfg[key] is not None:
+            return runtime_cfg[key]
+    limits = runtime_cfg.get("limits")
+    if isinstance(limits, Mapping):
+        for key in keys:
+            if key in limits and limits[key] is not None:
+                return limits[key]
+    return None
+
+
+def resolve_calibration_request_timeout_s(runtime_cfg: Mapping[str, Any]) -> float:
+    """Return the per-request timeout for calibration traffic (campaign limit, default 300 s)."""
+    raw = _cfg_lookup(runtime_cfg, "request_timeout_s")
+    value = DEFAULT_CALIBRATION_REQUEST_TIMEOUT_S if raw is None else float(raw)
+    if not math.isfinite(value) or value <= 0.0:
+        raise ValueError(f"calibration request_timeout_s must be finite and > 0, got {raw!r}")
+    return value
+
+
+def resolve_calibration_outstanding_cap(runtime_cfg: Mapping[str, Any]) -> int:
+    """Return the open-loop generator outstanding cap (campaign limit, default 512)."""
+    raw = _cfg_lookup(runtime_cfg, "outstanding_cap", "max_outstanding_requests")
+    value = DEFAULT_CALIBRATION_OUTSTANDING_CAP if raw is None else raw
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"calibration outstanding_cap must be a positive integer, got {raw!r}")
+    return value
+
+
+def _item_field(obj: Any, *names: str, default: Any = None) -> Any:
+    for name in names:
+        if isinstance(obj, Mapping):
+            if name in obj and obj[name] is not None:
+                return obj[name]
+        else:
+            val = getattr(obj, name, None)
+            if val is not None:
+                return val
+    return default
+
+
+def _normalise_cap_cal_prompt(obj: Any, *, default_mode: str) -> dict[str, Any]:
+    text = _item_field(obj, "prompt_text", "prompt")
+    if not isinstance(text, str) or not text.strip():
+        raise CapCalWorkloadError("CAP-CAL prompt item has empty prompt_text")
+    mode = _item_field(obj, "generation_mode", default=default_mode)
+    return {
+        "prompt_id": str(_item_field(obj, "prompt_id", "id", default="")),
+        "prompt_text": text,
+        "input_tokens": int(_item_field(obj, "input_tokens", "expected_input_tokens")),
+        "output_tokens_max": int(_item_field(obj, "output_tokens_max", "output_max_tokens")),
+        "generation_mode": str(getattr(mode, "value", mode)),
+        "split": str(_item_field(obj, "split", default="")).upper(),
+    }
+
+
+def _cap_cal_pool_fingerprint(
+    pool: Sequence[Mapping[str, Any]],
+    *,
+    target_model_id: str,
+    source_model_id: str,
+    source: str,
+    source_ref: str,
+    source_split: str,
+    cross_model_tokenizer_equivalent: bool,
+) -> dict[str, Any]:
+    mark_counts: dict[str, int] = {}
+    content: list[list[object]] = []
+    for item in pool:
+        mark = f"{int(item['input_tokens'])}x{int(item['output_tokens_max'])}"
+        mark_counts[mark] = mark_counts.get(mark, 0) + 1
+        content.append(
+            [
+                str(item["prompt_id"]),
+                int(item["input_tokens"]),
+                int(item["output_tokens_max"]),
+                hashlib.sha256(str(item["prompt_text"]).encode("utf-8")).hexdigest(),
+            ]
+        )
+    return {
+        "schema_version": CAP_CAL_WORKLOAD_SCHEMA,
+        "workload_id": CAP_CAL_WORKLOAD_ID,
+        "generation_mode": CAP_CAL_GENERATION_MODE,
+        "target_model_id": target_model_id,
+        "source_model_id": source_model_id,
+        "cross_model_tokenizer_equivalent": bool(cross_model_tokenizer_equivalent),
+        "source": source,
+        "source_ref": source_ref,
+        "source_split": source_split,
+        "prompt_count": len(pool),
+        "mark_counts": dict(sorted(mark_counts.items())),
+        "prompt_pool_sha256": _sha_json(content),
+    }
+
+
+def select_cap_cal_prompt_pool(
+    bundles: Mapping[str, Any],
+    model_id: str,
+    *,
+    tokenizer_equivalent: Callable[[str, str], bool] | None = None,
+) -> tuple[tuple[dict[str, Any], ...], dict[str, Any]]:
+    """Resolve the MIX1 / NATURAL_EOS / non-FINAL prompt pool used by CAP-CAL and DEADLINE-CAL.
+
+    Resolution order (fail closed, never falls back to an arbitrary bundle):
+
+    1. An explicit ``cap_cal:<model_id>`` or ``cap_cal`` entry (prompt rows or a bundle).
+    2. The lexicographically first TRAIN (then SELECTION) prepared bundle of ``model_id``
+       whose generation mode is NATURAL_EOS and whose prompts all carry MIX1 marks
+       (at least two distinct marks) and one non-FINAL split label.
+    3. The same search over other models, only if ``tokenizer_equivalent(source, target)``
+       confirms identical tokenizer inputs, so that token marks carry over exactly.
+    """
+    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+
+    mix1_marks = set(PILOT_MIX1_REQUIRED_MARKS)
+
+    for key in (f"cap_cal:{model_id}", "cap_cal"):
+        if key not in bundles:
+            continue
+        raw = bundles[key]
+        if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+            items = list(raw)
+        else:
+            items = list(_item_field(raw, "prompts", default=()) or ())
+        pool = tuple(
+            _normalise_cap_cal_prompt(it, default_mode=CAP_CAL_GENERATION_MODE) for it in items
+        )
+        if not pool:
+            raise CapCalWorkloadError(f"explicit CAP-CAL bundle {key!r} has no prompts")
+        bundle_split = str(_item_field(raw, "split", default="")).upper()
+        if bundle_split == "FINAL" or any(p["split"] == "FINAL" for p in pool):
+            raise CapCalWorkloadError(f"explicit CAP-CAL bundle {key!r} contains FINAL prompts")
+        if not {(p["input_tokens"], p["output_tokens_max"]) for p in pool} <= mix1_marks:
+            raise CapCalWorkloadError(
+                f"explicit CAP-CAL bundle {key!r} contains prompts outside the MIX1 marks"
+            )
+        if any(p["generation_mode"] != CAP_CAL_GENERATION_MODE for p in pool):
+            raise CapCalWorkloadError(
+                f"explicit CAP-CAL bundle {key!r} must use {CAP_CAL_GENERATION_MODE} only"
+            )
+        splits = sorted({p["split"] for p in pool})
+        return pool, _cap_cal_pool_fingerprint(
+            pool,
+            target_model_id=model_id,
+            source_model_id=str(_item_field(raw, "model_id", default=model_id)),
+            source="EXPLICIT_CAP_CAL_BUNDLE",
+            source_ref=key,
+            source_split=",".join(s or "UNLABELLED" for s in splits),
+            cross_model_tokenizer_equivalent=False,
+        )
+
+    candidates: list[tuple[str, int, str, str, tuple[dict[str, Any], ...]]] = []
+    for key in sorted(bundles):
+        bundle = bundles[key]
+        if isinstance(bundle, Sequence) and not isinstance(bundle, (str, bytes)):
+            continue  # bare prompt-row lists carry no workload identity
+        prompts = _item_field(bundle, "prompts")
+        if not isinstance(prompts, Sequence) or isinstance(prompts, (str, bytes)) or not prompts:
+            continue
+        gen_mode = _item_field(bundle, "generation_mode", default="")
+        if str(getattr(gen_mode, "value", gen_mode)) != CAP_CAL_GENERATION_MODE:
+            continue
+        try:
+            pool = tuple(_normalise_cap_cal_prompt(p, default_mode=str(gen_mode)) for p in prompts)
+        except (CapCalWorkloadError, TypeError, ValueError):
+            continue
+        if any(p["generation_mode"] != CAP_CAL_GENERATION_MODE for p in pool):
+            continue
+        marks = {(p["input_tokens"], p["output_tokens_max"]) for p in pool}
+        if len(marks) < 2 or not marks <= mix1_marks:
+            continue
+        splits = {p["split"] for p in pool}
+        if len(splits) != 1:
+            continue
+        split = next(iter(splits))
+        if split not in _ELIGIBLE_CAP_CAL_SPLITS:
+            continue
+        run_id = str(_item_field(bundle, "run_id", default=key))
+        src_model = str(_item_field(bundle, "model_id", default=""))
+        candidates.append((src_model, _ELIGIBLE_CAP_CAL_SPLITS.index(split), run_id, split, pool))
+
+    same_model = [c for c in candidates if c[0] == model_id]
+    cross_model = False
+    chosen_from = same_model
+    if not chosen_from and tokenizer_equivalent is not None:
+        chosen_from = [c for c in candidates if c[0] and tokenizer_equivalent(c[0], model_id)]
+        cross_model = bool(chosen_from)
+    if not chosen_from:
+        raise CapCalWorkloadError(
+            f"no construct-valid CAP-CAL prompt pool for {model_id!r}: need a non-FINAL "
+            f"{CAP_CAL_WORKLOAD_ID}/{CAP_CAL_GENERATION_MODE} prepared bundle for this model "
+            "(or a tokenizer-equivalent model), or an explicit 'cap_cal' bundle"
+        )
+    src_model, _rank, run_id, split, pool = min(
+        chosen_from, key=lambda c: (c[0] != model_id, c[1], c[2])
+    )
+    return pool, _cap_cal_pool_fingerprint(
+        pool,
+        target_model_id=model_id,
+        source_model_id=src_model,
+        source="WORKLOAD_BUNDLE",
+        source_ref=run_id,
+        source_split=split,
+        cross_model_tokenizer_equivalent=cross_model,
+    )
+
+
+def tokenizer_identity_from_receipt(
+    receipt: Mapping[str, Any], model_id: str
+) -> tuple[tuple[str, ...], str] | None:
+    """Return the tokenizer-input file digests plus chat-template digest for a model, if complete."""
+    snapshots = receipt.get("snapshot_inputs")
+    if not isinstance(snapshots, Mapping):
+        return None
+    snap = snapshots.get(model_id)
+    if not isinstance(snap, Mapping):
+        return None
+    digests: dict[str, str] = {}
+    for f in snap.get("files", ()) or ():
+        if isinstance(f, Mapping) and f.get("role") == "TOKENIZER_INPUT":
+            digests[str(f.get("path"))] = str(f.get("sha256", ""))
+    if any(not _SHA256_RE.match(digests.get(name, "")) for name in _TOKENIZER_IDENTITY_FILES):
+        return None
+    provenance = snap.get("adapter_provenance")
+    chat = str(provenance.get("chat_template_sha256", "")) if isinstance(provenance, Mapping) else ""
+    if not _SHA256_RE.match(chat):
+        return None
+    return tuple(digests[name] for name in _TOKENIZER_IDENTITY_FILES), chat
+
+
+def tokenizers_equivalent_by_receipt(
+    receipt: Mapping[str, Any], source_model_id: str, target_model_id: str
+) -> bool:
+    """True only when both models have complete and identical tokenizer identities."""
+    src = tokenizer_identity_from_receipt(receipt, source_model_id)
+    dst = tokenizer_identity_from_receipt(receipt, target_model_id)
+    return src is not None and dst is not None and src == dst
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchOutcome:
+    """Result of an open-loop dispatch; ``results[i] is None`` means request i was never sent."""
+
+    results: tuple[Any, ...]
+    actual_send_offsets_s: tuple[float | None, ...]
+    raw_wall_offsets_s: tuple[float | None, ...]
+    safety_cap_reached: bool
+    peak_in_flight: int
+
+
+def dispatch_scheduled_requests(
+    run_one: Callable[[Any], Any],
+    items: Sequence[tuple[Any, float]],
+    *,
+    time_scale: float,
+    outstanding_cap: int,
+) -> DispatchOutcome:
+    """Dispatch ``items`` open-loop at their scheduled offsets with an explicit in-flight cap.
+
+    The dispatcher never blocks on request completion: every request runs on its own worker,
+    and the pool is sized to ``outstanding_cap``. If the in-flight count reaches the cap at a
+    scheduled send time, dispatch stops (generator safety cap) and the remaining requests are
+    reported as never sent, so the offered load is never silently converted to closed-loop.
+    """
+    import concurrent.futures
+    import threading
+    import time
+
+    if isinstance(outstanding_cap, bool) or not isinstance(outstanding_cap, int) or outstanding_cap <= 0:
+        raise ValueError("outstanding_cap must be a positive integer")
+    n = len(items)
+    actual: list[float | None] = [None] * n
+    raw: list[float | None] = [None] * n
+    results: list[Any] = [None] * n
+    lock = threading.Lock()
+    state = {"in_flight": 0, "peak": 0}
+    cap_hit = False
+
+    def _task(spec: Any) -> Any:
+        try:
+            return run_one(spec)
+        finally:
+            with lock:
+                state["in_flight"] -= 1
+
+    futures: dict[int, Any] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=outstanding_cap) as pool:
+        t0 = time.perf_counter()
+        for idx, (spec, sched_s) in enumerate(items):
+            target_s = float(sched_s) * time_scale if time_scale > 0.0 else 0.0
+            if time_scale > 0.0:
+                rem = (t0 + target_s) - time.perf_counter()
+                if rem > 0.0:
+                    time.sleep(rem)
+            with lock:
+                if state["in_flight"] >= outstanding_cap:
+                    cap_hit = True
+                    break
+                state["in_flight"] += 1
+                state["peak"] = max(state["peak"], state["in_flight"])
+            raw_wall_s = time.perf_counter() - t0
+            raw[idx] = raw_wall_s
+            actual[idx] = (
+                float(sched_s) + max(0.0, raw_wall_s - target_s) if time_scale > 0.0 else float(sched_s)
+            )
+            futures[idx] = pool.submit(_task, spec)
+        for idx, fut in futures.items():
+            results[idx] = fut.result()
+    return DispatchOutcome(
+        results=tuple(results),
+        actual_send_offsets_s=tuple(actual),
+        raw_wall_offsets_s=tuple(raw),
+        safety_cap_reached=cap_hit,
+        peak_in_flight=int(state["peak"]),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ClosedLoopThroughput:
+    """Closed-loop throughput evidence for the CAP-CAL initial rate R0."""
+
+    concurrency: int
+    warmup_seconds: float
+    window_seconds: float
+    issued_requests: int
+    completed_requests: int
+    completed_in_window: int
+    measured_seconds: float
+    throughput_rps: float
+    peak_in_flight: int
+    truncated_by_max_requests: bool = False
+
+
+def measure_closed_loop_throughput(
+    run_one: Callable[[int], bool],
+    *,
+    concurrency: int,
+    warmup_seconds: float,
+    window_seconds: float,
+    max_requests: int | None = None,
+) -> ClosedLoopThroughput:
+    """Run a closed-loop population of ``concurrency`` clients and measure completions/s.
+
+    Each client issues its next request as soon as the previous one returns. Completions in
+    ``(warmup, warmup + window]`` define the throughput. ``max_requests`` is an optional hard
+    ceiling (smoke tests); if it truncates the run before the window opens, throughput is the
+    completion rate over the whole run. ``run_one`` returns True for a completed request and
+    may raise to abort the measurement.
+    """
+    import threading
+    import time
+
+    if isinstance(concurrency, bool) or not isinstance(concurrency, int) or concurrency <= 0:
+        raise ValueError("closed-loop concurrency must be a positive integer")
+    if not (math.isfinite(warmup_seconds) and warmup_seconds >= 0.0):
+        raise ValueError("warmup_seconds must be finite and >= 0")
+    if not (math.isfinite(window_seconds) and window_seconds > 0.0):
+        raise ValueError("window_seconds must be finite and > 0")
+    if max_requests is not None and (isinstance(max_requests, bool) or int(max_requests) <= 0):
+        raise ValueError("max_requests must be a positive integer when provided")
+
+    lock = threading.Lock()
+    state = {"next": 0, "in_flight": 0, "peak": 0, "cap_stop": 0}
+    done_offsets: list[float] = []
+    errors: list[BaseException] = []
+    t0 = time.perf_counter()
+    stop_at = t0 + warmup_seconds + window_seconds
+
+    def _client() -> None:
+        while True:
+            with lock:
+                if errors or time.perf_counter() >= stop_at:
+                    return
+                if max_requests is not None and state["next"] >= int(max_requests):
+                    state["cap_stop"] = 1  # stopped by the ceiling before the window closed
+                    return
+                idx = state["next"]
+                state["next"] += 1
+                state["in_flight"] += 1
+                state["peak"] = max(state["peak"], state["in_flight"])
+            try:
+                ok = bool(run_one(idx))
+            except BaseException as exc:  # noqa: BLE001 - re-raised in the caller thread
+                with lock:
+                    state["in_flight"] -= 1
+                    errors.append(exc)
+                return
+            done_s = time.perf_counter() - t0
+            with lock:
+                state["in_flight"] -= 1
+                if ok:
+                    done_offsets.append(done_s)
+
+    clients = [threading.Thread(target=_client, daemon=True) for _ in range(concurrency)]
+    for th in clients:
+        th.start()
+    for th in clients:
+        th.join()
+    if errors:
+        raise errors[0]
+    if not done_offsets:
+        raise ValueError("closed-loop R0 measurement observed no completed requests")
+
+    last_done = max(done_offsets)
+    if last_done <= warmup_seconds:
+        measured = last_done
+        in_window = len(done_offsets)
+    else:
+        end = min(warmup_seconds + window_seconds, last_done)
+        measured = end - warmup_seconds
+        in_window = sum(1 for t in done_offsets if warmup_seconds < t <= end)
+    if not math.isfinite(measured) or measured <= 0.0 or in_window <= 0:
+        raise ValueError("closed-loop R0 measurement window has no completions")
+    return ClosedLoopThroughput(
+        concurrency=concurrency,
+        warmup_seconds=float(warmup_seconds),
+        window_seconds=float(window_seconds),
+        issued_requests=int(state["next"]),
+        completed_requests=len(done_offsets),
+        completed_in_window=in_window,
+        measured_seconds=float(measured),
+        throughput_rps=float(in_window) / float(measured),
+        peak_in_flight=int(state["peak"]),
+        truncated_by_max_requests=bool(state["cap_stop"]),
     )
 
 

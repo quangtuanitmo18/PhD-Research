@@ -1,0 +1,459 @@
+"""Construct-validity tests for CAP-CAL / DEADLINE-CAL (methodology revision 2026-11-01).
+
+These tests pin the calibration contract: lambda_cap_hat and the deadline grid must be measured
+on the MIX1 / NATURAL_EOS / non-FINAL workload that the open-loop cells execute; R0 must be a
+genuine closed-loop C16 throughput; Poisson probes must stay open-loop up to the outstanding cap.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from paper1.nvidia_calibration import (
+    DEADLINE_CAL_RHO,
+    CalibrationConfig,
+    CapCalWorkloadError,
+    ProbeObservation,
+    capacity_search,
+    dispatch_scheduled_requests,
+    measure_closed_loop_throughput,
+    resolve_calibration_outstanding_cap,
+    resolve_calibration_request_timeout_s,
+    run_deadline_calibration,
+    select_cap_cal_prompt_pool,
+    tokenizers_equivalent_by_receipt,
+)
+from paper1.nvidia_workload import PromptSpecRecord, WorkloadBundle
+
+MIX1 = ((64, 32), (256, 128), (1024, 256), (4096, 512))
+
+
+def _bundle(
+    run_id: str,
+    model_id: str,
+    mode: str,
+    split: str,
+    marks: tuple[tuple[int, int], ...] = MIX1,
+    n: int = 8,
+) -> WorkloadBundle:
+    prompts = tuple(
+        PromptSpecRecord(
+            request_id=f"{run_id}-{i}",
+            prompt_id=f"{run_id}-p{i}",
+            prompt_text=f"prompt {run_id} {i}",
+            input_tokens=marks[i % len(marks)][0],
+            output_tokens_max=marks[i % len(marks)][1],
+            generation_mode=mode,
+            split=split,
+        )
+        for i in range(n)
+    )
+    return WorkloadBundle(
+        run_id=run_id,
+        model_id=model_id,
+        cell_id=run_id,
+        phase="MEASUREMENT",
+        generation_mode=mode,
+        prompts=prompts,
+    )
+
+
+def _dev_like_bundles() -> dict[str, WorkloadBundle]:
+    bundles = [
+        # Alphabetically first, but single-mark E1 FIXED_LENGTH: must never be used.
+        _bundle("a-main7b-E1-P02-FIXED_LENGTH-seed11", "main7b", "FIXED_LENGTH", "TRAIN", ((64, 32),)),
+        _bundle("a-main7b-E1-P02-NATURAL_EOS-seed11", "main7b", "NATURAL_EOS", "TRAIN", ((64, 32),)),
+        # FINAL MIX1 bundle: must never be used.
+        _bundle("b-main7b-E3-RHO040-NATURAL_EOS-seed29", "main7b", "NATURAL_EOS", "FINAL"),
+        # SELECTION before TRAIN alphabetically: TRAIN must still win.
+        _bundle("c-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47", "main7b", "NATURAL_EOS", "SELECTION"),
+        _bundle("d-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11", "main7b", "NATURAL_EOS", "TRAIN"),
+    ]
+    return {b.run_id: b for b in bundles}
+
+
+def test_cap_cal_pool_uses_mix1_natural_eos_train_bundle_of_same_model() -> None:
+    pool, fp = select_cap_cal_prompt_pool(_dev_like_bundles(), "main7b")
+    assert fp["source"] == "WORKLOAD_BUNDLE"
+    assert fp["source_ref"] == "d-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11"
+    assert fp["source_split"] == "TRAIN"
+    assert fp["workload_id"] == "MIX1"
+    assert fp["generation_mode"] == "NATURAL_EOS"
+    assert fp["cross_model_tokenizer_equivalent"] is False
+    assert fp["mark_counts"] == {"1024x256": 2, "256x128": 2, "4096x512": 2, "64x32": 2}
+    assert len(fp["prompt_pool_sha256"]) == 64
+    assert {(p["input_tokens"], p["output_tokens_max"]) for p in pool} == set(MIX1)
+    assert all(p["split"] == "TRAIN" for p in pool)
+    # Deterministic fingerprint
+    _, fp_again = select_cap_cal_prompt_pool(_dev_like_bundles(), "main7b")
+    assert fp_again == fp
+
+
+def test_cap_cal_pool_never_falls_back_to_arbitrary_or_final_bundles() -> None:
+    only_bad = {
+        k: v
+        for k, v in _dev_like_bundles().items()
+        if not k.startswith(("c-", "d-"))
+    }
+    with pytest.raises(CapCalWorkloadError, match="no construct-valid CAP-CAL prompt pool"):
+        select_cap_cal_prompt_pool(only_bad, "main7b")
+    # Bare prompt rows (no workload identity) are rejected rather than silently used.
+    with pytest.raises(CapCalWorkloadError):
+        select_cap_cal_prompt_pool(
+            {"default": [{"prompt_text": "x", "input_tokens": 64, "output_tokens_max": 32}]},
+            "main7b",
+        )
+
+
+def test_cap_cal_cross_model_pool_requires_tokenizer_equivalence() -> None:
+    bundles = _dev_like_bundles()
+    with pytest.raises(CapCalWorkloadError):
+        select_cap_cal_prompt_pool(bundles, "external3b")
+    with pytest.raises(CapCalWorkloadError):
+        select_cap_cal_prompt_pool(bundles, "external3b", tokenizer_equivalent=lambda a, b: False)
+    pool, fp = select_cap_cal_prompt_pool(
+        bundles, "external3b", tokenizer_equivalent=lambda a, b: (a, b) == ("main7b", "external3b")
+    )
+    assert fp["target_model_id"] == "external3b"
+    assert fp["source_model_id"] == "main7b"
+    assert fp["cross_model_tokenizer_equivalent"] is True
+    assert fp["source_split"] == "TRAIN"
+    assert pool
+
+
+def test_explicit_cap_cal_bundle_rejects_final_and_fixed_length() -> None:
+    row = {"prompt_text": "x", "input_tokens": 64, "output_tokens_max": 32}
+    pool, fp = select_cap_cal_prompt_pool({"cap_cal": [row]}, "main7b")
+    assert fp["source"] == "EXPLICIT_CAP_CAL_BUNDLE"
+    assert pool[0]["generation_mode"] == "NATURAL_EOS"
+    with pytest.raises(CapCalWorkloadError, match="FINAL"):
+        select_cap_cal_prompt_pool({"cap_cal": [{**row, "split": "FINAL"}]}, "main7b")
+    with pytest.raises(CapCalWorkloadError, match="NATURAL_EOS"):
+        select_cap_cal_prompt_pool(
+            {"cap_cal:main7b": [{**row, "generation_mode": "FIXED_LENGTH"}]}, "main7b"
+        )
+
+
+def _receipt(tok_7b: str, tok_3b: str) -> dict[str, Any]:
+    def snap(tok: str) -> dict[str, Any]:
+        files = [
+            {"path": name, "role": "TOKENIZER_INPUT", "sha256": (tok if name == "tokenizer.json" else "b" * 64)}
+            for name in ("tokenizer.json", "vocab.json", "merges.txt", "tokenizer_config.json")
+        ]
+        files.append({"path": "config.json", "role": "TOKENIZER_INPUT", "sha256": tok[::-1]})
+        return {"files": files, "adapter_provenance": {"chat_template_sha256": "c" * 64}}
+
+    return {"snapshot_inputs": {"main7b": snap(tok_7b), "external3b": snap(tok_3b)}}
+
+
+def test_tokenizer_equivalence_is_proven_from_receipt_digests() -> None:
+    assert tokenizers_equivalent_by_receipt(_receipt("a" * 64, "a" * 64), "main7b", "external3b")
+    assert not tokenizers_equivalent_by_receipt(_receipt("a" * 64, "d" * 64), "main7b", "external3b")
+    assert not tokenizers_equivalent_by_receipt({"snapshot_inputs": {}}, "main7b", "external3b")
+
+
+def test_calibration_limits_default_to_campaign_values() -> None:
+    assert resolve_calibration_request_timeout_s({}) == 300.0
+    assert resolve_calibration_request_timeout_s({"limits": {"request_timeout_s": 120}}) == 120.0
+    assert resolve_calibration_request_timeout_s({"request_timeout_s": 60}) == 60.0
+    assert resolve_calibration_outstanding_cap({}) == 512
+    assert resolve_calibration_outstanding_cap({"outstanding_cap": 64}) == 64
+    with pytest.raises(ValueError):
+        resolve_calibration_outstanding_cap({"outstanding_cap": 0})
+
+
+def test_open_loop_dispatch_is_not_bounded_by_a_small_thread_pool() -> None:
+    """40 slow concurrent requests are all in flight together (old probe capped at 32)."""
+    release = threading.Event()
+
+    def _slow(spec: int) -> int:
+        release.wait(timeout=5.0)
+        return spec
+
+    items = [(i, 0.0) for i in range(40)]
+    timer = threading.Timer(0.3, release.set)
+    timer.start()
+    out = dispatch_scheduled_requests(_slow, items, time_scale=0.0, outstanding_cap=512)
+    timer.cancel()
+    assert out.safety_cap_reached is False
+    assert out.peak_in_flight == 40
+    assert list(out.results) == list(range(40))
+
+
+def test_open_loop_dispatch_reports_generator_cap_instead_of_blocking() -> None:
+    release = threading.Event()
+
+    def _slow(spec: int) -> int:
+        release.wait(timeout=5.0)
+        return spec
+
+    items = [(i, 0.0) for i in range(10)]
+    timer = threading.Timer(0.2, release.set)
+    timer.start()
+    out = dispatch_scheduled_requests(_slow, items, time_scale=0.0, outstanding_cap=3)
+    timer.cancel()
+    assert out.safety_cap_reached is True
+    assert out.peak_in_flight == 3
+    assert out.results[:3] == (0, 1, 2)
+    assert all(r is None for r in out.results[3:])
+    assert all(a is None for a in out.actual_send_offsets_s[3:])
+
+
+@dataclass
+class _SlotServer:
+    """Fake batching server: ``slots`` requests progress in parallel, each takes ``service_s``."""
+
+    slots: int
+    service_s: float
+
+    def __post_init__(self) -> None:
+        self._sem = threading.Semaphore(self.slots)
+
+    def run(self, _idx: int) -> bool:
+        with self._sem:
+            time.sleep(self.service_s)
+        return True
+
+
+def test_closed_loop_c16_r0_measures_batching_throughput_not_single_request_rate() -> None:
+    server = _SlotServer(slots=16, service_s=0.02)
+    c16 = measure_closed_loop_throughput(
+        server.run, concurrency=16, warmup_seconds=0.05, window_seconds=0.4
+    )
+    c1 = measure_closed_loop_throughput(
+        server.run, concurrency=1, warmup_seconds=0.05, window_seconds=0.4
+    )
+    assert c16.peak_in_flight == 16
+    assert c1.peak_in_flight == 1
+    # True capacity is 16 / 0.02 = 800 rps; the sequential rate is ~50 rps.
+    assert c16.throughput_rps > 8.0 * c1.throughput_rps
+    assert 400.0 < c16.throughput_rps <= 820.0
+
+
+def test_sequential_r0_cannot_bracket_capacity_but_closed_loop_c16_can() -> None:
+    """Regression for the reviewed defect: ladder <= 2*R0 never reaches a 16-slot capacity."""
+    true_capacity = 800.0  # 16 slots / 0.02 s
+
+    class _ThresholdProbe:
+        def __init__(self, r0: float) -> None:
+            self.r0 = r0
+
+        def measure_closed_loop_r0(self) -> float:
+            return self.r0
+
+        def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
+            ok = rate_rps <= true_capacity
+            return ProbeObservation(
+                rate_rps=rate_rps,
+                attempted_requests=1000,
+                completed_requests=1000 if ok else 700,
+                model_or_server_errors=0,
+                safety_cap_reached=False,
+                dispatch_lag_p99_s=0.0,
+                window_mean_q=(0.0, 0.0, 0.0, 0.0) if ok else (1.0, 10.0, 40.0, 90.0),
+                resource_samples_count=120,
+            )
+
+    cfg = CalibrationConfig(model_id="main7b", operator_cost_approved=True)
+    server = _SlotServer(slots=16, service_s=0.02)
+    r0_seq = measure_closed_loop_throughput(
+        server.run, concurrency=1, warmup_seconds=0.05, window_seconds=0.3
+    ).throughput_rps
+    r0_c16 = measure_closed_loop_throughput(
+        server.run, concurrency=16, warmup_seconds=0.05, window_seconds=0.3
+    ).throughput_rps
+    assert capacity_search(_ThresholdProbe(r0_seq), cfg).status == "CAPACITY_UNRESOLVED"
+    rep = capacity_search(_ThresholdProbe(r0_c16), cfg)
+    assert rep.status == "RESOLVED"
+    assert rep.lambda_cap_hat is not None
+    assert 0.8 * true_capacity <= rep.lambda_cap_hat <= true_capacity
+
+
+class _FakeResult:
+    def __init__(self) -> None:
+        from paper1.records import RequestStatus
+
+        now_ns = time.time_ns()
+        self.request_status = RequestStatus.COMPLETED
+        self.raw_metrics = {
+            "api_queue_ms": 1.0,
+            "api_ttft_after_schedule_ms": 5.0,
+            "api_decode_ms": 40.0,
+            "frontend_e2e_wall_ms": 46.0,
+        }
+        self.client_send_ns = now_ns
+        self.client_received_ns = now_ns + 46_000_000
+        self.output_tokens_actual = 16
+        self.finish_reason = "stop"
+
+
+@pytest.fixture
+def fake_backend(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    from paper1.backends.openai_stream import OpenAIStreamingBackend
+
+    state: dict[str, Any] = {"specs": [], "in_flight": 0, "peak": 0, "kwargs": []}
+    lock = threading.Lock()
+
+    class _Backend:
+        def __init__(self, **kwargs: object) -> None:
+            state["kwargs"].append(kwargs)
+
+        async def generate(self, spec: Any) -> Any:
+            with lock:
+                state["specs"].append(spec)
+                state["in_flight"] += 1
+                state["peak"] = max(state["peak"], state["in_flight"])
+            time.sleep(0.005)  # noqa: ASYNC251 - mirrors the blocking urllib SSE backend
+            with lock:
+                state["in_flight"] -= 1
+            return _FakeResult()
+
+        @classmethod
+        def from_generation_contract(cls, **kwargs: object) -> _Backend:
+            return cls(**kwargs)
+
+    monkeypatch.setattr(OpenAIStreamingBackend, "from_generation_contract", _Backend.from_generation_contract)
+    monkeypatch.setattr(
+        "paper1.nvidia_commands._fetch_prometheus_metrics",
+        lambda base_url, timeout_s=5.0: {"drained": True, "waiting": 0.0, "running": 0.0},
+    )
+    return state
+
+
+def test_live_r0_is_closed_loop_c16_on_cap_cal_pool(fake_backend: dict[str, Any]) -> None:
+    from paper1.nvidia_commands import _LiveCapProbe
+
+    probe = _LiveCapProbe(
+        "main7b",
+        "http://127.0.0.1:8000/v1",
+        runtime_cfg={
+            "workload_bundles": _dev_like_bundles(),
+            "r0_warmup_s": 0.02,
+            "r0_window_s": 0.2,
+            "r0_drain_timeout_s": 0.5,
+        },
+    )
+    r0 = probe.measure_closed_loop_r0()
+    assert r0 > 0.0
+    ev = probe.last_r0_evidence
+    assert ev is not None
+    assert ev["method"] == "CLOSED_LOOP"
+    assert ev["concurrency"] == 16
+    assert ev["peak_in_flight"] == 16
+    assert fake_backend["peak"] == 16
+    specs = fake_backend["specs"]
+    assert all(s.generation_mode.value == "NATURAL_EOS" for s in specs)
+    assert {(s.expected_input_tokens, s.output_tokens_max) for s in specs} <= set(MIX1)
+    assert all(s.deadline_ms == 300_000.0 for s in specs)
+    assert fake_backend["kwargs"][-1]["timeout_s"] == 300.0
+    assert probe.workload_fingerprint is not None
+    assert probe.workload_fingerprint["source_ref"] == "d-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11"
+
+
+def test_live_deadline_cal_is_poisson_at_rho_040_of_lambda_cap(fake_backend: dict[str, Any]) -> None:
+    from paper1.nvidia_commands import _LiveCapProbe, _LiveDeadlineProbe
+
+    cap_probe = _LiveCapProbe(
+        "main7b",
+        "http://127.0.0.1:8000/v1",
+        runtime_cfg={
+            "workload_bundles": _dev_like_bundles(),
+            "deadline_cal_time_scale": 0.0,
+            "allow_compressed_calibration_time": True,
+            "outstanding_cap": 2048,
+            "deadline_cal_drain_timeout_s": 0.5,
+        },
+    )
+    dl_probe = _LiveDeadlineProbe(cap_probe)
+    with pytest.raises(ValueError, match="requires a resolved lambda_cap"):
+        dl_probe("main7b", 101, 1100)
+    dl_probe.set_lambda_cap(10.0)
+    run = run_deadline_calibration(model_id="main7b", probe_runner=dl_probe, source_sha256="")
+    assert dl_probe.last_rate_rps == pytest.approx(DEADLINE_CAL_RHO * 10.0)
+    assert run.attempted_requests == 1100
+    assert run.completed_requests == 1100
+    specs = fake_backend["specs"]
+    assert len(specs) == 1100
+    assert all(s.request_id.startswith("dlcal-main7b-") for s in specs)
+    assert all(s.generation_mode.value == "NATURAL_EOS" for s in specs)
+    with pytest.raises(ValueError, match="cannot run model"):
+        dl_probe("external3b", 101, 1100)
+
+
+def test_deadline_cal_rejects_generator_cap_and_compressed_time(fake_backend: dict[str, Any]) -> None:
+    """Review round 1 (P1-a): a capped or burst DEADLINE-CAL must never produce a deadline grid."""
+    from paper1.nvidia_calibration import PilotRunEvidence
+    from paper1.nvidia_commands import _LiveCapProbe, _LiveDeadlineProbe
+
+    capped = PilotRunEvidence(
+        stage="DEADLINE-CAL",
+        model_id="main7b",
+        requests=[
+            {"completed": True, "http_error": False, "engine_total_ms": 50.0} for _ in range(1100)
+        ],
+        seed=101,
+        safety_cap_reached=True,
+    )
+    with pytest.raises(ValueError, match="outstanding cap"):
+        run_deadline_calibration(model_id="main7b", runner=lambda *_a: capped)
+
+    burst_probe = _LiveDeadlineProbe(
+        _LiveCapProbe(
+            "main7b",
+            "http://127.0.0.1:8000/v1",
+            runtime_cfg={"workload_bundles": _dev_like_bundles(), "deadline_cal_time_scale": 0.0},
+        )
+    )
+    burst_probe.set_lambda_cap(10.0)
+    with pytest.raises(ValueError, match="real time"):
+        burst_probe("main7b", 101, 1100)
+    assert fake_backend["specs"] == []
+
+
+def test_explicit_cap_cal_bundle_must_carry_mix1_marks_and_non_final_bundle_split() -> None:
+    row = {"prompt_text": "x", "input_tokens": 10, "output_tokens_max": 16}
+    with pytest.raises(CapCalWorkloadError, match="MIX1"):
+        select_cap_cal_prompt_pool({"cap_cal": [row]}, "main7b")
+    final_bundle = _bundle("explicit", "main7b", "NATURAL_EOS", "")
+    final_bundle_with_split = {"prompts": list(final_bundle.prompts), "split": "FINAL"}
+    with pytest.raises(CapCalWorkloadError, match="FINAL"):
+        select_cap_cal_prompt_pool({"cap_cal": final_bundle_with_split}, "main7b")
+
+
+def test_legacy_sequential_r0_keys_do_not_truncate_closed_loop(fake_backend: dict[str, Any]) -> None:
+    from paper1.nvidia_commands import _LiveCapProbe
+
+    probe = _LiveCapProbe(
+        "main7b",
+        "http://127.0.0.1:8000/v1",
+        runtime_cfg={
+            "workload_bundles": _dev_like_bundles(),
+            "r0_requests": 2,
+            "r0_warmup_s": 0.0,
+            "r0_window_s": 0.1,
+            "r0_drain_timeout_s": 0.5,
+        },
+    )
+    probe.measure_closed_loop_r0()
+    ev = probe.last_r0_evidence
+    assert ev is not None
+    assert ev["issued_requests"] > 2
+    assert ev["truncated_by_max_requests"] is False
+
+
+def test_closed_loop_reports_truncation_by_request_ceiling_even_during_warmup() -> None:
+    """Review round 2 (P2): a ceiling hit inside warm-up must be flagged as truncation."""
+    server = _SlotServer(slots=16, service_s=0.002)
+    thr = measure_closed_loop_throughput(
+        server.run, concurrency=4, warmup_seconds=5.0, window_seconds=0.1, max_requests=8
+    )
+    assert thr.truncated_by_max_requests is True
+    full = measure_closed_loop_throughput(
+        server.run, concurrency=4, warmup_seconds=0.0, window_seconds=0.1
+    )
+    assert full.truncated_by_max_requests is False

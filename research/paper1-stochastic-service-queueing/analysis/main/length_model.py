@@ -12,6 +12,31 @@ class FinalSplitLeakageError(RuntimeError):
     """Raised if FINAL split data is accessed during training or model selection."""
 
 
+class SplitIsolationError(RuntimeError):
+    """Raised when a row's split label is missing or differs from the split an API requires.
+
+    Fitting APIs accept only explicitly labelled TRAIN rows and selection APIs only explicitly
+    labelled SELECTION rows; a missing label is never defaulted to TRAIN or SELECTION.
+    """
+
+
+def require_split(rows: Sequence[Mapping[str, Any]], expected: str, *, caller: str) -> None:
+    """Fail closed unless every row carries the explicit split label ``expected``.
+
+    FINAL rows always raise ``FinalSplitLeakageError``; any other mismatch, including a missing
+    label, raises ``SplitIsolationError``.
+    """
+    for idx, row in enumerate(rows):
+        raw = row.get("split")
+        label = raw.strip().upper() if isinstance(raw, str) else None
+        if label == "FINAL":
+            raise FinalSplitLeakageError(f"{caller} forbidden from reading FINAL split")
+        if label != expected:
+            raise SplitIsolationError(
+                f"{caller} accepts only split={expected!r} rows; row {idx} has split={raw!r}"
+            )
+
+
 _TASK_CLASS_ALIASES = {
     "short_qa": "SYNTHETIC_RETRIEVAL",
     "summarization": "BOUNDED_SUMMARIZATION",
@@ -127,9 +152,7 @@ def fit_length(
     cfg = contract or AnalysisContract()
     if not train:
         raise ValueError("train records must not be empty")
-    for row in train:
-        if str(row.get("split", "TRAIN")) == "FINAL":
-            raise FinalSplitLeakageError("fit_length forbidden from reading FINAL split")
+    require_split(train, "TRAIN", caller="fit_length")
 
     hazard_X: list[list[float]] = []
     hazard_y: list[float] = []

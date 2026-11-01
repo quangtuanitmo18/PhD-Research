@@ -683,11 +683,11 @@ def test_live_cap_probe_request_scaling_worker_sizing_and_override(
     )
 
     dummy_bundles = {
-        "default": [
+        "cap_cal": [
             {
                 "prompt_text": "Sample prompt for testing capacity probe",
-                "input_tokens": 10,
-                "output_tokens_max": 16,
+                "input_tokens": 64,
+                "output_tokens_max": 32,
             }
         ]
     }
@@ -709,7 +709,10 @@ def test_live_cap_probe_request_scaling_worker_sizing_and_override(
     obs = probe.run_poisson_probe(rate_rps=5.0)
     assert obs.attempted_requests == 3
     assert len(dispatched_requests) == 3
-    assert captured_pool_workers[-1] == 32  # max(32, ceil(5 * 2) = 10) = 32
+    # Open-loop dispatcher pool is sized to the campaign outstanding cap (default 512),
+    # never to a small blocking pool that would turn the probe into a closed loop.
+    assert captured_pool_workers[-1] == 512
+    assert all(spec.generation_mode.value == "NATURAL_EOS" for spec in dispatched_requests)
 
     # 2. Low rate*duration is NOT clamped or rescaled; < 4 arrivals fails evaluate_probe_pass with INSUFFICIENT_PROBE_ARRIVALS
     dispatched_requests.clear()
@@ -753,12 +756,12 @@ def test_live_cap_probe_request_scaling_worker_sizing_and_override(
     assert ev_four.reasons == ()
 
 
-    # 3. Dynamic worker scaling for high rate: rate 25 -> ceil(25 * 2) = 50 > 32
+    # 3. High rate keeps the outstanding-cap-sized pool (no rate-dependent shrinking)
     captured_pool_workers.clear()
     _ = probe.run_poisson_probe(rate_rps=25.0)
-    assert captured_pool_workers[-1] == 50
+    assert captured_pool_workers[-1] == 512
 
-    # 4. Explicit poisson_max_workers override
+    # 4. Explicit outstanding_cap override (campaign [limits].outstanding_cap)
     probe_custom_workers = _LiveCapProbe(
         model_name="main7b",
         base_url="http://127.0.0.1:8000/v1",
@@ -768,7 +771,7 @@ def test_live_cap_probe_request_scaling_worker_sizing_and_override(
             "poisson_window_duration_s": 0.1,
             "poisson_telemetry_samples": 2,
             "poisson_drain_timeout_s": 1.0,
-            "poisson_max_workers": 64,
+            "outstanding_cap": 64,
         },
     )
     captured_pool_workers.clear()
@@ -864,11 +867,11 @@ def test_live_cap_probe_drain_polling_and_timeout(
     )
 
     dummy_bundles = {
-        "default": [
+        "cap_cal": [
             {
                 "prompt_text": "Sample prompt",
-                "input_tokens": 10,
-                "output_tokens_max": 16,
+                "input_tokens": 64,
+                "output_tokens_max": 32,
             }
         ]
     }
@@ -929,7 +932,8 @@ def test_live_cap_probe_drain_polling_and_timeout(
         base_url="http://127.0.0.1:8000/v1",
         runtime_cfg={
             "workload_bundles": dummy_bundles,
-            "r0_requests": 2,
+            "r0_max_requests": 2,
+            "r0_warmup_s": 0.0,
             "r0_drain_timeout_s": 1.0,
         },
     )
