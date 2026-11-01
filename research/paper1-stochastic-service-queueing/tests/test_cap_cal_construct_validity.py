@@ -676,3 +676,30 @@ def test_select_cap_cal_prompt_pool_rejects_single_mark_subset_and_skewed_mix1()
     ]
     with pytest.raises(CapCalWorkloadError, match="violates MIX1 uniform 4-mark distribution"):
         select_cap_cal_prompt_pool({"cap_cal": skewed}, "main7b")
+
+
+def test_select_prompt_item_rejects_final_and_matches_regime_token_length() -> None:
+    """Operational fallback review: qualification prompt selection must never pick FINAL bundles and must match target token length."""
+    from paper1.nvidia_commands import _select_prompt_item
+
+    bundles = _dev_like_bundles()
+    for regime_id, in_tok, out_max in (("O1", 256, 128), ("O2", 1024, 256), ("O3", 4096, 512)):
+        chosen = _select_prompt_item(
+            bundles,
+            f"qual-main7b-{regime_id}",
+            "main7b",
+            idx=0,
+            default_in_tok=in_tok,
+            default_out_max=out_max,
+            default_mode="FIXED_LENGTH",
+        )
+        assert chosen["input_tokens"] == in_tok
+        assert chosen["output_tokens_max"] == out_max
+        assert "b-main7b-E3-RHO040-NATURAL_EOS-seed29" not in chosen["prompt_id"]
+        assert chosen["prompt_id"].startswith("d-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11-p")
+
+    final_only = {
+        "a-external3b-E5-FINAL": _bundle("a-external3b-E5-FINAL", "external3b", "NATURAL_EOS", "FINAL")
+    }
+    with pytest.raises(ValueError, match="refusing FINAL prompt selection"):
+        _select_prompt_item(final_only, "qual-main7b-O1", "main7b", idx=0, default_in_tok=256, default_out_max=128)

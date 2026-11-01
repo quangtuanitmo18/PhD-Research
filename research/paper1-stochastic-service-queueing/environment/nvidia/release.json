@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "3096b3121fc7ba6ffa3d7a64f24d1dfaba072a89ccf4685378702db4c0299dee",
+  "build_code_sha256": "da38c3ffa0d6cbc113dd1bcff66816191a6f414d462e55abe571a68803a60260",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -35,7 +35,7 @@
     "configs/nvidia-campaign-v2-main.toml": "b5f35cd14a9cc8f69865b2a5c14ce216015a3cdf522d3948670dcc410af490af",
     "configs/nvidia-campaign-v2-pilot.toml": "629c96df77a2a1a23963c4a47db364eec8daef35a3da982884edbfb7f063f3c0",
     "environment/nvidia/Dockerfile": "c76be352d9a77939ce9fe6ac7f8a2dd0ccf5a84295e93cffb3070a6a7b1fef51",
-    "environment/nvidia/OPERATOR_HANDOFF.md": "2c5e6d88d6e43d7e9bdd3b16d820331444891697aa90271492323a8b940231c2",
+    "environment/nvidia/OPERATOR_HANDOFF.md": "085729b0ba5979cad4b2c95542af0cb6dde8c38c40b28533767eefbbde5169cb",
     "environment/nvidia/build-release.sh": "48c13fa70d07531456cd348fd2e94645a7a3f33d9ca929e40afb75d66780425d",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
     "environment/nvidia/prepare-operator-inputs.py": "491740dd386a8e24b109880c1129b7ac40b1168e852673ff4d5375bcb029983f",
@@ -79,7 +79,7 @@
     "src/paper1/mlx_instrumented_timing_export.py": "797b0399d15bef26f03439d667d3e5a400e26ba017bbb462e85021a75a2d6175",
     "src/paper1/nvidia_calibration.py": "1114c540041912c5061c3f9de97b5492b1f80e2f572e5981072d15b24e371f7e",
     "src/paper1/nvidia_campaign.py": "4ed25584978757fbc4df2225d11d4c1594a415fd6fb35b17a0771790b3d9a6eb",
-    "src/paper1/nvidia_commands.py": "bec3dd9da137fdddd7e5ac43ada1865d0d042eb6884641789d207a2073f29190",
+    "src/paper1/nvidia_commands.py": "a5b9d463450f60ad16447ae2ae9691982d60108db8f830e1b3cf8ba7c0ccdf64",
     "src/paper1/nvidia_contract.py": "d2a4c36b5ee2e79cce466e8c884853ef0ce828a954da563cf09735d458be18b6",
     "src/paper1/nvidia_evidence.py": "42cb907a0cc028b44ab1ecdbb3ccf3a5b923586a3e793601aa83eb0cb87d7c0d",
     "src/paper1/nvidia_qualification.py": "af90659d814368223d03fb661aecd0918329f21cdfeee3eb908a5b8831bf678e",

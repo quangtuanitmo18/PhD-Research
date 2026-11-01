@@ -249,10 +249,11 @@ Initialize `<campaign>/workload` from the verified workload asset root (`PAPER1_
 export PAPER1_RELEASE_ROOT="/opt/paper1"
 cd "${PAPER1_RELEASE_ROOT}"
 source "${PAPER1_RELEASE_ROOT}/environment/nvidia/session.env"
-export PAPER1_CAMPAIGN_DIR="${PAPER1_REMOTE_CAMPAIGN_ROOT}/${PAPER1_CAMPAIGN_ID}"
-mkdir -p "${PAPER1_CAMPAIGN_DIR}/manifest" "${PAPER1_CAMPAIGN_DIR}/qualification" "${PAPER1_CAMPAIGN_DIR}/logs/admission"
-cp -R "${PAPER1_WORKLOAD_ASSET_ROOT}" "${PAPER1_CAMPAIGN_DIR}/workload"
-cp "${PAPER1_WORKLOAD_ASSET_ROOT}/calibration.json" "${PAPER1_CAMPAIGN_DIR}/qualification/skeletons.json" 2>/dev/null || true
+python3 "${PAPER1_RELEASE_ROOT}/environment/nvidia/prepare-operator-inputs.py" init-campaign \
+  --campaign "${PAPER1_CAMPAIGN_ID}" \
+  --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT}" \
+  --release "${PAPER1_RELEASE_MANIFEST}"
 paper1ctl preflight \
   --campaign "${PAPER1_CAMPAIGN_ID}" \
   --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \

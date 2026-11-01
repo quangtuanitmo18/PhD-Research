@@ -1052,35 +1052,6 @@ def _select_prompt_item(
     default_out_max: int = 16,
     default_mode: str = "FIXED_LENGTH",
 ) -> dict[str, Any]:
-    candidates: list[Any] = []
-    for k in (*keys, "*", "default"):
-        if k and k in bundles:
-            candidates.append(bundles[k])
-    if "prompts" in bundles or "warmup_prompts" in bundles:
-        candidates.append(bundles)
-    candidates.extend(bundles.values())
-
-    chosen: Any = None
-    for cand in candidates:
-        if hasattr(cand, "prompts") and getattr(cand, "prompts", ()):
-            seq = getattr(cand, "prompts", ())
-            chosen = seq[idx % len(seq)]
-            break
-        if isinstance(cand, Mapping):
-            seq = cand.get("prompts")
-            if isinstance(seq, Sequence) and not isinstance(seq, (str, bytes)) and len(seq) > 0:
-                chosen = seq[idx % len(seq)]
-                break
-            if "prompt_text" in cand or "prompt" in cand:
-                chosen = cand
-                break
-        elif isinstance(cand, Sequence) and not isinstance(cand, (str, bytes)) and len(cand) > 0:
-            chosen = cand[idx % len(cand)]
-            break
-
-    if chosen is None:
-        raise ValueError("no prompt records found in prepared workload_bundles")
-
     def _field(obj: Any, *names: str, default: Any = None) -> Any:
         if isinstance(obj, Mapping):
             for n in names:
@@ -1092,6 +1063,114 @@ def _select_prompt_item(
             if val is not None:
                 return val
         return default
+
+    def _split_upper(obj: Any) -> str:
+        return str(_field(obj, "split", default="") or "").strip().upper()
+
+    saw_final = False
+
+    def _non_final_seq(cand: Any) -> list[Any]:
+        nonlocal saw_final
+        if _split_upper(cand) == "FINAL":
+            saw_final = True
+            return []
+        raw_seq: Sequence[Any] = ()
+        if hasattr(cand, "prompts") and getattr(cand, "prompts", ()):
+            raw_seq = getattr(cand, "prompts", ())
+        elif isinstance(cand, Mapping):
+            seq = cand.get("prompts")
+            if isinstance(seq, Sequence) and not isinstance(seq, (str, bytes)) and len(seq) > 0:
+                raw_seq = seq
+            elif "prompt_text" in cand or "prompt" in cand:
+                raw_seq = (cand,)
+        elif isinstance(cand, Sequence) and not isinstance(cand, (str, bytes)) and len(cand) > 0:
+            raw_seq = cand
+        out: list[Any] = []
+        for item in raw_seq:
+            if _split_upper(item) == "FINAL":
+                saw_final = True
+                continue
+            out.append(item)
+        return out
+
+    explicit_candidates: list[Any] = []
+    for k in (*keys, "*", "default"):
+        if k and k in bundles:
+            explicit_candidates.append(bundles[k])
+    if "prompts" in bundles or "warmup_prompts" in bundles:
+        explicit_candidates.append(bundles)
+
+    key_set = {str(k).strip() for k in keys if str(k).strip()}
+
+    def _bundle_split_upper(cand: Any) -> str:
+        sp = _split_upper(cand)
+        if sp:
+            return sp
+        if hasattr(cand, "prompts") and getattr(cand, "prompts", ()):
+            return _split_upper(getattr(cand, "prompts", ())[0])
+        if isinstance(cand, Mapping):
+            seq = cand.get("prompts")
+            if isinstance(seq, Sequence) and not isinstance(seq, (str, bytes)) and len(seq) > 0:
+                return _split_upper(seq[0])
+        return ""
+
+    def _bundle_sort_key(cand: Any) -> tuple[int, int, str]:
+        cand_model = str(_field(cand, "model_id", default="") or "").strip()
+        model_rank = 0 if (cand_model and cand_model in key_set) else 1
+        sp = _bundle_split_upper(cand)
+        split_rank = {"TRAIN": 0, "SELECTION": 1, "PILOT": 2, "": 2}.get(sp, 3)
+        run_id = str(_field(cand, "run_id", default="") or "")
+        return (model_rank, split_rank, run_id)
+
+    fallback_candidates = sorted(bundles.values(), key=_bundle_sort_key)
+    all_candidates = [*explicit_candidates, *fallback_candidates]
+
+    target_in = int(default_in_tok)
+    target_out = int(default_out_max)
+    chosen: Any = None
+
+    for cand in all_candidates:
+        seq = _non_final_seq(cand)
+        if not seq:
+            continue
+        in_matched = [
+            it
+            for it in seq
+            if int(_field(it, "input_tokens", "expected_input_tokens", default=-1)) == target_in
+        ]
+        if in_matched:
+            both_matched = [
+                it
+                for it in in_matched
+                if int(
+                    _field(
+                        it,
+                        "output_tokens_max",
+                        "output_max_tokens",
+                        "max_tokens",
+                        default=-1,
+                    )
+                )
+                == target_out
+            ]
+            pool = both_matched if both_matched else in_matched
+            chosen = pool[idx % len(pool)]
+            break
+
+    if chosen is None:
+        for cand in all_candidates:
+            seq = _non_final_seq(cand)
+            if seq:
+                chosen = seq[idx % len(seq)]
+                break
+
+    if chosen is None:
+        if saw_final:
+            raise ValueError(
+                "prepared workload_bundles only contain FINAL split prompts; "
+                "refusing FINAL prompt selection"
+            )
+        raise ValueError("no prompt records found in prepared workload_bundles")
 
     prompt_text = _field(chosen, "prompt_text", "prompt")
     prompt_id = _field(chosen, "prompt_id", "id", default=f"bundle-prompt-{idx}")
