@@ -175,6 +175,7 @@ def sync_release_hashes() -> dict[str, str]:
 
         for mod_path in (
             "tests/test_nvidia_calibration.py",
+            "tests/test_nvidia_campaign.py",
             "tests/test_nvidia_qualification.py",
             "tests/test_nvidia_operator_workflow.py",
             "tests/test_nvidia_runtime.py",

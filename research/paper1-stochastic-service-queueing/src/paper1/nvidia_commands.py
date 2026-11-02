@@ -426,6 +426,18 @@ def _verify_execution_assets_ready(
     return bool(res.verified and res.full_weights_ready and res.execution_ready)
 
 
+_FORBIDDEN_PRODUCTION_PROBE_KEYS: frozenset[str] = frozenset(
+    {"probe_outputs", "mock_probes", "synthetic_probes", "probe_runner"}
+)
+
+
+def _contains_forbidden_probe_overrides(rt_cfg: Mapping[str, Any] | None) -> bool:
+    """Return True if a production runtime config dictionary contains synthetic probe overrides."""
+    if not isinstance(rt_cfg, Mapping):
+        return False
+    return any(key in rt_cfg for key in _FORBIDDEN_PRODUCTION_PROBE_KEYS)
+
+
 def _load_production_runtime_config(campaign_dir: Path | None = None) -> dict[str, Any] | None:
     import os
 
@@ -2399,6 +2411,8 @@ def _run_preflight_cmd(
     try:
         campaign_dir = resolve_campaign_dir(args.root, args.campaign)
         rt_cfg = _load_production_runtime_config(campaign_dir)
+        if _contains_forbidden_probe_overrides(rt_cfg):
+            return 2
         if not _verify_execution_assets_ready(
             campaign_dir,
             runtime_hooks,
@@ -2406,15 +2420,16 @@ def _run_preflight_cmd(
             release_path=args.release,
         ):
             return 2
-        expectation = release_expectation_from_dict(rel_payload)
+        rel_file_sha = hashlib.sha256(args.release.read_bytes()).hexdigest()
+        expectation = release_expectation_from_dict(
+            rel_payload,
+            release_descriptor_sha256=rel_file_sha,
+        )
         probe_runner = runtime_hooks.get("probe_runner")
         if probe_runner is None and isinstance(rt_cfg, Mapping):
             b_url = _resolve_model_base_url(rt_cfg)
             if b_url is not None and not _check_http_health(b_url):
                 return 2
-            probe_outputs = rt_cfg.get("probe_outputs")
-            if isinstance(probe_outputs, Mapping):
-                probe_runner = lambda cmd, _po=probe_outputs: str(_po.get(cmd, ""))
         if probe_runner is None:
             from paper1.nvidia_qualification import make_system_probe_runner
 

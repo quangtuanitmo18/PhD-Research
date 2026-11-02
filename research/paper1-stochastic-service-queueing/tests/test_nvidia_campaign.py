@@ -2521,9 +2521,9 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
             "log-excerpt": "INFO vllm ready",
         }
 
-        # 0. Verify preflight fails closed (rc == 2) when runtime-config points to an unreachable server
+        # 0a. Verify preflight fails closed (rc == 2) when runtime-config points to an unreachable server
         (manifest_dir / "runtime-config.json").write_text(
-            json.dumps({"base_url": "http://127.0.0.1:1/v1", "probe_outputs": probe_outputs}),
+            json.dumps({"base_url": "http://127.0.0.1:1/v1"}),
             encoding="utf-8",
         )
         assert (
@@ -2541,10 +2541,29 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
             == 2
         )
 
-        # Write production runtime-config.json pointing to the live local HTTP server
+        # 0b. [P1-B] Verify preflight fails closed (rc == 2) if runtime-config.json contains probe_outputs
+        (manifest_dir / "runtime-config.json").write_text(
+            json.dumps({"base_url": base_url, "probe_outputs": probe_outputs}),
+            encoding="utf-8",
+        )
+        assert (
+            campaign_main(
+                [
+                    "preflight",
+                    "--release",
+                    str(release_path),
+                    "--campaign",
+                    campaign_id,
+                    "--root",
+                    str(campaigns_root),
+                ]
+            )
+            == 2
+        )
+
+        # Write production runtime-config.json pointing to the live local HTTP server (no probe_outputs)
         runtime_cfg: dict[str, object] = {
             "base_url": base_url,
-            "probe_outputs": probe_outputs,
             "clock_domain_id": clock_domain_id,
             "client_clock_domain_id": clock_domain_id,
             "c_admission_log_path": str(adm_log_path),
@@ -2605,7 +2624,11 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
             encoding="utf-8",
         )
 
-        # 1. preflight with runtime_hooks=None
+        # 1. preflight with runtime_hooks=None (system probe runner monkeypatched in test fixture)
+        monkeypatch.setattr(
+            "paper1.nvidia_qualification.make_system_probe_runner",
+            lambda **_kwargs: (lambda cmd: str(probe_outputs.get(cmd, ""))),
+        )
         rc_pf = campaign_main(
             [
                 "preflight",

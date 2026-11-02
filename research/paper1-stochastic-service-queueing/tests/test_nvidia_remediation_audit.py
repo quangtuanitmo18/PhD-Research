@@ -503,7 +503,7 @@ REMEDIATION_18_TEST_FUNCTION_COUNTS: dict[str, int] = {
     "tests/test_nvidia_contract.py": 11,
     "tests/test_nvidia_evidence.py": 17,
     "tests/test_nvidia_operator_workflow.py": 29,
-    "tests/test_nvidia_qualification.py": 32,
+    "tests/test_nvidia_qualification.py": 34,
     "tests/test_nvidia_release.py": 21,
     "tests/test_nvidia_release_integration.py": 9,
     "tests/test_nvidia_runtime.py": 25,
@@ -554,11 +554,11 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_latency.py": "d84e8b3b45603549af8122e4de6f6f29e79855f9a0c6c21a25de78534a57602b",
     "tests/test_mlx_instrumented_timing_export.py": "fee6cdd4a9987f87e5cd26cb610f8c2ff273df26a6abfe64b774633a022c6958",
     "tests/test_nvidia_calibration.py": "948beb5e5b0b974808be371d1083cc6e58ea92d1f0d3e405685d36f52b7bb3f6",
-    "tests/test_nvidia_campaign.py": "c2b65720b13888ba72960f8dce7c297b20b5e38e22acadb3243427b7f6b2e92d",
+    "tests/test_nvidia_campaign.py": "1690b8b18e176d85a5e7726ecc6a2da2dd56799fdd84adb6f9ff40fb22207b64",
     "tests/test_nvidia_contract.py": "f1f4f64fdb45df2572a0f4bb4f90b70d94fc68f3899dd81cf27014b19ecb594e",
     "tests/test_nvidia_evidence.py": "3516cae8617fbe8924050f2813051e769c9b998eaf034846230152b9c64180f1",
     "tests/test_nvidia_operator_workflow.py": "aa9ddf540cf5d2f6eb94e0a039cf382ae5b3ec48ead19adac6c2ee1e66a2bca1",
-    "tests/test_nvidia_qualification.py": "743468d50c938bc7ea56c1e237a3c83f3487944584b44f8ee2de69ae84d5dc46",
+    "tests/test_nvidia_qualification.py": "87c1b19397a8175bf71bd40b5770b041b66b74a838a1352f94437a6aced57034",
     "tests/test_nvidia_release.py": "5aa06e7a3c5ee65559e79ff55959302c7644dd93d5abffa7dcfb85482380e5d6",
     "tests/test_nvidia_release_integration.py": "dbacfbc798d439bd07af695c7f5367afb3d8faaa4ac9b06bf5d35ebc2e110400",
     "tests/test_nvidia_runtime.py": "ed22ee80bbad675a8d2eac8149756bb50eea9348c3255c4006ee632f1b800423",
@@ -733,7 +733,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "caaa4038751b83fd8cde8b2777b0f49c7b35822d35f13d8d3fe177633ffd69e6"
+        == "5327f905110bf115ae6b57862465474c4e612d601f4d9e5d154238ec451d1faf"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -772,7 +772,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "17bc04c18528ed87eba3eaa9687de28db7e6c2a7c53fc9adbe225bcaf54ce04b"
+        == "fcb590c7d004743e6b14126cd6948183be22582f8bae7f7bcddd9bfd75011a56"
     )
     assert report.verified_file_count == 81
     assert report.missing_files == ()
@@ -938,8 +938,8 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "caaa4038751b83fd8cde8b2777b0f49c7b35822d35f13d8d3fe177633ffd69e6",
-        "17bc04c18528ed87eba3eaa9687de28db7e6c2a7c53fc9adbe225bcaf54ce04b",
+        "5327f905110bf115ae6b57862465474c4e612d601f4d9e5d154238ec451d1faf",
+        "fcb590c7d004743e6b14126cd6948183be22582f8bae7f7bcddd9bfd75011a56",
         "7c4fbb2a0979c633475feb4414f8e148a3eea33ff493683085318927927f1bf1",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",

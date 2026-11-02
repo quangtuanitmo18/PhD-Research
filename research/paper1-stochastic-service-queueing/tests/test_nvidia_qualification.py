@@ -1760,10 +1760,26 @@ def test_image_digest_no_synthetic_fallback(tmp_path: Path) -> None:
     assert rep.preflight_ok is False
     assert "IMAGE_DIGEST_MISMATCH" in rep.errors
 
-    # Valid receipt on disk provides genuine image digest
+    # Bare receipt without v2 schema/release binding is rejected
     receipt = tmp_path / "release-build-receipt.json"
     digest = "sha256:" + "d" * 64
     receipt.write_text(json.dumps({"built_image_digest": digest}), encoding="utf-8")
+    assert _probe_running_image_digest(receipt_path=receipt) == "ERROR:BUILD_RECEIPT_INVALID"
+
+    # Valid v2 receipt on disk provides genuine image digest
+    receipt.write_text(
+        json.dumps(
+            {
+                "schema_version": "paper1-nvidia-build-receipt-v2",
+                "base_image_digest": PINNED_BASE_IMAGE_DIGEST,
+                "built_image_digest": digest,
+                "built_image_digest_status": "IMAGE_BUILT",
+                "release_descriptor_sha256": "1" * 64,
+                "build_code_sha256": "2" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
     assert _probe_running_image_digest(receipt_path=receipt) == digest
 
 
@@ -1872,10 +1888,22 @@ def test_make_system_probe_runner_live_context(tmp_path: Path) -> None:
     manifest = campaign / "manifest"
     manifest.mkdir()
 
-    # Staged build receipt
+    # Staged v2 build receipt
     receipt = manifest / "release-build-receipt.json"
     digest = "sha256:" + "e" * 64
-    receipt.write_text(json.dumps({"built_image_digest": digest}), encoding="utf-8")
+    receipt.write_text(
+        json.dumps(
+            {
+                "schema_version": "paper1-nvidia-build-receipt-v2",
+                "base_image_digest": PINNED_BASE_IMAGE_DIGEST,
+                "built_image_digest": digest,
+                "built_image_digest_status": "IMAGE_BUILT",
+                "release_descriptor_sha256": "3" * 64,
+                "build_code_sha256": "4" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
 
     # Staged model revisions
     models = campaign / "models"
@@ -1888,7 +1916,7 @@ def test_make_system_probe_runner_live_context(tmp_path: Path) -> None:
 
     runner = make_system_probe_runner(
         campaign_dir=campaign,
-        runtime_cfg={"upstream_python": "/usr/bin/python3"},
+        runtime_cfg={"upstream_python": "/usr/bin/python3", "workspace_path": str(ws)},
     )
     assert runner("image_digest") == digest
     parsed_revs = json.loads(runner("model_revisions"))
@@ -2129,3 +2157,208 @@ def test_p1_2_effective_serving_config_provenance_and_no_hardcoded_fallback(tmp_
     )
     assert rep_obs_req.preflight_ok is False
     assert "OBSERVED_SERVING_CONFIG_REQUIRED" in rep_obs_req.errors
+
+
+def test_p1_a_base_built_and_running_container_identity_separation(tmp_path: Path) -> None:
+    """Regression test for [P1-A]:
+    - Separates base_image_digest, built_image_digest, and running container identity.
+    - Accepts built_image_digest != base_image_digest when build receipt v2, release descriptor,
+      and running container identity match.
+    - Rejects forged build receipt or receipt from another release.
+    - Rejects receipt that mismatches the running container runtime identity.
+    """
+    from paper1.nvidia_qualification import release_expectation_from_dict
+
+    baked_root = tmp_path / "opt_paper1"
+    baked_env = baked_root / "environment" / "nvidia"
+    baked_env.mkdir(parents=True)
+
+    rel_dict = {
+        "release_id": "rel-20261102-v11",
+        "image_digest": PINNED_BASE_IMAGE_DIGEST,
+        "base_image_digest": PINNED_BASE_IMAGE_DIGEST,
+        "vllm_version": "0.25.0",
+        "vllm_commit": PINNED_VLLM_COMMIT,
+        "source_manifest_sha256": PINNED_VLLM_MANIFEST_SHA256,
+        "patch_sha256": "a" * 64,
+        "build_code_sha256": "b" * 64,
+        "model_revisions": {
+            "main7b": "a09a35458c702b33eeacc393d103063234e8bc28",
+            "external3b": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+        },
+    }
+    baked_rel_file = baked_env / "release.json"
+    baked_rel_bytes = (json.dumps(rel_dict, indent=2) + "\n").encode("utf-8")
+    baked_rel_file.write_bytes(baked_rel_bytes)
+    rel_desc_sha = hashlib.sha256(baked_rel_bytes).hexdigest()
+
+    rel = release_expectation_from_dict(rel_dict, release_descriptor_sha256=rel_desc_sha)
+    assert rel.base_image_digest == PINNED_BASE_IMAGE_DIGEST
+    assert rel.build_code_sha256 == "b" * 64
+    assert rel.release_descriptor_sha256 == rel_desc_sha
+
+    built_digest = "sha256:" + "c" * 64
+    assert built_digest != rel.base_image_digest
+
+    campaign = tmp_path / "campaign"
+    manifest = campaign / "manifest"
+    manifest.mkdir(parents=True)
+    receipt_file = manifest / "release-build-receipt.json"
+    valid_receipt = {
+        "schema_version": "paper1-nvidia-build-receipt-v2",
+        "release_id": "rel-20261102-v11",
+        "base_image_digest": PINNED_BASE_IMAGE_DIGEST,
+        "built_image_digest": built_digest,
+        "built_image_digest_status": "IMAGE_BUILT",
+        "release_descriptor_sha256": rel_desc_sha,
+        "build_code_sha256": "b" * 64,
+    }
+    receipt_file.write_text(json.dumps(valid_receipt, indent=2) + "\n", encoding="utf-8")
+
+    rt_cfg = {
+        "build_receipt_path": str(receipt_file),
+        "running_container_image_digest": built_digest,
+        "container_release_root": str(baked_root),
+        "require_container_runtime_identity": True,
+    }
+
+    base_probes = {
+        "nvidia-smi": (
+            "driver_version=550.90.07\n"
+            "gpu_count=1\n"
+            "gpu_name=NVIDIA A100-SXM4-80GB\n"
+            "gpu_uuid=GPU-11112222-3333-4444-5555-666677778888\n"
+            "memory_total_mib=81920\n"
+            "mig_mode=Disabled\n"
+            "temperature_c=40.0\n"
+        ),
+        "ports": "22",
+        "foreign_gpu_pids": "",
+        "vcpu": "24",
+        "ram_gb": "128.0",
+        "free_disk_gb": "250.0",
+        "python": "3.12.9",
+        "vllm": "0.25.0",
+        "vllm --help=all": "--scheduling-policy --no-async-scheduling",
+        "serving-config": "vllm serve --dtype bfloat16",
+        "model_revisions": json.dumps(rel.model_revisions),
+    }
+
+    # 1. Valid built image (built_image_digest != base_image_digest) with matching receipt + release + container PASSES
+    ev_ok = capture_runtime(
+        probe_runner=lambda cmd: base_probes.get(cmd, ""),
+        campaign_dir=campaign,
+        runtime_cfg=rt_cfg,
+        release=rel,
+    )
+    assert ev_ok.base_image_digest == PINNED_BASE_IMAGE_DIGEST
+    assert ev_ok.built_image_digest == built_digest
+    assert ev_ok.image_digest == built_digest
+    assert ev_ok.container_image_identity_source == "verified_receipt_and_container_runtime"
+    rep_ok = check_runtime(rel, ev_ok, runtime_cfg=rt_cfg)
+    assert rep_ok.preflight_ok is True
+    assert rep_ok.errors == ()
+
+    # 2. Forged receipt (e.g. wrong build_code_sha256 from another release) -> BLOCKED
+    forged_receipt = {**valid_receipt, "build_code_sha256": "9" * 64}
+    receipt_file.write_text(json.dumps(forged_receipt, indent=2) + "\n", encoding="utf-8")
+    ev_forged = capture_runtime(
+        probe_runner=lambda cmd: base_probes.get(cmd, ""),
+        campaign_dir=campaign,
+        runtime_cfg=rt_cfg,
+        release=rel,
+    )
+    rep_forged = check_runtime(rel, ev_forged, runtime_cfg=rt_cfg)
+    assert rep_forged.preflight_ok is False
+    assert "BUILD_RECEIPT_RELEASE_MISMATCH" in rep_forged.errors
+    assert "IMAGE_DIGEST_MISMATCH" in rep_forged.errors
+
+    # 3. Receipt on /workspace mismatches running container image digest -> BLOCKED
+    receipt_file.write_text(json.dumps(valid_receipt, indent=2) + "\n", encoding="utf-8")
+    mismatched_rt_cfg = {
+        **rt_cfg,
+        "running_container_image_digest": "sha256:" + "f" * 64,
+    }
+    ev_mismatch = capture_runtime(
+        probe_runner=lambda cmd: base_probes.get(cmd, ""),
+        campaign_dir=campaign,
+        runtime_cfg=mismatched_rt_cfg,
+        release=rel,
+    )
+    rep_mismatch = check_runtime(rel, ev_mismatch, runtime_cfg=mismatched_rt_cfg)
+    assert rep_mismatch.preflight_ok is False
+    assert "CONTAINER_RUNTIME_IDENTITY_MISMATCH" in rep_mismatch.errors
+    assert "IMAGE_DIGEST_MISMATCH" in rep_mismatch.errors
+
+
+def test_p1_c_workspace_disk_probe_rejects_missing_or_unmounted_workspace(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Regression test for [P1-C]:
+    - Missing /workspace fails closed (never walks up parent directories or falls back to '.').
+    - Unmounted /workspace residing on rootfs '/' (e.g. overlay with 120 GB free) fails closed.
+    - Symlinked /workspace fails closed.
+    - Valid persistent mount in /proc/mounts passes when free disk >= 100 GB.
+    """
+    def mock_usage(path: Path | str) -> object:
+        return type("Usage", (), {"free": 120 * (1024**3)})()
+
+    monkeypatch.setattr(shutil, "disk_usage", mock_usage)
+
+    # 1. Non-existent /workspace path (even though tmp_path parent exists with 120 GB free)
+    missing_ws = tmp_path / "nonexistent_workspace" / "nested"
+    assert _probe_free_disk_gb(workspace_path=missing_ws) == "ERROR:WORKSPACE_DISK_PROBE_FAILED"
+
+    # 2. Symlinked /workspace path is rejected
+    real_dir = tmp_path / "real_storage"
+    real_dir.mkdir()
+    symlink_ws = tmp_path / "symlink_workspace"
+    symlink_ws.symlink_to(real_dir)
+    assert _probe_free_disk_gb(workspace_path=symlink_ws) == "ERROR:WORKSPACE_DISK_PROBE_FAILED"
+
+    # 3. /workspace directory exists on container rootfs '/' (overlay has 120 GB free, /workspace not mounted)
+    unmounted_ws = tmp_path / "workspace"
+    unmounted_ws.mkdir()
+    mounts_root_only = tmp_path / "proc_mounts_root_only"
+    mounts_root_only.write_text(
+        "overlay / overlay rw,relatime 0 0\n"
+        "tmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0\n",
+        encoding="utf-8",
+    )
+    assert (
+        _probe_free_disk_gb(
+            workspace_path=unmounted_ws,
+            proc_mounts_path=mounts_root_only,
+        )
+        == "ERROR:WORKSPACE_DISK_PROBE_FAILED"
+    )
+
+    # Verify capture_runtime + check_runtime fail closed when disk probe fails
+    ev_disk_err = capture_runtime(
+        probe_runner=lambda cmd: (
+            "ERROR:WORKSPACE_DISK_PROBE_FAILED" if cmd == "free_disk_gb" else ""
+        )
+    )
+    assert "WORKSPACE_DISK_PROBE_FAILED" in ev_disk_err.probe_errors
+    assert ev_disk_err.probe_status["workspace_free_disk_gb"] == "error"
+    rep_disk_err = check_runtime(release_fixture(), ev_disk_err)
+    assert rep_disk_err.preflight_ok is False
+    assert "WORKSPACE_DISK_PROBE_FAILED" in rep_disk_err.errors
+    assert "INSUFFICIENT_FREE_DISK" in rep_disk_err.errors
+
+    # 4. Valid persistent volume mounted at unmounted_ws in /proc/mounts succeeds
+    mounts_valid = tmp_path / "proc_mounts_valid"
+    mounts_valid.write_text(
+        "overlay / overlay rw,relatime 0 0\n"
+        f"/dev/nvme1n1 {unmounted_ws} ext4 rw,relatime 0 0\n",
+        encoding="utf-8",
+    )
+    assert (
+        float(
+            _probe_free_disk_gb(
+                workspace_path=unmounted_ws,
+                proc_mounts_path=mounts_valid,
+            )
+        )
+        == 120.0
+    )
