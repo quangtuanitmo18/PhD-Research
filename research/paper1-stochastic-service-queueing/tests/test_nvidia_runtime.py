@@ -23,6 +23,7 @@ from paper1.nvidia_runtime import (
     NvidiaRuntime,
     OwnershipError,
     ProcessStopError,
+    SingleGpuServerLifecycleManager,
     default_converged_warmup_windows,
     get_process_pgid,
     get_process_start_identity,
@@ -3190,3 +3191,259 @@ def test_t5_remediation_real_concurrency_open_loop_workload_binding_quarantine_a
     assert parsed_multi["running"] == 3
     assert parsed_multi["waiting"] == 0
     assert parsed_multi["drained"] is False
+
+
+def test_single_gpu_server_launcher_python_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify SingleGpuServerLifecycleManager._build_server_command resolves Python binary in priority order:
+    runtime_cfg['upstream_python'] -> os.environ['PAPER1_UPSTREAM_PYTHON'] -> 'python3'.
+    """
+    campaign_dir = tmp_path / "campaign"
+    campaign_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. runtime_cfg takes top priority even when PAPER1_UPSTREAM_PYTHON is set
+    monkeypatch.setenv("PAPER1_UPSTREAM_PYTHON", "/usr/bin/env_python3")
+    mgr1 = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={"upstream_python": "/custom/runtime/python3"},
+    )
+    cmd1, _ = mgr1._build_server_command("main7b", "C")
+    assert cmd1[0] == "/custom/runtime/python3"
+
+    # 2. os.environ['PAPER1_UPSTREAM_PYTHON'] takes priority when runtime_cfg is unset or empty whitespace
+    mgr2 = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={"upstream_python": "   "},
+    )
+    cmd2, _ = mgr2._build_server_command("main7b", "C")
+    assert cmd2[0] == "/usr/bin/env_python3"
+
+    mgr2_empty = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={},
+    )
+    cmd2_empty, _ = mgr2_empty._build_server_command("main7b", "C")
+    assert cmd2_empty[0] == "/usr/bin/env_python3"
+
+    # 3. Default fallback to "python3" when neither runtime_cfg nor environment variable is set
+    monkeypatch.delenv("PAPER1_UPSTREAM_PYTHON", raising=False)
+    mgr3 = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={},
+    )
+    cmd3, _ = mgr3._build_server_command("main7b", "C")
+    assert cmd3[0] == "python3"
+
+
+def test_single_gpu_server_launcher_model_path_priority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify SingleGpuServerLifecycleManager._build_server_command resolves model_path
+    following the exact 4-level priority hierarchy:
+    (1) runtime_cfg[f"{model_id}_model_path"]
+    (2) prepared-assets-receipt.json materialized path for model_id
+    (3) PAPER1_MODEL_ASSET_ROOT / model_id
+    (4) Fallback to campaign_dir / "models" / model_id
+    """
+    campaign_dir = tmp_path / "campaign"
+    campaign_dir.mkdir(parents=True, exist_ok=True)
+    manifest_dir = campaign_dir / "manifest"
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    models_dir = campaign_dir / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+
+    # Setup environment variable for Level 3
+    env_asset_root = tmp_path / "env_models"
+    env_asset_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("PAPER1_MODEL_ASSET_ROOT", str(env_asset_root))
+
+    # Setup receipt for Level 2
+    receipt_path = manifest_dir / "prepared-assets-receipt.json"
+    receipt_data = {
+        "schema_version": "paper1-nvidia-assets-receipt-v2",
+        "status": "FULL_WEIGHTS_READY",
+        "verified": True,
+        "models": {
+            "main7b": {
+                "asset_dir": "/receipt/materialized/main7b",
+            },
+            "external3b": "/receipt/materialized/external3b_str",
+        },
+    }
+    receipt_path.write_text(json.dumps(receipt_data) + "\n", encoding="utf-8")
+
+    # Priority 1: runtime_cfg override beats Level 2, 3, and 4
+    mgr_p1 = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={"main7b_model_path": "/priority1/override/main7b"},
+    )
+    cmd_p1, _ = mgr_p1._build_server_command("main7b", "C")
+    assert cmd_p1[cmd_p1.index("--model") + 1] == "/priority1/override/main7b"
+
+    # Priority 2: receipt path resolves when Priority 1 is absent (both dict entry and str entry)
+    mgr_p2 = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={},
+    )
+    cmd_p2_main, _ = mgr_p2._build_server_command("main7b", "C")
+    assert cmd_p2_main[cmd_p2_main.index("--model") + 1] == "/receipt/materialized/main7b"
+
+    cmd_p2_ext, _ = mgr_p2._build_server_command("external3b", "C")
+    assert cmd_p2_ext[cmd_p2_ext.index("--model") + 1] == "/receipt/materialized/external3b_str"
+
+    # Priority 2 fallback to asset_root inside receipt
+    receipt_fallback_path = tmp_path / "custom-receipt.json"
+    receipt_fallback_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "paper1-nvidia-assets-receipt-v2",
+                "asset_root": "/receipt_root",
+                "models": {},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    mgr_p2_root = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={"prepared_assets_receipt": str(receipt_fallback_path)},
+    )
+    cmd_p2_root, _ = mgr_p2_root._build_server_command("main7b", "C")
+    assert cmd_p2_root[cmd_p2_root.index("--model") + 1] == "/receipt_root/main7b"
+
+    # Priority 3: PAPER1_MODEL_ASSET_ROOT / model_id when receipt is absent or does not match
+    receipt_path.unlink()
+    mgr_p3 = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={},
+    )
+    cmd_p3, _ = mgr_p3._build_server_command("main7b", "C")
+    assert cmd_p3[cmd_p3.index("--model") + 1] == str(env_asset_root / "main7b")
+
+    # Priority 4: campaign_dir / "models" / model_id when environment variable is unset
+    monkeypatch.delenv("PAPER1_MODEL_ASSET_ROOT", raising=False)
+    mgr_p4 = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={},
+    )
+    cmd_p4, _ = mgr_p4._build_server_command("main7b", "C")
+    assert cmd_p4[cmd_p4.index("--model") + 1] == str(models_dir / "main7b")
+
+
+def test_single_gpu_server_launcher_canonical_locked_flags(tmp_path: Path) -> None:
+    """Verify SingleGpuServerLifecycleManager._build_server_command includes all 14 canonical locked
+    serving contract parameters and flags.
+    """
+    campaign_dir = tmp_path / "campaign"
+    campaign_dir.mkdir(parents=True, exist_ok=True)
+
+    mgr = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        port=18080,
+        runtime_cfg={
+            "seed": 42,
+            "extra_server_args": ["--chat-template", "/path/to/template.jinja"],
+        },
+    )
+    cmd, _ = mgr._build_server_command("main7b", "C")
+
+    # Canonical entrypoint
+    assert cmd[1] == "-m"
+    assert cmd[2] == "vllm.entrypoints.openai.api_server"
+
+    # Helper to retrieve flag value
+    def get_flag_value(flag: str) -> str:
+        idx = cmd.index(flag)
+        return cmd[idx + 1]
+
+    # Verify all 14 canonical locked parameters
+    # 1. --dtype bfloat16
+    assert get_flag_value("--dtype") == "bfloat16"
+    # 2. --tensor-parallel-size 1
+    assert get_flag_value("--tensor-parallel-size") == "1"
+    # 3. --pipeline-parallel-size 1
+    assert get_flag_value("--pipeline-parallel-size") == "1"
+    # 4. --max-model-len 8192
+    assert get_flag_value("--max-model-len") == "8192"
+    # 5. --max-num-seqs 16
+    assert get_flag_value("--max-num-seqs") == "16"
+    # 6. --max-num-batched-tokens 8192
+    assert get_flag_value("--max-num-batched-tokens") == "8192"
+    # 7. --scheduling-policy fcfs
+    assert get_flag_value("--scheduling-policy") == "fcfs"
+    # 8. --no-async-scheduling (boolean flag)
+    assert "--no-async-scheduling" in cmd
+    # 9. --enable-chunked-prefill (boolean flag)
+    assert "--enable-chunked-prefill" in cmd
+    # 10. --no-enable-prefix-caching (boolean flag)
+    assert "--no-enable-prefix-caching" in cmd
+    # 11. --gpu-memory-utilization 0.90
+    assert get_flag_value("--gpu-memory-utilization") == "0.90"
+    # 12. --kv-cache-dtype auto
+    assert get_flag_value("--kv-cache-dtype") == "auto"
+    # 13. --enable-per-request-metrics (boolean flag)
+    assert "--enable-per-request-metrics" in cmd
+    # 14. --host 127.0.0.1
+    assert get_flag_value("--host") == "127.0.0.1"
+
+    # Additional standard flags: port, served-model-name, model, seed, extra args
+    assert get_flag_value("--port") == "18080"
+    assert get_flag_value("--served-model-name") == "main7b"
+    assert get_flag_value("--model") == str(campaign_dir / "models" / "main7b")
+    assert get_flag_value("--seed") == "42"
+    assert "--chat-template" in cmd
+    assert get_flag_value("--chat-template") == "/path/to/template.jinja"
+
+
+def test_single_gpu_server_launcher_condition_isolation(tmp_path: Path) -> None:
+    """Verify Condition A/B/C, calibration, and collection isolation in SingleGpuServerLifecycleManager:
+    - Condition A and B set PAPER1_ADMISSION_ENABLED='0' and omit PAPER1_ADMISSION_LOG_PATH
+    - Condition C, calibration, and collection set PAPER1_ADMISSION_ENABLED='1' and PAPER1_ADMISSION_LOG_PATH
+    - Command argument vectors are identical across all conditions
+    """
+    campaign_dir = tmp_path / "campaign"
+    campaign_dir.mkdir(parents=True, exist_ok=True)
+    custom_adm_dir = tmp_path / "admission_logs"
+
+    mgr = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        port=18088,
+        runtime_cfg={
+            "admission_log_dir": str(custom_adm_dir),
+            "condition_pythonpath": {
+                "C": "/opt/paper1/admission_patch",
+            },
+        },
+    )
+
+    # Condition A
+    cmd_a, env_a = mgr._build_server_command("main7b", "A")
+    assert env_a["PAPER1_ADMISSION_ENABLED"] == "0"
+    assert "PAPER1_ADMISSION_LOG_PATH" not in env_a
+
+    # Condition B
+    cmd_b, env_b = mgr._build_server_command("main7b", "B")
+    assert env_b["PAPER1_ADMISSION_ENABLED"] == "0"
+    assert "PAPER1_ADMISSION_LOG_PATH" not in env_b
+
+    # Condition C
+    cmd_c, env_c = mgr._build_server_command("main7b", "C")
+    assert env_c["PAPER1_ADMISSION_ENABLED"] == "1"
+    assert env_c["PAPER1_ADMISSION_LOG_PATH"] == str(custom_adm_dir / "admission-main7b-c.jsonl")
+    assert env_c.get("PYTHONPATH") == "/opt/paper1/admission_patch"
+
+    # Calibration / Collection condition handling
+    cmd_cal, env_cal = mgr._build_server_command("main7b", "calibration")
+    assert env_cal["PAPER1_ADMISSION_ENABLED"] == "1"
+    assert env_cal["PAPER1_ADMISSION_LOG_PATH"] == str(custom_adm_dir / "admission-main7b-c.jsonl")
+
+    cmd_col, env_col = mgr._build_server_command("main7b", "collection")
+    assert env_col["PAPER1_ADMISSION_ENABLED"] == "1"
+    assert env_col["PAPER1_ADMISSION_LOG_PATH"] == str(custom_adm_dir / "admission-main7b-c.jsonl")
+
+    # Argument vectors (cmd) must be completely identical across all conditions
+    assert cmd_a == cmd_b
+    assert cmd_b == cmd_c
+    assert cmd_c == cmd_cal
+    assert cmd_cal == cmd_col

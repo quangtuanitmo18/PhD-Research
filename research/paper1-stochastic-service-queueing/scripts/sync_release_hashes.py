@@ -177,6 +177,7 @@ def sync_release_hashes() -> dict[str, str]:
             "tests/test_nvidia_calibration.py",
             "tests/test_nvidia_qualification.py",
             "tests/test_nvidia_operator_workflow.py",
+            "tests/test_nvidia_runtime.py",
         ):
             full_p = REPO_ROOT / mod_path
             if full_p.is_file():

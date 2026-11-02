@@ -195,6 +195,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_stop.add_argument("--campaign", type=str, required=True)
     p_stop.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
 
+    p_bun = sub.add_parser("release-bundle")
+    p_bun.add_argument("--output", type=Path, required=True)
+    p_bun.add_argument("--release", type=Path, default=None)
+
     return parser
 
 
@@ -2411,7 +2415,20 @@ def _run_preflight_cmd(
             probe_outputs = rt_cfg.get("probe_outputs")
             if isinstance(probe_outputs, Mapping):
                 probe_runner = lambda cmd, _po=probe_outputs: str(_po.get(cmd, ""))
-        evidence = capture_runtime(probe_runner=probe_runner)
+        if probe_runner is None:
+            from paper1.nvidia_qualification import make_system_probe_runner
+
+            probe_runner = make_system_probe_runner(
+                campaign_dir=campaign_dir,
+                runtime_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None,
+                release=expectation,
+            )
+        evidence = capture_runtime(
+            probe_runner=probe_runner,
+            campaign_dir=campaign_dir,
+            runtime_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None,
+            release=expectation,
+        )
         report = check_runtime(expectation, evidence, runtime_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None)
         if not report.preflight_ok:
             return 2
@@ -5336,6 +5353,53 @@ def campaign_main(
         except (OwnershipError, ProcessStopError, ValueError, OSError):
             return 2
         return 0
+
+    if cmd == "release-bundle":
+        from paper1.nvidia_release import package_release_transfer_bundle
+
+        base_root = Path.cwd()
+        if (base_root / "environment" / "nvidia" / "release.json").is_file():
+            repo_root = base_root
+        elif (
+            base_root
+            / "research"
+            / "paper1-stochastic-service-queueing"
+            / "environment"
+            / "nvidia"
+            / "release.json"
+        ).is_file():
+            repo_root = base_root / "research" / "paper1-stochastic-service-queueing"
+        else:
+            repo_root = Path(__file__).resolve().parents[2]
+
+        rel_path = (
+            args.release
+            if getattr(args, "release", None) is not None
+            else repo_root / "environment" / "nvidia" / "release.json"
+        )
+        try:
+            res = package_release_transfer_bundle(
+                repo_root=repo_root,
+                out_dir=args.output,
+                release_json_path=rel_path,
+            )
+            sys.stdout.write(
+                json.dumps(
+                    {
+                        "status": "SUCCESS",
+                        "bundle": str(args.output),
+                        "staged_file_count": len(res.get("file_entries", {})),
+                        "transfer_receipt_sha256": res.get("transfer_receipt_sha256"),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n"
+            )
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"Error packaging transfer bundle: {exc}\n")
+            return 2
 
     return 2
 

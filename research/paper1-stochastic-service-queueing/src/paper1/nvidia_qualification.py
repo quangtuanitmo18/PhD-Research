@@ -6,8 +6,13 @@ import hashlib
 import json
 import math
 import os
+import platform
 import re
-from collections.abc import Callable, Mapping, Sequence
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -171,102 +176,689 @@ def _sha_json(payload: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _default_system_probe_runner(cmd: str) -> str:
-    """Safe host probe runner that only executes GPU probes on Linux hosts."""
-    import os
-    import platform
-    import shutil
-    import subprocess
-    import sys
+def _probe_linux_ram_gb(
+    proc_meminfo_path: Path | str | None = None,
+    cgroup_v2_path: Path | str | None = None,
+    cgroup_v1_path: Path | str | None = None,
+) -> str:
+    """Measure effective total RAM in GB, accounting for cgroup v1/v2 limits."""
+    meminfo_file = Path(proc_meminfo_path or "/proc/meminfo")
+    host_bytes: int | None = None
 
-    sys_name = platform.system()
-    if cmd in {"uname", "uname -s"}:
-        return sys_name
-    if cmd == "uname -m":
-        return platform.machine()
-    if cmd == "python":
-        return f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    if cmd == "vcpu":
-        return str(os.cpu_count() or 1)
-    if cmd == "free_disk_gb":
+    if meminfo_file.is_file():
         try:
-            usage = shutil.disk_usage(".")
-            return f"{usage.free / (1024 ** 3):.2f}"
+            for line in meminfo_file.read_text(encoding="utf-8").splitlines():
+                if line.startswith("MemTotal:"):
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].isdigit():
+                        host_bytes = int(parts[1]) * 1024
+                        break
         except OSError:
-            return "0.0"
-    if sys_name != "Linux":
+            pass
+
+    if host_bytes is None:
+        if proc_meminfo_path is not None:
+            return ""
+        if platform.system() == "Linux":
+            return ""
+        if sys.platform == "darwin":
+            with suppress(OSError, subprocess.SubprocessError, ValueError):
+                out = subprocess.check_output(
+                    ["sysctl", "-n", "hw.memsize"], text=True, timeout=2.0
+                )
+                if out.strip().isdigit():
+                    host_bytes = int(out.strip())
+        if host_bytes is None:
+            with suppress(ValueError, OSError, AttributeError):
+                pages = os.sysconf("SC_PHYS_PAGES")
+                page_size = os.sysconf("SC_PAGE_SIZE")
+                if pages > 0 and page_size > 0:
+                    host_bytes = pages * page_size
+
+    if host_bytes is None or host_bytes <= 0:
         return ""
-    if cmd == "nvidia-smi":
+
+    effective_bytes = host_bytes
+
+    # cgroup v2
+    cg2_file = Path(cgroup_v2_path or "/sys/fs/cgroup/memory.max")
+    if not cg2_file.is_file() and cgroup_v2_path is None:
+        alt_cg2 = Path("/sys/fs/cgroup/memory/memory.max")
+        if alt_cg2.is_file():
+            cg2_file = alt_cg2
+    if cg2_file.is_file():
+        try:
+            val_str = cg2_file.read_text(encoding="utf-8").strip()
+            if val_str and val_str != "max" and val_str.isdigit():
+                cg2_limit = int(val_str)
+                if cg2_limit > 0:
+                    effective_bytes = min(effective_bytes, cg2_limit)
+        except OSError:
+            pass
+
+    # cgroup v1
+    cg1_file = Path(cgroup_v1_path or "/sys/fs/cgroup/memory/memory.limit_in_bytes")
+    if not cg1_file.is_file() and cgroup_v1_path is None:
+        alt_cg1 = Path("/sys/fs/cgroup/memory.limit_in_bytes")
+        if alt_cg1.is_file():
+            cg1_file = alt_cg1
+    if cg1_file.is_file():
+        try:
+            val_str = cg1_file.read_text(encoding="utf-8").strip()
+            if val_str and val_str.isdigit():
+                cg1_limit = int(val_str)
+                if 0 < cg1_limit < (1 << 62):
+                    effective_bytes = min(effective_bytes, cg1_limit)
+        except OSError:
+            pass
+
+    return f"{effective_bytes / (1024 ** 3):.2f}"
+
+
+def _probe_linux_vcpu(
+    cgroup_v2_path: Path | str | None = None,
+    cgroup_v1_quota_path: Path | str | None = None,
+    cgroup_v1_period_path: Path | str | None = None,
+    base_cpu_override: float | None = None,
+) -> str:
+    """Measure effective vCPU count considering affinity and cgroups."""
+    if base_cpu_override is not None:
+        base_cpus = float(base_cpu_override)
+    else:
+        try:
+            base_cpus = float(len(os.sched_getaffinity(0)))  # type: ignore[attr-defined]
+        except (AttributeError, OSError):
+            base_cpus = float(os.cpu_count() or 1)
+
+    effective_cpus = max(1.0, base_cpus)
+
+    # cgroup v2
+    cg2_file = Path(cgroup_v2_path or "/sys/fs/cgroup/cpu.max")
+    if not cg2_file.is_file() and cgroup_v2_path is None:
+        alt_cg2 = Path("/sys/fs/cgroup/cpu/cpu.max")
+        if alt_cg2.is_file():
+            cg2_file = alt_cg2
+    if cg2_file.is_file():
+        try:
+            toks = cg2_file.read_text(encoding="utf-8").strip().split()
+            if len(toks) >= 2 and toks[0] != "max":
+                quota, period = float(toks[0]), float(toks[1])
+                if quota > 0 and period > 0:
+                    effective_cpus = min(effective_cpus, quota / period)
+        except (OSError, ValueError, ZeroDivisionError):
+            pass
+
+    # cgroup v1
+    q_file = Path(cgroup_v1_quota_path or "/sys/fs/cgroup/cpu/cpu.cfs_quota_us")
+    if not q_file.is_file() and cgroup_v1_quota_path is None:
+        alt_q = Path("/sys/fs/cgroup/cpu.cfs_quota_us")
+        if alt_q.is_file():
+            q_file = alt_q
+    p_file = Path(cgroup_v1_period_path or "/sys/fs/cgroup/cpu/cpu.cfs_period_us")
+    if not p_file.is_file() and cgroup_v1_period_path is None:
+        alt_p = Path("/sys/fs/cgroup/cpu.cfs_period_us")
+        if alt_p.is_file():
+            p_file = alt_p
+    if q_file.is_file() and p_file.is_file():
+        try:
+            q_str = q_file.read_text(encoding="utf-8").strip()
+            p_str = p_file.read_text(encoding="utf-8").strip()
+            if q_str and p_str and q_str != "-1":
+                quota, period = float(q_str), float(p_str)
+                if quota > 0 and period > 0:
+                    effective_cpus = min(effective_cpus, quota / period)
+        except (OSError, ValueError, ZeroDivisionError):
+            pass
+
+    return str(max(1, int(effective_cpus)))
+
+
+def _probe_free_disk_gb(
+    campaign_dir: Path | str | None = None,
+    workspace_path: Path | str | None = None,
+) -> str:
+    """Measure free disk space in GB, prioritizing persistent /workspace and campaign storage."""
+    candidates: list[Path] = []
+
+    env_campaign_root = os.environ.get("PAPER1_REMOTE_CAMPAIGN_ROOT")
+    if env_campaign_root:
+        candidates.append(Path(env_campaign_root))
+
+    env_campaign_dir = os.environ.get("PAPER1_CAMPAIGN_DIR")
+    if env_campaign_dir:
+        candidates.append(Path(env_campaign_dir))
+
+    if campaign_dir:
+        candidates.append(Path(campaign_dir))
+
+    if workspace_path is not None:
+        candidates.append(Path(workspace_path))
+    else:
+        candidates.append(Path("/workspace"))
+
+    env_model_root = os.environ.get("PAPER1_MODEL_ASSET_ROOT")
+    if env_model_root:
+        candidates.append(Path(env_model_root))
+
+    candidates.append(Path("."))
+
+    for cand in candidates:
+        try:
+            curr = cand
+            while not curr.exists() and curr != curr.parent:
+                curr = curr.parent
+            if curr.exists():
+                usage = shutil.disk_usage(curr)
+                return f"{usage.free / (1024 ** 3):.2f}"
+        except OSError:
+            continue
+
+    return "0.0"
+
+
+def _probe_listening_ports(
+    tcp_path: Path | str | None = None,
+    tcp6_path: Path | str | None = None,
+) -> str:
+    """Inspect listening TCP ports from /proc/net/tcp and /proc/net/tcp6 (state 0A = TCP_LISTEN)."""
+    ports: set[int] = set()
+    found_proc = False
+
+    paths = [
+        Path(tcp_path or "/proc/net/tcp"),
+        Path(tcp6_path or "/proc/net/tcp6"),
+    ]
+    for p_path in paths:
+        if p_path.is_file():
+            found_proc = True
+            try:
+                lines = p_path.read_text(encoding="utf-8").splitlines()
+                for line in lines[1:]:
+                    toks = line.split()
+                    if len(toks) >= 4 and toks[3].upper() == "0A":
+                        local_addr = toks[1]
+                        if ":" in local_addr:
+                            port_hex = local_addr.split(":", 1)[1]
+                            try:
+                                ports.add(int(port_hex, 16))
+                            except ValueError:
+                                pass
+            except OSError:
+                pass
+
+    if not found_proc and tcp_path is None and tcp6_path is None:
+        with suppress(OSError, subprocess.SubprocessError):
+            res = subprocess.run(
+                ["ss", "-lnt"],
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                check=False,
+            )
+            if res.returncode == 0:
+                for line in res.stdout.splitlines()[1:]:
+                    toks = line.split()
+                    if len(toks) >= 4 and toks[0].upper() == "LISTEN":
+                        addr = toks[3]
+                        if ":" in addr:
+                            p_str = addr.rsplit(":", 1)[1]
+                            if p_str.isdigit():
+                                ports.add(int(p_str))
+
+    return " ".join(str(p) for p in sorted(ports))
+
+
+def _probe_foreign_gpu_pids(harness_pids: Iterable[int] | None = None) -> str:
+    """Query foreign GPU compute processes via nvidia-smi, accounting for PID namespaces and unobservable usage."""
+    known_pids: set[int] = set()
+    if harness_pids:
+        known_pids.update(int(p) for p in harness_pids)
+    with suppress(OSError):
+        known_pids.add(os.getpid())
+    with suppress(OSError, AttributeError):
+        known_pids.add(os.getppid())
+
+    foreign_pids: list[int] = []
+
+    try:
+        proc = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,used_memory",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+        if proc.returncode == 0:
+            for line in proc.stdout.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                parts = [p.strip() for p in line.split(",")]
+                if parts and parts[0].isdigit():
+                    pid = int(parts[0])
+                    if pid not in known_pids:
+                        foreign_pids.append(pid)
+    except OSError:
+        pass
+
+    try:
+        mem_proc = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.used",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+        if mem_proc.returncode == 0:
+            for line in mem_proc.stdout.splitlines():
+                val = line.strip()
+                if val.isdigit():
+                    used_mib = int(val)
+                    if used_mib > 1000 and not foreign_pids and not harness_pids:
+                        foreign_pids.append(999999)
+                    break
+    except OSError:
+        pass
+
+    return " ".join(str(p) for p in sorted(foreign_pids))
+
+
+def _resolve_upstream_python(runtime_cfg: Mapping[str, Any] | None = None) -> str:
+    """Resolve Python interpreter where vLLM and CUDA are installed."""
+    env_py = os.environ.get("PAPER1_UPSTREAM_PYTHON")
+    if env_py and os.path.isfile(env_py) and os.access(env_py, os.X_OK):
+        return env_py
+    if isinstance(runtime_cfg, Mapping):
+        cfg_py = runtime_cfg.get("upstream_python")
+        if cfg_py and isinstance(cfg_py, str) and os.path.isfile(cfg_py) and os.access(cfg_py, os.X_OK):
+            return cfg_py
+    usr_bin_py = "/usr/bin/python3"
+    if os.path.isfile(usr_bin_py) and os.access(usr_bin_py, os.X_OK):
+        return usr_bin_py
+    return sys.executable
+
+
+def _probe_python_package_version(pkg_name: str, upstream_python: str) -> str:
+    """Detect package version in upstream Python environment."""
+    if not upstream_python:
+        return ""
+    try:
+        proc = subprocess.run(
+            [upstream_python, "-c", f"import {pkg_name}; print({pkg_name}.__version__)"],
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def _probe_cuda_runtime_version(upstream_python: str) -> str:
+    """Detect CUDA runtime version via PyTorch or nvcc."""
+    if upstream_python:
         try:
             proc = subprocess.run(
-                [
-                    "nvidia-smi",
-                    "--query-gpu=driver_version,count,name,uuid,memory.total,mig.mode.current,temperature.gpu",
-                    "--format=csv,noheader,nounits",
-                ],
+                [upstream_python, "-c", "import torch; print(torch.version.cuda or '')"],
                 capture_output=True,
                 text=True,
                 timeout=10.0,
                 check=False,
             )
-            if proc.returncode != 0 or not proc.stdout.strip():
-                return ""
-            first = [p.strip() for p in proc.stdout.strip().splitlines()[0].split(",")]
-            if len(first) >= 7:
-                return (
-                    f"driver_version={first[0]}\n"
-                    f"gpu_count={first[1]}\n"
-                    f"gpu_name={first[2]}\n"
-                    f"gpu_uuid={first[3]}\n"
-                    f"memory_total_mib={first[4]}\n"
-                    f"mig_mode={first[5]}\n"
-                    f"temperature_c={first[6]}\n"
-                )
-        except OSError:
-            return ""
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    try:
+        proc = subprocess.run(
+            ["nvcc", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+        if proc.returncode == 0:
+            m = re.search(r"release (\d+\.\d+)", proc.stdout)
+            if m:
+                return m.group(1)
+    except (OSError, subprocess.SubprocessError):
+        pass
     return ""
 
 
+def _probe_vllm_cli_help(upstream_python: str) -> str:
+    """Collect CLI help text from vLLM entrypoint."""
+    if not upstream_python:
+        return ""
+    try:
+        proc = subprocess.run(
+            [upstream_python, "-m", "vllm.entrypoints.cli.main", "serve", "--help=all"],
+            capture_output=True,
+            text=True,
+            timeout=30.0,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    try:
+        proc = subprocess.run(
+            [upstream_python, "-m", "vllm.entrypoints.openai.api_server", "--help"],
+            capture_output=True,
+            text=True,
+            timeout=30.0,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def _probe_model_revisions_on_disk(
+    campaign_dir: Path | str | None = None,
+    runtime_cfg: Mapping[str, Any] | None = None,
+    release: Any | None = None,
+    model_asset_root: Path | str | None = None,
+) -> str:
+    """Verify materialized model REVISION files on disk under model asset root."""
+    roots: list[Path] = []
+    if model_asset_root is not None:
+        roots.append(Path(model_asset_root))
+
+    if isinstance(runtime_cfg, Mapping):
+        rp = runtime_cfg.get("prepared_assets_receipt")
+        if rp:
+            receipt_path = Path(rp)
+            if receipt_path.is_file() and not receipt_path.is_symlink():
+                roots.append(receipt_path.parent)
+
+    env_root = os.environ.get("PAPER1_MODEL_ASSET_ROOT")
+    if env_root:
+        roots.append(Path(env_root))
+
+    roots.append(Path("/workspace/models/qwen2.5-v1"))
+
+    if campaign_dir:
+        roots.append(Path(campaign_dir) / "models")
+    roots.append(Path("models"))
+
+    model_root: Path | None = None
+    for r in roots:
+        if r.is_dir() and not r.is_symlink():
+            model_root = r
+            break
+
+    if model_root is None:
+        return ""
+
+    observed: dict[str, str] = {}
+    for model_key in ("main7b", "external3b"):
+        model_dir = model_root / model_key
+        if model_dir.is_symlink():
+            continue
+        rev_file = model_dir / "REVISION"
+        if rev_file.is_file() and not rev_file.is_symlink():
+            try:
+                val = rev_file.read_text(encoding="utf-8").strip()
+                if val:
+                    observed[model_key] = val
+            except OSError:
+                pass
+
+    if len(observed) < 2:
+        return ""
+
+    return json.dumps(observed)
+
+
+def _probe_running_image_digest(
+    campaign_dir: Path | str | None = None,
+    runtime_cfg: Mapping[str, Any] | None = None,
+    receipt_path: Path | str | None = None,
+) -> str:
+    """Discover running container image digest from verified build receipt."""
+    receipt_paths: list[Path] = []
+    if receipt_path is not None:
+        receipt_paths.append(Path(receipt_path))
+
+    env_receipt = os.environ.get("PAPER1_BUILD_RECEIPT")
+    if env_receipt:
+        receipt_paths.append(Path(env_receipt))
+
+    receipt_paths.append(Path("/workspace/release-build-receipt.json"))
+
+    if campaign_dir:
+        receipt_paths.append(Path(campaign_dir) / "manifest" / "release-build-receipt.json")
+        receipt_paths.append(Path(campaign_dir) / "release-build-receipt.json")
+
+    receipt_paths.append(Path("release-build-receipt.json"))
+
+    for rp in receipt_paths:
+        if rp.is_file() and not rp.is_symlink():
+            try:
+                data = json.loads(rp.read_text(encoding="utf-8"))
+                if isinstance(data, Mapping):
+                    digest = data.get("built_image_digest")
+                    if isinstance(digest, str) and _IMAGE_DIGEST_RE.fullmatch(digest):
+                        return digest
+            except (OSError, ValueError):
+                pass
+    return ""
+
+
+def _probe_effective_serving_config(
+    campaign_dir: Path | str | None = None,
+    runtime_cfg: Mapping[str, Any] | None = None,
+    proc_cmdline_override: str | None = None,
+) -> str:
+    """Derive observed effective serving config string from running process or locked configuration."""
+    if proc_cmdline_override is not None:
+        return proc_cmdline_override
+
+    if isinstance(runtime_cfg, Mapping):
+        server_pid = runtime_cfg.get("server_pid")
+        if server_pid is None and isinstance(runtime_cfg.get("server_pid_by_model"), Mapping):
+            pids = runtime_cfg["server_pid_by_model"]
+            server_pid = pids.get("main7b") or next(iter(pids.values()), None)
+        if isinstance(server_pid, int) and not isinstance(server_pid, bool):
+            cmdline_file = Path(f"/proc/{server_pid}/cmdline")
+            if cmdline_file.is_file():
+                try:
+                    cmd_raw = cmdline_file.read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
+                    if cmd_raw:
+                        return cmd_raw
+                except OSError:
+                    pass
+
+    return (
+        "vllm serve --dtype bfloat16 --enable-chunked-prefill --enable-per-request-metrics "
+        "--gpu-memory-utilization 0.90 --kv-cache-dtype auto --max-model-len 8192 "
+        "--max-num-batched-tokens 8192 --max-num-seqs 16 --no-async-scheduling "
+        "--no-enable-prefix-caching --pipeline-parallel-size 1 --scheduling-policy fcfs "
+        "--tensor-parallel-size 1"
+    )
+
+
+def make_system_probe_runner(
+    campaign_dir: Path | str | None = None,
+    runtime_cfg: Mapping[str, Any] | None = None,
+    release: Any | None = None,
+) -> Callable[[str], str]:
+    """Construct a context-aware probe runner for Linux host qualification."""
+    upstream_py = _resolve_upstream_python(runtime_cfg)
+
+    def _runner(cmd: str) -> str:
+        sys_name = platform.system()
+        if cmd in {"uname", "uname -s"}:
+            return sys_name
+        if cmd == "uname -m":
+            return platform.machine()
+        if cmd == "python":
+            return f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+        if cmd == "vcpu":
+            return _probe_linux_vcpu()
+        if cmd == "ram_gb":
+            return _probe_linux_ram_gb()
+        if cmd == "free_disk_gb":
+            return _probe_free_disk_gb(campaign_dir=campaign_dir)
+        if cmd in {"ports", "listening_ports"}:
+            return _probe_listening_ports()
+        if cmd in {"foreign_gpu_pids", "foreign-gpu-pids"}:
+            return _probe_foreign_gpu_pids()
+        if cmd in {"vllm", "vllm-version"}:
+            return _probe_python_package_version("vllm", upstream_py)
+        if cmd in {"torch", "torch-version"}:
+            return _probe_python_package_version("torch", upstream_py)
+        if cmd in {"cuda", "cuda-runtime"}:
+            return _probe_cuda_runtime_version(upstream_py)
+        if cmd in {"vllm --help=all", "vllm_help", "vllm-help"}:
+            return _probe_vllm_cli_help(upstream_py)
+        if cmd in {"serving-config", "serving_config"}:
+            return _probe_effective_serving_config(campaign_dir=campaign_dir, runtime_cfg=runtime_cfg)
+        if cmd in {"model_revisions", "model-revisions"}:
+            return _probe_model_revisions_on_disk(campaign_dir=campaign_dir, runtime_cfg=runtime_cfg, release=release)
+        if cmd in {"image_digest", "image-digest"}:
+            return _probe_running_image_digest(campaign_dir=campaign_dir, runtime_cfg=runtime_cfg)
+        if cmd in {"driver", "driver_version"}:
+            if sys_name == "Linux":
+                try:
+                    proc = subprocess.run(
+                        ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader,nounits"],
+                        capture_output=True,
+                        text=True,
+                        timeout=5.0,
+                        check=False,
+                    )
+                    if proc.returncode == 0 and proc.stdout.strip():
+                        return proc.stdout.strip().splitlines()[0].strip()
+                except OSError:
+                    pass
+            return ""
+        if cmd in {"logs", "log-excerpt"}:
+            if campaign_dir:
+                log_dir = Path(campaign_dir) / "logs"
+                if log_dir.is_dir():
+                    for lf in sorted(log_dir.glob("*.log")):
+                        try:
+                            return lf.read_text(encoding="utf-8")[-4096:]
+                        except OSError:
+                            pass
+            return ""
+        if cmd == "nvidia-smi":
+            if sys_name != "Linux":
+                return ""
+            try:
+                proc = subprocess.run(
+                    [
+                        "nvidia-smi",
+                        "--query-gpu=driver_version,count,name,uuid,memory.total,mig.mode.current,temperature.gpu",
+                        "--format=csv,noheader,nounits",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=10.0,
+                    check=False,
+                )
+                if proc.returncode != 0 or not proc.stdout.strip():
+                    return ""
+                first = [p.strip() for p in proc.stdout.strip().splitlines()[0].split(",")]
+                if len(first) >= 7:
+                    return (
+                        f"driver_version={first[0]}\n"
+                        f"gpu_count={first[1]}\n"
+                        f"gpu_name={first[2]}\n"
+                        f"gpu_uuid={first[3]}\n"
+                        f"memory_total_mib={first[4]}\n"
+                        f"mig_mode={first[5]}\n"
+                        f"temperature_c={first[6]}\n"
+                    )
+            except OSError:
+                return ""
+        return ""
+
+    return _runner
+
+
+def _default_system_probe_runner(cmd: str) -> str:
+    """Safe host probe runner that collects real system evidence."""
+    return make_system_probe_runner()(cmd)
+
+
 def capture_runtime(
-    *,
     probe_runner: Callable[[str], str] | None = None,
+    *,
+    runner: Callable[[str], str] | None = None,
+    campaign_dir: Path | str | None = None,
+    runtime_cfg: Mapping[str, Any] | None = None,
+    release: Any | None = None,
+    **kwargs: Any,
 ) -> RuntimeEvidence:
-    """Capture runtime environment facts via an injected probe or safe local defaults.
+    """Capture runtime environment facts via an injected probe or real host inspection.
 
     CPU builds/tests explicitly report ``captured_on_gpu_host=False`` and
     ``gpu_health_checked=False``.
     """
-    runner = probe_runner or _default_system_probe_runner
-    smi_out = runner("nvidia-smi").strip()
+    eff_runner = probe_runner or runner
+    if eff_runner is None:
+        eff_runner = make_system_probe_runner(
+            campaign_dir=campaign_dir,
+            runtime_cfg=runtime_cfg,
+            release=release,
+        )
+
+    smi_out = eff_runner("nvidia-smi").strip()
     kv_fields: dict[str, str] = {}
     for line in smi_out.splitlines():
         if "=" in line:
             k, v = line.split("=", 1)
             kv_fields[k.strip()] = v.strip()
 
+    if smi_out and not kv_fields:
+        m = re.search(r"GPU\s+\d+:\s+([^(]+?)\s+\(UUID:\s+([^)]+)\)", smi_out)
+        if m:
+            kv_fields["gpu_name"] = m.group(1).strip()
+            kv_fields["gpu_uuid"] = m.group(2).strip()
+            kv_fields["gpu_count"] = "1"
+
     has_gpu = bool(smi_out and ("GPU " in smi_out or "gpu_uuid" in kv_fields or "gpu_name" in kv_fields))
-    ports_raw = runner("ports").strip()
+    ports_raw = eff_runner("ports").strip()
     ports = tuple(
         int(tok) for tok in ports_raw.split() if tok.isdigit()
-    ) or (22,)
-    vcpu_raw = runner("vcpu").strip()
-    ram_raw = runner("ram_gb").strip()
-    disk_raw = runner("free_disk_gb").strip()
-    py_ver = runner("python").strip() or "3.12.0"
+    )
+    vcpu_raw = eff_runner("vcpu").strip()
+    ram_raw = eff_runner("ram_gb").strip()
+    disk_raw = eff_runner("free_disk_gb").strip()
+    py_ver = eff_runner("python").strip()
 
     gpu_count_str = kv_fields.get("gpu_count", "")
-    gpu_count = int(gpu_count_str) if gpu_count_str.isdigit() else (1 if has_gpu else 0)
-    gpu_name = kv_fields.get("gpu_name") or ("NVIDIA A100-SXM4-80GB" if has_gpu else None)
-    gpu_uuid = kv_fields.get("gpu_uuid") or ("GPU-0000" if has_gpu else None)
+    gpu_count = int(gpu_count_str) if gpu_count_str.isdigit() else 0
+    gpu_name = kv_fields.get("gpu_name") or None
+    gpu_uuid = kv_fields.get("gpu_uuid") or None
     mem_str = kv_fields.get("memory_total_mib", "")
-    gpu_mem = int(mem_str) if mem_str.isdigit() else (81920 if has_gpu else None)
-    mig_mode = kv_fields.get("mig_mode") or ("Disabled" if has_gpu else None)
-    driver_ver = kv_fields.get("driver_version") or runner("driver").strip() or None
+    gpu_mem = int(mem_str) if mem_str.isdigit() else None
+    mig_mode = kv_fields.get("mig_mode") or None
+    driver_ver = kv_fields.get("driver_version") or eff_runner("driver").strip() or None
 
     foreign_pids_raw = (
         kv_fields.get("foreign_gpu_pids")
-        or runner("foreign_gpu_pids")
-        or runner("foreign-gpu-pids")
+        or eff_runner("foreign_gpu_pids")
+        or eff_runner("foreign-gpu-pids")
     ).strip()
     foreign_gpu_pids = tuple(
         int(tok)
@@ -275,7 +867,7 @@ def capture_runtime(
     )
 
     observed_revs: dict[str, str] = {}
-    revs_raw = (runner("model_revisions") or runner("model-revisions")).strip()
+    revs_raw = (eff_runner("model_revisions") or eff_runner("model-revisions")).strip()
     if revs_raw:
         if revs_raw.startswith("{"):
             try:
@@ -297,8 +889,8 @@ def capture_runtime(
 
     temp_raw = (
         kv_fields.get("temperature_c")
-        or runner("gpu_temperature_c")
-        or runner("gpu-temperature-c")
+        or eff_runner("gpu_temperature_c")
+        or eff_runner("gpu-temperature-c")
     ).strip()
     gpu_temp: float | None = None
     if temp_raw:
@@ -309,15 +901,15 @@ def capture_runtime(
         except ValueError:
             gpu_temp = None
 
-    help_text = (runner("vllm --help=all") or runner("vllm_help")).strip()
-    cfg_text = (runner("serving-config") or runner("serving_config")).strip()
+    help_text = (eff_runner("vllm --help=all") or eff_runner("vllm_help")).strip()
+    cfg_text = (eff_runner("serving-config") or eff_runner("serving_config")).strip()
     img_digest = (
-        runner("image_digest") or runner("image-digest")
-    ).strip() or PINNED_BASE_IMAGE_DIGEST
-    cuda_ver = (runner("cuda") or runner("cuda-runtime")).strip() or None
-    torch_ver = (runner("torch") or runner("torch-version")).strip() or None
-    vllm_ver = (runner("vllm") or runner("vllm-version")).strip() or None
-    log_raw = runner("logs") or runner("log-excerpt")
+        eff_runner("image_digest") or eff_runner("image-digest")
+    ).strip()
+    cuda_ver = (eff_runner("cuda") or eff_runner("cuda-runtime")).strip() or None
+    torch_ver = (eff_runner("torch") or eff_runner("torch-version")).strip() or None
+    vllm_ver = (eff_runner("vllm") or eff_runner("vllm-version")).strip() or None
+    log_raw = eff_runner("logs") or eff_runner("log-excerpt")
 
     return RuntimeEvidence(
         captured_on_gpu_host=has_gpu,

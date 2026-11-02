@@ -98,6 +98,59 @@ Strictly enforced by `configs/nvidia-campaign-v2-*.toml` and preflight verificat
   4. `paper1ctl verify-copy` (verifies archive integrity and emits copy receipt)
   5. **`O13`: manually stop/terminate the GPU pod/instance in the provider console to stop billing** while preserving persistent volumes and exported archives until the entire study audit is complete.
 
+### 6. Pre-Pilot and Pre-Development Milestone Tasks
+
+To maintain rigorous experimental provenance and avoid unverified expenditures or premature conclusions, the operational workflow and scientific roadmap are decomposed into three concrete pre-pilot tasks and three pre-development tasks:
+
+#### The 3 Pre-Pilot Engineering & Operational Tasks
+
+1. **Pre-Pilot Task 1 (PP-1) — Local Offline Verification & Transfer Bundle v9 Packaging (`O01`–`O02`):**
+   - Verify the Layer-1 release descriptor offline (`paper1ctl release-check --descriptor-only --offline`) across all 81 tracked files.
+   - Package the transfer bundle into `outputs/releases/2026-11-02-transfer-bundle-v9` via `paper1ctl release-bundle` (or `package_release_transfer_bundle`).
+   - Align `environment/nvidia/release-assets-v1` across repository checkouts and worktrees prior to packaging to guarantee identical manifest file counts (149 files) and deterministic `transfer-receipt.json` digests.
+   - Self-verify the packaged bundle offline; do NOT overwrite or mutate `transfer-bundle-v8`.
+
+2. **Pre-Pilot Task 2 (PP-2) — Linux/amd64 Docker Image Build Flow & Weight Digest Locking (`O03`–`O05`):**
+   - On an authorized Linux/amd64 host with Docker daemon and buildx (outside RunPod container pods which lack Docker daemon / Docker-in-Docker capabilities), advance Gate `G1` to `G2` by running `prepare-operator-inputs.py lock-weights --download` to compute and record SHA-256 digests of all 8 safetensors shards for `main7b` and `external3b` into `release.json`.
+   - Build the Docker harness image `paper1-nvidia-harness:0.1.0` using `environment/nvidia/build-release.sh --out-dir /workspace/nvidia-build --receipt-out /workspace/release-build-receipt.json`.
+   - Distribute the built image to RunPod (via private OCI registry or `docker load`) and persist `release-build-receipt.json` at `/workspace/release-build-receipt.json` on the persistent volume.
+   - Materialize full weights via `paper1ctl prepare-assets --require-full-weights` and clear Gate `G2` via `paper1ctl release-check --receipt /workspace/release-build-receipt.json --require-full-weights --asset-root /workspace/models/qwen2.5-v1 --offline`.
+
+3. **Pre-Pilot Task 3 (PP-3) — RunPod Host Qualification & Preflight Runtime Probing (`O06`):**
+   - Initialize the phase campaign directory using `prepare-operator-inputs.py init-campaign` for `nvidia-campaign-v2-pilot`.
+   - Run `paper1ctl preflight` on the RunPod GPU Pod, activating genuine Linux evidence collectors in `nvidia_qualification.py`:
+     - Inspect physical RAM (`/proc/meminfo`) while respecting container cgroup v1 (`memory.limit_in_bytes`) and cgroup v2 (`memory.max`) quotas.
+     - Inspect vCPU allocations (`os.sched_getaffinity`) and cgroup CPU quotas (`cpu.max`, `cpu.cfs_quota_us`/`period_us`), handling unlimited values correctly.
+     - Enforce storage capacity $\ge 100\text{ GB}$ prioritizing actual `/workspace` persistent mount over container root `/opt/paper1`.
+     - Verify TCP listening ports from `/proc/net/tcp` and `/proc/net/tcp6` (state `0A`) without hardcoded port 22 fallbacks.
+     - Query `nvidia-smi` for compute applications while explicitly handling container PID namespaces, missing permissions, and unobservable background processes.
+     - Verify materialized model `REVISION` files on disk against pinned release identities, rejecting all symlinks.
+     - Separate declared configuration / receipts from observed runtime evidence; never synthesize GPU identity, VRAM, or image digests.
+
+#### The 3 Pre-Development Scientific Decision Tasks
+
+Following completion of the diagnostic `PILOT_ONLY` campaign (`nvidia-campaign-v2-pilot`), audit, and export (`O10`–`O13`), execution MUST halt. The full `DEVELOPMENT` phase (`135` runs, `318,000` completions) must NOT be launched until the following 3 scientific tasks are resolved:
+
+1. **Pre-Dev Task 1 (PD-1) — Systematic Prior Art Comparison Matrix:**
+   - Formalize an exhaustive, point-by-point comparative matrix evaluating Paper 1 against existing literature:
+     - Yang et al. (WiOpt 2024): request-level stochastic queueing models under continuous batching.
+     - Vidur (MLSys 2024): high-fidelity execution simulation and operator-level profiling.
+     - LLMServingSim (IISWC 2024): cycle-level and phase-level serving simulation.
+     - Proxy sequence-length prediction (2024): early-exit length prediction models.
+     - Ramani–Tantawi (2026): fluid and diffusion queue approximations.
+     - GAUSS (2026): priority scheduling and SLA guarantees.
+   - Distinguish information boundary (input prompt known vs output unknown), queue abstraction, distribution vs mean evaluation, tail p99 predictability, and empirical calibration overhead.
+
+2. **Pre-Dev Task 2 (PD-2) — Workload Validity & Prompt Identity Protocol:**
+   - Analyze pilot token length distributions, prompt variation, finish reasons (`NATURAL_EOS`), and output truncation rates.
+   - Decide whether the empirical evaluation remains strictly on synthetic controlled prompt distributions or incorporates natural prompt distributions (e.g. ShareGPT / LMSYS).
+   - If natural prompts are incorporated: establish strict provenance, licensing, deduplication, and zero-leakage prompt-identity splitting across TRAIN, SELECTION, and FINAL splits before `DEVELOPMENT` freeze.
+
+3. **Pre-Dev Task 3 (PD-3) — Sample Sizing, Tail Precision (p99), and RQ4b Scope Finalization:**
+   - Empirically evaluate run-to-run variance and intra-run autocorrelation from pilot telemetry.
+   - Audit Effective Sample Size (ESS) and Monte Carlo error specifically for extreme tail percentiles ($p_{99}$) under high load (`OPEN-DEV:RHO092` with `TAIL = 500` pilot samples vs `10,000` production contract).
+   - Finalize whether `RQ4b` (cross-model transfer on `external3b`) requires an explicit `DEVELOPMENT` split or remains deferred to post-study work.
+
 ---
 
 ## Step Summary Table (`O01`–`O13`)
@@ -209,21 +262,31 @@ only when the complete snapshots are already present in the specified cache.
 An incomplete existing workload root is rejected by `init-campaign`; use the
 verified transfer bundle, not an asset directory from a bare clone.
 
-**Build after weight locking:** `lock-weights` changes `release.json`. On the
-authorised Linux/amd64 build host (not an offline Mac test), now build the image
-and explicitly place its receipt where O05 reads it:
+**Linux/amd64 Docker Image Build Flow, Weight Locking & RunPod Deployment:**
 
-```sh
-bash "${PAPER1_RELEASE_ROOT}/environment/nvidia/build-release.sh" \
-  --out-dir /workspace/nvidia-build \
-  --receipt-out /workspace/release-build-receipt.json
-```
+1. **Weight Digest Locking Precedence:**
+   `lock-weights` changes `release.json` by populating `weight_file_digests`. Because `build-release.sh` reads and binds the exact SHA-256 of `release.json` into `release-build-receipt.json`, weight locking MUST be executed BEFORE the Docker harness image is built. Any subsequent edit to `release.json` invalidates the build receipt, requiring an image rebuild.
 
-This requires a working Docker build environment and dependencies; it is not
-performed by `release-check --descriptor-only`. Preserve the generated image and
-receipt together. Do not substitute an upstream-image digest for the built image.
-Any subsequent descriptor change invalidates this build receipt: rebuild and
-reverify rather than editing the receipt's hash manually.
+2. **Dedicated Linux/amd64 Builder Host:**
+   Standard RunPod GPU Pods are unprivileged container instances and typically do not run a Docker daemon (`dockerd`) or support nested container builds (Docker-in-Docker). Therefore, the `linux/amd64` Docker image MUST be built on an authorized Linux/amd64 builder host (e.g. CI runner, cloud VM, or host with full Docker daemon and `buildx` access) rather than inside the GPU Pod itself:
+   ```sh
+   # On authorized Linux/amd64 build host:
+   bash "${PAPER1_RELEASE_ROOT}/environment/nvidia/build-release.sh" \
+     --out-dir /workspace/nvidia-build \
+     --receipt-out /workspace/release-build-receipt.json
+   ```
+   This script builds `paper1-nvidia-harness:0.1.0` from `environment/nvidia/Dockerfile` on top of upstream `vllm/vllm-openai:v0.25.0` (pinned platform digest `sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1`), isolates harness tooling in `/opt/paper1-harness-venv`, locks patched vLLM in `/usr/bin/python3`, captures the Git commit and built image ID, and writes `release-build-receipt.json`.
+
+3. **Deploying Built Image and Receipt to RunPod:**
+   - Push `paper1-nvidia-harness:0.1.0` to a secure private container registry, or save the image archive (`docker save`) and load it onto the RunPod instance runtime.
+   - Configure the RunPod GPU Pod to launch with `paper1-nvidia-harness:0.1.0` as its container template, with the persistent storage volume mounted at `/workspace`.
+   - Transfer the authentic `release-build-receipt.json` emitted during the build to `/workspace/release-build-receipt.json` on the pod's persistent volume.
+
+4. **RunPod Build Receipt & Running Container Proof (`O05`):**
+   In Step `O05`, `paper1ctl release-check` inspects `/workspace/release-build-receipt.json`:
+   - It asserts that `built_image_digest` is a valid, non-empty 64-hex SHA-256 string (never substituting upstream base image digests).
+   - It validates that `release_descriptor_sha256` in the receipt matches the post-weight-lock `release.json`.
+   - In Step `O06`, the runtime probers read `/workspace/release-build-receipt.json` as runtime evidence. `release.json` alone does NOT serve as proof of running container identity.
 
 ### `O04` — Future Host Full Model Weights Materialization (`prepare-assets`)
 

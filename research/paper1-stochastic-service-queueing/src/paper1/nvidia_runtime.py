@@ -2964,7 +2964,8 @@ class SingleGpuServerLifecycleManager:
         env = dict(os.environ)
         if condition in ("A", "B"):
             env["PAPER1_ADMISSION_ENABLED"] = "0"
-        elif condition == "C":
+            env.pop("PAPER1_ADMISSION_LOG_PATH", None)
+        else:
             env["PAPER1_ADMISSION_ENABLED"] = "1"
             adm_dir = self.runtime_cfg.get("admission_log_dir")
             adm_path = self.runtime_cfg.get("c_admission_log_path") or (
@@ -2978,21 +2979,138 @@ class SingleGpuServerLifecycleManager:
         if isinstance(cond_py_map, Mapping) and condition in cond_py_map:
             env["PYTHONPATH"] = str(cond_py_map[condition])
 
-        models_root = self.campaign_dir / "models"
-        model_path = self.runtime_cfg.get(f"{model_id}_model_path") or str(models_root / model_id)
+        # 1. Resolve Python binary: prioritize runtime_cfg["upstream_python"] -> env["PAPER1_UPSTREAM_PYTHON"] -> "python3"
+        python_bin = "python3"
+        cfg_py = self.runtime_cfg.get("upstream_python") or self.runtime_cfg.get("python_bin")
+        if cfg_py is not None and str(cfg_py).strip():
+            python_bin = str(cfg_py).strip()
+        elif os.environ.get("PAPER1_UPSTREAM_PYTHON") and os.environ["PAPER1_UPSTREAM_PYTHON"].strip():
+            python_bin = os.environ["PAPER1_UPSTREAM_PYTHON"].strip()
+
+        # 2. Resolve model_path following 4-level priority order:
+        # Priority 1: runtime_cfg[f"{model_id}_model_path"]
+        model_path: str | None = None
+        cfg_model_path = self.runtime_cfg.get(f"{model_id}_model_path")
+        if cfg_model_path is not None and str(cfg_model_path).strip():
+            model_path = str(cfg_model_path).strip()
+
+        # Priority 2: prepared-assets-receipt.json materialized path for model_id
+        if model_path is None:
+            receipt_candidates: list[Path] = []
+            for raw in (
+                self.runtime_cfg.get("prepared_assets_receipt"),
+                self.runtime_cfg.get("assets_receipt"),
+                os.environ.get("PAPER1_PREPARED_ASSETS_RECEIPT"),
+            ):
+                if raw is not None and str(raw).strip():
+                    p = Path(str(raw).strip())
+                    receipt_candidates.append(p / "prepared-assets-receipt.json" if p.is_dir() else p)
+
+            receipt_candidates.extend([
+                self.campaign_dir / "prepared-assets-receipt.json",
+                self.campaign_dir / "manifest" / "prepared-assets-receipt.json",
+                self.campaign_dir / "assets" / "prepared-assets-receipt.json",
+            ])
+
+            env_root = os.environ.get("PAPER1_MODEL_ASSET_ROOT") or self.runtime_cfg.get("model_asset_root")
+            if env_root and str(env_root).strip():
+                rp = Path(str(env_root).strip())
+                receipt_candidates.append(rp / "prepared-assets-receipt.json" if rp.is_dir() else rp)
+
+            for cand in receipt_candidates:
+                if cand.is_file() and not cand.is_symlink():
+                    try:
+                        receipt_data = json.loads(cand.read_text(encoding="utf-8"))
+                        if isinstance(receipt_data, Mapping):
+                            models = receipt_data.get("models")
+                            if isinstance(models, Mapping) and model_id in models:
+                                entry = models[model_id]
+                                if isinstance(entry, Mapping):
+                                    cand_dir = (
+                                        entry.get("asset_dir")
+                                        or entry.get("model_dir")
+                                        or entry.get("path")
+                                    )
+                                    if cand_dir and str(cand_dir).strip():
+                                        model_path = str(cand_dir).strip()
+                                        break
+                                elif isinstance(entry, str) and entry.strip():
+                                    model_path = entry.strip()
+                                    break
+                            asset_root = receipt_data.get("asset_root")
+                            if not model_path and asset_root and str(asset_root).strip():
+                                cand_path = Path(str(asset_root).strip()) / model_id
+                                model_path = str(cand_path)
+                                break
+                    except (OSError, json.JSONDecodeError):
+                        continue
+
+        # Priority 3: PAPER1_MODEL_ASSET_ROOT / model_id from environment
+        if model_path is None:
+            env_asset_root = (
+                os.environ.get("PAPER1_MODEL_ASSET_ROOT")
+                or self.runtime_cfg.get("model_asset_root")
+                or self.runtime_cfg.get("model_assets_root")
+            )
+            if env_asset_root and str(env_asset_root).strip():
+                model_path = str(Path(str(env_asset_root).strip()) / model_id)
+
+        # Priority 4: campaign_dir / "models" / model_id fallback
+        if model_path is None:
+            model_path = str(self.campaign_dir / "models" / model_id)
+
+        # 3. Formulate canonical locked serving flags
+        host = str(self.runtime_cfg.get("host") or "127.0.0.1").strip()
+        gpu_mem = str(self.runtime_cfg.get("gpu_memory_utilization") or "0.90").strip()
+
         cmd = [
-            "python3",
+            python_bin,
             "-m",
             "vllm.entrypoints.openai.api_server",
             "--model",
             str(model_path),
-            "--port",
-            str(self.port),
             "--served-model-name",
             str(model_id),
+            "--host",
+            host,
+            "--port",
+            str(self.port),
+            "--dtype",
+            "bfloat16",
+            "--tensor-parallel-size",
+            "1",
+            "--pipeline-parallel-size",
+            "1",
+            "--max-model-len",
+            "8192",
+            "--max-num-seqs",
+            "16",
+            "--max-num-batched-tokens",
+            "8192",
+            "--scheduling-policy",
+            "fcfs",
+            "--no-async-scheduling",
+            "--enable-chunked-prefill",
+            "--no-enable-prefix-caching",
             "--gpu-memory-utilization",
-            "0.90",
+            gpu_mem,
+            "--kv-cache-dtype",
+            "auto",
+            "--enable-per-request-metrics",
         ]
+
+        seed_val = (
+            self.runtime_cfg.get("seed")
+            if self.runtime_cfg.get("seed") is not None
+            else self.runtime_cfg.get("server_seed")
+        )
+        if seed_val is not None:
+            cmd.extend(["--seed", str(seed_val)])
+
+        extra_args = self.runtime_cfg.get("extra_server_args") or self.runtime_cfg.get("extra_args")
+        if isinstance(extra_args, (list, tuple)):
+            cmd.extend([str(a) for a in extra_args])
+
         return cmd, env
 
 

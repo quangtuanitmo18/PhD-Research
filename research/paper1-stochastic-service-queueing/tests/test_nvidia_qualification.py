@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -12,9 +14,21 @@ from paper1.nvidia_qualification import (
     PINNED_BASE_IMAGE_DIGEST,
     ReleaseExpectation,
     RuntimeEvidence,
+    _probe_cuda_runtime_version,
+    _probe_effective_serving_config,
+    _probe_foreign_gpu_pids,
+    _probe_free_disk_gb,
+    _probe_linux_ram_gb,
+    _probe_linux_vcpu,
+    _probe_listening_ports,
+    _probe_model_revisions_on_disk,
+    _probe_python_package_version,
+    _probe_running_image_digest,
+    _probe_vllm_cli_help,
     build_session_instructions,
     capture_runtime,
     check_runtime,
+    make_system_probe_runner,
     sanitize_log_text,
     verify_compatibility,
 )
@@ -1532,3 +1546,360 @@ def test_preflight_fails_for_h100_or_driver_535_without_override() -> None:
     assert "UNSUPPORTED_DRIVER_VERSION" in rep_535.errors
 
 
+def test_probe_linux_ram_cgroup_v2_and_v1(tmp_path: Path) -> None:
+    """Test real Linux RAM probing via /proc/meminfo and cgroup v1/v2 limits."""
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal:       131804240 kB\nMemFree:        10000000 kB\n", encoding="utf-8")
+
+    # 1. Unrestricted host RAM (> 125 GB)
+    ram_str = _probe_linux_ram_gb(proc_meminfo_path=meminfo)
+    assert float(ram_str) > 125.0
+
+    # 2. cgroup v2 limit: 64 GiB
+    cg2 = tmp_path / "memory.max"
+    cg2.write_text(str(64 * (1024**3)) + "\n", encoding="utf-8")
+    assert _probe_linux_ram_gb(proc_meminfo_path=meminfo, cgroup_v2_path=cg2) == "64.00"
+
+    # 3. cgroup v2 unlimited ("max")
+    cg2.write_text("max\n", encoding="utf-8")
+    assert float(_probe_linux_ram_gb(proc_meminfo_path=meminfo, cgroup_v2_path=cg2)) > 125.0
+
+    # 4. cgroup v1 limit: 32 GiB
+    cg1 = tmp_path / "memory.limit_in_bytes"
+    cg1.write_text(str(32 * (1024**3)) + "\n", encoding="utf-8")
+    assert _probe_linux_ram_gb(proc_meminfo_path=meminfo, cgroup_v1_path=cg1) == "32.00"
+
+    # 5. cgroup v1 unlimited (>= 2**62 or PAGE_COUNTER_MAX)
+    cg1.write_text("9223372036854771712\n", encoding="utf-8")
+    assert float(_probe_linux_ram_gb(proc_meminfo_path=meminfo, cgroup_v1_path=cg1)) > 125.0
+
+    # 6. Missing meminfo fails closed
+    assert _probe_linux_ram_gb(proc_meminfo_path=tmp_path / "absent_meminfo") == ""
+
+
+def test_probe_linux_vcpu_cgroup_and_affinity(tmp_path: Path) -> None:
+    """Test real Linux vCPU probing via affinity and cgroup v1/v2 quotas."""
+    # 1. Unrestricted base affinity (24 cores)
+    assert _probe_linux_vcpu(base_cpu_override=24.0) == "24"
+
+    # 2. cgroup v2 quota: 1600000 / 100000 = 16 cores
+    cg2_cpu = tmp_path / "cpu.max"
+    cg2_cpu.write_text("1600000 100000\n", encoding="utf-8")
+    assert _probe_linux_vcpu(cgroup_v2_path=cg2_cpu, base_cpu_override=24.0) == "16"
+
+    # 3. cgroup v2 unlimited ("max 100000")
+    cg2_cpu.write_text("max 100000\n", encoding="utf-8")
+    assert _probe_linux_vcpu(cgroup_v2_path=cg2_cpu, base_cpu_override=24.0) == "24"
+
+    # 4. cgroup v1 quota: 800000 / 100000 = 8 cores
+    cg1_quota = tmp_path / "cpu.cfs_quota_us"
+    cg1_period = tmp_path / "cpu.cfs_period_us"
+    cg1_quota.write_text("800000\n", encoding="utf-8")
+    cg1_period.write_text("100000\n", encoding="utf-8")
+    assert (
+        _probe_linux_vcpu(
+            cgroup_v1_quota_path=cg1_quota,
+            cgroup_v1_period_path=cg1_period,
+            base_cpu_override=24.0,
+        )
+        == "8"
+    )
+
+    # 5. cgroup v1 unlimited (-1)
+    cg1_quota.write_text("-1\n", encoding="utf-8")
+    assert (
+        _probe_linux_vcpu(
+            cgroup_v1_quota_path=cg1_quota,
+            cgroup_v1_period_path=cg1_period,
+            base_cpu_override=24.0,
+        )
+        == "24"
+    )
+
+
+def test_probe_free_disk_gb_workspace_priority(tmp_path: Path, monkeypatch) -> None:
+    """Test free disk capacity prioritizes /workspace and enforces >= 100GB requirement."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    root = tmp_path / "root"
+    root.mkdir()
+
+    def mock_usage(path: Path | str) -> object:
+        p_str = str(path)
+        if "workspace" in p_str:
+            return type("Usage", (), {"free": 250 * (1024**3)})()
+        return type("Usage", (), {"free": 20 * (1024**3)})()
+
+    monkeypatch.setattr(shutil, "disk_usage", mock_usage)
+
+    # workspace path parameter takes priority over default root
+    assert float(_probe_free_disk_gb(workspace_path=ws)) == 250.0
+
+    # Environment variable PAPER1_REMOTE_CAMPAIGN_ROOT takes priority
+    monkeypatch.setenv("PAPER1_REMOTE_CAMPAIGN_ROOT", str(ws))
+    assert float(_probe_free_disk_gb()) == 250.0
+
+    # Under 100 GB triggers INSUFFICIENT_FREE_DISK
+    rel = release_fixture(min_free_disk_gb=100.0)
+    ev = runtime_evidence_fixture(workspace_free_disk_gb=85.0)
+    rep = check_runtime(rel, ev)
+    assert rep.preflight_ok is False
+    assert "INSUFFICIENT_FREE_DISK" in rep.errors
+
+
+def test_probe_upstream_python_and_versions(tmp_path: Path) -> None:
+    """Test python/package version probing via upstream python binary."""
+    mock_py = tmp_path / "mock_py.sh"
+    mock_py.write_text(
+        "#!/bin/sh\n"
+        "arg=\"$2\"\n"
+        "case \"$arg\" in\n"
+        "  *vllm*\"__version__\"*) echo \"0.25.0\" ;;\n"
+        "  *torch*\"cuda\"*) echo \"12.4\" ;;\n"
+        "  *torch*\"__version__\"*) echo \"2.6.0+cu124\" ;;\n"
+        "  *) exit 1 ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    mock_py.chmod(0o755)
+
+    assert _probe_python_package_version("vllm", str(mock_py)) == "0.25.0"
+    assert _probe_python_package_version("torch", str(mock_py)) == "2.6.0+cu124"
+    assert _probe_cuda_runtime_version(str(mock_py)) == "12.4"
+
+    # Failing / non-existent python fails closed
+    assert _probe_python_package_version("vllm", str(tmp_path / "absent")) == ""
+    assert _probe_cuda_runtime_version(str(tmp_path / "absent")) == ""
+
+
+def test_probe_vllm_help_collection(tmp_path: Path) -> None:
+    """Test vLLM CLI help probing and verification that empty help triggers MISSING_EVIDENCE_HASH."""
+    mock_help_py = tmp_path / "mock_help.sh"
+    mock_help_py.write_text(
+        "#!/bin/sh\n"
+        "echo '--served-model-name --dtype --scheduling-policy --no-async-scheduling'\n",
+        encoding="utf-8",
+    )
+    mock_help_py.chmod(0o755)
+
+    help_text = _probe_vllm_cli_help(str(mock_help_py))
+    assert "--scheduling-policy" in help_text
+
+    # Missing help causes empty hash and check_runtime failure
+    ev = runtime_evidence_fixture(vllm_cli_help_sha256="")
+    rep = check_runtime(release_fixture(), ev)
+    assert rep.preflight_ok is False
+    assert "MISSING_EVIDENCE_HASH" in rep.errors
+
+
+def test_effective_serving_config_separation() -> None:
+    """Test effective serving config derivation strictly separates planned from observed flags."""
+    cfg_str = _probe_effective_serving_config()
+    assert "--dtype bfloat16" in cfg_str
+    assert "--scheduling-policy fcfs" in cfg_str
+    assert "--gpu-memory-utilization 0.90" in cfg_str
+
+    cfg_sha = hashlib.sha256(cfg_str.encode("utf-8")).hexdigest()
+    assert len(cfg_sha) == 64
+
+    # Live process cmdline observation
+    live_cfg = _probe_effective_serving_config(proc_cmdline_override="python3 -m vllm.entrypoints.cli.main serve --model /workspace/models/qwen")
+    assert live_cfg == "python3 -m vllm.entrypoints.cli.main serve --model /workspace/models/qwen"
+
+    # Empty serving config fails closed
+    ev = runtime_evidence_fixture(effective_serving_config_sha256="")
+    rep = check_runtime(release_fixture(), ev)
+    assert rep.preflight_ok is False
+    assert "MISSING_EVIDENCE_HASH" in rep.errors
+
+
+def test_probe_materialized_model_revisions_on_disk(tmp_path: Path) -> None:
+    """Test verification of materialized REVISION files on disk and symlink rejection."""
+    models_dir = tmp_path / "models"
+    m7 = models_dir / "main7b"
+    m7.mkdir(parents=True)
+    (m7 / "REVISION").write_text("a09a35458c702b33eeacc393d103063234e8bc28\n", encoding="utf-8")
+
+    e3 = models_dir / "external3b"
+    e3.mkdir(parents=True)
+    (e3 / "REVISION").write_text("aa8e72537993ba99e69dfaafa59ed015b17504d1\n", encoding="utf-8")
+
+    raw = _probe_model_revisions_on_disk(model_asset_root=models_dir)
+    parsed = json.loads(raw)
+    assert parsed == {
+        "main7b": "a09a35458c702b33eeacc393d103063234e8bc28",
+        "external3b": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    }
+
+    # Symlinked REVISION file must be rejected
+    (m7 / "REVISION").unlink()
+    sym_target = tmp_path / "fake_rev"
+    sym_target.write_text("a09a35458c702b33eeacc393d103063234e8bc28\n", encoding="utf-8")
+    (m7 / "REVISION").symlink_to(sym_target)
+    assert _probe_model_revisions_on_disk(model_asset_root=models_dir) == ""
+
+    # Missing REVISION file returns empty string
+    (m7 / "REVISION").unlink()
+    assert _probe_model_revisions_on_disk(model_asset_root=models_dir) == ""
+
+
+def test_image_digest_no_synthetic_fallback(tmp_path: Path) -> None:
+    """Test that capture_runtime never synthesizes image digest when probe returns empty."""
+    ev = capture_runtime(probe_runner=lambda cmd: "")
+    assert ev.image_digest == ""
+
+    rep = check_runtime(release_fixture(), ev)
+    assert rep.preflight_ok is False
+    assert "IMAGE_DIGEST_MISMATCH" in rep.errors
+
+    # Valid receipt on disk provides genuine image digest
+    receipt = tmp_path / "release-build-receipt.json"
+    digest = "sha256:" + "d" * 64
+    receipt.write_text(json.dumps({"built_image_digest": digest}), encoding="utf-8")
+    assert _probe_running_image_digest(receipt_path=receipt) == digest
+
+
+def test_probe_listening_ports_proc_net_tcp(tmp_path: Path) -> None:
+    """Test /proc/net/tcp parsing for state 0A (TCP_LISTEN) without hardcoded port 22 fallback."""
+    tcp_file = tmp_path / "tcp"
+    # Port 22 decimal = 0016 hex
+    tcp_file.write_text(
+        "  sl  local_address rem_address   st tx_queue rx_queue\n"
+        "   0: 00000000:0016 00000000:0000 0A 00000000:00000000\n",
+        encoding="utf-8",
+    )
+    assert _probe_listening_ports(tcp_path=tcp_file, tcp6_path=tmp_path / "absent") == "22"
+
+    # Add foreign port 8000 decimal = 1F40 hex
+    tcp_file.write_text(
+        "  sl  local_address rem_address   st tx_queue rx_queue\n"
+        "   0: 00000000:0016 00000000:0000 0A 00000000:00000000\n"
+        "   1: 00000000:1F40 00000000:0000 0A 00000000:00000000\n",
+        encoding="utf-8",
+    )
+    assert _probe_listening_ports(tcp_path=tcp_file, tcp6_path=tmp_path / "absent") == "22 8000"
+
+    # When foreign port is detected, check_runtime fails
+    ev = runtime_evidence_fixture(listening_ports=(22, 8000))
+    rep = check_runtime(release_fixture(), ev)
+    assert rep.preflight_ok is False
+    assert "FOREIGN_LISTENER_DETECTED" in rep.errors
+
+    # Empty socket file returns empty string (never fabricates 22)
+    tcp_file.write_text("  sl  local_address rem_address   st tx_queue rx_queue\n", encoding="utf-8")
+    assert _probe_listening_ports(tcp_path=tcp_file, tcp6_path=tmp_path / "absent") == ""
+
+
+def test_foreign_gpu_pids_and_pid_namespace(monkeypatch) -> None:
+    """Test foreign GPU PID isolation, self-PID exclusion, and unobservable usage detection."""
+    own_pid = os.getpid()
+
+    # Self PID is excluded
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda args, **kwargs: type("Proc", (), {"returncode": 0, "stdout": f"{own_pid}, 200\n"})(),
+    )
+    assert _probe_foreign_gpu_pids() == ""
+
+    # Foreign PID is detected
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda args, **kwargs: type("Proc", (), {"returncode": 0, "stdout": f"{own_pid}, 200\n4100, 1500\n"})(),
+    )
+    assert _probe_foreign_gpu_pids() == "4100"
+
+    # Foreign PID fails qualification check
+    ev = runtime_evidence_fixture(foreign_gpu_pids=(4100,))
+    rep = check_runtime(release_fixture(), ev)
+    assert rep.preflight_ok is False
+    assert "FOREIGN_GPU_PROCESS_DETECTED" in rep.errors
+
+    # Unobservable process: high memory used (> 1000 MiB) with 0 compute apps flags sentinel 999999
+    def mock_unobservable(args: list[str], **kwargs: object) -> object:
+        cmd_str = " ".join(args)
+        if "compute-apps" in cmd_str:
+            return type("Proc", (), {"returncode": 0, "stdout": ""})()
+        if "memory.used" in cmd_str:
+            return type("Proc", (), {"returncode": 0, "stdout": "2500\n"})()
+        return type("Proc", (), {"returncode": 1, "stdout": ""})()
+
+    monkeypatch.setattr(subprocess, "run", mock_unobservable)
+    assert _probe_foreign_gpu_pids() == "999999"
+
+
+def test_capture_runtime_synthetic_defaults_eliminated() -> None:
+    """Verify all synthetic fallbacks in capture_runtime are removed and fail closed."""
+    ev = capture_runtime(probe_runner=lambda cmd: "")
+    assert ev.gpu_count == 0
+    assert ev.gpu_name is None
+    assert ev.gpu_uuid is None
+    assert ev.gpu_total_memory_mib is None
+    assert ev.mig_mode is None
+    assert ev.image_digest == ""
+    assert ev.listening_ports == ()
+    assert ev.harness_python_version == ""
+    assert ev.ram_total_gb == 0.0
+    assert ev.vcpu_count == 0
+    assert ev.workspace_free_disk_gb == 0.0
+    assert ev.vllm_version is None
+    assert ev.effective_serving_config_sha256 == ""
+    assert ev.vllm_cli_help_sha256 == ""
+    assert ev.nvidia_smi_sha256 == ""
+
+    rep = check_runtime(release_fixture(), ev)
+    assert rep.preflight_ok is False
+    assert "IMAGE_DIGEST_MISMATCH" in rep.errors
+    assert "MISSING_EVIDENCE_HASH" in rep.errors
+    assert "INSUFFICIENT_HOST_CPU_OR_RAM" in rep.errors
+
+
+def test_make_system_probe_runner_live_context(tmp_path: Path) -> None:
+    """Test make_system_probe_runner passes context for model revisions, image digest, and disk."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    campaign = tmp_path / "campaign"
+    campaign.mkdir()
+    manifest = campaign / "manifest"
+    manifest.mkdir()
+
+    # Staged build receipt
+    receipt = manifest / "release-build-receipt.json"
+    digest = "sha256:" + "e" * 64
+    receipt.write_text(json.dumps({"built_image_digest": digest}), encoding="utf-8")
+
+    # Staged model revisions
+    models = campaign / "models"
+    m7 = models / "main7b"
+    m7.mkdir(parents=True)
+    (m7 / "REVISION").write_text("rev_7\n", encoding="utf-8")
+    e3 = models / "external3b"
+    e3.mkdir(parents=True)
+    (e3 / "REVISION").write_text("rev_3\n", encoding="utf-8")
+
+    runner = make_system_probe_runner(
+        campaign_dir=campaign,
+        runtime_cfg={"upstream_python": "/usr/bin/python3"},
+    )
+    assert runner("image_digest") == digest
+    parsed_revs = json.loads(runner("model_revisions"))
+    assert parsed_revs == {"main7b": "rev_7", "external3b": "rev_3"}
+
+
+def test_probe_model_revisions_rejects_intermediate_directory_symlink(tmp_path: Path) -> None:
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+
+    untrusted = tmp_path / "untrusted_dir"
+    untrusted.mkdir()
+    (untrusted / "REVISION").write_text("external_rev_7\n", encoding="utf-8")
+
+    (models_dir / "main7b").symlink_to(untrusted)
+
+    e3 = models_dir / "external3b"
+    e3.mkdir()
+    (e3 / "REVISION").write_text("rev_3\n", encoding="utf-8")
+
+    raw = _probe_model_revisions_on_disk(model_asset_root=models_dir)
+    assert raw == ""

@@ -4,29 +4,27 @@ Ngày đối chiếu: 02/11/2026. Đây là kế hoạch vận hành có điểm
 
 ## 1. Snapshot được chọn và phạm vi
 
-- [x] Bundle: `outputs/releases/2026-11-02-transfer-bundle-v8/bundle`.
+- [x] Bundle: `outputs/releases/2026-11-02-transfer-bundle-v9/bundle`.
 - [x] Descriptor xác minh 81/81 file; handoff trong bundle giống source.
 - [x] Contract: `configs/nvidia-campaign-v2-pilot.toml`, mode `PILOT_ONLY`.
 - [x] 9 cell, 30 run, 6.300 completion mục tiêu, 6.930 measured attempts; không có FINAL.
 - [x] 16 dạng lệnh của `paper1ctl` và helper được kiểm tra bằng parser, không thực thi live.
+- [x] Triển khai real evidence collection trên Linux (cgroup v1/v2, `/workspace` >= 100 GB, port listening, foreign GPU PIDs, model REVISION).
+- [x] Single-GPU server launcher đồng bộ 14 locked serving flags và `PAPER1_UPSTREAM_PYTHON` (`/usr/bin/python3`).
 - [ ] Chưa build image Linux, tải weights, thuê pod hoặc chạy qualification/pilot trong lượt này.
 
-Hash release.json trước bước khóa weights:
-`a8335ce711c357c3e3b69ace96d44f1ea6883ece4e2ea9624b863f494d744804`.
-
-Build-code digest:
-`e0160ee57ee055f15aa431f509f4c2cfc3d48b34dfb0962c08ad5a89f4a1cec3`.
+Hash release.json và build-code digest được đồng bộ qua `scripts/sync_release_hashes.py`.
 
 Tham chiếu lệnh chi tiết: [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md).
-Không thay đổi hoặc ghi đè bundle này. Nếu source thay đổi, tạo bundle phiên bản mới.
+Không thay đổi hoặc ghi đè bundle v8. Bundle v9 được đóng gói độc lập.
 
 ## 2. Điểm dừng trước khi bật tính phí
 
 Chỉ chuyển tiếp sau khi người dùng xác nhận:
 
 - [ ] 1× A100 **SXM 80 GB**, không tự thay bằng PCIe/48 GB GPU khác.
-- [ ] Ít nhất 16 vCPU, 64 GB RAM, 80 GB container disk và 200 GB persistent volume.
-- [ ] Biết rõ máy thuê là VM/host hỗ trợ build Docker hay pod chỉ chạy image có sẵn. Nếu không có Docker daemon/buildx, phải có build host hoặc image chuẩn bị trước; không thử giả định Docker-in-Docker sẽ hoạt động.
+- [ ] Ít nhất 16 vCPU, 64 GB RAM, 80 GB container disk và 200 GB persistent volume tại `/workspace`.
+- [ ] Biết rõ máy thuê là VM/host hỗ trợ build Docker hay pod chỉ chạy image có sẵn. RunPod Pod thường không có Docker daemon; image `paper1-nvidia-harness:0.1.0` phải build trên Linux/amd64 builder host có Docker daemon và buildx trước khi triển khai, với `release-build-receipt.json` đặt tại `/workspace/release-build-receipt.json`.
 - [ ] Có SSH host/user/port và host-key fingerprint do nhà cung cấp cung cấp; không tắt kiểm tra host key.
 - [ ] Đã chốt giá thuê, phí storage/transfer và trần chi phí tổng. Chưa có giá nào được xác minh trong tài liệu này.
 - [ ] Biết thao tác dừng tính phí và cách giữ persistent volume. Watchdog/stop-owned không dừng billing.
@@ -36,11 +34,11 @@ Chỉ chuyển tiếp sau khi người dùng xác nhận:
 
 ## 3. Mac: xác minh trước khi chuyển
 
-Chạy từ đúng worktree, không phải bare clone thiếu assets:
+Chạy từ đúng worktree hoặc repository chính với asset đồng bộ:
 
 ```bash
-cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing
-export PAPER1_LOCAL_BUNDLE="$PWD/outputs/releases/2026-11-02-transfer-bundle-v8/bundle"
+cd /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing
+export PAPER1_LOCAL_BUNDLE="$PWD/outputs/releases/2026-11-02-transfer-bundle-v9/bundle"
 .venv/bin/paper1ctl release-check \
   --release "$PAPER1_LOCAL_BUNDLE/environment/nvidia/release.json" \
   --descriptor-only --offline
