@@ -3447,3 +3447,171 @@ def test_single_gpu_server_launcher_condition_isolation(tmp_path: Path) -> None:
     assert cmd_b == cmd_c
     assert cmd_c == cmd_cal
     assert cmd_cal == cmd_col
+
+
+def test_p1_3_locked_serving_flags_cannot_be_overridden_via_extra_args_or_runtime_cfg(
+    tmp_path: Path,
+) -> None:
+    """Regression test for [P1-3]:
+    Verify SingleGpuServerLifecycleManager._build_server_command and validate_locked_server_command
+    reject any attempt to override, duplicate, or negate locked/managed serving flags via
+    extra_server_args, extra_args, or runtime_cfg.
+    """
+    from paper1.nvidia_runtime import validate_locked_server_command
+
+    campaign_dir = tmp_path / "campaign"
+    campaign_dir.mkdir(parents=True, exist_ok=True)
+
+    forbidden_extra_vectors = [
+        ["--max-num-seqs", "32"],
+        ["--max-num-seqs=32"],
+        ["--max_num_seqs", "32"],
+        ["--max-num-seqs", "16"],  # duplicate even with same value
+        ["--max-model-len", "4096"],
+        ["--max-num-batched-tokens=4096"],
+        ["--dtype", "float16"],
+        ["--scheduling-policy", "priority"],
+        ["--gpu-memory-utilization", "0.95"],
+        ["--kv-cache-dtype", "fp8"],
+        ["--tensor-parallel-size", "2"],
+        ["-tp", "2"],
+        ["--pipeline-parallel-size", "2"],
+        ["-pp", "2"],
+        ["--host", "0.0.0.0"],
+        ["--port", "9000"],
+        ["--model", "/tmp/evil-model"],
+        ["--served-model-name", "evil"],
+        ["--enable-prefix-caching"],
+        ["--async-scheduling"],
+        ["--no-enable-chunked-prefill"],
+        ["--disable-chunked-prefill"],
+        ["--no-enable-per-request-metrics"],
+        ["--enforce-eager"],
+    ]
+
+    for extra_vec in forbidden_extra_vectors:
+        mgr = SingleGpuServerLifecycleManager(
+            campaign_dir=campaign_dir,
+            runtime_cfg={"extra_server_args": extra_vec},
+        )
+        with pytest.raises(ValueError, match="Locked serving contract violation"):
+            mgr._build_server_command("main7b", "C")
+
+        mgr_alias = SingleGpuServerLifecycleManager(
+            campaign_dir=campaign_dir,
+            runtime_cfg={"extra_args": extra_vec},
+        )
+        with pytest.raises(ValueError, match="Locked serving contract violation"):
+            mgr_alias._build_server_command("main7b", "C")
+
+    # Reject raw string extra_server_args
+    mgr_str = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        runtime_cfg={"extra_server_args": "--max-num-seqs 32"},
+    )
+    with pytest.raises(ValueError, match="Locked serving contract violation"):
+        mgr_str._build_server_command("main7b", "C")
+
+    # Reject direct runtime_cfg overrides of locked contract fields
+    bad_cfg_overrides = [
+        {"host": "0.0.0.0"},
+        {"gpu_memory_utilization": "0.85"},
+        {"gpu_memory_utilization": "not-a-float"},
+        {"max_num_seqs": 32},
+        {"dtype": "float16"},
+        {"scheduling_policy": "priority"},
+        {"enable_prefix_caching": True},
+        {"async_scheduling": True},
+        {"enable_chunked_prefill": False},
+    ]
+    for bad_cfg in bad_cfg_overrides:
+        mgr_bad = SingleGpuServerLifecycleManager(
+            campaign_dir=campaign_dir,
+            runtime_cfg=bad_cfg,
+        )
+        with pytest.raises(ValueError, match="Locked serving contract violation"):
+            mgr_bad._build_server_command("main7b", "C")
+
+    # Direct validate_locked_server_command rejects trailing duplicate/override even if constructed manually
+    valid_mgr = SingleGpuServerLifecycleManager(campaign_dir=campaign_dir)
+    valid_cmd, _ = valid_mgr._build_server_command("main7b", "C")
+    assert validate_locked_server_command(valid_cmd) == valid_cmd
+    with pytest.raises(ValueError, match="duplicate or overridden locked serving flag --max-num-seqs"):
+        validate_locked_server_command([*valid_cmd, "--max-num-seqs", "32"])
+
+
+def test_p1_2_post_launch_start_server_verifies_proc_cmdline_and_hash_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression test for post-launch [P1-2]:
+    Verify SingleGpuServerLifecycleManager.start_server validates /proc/<pid>/cmdline
+    against the locked serving contract and preflight effective_serving_config_sha256.
+    """
+    import hashlib
+
+    import paper1.nvidia_runtime as rt_mod
+    from paper1.nvidia_qualification import _probe_effective_serving_config_with_source
+
+    campaign_dir = tmp_path / "campaign"
+    campaign_dir.mkdir(parents=True, exist_ok=True)
+    proc_root = tmp_path / "proc"
+    proc_root.mkdir(parents=True, exist_ok=True)
+
+    planned_cfg, planned_src = _probe_effective_serving_config_with_source(campaign_dir=campaign_dir)
+    assert planned_src == "planned_launcher"
+    expected_sha = hashlib.sha256(planned_cfg.encode("utf-8")).hexdigest()
+
+    monkeypatch.setattr(rt_mod, "_check_http_health", lambda base_url, timeout_s=1.0: True)
+    monkeypatch.setattr(
+        rt_mod,
+        "_fetch_prometheus_metrics",
+        lambda base_url, timeout_s=2.0: {"drained": True, "running": 0.0, "waiting": 0.0},
+    )
+    monkeypatch.setattr(rt_mod, "is_process_alive", lambda _pid: False)
+
+    mgr_template = SingleGpuServerLifecycleManager(campaign_dir=campaign_dir, port=18100)
+    valid_cmd, _ = mgr_template._build_server_command("main7b", "C")
+
+    # 1. Valid /proc/<pid>/cmdline matching planned config succeeds and records observed_proc_cmdline
+    pid_good = 5151
+    good_dir = proc_root / str(pid_good)
+    good_dir.mkdir(parents=True, exist_ok=True)
+    (good_dir / "cmdline").write_bytes(b"\x00".join(t.encode("utf-8") for t in valid_cmd) + b"\x00")
+
+    mgr_good = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        port=18100,
+        runtime_cfg={
+            "proc_root": str(proc_root),
+            "verify_proc_cmdline": True,
+            "expected_serving_config_sha256": expected_sha,
+            "server_spawn_hook": lambda model_id, cond: {"pid": pid_good},
+        },
+    )
+    mgr_good.start_server("main7b", "C")
+    assert mgr_good.serving_config_source == "observed_proc_cmdline"
+    assert mgr_good.last_observed_serving_config_sha256 == expected_sha
+    mgr_good.stop_server()
+
+    # 2. Tampered /proc/<pid>/cmdline (--max-num-seqs 32) fails closed during start_server
+    pid_bad = 5252
+    bad_dir = proc_root / str(pid_bad)
+    bad_dir.mkdir(parents=True, exist_ok=True)
+    tampered_cmd = [*valid_cmd, "--max-num-seqs", "32"]
+    (bad_dir / "cmdline").write_bytes(b"\x00".join(t.encode("utf-8") for t in tampered_cmd) + b"\x00")
+
+    mgr_bad = SingleGpuServerLifecycleManager(
+        campaign_dir=campaign_dir,
+        port=18101,
+        runtime_cfg={
+            "proc_root": str(proc_root),
+            "verify_proc_cmdline": True,
+            "expected_serving_config_sha256": expected_sha,
+            "server_spawn_hook": lambda model_id, cond: {"pid": pid_bad},
+        },
+    )
+    with pytest.raises(RuntimeError, match="cmdline contract verification failed"):
+        mgr_bad.start_server("main7b", "C")
+    assert mgr_bad.active_pid is None
+    assert mgr_bad.port_bound is False

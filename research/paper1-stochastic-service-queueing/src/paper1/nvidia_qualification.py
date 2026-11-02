@@ -13,7 +13,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +126,9 @@ class RuntimeEvidence:
     effective_serving_config_sha256: str
     sanitized_log_excerpt: str
     gpu_health_checked: bool = False
+    serving_config_source: str = "unverified"
+    probe_status: Mapping[str, str] = field(default_factory=dict)
+    probe_errors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,25 +184,29 @@ def _probe_linux_ram_gb(
     cgroup_v2_path: Path | str | None = None,
     cgroup_v1_path: Path | str | None = None,
 ) -> str:
-    """Measure effective total RAM in GB, accounting for cgroup v1/v2 limits."""
+    """Measure effective total RAM in GB, accounting for cgroup v1/v2 limits (fail-closed on corrupted cgroups)."""
     meminfo_file = Path(proc_meminfo_path or "/proc/meminfo")
     host_bytes: int | None = None
 
-    if meminfo_file.is_file():
+    if proc_meminfo_path is not None and (meminfo_file.is_symlink() or not meminfo_file.is_file()):
+        return ""
+
+    if meminfo_file.exists() or meminfo_file.is_symlink():
+        if meminfo_file.is_symlink() or not meminfo_file.is_file():
+            return ""
         try:
             for line in meminfo_file.read_text(encoding="utf-8").splitlines():
                 if line.startswith("MemTotal:"):
                     parts = line.split()
-                    if len(parts) >= 2 and parts[1].isdigit():
+                    if len(parts) >= 2 and parts[1].isdigit() and int(parts[1]) > 0:
                         host_bytes = int(parts[1]) * 1024
                         break
-        except OSError:
-            pass
+                    return ""
+        except (OSError, UnicodeDecodeError):
+            return ""
 
     if host_bytes is None:
-        if proc_meminfo_path is not None:
-            return ""
-        if platform.system() == "Linux":
+        if proc_meminfo_path is not None or platform.system() == "Linux":
             return ""
         if sys.platform == "darwin":
             with suppress(OSError, subprocess.SubprocessError, ValueError):
@@ -220,37 +227,61 @@ def _probe_linux_ram_gb(
 
     effective_bytes = host_bytes
 
-    # cgroup v2
+    # cgroup v2: fail closed if present or explicitly configured and unreadable/corrupted
     cg2_file = Path(cgroup_v2_path or "/sys/fs/cgroup/memory.max")
-    if not cg2_file.is_file() and cgroup_v2_path is None:
+    if not (cg2_file.exists() or cg2_file.is_symlink()) and cgroup_v2_path is None:
         alt_cg2 = Path("/sys/fs/cgroup/memory/memory.max")
-        if alt_cg2.is_file():
+        if alt_cg2.exists() or alt_cg2.is_symlink():
             cg2_file = alt_cg2
-    if cg2_file.is_file():
+    if cgroup_v2_path is not None and not (cg2_file.exists() or cg2_file.is_symlink()):
+        return ""
+    if cg2_file.exists() or cg2_file.is_symlink():
+        if cg2_file.is_symlink() or not cg2_file.is_file():
+            return ""
         try:
             val_str = cg2_file.read_text(encoding="utf-8").strip()
-            if val_str and val_str != "max" and val_str.isdigit():
-                cg2_limit = int(val_str)
-                if cg2_limit > 0:
-                    effective_bytes = min(effective_bytes, cg2_limit)
-        except OSError:
+        except (OSError, UnicodeDecodeError):
+            return ""
+        if not val_str:
+            return ""
+        if val_str == "max":
             pass
+        elif val_str.isdigit():
+            cg2_limit = int(val_str)
+            if cg2_limit <= 0:
+                return ""
+            if cg2_limit < (1 << 62):
+                effective_bytes = min(effective_bytes, cg2_limit)
+        else:
+            return ""
 
-    # cgroup v1
+    # cgroup v1: fail closed if present or explicitly configured and unreadable/corrupted
     cg1_file = Path(cgroup_v1_path or "/sys/fs/cgroup/memory/memory.limit_in_bytes")
-    if not cg1_file.is_file() and cgroup_v1_path is None:
+    if not (cg1_file.exists() or cg1_file.is_symlink()) and cgroup_v1_path is None:
         alt_cg1 = Path("/sys/fs/cgroup/memory.limit_in_bytes")
-        if alt_cg1.is_file():
+        if alt_cg1.exists() or alt_cg1.is_symlink():
             cg1_file = alt_cg1
-    if cg1_file.is_file():
+    if cgroup_v1_path is not None and not (cg1_file.exists() or cg1_file.is_symlink()):
+        return ""
+    if cg1_file.exists() or cg1_file.is_symlink():
+        if cg1_file.is_symlink() or not cg1_file.is_file():
+            return ""
         try:
             val_str = cg1_file.read_text(encoding="utf-8").strip()
-            if val_str and val_str.isdigit():
-                cg1_limit = int(val_str)
-                if 0 < cg1_limit < (1 << 62):
-                    effective_bytes = min(effective_bytes, cg1_limit)
-        except OSError:
+        except (OSError, UnicodeDecodeError):
+            return ""
+        if not val_str:
+            return ""
+        if val_str in ("-1", "max"):
             pass
+        elif val_str.isdigit():
+            cg1_limit = int(val_str)
+            if cg1_limit <= 0:
+                return ""
+            if cg1_limit < (1 << 62):
+                effective_bytes = min(effective_bytes, cg1_limit)
+        else:
+            return ""
 
     return f"{effective_bytes / (1024 ** 3):.2f}"
 
@@ -261,55 +292,97 @@ def _probe_linux_vcpu(
     cgroup_v1_period_path: Path | str | None = None,
     base_cpu_override: float | None = None,
 ) -> str:
-    """Measure effective vCPU count considering affinity and cgroups."""
+    """Measure effective vCPU count considering affinity and cgroups (fail-closed on corrupted cgroups)."""
     if base_cpu_override is not None:
-        base_cpus = float(base_cpu_override)
+        try:
+            base_cpus = float(base_cpu_override)
+        except (TypeError, ValueError):
+            return ""
+        if not math.isfinite(base_cpus) or base_cpus <= 0:
+            return ""
     else:
         try:
             base_cpus = float(len(os.sched_getaffinity(0)))  # type: ignore[attr-defined]
         except (AttributeError, OSError):
-            base_cpus = float(os.cpu_count() or 1)
+            cpu_cnt = os.cpu_count()
+            if cpu_cnt is None or cpu_cnt <= 0:
+                return ""
+            base_cpus = float(cpu_cnt)
+        if base_cpus <= 0:
+            return ""
 
-    effective_cpus = max(1.0, base_cpus)
+    effective_cpus = base_cpus
 
-    # cgroup v2
+    # cgroup v2: fail closed if present or explicitly configured and unreadable/corrupted
     cg2_file = Path(cgroup_v2_path or "/sys/fs/cgroup/cpu.max")
-    if not cg2_file.is_file() and cgroup_v2_path is None:
+    if not (cg2_file.exists() or cg2_file.is_symlink()) and cgroup_v2_path is None:
         alt_cg2 = Path("/sys/fs/cgroup/cpu/cpu.max")
-        if alt_cg2.is_file():
+        if alt_cg2.exists() or alt_cg2.is_symlink():
             cg2_file = alt_cg2
-    if cg2_file.is_file():
+    if cgroup_v2_path is not None and not (cg2_file.exists() or cg2_file.is_symlink()):
+        return ""
+    if cg2_file.exists() or cg2_file.is_symlink():
+        if cg2_file.is_symlink() or not cg2_file.is_file():
+            return ""
         try:
             toks = cg2_file.read_text(encoding="utf-8").strip().split()
-            if len(toks) >= 2 and toks[0] != "max":
-                quota, period = float(toks[0]), float(toks[1])
-                if quota > 0 and period > 0:
-                    effective_cpus = min(effective_cpus, quota / period)
-        except (OSError, ValueError, ZeroDivisionError):
-            pass
+        except (OSError, UnicodeDecodeError):
+            return ""
+        if not toks or len(toks) > 2:
+            return ""
+        if toks[0] == "max":
+            if len(toks) == 2 and (not toks[1].isdigit() or int(toks[1]) <= 0):
+                return ""
+        elif len(toks) == 2 and toks[0].isdigit() and toks[1].isdigit():
+            quota, period = int(toks[0]), int(toks[1])
+            if quota <= 0 or period <= 0:
+                return ""
+            effective_cpus = min(effective_cpus, quota / period)
+        else:
+            return ""
 
-    # cgroup v1
+    # cgroup v1: fail closed if present or explicitly configured and unreadable/corrupted
     q_file = Path(cgroup_v1_quota_path or "/sys/fs/cgroup/cpu/cpu.cfs_quota_us")
-    if not q_file.is_file() and cgroup_v1_quota_path is None:
+    if not (q_file.exists() or q_file.is_symlink()) and cgroup_v1_quota_path is None:
         alt_q = Path("/sys/fs/cgroup/cpu.cfs_quota_us")
-        if alt_q.is_file():
+        if alt_q.exists() or alt_q.is_symlink():
             q_file = alt_q
     p_file = Path(cgroup_v1_period_path or "/sys/fs/cgroup/cpu/cpu.cfs_period_us")
-    if not p_file.is_file() and cgroup_v1_period_path is None:
+    if not (p_file.exists() or p_file.is_symlink()) and cgroup_v1_period_path is None:
         alt_p = Path("/sys/fs/cgroup/cpu.cfs_period_us")
-        if alt_p.is_file():
+        if alt_p.exists() or alt_p.is_symlink():
             p_file = alt_p
-    if q_file.is_file() and p_file.is_file():
+
+    v1_explicit = cgroup_v1_quota_path is not None or cgroup_v1_period_path is not None
+    v1_any_exists = (
+        q_file.exists() or q_file.is_symlink() or p_file.exists() or p_file.is_symlink()
+    )
+    if v1_explicit or v1_any_exists:
+        if (
+            q_file.is_symlink()
+            or not q_file.is_file()
+            or p_file.is_symlink()
+            or not p_file.is_file()
+        ):
+            return ""
         try:
             q_str = q_file.read_text(encoding="utf-8").strip()
             p_str = p_file.read_text(encoding="utf-8").strip()
-            if q_str and p_str and q_str != "-1":
-                quota, period = float(q_str), float(p_str)
-                if quota > 0 and period > 0:
-                    effective_cpus = min(effective_cpus, quota / period)
-        except (OSError, ValueError, ZeroDivisionError):
+        except (OSError, UnicodeDecodeError):
+            return ""
+        if not q_str or not p_str or not p_str.isdigit() or int(p_str) <= 0:
+            return ""
+        period = int(p_str)
+        if q_str == "-1":
             pass
+        elif q_str.isdigit() and int(q_str) > 0:
+            quota = int(q_str)
+            effective_cpus = min(effective_cpus, quota / period)
+        else:
+            return ""
 
+    if effective_cpus <= 0:
+        return ""
     return str(max(1, int(effective_cpus)))
 
 
@@ -360,56 +433,89 @@ def _probe_listening_ports(
     tcp_path: Path | str | None = None,
     tcp6_path: Path | str | None = None,
 ) -> str:
-    """Inspect listening TCP ports from /proc/net/tcp and /proc/net/tcp6 (state 0A = TCP_LISTEN)."""
+    """Inspect listening TCP ports from /proc/net/tcp and /proc/net/tcp6 (state 0A = TCP_LISTEN).
+
+    Fails closed by returning ``ERROR:LISTENING_PORTS_PROBE_FAILED`` if neither /proc/net/tcp*
+    nor ``ss -lnt`` can be validly read and parsed.
+    """
     ports: set[int] = set()
-    found_proc = False
+    valid_proc_tables = 0
 
     paths = [
         Path(tcp_path or "/proc/net/tcp"),
         Path(tcp6_path or "/proc/net/tcp6"),
     ]
     for p_path in paths:
-        if p_path.is_file():
-            found_proc = True
+        if p_path.exists() or p_path.is_symlink():
+            if p_path.is_symlink() or not p_path.is_file():
+                return "ERROR:LISTENING_PORTS_PROBE_FAILED"
             try:
                 lines = p_path.read_text(encoding="utf-8").splitlines()
-                for line in lines[1:]:
-                    toks = line.split()
-                    if len(toks) >= 4 and toks[3].upper() == "0A":
-                        local_addr = toks[1]
-                        if ":" in local_addr:
-                            port_hex = local_addr.split(":", 1)[1]
-                            try:
-                                ports.add(int(port_hex, 16))
-                            except ValueError:
-                                pass
-            except OSError:
-                pass
+            except (OSError, UnicodeDecodeError):
+                return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+            if not lines or "local_address" not in lines[0]:
+                return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+            for line in lines[1:]:
+                if not line.strip():
+                    continue
+                toks = line.split()
+                if len(toks) < 4 or ":" not in toks[1]:
+                    return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+                local_addr = toks[1]
+                port_hex = local_addr.rsplit(":", 1)[1]
+                try:
+                    port_val = int(port_hex, 16)
+                except ValueError:
+                    return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+                if toks[3].upper() == "0A":
+                    ports.add(port_val)
+            valid_proc_tables += 1
 
-    if not found_proc and tcp_path is None and tcp6_path is None:
-        with suppress(OSError, subprocess.SubprocessError):
-            res = subprocess.run(
-                ["ss", "-lnt"],
-                capture_output=True,
-                text=True,
-                timeout=5.0,
-                check=False,
-            )
-            if res.returncode == 0:
-                for line in res.stdout.splitlines()[1:]:
-                    toks = line.split()
-                    if len(toks) >= 4 and toks[0].upper() == "LISTEN":
-                        addr = toks[3]
-                        if ":" in addr:
-                            p_str = addr.rsplit(":", 1)[1]
-                            if p_str.isdigit():
-                                ports.add(int(p_str))
+    if valid_proc_tables > 0:
+        return " ".join(str(p) for p in sorted(ports))
+
+    if tcp_path is not None or tcp6_path is not None:
+        return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+
+    try:
+        res = subprocess.run(
+            ["ss", "-lnt"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+
+    if res.returncode != 0 or not res.stdout.strip():
+        return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+
+    ss_lines = [ln for ln in res.stdout.splitlines() if ln.strip()]
+    if not ss_lines:
+        return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+    for line in ss_lines[1:]:
+        toks = line.split()
+        if len(toks) < 4:
+            return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+        if toks[0].upper() == "LISTEN":
+            addr = toks[3]
+            if ":" not in addr:
+                return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+            p_str = addr.rsplit(":", 1)[1]
+            if not p_str.isdigit():
+                return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+            ports.add(int(p_str))
 
     return " ".join(str(p) for p in sorted(ports))
 
 
 def _probe_foreign_gpu_pids(harness_pids: Iterable[int] | None = None) -> str:
-    """Query foreign GPU compute processes via nvidia-smi, accounting for PID namespaces and unobservable usage."""
+    """Query foreign GPU compute processes via nvidia-smi, accounting for PID namespaces and unobservable usage.
+
+    Fails closed by returning ``ERROR:GPU_PROCESS_PROBE_FAILED`` if either nvidia-smi query fails
+    or returns malformed data.
+    """
     known_pids: set[int] = set()
     if harness_pids:
         known_pids.update(int(p) for p in harness_pids)
@@ -432,18 +538,22 @@ def _probe_foreign_gpu_pids(harness_pids: Iterable[int] | None = None) -> str:
             timeout=10.0,
             check=False,
         )
-        if proc.returncode == 0:
-            for line in proc.stdout.splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                parts = [p.strip() for p in line.split(",")]
-                if parts and parts[0].isdigit():
-                    pid = int(parts[0])
-                    if pid not in known_pids:
-                        foreign_pids.append(pid)
-    except OSError:
-        pass
+    except (OSError, subprocess.SubprocessError):
+        return "ERROR:GPU_PROCESS_PROBE_FAILED"
+
+    if proc.returncode != 0 or proc.stdout is None:
+        return "ERROR:GPU_PROCESS_PROBE_FAILED"
+
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = [p.strip() for p in line.split(",")]
+        if not parts or not parts[0].isdigit():
+            return "ERROR:GPU_PROCESS_PROBE_FAILED"
+        pid = int(parts[0])
+        if pid not in known_pids:
+            foreign_pids.append(pid)
 
     try:
         mem_proc = subprocess.run(
@@ -457,18 +567,30 @@ def _probe_foreign_gpu_pids(harness_pids: Iterable[int] | None = None) -> str:
             timeout=10.0,
             check=False,
         )
-        if mem_proc.returncode == 0:
-            for line in mem_proc.stdout.splitlines():
-                val = line.strip()
-                if val.isdigit():
-                    used_mib = int(val)
-                    if used_mib > 1000 and not foreign_pids and not harness_pids:
-                        foreign_pids.append(999999)
-                    break
-    except OSError:
-        pass
+    except (OSError, subprocess.SubprocessError):
+        return "ERROR:GPU_PROCESS_PROBE_FAILED"
 
-    return " ".join(str(p) for p in sorted(foreign_pids))
+    if mem_proc.returncode != 0 or mem_proc.stdout is None:
+        return "ERROR:GPU_PROCESS_PROBE_FAILED"
+
+    parsed_mem_lines = 0
+    for line in mem_proc.stdout.splitlines():
+        line_str = line.strip()
+        if not line_str:
+            continue
+        parts = [p.strip() for p in line_str.split(",") if p.strip()]
+        val = parts[-1] if parts else ""
+        if not val.isdigit():
+            return "ERROR:GPU_PROCESS_PROBE_FAILED"
+        parsed_mem_lines += 1
+        used_mib = int(val)
+        if used_mib > 1000 and not foreign_pids and not harness_pids:
+            foreign_pids.append(999999)
+
+    if parsed_mem_lines == 0:
+        return "ERROR:GPU_PROCESS_PROBE_FAILED"
+
+    return " ".join(str(p) for p in sorted(set(foreign_pids)))
 
 
 def _resolve_upstream_python(runtime_cfg: Mapping[str, Any] | None = None) -> str:
@@ -662,37 +784,168 @@ def _probe_running_image_digest(
     return ""
 
 
+def _validate_override_cmdline_tokens(tokens: Sequence[str]) -> bool:
+    """Validate that an override command string contains no forbidden, duplicate, or conflicting locked flags."""
+    from paper1.nvidia_runtime import (
+        FORBIDDEN_SERVING_FLAGS,
+        LOCKED_SERVING_REQUIRED_BOOL_FLAGS,
+        LOCKED_SERVING_VALUE_FLAGS,
+        MANAGED_SERVER_VALUE_FLAGS,
+        _normalize_cli_flag_token,
+    )
+
+    seen_flags: set[str] = set()
+    value_taking = set(LOCKED_SERVING_VALUE_FLAGS.keys()) | set(MANAGED_SERVER_VALUE_FLAGS) | {"--seed"}
+    idx = 0
+    n = len(tokens)
+    while idx < n:
+        tok = str(tokens[idx]).strip()
+        if not tok.startswith("-"):
+            idx += 1
+            continue
+        norm_flag, inline_val = _normalize_cli_flag_token(tok)
+        if norm_flag is None:
+            idx += 1
+            continue
+        if norm_flag in FORBIDDEN_SERVING_FLAGS:
+            return False
+        if (
+            norm_flag in LOCKED_SERVING_VALUE_FLAGS
+            or norm_flag in LOCKED_SERVING_REQUIRED_BOOL_FLAGS
+            or norm_flag in MANAGED_SERVER_VALUE_FLAGS
+            or norm_flag == "--seed"
+        ):
+            if norm_flag in seen_flags:
+                return False
+            seen_flags.add(norm_flag)
+        if norm_flag in value_taking:
+            if inline_val is not None:
+                val = inline_val
+                idx += 1
+            else:
+                if idx + 1 >= n:
+                    return False
+                val = str(tokens[idx + 1]).strip()
+                if not val or val.startswith("-"):
+                    return False
+                idx += 2
+            if norm_flag in LOCKED_SERVING_VALUE_FLAGS:
+                expected = LOCKED_SERVING_VALUE_FLAGS[norm_flag]
+                if norm_flag == "--gpu-memory-utilization":
+                    try:
+                        if abs(float(val) - float(expected)) > 1e-9:
+                            return False
+                    except ValueError:
+                        return False
+                elif val != expected:
+                    return False
+        else:
+            if inline_val is not None and norm_flag in LOCKED_SERVING_REQUIRED_BOOL_FLAGS:
+                return False
+            idx += 1
+    return True
+
+
+def _probe_effective_serving_config_with_source(
+    campaign_dir: Path | str | None = None,
+    runtime_cfg: Mapping[str, Any] | None = None,
+    proc_cmdline_override: str | None = None,
+    *,
+    require_observed: bool = False,
+) -> tuple[str, str]:
+    """Derive serving config string and its provenance source ('observed_proc_cmdline' vs 'planned_launcher').
+
+    Never returns a static hardcoded fallback string and never labels a planned pre-launch
+    launcher configuration as 'observed'.
+    """
+    from paper1.nvidia_runtime import (
+        SingleGpuServerLifecycleManager,
+        canonicalize_serving_config_from_command,
+        validate_locked_server_command,
+    )
+
+    if proc_cmdline_override is not None:
+        override_str = str(proc_cmdline_override).strip()
+        if not override_str:
+            return "", "missing_observed_process"
+        override_tokens = [tok for tok in override_str.split() if tok]
+        if not _validate_override_cmdline_tokens(override_tokens):
+            return "", "invalid_observed_process"
+        return override_str, "observed_proc_cmdline"
+
+    cfg_map: Mapping[str, Any] = runtime_cfg if isinstance(runtime_cfg, Mapping) else {}
+    must_observe = bool(require_observed or cfg_map.get("require_observed_serving_config", False))
+
+    server_pid = cfg_map.get("server_pid")
+    if server_pid is None and isinstance(cfg_map.get("server_pid_by_model"), Mapping):
+        pids = cfg_map["server_pid_by_model"]
+        server_pid = pids.get("main7b") or next(iter(pids.values()), None)
+
+    if server_pid is not None:
+        if isinstance(server_pid, bool) or not isinstance(server_pid, int) or int(server_pid) <= 0:
+            return "", "invalid_observed_process"
+        proc_root = Path(str(cfg_map.get("proc_root") or "/proc"))
+        cmdline_file = proc_root / str(int(server_pid)) / "cmdline"
+        if cmdline_file.is_symlink() or not cmdline_file.is_file():
+            return "", "missing_observed_process"
+        try:
+            raw_bytes = cmdline_file.read_bytes()
+        except OSError:
+            return "", "missing_observed_process"
+        if b"\x00" in raw_bytes:
+            tokens = [
+                part.decode("utf-8", errors="replace").strip()
+                for part in raw_bytes.split(b"\x00")
+                if part.strip()
+            ]
+        else:
+            tokens = [
+                part.strip()
+                for part in raw_bytes.decode("utf-8", errors="replace").split()
+                if part.strip()
+            ]
+        if not tokens:
+            return "", "missing_observed_process"
+        try:
+            validate_locked_server_command(tokens)
+            canonical = canonicalize_serving_config_from_command(tokens)
+        except ValueError:
+            return "", "invalid_observed_process"
+        return canonical, "observed_proc_cmdline"
+
+    if must_observe:
+        return "", "missing_observed_process"
+
+    # Pre-launch: derive planned serving configuration dynamically from SingleGpuServerLifecycleManager
+    try:
+        mgr = SingleGpuServerLifecycleManager(
+            campaign_dir=Path(campaign_dir) if campaign_dir is not None else Path("."),
+            runtime_cfg=dict(cfg_map),
+        )
+        planned_cmd, _ = mgr._build_server_command("main7b", "C")
+        validate_locked_server_command(planned_cmd)
+        planned_canonical = canonicalize_serving_config_from_command(planned_cmd)
+    except (ValueError, TypeError, OSError, KeyError):
+        return "", "invalid_planned_launcher"
+
+    return planned_canonical, "planned_launcher"
+
+
 def _probe_effective_serving_config(
     campaign_dir: Path | str | None = None,
     runtime_cfg: Mapping[str, Any] | None = None,
     proc_cmdline_override: str | None = None,
+    *,
+    require_observed: bool = False,
 ) -> str:
-    """Derive observed effective serving config string from running process or locked configuration."""
-    if proc_cmdline_override is not None:
-        return proc_cmdline_override
-
-    if isinstance(runtime_cfg, Mapping):
-        server_pid = runtime_cfg.get("server_pid")
-        if server_pid is None and isinstance(runtime_cfg.get("server_pid_by_model"), Mapping):
-            pids = runtime_cfg["server_pid_by_model"]
-            server_pid = pids.get("main7b") or next(iter(pids.values()), None)
-        if isinstance(server_pid, int) and not isinstance(server_pid, bool):
-            cmdline_file = Path(f"/proc/{server_pid}/cmdline")
-            if cmdline_file.is_file():
-                try:
-                    cmd_raw = cmdline_file.read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
-                    if cmd_raw:
-                        return cmd_raw
-                except OSError:
-                    pass
-
-    return (
-        "vllm serve --dtype bfloat16 --enable-chunked-prefill --enable-per-request-metrics "
-        "--gpu-memory-utilization 0.90 --kv-cache-dtype auto --max-model-len 8192 "
-        "--max-num-batched-tokens 8192 --max-num-seqs 16 --no-async-scheduling "
-        "--no-enable-prefix-caching --pipeline-parallel-size 1 --scheduling-policy fcfs "
-        "--tensor-parallel-size 1"
+    """Derive effective serving config string from running process or validated planned launcher."""
+    cfg_str, _ = _probe_effective_serving_config_with_source(
+        campaign_dir=campaign_dir,
+        runtime_cfg=runtime_cfg,
+        proc_cmdline_override=proc_cmdline_override,
+        require_observed=require_observed,
     )
+    return cfg_str
 
 
 def make_system_probe_runner(
@@ -731,6 +984,11 @@ def make_system_probe_runner(
             return _probe_vllm_cli_help(upstream_py)
         if cmd in {"serving-config", "serving_config"}:
             return _probe_effective_serving_config(campaign_dir=campaign_dir, runtime_cfg=runtime_cfg)
+        if cmd in {"serving-config-source", "serving_config_source"}:
+            _, src = _probe_effective_serving_config_with_source(
+                campaign_dir=campaign_dir, runtime_cfg=runtime_cfg
+            )
+            return src
         if cmd in {"model_revisions", "model-revisions"}:
             return _probe_model_revisions_on_disk(campaign_dir=campaign_dir, runtime_cfg=runtime_cfg, release=release)
         if cmd in {"image_digest", "image-digest"}:
@@ -812,7 +1070,7 @@ def capture_runtime(
     """Capture runtime environment facts via an injected probe or real host inspection.
 
     CPU builds/tests explicitly report ``captured_on_gpu_host=False`` and
-    ``gpu_health_checked=False``.
+    ``gpu_health_checked=False``. Distinguishes successful measurements from probe errors.
     """
     eff_runner = probe_runner or runner
     if eff_runner is None:
@@ -821,6 +1079,13 @@ def capture_runtime(
             runtime_cfg=runtime_cfg,
             release=release,
         )
+
+    probe_status: dict[str, str] = {}
+    probe_errors: list[str] = []
+
+    def record_probe_error(code: str) -> None:
+        if code and code not in probe_errors:
+            probe_errors.append(code)
 
     smi_out = eff_runner("nvidia-smi").strip()
     kv_fields: dict[str, str] = {}
@@ -838,12 +1103,52 @@ def capture_runtime(
 
     has_gpu = bool(smi_out and ("GPU " in smi_out or "gpu_uuid" in kv_fields or "gpu_name" in kv_fields))
     ports_raw = eff_runner("ports").strip()
-    ports = tuple(
-        int(tok) for tok in ports_raw.split() if tok.isdigit()
-    )
+    if ports_raw.startswith("ERROR:"):
+        err_code = ports_raw.removeprefix("ERROR:").strip() or "LISTENING_PORTS_PROBE_FAILED"
+        record_probe_error(err_code)
+        probe_status["listening_ports"] = "error"
+        ports: tuple[int, ...] = ()
+    else:
+        probe_status["listening_ports"] = "ok"
+        ports = tuple(int(tok) for tok in ports_raw.split() if tok.isdigit())
+
     vcpu_raw = eff_runner("vcpu").strip()
+    if vcpu_raw.startswith("ERROR:") or not vcpu_raw or not vcpu_raw.isdigit() or int(vcpu_raw) <= 0:
+        if vcpu_raw.startswith("ERROR:"):
+            record_probe_error(vcpu_raw.removeprefix("ERROR:").strip() or "CGROUP_CPU_PROBE_FAILED")
+        probe_status["vcpu"] = "error"
+        vcpu_val = 0
+    else:
+        probe_status["vcpu"] = "ok"
+        vcpu_val = int(vcpu_raw)
+
     ram_raw = eff_runner("ram_gb").strip()
+    ram_val = 0.0
+    if ram_raw.startswith("ERROR:") or not ram_raw:
+        if ram_raw.startswith("ERROR:"):
+            record_probe_error(ram_raw.removeprefix("ERROR:").strip() or "CGROUP_MEMORY_PROBE_FAILED")
+        probe_status["ram_gb"] = "error"
+    else:
+        try:
+            parsed_ram = float(ram_raw)
+            if math.isfinite(parsed_ram) and parsed_ram > 0:
+                ram_val = parsed_ram
+                probe_status["ram_gb"] = "ok"
+            else:
+                probe_status["ram_gb"] = "error"
+        except ValueError:
+            probe_status["ram_gb"] = "error"
+
     disk_raw = eff_runner("free_disk_gb").strip()
+    disk_val = 0.0
+    if disk_raw and not disk_raw.startswith("ERROR:"):
+        try:
+            parsed_disk = float(disk_raw)
+            if math.isfinite(parsed_disk) and parsed_disk >= 0:
+                disk_val = parsed_disk
+        except ValueError:
+            disk_val = 0.0
+
     py_ver = eff_runner("python").strip()
 
     gpu_count_str = kv_fields.get("gpu_count", "")
@@ -860,11 +1165,18 @@ def capture_runtime(
         or eff_runner("foreign_gpu_pids")
         or eff_runner("foreign-gpu-pids")
     ).strip()
-    foreign_gpu_pids = tuple(
-        int(tok)
-        for tok in foreign_pids_raw.replace(",", " ").split()
-        if tok.isdigit()
-    )
+    if foreign_pids_raw.startswith("ERROR:"):
+        err_code = foreign_pids_raw.removeprefix("ERROR:").strip() or "GPU_PROCESS_PROBE_FAILED"
+        record_probe_error(err_code)
+        probe_status["foreign_gpu_pids"] = "error"
+        foreign_gpu_pids: tuple[int, ...] = ()
+    else:
+        probe_status["foreign_gpu_pids"] = "ok"
+        foreign_gpu_pids = tuple(
+            int(tok)
+            for tok in foreign_pids_raw.replace(",", " ").split()
+            if tok.isdigit()
+        )
 
     observed_revs: dict[str, str] = {}
     revs_raw = (eff_runner("model_revisions") or eff_runner("model-revisions")).strip()
@@ -903,6 +1215,24 @@ def capture_runtime(
 
     help_text = (eff_runner("vllm --help=all") or eff_runner("vllm_help")).strip()
     cfg_text = (eff_runner("serving-config") or eff_runner("serving_config")).strip()
+    cfg_src_raw = (
+        eff_runner("serving-config-source") or eff_runner("serving_config_source")
+    ).strip()
+    if cfg_text:
+        if cfg_src_raw:
+            serving_config_source = cfg_src_raw
+        elif isinstance(runtime_cfg, Mapping) and (
+            runtime_cfg.get("server_pid") is not None
+            or runtime_cfg.get("server_pid_by_model") is not None
+        ):
+            serving_config_source = "observed_proc_cmdline"
+        else:
+            serving_config_source = "planned_launcher"
+        probe_status["serving_config"] = serving_config_source
+    else:
+        serving_config_source = cfg_src_raw or "missing"
+        probe_status["serving_config"] = "error"
+
     img_digest = (
         eff_runner("image_digest") or eff_runner("image-digest")
     ).strip()
@@ -924,9 +1254,9 @@ def capture_runtime(
         torch_version=torch_ver,
         vllm_version=vllm_ver,
         harness_python_version=py_ver,
-        vcpu_count=int(vcpu_raw) if vcpu_raw.isdigit() else 0,
-        ram_total_gb=float(ram_raw) if ram_raw else 0.0,
-        workspace_free_disk_gb=float(disk_raw) if disk_raw else 0.0,
+        vcpu_count=vcpu_val,
+        ram_total_gb=ram_val,
+        workspace_free_disk_gb=disk_val,
         listening_ports=ports,
         foreign_gpu_pids=foreign_gpu_pids,
         observed_model_revisions=observed_revs,
@@ -942,6 +1272,9 @@ def capture_runtime(
         ),
         sanitized_log_excerpt=sanitize_log_text(log_raw),
         gpu_health_checked=has_gpu,
+        serving_config_source=serving_config_source,
+        probe_status=probe_status,
+        probe_errors=tuple(probe_errors),
     )
 
 
@@ -976,6 +1309,39 @@ def check_runtime(
 
     if _contains_secret(evidence.sanitized_log_excerpt):
         add_error("SECRET_MATERIAL_IN_CAPTURE")
+
+    # Fail closed on any explicit probe failure recorded in RuntimeEvidence
+    for p_err in getattr(evidence, "probe_errors", ()) or ():
+        add_error(str(p_err))
+        if p_err == "GPU_PROCESS_PROBE_FAILED":
+            add_error("FOREIGN_GPU_PROCESS_DETECTED")
+        elif p_err == "LISTENING_PORTS_PROBE_FAILED":
+            add_error("FOREIGN_LISTENER_DETECTED")
+        elif p_err in {"CGROUP_MEMORY_PROBE_FAILED", "CGROUP_CPU_PROBE_FAILED"}:
+            add_error("INSUFFICIENT_HOST_CPU_OR_RAM")
+
+    p_status = getattr(evidence, "probe_status", {}) or {}
+    if isinstance(p_status, Mapping):
+        if p_status.get("foreign_gpu_pids") == "error":
+            add_error("GPU_PROCESS_PROBE_FAILED")
+            add_error("FOREIGN_GPU_PROCESS_DETECTED")
+        if p_status.get("listening_ports") == "error":
+            add_error("LISTENING_PORTS_PROBE_FAILED")
+            add_error("FOREIGN_LISTENER_DETECTED")
+        if p_status.get("ram_gb") == "error" or p_status.get("vcpu") == "error":
+            add_error("INSUFFICIENT_HOST_CPU_OR_RAM")
+
+    require_observed_cfg = bool(
+        isinstance(runtime_cfg, Mapping)
+        and (
+            runtime_cfg.get("require_observed_serving_config")
+            or runtime_cfg.get("server_pid") is not None
+            or runtime_cfg.get("server_pid_by_model") is not None
+        )
+    )
+    cfg_source = str(getattr(evidence, "serving_config_source", "unverified") or "unverified")
+    if require_observed_cfg and not cfg_source.startswith("observed"):
+        add_error("OBSERVED_SERVING_CONFIG_REQUIRED")
 
     # Discover hardware/driver expectations and overrides from release, runtime_cfg, and environment
     rel_hw = getattr(release, "hardware_expectations", {}) or {}
@@ -1758,6 +2124,9 @@ def preflight_report_to_dict(report: PreflightReport) -> dict[str, Any]:
             "foreign_gpu_pids": list(ev.foreign_gpu_pids),
             "observed_model_revisions": dict(ev.observed_model_revisions),
             "gpu_temperature_c": ev.gpu_temperature_c,
+            "serving_config_source": getattr(ev, "serving_config_source", "unverified"),
+            "probe_status": dict(getattr(ev, "probe_status", {}) or {}),
+            "probe_errors": list(getattr(ev, "probe_errors", ()) or ()),
         },
     }
     if getattr(report, "hardware_overrides", None):
@@ -1773,6 +2142,8 @@ def preflight_report_from_dict(payload: Mapping[str, Any]) -> PreflightReport:
     if not isinstance(ev_raw, Mapping):
         raise ValueError("preflight report dictionary missing 'evidence' mapping")  # noqa: TRY004
     revs = ev_raw.get("observed_model_revisions")
+    p_status = ev_raw.get("probe_status")
+    p_errors = ev_raw.get("probe_errors")
     ev = RuntimeEvidence(
         captured_on_gpu_host=bool(ev_raw["captured_on_gpu_host"]),
         image_digest=str(ev_raw["image_digest"]),
@@ -1807,6 +2178,13 @@ def preflight_report_from_dict(payload: Mapping[str, Any]) -> PreflightReport:
             float(ev_raw["gpu_temperature_c"])
             if ev_raw.get("gpu_temperature_c") is not None
             else None
+        ),
+        serving_config_source=str(ev_raw.get("serving_config_source") or "unverified"),
+        probe_status=(
+            {str(k): str(v) for k, v in p_status.items()} if isinstance(p_status, Mapping) else {}
+        ),
+        probe_errors=(
+            tuple(str(x) for x in p_errors) if isinstance(p_errors, (list, tuple)) else ()
         ),
     )
     report = PreflightReport(

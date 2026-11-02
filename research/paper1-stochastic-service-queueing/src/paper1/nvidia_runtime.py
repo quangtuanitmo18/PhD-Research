@@ -2525,6 +2525,209 @@ def _fetch_prometheus_metrics(base_url: str, timeout_s: float = 5.0) -> dict[str
     }
 
 
+LOCKED_SERVING_VALUE_FLAGS: dict[str, str] = {
+    "--dtype": "bfloat16",
+    "--tensor-parallel-size": "1",
+    "--pipeline-parallel-size": "1",
+    "--max-model-len": "8192",
+    "--max-num-seqs": "16",
+    "--max-num-batched-tokens": "8192",
+    "--scheduling-policy": "fcfs",
+    "--gpu-memory-utilization": "0.90",
+    "--kv-cache-dtype": "auto",
+    "--host": "127.0.0.1",
+}
+
+LOCKED_SERVING_REQUIRED_BOOL_FLAGS: frozenset[str] = frozenset(
+    {
+        "--no-async-scheduling",
+        "--enable-chunked-prefill",
+        "--no-enable-prefix-caching",
+        "--enable-per-request-metrics",
+    }
+)
+
+MANAGED_SERVER_VALUE_FLAGS: frozenset[str] = frozenset(
+    {
+        "--model",
+        "--served-model-name",
+        "--port",
+        "--seed",
+    }
+)
+
+FORBIDDEN_SERVING_FLAGS: frozenset[str] = frozenset(
+    {
+        "--async-scheduling",
+        "--no-enable-chunked-prefill",
+        "--disable-chunked-prefill",
+        "--enable-prefix-caching",
+        "--no-enable-per-request-metrics",
+        "--disable-per-request-metrics",
+        "--disable-log-stats",
+        "--enforce-eager",
+        "-tp",
+        "-pp",
+    }
+)
+
+
+def _normalize_cli_flag_token(raw_token: str) -> tuple[str, str | None]:
+    """Normalize a CLI token into (canonical_flag_name, optional_inline_value)."""
+    tok = str(raw_token).strip()
+    if not tok.startswith("-"):
+        return "", None
+    if "=" in tok:
+        flag_part, inline_val = tok.split("=", 1)
+    else:
+        flag_part, inline_val = tok, None
+    if flag_part.startswith("--"):
+        norm_flag = "--" + flag_part[2:].replace("_", "-").lower()
+    else:
+        norm_flag = flag_part.lower()
+    return norm_flag, inline_val
+
+
+def validate_locked_server_command(cmd: Sequence[str] | str) -> list[str]:
+    """Validate that a vLLM server command strictly satisfies the locked serving contract without overrides."""
+    import shlex
+
+    if isinstance(cmd, str):
+        try:
+            tokens = shlex.split(cmd)
+        except ValueError as exc:
+            raise ValueError(f"malformed server command string: {exc}") from exc
+    elif isinstance(cmd, Sequence) and not isinstance(cmd, (bytes, bytearray)):
+        tokens = [str(t) for t in cmd]
+    else:
+        raise ValueError("server command must be a sequence of strings or a command string")  # noqa: TRY004
+
+    if len(tokens) < 3 or not tokens[0].strip():
+        raise ValueError("server command is incomplete or missing interpreter")
+
+    value_flag_values: dict[str, list[str]] = {}
+    bool_flag_counts: dict[str, int] = {}
+
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        norm_flag, inline_val = _normalize_cli_flag_token(tok)
+        if not norm_flag or norm_flag == "-m":
+            i += 1
+            continue
+
+        if norm_flag in FORBIDDEN_SERVING_FLAGS:
+            raise ValueError(f"forbidden serving flag {tok!r} violates locked contract")
+
+        if norm_flag in LOCKED_SERVING_REQUIRED_BOOL_FLAGS:
+            if inline_val is not None and inline_val.strip().lower() not in ("true", "1"):
+                raise ValueError(
+                    f"locked boolean flag {tok!r} cannot be overridden via inline value {inline_val!r}"
+                )
+            if (
+                inline_val is None
+                and i + 1 < len(tokens)
+                and tokens[i + 1].strip().lower() in ("false", "0", "no")
+            ):
+                raise ValueError(
+                    f"locked boolean flag {tok!r} cannot be negated by {tokens[i + 1]!r}"
+                )
+            bool_flag_counts[norm_flag] = bool_flag_counts.get(norm_flag, 0) + 1
+            i += 1
+            continue
+
+        if norm_flag in LOCKED_SERVING_VALUE_FLAGS or norm_flag in MANAGED_SERVER_VALUE_FLAGS:
+            if inline_val is not None:
+                val = inline_val
+                i += 1
+            else:
+                if i + 1 >= len(tokens):
+                    raise ValueError(f"flag {tok!r} is missing its value argument")
+                val = tokens[i + 1]
+                i += 2
+            value_flag_values.setdefault(norm_flag, []).append(val)
+            continue
+
+        i += 1
+
+    for flag, expected_val in LOCKED_SERVING_VALUE_FLAGS.items():
+        vals = value_flag_values.get(flag, [])
+        if len(vals) == 0:
+            raise ValueError(f"missing required locked serving flag {flag}")
+        if len(vals) > 1:
+            raise ValueError(f"duplicate or overridden locked serving flag {flag}: {vals}")
+        if vals[0] != expected_val:
+            raise ValueError(
+                f"locked serving flag {flag} value {vals[0]!r} != expected {expected_val!r}"
+            )
+
+    for managed_flag in ("--model", "--served-model-name", "--port"):
+        vals = value_flag_values.get(managed_flag, [])
+        if len(vals) != 1 or not vals[0].strip():
+            raise ValueError(
+                f"managed server flag {managed_flag} must appear exactly once with a non-empty value (got {vals})"
+            )
+
+    if "--seed" in value_flag_values and len(value_flag_values["--seed"]) > 1:
+        raise ValueError(f"duplicate --seed flag: {value_flag_values['--seed']}")
+
+    for bool_flag in LOCKED_SERVING_REQUIRED_BOOL_FLAGS:
+        count = bool_flag_counts.get(bool_flag, 0)
+        if count == 0:
+            raise ValueError(f"missing required locked boolean flag {bool_flag}")
+        if count > 1:
+            raise ValueError(f"duplicate locked boolean flag {bool_flag} (appeared {count} times)")
+
+    return tokens
+
+
+def canonicalize_serving_config_from_command(cmd: Sequence[str] | str) -> str:
+    """Validate a server command and render its canonical serving-contract flag string."""
+    tokens = validate_locked_server_command(cmd)
+    extra_tokens: list[str] = []
+
+    i = 0
+    if i < len(tokens) and not tokens[i].startswith("-"):
+        i += 1
+    if i + 1 < len(tokens) and tokens[i] == "-m":
+        i += 2
+    elif i < len(tokens) and tokens[i] == "serve":
+        i += 1
+
+    while i < len(tokens):
+        tok = tokens[i]
+        norm_flag, inline_val = _normalize_cli_flag_token(tok)
+        if norm_flag in LOCKED_SERVING_VALUE_FLAGS or norm_flag in MANAGED_SERVER_VALUE_FLAGS:
+            i += 1 if inline_val is not None else 2
+            continue
+        if norm_flag in LOCKED_SERVING_REQUIRED_BOOL_FLAGS:
+            i += 1
+            continue
+        extra_tokens.append(tok)
+        i += 1
+
+    canonical_parts = [
+        "vllm serve",
+        "--dtype bfloat16",
+        "--enable-chunked-prefill",
+        "--enable-per-request-metrics",
+        "--gpu-memory-utilization 0.90",
+        "--host 127.0.0.1",
+        "--kv-cache-dtype auto",
+        "--max-model-len 8192",
+        "--max-num-batched-tokens 8192",
+        "--max-num-seqs 16",
+        "--no-async-scheduling",
+        "--no-enable-prefix-caching",
+        "--pipeline-parallel-size 1",
+        "--scheduling-policy fcfs",
+        "--tensor-parallel-size 1",
+    ]
+    if extra_tokens:
+        canonical_parts.append(" ".join(extra_tokens))
+    return " ".join(canonical_parts)
+
+
 class SingleGpuServerLifecycleManager:
     """Production server lifecycle manager for single-GPU vLLM execution.
 
@@ -2573,6 +2776,9 @@ class SingleGpuServerLifecycleManager:
         self.quiescent_drained: bool = True
         self._unhealthy_startup_retained: bool = False
         self.transition_log: list[str] = []
+        self.last_launched_cmd: tuple[str, ...] = ()
+        self.last_observed_serving_config_sha256: str = ""
+        self.serving_config_source: str = "unverified"
 
     def switch_condition(self, condition: str, model_id: str = "main7b") -> str:
         """Switch active server to specified condition and model (quiesce, stop, start, health)."""
@@ -2826,11 +3032,19 @@ class SingleGpuServerLifecycleManager:
         spawned_pgid: int | None = None
         spawned_start_id: str | None = None
 
+        cmd, env = self._build_server_command(model_id, condition)
+        validate_locked_server_command(cmd)
+        self._record_and_verify_launched_serving_config(cmd)
+
         if callable(spawn_fn):
             res = spawn_fn(model_id, condition)
             if hasattr(res, "pid") and res.pid is not None:
                 spawned_proc = res
                 spawned_pid = int(res.pid)
+                spawned_pgid = get_process_pgid(spawned_pid) or spawned_pid
+                spawned_start_id = get_process_start_identity(spawned_pid)
+            elif isinstance(res, Mapping) and res.get("pid") is not None:
+                spawned_pid = int(res["pid"])
                 spawned_pgid = get_process_pgid(spawned_pid) or spawned_pid
                 spawned_start_id = get_process_start_identity(spawned_pid)
             elif isinstance(res, int) and not isinstance(res, bool):
@@ -2839,7 +3053,6 @@ class SingleGpuServerLifecycleManager:
                 spawned_start_id = get_process_start_identity(spawned_pid)
             health_timeout = min(30.0, eff_timeout)
         elif self.runtime is not None and hasattr(self.runtime, "spawn_owned_process"):
-            cmd, env = self._build_server_command(model_id, condition)
             handle = self.runtime.spawn_owned_process(
                 cmd,
                 env=env,
@@ -2851,7 +3064,6 @@ class SingleGpuServerLifecycleManager:
             spawned_start_id = handle.start_identity
             health_timeout = eff_timeout
         elif bool(self.runtime_cfg.get("require_spawn", True)):
-            cmd, env = self._build_server_command(model_id, condition)
             proc = subprocess.Popen(
                 cmd,
                 env=env,
@@ -2878,6 +3090,7 @@ class SingleGpuServerLifecycleManager:
             self.active_condition = condition
             self.active_model = model_id
             self.quiescent_drained = False
+            self._verify_spawned_process_cmdline(spawned_pid)
             self._unhealthy_startup_retained = True
 
         try:
@@ -2960,7 +3173,9 @@ class SingleGpuServerLifecycleManager:
             return str(configured)
         return f"http://127.0.0.1:{self.port}/v1"
 
-    def _build_server_command(self, model_id: str, condition: str) -> tuple[list[str], dict[str, str]]:
+    def _build_server_command(
+        self, model_id: str, condition: str = "C"
+    ) -> tuple[list[str], dict[str, str]]:
         env = dict(os.environ)
         if condition in ("A", "B"):
             env["PAPER1_ADMISSION_ENABLED"] = "0"
@@ -3059,9 +3274,59 @@ class SingleGpuServerLifecycleManager:
         if model_path is None:
             model_path = str(self.campaign_dir / "models" / model_id)
 
-        # 3. Formulate canonical locked serving flags
-        host = str(self.runtime_cfg.get("host") or "127.0.0.1").strip()
-        gpu_mem = str(self.runtime_cfg.get("gpu_memory_utilization") or "0.90").strip()
+        # 3. Formulate canonical locked serving flags (fail closed on contract overrides)
+        raw_host = self.runtime_cfg.get("host")
+        host = str(raw_host if raw_host is not None else "127.0.0.1").strip()
+        if host != "127.0.0.1":
+            raise ValueError(
+                f"Locked serving contract violation: host={host!r} (expected '127.0.0.1')."
+            )
+
+        raw_gpu_mem = self.runtime_cfg.get("gpu_memory_utilization")
+        if raw_gpu_mem is None or str(raw_gpu_mem).strip() == "":
+            gpu_mem = "0.90"
+        else:
+            try:
+                gpu_mem_val = float(str(raw_gpu_mem).strip())
+            except ValueError as exc:
+                raise ValueError(
+                    f"Locked serving contract violation: invalid gpu_memory_utilization={raw_gpu_mem!r}."
+                ) from exc
+            if abs(gpu_mem_val - 0.90) > 1e-9:
+                raise ValueError(
+                    f"Locked serving contract violation: gpu_memory_utilization={raw_gpu_mem!r} (expected 0.90)."
+                )
+            gpu_mem = "0.90"
+
+        for flag, expected_val in LOCKED_SERVING_VALUE_FLAGS.items():
+            cfg_key = flag.lstrip("-").replace("-", "_")
+            if cfg_key in ("host", "gpu_memory_utilization"):
+                continue
+            if cfg_key in self.runtime_cfg and self.runtime_cfg[cfg_key] is not None:
+                actual_cfg_val = str(self.runtime_cfg[cfg_key]).strip()
+                if actual_cfg_val != expected_val:
+                    raise ValueError(
+                        f"Locked serving contract violation: runtime_cfg[{cfg_key!r}]={self.runtime_cfg[cfg_key]!r} "
+                        f"(expected {expected_val!r})."
+                    )
+
+        bool_cfg_invariants: dict[str, bool] = {
+            "async_scheduling": False,
+            "enable_chunked_prefill": True,
+            "enable_prefix_caching": False,
+            "enable_per_request_metrics": True,
+            "enforce_eager": False,
+        }
+        for cfg_key, expected_bool in bool_cfg_invariants.items():
+            if (
+                cfg_key in self.runtime_cfg
+                and self.runtime_cfg[cfg_key] is not None
+                and bool(self.runtime_cfg[cfg_key]) is not expected_bool
+            ):
+                raise ValueError(
+                    f"Locked serving contract violation: runtime_cfg[{cfg_key!r}]={self.runtime_cfg[cfg_key]!r} "
+                    f"(expected {expected_bool!r})."
+                )
 
         cmd = [
             python_bin,
@@ -3107,11 +3372,124 @@ class SingleGpuServerLifecycleManager:
         if seed_val is not None:
             cmd.extend(["--seed", str(seed_val)])
 
-        extra_args = self.runtime_cfg.get("extra_server_args") or self.runtime_cfg.get("extra_args")
-        if isinstance(extra_args, (list, tuple)):
-            cmd.extend([str(a) for a in extra_args])
+        protected_flags = (
+            set(LOCKED_SERVING_VALUE_FLAGS.keys())
+            | set(LOCKED_SERVING_REQUIRED_BOOL_FLAGS)
+            | set(MANAGED_SERVER_VALUE_FLAGS)
+            | set(FORBIDDEN_SERVING_FLAGS)
+        )
+        if seed_val is not None:
+            protected_flags.add("--seed")
 
+        for extra_key in ("extra_server_args", "extra_args"):
+            if extra_key not in self.runtime_cfg or self.runtime_cfg[extra_key] is None:
+                continue
+            extra_args = self.runtime_cfg[extra_key]
+            if isinstance(extra_args, (str, bytes)) or not isinstance(extra_args, (list, tuple)):
+                raise ValueError(  # noqa: TRY004
+                    f"Locked serving contract violation: {extra_key} must be a list or tuple of CLI tokens."
+                )
+            for raw_item in extra_args:
+                item_str = str(raw_item).strip()
+                if not item_str:
+                    raise ValueError(
+                        f"Locked serving contract violation: {extra_key} contains an empty CLI token."
+                    )
+                norm_flag, _ = _normalize_cli_flag_token(item_str)
+                if norm_flag is not None and norm_flag in protected_flags:
+                    raise ValueError(
+                        f"Locked serving contract violation: {extra_key} cannot override, duplicate, or negate "
+                        f"locked/managed serving flag {norm_flag!r} (token {item_str!r})."
+                    )
+                cmd.append(item_str)
+
+        validate_locked_server_command(cmd)
         return cmd, env
+
+    def _record_and_verify_launched_serving_config(self, cmd: Sequence[str]) -> None:
+        """Record canonical serving config hash from validated launch command and verify parity if configured."""
+        canonical = canonicalize_serving_config_from_command(cmd)
+        observed_sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        self.last_launched_cmd = tuple(str(t) for t in cmd)
+        self.last_observed_serving_config_sha256 = observed_sha
+        self.serving_config_source = "observed_spawned_command"
+
+        expected_sha = self.runtime_cfg.get("expected_serving_config_sha256")
+        if not expected_sha and isinstance(self.runtime_cfg.get("preflight_report"), Mapping):
+            preflight_ev = self.runtime_cfg["preflight_report"].get("evidence")
+            if isinstance(preflight_ev, Mapping):
+                expected_sha = preflight_ev.get("effective_serving_config_sha256")
+        if (
+            isinstance(expected_sha, str)
+            and expected_sha.strip()
+            and observed_sha != expected_sha.strip()
+        ):
+            raise ValueError(
+                f"Post-launch serving config hash mismatch: observed {observed_sha!r} != "
+                f"expected {expected_sha.strip()!r}."
+            )
+
+    def _verify_spawned_process_cmdline(self, pid: int | None) -> None:
+        """When running on Linux or with explicit proc_root, verify /proc/<pid>/cmdline matches locked contract."""
+        proc_root_cfg = self.runtime_cfg.get("proc_root")
+        verify_explicit = bool(self.runtime_cfg.get("verify_proc_cmdline", False)) or (
+            proc_root_cfg is not None and str(proc_root_cfg).strip() != ""
+        )
+        has_custom_hook = callable(self.runtime_cfg.get("server_spawn_hook"))
+        if not verify_explicit and has_custom_hook:
+            return
+
+        proc_root = Path(str(proc_root_cfg).strip()) if verify_explicit and proc_root_cfg else Path("/proc")
+        if not verify_explicit and not proc_root.is_dir():
+            return
+        if pid is None or int(pid) <= 0:
+            if verify_explicit:
+                self.stop_server()
+                raise RuntimeError("Post-launch /proc/<pid>/cmdline verification failed: invalid process PID.")
+            return
+
+        cmdline_path = proc_root / str(int(pid)) / "cmdline"
+        if not cmdline_path.exists():
+            if verify_explicit:
+                self.stop_server()
+                raise RuntimeError(
+                    f"Post-launch /proc/<pid>/cmdline verification failed: {cmdline_path} does not exist."
+                )
+            return
+
+        try:
+            if cmdline_path.is_symlink():
+                raise OSError(f"Refusing symlinked cmdline at {cmdline_path}")
+            raw_bytes = cmdline_path.read_bytes()
+            if b"\x00" in raw_bytes:
+                tokens = [
+                    part.decode("utf-8", errors="Strict" if False else "replace").strip()
+                    for part in raw_bytes.split(b"\x00")
+                    if part.strip()
+                ]
+            else:
+                tokens = [
+                    part.strip()
+                    for part in raw_bytes.decode("utf-8", errors="replace").split()
+                    if part.strip()
+                ]
+            if not tokens:
+                raise ValueError(f"Empty /proc/{int(pid)}/cmdline")
+            validate_locked_server_command(tokens)
+            proc_canonical = canonicalize_serving_config_from_command(tokens)
+            proc_sha = hashlib.sha256(proc_canonical.encode("utf-8")).hexdigest()
+            if self.last_observed_serving_config_sha256 and proc_sha != self.last_observed_serving_config_sha256:
+                raise ValueError(
+                    f"/proc/{int(pid)}/cmdline serving config hash {proc_sha!r} != "
+                    f"spawned command hash {self.last_observed_serving_config_sha256!r}"
+                )
+            self.last_observed_serving_config_sha256 = proc_sha
+            self.serving_config_source = "observed_proc_cmdline"
+        except Exception as exc:
+            self.stop_server()
+            raise RuntimeError(
+                f"Post-launch /proc/{int(pid)}/cmdline contract verification failed: {exc}"
+            ) from exc
 
 
 class WarmupConvergenceError(ValueError, RuntimeError):

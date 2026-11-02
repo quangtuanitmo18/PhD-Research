@@ -1694,7 +1694,12 @@ def test_probe_vllm_help_collection(tmp_path: Path) -> None:
 
 def test_effective_serving_config_separation() -> None:
     """Test effective serving config derivation strictly separates planned from observed flags."""
-    cfg_str = _probe_effective_serving_config()
+    from paper1.nvidia_qualification import _probe_effective_serving_config_with_source
+
+    cfg_str, cfg_src = _probe_effective_serving_config_with_source()
+    assert cfg_src == "planned_launcher"
+    assert "observed" not in cfg_src
+    assert _probe_effective_serving_config() == cfg_str
     assert "--dtype bfloat16" in cfg_str
     assert "--scheduling-policy fcfs" in cfg_str
     assert "--gpu-memory-utilization 0.90" in cfg_str
@@ -1703,7 +1708,10 @@ def test_effective_serving_config_separation() -> None:
     assert len(cfg_sha) == 64
 
     # Live process cmdline observation
-    live_cfg = _probe_effective_serving_config(proc_cmdline_override="python3 -m vllm.entrypoints.cli.main serve --model /workspace/models/qwen")
+    live_cfg, live_src = _probe_effective_serving_config_with_source(
+        proc_cmdline_override="python3 -m vllm.entrypoints.cli.main serve --model /workspace/models/qwen"
+    )
+    assert live_src == "observed_proc_cmdline"
     assert live_cfg == "python3 -m vllm.entrypoints.cli.main serve --model /workspace/models/qwen"
 
     # Empty serving config fails closed
@@ -1903,3 +1911,221 @@ def test_probe_model_revisions_rejects_intermediate_directory_symlink(tmp_path: 
 
     raw = _probe_model_revisions_on_disk(model_asset_root=models_dir)
     assert raw == ""
+
+
+def test_p1_1_probe_failures_never_silent_or_unrestricted(tmp_path: Path, monkeypatch) -> None:
+    """Regression test for [P1-1]:
+    1. Failed GPU process query -> ERROR:GPU_PROCESS_PROBE_FAILED (never empty list)
+    2. Unreadable /proc/net/tcp* and failed ss -> ERROR:LISTENING_PORTS_PROBE_FAILED (never empty port list)
+    3. Corrupted memory.max on 128 GB host -> "" (never 128 GB host RAM fallback)
+    4. Corrupted cpu.max on 32-CPU host -> "" (never 32 host CPU fallback)
+    """
+    # 1. GPU process query fails (returncode != 0, OSError, or malformed output)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda args, **kwargs: type("Proc", (), {"returncode": 1, "stdout": "NVIDIA-SMI has failed\n"})(),
+    )
+    assert _probe_foreign_gpu_pids() == "ERROR:GPU_PROCESS_PROBE_FAILED"
+
+    def raise_oserror(*args: object, **kwargs: object) -> object:
+        raise OSError("nvidia-smi missing")
+
+    monkeypatch.setattr(subprocess, "run", raise_oserror)
+    assert _probe_foreign_gpu_pids() == "ERROR:GPU_PROCESS_PROBE_FAILED"
+
+    # Malformed output on memory.used query
+    def mock_malformed_mem(args: list[str], **kwargs: object) -> object:
+        cmd_str = " ".join(args)
+        if "compute-apps" in cmd_str:
+            return type("Proc", (), {"returncode": 0, "stdout": ""})()
+        return type("Proc", (), {"returncode": 0, "stdout": "ERR_CORRUPT\n"})()
+
+    monkeypatch.setattr(subprocess, "run", mock_malformed_mem)
+    assert _probe_foreign_gpu_pids() == "ERROR:GPU_PROCESS_PROBE_FAILED"
+
+    # 2. Unreadable/missing /proc/net/tcp* + failed ss -> ERROR:LISTENING_PORTS_PROBE_FAILED
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda args, **kwargs: type("Proc", (), {"returncode": 1, "stdout": ""})(),
+    )
+    assert (
+        _probe_listening_ports(
+            tcp_path=tmp_path / "missing_tcp",
+            tcp6_path=tmp_path / "missing_tcp6",
+        )
+        == "ERROR:LISTENING_PORTS_PROBE_FAILED"
+    )
+    corrupt_tcp = tmp_path / "corrupt_tcp"
+    corrupt_tcp.write_text("corrupted socket table without header\n", encoding="utf-8")
+    assert (
+        _probe_listening_ports(
+            tcp_path=corrupt_tcp,
+            tcp6_path=tmp_path / "missing_tcp6",
+        )
+        == "ERROR:LISTENING_PORTS_PROBE_FAILED"
+    )
+
+    # 3. Corrupted memory.max on 128 GB host -> "" (never 128 GB fallback)
+    meminfo_128gb = tmp_path / "meminfo_128gb"
+    meminfo_128gb.write_text(
+        f"MemTotal:       {128 * 1024 * 1024} kB\nMemFree:        64000000 kB\n",
+        encoding="utf-8",
+    )
+    corrupt_mem_max = tmp_path / "memory.max"
+    for bad_payload in ("corrupted_bytes\n", "\n", "-500\n", "0\n", "128GB\n"):
+        corrupt_mem_max.write_text(bad_payload, encoding="utf-8")
+        assert (
+            _probe_linux_ram_gb(
+                proc_meminfo_path=meminfo_128gb,
+                cgroup_v2_path=corrupt_mem_max,
+            )
+            == ""
+        )
+
+    corrupt_cg1_mem = tmp_path / "memory.limit_in_bytes"
+    corrupt_cg1_mem.write_text("corrupt_v1\n", encoding="utf-8")
+    assert (
+        _probe_linux_ram_gb(
+            proc_meminfo_path=meminfo_128gb,
+            cgroup_v1_path=corrupt_cg1_mem,
+        )
+        == ""
+    )
+
+    # 4. Corrupted cpu.max on 32-CPU host -> "" (never 32 CPU fallback)
+    corrupt_cpu_max = tmp_path / "cpu.max"
+    for bad_cpu_payload in ("corrupted_cpu\n", "\n", "abc 100000\n", "0 100000\n", "-1 100000\n", "1600000\n"):
+        corrupt_cpu_max.write_text(bad_cpu_payload, encoding="utf-8")
+        assert (
+            _probe_linux_vcpu(
+                cgroup_v2_path=corrupt_cpu_max,
+                base_cpu_override=32.0,
+            )
+            == ""
+        )
+
+    # Verify capture_runtime + check_runtime fail closed when probes return ERROR sentinels
+    probe_map = {
+        "nvidia-smi": (
+            "driver_version=550.90.07\n"
+            "gpu_count=1\n"
+            "gpu_name=NVIDIA A100-SXM4-80GB\n"
+            "gpu_uuid=GPU-11112222-3333-4444-5555-666677778888\n"
+            "memory_total_mib=81920\n"
+            "mig_mode=Disabled\n"
+            "temperature_c=40.0\n"
+        ),
+        "ports": "ERROR:LISTENING_PORTS_PROBE_FAILED",
+        "foreign_gpu_pids": "ERROR:GPU_PROCESS_PROBE_FAILED",
+        "vcpu": "",
+        "ram_gb": "",
+        "free_disk_gb": "250.0",
+        "python": "3.12.9",
+        "vllm": "0.25.0",
+        "vllm --help=all": "--scheduling-policy --no-async-scheduling",
+        "serving-config": "vllm serve --dtype bfloat16",
+        "image_digest": PINNED_BASE_IMAGE_DIGEST,
+        "model_revisions": '{"main7b":"a09a35458c702b33eeacc393d103063234e8bc28","external3b":"aa8e72537993ba99e69dfaafa59ed015b17504d1"}',
+    }
+    ev = capture_runtime(probe_runner=lambda cmd: probe_map.get(cmd, ""))
+    assert "LISTENING_PORTS_PROBE_FAILED" in ev.probe_errors
+    assert "GPU_PROCESS_PROBE_FAILED" in ev.probe_errors
+    assert ev.probe_status["listening_ports"] == "error"
+    assert ev.probe_status["foreign_gpu_pids"] == "error"
+    assert ev.probe_status["vcpu"] == "error"
+    assert ev.probe_status["ram_gb"] == "error"
+    assert ev.vcpu_count == 0
+    assert ev.ram_total_gb == 0.0
+
+    rep = check_runtime(release_fixture(), ev)
+    assert rep.preflight_ok is False
+    assert "GPU_PROCESS_PROBE_FAILED" in rep.errors
+    assert "FOREIGN_GPU_PROCESS_DETECTED" in rep.errors
+    assert "LISTENING_PORTS_PROBE_FAILED" in rep.errors
+    assert "FOREIGN_LISTENER_DETECTED" in rep.errors
+    assert "INSUFFICIENT_HOST_CPU_OR_RAM" in rep.errors
+
+
+def test_p1_2_effective_serving_config_provenance_and_no_hardcoded_fallback(tmp_path: Path) -> None:
+    """Regression test for [P1-2]:
+    - Pre-launch config is derived dynamically from SingleGpuServerLifecycleManager._build_server_command
+      and labeled 'planned_launcher' (never 'observed').
+    - Invalid launcher config or missing observed process fails closed with '' (no static fallback).
+    - Post-launch /proc/<pid>/cmdline observation validates contract flags, labels 'observed_proc_cmdline',
+      and matches the pre-launch canonical hash.
+    """
+    from paper1.nvidia_qualification import _probe_effective_serving_config_with_source
+    from paper1.nvidia_runtime import SingleGpuServerLifecycleManager
+
+    # 1. Pre-launch planned config is labeled 'planned_launcher', never 'observed'
+    planned_cfg, planned_src = _probe_effective_serving_config_with_source(campaign_dir=tmp_path)
+    assert planned_src == "planned_launcher"
+    assert "observed" not in planned_src
+    assert "--max-num-seqs 16" in planned_cfg
+    assert "--host 127.0.0.1" in planned_cfg
+
+    # 2. If runtime_cfg has contract violation (e.g. extra_server_args overriding --max-num-seqs),
+    # _probe_effective_serving_config fails closed with "" (no hardcoded fallback string!)
+    bad_cfg_str, bad_src = _probe_effective_serving_config_with_source(
+        campaign_dir=tmp_path,
+        runtime_cfg={"extra_server_args": ["--max-num-seqs", "32"]},
+    )
+    assert bad_cfg_str == ""
+    assert bad_src == "invalid_planned_launcher"
+
+    # 3. When require_observed=True or server_pid is provided without a live process, fails closed
+    obs_missing_str, obs_missing_src = _probe_effective_serving_config_with_source(
+        campaign_dir=tmp_path,
+        require_observed=True,
+    )
+    assert obs_missing_str == ""
+    assert obs_missing_src == "missing_observed_process"
+
+    dead_pid_str, dead_pid_src = _probe_effective_serving_config_with_source(
+        campaign_dir=tmp_path,
+        runtime_cfg={"server_pid": 888888, "proc_root": str(tmp_path)},
+    )
+    assert dead_pid_str == ""
+    assert dead_pid_src == "missing_observed_process"
+
+    # 4. Live process in proc_root with valid locked flags is observed and matches planned hash
+    mgr = SingleGpuServerLifecycleManager(campaign_dir=tmp_path, port=18000)
+    cmd_tokens, _ = mgr._build_server_command("main7b", "C")
+    pid_dir = tmp_path / "4242"
+    pid_dir.mkdir(parents=True)
+    (pid_dir / "cmdline").write_bytes(b"\x00".join(t.encode("utf-8") for t in cmd_tokens) + b"\x00")
+
+    live_cfg_str, live_src = _probe_effective_serving_config_with_source(
+        campaign_dir=tmp_path,
+        runtime_cfg={"server_pid": 4242, "proc_root": str(tmp_path)},
+        require_observed=True,
+    )
+    assert live_src == "observed_proc_cmdline"
+    assert live_cfg_str == planned_cfg
+    assert (
+        hashlib.sha256(live_cfg_str.encode("utf-8")).hexdigest()
+        == hashlib.sha256(planned_cfg.encode("utf-8")).hexdigest()
+    )
+
+    # 5. Live process in proc_root with tampered flag (--max-num-seqs 32) fails closed
+    tampered_tokens = [*cmd_tokens, "--max-num-seqs", "32"]
+    (pid_dir / "cmdline").write_bytes(b"\x00".join(t.encode("utf-8") for t in tampered_tokens) + b"\x00")
+    tampered_str, tampered_src = _probe_effective_serving_config_with_source(
+        campaign_dir=tmp_path,
+        runtime_cfg={"server_pid": 4242, "proc_root": str(tmp_path)},
+        require_observed=True,
+    )
+    assert tampered_str == ""
+    assert tampered_src == "invalid_observed_process"
+
+    # 6. check_runtime rejects planned_launcher evidence when require_observed_serving_config=True
+    ev_planned = replace(runtime_evidence_fixture(), serving_config_source="planned_launcher")
+    rep_obs_req = check_runtime(
+        release_fixture(),
+        ev_planned,
+        runtime_cfg={"require_observed_serving_config": True},
+    )
+    assert rep_obs_req.preflight_ok is False
+    assert "OBSERVED_SERVING_CONFIG_REQUIRED" in rep_obs_req.errors
