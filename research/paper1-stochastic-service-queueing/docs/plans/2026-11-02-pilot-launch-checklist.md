@@ -1,0 +1,129 @@
+# Paper 1 — Checklist mở PILOT_ONLY
+
+Ngày đối chiếu: 02/11/2026. Đây là kế hoạch vận hành có điểm dừng, không phải script tự động thuê/chạy GPU.
+
+## 1. Snapshot được chọn và phạm vi
+
+- [x] Bundle: `outputs/releases/2026-11-02-transfer-bundle-v8/bundle`.
+- [x] Descriptor xác minh 81/81 file; handoff trong bundle giống source.
+- [x] Contract: `configs/nvidia-campaign-v2-pilot.toml`, mode `PILOT_ONLY`.
+- [x] 9 cell, 30 run, 6.300 completion mục tiêu, 6.930 measured attempts; không có FINAL.
+- [x] 16 dạng lệnh của `paper1ctl` và helper được kiểm tra bằng parser, không thực thi live.
+- [ ] Chưa build image Linux, tải weights, thuê pod hoặc chạy qualification/pilot trong lượt này.
+
+Hash release.json trước bước khóa weights:
+`a8335ce711c357c3e3b69ace96d44f1ea6883ece4e2ea9624b863f494d744804`.
+
+Build-code digest:
+`e0160ee57ee055f15aa431f509f4c2cfc3d48b34dfb0962c08ad5a89f4a1cec3`.
+
+Tham chiếu lệnh chi tiết: [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md).
+Không thay đổi hoặc ghi đè bundle này. Nếu source thay đổi, tạo bundle phiên bản mới.
+
+## 2. Điểm dừng trước khi bật tính phí
+
+Chỉ chuyển tiếp sau khi người dùng xác nhận:
+
+- [ ] 1× A100 **SXM 80 GB**, không tự thay bằng PCIe/48 GB GPU khác.
+- [ ] Ít nhất 16 vCPU, 64 GB RAM, 80 GB container disk và 200 GB persistent volume.
+- [ ] Biết rõ máy thuê là VM/host hỗ trợ build Docker hay pod chỉ chạy image có sẵn. Nếu không có Docker daemon/buildx, phải có build host hoặc image chuẩn bị trước; không thử giả định Docker-in-Docker sẽ hoạt động.
+- [ ] Có SSH host/user/port và host-key fingerprint do nhà cung cấp cung cấp; không tắt kiểm tra host key.
+- [ ] Đã chốt giá thuê, phí storage/transfer và trần chi phí tổng. Chưa có giá nào được xác minh trong tài liệu này.
+- [ ] Biết thao tác dừng tính phí và cách giữ persistent volume. Watchdog/stop-owned không dừng billing.
+- [ ] Chốt riêng ngân sách qualify, estimate và pilot capture. Các giá trị mẫu trong handoff không phải phê duyệt của người dùng, không phải ETA.
+
+**Dừng ở đây nếu chưa có máy/giá/ngân sách được duyệt.** Không tự tạo JSON với chữ ký hoặc `operator_cost_approved=true`.
+
+## 3. Mac: xác minh trước khi chuyển
+
+Chạy từ đúng worktree, không phải bare clone thiếu assets:
+
+```bash
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-wp0-wp1/research/paper1-stochastic-service-queueing
+export PAPER1_LOCAL_BUNDLE="$PWD/outputs/releases/2026-11-02-transfer-bundle-v8/bundle"
+.venv/bin/paper1ctl release-check \
+  --release "$PAPER1_LOCAL_BUNDLE/environment/nvidia/release.json" \
+  --descriptor-only --offline
+```
+
+Điều kiện qua: exit 0, `descriptor_verified=true`, không missing/mismatched file.
+Đây là xác minh source, không phải G2/GPU ready.
+
+Lệnh xem trước truyền tải, chỉ dùng sau khi tự đặt ba biến theo thông tin SSH thật:
+
+```bash
+: "${PAPER1_SSH_TARGET:?Cần user@host đã xác minh}"
+: "${PAPER1_SSH_PORT:?Cần port SSH thật}"
+: "${PAPER1_SSH_KEY:?Cần đường dẫn private key local; không gửi nội dung key vào chat}"
+rsync -an --itemize-changes \
+  -e "ssh -p ${PAPER1_SSH_PORT} -i ${PAPER1_SSH_KEY}" \
+  "$PAPER1_LOCAL_BUNDLE/" "${PAPER1_SSH_TARGET}:/opt/paper1/"
+```
+
+`-n` chỉ dry-run, nhưng vẫn kết nối SSH. Chưa chạy lệnh này trong lượt chuẩn bị.
+Kiểm tra đích là thư mục project mới, không chứa dữ liệu cần giữ; chỉ bỏ `-n` sau khi duyệt danh sách. Không dùng `--delete`.
+
+## 4. Linux: G2 trước qualification
+
+Thực hiện từng bước, không dán cả chuỗi qua các điểm duyệt:
+
+1. Đối chiếu GPU bằng `nvidia-smi`, dung lượng filesystem và volume `/workspace`. Kiểm tra quyền build/chạy image cùng NVIDIA Container Toolkit. Những kiểm tra này chưa chạy trên Mac.
+2. Kiểm tra descriptor ở bản đã chuyển. Cài môi trường bằng lockfile/build instructions hiện có; không dùng dependency mới nhất tùy ý.
+3. Với cache trống: helper `lock-weights --download` tải đúng revision và khóa weights. Cache đủ thì bỏ `--download`. Đây là thao tác mạng/storage cần được người dùng cho phép.
+4. **Khóa weights trước build image/receipt**, vì khóa weights thay đổi `release.json`.
+5. Build với `--out-dir /workspace/nvidia-build --receipt-out /workspace/release-build-receipt.json`. Image tag: `paper1-nvidia-harness:0.1.0`.
+6. Chạy `paper1ctl prepare-assets` với full weights, rồi O05 `release-check --receipt ... --require-full-weights --asset-root ... --offline` như handoff.
+
+Điều kiện qua: receipt của **image thực đã build**, weights đầy đủ, G2 không còn pending. Dừng nếu bất kỳ lệnh nào nonzero. Không sửa hash receipt bằng tay.
+
+Không coi build OCI archive là bằng chứng container đã được nạp/chạy và thấy GPU. Cách nạp image, mount `/workspace`, networking/ports và startup A/B/C phải được kiểm tra trên host cụ thể trước O06; không có câu lệnh Docker chung nào được xác nhận live trong tài liệu này.
+
+## 5. Khởi tạo đúng phase và qua các gate
+
+Trước khi source session hoặc chạy bất kỳ bước O06–O13 nào:
+
+```bash
+export PAPER1_CAMPAIGN_ID="nvidia-campaign-v2-pilot"
+export PAPER1_RELEASE_ROOT="/opt/paper1"
+source "$PAPER1_RELEASE_ROOT/environment/nvidia/session.env"
+test "$PAPER1_CAMPAIGN_ID" = "nvidia-campaign-v2-pilot"
+```
+
+| Bước | Thực hiện theo handoff | Điều kiện mới được tiếp tục |
+|---|---|---|
+| O06 | `init-campaign` rồi `preflight` | Workload đúng PILOT, runtime config/weights/source manifests A/B/C có thật, fingerprint và clocks hợp lệ |
+| O07 | Tạo stage qualify, cài stage manifest, **dừng để người dùng duyệt authorization**, rồi qualify | Qualification đạt; không dùng fixture/synthetic probe để vượt gate live |
+| O08 | Tạo stage estimate, **duyệt authorization mới**, chạy CAP-CAL/DEADLINE-CAL/ETA | Capacity có bracket, engine timing hợp lệ, workload NATURAL_EOS/MIX1 đúng; xem chi phí thực trước capture |
+| O09 | Người dùng tạo cost approval, tạo candidate, **duyệt candidate hash + approvals + main authorization**, rồi freeze | Hash và ngân sách khớp, đúng PILOT_ONLY |
+| O10 | Collect; status; verify measurement-only | Đọc đúng trạng thái; PARTIAL/FAILED không được đổi thành hoàn tất |
+
+`collect --manifest` nhận **authorization file**, không phải candidate/main-manifest tùy ý.
+Không tự tái sử dụng authorization của phase/campaign khác. PILOT calibration không được chuyển sang DEVELOPMENT/FINAL.
+
+Nếu vượt budget/timeout, giữ log và raw; không tăng budget hoặc chạy lại vô hạn.
+Nếu preflight/qualification thiếu runtime prerequisite, dừng để hoàn thiện cấu hình host; không gán giả `QUALIFIED`.
+
+## 6. Xuất dữ liệu và dừng tính phí
+
+Thứ tự bình thường: O11 `stop-owned` → `export` → O12 chuyển `.tar` và `.SHA256SUMS` về Mac → `verify-copy` → O13 dừng instance qua nhà cung cấp.
+
+- Dùng tên archive/path do exporter trả về, không đoán tên.
+- Receipt copy lưu ngoài thư mục archive; cần `COPY_VERIFIED` trước khi bỏ bản duy nhất trên host.
+- Giữ raw, logs, calibration artifacts, manifests và timeout/failure records.
+- Nếu mạng/export lỗi: dừng phát tải, giữ dữ liệu trên persistent storage, quyết định bảo toàn dữ liệu và chặn billing với người dùng; không để GPU tính phí vô hạn chỉ để chờ copy.
+- Không xóa volume/model cache/raw để “dọn dẹp” nếu chưa có bản sao và quyết định rõ.
+
+## 7. Audit pilot trên Mac và điểm dừng khoa học
+
+Kiểm tra: request joins; clock domain; `W+S=T`; token counts/finish reason; missing/censored/error rates; phân bố N theo task/length/prompt; tỷ lệ chạm output cap; trạng thái admission và preemption; dispatch lag; thời gian/chi phí theo run.
+
+Fit sơ bộ chỉ trên dữ liệu pilot được gắn nhãn phù hợp. Pilot có thể cho kết quả
+INCONCLUSIVE/NOT_ADEQUATE mà vẫn hữu ích về chẩn đoán. Không dùng nó để cấp chứng nhận adequacy chính thức hoặc mở FINAL.
+
+**Dừng sau audit pilot.** Chưa chạy DEVELOPMENT/FINAL cho đến khi chốt:
+
+- Phạm vi claim và bảng prior art, đặc biệt Yang 2024, Vidur, LLMServingSim, Ramani–Tantawi và GAUSS.
+- Có cần nhánh natural prompts không; nếu có, nguồn/license, split theo prompt identity và amendment phải chốt trước main.
+- Cỡ mẫu/run, số replicate và vùng tải dựa trên pilot; không hạ ngưỡng sau khi xem FINAL.
+
+Các mục khoa học này được ghi riêng trong [Scientific next steps](2026-11-02-paper1-scientific-next-steps.md). Không thay đổi E1–E5, Q0–Q2 hay roadmap Paper 2/3 trong lượt chuẩn bị này.
