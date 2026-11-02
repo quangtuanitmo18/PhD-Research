@@ -109,9 +109,9 @@ All release-tracked files (`81` files in `environment/nvidia/release.json["file_
 
 | Artifact / Checkpoint | Relative Path | Verified SHA-256 Digest |
 | --- | --- | --- |
-| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `8d3bb5abc6b89ba569b31d0eb0d50570afd8820bd3f5cce7713700ca3e61851a` |
-| **Release Build Code Digest (`81` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `da38c3ffa0d6cbc113dd1bcff66816191a6f414d462e55abe571a68803a60260` |
-| **Operator Handoff (`O01`–`O13` + Post-`O13` CPU Boundary)** | `environment/nvidia/OPERATOR_HANDOFF.md` | `085729b0ba5979cad4b2c95542af0cb6dde8c38c40b28533767eefbbde5169cb` |
+| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `a8335ce711c357c3e3b69ace96d44f1ea6883ece4e2ea9624b863f494d744804` |
+| **Release Build Code Digest (`81` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `e0160ee57ee055f15aa431f509f4c2cfc3d48b34dfb0962c08ad5a89f4a1cec3` |
+| **Operator Handoff (`O01`–`O13` + Post-`O13` CPU Boundary)** | `environment/nvidia/OPERATOR_HANDOFF.md` | `adcb794e693459cd2806d3f184463b658dab99c332286a7c6831ac11961db8e3` |
 | **Russian Manuscript LaTeX Source** | `manuscript/paper1_ru.tex` | `430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349` |
 | **Russian Manuscript Compiled PDF (`10` pages)** | `manuscript/paper1_ru.pdf` | `ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839` |
 | **Historical Checkpoint 1 (`protocol-v1.toml`)** | `configs/protocol-v1.toml` | `34fcbdb333fd5b1bb4eeeb62e702931a1bb250c9bb68d5e5373408a2e6dff1c0` |

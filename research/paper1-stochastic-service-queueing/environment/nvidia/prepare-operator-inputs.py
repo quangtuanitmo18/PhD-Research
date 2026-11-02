@@ -845,6 +845,11 @@ def init_campaign(
         except (OSError, ValueError):
             wl_camp_id = None
 
+    if is_v2_phase and wl_root.exists() and not wl_camp_id:
+        raise ValueError(
+            "existing workload root has no valid campaign identity in workloads/campaign.json; "
+            "use a verified asset bundle or an absent path for explicit phase materialization"
+        )
     need_materialize_phase_wl = is_v2_phase and (
         not wl_root.exists() or (wl_camp_id is not None and wl_camp_id != cid)
     )

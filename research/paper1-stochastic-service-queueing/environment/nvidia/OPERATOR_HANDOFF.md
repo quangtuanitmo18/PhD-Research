@@ -4,7 +4,7 @@
 
 - **Campaign ID:** `nvidia-campaign-v1`
 - **Contract File:** `configs/nvidia-campaign-v1.toml` (`8c19724fdb20e79bb1918b65eb383486ce46af3ff303bba6bea2075577c62a21`)
-  - **Amended `v1.1.0` Three-Phase Campaign Architecture (`2026-10-30`):** Shared study contract `configs/nvidia-campaign-v2-main.toml` (`contract_mode = "FULL_STUDY"`, `30` cells: `15` `DEVELOPMENT` + `15` `FINAL`, `186` runs: `54` `TRAIN` + `81` `SELECTION` + `51` `FINAL`, `492,000` target completions / `541,200` measurement attempts; `3` `SELECTION` replicate seeds `47, 61, 79` per `DEVELOPMENT` cell and `selection_sampling_class = "TAIL"` with `10,000` completions/run on `OPEN-DEV:RHO075` and `OPEN-DEV:RHO092`), plus three derived phase execution manifests (`derive_phase_campaign_config`): (1) `configs/nvidia-campaign-v2-pilot.toml` (`contract_mode = "PILOT_ONLY"`, `15` `DEVELOPMENT` cells on `main7b` including all `4` `E1` `MIX1` marks `P02..P05`, `30` runs: `15` `TRAIN` on `seed=11` + `15` `SELECTION` on `seed=47` + `0` `FINAL`, `6,300` target completions / `6,930` measurement attempts where only `OPEN-DEV:RHO092` on `SELECTION` `seed=47` uses `TAIL = 500` completions and the other `29` runs use `200` completions, `warmup_min = 100`; diagnostic-only pre-development check with explicit `max_seconds`/`max_usd`/attempt ceilings, graceful `PARTIAL` completion status on budget exhaustion, no promised `15–20` minute wall-clock completion, and never eligible for `SELECTION` adequacy certification or model freeze); (2) `configs/nvidia-campaign-v2-dev.toml` (`contract_mode = "DEVELOPMENT"`, `15` `DEVELOPMENT` cells on `main7b`, `135` runs: `54` `TRAIN` + `81` `SELECTION` + `0` `FINAL`, default `318,000` target completions / `349,800` measurement attempts, gate-compatible via `verify_campaign_selection_gate_compatibility` in `analysis/main/evaluate.py`, with post-pilot sample budget finalization before `DEVELOPMENT` freeze); and (3) `configs/nvidia-campaign-v2-final.toml` (`contract_mode = "FINAL"`, `15` `FINAL` cells across `main7b` and `external3b` on `seed=29`, `51` `FINAL` runs, `174,000` target completions / `191,400` measurement attempts, requiring `model_freeze_receipt_sha256` and verified shared calibration reuse via `verify_shared_calibration_reuse` or a pre-`FINAL` `calibration_amendment_receipt` if hardware/runtime drifted). Open-loop nominal rates follow the locked `CAP-CAL` contract $\lambda = \rho_{\mathrm{nom}} \widehat{\lambda}_{\mathrm{cap}}$ (distinct from the isolated `M/G/1` baseline traffic intensity $\rho_{\mathrm{MG1}} = \lambda \mathbb{E}[S_0]$).
+  - **Amended `v1.1.0` Three-Phase Campaign Architecture (`2026-10-30`):** Shared study contract `configs/nvidia-campaign-v2-main.toml` (`contract_mode = "FULL_STUDY"`, `30` cells: `15` `DEVELOPMENT` + `15` `FINAL`, `186` runs: `54` `TRAIN` + `81` `SELECTION` + `51` `FINAL`, `492,000` target completions / `541,200` measurement attempts; `3` `SELECTION` replicate seeds `47, 61, 79` per `DEVELOPMENT` cell and `selection_sampling_class = "TAIL"` with `10,000` completions/run on `OPEN-DEV:RHO075` and `OPEN-DEV:RHO092`), plus three derived phase execution manifests (`derive_phase_campaign_config`): (1) `configs/nvidia-campaign-v2-pilot.toml` (`contract_mode = "PILOT_ONLY"`, `9` `DEVELOPMENT` cells on `main7b` including all `4` `E1` `MIX1` marks `P02..P05`, `30` runs: `15` `TRAIN` on `seed=11` + `15` `SELECTION` on `seed=47` + `0` `FINAL`, `6,300` target completions / `6,930` measurement attempts where only `OPEN-DEV:RHO092` on `SELECTION` `seed=47` uses `TAIL = 500` completions and the other `29` runs use `200` completions, `warmup_min = 100`; diagnostic-only pre-development check with explicit `max_seconds`/`max_usd`/attempt ceilings, graceful `PARTIAL` completion status on budget exhaustion, no promised `15–20` minute wall-clock completion, and never eligible for `SELECTION` adequacy certification or model freeze); (2) `configs/nvidia-campaign-v2-dev.toml` (`contract_mode = "DEVELOPMENT"`, `15` `DEVELOPMENT` cells on `main7b`, `135` runs: `54` `TRAIN` + `81` `SELECTION` + `0` `FINAL`, default `318,000` target completions / `349,800` measurement attempts, gate-compatible via `verify_campaign_selection_gate_compatibility` in `analysis/main/evaluate.py`, with post-pilot sample budget finalization before `DEVELOPMENT` freeze); and (3) `configs/nvidia-campaign-v2-final.toml` (`contract_mode = "FINAL"`, `15` `FINAL` cells across `main7b` and `external3b` on seeds `11, 29, 47`, `51` `FINAL` runs, `174,000` target completions / `191,400` measurement attempts, requiring `model_freeze_receipt_sha256` and verified shared calibration reuse via `verify_shared_calibration_reuse` or a pre-`FINAL` `calibration_amendment_receipt` if hardware/runtime drifted). Open-loop nominal rates follow the locked `CAP-CAL` contract $\lambda = \rho_{\mathrm{nom}} \widehat{\lambda}_{\mathrm{cap}}$ (distinct from the isolated `M/G/1` baseline traffic intensity $\rho_{\mathrm{MG1}} = \lambda \mathbb{E}[S_0]$).
 - **Release Descriptor:** `environment/nvidia/release.json` (`paper1-nvidia-release-v2`)
 - **Workload Asset Bundle (distinct from model weights):** `environment/nvidia/release-assets-v1` (`ae468d4dee39dae357166091bbae0f31d7f909d031c5148b896866ab7c640d1b`)
 - **Model Weights Root (distinct from workload assets):** `/workspace/models/qwen2.5-v1` (verified via `/workspace/models/qwen2.5-v1/prepared-assets-receipt.json`)
@@ -30,14 +30,14 @@ All run and sample budgets exclude warmup completions (for pilot: `warmup_min_co
 
 | Campaign Phase | Contract Mode | Config TOML | Target Cells | Runs (Splits & Seeds) | Target Completions | Measured Attempts | Warmup Limits |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `PILOT_ONLY` (`nvidia-campaign-v2-pilot`) | `PILOT_ONLY` | `configs/nvidia-campaign-v2-pilot.toml` | 15 `DEVELOPMENT` cells on `main7b` | `30` runs (`15` `TRAIN` on `seed=11` + `15` `SELECTION` on `seed=47`) | `6,300` | `6,930` | `warmup_min_completions = 100`, `warmup_max_completions = 200`, `warmup_attempt_ceiling = 220` |
+| `PILOT_ONLY` (`nvidia-campaign-v2-pilot`) | `PILOT_ONLY` | `configs/nvidia-campaign-v2-pilot.toml` | 9 `DEVELOPMENT` cells on `main7b` | `30` runs (`15` `TRAIN` on `seed=11` + `15` `SELECTION` on `seed=47`) | `6,300` | `6,930` | `warmup_min_completions = 100`, `warmup_max_completions = 200`, `warmup_attempt_ceiling = 220` |
 | `DEVELOPMENT` (`nvidia-campaign-v2-dev`) | `DEVELOPMENT` | `configs/nvidia-campaign-v2-dev.toml` | 15 `DEVELOPMENT` cells on `main7b` | `135` runs (`54` `TRAIN` + `81` `SELECTION` across seeds `11, 29, 47, 61, 79`) | `318,000` | `349,800` | `warmup_min_completions = 200`, `warmup_max_completions = 400`, `warmup_attempt_ceiling = 440` |
-| `FINAL` (`nvidia-campaign-v2-final`) | `FINAL` | `configs/nvidia-campaign-v2-final.toml` | 15 `FINAL` cells across `main7b` and `external3b` | `51` runs (`seed=29` across `main7b` and `external3b`) | `174,000` | `191,400` | `warmup_min_completions = 200`, `warmup_max_completions = 400`, `warmup_attempt_ceiling = 440` |
+| `FINAL` (`nvidia-campaign-v2-final`) | `FINAL` | `configs/nvidia-campaign-v2-final.toml` | 15 `FINAL` cells across `main7b` and `external3b` | `51` runs (seeds `11, 29, 47` across `main7b` and `external3b`) | `174,000` | `191,400` | `warmup_min_completions = 200`, `warmup_max_completions = 400`, `warmup_attempt_ceiling = 440` |
 | `FULL_STUDY` (`nvidia-campaign-v2-main`) | `FULL_STUDY` | `configs/nvidia-campaign-v2-main.toml` | 30 cells (15 `DEVELOPMENT` + 15 `FINAL`) | `186` runs (`54` `TRAIN` + `81` `SELECTION` + `51` `FINAL`) | `492,000` | `541,200` | `warmup_min_completions = 200`, `warmup_max_completions = 400`, `warmup_attempt_ceiling = 440` |
 
 - **`PILOT_ONLY` (`nvidia-campaign-v2-pilot`):** `30` runs (`15` `TRAIN` on `seed=11` + `15` `SELECTION` on `seed=47`), `6,300` target completions, `6,930` measured attempts (`warmup_min_completions = 100`, `warmup_max_completions = 200`, `warmup_attempt_ceiling = 220`). Diagnostic pre-development execution on `main7b` only. Only `OPEN-DEV:RHO092` on `SELECTION` `seed=47` uses `TAIL = 500` completions; the remaining `29` runs use `200` completions.
 - **`DEVELOPMENT` (`nvidia-campaign-v2-dev`):** `135` runs (`54` `TRAIN` + `81` `SELECTION` across seeds `11, 29, 47, 61, 79`), `318,000` target completions, `349,800` measured attempts. Covers 15 `DEVELOPMENT` cells on `main7b`, calibrates both `{main7b, external3b}`, and provides data for model fitting, selection, and adequacy verification.
-- **`FINAL` (`nvidia-campaign-v2-final`):** `51` runs (`seed=29` across `main7b` and `external3b`), `174,000` target completions, `191,400` measured attempts. Covers 15 `FINAL` cells, executed only after inter-phase CPU model freeze.
+- **`FINAL` (`nvidia-campaign-v2-final`):** `51` runs (seeds `11, 29, 47` across `main7b` and `external3b`), `174,000` target completions, `191,400` measured attempts. Covers 15 `FINAL` cells, executed only after inter-phase CPU model freeze.
 - **`FULL_STUDY` (`nvidia-campaign-v2-main`):** `186` runs, `492,000` target completions, `541,200` measured attempts across all 30 cells.
 
 ### 2. Locked Hardware & Infrastructure Contract
@@ -54,7 +54,7 @@ Strictly enforced by `configs/nvidia-campaign-v2-*.toml` and preflight verificat
   - `O01`: `paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --descriptor-only --offline`
   - `O02`: Package transfer bundle using `package_release_transfer_bundle(repo_root=..., out_dir=...)`.
 - **Remote Host Setup (`O03`–`O05`):**
-  - `O03`: Remote host transfer, enter `/opt/paper1`, source `session.env`, destination descriptor verification (`paper1ctl release-check --descriptor-only --offline`), and Docker harness image build (`environment/nvidia/build-release.sh`).
+  - `O03`: Remote host transfer, enter `/opt/paper1`, source `session.env`, and destination descriptor verification (`paper1ctl release-check --descriptor-only --offline`). Then lock G2 weight digests before building the Docker harness image (`bash environment/nvidia/build-release.sh --out-dir /workspace/nvidia-build --receipt-out /workspace/release-build-receipt.json`); the build receipt must bind the post-lock descriptor.
   - **Weight Locking:** Advance Gate `G1` to `G2` by scanning and locking model weight SHA-256 digests into `release.json` using `python3 "${PAPER1_RELEASE_ROOT}/environment/nvidia/prepare-operator-inputs.py" lock-weights --release "${PAPER1_RELEASE_MANIFEST}" --assets-root "${PAPER1_MODEL_ASSET_ROOT}" --hf-cache "${PAPER1_REMOTE_HF_HOME}"`.
   - `O04`: Full-weight materialization uses `paper1ctl prepare-assets --release "${PAPER1_RELEASE_MANIFEST}" --asset-root "${PAPER1_MODEL_ASSET_ROOT}" --hf-cache "${PAPER1_REMOTE_HF_HOME}" --require-full-weights` (never invoking the input helper script for asset preparation, as `prepare-operator-inputs.py` only provides `stage`, `candidate-main`, `init-campaign`, and `lock-weights`; asset preparation is handled exclusively by `paper1ctl`).
   - `O05`: Verify Layer-2 build receipt and full weights via `paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_BUILD_RECEIPT}" --require-full-weights --asset-root "${PAPER1_MODEL_ASSET_ROOT}" --offline`.
@@ -197,10 +197,33 @@ Before executing `O04` with `--require-full-weights`, the operator advances `rel
 python3 "${PAPER1_RELEASE_ROOT}/environment/nvidia/prepare-operator-inputs.py" lock-weights \
   --release "${PAPER1_RELEASE_MANIFEST}" \
   --assets-root "${PAPER1_MODEL_ASSET_ROOT}" \
-  --hf-cache "${PAPER1_REMOTE_HF_HOME}"
+  --hf-cache "${PAPER1_REMOTE_HF_HOME}" \
+  --download
 ```
 
 This helper scans all 8 required model shards (3 for `external3b` and 5 for `main7b`), computes their SHA-256 digests, validates that every digest is a non-empty 64-hex lowercase string, populates `weight_file_digests` in `release.json`, and re-enables strict `HF_HUB_OFFLINE=1`.
+
+The command above is the fresh-host path and downloads missing pinned snapshots.
+It requires explicit operator approval for network/storage use. Omit `--download`
+only when the complete snapshots are already present in the specified cache.
+An incomplete existing workload root is rejected by `init-campaign`; use the
+verified transfer bundle, not an asset directory from a bare clone.
+
+**Build after weight locking:** `lock-weights` changes `release.json`. On the
+authorised Linux/amd64 build host (not an offline Mac test), now build the image
+and explicitly place its receipt where O05 reads it:
+
+```sh
+bash "${PAPER1_RELEASE_ROOT}/environment/nvidia/build-release.sh" \
+  --out-dir /workspace/nvidia-build \
+  --receipt-out /workspace/release-build-receipt.json
+```
+
+This requires a working Docker build environment and dependencies; it is not
+performed by `release-check --descriptor-only`. Preserve the generated image and
+receipt together. Do not substitute an upstream-image digest for the built image.
+Any subsequent descriptor change invalidates this build receipt: rebuild and
+reverify rather than editing the receipt's hash manually.
 
 ### `O04` — Future Host Full Model Weights Materialization (`prepare-assets`)
 
@@ -431,7 +454,7 @@ rsync -avP -e "ssh -p ${RUNPOD_SSH_PORT} -i ${RUNPOD_SSH_KEY_PATH}" \
 <!-- t7-step: O13 -->
 ```bash
 export PAPER1_LOCAL_REPO_ROOT="${PAPER1_LOCAL_REPO_ROOT:-$(pwd)}"
-export PAPER1_LOCAL_COPY_RECEIPT="${PAPER1_LOCAL_COPY_RECEIPT:-${PAPER1_LOCAL_REPO_ROOT}/results/nvidia-campaign-v1/receipts/copy-receipt-001.json}"
+export PAPER1_LOCAL_COPY_RECEIPT="${PAPER1_LOCAL_COPY_RECEIPT:-${PAPER1_LOCAL_REPO_ROOT}/results/${PAPER1_CAMPAIGN_ID}/receipts/copy-receipt-001.json}"
 "${PAPER1_LOCAL_REPO_ROOT}/.venv/bin/python" -c \
   'import json, os, pathlib; receipt = json.loads(pathlib.Path(os.environ["PAPER1_LOCAL_COPY_RECEIPT"]).read_text(encoding="utf-8")); assert receipt["schema_version"] == "paper1-nvidia-copy-receipt-v2" and receipt["state"] == "COPY_VERIFIED" and receipt["provider_termination_performed"] is False; print(json.dumps({"campaign_id": receipt["campaign_id"], "copy_state": receipt["state"], "source_campaign_state": receipt["source_campaign_state"], "human_action_required": "STOP_PROVIDER_POD_BILLING_MANUALLY_WITHOUT_DELETING_VOLUMES_OR_EVIDENCE"}, sort_keys=True))'
 ```
