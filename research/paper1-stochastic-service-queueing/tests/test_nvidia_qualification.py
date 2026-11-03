@@ -1623,6 +1623,12 @@ def test_probe_free_disk_gb_workspace_priority(tmp_path: Path, monkeypatch) -> N
     ws.mkdir()
     root = tmp_path / "root"
     root.mkdir()
+    mounts = tmp_path / "proc_mounts"
+    mounts.write_text(
+        "overlay / overlay rw,relatime 0 0\n"
+        f"/dev/nvme1n1 {ws} ext4 rw,relatime 0 0\n",
+        encoding="utf-8",
+    )
 
     def mock_usage(path: Path | str) -> object:
         p_str = str(path)
@@ -1632,12 +1638,18 @@ def test_probe_free_disk_gb_workspace_priority(tmp_path: Path, monkeypatch) -> N
 
     monkeypatch.setattr(shutil, "disk_usage", mock_usage)
 
-    # workspace path parameter takes priority over default root
-    assert float(_probe_free_disk_gb(workspace_path=ws)) == 250.0
+    # Explicit test fixture workspace_path + proc_mounts_path passes
+    assert float(_probe_free_disk_gb(workspace_path=ws, proc_mounts_path=mounts)) == 250.0
 
-    # Environment variable PAPER1_REMOTE_CAMPAIGN_ROOT takes priority
-    monkeypatch.setenv("PAPER1_REMOTE_CAMPAIGN_ROOT", str(ws))
-    assert float(_probe_free_disk_gb()) == 250.0
+    # Production runtime_cfg attempting to override workspace_path or require_persistent_mount is rejected
+    assert (
+        _probe_free_disk_gb(runtime_cfg={"workspace_path": str(ws)})
+        == "ERROR:WORKSPACE_DISK_PROBE_FAILED"
+    )
+    assert (
+        _probe_free_disk_gb(runtime_cfg={"require_persistent_mount": False})
+        == "ERROR:WORKSPACE_DISK_PROBE_FAILED"
+    )
 
     # Under 100 GB triggers INSUFFICIENT_FREE_DISK
     rel = release_fixture(min_free_disk_gb=100.0)
@@ -1766,7 +1778,16 @@ def test_image_digest_no_synthetic_fallback(tmp_path: Path) -> None:
     receipt.write_text(json.dumps({"built_image_digest": digest}), encoding="utf-8")
     assert _probe_running_image_digest(receipt_path=receipt) == "ERROR:BUILD_RECEIPT_INVALID"
 
-    # Valid v2 receipt on disk provides genuine image digest
+    # Valid v2 receipt on disk WITHOUT verified container runtime is rejected
+    baked_root = tmp_path / "opt_paper1"
+    baked_env = baked_root / "environment" / "nvidia"
+    baked_env.mkdir(parents=True)
+    rel_bytes = (
+        json.dumps({"release_id": "rel-test", "build_code_sha256": "2" * 64}) + "\n"
+    ).encode("utf-8")
+    (baked_env / "release.json").write_bytes(rel_bytes)
+    rel_sha = hashlib.sha256(rel_bytes).hexdigest()
+
     receipt.write_text(
         json.dumps(
             {
@@ -1774,13 +1795,26 @@ def test_image_digest_no_synthetic_fallback(tmp_path: Path) -> None:
                 "base_image_digest": PINNED_BASE_IMAGE_DIGEST,
                 "built_image_digest": digest,
                 "built_image_digest_status": "IMAGE_BUILT",
-                "release_descriptor_sha256": "1" * 64,
+                "release_descriptor_sha256": rel_sha,
                 "build_code_sha256": "2" * 64,
             }
         ),
         encoding="utf-8",
     )
-    assert _probe_running_image_digest(receipt_path=receipt) == digest
+    assert (
+        _probe_running_image_digest(
+            receipt_path=receipt,
+            container_release_root=tmp_path / "missing_opt_paper1",
+        )
+        == "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH"
+    )
+    assert (
+        _probe_running_image_digest(
+            receipt_path=receipt,
+            container_release_root=baked_root,
+        )
+        == digest
+    )
 
 
 def test_probe_listening_ports_proc_net_tcp(tmp_path: Path) -> None:
@@ -1888,6 +1922,15 @@ def test_make_system_probe_runner_live_context(tmp_path: Path) -> None:
     manifest = campaign / "manifest"
     manifest.mkdir()
 
+    baked_root = tmp_path / "opt_paper1"
+    baked_env = baked_root / "environment" / "nvidia"
+    baked_env.mkdir(parents=True)
+    rel_bytes = (
+        json.dumps({"release_id": "rel-test", "build_code_sha256": "4" * 64}) + "\n"
+    ).encode("utf-8")
+    (baked_env / "release.json").write_bytes(rel_bytes)
+    rel_sha = hashlib.sha256(rel_bytes).hexdigest()
+
     # Staged v2 build receipt
     receipt = manifest / "release-build-receipt.json"
     digest = "sha256:" + "e" * 64
@@ -1898,7 +1941,7 @@ def test_make_system_probe_runner_live_context(tmp_path: Path) -> None:
                 "base_image_digest": PINNED_BASE_IMAGE_DIGEST,
                 "built_image_digest": digest,
                 "built_image_digest_status": "IMAGE_BUILT",
-                "release_descriptor_sha256": "3" * 64,
+                "release_descriptor_sha256": rel_sha,
                 "build_code_sha256": "4" * 64,
             }
         ),
@@ -1916,7 +1959,9 @@ def test_make_system_probe_runner_live_context(tmp_path: Path) -> None:
 
     runner = make_system_probe_runner(
         campaign_dir=campaign,
-        runtime_cfg={"upstream_python": "/usr/bin/python3", "workspace_path": str(ws)},
+        runtime_cfg={"upstream_python": "/usr/bin/python3"},
+        container_release_root=baked_root,
+        workspace_path=ws,
     )
     assert runner("image_digest") == digest
     parsed_revs = json.loads(runner("model_revisions"))
@@ -2161,66 +2206,91 @@ def test_p1_2_effective_serving_config_provenance_and_no_hardcoded_fallback(tmp_
 
 def test_p1_a_base_built_and_running_container_identity_separation(tmp_path: Path) -> None:
     """Regression test for [P1-A]:
-    - Separates base_image_digest, built_image_digest, and running container identity.
-    - Accepts built_image_digest != base_image_digest when build receipt v2, release descriptor,
-      and running container identity match.
-    - Rejects forged build receipt or receipt from another release.
-    - Rejects receipt that mismatches the running container runtime identity.
+    - Generates a real v2 build receipt using write_build_delivery_receipt() + build-metadata.json.
+    - Verifies base_image_digest, built_image_digest, built_image_id, and oci_manifest_digest are written.
+    - Rejects receipt missing base_image_digest (no silent fallback to exp_base_digest).
+    - Rejects valid receipt on /workspace when independent container runtime (/opt/paper1) is missing.
+    - Rejects runtime_cfg attempting to self-report running_container_image_digest or container_release_root.
+    - Accepts built_image_digest != base_image_digest ONLY when receipt, release descriptor, and
+      baked /opt/paper1 container runtime match.
     """
     from paper1.nvidia_qualification import release_expectation_from_dict
+    from paper1.nvidia_release import compute_build_code_sha256, write_build_delivery_receipt
 
-    baked_root = tmp_path / "opt_paper1"
-    baked_env = baked_root / "environment" / "nvidia"
-    baked_env.mkdir(parents=True)
+    repo_root = Path(__file__).resolve().parents[1]
+    prod_rel_file = repo_root / "environment" / "nvidia" / "release.json"
+    prod_rel_bytes = prod_rel_file.read_bytes()
+    prod_rel_dict = json.loads(prod_rel_bytes.decode("utf-8"))
+    prod_rel_sha = hashlib.sha256(prod_rel_bytes).hexdigest()
 
-    rel_dict = {
-        "release_id": "rel-20261102-v11",
-        "image_digest": PINNED_BASE_IMAGE_DIGEST,
-        "base_image_digest": PINNED_BASE_IMAGE_DIGEST,
-        "vllm_version": "0.25.0",
-        "vllm_commit": PINNED_VLLM_COMMIT,
-        "source_manifest_sha256": PINNED_VLLM_MANIFEST_SHA256,
-        "patch_sha256": "a" * 64,
-        "build_code_sha256": "b" * 64,
-        "model_revisions": {
-            "main7b": "a09a35458c702b33eeacc393d103063234e8bc28",
-            "external3b": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
-        },
-    }
-    baked_rel_file = baked_env / "release.json"
-    baked_rel_bytes = (json.dumps(rel_dict, indent=2) + "\n").encode("utf-8")
-    baked_rel_file.write_bytes(baked_rel_bytes)
-    rel_desc_sha = hashlib.sha256(baked_rel_bytes).hexdigest()
-
-    rel = release_expectation_from_dict(rel_dict, release_descriptor_sha256=rel_desc_sha)
+    rel = release_expectation_from_dict(prod_rel_dict, release_descriptor_sha256=prod_rel_sha)
     assert rel.base_image_digest == PINNED_BASE_IMAGE_DIGEST
-    assert rel.build_code_sha256 == "b" * 64
-    assert rel.release_descriptor_sha256 == rel_desc_sha
+    assert rel.release_descriptor_sha256 == prod_rel_sha
 
-    built_digest = "sha256:" + "c" * 64
-    assert built_digest != rel.base_image_digest
+    built_manifest_digest = "sha256:" + "c" * 64
+    built_config_id = "sha256:" + "d" * 64
+    assert built_manifest_digest != rel.base_image_digest
+
+    build_meta_file = tmp_path / "build-metadata.json"
+    build_meta_file.write_text(
+        json.dumps(
+            {
+                "containerimage.digest": built_manifest_digest,
+                "containerimage.config.digest": built_config_id,
+            }
+        ),
+        encoding="utf-8",
+    )
 
     campaign = tmp_path / "campaign"
     manifest = campaign / "manifest"
     manifest.mkdir(parents=True)
     receipt_file = manifest / "release-build-receipt.json"
-    valid_receipt = {
-        "schema_version": "paper1-nvidia-build-receipt-v2",
-        "release_id": "rel-20261102-v11",
-        "base_image_digest": PINNED_BASE_IMAGE_DIGEST,
-        "built_image_digest": built_digest,
-        "built_image_digest_status": "IMAGE_BUILT",
-        "release_descriptor_sha256": rel_desc_sha,
-        "build_code_sha256": "b" * 64,
-    }
-    receipt_file.write_text(json.dumps(valid_receipt, indent=2) + "\n", encoding="utf-8")
 
-    rt_cfg = {
-        "build_receipt_path": str(receipt_file),
-        "running_container_image_digest": built_digest,
-        "container_release_root": str(baked_root),
-        "require_container_runtime_identity": True,
+    # Generate receipt via the real write_build_delivery_receipt() function against the verified release
+    written_receipt = write_build_delivery_receipt(
+        release_json_path=prod_rel_file,
+        receipt_path=receipt_file,
+        repo_root=repo_root,
+        built_image_digest=built_config_id,
+        built_image_id=built_config_id,
+        build_metadata_path=build_meta_file,
+    )
+    assert written_receipt["base_image_digest"] == PINNED_BASE_IMAGE_DIGEST
+    assert written_receipt["built_image_digest"] == built_manifest_digest
+    assert written_receipt["oci_manifest_digest"] == built_manifest_digest
+    assert written_receipt["built_image_id"] == built_config_id
+
+    # Also stage a lightweight baked_root with a tracked file to test file-digest tampering
+    baked_root = tmp_path / "opt_paper1"
+    baked_env = baked_root / "environment" / "nvidia"
+    baked_env.mkdir(parents=True)
+    tracked_py = baked_root / "src" / "paper1" / "dummy.py"
+    tracked_py.parent.mkdir(parents=True)
+    tracked_py_bytes = b"# tracked container code\n"
+    tracked_py.write_bytes(tracked_py_bytes)
+    tracked_py_sha = hashlib.sha256(tracked_py_bytes).hexdigest()
+    file_digests_map = {"src/paper1/dummy.py": tracked_py_sha}
+    code_sha = compute_build_code_sha256(file_digests_map)
+    staged_rel_dict = {
+        **prod_rel_dict,
+        "file_digests": file_digests_map,
+        "build_code_sha256": code_sha,
     }
+    baked_rel_file = baked_env / "release.json"
+    baked_rel_bytes = (json.dumps(staged_rel_dict, indent=2) + "\n").encode("utf-8")
+    baked_rel_file.write_bytes(baked_rel_bytes)
+    staged_rel_sha = hashlib.sha256(baked_rel_bytes).hexdigest()
+    staged_rel = release_expectation_from_dict(
+        staged_rel_dict, release_descriptor_sha256=staged_rel_sha
+    )
+    staged_receipt = {
+        **written_receipt,
+        "release_descriptor_sha256": staged_rel_sha,
+        "build_code_sha256": code_sha,
+    }
+    staged_receipt_file = tmp_path / "staged-receipt.json"
+    staged_receipt_file.write_text(json.dumps(staged_receipt, indent=2) + "\n", encoding="utf-8")
 
     base_probes = {
         "nvidia-smi": (
@@ -2244,51 +2314,96 @@ def test_p1_a_base_built_and_running_container_identity_separation(tmp_path: Pat
         "model_revisions": json.dumps(rel.model_revisions),
     }
 
-    # 1. Valid built image (built_image_digest != base_image_digest) with matching receipt + release + container PASSES
+    # 1. Valid receipt + verified baked container runtime (repo_root) PASSES
     ev_ok = capture_runtime(
         probe_runner=lambda cmd: base_probes.get(cmd, ""),
         campaign_dir=campaign,
-        runtime_cfg=rt_cfg,
         release=rel,
+        receipt_path=receipt_file,
+        container_release_root=repo_root,
     )
     assert ev_ok.base_image_digest == PINNED_BASE_IMAGE_DIGEST
-    assert ev_ok.built_image_digest == built_digest
-    assert ev_ok.image_digest == built_digest
-    assert ev_ok.container_image_identity_source == "verified_receipt_and_container_runtime"
-    rep_ok = check_runtime(rel, ev_ok, runtime_cfg=rt_cfg)
+    assert ev_ok.built_image_digest == built_manifest_digest
+    assert ev_ok.image_digest == built_manifest_digest
+    assert ev_ok.container_image_identity_source == "verified_receipt_and_baked_release"
+    rep_ok = check_runtime(rel, ev_ok)
     assert rep_ok.preflight_ok is True
     assert rep_ok.errors == ()
 
-    # 2. Forged receipt (e.g. wrong build_code_sha256 from another release) -> BLOCKED
-    forged_receipt = {**valid_receipt, "build_code_sha256": "9" * 64}
-    receipt_file.write_text(json.dumps(forged_receipt, indent=2) + "\n", encoding="utf-8")
+    # 2. Valid receipt on /workspace WITHOUT independent runtime verification (/opt/paper1 missing) -> BLOCKED
+    ev_no_runtime = capture_runtime(
+        probe_runner=lambda cmd: base_probes.get(cmd, ""),
+        campaign_dir=campaign,
+        release=rel,
+        receipt_path=receipt_file,
+        container_release_root=tmp_path / "nonexistent_opt_paper1",
+    )
+    rep_no_runtime = check_runtime(rel, ev_no_runtime)
+    assert rep_no_runtime.preflight_ok is False
+    assert "CONTAINER_RUNTIME_IDENTITY_MISMATCH" in rep_no_runtime.errors
+    assert "IMAGE_DIGEST_MISMATCH" in rep_no_runtime.errors
+
+    # 3. Receipt missing base_image_digest -> BLOCKED (no default fallback to PINNED_BASE_IMAGE_DIGEST)
+    no_base_receipt = {k: v for k, v in written_receipt.items() if k != "base_image_digest"}
+    receipt_no_base_file = tmp_path / "receipt-no-base.json"
+    receipt_no_base_file.write_text(json.dumps(no_base_receipt, indent=2) + "\n", encoding="utf-8")
+    ev_no_base = capture_runtime(
+        probe_runner=lambda cmd: base_probes.get(cmd, ""),
+        campaign_dir=campaign,
+        release=rel,
+        receipt_path=receipt_no_base_file,
+        container_release_root=repo_root,
+    )
+    rep_no_base = check_runtime(rel, ev_no_base)
+    assert rep_no_base.preflight_ok is False
+    assert "BUILD_RECEIPT_INVALID" in rep_no_base.errors
+    assert "IMAGE_DIGEST_MISMATCH" in rep_no_base.errors
+
+    # 4. Forged receipt (wrong build_code_sha256 from another release) -> BLOCKED
+    forged_receipt = {**written_receipt, "build_code_sha256": "9" * 64}
+    forged_file = tmp_path / "receipt-forged.json"
+    forged_file.write_text(json.dumps(forged_receipt, indent=2) + "\n", encoding="utf-8")
     ev_forged = capture_runtime(
         probe_runner=lambda cmd: base_probes.get(cmd, ""),
         campaign_dir=campaign,
-        runtime_cfg=rt_cfg,
         release=rel,
+        receipt_path=forged_file,
+        container_release_root=repo_root,
     )
-    rep_forged = check_runtime(rel, ev_forged, runtime_cfg=rt_cfg)
+    rep_forged = check_runtime(rel, ev_forged)
     assert rep_forged.preflight_ok is False
     assert "BUILD_RECEIPT_RELEASE_MISMATCH" in rep_forged.errors
     assert "IMAGE_DIGEST_MISMATCH" in rep_forged.errors
 
-    # 3. Receipt on /workspace mismatches running container image digest -> BLOCKED
-    receipt_file.write_text(json.dumps(valid_receipt, indent=2) + "\n", encoding="utf-8")
-    mismatched_rt_cfg = {
-        **rt_cfg,
-        "running_container_image_digest": "sha256:" + "f" * 64,
-    }
-    ev_mismatch = capture_runtime(
+    # 5. Tampered tracked file inside container (/opt/paper1/src/paper1/dummy.py) -> BLOCKED
+    tracked_py.write_bytes(b"# tampered container code\n")
+    ev_tampered = capture_runtime(
         probe_runner=lambda cmd: base_probes.get(cmd, ""),
         campaign_dir=campaign,
-        runtime_cfg=mismatched_rt_cfg,
-        release=rel,
+        release=staged_rel,
+        receipt_path=staged_receipt_file,
+        container_release_root=baked_root,
     )
-    rep_mismatch = check_runtime(rel, ev_mismatch, runtime_cfg=mismatched_rt_cfg)
-    assert rep_mismatch.preflight_ok is False
-    assert "CONTAINER_RUNTIME_IDENTITY_MISMATCH" in rep_mismatch.errors
-    assert "IMAGE_DIGEST_MISMATCH" in rep_mismatch.errors
+    rep_tampered = check_runtime(staged_rel, ev_tampered)
+    assert rep_tampered.preflight_ok is False
+    assert "CONTAINER_RUNTIME_IDENTITY_MISMATCH" in rep_tampered.errors
+    assert "IMAGE_DIGEST_MISMATCH" in rep_tampered.errors
+    tracked_py.write_bytes(tracked_py_bytes)
+
+    # 6. Production runtime_cfg attempting to self-report running_container_image_digest -> BLOCKED
+    self_reported_cfg = {"running_container_image_digest": built_manifest_digest}
+    ev_self_rep = capture_runtime(
+        probe_runner=lambda cmd: base_probes.get(cmd, ""),
+        campaign_dir=campaign,
+        runtime_cfg=self_reported_cfg,
+        release=rel,
+        receipt_path=receipt_file,
+        container_release_root=repo_root,
+    )
+    rep_self_rep = check_runtime(rel, ev_self_rep, runtime_cfg=self_reported_cfg)
+    assert rep_self_rep.preflight_ok is False
+    assert "CONTAINER_RUNTIME_IDENTITY_MISMATCH" in rep_self_rep.errors
+    assert "IMAGE_DIGEST_MISMATCH" in rep_self_rep.errors
 
 
 def test_p1_c_workspace_disk_probe_rejects_missing_or_unmounted_workspace(
@@ -2298,6 +2413,7 @@ def test_p1_c_workspace_disk_probe_rejects_missing_or_unmounted_workspace(
     - Missing /workspace fails closed (never walks up parent directories or falls back to '.').
     - Unmounted /workspace residing on rootfs '/' (e.g. overlay with 120 GB free) fails closed.
     - Symlinked /workspace fails closed.
+    - Production runtime_cfg setting require_persistent_mount=False or proc_mounts_path fails closed.
     - Valid persistent mount in /proc/mounts passes when free disk >= 100 GB.
     """
     def mock_usage(path: Path | str) -> object:
@@ -2333,6 +2449,40 @@ def test_p1_c_workspace_disk_probe_rejects_missing_or_unmounted_workspace(
         == "ERROR:WORKSPACE_DISK_PROBE_FAILED"
     )
 
+    # 4. Production runtime_cfg attempting require_persistent_mount=False or fake proc_mounts_path -> BLOCKED
+    mounts_valid = tmp_path / "proc_mounts_valid"
+    mounts_valid.write_text(
+        "overlay / overlay rw,relatime 0 0\n"
+        f"/dev/nvme1n1 {unmounted_ws} ext4 rw,relatime 0 0\n",
+        encoding="utf-8",
+    )
+    assert (
+        _probe_free_disk_gb(
+            runtime_cfg={"workspace_path": str(unmounted_ws), "require_persistent_mount": False},
+        )
+        == "ERROR:WORKSPACE_DISK_PROBE_FAILED"
+    )
+    assert (
+        _probe_free_disk_gb(
+            workspace_path=unmounted_ws,
+            runtime_cfg={"proc_mounts_path": str(mounts_valid)},
+        )
+        == "ERROR:WORKSPACE_DISK_PROBE_FAILED"
+    )
+    ev_bypass_cfg = capture_runtime(
+        probe_runner=lambda cmd: "250.0" if cmd == "free_disk_gb" else "",
+        runtime_cfg={"require_persistent_mount": False},
+    )
+    assert "WORKSPACE_DISK_PROBE_FAILED" in ev_bypass_cfg.probe_errors
+    rep_bypass_cfg = check_runtime(
+        release_fixture(),
+        ev_bypass_cfg,
+        runtime_cfg={"require_persistent_mount": False},
+    )
+    assert rep_bypass_cfg.preflight_ok is False
+    assert "WORKSPACE_DISK_PROBE_FAILED" in rep_bypass_cfg.errors
+    assert "INSUFFICIENT_FREE_DISK" in rep_bypass_cfg.errors
+
     # Verify capture_runtime + check_runtime fail closed when disk probe fails
     ev_disk_err = capture_runtime(
         probe_runner=lambda cmd: (
@@ -2346,13 +2496,7 @@ def test_p1_c_workspace_disk_probe_rejects_missing_or_unmounted_workspace(
     assert "WORKSPACE_DISK_PROBE_FAILED" in rep_disk_err.errors
     assert "INSUFFICIENT_FREE_DISK" in rep_disk_err.errors
 
-    # 4. Valid persistent volume mounted at unmounted_ws in /proc/mounts succeeds
-    mounts_valid = tmp_path / "proc_mounts_valid"
-    mounts_valid.write_text(
-        "overlay / overlay rw,relatime 0 0\n"
-        f"/dev/nvme1n1 {unmounted_ws} ext4 rw,relatime 0 0\n",
-        encoding="utf-8",
-    )
+    # 5. Valid persistent volume mounted at unmounted_ws in /proc/mounts succeeds via explicit test fixture args
     assert (
         float(
             _probe_free_disk_gb(

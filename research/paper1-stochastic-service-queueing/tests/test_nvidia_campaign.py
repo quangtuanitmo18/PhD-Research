@@ -2561,6 +2561,32 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
             == 2
         )
 
+        # 0c. [P1-C / P1-A] Verify preflight fails closed (rc == 2) if runtime-config.json attempts
+        # require_persistent_mount=false, proc_mounts_path, or running_container_image_digest
+        for forbidden_cfg in (
+            {"base_url": base_url, "require_persistent_mount": False},
+            {"base_url": base_url, "proc_mounts_path": str(tmp_path / "fake_mounts")},
+            {"base_url": base_url, "running_container_image_digest": "sha256:" + "c" * 64},
+        ):
+            (manifest_dir / "runtime-config.json").write_text(
+                json.dumps(forbidden_cfg),
+                encoding="utf-8",
+            )
+            assert (
+                campaign_main(
+                    [
+                        "preflight",
+                        "--release",
+                        str(release_path),
+                        "--campaign",
+                        campaign_id,
+                        "--root",
+                        str(campaigns_root),
+                    ]
+                )
+                == 2
+            )
+
         # Write production runtime-config.json pointing to the live local HTTP server (no probe_outputs)
         runtime_cfg: dict[str, object] = {
             "base_url": base_url,

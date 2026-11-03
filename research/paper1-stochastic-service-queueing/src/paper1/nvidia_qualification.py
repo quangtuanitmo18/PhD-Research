@@ -427,7 +427,7 @@ def _verify_persistent_workspace_mount(
     mounts_file: Path | None = None
     if proc_mounts_path is not None:
         mounts_file = Path(proc_mounts_path)
-    elif platform.system() == "Linux" and Path("/proc/mounts").exists():
+    elif platform.system() == "Linux":
         mounts_file = Path("/proc/mounts")
 
     ws_norm = os.path.abspath(workspace_dir)
@@ -465,14 +465,13 @@ def _verify_persistent_workspace_mount(
             return False
         return True
 
-    if ws_norm == "/workspace":
-        try:
-            ws_stat = os.stat(workspace_dir, follow_symlinks=False)
-            root_stat = os.stat(root_path, follow_symlinks=False)
-        except OSError:
-            return False
-        if ws_stat.st_dev == root_stat.st_dev and not os.path.ismount(workspace_dir):
-            return False
+    try:
+        ws_stat = os.stat(workspace_dir, follow_symlinks=False)
+        root_stat = os.stat(root_path, follow_symlinks=False)
+    except OSError:
+        return False
+    if ws_stat.st_dev == root_stat.st_dev and not os.path.ismount(workspace_dir):
+        return False
     return True
 
 
@@ -485,14 +484,14 @@ def _probe_free_disk_gb(
     require_persistent_mount: bool | None = None,
 ) -> str:
     """Measure free disk space in GB strictly on the persistent /workspace volume without rootfs or '.' fallback."""
+    if isinstance(runtime_cfg, Mapping) and any(
+        k in runtime_cfg
+        for k in ("workspace_path", "proc_mounts_path", "require_persistent_mount")
+    ):
+        return "ERROR:WORKSPACE_DISK_PROBE_FAILED"
+
     if workspace_path is not None:
         target_workspace = Path(workspace_path)
-    elif isinstance(runtime_cfg, Mapping) and runtime_cfg.get("workspace_path"):
-        target_workspace = Path(str(runtime_cfg["workspace_path"]))
-    elif os.environ.get("PAPER1_WORKSPACE_PATH"):
-        target_workspace = Path(os.environ["PAPER1_WORKSPACE_PATH"])
-    elif os.environ.get("PAPER1_REMOTE_CAMPAIGN_ROOT"):
-        target_workspace = Path(os.environ["PAPER1_REMOTE_CAMPAIGN_ROOT"])
     else:
         target_workspace = Path("/workspace")
 
@@ -503,20 +502,10 @@ def _probe_free_disk_gb(
     ):
         return "ERROR:WORKSPACE_DISK_PROBE_FAILED"
 
-    eff_mounts = proc_mounts_path or (
-        runtime_cfg.get("proc_mounts_path") if isinstance(runtime_cfg, Mapping) else None
+    eff_mounts = proc_mounts_path
+    must_check_mount = (
+        True if require_persistent_mount is None else bool(require_persistent_mount)
     )
-    if require_persistent_mount is not None:
-        must_check_mount = bool(require_persistent_mount)
-    elif isinstance(runtime_cfg, Mapping) and "require_persistent_mount" in runtime_cfg:
-        must_check_mount = bool(runtime_cfg["require_persistent_mount"])
-    else:
-        ws_abs_norm = os.path.abspath(target_workspace)
-        must_check_mount = bool(
-            eff_mounts is not None
-            or ws_abs_norm == "/workspace"
-            or ws_abs_norm.startswith("/workspace/")
-        )
 
     if must_check_mount and not _verify_persistent_workspace_mount(
         target_workspace,
@@ -872,10 +861,17 @@ def _probe_model_revisions_on_disk(
 
 _VERIFIED_IMAGE_IDENTITY_SOURCES = frozenset(
     {
-        "verified_build_receipt",
-        "verified_receipt_and_container_env",
         "verified_receipt_and_baked_release",
         "verified_receipt_and_container_runtime",
+    }
+)
+
+_FORBIDDEN_IMAGE_IDENTITY_CFG_KEYS = frozenset(
+    {
+        "build_receipt_path",
+        "running_container_image_digest",
+        "container_release_root",
+        "require_container_runtime_identity",
     }
 )
 
@@ -885,20 +881,24 @@ def _probe_running_image_identity(
     runtime_cfg: Mapping[str, Any] | None = None,
     receipt_path: Path | str | None = None,
     release: Any | None = None,
+    *,
+    container_release_root: Path | str | None = None,
+    container_identity_path: Path | str | None = None,
 ) -> dict[str, str]:
     """Verify and separate base_image_digest, built_image_digest, and running container identity.
 
     Proves that:
     1. ``release-build-receipt.json`` conforms to ``paper1-nvidia-build-receipt-v2`` with
-       ``built_image_digest_status`` in ``{"IMAGE_BUILT", "GPU_QUALIFIED"}``, valid SHA-256
-       ``release_descriptor_sha256`` and ``build_code_sha256``, and ``built_image_digest != base_image_digest``.
+       explicit ``base_image_digest``, ``built_image_digest_status`` in ``{"IMAGE_BUILT", "GPU_QUALIFIED"}``,
+       valid SHA-256 ``release_descriptor_sha256`` and ``build_code_sha256``, and
+       ``built_image_digest != base_image_digest``.
     2. The receipt's ``base_image_digest``, ``build_code_sha256``, and ``release_descriptor_sha256``
        match the release expectation when provided.
-    3. The running container runtime identity (``PAPER1_IMAGE_DIGEST`` / ``running_container_image_digest``
-       and baked ``/opt/paper1/environment/nvidia/release.json`` / ``PAPER1_RELEASE_ROOT``) matches
-       the receipt's ``built_image_digest`` and ``release_descriptor_sha256``.
+    3. Independent container runtime evidence (baked ``/opt/paper1/environment/nvidia/release.json``
+       plus tracked files and optional container runtime identity file) matches the receipt's
+       ``release_descriptor_sha256``, ``build_code_sha256``, and ``built_image_digest`` / ``built_image_id``.
+       A build receipt alone without verified container runtime identity is rejected fail-closed.
     """
-    cfg_map: Mapping[str, Any] = runtime_cfg if isinstance(runtime_cfg, Mapping) else {}
     exp_base_digest = str(
         getattr(release, "base_image_digest", "")
         or getattr(release, "image_digest", "")
@@ -908,17 +908,20 @@ def _probe_running_image_identity(
     exp_rel_desc_sha = str(getattr(release, "release_descriptor_sha256", "") or "")
     exp_built_digest = str(getattr(release, "built_image_digest", "") or "")
 
+    if isinstance(runtime_cfg, Mapping) and any(
+        k in runtime_cfg for k in _FORBIDDEN_IMAGE_IDENTITY_CFG_KEYS
+    ):
+        return {
+            "image_digest": "",
+            "base_image_digest": exp_base_digest,
+            "built_image_digest": "",
+            "container_image_identity_source": "container_runtime_mismatch",
+            "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+        }
+
     receipt_paths: list[Path] = []
     if receipt_path is not None:
         receipt_paths.append(Path(receipt_path))
-
-    cfg_receipt = cfg_map.get("build_receipt_path")
-    if cfg_receipt:
-        receipt_paths.append(Path(str(cfg_receipt)))
-
-    env_receipt = os.environ.get("PAPER1_BUILD_RECEIPT")
-    if env_receipt:
-        receipt_paths.append(Path(env_receipt))
 
     receipt_paths.append(Path("/workspace/release-build-receipt.json"))
 
@@ -935,7 +938,7 @@ def _probe_running_image_identity(
             continue
         seen_paths.add(rp_key)
         if _has_symlink_component(rp):
-            if receipt_path is not None or cfg_receipt or env_receipt:
+            if receipt_path is not None:
                 return {
                     "image_digest": "",
                     "base_image_digest": exp_base_digest,
@@ -968,7 +971,9 @@ def _probe_running_image_identity(
         schema_ver = str(data.get("schema_version") or "")
         status = str(data.get("built_image_digest_status") or "")
         built_digest = str(data.get("built_image_digest") or "")
-        rec_base_digest = str(data.get("base_image_digest") or exp_base_digest)
+        rec_image_id = str(data.get("built_image_id") or "")
+        rec_oci_digest = str(data.get("oci_manifest_digest") or "")
+        rec_base_digest = str(data.get("base_image_digest") or "")
         rec_rel_sha = str(data.get("release_descriptor_sha256") or "")
         rec_code_sha = str(data.get("build_code_sha256") or "")
 
@@ -977,17 +982,25 @@ def _probe_running_image_identity(
             or not _IMAGE_DIGEST_RE.fullmatch(built_digest)
             or not _IMAGE_DIGEST_RE.fullmatch(rec_base_digest)
             or built_digest == rec_base_digest
+            or (rec_image_id and (not _IMAGE_DIGEST_RE.fullmatch(rec_image_id) or rec_image_id == rec_base_digest))
+            or (rec_oci_digest and (not _IMAGE_DIGEST_RE.fullmatch(rec_oci_digest) or rec_oci_digest == rec_base_digest))
             or status not in {"IMAGE_BUILT", "GPU_QUALIFIED"}
             or not _is_sha256(rec_rel_sha)
             or not _is_sha256(rec_code_sha)
         ):
             return {
                 "image_digest": "",
-                "base_image_digest": rec_base_digest,
+                "base_image_digest": rec_base_digest or exp_base_digest,
                 "built_image_digest": "",
                 "container_image_identity_source": "invalid_receipt",
                 "error": "ERROR:BUILD_RECEIPT_INVALID",
             }
+
+        allowed_receipt_digests = {
+            d
+            for d in (built_digest, rec_image_id, rec_oci_digest)
+            if _IMAGE_DIGEST_RE.fullmatch(d) and d != rec_base_digest
+        }
 
         if exp_base_digest and rec_base_digest != exp_base_digest:
             return {
@@ -1013,7 +1026,7 @@ def _probe_running_image_identity(
                 "container_image_identity_source": "release_mismatch",
                 "error": "ERROR:BUILD_RECEIPT_RELEASE_MISMATCH",
             }
-        if exp_built_digest and _IMAGE_DIGEST_RE.fullmatch(exp_built_digest) and built_digest != exp_built_digest:
+        if exp_built_digest and _IMAGE_DIGEST_RE.fullmatch(exp_built_digest) and exp_built_digest not in allowed_receipt_digests:
             return {
                 "image_digest": "",
                 "base_image_digest": rec_base_digest,
@@ -1022,13 +1035,14 @@ def _probe_running_image_identity(
                 "error": "ERROR:BUILD_RECEIPT_RELEASE_MISMATCH",
             }
 
-        runtime_img_digest = str(
-            cfg_map.get("running_container_image_digest")
-            or os.environ.get("PAPER1_IMAGE_DIGEST")
-            or ""
-        ).strip()
-        if runtime_img_digest:
-            if not _IMAGE_DIGEST_RE.fullmatch(runtime_img_digest) or runtime_img_digest != built_digest:
+        eff_release_root = (
+            Path(container_release_root)
+            if container_release_root is not None
+            else Path("/opt/paper1")
+        )
+        if container_release_root is None:
+            rel_root_abs = os.path.abspath(eff_release_root)
+            if rel_root_abs == "/workspace" or rel_root_abs.startswith("/workspace/"):
                 return {
                     "image_digest": "",
                     "base_image_digest": rec_base_digest,
@@ -1037,56 +1051,53 @@ def _probe_running_image_identity(
                     "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
                 }
 
-        container_rel_root = Path(
-            str(
-                cfg_map.get("container_release_root")
-                or os.environ.get("PAPER1_RELEASE_ROOT")
-                or "/opt/paper1"
-            )
-        )
-        baked_rel_file = container_rel_root / "environment" / "nvidia" / "release.json"
-        has_baked_rel = False
-        if baked_rel_file.exists() or baked_rel_file.is_symlink():
-            if _has_symlink_component(baked_rel_file) or not baked_rel_file.is_file():
-                return {
-                    "image_digest": "",
-                    "base_image_digest": rec_base_digest,
-                    "built_image_digest": built_digest,
-                    "container_image_identity_source": "container_runtime_mismatch",
-                    "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
-                }
-            try:
-                baked_bytes = baked_rel_file.read_bytes()
-                baked_sha = hashlib.sha256(baked_bytes).hexdigest()
-                baked_json = json.loads(baked_bytes.decode("utf-8"))
-            except (OSError, ValueError):
-                return {
-                    "image_digest": "",
-                    "base_image_digest": rec_base_digest,
-                    "built_image_digest": built_digest,
-                    "container_image_identity_source": "container_runtime_mismatch",
-                    "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
-                }
-            baked_code_sha = (
-                str(baked_json.get("build_code_sha256") or "")
-                if isinstance(baked_json, Mapping)
-                else ""
-            )
-            if baked_sha != rec_rel_sha or (baked_code_sha and baked_code_sha != rec_code_sha):
-                return {
-                    "image_digest": "",
-                    "base_image_digest": rec_base_digest,
-                    "built_image_digest": built_digest,
-                    "container_image_identity_source": "container_runtime_mismatch",
-                    "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
-                }
-            has_baked_rel = True
-
-        require_container_id = bool(
-            cfg_map.get("require_container_runtime_identity")
-            or os.environ.get("PAPER1_REQUIRE_CONTAINER_IDENTITY", "").strip() in {"1", "true", "yes"}
-        )
-        if require_container_id and not (runtime_img_digest or has_baked_rel):
+        baked_rel_file = eff_release_root / "environment" / "nvidia" / "release.json"
+        if not (baked_rel_file.exists() or baked_rel_file.is_symlink()):
+            return {
+                "image_digest": "",
+                "base_image_digest": rec_base_digest,
+                "built_image_digest": built_digest,
+                "container_image_identity_source": "receipt_only_unverified_runtime",
+                "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+            }
+        if (
+            _has_symlink_component(eff_release_root)
+            or _has_symlink_component(baked_rel_file)
+            or not baked_rel_file.is_file()
+        ):
+            return {
+                "image_digest": "",
+                "base_image_digest": rec_base_digest,
+                "built_image_digest": built_digest,
+                "container_image_identity_source": "container_runtime_mismatch",
+                "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+            }
+        try:
+            baked_bytes = baked_rel_file.read_bytes()
+            baked_sha = hashlib.sha256(baked_bytes).hexdigest()
+            baked_json = json.loads(baked_bytes.decode("utf-8"))
+        except (OSError, ValueError):
+            return {
+                "image_digest": "",
+                "base_image_digest": rec_base_digest,
+                "built_image_digest": built_digest,
+                "container_image_identity_source": "container_runtime_mismatch",
+                "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+            }
+        if not isinstance(baked_json, Mapping):
+            return {
+                "image_digest": "",
+                "base_image_digest": rec_base_digest,
+                "built_image_digest": built_digest,
+                "container_image_identity_source": "container_runtime_mismatch",
+                "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+            }
+        baked_code_sha = str(baked_json.get("build_code_sha256") or "")
+        if (
+            baked_sha != rec_rel_sha
+            or not _is_sha256(baked_code_sha)
+            or baked_code_sha != rec_code_sha
+        ):
             return {
                 "image_digest": "",
                 "base_image_digest": rec_base_digest,
@@ -1095,14 +1106,132 @@ def _probe_running_image_identity(
                 "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
             }
 
-        if runtime_img_digest and has_baked_rel:
-            id_source = "verified_receipt_and_container_runtime"
-        elif runtime_img_digest:
-            id_source = "verified_receipt_and_container_env"
-        elif has_baked_rel:
-            id_source = "verified_receipt_and_baked_release"
+        baked_file_digests = baked_json.get("file_digests")
+        if isinstance(baked_file_digests, Mapping) and baked_file_digests:
+            from paper1.nvidia_release import compute_build_code_sha256
+
+            observed_digests: dict[str, str] = {}
+            for rel_f, exp_f_sha in baked_file_digests.items():
+                rel_f_str = str(rel_f)
+                exp_f_str = str(exp_f_sha)
+                cand_f = eff_release_root / rel_f_str
+                if (
+                    not _is_sha256(exp_f_str)
+                    or _has_symlink_component(cand_f)
+                    or not cand_f.is_file()
+                ):
+                    return {
+                        "image_digest": "",
+                        "base_image_digest": rec_base_digest,
+                        "built_image_digest": built_digest,
+                        "container_image_identity_source": "container_runtime_mismatch",
+                        "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                    }
+                try:
+                    obs_f_sha = hashlib.sha256(cand_f.read_bytes()).hexdigest()
+                except OSError:
+                    return {
+                        "image_digest": "",
+                        "base_image_digest": rec_base_digest,
+                        "built_image_digest": built_digest,
+                        "container_image_identity_source": "container_runtime_mismatch",
+                        "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                    }
+                if obs_f_sha != exp_f_str:
+                    return {
+                        "image_digest": "",
+                        "base_image_digest": rec_base_digest,
+                        "built_image_digest": built_digest,
+                        "container_image_identity_source": "container_runtime_mismatch",
+                        "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                    }
+                observed_digests[rel_f_str] = obs_f_sha
+            if compute_build_code_sha256(observed_digests) != rec_code_sha:
+                return {
+                    "image_digest": "",
+                    "base_image_digest": rec_base_digest,
+                    "built_image_digest": built_digest,
+                    "container_image_identity_source": "container_runtime_mismatch",
+                    "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                }
+
+        id_file_candidates: list[Path] = []
+        if container_identity_path is not None:
+            id_file_candidates.append(Path(container_identity_path))
         else:
-            id_source = "verified_build_receipt"
+            id_file_candidates.extend(
+                (
+                    eff_release_root / "environment" / "nvidia" / "container-image-identity.json",
+                    Path("/etc/paper1-image-identity.json"),
+                )
+            )
+        has_container_id_file = False
+        for id_cand in id_file_candidates:
+            if not (id_cand.exists() or id_cand.is_symlink()):
+                if container_identity_path is not None:
+                    return {
+                        "image_digest": "",
+                        "base_image_digest": rec_base_digest,
+                        "built_image_digest": built_digest,
+                        "container_image_identity_source": "container_runtime_mismatch",
+                        "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                    }
+                continue
+            if _has_symlink_component(id_cand) or not id_cand.is_file():
+                return {
+                    "image_digest": "",
+                    "base_image_digest": rec_base_digest,
+                    "built_image_digest": built_digest,
+                    "container_image_identity_source": "container_runtime_mismatch",
+                    "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                }
+            try:
+                id_payload = json.loads(id_cand.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return {
+                    "image_digest": "",
+                    "base_image_digest": rec_base_digest,
+                    "built_image_digest": built_digest,
+                    "container_image_identity_source": "container_runtime_mismatch",
+                    "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                }
+            if not isinstance(id_payload, Mapping):
+                return {
+                    "image_digest": "",
+                    "base_image_digest": rec_base_digest,
+                    "built_image_digest": built_digest,
+                    "container_image_identity_source": "container_runtime_mismatch",
+                    "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                }
+            rt_digests = {
+                str(id_payload.get(k) or "").strip()
+                for k in ("built_image_digest", "built_image_id", "oci_manifest_digest", "image_digest")
+                if str(id_payload.get(k) or "").strip()
+            }
+            rt_rel_sha = str(id_payload.get("release_descriptor_sha256") or "").strip()
+            rt_code_sha = str(id_payload.get("build_code_sha256") or "").strip()
+            if (
+                not rt_digests
+                or any(not _IMAGE_DIGEST_RE.fullmatch(d) or d == rec_base_digest for d in rt_digests)
+                or not (rt_digests & allowed_receipt_digests)
+                or (rt_rel_sha and rt_rel_sha != rec_rel_sha)
+                or (rt_code_sha and rt_code_sha != rec_code_sha)
+            ):
+                return {
+                    "image_digest": "",
+                    "base_image_digest": rec_base_digest,
+                    "built_image_digest": built_digest,
+                    "container_image_identity_source": "container_runtime_mismatch",
+                    "error": "ERROR:CONTAINER_RUNTIME_IDENTITY_MISMATCH",
+                }
+            has_container_id_file = True
+            break
+
+        id_source = (
+            "verified_receipt_and_container_runtime"
+            if has_container_id_file
+            else "verified_receipt_and_baked_release"
+        )
 
         return {
             "image_digest": built_digest,
@@ -1126,6 +1255,9 @@ def _probe_running_image_digest(
     runtime_cfg: Mapping[str, Any] | None = None,
     receipt_path: Path | str | None = None,
     release: Any | None = None,
+    *,
+    container_release_root: Path | str | None = None,
+    container_identity_path: Path | str | None = None,
 ) -> str:
     """Discover running container image digest from verified build receipt and runtime identity."""
     info = _probe_running_image_identity(
@@ -1133,6 +1265,8 @@ def _probe_running_image_digest(
         runtime_cfg=runtime_cfg,
         receipt_path=receipt_path,
         release=release,
+        container_release_root=container_release_root,
+        container_identity_path=container_identity_path,
     )
     if info.get("error"):
         return info["error"]
@@ -1307,6 +1441,12 @@ def make_system_probe_runner(
     campaign_dir: Path | str | None = None,
     runtime_cfg: Mapping[str, Any] | None = None,
     release: Any | None = None,
+    *,
+    receipt_path: Path | str | None = None,
+    container_release_root: Path | str | None = None,
+    container_identity_path: Path | str | None = None,
+    workspace_path: Path | str | None = None,
+    proc_mounts_path: Path | str | None = None,
 ) -> Callable[[str], str]:
     """Construct a context-aware probe runner for Linux host qualification."""
     upstream_py = _resolve_upstream_python(runtime_cfg)
@@ -1324,7 +1464,12 @@ def make_system_probe_runner(
         if cmd == "ram_gb":
             return _probe_linux_ram_gb()
         if cmd == "free_disk_gb":
-            return _probe_free_disk_gb(campaign_dir=campaign_dir, runtime_cfg=runtime_cfg)
+            return _probe_free_disk_gb(
+                campaign_dir=campaign_dir,
+                runtime_cfg=runtime_cfg,
+                workspace_path=workspace_path,
+                proc_mounts_path=proc_mounts_path,
+            )
         if cmd in {"ports", "listening_ports"}:
             return _probe_listening_ports()
         if cmd in {"foreign_gpu_pids", "foreign-gpu-pids"}:
@@ -1351,24 +1496,36 @@ def make_system_probe_runner(
                 campaign_dir=campaign_dir,
                 runtime_cfg=runtime_cfg,
                 release=release,
+                receipt_path=receipt_path,
+                container_release_root=container_release_root,
+                container_identity_path=container_identity_path,
             )
         if cmd in {"base_image_digest", "base-image-digest"}:
             return _probe_running_image_identity(
                 campaign_dir=campaign_dir,
                 runtime_cfg=runtime_cfg,
                 release=release,
+                receipt_path=receipt_path,
+                container_release_root=container_release_root,
+                container_identity_path=container_identity_path,
             ).get("base_image_digest", "")
         if cmd in {"built_image_digest", "built-image-digest"}:
             return _probe_running_image_identity(
                 campaign_dir=campaign_dir,
                 runtime_cfg=runtime_cfg,
                 release=release,
+                receipt_path=receipt_path,
+                container_release_root=container_release_root,
+                container_identity_path=container_identity_path,
             ).get("built_image_digest", "")
         if cmd in {"image_identity_source", "image-identity-source"}:
             return _probe_running_image_identity(
                 campaign_dir=campaign_dir,
                 runtime_cfg=runtime_cfg,
                 release=release,
+                receipt_path=receipt_path,
+                container_release_root=container_release_root,
+                container_identity_path=container_identity_path,
             ).get("container_image_identity_source", "unverified")
         if cmd in {"driver", "driver_version"}:
             if sys_name == "Linux":
@@ -1442,6 +1599,9 @@ def capture_runtime(
     campaign_dir: Path | str | None = None,
     runtime_cfg: Mapping[str, Any] | None = None,
     release: Any | None = None,
+    receipt_path: Path | str | None = None,
+    container_release_root: Path | str | None = None,
+    container_identity_path: Path | str | None = None,
     **kwargs: Any,
 ) -> RuntimeEvidence:
     """Capture runtime environment facts via an injected probe or real host inspection.
@@ -1455,6 +1615,9 @@ def capture_runtime(
             campaign_dir=campaign_dir,
             runtime_cfg=runtime_cfg,
             release=release,
+            receipt_path=receipt_path,
+            container_release_root=container_release_root,
+            container_identity_path=container_identity_path,
         )
 
     probe_status: dict[str, str] = {}
@@ -1518,7 +1681,13 @@ def capture_runtime(
 
     disk_raw = eff_runner("free_disk_gb").strip()
     disk_val = 0.0
-    if disk_raw.startswith("ERROR:") or not disk_raw:
+    if isinstance(runtime_cfg, Mapping) and any(
+        k in runtime_cfg
+        for k in ("workspace_path", "proc_mounts_path", "require_persistent_mount")
+    ):
+        record_probe_error("WORKSPACE_DISK_PROBE_FAILED")
+        probe_status["workspace_free_disk_gb"] = "error"
+    elif disk_raw.startswith("ERROR:") or not disk_raw:
         if disk_raw.startswith("ERROR:"):
             record_probe_error(
                 disk_raw.removeprefix("ERROR:").strip() or "WORKSPACE_DISK_PROBE_FAILED"
@@ -1638,11 +1807,20 @@ def capture_runtime(
         or PINNED_BASE_IMAGE_DIGEST
     )
     receipt_identity: dict[str, str] = {}
-    if campaign_dir is not None or runtime_cfg is not None:
+    if (
+        campaign_dir is not None
+        or runtime_cfg is not None
+        or receipt_path is not None
+        or container_release_root is not None
+        or container_identity_path is not None
+    ):
         receipt_identity = _probe_running_image_identity(
             campaign_dir=campaign_dir,
             runtime_cfg=runtime_cfg,
             release=release,
+            receipt_path=receipt_path,
+            container_release_root=container_release_root,
+            container_identity_path=container_identity_path,
         )
 
     if img_raw.startswith("ERROR:"):
@@ -1678,7 +1856,10 @@ def capture_runtime(
             img_digest = rec_built
             base_img_digest = receipt_identity.get("base_image_digest") or exp_base_digest
             built_img_digest = rec_built
-            img_id_source = receipt_identity.get("container_image_identity_source") or "verified_build_receipt"
+            img_id_source = (
+                receipt_identity.get("container_image_identity_source")
+                or "verified_receipt_and_baked_release"
+            )
             probe_status["image_digest"] = "ok"
     else:
         img_digest = img_raw
@@ -1765,6 +1946,13 @@ def check_runtime(
 
     if isinstance(runtime_cfg, Mapping) and any(
         k in runtime_cfg
+        for k in ("workspace_path", "proc_mounts_path", "require_persistent_mount")
+    ):
+        add_error("WORKSPACE_DISK_PROBE_FAILED")
+        add_error("INSUFFICIENT_FREE_DISK")
+
+    if isinstance(runtime_cfg, Mapping) and any(
+        k in runtime_cfg
         for k in (
             "build_receipt_path",
             "running_container_image_digest",
@@ -1790,7 +1978,11 @@ def check_runtime(
         "invalid_receipt",
         "release_mismatch",
         "container_runtime_mismatch",
+        "receipt_only_unverified_runtime",
+        "verified_build_receipt",
+        "verified_receipt_and_container_env",
     }:
+        add_error("CONTAINER_RUNTIME_IDENTITY_MISMATCH")
         add_error("IMAGE_DIGEST_MISMATCH")
     elif exp_built_digest:
         if (
@@ -2589,12 +2781,23 @@ def release_expectation_from_dict(
         or hw_ovr.get("expected_gpu_memory_mib")
         or payload.get("expected_gpu_memory_mib", 81920)
     )
+    container_img = payload.get("container_image")
+    if not isinstance(container_img, Mapping):
+        container_img = {}
+    upstream_vllm = payload.get("upstream_vllm")
+    if not isinstance(upstream_vllm, Mapping):
+        upstream_vllm = {}
+
     base_img = str(
         payload.get("base_image_digest")
+        or container_img.get("dockerfile_from_digest")
+        or container_img.get("linux_amd64_digest")
+        or upstream_vllm.get("docker_linux_amd64_digest")
         or payload.get("image_digest")
         or PINNED_BASE_IMAGE_DIGEST
     )
-    built_img = str(payload.get("built_image_digest") or "")
+    raw_built = str(payload.get("built_image_digest") or "").strip()
+    built_img = raw_built if _IMAGE_DIGEST_RE.fullmatch(raw_built) else ""
     build_code_sha = str(payload.get("build_code_sha256") or "")
     rel_desc_sha = str(
         release_descriptor_sha256 or payload.get("release_descriptor_sha256") or ""

@@ -427,7 +427,20 @@ def _verify_execution_assets_ready(
 
 
 _FORBIDDEN_PRODUCTION_PROBE_KEYS: frozenset[str] = frozenset(
-    {"probe_outputs", "mock_probes", "synthetic_probes", "probe_runner"}
+    {
+        "probe_outputs",
+        "mock_probes",
+        "synthetic_probes",
+        "probe_runner",
+        "require_persistent_mount",
+        "proc_mounts_path",
+        "workspace_path",
+        "running_container_image_digest",
+        "container_release_root",
+        "build_receipt_path",
+        "require_container_runtime_identity",
+        "proc_root",
+    }
 )
 
 

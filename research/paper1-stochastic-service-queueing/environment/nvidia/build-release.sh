@@ -101,12 +101,15 @@ release_json = pathlib.Path(os.path.abspath(sys.argv[2]))
 iid_path = pathlib.Path(os.path.abspath(sys.argv[3]))
 oci_archive = pathlib.Path(os.path.abspath(sys.argv[4]))
 receipt_out = pathlib.Path(os.path.abspath(sys.argv[5]))
-built_digest = iid_path.read_text(encoding="utf-8").strip()
+metadata_path = pathlib.Path(os.path.abspath(sys.argv[6]))
+iid_digest = iid_path.read_text(encoding="utf-8").strip()
 write_build_delivery_receipt(
     release_json_path=release_json,
     receipt_path=receipt_out,
     repo_root=repo_root,
-    built_image_digest=built_digest,
+    built_image_digest=iid_digest,
+    built_image_id=iid_digest,
+    build_metadata_path=metadata_path,
     oci_archive_path=oci_archive,
 )
-' "${REPO_ROOT}" "${RELEASE_JSON}" "${OUT_DIR}/image.iid" "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" "${RECEIPT_OUT}"
+' "${REPO_ROOT}" "${RELEASE_JSON}" "${OUT_DIR}/image.iid" "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" "${RECEIPT_OUT}" "${OUT_DIR}/build-metadata.json"

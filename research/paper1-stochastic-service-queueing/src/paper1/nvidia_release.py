@@ -2604,11 +2604,17 @@ def verify_release_and_receipt(
                     ):
                         errors.append("RECEIPT_BUILD_CODE_SHA256_MISMATCH")
                     rec_img_digest = str(rec.get("built_image_digest", ""))
+                    rec_base_digest = str(rec.get("base_image_digest", ""))
                     rec_img_status = str(rec.get("built_image_digest_status", ""))
-                    if _IMAGE_DIGEST_RE.match(rec_img_digest) and rec_img_status in {
-                        AssetStatus.IMAGE_BUILT.value,
-                        AssetStatus.GPU_QUALIFIED.value,
-                    }:
+                    if (
+                        _IMAGE_DIGEST_RE.match(rec_img_digest)
+                        and (not rec_base_digest or _IMAGE_DIGEST_RE.match(rec_base_digest))
+                        and rec_img_status
+                        in {
+                            AssetStatus.IMAGE_BUILT.value,
+                            AssetStatus.GPU_QUALIFIED.value,
+                        }
+                    ):
                         built_status = rec_img_status
                     else:
                         pending_gates.append("G2_DOCKER_IMAGE_BUILD")
@@ -2676,6 +2682,8 @@ def write_build_delivery_receipt(
     receipt_path: Path,
     repo_root: Path | None = None,
     built_image_digest: str,
+    built_image_id: str | None = None,
+    build_metadata_path: Path | None = None,
     oci_archive_path: Path | None = None,
     qualification_status: str = "PENDING_GPU_QUALIFICATION",
     asset_root: Path | None = None,
@@ -2691,8 +2699,54 @@ def write_build_delivery_receipt(
             "Cannot write build delivery receipt for unverified release descriptor: "
             + ", ".join(desc_report.errors)
         )
+
+    rel_payload = json.loads(Path(release_json_path).read_text(encoding="utf-8"))
+    container_img = rel_payload.get("container_image")
+    if not isinstance(container_img, Mapping):
+        container_img = {}
+    upstream_vllm = rel_payload.get("upstream_vllm")
+    if not isinstance(upstream_vllm, Mapping):
+        upstream_vllm = {}
+    base_image_digest = str(
+        rel_payload.get("base_image_digest")
+        or container_img.get("dockerfile_from_digest")
+        or container_img.get("linux_amd64_digest")
+        or upstream_vllm.get("docker_linux_amd64_digest")
+        or rel_payload.get("image_digest")
+        or ""
+    )
+    if not _IMAGE_DIGEST_RE.match(base_image_digest):
+        raise ValueError(
+            f"Invalid or missing base_image_digest in release descriptor: {base_image_digest!r}"
+        )
+
+    if build_metadata_path is not None:
+        meta_path = Path(build_metadata_path)
+        if _has_symlink_in_path(meta_path):
+            raise ValueError(f"Refusing to read build metadata from symlink path: {meta_path}")
+        if meta_path.is_file():
+            meta_payload = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(meta_payload, Mapping):
+                meta_oci_digest = str(meta_payload.get("containerimage.digest") or "").strip()
+                meta_config_id = str(meta_payload.get("containerimage.config.digest") or "").strip()
+                if _IMAGE_DIGEST_RE.match(meta_config_id) and not built_image_id:
+                    built_image_id = meta_config_id
+                if _IMAGE_DIGEST_RE.match(meta_oci_digest):
+                    if not built_image_id and _IMAGE_DIGEST_RE.match(built_image_digest):
+                        built_image_id = built_image_digest
+                    built_image_digest = meta_oci_digest
+
     if not _IMAGE_DIGEST_RE.match(built_image_digest):
         raise ValueError(f"Invalid built_image_digest: {built_image_digest!r}")
+    eff_image_id = built_image_id if built_image_id is not None else built_image_digest
+    if not _IMAGE_DIGEST_RE.match(eff_image_id):
+        raise ValueError(f"Invalid built_image_id: {eff_image_id!r}")
+    if (build_metadata_path is not None or built_image_id is not None) and (
+        built_image_digest == base_image_digest or eff_image_id == base_image_digest
+    ):
+        raise ValueError(
+            "built_image_digest and built_image_id must differ from base_image_digest"
+        )
 
     oci_sha = (
         _sha256_file(oci_archive_path)
@@ -2704,7 +2758,10 @@ def write_build_delivery_receipt(
         "release_descriptor_path": str(release_json_path.resolve()),
         "release_descriptor_sha256": desc_report.release_descriptor_sha256,
         "build_code_sha256": desc_report.build_code_sha256,
+        "base_image_digest": base_image_digest,
         "built_image_digest": built_image_digest,
+        "built_image_id": eff_image_id,
+        "oci_manifest_digest": built_image_digest,
         "built_image_digest_status": AssetStatus.IMAGE_BUILT.value,
         "qualification_status": qualification_status,
         "oci_archive_path": str(oci_archive_path.resolve()) if oci_archive_path else None,
