@@ -7,7 +7,10 @@ Ngày đối chiếu: 02/11/2026. Đây là kế hoạch vận hành có điểm
 - [x] Bundle: `outputs/releases/2026-11-02-transfer-bundle-v12/bundle`.
 - [x] Descriptor xác minh 81/81 file; handoff trong bundle giống source.
 - [x] Contract: `configs/nvidia-campaign-v2-pilot.toml`, mode `PILOT_ONLY`.
-- [x] 9 cell, 30 run, 6.300 completion mục tiêu, 6.930 measured attempts; không có FINAL.
+- [x] 9 cell, 30 run, 6.300 completion mục tiêu, 6.930 measured attempts; không có FINAL:
+  - `E1` (`P02`, `P03`, `P04`, `P05`): `SEQUENTIAL`, isolated (`client_concurrency = 1`), `FIXED_LENGTH` + `NATURAL_EOS`, seeds `11=TRAIN`, `47=SELECTION` (16 runs).
+  - `E2` (`Q01`, `Q03`): `CLOSED_LOOP` (`client_concurrency = 2` và `8`), `FIXED_LENGTH` + `NATURAL_EOS`, seeds `11=TRAIN`, `47=SELECTION` (8 runs).
+  - `OPEN-DEV` (`RHO040`, `RHO075`, `RHO092`): `POISSON_RHO` trên `MIX1`, `NATURAL_EOS`, $\rho_{\mathrm{nom}} \in \{0.40, 0.75, 0.92\}$, seeds `11=TRAIN`, `47=SELECTION` (6 runs; `RHO092` ở `SELECTION` dùng `TAIL` với 500 completions / 550 attempts).
 - [x] 16 dạng lệnh của `paper1ctl` và helper được kiểm tra bằng parser, không thực thi live.
 - [x] Triển khai real evidence collection trên Linux (cgroup v1/v2, `/workspace` >= 100 GB, port listening, foreign GPU PIDs, model REVISION).
 - [x] Single-GPU server launcher đồng bộ 14 locked serving flags và `PAPER1_UPSTREAM_PYTHON` (`/usr/bin/python3`).
@@ -17,6 +20,11 @@ Hash release.json và build-code digest được đồng bộ qua `scripts/sync_
 
 Tham chiếu lệnh chi tiết: [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md).
 Không thay đổi hoặc ghi đè các bundle trước. Bundle v12 được đóng gói độc lập.
+
+> **Lưu ý vận hành bắt buộc (Active Release Override):**
+> - **Active release duy nhất được chọn là `outputs/releases/2026-11-02-transfer-bundle-v12/bundle`** (`release_descriptor_sha256 = d86dc0316721b37eed59ba7862766649acd36d3037a9373bfa753ba15296ed9d`, `build_code_sha256 = 3d4b97d2984e26a803be1d509b5a66874aff3a658b7a77fb8219e2fb4d5a6a51`).
+> - Mục *"Pre-Pilot Task 1 — Local Offline Verification & Transfer Bundle v9 Packaging"* trong [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md) chỉ là tham chiếu lịch sử (được giữ nguyên để không làm thay đổi mã băm đóng băng 81/81 file của `bundle v12`) và **tuyệt đối không được thực hiện** khi triển khai `PILOT_ONLY` hiện tại.
+> - Trạng thái `OFFLINE_READY` hiện tại chỉ áp dụng cho hạ tầng thực nghiệm `PILOT_ONLY` trên **synthetic prompt bank (`1.344 prompts`)**. Các hạng mục dữ liệu nền tảng gồm tích hợp tập dữ liệu tự nhiên (`WildChat` — hiện `NOT IMPLEMENTED`), khử trùng lặp/chia tách theo prompt identity thực tế và xác thực data lineage là **cổng bắt buộc riêng trước khi mở `DEVELOPMENT freeze`**.
 
 ## 2. Điểm dừng trước khi bật tính phí
 
