@@ -4,7 +4,7 @@ Ngày đối chiếu: 02/11/2026. Đây là kế hoạch vận hành có điểm
 
 ## 1. Snapshot được chọn và phạm vi
 
-- [x] Bundle: `outputs/releases/2026-11-02-transfer-bundle-v9/bundle`.
+- [x] Bundle: `outputs/releases/2026-11-02-transfer-bundle-v12/bundle`.
 - [x] Descriptor xác minh 81/81 file; handoff trong bundle giống source.
 - [x] Contract: `configs/nvidia-campaign-v2-pilot.toml`, mode `PILOT_ONLY`.
 - [x] 9 cell, 30 run, 6.300 completion mục tiêu, 6.930 measured attempts; không có FINAL.
@@ -16,7 +16,7 @@ Ngày đối chiếu: 02/11/2026. Đây là kế hoạch vận hành có điểm
 Hash release.json và build-code digest được đồng bộ qua `scripts/sync_release_hashes.py`.
 
 Tham chiếu lệnh chi tiết: [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md).
-Không thay đổi hoặc ghi đè bundle v8. Bundle v9 được đóng gói độc lập.
+Không thay đổi hoặc ghi đè các bundle trước. Bundle v12 được đóng gói độc lập.
 
 ## 2. Điểm dừng trước khi bật tính phí
 
@@ -38,7 +38,7 @@ Chạy từ đúng worktree hoặc repository chính với asset đồng bộ:
 
 ```bash
 cd /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing
-export PAPER1_LOCAL_BUNDLE="$PWD/outputs/releases/2026-11-02-transfer-bundle-v9/bundle"
+export PAPER1_LOCAL_BUNDLE="$PWD/outputs/releases/2026-11-02-transfer-bundle-v12/bundle"
 .venv/bin/paper1ctl release-check \
   --release "$PAPER1_LOCAL_BUNDLE/environment/nvidia/release.json" \
   --descriptor-only --offline
