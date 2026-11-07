@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ import pytest
 from analysis.datasets.v2_cardinality import (
     CardinalityAuditResult,
     LineageAuditResult,
+    UnexercisedPromptRecord,
     audit_cardinality,
     audit_lineage,
     audit_pilot_lineage,
@@ -1184,4 +1186,52 @@ def test_audit_campaign_schedule_lineage_fails_closed_on_corrupt_or_incomplete_c
     assert res_truncated_bank.lineage.is_lineage_valid is False
     assert len(res_truncated_bank.lineage.identity_mismatches) == 1
     assert "error" in res_truncated_bank.lineage.identity_mismatches[0]
+
+
+def test_unexercised_prompt_record_slots_and_dict_serialization() -> None:
+    """Verifies Python 3.12 slots=True compatibility, dict mapping, and JSON serializability for UnexercisedPromptRecord."""
+    rec = UnexercisedPromptRecord(
+        prompt_id="test-p1",
+        model_id="main7b",
+        split="TRAIN",
+        task_class="TEXT_CONTINUATION",
+        expected_input_tokens=1024,
+        variant_index=3,
+        reasons=("UNEXERCISED_MODEL", "UNEXERCISED_SPLIT"),
+    )
+    # 1. Verify slots=True mechanism
+    assert hasattr(rec, "__slots__")
+    assert "__dict__" not in dir(rec)
+
+    # 2. Verify _DictAccessMixin mapping protocol
+    assert rec["prompt_id"] == "test-p1"
+    assert rec["expected_input_tokens"] == 1024
+    assert "variant_index" in rec
+    assert rec.get("model_id") == "main7b"
+    assert rec.get("nonexistent_key", "default_val") == "default_val"
+    with pytest.raises(KeyError):
+        _ = rec["nonexistent_key"]
+
+    # 3. Verify .to_dict() executes without super() MRO TypeError under Python 3.12
+    d = rec.to_dict()
+    assert isinstance(d, dict)
+    assert d["prompt_id"] == "test-p1"
+    assert d["model_id"] == "main7b"
+    assert d["split"] == "TRAIN"
+    assert d["task_class"] == "TEXT_CONTINUATION"
+    assert d["expected_input_tokens"] == 1024
+    assert d["variant_index"] == 3
+    # Verify reasons was converted to list
+    assert d["reasons"] == ["UNEXERCISED_MODEL", "UNEXERCISED_SPLIT"]
+    assert isinstance(d["reasons"], list)
+
+    # 4. Verify JSON serializability
+    serialized = json.dumps(d)
+    roundtrip = json.loads(serialized)
+    assert roundtrip == d
+
+    # 5. Verify immutability (frozen=True)
+    with pytest.raises(FrozenInstanceError):
+        rec.prompt_id = "mutated"  # type: ignore[misc]
+
 

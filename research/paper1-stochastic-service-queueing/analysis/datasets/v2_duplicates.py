@@ -104,7 +104,7 @@ class DuplicateAuditResult(_DictAccessMixin):
         return self.similarity_counts_by_band
 
     def to_dict(self) -> dict[str, Any]:
-        d = super().to_dict()
+        d = _DictAccessMixin.to_dict(self)
         d["high_similarity_pairs_count"] = len(self.high_similarity_pairs)
         d["hash_mismatches"] = [m.to_dict() for m in self.hash_mismatches]
         d["within_model_duplicates"] = [w.to_dict() for w in self.within_model_duplicates]

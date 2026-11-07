@@ -35,8 +35,10 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import time
 import unicodedata
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any
 
@@ -875,4 +877,85 @@ def test_audit_duplicates_detects_unshared_non_jaccard_model_defect() -> None:
     res_group = audit_duplicates(cross_group_prompts, jaccard_model="main7b", min_threshold=0.75)
     assert res_group.is_duplicate_clean is False
     assert len(res_group.cross_split_duplicates) == 1
+
+
+def test_duplicate_audit_result_slots_and_dict_serialization() -> None:
+    """Verifies Python 3.12 slots=True compatibility, dict mapping, and JSON serializability for DuplicateAuditResult."""
+    mismatch = HashMismatchRecord(
+        prompt_id="p-mismatch",
+        model_id="main7b",
+        split="TRAIN",
+        expected_sha256="abc123",
+        computed_sha256="def456",
+    )
+    within_dupe = WithinModelDuplicateRecord(
+        prompt_id_a="p-a",
+        prompt_id_b="p-b",
+        model_id="main7b",
+        split="TRAIN",
+        sha256="hash789",
+    )
+    jaccard_pair = JaccardPairRecord(
+        pair_id="pair-1",
+        prompt_id_a="p-a",
+        prompt_id_b="p-b",
+        split_a="TRAIN",
+        split_b="TRAIN",
+        task_class_a="CODE",
+        task_class_b="CODE",
+        target_a=64,
+        target_b=64,
+        jaccard_5gram=0.85,
+        threshold_band="0.85_to_0.90",
+        classification="DESIGN_LIMITATION",
+    )
+    res = DuplicateAuditResult(
+        unique_utf8_texts=10,
+        unique_hashes_global=10,
+        unique_hashes_per_model={"main7b": 10},
+        cross_split_duplicates=[],
+        high_similarity_pairs=[jaccard_pair],
+        is_duplicate_clean=False,
+        total_prompts_checked=10,
+        content_groups_count=1,
+        cross_model_shared_prompts=0,
+        hash_mismatches=(mismatch,),
+        within_model_duplicates=(within_dupe,),
+        similarity_counts_by_threshold={"0.75": 1, "0.85": 1},
+        similarity_counts_by_band={"0.85_to_0.90": 1},
+    )
+    # 1. Verify slots=True mechanism
+    assert hasattr(res, "__slots__")
+    assert "__dict__" not in dir(res)
+
+    # 2. Verify _DictAccessMixin mapping protocol
+    assert res["unique_utf8_texts"] == 10
+    assert "is_duplicate_clean" in res
+    assert res.get("total_prompts_checked") == 10
+    assert res.get("nonexistent_key", None) is None
+    with pytest.raises(KeyError):
+        _ = res["nonexistent_key"]
+
+    # 3. Verify .to_dict() executes without super() MRO TypeError under Python 3.12
+    d = res.to_dict()
+    assert isinstance(d, dict)
+    assert d["unique_utf8_texts"] == 10
+    assert d["is_duplicate_clean"] is False
+    assert d["high_similarity_pairs_count"] == 1
+    assert len(d["hash_mismatches"]) == 1
+    assert d["hash_mismatches"][0]["prompt_id"] == "p-mismatch"
+    assert len(d["within_model_duplicates"]) == 1
+    assert d["within_model_duplicates"][0]["prompt_id_a"] == "p-a"
+
+    # 4. Verify JSON serializability
+    serialized = json.dumps(d)
+    roundtrip = json.loads(serialized)
+    assert roundtrip["unique_utf8_texts"] == 10
+    assert roundtrip["high_similarity_pairs_count"] == 1
+    assert roundtrip["hash_mismatches"][0]["expected_sha256"] == "abc123"
+
+    # 5. Verify immutability (frozen=True)
+    with pytest.raises(FrozenInstanceError):
+        res.is_duplicate_clean = True  # type: ignore[misc]
+
 

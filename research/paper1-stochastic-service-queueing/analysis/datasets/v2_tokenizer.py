@@ -152,7 +152,7 @@ class TokenizerAuditResult(_DictAccessMixin):
         )
 
     def to_dict(self) -> dict[str, Any]:
-        d = super().to_dict()
+        d = _DictAccessMixin.to_dict(self)
         d["models_checked"] = list(self.models_checked)
         d["is_inconclusive"] = self.is_inconclusive
         d["is_verified"] = self.is_verified

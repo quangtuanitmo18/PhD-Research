@@ -52,7 +52,7 @@ class UnexercisedPromptRecord(_DictAccessMixin):
     reasons: tuple[str, ...]
 
     def to_dict(self) -> dict[str, Any]:
-        d = super().to_dict()
+        d = _DictAccessMixin.to_dict(self)
         d["reasons"] = list(self.reasons)
         return d
 

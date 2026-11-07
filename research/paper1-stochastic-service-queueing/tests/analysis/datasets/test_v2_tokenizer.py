@@ -1592,3 +1592,68 @@ def test_retained_bpe_unicode_numbers_and_rust_parity_guard(
     ok_path, errs_path = verify_snapshot_provenance(real_snapshot_root, bad_path_receipt)
     assert ok_path is False
     assert any("Invalid or unsafe relative path" in e for e in errs_path)
+
+
+def test_tokenizer_audit_result_slots_and_dict_serialization() -> None:
+    """Verifies Python 3.12 slots=True compatibility, dict mapping, and JSON serializability for TokenizerAuditResult."""
+    mismatch = TokenMismatchRecord(
+        prompt_id="p-tok",
+        model_id="main7b",
+        split="TRAIN",
+        expected_input_tokens=64,
+        observed_input_tokens=65,
+        diff=1,
+        prompt_sha256="tmpl-hash",
+    )
+    violation = ContextLengthViolationRecord(
+        prompt_id="p-viol",
+        model_id="main7b",
+        split="TRAIN",
+        input_tokens=9000,
+        output_tokens_max=1000,
+        total_context_tokens=10000,
+        context_limit=8192,
+        excess_tokens=1808,
+    )
+    res = TokenizerAuditResult(
+        status=STATUS_VERIFIED,
+        mismatches=[mismatch],
+        template_sha256_verified=True,
+        revision_verified=True,
+        context_length_violations=[violation],
+        details="Sample details",
+        total_prompts_checked=5,
+        models_checked=("main7b", "external3b"),
+        provenance_verified=True,
+    )
+    # 1. Verify slots=True mechanism
+    assert hasattr(res, "__slots__")
+    assert "__dict__" not in dir(res)
+
+    # 2. Verify _DictAccessMixin mapping protocol
+    assert res["status"] == STATUS_VERIFIED
+    assert "provenance_verified" in res
+    assert res.get("details") == "Sample details"
+    assert res.get("missing_key", "default") == "default"
+    with pytest.raises(KeyError):
+        _ = res["missing_key"]
+
+    # 3. Verify .to_dict() executes without super() MRO TypeError under Python 3.12
+    d = res.to_dict()
+    assert isinstance(d, dict)
+    assert d["status"] == STATUS_VERIFIED
+    assert d["models_checked"] == ["main7b", "external3b"]
+    assert isinstance(d["models_checked"], list)
+    assert d["is_inconclusive"] is False
+    assert d["is_verified"] is False  # False because mismatches is not empty
+
+    # 4. Verify JSON serializability
+    serialized = json.dumps(d)
+    roundtrip = json.loads(serialized)
+    assert roundtrip["status"] == STATUS_VERIFIED
+    assert roundtrip["models_checked"] == ["main7b", "external3b"]
+
+    # 5. Verify immutability (frozen=True)
+    with pytest.raises(FrozenInstanceError):
+        res.status = "MUTATED"  # type: ignore[misc]
+
