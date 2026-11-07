@@ -1418,17 +1418,21 @@ def test_atomic_directory_publication_fault_injection_mid_staging_and_swap(
     sample_mock_subaudit_results: dict[str, Any],
     tmp_path: Path,
 ) -> None:
-    """Regression test for P1 Item 2: true atomic directory publication via os.replace.
-    1. Fault during staging/swap when output_dir does not exist leaves output_dir non-existent
-       and leaves zero .staging-* or .backup-* directories behind.
-    2. Fault during directory swap when --overwrite is used rolls back the backup directory
-       so all 6 pre-existing files remain 100% intact.
+    """Regression test for P1 Item 2: staged directory publication semantics.
+    1. Single-rename publication (`os.replace(stage_dir, output_dir)`, no `fsync`) when
+       `output_dir` does not exist (`overwrite=False`): fault during staging/rename leaves
+       `output_dir` non-existent and leaves zero `.staging-*` or `.backup-*` directories behind.
+    2. Best-effort two-step replacement (`output_dir -> backup_dir`, then `stage_dir -> output_dir`)
+       when `--overwrite` is used on an existing directory: fault caught in Python on the second
+       `os.replace` rolls back the backup directory so all 6 pre-existing files remain intact
+       (note: this two-step overwrite path is best-effort Python-exception rollback, not an
+       atomic crash-safe transaction across SIGKILL or power loss).
     """
     import os
 
     asset_dir, config_file = synthetic_mock_bundle
 
-    # Case 1: New output_dir, fault injected on os.replace
+    # Case 1: New non-existent output_dir (overwrite=False), fault injected on single os.replace
     fresh_out = tmp_path / "atomic_fresh_out"
     with (
         patch(f"{CLI_MODULE_NAME}.audit_cardinality", return_value=sample_mock_subaudit_results["cardinality"]),
@@ -1455,7 +1459,7 @@ def test_atomic_directory_publication_fault_injection_mid_staging_and_swap(
     ]
     assert leftover_temps == []
 
-    # Case 2: Existing output_dir with --overwrite, fault injected on the second os.replace (stage -> output_dir)
+    # Case 2: Existing output_dir with --overwrite, best-effort Python-exception rollback on second os.replace
     overwrite_out = tmp_path / "atomic_overwrite_out"
     overwrite_out.mkdir()
     for name in ALL_ARTIFACT_NAMES:
@@ -1490,7 +1494,7 @@ def test_atomic_directory_publication_fault_injection_mid_staging_and_swap(
         ])
         assert rc_ov == EXIT_CLI_ERROR
 
-    # Original directory and all 6 original files must be rolled back intact
+    # Original directory and all 6 original files must be rolled back intact on caught Python exception
     assert overwrite_out.is_dir()
     for name in ALL_ARTIFACT_NAMES:
         assert (overwrite_out / name).read_text(encoding="utf-8") == f"ORIGINAL_INTACT_{name}"

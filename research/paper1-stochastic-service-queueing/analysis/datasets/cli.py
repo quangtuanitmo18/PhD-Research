@@ -1,4 +1,4 @@
-"""Reproducible reporting CLI and atomic artifact generation for Paper 1 V2 dataset audit."""
+"""Reproducible reporting CLI and staged artifact publication for Paper 1 V2 dataset audit."""
 
 from __future__ import annotations
 
@@ -135,7 +135,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--overwrite",
         action="store_true",
         default=False,
-        help="Overwrite pre-existing audit artifacts in output-dir if present (default: False)",
+        help=(
+            "Overwrite pre-existing audit artifacts in output-dir via best-effort two-step "
+            "directory replacement (not crash-safe; default: False)"
+        ),
     )
     return parser
 
@@ -808,8 +811,8 @@ def format_audit_report_md(
         "  --allow-inconclusive-tokenizer",
         "```",
         "",
-        "- **Committed Closeout Bundle Location:** `docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/` (tracked in Git) and `outputs/v2-dataset-audit-2026-11-06-final-v1/`",
-        "- **Provenance & Checksum Guarantee:** `v2-audit-provenance.json` records `git_commit` / `git_head_at_execution`, `git_worktree_dirty`, `source_file_hashes` (covering all frozen release assets, snapshots, campaign TOMLs, and `analysis/datasets/*.py`), and `output_artifact_hashes` (SHA-256 of the 5 sibling output files). Note that `--overwrite=False` (default) only guards against accidental CLI overwrite and does not enforce OS-level filesystem immutability; cryptographic checksums (`SHA-256`), commit provenance, and deterministic CLI replay provide the evidentiary guarantee.",
+        "- **Committed Closeout Bundle Locations:** `docs/superpowers/evidence/v2-dataset-audit-2026-11-07-final-v2/` (official acceptance bundle published into a new non-existent versioned directory with `overwrite=False`) and `docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/` (retained untouched as a historical Round 1 artifact whose `v2-audit-provenance.json` records `overwrite=True`)",
+        "- **Publication Semantics, Provenance & Checksum Guarantee:** When `--output-dir` is a new non-existent directory and `--overwrite=False` (default and required for official acceptance evidence), `publish_artifacts_atomically()` stages all 6 artifacts in a sibling directory and publishes them via a single `os.replace(stage_dir, output_dir)` directory rename (without `fsync`). When `--output-dir` already exists (such as when `--overwrite` is enabled), replacement uses a two-step `os.replace` (`output_dir -> backup_dir`, then `stage_dir -> output_dir`) with best-effort rollback on caught Python exceptions; this two-step overwrite path is not an atomic transaction and is not crash-safe across process kill (`SIGKILL`) or power loss. Furthermore, `--overwrite=False` only guards against accidental CLI overwrite and does not enforce OS-level filesystem immutability; `v2-audit-provenance.json` (`git_commit` / `git_head_at_execution`, `git_worktree_dirty`, `source_file_hashes`, and `output_artifact_hashes`) plus deterministic CLI replay provide the evidentiary guarantee.",
         "",
     ])
 
@@ -822,7 +825,17 @@ def publish_artifacts_atomically(
     *,
     overwrite: bool,
 ) -> None:
-    """Stages all 6 artifacts in a sibling directory, verifies non-empty files, and publishes atomically via os.replace."""
+    """Stages all 6 artifacts in a sibling directory, verifies non-empty files, and publishes to output_dir_path.
+
+    Publication semantics:
+    - New non-existent destination (`not output_dir_path.exists()`, standard `overwrite=False` acceptance mode):
+      publishes the staged directory in a single `os.replace(stage_dir_path, output_dir_path)` rename.
+    - Existing destination (`output_dir_path.exists()`, e.g. `--overwrite` on an existing directory):
+      uses a two-step `os.replace` (`output_dir_path -> backup_dir_path`, then `stage_dir_path -> output_dir_path`)
+      with best-effort rollback on caught Python exceptions. This two-step overwrite path is not a single atomic
+      OS transaction and is not crash-safe if the process is killed (`SIGKILL`) or power is lost between the two renames.
+    - Does not call `fsync` on staged files or directories.
+    """
     check_existing_artifacts(output_dir_path, overwrite=overwrite)
     output_dir_path.parent.mkdir(parents=True, exist_ok=True)
     stage_dir_path = Path(
@@ -853,8 +866,10 @@ def publish_artifacts_atomically(
                 raise RuntimeError(f"Staged artifact verification failed for {name}")
 
         if not output_dir_path.exists():
+            # Single-rename publication into a brand-new directory (no fsync)
             os.replace(stage_dir_path, output_dir_path)
         else:
+            # Best-effort two-step replacement with Python-exception rollback (not crash-safe)
             backup_dir_path = Path(
                 tempfile.mkdtemp(
                     prefix=f".{output_dir_path.name}.backup-",
@@ -887,7 +902,7 @@ def run_v2_dataset_audit(
     overwrite: bool = False,
     snapshot_root: Path | str | None = None,
 ) -> int:
-    """Executes the full V2 dataset audit pipeline and writes 6 artifacts atomically."""
+    """Executes the full V2 dataset audit pipeline and publishes 6 artifacts (single-rename for new output_dir; best-effort rollback on overwrite)."""
     asset_root_path = Path(asset_root)
     campaign_config_path = Path(campaign_config)
     output_dir_path = Path(output_dir)
@@ -1030,7 +1045,7 @@ def run_v2_dataset_audit(
         PROVENANCE_JSON: provenance_json_str,
     }
 
-    # 8. Atomic directory publication protocol
+    # 8. Staged directory publication (single-rename for new output_dir; best-effort rollback on overwrite)
     publish_artifacts_atomically(output_dir_path, content_map, overwrite=overwrite)
 
     return exit_code

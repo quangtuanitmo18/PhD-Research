@@ -3,7 +3,10 @@
 - **Status:** PART A (`V2 Dataset Audit`) **COMPLETED & VERIFIED**; PART B (`Synthetic-v3-Candidate`) **PROPOSED DESIGN ONLY — BLOCKED PENDING HUMAN REVIEW & APPROVAL**
 - **Baseline Commit:** `12a273c2e86ab865ef0ed695c2c95c43e8200194`
 - **Target Specification:** [`docs/superpowers/specs/2026-11-06-paper1-dataset-audit-v3-design.md`](../specs/2026-11-06-paper1-dataset-audit-v3-design.md)
-- **Committed Final Audit Output Directory:** [`docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/`](../evidence/v2-dataset-audit-2026-11-06-final-v1/) and [`outputs/v2-dataset-audit-2026-11-06-final-v1/`](../../../outputs/v2-dataset-audit-2026-11-06-final-v1/) (synchronized with [`outputs/v2-dataset-audit/`](../../../outputs/v2-dataset-audit/); note that `--overwrite=False` only prevents accidental CLI overwrites and does not enforce OS-level filesystem immutability — cryptographic SHA-256 checksums, commit provenance, and deterministic CLI replay provide the evidentiary guarantee)
+- **Committed Final Audit Output Directories:**
+  - **Official Acceptance Bundle (`overwrite=False`, new versioned directory):** [`docs/superpowers/evidence/v2-dataset-audit-2026-11-07-final-v2/`](../evidence/v2-dataset-audit-2026-11-07-final-v2/) and [`outputs/v2-dataset-audit-2026-11-07-final-v2/`](../../../outputs/v2-dataset-audit-2026-11-07-final-v2/)
+  - **Retained Historical Round 1 Artifact (`overwrite=True`, untouched):** [`docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/`](../evidence/v2-dataset-audit-2026-11-06-final-v1/) and [`outputs/v2-dataset-audit-2026-11-06-final-v1/`](../../../outputs/v2-dataset-audit-2026-11-06-final-v1/)
+  - **Publication Semantics & Evidentiary Guarantee:** When publishing into a new non-existent directory with `overwrite=False` (default and required for official acceptance evidence), `publish_artifacts_atomically()` stages all 6 files in a sibling directory and publishes them via a single `os.replace(stage_dir, output_dir)` rename (without `fsync`). When `--overwrite` is used on an already-existing directory, replacement uses a two-step `os.replace` (`output_dir -> backup_dir`, then `stage_dir -> output_dir`) with best-effort rollback on caught Python exceptions (not a single atomic transaction and not crash-safe across `SIGKILL` or power loss). `--overwrite=False` only prevents accidental CLI overwrites and does not enforce OS-level filesystem immutability — cryptographic SHA-256 checksums, commit provenance, and deterministic CLI replay provide the evidentiary guarantee.
 
 ---
 
@@ -31,14 +34,14 @@
 | **A2 — Cardinality, Coverage & Lineage** | [`analysis/datasets/v2_cardinality.py`](../../../analysis/datasets/v2_cardinality.py) | [`tests/analysis/datasets/test_v2_cardinality.py`](../../../tests/analysis/datasets/test_v2_cardinality.py) | 40 | **DONE (PASS)** |
 | **A3 — Duplicate, Similarity & Provenance** | [`analysis/datasets/v2_duplicates.py`](../../../analysis/datasets/v2_duplicates.py) | [`tests/analysis/datasets/test_v2_duplicates.py`](../../../tests/analysis/datasets/test_v2_duplicates.py) | 49 | **DONE (PASS)** |
 | **A4 — Real-Tokenizer Qualification** | [`analysis/datasets/v2_tokenizer.py`](../../../analysis/datasets/v2_tokenizer.py) | [`tests/analysis/datasets/test_v2_tokenizer.py`](../../../tests/analysis/datasets/test_v2_tokenizer.py) | 53 | **DONE (PASS)** |
-| **A5 — V2 Audit CLI & Atomic Reporting** | [`analysis/datasets/cli.py`](../../../analysis/datasets/cli.py) | [`tests/analysis/datasets/test_cli.py`](../../../tests/analysis/datasets/test_cli.py) | 47 | **DONE (PASS)** |
+| **A5 — V2 Audit CLI & Staged Reporting** | [`analysis/datasets/cli.py`](../../../analysis/datasets/cli.py) | [`tests/analysis/datasets/test_cli.py`](../../../tests/analysis/datasets/test_cli.py) | 47 | **DONE (PASS)** |
 | **Total Part A Suite** | [`analysis/datasets/__init__.py`](../../../analysis/datasets/__init__.py) | `tests/analysis/datasets/` | **227** | **227/227 PASS** |
 
 ---
 
 ## 3. Part A Scientific Findings Summary (Reconciled)
 
-From [`outputs/v2-dataset-audit-2026-11-06-final-v1/v2-audit-report.json`](../../../outputs/v2-dataset-audit-2026-11-06-final-v1/v2-audit-report.json) and [`outputs/v2-dataset-audit-2026-11-06-final-v1/v2-audit-report.md`](../../../outputs/v2-dataset-audit-2026-11-06-final-v1/v2-audit-report.md):
+From [`docs/superpowers/evidence/v2-dataset-audit-2026-11-07-final-v2/v2-audit-report.json`](../evidence/v2-dataset-audit-2026-11-07-final-v2/v2-audit-report.json) and [`docs/superpowers/evidence/v2-dataset-audit-2026-11-07-final-v2/v2-audit-report.md`](../evidence/v2-dataset-audit-2026-11-07-final-v2/v2-audit-report.md) (consistent with the retained historical bundle [`docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/`](../evidence/v2-dataset-audit-2026-11-06-final-v1/)):
 
 1. **Prompt-Bank Cardinality & Active Pilot Scoping (`VERIFIED`):**
    - Full-study bank (`environment/nvidia/release-assets-v1/workloads/prompt-bank.json`) contains **1,344 rows** ($2\text{ models} \times 4\text{ splits} \times 3\text{ task classes} \times 7\text{ input lengths} \times 8\text{ variants}$), byte-identical in `prompt_id`, `messages`, `prompt_sha256`, and `expected_input_tokens` to the bank generated by `configs/nvidia-campaign-v2-main.toml`.
@@ -68,14 +71,21 @@ From [`outputs/v2-dataset-audit-2026-11-06-final-v1/v2-audit-report.json`](../..
    - `environment/nvidia/release.json` (`sha256: d86dc0316721b37eed59ba7862766649acd36d3037a9373bfa753ba15296ed9d`): **`81 / 81`** protected repository files in `file_digests` verified byte-identical.
    - `environment/nvidia/release-assets-v1/manifest.json` (`sha256: ae468d4dee39dae357166091bbae0f31d7f909d031c5148b896866ab7c640d1b`): **`91 / 91`** asset files in `files`, **`16 / 16`** tokenizer snapshot files in `snapshot_inputs`, and **`68 / 68`** retained `source/` snapshot files in `source_inventory` verified byte-identical via `verify_assets()`, `_verify_tokenizer_receipt()`, and `_verify_source_inventory()` (`0` errors).
    - `outputs/releases/2026-11-02-transfer-bundle-v12/transfer-receipt.json` (`sha256: 44343512fe0e98cf1e02e095ed68f2c713759c1304ffb7e506a95df92299ac1a`): **`149 / 149`** tracked bundle files in `outputs/releases/2026-11-02-transfer-bundle-v12/bundle` verified byte-identical (`0` mismatches, `0` missing; `release_descriptor_sha256` matches `d86dc031...`).
-2. **Final Acceptance Output ([`docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/`](../evidence/v2-dataset-audit-2026-11-06-final-v1/) and [`outputs/v2-dataset-audit-2026-11-06-final-v1/`](../../../outputs/v2-dataset-audit-2026-11-06-final-v1/)):**
+2. **Official Acceptance Output (`overwrite=False`, new versioned directory: [`docs/superpowers/evidence/v2-dataset-audit-2026-11-07-final-v2/`](../evidence/v2-dataset-audit-2026-11-07-final-v2/) and [`outputs/v2-dataset-audit-2026-11-07-final-v2/`](../../../outputs/v2-dataset-audit-2026-11-07-final-v2/)):**
+   - `v2-audit-report.json`: `882fd25c99d1557f110efb4228781c4c0c3a1905452efd74c2462ea48fdfbd07` (`11,306` bytes)
+   - `v2-audit-report.md`: `06bf8f403dba8a0055dc1b345188e5c4730657c6c3d22dfd83199470cd002693` (`13,412` bytes)
+   - `v2-bank-inventory.csv`: `b41ac0b6f71010a8baab929963d6f1f78857796888f8b333110278da0d26d621` (`329,213` bytes)
+   - `v2-attempt-lineage-summary.csv`: `eaaffa4586a9d5f093d0716e0fdeb13b3386867072f0e9f89315465e5f3392fc` (`21,541` bytes)
+   - `v2-duplicate-review.csv`: `5948ae39abf70424c36b360b0fc3b49f3793fb67ded58ce019207176b41820f0` (`459,856` bytes)
+   - `v2-audit-provenance.json`: `47bbbaa447febb021a3888bbbd325f7124ffe723c641fc8ebfa5380276591efd` (`12,985` bytes; `provenance_canonical_sha256`: `652ee025f0ca0b46029875d74c5d6face84efa0789ea883befe04e79fe239976`, `git_commit` / `git_head_at_execution`: `430dd15ec86fdaca01b90263c8de94a88e29080a`, `git_worktree_dirty`: `true`, `arguments.overwrite`: `"False"`)
+3. **Retained Historical Round 1 Artifact (`overwrite=True`, untouched: [`docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/`](../evidence/v2-dataset-audit-2026-11-06-final-v1/) and [`outputs/v2-dataset-audit-2026-11-06-final-v1/`](../../../outputs/v2-dataset-audit-2026-11-06-final-v1/)):**
    - `v2-audit-report.json`: `cbefab55b771c68594f5551bc9c2db3f93d5d2f57090b3b09860378e96f43101` (`11,306` bytes)
    - `v2-audit-report.md`: `06ae116df61a14a4e1167f9b12c8f650212f49431c05d54647379b2a638f3884` (`12,696` bytes)
    - `v2-bank-inventory.csv`: `b41ac0b6f71010a8baab929963d6f1f78857796888f8b333110278da0d26d621` (`329,213` bytes)
    - `v2-attempt-lineage-summary.csv`: `eaaffa4586a9d5f093d0716e0fdeb13b3386867072f0e9f89315465e5f3392fc` (`21,541` bytes)
    - `v2-duplicate-review.csv`: `5948ae39abf70424c36b360b0fc3b49f3793fb67ded58ce019207176b41820f0` (`459,856` bytes)
-   - `v2-audit-provenance.json`: `0404cad3b431fa4945a54d41aae8fc44c4088afa1233773e8112ab88dc656e62` (`12,984` bytes in `docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/`, `provenance_canonical_sha256`: `663c058f794cae2a62d9cb5d9ed8edebf2f8b68253bffc0f87db433125623372`)
-3. **Exact Reproduction Command:**
+   - `v2-audit-provenance.json`: `0404cad3b431fa4945a54d41aae8fc44c4088afa1233773e8112ab88dc656e62` (`12,984` bytes; `provenance_canonical_sha256`: `663c058f794cae2a62d9cb5d9ed8edebf2f8b68253bffc0f87db433125623372`, `git_commit` / `git_head_at_execution`: `e8be16553099f312ab1cf25f30a0a49059784e86`, `git_worktree_dirty`: `true`, `arguments.overwrite`: `"True"`)
+4. **Exact Reproduction Command:**
    ```bash
    PYTHONPATH=src:. python3 -m analysis.datasets.cli \
      --asset-root environment/nvidia/release-assets-v1 \
