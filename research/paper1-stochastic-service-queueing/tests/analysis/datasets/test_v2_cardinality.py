@@ -1050,8 +1050,17 @@ def test_active_v2_main_schedule_lineage_reconciliation(
     assert sched.lineage.dual_cap_envelopes == 86812
     assert sched.lineage.dual_cap_violations == []
 
-    # Also verify retained v1 pre-materialized inventory slot counts
+    # Also verify retained v1 pre-materialized inventory slot counts and dynamically parsed completion targets
     v1_lin = audit_pilot_lineage(real_asset_bundle.prompt_bank, real_pilot_config_path, real_asset_bundle)
+    assert v1_lin.campaign_id == "nvidia-campaign-v1"
+    assert v1_lin.total_runs == 132
+    assert v1_lin.closed_loop_runs_count == 96
+    assert v1_lin.open_loop_runs_count == 36
+    assert v1_lin.target_post_trim_completions == 336000
+    assert v1_lin.ordinary_runs_count == 123
+    assert v1_lin.tail_runs_count == 9
+    assert v1_lin.ordinary_completion_target == 2000
+    assert v1_lin.tail_completion_target == 10000
     assert v1_lin.planned_attempt_slots == 427680
     assert v1_lin.measurement_attempt_budget == 369600
     assert v1_lin.warmup_attempt_ceiling == 58080
@@ -1126,3 +1135,53 @@ def test_audit_campaign_schedule_lineage_fails_closed_on_tampered_1344_bank(
         assert sched is not None
         assert sched.lineage.is_lineage_valid is False
         assert len(sched.lineage.identity_mismatches) == 1
+
+
+def test_audit_campaign_schedule_lineage_fails_closed_on_corrupt_or_incomplete_campaign_and_bank(
+    real_asset_bundle: V2AssetBundle,
+    real_pilot_config_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Regression test for P1 fail-closed campaign validation:
+    audit_campaign_schedule_lineage must NEVER return None on missing, malformed, schema-invalid
+    campaign TOMLs or incomplete prompt banks; it must return is_lineage_valid=False with error details.
+    """
+    from analysis.datasets.v2_cardinality import audit_campaign_schedule_lineage
+
+    # 1. Missing campaign file
+    missing_path = tmp_path / "nonexistent-campaign.toml"
+    res_missing = audit_campaign_schedule_lineage(real_asset_bundle.prompt_bank, missing_path)
+    assert res_missing is not None
+    assert res_missing.lineage.is_lineage_valid is False
+    assert len(res_missing.lineage.identity_mismatches) == 1
+    assert "error" in res_missing.lineage.identity_mismatches[0]
+
+    # 2. Syntax-corrupted TOML file
+    syntax_err_path = tmp_path / "syntax-error.toml"
+    syntax_err_path.write_text("campaign_id = [unclosed_array\n", encoding="utf-8")
+    res_syntax = audit_campaign_schedule_lineage(real_asset_bundle.prompt_bank, syntax_err_path)
+    assert res_syntax is not None
+    assert res_syntax.lineage.is_lineage_valid is False
+    assert len(res_syntax.lineage.identity_mismatches) == 1
+    assert "error" in res_syntax.lineage.identity_mismatches[0]
+
+    # 3. TOML missing required sections (hardware, serving, cells, etc.)
+    incomplete_toml_path = tmp_path / "incomplete-campaign.toml"
+    incomplete_toml_path.write_text(
+        'campaign_id = "nvidia-campaign-v2-pilot"\nschema_version = "1.1.0"\nseeds = [11, 47]\n',
+        encoding="utf-8",
+    )
+    res_incomplete = audit_campaign_schedule_lineage(real_asset_bundle.prompt_bank, incomplete_toml_path)
+    assert res_incomplete is not None
+    assert res_incomplete.lineage.is_lineage_valid is False
+    assert len(res_incomplete.lineage.identity_mismatches) == 1
+    assert "missing fields" in res_incomplete.lineage.identity_mismatches[0]["error"]
+
+    # 4. Incomplete prompt bank (< 1,344 rows) missing required prompts for valid campaign
+    truncated_bank = list(real_asset_bundle.prompt_bank[:10])
+    res_truncated_bank = audit_campaign_schedule_lineage(truncated_bank, real_pilot_config_path)
+    assert res_truncated_bank is not None
+    assert res_truncated_bank.lineage.is_lineage_valid is False
+    assert len(res_truncated_bank.lineage.identity_mismatches) == 1
+    assert "error" in res_truncated_bank.lineage.identity_mismatches[0]
+

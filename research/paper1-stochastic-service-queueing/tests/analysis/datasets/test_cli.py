@@ -31,6 +31,7 @@ from analysis.datasets.cli import (
 )
 from analysis.datasets.v2_cardinality import (
     AttemptLineageSummaryRecord,
+    CampaignScheduleAuditResult,
     CardinalityAuditResult,
     LineageAuditResult,
 )
@@ -245,11 +246,40 @@ def sample_mock_subaudit_results() -> dict[str, Any]:
         provenance_verified=True,
     )
 
+    schedule_lineage = CampaignScheduleAuditResult(
+        campaign_id="mock-pilot-campaign",
+        schema_version="1.1.0",
+        total_runs=30,
+        total_streams=60,
+        measurement_attempts=6930,
+        warmup_attempts=6600,
+        total_attempts=13530,
+        exercised_prompts_count=288,
+        exercised_measurement_prompts_count=192,
+        exercised_warmup_prompts_count=96,
+        exercised_models=("main7b",),
+        exercised_splits=("SELECTION", "TRAIN", "WARMUP"),
+        exercised_input_tokens=(64, 256, 1024, 4096),
+        exercised_length_pairs=((64, 32), (256, 128), (1024, 256), (4096, 512)),
+        lineage=lineage,
+        planned_attempt_slots=13530,
+        measurement_attempt_budget=6930,
+        warmup_attempt_ceiling=6600,
+        target_post_trim_completions=6300,
+        ordinary_runs_count=29,
+        tail_runs_count=1,
+        ordinary_completion_target=200,
+        tail_completion_target=500,
+        closed_loop_runs_count=24,
+        open_loop_runs_count=6,
+    )
+
     return {
         "cardinality": cardinality,
         "lineage": lineage,
         "duplicates": duplicates,
         "tokenization": tokenization,
+        "schedule_lineage": schedule_lineage,
     }
 
 
@@ -580,6 +610,10 @@ def test_cli_return_code_zero_on_pass(
     with (
         patch(f"{CLI_MODULE_NAME}.audit_cardinality", return_value=sample_mock_subaudit_results["cardinality"]),
         patch(f"{CLI_MODULE_NAME}.audit_pilot_lineage", return_value=sample_mock_subaudit_results["lineage"]),
+        patch(
+            f"{CLI_MODULE_NAME}.audit_campaign_schedule_lineage",
+            return_value=sample_mock_subaudit_results["schedule_lineage"],
+        ),
         patch(f"{CLI_MODULE_NAME}.audit_duplicates", return_value=sample_mock_subaudit_results["duplicates"]),
         patch(f"{CLI_MODULE_NAME}.audit_tokenization", return_value=sample_mock_subaudit_results["tokenization"]),
     ):
@@ -769,6 +803,10 @@ def test_cli_tokenizer_inconclusive_allowed_returns_zero(
     with (
         patch(f"{CLI_MODULE_NAME}.audit_cardinality", return_value=sample_mock_subaudit_results["cardinality"]),
         patch(f"{CLI_MODULE_NAME}.audit_pilot_lineage", return_value=sample_mock_subaudit_results["lineage"]),
+        patch(
+            f"{CLI_MODULE_NAME}.audit_campaign_schedule_lineage",
+            return_value=sample_mock_subaudit_results["schedule_lineage"],
+        ),
         patch(f"{CLI_MODULE_NAME}.audit_duplicates", return_value=sample_mock_subaudit_results["duplicates"]),
         patch(f"{CLI_MODULE_NAME}.audit_tokenization", return_value=inconclusive_tokenizer),
     ):
@@ -805,6 +843,10 @@ def test_cli_tokenizer_inconclusive_not_allowed_returns_nonzero(
     with (
         patch(f"{CLI_MODULE_NAME}.audit_cardinality", return_value=sample_mock_subaudit_results["cardinality"]),
         patch(f"{CLI_MODULE_NAME}.audit_pilot_lineage", return_value=sample_mock_subaudit_results["lineage"]),
+        patch(
+            f"{CLI_MODULE_NAME}.audit_campaign_schedule_lineage",
+            return_value=sample_mock_subaudit_results["schedule_lineage"],
+        ),
         patch(f"{CLI_MODULE_NAME}.audit_duplicates", return_value=sample_mock_subaudit_results["duplicates"]),
         patch(f"{CLI_MODULE_NAME}.audit_tokenization", return_value=inconclusive_tokenizer),
     ):
@@ -837,6 +879,10 @@ def test_artifacts_all_six_created_and_nonempty(
     with (
         patch(f"{CLI_MODULE_NAME}.audit_cardinality", return_value=sample_mock_subaudit_results["cardinality"]),
         patch(f"{CLI_MODULE_NAME}.audit_pilot_lineage", return_value=sample_mock_subaudit_results["lineage"]),
+        patch(
+            f"{CLI_MODULE_NAME}.audit_campaign_schedule_lineage",
+            return_value=sample_mock_subaudit_results["schedule_lineage"],
+        ),
         patch(f"{CLI_MODULE_NAME}.audit_duplicates", return_value=sample_mock_subaudit_results["duplicates"]),
         patch(f"{CLI_MODULE_NAME}.audit_tokenization", return_value=sample_mock_subaudit_results["tokenization"]),
     ):
@@ -1286,5 +1332,295 @@ def test_format_attempt_lineage_summary_csv_fallbacks_and_identity_agreements() 
     assert rows[0]["resolution_ok"] == "True"
     assert rows[1]["unique_prompts_exercised"] == "24"
     assert rows[1]["resolution_ok"] == "False"
+
+
+def test_cli_fails_closed_on_invalid_or_corrupt_required_campaign_toml(
+    real_asset_root: Path,
+    tmp_path: Path,
+) -> None:
+    """Regression test for P1 Item 1: passing a syntax-broken or schema-invalid campaign TOML
+    to --campaign-config must fail closed (overall_status=FAIL, exit code 1,
+    active_v2_pilot_schedule_lineage_13530=FAIL, never NOT_EVALUATED).
+    """
+    corrupt_toml = tmp_path / "corrupt-campaign.toml"
+    corrupt_toml.write_text(
+        'campaign_id = "nvidia-campaign-v2-pilot"\nschema_version = "1.1.0"\nseeds = [11, 47]\n',
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "corrupt_campaign_out"
+
+    rc = main([
+        "--asset-root", str(real_asset_root),
+        "--campaign-config", str(corrupt_toml),
+        "--output-dir", str(out_dir),
+        "--allow-inconclusive-tokenizer",
+    ])
+    assert rc == EXIT_AUDIT_FAILED
+
+    report_data = json.loads((out_dir / REPORT_JSON).read_text(encoding="utf-8"))
+    assert report_data["overall_status"] == STATUS_FAIL_STR
+    assert report_data["verification_matrix"]["active_v2_pilot_schedule_lineage_13530"] == "FAIL"
+    assert report_data["active_campaign_schedule_lineage"] is not None
+    assert report_data["active_campaign_schedule_lineage"]["is_lineage_valid"] is False
+    assert report_data["active_campaign_schedule_lineage"]["identity_mismatches_count"] == 1
+
+
+def test_cli_optional_v2_main_not_evaluated_when_absent_vs_fail_when_corrupt(
+    real_asset_root: Path,
+    real_pilot_config_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Regression test for P1 Item 1:
+    - When optional sibling nvidia-campaign-v2-main.toml is absent, v2_main_schedule_lineage_623040
+      is NOT_EVALUATED and does not fail the audit.
+    - When sibling nvidia-campaign-v2-main.toml is present but corrupt, v2_main_schedule_lineage_623040
+      is FAIL and fails the audit.
+    """
+    isolated_cfg_dir = tmp_path / "isolated_configs"
+    isolated_cfg_dir.mkdir()
+    isolated_pilot = isolated_cfg_dir / "nvidia-campaign-v2-pilot.toml"
+    isolated_pilot.write_bytes(real_pilot_config_path.read_bytes())
+
+    # Case A: optional nvidia-campaign-v2-main.toml is absent -> NOT_EVALUATED
+    out_absent = tmp_path / "out_v2_main_absent"
+    rc_absent = main([
+        "--asset-root", str(real_asset_root),
+        "--campaign-config", str(isolated_pilot),
+        "--output-dir", str(out_absent),
+        "--allow-inconclusive-tokenizer",
+    ])
+    assert rc_absent == EXIT_SUCCESS
+    rep_absent = json.loads((out_absent / REPORT_JSON).read_text(encoding="utf-8"))
+    assert rep_absent["verification_matrix"]["active_v2_pilot_schedule_lineage_13530"] == "VERIFIED"
+    assert rep_absent["verification_matrix"]["v2_main_schedule_lineage_623040"] == "NOT_EVALUATED"
+    assert rep_absent["v2_main_schedule_lineage"] is None
+
+    # Case B: sibling nvidia-campaign-v2-main.toml is present but corrupt -> FAIL
+    corrupt_v2_main = isolated_cfg_dir / "nvidia-campaign-v2-main.toml"
+    corrupt_v2_main.write_text("broken = [toml_syntax\n", encoding="utf-8")
+    out_corrupt = tmp_path / "out_v2_main_corrupt"
+    rc_corrupt = main([
+        "--asset-root", str(real_asset_root),
+        "--campaign-config", str(isolated_pilot),
+        "--output-dir", str(out_corrupt),
+        "--allow-inconclusive-tokenizer",
+    ])
+    assert rc_corrupt == EXIT_AUDIT_FAILED
+    rep_corrupt = json.loads((out_corrupt / REPORT_JSON).read_text(encoding="utf-8"))
+    assert rep_corrupt["overall_status"] == STATUS_FAIL_STR
+    assert rep_corrupt["verification_matrix"]["v2_main_schedule_lineage_623040"] == "FAIL"
+    assert rep_corrupt["v2_main_schedule_lineage"] is not None
+    assert rep_corrupt["v2_main_schedule_lineage"]["is_lineage_valid"] is False
+
+
+def test_atomic_directory_publication_fault_injection_mid_staging_and_swap(
+    synthetic_mock_bundle: tuple[Path, Path],
+    sample_mock_subaudit_results: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """Regression test for P1 Item 2: true atomic directory publication via os.replace.
+    1. Fault during staging/swap when output_dir does not exist leaves output_dir non-existent
+       and leaves zero .staging-* or .backup-* directories behind.
+    2. Fault during directory swap when --overwrite is used rolls back the backup directory
+       so all 6 pre-existing files remain 100% intact.
+    """
+    import os
+
+    asset_dir, config_file = synthetic_mock_bundle
+
+    # Case 1: New output_dir, fault injected on os.replace
+    fresh_out = tmp_path / "atomic_fresh_out"
+    with (
+        patch(f"{CLI_MODULE_NAME}.audit_cardinality", return_value=sample_mock_subaudit_results["cardinality"]),
+        patch(f"{CLI_MODULE_NAME}.audit_pilot_lineage", return_value=sample_mock_subaudit_results["lineage"]),
+        patch(
+            f"{CLI_MODULE_NAME}.audit_campaign_schedule_lineage",
+            return_value=sample_mock_subaudit_results["schedule_lineage"],
+        ),
+        patch(f"{CLI_MODULE_NAME}.audit_duplicates", return_value=sample_mock_subaudit_results["duplicates"]),
+        patch(f"{CLI_MODULE_NAME}.audit_tokenization", return_value=sample_mock_subaudit_results["tokenization"]),
+        patch(f"{CLI_MODULE_NAME}.os.replace", side_effect=OSError("Simulated atomic rename failure")),
+    ):
+        rc = main([
+            "--asset-root", str(asset_dir),
+            "--campaign-config", str(config_file),
+            "--output-dir", str(fresh_out),
+        ])
+        assert rc == EXIT_CLI_ERROR
+
+    assert not fresh_out.exists(), "Failed publication must not leave an empty or partial output_dir"
+    leftover_temps = [
+        p.name for p in tmp_path.iterdir()
+        if ".staging-" in p.name or ".backup-" in p.name
+    ]
+    assert leftover_temps == []
+
+    # Case 2: Existing output_dir with --overwrite, fault injected on the second os.replace (stage -> output_dir)
+    overwrite_out = tmp_path / "atomic_overwrite_out"
+    overwrite_out.mkdir()
+    for name in ALL_ARTIFACT_NAMES:
+        (overwrite_out / name).write_text(f"ORIGINAL_INTACT_{name}", encoding="utf-8")
+
+    real_os_replace = os.replace
+    replace_call_count = 0
+
+    def fail_on_second_replace(src: Any, dst: Any) -> None:
+        nonlocal replace_call_count
+        replace_call_count += 1
+        if replace_call_count == 2:
+            raise OSError("Simulated failure swapping stage_dir into output_dir")
+        real_os_replace(src, dst)
+
+    with (
+        patch(f"{CLI_MODULE_NAME}.audit_cardinality", return_value=sample_mock_subaudit_results["cardinality"]),
+        patch(f"{CLI_MODULE_NAME}.audit_pilot_lineage", return_value=sample_mock_subaudit_results["lineage"]),
+        patch(
+            f"{CLI_MODULE_NAME}.audit_campaign_schedule_lineage",
+            return_value=sample_mock_subaudit_results["schedule_lineage"],
+        ),
+        patch(f"{CLI_MODULE_NAME}.audit_duplicates", return_value=sample_mock_subaudit_results["duplicates"]),
+        patch(f"{CLI_MODULE_NAME}.audit_tokenization", return_value=sample_mock_subaudit_results["tokenization"]),
+        patch(f"{CLI_MODULE_NAME}.os.replace", side_effect=fail_on_second_replace),
+    ):
+        rc_ov = main([
+            "--asset-root", str(asset_dir),
+            "--campaign-config", str(config_file),
+            "--output-dir", str(overwrite_out),
+            "--overwrite",
+        ])
+        assert rc_ov == EXIT_CLI_ERROR
+
+    # Original directory and all 6 original files must be rolled back intact
+    assert overwrite_out.is_dir()
+    for name in ALL_ARTIFACT_NAMES:
+        assert (overwrite_out / name).read_text(encoding="utf-8") == f"ORIGINAL_INTACT_{name}"
+    leftover_temps_ov = [
+        p.name for p in tmp_path.iterdir()
+        if ".staging-" in p.name or ".backup-" in p.name
+    ]
+    assert leftover_temps_ov == []
+
+
+def test_provenance_json_records_git_head_and_worktree_state_and_real_timestamp(
+    real_asset_root: Path,
+    real_pilot_config_path: Path,
+    tmp_path: Path,
+) -> None:
+    """Regression test for P1 Item 3: provenance JSON records git_head_at_execution,
+    git_worktree_dirty, git_commit_note, and genuine wall-clock execution_timestamp_utc.
+    """
+    out_dir = tmp_path / "prov_reconcile_out"
+    rc = main([
+        "--asset-root", str(real_asset_root),
+        "--campaign-config", str(real_pilot_config_path),
+        "--output-dir", str(out_dir),
+        "--allow-inconclusive-tokenizer",
+    ])
+    assert rc == EXIT_SUCCESS
+
+    prov = json.loads((out_dir / PROVENANCE_JSON).read_text(encoding="utf-8"))
+    rep = json.loads((out_dir / REPORT_JSON).read_text(encoding="utf-8"))
+
+    assert prov["execution_timestamp_utc"] == rep["execution_timestamp_utc"]
+    assert not prov["execution_timestamp_utc"].endswith("T00:00:00+00:00")
+    assert "git_commit" in prov
+    assert "git_head_at_execution" in prov
+    assert prov["git_commit"] == prov["git_head_at_execution"]
+    assert isinstance(prov.get("git_worktree_dirty"), bool)
+    assert "git_commit_note" in prov
+
+
+def test_report_md_and_json_no_hardcoded_27x200_or_false_duplicate_claims(
+    real_asset_root: Path,
+    real_pilot_config_path: Path,
+    sample_mock_subaudit_results: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """Regression test for P2 Item 4:
+    1. Neither v2-audit-report.md nor v2-audit-report.json contains the misleading
+       '27 x 200' / '3 x 300' decomposition.
+    2. Retained v1 target_post_trim_completions (336,000 = 123 x 2,000 + 9 x 10,000) is dynamically
+       derived from lineage rather than hardcoded when a custom lineage object is formatted.
+    3. When duplicates.is_duplicate_clean is False, format_audit_report_md does NOT claim
+       'zero cross-split data leakage'.
+    """
+    out_dir = tmp_path / "no_hardcoded_out"
+    rc = main([
+        "--asset-root", str(real_asset_root),
+        "--campaign-config", str(real_pilot_config_path),
+        "--output-dir", str(out_dir),
+        "--allow-inconclusive-tokenizer",
+    ])
+    assert rc == EXIT_SUCCESS
+
+    md_text = (out_dir / REPORT_MD).read_text(encoding="utf-8")
+    json_text = (out_dir / REPORT_JSON).read_text(encoding="utf-8")
+
+    assert "27" not in md_text or ("27 x 200" not in md_text and "27 ordinary" not in md_text)
+    assert "3 x 300" not in md_text
+    assert "27 x 200" not in json_text
+
+    # Test dynamic formatting with a custom LineageAuditResult and failing DuplicateAuditResult
+    custom_lineage = LineageAuditResult(
+        total_attempts_checked=440,
+        unresolved_prompt_ids=[],
+        identity_mismatches=[],
+        dual_cap_violations=[],
+        duplicate_request_ids=[],
+        is_lineage_valid=True,
+        campaign_id="custom-campaign-v1",
+        total_runs=2,
+        closed_loop_runs_count=2,
+        open_loop_runs_count=0,
+        planned_attempt_slots=440,
+        measurement_attempt_budget=220,
+        warmup_attempt_ceiling=220,
+        target_post_trim_completions=400,
+        ordinary_runs_count=2,
+        tail_runs_count=0,
+        ordinary_completion_target=200,
+        tail_completion_target=500,
+    )
+    failing_duplicates = DuplicateAuditResult(
+        unique_utf8_texts=670,
+        unique_hashes_global=670,
+        unique_hashes_per_model={"main7b": 670},
+        cross_split_duplicates=[{"prompt_id_a": "p1", "prompt_id_b": "p2"}],
+        high_similarity_pairs=[],
+        is_duplicate_clean=False,
+    )
+    custom_md = cli_module.format_audit_report_md(
+        overall_status="FAIL",
+        timestamp_utc="2026-11-06T12:34:56+00:00",
+        asset_root=real_asset_root,
+        campaign_config_path=real_pilot_config_path,
+        cardinality=sample_mock_subaudit_results["cardinality"],
+        lineage=custom_lineage,
+        duplicates=failing_duplicates,
+        tokenization=sample_mock_subaudit_results["tokenization"],
+        active_schedule=sample_mock_subaudit_results["schedule_lineage"],
+        v2_main_schedule=None,
+    )
+    custom_json = json.loads(
+        cli_module.format_audit_report_json(
+            overall_status="FAIL",
+            timestamp_utc="2026-11-06T12:34:56+00:00",
+            asset_root=real_asset_root,
+            campaign_config_path=real_pilot_config_path,
+            cardinality=sample_mock_subaudit_results["cardinality"],
+            lineage=custom_lineage,
+            duplicates=failing_duplicates,
+            tokenization=sample_mock_subaudit_results["tokenization"],
+            active_schedule=sample_mock_subaudit_results["schedule_lineage"],
+            v2_main_schedule=None,
+        )
+    )
+    assert "336,000" not in custom_md
+    assert "336000" not in json.dumps(custom_json)
+    assert custom_json["summary"]["retained_v1_target_post_trim_completions"] == 400
+    assert custom_json["pilot_lineage"]["target_post_trim_completions"] == 400
+    assert "zero cross-split data leakage" not in custom_md
+    assert "1 cross-split leaks" in custom_md
+
 
 

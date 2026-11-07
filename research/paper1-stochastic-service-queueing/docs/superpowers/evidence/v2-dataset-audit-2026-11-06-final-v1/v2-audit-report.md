@@ -1,7 +1,7 @@
 # Paper 1 V2 Dataset Audit Report
 
 **Audit Verdict:** `INCONCLUSIVE`  
-**Execution Timestamp:** `2026-11-06T00:00:00+00:00`  
+**Execution Timestamp:** `2026-11-07T08:46:02.435162+00:00`  
 **Asset Root:** `environment/nvidia/release-assets-v1`  
 **Campaign Config:** `configs/nvidia-campaign-v2-pilot.toml`  
 **Observed / Executed Requests in Audited Evidence:** `0` (no observed request execution telemetry is present in the provided offline audit evidence; absence of execution telemetry in audited offline inputs does not by itself prove that no execution occurred outside the audit scope)  
@@ -16,7 +16,7 @@ and pinned real-tokenizer qualification.
 | Audit Subsystem | Status | Key Metric / Verification |
 |---|---|---|
 | Prompt Bank Cardinality | PASS | 1344 rows (1,344 expected) |
-| Retained `v1` Pre-Materialized Inventory Lineage | PASS | 427680 pre-materialized attempt slots (369600 measurement + 58080 warmup ceiling across 264 streams; 0 cap violations; 0 observed requests in audited evidence) |
+| Retained Pre-Materialized Inventory Lineage (`nvidia-campaign-v1`) | PASS | 427680 pre-materialized attempt slots (369600 measurement + 58080 warmup ceiling across 264 streams; 0 cap violations; 0 observed requests in audited evidence) |
 | Active Campaign Schedule (`nvidia-campaign-v2-pilot`) | PASS | 13530 planned attempt slots (6930 measurement attempt budget + 6600 warmup attempt ceiling) across 30 runs; 6300 target post-trim completions; 288 prompts at L=[64, 256, 1024, 4096]; 0 observed requests in audited evidence |
 | Full-Study Campaign Schedule (`nvidia-campaign-v2-main`) | PASS | 623040 planned attempt slots (541200 measurement attempt budget + 81840 warmup attempt ceiling) across 186 runs; 492000 target post-trim completions; 744 prompts at L=[32, 64, 128, 256, 1024, 2048, 4096]; 0 observed requests in audited evidence |
 | Duplicate & Similarity | PASS | 672 unique texts, 0 cross-split leaks |
@@ -28,13 +28,13 @@ and pinned real-tokenizer qualification.
 ## Terminology & Contract Invariants
 
 1. **Planned Attempt Slots (`planned_attempt_slots`) = Measurement Attempt Budget (`measurement_attempt_budget`) + Warmup Attempt Ceiling (`warmup_attempt_ceiling`):**
-   - `v2-pilot` (`configs/nvidia-campaign-v2-pilot.toml`, `30` runs / `60` streams): `6,930` measurement attempt budget + `6,600` warmup attempt ceiling ($30 \times 220$) = **`13,530` planned attempt slots** (`10,560` static closed-loop/sequential slots + `2,970` open-loop unit-rate skeleton slots).
-   - `v2-main` (`configs/nvidia-campaign-v2-main.toml`, `186` runs / `372` streams): `541,200` measurement attempt budget + `81,840` warmup attempt ceiling ($186 \times 440$) = **`623,040` planned attempt slots** (`380,160` static closed-loop/sequential slots + `242,880` open-loop unit-rate skeleton slots).
-   - `v1` retained pre-materialized inventory (`workloads/*.jsonl`, `132` runs / `264` streams): `369,600` measurement attempt slots + `58,080` warmup attempt ceiling slots ($132 \times 440$) = **`427,680` pre-materialized attempt slots** (`253,440` static closed-loop/sequential slots + `174,240` open-loop unit-rate skeleton slots).
+   - `nvidia-campaign-v2-pilot` (`nvidia-campaign-v2-pilot.toml`, `30` runs / `60` streams): `6,930` measurement attempt budget + `6,600` warmup attempt ceiling = **`13,530` planned attempt slots** (`10,560` static closed-loop/sequential slots + `2,970` open-loop unit-rate skeleton slots).
+   - `nvidia-campaign-v2-main` (`nvidia-campaign-v2-main.toml`, `186` runs / `372` streams): `541,200` measurement attempt budget + `81,840` warmup attempt ceiling = **`623,040` planned attempt slots** (`380,160` static closed-loop/sequential slots + `242,880` open-loop unit-rate skeleton slots).
+   - `nvidia-campaign-v1` retained pre-materialized inventory (`workloads/*.jsonl`, `132` runs / `264` streams): `369,600` measurement attempt slots + `58,080` warmup attempt ceiling slots = **`427,680` pre-materialized attempt slots** (`253,440` static closed-loop/sequential slots + `174,240` open-loop unit-rate skeleton slots).
 2. **Target Post-Trim Completions (`target_post_trim_completions`):**
-   - `v2-pilot`: **`6,300` target post-trim completions** (in `configs/nvidia-campaign-v2-pilot.toml`: `29` ordinary runs $\times 200 = 5,800$ + `1` tail run [`RHO092`, `SELECTION`, seed `47`] $\times 500 = 500$; matches the `6,300` post-trim completion budget also expressible as `27` ordinary runs $\times 200$ + `3` tail runs $\times 300$).
-   - `v2-main`: **`492,000` target post-trim completions** (`171` ordinary runs $\times 2,000 = 342,000$ + `15` tail runs $\times 10,000 = 150,000$).
-   - `v1`: **`336,000` target post-trim completions** (`123` ordinary runs $\times 2,000 = 246,000$ + `9` tail runs $\times 10,000 = 90,000$).
+   - `nvidia-campaign-v2-pilot` (`nvidia-campaign-v2-pilot.toml`): **`6,300` target post-trim completions** (`29` ordinary runs $\times 200 = 5,800$ + `1` tail run $\times 500 = 500$).
+   - `nvidia-campaign-v2-main` (`nvidia-campaign-v2-main.toml`): **`492,000` target post-trim completions** (`171` ordinary runs $\times 2,000 = 342,000$ + `15` tail runs $\times 10,000 = 150,000$).
+   - `nvidia-campaign-v1` (`workloads/campaign.json`): **`336,000` target post-trim completions** (`123` ordinary runs $\times 2,000 = 246,000$ + `9` tail runs $\times 10,000 = 90,000$).
 3. **Static Closed-Loop Inventory vs. Open-Loop Unit-Rate Skeleton:**
    - Closed-loop and sequential rows (`SEQUENTIAL`, `CLOSED_LOOP`) in `measurement-closed-inventory.jsonl` and `warmup-closed-inventory.jsonl` are fully materialized static schedules.
    - Open-loop rows (`POISSON_RHO`, `PERIODIC_POISSON`) in `measurement-open-skeleton.jsonl` and `warmup-open-skeleton.jsonl` store only unit-rate exponential increments (`unit_rate_exponential_increment`, `integrated_intensity_draw`). Actual arrival timestamps (`scheduled_offset_s`) are only frozen after runtime $\hat{\lambda}_{\text{cap}}$ capacity calibration.
@@ -67,10 +67,11 @@ and pinned real-tokenizer qualification.
 
 ### 1. Retained `release-assets-v1` Pre-Materialized Inventory (`workloads/*.jsonl`)
 
+- **Expanded Runs / Streams:** 132 runs (96 closed-loop/sequential + 36 open-loop; 264 phase streams)
 - **Pre-Materialized Planned Attempt Slots:** 427680 (369600 measurement attempt slots + 58080 warmup attempt ceiling slots across 264 phase streams)
 - **Static Closed-Loop Attempt Slots:** 253440 (211200 measurement + 42240 warmup ceiling)
 - **Open-Loop Unit-Rate Skeleton Slots:** 174240 (158400 measurement + 15840 warmup ceiling; arrival timestamps frozen only after runtime $\hat{\lambda}_{\text{cap}}$ calibration)
-- **Target Post-Trim Completions (`v1`):** 336,000 (123 ordinary runs $\times 2,000$ + 9 tail runs $\times 10,000$)
+- **Target Post-Trim Completions (`nvidia-campaign-v1`):** 336000 (123 ordinary runs $\times 2000$ + 9 tail runs $\times 10000$)
 - **Observed / Executed Requests in Audited Evidence:** 0
 - **Unique Prompt IDs Exercised:** 744
 - **Input Token Targets Exercised:** `[32, 64, 128, 256, 1024, 2048, 4096]`
@@ -87,7 +88,7 @@ and pinned real-tokenizer qualification.
 - **Planned Attempt Slots:** 13530 (6930 measurement attempt budget + 6600 warmup attempt ceiling)
 - **Static Closed-Loop Attempt Slots:** 10560 (5280 measurement + 5280 warmup ceiling)
 - **Open-Loop Unit-Rate Skeleton Slots:** 2970 (1650 measurement + 1320 warmup ceiling)
-- **Target Post-Trim Completions:** 6300 (29 ordinary runs $\times 200$ + 1 tail run $\times 500$; also matches `27 x 200 + 3 x 300 = 6,300`)
+- **Target Post-Trim Completions:** 6300 (29 ordinary runs $\times 200$ + 1 tail run $\times 500$)
 - **Observed / Executed Requests in Audited Evidence:** 0
 - **Unique Prompt IDs Exercised:** 288 (192 measurement + 96 warmup)
 - **Exercised Models:** `['main7b']`
@@ -155,4 +156,4 @@ PYTHONPATH=src:. python3 -m analysis.datasets.cli \
 ```
 
 - **Committed Closeout Bundle Location:** `docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/` (tracked in Git) and `outputs/v2-dataset-audit-2026-11-06-final-v1/`
-- **Provenance & Checksum Guarantee:** `v2-audit-provenance.json` records `git_commit`, `source_file_hashes` (covering all frozen release assets, snapshots, campaign TOMLs, and `analysis/datasets/*.py`), and `output_artifact_hashes` (SHA-256 of the 5 sibling output files). Note that `--overwrite=False` (default) only guards against accidental CLI overwrite and does not enforce OS-level filesystem immutability; cryptographic checksums (`SHA-256`), commit provenance, and deterministic CLI replay provide the evidentiary guarantee.
+- **Provenance & Checksum Guarantee:** `v2-audit-provenance.json` records `git_commit` / `git_head_at_execution`, `git_worktree_dirty`, `source_file_hashes` (covering all frozen release assets, snapshots, campaign TOMLs, and `analysis/datasets/*.py`), and `output_artifact_hashes` (SHA-256 of the 5 sibling output files). Note that `--overwrite=False` (default) only guards against accidental CLI overwrite and does not enforce OS-level filesystem immutability; cryptographic checksums (`SHA-256`), commit provenance, and deterministic CLI replay provide the evidentiary guarantee.

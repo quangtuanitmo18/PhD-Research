@@ -152,6 +152,15 @@ class LineageAuditResult:
     open_loop_measurement_slots: int = 0
     open_loop_warmup_slots: int = 0
     observed_executed_requests: int = 0
+    campaign_id: str = ""
+    total_runs: int = 0
+    closed_loop_runs_count: int = 0
+    open_loop_runs_count: int = 0
+    target_post_trim_completions: int = 0
+    ordinary_runs_count: int = 0
+    tail_runs_count: int = 0
+    ordinary_completion_target: int = 0
+    tail_completion_target: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -475,6 +484,58 @@ def _extract_run_model_map(campaign_source: Any | None) -> dict[str, str]:
         return {}
 
 
+def _extract_campaign_completion_targets(campaign_source: Any | None) -> dict[str, Any]:
+    """Resolves campaign completion targets and run counts from a bundle, campaign dict, or config path."""
+    if campaign_source is None:
+        return {}
+    if isinstance(campaign_source, V2AssetBundle):
+        return _extract_campaign_completion_targets(campaign_source.campaign_raw)
+    try:
+        from paper1.nvidia_contract import expand_runs, load_campaign
+        from paper1.nvidia_workload import _campaign_from_json
+
+        if isinstance(campaign_source, Mapping):
+            if "cells" not in campaign_source:
+                return {}
+            camp = _campaign_from_json(dict(campaign_source))
+        elif isinstance(campaign_source, (str, Path)):
+            p = Path(campaign_source)
+            if not p.is_file() or p.suffix == ".jsonl":
+                return {}
+            if p.suffix == ".json":
+                camp = _campaign_from_json(json.loads(p.read_text(encoding="utf-8")))
+            else:
+                camp = load_campaign(p)
+        else:
+            camp = campaign_source
+        runs = expand_runs(camp)
+        sampling = getattr(camp, "sampling", None)
+        if sampling is not None and hasattr(sampling, "ordinary_completion_target"):
+            ordinary_target = int(sampling.ordinary_completion_target)
+            tail_target = int(getattr(sampling, "tail_completion_target", ordinary_target))
+        else:
+            ordinary_target = min((int(r.completion_target) for r in runs), default=0)
+            tail_target = max((int(r.completion_target) for r in runs), default=0)
+        ordinary_runs_count = sum(1 for r in runs if int(r.completion_target) == ordinary_target)
+        tail_runs_count = sum(1 for r in runs if int(r.completion_target) != ordinary_target)
+        closed_loop_runs_count = sum(1 for r in runs if "POISSON" not in str(r.arrival_mode))
+        open_loop_runs_count = sum(1 for r in runs if "POISSON" in str(r.arrival_mode))
+        target_post_trim_completions = sum(int(r.completion_target) for r in runs)
+        return {
+            "campaign_id": str(camp.campaign_id),
+            "total_runs": len(runs),
+            "closed_loop_runs_count": closed_loop_runs_count,
+            "open_loop_runs_count": open_loop_runs_count,
+            "target_post_trim_completions": target_post_trim_completions,
+            "ordinary_runs_count": ordinary_runs_count,
+            "tail_runs_count": tail_runs_count,
+            "ordinary_completion_target": ordinary_target,
+            "tail_completion_target": tail_target,
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+        return {}
+
+
 def audit_lineage(
     prompts: Sequence[dict[str, Any]],
     attempts: Iterable[dict[str, Any]] | Path | str | V2AssetBundle | None = None,
@@ -524,6 +585,12 @@ def audit_lineage(
     run_model_map.update(explicit_map)
     explicit_campaign_supplied = campaign is not None and bool(explicit_map)
 
+    bundle_campaign_meta: dict[str, Any] = {}
+    if resolved_bundle is not None:
+        bundle_campaign_meta = _extract_campaign_completion_targets(resolved_bundle)
+    elif isinstance(attempts, (str, Path)):
+        bundle_campaign_meta = _extract_campaign_completion_targets(attempts)
+
     bank_map = {str(p["prompt_id"]): p for p in prompts if p.get("prompt_id") is not None}
 
     unresolved_prompt_ids: list[str] = []
@@ -544,6 +611,8 @@ def audit_lineage(
     closed_loop_warmup_slots = 0
     open_loop_measurement_slots = 0
     open_loop_warmup_slots = 0
+    closed_loop_runs: set[str] = set()
+    open_loop_runs: set[str] = set()
 
     exercised_pids: set[str] = set()
     exercised_tokens: set[int] = set()
@@ -566,6 +635,11 @@ def audit_lineage(
             "POISSON" in str(attempt.get("arrival_mode", ""))
             or "unit_rate_exponential_increment" in attempt
         )
+        if run_id:
+            if is_open_loop:
+                open_loop_runs.add(run_id)
+            else:
+                closed_loop_runs.add(run_id)
         if phase == "MEASUREMENT":
             measurement_attempts += 1
             if is_open_loop:
@@ -748,6 +822,25 @@ def audit_lineage(
         open_loop_measurement_slots=open_loop_measurement_slots,
         open_loop_warmup_slots=open_loop_warmup_slots,
         observed_executed_requests=0,
+        campaign_id=str(bundle_campaign_meta.get("campaign_id", "")),
+        total_runs=int(
+            bundle_campaign_meta.get("total_runs", len(closed_loop_runs | open_loop_runs))
+        ),
+        closed_loop_runs_count=int(
+            bundle_campaign_meta.get("closed_loop_runs_count", len(closed_loop_runs))
+        ),
+        open_loop_runs_count=int(
+            bundle_campaign_meta.get("open_loop_runs_count", len(open_loop_runs))
+        ),
+        target_post_trim_completions=int(
+            bundle_campaign_meta.get("target_post_trim_completions", 0)
+        ),
+        ordinary_runs_count=int(bundle_campaign_meta.get("ordinary_runs_count", 0)),
+        tail_runs_count=int(bundle_campaign_meta.get("tail_runs_count", 0)),
+        ordinary_completion_target=int(
+            bundle_campaign_meta.get("ordinary_completion_target", 0)
+        ),
+        tail_completion_target=int(bundle_campaign_meta.get("tail_completion_target", 0)),
     )
 
 
@@ -767,16 +860,41 @@ def audit_pilot_lineage(
 def audit_campaign_schedule_lineage(
     prompts: Sequence[dict[str, Any]],
     campaign_config_path: Path | str,
-) -> CampaignScheduleAuditResult | None:
+) -> CampaignScheduleAuditResult:
     """Deterministically expands a campaign configuration and audits its scheduled attempts against the prompt bank."""
     from paper1.nvidia_contract import expand_runs, load_campaign
     from paper1.nvidia_workload import _iter_attempt_rows, _validate_prompt_rows
 
+    cfg_path = Path(campaign_config_path)
     try:
-        campaign = load_campaign(Path(campaign_config_path))
+        campaign = load_campaign(cfg_path)
         runs = expand_runs(campaign)
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-        return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:
+        failed_lineage = LineageAuditResult(
+            total_attempts_checked=0,
+            unresolved_prompt_ids=[],
+            identity_mismatches=[{"error": f"campaign config load/expand failed ({cfg_path.name}): {exc}"}],
+            dual_cap_violations=[],
+            duplicate_request_ids=[],
+            is_lineage_valid=False,
+        )
+        return CampaignScheduleAuditResult(
+            campaign_id=cfg_path.stem,
+            schema_version="INVALID",
+            total_runs=0,
+            total_streams=0,
+            measurement_attempts=0,
+            warmup_attempts=0,
+            total_attempts=0,
+            exercised_prompts_count=0,
+            exercised_measurement_prompts_count=0,
+            exercised_warmup_prompts_count=0,
+            exercised_models=(),
+            exercised_splits=(),
+            exercised_input_tokens=(),
+            exercised_length_pairs=(),
+            lineage=failed_lineage,
+        )
 
     sampling = getattr(campaign, "sampling", None)
     if sampling is not None and hasattr(sampling, "ordinary_completion_target"):
@@ -800,11 +918,13 @@ def audit_campaign_schedule_lineage(
         if len(prompts) == EXPECTED_BANK_TOTAL:
             if {str(r.model_id) for r in runs} == EXPECTED_MODELS:
                 _validate_prompt_rows(list(prompts), campaign)
-            elif (Path(campaign_config_path).parent / "nvidia-campaign-v2-main.toml").is_file():
-                _validate_prompt_rows(
-                    list(prompts),
-                    load_campaign(Path(campaign_config_path).parent / "nvidia-campaign-v2-main.toml"),
-                )
+            else:
+                v2_main_sibling = cfg_path.parent / "nvidia-campaign-v2-main.toml"
+                v2_main_repo = Path(__file__).resolve().parents[2] / "configs" / "nvidia-campaign-v2-main.toml"
+                if v2_main_sibling.is_file():
+                    _validate_prompt_rows(list(prompts), load_campaign(v2_main_sibling))
+                elif v2_main_repo.is_file():
+                    _validate_prompt_rows(list(prompts), load_campaign(v2_main_repo))
         for open_loop in (False, True):
             for row in _iter_attempt_rows(runs, prompts, phase="WARMUP", open_loop=open_loop):
                 warm_pids.add(str(row["prompt_id"]))
@@ -814,9 +934,7 @@ def audit_campaign_schedule_lineage(
                 meas_pids.add(str(row["prompt_id"]))
                 length_pairs.add((int(row["input_tokens"]), int(row["output_tokens_max"])))
                 all_attempts.append(row)
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-        if len(prompts) < EXPECTED_BANK_TOTAL:
-            return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:
         failed_lineage = LineageAuditResult(
             total_attempts_checked=0,
             unresolved_prompt_ids=[],

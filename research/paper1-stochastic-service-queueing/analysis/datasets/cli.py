@@ -7,6 +7,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -77,6 +78,21 @@ def get_git_commit(cwd: Path | None = None) -> str:
         return res.stdout.strip()
     except (subprocess.SubprocessError, OSError):
         return "UNKNOWN_COMMIT"
+
+
+def get_git_status_dirty(cwd: Path | None = None) -> bool:
+    """Returns True if git working tree has uncommitted modifications, else False."""
+    try:
+        res = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=cwd or Path.cwd(),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return bool(res.stdout.strip())
+    except (subprocess.SubprocessError, OSError):
+        return False
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -258,8 +274,16 @@ def format_provenance_json(
                 v2_main_cand.read_bytes()
             ).hexdigest()
 
+    git_head = get_git_commit(asset_bundle.root)
     provenance: dict[str, Any] = {
-        "git_commit": get_git_commit(asset_bundle.root),
+        "git_commit": git_head,
+        "git_head_at_execution": git_head,
+        "git_worktree_dirty": get_git_status_dirty(asset_bundle.root),
+        "git_commit_note": (
+            "git_commit / git_head_at_execution records the git HEAD commit when the CLI executed "
+            "(prior to committing newly generated evidence files); source_file_hashes cryptographically "
+            "binds the exact bytes of all audited assets, campaign configs, and analysis/datasets/*.py modules."
+        ),
         "python_version": sys.version,
         "platform": platform.platform(),
         "arguments": {k: str(v) for k, v in sorted(args_dict.items())},
@@ -298,8 +322,8 @@ def format_audit_report_json(
         "summary": {
             "total_bank_prompts": cardinality.total_bank_prompts,
             "is_valid_bank_cardinality": cardinality.is_valid_bank_cardinality,
-            "observed_executed_requests": 0,
-            "observed_executed_requests_in_audit_evidence": 0,
+            "observed_executed_requests": lineage.observed_executed_requests,
+            "observed_executed_requests_in_audit_evidence": lineage.observed_executed_requests,
             "observed_execution_evidence_note": (
                 "No observed/executed request telemetry is present in the provided offline audit evidence; "
                 "absence of execution telemetry in audited offline inputs does not by itself prove that zero "
@@ -308,7 +332,7 @@ def format_audit_report_json(
             "retained_v1_planned_attempt_slots": lineage.planned_attempt_slots,
             "retained_v1_measurement_attempt_budget": lineage.measurement_attempt_budget,
             "retained_v1_warmup_attempt_ceiling": lineage.warmup_attempt_ceiling,
-            "retained_v1_target_post_trim_completions": 336000,
+            "retained_v1_target_post_trim_completions": lineage.target_post_trim_completions,
             "retained_v1_closed_loop_attempt_slots": lineage.closed_loop_attempt_slots,
             "retained_v1_open_loop_unit_rate_skeleton_slots": (
                 lineage.open_loop_unit_rate_skeleton_slots
@@ -424,10 +448,14 @@ def format_audit_report_json(
         },
         "pilot_lineage": {
             "scope_note": (
-                "Retained pre-materialized inventory in asset_root/workloads/*.jsonl "
-                "(nvidia-campaign-v1, 132 runs / 264 phase streams / 427,680 pre-materialized attempt slots: "
-                "369,600 measurement attempt slots + 58,080 warmup attempt ceiling slots; "
-                "336,000 target post-trim completions across 123 ordinary runs x 2,000 + 9 tail runs x 10,000)."
+                f"Retained pre-materialized inventory in asset_root/workloads/*.jsonl "
+                f"({lineage.campaign_id or 'retained-inventory'}, {lineage.total_runs} runs / "
+                f"{len(lineage.summaries)} phase streams / {lineage.planned_attempt_slots:,} pre-materialized attempt slots: "
+                f"{lineage.measurement_attempt_budget:,} measurement attempt slots + "
+                f"{lineage.warmup_attempt_ceiling:,} warmup attempt ceiling slots; "
+                f"{lineage.target_post_trim_completions:,} target post-trim completions across "
+                f"{lineage.ordinary_runs_count} ordinary runs x {lineage.ordinary_completion_target:,} + "
+                f"{lineage.tail_runs_count} tail runs x {lineage.tail_completion_target:,})."
             ),
             "open_loop_skeleton_contract_note": (
                 "Static closed-loop inventory vs. open-loop unit-rate skeleton: open-loop rows "
@@ -435,17 +463,25 @@ def format_audit_report_json(
                 "and integrated_intensity_draw; actual arrival timestamps (scheduled_offset_s) are only frozen "
                 "after runtime lambda_hat_cap calibration."
             ),
+            "campaign_id": lineage.campaign_id,
+            "total_runs": lineage.total_runs,
+            "closed_loop_runs_count": lineage.closed_loop_runs_count,
+            "open_loop_runs_count": lineage.open_loop_runs_count,
+            "ordinary_runs_count": lineage.ordinary_runs_count,
+            "tail_runs_count": lineage.tail_runs_count,
+            "ordinary_completion_target": lineage.ordinary_completion_target,
+            "tail_completion_target": lineage.tail_completion_target,
             "planned_attempt_slots": lineage.planned_attempt_slots,
             "measurement_attempt_budget": lineage.measurement_attempt_budget,
             "warmup_attempt_ceiling": lineage.warmup_attempt_ceiling,
-            "target_post_trim_completions": 336000,
+            "target_post_trim_completions": lineage.target_post_trim_completions,
             "closed_loop_attempt_slots": lineage.closed_loop_attempt_slots,
             "open_loop_unit_rate_skeleton_slots": lineage.open_loop_unit_rate_skeleton_slots,
             "closed_loop_measurement_slots": lineage.closed_loop_measurement_slots,
             "closed_loop_warmup_slots": lineage.closed_loop_warmup_slots,
             "open_loop_measurement_slots": lineage.open_loop_measurement_slots,
             "open_loop_warmup_slots": lineage.open_loop_warmup_slots,
-            "observed_executed_requests": 0,
+            "observed_executed_requests": lineage.observed_executed_requests,
             "total_attempts_checked": lineage.total_attempts_checked,
             "measurement_attempts": lineage.measurement_attempts,
             "warmup_attempts": lineage.warmup_attempts,
@@ -510,7 +546,7 @@ def format_audit_report_json(
             "active_v2_pilot_schedule_lineage_13530": (
                 "VERIFIED"
                 if (active_schedule is not None and active_schedule.lineage.is_lineage_valid)
-                else ("FAIL" if active_schedule is not None else "NOT_EVALUATED")
+                else "FAIL"
             ),
             "v2_main_schedule_lineage_623040": (
                 "VERIFIED"
@@ -573,7 +609,7 @@ def format_audit_report_md(
         f"**Execution Timestamp:** `{timestamp_utc}`  ",
         f"**Asset Root:** `{asset_root}`  ",
         f"**Campaign Config:** `{campaign_config_path}`  ",
-        "**Observed / Executed Requests in Audited Evidence:** `0` (no observed request execution telemetry is present in the provided offline audit evidence; absence of execution telemetry in audited offline inputs does not by itself prove that no execution occurred outside the audit scope)  ",
+        f"**Observed / Executed Requests in Audited Evidence:** `{lineage.observed_executed_requests}` (no observed request execution telemetry is present in the provided offline audit evidence; absence of execution telemetry in audited offline inputs does not by itself prove that no execution occurred outside the audit scope)  ",
         "",
         "## Executive Summary",
         "",
@@ -585,38 +621,61 @@ def format_audit_report_md(
         "| Audit Subsystem | Status | Key Metric / Verification |",
         "|---|---|---|",
         f"| Prompt Bank Cardinality | {'PASS' if cardinality.is_valid_bank_cardinality else 'FAIL'} | {cardinality.total_bank_prompts} rows (1,344 expected) |",
-        f"| Retained `v1` Pre-Materialized Inventory Lineage | {'PASS' if lineage.is_lineage_valid else 'FAIL'} | {lineage.planned_attempt_slots} pre-materialized attempt slots ({lineage.measurement_attempt_budget} measurement + {lineage.warmup_attempt_ceiling} warmup ceiling across {len(lineage.summaries)} streams; 0 cap violations; 0 observed requests in audited evidence) |",
+        f"| Retained Pre-Materialized Inventory Lineage (`{lineage.campaign_id or 'v1'}`) | {'PASS' if lineage.is_lineage_valid else 'FAIL'} | {lineage.planned_attempt_slots} pre-materialized attempt slots ({lineage.measurement_attempt_budget} measurement + {lineage.warmup_attempt_ceiling} warmup ceiling across {len(lineage.summaries)} streams; {len(lineage.dual_cap_violations)} cap violations; {lineage.observed_executed_requests} observed requests in audited evidence) |",
     ]
     if active_schedule is not None:
         lines.append(
-            f"| Active Campaign Schedule (`{active_schedule.campaign_id}`) | {'PASS' if active_schedule.lineage.is_lineage_valid else 'FAIL'} | {active_schedule.planned_attempt_slots} planned attempt slots ({active_schedule.measurement_attempt_budget} measurement attempt budget + {active_schedule.warmup_attempt_ceiling} warmup attempt ceiling) across {active_schedule.total_runs} runs; {active_schedule.target_post_trim_completions} target post-trim completions; {active_schedule.exercised_prompts_count} prompts at L={list(active_schedule.exercised_input_tokens)}; 0 observed requests in audited evidence |"
+            f"| Active Campaign Schedule (`{active_schedule.campaign_id}`) | {'PASS' if active_schedule.lineage.is_lineage_valid else 'FAIL'} | {active_schedule.planned_attempt_slots} planned attempt slots ({active_schedule.measurement_attempt_budget} measurement attempt budget + {active_schedule.warmup_attempt_ceiling} warmup attempt ceiling) across {active_schedule.total_runs} runs; {active_schedule.target_post_trim_completions} target post-trim completions; {active_schedule.exercised_prompts_count} prompts at L={list(active_schedule.exercised_input_tokens)}; {active_schedule.observed_executed_requests} observed requests in audited evidence |"
         )
     if v2_main_schedule is not None:
         lines.append(
-            f"| Full-Study Campaign Schedule (`{v2_main_schedule.campaign_id}`) | {'PASS' if v2_main_schedule.lineage.is_lineage_valid else 'FAIL'} | {v2_main_schedule.planned_attempt_slots} planned attempt slots ({v2_main_schedule.measurement_attempt_budget} measurement attempt budget + {v2_main_schedule.warmup_attempt_ceiling} warmup attempt ceiling) across {v2_main_schedule.total_runs} runs; {v2_main_schedule.target_post_trim_completions} target post-trim completions; {v2_main_schedule.exercised_prompts_count} prompts at L={list(v2_main_schedule.exercised_input_tokens)}; 0 observed requests in audited evidence |"
+            f"| Full-Study Campaign Schedule (`{v2_main_schedule.campaign_id}`) | {'PASS' if v2_main_schedule.lineage.is_lineage_valid else 'FAIL'} | {v2_main_schedule.planned_attempt_slots} planned attempt slots ({v2_main_schedule.measurement_attempt_budget} measurement attempt budget + {v2_main_schedule.warmup_attempt_ceiling} warmup attempt ceiling) across {v2_main_schedule.total_runs} runs; {v2_main_schedule.target_post_trim_completions} target post-trim completions; {v2_main_schedule.exercised_prompts_count} prompts at L={list(v2_main_schedule.exercised_input_tokens)}; {v2_main_schedule.observed_executed_requests} observed requests in audited evidence |"
         )
     lines.extend([
-        f"| Duplicate & Similarity | {'PASS' if duplicates.is_duplicate_clean else 'FAIL'} | {duplicates.unique_utf8_texts} unique texts, 0 cross-split leaks |",
-        f"| Retained Snapshot BPE Recount (`Qwen2RetainedBPETokenizer`) | `{tokenization.retained_snapshot_bpe_status}` | {tokenization.retained_snapshot_bpe_prompts_checked}/{cardinality.total_bank_prompts} prompts verified (0 mismatches) |",
+        f"| Duplicate & Similarity | {'PASS' if duplicates.is_duplicate_clean else 'FAIL'} | {duplicates.unique_utf8_texts} unique texts, {len(duplicates.cross_split_duplicates)} cross-split leaks |",
+        f"| Retained Snapshot BPE Recount (`Qwen2RetainedBPETokenizer`) | `{tokenization.retained_snapshot_bpe_status}` | {tokenization.retained_snapshot_bpe_prompts_checked}/{cardinality.total_bank_prompts} prompts verified ({len(tokenization.retained_snapshot_bpe_mismatches)} mismatches) |",
         f"| BPE vs. Official `AutoTokenizer.from_pretrained` Cross-Check | `{tokenization.bpe_autotokenizer_equivalence_status}` | `verified={tokenization.bpe_autotokenizer_equivalence_verified}` (requires `transformers` installed in environment) |",
         f"| External `transformers` `AutoTokenizer.from_pretrained` Loader Replay | `{tokenization.autotokenizer_loader_status}` | {len(tokenization.context_length_violations)} context limit violations |",
-        f"| **Overall Verdict** | **`{overall_status}`** | **Offline Dataset Verification Closeout (`0` observed requests in audited evidence)** |",
+        f"| **Overall Verdict** | **`{overall_status}`** | **Offline Dataset Verification Closeout (`{lineage.observed_executed_requests}` observed requests in audited evidence)** |",
         "",
         "## Terminology & Contract Invariants",
         "",
         "1. **Planned Attempt Slots (`planned_attempt_slots`) = Measurement Attempt Budget (`measurement_attempt_budget`) + Warmup Attempt Ceiling (`warmup_attempt_ceiling`):**",
-        "   - `v2-pilot` (`configs/nvidia-campaign-v2-pilot.toml`, `30` runs / `60` streams): `6,930` measurement attempt budget + `6,600` warmup attempt ceiling ($30 \\times 220$) = **`13,530` planned attempt slots** (`10,560` static closed-loop/sequential slots + `2,970` open-loop unit-rate skeleton slots).",
-        "   - `v2-main` (`configs/nvidia-campaign-v2-main.toml`, `186` runs / `372` streams): `541,200` measurement attempt budget + `81,840` warmup attempt ceiling ($186 \\times 440$) = **`623,040` planned attempt slots** (`380,160` static closed-loop/sequential slots + `242,880` open-loop unit-rate skeleton slots).",
-        "   - `v1` retained pre-materialized inventory (`workloads/*.jsonl`, `132` runs / `264` streams): `369,600` measurement attempt slots + `58,080` warmup attempt ceiling slots ($132 \\times 440$) = **`427,680` pre-materialized attempt slots** (`253,440` static closed-loop/sequential slots + `174,240` open-loop unit-rate skeleton slots).",
-        "2. **Target Post-Trim Completions (`target_post_trim_completions`):**",
-        "   - `v2-pilot`: **`6,300` target post-trim completions** (in `configs/nvidia-campaign-v2-pilot.toml`: `29` ordinary runs $\\times 200 = 5,800$ + `1` tail run [`RHO092`, `SELECTION`, seed `47`] $\\times 500 = 500$; matches the `6,300` post-trim completion budget also expressible as `27` ordinary runs $\\times 200$ + `3` tail runs $\\times 300$).",
-        "   - `v2-main`: **`492,000` target post-trim completions** (`171` ordinary runs $\\times 2,000 = 342,000$ + `15` tail runs $\\times 10,000 = 150,000$).",
-        "   - `v1`: **`336,000` target post-trim completions** (`123` ordinary runs $\\times 2,000 = 246,000$ + `9` tail runs $\\times 10,000 = 90,000$).",
+    ])
+    if active_schedule is not None:
+        lines.append(
+            f"   - `{active_schedule.campaign_id}` (`{campaign_config_path.name}`, `{active_schedule.total_runs}` runs / `{active_schedule.total_streams}` streams): `{active_schedule.measurement_attempt_budget:,}` measurement attempt budget + `{active_schedule.warmup_attempt_ceiling:,}` warmup attempt ceiling = **`{active_schedule.planned_attempt_slots:,}` planned attempt slots** (`{active_schedule.closed_loop_attempt_slots:,}` static closed-loop/sequential slots + `{active_schedule.open_loop_unit_rate_skeleton_slots:,}` open-loop unit-rate skeleton slots)."
+        )
+    if v2_main_schedule is not None:
+        lines.append(
+            f"   - `{v2_main_schedule.campaign_id}` (`nvidia-campaign-v2-main.toml`, `{v2_main_schedule.total_runs}` runs / `{v2_main_schedule.total_streams}` streams): `{v2_main_schedule.measurement_attempt_budget:,}` measurement attempt budget + `{v2_main_schedule.warmup_attempt_ceiling:,}` warmup attempt ceiling = **`{v2_main_schedule.planned_attempt_slots:,}` planned attempt slots** (`{v2_main_schedule.closed_loop_attempt_slots:,}` static closed-loop/sequential slots + `{v2_main_schedule.open_loop_unit_rate_skeleton_slots:,}` open-loop unit-rate skeleton slots)."
+        )
+    lines.append(
+        f"   - `{lineage.campaign_id or 'v1'}` retained pre-materialized inventory (`workloads/*.jsonl`, `{lineage.total_runs}` runs / `{len(lineage.summaries)}` streams): `{lineage.measurement_attempt_budget:,}` measurement attempt slots + `{lineage.warmup_attempt_ceiling:,}` warmup attempt ceiling slots = **`{lineage.planned_attempt_slots:,}` pre-materialized attempt slots** (`{lineage.closed_loop_attempt_slots:,}` static closed-loop/sequential slots + `{lineage.open_loop_unit_rate_skeleton_slots:,}` open-loop unit-rate skeleton slots)."
+    )
+    lines.append("2. **Target Post-Trim Completions (`target_post_trim_completions`):**")
+    if active_schedule is not None:
+        active_ord_sum = active_schedule.ordinary_runs_count * active_schedule.ordinary_completion_target
+        active_tail_sum = active_schedule.tail_runs_count * active_schedule.tail_completion_target
+        active_tail_label = "tail run" if active_schedule.tail_runs_count == 1 else "tail runs"
+        lines.append(
+            f"   - `{active_schedule.campaign_id}` (`{campaign_config_path.name}`): **`{active_schedule.target_post_trim_completions:,}` target post-trim completions** (`{active_schedule.ordinary_runs_count}` ordinary runs $\\times {active_schedule.ordinary_completion_target:,} = {active_ord_sum:,}$ + `{active_schedule.tail_runs_count}` {active_tail_label} $\\times {active_schedule.tail_completion_target:,} = {active_tail_sum:,}$)."
+        )
+    if v2_main_schedule is not None:
+        main_ord_sum = v2_main_schedule.ordinary_runs_count * v2_main_schedule.ordinary_completion_target
+        main_tail_sum = v2_main_schedule.tail_runs_count * v2_main_schedule.tail_completion_target
+        lines.append(
+            f"   - `{v2_main_schedule.campaign_id}` (`nvidia-campaign-v2-main.toml`): **`{v2_main_schedule.target_post_trim_completions:,}` target post-trim completions** (`{v2_main_schedule.ordinary_runs_count}` ordinary runs $\\times {v2_main_schedule.ordinary_completion_target:,} = {main_ord_sum:,}$ + `{v2_main_schedule.tail_runs_count}` tail runs $\\times {v2_main_schedule.tail_completion_target:,} = {main_tail_sum:,}$)."
+        )
+    v1_ord_sum = lineage.ordinary_runs_count * lineage.ordinary_completion_target
+    v1_tail_sum = lineage.tail_runs_count * lineage.tail_completion_target
+    lines.extend([
+        f"   - `{lineage.campaign_id or 'v1'}` (`workloads/campaign.json`): **`{lineage.target_post_trim_completions:,}` target post-trim completions** (`{lineage.ordinary_runs_count}` ordinary runs $\\times {lineage.ordinary_completion_target:,} = {v1_ord_sum:,}$ + `{lineage.tail_runs_count}` tail runs $\\times {lineage.tail_completion_target:,} = {v1_tail_sum:,}$).",
         "3. **Static Closed-Loop Inventory vs. Open-Loop Unit-Rate Skeleton:**",
         "   - Closed-loop and sequential rows (`SEQUENTIAL`, `CLOSED_LOOP`) in `measurement-closed-inventory.jsonl` and `warmup-closed-inventory.jsonl` are fully materialized static schedules.",
         "   - Open-loop rows (`POISSON_RHO`, `PERIODIC_POISSON`) in `measurement-open-skeleton.jsonl` and `warmup-open-skeleton.jsonl` store only unit-rate exponential increments (`unit_rate_exponential_increment`, `integrated_intensity_draw`). Actual arrival timestamps (`scheduled_offset_s`) are only frozen after runtime $\\hat{\\lambda}_{\\text{cap}}$ capacity calibration.",
         "4. **Observed / Executed Requests in Audited Evidence (`observed_executed_requests`):**",
-        "   - **`0` observed / executed requests in the provided offline audit evidence.** Planned attempt slots are pre-execution budgets/ceilings and are never referred to as completed or observed requests. Note that absence of execution telemetry in the audited offline inputs does not by itself prove that no execution occurred outside the audit scope.",
+        f"   - **`{lineage.observed_executed_requests}` observed / executed requests in the provided offline audit evidence.** Planned attempt slots are pre-execution budgets/ceilings and are never referred to as completed or observed requests. Note that absence of execution telemetry in the audited offline inputs does not by itself prove that no execution occurred outside the audit scope.",
         "",
         "## Prompt Bank Cardinality Audit",
         "",
@@ -643,10 +702,11 @@ def format_audit_report_md(
         "",
         "### 1. Retained `release-assets-v1` Pre-Materialized Inventory (`workloads/*.jsonl`)",
         "",
+        f"- **Expanded Runs / Streams:** {lineage.total_runs} runs ({lineage.closed_loop_runs_count} closed-loop/sequential + {lineage.open_loop_runs_count} open-loop; {len(lineage.summaries)} phase streams)",
         f"- **Pre-Materialized Planned Attempt Slots:** {lineage.planned_attempt_slots} ({lineage.measurement_attempt_budget} measurement attempt slots + {lineage.warmup_attempt_ceiling} warmup attempt ceiling slots across {len(lineage.summaries)} phase streams)",
         f"- **Static Closed-Loop Attempt Slots:** {lineage.closed_loop_attempt_slots} ({lineage.closed_loop_measurement_slots} measurement + {lineage.closed_loop_warmup_slots} warmup ceiling)",
         f"- **Open-Loop Unit-Rate Skeleton Slots:** {lineage.open_loop_unit_rate_skeleton_slots} ({lineage.open_loop_measurement_slots} measurement + {lineage.open_loop_warmup_slots} warmup ceiling; arrival timestamps frozen only after runtime $\\hat{{\\lambda}}_{{\\text{{cap}}}}$ calibration)",
-        "- **Target Post-Trim Completions (`v1`):** 336,000 (123 ordinary runs $\\times 2,000$ + 9 tail runs $\\times 10,000$)",
+        f"- **Target Post-Trim Completions (`{lineage.campaign_id or 'v1'}`):** {lineage.target_post_trim_completions} ({lineage.ordinary_runs_count} ordinary runs $\\times {lineage.ordinary_completion_target}$ + {lineage.tail_runs_count} tail runs $\\times {lineage.tail_completion_target}$)",
         f"- **Observed / Executed Requests in Audited Evidence:** {lineage.observed_executed_requests}",
         f"- **Unique Prompt IDs Exercised:** {lineage.unique_prompts_exercised}",
         f"- **Input Token Targets Exercised:** `{list(lineage.exercised_input_tokens)}`",
@@ -663,7 +723,6 @@ def format_audit_report_md(
         sched: CampaignScheduleAuditResult,
         *,
         tail_noun: str,
-        extra_target_note: str = "",
     ) -> list[str]:
         return [
             heading,
@@ -672,7 +731,7 @@ def format_audit_report_md(
             f"- **Planned Attempt Slots:** {sched.planned_attempt_slots} ({sched.measurement_attempt_budget} measurement attempt budget + {sched.warmup_attempt_ceiling} warmup attempt ceiling)",
             f"- **Static Closed-Loop Attempt Slots:** {sched.closed_loop_attempt_slots} ({sched.closed_loop_measurement_slots} measurement + {sched.closed_loop_warmup_slots} warmup ceiling)",
             f"- **Open-Loop Unit-Rate Skeleton Slots:** {sched.open_loop_unit_rate_skeleton_slots} ({sched.open_loop_measurement_slots} measurement + {sched.open_loop_warmup_slots} warmup ceiling)",
-            f"- **Target Post-Trim Completions:** {sched.target_post_trim_completions} ({sched.ordinary_runs_count} ordinary runs $\\times {sched.ordinary_completion_target}$ + {sched.tail_runs_count} {tail_noun} $\\times {sched.tail_completion_target}${extra_target_note})",
+            f"- **Target Post-Trim Completions:** {sched.target_post_trim_completions} ({sched.ordinary_runs_count} ordinary runs $\\times {sched.ordinary_completion_target}$ + {sched.tail_runs_count} {tail_noun} $\\times {sched.tail_completion_target}$)",
             f"- **Observed / Executed Requests in Audited Evidence:** {sched.observed_executed_requests}",
             f"- **Unique Prompt IDs Exercised:** {sched.exercised_prompts_count} ({sched.exercised_measurement_prompts_count} measurement + {sched.exercised_warmup_prompts_count} warmup)",
             f"- **Exercised Models:** `{list(sched.exercised_models)}`",
@@ -691,8 +750,7 @@ def format_audit_report_md(
             _render_schedule_md_section(
                 f"### 2. Active Campaign Schedule (`{active_schedule.campaign_id}`, `{campaign_config_path.name}`)",
                 active_schedule,
-                tail_noun="tail run",
-                extra_target_note="; also matches `27 x 200 + 3 x 300 = 6,300`",
+                tail_noun="tail run" if active_schedule.tail_runs_count == 1 else "tail runs",
             )
         )
     if v2_main_schedule is not None:
@@ -704,6 +762,17 @@ def format_audit_report_md(
             )
         )
 
+    if duplicates.is_duplicate_clean and not duplicates.cross_split_duplicates:
+        dup_summary_lines = [
+            "All flagged similarity pairs correspond to deterministic synthetic template design constraints",
+            "within expected parameter variants, with zero cross-split data leakage.",
+        ]
+    else:
+        dup_summary_lines = [
+            f"FAILURE: Detected {len(duplicates.cross_split_duplicates)} cross-split duplicate violation(s);",
+            "cross-split data hygiene check failed.",
+        ]
+
     lines.extend([
         "## Duplicate & Similarity Review",
         "",
@@ -713,8 +782,7 @@ def format_audit_report_md(
         f"- **High-Similarity Pairs (>= 0.75 Jaccard):** {len(duplicates.high_similarity_pairs)}",
         f"- **Duplicate Hygiene Clean:** `{duplicates.is_duplicate_clean}`",
         "",
-        "All flagged similarity pairs correspond to deterministic synthetic template design constraints",
-        "within expected parameter variants, with zero cross-split data leakage.",
+        *dup_summary_lines,
         "",
         "## Tokenizer Qualification",
         "",
@@ -741,11 +809,74 @@ def format_audit_report_md(
         "```",
         "",
         "- **Committed Closeout Bundle Location:** `docs/superpowers/evidence/v2-dataset-audit-2026-11-06-final-v1/` (tracked in Git) and `outputs/v2-dataset-audit-2026-11-06-final-v1/`",
-        "- **Provenance & Checksum Guarantee:** `v2-audit-provenance.json` records `git_commit`, `source_file_hashes` (covering all frozen release assets, snapshots, campaign TOMLs, and `analysis/datasets/*.py`), and `output_artifact_hashes` (SHA-256 of the 5 sibling output files). Note that `--overwrite=False` (default) only guards against accidental CLI overwrite and does not enforce OS-level filesystem immutability; cryptographic checksums (`SHA-256`), commit provenance, and deterministic CLI replay provide the evidentiary guarantee.",
+        "- **Provenance & Checksum Guarantee:** `v2-audit-provenance.json` records `git_commit` / `git_head_at_execution`, `git_worktree_dirty`, `source_file_hashes` (covering all frozen release assets, snapshots, campaign TOMLs, and `analysis/datasets/*.py`), and `output_artifact_hashes` (SHA-256 of the 5 sibling output files). Note that `--overwrite=False` (default) only guards against accidental CLI overwrite and does not enforce OS-level filesystem immutability; cryptographic checksums (`SHA-256`), commit provenance, and deterministic CLI replay provide the evidentiary guarantee.",
         "",
     ])
 
     return "\n".join(lines)
+
+
+def publish_artifacts_atomically(
+    output_dir_path: Path,
+    content_map: Mapping[str, str],
+    *,
+    overwrite: bool,
+) -> None:
+    """Stages all 6 artifacts in a sibling directory, verifies non-empty files, and publishes atomically via os.replace."""
+    check_existing_artifacts(output_dir_path, overwrite=overwrite)
+    output_dir_path.parent.mkdir(parents=True, exist_ok=True)
+    stage_dir_path = Path(
+        tempfile.mkdtemp(prefix=f".{output_dir_path.name}.staging-", dir=output_dir_path.parent)
+    )
+    backup_dir_path: Path | None = None
+    try:
+        # Preserve any non-artifact files when output_dir already exists
+        if output_dir_path.exists():
+            for existing_entry in output_dir_path.iterdir():
+                if existing_entry.name in ALL_ARTIFACT_NAMES:
+                    continue
+                target_entry = stage_dir_path / existing_entry.name
+                if existing_entry.is_dir():
+                    shutil.copytree(existing_entry, target_entry)
+                else:
+                    shutil.copy2(existing_entry, target_entry)
+
+        # Write all 6 artifacts into stage_dir_path
+        for name in ALL_ARTIFACT_NAMES:
+            staging_file = stage_dir_path / name
+            staging_file.write_text(content_map[name], encoding="utf-8")
+
+        # Verify all 6 artifacts exist and are non-empty before publication
+        for name in ALL_ARTIFACT_NAMES:
+            staged_file = stage_dir_path / name
+            if not staged_file.is_file() or staged_file.stat().st_size <= 0:
+                raise RuntimeError(f"Staged artifact verification failed for {name}")
+
+        if not output_dir_path.exists():
+            os.replace(stage_dir_path, output_dir_path)
+        else:
+            backup_dir_path = Path(
+                tempfile.mkdtemp(
+                    prefix=f".{output_dir_path.name}.backup-",
+                    dir=output_dir_path.parent,
+                )
+            )
+            backup_dir_path.rmdir()
+            os.replace(output_dir_path, backup_dir_path)
+            try:
+                os.replace(stage_dir_path, output_dir_path)
+            except Exception:
+                if not output_dir_path.exists() and backup_dir_path.exists():
+                    os.replace(backup_dir_path, output_dir_path)
+                raise
+            else:
+                if backup_dir_path.exists():
+                    shutil.rmtree(backup_dir_path)
+    finally:
+        if stage_dir_path.exists():
+            shutil.rmtree(stage_dir_path, ignore_errors=True)
+        if backup_dir_path is not None and backup_dir_path.exists() and output_dir_path.exists():
+            shutil.rmtree(backup_dir_path, ignore_errors=True)
 
 
 def run_v2_dataset_audit(
@@ -814,11 +945,12 @@ def run_v2_dataset_audit(
         tokenizer_receipt=asset_bundle.tokenizer_receipt_raw,
     )
 
-    # 6. Status rollup
+    # 6. Status rollup (fail-closed if required active_schedule_result is None or invalid)
     is_failed = (
         not cardinality_result.is_valid_bank_cardinality
         or not lineage_result.is_lineage_valid
-        or (active_schedule_result is not None and not active_schedule_result.lineage.is_lineage_valid)
+        or active_schedule_result is None
+        or not active_schedule_result.lineage.is_lineage_valid
         or (v2_main_schedule_result is not None and not v2_main_schedule_result.lineage.is_lineage_valid)
         or not duplicate_result.is_duplicate_clean
         or tokenizer_result.status == STATUS_FAIL
@@ -898,20 +1030,8 @@ def run_v2_dataset_audit(
         PROVENANCE_JSON: provenance_json_str,
     }
 
-    # 8. Atomic write protocol:
-    # Stage into a secure temporary directory, then atomically copy/move
-    output_dir_path.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output_dir_path.parent) as tmp_stage_dir:
-        stage_dir_path = Path(tmp_stage_dir)
-        for name, text in content_map.items():
-            staging_file = stage_dir_path / name
-            staging_file.write_text(text, encoding="utf-8")
-
-        # Atomic move of all 6 files to destination
-        for name in ALL_ARTIFACT_NAMES:
-            src = stage_dir_path / name
-            dst = output_dir_path / name
-            shutil.move(str(src), str(dst))
+    # 8. Atomic directory publication protocol
+    publish_artifacts_atomically(output_dir_path, content_map, overwrite=overwrite)
 
     return exit_code
 
