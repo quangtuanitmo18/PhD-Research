@@ -39,6 +39,7 @@ All paths below are relative to repository root (`research/paper1-stochastic-ser
 | `research/paper1-stochastic-service-queueing/src/paper1/nvidia_commands.py` | `730acf88e95c8865a53a5d71887412c2f507f733` | 228,789 | 5,441 / 5,442 | `_resolve_explicit_client_clock_domain_id` (`581–586`) |
 | `research/paper1-stochastic-service-queueing/src/paper1/backends/openai_stream.py` | `7e7651b14f8e2e63ad2ee94d5628ab45fdef9440` | 25,171 | 595 / 596 | `OpenAIStreamingBackend` (`109–591`; `generate` at `219–360`, `time.perf_counter_ns()` at `222`) |
 | `research/paper1-stochastic-service-queueing/src/paper1/engine_overhead_analysis.py` | `145fe21a93bd9a94221feeaa81a3e77669629ec9` | 21,289 | 519 / 520 | `_row_reasons` (`337–379`) |
+| `research/paper1-stochastic-service-queueing/src/paper1/nvidia_workload.py` | `7d8ebcd84b9c8decfbdcf80afcd3c94c00e2af23` | 71,436 | 1,643 / 1,644 | `ArrivalMode` (`36–41`), `WorkloadRun` (`77–126`), `_iter_attempt_rows` (`1202–1271`; `request_id` formatting at `1243`), `generate_campaign_artifacts` (`1401–1501`) |
 
 ---
 
@@ -91,7 +92,7 @@ Every finding is classified into one (or a precise combination) of four categori
 | **Gap 4** | Downstream `evaluate.py` loops read `rec.get("total_s", w + s)` without re-verifying `abs(t - (w + s)) <= tol` | `analysis/main/evaluate.py:1229–1231, 1397–1399, 4081–4085, 5550–5552` vs `src/paper1/vllm_admission.py:3734, 3759–3784` | **Single-Validator Limitation (Guarded Upstream by Runtime/Telemetry Validators)** | Upstream `vllm_admission.py`, `telemetry.py`, `latency.py`, and `nvidia_calibration.py` enforce $T = W + S$; only direct JSON bundle manipulation or synthetic `evaluate.py` inputs bypass it. |
 | **Gap 5** | Cross-clock comparison (`perf_counter_ns` vs `monotonic_ns`) if `same_client_engine_clock_domain=True` | `src/paper1/vllm_admission.py:3160–3184`, `2112, 2161, 2252, 2318` vs `src/paper1/backends/openai_stream.py:222` | **Contract Ambiguity / Single-Validator Limitation (Guarded Upstream by `client_clock_domain_id=None` Default)** | Upstream `nvidia_commands.py:581–586` and `nvidia_runtime.py:4060–4089` default `client_clock_domain_id` to `None` (`same_client_engine_clock_domain=False`), so the check is dormant unless explicitly overridden. |
 | **Gap 6** | **6A**: `validate_request_timing()` skips decomposition checks when server sub-metrics are `None` on `QUALIFIED_SERVER` rows | `src/paper1/latency.py:114–146`, `src/paper1/e0.py:316–345` | **Confirmed Bug** | `validate_request_timing()` and `e0._validate_rows()` pass a `QUALIFIED_SERVER` record with `server_queue_ms=None, server_service_ms=None` with `[]` errors. |
-| **Gap 6** | **6B**: `parse_vllm_metrics()` coerces negative `mean_itl_ms` to `tpot_ms=None`, which `qualify_server_timing()` still marks `QUALIFIED_SERVER` | `src/paper1/telemetry.py:180, 187–226` | **Confirmed Bug & Contract Ambiguity** | Negative `mean_itl_ms` is silently sanitized into `tpot_ms=None` while still granting `QUALIFIED_SERVER` status. |
+| **Gap 6** | **6B**: `parse_vllm_metrics()` coerces negative `mean_itl_ms` to `tpot_ms=None` before `qualify_server_timing()` runs | `src/paper1/telemetry.py:180, 187–226`, `src/paper1/latency.py:92–99` | **Contract Ambiguity (Policy Choice on Corrupted Optional Metric)** | `mean_itl_ms`/`tpot_ms` is optional (`_CORE_FIELDS` has only 3 core fields, and `apply_server_metrics` derives `server_tpot_ms` from `decode_ms / (N - 1)` for $N>1$); requires policy choice between Option 6B-1 (downgrade on explicit corrupted `mean_itl_ms`) and Option 6B-2 (core-only qualification). |
 | **Gap 7** | **7A**: Deadline boundary `t_val <= d_v` in `evaluate_final()` / `queue_models.py` / `latency.py` vs `t_val <= d_v + 1e-12` in `evaluate_selection_adequacy()` | `analysis/main/evaluate.py:1525, 1640, 2694` vs `analysis/main/evaluate.py:4118, 5581` | **Confirmed Bug & Contract Ambiguity** | For IEEE-754 sums like `w=0.1, s=0.2, d=0.3` (`w+s = 0.30000000000000004`), `evaluate_final()` records a deadline **miss (`0.0`)** while `evaluate_selection_adequacy()` records a deadline **hit (`1.0`)** on the exact same row. |
 | **Gap 7** | **7B**: `classify_interval()` uses strict `lo >= lower_bound and hi <= upper_bound` without `1e-12` tolerance | `analysis/main/uncertainty.py:936` | **Contract Ambiguity** | Boundary float rounding at the $10^{-16}$ level (`0.1 + 0.2 > 0.3`) flips `"PASS"` (`INTERVAL_WITHIN_THRESHOLD`) to `"INCONCLUSIVE"` (`STRADDLES_THRESHOLD`). |
 | **Gap 8** | **8A**: `simulate_scenario_state()` places simultaneous warmup and measurement arrivals at `meas_origin_s` and tie-breaks by `str(request_id)`, ordering `"meas-0" < "warmup-0"` | `analysis/main/queue_models.py:712–724` & `401` vs `545–572` | **Confirmed Bug** | For $K=1$ where `Q1-serial` and `Q1-state` must be identical, `simulate_scenario_serial()` gives `mean_wait_s = 5.0` while `simulate_scenario_state()` gives `mean_wait_s = 0.0` on the exact same `QueueScenario` because `"meas-0"` jumps ahead of `"warmup-0"`. |
@@ -193,7 +194,7 @@ def validate_output_token_count(value: object, *, cap: bool = False) -> int:
   - `len(p) == 9` (indices `0..8`)
   - `p[0] == 0.027391153622097743 > 0.0` (2.74% probability mass assigned to $N=0$ despite every training record having $N=4 \ge 1$)
   - `probs[0] == 0.027391153622097743`, evaluating `specs[0]` at $N=0$ (`DistributionSpec(kind='lognormal', parameters=(-3.114348840425799, 0.06473196629076165))`).
-- **Expected Scientific Contract**: Explicitly define whether the discrete length distribution support for completed requests is $N \in \{1, \dots, M\}$ (steps $1, \dots, M-1$ with terminal cap at $M$) or whether $N=0$ is structurally excluded prior to service-time mixture evaluation.
+- **Expected Scientific Contract**: As detailed in **Decision Record 7.1**, completed requests have support $P(N = n \mid X, Z, M)$ on $n \in \{1, \dots, M\}$ (any 0-token runtime attempt is non-completed `completed = False`), and `pmf()` must not be mechanically renormalized post-hoc without restricting `fit_length()`'s hazard likelihood steps to $n \ge 1$ and resolving EOS (`finish_reason == "stop"`) vs. cap censoring (`finish_reason == "length"`) at $N = M$.
 
 ---
 
@@ -599,9 +600,9 @@ From `src/paper1/telemetry.py:174–184`:
 - **Sub-Issue 6A (`validate_request_timing` & `e0.py` partial-`None` server metrics)**:
   - **Call Path**: In `src/paper1/latency.py:120–141`, when `record.metric_qualification is MetricQualification.QUALIFIED_SERVER`, the decomposition checks only execute if all three participating fields are `not None`. If any or all of `server_queue_ms`, `server_service_ms`, `server_ttft_after_schedule_ms`, `server_decode_ms` are `None` on a `QUALIFIED_SERVER` record, `validate_request_timing()` returns `[]`, and `e0._validate_rows()` (`src/paper1/e0.py:316–335`) and `e0._vllm_rows_qualified()` (`src/paper1/e0.py:338–345`) both pass the row.
   - **Classification**: **Confirmed Bug**.
-- **Sub-Issue 6B (`parse_vllm_metrics` negative `mean_itl_ms` coercion)**:
-  - **Call Path**: In `src/paper1/telemetry.py:180`, `parse_vllm_metrics()` passes `raw.get("mean_itl_ms")` through `_valid_duration()`, which returns `None` for negative numbers (`duration < 0` at line `100`) before constructing `ServerTiming` (whose `__post_init__` at `records.py:74` would otherwise raise `ValueError` on a negative float). Then `qualify_server_timing()` (`lines 187–226`) sees `tpot_ms=None` and still returns `MetricQualification.QUALIFIED_SERVER`.
-  - **Classification**: **Confirmed Bug & Contract Ambiguity**.
+- **Sub-Issue 6B (`parse_vllm_metrics` negative `mean_itl_ms` coercion on optional TPOT field)**:
+  - **Call Path**: In `src/paper1/telemetry.py:13–17`, `_CORE_FIELDS` includes only `"queue_time_ms"`, `"time_to_first_token_ms"`, and `"generation_time_ms"`; `mean_itl_ms` / `tpot_ms` is an **optional** field (and `apply_server_metrics()` in `src/paper1/latency.py:92–99` derives `server_tpot_ms = metrics.decode_ms / (record.output_tokens_actual - 1)` for $N > 1$ without reading `ServerTiming.tpot_ms`). However, in `src/paper1/telemetry.py:180`, `parse_vllm_metrics()` passes `raw.get("mean_itl_ms")` through `_valid_duration()`, which converts an explicitly negative number (`-5.0`) to `None` before constructing `ServerTiming` and before `qualify_server_timing()` (`lines 191–197`, which checks `_TIMING_FIELDS` including `"tpot_ms"`) runs.
+  - **Classification**: **Contract Ambiguity (Policy Choice on Corrupted Optional Metric — see Section 7.2)**.
 
 #### 4.6.4 Minimal Reproducer (`12a273c`)
 - **Input**:
@@ -629,8 +630,10 @@ From `src/paper1/telemetry.py:174–184`:
   ```
 - **Observed Output at `12a273c`**:
   - `errs == []` (zero errors reported for a `QUALIFIED_SERVER` record missing 4 of 5 core server timing fields).
-  - `st.tpot_ms is None` and `st.qualification == MetricQualification.QUALIFIED_SERVER` (negative `mean_itl_ms: -5.0` silently coerced to `None` and qualified).
-- **Expected Scientific Contract**: `validate_request_timing()` must require all five core server timing fields (`server_total_ms`, `server_queue_ms`, `server_service_ms`, `server_ttft_after_schedule_ms`, `server_decode_ms`) to be non-`None` whenever `metric_qualification is MetricQualification.QUALIFIED_SERVER`, and `parse_vllm_metrics()` must mark `provisional_qualification = MetricQualification.UNQUALIFIED_SERVER` if `"mean_itl_ms" in raw and _valid_duration(raw["mean_itl_ms"]) is None`.
+  - `st.tpot_ms is None` and `st.qualification == MetricQualification.QUALIFIED_SERVER` (negative `mean_itl_ms: -5.0` coerced to `None` while the 5 core timing durations are valid).
+- **Expected Scientific Contract**:
+  - **Gap 6A**: `validate_request_timing()` must require all five core server timing fields (`server_total_ms`, `server_queue_ms`, `server_service_ms`, `server_ttft_after_schedule_ms`, `server_decode_ms`) to be non-`None` whenever `metric_qualification is MetricQualification.QUALIFIED_SERVER`.
+  - **Gap 6B**: As analyzed in **Section 7.2**, `mean_itl_ms` / `tpot_ms` is optional when absent or `None` (e.g. $N=1$). For an explicitly present corrupted value (`raw.get("mean_itl_ms") is not None and _valid_duration(raw.get("mean_itl_ms")) is None`), the qualification contract must choose between **Policy Option 6B-1** (downgrade `provisional_qualification` to `MetricQualification.UNQUALIFIED_SERVER` so `parse_vllm_metrics` matches `qualify_server_timing`'s `_TIMING_FIELDS` check) and **Policy Option 6B-2** (preserve `QUALIFIED_SERVER` whenever the 5 mandatory core timing fields are valid, treating `_valid_duration` sanitization of optional `mean_itl_ms` as intentional).
 
 ---
 
@@ -739,7 +742,10 @@ From `analysis/main/uncertainty.py:936–944` (`classify_interval`):
       - Call to `simulate_state(combined_arrivals, ..., request_ids=combined_req_ids)`: specifically lines `747–757`
 - **File 2**: `research/paper1-stochastic-service-queueing/analysis/main/evaluate.py`
   - **Git Blob SHA**: `c2cfae1a4e79d06a73bb5feb35fcdfd0ba1e791f` (7,064 lines)
-  - **Function & Exact Lines**: `build_queue_scenario` at **lines `264–477`** (`meas_by_req_id` lookup and `ManifestIntegrityError` at lines `359–379`)
+  - **Function & Exact Lines**: `build_queue_scenario` at **lines `264–477`** (`FROZEN_CONCRETE_SCHEDULE` branch at `298–414`; `meas_by_req_id` lookup and `ManifestIntegrityError` at lines `359–379`)
+- **File 3**: `research/paper1-stochastic-service-queueing/src/paper1/nvidia_workload.py`
+  - **Git Blob SHA**: `7d8ebcd84b9c8decfbdcf80afcd3c94c00e2af23` (1,643 lines)
+  - **Function & Exact Lines**: `_iter_attempt_rows` at **lines `1202–1271`** (`"request_id": f"{run.run_id}-{phase.lower()}-{index:05d}"` at **line `1243`**)
 
 #### 4.8.2 Exact Source Excerpts (`12a273c`)
 From `analysis/main/queue_models.py:545–572` (`simulate_scenario_serial`):
@@ -812,36 +818,53 @@ From `analysis/main/queue_models.py:399–401` (`simulate_state`):
   - **Call Path**: In `analysis/main/evaluate.py:359–379`, `build_queue_scenario()` only populates `meas_by_req_id` for `MEASUREMENT` attempts in `planned_schedule`, and raises `ManifestIntegrityError` (`line 377`) if `bundle["records"]` includes any `WARMUP` record.
   - **Classification**: **Single-Validator Limitation / Contract Ambiguity**.
 
-#### 4.8.4 Minimal Reproducer (`12a273c`)
-- **Input**:
+#### 4.8.4 Minimal Reproducer (`12a273c`) — Direct & Campaign-Valid `POISSON_RHO` (`build_queue_scenario`)
+- **Input (Campaign-Valid `stage="E3"`, `arrival_mode="POISSON_RHO"`, Official Workload Request IDs)**:
+  In `src/paper1/nvidia_workload.py:1243` (`_iter_attempt_rows` at `1202–1271`), every campaign schedule names warmup and measurement request IDs as `f"{run.run_id}-{phase.lower()}-{index:05d}"` (`f"{run_id}-warmup-00000"` and `f"{run_id}-measurement-00000"`). Because `'m' < 'w'` in ASCII, `f"{run_id}-measurement-00000" < f"{run_id}-warmup-00000"` always holds when a `QueueScenario` is constructed via `build_queue_scenario()` (`analysis/main/evaluate.py:264–477`, `FROZEN_CONCRETE_SCHEDULE` branch at `298–414`):
   ```python
-  from analysis.main.queue_models import (
-      PlannedAttempt, QueueScenario, simulate_scenario_serial, simulate_scenario_state,
-  )
+  from analysis.main.evaluate import build_queue_scenario, canonical_schedule_rows_sha256
+  from analysis.main.queue_models import simulate_scenario_serial, simulate_scenario_state
   from analysis.main.service_model import QueuePolicy
 
-  scen = QueueScenario(
-      run_id="r-gap8", model_id="m1", stage="E3", arrival_mode="POISSON",
-      generation_mode="FIXED_LENGTH", rho_target=0.5, planned_rate_rps=1.0,
-      schedule_sha256="0" * 64, arrival_source="FROZEN_CONCRETE_SCHEDULE",
-      initial_condition="FROZEN_WARMUP_PREFIX_MIN",
-      warmup_attempts=(
-          PlannedAttempt(0, "warmup-0", "WARMUP", 0.0, 64, 16, "SYNTHETIC_RETRIEVAL", "FIXED_LENGTH", 16),
-      ),
-      measurement_attempts=(
-          PlannedAttempt(1, "meas-0", "MEASUREMENT", 0.0, 64, 16, "SYNTHETIC_RETRIEVAL", "FIXED_LENGTH", 16),
-      ),
-  )
+  run_id = "e3-main7b-poisson-rho-050-r1"
+  planned_schedule = [
+      {"attempt_index": 0, "request_id": f"{run_id}-warmup-00000", "phase": "WARMUP",
+       "planned_offset_s": 0.0, "input_tokens": 64, "output_max_tokens": 8,
+       "task_class": "SYNTHETIC_RETRIEVAL", "generation_mode": "FIXED_LENGTH"},
+      {"attempt_index": 0, "request_id": f"{run_id}-measurement-00000", "phase": "MEASUREMENT",
+       "planned_offset_s": 0.0, "input_tokens": 64, "output_max_tokens": 8,
+       "task_class": "SYNTHETIC_RETRIEVAL", "generation_mode": "FIXED_LENGTH"},
+  ]
+  sched_sha = canonical_schedule_rows_sha256(planned_schedule)
+  bundle = {
+      "run_id": run_id, "model_id": "main7b", "stage": "E3", "split": "FINAL",
+      "arrival_mode": "POISSON_RHO", "generation_mode": "FIXED_LENGTH",
+      "rho_target": 0.5, "planned_rate_rps": 1.0, "schedule_sha256": sched_sha,
+      "planned_schedule": planned_schedule,
+      "records": [{
+          "attempt_index": 0, "request_id": f"{run_id}-measurement-00000",
+          "split": "FINAL", "phase": "MEASUREMENT", "input_tokens": 64,
+          "output_max_tokens": 8, "output_tokens": 8, "task_class": "SYNTHETIC_RETRIEVAL",
+          "generation_mode": "FIXED_LENGTH", "completed": True, "state_qualified": True,
+          "c_adm": 1, "q_adm": 0, "wait_s": 5.0, "service_s": 5.0, "total_s": 10.0,
+      }],
+  }
   qpol = QueuePolicy(
-      mc_replications=4, base_seed=42, warmup_min_s=0.0, warmup_min_completions=1,
+      arrival_source="FROZEN_CONCRETE_SCHEDULE",
+      initial_condition="FROZEN_WARMUP_PREFIX_MIN",
+      mc_replications=4, base_seed=20261013, warmup_min_s=0.0, warmup_min_completions=1,
+      final_schedule_sha256_by_run={run_id: sched_sha},
       q1_state_contract={"status": "FROZEN_WP5", "K": 1, "max_supported_c_adm": 16},
   )
+  scen = build_queue_scenario(bundle, queue_policy=qpol)
   pred_ser = simulate_scenario_serial(scen, lambda att, rng: 5.0, policy=qpol, deadlines_s=(6.0,))
   pred_sta = simulate_scenario_state(scen, lambda att, c, q, rng: 5.0, policy=qpol, deadlines_s=(6.0,))
   ```
 - **Observed Output at `12a273c`**:
+  - `scen.arrival_mode == "POISSON_RHO"` (`scen.arrival_mode in qpol.q0_applicable_arrival_modes` is `True`)
   - `pred_ser.mean_wait_s == 5.0`, `pred_ser.mean_total_s == 10.0`, `pred_ser.miss_prob_by_deadline == {'6': 1.0}`
   - `pred_sta.mean_wait_s == 0.0`, `pred_sta.mean_total_s == 5.0`, `pred_sta.miss_prob_by_deadline == {'6': 0.0}`
+  - Furthermore, passing `bundle` directly into `evaluate_final()` (`analysis/main/evaluate.py:1872, 1925`) produces `strata[...]["queue_ladder"]["Q1-serial"]["mean_wait_s"] == 0.34989127133577963` vs. `strata[...]["queue_ladder"]["Q1-state"]["mean_wait_s"] == 0.0`.
 - **Expected Scientific Contract**: `simulate_scenario_state()` must order warmup attempts strictly ahead of measurement attempts (or tie-break by `idx` before `str(request_ids[idx])` when combining warmup and measurement attempts) so that at $K=1$, `Q1-serial` and `Q1-state` produce identical trajectories.
 
 ---
@@ -855,6 +878,7 @@ PYTHONPATH=research/paper1-stochastic-service-queueing:research/paper1-stochasti
   research/paper1-stochastic-service-queueing/.venv/bin/python - <<'PY'
 import ast
 import subprocess
+from analysis.main.evaluate import build_queue_scenario, canonical_schedule_rows_sha256
 from analysis.main.length_model import fit_length, pmf
 from analysis.main.service_model import (
     QueuePolicy,
@@ -865,8 +889,6 @@ from analysis.main.service_model import (
     select_s0_training_rows,
 )
 from analysis.main.queue_models import (
-    PlannedAttempt,
-    QueueScenario,
     simulate_scenario_serial,
     simulate_scenario_state,
 )
@@ -890,7 +912,7 @@ from paper1.nvidia_runtime import build_request_rows_from_observations
 
 COMMIT = "12a273c2e86ab865ef0ed695c2c95c43e8200194"
 
-# 1. Verify exact blob SHAs, byte counts, and line counts for all 18 files in Section 1
+# 1. Verify exact blob SHAs, byte counts, and line counts for all 19 files in Section 1
 EXPECTED_BLOBS = {
     "research/paper1-stochastic-service-queueing/analysis/main/__init__.py": ("7b35ca4980fd4e631e4e829bf05bd2bcacb18198", 73, 1),
     "research/paper1-stochastic-service-queueing/analysis/main/length_model.py": ("c6975a8a4b4ee621326d9770c187d04e4c560997", 9029, 271),
@@ -910,6 +932,7 @@ EXPECTED_BLOBS = {
     "research/paper1-stochastic-service-queueing/src/paper1/nvidia_commands.py": ("730acf88e95c8865a53a5d71887412c2f507f733", 228789, 5441),
     "research/paper1-stochastic-service-queueing/src/paper1/backends/openai_stream.py": ("7e7651b14f8e2e63ad2ee94d5628ab45fdef9440", 25171, 595),
     "research/paper1-stochastic-service-queueing/src/paper1/engine_overhead_analysis.py": ("145fe21a93bd9a94221feeaa81a3e77669629ec9", 21289, 519),
+    "research/paper1-stochastic-service-queueing/src/paper1/nvidia_workload.py": ("7d8ebcd84b9c8decfbdcf80afcd3c94c00e2af23", 71436, 1643),
 }
 for path, (exp_sha, exp_bytes, exp_lines) in EXPECTED_BLOBS.items():
     sha = subprocess.check_output(["git", "rev-parse", f"{COMMIT}:{path}"], text=True).strip()
@@ -1005,20 +1028,30 @@ iv_summary = IntervalSummary(point=0.2, lower=0.1, upper=0.1 + 0.2, level=0.95, 
 lbl_g7, rsn_g7 = classify_interval(iv_summary, lower_bound=-0.3, upper_bound=0.3)
 assert lbl_g7 == "INCONCLUSIVE" and "STRADDLES_THRESHOLD" in rsn_g7
 
-# Gap 8
-scen_g8 = QueueScenario(
-    run_id="r-gap8", model_id="m1", stage="E3", arrival_mode="POISSON",
-    generation_mode="FIXED_LENGTH", rho_target=0.5, planned_rate_rps=1.0,
-    schedule_sha256="0" * 64, arrival_source="FROZEN_CONCRETE_SCHEDULE",
-    initial_condition="FROZEN_WARMUP_PREFIX_MIN",
-    warmup_attempts=(PlannedAttempt(0, "warmup-0", "WARMUP", 0.0, 64, 16, "SYNTHETIC_RETRIEVAL", "FIXED_LENGTH", 16),),
-    measurement_attempts=(PlannedAttempt(1, "meas-0", "MEASUREMENT", 0.0, 64, 16, "SYNTHETIC_RETRIEVAL", "FIXED_LENGTH", 16),),
+# Gap 8 (Campaign-valid POISSON_RHO scenario built via build_queue_scenario)
+run_id_g8 = "e3-main7b-poisson-rho-050-r1"
+sched_g8 = [
+    {"attempt_index": 0, "request_id": f"{run_id_g8}-warmup-00000", "phase": "WARMUP", "planned_offset_s": 0.0, "input_tokens": 64, "output_max_tokens": 8, "task_class": "SYNTHETIC_RETRIEVAL", "generation_mode": "FIXED_LENGTH"},
+    {"attempt_index": 0, "request_id": f"{run_id_g8}-measurement-00000", "phase": "MEASUREMENT", "planned_offset_s": 0.0, "input_tokens": 64, "output_max_tokens": 8, "task_class": "SYNTHETIC_RETRIEVAL", "generation_mode": "FIXED_LENGTH"},
+]
+sha_g8 = canonical_schedule_rows_sha256(sched_g8)
+qpol_g8 = QueuePolicy(
+    arrival_source="FROZEN_CONCRETE_SCHEDULE", initial_condition="FROZEN_WARMUP_PREFIX_MIN",
+    mc_replications=4, base_seed=20261013, warmup_min_s=0.0, warmup_min_completions=1,
+    final_schedule_sha256_by_run={run_id_g8: sha_g8},
+    q1_state_contract={"status": "FROZEN_WP5", "K": 1, "max_supported_c_adm": 16},
 )
-qpol_g8 = QueuePolicy(mc_replications=4, base_seed=42, warmup_min_s=0.0, warmup_min_completions=1, q1_state_contract={"status": "FROZEN_WP5", "K": 1, "max_supported_c_adm": 16})
+bundle_g8 = {
+    "run_id": run_id_g8, "model_id": "main7b", "stage": "E3", "split": "FINAL",
+    "arrival_mode": "POISSON_RHO", "generation_mode": "FIXED_LENGTH", "rho_target": 0.5,
+    "planned_rate_rps": 1.0, "schedule_sha256": sha_g8, "planned_schedule": sched_g8,
+    "records": [{"attempt_index": 0, "request_id": f"{run_id_g8}-measurement-00000", "split": "FINAL", "phase": "MEASUREMENT", "input_tokens": 64, "output_max_tokens": 8, "output_tokens": 8, "task_class": "SYNTHETIC_RETRIEVAL", "generation_mode": "FIXED_LENGTH", "completed": True, "c_adm": 1, "q_adm": 0, "wait_s": 5.0, "service_s": 5.0, "total_s": 10.0}],
+}
+scen_g8 = build_queue_scenario(bundle_g8, queue_policy=qpol_g8)
 pred_ser = simulate_scenario_serial(scen_g8, lambda att, rng: 5.0, policy=qpol_g8, deadlines_s=(6.0,))
 pred_sta = simulate_scenario_state(scen_g8, lambda att, c, q, rng: 5.0, policy=qpol_g8, deadlines_s=(6.0,))
-assert pred_ser.mean_wait_s == 5.0 and pred_sta.mean_wait_s == 0.0
-print("ALL 18 BLOB SHAS, BYTE COUNTS, LINE COUNTS, AND GAPS 1-8 REPRODUCERS VERIFIED SUCCESSFULLY AT 12a273c2e86ab865ef0ed695c2c95c43e8200194!")
+assert scen_g8.arrival_mode == "POISSON_RHO" and pred_ser.mean_wait_s == 5.0 and pred_sta.mean_wait_s == 0.0
+print("ALL 19 BLOB SHAS, BYTE COUNTS, LINE COUNTS, AND GAPS 1-8 REPRODUCERS VERIFIED SUCCESSFULLY AT 12a273c2e86ab865ef0ed695c2c95c43e8200194!")
 PY
 ```
 
@@ -1026,18 +1059,140 @@ PY
 
 ## 6. Architectural Guardrails & Mathematical Invariants Preserved for Future Workstreams (R3)
 
-In accordance with the review decision, **Workstreams 1–3 (`Measurement Integrity`, `Anti-Leakage`, `SimPy`) are NOT implemented in this step** and remain strictly separated from the frozen campaign and Draft PR #2. When any future implementation workstream is authorized, the following mathematical invariants must be enforced:
+In accordance with the review decision, **production code under `src/paper1/` and `analysis/main/` is NOT modified in Phase 1** and remains strictly separated from the frozen campaign and Draft PR #2. When any future implementation workstream is authorized, the following mathematical invariants must be enforced:
 
 1. **Non-Work-Conserving Admission Invariant**:
    $$C_{\text{adm}}(t) < K \quad \not\implies \quad Q_{\text{adm}}(t) = 0$$
    In vLLM continuous batching, KV-cache token budget exhaustion, `max_num_batched_tokens`, or scheduler step cadence can hold waiting requests in `Q_adm` even when active running sequences $C_{\text{adm}} < K$. All runtime and admission validators (`src/paper1/vllm_admission.py`, `src/paper1/nvidia_runtime.py`) must preserve this non-implication and never assert `C_adm < K => Q_adm == 0`.
-2. **Strict Filtration Hierarchy ($\mathcal{I}_{\text{arr}} \subset \mathcal{I}_{\text{adm}} \subset \mathcal{I}_{\text{Q1}} \subset \mathcal{I}_{\text{diag}}$)**:
-   - $\mathcal{I}_{\text{arr}} = \{(L_{\text{in},i}, M_i, \text{task\_class}_i, \text{generation\_mode}_i)\}$ (static request marks known at arrival).
-   - $\mathcal{I}_{\text{adm}} = \mathcal{I}_{\text{arr}} \cup \{(C_{\text{adm}}(a_i), Q_{\text{adm}}(a_i))\}$ (admission-time queue state).
-   - $\mathcal{I}_{\text{Q1}} = \mathcal{I}_{\text{adm}} \cup \{W_i \text{ simulated from prior arrivals under } S_0\}$ (queueing recursion information set).
-   - $\mathcal{I}_{\text{diag}} = \mathcal{I}_{\text{Q1}} \cup \{N_i^{\text{actual}}, \text{realized engine step metrics}\}$ (post-completion diagnostic / oracle information set).
-   Online `S1-online` and `Q1` predictors must remain strictly measurable with respect to $\mathcal{I}_{\text{arr}}$ / $\mathcal{I}_{\text{Q1}}$ and must never read $N_i^{\text{actual}}$ (`output_tokens_actual`) in `NATURAL_EOS` mode.
+2. **Non-Nested Information Sets & Anti-Leakage Filtration Structure**:
+   Per-request conditional service models and open-loop queueing simulators operate on **distinct, non-nested** information sets ($\mathcal{I}_{\text{adm},i} \not\subset \mathcal{I}_{\text{Q1}}$ and $\mathcal{I}_{\text{Q1}} \not\subset \mathcal{I}_{\text{adm},i}$):
+   - **Arrival-Time Request Marks ($\mathcal{I}_{\text{arr},i}$)**:
+     $$\mathcal{I}_{\text{arr},i} = \sigma\bigl(L_{\text{in},i}, M_i, \text{task\_class}_i, \text{generation\_mode}_i, \hat{\theta}\bigr)$$
+   - **Measured Admission-Time Conditional Service Information Set ($\mathcal{I}_{\text{adm},i}$, used by `S1-online`)**:
+     $$\mathcal{I}_{\text{adm},i} = \sigma\Bigl(\mathcal{I}_{\text{arr},i},\; C_{\text{adm}}^{\text{obs}}(a_i),\; Q_{\text{adm}}^{\text{obs}}(a_i)\Bigr)$$
+     Conditions on the **measured** engine admission state $(C_{\text{adm}}^{\text{obs}}(a_i), Q_{\text{adm}}^{\text{obs}}(a_i))$ observed when request $i$ is scheduled (`analysis/main/evaluate.py:1405–1466`), without observing realized output length $N_i^{\text{actual}}$ or service duration $S_i^{\text{obs}}$.
+   - **Post-Completion Diagnostic / Oracle Information Set ($\mathcal{I}_{\text{diag},i}$, used by `S1-oracle`)**:
+     $$\mathcal{I}_{\text{diag},i} = \sigma\Bigl(\mathcal{I}_{\text{adm},i},\; N_i^{\text{actual}},\; \text{realized engine step metrics}\Bigr)$$
+     Note that for conditional service modeling on request $i$, $\mathcal{I}_{\text{arr},i} \subset \mathcal{I}_{\text{adm},i} \subset \mathcal{I}_{\text{diag},i}$.
+   - **Open-Loop Queueing Simulation Information Set ($\mathcal{I}_{\text{Q1}}$, used by `Q0`, `Q1-serial`, `Q1-state`)**:
+     $$\mathcal{I}_{\text{Q1}} = \sigma\bigl(\text{frozen schedule},\; \text{fitted parameters } \hat{\theta},\; \text{simulation RNG}\bigr)$$
+     In `Q1-state` (`analysis/main/evaluate.py:1897–1918`, `analysis/main/queue_models.py:643–827`), the admission state $(C_{\text{adm}}^{\text{sim}}, Q_{\text{adm}}^{\text{sim}})$ is **simulated endogenously** from the frozen schedule and Monte Carlo RNG rather than read from measured holdout records. Consequently, $\mathcal{I}_{\text{Q1}}$ is **not** a superset of $\mathcal{I}_{\text{adm},i}$ and must contain **zero measured holdout outcomes or states** ($C_{\text{adm}}^{\text{obs}}, Q_{\text{adm}}^{\text{obs}}, W^{\text{obs}}, S^{\text{obs}}, T^{\text{obs}}, N^{\text{actual}}, a_i^{\text{obs}}$). This invariance is directly verified by `test_filtration_separation_q1_is_invariant_to_measured_holdout_admission_and_outcomes`.
 3. **Legitimate Role of `SELECTION` Split in `select_service_family()`**:
-   In `analysis/main/service_model.py:1678–1787`, `select_service_family()` validates `TRAIN` and `SELECTION` splits via `require_split()` (`lines 1696–1697`), groups `SELECTION` rows by `run_id` (`lines 1699–1701`), fits candidate parametric families on `TRAIN` via `fit_service(train, fam, cfg)` (`line 1712`), and scores them on `SELECTION` via `_score_fitted_family_on_selection()` (`lines 1720–1725` and refinement retry at `lines 1745–1750`). `SELECTION` is the validation/model-selection split, whereas `FINAL` (`require_split` raising `FinalSplitLeakageError` at `length_model.py:32–33`) is the held-out test split. Future anti-leakage audits must preserve `SELECTION` evaluation inside `select_service_family()` while keeping `FINAL` strictly isolated until `evaluate_final()`.
+   In `analysis/main/service_model.py:1678–1787`, `select_service_family()` validates `TRAIN` and `SELECTION` splits via `require_split()` (`lines 1696–1697`), groups `SELECTION` rows by `run_id` (`lines 1699–1701`), fits candidate parametric families on `TRAIN` via `fit_service(train, fam, cfg)` (`line 1712`), and scores them on `SELECTION` via `_score_fitted_family_on_selection()` (`lines 1720–1725` and refinement retry at `lines 1745–1750`). `SELECTION` is the validation/model-selection split, whereas `FINAL` (`require_split` raising `FinalSplitLeakageError` at `length_model.py:32–33`) is the held-out test split.
 4. **SimPy Isolation & Monte Carlo Uncertainty Reporting**:
    Any future SimPy validation harness must live in a standalone validation module without altering frozen `Q0`/`Q1` outputs in `analysis/main/queue_models.py`, and must report Monte Carlo standard errors ($\text{SE} = s/\sqrt{R}$) and 95% confidence intervals rather than fixed-seed point comparisons.
+
+---
+
+## 7. Phase 1 Measurement Integrity — Decision Records, Contract Analyses & Regression Test Matrix
+
+---
+
+### 7.1 Decision Record for Gap 1: Support of $N$, $N=0$ Runtime Handling, and EOS vs. Cap Censoring at $N=M$
+
+1. **Canonical Support of $N$ for Completed Requests & Handling of $N=0$**:
+   - **Upstream Runtime Enforcement**: Both `OpenAIStreamingBackend.generate()` (`src/paper1/backends/openai_stream.py:332–334`) and `NvidiaRuntime.execute_run()` (`src/paper1/nvidia_runtime.py:7443–7446`) explicitly fail/reject any `NATURAL_EOS` request with `output_tokens_actual <= 0` or `output_tokens_actual > output_tokens_max` (`request_status = RequestStatus.FAILED`, `req_completed = False`, `cancelled_count += 1`). Moreover, a 0-token response has no first-token timestamp (`ttft_after_schedule_ms`) and cannot satisfy `QUALIFIED_SERVER` timing decomposition.
+   - **Decision**: For all completed requests (`completed == True` / `RequestStatus.COMPLETED`), the probability support of output length $N$ given $(X, Z, M)$ with cap $M \ge 1$ is strictly:
+     $$P(N = n \mid X, Z, M), \qquad n \in \{1, 2, \dots, M\}, \qquad \sum_{n=1}^{M} P(N = n \mid X, Z, M) = 1$$
+     Any runtime attempt that terminates with $0$ generated tokens is a non-completed attempt (`completed = False`) and is accounted for in the attempt-completion / censoring bounds (`evaluate.py:1637–1644`), never in the completed-request conditional distribution $P(N = n \mid X, Z, M)$.
+2. **Why Mechanical Post-Hoc Renormalization of `pmf()` Is Mathematically Unsound**:
+   - At `12a273c`, `fit_length()` (`analysis/main/length_model.py:167–173`) iterates over `for step_n in range(limit_step):` starting at `step_n = 0`. Every training row injects a synthetic step `step_n = 0` with `hazard_y = 0.0` into `hazard_X`, which shifts the feature standardization vectors (`feature_means`, `feature_stds` at `lines 180–194`) and biases the L2-penalized logistic regression parameter vector $w$ (`lines 204–223`).
+   - Merely zeroing `probs[0]` and dividing `probs[1..M]` by `sum(probs[1..M])` inside `pmf()` would leave `fit_length()` trained on the invalid `step_n = 0` pseudo-observations. Instead, the discrete hazard index set must be restricted to $n \ge 1$ in **both** `fit_length()` and `pmf()`.
+3. **EOS Termination at $N=M$ (`finish_reason == "stop"`) vs. Cap Censoring at $N=M$ (`finish_reason == "length"`)**:
+   - Let $N^* \in \{1, 2, \dots\}$ denote the latent unconstrained EOS stopping length, with discrete hazard $h_n(X, Z, M) = P(N^* = n \mid N^* \ge n, X, Z, M)$ for $n \ge 1$, and observed length $N = \min(N^*, M)$.
+   - Under right-censoring at cap $M$, the predicted PMF on $\{1, \dots, M\}$ is:
+     $$P(N = n \mid X, Z, M) = h_n \prod_{k=1}^{n-1} (1 - h_k) \quad (1 \le n \le M-1), \qquad P(N = M \mid X, Z, M) = \prod_{k=1}^{M-1} (1 - h_k)$$
+     which sums to $1$ identically over $n \in \{1, \dots, M\}$ without post-hoc renormalization.
+   - **Censoring Likelihood Options at Step $n = M$**:
+     - **Option 1-A (Within-Cap Hazard over Steps $n \in \{1, \dots, M-1\}$)**: Both `finish_reason == "stop"` at $N=M$ and `finish_reason == "length"` at $N=M$ survived steps $k = 1, \dots, M-1$ ($N \ge M$), so each contributes $y_1 = \dots = y_{M-1} = 0$ over $k \in \{1, \dots, M-1\}$, and no step $k = M$ is included in the likelihood. This is exact whenever $h_k$ is only evaluated at $k \in \{1, \dots, M-1\}$.
+     - **Option 1-B (Full Latent EOS Hazard over Steps $n \in \{1, \dots, M\}$ with `finish_reason` Censoring Indicator $\delta_i = \mathbb{I}[\text{finish\_reason}_i == \text{"stop"}]$)**: When pooling across caps $M \in \{M_1, M_2, \dots\}$, an observation reaching $N_i = M_i$ with `finish_reason == "stop"` ($\delta_i = 1$) is an uncensored EOS event at step $M_i$ (contributing $y_1 = \dots = y_{M_i-1} = 0, y_{M_i} = 1$), whereas $N_i = M_i$ with `finish_reason == "length"` ($\delta_i = 0$) is right-censored at cap $M_i$ (contributing $y_1 = \dots = y_{M_i-1} = 0$, or $y_{M_i} = 0$ if EOS is checked prior to length truncation on token $M_i$).
+   - **Recommendation**: Require explicit sign-off between **Option 1-A** (minimal change to schema: training rows do not require `finish_reason`, loop becomes `range(1, limit_step)` with `limit_step = cap_m if obs_n >= cap_m else obs_n + 1`) and **Option 1-B** (uses `finish_reason` when present at $N=M$) as a formal **Methodology Amendment** before modifying `analysis/main/length_model.py`.
+
+---
+
+### 7.2 Qualification Contract Analysis for Gap 6B: Is `mean_itl_ms` / `TPOT` Mandatory or Optional?
+
+A cross-module audit of `src/paper1/telemetry.py`, `src/paper1/records.py`, `src/paper1/latency.py`, and `tests/test_telemetry.py` establishes the exact qualification contract:
+
+1. **Mandatory Core Fields for `QUALIFIED_SERVER`**:
+   - In `src/paper1/telemetry.py:13–17` (`_CORE_FIELDS`), only three raw vLLM metric fields are mandatory: `"queue_time_ms"`, `"time_to_first_token_ms"`, and `"generation_time_ms"`.
+   - In `src/paper1/telemetry.py:124–125` (`_all_core_fields_observed`) and `199–226` (`qualify_server_timing`), a record qualifies as `QUALIFIED_SERVER` if and only if the five core durations (`queue_ms`, `ttft_after_schedule_ms`, `decode_ms`, `service_ms`, `total_ms`) are finite, non-negative, and satisfy $S = \text{TTFT}_{\text{post}} + \text{Decode}$ and $T = W + S$ within $10^{-9}\text{ ms}$.
+2. **`mean_itl_ms` / `tpot_ms` Is an Optional Metric**:
+   - **Single-Token Requests ($N = 1$)**: Inter-token latency (`TPOT`) is undefined when `output_tokens_actual == 1`. In `src/paper1/latency.py:92–99` (`apply_server_metrics`) and `142–145` (`validate_request_timing`), `server_tpot_ms` **must** be `None` whenever `output_tokens_actual <= 1` (`"server_tpot_ms requires output_tokens_actual > 1"`).
+   - **Derivation in `apply_server_metrics()`**: When `output_tokens_actual > 1` and `metrics.decode_ms is not None`, `apply_server_metrics()` (`src/paper1/latency.py:98`) computes `server_tpot_ms = metrics.decode_ms / (record.output_tokens_actual - 1)` directly from `decode_ms` rather than copying `ServerTiming.tpot_ms`.
+   - **Absent `mean_itl_ms`**: When `"mean_itl_ms"` is omitted or `None` in `raw`, `parse_vllm_metrics()` (`telemetry.py:180`) sets `tpot_ms=None` and `qualify_server_timing()` returns `QUALIFIED_SERVER` (verified by `tests/test_telemetry.py:15–19, 183–209` and `test_gap6b_contract_tpot_is_optional_when_absent_or_single_token`).
+3. **Contract Decision Needed Only for Explicit Invalid `mean_itl_ms` Values (e.g., `-5.0`, `NaN`, `bool`)**:
+   - In `src/paper1/telemetry.py:30–37, 191–197`, `qualify_server_timing()` includes `"tpot_ms"` in `_TIMING_FIELDS` and rejects any `ServerTiming` whose `tpot_ms` is non-`None` and invalid as `UNQUALIFIED_SERVER`. However, `parse_vllm_metrics()` (`line 180`) pre-filters `raw.get("mean_itl_ms")` through `_valid_duration()`, erasing negative/NaN/boolean `mean_itl_ms` to `None` before `qualify_server_timing()` runs.
+   - **Policy Option 6B-1 (Strict Corrupted-Telemetry Rejection — tested in `test_gap6b_strict_policy_parse_vllm_metrics_must_not_qualify_explicit_negative_mean_itl_ms`)**: If `raw.get("mean_itl_ms") is not None and _valid_duration(raw.get("mean_itl_ms")) is None`, set `provisional_qualification = MetricQualification.UNQUALIFIED_SERVER` (while keeping absent/`None` `mean_itl_ms` fully eligible for `QUALIFIED_SERVER`).
+   - **Policy Option 6B-2 (Core-Only Qualification)**: Retain `QUALIFIED_SERVER` whenever the 5 mandatory core fields and `n == 1` are valid, treating `_valid_duration(raw.get("mean_itl_ms")) -> None` as intentional sanitization of an unused optional field.
+
+---
+
+### 7.3 End-to-End Reachability Proof for Gaps 3–5 (Why They Are Not Elevated to Production Bugs)
+
+| Gap | Upstream / Downstream Guard in `12a273c` | End-to-End Reachability Proof | Final Classification |
+| :--- | :--- | :--- | :--- |
+| **Gap 3A** (`nvidia_runtime.py:4148–4152`) | `NvidiaRuntime._build_stream_dispatcher()` (`lines 6632, 6745`) and `execute_run()` (`lines 7484–7492`) always populate the `"finish_reason"` key (`str` or `None`) in `obs_entry`. | The `else: finish_reason = "length"` branch at `line 4152` executes only when `"finish_reason" not in obs`, which is **unreachable** on the live runtime path. | **Single-Validator Limitation (Guarded Upstream)** |
+| **Gap 3B** (`nvidia_runtime.py:7430–7442`, `vllm_admission.py:3702–3708, 3865–3878`) | `OpenAIStreamingBackend._create_stream()` (`openai_stream.py:423–427`) sets `"ignore_eos": True, "min_tokens": M, "max_tokens": M` for `FIXED_LENGTH`; `generate()` (`316–318`), `execute_run()` (`7440`), and `join_state()` (`3872`) require `output_tokens_actual == M`; `validate_admission_trace()` (`3692`) requires non-empty `term_ev.terminal_reason`. | Reaching `join_state()` with `fixed_length_achieved=True` and `finish_reason=None` requires an SSE stream to omit `choice.finish_reason` while still delivering the exact $N=M$ final usage chunk and an engine `COMPLETED` event. | **Contract Ambiguity / Single-Validator Limitation** |
+| **Gap 4** (`evaluate.py:1229–1231, 1397–1399, 4081–4085, 5550–5552`) | Upstream `vllm_admission.py:3734, 3759–3784`, `telemetry.py:172–173, 210–223`, `latency.py:120–141`, and `nvidia_calibration.py:1025–1031` construct and verify $T = W + S$. | No record produced by the live runtime/telemetry pipeline can violate $T = W + S$. Bypass occurs **only** if a caller passes manually mutated JSON/dict bundles directly into `evaluate_final()` or `evaluate_selection_adequacy()`. | **Single-Validator Limitation (Guarded Upstream)** |
+| **Gap 5** (`openai_stream.py:222` vs `vllm_admission.py:2161, 3160–3184`) | `_resolve_explicit_client_clock_domain_id()` (`nvidia_commands.py:581–586`) and `build_request_rows_from_observations()` (`nvidia_runtime.py:4058–4089`) default `client_clock_domain_id` to `None`, so `same_client_engine_clock_domain` is `False` by default. | Cross-clock comparison is dormant unless a caller explicitly configures `client_clock_domain_id` equal to engine `clock_domain_id`. All server queueing/service durations ($W, S, T$) are computed strictly within the engine `monotonic_ns` domain. | **Contract Ambiguity / Single-Validator Limitation** |
+
+---
+
+### 7.4 Phase 1 Pytest Regression Test Matrix & Python 3.12 Execution Record
+
+All reproducers and contract checks are implemented in **`research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py`** and executed under Python `3.12.14` (`pytest-9.1.1`), `ruff check`, and `ruff format --check`:
+
+```bash
+PYTHONPATH=research/paper1-stochastic-service-queueing:research/paper1-stochastic-service-queueing/src \
+  research/paper1-stochastic-service-queueing/.venv/bin/python -m pytest \
+  research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py -v --tb=short
+research/paper1-stochastic-service-queueing/.venv/bin/ruff check \
+  research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py
+research/paper1-stochastic-service-queueing/.venv/bin/ruff format --check \
+  research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py
+```
+
+#### 7.4.1 Part I — Intentional Baseline Failing Tests (`TestIntentionalBaselineFailuresProvingConfirmedBugs`, 8 Failed)
+
+| Test Function | Priority & Gap | Asserted Scientific Contract | Observed Baseline Failure on Unpatched `12a273c` |
+| :--- | :---: | :--- | :--- |
+| `test_gap2a_select_s0_training_rows_must_reject_warmup_phase_rows` | **P0 — Gap 2A** | `select_s0_training_rows()` must reject `phase="WARMUP"` rows (`"warm-1" not in eligible_ids`). | **FAILED**: `"warm-1"` is admitted into `elig.eligible_rows` (`['warm-1', 'meas-over-cap', 'meas-zero']`). |
+| `test_gap2b_select_s0_training_rows_and_fit_s0_must_reject_n_zero_and_n_gt_m_in_natural_eos` | **P0 — Gap 2B** | `select_s0_training_rows()` must reject $N=0$ and $N=100 > M=32$ in `NATURAL_EOS` (`eligible_ids == []`) and `fit_s0()` must return `status == "UNSUPPORTED"`. | **FAILED**: `['meas-over-cap', 'meas-zero'] != []` and `fit_s0()` returns `status == "OK"` (`selected_row_count == 2`, `alpha > 0, beta > 0, gamma > 0`). |
+| `test_gap6a_validate_request_timing_must_reject_qualified_server_with_none_submetrics` | **P0 — Gap 6A** | `validate_request_timing()` must return errors (`errors != []`) for `QUALIFIED_SERVER` rows with all-4-`None` or partial-`None` (`server_decode_ms=None`) sub-metrics. | **FAILED**: `assert [] != []`; `validate_request_timing()` and `e0._validate_rows()` pass both all-`None` and partial-`None` rows with zero errors. |
+| `test_gap6b_strict_policy_parse_vllm_metrics_must_not_qualify_explicit_negative_mean_itl_ms` | **P0 — Gap 6B** | Under Strict Policy 6B-1, explicit `mean_itl_ms: -5.0` must yield `UNQUALIFIED_SERVER`. | **FAILED**: `timing.qualification` is `MetricQualification.QUALIFIED_SERVER` (`tpot_ms` coerced to `None`). |
+| `test_gap7a_evaluate_final_and_selection_adequacy_must_agree_on_ieee754_deadline_boundary` | **P1 — Gap 7A** | `evaluate_final()` and `evaluate_selection_adequacy()` must agree on `w=0.1, s=0.2, d=0.3`. | **FAILED**: `assert 0.0 == 1.0 ± 1.0e-12` (`evaluate_final` returns `0.0` vs `evaluate_selection_adequacy` `1.0`). |
+| `test_gap7b_classify_interval_must_not_straddle_on_ieee754_boundary_sum` | **P1 — Gap 7B** | `classify_interval()` on `upper = 0.1 + 0.2` against `upper_bound = 0.3` must return `"PASS"`. | **FAILED**: `assert 'INCONCLUSIVE' == 'PASS'` (`STRADDLES_THRESHOLD` due to `0.30000000000000004 > 0.3`). |
+| `test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario` | **P1 — Gap 8A** | On a campaign-valid `POISSON_RHO` `QueueScenario` built via `build_queue_scenario()` at $K=1$, `Q1-serial` and `Q1-state` must agree. | **FAILED**: `assert 0.0 == 5.0 ± 1.0e-12` (`pred_state.mean_wait_s == 0.0` vs `pred_serial.mean_wait_s == 5.0`). |
+| `test_gap1_length_model_pmf_and_online_mixture_must_assign_zero_mass_to_n_equals_zero` | **P1 — Gap 1** | Under completed-request support $N \in \{1, \dots, M\}$, `pmf(lm, x, z, 8)[0]` must be `0.0`. | **FAILED**: `assert 0.027391153622097743 == 0.0` (2.74% mass assigned to $N=0$). |
+
+#### 7.4.2 Part II — Passing Upstream Guard, Reachability & Filtration Tests (`TestPassingUpstreamGuardsAndContractBehavior`, 8 Passed)
+
+| Test Function | Scope | Verified Invariant on `12a273c` | Result |
+| :--- | :---: | :--- | :---: |
+| `test_gap1_upstream_records_and_token_validator_contract_boundaries` | Gap 1B | `RequestRecord` rejects $N > M$; `validate_output_token_count` enforces `cap >= 1` vs `N >= 0`. | **PASSED** |
+| `test_gap2_select_s0_training_rows_blocks_final_split_and_admits_valid_rows` | Gap 2 | `select_s0_training_rows()` raises `FinalSplitLeakageError` on `FINAL` split rows and admits valid `TRAIN` + `MEASUREMENT` rows (`FIXED_LENGTH` $N=M$ and `NATURAL_EOS` $1 \le N \le M$). | **PASSED** |
+| `test_gap3_reachability_explicit_non_length_finish_reason_is_rejected_while_none_passes` | Gap 3 | Explicit `finish_reason="stop"` in `FIXED_LENGTH` is rejected (`FIXED_LENGTH_EARLY_STOP`); `None` passes when $N=M$. | **PASSED** |
+| `test_gap4_reachability_upstream_validators_reject_t_ne_w_plus_s_while_evaluate_trusts_bundle` | Gap 4 | Upstream `qualify_server_timing` and `validate_request_timing` reject $T \ne W + S$; direct `evaluate_final` bundle injection trusts `total_s`. | **PASSED** |
+| `test_gap5_reachability_clock_domain_is_dormant_by_default_and_active_only_when_explicit` | Gap 5 | `_resolve_explicit_client_clock_domain_id` defaults to `None`; `INVALID_TIMESTAMP_ORDER` fires only when explicitly set to `"dom-1"`. | **PASSED** |
+| `test_gap6b_contract_tpot_is_optional_when_absent_or_single_token` | Gap 6B | Absent or `None` `mean_itl_ms` is `QUALIFIED_SERVER`; direct `qualify_server_timing` rejects non-`None` `tpot_ms=-5.0`; `apply_server_metrics` sets `server_tpot_ms=None` for $N=1$ and `decode_ms/(N-1)` for $N>1$. | **PASSED** |
+| `test_gap8c_build_queue_scenario_rejects_warmup_rows_in_bundle_records` | Gap 8C | `build_queue_scenario` accepts `WARMUP` in `planned_schedule` (`POISSON_RHO`) and rejects `WARMUP` in `bundle["records"]`. | **PASSED** |
+| `test_filtration_separation_q1_is_invariant_to_measured_holdout_admission_and_outcomes` | Filtration $\mathcal{I}_{\text{Q1}}$ vs. $\mathcal{I}_{\text{adm},i}$ | Two-way non-inclusion ($\mathcal{I}_{\text{adm},i} \not\subset \mathcal{I}_{\text{Q1}}$ and $\mathcal{I}_{\text{Q1}} \not\subset \mathcal{I}_{\text{adm},i}$): mutating holdout `c_adm, q_adm, arrival_s, wait_s, service_s, total_s, output_tokens` changes `S1-online` (`online_service_moments`) while leaving `QueueScenario`, `Q1-serial`, and `Q1-state` (with fitted `ServiceModel`/`LengthModel`) bit-for-bit identical. | **PASSED** |
+
+---
+
+### 7.5 Impact Assessment & Partition: Pure Code Fixes vs. Methodology Amendments
+
+Before authorizing any production code changes or re-signing frozen artifacts, the 8 gaps partition cleanly into two governance categories:
+
+1. **Category A — Pure Defensive / Bug-Fix Changes (Zero Change to Mathematical Estimators on Valid Data)**:
+   - **Gap 2A & 2B (`analysis/main/service_model.py:2303–2362`)**: Enforce `row.get("phase", "MEASUREMENT") == "MEASUREMENT"` and `1 <= int(n_raw) <= int(m_raw)` in `select_s0_training_rows()`. On clean campaign data (where warmup rows are separated and `NvidiaRuntime` already enforces $1 \le N \le M$), fitted $S_0$ parameters do not change, while contaminated inputs are deterministically blocked.
+   - **Gap 6A (`src/paper1/latency.py:120–141`)**: Require all five core server timing fields (`server_total_ms`, `server_queue_ms`, `server_service_ms`, `server_ttft_after_schedule_ms`, `server_decode_ms`) to be non-`None` when `metric_qualification is MetricQualification.QUALIFIED_SERVER`.
+   - **Gap 6B (if Option 6B-1 is chosen, `src/paper1/telemetry.py:165–170`)**: Mark `provisional_qualification = MetricQualification.UNQUALIFIED_SERVER` when `"mean_itl_ms" in raw and raw["mean_itl_ms"] is not None and _valid_duration(raw["mean_itl_ms"]) is None`, while keeping absent/`None` `mean_itl_ms` optional.
+   - **Gap 8A (`analysis/main/queue_models.py:399–401, 712–724`)**: Preserve warmup-before-measurement phase ordering when `simulate_scenario_state()` combines warmup and measurement attempts at `meas_origin_s` so that `Q1-state` and `Q1-serial` agree identically at $K=1$.
+   - **Gaps 3B, 4, 5 (Optional Defensive Hardening)**: Require `row.finish_reason == "length"` for `FIXED_LENGTH` completion in `vllm_admission.py`, add `abs(t_obs - (w_obs + s_obs)) <= 1e-6` check in `evaluate.py`, and use `time.monotonic_ns()` in `openai_stream.py:222`.
+2. **Category B — Methodology-Affecting Changes (Require Explicit Methodology Amendment & Re-Freeze Decision)**:
+   - **Gap 1 (`analysis/main/length_model.py:167–173, 252–271`, `analysis/main/service_model.py:1126–1133`)**: Restricting discrete hazard steps to $n \in \{1, \dots, M-1\}$ (Option 1-A) or $n \in \{1, \dots, M\}$ with `finish_reason` censoring indicator $\delta_i$ (Option 1-B) changes `LengthModel` weights, `feature_means`/`feature_stds`, online service mixture weights (`online_mixture_components`, `online_cdf`, `sample_online_service`), and `ModelManifest` SHA-256 digests (`compute_analysis_source_digests()`).
+   - **Gap 7A & 7B (`analysis/main/evaluate.py:1525, 1640, 2694, 4118, 5581`, `analysis/main/queue_models.py:589, 776`, `analysis/main/uncertainty.py:936`)**: Unifying the deadline boundary rule (either strict `t <= d` everywhere or `t <= d + 1e-12` everywhere) and interval boundary tolerance modifies `analysis/main/` source digests enforced by `_verify_live_source_inventory()` (`service_model.py:3201`) and can alter boundary adequacy classifications.
+   - **Gap 8B (`analysis/main/queue_models.py:545–572, 712–724`)**: Changing whether `meas_origin_s` is anchored to the planned warmup schedule window `max(warm_attempts[-1].planned_offset_s, warmup_min_s)` vs. random warmup completion time changes the queueing initial condition definition (`FROZEN_WARMUP_PREFIX_MIN`).
+
