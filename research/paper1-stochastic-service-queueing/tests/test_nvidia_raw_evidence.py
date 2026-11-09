@@ -793,10 +793,10 @@ def test_execute_run_outcome_carries_raw_evidence(tmp_path: Path, monkeypatch) -
                 assert canon(obs["usage"]) == canon(dry.sent_usage[obs["request_id"]])
         assert probe_values == {raw["client_clock_probe_value"]}
 
-        # bundle.json carries the JSON metadata; the bytes never reach JSON (temporary Task 5 guard)
+        # bundle.json carries the JSON metadata plus sidecar digests; the bytes never reach JSON
         outcome = _bundle_outcome(run_dir)
         assert "_raw_evidence_blobs" not in outcome
-        assert outcome["raw_evidence"] == raw
+        assert {k: v for k, v in outcome["raw_evidence"].items() if k != "sidecars"} == raw
         assert outcome["request_rows"] == result["request_rows"]
 
 
@@ -963,3 +963,112 @@ def test_disk_capture_matches_reader_golden_and_returns_parsed_bytes(tmp_path: P
         else:
             assert capture["receipt_bytes"] is None, name
     assert seen_ok >= 5 and seen_disk_only == 2
+
+
+# ---- Task 6: write-once bundle commit with digest-bound sidecars ----
+
+
+def _bare_runner(root: Path):
+    from paper1.nvidia_campaign import CampaignRunner
+
+    runner = object.__new__(CampaignRunner)
+    runner.root_dir = root
+    runner.campaign_id = "p1-nv-test"
+    return runner
+
+
+def _fake_run(split: str = "TRAIN", run_id: str = "run-x"):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        run_id=run_id, split=split, model_id="m", stage="main", cell_id="c", replicate_seed=1
+    )
+
+
+def _commit_outcome(*, receipt: bool = True, status: str = "CAPTURED") -> dict:
+    outcome: dict = {
+        "status": "COMPLETE",
+        "completed_count": 0,
+        "observations": [],
+        "raw_evidence": {"schema_version": "paper1-nvidia-raw-evidence-v1", "status": status},
+    }
+    if status == "CAPTURED":
+        blobs = {"admission-trace.jsonl": b'{"a": 1}\n\xe2\x82\xac\n'}
+        if receipt:
+            blobs["admission-receipt.json"] = b'{"receipt": true}'
+        outcome["_raw_evidence_blobs"] = blobs
+    return outcome
+
+
+def _commit(runner, run, outcome):
+    return runner._commit_run_bundle(run, outcome, {"w": 1}, {"d": 1})
+
+
+def test_commit_writes_sidecars_then_bundle_and_records_digests(tmp_path: Path) -> None:
+    import hashlib
+
+    runner = _bare_runner(tmp_path)
+    outcome = _commit_outcome()
+    bundle_sha = _commit(runner, _fake_run(), outcome)
+    assert "_raw_evidence_blobs" in outcome  # caller's outcome is untouched
+    assert "sidecars" not in outcome["raw_evidence"]
+    bundle_dir = tmp_path / "raw" / "run-x"
+    bundle_bytes = (bundle_dir / "bundle.json").read_bytes()
+    assert hashlib.sha256(bundle_bytes).hexdigest() == bundle_sha
+    sidecars = json.loads(bundle_bytes)["outcome"]["raw_evidence"]["sidecars"]
+    assert set(sidecars) == {"admission-trace.jsonl", "admission-receipt.json"}
+    for name, rec in sidecars.items():
+        data = (bundle_dir / "evidence" / name).read_bytes()
+        assert rec == {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+        assert (bundle_dir / "evidence" / name).stat().st_mode & 0o777 == 0o644
+    assert b"_raw_evidence_blobs" not in bundle_bytes
+    mtimes = [(bundle_dir / "evidence" / n).stat().st_mtime_ns for n in sidecars]
+    assert max(mtimes) <= (bundle_dir / "bundle.json").stat().st_mtime_ns
+
+
+def test_commit_without_receipt_or_capture(tmp_path: Path) -> None:
+    runner = _bare_runner(tmp_path)
+    _commit(runner, _fake_run(run_id="r1"), _commit_outcome(receipt=False))
+    sc = _bundle_outcome(tmp_path / "raw" / "r1")["raw_evidence"]["sidecars"]
+    assert set(sc) == {"admission-trace.jsonl"}
+    _commit(runner, _fake_run(run_id="r2"), _commit_outcome(status="RAW_CAPTURE_MISSING"))
+    assert not (tmp_path / "raw" / "r2" / "evidence").exists()
+    assert "sidecars" not in _bundle_outcome(tmp_path / "raw" / "r2")["raw_evidence"]
+    early = {"status": "COMPLETE", "completed_count": 0, "observations": []}
+    _commit(runner, _fake_run(run_id="r3"), early)
+    assert "raw_evidence" not in _bundle_outcome(tmp_path / "raw" / "r3")
+
+
+def test_second_commit_of_same_run_raises(tmp_path: Path) -> None:
+    import pytest
+
+    runner = _bare_runner(tmp_path)
+    _commit(runner, _fake_run(), _commit_outcome())
+    bundle_dir = tmp_path / "raw" / "run-x"
+    before = {p: p.read_bytes() for p in bundle_dir.rglob("*") if p.is_file()}
+    with pytest.raises(FileExistsError):
+        _commit(runner, _fake_run(), _commit_outcome())
+    assert before == {p: p.read_bytes() for p in bundle_dir.rglob("*") if p.is_file()}
+
+
+def test_orphan_sidecars_block_retry(tmp_path: Path) -> None:
+    import pytest
+
+    runner = _bare_runner(tmp_path)
+    evidence = tmp_path / "raw" / "run-x" / "evidence"
+    evidence.mkdir(parents=True)
+    (evidence / "admission-trace.jsonl").write_bytes(b"orphan")
+    with pytest.raises(FileExistsError):
+        _commit(runner, _fake_run(), _commit_outcome())
+    assert not (tmp_path / "raw" / "run-x" / "bundle.json").exists()
+    assert (evidence / "admission-trace.jsonl").read_bytes() == b"orphan"
+
+
+def test_final_split_commits_under_sealed_final(tmp_path: Path) -> None:
+    runner = _bare_runner(tmp_path)
+    _commit(runner, _fake_run(split="FINAL", run_id="fin"), _commit_outcome())
+    base = tmp_path / "sealed-final" / "fin"
+    assert (base / "bundle.json").is_file()
+    assert (base / "evidence" / "admission-trace.jsonl").is_file()
+    assert (base / "evidence" / "admission-receipt.json").is_file()
+    assert not (tmp_path / "raw" / "fin").exists()
