@@ -1,5 +1,6 @@
 """Normalized inference backend contracts."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -24,6 +25,7 @@ class BackendResult:
     metric_qualification: MetricQualification = MetricQualification.CLIENT_ONLY
     censored: bool = False
     error_type: str | None = None
+    raw_usage: Mapping[str, object] | None = None
 
 
 class InferenceBackend(Protocol):

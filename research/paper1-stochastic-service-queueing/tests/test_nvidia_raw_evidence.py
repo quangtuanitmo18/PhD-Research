@@ -109,3 +109,54 @@ def test_harness_sends_every_mean_itl_variant(tmp_path: Path) -> None:
         else:
             assert sent["mean_itl_ms"] == variant
             assert type(sent["mean_itl_ms"]) is type(variant) or variant is None
+
+
+def test_sse_final_metadata_keeps_usage_verbatim() -> None:
+    from paper1.backends.openai_stream import OpenAIStreamingBackend, _parse_sse_chunk_dict
+
+    usage = {
+        "prompt_tokens": 64,
+        "completion_tokens": 7,
+        "total_tokens": 71,
+        "prompt_tokens_details": None,
+        "x_extra": 1,
+    }
+    chunk = _parse_sse_chunk_dict({"id": "c1", "choices": [], "usage": usage})
+    input_tokens, output_tokens, _metrics, raw_usage = OpenAIStreamingBackend._final_metadata(chunk)
+    assert (input_tokens, output_tokens) == (64, 7)
+    assert raw_usage == usage
+    assert list(raw_usage) == list(usage)
+    assert raw_usage is not usage
+
+    no_usage = _parse_sse_chunk_dict({"id": "c2", "choices": []})
+    assert OpenAIStreamingBackend._final_metadata(no_usage)[3] is None
+    assert OpenAIStreamingBackend._final_metadata(None) == (None, None, {}, None)
+
+
+def test_final_metadata_sdk_usage_uses_model_dump_exclude_unset() -> None:
+    from types import SimpleNamespace
+
+    from paper1.backends.openai_stream import OpenAIStreamingBackend
+
+    class _Usage:
+        prompt_tokens = 3
+        completion_tokens = 4
+
+        def model_dump(self, *, exclude_unset: bool = False) -> dict[str, object]:
+            assert exclude_unset is True
+            return {"prompt_tokens": 3, "completion_tokens": 4}
+
+    chunk = SimpleNamespace(usage=_Usage(), model_extra={}, metrics=None)
+    assert OpenAIStreamingBackend._final_metadata(chunk)[3] == {
+        "prompt_tokens": 3,
+        "completion_tokens": 4,
+    }
+    chunk2 = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1, completion_tokens=2))
+    assert OpenAIStreamingBackend._final_metadata(chunk2)[3] is None
+
+
+def test_backend_result_raw_usage_defaults_none() -> None:
+    from paper1.backends.base import BackendResult
+
+    result = BackendResult(request_id="r", content="", input_tokens=None, output_tokens_actual=None)
+    assert result.raw_usage is None
