@@ -563,3 +563,107 @@ def test_bytes_parser_rejects_invalid_utf8() -> None:
 
     with pytest.raises(UnicodeDecodeError):
         parse_admission_trace_bytes(b"\xff\n", None)
+
+
+# ---------------------------------------------------------------------------
+# Task 4: write_once and client_clock_descriptor primitives
+# ---------------------------------------------------------------------------
+
+# Engine clock domain id the dry-run harness stamps on its events (a local in
+# tests/raw_evidence_dryrun.py, so mirrored here verbatim).
+_DRYRUN_ENGINE_CLOCK_DOMAIN_ID = "host-monotonic:local-vllm"
+
+
+def test_write_once_refuses_existing_and_symlink(tmp_path: Path) -> None:
+    import pytest
+
+    from paper1.nvidia_evidence import write_once
+
+    target = tmp_path / "a" / "b" / "file.bin"
+    write_once(target, b"first")
+    with pytest.raises(FileExistsError):
+        write_once(target, b"second")
+    assert target.read_bytes() == b"first"
+
+    victim = tmp_path / "victim.bin"
+    victim.write_bytes(b"untouched")
+    link = tmp_path / "link.bin"
+    link.symlink_to(victim)
+    with pytest.raises(FileExistsError):
+        write_once(link, b"overwrite")
+    assert victim.read_bytes() == b"untouched"
+
+    dangling = tmp_path / "dangling.bin"
+    dangling.symlink_to(tmp_path / "nowhere.bin")
+    with pytest.raises(FileExistsError):
+        write_once(dangling, b"x")
+    assert not (tmp_path / "nowhere.bin").exists()
+
+
+def test_write_once_returns_sha256_mode_and_rejects_non_bytes(tmp_path: Path) -> None:
+    import hashlib
+    import stat
+
+    import pytest
+
+    from paper1.nvidia_evidence import write_once
+
+    data = b"raw evidence \x00\xff" * 1000
+    path = tmp_path / "x.bin"
+    assert write_once(path, data) == hashlib.sha256(data).hexdigest()
+    assert path.read_bytes() == data
+    umask = os.umask(0)
+    os.umask(umask)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644 & ~umask
+    for bad in ("text", bytearray(b"x"), None):
+        with pytest.raises(TypeError):
+            write_once(tmp_path / "bad.bin", bad)  # type: ignore[arg-type]
+        assert not (tmp_path / "bad.bin").exists()
+
+
+def test_write_once_handles_short_writes(tmp_path: Path, monkeypatch) -> None:
+    from paper1 import nvidia_evidence
+
+    real_write = os.write
+
+    def short_write(fd: int, data) -> int:
+        return real_write(fd, bytes(data)[:3])
+
+    monkeypatch.setattr(nvidia_evidence.os, "write", short_write)
+    path = tmp_path / "short.bin"
+    nvidia_evidence.write_once(path, b"0123456789")
+    assert path.read_bytes() == b"0123456789"
+
+
+def test_client_clock_descriptor_shape_and_stability() -> None:
+    from paper1.nvidia_evidence import RAW_EVIDENCE_SCHEMA, client_clock_descriptor
+
+    assert RAW_EVIDENCE_SCHEMA == "paper1-nvidia-raw-evidence-v1"
+    first = client_clock_descriptor()
+    second = client_clock_descriptor()
+    assert first == second
+    assert first["source"] == "time.perf_counter_ns"
+    for key in ("perf_counter_info", "monotonic_info"):
+        info = first[key]
+        assert isinstance(info, dict)
+        assert set(info) == {"implementation", "monotonic", "adjustable", "resolution"}
+    assert first["pid"] == os.getpid()
+    boot_id = first["host_boot_id"]
+    assert boot_id is None or (isinstance(boot_id, str) and boot_id)
+    assert first["domain_id"] == f"perf_counter:{boot_id or 'unknown-boot'}:{os.getpid()}"
+    assert first["domain_id"]
+    assert first["domain_id"] != _DRYRUN_ENGINE_CLOCK_DOMAIN_ID
+
+
+def test_client_clock_descriptor_boot_id_failure_returns_none(monkeypatch) -> None:
+    import subprocess
+
+    from paper1 import nvidia_evidence
+
+    def boom(*args, **kwargs):
+        raise OSError("no sysctl")
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    assert nvidia_evidence._read_boot_id_uncached(platform="darwin") is None
+    monkeypatch.setattr(nvidia_evidence.Path, "read_text", boom)
+    assert nvidia_evidence._read_boot_id_uncached(platform="linux") is None
