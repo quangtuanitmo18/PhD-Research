@@ -569,15 +569,15 @@ def test_bytes_parser_rejects_invalid_utf8() -> None:
 # Task 4: write_once and client_clock_descriptor primitives
 # ---------------------------------------------------------------------------
 
-# Engine clock domain id the dry-run harness stamps on its events (a local in
-# tests/raw_evidence_dryrun.py, so mirrored here verbatim).
+# Engine clock domain id stamped on events by tests/raw_evidence_dryrun.py (the local
+# `clock_domain_id` inside run_dryrun_campaign); it is not a module constant, so mirrored verbatim.
 _DRYRUN_ENGINE_CLOCK_DOMAIN_ID = "host-monotonic:local-vllm"
 
 
 def test_write_once_refuses_existing_and_symlink(tmp_path: Path) -> None:
     import pytest
 
-    from paper1.nvidia_evidence import write_once
+    from paper1.nvidia_raw_evidence import write_once
 
     target = tmp_path / "a" / "b" / "file.bin"
     write_once(target, b"first")
@@ -606,7 +606,7 @@ def test_write_once_returns_sha256_mode_and_rejects_non_bytes(tmp_path: Path) ->
 
     import pytest
 
-    from paper1.nvidia_evidence import write_once
+    from paper1.nvidia_raw_evidence import write_once
 
     data = b"raw evidence \x00\xff" * 1000
     path = tmp_path / "x.bin"
@@ -622,7 +622,7 @@ def test_write_once_returns_sha256_mode_and_rejects_non_bytes(tmp_path: Path) ->
 
 
 def test_write_once_handles_short_writes(tmp_path: Path, monkeypatch) -> None:
-    from paper1 import nvidia_evidence
+    from paper1 import nvidia_raw_evidence as nvidia_evidence
 
     real_write = os.write
 
@@ -636,7 +636,7 @@ def test_write_once_handles_short_writes(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_client_clock_descriptor_shape_and_stability() -> None:
-    from paper1.nvidia_evidence import RAW_EVIDENCE_SCHEMA, client_clock_descriptor
+    from paper1.nvidia_raw_evidence import RAW_EVIDENCE_SCHEMA, client_clock_descriptor
 
     assert RAW_EVIDENCE_SCHEMA == "paper1-nvidia-raw-evidence-v1"
     first = client_clock_descriptor()
@@ -658,7 +658,7 @@ def test_client_clock_descriptor_shape_and_stability() -> None:
 def test_client_clock_descriptor_boot_id_failure_returns_none(monkeypatch) -> None:
     import subprocess
 
-    from paper1 import nvidia_evidence
+    from paper1 import nvidia_raw_evidence as nvidia_evidence
 
     def boom(*args, **kwargs):
         raise OSError("no sysctl")
