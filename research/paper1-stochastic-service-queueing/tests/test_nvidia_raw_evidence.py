@@ -160,3 +160,251 @@ def test_backend_result_raw_usage_defaults_none() -> None:
 
     result = BackendResult(request_id="r", content="", input_tokens=None, output_tokens_actual=None)
     assert result.raw_usage is None
+
+
+# --- Task 3: pure admission-trace byte parser -------------------------------------------------
+#
+# The golden below was captured from the PRE-refactor ``_read_admission_events_from_disk`` (ruling P2).
+# The traces are produced by ``run_dryrun_campaign`` (one LF run, one ``crlf_trace=True`` run), trimmed
+# to the two collected runs plus a few probe events and renumbered, so that the fixture is small and
+# deterministic.  Cases without a receipt use the live ``allow_incomplete`` path; cases with a receipt
+# carry a final receipt and a confirmation marker hand-built from the trace bytes (the dry-run harness
+# does not run a real collector, so it leaves no receipt).  Regenerate only with
+# ``P1_UPDATE_GOLDEN_EVENTS=1`` and only from the pre-refactor reader.
+
+EVENTS_GOLDEN_PATH = (
+    Path(__file__).parent / "fixtures" / "raw_evidence" / "golden-pre-v13-events.json"
+)
+_PROBE_EVENTS_KEPT = 6
+
+
+def _trim_trace(raw: bytes, run_ids: list[str]) -> bytes:
+    eol = "\r\n" if b"\r\n" in raw else "\n"
+    kept: list[dict] = []
+    probes = 0
+    for line in raw.decode("utf-8").splitlines():
+        d = json.loads(line)
+        rid = d["request_id"] or ""
+        if any(rid.startswith(f"{r}-") for r in run_ids):
+            kept.append(d)
+        elif probes < _PROBE_EVENTS_KEPT:
+            probes += 1
+            kept.append(d)
+    out = []
+    for idx, d in enumerate(kept):
+        d["event_seq"] = idx
+        out.append(json.dumps(d, sort_keys=True) + eol)
+    return "".join(out).encode("utf-8")
+
+
+def _null_request_ids(raw: bytes) -> bytes:
+    eol = "\r\n" if b"\r\n" in raw else "\n"
+    out = []
+    for line in raw.decode("utf-8").splitlines():
+        d = json.loads(line)
+        if not (d["request_id"] or "").startswith(("qual-", "state-", "warmup-")):
+            d["request_id"] = None
+        out.append(json.dumps(d, sort_keys=True) + eol)
+    return "".join(out).encode("utf-8")
+
+
+def _receipt_bytes_for(trace: bytes) -> bytes:
+    import hashlib
+
+    from paper1.vllm_admission import (
+        INSTRUMENTATION_VERSION,
+        RECEIPT_SCHEMA_VERSION,
+    )
+
+    count = sum(1 for ln in trace.splitlines() if ln.strip())
+    payload = {
+        "schema_version": RECEIPT_SCHEMA_VERSION,
+        "instrumentation_version": INSTRUMENTATION_VERSION,
+        "clock_domain_id": "host-monotonic:local-vllm",
+        "enabled": True,
+        "captured_count": count,
+        "persisted_count": count,
+        "dropped_count": 0,
+        "overflowed": False,
+        "healthy": True,
+        "complete": True,
+        "success": True,
+        "flush_status": "COMPLETE",
+        "trace_sha256": hashlib.sha256(trace).hexdigest(),
+        "write_error": None,
+    }
+    return json.dumps(payload, sort_keys=True).encode("utf-8")
+
+
+def _client_requests_for(trace: bytes, run_id: str) -> list[dict]:
+    rows: dict[str, dict] = {}
+    for line in trace.decode("utf-8").splitlines():
+        d = json.loads(line)
+        # request ids may have been nulled; the run's events are identified by external id order
+        rid = d["request_id"]
+        if rid is None or rid.startswith(f"{run_id}-"):
+            rows.setdefault(
+                d["external_request_id"],
+                {"response_id": d["external_request_id"], "engine_request_id": None},
+            )
+    out = []
+    for idx, row in enumerate(rows.values()):
+        out.append({"request_id": f"{run_id}-req-{idx}", **row})
+    out.append({"request_id": f"{run_id}-req-orphan", "response_id": "chatcmpl-absent"})
+    return out
+
+
+def _events_json(events) -> list:
+    import dataclasses
+
+    return json.loads(json.dumps([dataclasses.asdict(e) for e in events], sort_keys=True))
+
+
+def _build_events_cases() -> tuple[dict[str, dict], dict[str, str]]:
+    """Run the harness twice (LF, CRLF) and return (cases, trace_texts)."""
+    import tempfile
+
+    traces: dict[str, bytes] = {}
+    run_ids: list[str] = []
+    with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+        lf = run_dryrun_campaign(Path(d1), mean_itl_variants=(12.5,), runs=2)
+        crlf = run_dryrun_campaign(Path(d2), mean_itl_variants=(12.5,), runs=2, crlf_trace=True)
+        run_ids = [p.name for p in lf.run_dirs]
+        assert run_ids == [p.name for p in crlf.run_dirs]
+        traces["lf"] = _trim_trace(lf.trace_path.read_bytes(), run_ids)
+        traces["crlf"] = _trim_trace(crlf.trace_path.read_bytes(), run_ids)
+    traces["lf_nullid"] = _null_request_ids(traces["lf"])
+    r0, r1 = run_ids
+    cases = {
+        "lf_no_receipt_prefix": {"trace": "lf", "receipt": False, "run_id": r0, "prefix": f"{r0}-"},
+        "lf_receipt_prefix_client_requests": {
+            "trace": "lf", "receipt": True, "run_id": r0, "prefix": f"{r0}-", "client_requests": True,
+        },
+        "crlf_no_receipt_prefix_client_requests": {
+            "trace": "crlf", "receipt": False, "run_id": r1, "prefix": f"{r1}-", "client_requests": True,
+        },
+        "crlf_receipt_prefix": {"trace": "crlf", "receipt": True, "run_id": r1, "prefix": f"{r1}-"},
+        "nullid_no_receipt_client_requests": {
+            "trace": "lf_nullid", "receipt": False, "run_id": r0, "prefix": f"{r0}-",
+            "client_requests": True,
+        },
+        "nullid_receipt_target_ids": {
+            "trace": "lf_nullid", "receipt": True, "run_id": r0,
+            "targets": [f"{r0}-req-0", f"{r0}-req-1"], "client_requests": True,
+        },
+        "fallback_all_non_probe_events": {
+            "trace": "lf", "receipt": False, "run_id": r0, "prefix": "no-such-run-",
+        },
+        "no_prefix_no_target": {"trace": "lf", "receipt": True, "run_id": r0},
+        "error_no_matching_target": {
+            "trace": "lf", "receipt": False, "run_id": r0, "targets": ["zzz-req-0"],
+        },
+    }  # fmt: skip
+    return cases, {k: v.decode("utf-8") for k, v in traces.items()}
+
+
+def _case_inputs(case: dict, trace_texts: dict[str, str]):
+    trace = trace_texts[case["trace"]].encode("utf-8")
+    receipt = _receipt_bytes_for(trace) if case["receipt"] else None
+    cr = _client_requests_for(trace, case["run_id"]) if case.get("client_requests") else None
+    return trace, receipt, cr
+
+
+def _case_kwargs(case: dict) -> dict:
+    return {
+        "request_id_prefix": case.get("prefix"),
+        "target_request_ids": set(case["targets"]) if case.get("targets") else None,
+    }
+
+
+def _run_disk_reader(case: dict, trace_texts: dict[str, str], root: Path):
+    from paper1.nvidia_commands import _read_admission_events_from_disk
+    from paper1.vllm_admission import collector_confirm_marker_path, collector_receipt_path
+
+    trace, receipt, cr = _case_inputs(case, trace_texts)
+    case_dir = root / "adm"
+    case_dir.mkdir(parents=True)
+    trace_path = case_dir / f"{case['run_id']}.jsonl"
+    trace_path.write_bytes(trace)
+    if receipt is not None:
+        collector_receipt_path(trace_path).write_bytes(receipt)
+        collector_confirm_marker_path(trace_path).write_bytes(receipt)
+    try:
+        events = _read_admission_events_from_disk(
+            {"c_admission_log_dir": str(case_dir)},
+            root,
+            run_id=case["run_id"],
+            client_requests=cr,
+            **_case_kwargs(case),
+        )
+    except ValueError as exc:
+        message = str(exc).replace(str(trace_path), "<TRACE>")
+        return {"error": type(exc).__name__, "message": message}, cr, ()
+    return {"events": _events_json(events)}, cr, events
+
+
+def test_golden_pre_v13_events_capture(tmp_path: Path) -> None:
+    if os.environ.get("P1_UPDATE_GOLDEN_EVENTS") == "1":
+        cases, trace_texts = _build_events_cases()
+        golden = {"traces": trace_texts, "cases": {}}
+        for name, case in cases.items():
+            result, cr, _ev = _run_disk_reader(case, trace_texts, tmp_path / name)
+            golden["cases"][name] = {
+                "spec": case,
+                "result": result,
+                "client_requests_after": cr,
+            }
+        EVENTS_GOLDEN_PATH.write_text(
+            json.dumps(golden, sort_keys=True, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    golden = json.loads(EVENTS_GOLDEN_PATH.read_text(encoding="utf-8"))
+    assert len(golden["cases"]) >= 9
+    # the live reader must keep producing exactly the pre-refactor output
+    for name, entry in golden["cases"].items():
+        result, cr, _ev = _run_disk_reader(entry["spec"], golden["traces"], tmp_path / f"replay-{name}")
+        assert result == entry["result"], name
+        assert cr == entry["client_requests_after"], name
+
+
+def test_bytes_parser_equals_disk_reader_on_dryrun_trace(tmp_path: Path) -> None:
+    import dataclasses
+
+    from paper1.nvidia_commands import parse_admission_trace_bytes
+
+    golden = json.loads(EVENTS_GOLDEN_PATH.read_text(encoding="utf-8"))
+    covered = {"receipt": set(), "crlf": False, "client_requests": False, "error": False}
+    for name, entry in golden["cases"].items():
+        case = entry["spec"]
+        trace, receipt, cr_bytes_side = _case_inputs(case, golden["traces"])
+        disk_result, cr_disk, disk_events = _run_disk_reader(case, golden["traces"], tmp_path / name)
+        kwargs = _case_kwargs(case)
+        label = f"golden:{name}"
+        try:
+            parsed = parse_admission_trace_bytes(
+                trace, receipt, client_requests=cr_bytes_side, source_label=label, **kwargs
+            )
+        except ValueError as exc:
+            assert "error" in disk_result, name
+            assert type(exc).__name__ == disk_result["error"]
+            covered["error"] = True
+            continue
+        assert "events" in disk_result, name
+        assert _events_json(parsed) == disk_result["events"] == entry["result"]["events"], name
+        assert [dataclasses.astuple(e) for e in parsed] == [
+            dataclasses.astuple(e) for e in disk_events
+        ], name
+        assert cr_bytes_side == cr_disk == entry["client_requests_after"], name
+        covered["receipt"].add(receipt is not None)
+        covered["crlf"] |= case["trace"] == "crlf"
+        covered["client_requests"] |= cr_bytes_side is not None
+    assert covered == {"receipt": {True, False}, "crlf": True, "client_requests": True, "error": True}
+
+
+def test_bytes_parser_rejects_invalid_utf8() -> None:
+    import pytest
+
+    from paper1.nvidia_commands import parse_admission_trace_bytes
+
+    with pytest.raises(UnicodeDecodeError):
+        parse_admission_trace_bytes(b"\xff\n", None)
