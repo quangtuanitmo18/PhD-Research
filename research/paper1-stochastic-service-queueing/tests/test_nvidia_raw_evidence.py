@@ -236,6 +236,105 @@ def _receipt_bytes_for(trace: bytes) -> bytes:
     return json.dumps(payload, sort_keys=True).encode("utf-8")
 
 
+_NONASCII_TEXT = "завершено — ✓ 完了"
+
+
+def _strip_final_eol(raw: bytes) -> bytes:
+    """Drop the last line's terminator (a partially written, unterminated final line)."""
+    return raw[:-2] if raw.endswith(b"\r\n") else raw[:-1]
+
+
+def _with_non_ascii(raw: bytes) -> bytes:
+    """Write run events with non-ASCII ``terminal_reason`` text, as raw UTF-8 (ensure_ascii=False)."""
+    out = []
+    for line in raw.decode("utf-8").splitlines():
+        d = json.loads(line)
+        if (d["request_id"] or "").startswith("nvidia-campaign-"):
+            d["terminal_reason"] = _NONASCII_TEXT
+        out.append(json.dumps(d, sort_keys=True, ensure_ascii=False) + "\n")
+    return "".join(out).encode("utf-8")
+
+
+_IN_PROGRESS_OVERRIDES = {
+    "in_progress": {},
+    "in_progress_unhealthy": {"healthy": False},
+    "in_progress_overflowed": {"overflowed": True},
+    "in_progress_complete": {"complete": True},
+    "in_progress_write_error": {"write_error": "disk full"},
+}
+
+
+def _receipt_for_case(case: dict, trace: bytes) -> bytes | None:
+    kind = case.get("receipt_kind") or ("final" if case["receipt"] else "none")
+    if kind == "none":
+        return None
+    if kind == "final":
+        return _receipt_bytes_for(trace)
+    if kind == "final_bad_sha":
+        payload = json.loads(_receipt_bytes_for(trace))
+        payload["trace_sha256"] = "0" * 64
+        return json.dumps(payload, sort_keys=True).encode("utf-8")
+    if kind in _IN_PROGRESS_OVERRIDES:
+        payload = json.loads(_receipt_bytes_for(trace))
+        payload.update(
+            flush_status="IN_PROGRESS",
+            complete=False,
+            success=False,
+            healthy=True,
+            trace_sha256=None,
+        )
+        payload.update(_IN_PROGRESS_OVERRIDES[kind])
+        return json.dumps(payload, sort_keys=True).encode("utf-8")
+    return {
+        "corrupt_json": b"{not json",
+        "corrupt_nonmapping": b"[1, 2]",
+        "corrupt_bytes": b"\xff\xfe\x00",
+    }[kind]
+
+
+def _extra_events_cases(trace_texts: dict[str, str]) -> tuple[dict[str, dict], dict[str, str]]:
+    """Cases added after the first golden: derived from the stored LF/CRLF traces, no harness run."""
+    lf = trace_texts["lf"].encode("utf-8")
+    crlf = trace_texts["crlf"].encode("utf-8")
+    run_id = json.loads(lf.decode().splitlines()[-1])["request_id"].rsplit("-req-", 1)[0]
+    traces = {
+        "lf_no_final_eol": _strip_final_eol(lf),
+        "crlf_no_final_eol": _strip_final_eol(crlf),
+        "lf_non_ascii": _with_non_ascii(lf),
+    }
+    pre = f"{run_id}-"
+    base = {"run_id": run_id, "prefix": pre}
+    cases = {
+        "lf_no_final_eol_no_receipt": {"trace": "lf_no_final_eol", "receipt": False, **base},
+        "crlf_no_final_eol_no_receipt": {"trace": "crlf_no_final_eol", "receipt": False, **base},
+        "lf_no_final_eol_final_receipt_error": {
+            "trace": "lf_no_final_eol", "receipt": True, **base,
+        },
+        "lf_no_final_eol_in_progress_receipt": {
+            "trace": "lf_no_final_eol", "receipt": True, "receipt_kind": "in_progress", **base,
+        },
+        "non_ascii_no_receipt": {"trace": "lf_non_ascii", "receipt": False, **base},
+        "non_ascii_final_receipt": {"trace": "lf_non_ascii", "receipt": True, **base},
+        "final_receipt_bad_sha_error": {
+            "trace": "lf", "receipt": True, "receipt_kind": "final_bad_sha", **base,
+        },
+    }  # fmt: skip
+    for kind in _IN_PROGRESS_OVERRIDES:
+        cases[f"receipt_{kind}"] = {"trace": "lf", "receipt": True, "receipt_kind": kind, **base}
+    for kind in ("corrupt_json", "corrupt_nonmapping", "corrupt_bytes"):
+        cases[f"receipt_{kind}_error"] = {
+            "trace": "lf", "receipt": True, "receipt_kind": kind, **base,
+        }  # fmt: skip
+    # Disk-only states: an abort marker and a missing confirmation marker are invisible to bytes.
+    cases["disk_only_abort_marker_error"] = {
+        "trace": "lf", "receipt": False, "abort_marker": True, "disk_only": True, **base,
+    }  # fmt: skip
+    cases["disk_only_final_receipt_missing_confirm_error"] = {
+        "trace": "lf", "receipt": True, "confirm": False, "disk_only": True, **base,
+    }  # fmt: skip
+    return cases, {k: v.decode("utf-8") for k, v in traces.items()}
+
+
 def _client_requests_for(trace: bytes, run_id: str) -> list[dict]:
     rows: dict[str, dict] = {}
     for line in trace.decode("utf-8").splitlines():
@@ -305,7 +404,7 @@ def _build_events_cases() -> tuple[dict[str, dict], dict[str, str]]:
 
 def _case_inputs(case: dict, trace_texts: dict[str, str]):
     trace = trace_texts[case["trace"]].encode("utf-8")
-    receipt = _receipt_bytes_for(trace) if case["receipt"] else None
+    receipt = _receipt_for_case(case, trace)
     cr = _client_requests_for(trace, case["run_id"]) if case.get("client_requests") else None
     return trace, receipt, cr
 
@@ -319,7 +418,11 @@ def _case_kwargs(case: dict) -> dict:
 
 def _run_disk_reader(case: dict, trace_texts: dict[str, str], root: Path):
     from paper1.nvidia_commands import _read_admission_events_from_disk
-    from paper1.vllm_admission import collector_confirm_marker_path, collector_receipt_path
+    from paper1.vllm_admission import (
+        collector_abort_marker_path,
+        collector_confirm_marker_path,
+        collector_receipt_path,
+    )
 
     trace, receipt, cr = _case_inputs(case, trace_texts)
     case_dir = root / "adm"
@@ -328,7 +431,10 @@ def _run_disk_reader(case: dict, trace_texts: dict[str, str], root: Path):
     trace_path.write_bytes(trace)
     if receipt is not None:
         collector_receipt_path(trace_path).write_bytes(receipt)
-        collector_confirm_marker_path(trace_path).write_bytes(receipt)
+        if case.get("confirm", True):
+            collector_confirm_marker_path(trace_path).write_bytes(receipt)
+    if case.get("abort_marker"):
+        collector_abort_marker_path(trace_path).write_bytes(b"{}")
     try:
         events = _read_admission_events_from_disk(
             {"c_admission_log_dir": str(case_dir)},
@@ -345,10 +451,23 @@ def _run_disk_reader(case: dict, trace_texts: dict[str, str], root: Path):
 
 def test_golden_pre_v13_events_capture(tmp_path: Path) -> None:
     if os.environ.get("P1_UPDATE_GOLDEN_EVENTS") == "1":
-        cases, trace_texts = _build_events_cases()
-        golden = {"traces": trace_texts, "cases": {}}
+        # Only ever run against the PRE-refactor reader (ruling P2).
+        import paper1.nvidia_commands as _nc
+
+        assert not hasattr(_nc, "parse_admission_trace_bytes"), (
+            "capture needs the pre-refactor code"
+        )
+        if EVENTS_GOLDEN_PATH.exists():
+            # append mode: existing traces and cases stay untouched
+            golden = json.loads(EVENTS_GOLDEN_PATH.read_text(encoding="utf-8"))
+            new_cases, new_traces = _extra_events_cases(golden["traces"])
+            golden["traces"].update(new_traces)
+            cases = {k: v for k, v in new_cases.items() if k not in golden["cases"]}
+        else:
+            cases, first_traces = _build_events_cases()
+            golden = {"traces": first_traces, "cases": {}}
         for name, case in cases.items():
-            result, cr, _ev = _run_disk_reader(case, trace_texts, tmp_path / name)
+            result, cr, _ev = _run_disk_reader(case, golden["traces"], tmp_path / name)
             golden["cases"][name] = {
                 "spec": case,
                 "result": result,
@@ -360,6 +479,7 @@ def test_golden_pre_v13_events_capture(tmp_path: Path) -> None:
         )
     golden = json.loads(EVENTS_GOLDEN_PATH.read_text(encoding="utf-8"))
     assert len(golden["cases"]) >= 9
+    assert set(_extra_events_cases(golden["traces"])[0]) <= set(golden["cases"])
     # the live reader must keep producing exactly the pre-refactor output
     for name, entry in golden["cases"].items():
         result, cr, _ev = _run_disk_reader(
@@ -376,12 +496,18 @@ def test_bytes_parser_equals_disk_reader_on_dryrun_trace(tmp_path: Path) -> None
 
     golden = json.loads(EVENTS_GOLDEN_PATH.read_text(encoding="utf-8"))
     covered = {"receipt": set(), "crlf": False, "client_requests": False, "error": False}
+    kinds: set[str] = set()
     for name, entry in golden["cases"].items():
         case = entry["spec"]
         trace, receipt, cr_bytes_side = _case_inputs(case, golden["traces"])
         disk_result, cr_disk, disk_events = _run_disk_reader(
             case, golden["traces"], tmp_path / name
         )
+        assert disk_result == entry["result"], name
+        if case.get("disk_only"):
+            # abort / confirmation markers exist only on disk; the bytes parser cannot see them
+            assert "error" in disk_result, name
+            continue
         kwargs = _case_kwargs(case)
         label = f"golden:{name}"
         try:
@@ -390,8 +516,10 @@ def test_bytes_parser_equals_disk_reader_on_dryrun_trace(tmp_path: Path) -> None
             )
         except ValueError as exc:
             assert "error" in disk_result, name
-            assert type(exc).__name__ == disk_result["error"]
+            assert type(exc).__name__ == disk_result["error"], name
+            assert str(exc).replace(label, "<TRACE>") == disk_result["message"], name
             covered["error"] = True
+            kinds.add("error:" + (case.get("receipt_kind") or "plain"))
             continue
         assert "events" in disk_result, name
         assert _events_json(parsed) == disk_result["events"] == entry["result"]["events"], name
@@ -400,14 +528,32 @@ def test_bytes_parser_equals_disk_reader_on_dryrun_trace(tmp_path: Path) -> None
         ], name
         assert cr_bytes_side == cr_disk == entry["client_requests_after"], name
         covered["receipt"].add(receipt is not None)
-        covered["crlf"] |= case["trace"] == "crlf"
+        covered["crlf"] |= case["trace"].startswith("crlf")
         covered["client_requests"] |= cr_bytes_side is not None
+        kinds.add("ok:" + (case.get("receipt_kind") or "plain") + ":" + case["trace"])
     assert covered == {
         "receipt": {True, False},
         "crlf": True,
         "client_requests": True,
         "error": True,
     }
+    # receipt-state classification and trace-shape coverage
+    assert {
+        "ok:in_progress:lf",
+        "ok:in_progress:lf_no_final_eol",
+        "ok:plain:lf_no_final_eol",
+        "ok:plain:crlf_no_final_eol",
+        "ok:plain:lf_non_ascii",
+        "error:in_progress_unhealthy",
+        "error:in_progress_overflowed",
+        "error:in_progress_complete",
+        "error:in_progress_write_error",
+        "error:corrupt_json",
+        "error:corrupt_nonmapping",
+        "error:corrupt_bytes",
+        "error:final_bad_sha",
+    } <= kinds
+    assert _NONASCII_TEXT in json.dumps(golden["cases"]["non_ascii_no_receipt"], ensure_ascii=False)
 
 
 def test_bytes_parser_rejects_invalid_utf8() -> None:
