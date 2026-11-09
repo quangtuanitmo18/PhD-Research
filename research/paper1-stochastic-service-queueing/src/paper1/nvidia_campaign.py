@@ -1319,6 +1319,11 @@ class CampaignRunner:
         if unsent_count > 0 and not outcome.get("unsent_reason"):
             raise ValueError(f"unsent requests in {run.run_id} require explicit unsent_reason")
         warmup_ev_dict = dict(warmup_evidence) if warmup_evidence is not None else dict(warmup_plan)
+        outcome_dict = dict(outcome)
+        # TEMPORARY (raw-evidence Task 5): the raw bytes cannot be JSON-serialised, so they are
+        # dropped here. Task 6 persists these as sidecars (evidence/admission-trace.jsonl,
+        # evidence/admission-receipt.json) before bundle.json is written.
+        outcome_dict.pop("_raw_evidence_blobs", None)
         payload = {
             "schema_version": "paper1-nvidia-run-bundle-v1",
             "campaign_id": self.campaign_id,
@@ -1331,7 +1336,7 @@ class CampaignRunner:
             "warmup_plan": dict(warmup_plan),
             "warmup_evidence": warmup_ev_dict,
             "drain_evidence": dict(drain_evidence),
-            "outcome": dict(outcome),
+            "outcome": outcome_dict,
         }
         encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
         bundle_path.write_bytes(encoded)

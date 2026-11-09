@@ -1028,6 +1028,38 @@ def _read_admission_events_from_disk(
     request_id_prefix: str | None = None,
     client_requests: list[Any] | None = None,
 ) -> tuple[Any, ...]:
+    events, _raw_capture = _capture_admission_events_from_disk(
+        runtime_cfg,
+        campaign_dir,
+        model_id=model_id,
+        run_id=run_id,
+        candidate_names=candidate_names,
+        target_request_ids=target_request_ids,
+        request_id_prefix=request_id_prefix,
+        client_requests=client_requests,
+    )
+    return events
+
+
+def _capture_admission_events_from_disk(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    model_id: str | None = None,
+    run_id: str | None = None,
+    candidate_names: Sequence[str] = (),
+    target_request_ids: set[str] | None = None,
+    request_id_prefix: str | None = None,
+    client_requests: list[Any] | None = None,
+) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Capture, then parse: read the trace (and receipt) bytes once and parse exactly those bytes.
+
+    Returns ``(events, raw_capture)`` where ``raw_capture`` is
+    ``{"trace_bytes": bytes, "receipt_bytes": bytes | None, "source_path": str}``, the very
+    bytes handed to ``parse_admission_trace_bytes``.  The on-disk-only checks (abort marker,
+    symlink chain, confirmation marker via ``verify_collector_trace``) run before the read,
+    because the byte parser cannot see them.
+    """
     from paper1.vllm_admission import (
         _assert_no_symlink_chain,
         _read_regular,
@@ -1074,7 +1106,7 @@ def _read_admission_events_from_disk(
                 f"(flush_status={disk_receipt.flush_status}, write_error={disk_receipt.write_error!r})"
             )
     trace_bytes = _read_regular(trace_path)
-    return parse_admission_trace_bytes(
+    events = parse_admission_trace_bytes(
         trace_bytes,
         receipt_bytes,
         request_id_prefix=request_id_prefix,
@@ -1082,6 +1114,12 @@ def _read_admission_events_from_disk(
         client_requests=client_requests,
         source_label=str(trace_path),
     )
+    raw_capture: dict[str, Any] = {
+        "trace_bytes": trace_bytes,
+        "receipt_bytes": receipt_bytes,
+        "source_path": str(trace_path),
+    }
+    return events, raw_capture
 
 
 def _load_workload_bundles_from_cfg(
@@ -5074,15 +5112,17 @@ def _run_collect_cmd(
                         _rt_cfg: Mapping[str, Any] = rt_cfg,
                         _c_dir: Path = campaign_dir,
                         _adm_cfg: Any = adm_cfg,
-                    ) -> tuple[tuple[Any, ...], Any]:
-                        ev_tuple = _read_admission_events_from_disk(
+                    ) -> tuple[tuple[Any, ...], Any, dict[str, Any]]:
+                        # Capture, then parse: the returned raw_capture holds exactly the bytes
+                        # the events were parsed from (spec 2026-11-09 section 5.2).
+                        ev_tuple, raw_capture = _capture_admission_events_from_disk(
                             _rt_cfg,
                             _c_dir,
                             run_id=run_id,
                             request_id_prefix=f"{run_id}-",
                             client_requests=client_requests,
                         )
-                        return ev_tuple, _adm_cfg
+                        return ev_tuple, _adm_cfg, raw_capture
 
                     admission_collector = _prod_admission_collector
 

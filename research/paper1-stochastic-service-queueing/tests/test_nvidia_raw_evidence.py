@@ -667,3 +667,299 @@ def test_client_clock_descriptor_boot_id_failure_returns_none(monkeypatch) -> No
     assert nvidia_evidence._read_boot_id_uncached(platform="darwin") is None
     monkeypatch.setattr(nvidia_evidence.Path, "read_text", boom)
     assert nvidia_evidence._read_boot_id_uncached(platform="linux") is None
+
+
+# ---------------------------------------------------------------------------
+# Task 5: runtime capture of raw evidence (G1-G5)
+# ---------------------------------------------------------------------------
+
+
+def _record_execute_run(monkeypatch, *, on_return=None) -> list[dict]:
+    """Wrap NvidiaRuntime.execute_run; record (run_plan, shallow copy of the returned dict)."""
+    from paper1.nvidia_runtime import NvidiaRuntime
+
+    real = NvidiaRuntime.execute_run
+    calls: list[dict] = []
+
+    def wrapper(self, run_plan, adapter_kind):
+        result = real(self, run_plan, adapter_kind)
+        entry = {"run_plan": run_plan, "result": dict(result)}
+        if on_return is not None:
+            on_return(entry)
+        calls.append(entry)
+        return result
+
+    monkeypatch.setattr(NvidiaRuntime, "execute_run", wrapper)
+    return calls
+
+
+def _record_trace_parses(monkeypatch, *, after_record=None) -> list[dict]:
+    """Wrap nvidia_commands.parse_admission_trace_bytes; record the exact bytes it was given."""
+    import paper1.nvidia_commands as nc
+
+    real = nc.parse_admission_trace_bytes
+    seen: list[dict] = []
+
+    def wrapper(trace_bytes, receipt_bytes, **kwargs):
+        entry = {
+            "trace_bytes": trace_bytes,
+            "receipt_bytes": receipt_bytes,
+            "source_label": kwargs.get("source_label"),
+        }
+        seen.append(entry)
+        if after_record is not None:
+            after_record(entry)
+        return real(trace_bytes, receipt_bytes, **kwargs)
+
+    monkeypatch.setattr(nc, "parse_admission_trace_bytes", wrapper)
+    return seen
+
+
+def _assert_no_tuples(obj) -> None:
+    assert not isinstance(obj, tuple), obj
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _assert_no_tuples(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            _assert_no_tuples(v)
+
+
+def _expected_run_plan_fields(run_plan) -> dict:
+    gm = getattr(run_plan, "generation_mode", "FIXED_LENGTH")
+    return {
+        "run_id": run_plan.run_id,
+        "generation_mode": getattr(gm, "value", gm),
+        "output_max_tokens": getattr(run_plan, "output_max_tokens", None) or 256,
+    }
+
+
+def test_execute_run_outcome_carries_raw_evidence(tmp_path: Path, monkeypatch) -> None:
+    import dataclasses
+
+    from paper1.nvidia_raw_evidence import RAW_EVIDENCE_SCHEMA, client_clock_descriptor
+    from paper1.vllm_admission import AdmissionConfig
+
+    trace_path = tmp_path / "condition-c-admission.jsonl"  # the harness's shared trace path
+    parses = _record_trace_parses(monkeypatch)
+    calls = _record_execute_run(
+        monkeypatch,
+        on_return=lambda e: e.update(file_bytes_at_return=trace_path.read_bytes()),
+    )
+    dry = run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2)
+    assert dry.trace_path == trace_path
+    assert [c["run_plan"].run_id for c in calls] == [d.name for d in dry.run_dirs]
+    run_parses = [p for p in parses if p["source_label"] == str(trace_path)]
+    descriptor = client_clock_descriptor()
+    for call, run_dir in zip(calls, dry.run_dirs, strict=True):
+        result = call["result"]
+        raw = result["raw_evidence"]
+        assert raw["schema_version"] == RAW_EVIDENCE_SCHEMA
+        assert raw["status"] == "CAPTURED"
+        assert raw["admission_trace_source_path"] == str(trace_path)
+        assert raw["client_clock"] == descriptor
+        domain_id = raw["client_clock"]["domain_id"]
+        assert isinstance(domain_id, str) and domain_id
+        assert raw["run_plan_fields"] == _expected_run_plan_fields(call["run_plan"])
+        cfg = raw["admission_config"]
+        _assert_no_tuples(cfg)
+        assert json.loads(json.dumps(cfg)) == cfg
+        assert set(cfg) == {f.name for f in dataclasses.fields(AdmissionConfig)}
+
+        blobs = result["_raw_evidence_blobs"]
+        assert set(blobs) == {"admission-trace.jsonl"}  # the harness writes no receipt
+        blob = blobs["admission-trace.jsonl"]
+        assert type(blob) is bytes
+        assert blob == call["file_bytes_at_return"]
+        # capture, then parse: the persisted bytes are exactly the bytes the parser was given
+        assert any(p["trace_bytes"] is blob or p["trace_bytes"] == blob for p in run_parses)
+        assert f"{call['run_plan'].run_id}-req-0".encode() in blob
+
+        observations = result["observations"]
+        assert observations
+        probe_values = set()
+        for obs in observations:
+            assert obs["client_clock"] == "run"
+            assert "usage" in obs
+            probe_values.add(obs.get("client_clock_domain_id"))
+            # Gap 5 unchanged: the descriptor never becomes client_clock_domain_id
+            assert obs.get("client_clock_domain_id") != descriptor["domain_id"]
+            if (
+                obs["completed"] is True
+                and obs["request_status"] == "COMPLETED"
+                and obs["transport_completed"] is True
+            ):
+                assert obs["usage"] == dry.sent_usage[obs["request_id"]]
+                assert canon(obs["usage"]) == canon(dry.sent_usage[obs["request_id"]])
+        assert probe_values == {raw["client_clock_probe_value"]}
+
+        # bundle.json carries the JSON metadata; the bytes never reach JSON (temporary Task 5 guard)
+        outcome = _bundle_outcome(run_dir)
+        assert "_raw_evidence_blobs" not in outcome
+        assert outcome["raw_evidence"] == raw
+        assert outcome["request_rows"] == result["request_rows"]
+
+
+def test_late_trace_append_does_not_change_captured_bytes(tmp_path: Path, monkeypatch) -> None:
+    per_run_dir = tmp_path / "per-run-admission"
+    late_line = b'{"late_append": true}\n'
+
+    def _append_while_parsing(entry: dict) -> None:
+        # The collector keeps appending after the hook has read the bytes (G5).
+        label = entry["source_label"] or ""
+        if label.startswith(str(per_run_dir)):
+            entry["pre_append"] = Path(label).read_bytes()
+            with open(label, "ab") as fh:
+                fh.write(late_line)
+
+    parses = _record_trace_parses(monkeypatch, after_record=_append_while_parsing)
+    calls = _record_execute_run(monkeypatch)
+    dry = run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2, shared_trace=False)
+    assert len(calls) == len(dry.run_dirs) == 2
+    for call, run_dir in zip(calls, dry.run_dirs, strict=True):
+        run_id = call["run_plan"].run_id
+        trace = per_run_dir / f"{run_id}.jsonl"
+        result = call["result"]
+        assert result["status"] == "COMPLETE"
+        assert result["admission_valid"] is True
+        assert result["raw_evidence"]["admission_trace_source_path"] == str(trace)
+        blob = result["_raw_evidence_blobs"]["admission-trace.jsonl"]
+        parsed = [p for p in parses if p["source_label"] == str(trace)]
+        assert len(parsed) == 1
+        assert blob == parsed[0]["trace_bytes"] == parsed[0]["pre_append"]
+        now = trace.read_bytes()
+        assert now == blob + late_line
+        assert late_line not in blob
+        # stored rows come from the captured bytes, not from the grown file
+        assert _bundle_outcome(run_dir)["request_rows"] == result["request_rows"]
+        assert len(result["request_rows"]) == 2
+
+
+def _force_collector(monkeypatch, make) -> None:
+    """Replace the admission_collector NvidiaRuntime receives from campaign_main."""
+    from paper1.nvidia_runtime import NvidiaRuntime
+
+    real_init = NvidiaRuntime.__init__
+
+    def init(self, *args, **kwargs):
+        kwargs["admission_collector"] = make(kwargs.get("admission_collector"))
+        real_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(NvidiaRuntime, "__init__", init)
+
+
+def test_two_tuple_hook_marks_raw_capture_missing(tmp_path: Path, monkeypatch) -> None:
+    def make(prod):
+        assert prod is not None
+
+        def two_tuple_hook(run_id, client_requests=None):
+            events, cfg, *_rest = prod(run_id, client_requests)
+            return events, cfg
+
+        return two_tuple_hook
+
+    _force_collector(monkeypatch, make)
+    calls = _record_execute_run(monkeypatch)
+    dry = run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2)
+    golden = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
+    for call, run_dir in zip(calls, dry.run_dirs, strict=True):
+        result = call["result"]
+        raw = result["raw_evidence"]
+        assert raw["status"] == "RAW_CAPTURE_MISSING"
+        assert raw["admission_trace_source_path"] is None
+        assert raw["admission_config"] is not None  # the 2-tuple still hands over the config
+        assert raw["run_plan_fields"] == _expected_run_plan_fields(call["run_plan"])
+        assert "_raw_evidence_blobs" not in result
+        # status and joined rows are unchanged versus the pre-v13 golden
+        assert result["status"] == golden[run_dir.name]["status"]
+        assert result["admission_valid"] == golden[run_dir.name]["admission_valid"]
+        assert canon(result["request_rows"]) == golden[run_dir.name]["request_rows_canon"]
+        assert _bundle_outcome(run_dir)["raw_evidence"] == raw
+
+
+def test_no_admission_collector_records_raw_capture_missing(tmp_path: Path, monkeypatch) -> None:
+    from paper1.nvidia_raw_evidence import RAW_EVIDENCE_SCHEMA, client_clock_descriptor
+
+    _force_collector(monkeypatch, lambda _prod: None)
+    calls = _record_execute_run(monkeypatch)
+    dry = run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2)
+    assert len(calls) == 2
+    for call, run_dir in zip(calls, dry.run_dirs, strict=True):
+        result = call["result"]
+        assert "request_rows" not in result
+        assert "_raw_evidence_blobs" not in result
+        assert result["raw_evidence"] == {
+            "schema_version": RAW_EVIDENCE_SCHEMA,
+            "status": "RAW_CAPTURE_MISSING",
+            "admission_config": None,
+            "client_clock_probe_value": None,
+            "client_clock": client_clock_descriptor(),
+            "run_plan_fields": _expected_run_plan_fields(call["run_plan"]),
+            "admission_trace_source_path": None,
+        }
+        for obs in result["observations"]:
+            assert obs["client_clock"] == "run"
+            assert obs["usage"] == dry.sent_usage[obs["request_id"]]
+        assert _bundle_outcome(run_dir)["raw_evidence"] == result["raw_evidence"]
+
+
+def _run_disk_capture(case: dict, trace_texts: dict[str, str], root: Path):
+    from paper1.nvidia_commands import _capture_admission_events_from_disk
+    from paper1.vllm_admission import (
+        collector_abort_marker_path,
+        collector_confirm_marker_path,
+        collector_receipt_path,
+    )
+
+    trace, receipt, cr = _case_inputs(case, trace_texts)
+    case_dir = root / "adm"
+    case_dir.mkdir(parents=True)
+    trace_path = case_dir / f"{case['run_id']}.jsonl"
+    trace_path.write_bytes(trace)
+    if receipt is not None:
+        collector_receipt_path(trace_path).write_bytes(receipt)
+        if case.get("confirm", True):
+            collector_confirm_marker_path(trace_path).write_bytes(receipt)
+    if case.get("abort_marker"):
+        collector_abort_marker_path(trace_path).write_bytes(b"{}")
+    try:
+        events, capture = _capture_admission_events_from_disk(
+            {"c_admission_log_dir": str(case_dir)},
+            root,
+            run_id=case["run_id"],
+            client_requests=cr,
+            **_case_kwargs(case),
+        )
+    except ValueError as exc:
+        message = str(exc).replace(str(trace_path), "<TRACE>")
+        return {"error": type(exc).__name__, "message": message}, cr, None, trace_path
+    return {"events": _events_json(events)}, cr, capture, trace_path
+
+
+def test_disk_capture_matches_reader_golden_and_returns_parsed_bytes(tmp_path: Path) -> None:
+    from paper1.vllm_admission import collector_receipt_path
+
+    golden = json.loads(EVENTS_GOLDEN_PATH.read_text(encoding="utf-8"))
+    seen_ok = seen_disk_only = 0
+    for name, entry in golden["cases"].items():
+        result, cr, capture, trace_path = _run_disk_capture(
+            entry["spec"], golden["traces"], tmp_path / name
+        )
+        # same events / errors / reconciled client requests as the pre-refactor reader
+        assert result == entry["result"], name
+        assert cr == entry["client_requests_after"], name
+        if entry["spec"].get("disk_only"):
+            assert capture is None, name  # abort / confirm markers still checked on disk
+            seen_disk_only += 1
+        if capture is None:
+            continue
+        seen_ok += 1
+        assert set(capture) == {"trace_bytes", "receipt_bytes", "source_path"}, name
+        assert capture["trace_bytes"] == trace_path.read_bytes(), name
+        assert capture["source_path"] == str(trace_path), name
+        receipt_file = collector_receipt_path(trace_path)
+        if receipt_file.is_file():
+            assert capture["receipt_bytes"] == receipt_file.read_bytes(), name
+        else:
+            assert capture["receipt_bytes"] is None, name
+    assert seen_ok >= 5 and seen_disk_only == 2

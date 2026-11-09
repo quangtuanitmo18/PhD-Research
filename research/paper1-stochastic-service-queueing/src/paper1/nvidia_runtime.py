@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import ctypes
+import dataclasses
 import fcntl
 import hashlib
 import inspect
@@ -4051,6 +4052,61 @@ def _extract_api_durations(
     return api_q, api_ttft, api_dec, e2e_ms
 
 
+def _tuples_to_lists(value: Any) -> Any:
+    if isinstance(value, (tuple, list)):
+        return [_tuples_to_lists(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _tuples_to_lists(v) for k, v in value.items()}
+    return value
+
+
+def _admission_config_evidence(admission_cfg: Any) -> dict[str, Any] | None:
+    """JSON-able record of the AdmissionConfig the join used (``dataclasses.asdict``, tuples as lists)."""
+    if dataclasses.is_dataclass(admission_cfg) and not isinstance(admission_cfg, type):
+        return _tuples_to_lists(dataclasses.asdict(admission_cfg))
+    return None
+
+
+def _raw_capture_blobs(raw_capture: Any) -> dict[str, bytes] | None:
+    """Sidecar blobs from an admission hook's ``raw_capture``; None unless it is well-formed.
+
+    A malformed or absent capture never fails the run (spec section 5.5): the run records
+    ``RAW_CAPTURE_MISSING`` instead.
+    """
+    if not isinstance(raw_capture, Mapping):
+        return None
+    trace_bytes = raw_capture.get("trace_bytes")
+    receipt_bytes = raw_capture.get("receipt_bytes")
+    source_path = raw_capture.get("source_path")
+    if (
+        type(trace_bytes) is not bytes
+        or (receipt_bytes is not None and type(receipt_bytes) is not bytes)
+        or type(source_path) is not str
+    ):
+        return None
+    blobs: dict[str, bytes] = {"admission-trace.jsonl": trace_bytes}
+    if receipt_bytes is not None:
+        blobs["admission-receipt.json"] = receipt_bytes
+    return blobs
+
+
+def _request_row_run_plan_fallbacks(run_plan: Any) -> dict[str, Any]:
+    """Run-plan values ``build_request_rows_from_observations`` falls back to per observation.
+
+    Single source for the join and for ``raw_evidence.run_plan_fields`` (same ``getattr``
+    fallbacks), so the persisted values are exactly the ones the join could use.
+    """
+    return {
+        "run_id": getattr(run_plan, "run_id", "req"),
+        "generation_mode": getattr(
+            getattr(run_plan, "generation_mode", None),
+            "value",
+            getattr(run_plan, "generation_mode", "FIXED_LENGTH"),
+        ),
+        "output_max_tokens": getattr(run_plan, "output_max_tokens", None) or 256,
+    }
+
+
 def build_request_rows_from_observations(
     run_or_observations: Any,
     observations: Sequence[Mapping[str, Any]] | None = None,
@@ -4073,6 +4129,7 @@ def build_request_rows_from_observations(
         obs_seq = observations
 
     rows: list[RequestRow] = []
+    plan_fallbacks = _request_row_run_plan_fallbacks(run_plan)
     default_client_clock: str | None = (
         str(client_clock_domain_id).strip()
         if type(client_clock_domain_id) is str and client_clock_domain_id.strip()
@@ -4089,17 +4146,10 @@ def build_request_rows_from_observations(
         req_id = str(
             obs.get(
                 "request_id",
-                f"{getattr(run_plan, 'run_id', 'req')}-{obs.get('request_index', idx)}",
+                f"{plan_fallbacks['run_id']}-{obs.get('request_index', idx)}",
             )
         )
-        gen_mode_raw = obs.get(
-            "generation_mode",
-            getattr(
-                getattr(run_plan, "generation_mode", None),
-                "value",
-                getattr(run_plan, "generation_mode", "FIXED_LENGTH"),
-            ),
-        )
+        gen_mode_raw = obs.get("generation_mode", plan_fallbacks["generation_mode"])
         gen_mode = (
             GenerationMode.NATURAL_EOS
             if str(getattr(gen_mode_raw, "value", gen_mode_raw)).upper() in {"NATURAL_EOS", "NATURAL"}
@@ -4108,7 +4158,7 @@ def build_request_rows_from_observations(
         out_max = int(
             obs.get(
                 "output_tokens_max",
-                obs.get("max_tokens", getattr(run_plan, "output_max_tokens", None) or 256),
+                obs.get("max_tokens", plan_fallbacks["output_max_tokens"]),
             )
         )
         usage_map = obs.get("usage") if isinstance(obs.get("usage"), Mapping) else {}
@@ -4425,7 +4475,10 @@ class NvidiaRuntime:
         telemetry_sampler: Callable[[], Mapping[str, Any]] | None = None,
         telemetry_interval_s: float = 1.0,
         fingerprint_probe: Callable[[], Mapping[str, Any]] | None = None,
-        admission_collector: Callable[[str], tuple[Sequence[Any], Any]] | None = None,
+        admission_collector: Callable[
+            ..., tuple[Sequence[Any], Any] | tuple[Sequence[Any], Any, Mapping[str, Any] | None]
+        ]
+        | None = None,
         client_clock_domain_probe: Callable[[], str] | None = None,
         max_outstanding_requests: int = 512,
         stop_owned_on_timeout: bool = True,
@@ -6644,6 +6697,11 @@ class NvidiaRuntime:
                     "api_decode_ms": api_dec,
                     "frontend_e2e_wall_ms": e2e_ms,
                     "raw_metrics": raw_metrics,
+                    "usage": (
+                        dict(b_res.raw_usage) if isinstance(b_res.raw_usage, Mapping) else None
+                    ),
+                    # reference to the run-level raw_evidence.client_clock descriptor
+                    "client_clock": "run",
                 }
                 if client_clock is not None:
                     common_fields["client_clock_domain_id"] = client_clock
@@ -6757,6 +6815,12 @@ class NvidiaRuntime:
                 "api_decode_ms": api_dec,
                 "frontend_e2e_wall_ms": e2e_ms,
                 "raw_metrics": raw_metrics,
+                "usage": (
+                    dict(getattr(res, "raw_usage", None) or {})
+                    if isinstance(getattr(res, "raw_usage", None), Mapping)
+                    else None
+                ),
+                "client_clock": "run",
             }
             if client_clock is not None:
                 base_res["client_clock_domain_id"] = client_clock
@@ -7476,6 +7540,7 @@ class NvidiaRuntime:
                     "output_tokens_max",
                     "output_tokens_actual",
                     "client_clock_domain_id",
+                    "client_clock",
                     "response_id",
                     "engine_request_id",
                     "send_start_ns",
@@ -7617,6 +7682,21 @@ class NvidiaRuntime:
             )
             result_dict["telemetry_samples_count"] = len(run_telemetry)
             result_dict["telemetry_artifact_path"] = str(tel_path)
+        # Function-level import: nvidia_raw_evidence is not yet in REQUIRED_RELEASE_SOURCE_FILES
+        # (release v13 task), and extracted v12-list bundles import this module for export checks.
+        from paper1.nvidia_raw_evidence import RAW_EVIDENCE_SCHEMA, client_clock_descriptor
+
+        run_client_clock = client_clock_descriptor()  # once per run; descriptive only (Gap 5)
+        raw_evidence: dict[str, object] = {
+            "schema_version": RAW_EVIDENCE_SCHEMA,
+            "status": "RAW_CAPTURE_MISSING",
+            "admission_config": None,
+            "client_clock_probe_value": None,
+            "client_clock": run_client_clock,
+            "run_plan_fields": _request_row_run_plan_fallbacks(run_plan),
+            "admission_trace_source_path": None,
+        }
+        raw_evidence_blobs: dict[str, bytes] | None = None
         if self._admission_collector is not None:
             from paper1.records import RequestStatus
             from paper1.vllm_admission import join_state, validate_admission_trace
@@ -7631,6 +7711,7 @@ class NvidiaRuntime:
                 observations,
                 client_clock_domain_id=probe_clock,
             )
+            raw_evidence["client_clock_probe_value"] = probe_clock
             collector_exc: Exception | None = None
             try:
                 accepts_req_rows = False
@@ -7642,9 +7723,20 @@ class NvidiaRuntime:
                 except (TypeError, ValueError):
                     accepts_req_rows = False
                 if accepts_req_rows:
-                    events, admission_cfg = self._admission_collector(run_plan.run_id, req_rows)  # type: ignore[call-arg]
+                    hook_out = self._admission_collector(run_plan.run_id, req_rows)
                 else:
-                    events, admission_cfg = self._admission_collector(run_plan.run_id)
+                    hook_out = self._admission_collector(run_plan.run_id)
+                raw_capture: object = None
+                if isinstance(hook_out, tuple) and len(hook_out) == 3:
+                    events, admission_cfg, raw_capture = hook_out
+                else:
+                    # legacy 2-tuple hook: no raw capture (recorded as RAW_CAPTURE_MISSING)
+                    events, admission_cfg = hook_out
+                raw_evidence["admission_config"] = _admission_config_evidence(admission_cfg)
+                raw_evidence_blobs = _raw_capture_blobs(raw_capture)
+                if raw_evidence_blobs is not None:
+                    raw_evidence["status"] = "CAPTURED"
+                    raw_evidence["admission_trace_source_path"] = raw_capture["source_path"]  # type: ignore[index]
                 events, req_rows = reconcile_admission_events_and_requests(events, req_rows)
                 validated_trace = validate_admission_trace(events, req_rows, admission_cfg)
                 joined = join_state(req_rows, validated_trace)
@@ -7694,6 +7786,10 @@ class NvidiaRuntime:
                 }
                 for qr in joined
             ]
+        result_dict["raw_evidence"] = raw_evidence
+        if raw_evidence_blobs is not None:
+            # bytes, never JSON-serialised: the campaign commit pops this key
+            result_dict["_raw_evidence_blobs"] = raw_evidence_blobs
         return result_dict
 
 
