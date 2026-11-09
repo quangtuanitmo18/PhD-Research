@@ -720,7 +720,13 @@ def simulate_scenario_state(
         *(float(a.planned_offset_s) for a in warm_attempts),
         *(meas_origin_s + float(a.planned_offset_s) for a in meas_attempts),
     ]
-    combined_req_ids: list[str] = [str(a.request_id) for a in combined_attempts]
+    # Gap 8A: simulate_state breaks arrival-time ties by request_id. Prefix a phase rank so a
+    # measurement arrival that ties a warmup arrival is still admitted after it, matching the
+    # warmup-then-measurement order of Q1-serial (otherwise "...-measurement-..." sorts first).
+    combined_req_ids: list[str] = [
+        *(f"0-WARMUP-{a.request_id}" for a in warm_attempts),
+        *(f"1-MEASUREMENT-{a.request_id}" for a in meas_attempts),
+    ]
     warm_count = len(warm_attempts)
 
     rep_mean_waits: list[float] = []

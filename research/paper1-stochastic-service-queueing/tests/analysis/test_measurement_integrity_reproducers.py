@@ -6,10 +6,9 @@ following the source-verified reconciliation audit of commit
 
 Test organization:
 1. ``TestConfirmedBugs`` (Gaps 2A, 2B, 6A, 8A — Category A):
-   Asserts the target contract on unpatched ``12a273c`` without faking expected
-   values. Each test is ``xfail(strict=True, raises=AssertionError)``: it is an
-   expected failure that proves a confirmed bug, and becomes a hard XPASS failure
-   once the bug is fixed so the marker must be removed in the fixing commit.
+   Asserts the target contract without faking expected values. These tests failed
+   on unpatched ``12a273c`` and pass after the authorized Category A fixes
+   (2026-11-09); they are now plain regression tests with no xfail marker.
 2. ``TestPendingMethodologyDecision`` (Gaps 1, 6B, 7A, 7B — Category B):
    Same strict-xfail mechanics, but the expected behaviour depends on a methodology
    decision that the researcher has not yet signed off. 6B encodes Option 6B-1 and
@@ -26,6 +25,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -67,7 +67,7 @@ from analysis.main.uncertainty import (
     UncertaintyPolicy,
     classify_interval,
 )
-from paper1.e0 import E0Config, _validate_rows
+from paper1.e0 import BackendKind, E0Config, _validate_rows
 from paper1.latency import apply_server_metrics, validate_request_timing
 from paper1.nvidia_commands import _resolve_explicit_client_clock_domain_id
 from paper1.nvidia_runtime import build_request_rows_from_observations
@@ -416,25 +416,14 @@ def gap8_campaign_poisson_rho_fixture() -> tuple[dict[str, Any], QueuePolicy, Qu
 
 
 class TestConfirmedBugs:
-    """Strict-xfail reproducers for confirmed Category A bugs at unpatched 12a273c.
+    """Regression tests for the Category A bugs confirmed at unpatched 12a273c.
 
-    IMPORTANT: Do NOT alter expected values to force these tests to pass on 12a273c.
-    Each assertion encodes the required contract; each test is marked
-    ``xfail(strict=True, raises=AssertionError)`` so that (a) the suite stays green
-    while the bug exists, (b) an unrelated crash is not hidden as an expected failure,
-    and (c) the test turns into a hard XPASS failure once the bug is fixed, forcing the
-    marker to be removed in the fixing commit.
+    Each assertion encodes the required contract and failed on 12a273c. The fixes for
+    2A/2B (select_s0_training_rows), 6A (validate_request_timing) and 8A
+    (simulate_scenario_state tie order) make them pass; the xfail markers were removed in
+    the fixing commit. Do NOT alter expected values to force a pass.
     """
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Confirmed bug (Gap 2A, Category A) at 12a273c: select_s0_training_rows() "
-            "admits phase='WARMUP' rows into S0 training. Remove this marker in the "
-            "same commit as the authorized code fix."
-        ),
-    )
     def test_gap2a_select_s0_training_rows_must_reject_warmup_phase_rows(
         self,
         gap2_contaminated_s0_rows: list[dict[str, Any]],
@@ -447,15 +436,6 @@ class TestConfirmedBugs:
         # Scientific contract: WARMUP rows must never be admitted into S0 training.
         assert "warm-1" not in eligible_ids
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Confirmed bug (Gap 2B, Category A) at 12a273c: select_s0_training_rows() "
-            "admits NATURAL_EOS rows with N=0 and N>M, and fit_s0() returns status OK on "
-            "them. Remove this marker in the same commit as the authorized code fix."
-        ),
-    )
     def test_gap2b_select_s0_training_rows_and_fit_s0_must_reject_n_zero_and_n_gt_m_in_natural_eos(
         self,
         gap2_contaminated_s0_rows: list[dict[str, Any]],
@@ -479,18 +459,10 @@ class TestConfirmedBugs:
         assert eligible_ids == []
         assert s0_res.status == "UNSUPPORTED"
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Confirmed bug (Gap 6A, Category A) at 12a273c: validate_request_timing() "
-            "and e0._validate_rows() accept QUALIFIED_SERVER rows whose server sub-metrics "
-            "are None. Remove this marker in the same commit as the authorized code fix."
-        ),
-    )
     def test_gap6a_validate_request_timing_must_reject_qualified_server_with_none_submetrics(
         self,
         gap6a_qualified_record_missing_submetrics: RequestRecord,
+        tmp_path: Path,
     ) -> None:
         """Priority P0 (Gap 6A): QUALIFIED_SERVER rows missing any core sub-metric must fail validation."""
         errors_all_none = validate_request_timing(gap6a_qualified_record_missing_submetrics)
@@ -509,18 +481,22 @@ class TestConfirmedBugs:
         # decomposition errors and fail e0._validate_rows().
         assert errors_all_none != []
         assert errors_partial_none != []
-        with pytest.raises(ValueError, match="server"):
-            _validate_rows([gap6a_qualified_record_missing_submetrics], E0Config())
+        # e0._validate_rows() returns rejection reasons (it does not raise); request_count
+        # must match the number of rows or it stops at "request cardinality".
+        # (Researcher-approved correction 2026-11-09 of the original call, which built
+        # E0Config() without its six required arguments and expected a ValueError.)
+        e0_config = E0Config(
+            backend=None,
+            backend_kind=BackendKind.VLLM,
+            model="unit-test-model",
+            protocol_path=Path("configs/protocol-v1.toml"),
+            output_root=tmp_path,
+            seed=42,
+            request_count=1,
+        )
+        e0_reasons = _validate_rows([gap6a_qualified_record_missing_submetrics], e0_config)
+        assert any("server" in reason for reason in e0_reasons)
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Confirmed bug (Gap 8A, Category A) at 12a273c: at K=1 on a campaign-valid "
-            "POISSON_RHO scenario, Q1-state reports mean_wait_s=0.0 while Q1-serial "
-            "reports 5.0. Remove this marker in the same commit as the authorized code fix."
-        ),
-    )
     def test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario(
         self,
         gap8_campaign_poisson_rho_fixture: tuple[dict[str, Any], QueuePolicy, QueueScenario],

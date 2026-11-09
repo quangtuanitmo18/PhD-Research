@@ -1174,6 +1174,14 @@ Part I is split by governance category (Section 7.5):
 
 #### 7.4.1 Part I-A — Confirmed Bugs (`TestConfirmedBugs`, Category A, 4 XFAIL strict)
 
+> **Update 2026-11-09 (step 3, Category A fixes authorized by the researcher):** all four tests now **PASS** and their xfail markers are removed. Fixes:
+> - 2A: phase filter in `select_s0_training_rows()`.
+> - 2B: `1 ≤ N ≤ M` for `NATURAL_EOS` in `select_s0_training_rows()`.
+> - 6A: all five core server fields required for `QUALIFIED_SERVER` in `validate_request_timing()`.
+> - 8A: warmup-before-measurement tie order in `simulate_scenario_state()`.
+>
+> The 6A test's last assertion was corrected with researcher approval. It used to build `E0Config()` without its required arguments and expect a `ValueError`; it now checks that `e0._validate_rows()` returns a `"server"` reason. The "Outcome" column below records the pre-fix baseline.
+
 | Test Function | Priority & Gap | Asserted Contract | Assertion Failure Observed on Unpatched `12a273c` | Outcome |
 | :--- | :---: | :--- | :--- | :---: |
 | `test_gap2a_select_s0_training_rows_must_reject_warmup_phase_rows` | **P0 — Gap 2A** | `select_s0_training_rows()` must reject `phase="WARMUP"` rows (`"warm-1" not in eligible_ids`). | `"warm-1"` is admitted into `elig.eligible_rows` (`['warm-1', 'meas-over-cap', 'meas-zero']`). | **XFAIL** |

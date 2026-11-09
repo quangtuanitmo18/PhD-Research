@@ -2307,6 +2307,9 @@ def select_s0_training_rows(
             continue
         if row.get("state_qualified") is not True:
             continue
+        # Gap 2A: warmup attempts never enter S0 training.
+        if str(row.get("phase", "MEASUREMENT")) != "MEASUREMENT":
+            continue
 
         if policy.require_sequential_arrival_mode:
             arr_mode = row.get("arrival_mode")
@@ -2359,6 +2362,9 @@ def select_s0_training_rows(
         ):
             continue
         if gmode == "FIXED_LENGTH" and int(n_raw) != int(m_raw):
+            continue
+        # Gap 2B: a completed NATURAL_EOS observation has support 1 <= N <= M.
+        if gmode == "NATURAL_EOS" and not 1 <= int(n_raw) <= int(m_raw):
             continue
 
         clean_row = dict(row)
