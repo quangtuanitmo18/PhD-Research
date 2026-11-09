@@ -1,6 +1,6 @@
 {
   "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11": {
-    "admission_valid": null,
+    "admission_valid": true,
     "observation_keys": [
       "api_decode_ms",
       "api_queue_ms",
@@ -41,7 +41,7 @@
     "status": "COMPLETE"
   },
   "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29": {
-    "admission_valid": null,
+    "admission_valid": true,
     "observation_keys": [
       "api_decode_ms",
       "api_queue_ms",

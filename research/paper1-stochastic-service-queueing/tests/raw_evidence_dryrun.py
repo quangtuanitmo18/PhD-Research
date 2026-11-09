@@ -106,6 +106,15 @@ def _run(
         return per_run_trace_dir / f"{req_id.rsplit('-req-', 1)[0]}.jsonl"
 
     clock_domain_id = "host-monotonic:local-vllm"
+    per_file_state: dict[Path, dict[str, object]] = {}
+
+    def _state_for(req_id: str) -> dict[str, object]:
+        # A per-run trace file is a standalone log: its event_seq/decision ids start at 0.
+        f = _trace_file_for(req_id)
+        if f == adm_log_path:
+            return trace_state
+        return per_file_state.setdefault(f, {"seq": 0, "dec": 0, "next_ns": 0, "corrupt": False})
+
     trace_state: dict[str, object] = {
         "seq": 0,
         "dec": 0,
@@ -274,16 +283,17 @@ def _run(
         fin_reason: str,
     ) -> None:
         with trace_lock:
-            seq = int(trace_state["seq"])  # type: ignore[arg-type]
-            dec = int(trace_state["dec"])  # type: ignore[arg-type]
+            ts = _state_for(req_id)
+            seq = int(ts["seq"])  # type: ignore[arg-type]
+            dec = int(ts["dec"])  # type: ignore[arg-type]
             base_ns = max(
                 time.perf_counter_ns() + 1_000_000,
-                int(trace_state["next_ns"]),  # type: ignore[arg-type]
+                int(ts["next_ns"]),  # type: ignore[arg-type]
             )
             q_ns = base_ns
             sch_ns = q_ns + round(w_ms * 1_000_000.0)
             cmp_ns = sch_ns + round((ttft_ms + dec_ms) * 1_000_000.0)
-            if bool(trace_state.get("corrupt")):
+            if bool(ts.get("corrupt")):
                 # Emit COMPLETED without FIRST_SCHEDULED to trigger ADMISSION_TRACE_INVALID
                 bad_ev = {
                     "request_id": req_id,
@@ -306,8 +316,8 @@ def _run(
                 }
                 with _trace_file_for(req_id).open("a", encoding="utf-8", newline="") as fh:
                     fh.write(json.dumps(bad_ev, sort_keys=True) + trace_eol)
-                trace_state["seq"] = seq + 1
-                trace_state["next_ns"] = cmp_ns + 1_000_000
+                ts["seq"] = seq + 1
+                ts["next_ns"] = cmp_ns + 1_000_000
                 return
 
             evs = [
@@ -372,9 +382,9 @@ def _run(
             with _trace_file_for(req_id).open("a", encoding="utf-8", newline="") as fh:
                 for ev in evs:
                     fh.write(json.dumps(ev, sort_keys=True) + trace_eol)
-            trace_state["seq"] = seq + 3
-            trace_state["dec"] = dec + 1
-            trace_state["next_ns"] = cmp_ns + 1_000_000
+            ts["seq"] = seq + 3
+            ts["dec"] = dec + 1
+            ts["next_ns"] = cmp_ns + 1_000_000
 
     cap_metrics_state: dict[str, object] = {
         "active": False,
