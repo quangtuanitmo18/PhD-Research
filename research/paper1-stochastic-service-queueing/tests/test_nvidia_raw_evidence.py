@@ -362,7 +362,9 @@ def test_golden_pre_v13_events_capture(tmp_path: Path) -> None:
     assert len(golden["cases"]) >= 9
     # the live reader must keep producing exactly the pre-refactor output
     for name, entry in golden["cases"].items():
-        result, cr, _ev = _run_disk_reader(entry["spec"], golden["traces"], tmp_path / f"replay-{name}")
+        result, cr, _ev = _run_disk_reader(
+            entry["spec"], golden["traces"], tmp_path / f"replay-{name}"
+        )
         assert result == entry["result"], name
         assert cr == entry["client_requests_after"], name
 
@@ -377,7 +379,9 @@ def test_bytes_parser_equals_disk_reader_on_dryrun_trace(tmp_path: Path) -> None
     for name, entry in golden["cases"].items():
         case = entry["spec"]
         trace, receipt, cr_bytes_side = _case_inputs(case, golden["traces"])
-        disk_result, cr_disk, disk_events = _run_disk_reader(case, golden["traces"], tmp_path / name)
+        disk_result, cr_disk, disk_events = _run_disk_reader(
+            case, golden["traces"], tmp_path / name
+        )
         kwargs = _case_kwargs(case)
         label = f"golden:{name}"
         try:
@@ -398,7 +402,12 @@ def test_bytes_parser_equals_disk_reader_on_dryrun_trace(tmp_path: Path) -> None
         covered["receipt"].add(receipt is not None)
         covered["crlf"] |= case["trace"] == "crlf"
         covered["client_requests"] |= cr_bytes_side is not None
-    assert covered == {"receipt": {True, False}, "crlf": True, "client_requests": True, "error": True}
+    assert covered == {
+        "receipt": {True, False},
+        "crlf": True,
+        "client_requests": True,
+        "error": True,
+    }
 
 
 def test_bytes_parser_rejects_invalid_utf8() -> None:

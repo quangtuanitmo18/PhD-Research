@@ -884,71 +884,80 @@ def _resolve_admission_log_path(
     )
 
 
-def _read_admission_events_from_disk(
-    runtime_cfg: Mapping[str, Any],
-    campaign_dir: Path | None = None,
+def _admission_receipt_is_final(receipt_bytes: bytes | None) -> bool:
+    """Interpret receipt bytes: a healthy IN_PROGRESS receipt (or none) means the trace may still grow."""
+    if receipt_bytes is None:
+        return False
+    try:
+        rec_obj = json.loads(receipt_bytes.decode("utf-8", errors="strict"))
+    except Exception:  # noqa: BLE001
+        return True
+    if not isinstance(rec_obj, Mapping):
+        return True
+    is_live_in_progress = (
+        rec_obj.get("flush_status") == "IN_PROGRESS"
+        and rec_obj.get("healthy") is True
+        and rec_obj.get("overflowed") is False
+        and rec_obj.get("complete") is False
+        and rec_obj.get("write_error") is None
+    )
+    return not is_live_in_progress
+
+
+def parse_admission_trace_bytes(
+    trace_bytes: bytes,
+    receipt_bytes: bytes | None,
     *,
-    model_id: str | None = None,
-    run_id: str | None = None,
-    candidate_names: Sequence[str] = (),
-    target_request_ids: set[str] | None = None,
     request_id_prefix: str | None = None,
+    target_request_ids: set[str] | None = None,
     client_requests: list[Any] | None = None,
+    source_label: str = "<bytes>",
 ) -> tuple[Any, ...]:
+    """Pure parse of captured admission trace bytes (and optional receipt bytes) into events.
+
+    Holds the logic that ``_read_admission_events_from_disk`` applies after reading the files:
+    receipt interpretation, strict UTF-8 decode, JSONL validation, event parsing, reconcile
+    (mutating ``client_requests`` in place), request-ID resolution, the probe filter (including the
+    fallback to all non-probe events) and ``event_seq`` renumbering.  ``source_label`` is only used
+    in error messages.
+    """
     from dataclasses import replace
 
     from paper1.nvidia_runtime import (
         _canonical_request_id_candidates,
         reconcile_admission_events_and_requests,
     )
-    from paper1.vllm_admission import (
-        VllmAdmissionCollector,
-        collector_abort_marker_path,
-        collector_receipt_path,
-    )
+    from paper1.vllm_admission import VllmAdmissionCollector, verify_collector_trace_bytes
 
-    trace_path = _resolve_admission_log_path(
-        runtime_cfg,
-        campaign_dir,
-        model_id=model_id,
-        run_id=run_id,
-        candidate_names=candidate_names,
-    )
-    if collector_abort_marker_path(trace_path).exists():
-        raise ValueError(f"Admission trace {trace_path} has abort marker")
-    receipt_file = collector_receipt_path(trace_path)
-    has_final_receipt = False
-    if receipt_file.is_file() and not receipt_file.is_symlink():
-        try:
-            rec_obj = json.loads(receipt_file.read_text(encoding="utf-8", errors="strict"))
-        except Exception:  # noqa: BLE001
-            has_final_receipt = True
-        else:
-            if not isinstance(rec_obj, Mapping):
-                has_final_receipt = True
-            else:
-                is_live_in_progress = (
-                    rec_obj.get("flush_status") == "IN_PROGRESS"
-                    and rec_obj.get("healthy") is True
-                    and rec_obj.get("overflowed") is False
-                    and rec_obj.get("complete") is False
-                    and rec_obj.get("write_error") is None
-                )
-                has_final_receipt = not is_live_in_progress
+    has_final_receipt = _admission_receipt_is_final(receipt_bytes)
 
-    if not has_final_receipt and trace_path.is_file() and not trace_path.is_symlink():
-        raw_text = trace_path.read_text(encoding="utf-8", errors="strict")
+    raw_text = trace_bytes.decode("utf-8", errors="strict")
+    if not has_final_receipt:
         for line_no, raw_line in enumerate(raw_text.splitlines(), start=1):
             if not raw_line.strip():
                 continue
             parsed_line = json.loads(raw_line)
             if not isinstance(parsed_line, Mapping):
-                raise ValueError(f"Invalid JSONL object at line {line_no} in {trace_path}")  # noqa: TRY004
+                raise ValueError(f"Invalid JSONL object at line {line_no} in {source_label}")  # noqa: TRY004
 
-    all_events = VllmAdmissionCollector.read_jsonl_events(
-        trace_path,
-        allow_incomplete=not has_final_receipt,
-    )
+    if has_final_receipt:
+        receipt = verify_collector_trace_bytes(
+            trace_bytes,
+            receipt_bytes if receipt_bytes is not None else b"",
+            trace_label=source_label,
+        )
+        if not receipt.success:
+            raise ValueError(
+                f"Admission trace {source_label} is not complete/healthy "
+                f"(flush_status={receipt.flush_status}, write_error={receipt.write_error!r})"
+            )
+        all_events = VllmAdmissionCollector.read_jsonl_events_from_text(
+            raw_text, allow_incomplete=False, receipt=receipt
+        )
+    else:
+        all_events = VllmAdmissionCollector.read_jsonl_events_from_text(
+            raw_text, allow_incomplete=True
+        )
     if client_requests is not None:
         all_events, updated_reqs = reconcile_admission_events_and_requests(
             all_events, client_requests
@@ -1002,10 +1011,77 @@ def _read_admission_events_from_disk(
 
     if not filtered:
         raise ValueError(
-            f"no matching Condition C admission events found in {trace_path} "
+            f"no matching Condition C admission events found in {source_label} "
             f"(total events={len(all_events)})"
         )
     return tuple(replace(ev, event_seq=idx) for idx, ev in enumerate(filtered))
+
+
+def _read_admission_events_from_disk(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    model_id: str | None = None,
+    run_id: str | None = None,
+    candidate_names: Sequence[str] = (),
+    target_request_ids: set[str] | None = None,
+    request_id_prefix: str | None = None,
+    client_requests: list[Any] | None = None,
+) -> tuple[Any, ...]:
+    from paper1.vllm_admission import (
+        _assert_no_symlink_chain,
+        _read_regular,
+        collector_abort_marker_path,
+        collector_confirm_marker_path,
+        collector_receipt_path,
+        verify_collector_trace,
+    )
+
+    trace_path = _resolve_admission_log_path(
+        runtime_cfg,
+        campaign_dir,
+        model_id=model_id,
+        run_id=run_id,
+        candidate_names=candidate_names,
+    )
+    if collector_abort_marker_path(trace_path).exists():
+        raise ValueError(f"Admission trace {trace_path} has abort marker")
+    receipt_file = collector_receipt_path(trace_path)
+    receipt_bytes: bytes | None = None
+    if receipt_file.is_file() and not receipt_file.is_symlink():
+        try:
+            receipt_bytes = receipt_file.read_bytes()
+        except OSError:
+            receipt_bytes = b""  # unreadable receipt is treated as a (failing) final receipt
+    has_final_receipt = _admission_receipt_is_final(receipt_bytes)
+
+    # On-disk preconditions (symlinks, existence, abort/confirmation markers) are checked here;
+    # everything after the read is delegated to the pure byte parser.
+    try:
+        _assert_no_symlink_chain(trace_path)
+        _assert_no_symlink_chain(receipt_file)
+        _assert_no_symlink_chain(collector_abort_marker_path(trace_path))
+        _assert_no_symlink_chain(collector_confirm_marker_path(trace_path))
+    except OSError as exc:
+        raise ValueError(f"Symlink rejected for admission trace: {exc}") from exc
+    if not trace_path.is_file():
+        raise ValueError(f"Admission trace file does not exist: {trace_path}")
+    if has_final_receipt:
+        disk_receipt = verify_collector_trace(trace_path)
+        if not disk_receipt.success:
+            raise ValueError(
+                f"Admission trace {trace_path} is not complete/healthy "
+                f"(flush_status={disk_receipt.flush_status}, write_error={disk_receipt.write_error!r})"
+            )
+    trace_bytes = _read_regular(trace_path)
+    return parse_admission_trace_bytes(
+        trace_bytes,
+        receipt_bytes,
+        request_id_prefix=request_id_prefix,
+        target_request_ids=target_request_ids,
+        client_requests=client_requests,
+        source_label=str(trace_path),
+    )
 
 
 def _load_workload_bundles_from_cfg(
