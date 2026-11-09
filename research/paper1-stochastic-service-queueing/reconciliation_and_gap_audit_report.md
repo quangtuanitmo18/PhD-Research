@@ -1141,32 +1141,58 @@ A cross-module audit of `src/paper1/telemetry.py`, `src/paper1/records.py`, `src
 
 ### 7.4 Phase 1 Pytest Regression Test Matrix & Python 3.12 Execution Record
 
-All reproducers and contract checks are implemented in **`research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py`** and executed under Python `3.12.14` (`pytest-9.1.1`), `ruff check`, and `ruff format --check`:
+All reproducers and contract checks are implemented in **`research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py`**. Commands, run from `research/paper1-stochastic-service-queueing/` with `.venv` Python `3.12.14` (`pytest-9.1.1`):
 
 ```bash
-PYTHONPATH=research/paper1-stochastic-service-queueing:research/paper1-stochastic-service-queueing/src \
-  research/paper1-stochastic-service-queueing/.venv/bin/python -m pytest \
-  research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py -v --tb=short
-research/paper1-stochastic-service-queueing/.venv/bin/ruff check \
-  research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py
-research/paper1-stochastic-service-queueing/.venv/bin/ruff format --check \
-  research/paper1-stochastic-service-queueing/tests/analysis/test_measurement_integrity_reproducers.py
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q --tb=short -p no:cacheprovider --basetemp=/private/tmp/p1-pytest-$(date +%s) \
+  tests/analysis/test_measurement_integrity_reproducers.py
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q --tb=short -p no:cacheprovider -rfEX --basetemp=/private/tmp/p1-pytest-$(date +%s) tests/
+.venv/bin/ruff check tests/analysis/test_measurement_integrity_reproducers.py tests/test_nvidia_remediation_audit.py
+.venv/bin/ruff format --check tests/analysis/test_measurement_integrity_reproducers.py
 ```
 
-#### 7.4.1 Part I — Intentional Baseline Failing Tests (`TestIntentionalBaselineFailuresProvingConfirmedBugs`, 8 Failed)
+**Execution record (2026-11-09, macOS host, branch `audit/paper1-gap-reconciliation-12a273c`):**
 
-| Test Function | Priority & Gap | Asserted Scientific Contract | Observed Baseline Failure on Unpatched `12a273c` |
-| :--- | :---: | :--- | :--- |
-| `test_gap2a_select_s0_training_rows_must_reject_warmup_phase_rows` | **P0 — Gap 2A** | `select_s0_training_rows()` must reject `phase="WARMUP"` rows (`"warm-1" not in eligible_ids`). | **FAILED**: `"warm-1"` is admitted into `elig.eligible_rows` (`['warm-1', 'meas-over-cap', 'meas-zero']`). |
-| `test_gap2b_select_s0_training_rows_and_fit_s0_must_reject_n_zero_and_n_gt_m_in_natural_eos` | **P0 — Gap 2B** | `select_s0_training_rows()` must reject $N=0$ and $N=100 > M=32$ in `NATURAL_EOS` (`eligible_ids == []`) and `fit_s0()` must return `status == "UNSUPPORTED"`. | **FAILED**: `['meas-over-cap', 'meas-zero'] != []` and `fit_s0()` returns `status == "OK"` (`selected_row_count == 2`, `alpha > 0, beta > 0, gamma > 0`). |
-| `test_gap6a_validate_request_timing_must_reject_qualified_server_with_none_submetrics` | **P0 — Gap 6A** | `validate_request_timing()` must return errors (`errors != []`) for `QUALIFIED_SERVER` rows with all-4-`None` or partial-`None` (`server_decode_ms=None`) sub-metrics. | **FAILED**: `assert [] != []`; `validate_request_timing()` and `e0._validate_rows()` pass both all-`None` and partial-`None` rows with zero errors. |
-| `test_gap6b_strict_policy_parse_vllm_metrics_must_not_qualify_explicit_negative_mean_itl_ms` | **P0 — Gap 6B** | Under Strict Policy 6B-1, explicit `mean_itl_ms: -5.0` must yield `UNQUALIFIED_SERVER`. | **FAILED**: `timing.qualification` is `MetricQualification.QUALIFIED_SERVER` (`tpot_ms` coerced to `None`). |
-| `test_gap7a_evaluate_final_and_selection_adequacy_must_agree_on_ieee754_deadline_boundary` | **P1 — Gap 7A** | `evaluate_final()` and `evaluate_selection_adequacy()` must agree on `w=0.1, s=0.2, d=0.3`. | **FAILED**: `assert 0.0 == 1.0 ± 1.0e-12` (`evaluate_final` returns `0.0` vs `evaluate_selection_adequacy` `1.0`). |
-| `test_gap7b_classify_interval_must_not_straddle_on_ieee754_boundary_sum` | **P1 — Gap 7B** | `classify_interval()` on `upper = 0.1 + 0.2` against `upper_bound = 0.3` must return `"PASS"`. | **FAILED**: `assert 'INCONCLUSIVE' == 'PASS'` (`STRADDLES_THRESHOLD` due to `0.30000000000000004 > 0.3`). |
-| `test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario` | **P1 — Gap 8A** | On a campaign-valid `POISSON_RHO` `QueueScenario` built via `build_queue_scenario()` at $K=1$, `Q1-serial` and `Q1-state` must agree. | **FAILED**: `assert 0.0 == 5.0 ± 1.0e-12` (`pred_state.mean_wait_s == 0.0` vs `pred_serial.mean_wait_s == 5.0`). |
-| `test_gap1_length_model_pmf_and_online_mixture_must_assign_zero_mass_to_n_equals_zero` | **P1 — Gap 1** | Under completed-request support $N \in \{1, \dots, M\}$, `pmf(lm, x, z, 8)[0]` must be `0.0`. | **FAILED**: `assert 0.027391153622097743 == 0.0` (2.74% mass assigned to $N=0$). |
+| Scope | Result |
+| :--- | :--- |
+| `tests/analysis/test_measurement_integrity_reproducers.py` | **8 passed, 8 xfailed, 0 failed** |
+| T12 audit (`test_t12_complete_test_collection_and_legacy_mac_mlx_suite_integrity`, `test_t12_r01_to_r21_counterexample_registry_and_ast_presence`, new `test_t12_strict_xfail_allowlist_accepts_only_the_fully_specified_strict_form`) | **3 passed** |
+| Full `tests/` (2,407 collected, 24 min 05 s) | **1,828 passed, 8 xfailed, 71 failed, 500 errors, 0 XPASS** |
+| `ruff check` (both files) / `ruff format --check` (reproducers) | clean / clean |
 
-#### 7.4.2 Part II — Passing Upstream Guard, Reachability & Filtration Tests (`TestPassingUpstreamGuardsAndContractBehavior`, 8 Passed)
+The full suite is **not green on this host**, for reasons outside this change:
+
+- **570 of the 571 failures/errors are environmental.** The legacy Mac/MLX engine suites (`test_engine_event_*`, `test_engine_overhead_*`, `test_mlx_instrumented_timing_export.py`) need `.venv-mlx/` (pinned `mlx_lm` source; 511 `FileNotFoundError` plus 41 "pinned installed source is unavailable") and the git-ignored `data/interim/mei-overhead-prepared--seed11-v1/` (16 `FileNotFoundError` plus 2 "missing or unsafe source artifact"). Neither exists on this host. Recreating them may require model or tokenizer downloads (guardrail 1), so this was not attempted. These failures are classified as pre-existing by inspection: the missing paths are untouched by this change. They were not re-run at `07cc459`.
+- **1 timing flake:** `tests/test_vllm_admission.py::test_t3_close_enforces_shared_deadline_across_write_flush_fsync_close_and_receipt[unlink_and_abort_marker]` exceeded its 0.08 s wall-clock budget (0.213 s) under full-suite load. It passed in the first full run and in 5 of 5 isolated re-runs (55 of 55 parametrizations).
+- The earlier full run, before the T12 allowlist, had the same 570 environmental failures/errors plus 1 T12 failure caused by the new xfail markers. That failure is resolved by the allowlist.
+
+All eight reproducers in Part I are marked `@pytest.mark.xfail(strict=True, raises=AssertionError, reason=...)`. Consequences: (a) while the defect or the undecided contract persists, the test is reported as **XFAIL** instead of FAILED; (b) `raises=AssertionError` prevents an unrelated crash (import error, `TypeError`, fixture breakage) from being silently counted as an expected failure; (c) once production code satisfies the asserted contract, the test becomes **XPASS(strict)** and fails the suite, so the marker must be removed in the same commit as the authorized fix. Expected values were not changed. The "Assertion failure observed" column below is the assertion message pytest records for each XFAIL on unpatched `12a273c`.
+
+The T12 release audit (`tests/test_nvidia_remediation_audit.py`) forbids skip/xfail decorators throughout `tests/`. As an approved, narrow exception, it allowlists only this file and only the exact `strict=True, raises=AssertionError, reason=<literal>` form on test functions (decision record `docs/decisions/2026-11-09-t12-strict-xfail-allowlist-measurement-integrity.md`). skip and class- or module-level xfail stay forbidden, and so does any skip/xfail on the R01–R21 registry tests.
+
+Part I is split by governance category (Section 7.5):
+
+#### 7.4.1 Part I-A — Confirmed Bugs (`TestConfirmedBugs`, Category A, 4 XFAIL strict)
+
+| Test Function | Priority & Gap | Asserted Contract | Assertion Failure Observed on Unpatched `12a273c` | Outcome |
+| :--- | :---: | :--- | :--- | :---: |
+| `test_gap2a_select_s0_training_rows_must_reject_warmup_phase_rows` | **P0 — Gap 2A** | `select_s0_training_rows()` must reject `phase="WARMUP"` rows (`"warm-1" not in eligible_ids`). | `"warm-1"` is admitted into `elig.eligible_rows` (`['warm-1', 'meas-over-cap', 'meas-zero']`). | **XFAIL** |
+| `test_gap2b_select_s0_training_rows_and_fit_s0_must_reject_n_zero_and_n_gt_m_in_natural_eos` | **P0 — Gap 2B** | `select_s0_training_rows()` must reject $N=0$ and $N=100 > M=32$ in `NATURAL_EOS` (`eligible_ids == []`) and `fit_s0()` must return `status == "UNSUPPORTED"`. | `assert ['meas-over-cap', 'meas-zero'] == []` (first assertion). Called directly on the same fixture, `fit_s0()` returns `status == "FROZEN_S0"`, not `"UNSUPPORTED"` (the earlier version of this table said `"OK"`, which was inaccurate). | **XFAIL** |
+| `test_gap6a_validate_request_timing_must_reject_qualified_server_with_none_submetrics` | **P0 — Gap 6A** | `validate_request_timing()` must return errors (`errors != []`) for `QUALIFIED_SERVER` rows with all-4-`None` or partial-`None` (`server_decode_ms=None`) sub-metrics; `e0._validate_rows()` must raise. | `assert [] != []`: `validate_request_timing()` returns no errors for the all-`None` row (first assertion; later assertions are not reached). | **XFAIL** |
+| `test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario` | **P1 — Gap 8A** | On a campaign-valid `POISSON_RHO` `QueueScenario` built via `build_queue_scenario()` at $K=1$, `Q1-serial` and `Q1-state` must agree. | `assert 0.0 == 5.0 ± 1.0e-12` (`pred_state.mean_wait_s == 0.0` vs `pred_serial.mean_wait_s == 5.0`). | **XFAIL** |
+
+#### 7.4.2 Part I-B — Pending Methodology Decision (`TestPendingMethodologyDecision`, Category B, 4 XFAIL strict)
+
+These are **not** confirmed bugs. Each test encodes one candidate contract; none may drive a code change before the researcher signs off the corresponding decision. If a different option is chosen, the expectation is rewritten as part of that approved amendment (never to make the test pass).
+
+| Test Function | Gap | Contract Encoded by the Test (Pending Decision) | Assertion Failure Observed on Unpatched `12a273c` | Outcome |
+| :--- | :---: | :--- | :--- | :---: |
+| `test_gap1_length_model_pmf_and_online_mixture_must_assign_zero_mass_to_n_equals_zero` | **Gap 1** (§7.1) | Completed-request support $N \in \{1, \dots, M\}$: `pmf(lm, x, z, 8)[0] == 0.0` and `online_mixture_components(...)[1][0] == 0.0`. This expectation is common to Options 1-A and 1-B; the choice between them is the pending decision. | `assert 0.027391153622097743 == 0.0` (2.74% mass assigned to $N=0$). | **XFAIL** |
+| `test_gap6b_strict_policy_parse_vllm_metrics_must_not_qualify_explicit_negative_mean_itl_ms` | **Gap 6B** (§7.2) | **Encodes Option 6B-1** (strict rejection): explicit `mean_itl_ms: -5.0` must yield `UNQUALIFIED_SERVER`. Under Option 6B-2 (core-only qualification) this expectation is wrong. | `timing.qualification` is `MetricQualification.QUALIFIED_SERVER` (`tpot_ms` coerced to `None`). | **XFAIL** |
+| `test_gap7a_evaluate_final_and_selection_adequacy_must_agree_on_ieee754_deadline_boundary` | **Gap 7A** | `evaluate_final()` (strict `t_val <= d_v`, `evaluate.py:1525`) and `evaluate_selection_adequacy()` (`t_val <= d_v + 1e-12`, `evaluate.py:4118`) must agree on `w=0.1, s=0.2, d=0.3`. Requires agreement only; does not prescribe which rule. | `assert 0.0 == 1.0 ± 1.0e-12` (`evaluate_final` `0.0` vs `evaluate_selection_adequacy` `1.0`). | **XFAIL** |
+| `test_gap7b_classify_interval_must_not_straddle_on_ieee754_boundary_sum` | **Gap 7B** | **Encodes a boundary rule with floating-point tolerance**: `classify_interval()` on `upper = 0.1 + 0.2` against `upper_bound = 0.3` must return `"PASS"`. Under a strict no-tolerance rule this expectation is wrong. | `assert 'INCONCLUSIVE' == 'PASS'` (`STRADDLES_THRESHOLD` because `0.30000000000000004 > 0.3`). | **XFAIL** |
+
+#### 7.4.3 Part II — Passing Upstream Guard, Reachability & Filtration Tests (`TestPassingUpstreamGuardsAndContractBehavior`, 8 Passed)
 
 | Test Function | Scope | Verified Invariant on `12a273c` | Result |
 | :--- | :---: | :--- | :---: |

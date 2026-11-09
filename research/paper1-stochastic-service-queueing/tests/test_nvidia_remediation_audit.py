@@ -5,6 +5,8 @@ Programmatic release-audit test suite verifying:
    and AST presence without skip/xfail decorators or body skip/xfail calls.
 2. Complete test suite collection (>=68 files, >=1066 test functions) and exact function
    counts across all 49 legacy Mac/MLX + core harness test files and 18 remediation test files.
+   No skip/xfail decorators anywhere, except strict-form xfail on the test functions of the
+   files in ``STRICT_XFAIL_ALLOWLIST`` (decision record 2026-11-09).
 3. All 8 protected historical checkpoints, 77 release.json tracked files, 67 pre-existing
    test file SHA-256 digests, and read-only release/manuscript SHA-256 digests.
 4. Layer-1 release descriptor, Docker build-context staging, and isolated clean-directory
@@ -597,6 +599,51 @@ def _has_skip_or_xfail_decorator(
     return False
 
 
+# Narrow, researcher-approved exception to the "no skip/xfail" rule (decision record
+# docs/decisions/2026-11-09-t12-strict-xfail-allowlist-measurement-integrity.md).
+# Only the listed files may carry xfail decorators, and only on test functions, in the
+# exact form ``@pytest.mark.xfail(strict=True, raises=AssertionError, reason="<non-empty>")``.
+# skip stays forbidden everywhere; class-level and module-level xfail stay forbidden;
+# the R01-R21 regression registry check is unaffected.
+STRICT_XFAIL_ALLOWLIST: frozenset[str] = frozenset(
+    {"tests/analysis/test_measurement_integrity_reproducers.py"}
+)
+
+
+def _is_allowed_strict_xfail_decorator(dec: ast.expr) -> bool:
+    if not isinstance(dec, ast.Call) or ast.unparse(dec.func) != "pytest.mark.xfail":
+        return False
+    if dec.args:
+        return False
+    keywords = {kw.arg: kw.value for kw in dec.keywords}
+    if set(keywords) != {"strict", "raises", "reason"}:
+        return False
+    strict = keywords["strict"]
+    reason = keywords["reason"]
+    return (
+        isinstance(strict, ast.Constant)
+        and strict.value is True
+        and ast.unparse(keywords["raises"]) == "AssertionError"
+        and isinstance(reason, ast.Constant)
+        and isinstance(reason.value, str)
+        and reason.value.strip() != ""
+    )
+
+
+def _has_forbidden_skip_or_xfail_decorator(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    allow_strict_xfail: bool,
+) -> bool:
+    for dec in node.decorator_list:
+        if allow_strict_xfail and _is_allowed_strict_xfail_decorator(dec):
+            continue
+        dec_src = ast.unparse(dec)
+        if "skip" in dec_src or "xfail" in dec_src:
+            return True
+    return False
+
+
 def _has_module_level_pytestmark_skip_or_xfail(tree: ast.Module) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
@@ -670,6 +717,8 @@ def test_t12_complete_test_collection_and_legacy_mac_mlx_suite_integrity() -> No
     )
     assert len(test_files) >= 68
     assert "tests/test_nvidia_remediation_audit.py" in test_files
+    for allowlisted in STRICT_XFAIL_ALLOWLIST:
+        assert allowlisted in test_files, f"Stale strict-xfail allowlist entry: {allowlisted}"
 
     counts_by_file: dict[str, int] = {}
     total_test_functions = 0
@@ -691,10 +740,11 @@ def test_t12_complete_test_collection_and_legacy_mac_mlx_suite_integrity() -> No
             and node.name.startswith("test_")
         ]
         assert len(test_nodes) >= 1, f"Test file {rel_file} defines 0 test_* functions"
+        allow_strict_xfail = rel_file in STRICT_XFAIL_ALLOWLIST
         for node in test_nodes:
-            assert not _has_skip_or_xfail_decorator(node), (
-                f"Test function {rel_file}::{node.name} has forbidden skip/xfail decorator"
-            )
+            assert not _has_forbidden_skip_or_xfail_decorator(
+                node, allow_strict_xfail=allow_strict_xfail
+            ), f"Test function {rel_file}::{node.name} has forbidden skip/xfail decorator"
         counts_by_file[rel_file] = len(test_nodes)
         total_test_functions += len(test_nodes)
 
@@ -714,6 +764,36 @@ def test_t12_complete_test_collection_and_legacy_mac_mlx_suite_integrity() -> No
             f"Remediation test count drift in {rem_rel}: "
             f"expected {expected_count}, got {counts_by_file[rem_rel]}"
         )
+
+
+def test_t12_strict_xfail_allowlist_accepts_only_the_fully_specified_strict_form() -> None:
+    def _decorated(decorator_src: str) -> ast.FunctionDef:
+        tree = ast.parse(f"@{decorator_src}\ndef test_x():\n    pass\n")
+        node = tree.body[0]
+        assert isinstance(node, ast.FunctionDef)
+        return node
+
+    accepted = 'pytest.mark.xfail(strict=True, raises=AssertionError, reason="pending")'
+    rejected = (
+        "pytest.mark.xfail",
+        'pytest.mark.xfail(reason="pending")',
+        'pytest.mark.xfail(strict=False, raises=AssertionError, reason="pending")',
+        'pytest.mark.xfail(strict=True, reason="pending")',
+        'pytest.mark.xfail(strict=True, raises=Exception, reason="pending")',
+        'pytest.mark.xfail(strict=True, raises=AssertionError, reason="")',
+        "pytest.mark.xfail(strict=True, raises=AssertionError, reason=REASON)",
+        'pytest.mark.xfail(True, strict=True, raises=AssertionError, reason="pending")',
+        'pytest.mark.xfail(strict=True, raises=AssertionError, reason="p", run=False)',
+        'pytest.mark.skip(reason="pending")',
+        'pytest.mark.skipif(True, reason="pending")',
+    )
+
+    assert not _has_forbidden_skip_or_xfail_decorator(_decorated(accepted), allow_strict_xfail=True)
+    assert _has_forbidden_skip_or_xfail_decorator(_decorated(accepted), allow_strict_xfail=False)
+    for decorator_src in rejected:
+        assert _has_forbidden_skip_or_xfail_decorator(
+            _decorated(decorator_src), allow_strict_xfail=True
+        ), decorator_src
 
 
 def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> None:

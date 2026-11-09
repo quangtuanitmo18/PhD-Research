@@ -5,12 +5,17 @@ following the source-verified reconciliation audit of commit
 ``12a273c2e86ab865ef0ed695c2c95c43e8200194``.
 
 Test organization:
-1. ``TestIntentionalBaselineFailuresProvingConfirmedBugs``:
-   Asserts the target scientific and measurement-integrity contract on unpatched
-   ``12a273c`` without faking expected values. Every test in this class is an
-   **intentional baseline failure** that directly proves a confirmed bug or contract
-   contradiction in ``12a273c`` (prioritizing Gaps 2, 6, 7, and 8, plus Gap 1).
-2. ``TestPassingUpstreamGuardsAndContractBehavior``:
+1. ``TestConfirmedBugs`` (Gaps 2A, 2B, 6A, 8A — Category A):
+   Asserts the target contract on unpatched ``12a273c`` without faking expected
+   values. Each test is ``xfail(strict=True, raises=AssertionError)``: it is an
+   expected failure that proves a confirmed bug, and becomes a hard XPASS failure
+   once the bug is fixed so the marker must be removed in the fixing commit.
+2. ``TestPendingMethodologyDecision`` (Gaps 1, 6B, 7A, 7B — Category B):
+   Same strict-xfail mechanics, but the expected behaviour depends on a methodology
+   decision that the researcher has not yet signed off. 6B encodes Option 6B-1 and
+   7B encodes a boundary rule with floating-point tolerance; neither is a confirmed
+   bug and neither may drive a code change before sign-off.
+3. ``TestPassingUpstreamGuardsAndContractBehavior``:
    Verifies existing upstream/downstream guards, end-to-end reachability preconditions
    for Gaps 3–5, optional-vs-mandatory telemetry contract rules for Gap 6B, campaign
    schedule validation for Gap 8C, and the non-nested filtration separation
@@ -406,18 +411,30 @@ def gap8_campaign_poisson_rho_fixture() -> tuple[dict[str, Any], QueuePolicy, Qu
 
 
 # ---------------------------------------------------------------------------
-# PART I: Intentional Baseline Failing Tests (Proving Confirmed Bugs at 12a273c)
+# PART I-A: Confirmed Bugs at 12a273c (Category A, strict xfail until fixed)
 # ---------------------------------------------------------------------------
 
 
-class TestIntentionalBaselineFailuresProvingConfirmedBugs:
-    """Intentional failing regression tests against unpatched commit 12a273c.
+class TestConfirmedBugs:
+    """Strict-xfail reproducers for confirmed Category A bugs at unpatched 12a273c.
 
     IMPORTANT: Do NOT alter expected values to force these tests to pass on 12a273c.
-    Each assertion encodes the required scientific contract so that its failure on
-    12a273c serves as direct, executable proof of the underlying defect.
+    Each assertion encodes the required contract; each test is marked
+    ``xfail(strict=True, raises=AssertionError)`` so that (a) the suite stays green
+    while the bug exists, (b) an unrelated crash is not hidden as an expected failure,
+    and (c) the test turns into a hard XPASS failure once the bug is fixed, forcing the
+    marker to be removed in the fixing commit.
     """
 
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "Confirmed bug (Gap 2A, Category A) at 12a273c: select_s0_training_rows() "
+            "admits phase='WARMUP' rows into S0 training. Remove this marker in the "
+            "same commit as the authorized code fix."
+        ),
+    )
     def test_gap2a_select_s0_training_rows_must_reject_warmup_phase_rows(
         self,
         gap2_contaminated_s0_rows: list[dict[str, Any]],
@@ -430,6 +447,15 @@ class TestIntentionalBaselineFailuresProvingConfirmedBugs:
         # Scientific contract: WARMUP rows must never be admitted into S0 training.
         assert "warm-1" not in eligible_ids
 
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "Confirmed bug (Gap 2B, Category A) at 12a273c: select_s0_training_rows() "
+            "admits NATURAL_EOS rows with N=0 and N>M, and fit_s0() returns status OK on "
+            "them. Remove this marker in the same commit as the authorized code fix."
+        ),
+    )
     def test_gap2b_select_s0_training_rows_and_fit_s0_must_reject_n_zero_and_n_gt_m_in_natural_eos(
         self,
         gap2_contaminated_s0_rows: list[dict[str, Any]],
@@ -453,6 +479,15 @@ class TestIntentionalBaselineFailuresProvingConfirmedBugs:
         assert eligible_ids == []
         assert s0_res.status == "UNSUPPORTED"
 
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "Confirmed bug (Gap 6A, Category A) at 12a273c: validate_request_timing() "
+            "and e0._validate_rows() accept QUALIFIED_SERVER rows whose server sub-metrics "
+            "are None. Remove this marker in the same commit as the authorized code fix."
+        ),
+    )
     def test_gap6a_validate_request_timing_must_reject_qualified_server_with_none_submetrics(
         self,
         gap6a_qualified_record_missing_submetrics: RequestRecord,
@@ -477,6 +512,103 @@ class TestIntentionalBaselineFailuresProvingConfirmedBugs:
         with pytest.raises(ValueError, match="server"):
             _validate_rows([gap6a_qualified_record_missing_submetrics], E0Config())
 
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "Confirmed bug (Gap 8A, Category A) at 12a273c: at K=1 on a campaign-valid "
+            "POISSON_RHO scenario, Q1-state reports mean_wait_s=0.0 while Q1-serial "
+            "reports 5.0. Remove this marker in the same commit as the authorized code fix."
+        ),
+    )
+    def test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario(
+        self,
+        gap8_campaign_poisson_rho_fixture: tuple[dict[str, Any], QueuePolicy, QueueScenario],
+    ) -> None:
+        """Priority P1 (Gap 8A): At K=1 on a campaign-valid POISSON_RHO scenario, Q1-serial and Q1-state must agree."""
+        _bundle, queue_policy, scenario = gap8_campaign_poisson_rho_fixture
+
+        assert scenario.stage == "E3"
+        assert scenario.arrival_mode == "POISSON_RHO"
+        assert scenario.arrival_mode in queue_policy.q0_applicable_arrival_modes
+
+        pred_serial = simulate_scenario_serial(
+            scenario,
+            lambda att, rng: 5.0,
+            policy=queue_policy,
+            deadlines_s=(6.0,),
+        )
+        pred_state = simulate_scenario_state(
+            scenario,
+            lambda att, c_adm, q_adm, rng: 5.0,
+            policy=queue_policy,
+            deadlines_s=(6.0,),
+        )
+
+        # Scientific contract: for K=1 and deterministic service S=5.0 s, Q1-serial and
+        # Q1-state represent the exact same single-server FCFS queue and must yield
+        # identical mean waiting time, mean total latency, and deadline miss probability.
+        assert pred_state.mean_wait_s == pytest.approx(pred_serial.mean_wait_s, abs=1e-12)
+        assert pred_state.mean_total_s == pytest.approx(pred_serial.mean_total_s, abs=1e-12)
+        assert pred_state.miss_prob_by_deadline == pred_serial.miss_prob_by_deadline
+
+
+# ---------------------------------------------------------------------------
+# PART I-B: Pending Methodology Decision (Category B, strict xfail until signed off)
+# ---------------------------------------------------------------------------
+
+
+class TestPendingMethodologyDecision:
+    """Strict-xfail tests whose expected behaviour depends on an unsigned methodology decision.
+
+    These are NOT confirmed bugs. Each test encodes one candidate contract (named in its
+    xfail reason) and must not drive a code change until the researcher signs off the
+    corresponding decision record (reconciliation report, section 7). If the decision
+    selects a different option, the test's expectation must be rewritten as part of that
+    approved amendment, not to make it pass.
+    """
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "Pending methodology decision (Gap 1, Category B, decision record 7.1): "
+            "encodes completed-request support N in {1..M}, i.e. P(N=0)=0, which is common "
+            "to Options 1-A and 1-B. Awaiting the researcher's sign-off; do not change "
+            "length_model.py before it."
+        ),
+    )
+    def test_gap1_length_model_pmf_and_online_mixture_must_assign_zero_mass_to_n_equals_zero(
+        self,
+        gap1_natural_eos_train_rows: list[dict[str, Any]],
+    ) -> None:
+        """Priority P1 (Gap 1): Under completed-request support N in {1..M}, P(N=0 | X, Z, M) must be 0."""
+        lm = fit_length(gap1_natural_eos_train_rows)
+        sm = fit_service(gap1_natural_eos_train_rows, family="lognormal")
+        x = {
+            "input_tokens": 128,
+            "task_class": "SYNTHETIC_RETRIEVAL",
+            "generation_mode": "NATURAL_EOS",
+        }
+        z = {"c_adm": 1, "q_adm": 0}
+        probs = pmf(lm, x, z, 8)
+        _specs, mix_probs = online_mixture_components(sm, lm, x, z, 8)
+
+        # Scientific contract: completed requests have support N in {1, ..., M}, so
+        # zero probability mass may be allocated to N=0.
+        assert probs[0] == 0.0
+        assert mix_probs[0] == 0.0
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "Pending methodology decision (Gap 6B, analysis 7.2): this test ENCODES "
+            "Option 6B-1 (strict rejection: an explicit invalid mean_itl_ms must yield "
+            "UNQUALIFIED_SERVER). Under Option 6B-2 (core-only qualification) this "
+            "expectation is wrong. Awaiting the researcher's decision between 6B-1 and 6B-2."
+        ),
+    )
     def test_gap6b_strict_policy_parse_vllm_metrics_must_not_qualify_explicit_negative_mean_itl_ms(
         self,
     ) -> None:
@@ -496,6 +628,16 @@ class TestIntentionalBaselineFailuresProvingConfirmedBugs:
         # qualification to UNQUALIFIED_SERVER rather than being silently erased to None.
         assert timing.qualification is MetricQualification.UNQUALIFIED_SERVER
 
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "Pending methodology decision (Gap 7A, Category B): evaluate_final() "
+            "(strict t <= d) and evaluate_selection_adequacy() (t <= d + 1e-12) disagree "
+            "at w=0.1, s=0.2, d=0.3. The test requires agreement only, not which rule. "
+            "Awaiting the researcher's decision on the unified deadline boundary rule."
+        ),
+    )
     def test_gap7a_evaluate_final_and_selection_adequacy_must_agree_on_ieee754_deadline_boundary(
         self,
         gap7_frozen_pipeline_fixture: tuple[
@@ -569,6 +711,16 @@ class TestIntentionalBaselineFailuresProvingConfirmedBugs:
         # deadline boundary rule on identical (wait_s=0.1, service_s=0.2, deadline_s=0.3) data.
         assert final_deadline_met == pytest.approx(selection_deadline_met, abs=1e-12)
 
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "Pending methodology decision (Gap 7B, Category B): this test ENCODES a "
+            "boundary rule WITH floating-point tolerance (upper=0.1+0.2 against bound 0.3 "
+            "must be PASS). Under a strict no-tolerance rule this expectation is wrong. "
+            "Awaiting the researcher's decision on the interval boundary rule."
+        ),
+    )
     def test_gap7b_classify_interval_must_not_straddle_on_ieee754_boundary_sum(self) -> None:
         """Priority P1 (Gap 7B): classify_interval() must tolerate IEEE-754 0.1 + 0.2 == 0.30000000000000004."""
         iv = IntervalSummary(
@@ -588,58 +740,6 @@ class TestIntentionalBaselineFailuresProvingConfirmedBugs:
         # not INCONCLUSIVE ('STRADDLES_THRESHOLD') due to 4e-17 binary64 rounding.
         assert label == "PASS"
         assert "INTERVAL_WITHIN_THRESHOLD" in reasons
-
-    def test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario(
-        self,
-        gap8_campaign_poisson_rho_fixture: tuple[dict[str, Any], QueuePolicy, QueueScenario],
-    ) -> None:
-        """Priority P1 (Gap 8A): At K=1 on a campaign-valid POISSON_RHO scenario, Q1-serial and Q1-state must agree."""
-        _bundle, queue_policy, scenario = gap8_campaign_poisson_rho_fixture
-
-        assert scenario.stage == "E3"
-        assert scenario.arrival_mode == "POISSON_RHO"
-        assert scenario.arrival_mode in queue_policy.q0_applicable_arrival_modes
-
-        pred_serial = simulate_scenario_serial(
-            scenario,
-            lambda att, rng: 5.0,
-            policy=queue_policy,
-            deadlines_s=(6.0,),
-        )
-        pred_state = simulate_scenario_state(
-            scenario,
-            lambda att, c_adm, q_adm, rng: 5.0,
-            policy=queue_policy,
-            deadlines_s=(6.0,),
-        )
-
-        # Scientific contract: for K=1 and deterministic service S=5.0 s, Q1-serial and
-        # Q1-state represent the exact same single-server FCFS queue and must yield
-        # identical mean waiting time, mean total latency, and deadline miss probability.
-        assert pred_state.mean_wait_s == pytest.approx(pred_serial.mean_wait_s, abs=1e-12)
-        assert pred_state.mean_total_s == pytest.approx(pred_serial.mean_total_s, abs=1e-12)
-        assert pred_state.miss_prob_by_deadline == pred_serial.miss_prob_by_deadline
-
-    def test_gap1_length_model_pmf_and_online_mixture_must_assign_zero_mass_to_n_equals_zero(
-        self,
-        gap1_natural_eos_train_rows: list[dict[str, Any]],
-    ) -> None:
-        """Priority P1 (Gap 1): Under completed-request support N in {1..M}, P(N=0 | X, Z, M) must be 0."""
-        lm = fit_length(gap1_natural_eos_train_rows)
-        sm = fit_service(gap1_natural_eos_train_rows, family="lognormal")
-        x = {
-            "input_tokens": 128,
-            "task_class": "SYNTHETIC_RETRIEVAL",
-            "generation_mode": "NATURAL_EOS",
-        }
-        z = {"c_adm": 1, "q_adm": 0}
-        probs = pmf(lm, x, z, 8)
-        _specs, mix_probs = online_mixture_components(sm, lm, x, z, 8)
-
-        # Scientific contract: completed requests have support N in {1, ..., M}, so
-        # zero probability mass may be allocated to N=0.
-        assert probs[0] == 0.0
-        assert mix_probs[0] == 0.0
 
 
 # ---------------------------------------------------------------------------
