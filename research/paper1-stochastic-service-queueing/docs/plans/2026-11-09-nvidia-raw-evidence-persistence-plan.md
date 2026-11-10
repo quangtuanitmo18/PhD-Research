@@ -301,6 +301,210 @@ All paths are relative to `research/paper1-stochastic-service-queueing/`.
 - [ ] **Step 9:** Run all of `tests/test_nvidia_raw_evidence.py`. Expected: PASS.
 - [ ] **Step 10:** Commit: `feat(paper1): offline raw-evidence verifier and bit-for-bit request-row rebuild`.
 
+---
+
+## Addendum A tasks: persist the generated output text (spec §8, Option A)
+
+**Status: APPROVED by the researcher in chat on 2026-11-10.**
+
+Added 2026-11-10 after the researcher approved Option A in chat. Tasks 7A–7C run **after**
+Task 7 and before Task 8. They do not change Tasks 0–7, which were written before the addendum
+(Tasks 1–6 are already committed; Task 6 is `ddcaa08`).
+
+**Read first:** spec §8 (OT1–OT8 and the record format in §8.4).
+
+**Extra global constraints (verbatim from spec §8.4):**
+
+- No change to `src/paper1/backends/`. The request payload stays byte-identical (OT7);
+  `return_token_ids` is not used.
+- Schema `"paper1-nvidia-output-text-v1"`. Blob key and sidecar name `output-text.jsonl.gz`
+  (bare name, as Task 6 keys the admission sidecars); on disk `<bundle_dir>/evidence/output-text.jsonl.gz`;
+  metadata `path` value `"evidence/output-text.jsonl.gz"`.
+- Record line: `json.dumps(rec, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False) + "\n"`,
+  records sorted by `(request_index, request_id)`.
+- `output_text_sha256 = sha256(text.encode("utf-8", "surrogatepass")).hexdigest()`;
+  `output_text_utf8_bytes = len` of those bytes.
+- Compression `gzip.compress(data, compresslevel=9, mtime=0)`; metadata `compression` value `"gzip-9-mtime0"`.
+- `capture` values `"STREAM_CONTENT"` and `"ABSENT"`; metadata `status` values `"CAPTURED"`,
+  `"PARTIAL_CAPTURE"` and `"MISSING"`.
+- Module name: the primitives live in `src/paper1/nvidia_raw_evidence.py` (renamed from the
+  plan's `nvidia_evidence.py` in `5f6ddf1`, because `paper1.nvidia_evidence` already exists).
+- Warmup requests are out of scope (spec §8.8 item 2).
+
+**Review Focus (Addendum A):**
+
+1. **Closed-loop workers append records concurrently**, so arrival order varies. The sidecar bytes
+   must not depend on it (Task 7A, shuffled-input test).
+2. **The same `request_id` at two `request_index` values** (retry with a reused ID) must give two
+   records, not one (Task 7A).
+3. **A run with zero observations** must still get a valid, empty sidecar with `record_count == 0`
+   (Task 7A); the verifier's existing `NO_COMPLETED_REQUESTS` covers its conformance.
+4. **Text with NUL, ` `, CR/LF and a lone surrogate** must round-trip exactly (Task 7A).
+5. **A failed request in a FAILED run** (admission trace invalid) must still get its text in the
+   bundle (Task 7B, stream-cut test).
+
+### Task 7A: Output-text sidecar codec (pure functions)
+
+**Files:**
+- Modify: `src/paper1/nvidia_raw_evidence.py`
+- Test: `tests/test_nvidia_raw_evidence.py`
+
+**Interfaces:**
+- Produces: `OUTPUT_TEXT_SCHEMA = "paper1-nvidia-output-text-v1"`,
+  `OUTPUT_TEXT_SIDECAR = "output-text.jsonl.gz"`.
+- Produces: `build_output_text_record(obs_entry: Mapping[str, object], output_text: object) -> dict[str, object]`.
+  Copies `request_index`, `request_id`, `request_status`, `finish_reason`, `generation_mode` and
+  `output_tokens_actual` from `obs_entry` (missing key gives `None`). When `type(output_text) is str`:
+  `capture="STREAM_CONTENT"` plus text, SHA-256 and UTF-8 length. Otherwise `capture="ABSENT"`
+  and the three text fields are `None`.
+- Produces: `encode_output_text_sidecar(records: Sequence[Mapping[str, object]]) -> tuple[bytes, dict[str, object]]`.
+  Returns the gzip bytes and the metadata dict with keys `schema_version`, `path`, `compression`,
+  `record_count`, `absent_count`, `uncompressed_sha256`, `uncompressed_bytes`, `status`
+  (`"PARTIAL_CAPTURE"` if `absent_count > 0`, else `"CAPTURED"`). No I/O.
+- Produces: `decode_output_text_sidecar(gz_bytes: bytes) -> list[dict[str, object]]`. Raises
+  `ValueError` on bad gzip, a non-JSON line, or a missing final newline.
+
+- [ ] **Step 1:** Test `test_output_text_record_hashes_exact_text`, parametrised over
+  `["", "tok!", "Привет 世界 🙂", "a\r\nb\tc d\x00e", "x\ud800y"]`: `capture == "STREAM_CONTENT"`,
+  SHA-256 and byte length follow the global formula, and
+  `decode_output_text_sidecar(encode_output_text_sidecar([rec])[0])[0]["output_text"]` equals the
+  input under `==` and `repr` (Review Focus A4).
+- [ ] **Step 2:** Test `test_output_text_record_absent_when_text_missing` for `None` and `b"x"`:
+  `capture == "ABSENT"`, text fields `None`; the encoded metadata has `absent_count == 1` and
+  `status == "PARTIAL_CAPTURE"`.
+- [ ] **Step 3:** Test `test_encode_is_sorted_canonical_and_deterministic`. Five records, one pair
+  sharing a `request_id` at two indices: encoding them in two different orders gives identical
+  bytes (Review Focus A1); `gz[4:8] == b"\x00\x00\x00\x00"`; the decompressed bytes are ASCII,
+  each line equals the global line formula, lines are sorted, and both shared-ID records are
+  present (Review Focus A2); `uncompressed_sha256` and `uncompressed_bytes` match the
+  decompressed bytes.
+- [ ] **Step 4:** Test `test_encode_empty_run_gives_valid_empty_sidecar` (Review Focus A3):
+  `encode_output_text_sidecar([])` decodes to `[]` with `record_count == 0` and `status == "CAPTURED"`.
+- [ ] **Step 5:** Test `test_decode_rejects_malformed`: non-gzip bytes, a gzip of `b"{bad\n"`, and a
+  gzip of a valid line without its trailing newline each raise `ValueError`.
+- [ ] **Step 6:** Run. Expected: FAIL (ImportError).
+- [ ] **Step 7:** Implement the interfaces above.
+- [ ] **Step 8:** Run Task 7A tests and all of `tests/test_nvidia_raw_evidence.py`. Expected: PASS.
+- [ ] **Step 9:** Commit: `feat(paper1): add output-text sidecar codec for raw evidence`.
+
+### Task 7B: Runtime capture of output text (OT1–OT4, OT6)
+
+**Files:**
+- Modify: `src/paper1/nvidia_runtime.py`: dispatcher `common_fields` (`:6670-6706`), the
+  test-double `send_streaming_request` branch `base_res` (`:6789-6830`), the `execute_run`
+  observation loop (`:7516-7558`), the three PARTIAL early returns (near `:7034-7060`,
+  `:7117-7141`, `:7162-7186`) and the final return (`:7786-7793`). Line numbers are as of `7fabfdf`.
+- Modify: `tests/raw_evidence_dryrun.py`
+- Test: `tests/test_nvidia_raw_evidence.py`
+
+**Interfaces:**
+- Consumes: `build_output_text_record`, `encode_output_text_sidecar`, `OUTPUT_TEXT_SIDECAR` (Task 7A).
+- Produces: every dispatcher result carries `"_output_text": b_res.content`. The test-double
+  branch adds it only when `getattr(res, "content", None)` is a `str`.
+- Produces: `execute_run` pops `_output_text` from `resp` before the whitelist copy, so it never
+  appears in `obs_entry`. It builds one record per `obs_entry` with `build_output_text_record`.
+- Produces: every `execute_run` return that has `"observations"` also has
+  `result["_raw_evidence_blobs"][OUTPUT_TEXT_SIDECAR]` and `result["raw_evidence"]["output_text"]`
+  (the Task 7A metadata). Where no `raw_evidence` exists yet (the PARTIAL early returns), create
+  `{"schema_version": RAW_EVIDENCE_SCHEMA, "status": "RAW_CAPTURE_MISSING", "output_text": meta}`.
+  The admission blob keys and `raw_evidence["status"]` keep their Task 5 meaning.
+- Produces (harness): `run_dryrun_campaign(..., content_script: Callable[[str], Sequence[str] | None] | None = None, stream_cut: Callable[[str], int | None] | None = None)`.
+  For a measurement request (`"-req-"` in the ID, not warmup), when `content_script(req_id)` returns
+  deltas, the server sends one chunk per delta (the first also has `"role": "assistant"`) and then
+  the existing final chunk (finish reason, usage, metrics) with `"content": ""`. When
+  `stream_cut(req_id)` returns `k`, the server sends only the first `k` delta chunks and closes the
+  connection (no final chunk, no `[DONE]`). `DryRun` gains `sent_deltas: dict[str, tuple[str, ...]]`
+  (default empty). With both arguments `None` the server output is byte-identical to today.
+
+- [ ] **Step 1:** Test `test_dispatcher_carries_output_text_for_every_status`. A fake backend whose
+  `generate` returns `BackendResult(content="ab", request_status=s, ...)` for each `s` in
+  `COMPLETED, FAILED, CANCELLED, TIMED_OUT, HTTP_ERROR, CONNECTION_ERROR` gives
+  `resp["_output_text"] == "ab"`.
+- [ ] **Step 2:** Test `test_backend_failure_paths_keep_partial_content`, parametrised over a fake
+  `_stream_factory` that yields `k` delta chunks and then raises `TimeoutError` (`TIMED_OUT`),
+  `APIConnectionError` (`CONNECTION_ERROR`), `asyncio.CancelledError` (`CANCELLED`), or raises
+  `APIStatusError` before any chunk (`HTTP_ERROR`, `k = 0`): `result.content == "".join(first k deltas)`.
+  This pins **existing** backend behaviour (spec §8.2), so it passes before the change; say so in
+  the commit message.
+- [ ] **Step 3:** Test `test_output_text_sidecar_one_record_per_observation` (OT1, OT2, OT4). Dry run
+  with `content_script` returning `("tok", "Привет ", "世界🙂", "\n", "\ud800", "")` and enough runs to
+  include one FIXED_LENGTH and one NATURAL_EOS run. For each run, decoding the blob gives the same
+  multiset of `(request_index, request_id)` as `result["observations"]`; each `output_text` equals
+  `"".join(sent_deltas[request_id])`; both generation modes occur; no observation has a key
+  `_output_text`; `raw_evidence["output_text"]["status"] == "CAPTURED"`.
+- [ ] **Step 4:** Test `test_stream_cut_keeps_partial_text` (OT3, Review Focus A5). In the first run,
+  `stream_cut` returns `2` for one measurement request and `0` for another. Their records have
+  `request_status != "COMPLETED"`, `capture == "STREAM_CONTENT"`, and `output_text` equal to the
+  first two deltas joined and `""`. This must hold whatever the run's `status` is (it may be FAILED).
+- [ ] **Step 5:** Test `test_partial_early_return_carries_output_text`. Copy the setup of
+  `tests/test_nvidia_runtime.py::test_budget_watchdog_bounds_nominal_timeouts_and_stops_mid_run_with_partial_counts`
+  (do not import or edit that file), with the dispatcher adding `"_output_text": f"text-{req_idx}"`.
+  The result has `status == "PARTIAL"`, `raw_evidence["status"] == "RAW_CAPTURE_MISSING"`, and one
+  decoded record per observation with those texts.
+- [ ] **Step 6:** Test `test_output_text_independent_of_admission_capture` (OT6). With the setup of
+  `test_two_tuple_hook_marks_raw_capture_missing`: `raw_evidence["status"] == "RAW_CAPTURE_MISSING"`,
+  `raw_evidence["output_text"]["status"] == "CAPTURED"`, the output-text blob is present and no
+  admission blob is.
+- [ ] **Step 7:** Run. Expected: Step 2 PASS (characterisation); Steps 1, 3–6 FAIL.
+- [ ] **Step 8:** Implement the interfaces above (harness first, then runtime).
+- [ ] **Step 9:** Run Task 7B tests, the Task 1 golden test **with `golden-pre-v13.json` unchanged**
+  (observation keys must not change: OT7), `tests/test_nvidia_runtime.py` and
+  `tests/test_nvidia_campaign.py`. Expected: PASS.
+- [ ] **Step 10:** Commit: `feat(paper1): capture generated output text per run as raw evidence`.
+
+### Task 7C: Commit and verify the output-text sidecar (OT5, OT8)
+
+**Files:**
+- Modify: `src/paper1/nvidia_campaign.py:1333-1348` (`_commit_run_bundle` sidecar block, as of `ddcaa08`)
+- Modify: the module holding `verify_run_evidence` after Task 7 (expected `src/paper1/nvidia_raw_evidence.py`)
+- Test: `tests/test_nvidia_raw_evidence.py`
+
+**Interfaces:**
+- Consumes: `decode_output_text_sidecar`, `OUTPUT_TEXT_SIDECAR` (7A); the 7B outcome keys;
+  `verify_run_evidence` and `EvidenceReport` (Task 7).
+- Produces: `_commit_run_bundle` writes `OUTPUT_TEXT_SIDECAR` with `write_once` into
+  `<bundle_dir>/evidence/` whenever the blob is present, **independent of**
+  `raw_evidence["status"]`, before `bundle.json`, and records it in
+  `raw_evidence["sidecars"][OUTPUT_TEXT_SIDECAR] = {"sha256", "bytes"}`. The admission sidecars
+  keep their Task 6 condition. Nothing is written to `runs/<run_id>/`.
+- Produces: `verify_run_evidence` adds these error codes. A tampered compressed file is caught by
+  Task 7's generic `SIDECAR_DIGEST_MISMATCH:output-text.jsonl.gz` (this is spec OT5's
+  sidecar-digest check; no second code). New: `OUTPUT_TEXT_MISSING`,
+  `OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH`, `OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:<request_id>`,
+  `OUTPUT_TEXT_RECORD_SET_MISMATCH`, `OUTPUT_TEXT_FIELD_MISMATCH:<request_id>:<field>` (the four
+  copied observation fields), and `OUTPUT_TEXT_ABSENT:<request_id>` (an `ABSENT` record is never
+  accepted silently).
+- Produces: `load_output_texts(bundle_dir: Path) -> dict[str, str | None]`, keyed by `request_id`
+  (if a `request_id` occurs twice, key `f"{request_id}#{request_index}"` for both). It runs
+  `verify_run_evidence` first and raises `ValueError` listing the errors if `ok` is false. Like
+  Task 7, it reads only `bundle_dir`: no runtime config, no campaign dir, no network, no globbing
+  of sibling or FINAL directories.
+
+- [ ] **Step 1:** Test `test_commit_writes_output_text_sidecar_before_bundle`. Commit an outcome
+  with the output-text blob: the file exists under `evidence/`, its digest and size are in
+  `raw_evidence["sidecars"]`, and `runs/<run_id>/` has no output-text file. Order: wrap
+  `paper1.nvidia_raw_evidence.write_once` with monkeypatch (the commit imports it at call time)
+  and assert the output-text path is written before `bundle.json`.
+- [ ] **Step 2:** Test `test_commit_writes_output_text_when_admission_capture_missing` (OT6 at
+  commit level): `raw_evidence["status"] == "RAW_CAPTURE_MISSING"` still gives the output-text
+  sidecar and only that sidecar.
+- [ ] **Step 3:** Test `test_verify_output_text_tamper` (OT5) on copies of a dry-run bundle dir:
+  (a) flipping one byte of the compressed file gives `SIDECAR_DIGEST_MISMATCH:output-text.jsonl.gz`;
+  (b) changing one character of one text and recompressing, with the sidecar digest in
+  `bundle.json` patched to match, gives both `OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:<id>` and
+  `OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH`; (c) dropping one record gives
+  `OUTPUT_TEXT_RECORD_SET_MISMATCH`; (d) deleting the file gives `SIDECAR_MISSING:output-text.jsonl.gz`.
+- [ ] **Step 4:** Test `test_load_output_texts_offline` (OT8). Copy one dry-run bundle dir alone to a
+  fresh temporary directory; `load_output_texts` returns exactly the texts of Task 7B Steps 3–4 for
+  that run, and raises `ValueError` on each Step 3 corruption.
+- [ ] **Step 5:** Run. Expected: FAIL.
+- [ ] **Step 6:** Implement.
+- [ ] **Step 7:** Run all of `tests/test_nvidia_raw_evidence.py`, `tests/test_nvidia_campaign.py`
+  and the Task 1 golden test. Expected: PASS.
+- [ ] **Step 8:** Commit: `feat(paper1): write-once output-text sidecar and offline text verifier`.
+
+---
+
 ### Task 8: Whole-branch verification
 
 **Files:** none, unless a failure needs a fix in the owning task's files.
@@ -312,7 +516,10 @@ All paths are relative to `research/paper1-stochastic-service-queueing/`.
   tests) **are expected to fail** until Task 9. List them by name.
 - [ ] **Step 2:** `ruff check` on all changed files; `git diff --check`.
 - [ ] **Step 3:** Record sidecar bytes per run from the dry-run (spec §7 storage risk) in the Task 8
-  report.
+  report, including `output-text.jsonl.gz` and its compression ratio. The dry-run text is
+  synthetic, so these numbers do not test the spec §8.6 estimate; the pilot does.
+- [ ] **Step 3a (Addendum A, OT7):** `git diff 7fabfdf..HEAD -- src/paper1/backends/` is empty, so the
+  request payload is unchanged since Task 5.
 - [ ] **Step 4:** Run `graphify update .` (repo root). If it does not finish, say so.
 - [ ] **Step 5:** **STOP** and report to the researcher. Task 9 needs separate approval.
 

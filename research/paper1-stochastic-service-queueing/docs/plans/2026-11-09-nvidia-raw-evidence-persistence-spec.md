@@ -174,3 +174,296 @@ this evidence; separate task); fixing the reader fallback (§3 note); any GPU or
   surface as an AC3 failure, which is the intended detection.
 - **Hook signature change.** Test hooks returning a 2-tuple keep working (§5.2), but those
   runs are non-conforming by design.
+
+---
+
+## 8. Addendum A (2026-11-10): persist the generated output text
+
+**Status: Option A APPROVED by the researcher in chat on 2026-11-10 (Option B rejected for
+v13). Nothing here is implemented yet. Open points 2–4 of §8.8 remain open. The plan
+(`2026-11-09-nvidia-raw-evidence-persistence-plan.md`) is extended in a separate, reviewed step
+before any code changes.**
+
+Trigger: the workload design `docs/specs/2026-11-09-paper1-workload-dataset-design.md`,
+section "Text degeneration", item 1, makes "the generated text of every request is persisted
+(compressed, SHA-256)" a prerequisite of bundle v13. §1–§7 above do not cover it.
+
+Evidence labels: **[code]** = verified by reading code at commit `7fabfdf` (line numbers drift);
+**[vLLM]** = verified by reading vLLM source at tag `v0.25.0` (commit
+`702f4814fe54fabff350d43cb753ae3e47c0c276`, the engine version pinned in
+`configs/nvidia-campaign-v2-*.toml`); **[inferred]** = not verified by running or reading.
+
+### 8.1 Goal
+
+For every measurement-phase request of an NVIDIA campaign run (every entry of
+`outcome["observations"]`: completed, failed, timed out, cancelled; NATURAL_EOS and
+FIXED_LENGTH; COMPLETE, FAILED and PARTIAL runs; `raw/` and `sealed-final/`), the immutable
+run bundle contains the generated text exactly as the client assembled it from the stream,
+compressed, with a SHA-256 per request and a digest of the file, bound into `bundle.json` like
+the admission sidecars (§5.2). The text must be readable offline from the bundle alone.
+
+Out of scope: warmup requests (they are not observations; see §8.8), any change to the request
+payload (Option A keeps the wire format byte-identical), the degeneration detector itself.
+
+### 8.2 Verified current state (the gap)
+
+| Finding | Evidence |
+| :--- | :--- |
+| The backend already builds the text for **every** outcome: `content_parts` collects each non-empty `choices[].delta.content`; `content="".join(content_parts)` on success and in `_failure_result`, which is used for cancellation, other exceptions, missing usage and length violations. A stream cut after k deltas keeps the first k deltas. | [code] `backends/openai_stream.py:224, 252-260, 262-296, 300-350, 351-353, 546-576` |
+| The NVIDIA campaign uses this backend on the HTTP SSE path. | [code] `nvidia_commands.py:1494-1499, 1760-1765, 1820-1825, 1989-1994, 5082-5086` (`use_http_sse=True`) |
+| The stream dispatcher drops the text: `common_fields` has no `content` key. | [code] `nvidia_runtime.py:6629, 6670-6706` |
+| Even if a key were added, `execute_run` copies only a fixed whitelist of fields into `obs_entry`, so it would not reach `bundle.json`. | [code] `nvidia_runtime.py:7516-7558` |
+| The duck-typed `send_streaming_request` branch has no producer in `src/` (grep finds no definition); it is used only by test doubles. | [code] `nvidia_runtime.py:6748-6830` |
+| `_raw_evidence_blobs` exists only when the admission hook returned a well-formed `raw_capture`; PARTIAL early returns carry `observations` but no `raw_evidence`. Every returned outcome, PARTIAL included, goes through `_commit_run_bundle`. | [code] `nvidia_runtime.py:7736-7792`, PARTIAL returns near `:7034-7060, 7117-7141, 7162-7186`; `nvidia_campaign.py:1269` |
+| `_commit_run_bundle` still drops `_raw_evidence_blobs` (plan Task 6 pending). | [code] `nvidia_campaign.py:1326` |
+
+"Exactly as received" therefore means: the concatenation, in arrival order, of the
+`delta.content` strings after the client's SSE line decoding and JSON parsing. Two limits follow:
+
+1. The SSE reader decodes each line with `errors="replace"` (`openai_stream.py:407`). Invalid
+   UTF-8 on the wire would already be U+FFFD in the text. Wire bytes are not kept. [code]
+2. The client does not send `skip_special_tokens`, so vLLM's default `True` applies
+   ([vLLM] `vllm/entrypoints/openai/chat_completion/protocol.py:258`; [code] no
+   `skip_special_tokens` in `src/paper1/` or `configs/`). Special tokens are absent from the
+   text. In FIXED_LENGTH runs (`ignore_eos=True`) tokens generated after `<|im_end|>` may be
+   special tokens, so re-tokenizing the text need not give back N tokens. [inferred for the
+   effect; default verified]
+
+### 8.3 Approaches considered
+
+1. **Add the text to each observation in `bundle.json`.** Uncompressed. It would also land in
+   both `observations.json` convenience copies (`nvidia_campaign.py:1376-1385`), so it would be
+   stored three times. Rejected.
+2. **One file per request.** About 548k small files, each with its own digest entry. Rejected.
+3. **One compressed JSONL sidecar per run, written once before `bundle.json` and bound by
+   digest (recommended).** Same pattern and same primitives as the admission sidecars (§5.2).
+
+### 8.4 Design (Option A: text only, wire format unchanged)
+
+| Unit | Change |
+| :--- | :--- |
+| `backends/openai_stream.py`, `backends/base.py` | **None.** `BackendResult.content` already holds the text on every path. |
+| Stream dispatcher (`nvidia_runtime.py`, `common_fields`) | Adds the private key `"_output_text": b_res.content` (a `str`, possibly `""`). Every return branch spreads `common_fields`, so the key is present for every outcome. The test-only `send_streaming_request` branch adds it only if `getattr(res, "content", None)` is a `str`. |
+| `execute_run` observation loop | Pops `_output_text` from `resp` (it is not in the whitelist, so it never enters `obs_entry`, `bundle.json` or `observations.json`). Appends one record per `obs_entry` to a run-level list. If the key is missing, the record has `capture: "ABSENT"` and `output_text: null`. |
+| `paper1.nvidia_raw_evidence` (new pure functions) | `encode_output_text_sidecar(records) -> (gz_bytes, meta)` and `decode_output_text_sidecar(gz_bytes) -> records`. No I/O. Written to disk only through the existing `write_once`. |
+| `execute_run` returns | **Every** return that carries `observations` (the final return and the three PARTIAL early returns) adds the blob to `_raw_evidence_blobs` under the bare key `output-text.jsonl.gz` (as Task 6 keys the admission blobs) and the metadata to `raw_evidence["output_text"]`. This no longer depends on the admission capture: `_raw_evidence_blobs` and `raw_evidence` are created when either is present. |
+| `_commit_run_bundle` (plan Task 6; extended by Task 7C) | Writes `evidence/output-text.jsonl.gz` with `write_once` **before** `bundle.json`, together with the admission sidecars but independent of their `CAPTURED` condition, and adds `{sha256, bytes}` to `raw_evidence.sidecars`. The `runs/<run_id>/` convenience copy does **not** get the text. |
+| `verify_run_evidence` / new `load_output_texts(bundle_dir)` (plan Task 7; extended by Task 7C) | Checks the sidecar digest, decompresses, checks `uncompressed_sha256`, `record_count`, every per-record SHA-256, and that the set of `(request_index, request_id)` equals the observations in `bundle.json`. `load_output_texts` returns `{request_id: text}` only after that check passes. Same FINAL rule as AC6: it reads `sealed-final/` only when given that path explicitly. |
+
+**Record format** (one line per observation, sorted by `request_index`, then `request_id`):
+
+```json
+{"capture":"STREAM_CONTENT","finish_reason":"length","generation_mode":"NATURAL_EOS",
+ "output_text":"...","output_text_sha256":"<hex>","output_text_utf8_bytes":1234,
+ "output_tokens_actual":512,"request_id":"...","request_index":17,"request_status":"COMPLETED"}
+```
+
+- `capture`: `STREAM_CONTENT` (text from the backend, possibly `""`) or `ABSENT` (no text
+  available; `output_text`, `output_text_sha256` and `output_text_utf8_bytes` are `null`).
+- Line serialisation:
+  `json.dumps(rec, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)`
+  plus `"\n"`. `ensure_ascii=True` keeps any lone surrogate round-trippable and the file pure
+  ASCII; the size cost of escaping non-English text is mostly removed by compression.
+- `output_text_sha256 = sha256(output_text.encode("utf-8", "surrogatepass"))`, and
+  `output_text_utf8_bytes` is the length of those bytes.
+- `request_status`, `finish_reason`, `generation_mode` and `output_tokens_actual` are copied
+  from the observation so the file can be read on its own. The observation in `bundle.json`
+  stays the authority; the verifier checks that they agree.
+
+**Compression:** gzip from the standard library, `gzip.compress(data, compresslevel=9, mtime=0)`
+(no file name, no timestamp in the header). Zstandard is only in the standard library from
+Python 3.14 and the project runs on 3.11–3.12; xz gave about 25 % smaller files in the
+stand-in measurement of §8.6, which does not matter at this size. The gzip bytes are
+deterministic for one zlib build only, so the verifier never recompresses. It checks the
+compressed digest (integrity of the stored file) and `uncompressed_sha256` (content).
+
+**Metadata** in `raw_evidence["output_text"]`:
+`{schema_version: "paper1-nvidia-output-text-v1", path: "evidence/output-text.jsonl.gz",
+compression: "gzip-9-mtime0", record_count, absent_count, uncompressed_sha256,
+uncompressed_bytes, status}` with `status` = `CAPTURED` (no `ABSENT` record),
+`PARTIAL_CAPTURE` (at least one `ABSENT`), or `MISSING` (no sidecar: non-conforming).
+
+**Write-once and crash behaviour:** identical to §5.5. An existing sidecar raises
+`FileExistsError`; a torn sidecar from a crash fails the digest or length check. If
+`execute_run` raises instead of returning (for example `BudgetExceededError` or
+`ConnectionError` reaching `nvidia_campaign.py:1235-1262`), no outcome exists and the texts held
+in memory are lost, exactly like the observations themselves. This is reported, not fixed here.
+
+**Hot path:** nothing new runs while requests are in flight. The text was already accumulated;
+the only change is that a reference to it is kept until the run ends. Encoding and compression
+run in `_commit_run_bundle`, after the run's measurement window. Peak memory per run is a few
+tens of MB at most (§8.6). [inferred]
+
+### 8.5 Acceptance criteria (testable on the dry-run harness, no GPU)
+
+- **OT1 — one record per observation.** For every bundle produced by the dry-run harness
+  (COMPLETE, FAILED, PARTIAL; `raw/` and `sealed-final/`), the multiset of
+  `(request_index, request_id)` in `evidence/output-text.jsonl.gz` equals the one in
+  `outcome["observations"]`, and lines are sorted as specified.
+- **OT2 — exact text.** The dry-run server streams scripted deltas: ASCII, multi-byte UTF-8
+  (Cyrillic, CJK, emoji), `"\n"`, `"\t"`, a JSON-escaped lone surrogate `"\ud800"`, and an empty
+  `content`. For each request, `output_text == "".join(non-empty sent deltas)` (compared with
+  `==` and `repr`), and `output_text_sha256` matches the formula in §8.4.
+- **OT3 — failed and partial streams.** The server cuts the stream after k deltas by closing the
+  connection, exceeding the client timeout, and returning an error status before any delta; the
+  client also cancels a request mid-stream. Each record has the observed non-COMPLETED
+  `request_status` and `output_text` equal to the first k deltas (`""` when k = 0), with
+  `capture == "STREAM_CONTENT"`.
+- **OT4 — both generation modes.** FIXED_LENGTH and NATURAL_EOS runs both produce complete
+  sidecars; FIXED_LENGTH records have `finish_reason == "length"` as served.
+- **OT5 — binding and immutability.** The sidecar is created with `write_once` before
+  `bundle.json`; `bundle.json` lists its `sha256` and `bytes`; a second commit raises
+  `FileExistsError`. Flipping one byte of the compressed file makes `verify_run_evidence` fail
+  with the generic `SIDECAR_DIGEST_MISMATCH:output-text.jsonl.gz` (plan Task 7; no separate
+  code). Changing one character of a text and
+  recompressing (with the sidecar digest updated to match) still fails with
+  `OUTPUT_TEXT_RECORD_DIGEST_MISMATCH` and `OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH`.
+- **OT6 — independence from admission capture.** A run whose admission hook returns the legacy
+  2-tuple (`RAW_CAPTURE_MISSING`) still gets the output-text sidecar with `status: CAPTURED`.
+- **OT7 — no change on the wire or in the analysis inputs.** No file under
+  `src/paper1/backends/` changes for this addendum (`git diff 7fabfdf..HEAD -- src/paper1/backends/`
+  is empty), so the request bodies are unchanged. AC5 holds: `request_rows`, `status`,
+  `admission_valid`, every pre-existing observation key, and the content of both
+  `observations.json` copies are identical to the golden; `bundle.json` differs only by the
+  `raw_evidence.output_text` block and the new `raw_evidence.sidecars` entry.
+- **OT8 — offline read.** `load_output_texts(bundle_dir)` works with no network, runtime config
+  or campaign directory, returns exactly the texts of OT2/OT3, and raises on any OT5 corruption.
+  Like AC6, it reads only the directory it is given and never globs sibling or FINAL
+  directories, so a `sealed-final/` bundle is read only when its path is passed explicitly.
+
+### 8.6 Storage estimate (Option A)
+
+**Completions.** Counted from `configs/nvidia-campaign-v2-main.toml` (2,000 per ORDINARY run,
+10,000 per TAIL run, including SELECTION seeds of cells with `selection_sampling_class = "TAIL"`)
+plus the MIX2 proposal of the workload design (16 runs: 3 × 10,000 + 13 × 2,000):
+
+| Group | Completions | Sum of caps M (tokens) |
+| :--- | ---: | ---: |
+| FIXED_LENGTH (E1, E2) | 132,000 | 38.5 M |
+| NATURAL_EOS, fixed-cap cells (E1, E2, E5) | 156,000 | 43.9 M |
+| NATURAL_EOS, MIX1 open-loop cells (E3, E4, E5, OPEN-DEV), mean cap 232 | 204,000 | 47.3 M |
+| MIX2 proposal, mean cap 232 | 56,000 | 13.0 M |
+| **Total** | **548,000** | **142.7 M** |
+
+The 492k + 56k total matches the workload design. MIX caps are the equal-weight mean of the four
+marks (32, 128, 256, 512).
+
+**Assumptions** (all [inferred] unless stated):
+
+- Tokens per completion: FIXED_LENGTH is exactly M. For NATURAL_EOS, the mean N/M is 0.4 (low),
+  0.7 (mid) or 1.0 (all cap-hit, an upper bound). Real-prompt N is not yet measured.
+- Failed or cancelled attempts: up to the 10 % extra attempt budget
+  (`ordinary_attempt_budget = 2200`, `tail_attempt_budget = 11000`), added at full M in the
+  upper bound only.
+- Bytes per token: 3.5–4.5 UTF-8 bytes for English output of the Qwen2.5 tokenizer. Not measured
+  here: `.venv` has no tokenizer library.
+- Compression: gzip-9 ratio 2.5–4.0. Measured on a stand-in, not on LLM output: non-overlapping
+  slices of the repo's English Markdown docs packed in the record format above gave 2.95–3.5×
+  for gzip-9 and 3.8–4.3× for xz-9, about 60–70 compressed bytes of per-record overhead (mostly
+  the hex SHA-256), and 43× for a repeated phrase (a degenerate loop compresses very well).
+
+| Scenario | Output tokens | Raw text | Records, uncompressed | Sidecars, gzip |
+| :--- | ---: | ---: | ---: | ---: |
+| Low (N/M = 0.4, 3.5 B/token, ratio 4.0) | 80 M | 0.28 GB | ~0.42 GB | **~0.11 GB** |
+| Mid (N/M = 0.7, 4.0 B/token, ratio 3.0) | 111 M | 0.45 GB | ~0.58 GB | **~0.19 GB** |
+| Upper (N = M, +10 % failed attempts, 4.5 B/token, ratio 2.5) | 157 M | 0.71 GB | ~0.86 GB | **~0.32 GB** |
+
+**Range: about 0.1–0.35 GB of compressed sidecars for the whole campaign**, against
+`persistent_volume_gb = 200`. The largest single sidecar is a TAIL MIX run (≤ 11,000 attempts ×
+≤ 512 tokens; mean cap 232) or P06 FIXED_LENGTH (2,000 × 1,024 tokens): ≤ 10–25 MB raw and a few
+MB compressed. The pilot's first run measures the real ratio and bytes per token and reports
+them; if they fall outside these ranges, the estimate is updated, not the design.
+
+### 8.7 Option B: generated token IDs as well (researcher decision)
+
+**What vLLM 0.25.0 offers [vLLM]:**
+
+- `ChatCompletionRequest.return_token_ids: bool | None = None`. Its description: in streaming
+  mode `prompt_token_ids` is included only in the first chunk, and `token_ids` holds the
+  per-chunk delta tokens. (`vllm/entrypoints/openai/chat_completion/protocol.py:378-386`)
+- `ChatCompletionResponseStreamChoice.token_ids` and `ChatCompletionStreamResponse.prompt_token_ids`
+  carry them (`protocol.py:140-166`). The serving code fills `token_ids` with
+  `as_list(output.token_ids)` on every delta and on the final chunk when the flag is set, and
+  `prompt_token_ids` on the first (role) chunk
+  (`vllm/entrypoints/openai/chat_completion/serving.py:502-515, 666-712`).
+- **Sampling is not changed:** `to_sampling_params` (`protocol.py:588-699`) does not pass
+  `return_token_ids` to `SamplingParams`; the flag appears only in the response building and in
+  `build_tok_params`, where it affects prompt detokenization only when `echo` is set
+  (`protocol.py:555`). It does not require `logprobs`, so there are no logprob side effects.
+  `repetition_detection` (`protocol.py:450-458`), which would stop degenerate outputs early,
+  defaults to `None` and must stay unset.
+
+**Effects on the stream (verified from the code paths; magnitudes [inferred]):**
+
+1. The first (role) chunk carries the whole `prompt_token_ids` list. It is emitted on the first
+   engine output, before the first content chunk (`serving.py:479-527`). At L = 4096 (bin up to
+   5,461) that is about 25–35 KB of JSON to serialise, send and parse before the client sees the
+   first content delta. This adds a small, **L-dependent** delay to the client-side
+   first-token timestamp (`client_first_token_ns`), likely well under 1 ms at localhost, but not
+   measured. Engine-side timestamps (`raw_metrics`, admission trace) are produced in the engine
+   and are not affected [inferred].
+2. Chunks are sent even when the detokenizer holds text back (`delta_message is None`;
+   `serving.py:630-639`). Those chunks have empty `content`, so the meaning of
+   `client_first_token_ns` (first non-empty content, `openai_stream.py:256-259`) is unchanged,
+   but the number of chunks and the per-token JSON size grow slightly (about 15–20 bytes per
+   chunk).
+3. The client must change: `extra_body["return_token_ids"] = True` in `_create_stream`
+   (`openai_stream.py:427-461`), and `_parse_sse_chunk_dict` (`:64-107`), which today keeps only
+   `delta`, `finish_reason` and `index`, must also keep `choices[].token_ids` and the first
+   chunk's `prompt_token_ids`. `BackendResult` gains `output_token_ids`.
+
+So Option B is a **change to the measured request and stream**, not only to what is stored. It
+should be treated like a Category B measurement-protocol change: a decision record, and a pilot
+A/B check (same cell, flag on and off) of client TTFT and inter-chunk times before it is used in
+any run whose timings enter the analysis.
+
+**What B buys:** the degeneration detector can use the exact generated token sequence instead of
+re-tokenizing text. Re-tokenization can differ from the generated sequence (non-canonical BPE
+splits; special tokens dropped by `skip_special_tokens`, §8.2), and `len(token_ids)` can be
+checked against `usage.completion_tokens`. The prompt list also allows checking the server's
+prompt tokenization against L; store only its SHA-256 and length, not the list.
+
+**Storage (Option B, in addition to A):** same 80–157 M output tokens. As JSON int lists (Qwen
+vocabulary IDs up to 6 digits): about 6–7 bytes per token raw, so 0.5–1.1 GB; with gzip at an
+assumed 2–2.5× ratio, **about 0.2–0.55 GB** compressed. The prompt digest and length add about
+40 MB. So A + B is about 0.3–0.9 GB in total. [inferred; no tokenizer available to measure]
+
+| | Option A (text only) | Option B (text + token IDs) |
+| :--- | :--- | :--- |
+| Wire format | unchanged (OT7) | changed; needs decision record and pilot A/B |
+| Client TTFT | unaffected | small L-dependent increase, unmeasured |
+| Code touched | runtime, campaign, `nvidia_raw_evidence` | also `backends/openai_stream.py`, `backends/base.py`, dry-run server |
+| Detector input | re-tokenized text (approximation) | exact generated tokens |
+| Size (compressed) | ~0.1–0.35 GB | ~0.3–0.9 GB |
+
+**Recommendation: Option A for v13.** It meets item 1 of "Text degeneration" with no effect on
+what is measured. The detector is already pre-registered on re-tokenized text, and the 4-gram
+repetition share at a 0.50 threshold is unlikely to depend on rare non-canonical splits
+[inferred]. If the researcher wants that assumption checked, the cheaper path is a one-off
+engineering probe outside the measured runs (the same prompts sent once with
+`return_token_ids` on, comparing re-tokenized text with the returned IDs) rather than turning
+the flag on in every run. That probe is a GPU action and needs its own approval.
+
+### 8.8 Open points for the researcher
+
+1. ~~Option A or B~~ (§8.7). **Resolved 2026-11-10: Option A** (researcher, in chat). The
+   request payload stays byte-identical (OT7); `return_token_ids` is not used in v13.
+2. **Warmup requests** (200–400 per run, about 40–90k in total; `nvidia_runtime.py:5949-6050`
+   also discards their text). Recommended: exclude; they are not observations and are not
+   analysed. Including them would add a second sidecar per run and roughly 10–15 % to §8.6.
+3. **Detector scope (observation on the workload design, not changed here).** The detector
+   requires `finish_reason == "length"`, which is true for every FIXED_LENGTH request
+   (`ignore_eos`). The design probably means NATURAL_EOS only; this should be stated in the
+   design before the detector is frozen.
+4. **`partial-observations.json`** is still written by a plain overwrite
+   (`nvidia_runtime.py:6570-6581`). The output-text sidecar of a PARTIAL run is protected through
+   `bundle.json` as described above, but that file itself is outside v13's write-once scope
+   (existing behaviour, not changed here).
+
+### 8.9 Plan impact
+
+Implemented by plan Tasks 7A (codec), 7B (runtime capture and dry-run harness) and 7C (commit
+and offline verification), added on 2026-11-10 after Task 7 and before Task 8. Tasks 1–6 were
+already committed when the addendum was approved, so they are not reopened. Release impact is
+unchanged from §5.6 (v13); `nvidia_raw_evidence.py` is already planned for the release source
+list.
