@@ -3011,3 +3011,86 @@ def test_output_text_duplicate_key_blocks_load(tmp_path: Path, keyed_texts) -> N
     records = [build_output_text_record(_ot_entry(i, r), t) for i, r, t in keyed_texts]
     with pytest.raises(ValueError, match="OUTPUT_TEXT_DUPLICATE_KEY"):
         _output_texts_by_key(records)
+
+
+# --- Release v13: import closure of the release-tracked paper1 modules (Task 9) ---
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _paper1_module_files(dotted: str) -> list[str]:
+    """Repo-relative files Python loads for ``dotted`` (its parent packages included)."""
+    parts = dotted.split(".")
+    if parts[0] != "paper1":
+        return []
+    files: list[str] = []
+    for depth in range(1, len(parts) + 1):
+        base = "src/" + "/".join(parts[:depth])
+        for candidate in (f"{base}.py", f"{base}/__init__.py"):
+            if (_REPO_ROOT / candidate).is_file():
+                files.append(candidate)
+                break
+    return files
+
+
+def _module_name_of(relpath: str) -> tuple[str, bool]:
+    """(dotted module name, is_package) for a ``src/paper1/...`` file."""
+    parts = relpath[len("src/") : -len(".py")].split("/")
+    if parts[-1] == "__init__":
+        return ".".join(parts[:-1]), True
+    return ".".join(parts), False
+
+
+def _imported_paper1_files(relpath: str) -> set[str]:
+    import ast
+
+    tree = ast.parse((_REPO_ROOT / relpath).read_text(encoding="utf-8"), filename=relpath)
+    module_name, is_package = _module_name_of(relpath)
+    package_parts = module_name.split(".") if is_package else module_name.split(".")[:-1]
+    found: set[str] = set()
+    for node in ast.walk(tree):  # module-level AND function-level imports
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                found.update(_paper1_module_files(alias.name))
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                anchor = package_parts[: len(package_parts) - (node.level - 1)]
+                base = ".".join([*anchor, *([node.module] if node.module else [])])
+            else:
+                base = node.module or ""
+            if base != "paper1" and not base.startswith("paper1."):
+                continue
+            found.update(_paper1_module_files(base))
+            for alias in node.names:  # ``from paper1 import nvidia_raw_evidence``
+                found.update(_paper1_module_files(f"{base}.{alias.name}"))
+    return found
+
+
+def test_release_tracked_modules_import_closure() -> None:
+    from paper1.nvidia_release import REQUIRED_RELEASE_SOURCE_FILES
+
+    tracked = set(REQUIRED_RELEASE_SOURCE_FILES)
+    assert "src/paper1/nvidia_raw_evidence.py" in tracked
+    tracked_modules = sorted(
+        f for f in tracked if f.startswith("src/paper1/") and f.endswith(".py")
+    )
+    assert "src/paper1/nvidia_runtime.py" in tracked_modules
+    missing: dict[str, list[str]] = {}
+    for relpath in tracked_modules:
+        untracked = sorted(_imported_paper1_files(relpath) - tracked)
+        if untracked:
+            missing[relpath] = untracked
+    assert missing == {}, f"release-tracked modules import untracked paper1 files: {missing}"
+
+
+def test_release_import_closure_helper_resolves_all_import_forms() -> None:
+    runtime = _imported_paper1_files("src/paper1/nvidia_runtime.py")
+    assert "src/paper1/nvidia_raw_evidence.py" in runtime  # from paper1 import X as _x
+    assert "src/paper1/nvidia_evidence.py" in runtime  # from paper1.X import Y
+    raw = _imported_paper1_files("src/paper1/nvidia_raw_evidence.py")
+    assert "src/paper1/vllm_admission.py" in raw  # function-level import
+    assert "src/paper1/nvidia_commands.py" in raw  # function-level ``from paper1 import a, b``
+    assert "src/paper1/backends/base.py" in _imported_paper1_files(
+        "src/paper1/backends/__init__.py"
+    )  # relative import inside a package
+    assert "src/paper1/records.py" in _imported_paper1_files("src/paper1/workload.py")

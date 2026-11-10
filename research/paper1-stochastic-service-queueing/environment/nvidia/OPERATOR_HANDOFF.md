@@ -464,6 +464,19 @@ paper1ctl verify \
 
 - **Failure Branch:** If `collect` stops early due to budget ceiling, server error, or interruption (`exit 2`), partial artifacts and ledger state remain on disk; proceed to `O11` (`stop-owned` + `export`) to preserve partial evidence honestly.
 
+#### First-Run Raw-Evidence Gate (`PILOT_ONLY`, during `O10`; release v13)
+
+`collect` commits runs one at a time. A run is committed when its `bundle.json` exists at `${PAPER1_CAMPAIGN_DIR}/raw/<run_id>/bundle.json` (written last, after the `evidence/` sidecars). As soon as the first pilot run is committed, open a second shell on the pod (same `cd`, `source session.env` and `export` lines as the `O10` block), pick that run's bundle directory (oldest `bundle.json`) and check it with the harness venv:
+
+```text
+export PAPER1_FIRST_RUN_DIR="$(dirname "$(ls -1tr "${PAPER1_CAMPAIGN_DIR}"/raw/*/bundle.json | head -n 1)")"
+"${PAPER1_HARNESS_VENV:-/opt/paper1-harness-venv}/bin/python" -c 'import json, os, pathlib, sys; from paper1.nvidia_raw_evidence import load_output_texts, verify_run_evidence; d = pathlib.Path(os.environ["PAPER1_FIRST_RUN_DIR"]); r = verify_run_evidence(d); print(json.dumps({"bundle_dir": str(d), "ok": r.ok, "completed_count": r.completed_count, "errors": list(r.errors)})); load_output_texts(d); sys.exit(0 if r.ok else 1)'
+```
+
+- Copy the printed JSON line (`bundle_dir`, `ok`, `errors`) verbatim into the run log, whatever the outcome.
+- **STOP the campaign** if the command exits non-zero: `report.ok` is `false`, or `load_output_texts` raised (traceback after the JSON line). Interrupt `collect` in its shell (Ctrl-C; the ledger becomes `PARTIAL`, `exit 2`), do not resume it, then follow the Failure Branch above (`O11` `stop-owned` + `export`, `O12`, `O13`). Report `report.errors` to the researcher before any further GPU time.
+- `ok: true` means only that the run's raw evidence is intact, complete and reproducible offline; run validity is still the stored `status` / `admission_valid`. The check reads only that one bundle directory; never point it at a `sealed-final/` path.
+
 ### `O11` — Stop Owned Processes (`stop-owned`) & Export Atomic Archive (`export`)
 
 Ensure all harness-owned processes are stopped (`stop-owned` verifies PID, PGID, kernel `start_identity`, and `ownership_token`, and never calls provider billing APIs), then export the quiescent campaign into a fresh, non-existent leaf directory `PAPER1_EXPORT_DEST_DIR`.

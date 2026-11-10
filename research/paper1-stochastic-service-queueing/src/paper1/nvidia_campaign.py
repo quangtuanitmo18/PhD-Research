@@ -10,6 +10,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from paper1 import nvidia_raw_evidence as _raw_evidence
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
@@ -1319,10 +1321,6 @@ class CampaignRunner:
         if unsent_count > 0 and not outcome.get("unsent_reason"):
             raise ValueError(f"unsent requests in {run.run_id} require explicit unsent_reason")
         warmup_ev_dict = dict(warmup_evidence) if warmup_evidence is not None else dict(warmup_plan)
-        # Function-level import until Task 9 adds the module to REQUIRED_RELEASE_SOURCE_FILES:
-        # a module-level import would break imports from already-built transfer bundles.
-        from paper1.nvidia_raw_evidence import OUTPUT_TEXT_SIDECAR, write_once
-
         outcome_dict = dict(outcome)
         # Raw-evidence persistence (spec G1/G6, §8.4): the captured bytes never reach JSON.  They
         # are written as O_EXCL sidecars under <bundle_dir>/evidence/ BEFORE bundle.json, and
@@ -1339,12 +1337,12 @@ class CampaignRunner:
             names: list[str] = []
             if outcome_dict["raw_evidence"].get("status") == "CAPTURED":
                 names.extend(("admission-trace.jsonl", "admission-receipt.json"))
-            names.append(OUTPUT_TEXT_SIDECAR)
+            names.append(_raw_evidence.OUTPUT_TEXT_SIDECAR)
             for name in names:
                 data = blobs.get(name)
                 if data is None:
                     continue
-                digest = write_once(evidence_dir / name, data)
+                digest = _raw_evidence.write_once(evidence_dir / name, data)
                 sidecar_records[name] = {"sha256": digest, "bytes": len(data)}
             if sidecar_records:
                 outcome_dict["raw_evidence"] = {**outcome_dict["raw_evidence"], "sidecars": sidecar_records}
@@ -1363,7 +1361,7 @@ class CampaignRunner:
             "outcome": outcome_dict,
         }
         encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        write_once(bundle_path, encoded)
+        _raw_evidence.write_once(bundle_path, encoded)
         obs_payload = {
             "schema_version": "paper1-nvidia-run-observations-v1",
             "campaign_id": self.campaign_id,

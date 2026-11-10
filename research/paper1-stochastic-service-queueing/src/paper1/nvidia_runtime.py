@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from paper1.nvidia_contract import RunPlan
+from paper1 import nvidia_raw_evidence as _raw_evidence
 from paper1.nvidia_evidence import (
     is_sha256_hex,
     load_consumed_authorizations,
@@ -4136,28 +4137,23 @@ def _attach_output_text_evidence(
     blob is stored and the metadata says ``status: "MISSING"``, ``missing_reason:
     "ENCODE_FAILED"`` with the error (non-conforming for the offline verifier).
     """
-    # Function-level import for the same reason as in execute_run (release v13 task hoists it).
-    from paper1.nvidia_raw_evidence import (
-        OUTPUT_TEXT_SCHEMA,
-        OUTPUT_TEXT_SIDECAR,
-        RAW_EVIDENCE_SCHEMA,
-        build_output_text_record,
-        encode_output_text_sidecar,
-    )
-
     raw_evidence = result.get("raw_evidence")
     if not isinstance(raw_evidence, dict):
-        raw_evidence = {"schema_version": RAW_EVIDENCE_SCHEMA, "status": "RAW_CAPTURE_MISSING"}
+        raw_evidence = {
+            "schema_version": _raw_evidence.RAW_EVIDENCE_SCHEMA,
+            "status": "RAW_CAPTURE_MISSING",
+        }
         result["raw_evidence"] = raw_evidence
     try:
         records = [
-            build_output_text_record(obs, output_texts.get(id(obs))) for obs in observations
+            _raw_evidence.build_output_text_record(obs, output_texts.get(id(obs)))
+            for obs in observations
         ]
-        blob, meta = encode_output_text_sidecar(records)
+        blob, meta = _raw_evidence.encode_output_text_sidecar(records)
     except (ValueError, TypeError) as exc:
         raw_evidence["output_text"] = {
-            "schema_version": OUTPUT_TEXT_SCHEMA,
-            "path": f"evidence/{OUTPUT_TEXT_SIDECAR}",
+            "schema_version": _raw_evidence.OUTPUT_TEXT_SCHEMA,
+            "path": f"evidence/{_raw_evidence.OUTPUT_TEXT_SIDECAR}",
             "status": "MISSING",
             "missing_reason": "ENCODE_FAILED",
             "error": f"{type(exc).__name__}: {exc}",
@@ -4168,7 +4164,7 @@ def _attach_output_text_evidence(
     if not isinstance(blobs, dict):
         blobs = {}
         result["_raw_evidence_blobs"] = blobs
-    blobs[OUTPUT_TEXT_SIDECAR] = blob
+    blobs[_raw_evidence.OUTPUT_TEXT_SIDECAR] = blob
     return result
 
 
@@ -7847,13 +7843,10 @@ class NvidiaRuntime:
             )
             result_dict["telemetry_samples_count"] = len(run_telemetry)
             result_dict["telemetry_artifact_path"] = str(tel_path)
-        # Function-level import: nvidia_raw_evidence is not yet in REQUIRED_RELEASE_SOURCE_FILES
-        # (release v13 task), and extracted v12-list bundles import this module for export checks.
-        from paper1.nvidia_raw_evidence import RAW_EVIDENCE_SCHEMA, client_clock_descriptor
-
-        run_client_clock = client_clock_descriptor()  # once per run; descriptive only (Gap 5)
+        # Once per run; descriptive only (Gap 5).
+        run_client_clock = _raw_evidence.client_clock_descriptor()
         raw_evidence: dict[str, object] = {
-            "schema_version": RAW_EVIDENCE_SCHEMA,
+            "schema_version": _raw_evidence.RAW_EVIDENCE_SCHEMA,
             "status": "RAW_CAPTURE_MISSING",
             "admission_config": None,
             "client_clock_probe_value": None,
