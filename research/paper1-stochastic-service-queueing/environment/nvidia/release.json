@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "a09d3c1ee5e911299ca7e1ff7928102b557924a038b71acc5c470bf00e1f8bae",
+  "build_code_sha256": "a410d8c0081cf775f4ad535abd57487676d8f8be922d64e5fe3117eb5d5dab41",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -35,7 +35,7 @@
     "configs/nvidia-campaign-v2-main.toml": "b5f35cd14a9cc8f69865b2a5c14ce216015a3cdf522d3948670dcc410af490af",
     "configs/nvidia-campaign-v2-pilot.toml": "629c96df77a2a1a23963c4a47db364eec8daef35a3da982884edbfb7f063f3c0",
     "environment/nvidia/Dockerfile": "c76be352d9a77939ce9fe6ac7f8a2dd0ccf5a84295e93cffb3070a6a7b1fef51",
-    "environment/nvidia/OPERATOR_HANDOFF.md": "c87b038214828e0a01b24f413eaad12d861206b1077045e958a679b55a971641",
+    "environment/nvidia/OPERATOR_HANDOFF.md": "e6cf57e4734739b8d5ada284658ee0e1eec982fdefb02418f252a0fac0a57b1e",
     "environment/nvidia/build-release.sh": "e761e7f525c7b73b085023f43ae6dd0f8d3ad537b67a34f1784b8df55d321499",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
     "environment/nvidia/prepare-operator-inputs.py": "20b4e51072e652dacebb5c0bbb83da18f78f03b489cc4a1203d4ec13158a6f30",

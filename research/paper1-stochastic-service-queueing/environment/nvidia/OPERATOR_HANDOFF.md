@@ -470,9 +470,11 @@ paper1ctl verify \
 
 ```text
 export PAPER1_FIRST_RUN_DIR="$(dirname "$(ls -1tr "${PAPER1_CAMPAIGN_DIR}"/raw/*/bundle.json | head -n 1)")"
+test -n "${PAPER1_FIRST_RUN_DIR}" && test "${PAPER1_FIRST_RUN_DIR}" != "." && test -f "${PAPER1_FIRST_RUN_DIR}/bundle.json" || { echo "GATE NOT RUN: no committed run bundle.json under ${PAPER1_CAMPAIGN_DIR}/raw/ yet (PAPER1_FIRST_RUN_DIR='${PAPER1_FIRST_RUN_DIR}'); wait for the first run to commit, then repeat the whole block" >&2; false; } && \
 "${PAPER1_HARNESS_VENV:-/opt/paper1-harness-venv}/bin/python" -c 'import json, os, pathlib, sys; from paper1.nvidia_raw_evidence import load_output_texts, verify_run_evidence; d = pathlib.Path(os.environ["PAPER1_FIRST_RUN_DIR"]); r = verify_run_evidence(d); print(json.dumps({"bundle_dir": str(d), "ok": r.ok, "completed_count": r.completed_count, "errors": list(r.errors)})); load_output_texts(d); sys.exit(0 if r.ok else 1)'
 ```
 
+- If the guard prints `GATE NOT RUN` (no `bundle.json` under `raw/` yet, so the directory would otherwise resolve to `.`), nothing was checked: wait until the first run is committed and repeat the block. Never run the `python -c` line on its own.
 - Copy the printed JSON line (`bundle_dir`, `ok`, `errors`) verbatim into the run log, whatever the outcome.
 - **STOP the campaign** if the command exits non-zero: `report.ok` is `false`, or `load_output_texts` raised (traceback after the JSON line). Interrupt `collect` in its shell (Ctrl-C; the ledger becomes `PARTIAL`, `exit 2`), do not resume it, then follow the Failure Branch above (`O11` `stop-owned` + `export`, `O12`, `O13`). Report `report.errors` to the researcher before any further GPU time.
 - `ok: true` means only that the run's raw evidence is intact, complete and reproducible offline; run validity is still the stored `status` / `admission_valid`. The check reads only that one bundle directory; never point it at a `sealed-final/` path.
