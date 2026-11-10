@@ -12,6 +12,7 @@ from analysis.workload.labelling.labeller import (
 )
 from analysis.workload.labelling.reliability import (
     KAPPA_SEED,
+    _allocate,
     cohen_kappa,
     draw_hand_sample,
     per_family_precision_recall,
@@ -278,11 +279,20 @@ def test_hand_sample_stratified_allocation_and_order() -> None:
             assert got[fam] >= 1
         else:
             assert got[fam] == 0
-    # Roughly proportional for the large strata.
-    assert got["F1"] > got["F2"] > got["F3"]
+    # Accepted rule: 1 per present family, then n - k proportional to (size - 1) by largest
+    # remainder. Candidate sizes F1 240, F2 120, F3 24, F4 12, F5 1, OTHER 3 (k = 6, 94 left over
+    # residuals 239/119/23/11/0/2 of 394): floors 57/28/5/2/0/0, the 2 leftovers go to F4 (.624)
+    # and F3 (.487) ahead of OTHER (.477). Plain Hamilton on n would give F1 60.
+    assert counts == {"F1": 240, "F2": 120, "F3": 24, "F4": 12, "F5": 1, "OTHER": 3}
+    assert got == {"F1": 58, "F2": 29, "F3": 7, "F4": 4, "F5": 1, "OTHER": 1}
     # Within a stratum: a hash-ordered prefix; overall: stratum (FAMILIES order) then hash.
     expected_order = [u for f in FAMILIES for u in by_family[f][: got[f]]]
     assert sample == expected_order
+
+
+def test_allocate_exact_tie_goes_to_earlier_family() -> None:
+    # k = 2, one leftover; equal remainders (.5 each) -> FAMILIES order decides.
+    assert _allocate({"F2": 3, "OTHER": 3}, 3) == {"F2": 2, "OTHER": 1}
 
 
 def test_hand_sample_returns_all_candidates_when_fewer_than_n() -> None:
