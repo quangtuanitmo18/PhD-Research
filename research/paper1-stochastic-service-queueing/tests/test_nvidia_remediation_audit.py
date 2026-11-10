@@ -1224,6 +1224,8 @@ def _get_cached_adequacy_passing_selection_fixture() -> dict[str, object]:
                     "phase": "MEASUREMENT",
                     "planned_offset_s": off_s,
                     "arrival_s": off_s,
+                    # Gap 8B (8B-1): run-level drain evidence replicated on SELECTION records.
+                    "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
                     "generation_mode": "FIXED_LENGTH",
                     "task_class": "SYNTHETIC_RETRIEVAL",
                     "completed": True,
@@ -2382,6 +2384,8 @@ def test_p1_finding1_selection_adequacy_evaluates_queue_distribution_not_quantil
                     "phase": "MEASUREMENT",
                     "planned_offset_s": off_s,
                     "arrival_s": off_s,
+                    # Gap 8B (8B-1): run-level drain evidence replicated on SELECTION records.
+                    "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
                     "generation_mode": "FIXED_LENGTH",
                     "task_class": "SYNTHETIC_RETRIEVAL",
                     "completed": True,
@@ -2748,6 +2752,8 @@ def test_p1_finding3_coverage_deadlines_and_operating_region_cells_evaluated_sep
                     "phase": "MEASUREMENT",
                     "planned_offset_s": off_s,
                     "arrival_s": off_s,
+                    # Gap 8B (8B-1): run-level drain evidence replicated on SELECTION records.
+                    "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
                     "generation_mode": "FIXED_LENGTH",
                     "task_class": "SYNTHETIC_RETRIEVAL",
                     "completed": True,
@@ -3114,6 +3120,8 @@ def test_selection_adequacy_edge_cases_and_source_data_cross_verification() -> N
                         "phase": "MEASUREMENT",
                         "planned_offset_s": off_s,
                         "arrival_s": off_s,
+                        # Gap 8B (8B-1): run-level drain evidence replicated on SELECTION records.
+                        "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
                         "generation_mode": "FIXED_LENGTH",
                         "task_class": "SYNTHETIC_RETRIEVAL",
                         "completed": True,

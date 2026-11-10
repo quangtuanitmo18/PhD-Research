@@ -332,6 +332,14 @@ class QueuePolicy:
         )
         if eff_init not in ("FINITE_WINDOW_EMPTY_START", "FROZEN_WARMUP_PREFIX_MIN"):
             raise ValueError(f"invalid initial_condition: {eff_init!r}")
+        # Gap 8B, option 8B-1 (decision record 2026-11-11 §4.3): the warm-up prefix condition is
+        # diagnostic-only. Campaign-valid scenarios start from the drained empty state.
+        if eff_init == "FROZEN_WARMUP_PREFIX_MIN" and eff_arr == "FROZEN_CONCRETE_SCHEDULE":
+            raise ValueError(
+                "initial_condition='FROZEN_WARMUP_PREFIX_MIN' is diagnostic-only and requires "
+                "arrival_source='DIAGNOSTIC_REPLAY'; campaign-valid scenarios use "
+                "'FINITE_WINDOW_EMPTY_START' (Gap 8B, option 8B-1)"
+            )
         object.__setattr__(self, "initial_condition", str(eff_init))
         object.__setattr__(self, "initial_condition_policy", str(eff_init))
 

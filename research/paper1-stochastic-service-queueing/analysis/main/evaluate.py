@@ -20,6 +20,7 @@ from analysis.main.queue_models import (
     QueuePrediction,
     QueueScenario,
     UnsupportedStateError,
+    initial_condition_support,
     q0_mg1,
     simulate_scenario_serial,
     simulate_scenario_state,
@@ -261,6 +262,63 @@ def _infer_generation_mode(bundle: Mapping[str, Any]) -> str:
     return "NATURAL_EOS"
 
 
+def _parse_drain_evidence(raw: Any, *, run_id: str) -> tuple[str, str | None]:
+    """Classify a run bundle's drain evidence (Gap 8B, option 8B-1, decision record 2026-11-11 §4.2).
+
+    Mirrors ``paper1.nvidia_runtime.verify_drain_evidence``: ``drained`` is ``True`` and
+    ``active_after_drain`` / ``waiting_after_drain`` are ``int`` (not ``bool``) equal to 0.
+    Returns ``(status, sha256 of the canonical JSON)``; a missing mapping is
+    ``("DRAIN_EVIDENCE_MISSING", None)`` and never a failure of the bundle itself.
+    """
+    if raw is None:
+        return "DRAIN_EVIDENCE_MISSING", None
+    if not isinstance(raw, Mapping):
+        raise ManifestIntegrityError(
+            f"bundle.drain_evidence for run_id={run_id!r} must be a mapping or absent"
+        )
+    try:
+        canonical = json.dumps(
+            dict(raw), sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+    except (TypeError, ValueError) as exc:
+        raise ManifestIntegrityError(
+            f"bundle.drain_evidence for run_id={run_id!r} is not canonical JSON: {exc}"
+        ) from exc
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    drained = raw.get("drained")
+    active = raw.get("active_after_drain")
+    waiting = raw.get("waiting_after_drain")
+    verified = (
+        drained is True
+        and type(active) is int
+        and active == 0
+        and type(waiting) is int
+        and waiting == 0
+    )
+    return ("DRAIN_VERIFIED" if verified else "DRAIN_FAILED"), digest
+
+
+def _run_level_drain_evidence(
+    rows: Sequence[Mapping[str, Any]], *, run_id: str
+) -> Mapping[str, Any] | None:
+    """Return the run-level ``drain_evidence`` replicated on every record of a run, or None if absent."""
+    vals = [r.get("drain_evidence") for r in rows]
+    present = [v for v in vals if v is not None]
+    if not present:
+        return None
+    if len(present) != len(vals):
+        raise ManifestIntegrityError(
+            f"drain_evidence must be present on every record of run_id={run_id!r} or on none"
+        )
+    first = present[0]
+    for v in present[1:]:
+        if v != first:
+            raise ManifestIntegrityError(
+                f"inconsistent drain_evidence across records of run_id={run_id!r}"
+            )
+    return first
+
+
 def build_queue_scenario(
     bundle: Mapping[str, Any],
     *,
@@ -398,6 +456,7 @@ def build_queue_scenario(
         meas_sorted = tuple(
             sorted(meas_list, key=lambda a: (a.planned_offset_s, a.request_id, a.attempt_index))
         )
+        ic_evidence, ic_sha = _parse_drain_evidence(bundle.get("drain_evidence"), run_id=run_id)
         return QueueScenario(
             run_id=run_id,
             model_id=model_id,
@@ -411,6 +470,8 @@ def build_queue_scenario(
             initial_condition=queue_policy.initial_condition,
             warmup_attempts=warm_sorted,
             measurement_attempts=meas_sorted,
+            initial_condition_evidence=ic_evidence,
+            drain_evidence_sha256=ic_sha,
         )
 
     # DIAGNOSTIC_REPLAY fallback
@@ -474,6 +535,8 @@ def build_queue_scenario(
         initial_condition=queue_policy.initial_condition,
         warmup_attempts=(),
         measurement_attempts=diag_sorted,
+        initial_condition_evidence="NOT_APPLICABLE_DIAGNOSTIC",
+        drain_evidence_sha256=None,
     )
 
 
@@ -1753,6 +1816,15 @@ def evaluate_final(
                             if mk not in missing_s0_marks:
                                 missing_s0_marks.append(mk)
 
+            # Gap 8B (option 8B-1): a stratum whose runs lack verified drain evidence is not an
+            # empty-start reference; no Q0/Q1 number is produced for it.
+            ic_blocks: list[str] = []
+            for sc in scenarios:
+                ic_ok, ic_reason = initial_condition_support(sc)
+                if not ic_ok:
+                    ic_blocks.append(str(ic_reason))
+            ic_reason_text = "; ".join(ic_blocks)
+
             lam_vals = [sc.planned_rate_rps for sc in scenarios if sc.planned_rate_rps is not None]
             lam_rps = float(math.fsum(lam_vals) / len(lam_vals)) if lam_vals else 0.0
 
@@ -1775,6 +1847,10 @@ def evaluate_final(
                     "UNSUPPORTED_S0_SUPPORT",
                     f"{len(missing_s0_marks)} planned mark(s) outside S0 support set",
                     missing_marks=missing_s0_marks,
+                )
+            elif ic_blocks:
+                q0_dict = _unsupported_queue_ladder_entry(
+                    "Q0", "UNSUPPORTED_INITIAL_CONDITION", ic_reason_text
                 )
             else:
                 s0_es_vals: list[float] = []
@@ -1844,6 +1920,10 @@ def evaluate_final(
                     "UNSUPPORTED_S0_SUPPORT",
                     f"{len(missing_s0_marks)} planned mark(s) outside S0 support set",
                     missing_marks=missing_s0_marks,
+                )
+            elif ic_blocks:
+                q1_ser_dict = _unsupported_queue_ladder_entry(
+                    "Q1-serial", "UNSUPPORTED_INITIAL_CONDITION", ic_reason_text
                 )
             else:
                 def _s0_sampler(
@@ -1919,6 +1999,13 @@ def evaluate_final(
 
             q1_st_runs: list[dict[str, Any]] = []
             for sc in scenarios:
+                if ic_blocks:
+                    q1_st_runs.append(
+                        _unsupported_queue_ladder_entry(
+                            "Q1-state", "UNSUPPORTED_INITIAL_CONDITION", ic_reason_text
+                        )
+                    )
+                    continue
                 try:
                     q1_st_runs.append(
                         dict(
@@ -2171,6 +2258,8 @@ def evaluate_final(
                         rho_flagged_by_model_and_sid[qm_name][b_sid].append(tagged_pair)
 
         def _normalize_unsupported_adequacy_label(status_str: str) -> str:
+            if status_str == "UNSUPPORTED_INITIAL_CONDITION":
+                return status_str
             if status_str in ("UNSUPPORTED_S0", "UNSUPPORTED_S0_SUPPORT"):
                 return "UNSUPPORTED_S0"
             if status_str in ("UNSUPPORTED_STATE_CONTRACT", "UNSUPPORTED_STATE_OUT_OF_SUPPORT"):
@@ -4115,7 +4204,8 @@ def evaluate_selection_adequacy(
                     )
                     for d_v in eff_deadlines:
                         dk = f"{d_v:.6f}"
-                        met = 1.0 if t_val <= d_v + 1e-12 else 0.0
+                        # Gap 7, option 7-1 (2026-11-11): inclusive, exact, no tolerance (= evaluate_final).
+                        met = 1.0 if t_val <= d_v else 0.0
                         dl_lo_map[dk].append(met)
                         dl_hi_map[dk].append(met)
                 else:
@@ -4211,14 +4301,21 @@ def evaluate_selection_adequacy(
                             "schedule_sha256": str(r_recs[0].get("schedule_sha256") or sched_sha),
                             "planned_schedule": sched_rows,
                             "records": r_recs,
+                            "drain_evidence": _run_level_drain_evidence(r_recs, run_id=rid),
                         }
                 run_qp = queue_policy
 
                 sc = build_queue_scenario(raw_bundle, queue_policy=run_qp)
                 if sc.arrival_source != "FROZEN_CONCRETE_SCHEDULE":
                     is_diagnostic_only = True
+                ic_ok, ic_reason = initial_condition_support(sc)
 
-                if pipeline_abstraction == "Q1-state":
+                if not ic_ok:
+                    # Gap 8B (option 8B-1): no verified drained empty start -> no Q1 number.
+                    q_pred = _unsupported_queue_ladder_entry(
+                        pipeline_abstraction, "UNSUPPORTED_INITIAL_CONDITION", str(ic_reason)
+                    )
+                elif pipeline_abstraction == "Q1-state":
                     try:
                         q_pred = dict(
                             simulate_scenario_state(
@@ -4544,11 +4641,17 @@ def evaluate_selection_adequacy(
                 r_p.get("status") == "SIMULATED" for r_p in q1_by_run.values()
             )
             if not sim_ok:
-                na_status = (
-                    "UNSUPPORTED_S0"
-                    if pipeline_abstraction == "Q1-serial"
-                    else "UNSUPPORTED_STATE_CONTRACT"
-                )
+                if any(
+                    r_p.get("status") == "UNSUPPORTED_INITIAL_CONDITION"
+                    for r_p in q1_by_run.values()
+                ):
+                    na_status = "UNSUPPORTED_INITIAL_CONDITION"
+                else:
+                    na_status = (
+                        "UNSUPPORTED_S0"
+                        if pipeline_abstraction == "Q1-serial"
+                        else "UNSUPPORTED_STATE_CONTRACT"
+                    )
                 cell_targets = {
                     "service_mean": {
                         "status": str(svc_mean_ev["label"]),
@@ -5578,7 +5681,8 @@ def verify_selection_adequacy_report(
                     cadm_pairs.setdefault(c_adm, {}).setdefault(rid, []).append((s_v, om_v))
                     for d_v in eff_deadlines:
                         dk = f"{d_v:.6f}"
-                        met = 1.0 if t_v <= d_v + 1e-12 else 0.0
+                        # Gap 7, option 7-1 (2026-11-11): inclusive, exact, no tolerance (= evaluate_final).
+                        met = 1.0 if t_v <= d_v else 0.0
                         dl_lo_m[dk].append(met)
                         dl_hi_m[dk].append(met)
                 else:

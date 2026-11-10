@@ -59,6 +59,39 @@ class QueueScenario:
     initial_condition: str
     warmup_attempts: tuple[PlannedAttempt, ...]
     measurement_attempts: tuple[PlannedAttempt, ...]
+    # Gap 8B (option 8B-1, decision record 2026-11-11): whether the run's drain evidence
+    # verifies the drained empty state at the measurement origin.
+    # "DRAIN_VERIFIED" | "DRAIN_EVIDENCE_MISSING" | "DRAIN_FAILED" | "NOT_APPLICABLE_DIAGNOSTIC"
+    initial_condition_evidence: str
+    drain_evidence_sha256: str | None = None
+
+
+UNSUPPORTED_INITIAL_CONDITION = "UNSUPPORTED_INITIAL_CONDITION"
+_INITIAL_CONDITION_EVIDENCE_VALUES = frozenset(
+    {"DRAIN_VERIFIED", "DRAIN_EVIDENCE_MISSING", "DRAIN_FAILED", "NOT_APPLICABLE_DIAGNOSTIC"}
+)
+
+
+def initial_condition_support(scenario: QueueScenario) -> tuple[bool, str | None]:
+    """Return (supported, reason): a FROZEN_CONCRETE_SCHEDULE scenario is an empty-start reference only with verified drain evidence.
+
+    Gap 8B, option 8B-1 (docs/decisions/2026-11-11-paper1-gap8b-measurement-origin-amendment.md §4.2):
+    the measurement origin is the drained empty state confirmed by the run's drain evidence
+    (``drained=True``, ``active_after_drain=0``, ``waiting_after_drain=0``). Without it the
+    stratum gets no Q0/Q1 number. Diagnostic replay is not a predictive reference and is not gated.
+    """
+    ev = str(scenario.initial_condition_evidence)
+    if ev not in _INITIAL_CONDITION_EVIDENCE_VALUES:
+        raise ValueError(f"invalid initial_condition_evidence: {ev!r}")
+    if scenario.arrival_source != "FROZEN_CONCRETE_SCHEDULE":
+        return True, None
+    if ev == "DRAIN_VERIFIED":
+        return True, None
+    reason = (
+        f"{UNSUPPORTED_INITIAL_CONDITION}: run_id={scenario.run_id!r} has no verified drained "
+        f"empty start ({ev}); Q0/Q1 empty-start predictions are not comparable to this run"
+    )
+    return False, reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -550,10 +583,10 @@ def simulate_scenario_serial(
                 if svc_t <= 0.0 or not math.isfinite(svc_t):
                     raise ValueError(f"invalid warmup service draw: {svc_t}")
                 free_at = start_t + svc_t
-            meas_origin_s = max(
-                float(warm_attempts[-1].planned_offset_s),
-                float(policy.warmup_min_s),
-            )
+            # Gap 8B §4.4 (diagnostic variant only): the measurement origin follows the last
+            # simulated warm-up departure, so the server is idle at the origin as it is after
+            # the runner's verified drain. Campaign-valid scenarios never reach this branch.
+            meas_origin_s = max(free_at, float(policy.warmup_min_s))
 
         waits: list[float] = []
         services: list[float] = []
@@ -709,17 +742,13 @@ def simulate_scenario_state(
     if not meas_attempts:
         raise ValueError(f"QueueScenario {scenario.run_id!r} has no measurement_attempts")
 
-    meas_origin_s = 0.0
-    if warm_attempts:
-        meas_origin_s = max(
-            float(warm_attempts[-1].planned_offset_s),
-            float(policy.warmup_min_s),
-        )
     combined_attempts: list[PlannedAttempt] = [*warm_attempts, *meas_attempts]
-    combined_arrivals: list[float] = [
-        *(float(a.planned_offset_s) for a in warm_attempts),
-        *(meas_origin_s + float(a.planned_offset_s) for a in meas_attempts),
-    ]
+    warm_arrivals: list[float] = [float(a.planned_offset_s) for a in warm_attempts]
+
+    def _kernel(
+        idx: int, c_adm: int, q_adm: int, r: random.Random, _atts=combined_attempts
+    ) -> float:
+        return state_kernel(_atts[idx], c_adm, q_adm, r)
     # Gap 8A: simulate_state breaks arrival-time ties by request_id. Prefix a phase rank so a
     # measurement arrival that ties a warmup arrival is still admitted after it, matching the
     # warmup-then-measurement order of Q1-serial (otherwise "...-measurement-..." sorts first).
@@ -750,11 +779,29 @@ def simulate_scenario_state(
             "Q1-state",
             rep_idx,
         )
+        meas_origin_s = 0.0
+        if warm_attempts:
+            # Gap 8B §4.4 (diagnostic variant only): pre-simulate the warm-up prefix with the same
+            # seed and anchor the measurement origin at its last departure. The combined run below
+            # replays the identical warm-up draws (same seed, same admission order), so the system
+            # is empty at the origin, matching Q1-serial at K=1.
+            pre = simulate_state(
+                warm_arrivals,
+                _kernel,
+                k_slots,
+                rep_seed,
+                contract,
+                regime_label=scenario.initial_condition,
+                request_ids=combined_req_ids[:warm_count],
+            )
+            meas_origin_s = max(max(pre.departures), float(policy.warmup_min_s))
+        combined_arrivals: list[float] = [
+            *warm_arrivals,
+            *(meas_origin_s + float(a.planned_offset_s) for a in meas_attempts),
+        ]
         sim = simulate_state(
             combined_arrivals,
-            lambda idx, c_adm, q_adm, r, _atts=combined_attempts: state_kernel(
-                _atts[idx], c_adm, q_adm, r
-            ),
+            _kernel,
             k_slots,
             rep_seed,
             contract,
