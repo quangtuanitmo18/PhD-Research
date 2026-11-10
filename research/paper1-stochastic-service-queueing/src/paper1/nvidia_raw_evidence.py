@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import time
+import zlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -91,6 +92,7 @@ def encode_output_text_sidecar(
 
     Records are sorted by ``(request_index, request_id)`` with ``None`` sorting before any value,
     so the bytes do not depend on the order in which concurrent workers appended them.
+    A sort column must not mix types (int with str raises TypeError).
     """
     ordered = sorted(
         records,
@@ -117,18 +119,22 @@ def encode_output_text_sidecar(
     return gzip.compress(data, compresslevel=9, mtime=0), meta
 
 
+def _reject_constant(name: str) -> object:
+    raise ValueError(f"non-finite JSON constant {name!r} is not allowed")
+
+
 def decode_output_text_sidecar(gz_bytes: bytes) -> list[dict[str, object]]:
     """Inverse of :func:`encode_output_text_sidecar`; every failure is a ``ValueError``."""
     try:
         data = gzip.decompress(gz_bytes)
-    except (OSError, EOFError, TypeError) as exc:
+    except (OSError, EOFError, TypeError, zlib.error) as exc:
         raise ValueError(f"output-text sidecar is not valid gzip: {exc}") from exc
     if data and not data.endswith(b"\n"):
         raise ValueError("output-text sidecar lacks a final newline")
     records: list[dict[str, object]] = []
     for lineno, line in enumerate(data.split(b"\n")[:-1], start=1):
         try:
-            rec = json.loads(line.decode("ascii"))
+            rec = json.loads(line.decode("ascii"), parse_constant=_reject_constant)
         except ValueError as exc:  # UnicodeDecodeError and JSONDecodeError both subclass it
             raise ValueError(f"output-text sidecar line {lineno} is not JSON: {exc}") from exc
         if not isinstance(rec, dict):

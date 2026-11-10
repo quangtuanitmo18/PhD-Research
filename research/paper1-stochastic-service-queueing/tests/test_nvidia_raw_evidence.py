@@ -1973,6 +1973,24 @@ def test_decode_rejects_malformed() -> None:
         gzip.compress(good + b"\n")[:-6],
         gzip.compress(b"\xff\xfe\n"),
         gzip.compress(b"[1]\n"),
+        gzip.compress(b'{"a":NaN}\n'),
+        gzip.compress(b'{"a":-Infinity}\n'),
     ):
         with pytest.raises(ValueError):
             decode_output_text_sidecar(bad)
+
+
+def test_decode_rejects_every_single_byte_body_corruption() -> None:
+    from paper1.nvidia_raw_evidence import (
+        build_output_text_record,
+        decode_output_text_sidecar,
+        encode_output_text_sidecar,
+    )
+
+    recs = [build_output_text_record(_ot_entry(i, f"r{i}"), f"text {i} " * 20) for i in range(6)]
+    gz, _ = encode_output_text_sidecar(recs)
+    for pos in range(10, len(gz) - 8):
+        bad = bytearray(gz)
+        bad[pos] ^= 0x55
+        with pytest.raises(ValueError):
+            decode_output_text_sidecar(bytes(bad))
