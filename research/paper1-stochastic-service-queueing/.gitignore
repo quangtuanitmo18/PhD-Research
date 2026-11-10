@@ -1,0 +1,3 @@
+# External raw datasets (WildChat-1M, BurstGPT): large, licensed upstream, never committed.
+# Provenance: docs/evidence/workload-raw-sources-2026-11/ (SOURCE.md, SHA256SUMS) and docs/evidence/workload-licenses-2026-11/ (licenses).
+data/raw/external/
