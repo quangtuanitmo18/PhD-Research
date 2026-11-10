@@ -104,8 +104,8 @@ def draw_slice(
 ) -> SliceResult:
     """Draw the stratified slice from the P1A records (membership decided by ``p1a_ids`` only).
 
-    A P1A record missing from ``labels`` or ``unit_map``, with an unknown family label, or a
-    duplicate P1A unit id raises ``ValueError``. OTHER, ``l_tokens is None`` and out-of-bin prompts
+    A P1A record missing from ``labels`` or ``unit_map``, with an unknown family label, a
+    duplicate P1A unit id, or a ``p1a_ids`` id with no record raises ``ValueError``. OTHER, ``l_tokens is None`` and out-of-bin prompts
     are excluded from cells and counted in ``excluded`` (counted independently: an OTHER prompt
     with no ``l_tokens`` is counted under both keys).
     """
@@ -124,6 +124,9 @@ def draw_slice(
         if rec.unit_id not in unit_map:
             raise ValueError(f"P1A unit {rec.unit_id!r} has no partition unit")
         p1a.append(rec)
+    missing = sorted(p1a_ids - seen)
+    if missing:
+        raise ValueError(f"{len(missing)} P1A ids have no pool record, e.g. {missing[:5]}")
 
     unit_sizes: dict[str, int] = {}
     for rec in p1a:

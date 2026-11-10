@@ -227,6 +227,15 @@ def test_p1a_record_missing_label_or_unit_raises() -> None:
         draw_slice(pool.records, pool.labels, unit_map, pool.p1a())
 
 
+def test_p1a_id_without_record_raises() -> None:
+    with pytest.raises(ValueError, match="2 P1A ids have no pool record"):
+        draw_slice([], {}, {}, frozenset({"ghost-1", "ghost-2"}))
+    pool = Pool()
+    pool.cell("F1", 64, {"TRAIN": 2})
+    with pytest.raises(ValueError, match="ghost-9"):
+        draw_slice(pool.records, pool.labels, pool.unit_map, pool.p1a() | {"ghost-9"})
+
+
 def test_unknown_family_and_duplicate_unit_raise() -> None:
     pool = Pool()
     pool.cell("F1", 64, {"TRAIN": 2})
