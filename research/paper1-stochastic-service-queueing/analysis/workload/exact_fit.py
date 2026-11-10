@@ -1,0 +1,210 @@
+"""FIXED_LENGTH exact-fit prompts: real prompt text cut to an exact token count.
+
+``exact_fit`` cuts real source text at word boundaries so that the injected counter (the full chat
+template, so ``count_tokens("")`` is the template overhead) returns exactly ``target``. Words are
+the ``\\S+`` matches of the joined text; candidate ``k`` is ``joined[:end_of_word_k]``, so a prompt
+is always a prefix of the joined sources: characters are never altered, words never re-joined and
+nothing (no filler, no repeated padding) is ever appended. Consecutive sources are joined with
+``"\\n\\n"`` only while the accumulated text is too short to reach the target. Source texts that
+are only whitespace contribute no words and are skipped (never joined, never in the unit ids).
+
+Search rule, starting from source 0 (then 1, 2, ... while no exact hit was found):
+
+1. accumulate sources until ``count_tokens(accumulated) >= target`` or the sources run out (each
+   accumulation step is one candidate: the accumulated text up to its last word);
+2. binary search for the smallest ``k`` in ``[1, n_words]`` whose count is ``>= target``;
+3. linear scan of ``k`` in ``[k_hat - 16, k_hat + 16]`` intersected with ``[1, n_words]``.
+
+Every candidate is counted with ``count_tokens`` (never estimated; an exact count already obtained
+for the same candidate within one start is reused, not re-requested). The first candidate whose
+count equals ``target`` wins. Every ``count_tokens`` call, including the overhead probe
+``count_tokens("")``, consumes one unit of ``max_candidates``. Pure and deterministic: no RNG, no
+wall-clock.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final, Literal
+
+from analysis.workload.partition import _canonical
+from paper1.nvidia_raw_evidence import write_once
+
+ExactFitStatus = Literal[
+    "EXACT_FIT",
+    "INFEASIBLE_MIN_OVERHEAD",
+    "SEARCH_BUDGET_EXHAUSTED",
+    "TOKENIZER_UNAVAILABLE",
+]
+EXACT_FIT_STATUSES: Final = (
+    "EXACT_FIT",
+    "INFEASIBLE_MIN_OVERHEAD",
+    "SEARCH_BUDGET_EXHAUSTED",
+    "TOKENIZER_UNAVAILABLE",
+)
+FIXED_LENGTH_SCHEMA: Final = "p1a-fixed-length-v1"
+DEFAULT_MAX_CANDIDATES: Final = 20_000
+SCAN_RADIUS: Final = 16
+SOURCE_SEPARATOR: Final = "\n\n"
+_WORD: Final = re.compile(r"\S+")
+_BUILTIN_KEYS: Final = frozenset({"schema_version", "entries"})
+
+FitResult = tuple[ExactFitStatus, str | None, tuple[str, ...] | None]
+
+
+class _BudgetExhausted(Exception):
+    pass
+
+
+class _Budget:
+    """Wraps ``count_tokens``; raises ``_BudgetExhausted`` instead of exceeding ``limit`` calls."""
+
+    def __init__(self, count_tokens: Callable[[str], int], limit: int) -> None:
+        self._count = count_tokens
+        self._limit = limit
+        self.used = 0
+
+    def __call__(self, text: str) -> int:
+        if self.used >= self._limit:
+            raise _BudgetExhausted
+        self.used += 1
+        return self._count(text)
+
+
+def _search_from(
+    target: int, sources: Sequence[tuple[str, str]], count: _Budget
+) -> tuple[str, tuple[str, ...]] | None:
+    """One start: accumulate, binary search, then linear scan. Return (prompt, ids) or None."""
+    joined = ""
+    ends: list[int] = []  # end offset of word k (1-based k -> ends[k - 1])
+    owner: list[int] = []  # index into ``sources`` of word k
+    memo: dict[int, int] = {}
+
+    def count_k(k: int) -> int:
+        if k not in memo:
+            memo[k] = count(joined[: ends[k - 1]])
+        return memo[k]
+
+    def result(k: int) -> tuple[str, tuple[str, ...]]:
+        used = sorted(set(owner[:k]))
+        return joined[: ends[k - 1]], tuple(sources[i][0] for i in used)
+
+    reached = False
+    for index, (_, text) in enumerate(sources):
+        offset = len(joined) + (len(SOURCE_SEPARATOR) if joined else 0)
+        joined = f"{joined}{SOURCE_SEPARATOR}{text}" if joined else text
+        for match in _WORD.finditer(text):
+            ends.append(offset + match.end())
+            owner.append(index)
+        value = count_k(len(ends))
+        if value == target:
+            return result(len(ends))
+        if value > target:
+            reached = True
+            break
+    if not reached:
+        return None
+
+    n_words = len(ends)
+    lo, hi = 1, n_words
+    while lo < hi:
+        mid = (lo + hi) // 2
+        value = count_k(mid)
+        if value == target:
+            return result(mid)
+        if value < target:
+            lo = mid + 1
+        else:
+            hi = mid
+    k_hat = lo
+    for k in range(max(1, k_hat - SCAN_RADIUS), min(n_words, k_hat + SCAN_RADIUS) + 1):
+        if count_k(k) == target:
+            return result(k)
+    return None
+
+
+def exact_fit(
+    target: int,
+    source_texts: Sequence[tuple[str, str]],
+    count_tokens: Callable[[str], int] | None,
+    max_candidates: int = DEFAULT_MAX_CANDIDATES,
+) -> FitResult:
+    """Return ``(status, prompt, source_unit_ids)``; prompt and ids are None unless EXACT_FIT.
+
+    ``source_texts`` are ``(unit_id, text)`` pairs in the caller's (cell) order. The ids are those
+    of the sources whose words the prompt uses, in order. At most ``max_candidates`` calls are made
+    to ``count_tokens``; ``fit_entry`` reports how many were made.
+    """
+    if count_tokens is None:
+        return "TOKENIZER_UNAVAILABLE", None, None
+    count = count_tokens if isinstance(count_tokens, _Budget) else _Budget(count_tokens, max_candidates)
+    sources = [(unit_id, text) for unit_id, text in source_texts if _WORD.search(text)]
+    try:
+        if count("") >= target:
+            return "INFEASIBLE_MIN_OVERHEAD", None, None
+        for start in range(len(sources)):
+            hit = _search_from(target, sources[start:], count)
+            if hit is not None:
+                return "EXACT_FIT", hit[0], hit[1]
+    except _BudgetExhausted:
+        pass
+    return "SEARCH_BUDGET_EXHAUSTED", None, None
+
+
+@dataclass(frozen=True)
+class FixedLengthEntry:
+    target: int
+    status: ExactFitStatus
+    prompt: str | None
+    source_unit_ids: tuple[str, ...] | None
+    l_tokens: int | None
+    candidates_evaluated: int
+
+
+def fit_entry(
+    target: int,
+    source_texts: Sequence[tuple[str, str]],
+    count_tokens: Callable[[str], int] | None,
+    max_candidates: int = DEFAULT_MAX_CANDIDATES,
+) -> FixedLengthEntry:
+    """Run ``exact_fit`` and record ``l_tokens`` and the number of ``count_tokens`` calls made."""
+    budget = None if count_tokens is None else _Budget(count_tokens, max_candidates)
+    status, prompt, ids = exact_fit(target, source_texts, budget, max_candidates)
+    return FixedLengthEntry(
+        target=target,
+        status=status,
+        prompt=prompt,
+        source_unit_ids=ids,
+        l_tokens=target if status == "EXACT_FIT" else None,
+        candidates_evaluated=0 if budget is None else budget.used,
+    )
+
+
+def write_fixed_length(
+    entries: Mapping[int, FixedLengthEntry],
+    out_path: Path,
+    *,
+    extra: Mapping[str, Any] | None = None,
+) -> str:
+    """Write ``{"schema_version", "entries": {str(target): ...}, **extra}`` once; return sha256."""
+    extra = dict(extra or {})
+    collisions = sorted(_BUILTIN_KEYS & extra.keys())
+    if collisions:
+        raise ValueError(f"extra keys collide with built-in keys: {collisions}")
+    payload_entries: dict[str, dict[str, Any]] = {}
+    for target, entry in entries.items():
+        if entry.target != target:
+            raise ValueError(f"entry for target {target} has target {entry.target}")
+        payload_entries[str(target)] = {
+            "target": entry.target,
+            "status": entry.status,
+            "prompt": entry.prompt,
+            "source_unit_ids": None if entry.source_unit_ids is None else list(entry.source_unit_ids),
+            "l_tokens": entry.l_tokens,
+            "candidates_evaluated": entry.candidates_evaluated,
+        }
+    payload = {"schema_version": FIXED_LENGTH_SCHEMA, "entries": payload_entries, **extra}
+    return write_once(Path(out_path), _canonical(payload))

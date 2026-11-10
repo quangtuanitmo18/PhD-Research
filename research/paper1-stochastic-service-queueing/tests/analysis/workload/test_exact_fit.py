@@ -1,0 +1,262 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from analysis.workload.exact_fit import (
+    EXACT_FIT_STATUSES,
+    FIXED_LENGTH_SCHEMA,
+    FixedLengthEntry,
+    exact_fit,
+    fit_entry,
+    write_fixed_length,
+)
+
+
+def fake_count(text: str) -> int:
+    """Fake chat-template counter: 7 overhead tokens + whitespace-separated words."""
+    return 7 + len(text.split())
+
+
+class Recorder:
+    def __init__(self, fn):
+        self.fn = fn
+        self.calls: list[str] = []
+
+    def __call__(self, text: str) -> int:
+        self.calls.append(text)
+        return self.fn(text)
+
+
+def skipping_counter(target: int):
+    """7 + words, but never returns ``target`` (returns target + 1 instead)."""
+
+    def count(text: str) -> int:
+        value = 7 + len(text.split())
+        return target + 1 if value == target else value
+
+    return count
+
+
+def _assert_word_boundary(prompt: str, joined: str) -> None:
+    assert prompt == joined[: len(prompt)]
+    assert not prompt[-1].isspace()
+    if len(prompt) < len(joined):
+        assert joined[len(prompt)].isspace()
+
+
+SOURCES = (
+    ("u1", "alpha beta gamma delta epsilon"),
+    ("u2", "zeta eta theta"),
+)
+
+
+def test_status_names_in_order() -> None:
+    assert EXACT_FIT_STATUSES == (
+        "EXACT_FIT",
+        "INFEASIBLE_MIN_OVERHEAD",
+        "SEARCH_BUDGET_EXHAUSTED",
+        "TOKENIZER_UNAVAILABLE",
+    )
+
+
+def test_exact_fit_hits_target_single_source() -> None:
+    # 7 + 3 words = 10 -> "alpha beta gamma" (hand-derived), only u1 used.
+    status, prompt, ids = exact_fit(10, SOURCES, fake_count)
+    assert status == "EXACT_FIT"
+    assert prompt == "alpha beta gamma"
+    assert fake_count(prompt) == 10
+    assert ids == ("u1",)
+    _assert_word_boundary(prompt, "\n\n".join(t for _, t in SOURCES))
+
+
+def test_exact_fit_hits_target_with_concatenation() -> None:
+    # u1 has 5 words (count 12); target 14 needs 7 words = all of u1 + "zeta eta".
+    status, prompt, ids = exact_fit(14, SOURCES, fake_count)
+    assert status == "EXACT_FIT"
+    assert prompt == "alpha beta gamma delta epsilon\n\nzeta eta"
+    assert fake_count(prompt) == 14
+    assert ids == ("u1", "u2")
+    _assert_word_boundary(prompt, "\n\n".join(t for _, t in SOURCES))
+
+
+def test_exact_fit_uses_whole_first_source_when_it_matches() -> None:
+    # 7 + 5 = 12: the first accumulation candidate is the hit; u2 is not touched.
+    status, prompt, ids = exact_fit(12, SOURCES, fake_count)
+    assert (status, prompt, ids) == ("EXACT_FIT", "alpha beta gamma delta epsilon", ("u1",))
+
+
+def test_overhead_infeasible() -> None:
+    # count("") = 7: target 7 (equal) and 5 (below) leave no room for text.
+    for target in (7, 5):
+        assert exact_fit(target, SOURCES, fake_count) == ("INFEASIBLE_MIN_OVERHEAD", None, None)
+    # target 8 = overhead + 1 word is feasible.
+    assert exact_fit(8, SOURCES, fake_count) == ("EXACT_FIT", "alpha", ("u1",))
+
+
+def test_tokenizer_unavailable() -> None:
+    assert exact_fit(10, SOURCES, None) == ("TOKENIZER_UNAVAILABLE", None, None)
+    # Checked first, even for an otherwise infeasible target or empty sources.
+    assert exact_fit(0, (), None) == ("TOKENIZER_UNAVAILABLE", None, None)
+
+
+def test_budget_exhausted_small_budget() -> None:
+    rec = Recorder(skipping_counter(10))
+    status, prompt, ids = exact_fit(10, SOURCES, rec, max_candidates=5)
+    assert (status, prompt, ids) == ("SEARCH_BUDGET_EXHAUSTED", None, None)
+    assert len(rec.calls) <= 5
+
+
+def test_budget_exhausted_sources_run_out() -> None:
+    rec = Recorder(skipping_counter(10))
+    status, prompt, ids = exact_fit(10, SOURCES, rec, max_candidates=20_000)
+    assert (status, prompt, ids) == ("SEARCH_BUDGET_EXHAUSTED", None, None)
+    assert 0 < len(rec.calls) <= 20_000
+
+
+def test_target_beyond_all_text_is_budget_exhausted() -> None:
+    # 8 words in total -> max count 15; target 40 is unreachable.
+    assert exact_fit(40, SOURCES, fake_count) == ("SEARCH_BUDGET_EXHAUSTED", None, None)
+
+
+def test_retry_from_next_source() -> None:
+    # Counter refuses any candidate containing "alpha": the hit must come from u2 alone.
+    def count(text: str) -> int:
+        value = 7 + len(text.split())
+        return 10_000 if "alpha" in text and value == 9 else value
+
+    status, prompt, ids = exact_fit(9, SOURCES, count)
+    assert (status, prompt, ids) == ("EXACT_FIT", "zeta eta", ("u2",))
+
+
+def test_no_repeated_padding() -> None:
+    sources = (("a", "one two"), ("b", "three four five"), ("c", "six"))
+    joined = "\n\n".join(t for _, t in sources)
+    for target in range(8, 7 + 6 + 1):
+        status, prompt, ids = exact_fit(target, sources, fake_count)
+        assert status == "EXACT_FIT"
+        assert fake_count(prompt) == target
+        assert joined.startswith(prompt)
+        _assert_word_boundary(prompt, joined)
+        # Every word appears at most as often as in the sources: nothing repeated.
+        assert len(prompt.split()) == target - 7
+        assert prompt.split() == joined.split()[: target - 7]
+        # a has 2 words, b 3, c 1 (hand count): ids follow the words actually used.
+        k = target - 7
+        assert ids == (("a",) if k <= 2 else ("a", "b") if k <= 5 else ("a", "b", "c"))
+
+
+def test_whitespace_only_source_contributes_no_words() -> None:
+    sources = (("blank", "  \n\t "), ("u1", "one two three"))
+    assert exact_fit(9, sources, fake_count) == ("EXACT_FIT", "one two", ("u1",))
+    sources = (("u1", "one"), ("blank", "   "), ("u2", "two three"))
+    status, prompt, ids = exact_fit(9, sources, fake_count)
+    assert (status, prompt, ids) == ("EXACT_FIT", "one\n\ntwo", ("u1", "u2"))
+
+
+def test_prompt_preserves_original_characters_and_ends_at_word_boundary() -> None:
+    text = "  Hello,   world!\tHow are  you?\n"
+    sources = (("u1", text),)
+    status, prompt, ids = exact_fit(9, sources, fake_count)
+    assert status == "EXACT_FIT"
+    assert prompt == "  Hello,   world!"
+    assert ids == ("u1",)
+    _assert_word_boundary(prompt, text)
+    # Whole text: the candidate ends at the last word, never with trailing whitespace.
+    status, prompt, _ = exact_fit(12, sources, fake_count)
+    assert prompt == "  Hello,   world!\tHow are  you?"
+
+
+def test_every_candidate_is_counted_on_a_word_prefix() -> None:
+    rec = Recorder(fake_count)
+    sources = (("u1", " ".join(f"w{i}" for i in range(200))),)
+    status, prompt, _ = exact_fit(7 + 137, sources, rec)
+    assert status == "EXACT_FIT"
+    assert prompt.split() == [f"w{i}" for i in range(137)]
+    joined = sources[0][1]
+    assert rec.calls[0] == ""
+    for candidate in rec.calls[1:]:
+        _assert_word_boundary(candidate, joined)
+
+
+def test_deterministic() -> None:
+    a = exact_fit(14, SOURCES, fake_count)
+    b = exact_fit(14, SOURCES, fake_count)
+    assert a == b
+
+
+def test_fit_entry_fills_fields() -> None:
+    entry = fit_entry(10, SOURCES, fake_count, 20_000)
+    assert entry == FixedLengthEntry(
+        target=10,
+        status="EXACT_FIT",
+        prompt="alpha beta gamma",
+        source_unit_ids=("u1",),
+        l_tokens=10,
+        candidates_evaluated=entry.candidates_evaluated,
+    )
+    rec = Recorder(fake_count)
+    exact_fit(10, SOURCES, rec, max_candidates=20_000)
+    assert entry.candidates_evaluated == len(rec.calls) > 0
+
+    exhausted = fit_entry(10, SOURCES, skipping_counter(10), 5)
+    assert exhausted.status == "SEARCH_BUDGET_EXHAUSTED"
+    assert exhausted.prompt is None and exhausted.source_unit_ids is None
+    assert exhausted.l_tokens is None
+    assert 0 < exhausted.candidates_evaluated <= 5
+
+    unavailable = fit_entry(10, SOURCES, None, 20_000)
+    assert unavailable == FixedLengthEntry(10, "TOKENIZER_UNAVAILABLE", None, None, None, 0)
+
+
+def test_write_fixed_length(tmp_path: Path) -> None:
+    entries = {
+        10: fit_entry(10, SOURCES, fake_count, 20_000),
+        7: fit_entry(7, SOURCES, fake_count, 20_000),
+    }
+    out = tmp_path / "fixed" / "fixed-length.json"
+    digest = write_fixed_length(entries, out, extra={"tokenizer": "fake"})
+    raw = out.read_bytes()
+    assert digest == hashlib.sha256(raw).hexdigest()
+    data = json.loads(raw)
+    assert data["schema_version"] == FIXED_LENGTH_SCHEMA == "p1a-fixed-length-v1"
+    assert data["tokenizer"] == "fake"
+    assert data["entries"]["10"] == {
+        "target": 10,
+        "status": "EXACT_FIT",
+        "prompt": "alpha beta gamma",
+        "source_unit_ids": ["u1"],
+        "l_tokens": 10,
+        "candidates_evaluated": entries[10].candidates_evaluated,
+    }
+    assert data["entries"]["7"] == {
+        "target": 7,
+        "status": "INFEASIBLE_MIN_OVERHEAD",
+        "prompt": None,
+        "source_unit_ids": None,
+        "l_tokens": None,
+        "candidates_evaluated": 1,
+    }
+    # Canonical: sorted keys, compact separators, trailing newline.
+    assert raw == (json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
+    with pytest.raises(FileExistsError):
+        write_fixed_length(entries, out)
+
+
+def test_write_fixed_length_rejects_colliding_extra(tmp_path: Path) -> None:
+    out = tmp_path / "f.json"
+    for key in ("schema_version", "entries"):
+        with pytest.raises(ValueError, match=re.escape(key)):
+            write_fixed_length({}, out, extra={key: "x"})
+    assert not out.exists()
+
+
+def test_write_fixed_length_rejects_mismatched_key(tmp_path: Path) -> None:
+    out = tmp_path / "f.json"
+    with pytest.raises(ValueError):
+        write_fixed_length({11: fit_entry(10, SOURCES, fake_count, 20_000)}, out)
+    assert not out.exists()
