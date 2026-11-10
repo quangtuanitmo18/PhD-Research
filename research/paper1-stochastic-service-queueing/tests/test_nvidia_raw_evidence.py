@@ -2304,16 +2304,25 @@ def test_stream_cut_keeps_partial_text(tmp_path: Path, monkeypatch) -> None:
     assert result["raw_evidence"]["output_text"]["status"] == "CAPTURED"
 
 
-def test_partial_early_return_carries_output_text(tmp_path: Path) -> None:
+def _ot_dispatch_run(
+    tmp_path: Path, *, attempt_budget: int = 10, disconnect_at: int | None = None
+) -> dict:
+    """Setup of the budget-watchdog test in tests/test_nvidia_runtime.py (copied, not imported).
+
+    Each request costs 30 s of a 100 s budget, so ``attempt_budget=10`` stops after 4 requests
+    (PARTIAL early return) and ``attempt_budget=2`` reaches the final return (COMPLETE).
+    ``disconnect_at`` makes the dispatcher raise ConnectionError for that request index.
+    """
     from dataclasses import replace
 
     from paper1.nvidia_contract import expand_runs, load_campaign
-    from paper1.nvidia_raw_evidence import OUTPUT_TEXT_SIDECAR, RAW_EVIDENCE_SCHEMA
 
     clock = _OtFakeClock(1000.0)
 
     def _dispatcher(_run, req_idx: int, _timeout_s: float) -> dict[str, object]:
         clock.advance(15.0)
+        if req_idx == disconnect_at:
+            raise ConnectionError("server closed the connection")
         return {
             "status": "ok",
             "completed": True,
@@ -2329,7 +2338,9 @@ def test_partial_early_return_carries_output_text(tmp_path: Path) -> None:
         hourly_rate_usd=3.60,
     )
     base_run = expand_runs(load_campaign(Path("configs/nvidia-campaign-v1.toml")))[0]
-    short_run = replace(base_run, attempt_budget=10, completion_target=8)
+    short_run = replace(
+        base_run, attempt_budget=attempt_budget, completion_target=min(8, attempt_budget)
+    )
     runtime.restart_server(short_run.model_id, short_run.replicate_seed)
     clock.advance(2.0)
     runtime.run_warmup(
@@ -2338,8 +2349,13 @@ def test_partial_early_return_carries_output_text(tmp_path: Path) -> None:
     clock.advance(2.0)
     assert runtime.drain_queue(short_run.run_id)["drained"] is True
     clock.advance(2.0)
+    return runtime.execute_run(short_run, "sequential_s0")
 
-    outcome = runtime.execute_run(short_run, "sequential_s0")
+
+def test_partial_early_return_carries_output_text(tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import OUTPUT_TEXT_SIDECAR, RAW_EVIDENCE_SCHEMA
+
+    outcome = _ot_dispatch_run(tmp_path)
     assert outcome["status"] == "PARTIAL"
     assert outcome["reason"] == "BUDGET_CEILING_EXCEEDED"
     raw = outcome["raw_evidence"]
@@ -2360,6 +2376,63 @@ def test_partial_early_return_carries_output_text(tmp_path: Path) -> None:
         assert "_output_text" not in obs
     partial = Path(str(outcome["partial_artifact_path"])).read_bytes()
     assert b'"_output_text"' not in partial
+
+
+def test_client_disconnect_record_is_absent_and_others_kept(tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import OUTPUT_TEXT_SIDECAR
+
+    outcome = _ot_dispatch_run(tmp_path, disconnect_at=1)
+    assert outcome["status"] == "PARTIAL"
+    assert outcome["reason"] == "CLIENT_DISCONNECTED"
+    raw = outcome["raw_evidence"]
+    assert set(raw) == {"schema_version", "status", "output_text"}
+    assert raw["status"] == "RAW_CAPTURE_MISSING"
+    assert set(outcome["_raw_evidence_blobs"]) == {OUTPUT_TEXT_SIDECAR}
+    meta = raw["output_text"]
+    assert meta["status"] == "PARTIAL_CAPTURE"
+    assert meta["absent_count"] == 1
+    observations = outcome["observations"]
+    assert [o["request_index"] for o in observations] == [0, 1]
+    records = {r["request_index"]: r for r in _ot_records(outcome)}
+    assert _ot_keys(records.values()) == _ot_keys(observations)
+    assert records[0]["capture"] == "STREAM_CONTENT"
+    assert records[0]["output_text"] == "text-0"
+    absent = records[1]
+    assert absent["capture"] == "ABSENT"
+    assert absent["output_text"] is None
+    assert absent["output_text_sha256"] is None
+    assert absent["output_text_utf8_bytes"] is None
+
+
+@pytest.mark.parametrize(
+    ("attempt_budget", "status", "reason", "n_obs"),
+    [(10, "PARTIAL", "BUDGET_CEILING_EXCEEDED", 4), (2, "COMPLETE", "OK", 2)],
+)
+@pytest.mark.parametrize("exc_type", [ValueError, TypeError])
+def test_output_text_encode_failure_keeps_run(
+    tmp_path: Path, monkeypatch, attempt_budget, status, reason, n_obs, exc_type
+) -> None:
+    import paper1.nvidia_raw_evidence as nre
+
+    def _boom(_records):
+        raise exc_type("Out of range float values are not JSON compliant: nan")
+
+    monkeypatch.setattr(nre, "encode_output_text_sidecar", _boom)
+    outcome = _ot_dispatch_run(tmp_path, attempt_budget=attempt_budget)
+    assert outcome["status"] == status
+    assert outcome["reason"] == reason
+    assert len(outcome["observations"]) == n_obs
+    assert nre.OUTPUT_TEXT_SIDECAR not in outcome.get("_raw_evidence_blobs", {})
+    assert outcome["raw_evidence"]["status"] == "RAW_CAPTURE_MISSING"
+    assert outcome["raw_evidence"]["output_text"] == {
+        "schema_version": "paper1-nvidia-output-text-v1",
+        "path": "evidence/output-text.jsonl.gz",
+        "status": "MISSING",
+        "missing_reason": "ENCODE_FAILED",
+        "error": f"{exc_type.__name__}: Out of range float values are not JSON compliant: nan",
+    }
+    for obs in outcome["observations"]:
+        assert "_output_text" not in obs
 
 
 def test_output_text_independent_of_admission_capture(tmp_path: Path, monkeypatch) -> None:

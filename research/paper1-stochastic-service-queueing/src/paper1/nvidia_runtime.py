@@ -4130,21 +4130,39 @@ def _attach_output_text_evidence(
     to ``result["raw_evidence"]["output_text"]``, independent of the admission capture: where no
     ``raw_evidence`` exists yet (PARTIAL early returns) a minimal RAW_CAPTURE_MISSING one is
     created.  Admission blob keys and ``raw_evidence["status"]`` are left unchanged.
+
+    Encoding is strict JSON (``allow_nan=False``).  If building or encoding the records raises
+    ``ValueError``/``TypeError`` (e.g. a NaN in a copied field), the run outcome is kept: no
+    blob is stored and the metadata says ``status: "MISSING"``, ``missing_reason:
+    "ENCODE_FAILED"`` with the error (non-conforming for the offline verifier).
     """
     # Function-level import for the same reason as in execute_run (release v13 task hoists it).
     from paper1.nvidia_raw_evidence import (
+        OUTPUT_TEXT_SCHEMA,
         OUTPUT_TEXT_SIDECAR,
         RAW_EVIDENCE_SCHEMA,
         build_output_text_record,
         encode_output_text_sidecar,
     )
 
-    records = [build_output_text_record(obs, output_texts.get(id(obs))) for obs in observations]
-    blob, meta = encode_output_text_sidecar(records)
     raw_evidence = result.get("raw_evidence")
     if not isinstance(raw_evidence, dict):
         raw_evidence = {"schema_version": RAW_EVIDENCE_SCHEMA, "status": "RAW_CAPTURE_MISSING"}
         result["raw_evidence"] = raw_evidence
+    try:
+        records = [
+            build_output_text_record(obs, output_texts.get(id(obs))) for obs in observations
+        ]
+        blob, meta = encode_output_text_sidecar(records)
+    except (ValueError, TypeError) as exc:
+        raw_evidence["output_text"] = {
+            "schema_version": OUTPUT_TEXT_SCHEMA,
+            "path": f"evidence/{OUTPUT_TEXT_SIDECAR}",
+            "status": "MISSING",
+            "missing_reason": "ENCODE_FAILED",
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+        return result
     raw_evidence["output_text"] = meta
     blobs = result.get("_raw_evidence_blobs")
     if not isinstance(blobs, dict):
