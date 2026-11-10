@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import hashlib
 import json
 import os
@@ -10,12 +11,23 @@ import stat
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 RAW_EVIDENCE_SCHEMA = "paper1-nvidia-raw-evidence-v1"
+OUTPUT_TEXT_SCHEMA = "paper1-nvidia-output-text-v1"
+OUTPUT_TEXT_SIDECAR = "output-text.jsonl.gz"
+_OUTPUT_TEXT_COMPRESSION = "gzip-9-mtime0"
+_OUTPUT_TEXT_COPIED = (
+    "request_index",
+    "request_id",
+    "request_status",
+    "finish_reason",
+    "generation_mode",
+    "output_tokens_actual",
+)
 
 
 def write_once(path: Path, data: bytes) -> str:
@@ -47,6 +59,84 @@ def write_once(path: Path, data: bytes) -> str:
     finally:
         os.close(dir_fd)
     return hashlib.sha256(data).hexdigest()
+
+
+def build_output_text_record(
+    obs_entry: Mapping[str, object], output_text: object
+) -> dict[str, object]:
+    """One sidecar record for an observation; ``ABSENT`` unless ``output_text`` is exactly a ``str``."""
+    rec: dict[str, object] = {k: obs_entry.get(k) for k in _OUTPUT_TEXT_COPIED}
+    if type(output_text) is str:
+        raw = output_text.encode("utf-8", "surrogatepass")
+        rec["capture"] = "STREAM_CONTENT"
+        rec["output_text"] = output_text
+        rec["output_text_sha256"] = hashlib.sha256(raw).hexdigest()
+        rec["output_text_utf8_bytes"] = len(raw)
+    else:
+        rec["capture"] = "ABSENT"
+        rec["output_text"] = None
+        rec["output_text_sha256"] = None
+        rec["output_text_utf8_bytes"] = None
+    return rec
+
+
+def _none_first(value: object) -> tuple[bool, object]:
+    return (value is not None, value if value is not None else 0)
+
+
+def encode_output_text_sidecar(
+    records: Sequence[Mapping[str, object]],
+) -> tuple[bytes, dict[str, object]]:
+    """Deterministic gzip JSONL of ``records`` plus its metadata. No I/O.
+
+    Records are sorted by ``(request_index, request_id)`` with ``None`` sorting before any value,
+    so the bytes do not depend on the order in which concurrent workers appended them.
+    """
+    ordered = sorted(
+        records,
+        key=lambda r: (_none_first(r.get("request_index")), _none_first(r.get("request_id"))),
+    )
+    data = "".join(
+        json.dumps(
+            dict(r), sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+        )
+        + "\n"
+        for r in ordered
+    ).encode("ascii")
+    absent = sum(1 for r in ordered if r.get("capture") == "ABSENT")
+    meta: dict[str, object] = {
+        "schema_version": OUTPUT_TEXT_SCHEMA,
+        "path": f"evidence/{OUTPUT_TEXT_SIDECAR}",
+        "compression": _OUTPUT_TEXT_COMPRESSION,
+        "record_count": len(ordered),
+        "absent_count": absent,
+        "uncompressed_sha256": hashlib.sha256(data).hexdigest(),
+        "uncompressed_bytes": len(data),
+        "status": "PARTIAL_CAPTURE" if absent else "CAPTURED",
+    }
+    return gzip.compress(data, compresslevel=9, mtime=0), meta
+
+
+def decode_output_text_sidecar(gz_bytes: bytes) -> list[dict[str, object]]:
+    """Inverse of :func:`encode_output_text_sidecar`; every failure is a ``ValueError``."""
+    try:
+        data = gzip.decompress(gz_bytes)
+    except (OSError, EOFError, TypeError) as exc:
+        raise ValueError(f"output-text sidecar is not valid gzip: {exc}") from exc
+    if data and not data.endswith(b"\n"):
+        raise ValueError("output-text sidecar lacks a final newline")
+    records: list[dict[str, object]] = []
+    for lineno, line in enumerate(data.split(b"\n")[:-1], start=1):
+        try:
+            rec = json.loads(line.decode("ascii"))
+        except ValueError as exc:  # UnicodeDecodeError and JSONDecodeError both subclass it
+            raise ValueError(f"output-text sidecar line {lineno} is not JSON: {exc}") from exc
+        if not isinstance(rec, dict):
+            raise ValueError(  # noqa: TRY004 - contract: every decode failure is ValueError
+                f"output-text sidecar line {lineno} is not a JSON object"
+            )
+        records.append(rec)
+    return records
 
 
 def _read_boot_id_uncached(*, platform: str | None = None) -> str | None:

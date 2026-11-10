@@ -1849,3 +1849,130 @@ def test_write_once_fsyncs_file_and_parent_dir(tmp_path: Path, monkeypatch) -> N
         (file_st.st_dev, file_st.st_ino, False),
         (dir_st.st_dev, dir_st.st_ino, True),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Task 7A: output-text sidecar codec
+# ---------------------------------------------------------------------------
+
+
+def _ot_entry(index: int, rid: str) -> dict:
+    return {
+        "request_index": index,
+        "request_id": rid,
+        "request_status": "COMPLETED",
+        "finish_reason": "length",
+        "generation_mode": "NATURAL_EOS",
+        "output_tokens_actual": 5 + index,
+    }
+
+
+@pytest.mark.parametrize("text", ["", "tok!", "Привет 世界 🙂", "a\r\nb\tc d\x00e", "x\ud800y"])
+def test_output_text_record_hashes_exact_text(text: str) -> None:
+    import hashlib
+
+    from paper1.nvidia_raw_evidence import (
+        build_output_text_record,
+        decode_output_text_sidecar,
+        encode_output_text_sidecar,
+    )
+
+    rec = build_output_text_record(_ot_entry(0, "r0"), text)
+    raw = text.encode("utf-8", "surrogatepass")
+    assert rec["capture"] == "STREAM_CONTENT"
+    assert rec["output_text_sha256"] == hashlib.sha256(raw).hexdigest()
+    assert rec["output_text_utf8_bytes"] == len(raw)
+    assert rec["finish_reason"] == "length"
+    assert rec["output_tokens_actual"] == 5
+    back = decode_output_text_sidecar(encode_output_text_sidecar([rec])[0])[0]["output_text"]
+    assert back == text
+    assert repr(back) == repr(text)
+
+
+@pytest.mark.parametrize("bad", [None, b"x"])
+def test_output_text_record_absent_when_text_missing(bad: object) -> None:
+    from paper1.nvidia_raw_evidence import build_output_text_record, encode_output_text_sidecar
+
+    rec = build_output_text_record({"request_index": 1, "request_id": "r"}, bad)
+    assert rec["capture"] == "ABSENT"
+    assert rec["output_text"] is None
+    assert rec["output_text_sha256"] is None
+    assert rec["output_text_utf8_bytes"] is None
+    assert rec["finish_reason"] is None
+    _, meta = encode_output_text_sidecar([rec])
+    assert meta["absent_count"] == 1
+    assert meta["status"] == "PARTIAL_CAPTURE"
+
+
+def test_encode_is_sorted_canonical_and_deterministic() -> None:
+    import gzip
+    import hashlib
+
+    from paper1.nvidia_raw_evidence import build_output_text_record, encode_output_text_sidecar
+
+    recs = [
+        build_output_text_record(_ot_entry(i, rid), f"text {i} é")
+        for i, rid in [(3, "c"), (0, "a"), (2, "dup"), (4, "d"), (1, "dup")]
+    ]
+    gz1, meta1 = encode_output_text_sidecar(recs)
+    gz2, meta2 = encode_output_text_sidecar(list(reversed(recs)))
+    assert gz1 == gz2 and meta1 == meta2
+    assert gz1[4:8] == b"\x00\x00\x00\x00"
+    data = gzip.decompress(gz1)
+    data.decode("ascii")
+    lines = data.split(b"\n")
+    assert lines.pop() == b""
+    parsed = [json.loads(ln) for ln in lines]
+    for ln, rec in zip(lines, parsed, strict=True):
+        assert ln.decode() == json.dumps(
+            rec, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+        )
+    keys = [(r["request_index"], r["request_id"]) for r in parsed]
+    assert keys == sorted(keys)
+    assert [k for k in keys if k[1] == "dup"] == [(1, "dup"), (2, "dup")]
+    assert meta1["uncompressed_sha256"] == hashlib.sha256(data).hexdigest()
+    assert meta1["uncompressed_bytes"] == len(data)
+    assert meta1["record_count"] == 5
+    assert meta1["status"] == "CAPTURED"
+    assert meta1["schema_version"] == "paper1-nvidia-output-text-v1"
+    assert meta1["path"] == "evidence/output-text.jsonl.gz"
+    assert meta1["compression"] == "gzip-9-mtime0"
+
+
+def test_encode_tolerates_none_index_or_id() -> None:
+    from paper1.nvidia_raw_evidence import build_output_text_record, encode_output_text_sidecar
+
+    recs = [
+        build_output_text_record({"request_index": 1, "request_id": "a"}, "x"),
+        build_output_text_record({"request_index": None, "request_id": "b"}, "y"),
+        build_output_text_record({"request_index": 1, "request_id": None}, "z"),
+    ]
+    assert encode_output_text_sidecar(recs) == encode_output_text_sidecar(recs[::-1])
+
+
+def test_encode_empty_run_gives_valid_empty_sidecar() -> None:
+    from paper1.nvidia_raw_evidence import decode_output_text_sidecar, encode_output_text_sidecar
+
+    gz, meta = encode_output_text_sidecar([])
+    assert decode_output_text_sidecar(gz) == []
+    assert meta["record_count"] == 0
+    assert meta["absent_count"] == 0
+    assert meta["status"] == "CAPTURED"
+
+
+def test_decode_rejects_malformed() -> None:
+    import gzip
+
+    from paper1.nvidia_raw_evidence import decode_output_text_sidecar
+
+    good = b'{"a":1}'
+    for bad in (
+        b"not gzip at all",
+        gzip.compress(b"{bad\n"),
+        gzip.compress(good),
+        gzip.compress(good + b"\n")[:-6],
+        gzip.compress(b"\xff\xfe\n"),
+        gzip.compress(b"[1]\n"),
+    ):
+        with pytest.raises(ValueError):
+            decode_output_text_sidecar(bad)
