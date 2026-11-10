@@ -8,7 +8,9 @@ check does not raise: the bundle is still written with ``passed: false`` so that
 failed audit is kept. Malformed inputs (a manifest SHA mismatch, a missing file) do raise.
 
 Checks (each a pure ``check_<name>`` function): ``cardinality``, ``distinct_prompts``,
-``cross_split_exact_dup``, ``cross_split_near_dup``, ``partition_membership``, ``token_recount``,
+``cross_split_exact_dup``, ``cross_split_near_dup``, ``partition_membership``, ``sealed_inputs``
+(pool and clusters SHA-256 equal the pool-manifest's; optionally the pool-manifest SHA-256 equals
+the recorded one), ``token_recount``,
 ``transformers_recount``, ``context_limit``, ``fixed_length``.
 
 Privacy: reports never contain prompt text, user keys, cluster ids or vault / OPEN / excluded unit
@@ -79,6 +81,7 @@ CHECK_ORDER: Final = (
     "cross_split_exact_dup",
     "cross_split_near_dup",
     "partition_membership",
+    "sealed_inputs",
     "token_recount",
     "transformers_recount",
     "context_limit",
@@ -273,6 +276,32 @@ def check_partition_membership(
     }
 
 
+def check_sealed_inputs(
+    pool_manifest: Mapping[str, Any],
+    pool_sha256: str,
+    clusters_sha256: str,
+    pool_manifest_sha256: str,
+    expected_pool_manifest_sha256: str | None,
+) -> dict[str, Any]:
+    """Bind pool.parquet and clusters.parquet to the sealed pool-manifest (as ``verify_sealed``).
+
+    The pool-manifest itself is anchored only when ``expected_pool_manifest_sha256`` is given;
+    otherwise ``NOT_CHECKED`` (an open item: pair the audit with ``verify_sealed``).
+    """
+    pool_ok = pool_manifest.get("pool_sha256") == pool_sha256
+    clusters_ok = pool_manifest.get("clusters_sha256") == clusters_sha256
+    if expected_pool_manifest_sha256 is None:
+        anchor = "NOT_CHECKED"
+    else:
+        anchor = "MATCH" if pool_manifest_sha256 == expected_pool_manifest_sha256 else "MISMATCH"
+    return {
+        "passed": pool_ok and clusters_ok and anchor != "MISMATCH",
+        "pool_sha256_matches": pool_ok,
+        "clusters_sha256_matches": clusters_ok,
+        "pool_manifest_sha256": anchor,
+    }
+
+
 def _recount(
     slice_ids: Iterable[str],
     texts: Mapping[str, str],
@@ -405,6 +434,7 @@ _KEY_FIELDS: Final = {
     "distinct_prompts": ("distinct_prompts", "duplicate_ids", "per_split"),
     "cross_split_exact_dup": ("spanning_texts", "missing_text"),
     "cross_split_near_dup": ("cluster_id_span", "partition_unit_id_span", "user_key_span"),
+    "sealed_inputs": ("pool_sha256_matches", "clusters_sha256_matches", "pool_manifest_sha256"),
     "partition_membership": ("slice_prompts", "not_in_p1a", "vault_overlap", "open_overlap", "excluded_overlap"),
     "token_recount": ("recounted", "mismatches", "out_of_bin", "missing_in_pool"),
     "transformers_recount": ("status", "recounted", "mismatches"),
@@ -448,6 +478,11 @@ def render_markdown(report: Mapping[str, Any]) -> str:
             "transformers recount NOT_INSTALLED: l_tokens were recounted only with the injected "
             "counter; a transformers recount is still open."
         )
+    if checks["sealed_inputs"]["pool_manifest_sha256"] == "NOT_CHECKED":
+        open_items.append(
+            "pool-manifest.json SHA-256 not anchored (no expected value given): pair this audit with "
+            "verify_sealed against the recorded pool-manifest SHA-256 (see provenance.json)."
+        )
     if checks["fixed_length"]["status"] == "ABSENT":
         open_items.append("fixed-length.json absent: FIXED_LENGTH prompts were not audited.")
     lines += ["", "## Open items", ""]
@@ -476,6 +511,7 @@ def audit_slice(
     *,
     transformers_count_tokens: Callable[[str], int] | None = None,
     repo_root: Path | None = None,
+    expected_pool_manifest_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Run every check, write the bundle once into ``out_dir``, return the report dict.
 
@@ -502,7 +538,7 @@ def audit_slice(
     fixed_path = slice_dir / FIXED_LENGTH_NAME
     fixed_doc = read_input(fixed_path) if fixed_path.exists() else None
 
-    inputs[POOL_MANIFEST_NAME] = sha256_file(partitions_dir / POOL_MANIFEST_NAME)
+    pool_manifest = read_input(partitions_dir / POOL_MANIFEST_NAME)
     parts: dict[str, frozenset[str]] = {}
     for name, _ in PARTITION_SHARES:
         parts[name] = load_partition_ids(partitions_dir, name)  # SHA-verified; ids only
@@ -515,8 +551,9 @@ def audit_slice(
 
     cells = parse_cells(manifest)
     slice_ids = frozenset(uid for ids in cells.values() for uid in ids)
-    inputs[pool_path.name] = sha256_file(pool_path)
-    inputs[clusters_path.name] = sha256_file(clusters_path)
+    pool_sha256, clusters_sha256 = sha256_file(pool_path), sha256_file(clusters_path)
+    inputs[pool_path.name] = pool_sha256
+    inputs[clusters_path.name] = clusters_sha256
     pool = _read_slice_columns(pool_path, slice_ids, ["unit_id", "user_key", "text", "l_tokens"])
     clusters = _read_slice_columns(clusters_path, slice_ids, ["unit_id", "cluster_id", "partition_unit_id"])
     if len(set(pool["unit_id"])) != len(pool["unit_id"]):
@@ -540,6 +577,13 @@ def audit_slice(
             {name: parts[name] for name in _VAULTS},
             parts["OPEN"],
             excluded,
+        ),
+        "sealed_inputs": check_sealed_inputs(
+            pool_manifest,
+            pool_sha256,
+            clusters_sha256,
+            inputs[POOL_MANIFEST_NAME],
+            expected_pool_manifest_sha256,
         ),
         "token_recount": check_token_recount(cells, texts, l_tokens, count_tokens, p1a),
         "transformers_recount": check_transformers_recount(

@@ -117,11 +117,27 @@ class World:
         pq.write_table(pa.Table.from_pylist(rows, schema=_CLUSTER_SCHEMA), path, **PARQUET_WRITE_SETTINGS)
         return path
 
-    def write_partitions(self, name: str = "partitions", part_of_pu: dict[str, str] | None = None) -> Path:
+    def write_partitions(
+        self,
+        name: str = "partitions",
+        part_of_pu: dict[str, str] | None = None,
+        *,
+        pool_path: Path | None = None,
+        clusters_path: Path | None = None,
+    ) -> Path:
+        """Seal partitions bound to the given (default: the clean) pool and clusters files."""
         part_of_pu = part_of_pu or self.part_of_pu
+        pool_path = pool_path or self.root / "pool" / "pool.parquet"
+        clusters_path = clusters_path or self.root / "pool" / "clusters.parquet"
         out = self.root / name
         kept = {u: pu for u, pu in self.unit_map.items() if u not in self.excluded}
-        write_partition_manifests(kept, out, pool_sha256="0" * 64, assignment=part_of_pu)
+        write_partition_manifests(
+            kept,
+            out,
+            pool_sha256=sha256_file(pool_path),
+            assignment=part_of_pu,
+            extra={"clusters_sha256": sha256_file(clusters_path)},
+        )
         (out / EXCLUDED_UNITS_NAME).write_bytes(
             _canonical({"schema_version": EXCLUDED_SCHEMA, "unit_ids": list(self.excluded)})
         )
@@ -137,11 +153,12 @@ class World:
         return out
 
     def build(self) -> dict[str, Path]:
+        pool_path, clusters_path = self.write_pool(), self.write_clusters()
         return {
             "slice_dir": self.write_slice(),
             "partitions_dir": self.write_partitions(),
-            "pool_path": self.write_pool(),
-            "clusters_path": self.write_clusters(),
+            "pool_path": pool_path,
+            "clusters_path": clusters_path,
         }
 
 
@@ -187,6 +204,7 @@ def test_clean_slice_passes(world: World, tmp_path: Path) -> None:
         "cross_split_exact_dup",
         "cross_split_near_dup",
         "partition_membership",
+        "sealed_inputs",
         "token_recount",
         "transformers_recount",
         "context_limit",
@@ -236,6 +254,7 @@ def test_planted_cross_split_near_dup_fails(world: World, tmp_path: Path) -> Non
     planted = dict(world.cluster_of)
     planted[b] = planted[a]  # one near-dup cluster now spans TRAIN and FINAL
     paths["clusters_path"] = world.write_clusters("clusters-planted.parquet", planted)
+    paths["partitions_dir"] = world.write_partitions("partitions-resealed", clusters_path=paths["clusters_path"])
     report = _run(paths, tmp_path / "bundle")
     assert report["passed"] is False
     assert report["failures"] == ["cross_split_near_dup"]
@@ -252,6 +271,7 @@ def test_planted_user_key_span_fails(world: World, tmp_path: Path) -> None:
     user_a = next(r.user_key for r in world.records if r.unit_id == a)
     records = [r if r.unit_id != b else PromptRecord(**{**r.__dict__, "user_key": user_a}) for r in world.records]
     paths["pool_path"] = world.write_pool("pool-planted.parquet", records)
+    paths["partitions_dir"] = world.write_partitions("partitions-resealed", pool_path=paths["pool_path"])
     report = _run(paths, tmp_path / "bundle")
     assert report["passed"] is False
     assert report["failures"] == ["cross_split_near_dup"]
@@ -286,6 +306,7 @@ def test_token_recount_mismatch_fails(world: World, tmp_path: Path) -> None:
     victim = world.split_ids["FINAL"][5]
     records = [r if r.unit_id != victim else PromptRecord(**{**r.__dict__, "l_tokens": r.l_tokens + 1}) for r in world.records]
     paths["pool_path"] = world.write_pool("pool-planted.parquet", records)
+    paths["partitions_dir"] = world.write_partitions("partitions-resealed", pool_path=paths["pool_path"])
     report = _run(paths, tmp_path / "bundle")
     assert report["passed"] is False
     assert report["failures"] == ["token_recount"]
@@ -446,3 +467,50 @@ def test_distinct_prompts_duplicate_id_fails(world: World, tmp_path: Path) -> No
     assert report["checks"]["distinct_prompts"]["duplicate_ids"] == 1
     # The duplicated prompt's l_tokens (64) is outside the F2 L=256 bin.
     assert report["checks"]["token_recount"]["out_of_bin"] == 1
+
+
+# -- fix round 1: sealed-input binding ---------------------------------------------------------
+def test_unsealed_pool_fails_sealed_inputs(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    extra = _record("extra-0", 64, "user-extra-0")  # a non-slice row: every other check still passes
+    paths["pool_path"] = world.write_pool("pool-other.parquet", [*world.records, extra])
+    report = _run(paths, tmp_path / "bundle")
+    assert report["passed"] is False
+    assert report["failures"] == ["sealed_inputs"]
+    check = report["checks"]["sealed_inputs"]
+    assert check["pool_sha256_matches"] is False
+    assert check["clusters_sha256_matches"] is True
+    assert check["pool_manifest_sha256"] == "NOT_CHECKED"
+
+
+def test_unsealed_clusters_fails_sealed_inputs(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    paths["clusters_path"] = world.write_clusters("clusters-other.parquet", {**world.cluster_of, "x-0": "c-other"})
+    report = _run(paths, tmp_path / "bundle")
+    assert report["failures"] == ["sealed_inputs"]
+    check = report["checks"]["sealed_inputs"]
+    assert check["pool_sha256_matches"] is True
+    assert check["clusters_sha256_matches"] is False
+
+
+def test_expected_pool_manifest_sha(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    real = sha256_file(paths["partitions_dir"] / "pool-manifest.json")
+
+    report = _run(paths, tmp_path / "none")
+    assert report["passed"] is True
+    assert report["checks"]["sealed_inputs"]["pool_manifest_sha256"] == "NOT_CHECKED"
+    md = (tmp_path / "none" / "report.md").read_text(encoding="utf-8")
+    assert "verify_sealed" in md
+    prov = json.loads((tmp_path / "none" / "provenance.json").read_text(encoding="utf-8"))
+    assert prov["inputs"]["pool-manifest.json"] == real
+
+    report = _run(paths, tmp_path / "ok", expected_pool_manifest_sha256=real)
+    assert report["passed"] is True
+    assert report["checks"]["sealed_inputs"]["pool_manifest_sha256"] == "MATCH"
+    assert "verify_sealed" not in (tmp_path / "ok" / "report.md").read_text(encoding="utf-8")
+
+    report = _run(paths, tmp_path / "bad", expected_pool_manifest_sha256="f" * 64)
+    assert report["passed"] is False
+    assert report["failures"] == ["sealed_inputs"]
+    assert report["checks"]["sealed_inputs"]["pool_manifest_sha256"] == "MISMATCH"
