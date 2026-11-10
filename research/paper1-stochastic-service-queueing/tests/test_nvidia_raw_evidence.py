@@ -760,6 +760,7 @@ def test_execute_run_outcome_carries_raw_evidence(tmp_path: Path, monkeypatch) -
         raw = result["raw_evidence"]
         assert raw["schema_version"] == RAW_EVIDENCE_SCHEMA
         assert raw["status"] == "CAPTURED"
+        assert raw["missing_reason"] is None
         assert raw["admission_trace_source_path"] == str(trace_path)
         assert raw["client_clock"] == descriptor
         domain_id = raw["client_clock"]["domain_id"]
@@ -870,6 +871,7 @@ def test_two_tuple_hook_marks_raw_capture_missing(tmp_path: Path, monkeypatch) -
         result = call["result"]
         raw = result["raw_evidence"]
         assert raw["status"] == "RAW_CAPTURE_MISSING"
+        assert raw["missing_reason"] == "HOOK_TWO_TUPLE"
         assert raw["admission_trace_source_path"] is None
         assert raw["admission_config"] is not None  # the 2-tuple still hands over the config
         assert raw["run_plan_fields"] == _expected_run_plan_fields(call["run_plan"])
@@ -900,6 +902,7 @@ def test_no_admission_collector_records_raw_capture_missing(tmp_path: Path, monk
             "client_clock": client_clock_descriptor(),
             "run_plan_fields": _expected_run_plan_fields(call["run_plan"]),
             "admission_trace_source_path": None,
+            "missing_reason": "NO_COLLECTOR",
         }
         for obs in result["observations"]:
             assert obs["client_clock"] == "run"
@@ -1640,3 +1643,209 @@ def test_verify_detects_stored_outcome_mismatch(dry_lf, tmp_path: Path, case, ex
     assert report.errors == expected  # sidecar digests untouched: only the rebuild fails
     assert report.ok is False
     assert report.completed_count == 2
+
+
+# ---- Final fix wave: parse failures keep captured bytes, missing_reason, write_once fsync ----
+
+
+def _committed_bundles(tmp_path: Path) -> list[Path]:
+    return [b.parent for b in sorted((tmp_path / "campaigns").glob("*/raw/*/bundle.json"))]
+
+
+def test_parse_failure_keeps_captured_bytes_and_rebuilds(tmp_path: Path, monkeypatch) -> None:
+    import paper1.nvidia_commands as nc
+    from paper1.nvidia_raw_evidence import reconstruct_run_evidence, verify_run_evidence
+
+    trace_path = tmp_path / "condition-c-admission.jsonl"  # the harness's shared trace
+    torn_tail = b'{"truncated": '  # a collector crash mid-line: the parse raises
+
+    def make(prod):
+        def tearing_hook(run_id, client_requests=None):
+            with open(trace_path, "ab") as fh:
+                fh.write(torn_tail)
+            return prod(run_id, client_requests)
+
+        return tearing_hook
+
+    _force_collector(monkeypatch, make)
+    with pytest.raises(RuntimeError, match="collect rc="):  # the failed run stops collect
+        run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2)
+    bundles = _committed_bundles(tmp_path)
+    assert len(bundles) == 1
+    bundle = bundles[0]
+    outcome = _bundle_outcome(bundle)
+    raw = outcome["raw_evidence"]
+    sidecar = (bundle / "evidence" / _TRACE).read_bytes()
+
+    # live result unchanged versus before the fix: same message, invalid admission, FAILED
+    with pytest.raises(ValueError) as direct:
+        nc.parse_admission_trace_bytes(
+            sidecar,
+            None,
+            request_id_prefix=f"{raw['run_plan_fields']['run_id']}-",
+            source_label=str(trace_path),
+        )
+    assert outcome["status"] == "FAILED"
+    assert outcome["reason"] == "ADMISSION_TRACE_INVALID"
+    assert outcome["admission_valid"] is False
+    assert outcome["admission_errors"] == [str(direct.value)]
+    assert outcome["request_rows"] == []
+
+    # ... but the bytes that failed to parse are now persisted, digest-bound
+    assert raw["status"] == "CAPTURED"
+    assert raw["missing_reason"] is None
+    assert raw["admission_trace_source_path"] == str(trace_path)
+    assert raw["admission_config"] is not None  # carried on AdmissionParseError
+    assert set(raw["sidecars"]) == {_TRACE}
+    assert sidecar.endswith(torn_tail)
+    assert trace_path.read_bytes().startswith(sidecar)
+
+    # AC3 on a failed-parse run: the replay hits the same parser exception
+    rebuilt = reconstruct_run_evidence(bundle)
+    assert rebuilt.request_rows == []
+    assert rebuilt.admission_valid is False
+    assert rebuilt.admission_errors == outcome["admission_errors"]
+    report = verify_run_evidence(bundle)
+    rids = [o["request_id"] for o in outcome["observations"] if _is_completed(o)]
+    assert len(rids) == 2
+    # Fail-closed AC1: an unparseable trace attributes no engine events to any request; the
+    # rebuild itself matches (no REBUILD_* and no SIDECAR_*/RAW_CAPTURE_MISSING code).
+    assert report.errors == tuple(
+        f"MISSING_ENGINE_EVENT:{rid}:{kind}"
+        for rid in rids
+        for kind in ("QUEUED", "FIRST_SCHEDULED", "TERMINAL")
+    )
+
+
+def test_admission_parse_error_keeps_message_and_bytes(tmp_path: Path) -> None:
+    from paper1.nvidia_commands import (
+        AdmissionParseError,
+        _capture_admission_events_from_disk,
+        _read_admission_capture,
+    )
+
+    adm = tmp_path / "adm"
+    adm.mkdir()
+    trace = adm / "run-x.jsonl"
+    trace.write_bytes(b"\xff\xfe not utf-8\n")
+    capture = _read_admission_capture({"c_admission_log_dir": str(adm)}, None, run_id="run-x")
+    assert capture == {
+        "trace_bytes": trace.read_bytes(),
+        "receipt_bytes": None,
+        "source_path": str(trace),
+    }
+    # the plain reader keeps the parser's own exception type (reader golden unchanged)
+    with pytest.raises(UnicodeDecodeError):
+        _capture_admission_events_from_disk({"c_admission_log_dir": str(adm)}, None, run_id="run-x")
+    err = AdmissionParseError("msg", raw_capture=capture, admission_config=None)
+    assert isinstance(err, ValueError) and str(err) == "msg"
+    assert err.raw_capture is capture
+
+
+def test_missing_reason_malformed_capture(tmp_path: Path, monkeypatch) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    state = {"n": 0}
+
+    def make(prod):
+        def hook(run_id, client_requests=None):
+            state["n"] += 1
+            events, cfg, capture = prod(run_id, client_requests)
+            bad = {
+                **capture,
+                "trace_bytes": capture["trace_bytes"].decode("utf-8"),
+            }  # str, not bytes
+            if state["n"] == 1:
+                return events, cfg, bad  # run 1: malformed capture in the 3-tuple, join succeeds
+            err = ValueError("hook failed after reading")  # run 2: malformed capture on the error
+            err.raw_capture = bad
+            raise err
+
+        return hook
+
+    _force_collector(monkeypatch, make)
+    calls = _record_execute_run(monkeypatch)
+    with pytest.raises(RuntimeError, match="collect rc="):
+        run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2)
+    assert len(calls) == 2
+    first, second = (c["result"] for c in calls)
+    assert first["status"] == "COMPLETE" and first["admission_valid"] is True
+    assert second["status"] == "FAILED"
+    assert second["admission_errors"] == ["hook failed after reading"]
+    for result in (first, second):
+        raw = result["raw_evidence"]
+        assert raw["status"] == "RAW_CAPTURE_MISSING"
+        assert raw["missing_reason"] == "MALFORMED_RAW_CAPTURE"
+        assert raw["admission_trace_source_path"] is None
+        assert "_raw_evidence_blobs" not in result
+    for bundle in _committed_bundles(tmp_path):
+        assert not (bundle / "evidence").exists()
+        assert verify_run_evidence(bundle).errors[0] == "RAW_CAPTURE_MISSING"  # fail-closed
+
+
+def test_missing_reason_hook_raised_before_read(tmp_path: Path, monkeypatch) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+    from paper1.vllm_admission import collector_abort_marker_path
+
+    trace_path = tmp_path / "condition-c-admission.jsonl"
+
+    def make(prod):
+        def aborting_hook(run_id, client_requests=None):
+            collector_abort_marker_path(trace_path).write_bytes(b"{}")
+            try:
+                return prod(run_id, client_requests)  # raises before any byte is read
+            finally:
+                collector_abort_marker_path(trace_path).unlink()
+
+        return aborting_hook
+
+    _force_collector(monkeypatch, make)
+    calls = _record_execute_run(monkeypatch)
+    with pytest.raises(RuntimeError, match="collect rc="):
+        run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2)
+    assert len(calls) == 1
+    result = calls[0]["result"]
+    raw = result["raw_evidence"]
+    assert result["status"] == "FAILED"
+    assert result["admission_errors"] == [f"Admission trace {trace_path} has abort marker"]
+    assert raw["status"] == "RAW_CAPTURE_MISSING"
+    assert raw["missing_reason"] == "HOOK_RAISED"
+    assert raw["admission_config"] is None  # the hook never returned
+    assert "_raw_evidence_blobs" not in result
+    (bundle,) = _committed_bundles(tmp_path)
+    assert _bundle_outcome(bundle)["raw_evidence"] == raw
+    assert verify_run_evidence(bundle).errors[0] == "RAW_CAPTURE_MISSING"
+
+
+def test_missing_reason_values_are_documented() -> None:
+    from paper1.nvidia_runtime import _RAW_EVIDENCE_MISSING_REASONS
+
+    assert _RAW_EVIDENCE_MISSING_REASONS == {
+        "NO_COLLECTOR",
+        "HOOK_TWO_TUPLE",
+        "MALFORMED_RAW_CAPTURE",
+        "HOOK_RAISED",
+    }
+
+
+def test_write_once_fsyncs_file_and_parent_dir(tmp_path: Path, monkeypatch) -> None:
+    import stat
+
+    from paper1.nvidia_raw_evidence import write_once
+
+    real_fsync = os.fsync
+    synced: list[tuple[int, int, bool]] = []
+
+    def spy(fd: int) -> None:
+        st = os.fstat(fd)
+        synced.append((st.st_dev, st.st_ino, stat.S_ISDIR(st.st_mode)))
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", spy)
+    target = tmp_path / "sub" / "evidence.bin"
+    write_once(target, b"payload")
+    file_st, dir_st = target.stat(), target.parent.stat()
+    assert synced == [
+        (file_st.st_dev, file_st.st_ino, False),
+        (dir_st.st_dev, dir_st.st_ino, True),
+    ]

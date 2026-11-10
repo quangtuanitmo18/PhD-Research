@@ -4090,6 +4090,32 @@ def _raw_capture_blobs(raw_capture: Any) -> dict[str, bytes] | None:
     return blobs
 
 
+# raw_evidence["missing_reason"] values (None when status is CAPTURED):
+#   NO_COLLECTOR           no admission collector configured; the admission block did not run.
+#   HOOK_TWO_TUPLE         legacy hook returned (events, config) without raw capture.
+#   MALFORMED_RAW_CAPTURE  a capture was offered (3-tuple, or on the hook's exception) but is not
+#                          {trace_bytes: bytes, receipt_bytes: bytes|None, source_path: str}.
+#   HOOK_RAISED            the hook raised (or its output could not be unpacked) with no capture,
+#                          e.g. trace missing, abort marker, symlink, failed disk verification.
+# Early-return runs never reach the admission block and carry no raw_evidence key at all; the
+# offline verifier reports them as RAW_CAPTURE_MISSING.
+_RAW_EVIDENCE_MISSING_REASONS = frozenset(
+    {"NO_COLLECTOR", "HOOK_TWO_TUPLE", "MALFORMED_RAW_CAPTURE", "HOOK_RAISED"}
+)
+
+
+def _record_raw_capture(
+    raw_evidence: dict[str, object], raw_capture: Any
+) -> dict[str, bytes] | None:
+    """Mark ``raw_evidence`` CAPTURED when ``raw_capture`` is well-formed; return its blobs."""
+    blobs = _raw_capture_blobs(raw_capture)
+    if blobs is not None:
+        raw_evidence["status"] = "CAPTURED"
+        raw_evidence["missing_reason"] = None
+        raw_evidence["admission_trace_source_path"] = raw_capture["source_path"]
+    return blobs
+
+
 def _request_row_run_plan_fallbacks(run_plan: Any) -> dict[str, Any]:
     """Run-plan values ``build_request_rows_from_observations`` falls back to per observation.
 
@@ -7760,9 +7786,12 @@ class NvidiaRuntime:
             "client_clock": run_client_clock,
             "run_plan_fields": _request_row_run_plan_fallbacks(run_plan),
             "admission_trace_source_path": None,
+            # None when CAPTURED; otherwise why not (see _RAW_EVIDENCE_MISSING_REASONS).
+            "missing_reason": "NO_COLLECTOR",
         }
         raw_evidence_blobs: dict[str, bytes] | None = None
         if self._admission_collector is not None:
+            raw_evidence["missing_reason"] = "HOOK_RAISED"
             probe_clock = (
                 str(self._client_clock_domain_probe()).strip()
                 if self._client_clock_domain_probe is not None
@@ -7791,19 +7820,28 @@ class NvidiaRuntime:
                 raw_capture: object = None
                 if isinstance(hook_out, tuple) and len(hook_out) == 3:
                     events, admission_cfg, raw_capture = hook_out
+                    missing_reason = "MALFORMED_RAW_CAPTURE"
                 else:
                     # legacy 2-tuple hook: no raw capture (recorded as RAW_CAPTURE_MISSING)
                     events, admission_cfg = hook_out
+                    missing_reason = "HOOK_TWO_TUPLE"
+                raw_evidence["missing_reason"] = missing_reason
                 raw_evidence["admission_config"] = _admission_config_evidence(admission_cfg)
-                raw_evidence_blobs = _raw_capture_blobs(raw_capture)
-                if raw_evidence_blobs is not None:
-                    raw_evidence["status"] = "CAPTURED"
-                    raw_evidence["admission_trace_source_path"] = raw_capture["source_path"]  # type: ignore[index]
+                raw_evidence_blobs = _record_raw_capture(raw_evidence, raw_capture)
                 events, joined, trace_invalid, adm_valid, adm_errors = _join_admission(
                     events, req_rows, admission_cfg
                 )
             except ADMISSION_JOIN_EXCEPTIONS as exc:
                 collector_exc = exc
+                if raw_evidence_blobs is None and hasattr(exc, "raw_capture"):
+                    # The production collector read the bytes, then the parse raised
+                    # (AdmissionParseError): persist exactly those bytes. The message, and so
+                    # admission_errors/admission_valid/status, are unchanged.
+                    raw_evidence["missing_reason"] = "MALFORMED_RAW_CAPTURE"
+                    exc_cfg = getattr(exc, "admission_config", None)
+                    if raw_evidence["admission_config"] is None and exc_cfg is not None:
+                        raw_evidence["admission_config"] = _admission_config_evidence(exc_cfg)
+                    raw_evidence_blobs = _record_raw_capture(raw_evidence, exc.raw_capture)
                 events, joined, trace_invalid, adm_valid, adm_errors = _failed_admission_join(exc)
             if trace_invalid and (
                 result_dict.get("status") == "COMPLETE"

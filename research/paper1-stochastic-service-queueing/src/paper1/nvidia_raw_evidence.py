@@ -19,10 +19,13 @@ RAW_EVIDENCE_SCHEMA = "paper1-nvidia-raw-evidence-v1"
 
 
 def write_once(path: Path, data: bytes) -> str:
-    """Atomically create ``path`` with ``data`` (never overwrite) and return its SHA-256 hex digest.
+    """Exclusive create (O_EXCL) of ``path`` with ``data``; return its SHA-256 hex digest.
 
-    Uses O_CREAT|O_EXCL|O_NOFOLLOW so an existing file, dangling symlink or live symlink raises
-    ``FileExistsError`` and no symlink target is touched. The data is fully written and fsynced.
+    Never overwrites: O_CREAT|O_EXCL|O_NOFOLLOW makes an existing file, dangling symlink or live
+    symlink raise ``FileExistsError`` and no symlink target is touched. Not atomic: a mid-write
+    failure leaves a partial file that blocks retries (the offline verifier then reports a digest
+    or length mismatch). On success the file is fsynced, then its parent directory, so the new
+    directory entry is durable too.
     """
     if type(data) is not bytes:
         raise TypeError(f"write_once data must be bytes, not {type(data).__name__}")
@@ -38,6 +41,11 @@ def write_once(path: Path, data: bytes) -> str:
         os.fsync(fd)
     finally:
         os.close(fd)
+    dir_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
     return hashlib.sha256(data).hexdigest()
 
 
@@ -109,7 +117,6 @@ SIDECAR_NAMES = (TRACE_SIDECAR, RECEIPT_SIDECAR)
 _USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens")
 _CLIENT_NS_FIELDS = ("client_send_ns", "first_token_ns", "completion_ns")
 _ENGINE_EVENT_KINDS = ("QUEUED", "FIRST_SCHEDULED", "TERMINAL")
-_TERMINAL_KINDS = frozenset({"COMPLETED", "CANCELLED", "FAILED"})
 _RUN_PLAN_FIELD_NAMES = frozenset({"run_id", "generation_mode", "output_max_tokens"})
 
 
@@ -385,6 +392,8 @@ def _request_field_errors(rid: str, obs: Mapping[str, Any], run_clock_ok: bool) 
 def _engine_event_errors(rid: str, events: tuple[Any, ...]) -> list[str]:
     """Spec AC1 engine check: QUEUED, FIRST_SCHEDULED and a terminal event attributed to ``rid``
     by the production parse/reconcile, each with an int ``monotonic_ns`` and a clock domain."""
+    from paper1.vllm_admission import _TERMINAL_EVENT_KINDS
+
     found: set[str] = set()
     for ev in events:
         if getattr(ev, "request_id", None) != rid:
@@ -395,7 +404,7 @@ def _engine_event_errors(rid: str, events: tuple[Any, ...]) -> list[str]:
             continue
         if type(domain) is not str or not domain.strip():
             continue
-        found.add("TERMINAL" if kind in _TERMINAL_KINDS else str(kind))
+        found.add("TERMINAL" if kind in _TERMINAL_EVENT_KINDS else str(kind))
     return [f"MISSING_ENGINE_EVENT:{rid}:{k}" for k in _ENGINE_EVENT_KINDS if k not in found]
 
 
@@ -420,6 +429,16 @@ def _rebuild_matches(rebuilt: ReconstructedRun, outcome: Mapping[str, Any]) -> b
 
 def verify_run_evidence(bundle_dir: Path) -> EvidenceReport:
     """Offline AC1/AC3/AC4 check of one committed run bundle, reading only ``bundle_dir``.
+
+    ``ok=True`` means the raw evidence is intact (sidecar digests), complete (AC1) and
+    reproducible (AC3 rebuild equals the stored rows). It does NOT mean the run is valid or its
+    requests are qualified: a FAILED run (e.g. ``ADMISSION_TRACE_INVALID`` with
+    ``CLOCK_DOMAIN_MISMATCH``) verifies clean when its evidence reproduces its stored result.
+    Validity is the stored ``status``/``admission_valid``/``state_qualified``, not this report.
+    A run whose admission parse raised keeps its captured bytes and passes the AC3 rebuild, but
+    the parser yields no attributable engine events, so AC1 reports ``MISSING_ENGINE_EVENT``.
+    ``raw_evidence.missing_reason`` is not consulted: any status other than CAPTURED, including a
+    missing ``raw_evidence`` key (early-return runs), is reported as ``RAW_CAPTURE_MISSING``.
 
     Takes no runtime config, campaign dir or network and never lists sibling or FINAL
     directories. Errors come in a fixed order: bundle-level, raw-evidence status, sidecars

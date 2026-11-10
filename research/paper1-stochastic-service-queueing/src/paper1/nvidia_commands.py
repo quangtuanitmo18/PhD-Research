@@ -1041,24 +1041,35 @@ def _read_admission_events_from_disk(
     return events
 
 
-def _capture_admission_events_from_disk(
+class AdmissionParseError(ValueError):
+    """The production collector read the admission bytes, then parsing them raised.
+
+    ``str(exc)`` is exactly the parser's message (so ``admission_errors`` are unchanged), and
+    ``raw_capture`` holds exactly the bytes that were read and parsed, so the run can still
+    persist them as raw evidence. ``admission_config`` is the config the collector would have
+    returned. Errors raised before any read (abort marker, symlinks, disk receipt verification)
+    are never wrapped and carry no capture.
+    """
+
+    def __init__(self, message: str, *, raw_capture: dict[str, Any], admission_config: Any) -> None:
+        super().__init__(message)
+        self.raw_capture = raw_capture
+        self.admission_config = admission_config
+
+
+def _read_admission_capture(
     runtime_cfg: Mapping[str, Any],
     campaign_dir: Path | None = None,
     *,
     model_id: str | None = None,
     run_id: str | None = None,
     candidate_names: Sequence[str] = (),
-    target_request_ids: set[str] | None = None,
-    request_id_prefix: str | None = None,
-    client_requests: list[Any] | None = None,
-) -> tuple[tuple[Any, ...], dict[str, Any]]:
-    """Capture, then parse: read the trace (and receipt) bytes once and parse exactly those bytes.
+) -> dict[str, Any]:
+    """Resolve the admission trace, run the on-disk-only checks and read the bytes exactly once.
 
-    Returns ``(events, raw_capture)`` where ``raw_capture`` is
-    ``{"trace_bytes": bytes, "receipt_bytes": bytes | None, "source_path": str}``, the very
-    bytes handed to ``parse_admission_trace_bytes``.  The on-disk-only checks (abort marker,
-    symlink chain, confirmation marker via ``verify_collector_trace``) run before the read,
-    because the byte parser cannot see them.
+    Returns ``{"trace_bytes": bytes, "receipt_bytes": bytes | None, "source_path": str}``.
+    The abort marker, symlink chain and confirmation marker (via ``verify_collector_trace``)
+    are checked before the read, because the byte parser cannot see them.
     """
     from paper1.vllm_admission import (
         _assert_no_symlink_chain,
@@ -1106,19 +1117,45 @@ def _capture_admission_events_from_disk(
                 f"(flush_status={disk_receipt.flush_status}, write_error={disk_receipt.write_error!r})"
             )
     trace_bytes = _read_regular(trace_path)
-    events = parse_admission_trace_bytes(
-        trace_bytes,
-        receipt_bytes,
-        request_id_prefix=request_id_prefix,
-        target_request_ids=target_request_ids,
-        client_requests=client_requests,
-        source_label=str(trace_path),
-    )
-    raw_capture: dict[str, Any] = {
+    return {
         "trace_bytes": trace_bytes,
         "receipt_bytes": receipt_bytes,
         "source_path": str(trace_path),
     }
+
+
+def _capture_admission_events_from_disk(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    model_id: str | None = None,
+    run_id: str | None = None,
+    candidate_names: Sequence[str] = (),
+    target_request_ids: set[str] | None = None,
+    request_id_prefix: str | None = None,
+    client_requests: list[Any] | None = None,
+) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Capture, then parse: read the trace (and receipt) bytes once and parse exactly those bytes.
+
+    Returns ``(events, raw_capture)`` where ``raw_capture`` (see ``_read_admission_capture``)
+    holds the very bytes handed to ``parse_admission_trace_bytes``. Parser exceptions propagate
+    unchanged (type and message).
+    """
+    raw_capture = _read_admission_capture(
+        runtime_cfg,
+        campaign_dir,
+        model_id=model_id,
+        run_id=run_id,
+        candidate_names=candidate_names,
+    )
+    events = parse_admission_trace_bytes(
+        raw_capture["trace_bytes"],
+        raw_capture["receipt_bytes"],
+        request_id_prefix=request_id_prefix,
+        target_request_ids=target_request_ids,
+        client_requests=client_requests,
+        source_label=raw_capture["source_path"],
+    )
     return events, raw_capture
 
 
@@ -5114,14 +5151,24 @@ def _run_collect_cmd(
                         _adm_cfg: Any = adm_cfg,
                     ) -> tuple[tuple[Any, ...], Any, dict[str, Any]]:
                         # Capture, then parse: the returned raw_capture holds exactly the bytes
-                        # the events were parsed from (spec 2026-11-09 section 5.2).
-                        ev_tuple, raw_capture = _capture_admission_events_from_disk(
-                            _rt_cfg,
-                            _c_dir,
-                            run_id=run_id,
-                            request_id_prefix=f"{run_id}-",
-                            client_requests=client_requests,
-                        )
+                        # the events were parsed from (spec 2026-11-09 section 5.2). A parse
+                        # failure keeps those bytes on the exception (AdmissionParseError, same
+                        # message) so the run still persists them as raw evidence.
+                        from paper1.nvidia_runtime import ADMISSION_JOIN_EXCEPTIONS
+
+                        raw_capture = _read_admission_capture(_rt_cfg, _c_dir, run_id=run_id)
+                        try:
+                            ev_tuple = parse_admission_trace_bytes(
+                                raw_capture["trace_bytes"],
+                                raw_capture["receipt_bytes"],
+                                request_id_prefix=f"{run_id}-",
+                                client_requests=client_requests,
+                                source_label=raw_capture["source_path"],
+                            )
+                        except ADMISSION_JOIN_EXCEPTIONS as exc:
+                            raise AdmissionParseError(
+                                str(exc), raw_capture=raw_capture, admission_config=_adm_cfg
+                            ) from exc
                         return ev_tuple, _adm_cfg, raw_capture
 
                     admission_collector = _prod_admission_collector
