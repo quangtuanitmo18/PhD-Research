@@ -4097,8 +4097,9 @@ def _raw_capture_blobs(raw_capture: Any) -> dict[str, bytes] | None:
 #                          {trace_bytes: bytes, receipt_bytes: bytes|None, source_path: str}.
 #   HOOK_RAISED            the hook raised (or its output could not be unpacked) with no capture,
 #                          e.g. trace missing, abort marker, symlink, failed disk verification.
-# Early-return runs never reach the admission block and carry no raw_evidence key at all; the
-# offline verifier reports them as RAW_CAPTURE_MISSING.
+# Early-return (PARTIAL) runs never reach the admission block: their raw_evidence holds only
+# schema_version, status RAW_CAPTURE_MISSING and output_text (no missing_reason); the offline
+# verifier reports them as RAW_CAPTURE_MISSING.
 _RAW_EVIDENCE_MISSING_REASONS = frozenset(
     {"NO_COLLECTOR", "HOOK_TWO_TUPLE", "MALFORMED_RAW_CAPTURE", "HOOK_RAISED"}
 )
@@ -4114,6 +4115,43 @@ def _record_raw_capture(
         raw_evidence["missing_reason"] = None
         raw_evidence["admission_trace_source_path"] = raw_capture["source_path"]
     return blobs
+
+
+def _attach_output_text_evidence(
+    result: dict[str, object],
+    observations: Sequence[Mapping[str, object]],
+    output_texts: Mapping[int, object],
+) -> dict[str, object]:
+    """Add the output-text sidecar blob and metadata to an ``execute_run`` result (spec §8.4).
+
+    One record per observation; ``output_texts`` maps ``id(observation)`` to the text the
+    dispatcher returned (missing or not a ``str``: the record is ``capture: "ABSENT"``).  The
+    blob goes to ``result["_raw_evidence_blobs"]`` under the bare sidecar name and the metadata
+    to ``result["raw_evidence"]["output_text"]``, independent of the admission capture: where no
+    ``raw_evidence`` exists yet (PARTIAL early returns) a minimal RAW_CAPTURE_MISSING one is
+    created.  Admission blob keys and ``raw_evidence["status"]`` are left unchanged.
+    """
+    # Function-level import for the same reason as in execute_run (release v13 task hoists it).
+    from paper1.nvidia_raw_evidence import (
+        OUTPUT_TEXT_SIDECAR,
+        RAW_EVIDENCE_SCHEMA,
+        build_output_text_record,
+        encode_output_text_sidecar,
+    )
+
+    records = [build_output_text_record(obs, output_texts.get(id(obs))) for obs in observations]
+    blob, meta = encode_output_text_sidecar(records)
+    raw_evidence = result.get("raw_evidence")
+    if not isinstance(raw_evidence, dict):
+        raw_evidence = {"schema_version": RAW_EVIDENCE_SCHEMA, "status": "RAW_CAPTURE_MISSING"}
+        result["raw_evidence"] = raw_evidence
+    raw_evidence["output_text"] = meta
+    blobs = result.get("_raw_evidence_blobs")
+    if not isinstance(blobs, dict):
+        blobs = {}
+        result["_raw_evidence_blobs"] = blobs
+    blobs[OUTPUT_TEXT_SIDECAR] = blob
+    return result
 
 
 def _request_row_run_plan_fallbacks(run_plan: Any) -> dict[str, Any]:
@@ -6793,6 +6831,9 @@ class NvidiaRuntime:
                     ),
                     # reference to the run-level raw_evidence.client_clock descriptor
                     "client_clock": "run",
+                    # private: execute_run pops it into the output-text sidecar (spec §8.4);
+                    # never copied into an observation
+                    "_output_text": b_res.content,
                 }
                 if client_clock is not None:
                     common_fields["client_clock_domain_id"] = client_clock
@@ -6913,6 +6954,8 @@ class NvidiaRuntime:
                 ),
                 "client_clock": "run",
             }
+            if isinstance(getattr(res, "content", None), str):
+                base_res["_output_text"] = res.content
             if client_clock is not None:
                 base_res["client_clock_domain_id"] = client_clock
             if bool(getattr(res, "timed_out", False)):
@@ -7043,6 +7086,9 @@ class NvidiaRuntime:
         fixed_length_incomplete_count = 0
         usage_missing_count = 0
         observations: list[dict[str, object]] = []
+        # id(observation) -> the dispatcher's "_output_text"; becomes the output-text sidecar
+        # at return time (_attach_output_text_evidence), never part of an observation.
+        output_texts: dict[int, object] = {}
         run_telemetry: list[dict[str, object]] = []
 
         state_lock = threading.RLock()
@@ -7360,6 +7406,7 @@ class NvidiaRuntime:
                     max_in_flight_observed = max(max_in_flight_observed, current_in_flight)
 
             req_start = self.watchdog.sync_clock()
+            output_text: object = None
             try:
                 raw_resp, req_timeout, req_start = self.watchdog.run_with_timeout(
                     "request",
@@ -7372,6 +7419,8 @@ class NvidiaRuntime:
                     cancel_grace_s=self._cancel_grace_s,
                 )
                 resp = dict(raw_resp)
+                # popped before any use: the text never reaches obs_entry (whitelist below)
+                output_text = resp.pop("_output_text", None)
                 with state_lock:
                     await_adv = resp.get("await_advance_s")
                     if (
@@ -7445,6 +7494,7 @@ class NvidiaRuntime:
                             "scheduled_offset_s": round(sched_offset_s, 6),
                         }
                     )
+                    output_texts[id(observations[-1])] = output_text
                     if not early_return_state:
                         early_return_state["kind"] = "CLIENT_DISCONNECTED"
                         early_return_state["error_detail"] = str(exc)
@@ -7469,6 +7519,8 @@ class NvidiaRuntime:
                             "scheduled_offset_s": round(sched_offset_s, 6),
                         }
                     )
+                    # the response may have arrived before the await budget check raised
+                    output_texts[id(observations[-1])] = output_text
                     if not early_return_state or early_return_state.get("kind") in {
                         "CAP_PRE_DISPATCH",
                         "CAP_POST_DISPATCH",
@@ -7647,6 +7699,7 @@ class NvidiaRuntime:
                     if optional_field in resp:
                         obs_entry[optional_field] = resp[optional_field]
                 observations.append(obs_entry)
+                output_texts[id(obs_entry)] = output_text
                 worker_step_event.set()
 
         try:
@@ -7730,7 +7783,10 @@ class NvidiaRuntime:
         if keyboard_interrupt_holder:
             raise keyboard_interrupt_holder[0]
         if early_return_state:
-            return _build_early_return_dict()
+            # every PARTIAL early return carries observations, so it gets the sidecar too
+            return _attach_output_text_evidence(
+                _build_early_return_dict(), observations, output_texts
+            )
 
         observations.sort(key=lambda x: int(x.get("request_index", 0)))  # type: ignore[arg-type]
         self.watchdog.check_and_advance("stage_boundary")
@@ -7858,7 +7914,7 @@ class NvidiaRuntime:
         if raw_evidence_blobs is not None:
             # bytes, never JSON-serialised: the campaign commit pops this key
             result_dict["_raw_evidence_blobs"] = raw_evidence_blobs
-        return result_dict
+        return _attach_output_text_evidence(result_dict, observations, output_texts)
 
 
 

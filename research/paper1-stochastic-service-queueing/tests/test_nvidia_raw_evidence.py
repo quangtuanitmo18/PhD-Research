@@ -772,7 +772,8 @@ def test_execute_run_outcome_carries_raw_evidence(tmp_path: Path, monkeypatch) -
         assert set(cfg) == {f.name for f in dataclasses.fields(AdmissionConfig)}
 
         blobs = result["_raw_evidence_blobs"]
-        assert set(blobs) == {"admission-trace.jsonl"}  # the harness writes no receipt
+        # the harness writes no receipt; the output-text blob is always added (spec §8.4)
+        assert set(blobs) == {"admission-trace.jsonl", "output-text.jsonl.gz"}
         blob = blobs["admission-trace.jsonl"]
         assert type(blob) is bytes
         assert blob == call["file_bytes_at_return"]
@@ -875,7 +876,8 @@ def test_two_tuple_hook_marks_raw_capture_missing(tmp_path: Path, monkeypatch) -
         assert raw["admission_trace_source_path"] is None
         assert raw["admission_config"] is not None  # the 2-tuple still hands over the config
         assert raw["run_plan_fields"] == _expected_run_plan_fields(call["run_plan"])
-        assert "_raw_evidence_blobs" not in result
+        # no admission blob; the output-text blob is independent of it (spec §8.4, Task 7B)
+        assert set(result["_raw_evidence_blobs"]) == {"output-text.jsonl.gz"}
         # status and joined rows are unchanged versus the pre-v13 golden
         assert result["status"] == golden[run_dir.name]["status"]
         assert result["admission_valid"] == golden[run_dir.name]["admission_valid"]
@@ -893,8 +895,10 @@ def test_no_admission_collector_records_raw_capture_missing(tmp_path: Path, monk
     for call, run_dir in zip(calls, dry.run_dirs, strict=True):
         result = call["result"]
         assert "request_rows" not in result
-        assert "_raw_evidence_blobs" not in result
-        assert result["raw_evidence"] == {
+        # no admission blob; the output-text blob is independent of it (spec §8.4, Task 7B)
+        assert set(result["_raw_evidence_blobs"]) == {"output-text.jsonl.gz"}
+        assert result["raw_evidence"]["output_text"]["status"] == "CAPTURED"
+        assert {k: v for k, v in result["raw_evidence"].items() if k != "output_text"} == {
             "schema_version": RAW_EVIDENCE_SCHEMA,
             "status": "RAW_CAPTURE_MISSING",
             "admission_config": None,
@@ -1777,7 +1781,8 @@ def test_missing_reason_malformed_capture(tmp_path: Path, monkeypatch) -> None:
         assert raw["status"] == "RAW_CAPTURE_MISSING"
         assert raw["missing_reason"] == "MALFORMED_RAW_CAPTURE"
         assert raw["admission_trace_source_path"] is None
-        assert "_raw_evidence_blobs" not in result
+        # no admission blob; the output-text blob is independent of it (spec §8.4, Task 7B)
+        assert set(result["_raw_evidence_blobs"]) == {"output-text.jsonl.gz"}
     for bundle in _committed_bundles(tmp_path):
         assert not (bundle / "evidence").exists()
         assert verify_run_evidence(bundle).errors[0] == "RAW_CAPTURE_MISSING"  # fail-closed
@@ -1811,7 +1816,8 @@ def test_missing_reason_hook_raised_before_read(tmp_path: Path, monkeypatch) -> 
     assert raw["status"] == "RAW_CAPTURE_MISSING"
     assert raw["missing_reason"] == "HOOK_RAISED"
     assert raw["admission_config"] is None  # the hook never returned
-    assert "_raw_evidence_blobs" not in result
+    # no admission blob; the output-text blob is independent of it (spec §8.4, Task 7B)
+    assert set(result["_raw_evidence_blobs"]) == {"output-text.jsonl.gz"}
     (bundle,) = _committed_bundles(tmp_path)
     assert _bundle_outcome(bundle)["raw_evidence"] == raw
     assert verify_run_evidence(bundle).errors[0] == "RAW_CAPTURE_MISSING"
@@ -1994,3 +2000,389 @@ def test_decode_rejects_every_single_byte_body_corruption() -> None:
         bad[pos] ^= 0x55
         with pytest.raises(ValueError):
             decode_output_text_sidecar(bytes(bad))
+
+
+# ---------------------------------------------------------------------------
+# Task 7B: runtime capture of output text (spec §8, OT1-OT4, OT6)
+# ---------------------------------------------------------------------------
+
+_OT_SCRIPT = ("tok", "Привет ", "世界🙂", "\n", "\ud800", "")
+
+
+def _ot_release_file(tmp_path: Path) -> Path:
+    """Copy of tests/test_nvidia_runtime.py::_make_valid_release_file (pinned file)."""
+    import hashlib
+
+    sample_file = tmp_path / "sample_tracked.txt"
+    sample_file.write_text("paper1-release-fixture\n", encoding="utf-8")
+    digest = hashlib.sha256(sample_file.read_bytes()).hexdigest()
+    release_path = tmp_path / "release.json"
+    release_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "paper1-nvidia-release-v1",
+                "release_id": "rel-test-v1",
+                "file_digests": {"sample_tracked.txt": digest},
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return release_path
+
+
+class _OtFakeClock:
+    """Copy of tests/test_nvidia_runtime.py::FakeMonotonicClock (pinned file)."""
+
+    def __init__(self, initial: float = 1000.0) -> None:
+        self.current = float(initial)
+
+    def __call__(self) -> float:
+        return self.current
+
+    def advance(self, seconds: float) -> float:
+        self.current += float(seconds)
+        return self.current
+
+
+def _ot_runtime(tmp_path: Path, campaign_id: str, **kwargs):
+    """NvidiaRuntime built like the budget-watchdog test in tests/test_nvidia_runtime.py."""
+    from paper1.nvidia_runtime import NvidiaRuntime, default_converged_warmup_windows
+    from tests.test_nvidia_evidence import _build_valid_upstream_and_main_manifest
+
+    release_path = _ot_release_file(tmp_path)
+    _qual, _caps, _freeze, main_manifest, approvals = _build_valid_upstream_and_main_manifest(
+        campaign_id
+    )
+    return NvidiaRuntime(
+        campaign_id=campaign_id,
+        root_dir=tmp_path / "campaigns",
+        release_manifest=release_path,
+        verified_manifest=main_manifest,
+        verified_approvals=approvals,
+        authorization={
+            "manifest_sha256": main_manifest["manifest_sha256"],
+            "run_scope": campaign_id,
+            "max_seconds": 100.0,
+            "max_usd": 50.0,
+        },
+        warmup_runner=lambda _r, _p, _t: {
+            "warmup_completed": 200,
+            "converged": True,
+            "windows": default_converged_warmup_windows(),
+        },
+        drain_probe=lambda _r, _t: {
+            "active_after_drain": 0,
+            "waiting_after_drain": 0,
+            "drained": True,
+        },
+        **kwargs,
+    )
+
+
+def _ot_records(result: dict) -> list[dict]:
+    from paper1.nvidia_raw_evidence import OUTPUT_TEXT_SIDECAR, decode_output_text_sidecar
+
+    return decode_output_text_sidecar(result["_raw_evidence_blobs"][OUTPUT_TEXT_SIDECAR])
+
+
+def _ot_keys(items) -> list[tuple[object, object]]:
+    return sorted((x["request_index"], x["request_id"]) for x in items)
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT", "HTTP_ERROR", "CONNECTION_ERROR"],
+)
+def test_dispatcher_carries_output_text_for_every_status(tmp_path: Path, status: str) -> None:
+    from paper1.backends.base import BackendResult
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.records import RequestStatus
+
+    run = expand_runs(load_campaign(Path("configs/nvidia-campaign-v1.toml")))[0]
+
+    class _Backend:
+        async def generate(self, spec):
+            return BackendResult(
+                request_id=spec.request_id,
+                content="ab",
+                input_tokens=64,
+                output_tokens_actual=spec.output_tokens_max,
+                client_send_ns=1_000,
+                client_first_token_ns=2_000,
+                client_received_ns=3_000,
+                finish_reason="length",
+                request_status=RequestStatus(status),
+            )
+
+    runtime = _ot_runtime(
+        tmp_path,
+        "p1-nv-t7b-dispatch",
+        stream_backend=_Backend(),
+        workload_bundles={
+            run.run_id: [
+                {
+                    "request_id": f"{run.run_id}-req-0",
+                    "prompt_id": "p0",
+                    "prompt_text": "prompt zero",
+                    "input_tokens": 64,
+                    "output_tokens_max": 16,
+                    "generation_mode": run.generation_mode.value,
+                }
+            ]
+        },
+    )
+    resp = runtime._build_stream_dispatcher()(run, 0, 30.0)
+    assert resp["request_status"] == status
+    assert resp["_output_text"] == "ab"
+
+
+def _chunk(text: str) -> object:
+    from paper1.backends.openai_stream import _parse_sse_chunk_dict
+
+    return _parse_sse_chunk_dict(
+        {
+            "id": "chatcmpl-ot",
+            "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": None}],
+        }
+    )
+
+
+def _api_status_error() -> Exception:
+    from types import SimpleNamespace
+
+    from openai import APIStatusError
+
+    fake_req = SimpleNamespace(method="POST", url="http://127.0.0.1:1/v1/chat/completions")
+    fake_resp = SimpleNamespace(status_code=500, request=fake_req, headers={})
+    return APIStatusError("HTTP 500: boom", response=fake_resp, body=None)
+
+
+def _cancelled_error() -> BaseException:
+    import asyncio
+
+    return asyncio.CancelledError()
+
+
+def _api_connection_error() -> Exception:
+    from types import SimpleNamespace
+
+    from openai import APIConnectionError
+
+    fake_req = SimpleNamespace(method="POST", url="http://127.0.0.1:1/v1/chat/completions")
+    return APIConnectionError(request=fake_req)
+
+
+@pytest.mark.parametrize(
+    ("k", "make_exc", "before_stream", "expected"),
+    [
+        (2, lambda: TimeoutError("read timed out"), False, "TIMED_OUT"),
+        (3, _api_connection_error, False, "CONNECTION_ERROR"),
+        (1, _cancelled_error, False, "CANCELLED"),
+        (0, _api_status_error, True, "HTTP_ERROR"),
+    ],
+)
+def test_backend_failure_paths_keep_partial_content(k, make_exc, before_stream, expected) -> None:
+    """Characterisation of existing backend behaviour (spec §8.2): passes before Task 7B."""
+    import asyncio
+
+    from paper1.backends.openai_stream import OpenAIStreamingBackend
+    from paper1.records import GenerationMode, RequestStatus
+    from paper1.workload import RequestSpec
+
+    deltas = ("tok", "Привет ", "世界🙂", "\n")
+    backend = OpenAIStreamingBackend(
+        base_url="http://127.0.0.1:1/v1",
+        model="main7b",
+        api_key_env=None,
+        enforce_usage_and_length=True,
+    )
+
+    async def _factory(**_payload):
+        if before_stream:
+            raise make_exc()
+
+        async def _gen():
+            for d in deltas[:k]:
+                yield _chunk(d)
+            raise make_exc()
+
+        return _gen()
+
+    backend._stream_factory = _factory
+    spec = RequestSpec(
+        request_id="ot-req-0",
+        prompt="p",
+        expected_input_tokens=8,
+        output_tokens_max=16,
+        generation_mode=GenerationMode.FIXED_LENGTH,
+        temperature=0.0,
+        deadline_ms=30_000.0,
+    )
+    result = asyncio.run(backend.generate(spec))
+    assert result.request_status is RequestStatus(expected)
+    assert result.content == "".join(deltas[:k])
+
+
+def test_output_text_sidecar_one_record_per_observation(tmp_path: Path, monkeypatch) -> None:
+    import gzip
+    import hashlib
+
+    from paper1.nvidia_raw_evidence import OUTPUT_TEXT_SIDECAR
+
+    calls = _record_execute_run(monkeypatch)
+    dry = run_dryrun_campaign(
+        tmp_path, mean_itl_variants=(12.5,), runs=4, content_script=lambda _rid: _OT_SCRIPT
+    )
+    assert len(calls) == 4
+    modes: set[str] = set()
+    for call, run_dir in zip(calls, dry.run_dirs, strict=True):
+        result = call["result"]
+        observations = result["observations"]
+        assert observations
+        for obs in observations:
+            assert "_output_text" not in obs
+            modes.add(obs["generation_mode"])
+        blob = result["_raw_evidence_blobs"][OUTPUT_TEXT_SIDECAR]
+        meta = result["raw_evidence"]["output_text"]
+        assert meta["status"] == "CAPTURED"
+        assert meta["record_count"] == len(observations)
+        assert meta["absent_count"] == 0
+        assert meta["uncompressed_sha256"] == hashlib.sha256(gzip.decompress(blob)).hexdigest()
+        records = _ot_records(result)
+        assert _ot_keys(records) == _ot_keys(observations)
+        by_key = {(o["request_index"], o["request_id"]): o for o in observations}
+        for rec in records:
+            obs = by_key[(rec["request_index"], rec["request_id"])]
+            expected = "".join(dry.sent_deltas[rec["request_id"]])
+            assert dry.sent_deltas[rec["request_id"]] == _OT_SCRIPT
+            assert rec["capture"] == "STREAM_CONTENT"
+            assert rec["output_text"] == expected
+            assert repr(rec["output_text"]) == repr(expected)
+            raw = expected.encode("utf-8", "surrogatepass")
+            assert rec["output_text_sha256"] == hashlib.sha256(raw).hexdigest()
+            assert rec["output_text_utf8_bytes"] == len(raw)
+            for field in ("request_status", "finish_reason", "generation_mode"):
+                assert rec[field] == obs[field]
+            assert rec["output_tokens_actual"] == obs.get("output_tokens_actual")
+            if rec["generation_mode"] == "FIXED_LENGTH":
+                assert rec["finish_reason"] == "length"
+        assert b'"_output_text"' not in (run_dir / "bundle.json").read_bytes()
+        assert b'"_output_text"' not in (run_dir / "observations.json").read_bytes()
+    assert modes == {"FIXED_LENGTH", "NATURAL_EOS"}
+
+
+def test_stream_cut_keeps_partial_text(tmp_path: Path, monkeypatch) -> None:
+    from paper1.nvidia_contract import expand_runs, load_campaign
+
+    first = expand_runs(load_campaign(Path("configs/nvidia-campaign-v1.toml")))[0].run_id
+    cuts = {f"{first}-req-0": 2, f"{first}-req-1": 0}
+    calls = _record_execute_run(monkeypatch)
+    try:
+        run_dryrun_campaign(
+            tmp_path,
+            mean_itl_variants=(12.5,),
+            runs=1,
+            content_script=lambda _rid: _OT_SCRIPT,
+            stream_cut=cuts.get,
+        )
+    except RuntimeError as exc:  # a FAILED run makes collect exit non-zero
+        assert "collect rc=" in str(exc)
+    assert calls and calls[0]["run_plan"].run_id == first
+    result = calls[0]["result"]
+    records = {r["request_id"]: r for r in _ot_records(result)}
+    assert _ot_keys(records.values()) == _ot_keys(result["observations"])
+    obs_by_id = {o["request_id"]: o for o in result["observations"]}
+    for rid, k in cuts.items():
+        rec = records[rid]
+        assert rec["request_status"] != "COMPLETED"
+        assert rec["request_status"] == obs_by_id[rid]["request_status"]
+        assert rec["capture"] == "STREAM_CONTENT"
+        assert rec["output_text"] == "".join(_OT_SCRIPT[:k])
+    assert result["raw_evidence"]["output_text"]["status"] == "CAPTURED"
+
+
+def test_partial_early_return_carries_output_text(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.nvidia_raw_evidence import OUTPUT_TEXT_SIDECAR, RAW_EVIDENCE_SCHEMA
+
+    clock = _OtFakeClock(1000.0)
+
+    def _dispatcher(_run, req_idx: int, _timeout_s: float) -> dict[str, object]:
+        clock.advance(15.0)
+        return {
+            "status": "ok",
+            "completed": True,
+            "await_advance_s": 15.0,
+            "_output_text": f"text-{req_idx}",
+        }
+
+    runtime = _ot_runtime(
+        tmp_path,
+        "p1-nv-t7b-midrun-budget",
+        request_dispatcher=_dispatcher,
+        clock=clock,
+        hourly_rate_usd=3.60,
+    )
+    base_run = expand_runs(load_campaign(Path("configs/nvidia-campaign-v1.toml")))[0]
+    short_run = replace(base_run, attempt_budget=10, completion_target=8)
+    runtime.restart_server(short_run.model_id, short_run.replicate_seed)
+    clock.advance(2.0)
+    runtime.run_warmup(
+        short_run.run_id, {"warmup_mode": "sequential", "reset_e4_phase_zero": False}
+    )
+    clock.advance(2.0)
+    assert runtime.drain_queue(short_run.run_id)["drained"] is True
+    clock.advance(2.0)
+
+    outcome = runtime.execute_run(short_run, "sequential_s0")
+    assert outcome["status"] == "PARTIAL"
+    assert outcome["reason"] == "BUDGET_CEILING_EXCEEDED"
+    raw = outcome["raw_evidence"]
+    assert set(raw) == {"schema_version", "status", "output_text"}
+    assert raw["schema_version"] == RAW_EVIDENCE_SCHEMA
+    assert raw["status"] == "RAW_CAPTURE_MISSING"
+    assert set(outcome["_raw_evidence_blobs"]) == {OUTPUT_TEXT_SIDECAR}
+    observations = outcome["observations"]
+    assert len(observations) == 4
+    records = _ot_records(outcome)
+    assert _ot_keys(records) == _ot_keys(observations)
+    for rec in records:
+        assert rec["capture"] == "STREAM_CONTENT"
+        assert rec["output_text"] == f"text-{rec['request_index']}"
+    assert raw["output_text"]["status"] == "CAPTURED"
+    assert raw["output_text"]["record_count"] == 4
+    for obs in observations:
+        assert "_output_text" not in obs
+    partial = Path(str(outcome["partial_artifact_path"])).read_bytes()
+    assert b'"_output_text"' not in partial
+
+
+def test_output_text_independent_of_admission_capture(tmp_path: Path, monkeypatch) -> None:
+    from paper1.nvidia_raw_evidence import OUTPUT_TEXT_SIDECAR
+
+    def make(prod):
+        def two_tuple_hook(run_id, client_requests=None):
+            events, cfg, *_rest = prod(run_id, client_requests)
+            return events, cfg
+
+        return two_tuple_hook
+
+    _force_collector(monkeypatch, make)
+    calls = _record_execute_run(monkeypatch)
+    run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2)
+    assert len(calls) == 2
+    for call in calls:
+        result = call["result"]
+        raw = result["raw_evidence"]
+        assert raw["status"] == "RAW_CAPTURE_MISSING"
+        assert raw["missing_reason"] == "HOOK_TWO_TUPLE"
+        assert raw["output_text"]["status"] == "CAPTURED"
+        assert set(result["_raw_evidence_blobs"]) == {OUTPUT_TEXT_SIDECAR}
+        records = _ot_records(result)
+        assert _ot_keys(records) == _ot_keys(result["observations"])
+        assert {r["output_text"] for r in records} == {"tok!"}  # the harness's default deltas
