@@ -1,13 +1,19 @@
-"""Raw-evidence persistence primitives: write-once files and client clock descriptor."""
+"""Raw-evidence persistence: write-once files, client clock descriptor, offline verify/rebuild."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
+import json
 import os
+import stat
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 RAW_EVIDENCE_SCHEMA = "paper1-nvidia-raw-evidence-v1"
 
@@ -91,3 +97,391 @@ def client_clock_descriptor() -> dict[str, object]:
         "pid": pid,
         "domain_id": f"perf_counter:{boot_id or 'unknown-boot'}:{pid}",
     }
+
+
+# ---------------------------------------------------------------------------
+# Offline verification and bit-for-bit rebuild (spec 2026-11-09 section 4, AC1-AC4)
+# ---------------------------------------------------------------------------
+
+TRACE_SIDECAR = "admission-trace.jsonl"
+RECEIPT_SIDECAR = "admission-receipt.json"
+SIDECAR_NAMES = (TRACE_SIDECAR, RECEIPT_SIDECAR)
+_USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens")
+_CLIENT_NS_FIELDS = ("client_send_ns", "first_token_ns", "completion_ns")
+_ENGINE_EVENT_KINDS = ("QUEUED", "FIRST_SCHEDULED", "TERMINAL")
+_TERMINAL_KINDS = frozenset({"COMPLETED", "CANCELLED", "FAILED"})
+_RUN_PLAN_FIELD_NAMES = frozenset({"run_id", "generation_mode", "output_max_tokens"})
+
+
+def canonical_json(obj: object) -> str:
+    """Spec AC3 ``canon``: sorted keys, compact separators, NaN/Infinity rejected."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+@dataclasses.dataclass(frozen=True)
+class EvidenceReport:
+    ok: bool
+    errors: tuple[str, ...]
+    completed_count: int
+
+
+@dataclasses.dataclass(frozen=True)
+class ReconstructedRun:
+    request_rows: list[dict]
+    admission_valid: bool
+    admission_errors: list[str]
+
+
+def _read_regular_in(bundle_dir: Path, *parts: str) -> bytes | None:
+    """Bytes of the regular file ``bundle_dir/parts``; None if absent, a symlink or not regular.
+
+    No component below ``bundle_dir`` may be a symlink, so a read never leaves the bundle.
+    """
+    cur = bundle_dir
+    for part in parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return None
+    try:
+        fd = os.open(cur, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        chunks: list[bytes] = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return b"".join(chunks)
+
+
+def _evidence_dir_names(bundle_dir: Path) -> list[str]:
+    evidence = bundle_dir / "evidence"
+    if evidence.is_symlink() or not evidence.is_dir():
+        return []
+    try:
+        return sorted(os.listdir(evidence))
+    except OSError:
+        return []
+
+
+def _load_bundle(bundle_dir: Path) -> tuple[dict[str, Any] | None, str | None]:
+    bundle_path = bundle_dir / "bundle.json"
+    if not bundle_path.exists() and not bundle_path.is_symlink():
+        if _evidence_dir_names(bundle_dir) or (bundle_dir / "evidence").is_symlink():
+            return None, "ORPHAN_SIDECARS_NO_BUNDLE"
+        return None, "BUNDLE_MISSING"
+    data = _read_regular_in(bundle_dir, "bundle.json")
+    if data is None:
+        return None, "BUNDLE_UNREADABLE"
+    try:
+        # json.loads accepts the NaN/Infinity literals bundle.json may hold (allow_nan=True)
+        payload = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, "BUNDLE_UNREADABLE"
+    if not isinstance(payload, dict) or not isinstance(payload.get("outcome"), dict):
+        return None, "BUNDLE_UNREADABLE"
+    return payload, None
+
+
+def _raw_evidence_state(
+    outcome: Mapping[str, Any],
+) -> tuple[Mapping[str, Any] | None, list[str], bool]:
+    """(raw_evidence or None, errors, captured). Runs without a raw_evidence key are missing evidence."""
+    raw = outcome.get("raw_evidence")
+    if not isinstance(raw, Mapping):
+        return None, ["RAW_CAPTURE_MISSING"], False
+    if raw.get("schema_version") != RAW_EVIDENCE_SCHEMA:
+        return raw, [f"RAW_EVIDENCE_SCHEMA_UNSUPPORTED:{raw.get('schema_version')}"], False
+    if raw.get("status") != "CAPTURED":
+        return raw, ["RAW_CAPTURE_MISSING"], False
+    return raw, [], True
+
+
+def _check_sidecars(
+    bundle_dir: Path, raw: Mapping[str, Any] | None, captured: bool
+) -> tuple[dict[str, bytes], list[str], bool]:
+    """(digest-verified blobs, errors, failed). Never raises on missing or altered sidecars."""
+    recorded = raw.get("sidecars") if raw is not None else None
+    if not isinstance(recorded, Mapping):
+        recorded = {}
+    blobs: dict[str, bytes] = {}
+    errors: list[str] = []
+    failed = False
+    for name in SIDECAR_NAMES:
+        if name not in recorded:
+            if name == TRACE_SIDECAR and captured:
+                errors.append(f"SIDECAR_MISSING:{name}")
+                failed = True
+            continue
+        data = _read_regular_in(bundle_dir, "evidence", name)
+        if data is None:
+            errors.append(f"SIDECAR_MISSING:{name}")
+            failed = True
+            continue
+        rec = recorded[name]
+        if (
+            not isinstance(rec, Mapping)
+            or type(rec.get("sha256")) is not str
+            or type(rec.get("bytes")) is not int
+            or rec["bytes"] != len(data)
+            or rec["sha256"] != hashlib.sha256(data).hexdigest()
+        ):
+            errors.append(f"SIDECAR_DIGEST_MISMATCH:{name}")
+            failed = True
+            continue
+        blobs[name] = data
+    for name in sorted(str(k) for k in recorded if k not in SIDECAR_NAMES):
+        # never resolved as a path: an unknown record name could point outside the bundle
+        errors.append(f"SIDECAR_UNKNOWN:{name}")
+        failed = True
+    for name in _evidence_dir_names(bundle_dir):
+        if name not in recorded:
+            errors.append(f"UNRECORDED_SIDECAR:{name}")
+    return blobs, errors, failed
+
+
+def _lists_to_tuples(value: Any) -> Any:
+    if isinstance(value, list):
+        return tuple(_lists_to_tuples(v) for v in value)
+    return value
+
+
+def _admission_config_from_evidence(cfg: object) -> Any:
+    """Inverse of the runtime's ``_admission_config_evidence`` (lists back to tuples)."""
+    from paper1.vllm_admission import AdmissionConfig
+
+    names = {f.name for f in dataclasses.fields(AdmissionConfig)}
+    if not isinstance(cfg, Mapping) or set(cfg) != names:
+        raise ValueError("raw_evidence.admission_config does not match AdmissionConfig fields")
+    return AdmissionConfig(**{k: _lists_to_tuples(v) for k, v in cfg.items()})
+
+
+def _run_plan_from_fields(fields: object) -> SimpleNamespace:
+    """Run plan for ``build_request_rows_from_observations`` from ``raw_evidence.run_plan_fields``.
+
+    A SimpleNamespace with exactly the three attributes the join reads through ``getattr``.
+    ``generation_mode`` is the persisted string (the join accepts a plain string), and
+    ``output_max_tokens`` may already be the join's fallback 256; re-applying the fallbacks is
+    idempotent, which is asserted below.
+    """
+    from paper1.nvidia_runtime import _request_row_run_plan_fallbacks
+
+    if not isinstance(fields, Mapping) or set(fields) != _RUN_PLAN_FIELD_NAMES:
+        raise ValueError("raw_evidence.run_plan_fields is malformed")
+    run_plan = SimpleNamespace(**dict(fields))
+    if _request_row_run_plan_fallbacks(run_plan) != dict(fields):
+        raise ValueError("raw_evidence.run_plan_fields are not a fixed point of the join fallbacks")
+    return run_plan
+
+
+def _replay_join(
+    outcome: Mapping[str, Any], raw: Mapping[str, Any], blobs: Mapping[str, bytes]
+) -> tuple[ReconstructedRun, tuple[Any, ...]]:
+    """Replay ``execute_run``'s admission block on persisted inputs, in the live order.
+
+    build rows -> production collector parse (``parse_admission_trace_bytes`` with
+    ``request_id_prefix=f"{run_id}-"`` and the rows as ``client_requests``, mutated in place)
+    -> reconcile -> validate -> join_state -> validity -> ``request_row_to_dict``. The same
+    exception classes ``execute_run`` catches turn into ``admission_valid=False`` with
+    ``[str(exc)]`` as errors. Returns the rebuilt run and the events the join used.
+    """
+    from paper1 import nvidia_commands, nvidia_runtime
+    from paper1.records import RequestStatus
+    from paper1.vllm_admission import join_state, validate_admission_trace
+
+    run_plan = _run_plan_from_fields(raw.get("run_plan_fields"))
+    admission_cfg = _admission_config_from_evidence(raw.get("admission_config"))
+    observations = outcome.get("observations")
+    if not isinstance(observations, list):
+        raise TypeError("outcome.observations is not a list")
+    probe_clock = raw.get("client_clock_probe_value")
+    if probe_clock is not None and type(probe_clock) is not str:
+        raise ValueError("raw_evidence.client_clock_probe_value must be a string or null")
+    source_label = raw.get("admission_trace_source_path")
+    if type(source_label) is not str:
+        raise ValueError("raw_evidence.admission_trace_source_path must be a string")
+
+    req_rows = nvidia_runtime.build_request_rows_from_observations(
+        run_plan,
+        observations,
+        client_clock_domain_id=probe_clock,
+    )
+    try:
+        events = nvidia_commands.parse_admission_trace_bytes(
+            blobs[TRACE_SIDECAR],
+            blobs.get(RECEIPT_SIDECAR),
+            request_id_prefix=f"{run_plan.run_id}-",
+            client_requests=req_rows,
+            source_label=source_label,
+        )
+        events, req_rows = nvidia_runtime.reconcile_admission_events_and_requests(events, req_rows)
+        validated_trace = validate_admission_trace(events, req_rows, admission_cfg)
+        joined = join_state(req_rows, validated_trace)
+        trace_invalid = not validated_trace.valid or any(
+            not qr.state_qualified for qr in joined if qr.request_status is RequestStatus.COMPLETED
+        )
+        adm_valid = bool(validated_trace.valid) and not trace_invalid
+        adm_errors = list(validated_trace.errors)
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        events = ()
+        joined = ()
+        adm_valid = False
+        adm_errors = [str(exc)]
+    rows = [nvidia_runtime.request_row_to_dict(qr) for qr in joined]
+    return ReconstructedRun(rows, adm_valid, adm_errors), tuple(events)
+
+
+def reconstruct_run_evidence(bundle_dir: Path) -> ReconstructedRun:
+    """Rebuild ``request_rows``/``admission_valid``/``admission_errors`` from ``bundle_dir`` alone.
+
+    No network, runtime config or campaign directory. Raises ``ValueError`` (message carries the
+    verifier error codes) when the bundle is unreadable, has no captured raw evidence, or a
+    sidecar is missing or fails its recorded digest: tampered bytes are never replayed.
+    """
+    bundle_dir = Path(bundle_dir)
+    payload, err = _load_bundle(bundle_dir)
+    if payload is None:
+        raise ValueError(str(err))
+    outcome = payload["outcome"]
+    raw, raw_errors, _captured = _raw_evidence_state(outcome)
+    if raw_errors or raw is None:
+        raise ValueError(", ".join(raw_errors))
+    blobs, sc_errors, failed = _check_sidecars(bundle_dir, raw, True)
+    if failed:
+        raise ValueError(", ".join(sc_errors))
+    return _replay_join(outcome, raw, blobs)[0]
+
+
+def _is_completed(obs: Mapping[str, Any]) -> bool:
+    return (
+        obs.get("completed") is True
+        and obs.get("request_status") == "COMPLETED"
+        and obs.get("transport_completed") is True
+    )
+
+
+def _request_field_errors(rid: str, obs: Mapping[str, Any], run_clock_ok: bool) -> list[str]:
+    """Spec AC1 client-side field checks for one completed request, in AC1 order."""
+    prefix = f"INCOMPLETE_REQUEST_EVIDENCE:{rid}:"
+    errors: list[str] = []
+    if not isinstance(obs.get("raw_metrics"), Mapping):
+        errors.append(prefix + "raw_metrics")
+    usage = obs.get("usage")
+    if not isinstance(usage, Mapping):
+        errors.append(prefix + "usage")
+    else:
+        errors.extend(prefix + f"usage.{k}" for k in _USAGE_KEYS if k not in usage)
+    if "finish_reason" not in obs or not (
+        obs["finish_reason"] is None or type(obs["finish_reason"]) is str
+    ):
+        errors.append(prefix + "finish_reason")
+    errors.extend(prefix + k for k in _CLIENT_NS_FIELDS if type(obs.get(k)) is not int)
+    if obs.get("client_clock") != "run" or not run_clock_ok:
+        errors.append(prefix + "client_clock")
+    return errors
+
+
+def _engine_event_errors(rid: str, events: tuple[Any, ...]) -> list[str]:
+    """Spec AC1 engine check: QUEUED, FIRST_SCHEDULED and a terminal event attributed to ``rid``
+    by the production parse/reconcile, each with an int ``monotonic_ns`` and a clock domain."""
+    found: set[str] = set()
+    for ev in events:
+        if getattr(ev, "request_id", None) != rid:
+            continue
+        kind = getattr(ev, "event_kind", None)
+        domain = getattr(ev, "clock_domain_id", None)
+        if type(getattr(ev, "monotonic_ns", None)) is not int:
+            continue
+        if type(domain) is not str or not domain.strip():
+            continue
+        found.add("TERMINAL" if kind in _TERMINAL_KINDS else str(kind))
+    return [f"MISSING_ENGINE_EVENT:{rid}:{k}" for k in _ENGINE_EVENT_KINDS if k not in found]
+
+
+def _rebuild_matches(rebuilt: ReconstructedRun, outcome: Mapping[str, Any]) -> bool:
+    try:
+        rows_equal = canonical_json(rebuilt.request_rows) == canonical_json(
+            outcome.get("request_rows")
+        )
+        errors_equal = canonical_json(rebuilt.admission_errors) == canonical_json(
+            outcome.get("admission_errors")
+        )
+    except (ValueError, TypeError):  # e.g. NaN in stored rows: AC3 fails loudly
+        return False
+    stored_valid = outcome.get("admission_valid")
+    return (
+        rows_equal
+        and errors_equal
+        and type(stored_valid) is bool
+        and stored_valid is rebuilt.admission_valid
+    )
+
+
+def verify_run_evidence(bundle_dir: Path) -> EvidenceReport:
+    """Offline AC1/AC3/AC4 check of one committed run bundle, reading only ``bundle_dir``.
+
+    Takes no runtime config, campaign dir or network and never lists sibling or FINAL
+    directories. Errors come in a fixed order: bundle-level, raw-evidence status, sidecars
+    (fixed name order, then unknown/unrecorded names sorted), ``NO_COMPLETED_REQUESTS``, then
+    per completed request (observation order) the AC1 field errors followed by
+    ``MISSING_ENGINE_EVENT`` codes, then the rebuild result. When any recorded sidecar is missing
+    or fails its digest, the engine-event checks and the rebuild are skipped (tampered bytes are
+    never replayed) and ``REBUILD_SKIPPED_DIGEST`` is reported instead of ``REBUILD_MISMATCH``.
+    """
+    bundle_dir = Path(bundle_dir)
+    payload, err = _load_bundle(bundle_dir)
+    if payload is None:
+        return EvidenceReport(ok=False, errors=(str(err),), completed_count=0)
+    outcome = payload["outcome"]
+    errors: list[str] = []
+    raw, raw_errors, captured = _raw_evidence_state(outcome)
+    errors.extend(raw_errors)
+    blobs, sc_errors, sidecars_failed = _check_sidecars(bundle_dir, raw, captured)
+    errors.extend(sc_errors)
+
+    observations = outcome.get("observations")
+    obs_list = observations if isinstance(observations, list) else []
+    completed = [
+        (idx, obs)
+        for idx, obs in enumerate(obs_list)
+        if isinstance(obs, Mapping) and _is_completed(obs)
+    ]
+    if not completed:
+        errors.append("NO_COMPLETED_REQUESTS")
+
+    replay: tuple[ReconstructedRun, tuple[Any, ...]] | None = None
+    rebuild_error: str | None = None
+    if captured and raw is not None:
+        if sidecars_failed:
+            rebuild_error = "REBUILD_SKIPPED_DIGEST"
+        else:
+            try:
+                replay = _replay_join(outcome, raw, blobs)
+            except Exception as exc:  # noqa: BLE001 - report, never crash
+                rebuild_error = f"REBUILD_FAILED:{type(exc).__name__}"
+
+    run_clock = raw.get("client_clock") if raw is not None else None
+    domain_id = run_clock.get("domain_id") if isinstance(run_clock, Mapping) else None
+    run_clock_ok = type(domain_id) is str and bool(domain_id.strip())
+    plan_fields = raw.get("run_plan_fields") if raw is not None else None
+    run_id = plan_fields.get("run_id", "req") if isinstance(plan_fields, Mapping) else "req"
+    for idx, obs in completed:
+        rid = str(obs.get("request_id", f"{run_id}-{obs.get('request_index', idx)}"))
+        errors.extend(_request_field_errors(rid, obs, run_clock_ok))
+        if replay is not None:
+            errors.extend(_engine_event_errors(rid, replay[1]))
+
+    if replay is not None:
+        if not _rebuild_matches(replay[0], outcome):
+            errors.append("REBUILD_MISMATCH")
+    elif rebuild_error is not None:
+        errors.append(rebuild_error)
+    return EvidenceReport(ok=not errors, errors=tuple(errors), completed_count=len(completed))

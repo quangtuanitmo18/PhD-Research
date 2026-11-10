@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
+import sys
 from pathlib import Path
+
+import pytest
 
 from tests.raw_evidence_dryrun import ABSENT, canon, run_dryrun_campaign
 
@@ -1072,3 +1076,417 @@ def test_final_split_commits_under_sealed_final(tmp_path: Path) -> None:
     assert (base / "evidence" / "admission-trace.jsonl").is_file()
     assert (base / "evidence" / "admission-receipt.json").is_file()
     assert not (tmp_path / "raw" / "fin").exists()
+
+
+# ---- Task 7: offline verification and bit-for-bit rebuild (AC1, AC2, AC3, AC4) ----
+
+_TRACE = "admission-trace.jsonl"
+_RECEIPT = "admission-receipt.json"
+
+
+def _is_completed(obs: dict) -> bool:
+    # spec section 4 definition of a completed request
+    return (
+        obs.get("completed") is True
+        and obs.get("request_status") == "COMPLETED"
+        and obs.get("transport_completed") is True
+    )
+
+
+@pytest.fixture(scope="module")
+def dry_lf(tmp_path_factory):
+    """One shared LF dry run (2 runs, shared trace). Tests copy run dirs before changing them."""
+    return run_dryrun_campaign(
+        tmp_path_factory.mktemp("dry-lf"), mean_itl_variants=(12.5,), runs=2, shared_trace=True
+    )
+
+
+def _copy_bundle(run_dir: Path, dest_root: Path) -> Path:
+    dest = dest_root / "copies" / run_dir.name
+    shutil.copytree(run_dir, dest)
+    return dest
+
+
+def _rewrite_bundle(bundle_dir: Path, mutate) -> None:
+    path = bundle_dir / "bundle.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    mutate(payload)
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _flip_one_byte(path: Path, offset: int = 0) -> None:
+    data = bytearray(path.read_bytes())
+    data[offset] ^= 0x01
+    path.write_bytes(bytes(data))
+
+
+def _assert_rebuild_matches(run_dir: Path) -> None:
+    from paper1.nvidia_raw_evidence import canonical_json, reconstruct_run_evidence
+
+    outcome = _bundle_outcome(run_dir)
+    rebuilt = reconstruct_run_evidence(run_dir)
+    assert rebuilt.request_rows, run_dir.name  # never a vacuous comparison
+    assert canonical_json(rebuilt.request_rows) == canonical_json(outcome["request_rows"])
+    assert type(rebuilt.admission_valid) is bool
+    assert rebuilt.admission_valid is outcome["admission_valid"]
+    assert canonical_json(rebuilt.admission_errors) == canonical_json(outcome["admission_errors"])
+
+
+def test_canonical_json_is_spec_canon() -> None:
+    from paper1.nvidia_raw_evidence import canonical_json
+
+    obj = {"b": [1.0, 0.1 + 0.2, None, True], "a": "é", "c": {"z": 1, "y": 2}}
+    assert canonical_json(obj) == canon(obj)
+    assert canonical_json(obj) == json.dumps(
+        obj, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+    with pytest.raises(ValueError):
+        canonical_json([float("nan")])
+
+
+def test_rebuild_matches_stored_rows_bit_for_bit(dry_lf) -> None:
+    assert len(dry_lf.run_dirs) == 2
+    for run_dir in dry_lf.run_dirs:
+        outcome = _bundle_outcome(run_dir)
+        assert outcome["raw_evidence"]["status"] == "CAPTURED"
+        assert len(outcome["request_rows"]) == 2
+        _assert_rebuild_matches(run_dir)
+
+
+def test_mean_itl_variants_stored_verbatim(tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    variants = (12.5, -5.0, float("nan"), True, None, ABSENT)
+    dry = run_dryrun_campaign(tmp_path, mean_itl_variants=variants, runs=3)
+    seen: dict[str, str] = {}
+    for run_dir in dry.run_dirs:
+        # json.loads accepts the NaN literal that bundle.json (allow_nan=True) may hold
+        outcome = json.loads((run_dir / "bundle.json").read_text(encoding="utf-8"))["outcome"]
+        for obs in outcome["observations"]:
+            if not _is_completed(obs):
+                continue
+            sent = dry.sent_metrics[obs["request_id"]]
+            stored = obs["raw_metrics"]
+            assert set(stored) == set(sent), obs["request_id"]
+            for key, sent_val in sent.items():
+                assert type(stored[key]) is type(sent_val), (obs["request_id"], key)
+                assert repr(stored[key]) == repr(sent_val), (obs["request_id"], key)
+            seen[obs["request_id"]] = (
+                repr(stored["mean_itl_ms"]) if "mean_itl_ms" in stored else "<absent>"
+            )
+        report = verify_run_evidence(run_dir)
+        assert report.errors == ()
+        _assert_rebuild_matches(run_dir)
+    assert sorted(seen.values()) == sorted(["12.5", "-5.0", "nan", "True", "None", "<absent>"])
+
+
+def test_verify_reports_complete_evidence(dry_lf) -> None:
+    from paper1.nvidia_raw_evidence import EvidenceReport, verify_run_evidence
+
+    for run_dir in dry_lf.run_dirs:
+        expected = sum(1 for o in _bundle_outcome(run_dir)["observations"] if _is_completed(o))
+        assert expected == 2
+        report = verify_run_evidence(run_dir)
+        assert isinstance(report, EvidenceReport)
+        assert report.errors == ()
+        assert report.ok is True
+        assert report.completed_count == expected
+        assert verify_run_evidence(run_dir) == report  # deterministic
+
+
+def test_verify_flags_incomplete_request_fields(dry_lf, tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path)
+    outcome = _bundle_outcome(bundle)
+    rid0 = outcome["observations"][0]["request_id"]
+    rid1 = outcome["observations"][1]["request_id"]
+
+    def mutate(payload: dict) -> None:
+        o0, o1 = payload["outcome"]["observations"][:2]
+        o0["raw_metrics"] = None
+        del o0["usage"]["completion_tokens"]
+        del o0["finish_reason"]
+        o0["first_token_ns"] = float(o0["first_token_ns"])
+        o1["usage"] = "not-a-mapping"
+        o1["client_send_ns"] = True  # bool is not int evidence
+        del o1["completion_ns"]
+        o1["client_clock"] = "elsewhere"
+
+    _rewrite_bundle(bundle, mutate)
+    report = verify_run_evidence(bundle)
+    assert report.ok is False
+    assert report.completed_count == 2
+    expected_prefix = (
+        f"INCOMPLETE_REQUEST_EVIDENCE:{rid0}:raw_metrics",
+        f"INCOMPLETE_REQUEST_EVIDENCE:{rid0}:usage.completion_tokens",
+        f"INCOMPLETE_REQUEST_EVIDENCE:{rid0}:finish_reason",
+        f"INCOMPLETE_REQUEST_EVIDENCE:{rid0}:first_token_ns",
+        f"INCOMPLETE_REQUEST_EVIDENCE:{rid1}:usage",
+        f"INCOMPLETE_REQUEST_EVIDENCE:{rid1}:client_send_ns",
+        f"INCOMPLETE_REQUEST_EVIDENCE:{rid1}:completion_ns",
+        f"INCOMPLETE_REQUEST_EVIDENCE:{rid1}:client_clock",
+    )
+    assert report.errors[: len(expected_prefix)] == expected_prefix
+    assert not any(e.startswith("MISSING_ENGINE_EVENT") for e in report.errors)
+    assert verify_run_evidence(bundle) == report
+
+
+def test_verify_flags_missing_run_level_client_clock(dry_lf, tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path)
+    _rewrite_bundle(
+        bundle, lambda p: p["outcome"]["raw_evidence"]["client_clock"].update(domain_id="")
+    )
+    report = verify_run_evidence(bundle)
+    rids = [o["request_id"] for o in _bundle_outcome(bundle)["observations"] if _is_completed(o)]
+    assert report.errors == tuple(f"INCOMPLETE_REQUEST_EVIDENCE:{r}:client_clock" for r in rids)
+
+
+def _rewrite_trace_sidecar(bundle: Path, transform) -> None:
+    import hashlib
+
+    trace = bundle / "evidence" / _TRACE
+    new = transform(trace.read_bytes())
+    trace.write_bytes(new)
+    _rewrite_bundle(
+        bundle,
+        lambda p: p["outcome"]["raw_evidence"]["sidecars"].__setitem__(
+            _TRACE, {"sha256": hashlib.sha256(new).hexdigest(), "bytes": len(new)}
+        ),
+    )
+
+
+def test_verify_flags_missing_engine_events(dry_lf, tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path)
+    rid0, rid1 = [o["request_id"] for o in _bundle_outcome(bundle)["observations"][:2]]
+
+    def drop_events(raw: bytes) -> bytes:
+        # Re-label (not delete) rid0's FIRST_SCHEDULED and terminal events onto an unrelated
+        # request id, so the trace still parses and the remaining evidence is attributable.
+        out = []
+        for line in raw.splitlines(keepends=True):
+            obj = json.loads(line)
+            if obj.get("request_id") == rid0 and obj.get("event_kind") in {
+                "FIRST_SCHEDULED",
+                "COMPLETED",
+            }:
+                obj["request_id"] = "zz-unrelated-req"
+                obj["external_request_id"] = "zz-unrelated-resp"
+                obj["engine_request_id"] = "zz-unrelated-eng"
+                line = (json.dumps(obj, sort_keys=True) + "\n").encode()
+            out.append(line)
+        return b"".join(out)
+
+    _rewrite_trace_sidecar(bundle, drop_events)
+    report = verify_run_evidence(bundle)
+    assert report.ok is False
+    assert f"MISSING_ENGINE_EVENT:{rid0}:FIRST_SCHEDULED" in report.errors
+    assert f"MISSING_ENGINE_EVENT:{rid0}:TERMINAL" in report.errors
+    assert f"MISSING_ENGINE_EVENT:{rid0}:QUEUED" not in report.errors
+    assert not any(e.startswith(f"MISSING_ENGINE_EVENT:{rid1}:") for e in report.errors)
+    assert not any(e.startswith("SIDECAR_") for e in report.errors)
+
+
+def test_verify_detects_one_byte_tamper(dry_lf, tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import reconstruct_run_evidence, verify_run_evidence
+
+    # dry-run bundle: the harness writes no receipt, so the trace is its only sidecar
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path / "dry")
+    _flip_one_byte(bundle / "evidence" / _TRACE, offset=17)
+    report = verify_run_evidence(bundle)
+    assert report.ok is False
+    assert f"SIDECAR_DIGEST_MISMATCH:{_TRACE}" in report.errors
+    assert "REBUILD_SKIPPED_DIGEST" in report.errors
+    assert "REBUILD_MISMATCH" not in report.errors
+    assert report.completed_count == 2
+    with pytest.raises(ValueError, match="SIDECAR_DIGEST_MISMATCH"):
+        reconstruct_run_evidence(bundle)
+
+    # committed bundle holding both sidecars: flip one byte in each in turn
+    runner = _bare_runner(tmp_path / "bare")
+    _commit(runner, _fake_run(run_id="both"), _commit_outcome(receipt=True))
+    source = tmp_path / "bare" / "raw" / "both"
+    for name, other in ((_TRACE, _RECEIPT), (_RECEIPT, _TRACE)):
+        copy = tmp_path / f"flip-{name}"
+        shutil.copytree(source, copy)
+        _flip_one_byte(copy / "evidence" / name)
+        rep = verify_run_evidence(copy)
+        assert rep.ok is False
+        assert f"SIDECAR_DIGEST_MISMATCH:{name}" in rep.errors
+        assert f"SIDECAR_DIGEST_MISMATCH:{other}" not in rep.errors
+        assert "REBUILD_SKIPPED_DIGEST" in rep.errors
+        # a truncated or missing sidecar is reported, never raised
+        (copy / "evidence" / other).unlink()
+        rep2 = verify_run_evidence(copy)
+        assert f"SIDECAR_DIGEST_MISMATCH:{name}" in rep2.errors
+        assert f"SIDECAR_MISSING:{other}" in rep2.errors
+        assert rep2.errors.index(f"SIDECAR_DIGEST_MISMATCH:{name}") >= 0
+        assert verify_run_evidence(copy) == rep2
+
+    # a length-only change (appended byte) is caught too
+    grown = tmp_path / "grown"
+    shutil.copytree(source, grown)
+    with open(grown / "evidence" / _RECEIPT, "ab") as fh:
+        fh.write(b" ")
+    assert f"SIDECAR_DIGEST_MISMATCH:{_RECEIPT}" in verify_run_evidence(grown).errors
+
+
+def test_verify_flags_unrecorded_and_unknown_sidecars(dry_lf, tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path)
+    (bundle / "evidence" / _RECEIPT).write_bytes(b'{"planted": true}')
+    report = verify_run_evidence(bundle)
+    assert report.errors == (f"UNRECORDED_SIDECAR:{_RECEIPT}",)
+
+    escape = tmp_path / "outside.txt"
+    escape.write_bytes(b"outside")
+    bundle2 = _copy_bundle(dry_lf.run_dirs[1], tmp_path / "b2")
+    _rewrite_bundle(
+        bundle2,
+        lambda p: p["outcome"]["raw_evidence"]["sidecars"].__setitem__(
+            "../../../outside.txt", {"sha256": "0" * 64, "bytes": 7}
+        ),
+    )
+    report2 = verify_run_evidence(bundle2)
+    assert report2.ok is False
+    assert "SIDECAR_UNKNOWN:../../../outside.txt" in report2.errors
+
+
+def test_verify_rejects_zero_completed_run(dry_lf, tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path)
+
+    def none_completed(payload: dict) -> None:
+        for obs in payload["outcome"]["observations"]:
+            obs["completed"] = False
+            obs["request_status"] = "FAILED"
+            obs["transport_completed"] = False
+
+    _rewrite_bundle(bundle, none_completed)
+    report = verify_run_evidence(bundle)
+    assert report.ok is False
+    assert report.completed_count == 0
+    assert "NO_COMPLETED_REQUESTS" in report.errors
+    assert not any(e.startswith("INCOMPLETE_REQUEST_EVIDENCE") for e in report.errors)
+
+    # one observation completed per transport but not per status: still not "completed"
+    bundle2 = _copy_bundle(dry_lf.run_dirs[1], tmp_path / "b2")
+    _rewrite_bundle(
+        bundle2,
+        lambda p: [o.update(transport_completed=False) for o in p["outcome"]["observations"]],
+    )
+    assert "NO_COMPLETED_REQUESTS" in verify_run_evidence(bundle2).errors
+
+
+def test_verify_reports_raw_capture_missing_runs(tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import reconstruct_run_evidence, verify_run_evidence
+
+    runner = _bare_runner(tmp_path)
+    # early-return run: no raw_evidence key at all (Task 6 carry-forward)
+    early = {"status": "COMPLETE", "completed_count": 0, "observations": []}
+    _commit(runner, _fake_run(run_id="early"), early)
+    rep = verify_run_evidence(tmp_path / "raw" / "early")
+    assert rep.ok is False
+    assert rep.errors == ("RAW_CAPTURE_MISSING", "NO_COMPLETED_REQUESTS")
+    with pytest.raises(ValueError, match="RAW_CAPTURE_MISSING"):
+        reconstruct_run_evidence(tmp_path / "raw" / "early")
+
+    _commit(runner, _fake_run(run_id="miss"), _commit_outcome(status="RAW_CAPTURE_MISSING"))
+    rep2 = verify_run_evidence(tmp_path / "raw" / "miss")
+    assert rep2.ok is False
+    assert rep2.errors[0] == "RAW_CAPTURE_MISSING"
+    with pytest.raises(ValueError, match="RAW_CAPTURE_MISSING"):
+        reconstruct_run_evidence(tmp_path / "raw" / "miss")
+
+
+def test_verify_reports_orphan_sidecars(dry_lf, tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    orphan = tmp_path / "orphan-run"
+    (orphan / "evidence").mkdir(parents=True)
+    (orphan / "evidence" / _TRACE).write_bytes(b"partial")
+    rep = verify_run_evidence(orphan)
+    assert rep == type(rep)(ok=False, errors=("ORPHAN_SIDECARS_NO_BUNDLE",), completed_count=0)
+
+    # a real bundle whose bundle.json is gone (crash between sidecars and bundle.json)
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path)
+    (bundle / "bundle.json").unlink()
+    assert verify_run_evidence(bundle).errors == ("ORPHAN_SIDECARS_NO_BUNDLE",)
+
+    empty = tmp_path / "empty-run"
+    empty.mkdir()
+    assert verify_run_evidence(empty).errors == ("BUNDLE_MISSING",)
+
+    broken = tmp_path / "broken-run"
+    broken.mkdir()
+    (broken / "bundle.json").write_bytes(b"{not json")
+    assert verify_run_evidence(broken).errors == ("BUNDLE_UNREADABLE",)
+
+
+def test_crlf_trace_round_trip(tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    dry = run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2, crlf_trace=True)
+    final_trace = dry.trace_path.read_bytes()
+    assert final_trace.count(b"\n") == final_trace.count(b"\r\n") > 0
+    sidecars = [d / "evidence" / _TRACE for d in dry.run_dirs]
+    for sidecar, run_dir in zip(sidecars, dry.run_dirs, strict=True):
+        data = sidecar.read_bytes()
+        assert data.count(b"\n") == data.count(b"\r\n") > 0  # CRLF kept byte for byte
+        assert final_trace.startswith(data)  # exactly what the shared trace held at capture
+        assert verify_run_evidence(run_dir).errors == ()
+        _assert_rebuild_matches(run_dir)
+    assert sidecars[-1].read_bytes() == final_trace
+
+
+def test_verify_and_rebuild_read_only_the_moved_bundle_dir(dry_lf, tmp_path: Path) -> None:
+    from paper1.nvidia_raw_evidence import reconstruct_run_evidence, verify_run_evidence
+
+    moved = tmp_path / "fresh-location" / "bundle-copy"
+    shutil.copytree(dry_lf.run_dirs[1], moved)
+    # warm-up call outside the guard so lazy imports do not count as bundle reads
+    assert verify_run_evidence(moved).ok is True
+
+    events: list[tuple[str, tuple]] = []
+    watched = {"open", "os.listdir", "os.scandir", "glob.glob", "glob.glob/2"}
+    forbidden_prefixes = ("socket.", "subprocess.", "urllib.", "http.client.", "os.system")
+    if not _AUDIT_STATE["installed"]:
+        sys.addaudithook(_audit_hook)  # cannot be removed; a no-op while "sink" is None
+        _AUDIT_STATE["installed"] = True
+    _AUDIT_STATE["sink"] = events
+    try:
+        report = verify_run_evidence(moved)
+        rebuilt = reconstruct_run_evidence(moved)
+    finally:
+        _AUDIT_STATE["sink"] = None
+    assert report.ok is True and report.completed_count == 2
+    assert rebuilt.request_rows == _bundle_outcome(moved)["request_rows"]
+
+    root = os.path.realpath(moved)
+    touched = []
+    for name, args in events:
+        assert not name.startswith(forbidden_prefixes), (name, args)
+        if name in watched:
+            target = args[0]
+            if isinstance(target, int) or target is None:
+                continue  # fd-relative access to an already-open in-bundle path
+            path = os.path.realpath(os.fsdecode(target))
+            touched.append(path)
+            assert path == root or path.startswith(root + os.sep), (name, path)
+    assert any(p.endswith("bundle.json") for p in touched)
+    assert any(p.endswith(_TRACE) for p in touched)
+
+
+_AUDIT_STATE: dict = {"sink": None, "installed": False}
+
+
+def _audit_hook(event: str, args: tuple) -> None:
+    sink = _AUDIT_STATE["sink"]
+    if sink is not None:
+        sink.append((event, args))

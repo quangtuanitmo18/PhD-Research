@@ -4107,6 +4107,33 @@ def _request_row_run_plan_fallbacks(run_plan: Any) -> dict[str, Any]:
     }
 
 
+def request_row_to_dict(qr: Any) -> dict[str, Any]:
+    """JSON row stored in ``outcome["request_rows"]`` for one joined (qualified) request.
+
+    Single source for ``execute_run`` and the offline rebuild
+    (``paper1.nvidia_raw_evidence.reconstruct_run_evidence``); key order is part of the contract.
+    """
+    return {
+        "request_id": qr.request_id,
+        "response_id": qr.response_id,
+        "engine_request_id": qr.engine_request_id,
+        "generation_mode": qr.generation_mode.value,
+        "output_tokens_max": qr.output_tokens_max,
+        "output_tokens_actual": qr.output_tokens_actual,
+        "request_status": qr.request_status.value,
+        "finish_reason": qr.finish_reason,
+        "C_adm": qr.C_adm,
+        "Q_adm": qr.Q_adm,
+        "W_ms": qr.W_ms,
+        "S_ms": qr.S_ms,
+        "T_ms": qr.T_ms,
+        "preemption_count": qr.preemption_count,
+        "fixed_length_achieved": qr.fixed_length_achieved,
+        "state_qualified": qr.state_qualified,
+        "disqualification_reasons": list(qr.disqualification_reasons),
+    }
+
+
 def build_request_rows_from_observations(
     run_or_observations: Any,
     observations: Sequence[Mapping[str, Any]] | None = None,
@@ -7764,28 +7791,7 @@ class NvidiaRuntime:
             result_dict["admission_joined_count"] = len(joined)
             result_dict["admission_valid"] = adm_valid
             result_dict["admission_errors"] = adm_errors
-            result_dict["request_rows"] = [
-                {
-                    "request_id": qr.request_id,
-                    "response_id": qr.response_id,
-                    "engine_request_id": qr.engine_request_id,
-                    "generation_mode": qr.generation_mode.value,
-                    "output_tokens_max": qr.output_tokens_max,
-                    "output_tokens_actual": qr.output_tokens_actual,
-                    "request_status": qr.request_status.value,
-                    "finish_reason": qr.finish_reason,
-                    "C_adm": qr.C_adm,
-                    "Q_adm": qr.Q_adm,
-                    "W_ms": qr.W_ms,
-                    "S_ms": qr.S_ms,
-                    "T_ms": qr.T_ms,
-                    "preemption_count": qr.preemption_count,
-                    "fixed_length_achieved": qr.fixed_length_achieved,
-                    "state_qualified": qr.state_qualified,
-                    "disqualification_reasons": list(qr.disqualification_reasons),
-                }
-                for qr in joined
-            ]
+            result_dict["request_rows"] = [request_row_to_dict(qr) for qr in joined]
         result_dict["raw_evidence"] = raw_evidence
         if raw_evidence_blobs is not None:
             # bytes, never JSON-serialised: the campaign commit pops this key
