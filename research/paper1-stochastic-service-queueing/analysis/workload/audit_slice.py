@@ -1,0 +1,570 @@
+"""Read-only, write-once audit of the frozen Paper A slice (plan Task 11; Part-A-style bundle).
+
+``audit_slice`` reads the slice (``slice-manifest.json``, ``coverage-report.json`` and, if present,
+``fixed-length.json``), the sealed partition set (through ``load_partition_ids``, which verifies
+each manifest's SHA-256), ``pool.parquet`` and ``clusters.parquet``, runs the named checks below
+and writes ``report.json``, ``report.md`` and ``provenance.json`` with ``write_once``. A failed
+check does not raise: the bundle is still written with ``passed: false`` so that the evidence of a
+failed audit is kept. Malformed inputs (a manifest SHA mismatch, a missing file) do raise.
+
+Checks (each a pure ``check_<name>`` function): ``cardinality``, ``distinct_prompts``,
+``cross_split_exact_dup``, ``cross_split_near_dup``, ``partition_membership``, ``token_recount``,
+``transformers_recount``, ``context_limit``, ``fixed_length``.
+
+Privacy: reports never contain prompt text, user keys, cluster ids or vault / OPEN / excluded unit
+ids. Only P1A unit ids may appear, as at most ``MAX_EXAMPLES`` examples of a failed check; an
+example id is shown only if it is a member of the verified P1A manifest. No pyarrow pin is required
+(read-only); the installed version is recorded in ``provenance.json``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any, Final
+
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+from analysis.workload.exact_fit import EXACT_FIT_STATUSES
+from analysis.workload.partition import (
+    PARTITION_SHARES,
+    POOL_MANIFEST_NAME,
+    _canonical,
+    load_partition_ids,
+)
+from analysis.workload.provenance import code_state, sha256_file
+from analysis.workload.seal import EXCLUDED_SCHEMA, EXCLUDED_UNITS_NAME
+from analysis.workload.slice_p1a import (
+    COVERAGE_REPORT_NAME,
+    H1_SPLITS,
+    L_BINS,
+    MIN_PROMPTS,
+    SLICE_FAMILIES,
+    SLICE_MANIFEST_NAME,
+    SLICE_SCHEMA,
+    SPLITS,
+)
+from analysis.workload.text_norm import normalize_text
+from paper1.nvidia_raw_evidence import write_once
+
+AUDIT_SCHEMA: Final = "p1a-slice-audit-v1"
+PROVENANCE_SCHEMA: Final = "p1a-slice-audit-provenance-v1"
+# The v2 campaign grid (L_target, M), verified against configs/nvidia-campaign-v2-*.toml.
+V2_GRID_CELLS: Final = (
+    (32, 16),
+    (64, 32),
+    (64, 1024),
+    (128, 64),
+    (256, 128),
+    (1024, 256),
+    (2048, 512),
+    (4096, 512),
+)
+CONTEXT_LIMIT: Final = 8192
+MAX_EXAMPLES: Final = 5
+FIXED_LENGTH_NAME: Final = "fixed-length.json"
+REPORT_NAME: Final = "report.json"
+REPORT_MD_NAME: Final = "report.md"
+PROVENANCE_NAME: Final = "provenance.json"
+_PROJECT_ROOT: Final = Path(__file__).resolve().parents[2]
+_VAULTS: Final = tuple(name for name, _ in PARTITION_SHARES if name.startswith("VAULT-"))
+CHECK_ORDER: Final = (
+    "cardinality",
+    "distinct_prompts",
+    "cross_split_exact_dup",
+    "cross_split_near_dup",
+    "partition_membership",
+    "token_recount",
+    "transformers_recount",
+    "context_limit",
+    "fixed_length",
+)
+
+Cells = dict[tuple[str, int, str], list[str]]
+
+
+def _examples(ids: Iterable[str], p1a: frozenset[str]) -> list[str]:
+    """Up to MAX_EXAMPLES sorted ids, restricted to verified P1A members (never vault ids)."""
+    return sorted(u for u in set(ids) if u in p1a)[:MAX_EXAMPLES]
+
+
+def parse_cells(manifest: Mapping[str, Any]) -> Cells:
+    """``cells`` of a slice manifest keyed ``(family, L, split)``; a malformed key raises."""
+    out: Cells = {}
+    for key, ids in manifest["cells"].items():
+        family, target, split = key.split("|")
+        out[(family, int(target), split)] = list(ids)
+    return out
+
+
+def _memberships(cells: Cells) -> list[tuple[str, str]]:
+    """Every (unit_id, split) occurrence in the slice, in manifest order."""
+    return [(uid, split) for (_, _, split), ids in cells.items() for uid in ids]
+
+
+def _span(memberships: Sequence[tuple[str, str]], key_of: Mapping[str, str]) -> tuple[int, set[str]]:
+    """Keys whose slice units lie in more than one split; also the unit ids involved."""
+    splits: dict[str, set[str]] = {}
+    units: dict[str, set[str]] = {}
+    for uid, split in memberships:
+        key = key_of.get(uid)
+        if key is None:
+            continue
+        splits.setdefault(key, set()).add(split)
+        units.setdefault(key, set()).add(uid)
+    bad = [k for k, s in splits.items() if len(s) > 1]
+    return len(bad), set().union(*(units[k] for k in bad)) if bad else set()
+
+
+# -- checks ----------------------------------------------------------------------------------
+def check_cardinality(manifest: Mapping[str, Any], coverage: Mapping[str, Any]) -> dict[str, Any]:
+    cells = parse_cells(manifest)
+    counts = coverage.get("counts") or {}
+    empty = sorted([str(f), int(t)] for f, t in coverage.get("empty") or [])
+    empty_set = {(f, t) for f, t in empty}
+    recomputed_empty = sorted(
+        [f, int(t)]
+        for key, c in counts.items()
+        for f, t in [key.split("|")]
+        if any(c.get(s, 0) < MIN_PROMPTS for s in H1_SPLITS)
+    )
+    expected_pairs = {(f, t) for f in SLICE_FAMILIES for t in L_BINS}
+    covered_pairs = {(k.split("|")[0], int(k.split("|")[1])) for k in counts}
+    unknown_keys = sorted(
+        f"{f}|{t}|{s}" for f, t, s in cells if f not in SLICE_FAMILIES or t not in L_BINS or s not in SPLITS
+    )
+    empty_with_cells = sorted(f"{f}|{t}|{s}" for f, t, s in cells if (f, t) in empty_set)
+    missing_splits: list[str] = []
+    below_min: list[str] = []
+    mismatches: list[str] = []
+    for f, t in sorted(expected_pairs - empty_set):
+        for s in SPLITS:
+            key = f"{f}|{t}|{s}"
+            if (f, t, s) not in cells:
+                missing_splits.append(key)
+                continue
+            n = len(cells[(f, t, s)])
+            if s in H1_SPLITS and n < MIN_PROMPTS:
+                below_min.append(key)
+            if (counts.get(f"{f}|{t}") or {}).get(s) != n:
+                mismatches.append(key)
+    constants_match = (
+        manifest.get("schema_version") == SLICE_SCHEMA
+        and manifest.get("min_prompts") == MIN_PROMPTS
+        and manifest.get("l_bins") == {str(t): list(b) for t, b in L_BINS.items()}
+        and coverage.get("min_prompts") == MIN_PROMPTS
+    )
+    passed = (
+        constants_match
+        and not unknown_keys
+        and not empty_with_cells
+        and not missing_splits
+        and not below_min
+        and not mismatches
+        and covered_pairs == expected_pairs
+        and recomputed_empty == empty
+    )
+    return {
+        "passed": passed,
+        "cells": {f"{f}|{t}|{s}": len(ids) for (f, t, s), ids in sorted(cells.items())},
+        "cell_count": len(cells),
+        "empty": empty,
+        "empty_count": len(empty),
+        "empty_consistent": recomputed_empty == empty,
+        "coverage_pairs_complete": covered_pairs == expected_pairs,
+        "constants_match": constants_match,
+        "unknown_cell_keys": unknown_keys,
+        "empty_with_cells": empty_with_cells,
+        "missing_splits": missing_splits,
+        "below_min": below_min,
+        "coverage_mismatches": mismatches,
+    }
+
+
+def check_distinct_prompts(cells: Cells, p1a: frozenset[str]) -> dict[str, Any]:
+    occurrences = Counter(uid for ids in cells.values() for uid in ids)
+    dups = [u for u, n in occurrences.items() if n > 1]
+    per_split: dict[str, set[str]] = {s: set() for s in SPLITS}
+    for (_, _, split), ids in cells.items():
+        per_split.setdefault(split, set()).update(ids)
+    out: dict[str, Any] = {
+        "passed": not dups,
+        "total_occurrences": sum(occurrences.values()),
+        "distinct_prompts": len(occurrences),
+        "per_split": {s: len(ids) for s, ids in sorted(per_split.items())},
+        "duplicate_ids": len(dups),
+    }
+    if dups:
+        out["examples"] = _examples(dups, p1a)
+    return out
+
+
+def check_cross_split_exact_dup(
+    cells: Cells, texts: Mapping[str, str], p1a: frozenset[str]
+) -> dict[str, Any]:
+    memberships = _memberships(cells)
+    norm = {uid: normalize_text(texts[uid]) for uid, _ in memberships if uid in texts}
+    spanning, units = _span(memberships, norm)
+    missing = len({uid for uid, _ in memberships} - texts.keys())
+    out: dict[str, Any] = {
+        "passed": spanning == 0 and missing == 0,
+        "spanning_texts": spanning,
+        "missing_text": missing,
+    }
+    if spanning:
+        out["examples"] = _examples(units, p1a)
+    return out
+
+
+def check_cross_split_near_dup(
+    cells: Cells,
+    cluster_of: Mapping[str, str],
+    partition_unit_of: Mapping[str, str],
+    user_of: Mapping[str, str],
+    p1a: frozenset[str],
+) -> dict[str, Any]:
+    memberships = _memberships(cells)
+    slice_ids = {uid for uid, _ in memberships}
+    cluster_span, c_units = _span(memberships, cluster_of)
+    pu_span, p_units = _span(memberships, partition_unit_of)
+    user_span, u_units = _span(memberships, user_of)
+    missing_clusters = len(slice_ids - cluster_of.keys())
+    missing_users = len(slice_ids - user_of.keys())
+    passed = not (cluster_span or pu_span or user_span or missing_clusters or missing_users)
+    out: dict[str, Any] = {
+        "passed": passed,
+        "cluster_id_span": cluster_span,
+        "partition_unit_id_span": pu_span,
+        "user_key_span": user_span,
+        "missing_in_clusters": missing_clusters,
+        "missing_user_key": missing_users,
+    }
+    if cluster_span or pu_span or user_span:
+        out["examples"] = _examples(c_units | p_units | u_units, p1a)
+    return out
+
+
+def check_partition_membership(
+    slice_ids: frozenset[str],
+    p1a: frozenset[str],
+    vaults: Mapping[str, frozenset[str]],
+    open_ids: frozenset[str],
+    excluded: frozenset[str],
+) -> dict[str, Any]:
+    """Counts only: an id outside P1A may be a vault id and is never echoed."""
+    not_in_p1a = len(slice_ids - p1a)
+    vault_overlap = {name: len(slice_ids & ids) for name, ids in sorted(vaults.items())}
+    open_overlap = len(slice_ids & open_ids)
+    excluded_overlap = len(slice_ids & excluded)
+    passed = not (not_in_p1a or any(vault_overlap.values()) or open_overlap or excluded_overlap)
+    return {
+        "passed": passed,
+        "slice_prompts": len(slice_ids),
+        "p1a_prompts": len(p1a),
+        "not_in_p1a": not_in_p1a,
+        "vault_overlap": vault_overlap,
+        "open_overlap": open_overlap,
+        "excluded_overlap": excluded_overlap,
+    }
+
+
+def _recount(
+    slice_ids: Iterable[str],
+    texts: Mapping[str, str],
+    l_tokens: Mapping[str, int | None],
+    count_tokens: Callable[[str], int],
+) -> tuple[int, list[str]]:
+    recounted, bad = 0, []
+    for uid in sorted(slice_ids):
+        if uid not in texts:
+            continue
+        recounted += 1
+        if count_tokens(texts[uid]) != l_tokens.get(uid):
+            bad.append(uid)
+    return recounted, bad
+
+
+def check_token_recount(
+    cells: Cells,
+    texts: Mapping[str, str],
+    l_tokens: Mapping[str, int | None],
+    count_tokens: Callable[[str], int],
+    p1a: frozenset[str],
+) -> dict[str, Any]:
+    slice_ids = {uid for ids in cells.values() for uid in ids}
+    missing = len(slice_ids - texts.keys())
+    recounted, mismatched = _recount(slice_ids, texts, l_tokens, count_tokens)
+    out_of_bin: set[str] = set()
+    for (_, target, _), ids in cells.items():
+        lo, hi = L_BINS.get(target, (1, 0))
+        for uid in ids:
+            n = l_tokens.get(uid)
+            if uid in texts and (n is None or not lo <= n <= hi):
+                out_of_bin.add(uid)
+    passed = not (missing or mismatched or out_of_bin)
+    out: dict[str, Any] = {
+        "passed": passed,
+        "recounted": recounted,
+        "mismatches": len(mismatched),
+        "out_of_bin": len(out_of_bin),
+        "missing_in_pool": missing,
+    }
+    if mismatched or out_of_bin:
+        out["examples"] = _examples(set(mismatched) | out_of_bin, p1a)
+    return out
+
+
+def check_transformers_recount(
+    cells: Cells,
+    texts: Mapping[str, str],
+    l_tokens: Mapping[str, int | None],
+    transformers_count_tokens: Callable[[str], int] | None,
+    p1a: frozenset[str],
+) -> dict[str, Any]:
+    """``NOT_INSTALLED`` is reported, never silently passed; it is an open item, not a failure."""
+    if transformers_count_tokens is None:
+        return {"passed": True, "status": "NOT_INSTALLED"}
+    slice_ids = {uid for ids in cells.values() for uid in ids}
+    recounted, mismatched = _recount(slice_ids, texts, l_tokens, transformers_count_tokens)
+    out: dict[str, Any] = {
+        "passed": not mismatched,
+        "status": "RECOUNTED",
+        "recounted": recounted,
+        "mismatches": len(mismatched),
+    }
+    if mismatched:
+        out["examples"] = _examples(mismatched, p1a)
+    return out
+
+
+def check_context_limit(
+    grid: Sequence[tuple[int, int]] = V2_GRID_CELLS,
+    l_bins: Mapping[int, tuple[int, int]] = L_BINS,
+    limit: int = CONTEXT_LIMIT,
+) -> dict[str, Any]:
+    """``L_BINS[L][1] + M <= limit`` for every (L, M) of the grid (L = bin upper edge)."""
+    pairs = {f"{target}|{m}": l_bins[target][1] + m for target, m in grid}
+    violations = [key for key, total in pairs.items() if total > limit]
+    return {"passed": not violations, "limit": limit, "pairs": pairs, "violations": violations}
+
+
+def check_fixed_length(
+    doc: Mapping[str, Any] | None,
+    count_tokens: Callable[[str], int],
+    p1a: frozenset[str],
+) -> dict[str, Any]:
+    if doc is None:
+        return {"passed": True, "status": "ABSENT"}
+    entries: Mapping[str, Any] = doc.get("entries") or {}
+    status_counts = dict.fromkeys(EXACT_FIT_STATUSES, 0)
+    unknown_status = key_mismatch = recount_bad = l_tokens_bad = 0
+    source_ids: set[str] = set()
+    for key, entry in sorted(entries.items()):
+        status = entry.get("status")
+        if status not in status_counts:
+            unknown_status += 1
+            continue
+        status_counts[status] += 1
+        if str(entry.get("target")) != key:
+            key_mismatch += 1
+        if status != "EXACT_FIT":
+            continue
+        target = entry.get("target")
+        prompt = entry.get("prompt")
+        if not isinstance(prompt, str) or count_tokens(prompt) != target:
+            recount_bad += 1
+        if entry.get("l_tokens") != target:
+            l_tokens_bad += 1
+        source_ids.update(entry.get("source_unit_ids") or [])
+    not_in_p1a = len(source_ids - p1a)
+    passed = (
+        doc.get("schema_version") == "p1a-fixed-length-v1"
+        and not (unknown_status or key_mismatch or recount_bad or l_tokens_bad or not_in_p1a)
+    )
+    return {
+        "passed": passed,
+        "status": "PRESENT",
+        "entries": len(entries),
+        "status_counts": status_counts,
+        "unknown_status": unknown_status,
+        "target_key_mismatches": key_mismatch,
+        "recount_mismatches": recount_bad,
+        "l_tokens_mismatches": l_tokens_bad,
+        "source_not_in_p1a": not_in_p1a,
+    }
+
+
+# -- report rendering ------------------------------------------------------------------------
+_KEY_FIELDS: Final = {
+    "cardinality": ("cell_count", "empty_count", "below_min", "coverage_mismatches"),
+    "distinct_prompts": ("distinct_prompts", "duplicate_ids", "per_split"),
+    "cross_split_exact_dup": ("spanning_texts", "missing_text"),
+    "cross_split_near_dup": ("cluster_id_span", "partition_unit_id_span", "user_key_span"),
+    "partition_membership": ("slice_prompts", "not_in_p1a", "vault_overlap", "open_overlap", "excluded_overlap"),
+    "token_recount": ("recounted", "mismatches", "out_of_bin", "missing_in_pool"),
+    "transformers_recount": ("status", "recounted", "mismatches"),
+    "context_limit": ("limit", "violations"),
+    "fixed_length": ("status", "status_counts", "recount_mismatches", "source_not_in_p1a"),
+}
+
+
+def _fmt(value: Any) -> str:
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, sort_keys=True, separators=(", ", ": "))
+    return str(value)
+
+
+def render_markdown(report: Mapping[str, Any]) -> str:
+    checks = report["checks"]
+    lines = [
+        "# Paper A slice audit",
+        "",
+        f"Schema: `{report['schema_version']}`. Overall: **{'PASSED' if report['passed'] else 'FAILED'}**.",
+        "",
+        "| Check | Passed | Key counts |",
+        "|---|---|---|",
+    ]
+    for name in CHECK_ORDER:
+        c = checks[name]
+        fields = "; ".join(f"{k}: {_fmt(c[k])}" for k in _KEY_FIELDS[name] if k in c)
+        lines.append(f"| {name} | {'yes' if c['passed'] else 'NO'} | {fields.replace('|', '/')} |")
+    lines += ["", "## Failures", ""]
+    lines += [f"- {name}" for name in report["failures"]] or ["- none"]
+    empty = checks["cardinality"]["empty"]
+    lines += ["", f"## EMPTY (family, L) cells ({len(empty)})", ""]
+    lines += [f"- {f}, L={t}" for f, t in empty] or ["- none"]
+    lines += ["", "## Context limit (L bin upper edge + M)", ""]
+    lines += [f"- {k.replace('|', ', M=')}: {v}" for k, v in checks["context_limit"]["pairs"].items()]
+    tr = checks["transformers_recount"]
+    lines += ["", "## transformers recount", "", f"Status: `{tr['status']}`."]
+    open_items: list[str] = []
+    if tr["status"] == "NOT_INSTALLED":
+        open_items.append(
+            "transformers recount NOT_INSTALLED: l_tokens were recounted only with the injected "
+            "counter; a transformers recount is still open."
+        )
+    if checks["fixed_length"]["status"] == "ABSENT":
+        open_items.append("fixed-length.json absent: FIXED_LENGTH prompts were not audited.")
+    lines += ["", "## Open items", ""]
+    lines += [f"- {item}" for item in open_items] or ["- none"]
+    return "\n".join(lines) + "\n"
+
+
+# -- orchestration ---------------------------------------------------------------------------
+def _read_json(path: Path) -> Any:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _read_slice_columns(path: Path, ids: frozenset[str], columns: list[str]) -> dict[str, list[Any]]:
+    table = pq.read_table(path, columns=columns)
+    mask = pc.is_in(table.column("unit_id"), value_set=pa.array(sorted(ids), type=pa.string()))
+    return table.filter(mask).to_pydict()
+
+
+def audit_slice(
+    slice_dir: Path,
+    partitions_dir: Path,
+    pool_path: Path,
+    clusters_path: Path,
+    count_tokens: Callable[[str], int],
+    out_dir: Path,
+    *,
+    transformers_count_tokens: Callable[[str], int] | None = None,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Run every check, write the bundle once into ``out_dir``, return the report dict.
+
+    ``out_dir`` existing and non-empty, or any target already present, raises ``FileExistsError``
+    before anything is written.
+    """
+    slice_dir, partitions_dir = Path(slice_dir), Path(partitions_dir)
+    pool_path, clusters_path, out_dir = Path(pool_path), Path(clusters_path), Path(out_dir)
+    targets = [out_dir / n for n in (REPORT_NAME, REPORT_MD_NAME, PROVENANCE_NAME)]
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise FileExistsError(f"refusing to write the audit into a non-empty directory: {out_dir}")
+    for target in targets:
+        if os.path.lexists(target):
+            raise FileExistsError(f"refusing to overwrite existing file: {target}")
+
+    inputs: dict[str, str] = {}
+
+    def read_input(path: Path) -> Any:
+        inputs[path.name] = sha256_file(path)
+        return _read_json(path)
+
+    manifest = read_input(slice_dir / SLICE_MANIFEST_NAME)
+    coverage = read_input(slice_dir / COVERAGE_REPORT_NAME)
+    fixed_path = slice_dir / FIXED_LENGTH_NAME
+    fixed_doc = read_input(fixed_path) if fixed_path.exists() else None
+
+    inputs[POOL_MANIFEST_NAME] = sha256_file(partitions_dir / POOL_MANIFEST_NAME)
+    parts: dict[str, frozenset[str]] = {}
+    for name, _ in PARTITION_SHARES:
+        parts[name] = load_partition_ids(partitions_dir, name)  # SHA-verified; ids only
+        inputs[f"{name}.json"] = sha256_file(partitions_dir / f"{name}.json")
+    excluded_doc = read_input(partitions_dir / EXCLUDED_UNITS_NAME)
+    if excluded_doc.get("schema_version") != EXCLUDED_SCHEMA or not isinstance(excluded_doc.get("unit_ids"), list):
+        raise ValueError(f"{EXCLUDED_UNITS_NAME} has an unexpected schema_version or no unit_ids list")
+    excluded = frozenset(excluded_doc["unit_ids"])
+    p1a = parts["P1A"]
+
+    cells = parse_cells(manifest)
+    slice_ids = frozenset(uid for ids in cells.values() for uid in ids)
+    inputs[pool_path.name] = sha256_file(pool_path)
+    inputs[clusters_path.name] = sha256_file(clusters_path)
+    pool = _read_slice_columns(pool_path, slice_ids, ["unit_id", "user_key", "text", "l_tokens"])
+    clusters = _read_slice_columns(clusters_path, slice_ids, ["unit_id", "cluster_id", "partition_unit_id"])
+    if len(set(pool["unit_id"])) != len(pool["unit_id"]):
+        raise ValueError("duplicate unit_id in the pool")
+    if len(set(clusters["unit_id"])) != len(clusters["unit_id"]):
+        raise ValueError("duplicate unit_id in the clusters file")
+    texts = dict(zip(pool["unit_id"], pool["text"], strict=True))
+    l_tokens = dict(zip(pool["unit_id"], pool["l_tokens"], strict=True))
+    user_of = dict(zip(pool["unit_id"], pool["user_key"], strict=True))
+    cluster_of = dict(zip(clusters["unit_id"], clusters["cluster_id"], strict=True))
+    pu_of = dict(zip(clusters["unit_id"], clusters["partition_unit_id"], strict=True))
+
+    checks: dict[str, dict[str, Any]] = {
+        "cardinality": check_cardinality(manifest, coverage),
+        "distinct_prompts": check_distinct_prompts(cells, p1a),
+        "cross_split_exact_dup": check_cross_split_exact_dup(cells, texts, p1a),
+        "cross_split_near_dup": check_cross_split_near_dup(cells, cluster_of, pu_of, user_of, p1a),
+        "partition_membership": check_partition_membership(
+            slice_ids,
+            p1a,
+            {name: parts[name] for name in _VAULTS},
+            parts["OPEN"],
+            excluded,
+        ),
+        "token_recount": check_token_recount(cells, texts, l_tokens, count_tokens, p1a),
+        "transformers_recount": check_transformers_recount(
+            cells, texts, l_tokens, transformers_count_tokens, p1a
+        ),
+        "context_limit": check_context_limit(),
+        "fixed_length": check_fixed_length(fixed_doc, count_tokens, p1a),
+    }
+    failures = [name for name in CHECK_ORDER if not checks[name]["passed"]]
+    report: dict[str, Any] = {
+        "schema_version": AUDIT_SCHEMA,
+        "passed": not failures,
+        "checks": checks,
+        "failures": failures,
+    }
+    state = code_state(_PROJECT_ROOT if repo_root is None else Path(repo_root))
+    provenance = {
+        "schema_version": PROVENANCE_SCHEMA,
+        "inputs": dict(sorted(inputs.items())),
+        "pyarrow_version": pa.__version__,
+        "code_state": {"commit": state["commit"], "dirty": list(state["dirty"])},
+        "report_schema_version": AUDIT_SCHEMA,
+    }
+    report_bytes = _canonical(report)
+    write_once(out_dir / REPORT_NAME, report_bytes)
+    write_once(out_dir / REPORT_MD_NAME, render_markdown(report).encode("utf-8"))
+    write_once(out_dir / PROVENANCE_NAME, _canonical(provenance))
+    return json.loads(report_bytes)
