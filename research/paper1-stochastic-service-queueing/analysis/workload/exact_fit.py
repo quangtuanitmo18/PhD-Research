@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from analysis.workload.partition import _canonical
+from analysis.workload.slice_p1a import SPLITS
 from paper1.nvidia_raw_evidence import write_once
 
 ExactFitStatus = Literal[
@@ -50,7 +51,7 @@ DEFAULT_MAX_CANDIDATES: Final = 20_000
 SCAN_RADIUS: Final = 16
 SOURCE_SEPARATOR: Final = "\n\n"
 _WORD: Final = re.compile(r"\S+")
-_BUILTIN_KEYS: Final = frozenset({"schema_version", "entries"})
+_BUILTIN_KEYS: Final = frozenset({"schema_version", "entries", "source_split", "source_order"})
 
 FitResult = tuple[ExactFitStatus, str | None, tuple[str, ...] | None]
 
@@ -136,8 +137,13 @@ def exact_fit(
 
     ``source_texts`` are ``(unit_id, text)`` pairs in the caller's (cell) order. The ids are those
     of the sources whose words the prompt uses, in order. At most ``max_candidates`` calls are made
-    to ``count_tokens``; ``fit_entry`` reports how many were made.
+    to ``count_tokens``; ``fit_entry`` reports how many were made. ``target`` must be an ``int``
+    (not ``bool``) and ``max_candidates`` an ``int >= 1``, else ``ValueError`` (checked first).
     """
+    if not isinstance(target, int) or isinstance(target, bool):
+        raise ValueError(f"target must be an int, got {type(target).__name__} {target!r}")  # noqa: TRY004 (brief F7: ValueError)
+    if not isinstance(max_candidates, int) or isinstance(max_candidates, bool) or max_candidates < 1:
+        raise ValueError(f"max_candidates must be an int >= 1, got {max_candidates!r}")
     if count_tokens is None:
         return "TOKENIZER_UNAVAILABLE", None, None
     count = count_tokens if isinstance(count_tokens, _Budget) else _Budget(count_tokens, max_candidates)
@@ -187,9 +193,22 @@ def write_fixed_length(
     entries: Mapping[int, FixedLengthEntry],
     out_path: Path,
     *,
+    source_split: str,
+    source_order: str,
     extra: Mapping[str, Any] | None = None,
 ) -> str:
-    """Write ``{"schema_version", "entries": {str(target): ...}, **extra}`` once; return sha256."""
+    """Write ``{"schema_version", "source_split", "source_order", "entries": {str(target): ...},
+    **extra}`` once; return sha256.
+
+    ``source_split`` (one of TRAIN / SELECTION / FINAL / WARMUP) is the slice split whose prompts
+    were the source texts; ``source_order`` describes the ordering rule of ``source_texts`` (for
+    example ``"slice cell order F?|L|TRAIN"``). An invalid split, a blank order or an ``extra`` key
+    colliding with a built-in key raises ``ValueError`` before anything is written.
+    """
+    if source_split not in SPLITS:
+        raise ValueError(f"source_split must be one of {list(SPLITS)}, got {source_split!r}")
+    if not isinstance(source_order, str) or not source_order.strip():
+        raise ValueError("source_order must be a non-empty description of the source ordering rule")
     extra = dict(extra or {})
     collisions = sorted(_BUILTIN_KEYS & extra.keys())
     if collisions:
@@ -206,5 +225,11 @@ def write_fixed_length(
             "l_tokens": entry.l_tokens,
             "candidates_evaluated": entry.candidates_evaluated,
         }
-    payload = {"schema_version": FIXED_LENGTH_SCHEMA, "entries": payload_entries, **extra}
+    payload = {
+        "schema_version": FIXED_LENGTH_SCHEMA,
+        "source_split": source_split,
+        "source_order": source_order,
+        "entries": payload_entries,
+        **extra,
+    }
     return write_once(Path(out_path), _canonical(payload))

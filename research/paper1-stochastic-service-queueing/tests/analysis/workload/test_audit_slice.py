@@ -395,15 +395,24 @@ def _fixed_entries(world: World, *, prompt: str | None = None) -> dict[int, Fixe
     }
 
 
+FIXED_ORDER = "slice cell order F1|64|TRAIN"
+
+
+def _write_fixed(path: Path, entries: dict[int, FixedLengthEntry], source_split: str = "TRAIN") -> None:
+    write_fixed_length(entries, path, source_split=source_split, source_order=FIXED_ORDER)
+
+
 def test_fixed_length_clean_passes(world: World, tmp_path: Path) -> None:
     paths = world.build()
-    write_fixed_length(_fixed_entries(world), paths["slice_dir"] / "fixed-length.json")
+    _write_fixed(paths["slice_dir"] / "fixed-length.json", _fixed_entries(world))
     report = _run(paths, tmp_path / "bundle")
     assert report["passed"] is True
     check = report["checks"]["fixed_length"]
     assert check["status"] == "PRESENT"
     assert check["status_counts"]["EXACT_FIT"] == 1
     assert check["status_counts"]["SEARCH_BUDGET_EXHAUSTED"] == 1
+    assert check["source_split"] == "TRAIN"
+    assert check["prefix_violations"] == 0
     prov = json.loads((tmp_path / "bundle" / "provenance.json").read_text(encoding="utf-8"))
     assert prov["inputs"]["fixed-length.json"] == sha256_file(paths["slice_dir"] / "fixed-length.json")
 
@@ -412,13 +421,56 @@ def test_fixed_length_exact_fit_recount_fails(world: World, tmp_path: Path) -> N
     paths = world.build()
     src = world.split_ids["TRAIN"][0]
     stale = _text(src, 63)  # recorded as EXACT_FIT at 64 but now counts to 63
-    write_fixed_length(_fixed_entries(world, prompt=stale), paths["slice_dir"] / "fixed-length.json")
+    _write_fixed(paths["slice_dir"] / "fixed-length.json", _fixed_entries(world, prompt=stale))
     report = _run(paths, tmp_path / "bundle")
     assert report["passed"] is False
     assert report["failures"] == ["fixed_length"]
     check = report["checks"]["fixed_length"]
     assert check["recount_mismatches"] == 1
     assert check["source_not_in_p1a"] == 0
+    assert check["prefix_violations"] == 0  # a 63-word prefix is still a word-boundary prefix
+
+
+# -- F7: FIXED_LENGTH provenance and prefix audit ------------------------------------------------
+def test_fixed_length_prompt_not_prefix_of_sources_fails(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    # 64 words (the recount passes) but the first word is not the source's first word.
+    planted = " ".join(["zzz"] + ["tok"] * 63)
+    _write_fixed(paths["slice_dir"] / "fixed-length.json", _fixed_entries(world, prompt=planted))
+    report = _run(paths, tmp_path / "bundle")
+    assert report["failures"] == ["fixed_length"]
+    check = report["checks"]["fixed_length"]
+    assert check["prefix_violations"] == 1
+    assert check["recount_mismatches"] == 0
+    assert check["source_not_in_p1a"] == 0
+
+
+def test_fixed_length_prompt_cut_inside_a_word_fails(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    src = world.split_ids["TRAIN"][0]
+    planted = _text(src, 64)[:-1]  # "... to": still 64 words, a prefix, but cut inside "tok"
+    _write_fixed(paths["slice_dir"] / "fixed-length.json", _fixed_entries(world, prompt=planted))
+    report = _run(paths, tmp_path / "bundle")
+    assert report["failures"] == ["fixed_length"]
+    check = report["checks"]["fixed_length"]
+    assert check["prefix_violations"] == 1
+    assert check["recount_mismatches"] == 0
+
+
+def test_fixed_length_invalid_source_split_fails(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    doc = {
+        "schema_version": "p1a-fixed-length-v1",
+        "source_split": "OPEN",
+        "source_order": FIXED_ORDER,
+        "entries": {},
+    }
+    (paths["slice_dir"] / "fixed-length.json").write_bytes(_canonical(doc))
+    report = _run(paths, tmp_path / "bundle")
+    assert report["failures"] == ["fixed_length"]
+    check = report["checks"]["fixed_length"]
+    assert check["source_split"] == "INVALID"
+    assert check["source_split_valid"] is False
 
 
 def test_report_json_bytes_reproducible(world: World, tmp_path: Path) -> None:

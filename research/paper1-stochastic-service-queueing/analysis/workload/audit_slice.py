@@ -32,7 +32,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from analysis.workload.exact_fit import EXACT_FIT_STATUSES
+from analysis.workload.exact_fit import EXACT_FIT_STATUSES, SOURCE_SEPARATOR
 from analysis.workload.partition import (
     PARTITION_SHARES,
     POOL_MANIFEST_NAME,
@@ -382,16 +382,44 @@ def check_context_limit(
     return {"passed": not violations, "limit": limit, "pairs": pairs, "violations": violations}
 
 
+def _is_word_boundary_prefix(prompt: str, joined: str) -> bool:
+    """``prompt`` is a prefix of ``joined`` that ends on the last character of a word."""
+    if not prompt or prompt[-1].isspace() or joined[: len(prompt)] != prompt:
+        return False
+    return len(prompt) == len(joined) or joined[len(prompt)].isspace()
+
+
+def fixed_length_source_ids(doc: Mapping[str, Any] | None) -> set[str]:
+    """Every ``source_unit_ids`` member of the EXACT_FIT entries of a fixed-length document."""
+    if doc is None:
+        return set()
+    return {
+        uid
+        for entry in (doc.get("entries") or {}).values()
+        if entry.get("status") == "EXACT_FIT"
+        for uid in entry.get("source_unit_ids") or []
+    }
+
+
 def check_fixed_length(
     doc: Mapping[str, Any] | None,
     count_tokens: Callable[[str], int],
     p1a: frozenset[str],
+    source_texts: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
+    """Audit ``fixed-length.json``.
+
+    ``source_texts`` maps slice-side (P1A) source ids to their pool text; ids outside P1A are never
+    read. For every EXACT_FIT entry the prompt must be a word-boundary prefix of
+    ``"\n\n".join(source texts)``; an entry whose sources cannot all be read counts as a
+    ``prefix_violation`` too (it cannot be verified).
+    """
     if doc is None:
         return {"passed": True, "status": "ABSENT"}
+    source_texts = source_texts or {}
     entries: Mapping[str, Any] = doc.get("entries") or {}
     status_counts = dict.fromkeys(EXACT_FIT_STATUSES, 0)
-    unknown_status = key_mismatch = recount_bad = l_tokens_bad = 0
+    unknown_status = key_mismatch = recount_bad = l_tokens_bad = prefix_bad = 0
     source_ids: set[str] = set()
     for key, entry in sorted(entries.items()):
         status = entry.get("status")
@@ -409,21 +437,33 @@ def check_fixed_length(
             recount_bad += 1
         if entry.get("l_tokens") != target:
             l_tokens_bad += 1
-        source_ids.update(entry.get("source_unit_ids") or [])
+        ids = list(entry.get("source_unit_ids") or [])
+        source_ids.update(ids)
+        readable = bool(ids) and all(uid in p1a and uid in source_texts for uid in ids)
+        joined = SOURCE_SEPARATOR.join(source_texts[uid] for uid in ids) if readable else ""
+        if not (readable and isinstance(prompt, str) and _is_word_boundary_prefix(prompt, joined)):
+            prefix_bad += 1
     not_in_p1a = len(source_ids - p1a)
+    source_split = doc.get("source_split")
+    split_ok = source_split in SPLITS
     passed = (
         doc.get("schema_version") == "p1a-fixed-length-v1"
-        and not (unknown_status or key_mismatch or recount_bad or l_tokens_bad or not_in_p1a)
+        and split_ok
+        and not (unknown_status or key_mismatch or recount_bad or l_tokens_bad or not_in_p1a or prefix_bad)
     )
     return {
         "passed": passed,
         "status": "PRESENT",
         "entries": len(entries),
+        # A free-form or invalid value is never echoed (it could carry text); only a split name.
+        "source_split": source_split if split_ok else "INVALID",
+        "source_split_valid": split_ok,
         "status_counts": status_counts,
         "unknown_status": unknown_status,
         "target_key_mismatches": key_mismatch,
         "recount_mismatches": recount_bad,
         "l_tokens_mismatches": l_tokens_bad,
+        "prefix_violations": prefix_bad,
         "source_not_in_p1a": not_in_p1a,
     }
 
@@ -439,7 +479,14 @@ _KEY_FIELDS: Final = {
     "token_recount": ("recounted", "mismatches", "out_of_bin", "missing_in_pool"),
     "transformers_recount": ("status", "recounted", "mismatches"),
     "context_limit": ("limit", "violations"),
-    "fixed_length": ("status", "status_counts", "recount_mismatches", "source_not_in_p1a"),
+    "fixed_length": (
+        "status",
+        "source_split",
+        "status_counts",
+        "recount_mismatches",
+        "prefix_violations",
+        "source_not_in_p1a",
+    ),
 }
 
 
@@ -565,6 +612,10 @@ def audit_slice(
     user_of = dict(zip(pool["unit_id"], pool["user_key"], strict=True))
     cluster_of = dict(zip(clusters["unit_id"], clusters["cluster_id"], strict=True))
     pu_of = dict(zip(clusters["unit_id"], clusters["partition_unit_id"], strict=True))
+    # FIXED_LENGTH sources: only slice-side (P1A) ids are ever read from the pool.
+    fixed_sources = frozenset(fixed_length_source_ids(fixed_doc) & p1a)
+    fixed_rows = _read_slice_columns(pool_path, fixed_sources, ["unit_id", "text"]) if fixed_sources else None
+    fixed_texts = dict(zip(fixed_rows["unit_id"], fixed_rows["text"], strict=True)) if fixed_rows else {}
 
     checks: dict[str, dict[str, Any]] = {
         "cardinality": check_cardinality(manifest, coverage),
@@ -590,7 +641,7 @@ def audit_slice(
             cells, texts, l_tokens, transformers_count_tokens, p1a
         ),
         "context_limit": check_context_limit(),
-        "fixed_length": check_fixed_length(fixed_doc, count_tokens, p1a),
+        "fixed_length": check_fixed_length(fixed_doc, count_tokens, p1a, fixed_texts),
     }
     failures = [name for name in CHECK_ORDER if not checks[name]["passed"]]
     report: dict[str, Any] = {

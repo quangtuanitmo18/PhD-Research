@@ -49,6 +49,8 @@ def _assert_word_boundary(prompt: str, joined: str) -> None:
         assert joined[len(prompt)].isspace()
 
 
+ORDER = "slice cell order F1|64|TRAIN"
+
 SOURCES = (
     ("u1", "alpha beta gamma delta epsilon"),
     ("u2", "zeta eta theta"),
@@ -219,12 +221,14 @@ def test_write_fixed_length(tmp_path: Path) -> None:
         7: fit_entry(7, SOURCES, fake_count, 20_000),
     }
     out = tmp_path / "fixed" / "fixed-length.json"
-    digest = write_fixed_length(entries, out, extra={"tokenizer": "fake"})
+    digest = write_fixed_length(entries, out, source_split="TRAIN", source_order=ORDER, extra={"tokenizer": "fake"})
     raw = out.read_bytes()
     assert digest == hashlib.sha256(raw).hexdigest()
     data = json.loads(raw)
     assert data["schema_version"] == FIXED_LENGTH_SCHEMA == "p1a-fixed-length-v1"
     assert data["tokenizer"] == "fake"
+    assert data["source_split"] == "TRAIN"
+    assert data["source_order"] == ORDER
     assert data["entries"]["10"] == {
         "target": 10,
         "status": "EXACT_FIT",
@@ -244,19 +248,55 @@ def test_write_fixed_length(tmp_path: Path) -> None:
     # Canonical: sorted keys, compact separators, trailing newline.
     assert raw == (json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
     with pytest.raises(FileExistsError):
-        write_fixed_length(entries, out)
+        write_fixed_length(entries, out, source_split="TRAIN", source_order=ORDER)
 
 
 def test_write_fixed_length_rejects_colliding_extra(tmp_path: Path) -> None:
     out = tmp_path / "f.json"
-    for key in ("schema_version", "entries"):
+    for key in ("schema_version", "entries", "source_split", "source_order"):
         with pytest.raises(ValueError, match=re.escape(key)):
-            write_fixed_length({}, out, extra={key: "x"})
+            write_fixed_length({}, out, source_split="TRAIN", source_order=ORDER, extra={key: "x"})
     assert not out.exists()
 
 
 def test_write_fixed_length_rejects_mismatched_key(tmp_path: Path) -> None:
     out = tmp_path / "f.json"
     with pytest.raises(ValueError):
-        write_fixed_length({11: fit_entry(10, SOURCES, fake_count, 20_000)}, out)
+        write_fixed_length(
+            {11: fit_entry(10, SOURCES, fake_count, 20_000)}, out, source_split="TRAIN", source_order=ORDER
+        )
     assert not out.exists()
+
+
+# -- F7: FIXED_LENGTH provenance and argument validation --------------------------------------
+def test_write_fixed_length_requires_source_split_and_order(tmp_path: Path) -> None:
+    out = tmp_path / "f.json"
+    with pytest.raises(TypeError):
+        write_fixed_length({}, out)  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        write_fixed_length({}, out, source_split="TRAIN")  # type: ignore[call-arg]
+    for bad in ("train", "OPEN", "P1A", ""):
+        with pytest.raises(ValueError, match="source_split"):
+            write_fixed_length({}, out, source_split=bad, source_order=ORDER)
+    for bad_order in ("", "   "):
+        with pytest.raises(ValueError, match="source_order"):
+            write_fixed_length({}, out, source_split="TRAIN", source_order=bad_order)
+    assert not out.exists()
+    for split in ("TRAIN", "SELECTION", "FINAL", "WARMUP"):
+        target = tmp_path / f"{split}.json"
+        write_fixed_length({}, target, source_split=split, source_order=ORDER)
+        assert json.loads(target.read_bytes())["source_split"] == split
+
+
+@pytest.mark.parametrize("bad", [0, -1])
+def test_exact_fit_rejects_non_positive_budget(bad: int) -> None:
+    with pytest.raises(ValueError, match="max_candidates"):
+        exact_fit(10, SOURCES, fake_count, max_candidates=bad)
+    with pytest.raises(ValueError, match="max_candidates"):
+        fit_entry(10, SOURCES, fake_count, bad)
+
+
+@pytest.mark.parametrize("bad", [True, False, 10.0, "10", None])
+def test_exact_fit_rejects_non_int_target(bad: object) -> None:
+    with pytest.raises(ValueError, match="target"):
+        exact_fit(bad, SOURCES, fake_count)  # type: ignore[arg-type]
