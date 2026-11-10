@@ -14,24 +14,30 @@ from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from typing import Final
 
-from analysis.workload.labelling.labeller import FAMILIES, PARTITION_NAMES
+from analysis.workload.labelling.labeller import FAMILIES, check_families, check_partition
 
 KAPPA_SEED: Final = "paper1-kappa-v1"
 HAND_SAMPLE_N: Final = 300
 HAND_SAMPLE_PARTITIONS: Final = ("P1A", "OPEN")
 
 
-def _check_pair(a: Sequence[str], b: Sequence[str]) -> None:
+def _check_pair(a: Sequence[str], b: Sequence[str], names: tuple[str, str] = ("a", "b")) -> None:
+    """Equal non-zero lengths, and every label a family (no case folding, no stripping)."""
     if len(a) != len(b):
         raise ValueError(f"length mismatch: {len(a)} != {len(b)}")
     if not a:
         raise ValueError("empty input")
+    for name, seq in zip(names, (a, b), strict=True):
+        for i, label in enumerate(seq):
+            if label not in FAMILIES:
+                raise ValueError(f"{name}[{i}] = {label!r} is not a family; expected one of {list(FAMILIES)}")
 
 
 def cohen_kappa(a: Sequence[str], b: Sequence[str]) -> float:
     """Cohen's kappa ``(po - pe) / (1 - pe)`` over the union of categories of both raters.
 
-    Returns 1.0 when ``pe == 1`` (both raters use one and the same category throughout).
+    Returns 1.0 when ``pe == 1`` (both raters use one and the same category throughout). A label
+    outside ``FAMILIES`` raises ``ValueError`` naming the value and its position.
     """
     _check_pair(a, b)
     n = len(a)
@@ -49,8 +55,11 @@ def cohen_kappa(a: Sequence[str], b: Sequence[str]) -> float:
 def per_family_precision_recall(
     gold: Sequence[str], pred: Sequence[str]
 ) -> dict[str, dict[str, float]]:
-    """For every family: precision, recall and support (gold count); 0.0 on a zero denominator."""
-    _check_pair(gold, pred)
+    """For every family: precision, recall and support (gold count); 0.0 on a zero denominator.
+
+    A label outside ``FAMILIES`` raises ``ValueError`` naming the value and its position.
+    """
+    _check_pair(gold, pred, ("gold", "pred"))
     result: dict[str, dict[str, float]] = {}
     for family in FAMILIES:
         tp = sum(1 for g, p in zip(gold, pred, strict=True) if g == family and p == family)
@@ -106,15 +115,10 @@ def draw_hand_sample(
     if n < 1:
         raise ValueError(f"n must be positive, got {n}")
     strata: dict[str, list[str]] = {f: [] for f in FAMILIES}
+    partition_of = check_partition(labels, unit_partition)
+    check_families(labels, partition_of)
     for unit_id, family in labels.items():
-        if unit_id not in unit_partition:
-            raise ValueError(f"unit {unit_id!r} has no partition assignment")
-        partition = unit_partition[unit_id]
-        if partition not in PARTITION_NAMES:
-            raise ValueError(f"unit {unit_id!r} has unknown partition {partition!r}")
-        if family not in FAMILIES:
-            raise ValueError(f"unit {unit_id!r} has unknown family {family!r}")
-        if partition in HAND_SAMPLE_PARTITIONS:
+        if partition_of[unit_id] in HAND_SAMPLE_PARTITIONS:
             strata[family].append(unit_id)
     for members in strata.values():
         members.sort(key=lambda u: (_hash_key(seed, u), u))

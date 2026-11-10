@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 import pytest
 
 from analysis.workload.labelling.labeller import (
     FAMILIES,
+    check_partition,
     label_units,
     parse_label,
     vault_family_counts,
@@ -124,8 +126,10 @@ def test_full_mode_may_label_vault_units() -> None:
 
 def test_unit_missing_from_allowed_partitions_is_an_error() -> None:
     backend = RecordingBackend()
-    with pytest.raises(ValueError, match="u2"):
+    # F5: an unassigned unit may be a vault unit, so the message carries a count, never the id.
+    with pytest.raises(ValueError, match="1 unit") as exc:
         label_units([_rec("u1"), _rec("u2")], backend, INSTRUCTION, {"u1": "P1A"}, mode="full")
+    assert "u2" not in str(exc.value)
     assert backend.calls == []
 
 
@@ -305,3 +309,90 @@ def test_hand_sample_returns_all_candidates_when_fewer_than_n() -> None:
 def test_hand_sample_rejects_unit_without_partition() -> None:
     with pytest.raises(ValueError):
         draw_hand_sample({"a": "F1"}, {})
+
+
+# --- F5: vault ids never in exception messages ---------------------------------------------
+
+VAULT_ID = "vault-secret-unit-7"
+
+
+@pytest.mark.parametrize("vault", ["VAULT-B", "VAULT-P2", "VAULT-P3"])
+def test_sample_mode_refusal_names_partition_not_vault_id(vault: str) -> None:
+    allowed = {"u1": "P1A", VAULT_ID: vault}
+    with pytest.raises(PermissionError) as exc:
+        label_units([_rec("u1"), _rec(VAULT_ID)], RecordingBackend(), INSTRUCTION, allowed, mode="sample")
+    assert VAULT_ID not in str(exc.value)
+    assert vault in str(exc.value) and "1 unit" in str(exc.value)
+
+
+def test_duplicate_vault_id_not_echoed() -> None:
+    with pytest.raises(ValueError, match="1 duplicate unit id") as exc:
+        label_units(
+            [_rec(VAULT_ID), _rec(VAULT_ID)], RecordingBackend(), INSTRUCTION, {VAULT_ID: "VAULT-B"}, mode="full"
+        )
+    assert VAULT_ID not in str(exc.value)
+
+
+def test_unknown_partition_message_has_no_unit_id() -> None:
+    with pytest.raises(ValueError, match="VAULT-X") as exc:
+        label_units([_rec(VAULT_ID)], RecordingBackend(), INSTRUCTION, {VAULT_ID: "VAULT-X"}, mode="full")
+    assert VAULT_ID not in str(exc.value)
+
+
+def test_vault_family_counts_unknown_family_hides_vault_id() -> None:
+    with pytest.raises(ValueError, match="F9") as exc:
+        vault_family_counts({VAULT_ID: "F9"}, {VAULT_ID: "VAULT-P2"})
+    assert VAULT_ID not in str(exc.value)
+    with pytest.raises(ValueError) as exc:
+        vault_family_counts({"a": "F1"}, {})
+    assert "'a'" not in str(exc.value)
+
+
+def test_hand_sample_errors_hide_vault_ids() -> None:
+    with pytest.raises(ValueError) as exc:
+        draw_hand_sample({VAULT_ID: "F9"}, {VAULT_ID: "VAULT-B"})
+    assert VAULT_ID not in str(exc.value)
+    with pytest.raises(ValueError) as exc:
+        draw_hand_sample({VAULT_ID: "F1"}, {VAULT_ID: "P7"})
+    assert VAULT_ID not in str(exc.value)
+    with pytest.raises(ValueError) as exc:
+        draw_hand_sample({VAULT_ID: "F1"}, {})
+    assert VAULT_ID not in str(exc.value)
+
+
+def test_slice_side_ids_may_appear_at_most_five() -> None:
+    ids = [f"p1a-{i}" for i in range(8)]
+    labels = dict.fromkeys(ids, "F9")
+    with pytest.raises(ValueError, match="8 units") as exc:
+        vault_family_counts(labels, dict.fromkeys(ids, "P1A"))
+    shown = [u for u in ids if u in str(exc.value)]
+    assert shown == ids[:5]
+
+
+def test_check_partition_is_public_and_shared() -> None:
+    from analysis.workload.labelling import reliability
+
+    assert check_partition(["a", "b"], {"a": "P1A", "b": "VAULT-B"}) == {"a": "P1A", "b": "VAULT-B"}
+    assert not hasattr(reliability, "_check_partition")
+    with pytest.raises(ValueError, match="2 units have no partition assignment") as exc:
+        check_partition([VAULT_ID, "other"], {})
+    assert VAULT_ID not in str(exc.value)
+
+
+# --- F6: hand labels outside FAMILIES are errors -------------------------------------------
+
+
+@pytest.mark.parametrize("bad", ["f1", "F 1", "F6", ""])
+def test_cohen_kappa_rejects_non_family_label(bad: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(f"a[2] = {bad!r}")):
+        cohen_kappa(["F1", "F2", bad], ["F1", "F2", "F1"])
+    with pytest.raises(ValueError, match=re.escape(f"b[0] = {bad!r}")):
+        cohen_kappa(["F1", "F2"], [bad, "F2"])
+
+
+@pytest.mark.parametrize("bad", ["f1", "F 1"])
+def test_precision_recall_rejects_non_family_label(bad: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(f"gold[1] = {bad!r}")):
+        per_family_precision_recall(["F1", bad], ["F1", "F1"])
+    with pytest.raises(ValueError, match=re.escape(f"pred[0] = {bad!r}")):
+        per_family_precision_recall(["F1", "F1"], [bad, "F1"])
