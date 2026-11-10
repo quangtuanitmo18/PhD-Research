@@ -2610,6 +2610,11 @@ def _ot_corruptions(source: Path, dest_root: Path) -> dict[str, Path]:
     return out
 
 
+def _ot_codes(errors) -> tuple[str, ...]:
+    """The output-text-related subset of verifier errors, in report order."""
+    return tuple(e for e in errors if e.startswith("OUTPUT_TEXT_") or e.endswith(f":{_OT}"))
+
+
 def test_verify_output_text_tamper(dry_lf, tmp_path: Path) -> None:
     from paper1.nvidia_raw_evidence import verify_run_evidence
 
@@ -2618,24 +2623,18 @@ def test_verify_output_text_tamper(dry_lf, tmp_path: Path) -> None:
     rid0 = _ot_sidecar_records(source)[0]["request_id"]
     cases = _ot_corruptions(source, tmp_path)
 
-    rep = verify_run_evidence(cases["a"])
-    assert rep.ok is False
-    assert f"SIDECAR_DIGEST_MISMATCH:{_OT}" in rep.errors
-    assert not any(e.startswith("OUTPUT_TEXT_") for e in rep.errors)  # tampered bytes unread
-
-    rep = verify_run_evidence(cases["b"])
-    assert rep.ok is False
-    assert f"OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:{rid0}" in rep.errors
-    assert "OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH" in rep.errors
-    assert not any(e.startswith("SIDECAR_") for e in rep.errors)
-
-    rep = verify_run_evidence(cases["c"])
-    assert rep.ok is False
-    assert "OUTPUT_TEXT_RECORD_SET_MISMATCH" in rep.errors
-
-    rep = verify_run_evidence(cases["d"])
-    assert rep.ok is False
-    assert f"SIDECAR_MISSING:{_OT}" in rep.errors
+    expected = {
+        # tampered bytes are never decoded: no OUTPUT_TEXT_* code
+        "a": (f"SIDECAR_DIGEST_MISMATCH:{_OT}",),
+        "b": ("OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH", f"OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:{rid0}"),
+        "c": ("OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH", "OUTPUT_TEXT_RECORD_SET_MISMATCH"),
+        "d": (f"SIDECAR_MISSING:{_OT}",),
+    }
+    for case, codes in expected.items():
+        rep = verify_run_evidence(cases[case])
+        assert rep.ok is False, case
+        assert _ot_codes(rep.errors) == codes, (case, rep.errors)
+        assert not any(e.startswith("REBUILD_") for e in rep.errors), case  # Ruling P16
     for bundle in cases.values():
         assert verify_run_evidence(bundle) == verify_run_evidence(bundle)  # deterministic
 
@@ -2918,6 +2917,7 @@ def test_blocks_text_load_predicate() -> None:
         "OUTPUT_TEXT_RECORD_SET_MISMATCH",
         "OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:r1",
         "OUTPUT_TEXT_FIELD_MISMATCH:r1:finish_reason",
+        "OUTPUT_TEXT_DUPLICATE_KEY",
         f"SIDECAR_DIGEST_MISMATCH:{_OT}",
         f"SIDECAR_MISSING:{_OT}",
         f"SIDECAR_UNKNOWN:{_OT}",
@@ -2943,3 +2943,71 @@ def test_blocks_text_load_predicate() -> None:
     ]
     assert [c for c in blocking if not blocks_text_load(c)] == []
     assert [c for c in not_blocking if blocks_text_load(c)] == []
+
+
+def test_output_text_tamper_does_not_skip_admission_rebuild(dry_lf, tmp_path: Path) -> None:
+    """Ruling P16: output-text corruption fails verification by its own codes only."""
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    source = dry_lf.run_dirs[0]
+    assert _bundle_outcome(source)["raw_evidence"]["status"] == "CAPTURED"
+    flipped = _copy_bundle(source, tmp_path / "flipped")
+    _flip_one_byte(flipped / "evidence" / _OT, offset=20)
+    rep = verify_run_evidence(flipped)
+    assert rep.errors == (f"SIDECAR_DIGEST_MISMATCH:{_OT}",)
+    assert "REBUILD_SKIPPED_DIGEST" not in rep.errors
+    assert rep.completed_count == 2
+    _assert_rebuild_matches(flipped)  # reconstruct_run_evidence does not raise
+
+    deleted = _copy_bundle(source, tmp_path / "deleted")
+    (deleted / "evidence" / _OT).unlink()
+    assert verify_run_evidence(deleted).errors == (f"SIDECAR_MISSING:{_OT}",)
+    _assert_rebuild_matches(deleted)
+
+
+def _ot_bare_bundle(root: Path, keyed_texts: list[tuple[int, str, str]]) -> Path:
+    """Commit a RAW_CAPTURE_MISSING bundle with one observation and text per (index, id, text)."""
+    from paper1.nvidia_raw_evidence import build_output_text_record, encode_output_text_sidecar
+
+    obs = [_ot_entry(i, rid) for i, rid, _t in keyed_texts]
+    records = [build_output_text_record(o, t) for o, (_i, _r, t) in zip(obs, keyed_texts)]
+    blob, meta = encode_output_text_sidecar(records)
+    outcome = {
+        "status": "COMPLETE",
+        "completed_count": 0,
+        "observations": obs,
+        "raw_evidence": {
+            "schema_version": "paper1-nvidia-raw-evidence-v1",
+            "status": "RAW_CAPTURE_MISSING",
+            "output_text": meta,
+        },
+        "_raw_evidence_blobs": {_OT: blob},
+    }
+    _commit(_bare_runner(root), _fake_run(), outcome)
+    return root / "raw" / "run-x"
+
+
+@pytest.mark.parametrize(
+    "keyed_texts",
+    [
+        pytest.param([(0, "a", "first"), (0, "a", "second")], id="repeated-join-key"),
+        pytest.param([(0, "a", "x0"), (1, "a", "x1"), (2, "a#1", "x2")], id="label-collision"),
+    ],
+)
+def test_output_text_duplicate_key_blocks_load(tmp_path: Path, keyed_texts) -> None:
+    from paper1.nvidia_raw_evidence import (
+        _output_texts_by_key,
+        build_output_text_record,
+        load_output_texts,
+        verify_run_evidence,
+    )
+
+    bundle = _ot_bare_bundle(tmp_path, keyed_texts)
+    errors = verify_run_evidence(bundle).errors
+    assert _ot_codes(errors) == ("OUTPUT_TEXT_DUPLICATE_KEY",)
+    with pytest.raises(ValueError, match="OUTPUT_TEXT_DUPLICATE_KEY"):
+        load_output_texts(bundle)
+    # final guard in the key builder itself: a text is never dropped silently
+    records = [build_output_text_record(_ot_entry(i, r), t) for i, r, t in keyed_texts]
+    with pytest.raises(ValueError, match="OUTPUT_TEXT_DUPLICATE_KEY"):
+        _output_texts_by_key(records)

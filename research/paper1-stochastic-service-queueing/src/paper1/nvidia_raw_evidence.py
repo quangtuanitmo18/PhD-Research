@@ -325,7 +325,13 @@ def _raw_evidence_state(
 def _check_sidecars(
     bundle_dir: Path, raw: Mapping[str, Any] | None, captured: bool
 ) -> tuple[dict[str, bytes], list[str], bool]:
-    """(digest-verified blobs, errors, failed). Never raises on missing or altered sidecars."""
+    """(digest-verified blobs, errors, failed). Never raises on missing or altered sidecars.
+
+    ``failed`` (skip the admission rebuild) is set only by the admission sidecars and by unknown
+    record names (Ruling P16). A missing or altered output-text sidecar is reported with its own
+    ``SIDECAR_*`` code and its bytes are left out of ``blobs`` (never decoded), but it does not
+    block replaying the intact admission evidence.
+    """
     recorded = raw.get("sidecars") if raw is not None else None
     if not isinstance(recorded, Mapping):
         recorded = {}
@@ -336,15 +342,16 @@ def _check_sidecars(
     errors: list[str] = []
     failed = False
     for name in SIDECAR_NAMES:
+        blocks_rebuild = name != OUTPUT_TEXT_SIDECAR
         if name not in recorded:
             if name in required:
                 errors.append(f"SIDECAR_MISSING:{name}")
-                failed = True
+                failed = failed or blocks_rebuild
             continue
         data = _read_regular_in(bundle_dir, "evidence", name)
         if data is None:
             errors.append(f"SIDECAR_MISSING:{name}")
-            failed = True
+            failed = failed or blocks_rebuild
             continue
         rec = recorded[name]
         if (
@@ -355,7 +362,7 @@ def _check_sidecars(
             or rec["sha256"] != hashlib.sha256(data).hexdigest()
         ):
             errors.append(f"SIDECAR_DIGEST_MISMATCH:{name}")
-            failed = True
+            failed = failed or blocks_rebuild
             continue
         blobs[name] = data
     for name in sorted(str(k) for k in recorded if k not in SIDECAR_NAMES):
@@ -456,8 +463,10 @@ def reconstruct_run_evidence(bundle_dir: Path) -> ReconstructedRun:
     """Rebuild ``request_rows``/``admission_valid``/``admission_errors`` from ``bundle_dir`` alone.
 
     No network, runtime config or campaign directory. Raises ``ValueError`` (message carries the
-    verifier error codes) when the bundle is unreadable, has no captured raw evidence, or a
-    sidecar is missing or fails its recorded digest: tampered bytes are never replayed.
+    verifier error codes) when the bundle is unreadable, has no captured raw evidence, or an
+    admission sidecar is missing or fails its recorded digest: tampered bytes are never replayed.
+    The output-text sidecar is not an input of the rebuild; its state does not affect this call
+    (Ruling P16; ``verify_run_evidence`` reports it).
     """
     bundle_dir = Path(bundle_dir)
     payload, err = _load_bundle(bundle_dir)
@@ -570,9 +579,12 @@ def _output_text_labels(records: Sequence[Mapping[str, object]]) -> list[str]:
 
 
 def _output_texts_by_key(records: Sequence[Mapping[str, object]]) -> dict[str, str | None]:
+    labels = _output_text_labels(records)
+    if len(set(labels)) != len(labels):  # final guard: never drop a text silently
+        raise ValueError("OUTPUT_TEXT_DUPLICATE_KEY")
     return {
         label: r.get("output_text")  # type: ignore[misc]
-        for label, r in zip(_output_text_labels(records), records, strict=True)
+        for label, r in zip(labels, records, strict=True)
     }
 
 
@@ -663,8 +675,15 @@ def _output_text_errors(
     rec_keys = sorted(_output_text_join_key(r) for r in records)
     if rec_keys != obs_keys or not _record_order_ok(records):
         errors.append("OUTPUT_TEXT_RECORD_SET_MISMATCH")
+    labels = _output_text_labels(records)
+    if (
+        len(set(obs_keys)) != len(obs_keys)
+        or len(set(rec_keys)) != len(rec_keys)
+        or len(set(labels)) != len(labels)
+    ):
+        errors.append("OUTPUT_TEXT_DUPLICATE_KEY")
 
-    for label, rec in zip(_output_text_labels(records), records, strict=True):
+    for label, rec in zip(labels, records, strict=True):
         if not _record_digest_ok(rec):
             errors.append(f"OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:{label}")
         if rec.get("capture") == "ABSENT":
@@ -704,10 +723,14 @@ def verify_run_evidence(bundle_dir: Path) -> EvidenceReport:
     ``OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH``, ``OUTPUT_TEXT_RECORD_SET_MISMATCH``, then per record
     (file order) ``OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:<id>``, ``OUTPUT_TEXT_ABSENT:<id>`` and
     ``OUTPUT_TEXT_FIELD_MISMATCH:<id>:<field>``; ``<id>`` is the ``request_id``, or
-    ``request_id#request_index`` when that ``request_id`` occurs more than once. When any
-    recorded sidecar (output text included) is missing or fails its digest, the engine-event
-    checks and the rebuild are skipped (tampered bytes are never replayed or decoded) and
-    ``REBUILD_SKIPPED_DIGEST`` is reported instead of ``REBUILD_MISMATCH``.
+    ``request_id#request_index`` when that ``request_id`` occurs more than once.
+    ``OUTPUT_TEXT_DUPLICATE_KEY`` is reported (once) when a ``(request_index, request_id)`` key
+    repeats among the observations or the records, or two records get the same label. When an
+    admission sidecar is missing or fails its digest, the engine-event checks and the rebuild are
+    skipped (tampered bytes are never replayed) and ``REBUILD_SKIPPED_DIGEST`` is reported
+    instead of ``REBUILD_MISMATCH``. A missing or altered output-text sidecar is reported by its
+    own ``SIDECAR_*:output-text.jsonl.gz`` code, is never decoded, and does not skip the
+    admission rebuild (Ruling P16).
     """
     return _verify_bundle(Path(bundle_dir))[0]
 
