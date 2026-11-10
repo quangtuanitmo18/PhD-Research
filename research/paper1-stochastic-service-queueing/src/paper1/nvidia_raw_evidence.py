@@ -289,13 +289,12 @@ def _replay_join(
 
     build rows -> production collector parse (``parse_admission_trace_bytes`` with
     ``request_id_prefix=f"{run_id}-"`` and the rows as ``client_requests``, mutated in place)
-    -> reconcile -> validate -> join_state -> validity -> ``request_row_to_dict``. The same
-    exception classes ``execute_run`` catches turn into ``admission_valid=False`` with
-    ``[str(exc)]`` as errors. Returns the rebuilt run and the events the join used.
+    -> ``nvidia_runtime._join_admission`` (reconcile, validate, join_state, validity) ->
+    ``request_row_to_dict``. Exceptions in ``ADMISSION_JOIN_EXCEPTIONS`` go through
+    ``_failed_admission_join``, exactly as in ``execute_run``. Returns the rebuilt run and the
+    events the join used.
     """
     from paper1 import nvidia_commands, nvidia_runtime
-    from paper1.records import RequestStatus
-    from paper1.vllm_admission import join_state, validate_admission_trace
 
     run_plan = _run_plan_from_fields(raw.get("run_plan_fields"))
     admission_cfg = _admission_config_from_evidence(raw.get("admission_config"))
@@ -322,19 +321,13 @@ def _replay_join(
             client_requests=req_rows,
             source_label=source_label,
         )
-        events, req_rows = nvidia_runtime.reconcile_admission_events_and_requests(events, req_rows)
-        validated_trace = validate_admission_trace(events, req_rows, admission_cfg)
-        joined = join_state(req_rows, validated_trace)
-        trace_invalid = not validated_trace.valid or any(
-            not qr.state_qualified for qr in joined if qr.request_status is RequestStatus.COMPLETED
+        events, joined, _trace_invalid, adm_valid, adm_errors = nvidia_runtime._join_admission(
+            events, req_rows, admission_cfg
         )
-        adm_valid = bool(validated_trace.valid) and not trace_invalid
-        adm_errors = list(validated_trace.errors)
-    except (ValueError, OSError, KeyError, TypeError) as exc:
-        events = ()
-        joined = ()
-        adm_valid = False
-        adm_errors = [str(exc)]
+    except nvidia_runtime.ADMISSION_JOIN_EXCEPTIONS as exc:
+        events, joined, _trace_invalid, adm_valid, adm_errors = (
+            nvidia_runtime._failed_admission_join(exc)
+        )
     rows = [nvidia_runtime.request_row_to_dict(qr) for qr in joined]
     return ReconstructedRun(rows, adm_valid, adm_errors), tuple(events)
 

@@ -1490,3 +1490,153 @@ def _audit_hook(event: str, args: tuple) -> None:
     sink = _AUDIT_STATE["sink"]
     if sink is not None:
         sink.append((event, args))
+
+
+# ---- Task 7 fix round 1: shared join helper, rebuild-mismatch detection ----
+
+
+def _rows_of(joined) -> list[dict]:
+    from paper1.nvidia_runtime import request_row_to_dict
+
+    return [request_row_to_dict(qr) for qr in joined]
+
+
+def test_live_and_replay_share_join_on_invalid_trace(tmp_path: Path, monkeypatch) -> None:
+    import dataclasses
+
+    import paper1.nvidia_runtime as nr
+    from paper1.nvidia_raw_evidence import (
+        canonical_json,
+        reconstruct_run_evidence,
+        verify_run_evidence,
+    )
+
+    def make(prod):
+        def mismatched_clock_hook(run_id, client_requests=None):
+            # The engine clock domain in the config differs from every trace event: the live
+            # join must fail validation (CLOCK_DOMAIN_MISMATCH) on a fully captured trace.
+            events, cfg, raw_capture = prod(run_id, client_requests)
+            return (
+                events,
+                dataclasses.replace(cfg, clock_domain_id="other-engine-clock"),
+                raw_capture,
+            )
+
+        return mismatched_clock_hook
+
+    _force_collector(monkeypatch, make)
+    real_join = nr._join_admission
+    calls: list[dict] = []
+    phase = {"name": "live"}
+
+    def spy(events, req_rows, admission_cfg):
+        out = real_join(events, req_rows, admission_cfg)
+        _events, joined, trace_invalid, adm_valid, adm_errors = out
+        calls.append(
+            {
+                "phase": phase["name"],
+                "rows": _rows_of(joined),
+                "trace_invalid": trace_invalid,
+                "adm_valid": adm_valid,
+                "adm_errors": list(adm_errors),
+            }
+        )
+        return out
+
+    monkeypatch.setattr(nr, "_join_admission", spy)
+    with pytest.raises(RuntimeError, match="collect rc="):  # the invalid run fails collect
+        run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2)
+    bundles = sorted((tmp_path / "campaigns").glob("*/raw/*/bundle.json"))
+    assert len(bundles) == 1
+    bundle = bundles[0].parent
+    live = [c for c in calls if c["phase"] == "live"]
+    assert len(live) == 1  # execute_run went through the shared helper
+
+    outcome = _bundle_outcome(bundle)
+    assert outcome["status"] == "FAILED"
+    assert outcome["reason"] == "ADMISSION_TRACE_INVALID"
+    assert outcome["admission_valid"] is False
+    assert outcome["admission_errors"] == ["CLOCK_DOMAIN_MISMATCH"]
+    assert outcome["raw_evidence"]["status"] == "CAPTURED"
+
+    phase["name"] = "replay"
+    rebuilt = reconstruct_run_evidence(bundle)
+    replay = [c for c in calls if c["phase"] == "replay"]
+    assert len(replay) == 1  # the offline rebuild went through the same helper object
+    assert canonical_json(replay[0]) == canonical_json({**live[0], "phase": "replay"})
+    assert live[0]["trace_invalid"] is True and live[0]["adm_valid"] is False
+    assert rebuilt.admission_valid is False
+    assert rebuilt.admission_errors == outcome["admission_errors"]
+    assert canonical_json(rebuilt.request_rows) == canonical_json(outcome["request_rows"])
+    # complete, reproducible evidence of an invalid run is still conforming evidence
+    assert verify_run_evidence(bundle).errors == ()
+
+
+def test_replay_exception_path_matches_execute_run_handler(dry_lf, tmp_path: Path) -> None:
+    import paper1.nvidia_commands as nc
+    import paper1.nvidia_runtime as nr
+    from paper1.nvidia_raw_evidence import reconstruct_run_evidence, verify_run_evidence
+
+    assert nr.ADMISSION_JOIN_EXCEPTIONS == (ValueError, OSError, KeyError, TypeError)
+    assert nr._failed_admission_join(KeyError("k")) == ((), (), True, False, ["'k'"])
+
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path)
+    _rewrite_trace_sidecar(bundle, lambda raw: raw + b"[1, 2]\n")  # not a JSONL object
+    raw_ev = _bundle_outcome(bundle)["raw_evidence"]
+    with pytest.raises(ValueError) as direct:
+        nc.parse_admission_trace_bytes(
+            (bundle / "evidence" / _TRACE).read_bytes(),
+            None,
+            request_id_prefix=f"{raw_ev['run_plan_fields']['run_id']}-",
+            source_label=raw_ev["admission_trace_source_path"],
+        )
+    rebuilt = reconstruct_run_evidence(bundle)
+    assert rebuilt.request_rows == []
+    assert rebuilt.admission_valid is False
+    assert rebuilt.admission_errors == [str(direct.value)]
+    assert verify_run_evidence(bundle).errors[-1] == "REBUILD_MISMATCH"
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("w_ms_one_ulp", ("REBUILD_MISMATCH",)),
+        ("w_ms_nan", ("REBUILD_MISMATCH",)),
+        ("admission_valid_flipped", ("REBUILD_MISMATCH",)),
+        ("admission_errors_changed", ("REBUILD_MISMATCH",)),
+        ("request_row_dropped", ("REBUILD_MISMATCH",)),
+        ("run_plan_fields_corrupt", ("REBUILD_FAILED:ValueError",)),
+        ("admission_config_corrupt", ("REBUILD_FAILED:ValueError",)),
+    ],
+)
+def test_verify_detects_stored_outcome_mismatch(dry_lf, tmp_path: Path, case, expected) -> None:
+    from paper1.nvidia_raw_evidence import verify_run_evidence
+
+    bundle = _copy_bundle(dry_lf.run_dirs[0], tmp_path)  # bundle.json is 0o644; edit the copy
+    assert verify_run_evidence(bundle).errors == ()
+
+    def mutate(payload: dict) -> None:
+        outcome = payload["outcome"]
+        row = outcome["request_rows"][1]
+        if case == "w_ms_one_ulp":
+            row["W_ms"] = math.nextafter(row["W_ms"], math.inf)
+        elif case == "w_ms_nan":
+            row["W_ms"] = float("nan")
+        elif case == "admission_valid_flipped":
+            outcome["admission_valid"] = not outcome["admission_valid"]
+        elif case == "admission_errors_changed":
+            outcome["admission_errors"] = [*outcome["admission_errors"], "INJECTED"]
+        elif case == "request_row_dropped":
+            outcome["request_rows"].pop()
+        elif case == "run_plan_fields_corrupt":
+            del outcome["raw_evidence"]["run_plan_fields"]["output_max_tokens"]
+        elif case == "admission_config_corrupt":
+            outcome["raw_evidence"]["admission_config"]["not_a_field"] = 1
+        else:  # pragma: no cover
+            raise AssertionError(case)
+
+    _rewrite_bundle(bundle, mutate)
+    report = verify_run_evidence(bundle)
+    assert report.errors == expected  # sidecar digests untouched: only the rebuild fails
+    assert report.ok is False
+    assert report.completed_count == 2

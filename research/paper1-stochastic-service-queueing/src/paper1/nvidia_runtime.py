@@ -4107,6 +4107,44 @@ def _request_row_run_plan_fallbacks(run_plan: Any) -> dict[str, Any]:
     }
 
 
+# Exceptions from the admission hook/parse/join that execute_run (and the offline rebuild in
+# paper1.nvidia_raw_evidence) turn into an invalid admission result instead of propagating.
+ADMISSION_JOIN_EXCEPTIONS: tuple[type[Exception], ...] = (ValueError, OSError, KeyError, TypeError)
+
+
+def _join_admission(
+    events: Sequence[Any],
+    req_rows: list[Any],
+    admission_cfg: Any,
+) -> tuple[tuple[Any, ...], tuple[Any, ...], bool, bool, list[str]]:
+    """Reconcile, validate and join parsed admission events with request rows.
+
+    Returns ``(events, joined, trace_invalid, adm_valid, adm_errors)``. Single source for
+    ``execute_run`` and the offline rebuild (spec 2026-11-09 section 5.4: same code path).
+    The caller keeps the hook/parse call and this call inside one
+    ``try ... except ADMISSION_JOIN_EXCEPTIONS`` and uses ``_failed_admission_join`` there.
+    """
+    from paper1.records import RequestStatus
+    from paper1.vllm_admission import join_state, validate_admission_trace
+
+    events, req_rows = reconcile_admission_events_and_requests(events, req_rows)
+    validated_trace = validate_admission_trace(events, req_rows, admission_cfg)
+    joined = join_state(req_rows, validated_trace)
+    trace_invalid = not validated_trace.valid or any(
+        not qr.state_qualified for qr in joined if qr.request_status is RequestStatus.COMPLETED
+    )
+    adm_valid = bool(validated_trace.valid) and not trace_invalid
+    adm_errors = list(validated_trace.errors)
+    return events, joined, trace_invalid, adm_valid, adm_errors
+
+
+def _failed_admission_join(
+    exc: BaseException,
+) -> tuple[tuple[Any, ...], tuple[Any, ...], bool, bool, list[str]]:
+    """``_join_admission``-shaped result for an exception in ``ADMISSION_JOIN_EXCEPTIONS``."""
+    return (), (), True, False, [str(exc)]
+
+
 def request_row_to_dict(qr: Any) -> dict[str, Any]:
     """JSON row stored in ``outcome["request_rows"]`` for one joined (qualified) request.
 
@@ -7725,9 +7763,6 @@ class NvidiaRuntime:
         }
         raw_evidence_blobs: dict[str, bytes] | None = None
         if self._admission_collector is not None:
-            from paper1.records import RequestStatus
-            from paper1.vllm_admission import join_state, validate_admission_trace
-
             probe_clock = (
                 str(self._client_clock_domain_probe()).strip()
                 if self._client_clock_domain_probe is not None
@@ -7764,23 +7799,12 @@ class NvidiaRuntime:
                 if raw_evidence_blobs is not None:
                     raw_evidence["status"] = "CAPTURED"
                     raw_evidence["admission_trace_source_path"] = raw_capture["source_path"]  # type: ignore[index]
-                events, req_rows = reconcile_admission_events_and_requests(events, req_rows)
-                validated_trace = validate_admission_trace(events, req_rows, admission_cfg)
-                joined = join_state(req_rows, validated_trace)
-                trace_invalid = not validated_trace.valid or any(
-                    not qr.state_qualified
-                    for qr in joined
-                    if qr.request_status is RequestStatus.COMPLETED
+                events, joined, trace_invalid, adm_valid, adm_errors = _join_admission(
+                    events, req_rows, admission_cfg
                 )
-                adm_valid = bool(validated_trace.valid) and not trace_invalid
-                adm_errors = list(validated_trace.errors)
-            except (ValueError, OSError, KeyError, TypeError) as exc:
+            except ADMISSION_JOIN_EXCEPTIONS as exc:
                 collector_exc = exc
-                events = ()
-                joined = ()
-                trace_invalid = True
-                adm_valid = False
-                adm_errors = [str(exc)]
+                events, joined, trace_invalid, adm_valid, adm_errors = _failed_admission_join(exc)
             if trace_invalid and (
                 result_dict.get("status") == "COMPLETE"
                 or len(events) > 0
