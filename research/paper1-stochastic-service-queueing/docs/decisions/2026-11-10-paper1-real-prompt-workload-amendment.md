@@ -37,6 +37,12 @@ Category B (changes the workload, splits and campaign cells). Design:
    last 128 tokens) is validated once on DEVELOPMENT; Paper A reports the rate per family.
    Degenerate requests are never excluded from main results.
 
+9. **Isolated-cell sample sizes.** E1 and E5 sequential cells follow the pre-registered precision
+   rule in plan Task 12b (FIXED_LENGTH: smallest n in {300, 500, 1000, 2000} meeting 2 % mean /
+   10 % p99 CI half-width targets; NATURAL_EOS: one pass over prompts + 10 % repeat; seed 11 keeps
+   2,000 as tail anchor). Queueing cells, E2 cells and seed counts unchanged. Signed by the
+   researcher in chat on 2026-11-11 ("chốt cho tôi đi", delegating the choice).
+
 ## 2. What this record authorizes now
 
 - Offline pool and slice work, plan Tasks 1–11 and 13: license verification, dataset downloads

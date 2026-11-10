@@ -174,6 +174,32 @@ asset (v2) and bundle v13 without touching v1/v12.
 - [ ] CAP-CAL prompt selection reads MIX1 from the new slice (`UNIFORM_4_MARK_MIX1` kept).
 - [ ] Expanded in Claude Code via `superpowers:writing-plans` with TDD; full test suite and new contract tests pass; build bundle v13 with new receipt.
 
+### Task 12b [Category B, part of v3 configs]: Apply the isolated-cell sample-size rule
+**Files:** `configs/nvidia-campaign-v3-*.toml`, `docs/decisions/<date>-paper1-isolated-cell-sample-sizes.md`
+
+Rule (pre-registered 2026-11-11, before any pilot data). Scope: isolated sequential cells only —
+E1 (P01–P06, H01, H02) and E5 S01/S02. Queueing cells (OPEN-DEV, E3, E4, MIX2), E2 closed-loop
+cells and all seed counts are unchanged.
+
+1. Why: cell-level precision of service-time estimates is limited by between-run variance
+   (seeds), not by completions within a run; FIXED_LENGTH fixes N, so S barely varies within a
+   run; at temperature 0 repeating a NATURAL_EOS prompt adds no information about N.
+2. FIXED_LENGTH runs: completions per run = smallest n in {300, 500, 1000, 2000} such that,
+   projected with the pilot's within-run and between-run variance components for that cell (or
+   the nearest pilot cell in (L, M)), the 95 % cluster-bootstrap CI half-width of the cell mean
+   of S is <= 2 % and of the cell p99 of S is <= 10 %. Never above 2,000 (current design).
+3. NATURAL_EOS runs: one pass over every prompt of the cell's slice and split (each prompt once),
+   plus a fixed, seeded 10 % subset executed a second time to estimate service-time noise.
+4. Tail anchor: for every cell, the first TRAIN seed (11) keeps the full 2,000 completions, so
+   rare engine stalls in the S tail are still observed.
+5. Fallback: if targets are unreachable at 2,000, the cell keeps 2,000 and the shortfall is
+   reported; the rule never increases cost above the current design.
+6. Thresholds, splits, RQ1–RQ4 and adequacy criteria are not affected. Applied once, after the
+   pilot and before the DEVELOPMENT campaign; n per cell frozen in a decision record.
+   Expected saving ≈ 80–90 GPU-h (estimate; recomputed after the pilot).
+
+- [ ] After the pilot: estimate variance components per E1/E5 cell, apply the rule, freeze n per cell in a decision record, write them into the v3 configs.
+
 ### Task 13 (optional, diagnostic): Mac N preview
 **Files:** `docs/evidence/mac-n-preview-2026-11/` labelled `DIAGNOSTIC_MAC`
 
@@ -228,6 +254,7 @@ The plan is complete when:
 
 ## Deviations Log
 
+- 2026-11-11 (before any data): added the isolated-cell sample-size rule (Task 12b). Does not change H1-H3 or F1-F3.
 - 2026-11-10 (before any data): added text-degeneration measurement (design section "Text degeneration", Tasks 13b, 13c). Does not change H1-H3 or F1-F3.
 
 Every change to scope, thresholds, shares, bins or families after pre-registration is appended

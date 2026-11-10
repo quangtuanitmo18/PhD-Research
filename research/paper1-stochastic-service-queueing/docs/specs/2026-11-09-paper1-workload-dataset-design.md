@@ -200,6 +200,23 @@ say how much of that mass is degeneration.
    repetition penalty). Sensitivity analyses and per-cell detail are deferred to Paper B.
 4. Decoding settings are not changed (they underpin the Gap 1 assumptions).
 
+## Wording for the manuscript (draft, Russian)
+
+*Выбор корпуса.* В качестве источника запросов использован корпус WildChat-1M (лицензия ODC-BY):
+он содержит реальные первые запросы пользователей, допускает публикацию производных данных с
+указанием источника и сопровождается обезличенными идентификаторами пользователей, что позволяет
+разделять выборки по пользователям и исключить утечку стиля запросов между обучающей и
+контрольной выборками.
+
+*Ограничения.* Распределение длины выходной последовательности зависит от семейства модели и
+способа её дообучения; перенос 7B → 3B (E5) проверяет лишь масштаб внутри одного семейства
+Qwen2.5. Поэтому количественные оценки относятся к исследованной конфигурации, тогда как
+предложенная методика проверки от модели не зависит; обобщение на другие семейства моделей —
+предмет дальнейшей работы.
+
+(Before use: verify the exact licence/terms wording for ShareGPT and LMSYS-Chat-1M if they are
+named as the alternatives not chosen.)
+
 ## Method justification (alternatives considered)
 
 | Option | Verdict |
