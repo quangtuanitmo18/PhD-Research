@@ -299,7 +299,8 @@ def check_sealed_inputs(
     """Bind pool.parquet and clusters.parquet to the sealed pool-manifest (as ``verify_sealed``).
 
     The pool-manifest itself is anchored only when ``expected_pool_manifest_sha256`` is given;
-    otherwise ``NOT_CHECKED`` (an open item: pair the audit with ``verify_sealed``).
+    otherwise ``NOT_CHECKED`` (``audit_slice`` allows that only with ``allow_unanchored=True`` and
+    records it in ``open_items``: pair the audit with ``verify_sealed``).
     """
     pool_ok = pool_manifest.get("pool_sha256") == pool_sha256
     clusters_ok = pool_manifest.get("clusters_sha256") == clusters_sha256
@@ -581,22 +582,28 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     lines += [f"- {k.replace('|', ', M=')}: {v}" for k, v in checks["context_limit"]["pairs"].items()]
     tr = checks["transformers_recount"]
     lines += ["", "## transformers recount", "", f"Status: `{tr['status']}`."]
-    open_items: list[str] = []
-    if tr["status"] == "NOT_INSTALLED":
-        open_items.append(
+    lines += ["", "## Open items", ""]
+    lines += [f"- {item}" for item in report["open_items"]] or ["- none"]
+    return "\n".join(lines) + "\n"
+
+
+def open_items(checks: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Items the audit could not close; written to report.json and rendered in report.md."""
+    items: list[str] = []
+    if checks["transformers_recount"]["status"] == "NOT_INSTALLED":
+        items.append(
             "transformers recount NOT_INSTALLED: l_tokens were recounted only with the injected "
             "counter; a transformers recount is still open."
         )
     if checks["sealed_inputs"]["pool_manifest_sha256"] == "NOT_CHECKED":
-        open_items.append(
-            "pool-manifest.json SHA-256 not anchored (no expected value given): pair this audit with "
-            "verify_sealed against the recorded pool-manifest SHA-256 (see provenance.json)."
+        items.append(
+            "pool-manifest.json SHA-256 not anchored (allow_unanchored=True, no expected value "
+            "given): pair this audit with verify_sealed against the recorded pool-manifest SHA-256 "
+            "(see provenance.json)."
         )
     if checks["fixed_length"]["status"] == "ABSENT":
-        open_items.append("fixed-length.json absent: FIXED_LENGTH prompts were not audited.")
-    lines += ["", "## Open items", ""]
-    lines += [f"- {item}" for item in open_items] or ["- none"]
-    return "\n".join(lines) + "\n"
+        items.append("fixed-length.json absent: FIXED_LENGTH prompts were not audited.")
+    return items
 
 
 # -- orchestration ---------------------------------------------------------------------------
@@ -619,15 +626,36 @@ def audit_slice(
     out_dir: Path,
     *,
     labels_path: Path,
+    count_tokens_id: str,
     transformers_count_tokens: Callable[[str], int] | None = None,
+    transformers_count_tokens_id: str | None = None,
     repo_root: Path | None = None,
     expected_pool_manifest_sha256: str | None = None,
+    allow_unanchored: bool = False,
 ) -> dict[str, Any]:
     """Run every check, write the bundle once into ``out_dir``, return the report dict.
 
-    ``out_dir`` existing and non-empty, or any target already present, raises ``FileExistsError``
-    before anything is written.
+    ``count_tokens_id`` / ``transformers_count_tokens_id`` are free-form identities of the two
+    recount counters (e.g. tokenizer snapshot path + SHA-256), recorded in provenance.json. Raised
+    before any read or write: ``expected_pool_manifest_sha256=None`` without
+    ``allow_unanchored=True``; a ``transformers_count_tokens`` without an id, or with the same id as
+    ``count_tokens`` ("recount counters must differ"). ``out_dir`` existing and non-empty, or any
+    target already present, raises ``FileExistsError`` before anything is written.
     """
+    if expected_pool_manifest_sha256 is None and not allow_unanchored:
+        raise ValueError(
+            "expected_pool_manifest_sha256 is required; pass allow_unanchored=True to run with the "
+            "pool-manifest anchor NOT_CHECKED (recorded as an open item)"
+        )
+    if not isinstance(count_tokens_id, str) or not count_tokens_id.strip():
+        raise ValueError("count_tokens_id must be a non-empty identity string")
+    if transformers_count_tokens is not None:
+        if not isinstance(transformers_count_tokens_id, str) or not transformers_count_tokens_id.strip():
+            raise ValueError("transformers_count_tokens_id is required when transformers_count_tokens is given")
+        if transformers_count_tokens_id == count_tokens_id:
+            raise ValueError(
+                "recount counters must differ: transformers_count_tokens_id equals count_tokens_id"
+            )
     slice_dir, partitions_dir, labels_path = Path(slice_dir), Path(partitions_dir), Path(labels_path)
     pool_path, clusters_path, out_dir = Path(pool_path), Path(clusters_path), Path(out_dir)
     targets = [out_dir / n for n in (REPORT_NAME, REPORT_MD_NAME, PROVENANCE_NAME)]
@@ -735,12 +763,17 @@ def audit_slice(
         "passed": not failures,
         "checks": checks,
         "failures": failures,
+        "open_items": open_items(checks),
     }
     state = code_state(_PROJECT_ROOT if repo_root is None else Path(repo_root))
     provenance = {
         "schema_version": PROVENANCE_SCHEMA,
         "inputs": dict(sorted(inputs.items())),
         "pyarrow_version": pa.__version__,
+        "count_tokens_id": count_tokens_id,
+        "transformers_count_tokens_id": (
+            transformers_count_tokens_id if transformers_count_tokens is not None else None
+        ),
         "code_state": {"commit": state["commit"], "dirty": list(state["dirty"])},
         "report_schema_version": AUDIT_SCHEMA,
     }

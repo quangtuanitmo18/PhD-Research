@@ -190,7 +190,16 @@ class World:
         }
 
 
+COUNT_ID = "fake-words-v1 (one token per word)"
+TRANSFORMERS_ID = "fake-transformers-v1"
+
+
 def _run(paths: dict[str, Path], out_dir: Path, **kw) -> dict:
+    if kw.get("expected_pool_manifest_sha256") is None:
+        kw.setdefault("allow_unanchored", True)
+    kw.setdefault("count_tokens_id", COUNT_ID)
+    if kw.get("transformers_count_tokens") is not None:
+        kw.setdefault("transformers_count_tokens_id", TRANSFORMERS_ID)
     return audit_slice(
         paths["slice_dir"],
         paths["partitions_dir"],
@@ -695,3 +704,70 @@ def test_manifest_without_bindings_fails(world: World, tmp_path: Path) -> None:
         "p1a_sha256",
         "pool_manifest_sha256",
     ]
+
+
+# -- F2: an unanchored pool-manifest is an explicit open item -----------------------------------
+def test_unanchored_requires_explicit_flag(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    out = tmp_path / "bundle"
+    with pytest.raises(ValueError, match="allow_unanchored"):
+        audit_slice(
+            paths["slice_dir"],
+            paths["partitions_dir"],
+            paths["pool_path"],
+            paths["clusters_path"],
+            count_words,
+            out,
+            labels_path=paths["labels_path"],
+            count_tokens_id=COUNT_ID,
+            repo_root=Path("/nonexistent"),
+        )
+    assert not out.exists()
+
+
+def test_unanchored_with_flag_is_an_open_item(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    report = _run(paths, tmp_path / "none", allow_unanchored=True)
+    assert report["passed"] is True
+    assert report["checks"]["sealed_inputs"]["pool_manifest_sha256"] == "NOT_CHECKED"
+    anchor_items = [i for i in report["open_items"] if i.startswith("pool-manifest.json SHA-256 not anchored")]
+    assert len(anchor_items) == 1
+    md = (tmp_path / "none" / "report.md").read_text(encoding="utf-8")
+    for item in report["open_items"]:
+        assert f"- {item}" in md
+
+    real = sha256_file(paths["partitions_dir"] / "pool-manifest.json")
+    anchored = _run(paths, tmp_path / "ok", expected_pool_manifest_sha256=real)
+    assert not any(i.startswith("pool-manifest.json") for i in anchored["open_items"])
+
+
+# -- F3: token-recount counter identities ---------------------------------------------------------
+def test_counter_ids_recorded_in_provenance(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    _run(paths, tmp_path / "a")
+    prov = json.loads((tmp_path / "a" / "provenance.json").read_text(encoding="utf-8"))
+    assert prov["count_tokens_id"] == COUNT_ID
+    assert prov["transformers_count_tokens_id"] is None
+    _run(paths, tmp_path / "b", transformers_count_tokens=lambda t: count_words(t))
+    prov = json.loads((tmp_path / "b" / "provenance.json").read_text(encoding="utf-8"))
+    assert prov["count_tokens_id"] == COUNT_ID
+    assert prov["transformers_count_tokens_id"] == TRANSFORMERS_ID
+
+
+def test_identical_recount_counters_refused(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    out = tmp_path / "bundle"
+    with pytest.raises(ValueError, match="recount counters must differ"):
+        _run(paths, out, transformers_count_tokens=count_words, transformers_count_tokens_id=COUNT_ID)
+    assert not out.exists()
+    with pytest.raises(ValueError, match="transformers_count_tokens_id"):
+        _run(paths, out, transformers_count_tokens=count_words, transformers_count_tokens_id=None)
+    assert not out.exists()
+
+
+def test_transformers_not_installed_is_an_open_item(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    report = _run(paths, tmp_path / "a")
+    assert sum(i.startswith("transformers recount NOT_INSTALLED") for i in report["open_items"]) == 1
+    report = _run(paths, tmp_path / "b", transformers_count_tokens=lambda t: count_words(t))
+    assert not any(i.startswith("transformers recount") for i in report["open_items"])
