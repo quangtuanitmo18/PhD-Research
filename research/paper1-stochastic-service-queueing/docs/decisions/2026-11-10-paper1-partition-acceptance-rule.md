@@ -83,3 +83,5 @@ C-3: R-a was superseded by option B2 (`docs/decisions/2026-11-10-paper1-partitio
 | OPEN | `68042461…` |
 
 The full record is in the balance amendment's sealing section.
+
+The sealing code is commit `5305131befc5bc7e978c7c70f5071142e6925065`. It is bound to the sealed manifests by a byte-identical re-seal; see the balance amendment.

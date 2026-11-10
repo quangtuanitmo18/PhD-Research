@@ -224,3 +224,5 @@ Sealed with `seal_partitions` (option B2) into `data/processed/pool-v1/partition
 - The partitions are pairwise disjoint and disjoint from the excluded set.
 - Together they cover the pool exactly.
 - No `user_key` and no near-duplicate cluster spans two partitions.
+
+**Code binding (2026-11-11).** The sealing code is committed as `5305131befc5bc7e978c7c70f5071142e6925065` on branch `feature/paper1-workload-pool`. A re-seal from that clean commit reproduces all partition manifests, `excluded-units.json` and `acceptance-report.json` byte-for-byte; `pool-manifest.json` differs only by the added `code_commit` key. Evidence: `docs/evidence/workload-pool-seal-binding-2026-11-11/`.
