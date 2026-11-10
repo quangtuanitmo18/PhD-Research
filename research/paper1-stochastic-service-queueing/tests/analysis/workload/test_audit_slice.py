@@ -17,6 +17,7 @@ from analysis.workload.audit_slice import (
     check_context_limit,
 )
 from analysis.workload.exact_fit import FixedLengthEntry, write_fixed_length
+from analysis.workload.labelling.labeller import write_labels
 from analysis.workload.near_dup import _CLUSTER_SCHEMA
 from analysis.workload.partition import _canonical, write_partition_manifests
 from analysis.workload.pool_build import _SCHEMA, PARQUET_WRITE_SETTINGS
@@ -146,19 +147,46 @@ class World:
     def p1a(self) -> frozenset[str]:
         return frozenset(u for u, pu in self.unit_map.items() if self.part_of_pu.get(pu) == "P1A")
 
-    def write_slice(self, name: str = "slice") -> Path:
+    def write_labels(self, name: str = "labels.json", labels: dict[str, str] | None = None) -> Path:
+        path = self.root / "labels" / name
+        write_labels(labels or self.labels, path)
+        return path
+
+    def write_slice(
+        self, name: str, *, partitions_dir: Path, clusters_path: Path, labels_path: Path
+    ) -> Path:
+        """Draw the slice from the current world and bind it to the given input files (F1)."""
         result = draw_slice(self.records, self.labels, self.unit_map, self.p1a())
         out = self.root / name
-        write_slice(result, out)
+        bindings = {
+            "p1a_sha256": sha256_file(partitions_dir / "P1A.json"),
+            "pool_manifest_sha256": sha256_file(partitions_dir / "pool-manifest.json"),
+            "labels_sha256": sha256_file(labels_path),
+            "clusters_sha256": sha256_file(clusters_path),
+        }
+        write_slice(result, out, bindings=bindings)
         return out
+
+    def rebind(self, paths: dict[str, Path], name: str) -> None:
+        """Re-draw the slice bound to ``paths`` (a resealed world), so only the planted defect differs."""
+        paths["slice_dir"] = self.write_slice(
+            name,
+            partitions_dir=paths["partitions_dir"],
+            clusters_path=paths["clusters_path"],
+            labels_path=paths["labels_path"],
+        )
 
     def build(self) -> dict[str, Path]:
         pool_path, clusters_path = self.write_pool(), self.write_clusters()
+        partitions_dir, labels_path = self.write_partitions(), self.write_labels()
         return {
-            "slice_dir": self.write_slice(),
-            "partitions_dir": self.write_partitions(),
+            "slice_dir": self.write_slice(
+                "slice", partitions_dir=partitions_dir, clusters_path=clusters_path, labels_path=labels_path
+            ),
+            "partitions_dir": partitions_dir,
             "pool_path": pool_path,
             "clusters_path": clusters_path,
+            "labels_path": labels_path,
         }
 
 
@@ -170,6 +198,7 @@ def _run(paths: dict[str, Path], out_dir: Path, **kw) -> dict:
         paths["clusters_path"],
         kw.pop("count_tokens", count_words),
         out_dir,
+        labels_path=kw.pop("labels_path", paths["labels_path"]),
         repo_root=Path("/nonexistent"),
         **kw,
     )
@@ -209,6 +238,8 @@ def test_clean_slice_passes(world: World, tmp_path: Path) -> None:
         "transformers_recount",
         "context_limit",
         "fixed_length",
+        "bindings",
+        "rederivation",
     }
     assert all(c["passed"] for c in checks.values())
     assert checks["cardinality"]["cells"]["F1|64|TRAIN"] == 64
@@ -241,6 +272,7 @@ def test_clean_slice_passes(world: World, tmp_path: Path) -> None:
         "VAULT-P3.json",
         "OPEN.json",
         EXCLUDED_UNITS_NAME,
+        "labels.json",
     }
     assert "fixed-length.json" not in prov["inputs"]
     md = (out / "report.md").read_text(encoding="utf-8")
@@ -255,6 +287,7 @@ def test_planted_cross_split_near_dup_fails(world: World, tmp_path: Path) -> Non
     planted[b] = planted[a]  # one near-dup cluster now spans TRAIN and FINAL
     paths["clusters_path"] = world.write_clusters("clusters-planted.parquet", planted)
     paths["partitions_dir"] = world.write_partitions("partitions-resealed", clusters_path=paths["clusters_path"])
+    world.rebind(paths, "slice-resealed")
     report = _run(paths, tmp_path / "bundle")
     assert report["passed"] is False
     assert report["failures"] == ["cross_split_near_dup"]
@@ -272,6 +305,7 @@ def test_planted_user_key_span_fails(world: World, tmp_path: Path) -> None:
     records = [r if r.unit_id != b else PromptRecord(**{**r.__dict__, "user_key": user_a}) for r in world.records]
     paths["pool_path"] = world.write_pool("pool-planted.parquet", records)
     paths["partitions_dir"] = world.write_partitions("partitions-resealed", pool_path=paths["pool_path"])
+    world.rebind(paths, "slice-resealed")
     report = _run(paths, tmp_path / "bundle")
     assert report["passed"] is False
     assert report["failures"] == ["cross_split_near_dup"]
@@ -289,7 +323,17 @@ def test_planted_vault_id_fails(world: World, tmp_path: Path) -> None:
     out = tmp_path / "bundle"
     report = _run(paths, out)
     assert report["passed"] is False
-    assert report["failures"] == ["partition_membership"]
+    # F1: the slice is still bound to the original P1A.json / pool-manifest.json (bindings fail),
+    # and re-drawing from the planted P1A (63 F1|64 TRAIN prompts -> (F1, 64) EMPTY) differs in the
+    # 4 F1|64|* cell keys (rederivation fails).
+    assert report["failures"] == ["partition_membership", "bindings", "rederivation"]
+    assert report["checks"]["bindings"]["matches"] == {
+        "p1a_sha256": False,
+        "pool_manifest_sha256": False,
+        "labels_sha256": True,
+        "clusters_sha256": True,
+    }
+    assert report["checks"]["rederivation"]["differing_cell_keys"] == 4
     check = report["checks"]["partition_membership"]
     assert check["not_in_p1a"] == 1
     assert check["vault_overlap"] == {"VAULT-B": 1, "VAULT-P2": 0, "VAULT-P3": 0}
@@ -307,6 +351,7 @@ def test_token_recount_mismatch_fails(world: World, tmp_path: Path) -> None:
     records = [r if r.unit_id != victim else PromptRecord(**{**r.__dict__, "l_tokens": r.l_tokens + 1}) for r in world.records]
     paths["pool_path"] = world.write_pool("pool-planted.parquet", records)
     paths["partitions_dir"] = world.write_partitions("partitions-resealed", pool_path=paths["pool_path"])
+    world.rebind(paths, "slice-resealed")
     report = _run(paths, tmp_path / "bundle")
     assert report["passed"] is False
     assert report["failures"] == ["token_recount"]
@@ -539,7 +584,9 @@ def test_unsealed_clusters_fails_sealed_inputs(world: World, tmp_path: Path) -> 
     paths = world.build()
     paths["clusters_path"] = world.write_clusters("clusters-other.parquet", {**world.cluster_of, "x-0": "c-other"})
     report = _run(paths, tmp_path / "bundle")
-    assert report["failures"] == ["sealed_inputs"]
+    # F1: the slice is bound to the sealed clusters.parquet, so the binding fails too.
+    assert report["failures"] == ["sealed_inputs", "bindings"]
+    assert report["checks"]["bindings"]["matches"]["clusters_sha256"] is False
     check = report["checks"]["sealed_inputs"]
     assert check["pool_sha256_matches"] is True
     assert check["clusters_sha256_matches"] is False
@@ -566,3 +613,85 @@ def test_expected_pool_manifest_sha(world: World, tmp_path: Path) -> None:
     assert report["passed"] is False
     assert report["failures"] == ["sealed_inputs"]
     assert report["checks"]["sealed_inputs"]["pool_manifest_sha256"] == "MISMATCH"
+
+
+# -- F1: slice bound to its inputs; audit re-derives the slice ---------------------------------
+def _plant_slice(paths: dict[str, Path], tmp_path: Path, manifest: dict, coverage: dict) -> None:
+    planted = tmp_path / "slice-planted"
+    planted.mkdir()
+    (planted / "slice-manifest.json").write_bytes(_canonical(manifest))
+    (planted / "coverage-report.json").write_bytes(_canonical(coverage))
+    paths["slice_dir"] = planted
+
+
+def _load_slice(paths: dict[str, Path]) -> tuple[dict, dict]:
+    return (
+        json.loads((paths["slice_dir"] / "slice-manifest.json").read_text(encoding="utf-8")),
+        json.loads((paths["slice_dir"] / "coverage-report.json").read_text(encoding="utf-8")),
+    )
+
+
+def test_clean_slice_bindings_and_rederivation(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    report = _run(paths, tmp_path / "bundle")
+    assert report["checks"]["bindings"] == {
+        "passed": True,
+        "matches": dict.fromkeys(("p1a_sha256", "pool_manifest_sha256", "labels_sha256", "clusters_sha256"), True),
+        "missing": [],
+    }
+    assert report["checks"]["rederivation"] == {
+        "passed": True,
+        "status": "REDERIVED",
+        "cells_match": True,
+        "split_of_unit_match": True,
+        "coverage_match": True,
+        "differing_cell_keys": 0,
+    }
+
+
+def test_wrong_labels_sha_fails_bindings(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    # Change a non-P1A label: the P1A re-derivation is unaffected, only the binding breaks.
+    paths["labels_path"] = world.write_labels("labels-other.json", {**world.labels, "v-OPEN-0": "F3"})
+    report = _run(paths, tmp_path / "bundle")
+    assert report["failures"] == ["bindings"]
+    assert report["checks"]["bindings"]["matches"] == {
+        "p1a_sha256": True,
+        "pool_manifest_sha256": True,
+        "labels_sha256": False,
+        "clusters_sha256": True,
+    }
+    assert report["checks"]["rederivation"]["passed"] is True
+    _texts_contain_no_prompt_or_vault_ids(tmp_path / "bundle", world)
+
+
+def test_manifest_with_prompt_removed_fails_rederivation(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    manifest, coverage = _load_slice(paths)
+    manifest["cells"]["F1|64|WARMUP"].pop()  # 3 -> 2; WARMUP is not an H1 split, cell stays
+    coverage["counts"]["F1|64"]["WARMUP"] -= 1  # a consistent forgery: cardinality still passes
+    coverage["eligible_prompts"] -= 1
+    _plant_slice(paths, tmp_path, manifest, coverage)
+    report = _run(paths, tmp_path / "bundle")
+    assert report["failures"] == ["rederivation"]
+    check = report["checks"]["rederivation"]
+    assert check["differing_cell_keys"] == 1
+    assert check["cells_match"] is False
+    assert check["split_of_unit_match"] is True
+    assert check["coverage_match"] is False
+    assert report["checks"]["bindings"]["passed"] is True
+
+
+def test_manifest_without_bindings_fails(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    manifest, coverage = _load_slice(paths)
+    del manifest["bindings"]
+    _plant_slice(paths, tmp_path, manifest, coverage)
+    report = _run(paths, tmp_path / "bundle")
+    assert report["failures"] == ["bindings"]
+    assert report["checks"]["bindings"]["missing"] == [
+        "clusters_sha256",
+        "labels_sha256",
+        "p1a_sha256",
+        "pool_manifest_sha256",
+    ]

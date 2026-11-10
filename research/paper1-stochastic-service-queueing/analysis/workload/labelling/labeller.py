@@ -13,13 +13,18 @@ most ``MAX_ID_EXAMPLES`` example ids from the slice-side partitions (P1A / OPEN)
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
 from typing import Final, Literal
 
+from analysis.workload.partition import _canonical
 from analysis.workload.records import PromptRecord
+from paper1.nvidia_raw_evidence import write_once
 
 FAMILIES: Final = ("F1", "F2", "F3", "F4", "F5", "OTHER")
+LABELS_SCHEMA: Final = "p1a-labels-v1"
 PARTITION_NAMES: Final = ("P1A", "VAULT-B", "VAULT-P2", "VAULT-P3", "OPEN")
 VAULT_PREFIX: Final = "VAULT-"
 # Error messages may name at most this many unit ids, and only slice-side (P1A / OPEN) ones.
@@ -150,3 +155,34 @@ def vault_family_counts(
         if is_vault(partition):
             counts[partition][family] += 1
     return counts
+
+
+def _check_label_values(labels: Mapping[str, str]) -> None:
+    """Every key a string and every value a family; the message names values, never unit ids."""
+    if not all(isinstance(unit_id, str) for unit_id in labels):
+        raise ValueError("label keys must be unit-id strings")
+    bad = sorted({repr(f) for f in labels.values() if f not in FAMILIES})
+    if bad:
+        n = sum(1 for f in labels.values() if f not in FAMILIES)
+        raise ValueError(f"{n} label(s) are not a family: {', '.join(bad)}")
+
+
+def write_labels(labels: Mapping[str, str], out_path: Path) -> str:
+    """Write ``{"schema_version": LABELS_SCHEMA, "labels": {unit_id: family}}`` once (canonical
+    JSON, write-once); return its SHA-256. A non-family label raises ``ValueError`` before writing.
+    """
+    _check_label_values(labels)
+    body = {"schema_version": LABELS_SCHEMA, "labels": dict(sorted(labels.items()))}
+    return write_once(Path(out_path), _canonical(body))
+
+
+def read_labels(path: Path) -> dict[str, str]:
+    """Read a labels file written by ``write_labels``; a wrong schema or a non-family raises."""
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(doc, dict) or doc.get("schema_version") != LABELS_SCHEMA:
+        raise ValueError(f"{Path(path).name}: schema_version is not {LABELS_SCHEMA!r}")
+    labels = doc.get("labels")
+    if not isinstance(labels, dict):
+        raise ValueError(f"{Path(path).name}: 'labels' is not an object")  # noqa: TRY004 (malformed file)
+    _check_label_values(labels)
+    return dict(labels)

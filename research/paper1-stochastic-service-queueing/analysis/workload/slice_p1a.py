@@ -61,8 +61,12 @@ _MANIFEST_KEYS: Final = frozenset(
         "mix_marks",
         "split_of_unit",
         "cells",
+        "bindings",
     }
 )
+# The inputs a slice manifest is bound to (sha256 hex of each file); checked by the slice audit.
+BINDING_KEYS: Final = ("p1a_sha256", "pool_manifest_sha256", "labels_sha256", "clusters_sha256")
+_HEX64: Final = frozenset("0123456789abcdef")
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,10 @@ class SliceResult:
     excluded: dict[str, int]
     p1a_prompts: int
     eligible_prompts: int
+    # All P1A prompts per split (every family, OTHER, out-of-bin and l_tokens None included).
+    split_totals: dict[str, int]
+    # In-bin P1A prompts per (target L, split), every family including OTHER.
+    l_bin_split_totals: dict[int, dict[str, int]]
 
 
 def l_bin(l_tokens: int) -> int | None:
@@ -139,9 +147,15 @@ def draw_slice(
         (fam, target, split): [] for fam in SLICE_FAMILIES for target in L_BINS for split in SPLITS
     }
     eligible = 0
+    split_totals = dict.fromkeys(SPLITS, 0)
+    l_bin_split_totals = {target: dict.fromkeys(SPLITS, 0) for target in L_BINS}
     for rec in p1a:
         family = labels[rec.unit_id]
         target = None if rec.l_tokens is None else l_bin(rec.l_tokens)
+        split = split_of_unit[unit_map[rec.unit_id]]
+        split_totals[split] += 1
+        if target is not None:
+            l_bin_split_totals[target][split] += 1
         if family == "OTHER":
             excluded["other"] += 1
         if rec.l_tokens is None:
@@ -151,7 +165,7 @@ def draw_slice(
         if family == "OTHER" or target is None:
             continue
         eligible += 1
-        members[(family, target, split_of_unit[unit_map[rec.unit_id]])].append(rec.unit_id)
+        members[(family, target, split)].append(rec.unit_id)
 
     counts: dict[tuple[str, int], dict[str, int]] = {}
     empty: list[tuple[str, int]] = []
@@ -188,6 +202,8 @@ def draw_slice(
         excluded=excluded,
         p1a_prompts=len(p1a),
         eligible_prompts=eligible,
+        split_totals=split_totals,
+        l_bin_split_totals=l_bin_split_totals,
     )
 
 
@@ -227,27 +243,24 @@ def mix1_weights(
     return out
 
 
-def write_slice(
-    slice_result: SliceResult, out_dir: Path, *, extra: Mapping[str, Any] | None = None
-) -> dict[str, str]:
-    """Write ``slice-manifest.json`` and ``coverage-report.json`` once; return filename -> SHA-256.
+def _check_bindings(bindings: Mapping[str, str]) -> dict[str, str]:
+    keys = set(bindings)
+    if keys != set(BINDING_KEYS):
+        raise ValueError(
+            f"bindings must have exactly the keys {list(BINDING_KEYS)}; "
+            f"missing {sorted(set(BINDING_KEYS) - keys)}, extra {sorted(keys - set(BINDING_KEYS))}"
+        )
+    for key in BINDING_KEYS:
+        value = bindings[key]
+        if not (isinstance(value, str) and len(value) == 64 and set(value) <= _HEX64):
+            raise ValueError(f"bindings[{key!r}] must be a 64-character lower-case hex SHA-256")
+    return {key: bindings[key] for key in BINDING_KEYS}
 
-    ``extra`` keys are merged into the manifest; a collision with a built-in key raises
-    ``ValueError``, and an existing target raises ``FileExistsError``, both before anything is
-    written.
-    """
-    out_dir = Path(out_dir)
-    extra_items = dict(extra) if extra else {}
-    clash = sorted(_MANIFEST_KEYS & extra_items.keys())
-    if clash:
-        raise ValueError(f"extra keys collide with slice-manifest keys: {clash}")
-    names = (SLICE_MANIFEST_NAME, COVERAGE_REPORT_NAME)
-    for name in names:
-        if os.path.lexists(out_dir / name):
-            raise FileExistsError(f"refusing to overwrite existing file: {out_dir / name}")
 
+def slice_manifest_body(slice_result: SliceResult, bindings: Mapping[str, str]) -> dict[str, Any]:
+    """The built-in keys of ``slice-manifest.json`` (``bindings`` validated); no ``extra`` keys."""
     r = slice_result
-    manifest: dict[str, Any] = {
+    return {
         "schema_version": SLICE_SCHEMA,
         "seed": r.seed,
         "split_seed": SPLIT_SEED,
@@ -257,9 +270,14 @@ def write_slice(
         "mix_marks": [list(m) for m in MIX_MARKS],
         "split_of_unit": dict(sorted(r.split_of_unit.items())),
         "cells": {f"{f}|{t}|{s}": list(ids) for (f, t, s), ids in r.cells.items()},
+        "bindings": _check_bindings(bindings),
     }
-    manifest.update(extra_items)
-    report: dict[str, Any] = {
+
+
+def coverage_report_body(slice_result: SliceResult) -> dict[str, Any]:
+    """The full body of ``coverage-report.json`` (the slice audit re-derives it byte for byte)."""
+    r = slice_result
+    return {
         "schema_version": COVERAGE_SCHEMA,
         "seed": r.seed,
         "min_prompts": MIN_PROMPTS,
@@ -273,7 +291,45 @@ def write_slice(
         "distinct_families": sum(
             any(sum(r.counts[(f, t)].values()) for t in L_BINS) for f in SLICE_FAMILIES
         ),
+        # B2 reproduction inputs (balance amendment §5b): realized split shares over ALL P1A
+        # prompts (6 places; 0.0 for an empty P1A) and in-bin per-L split totals incl. OTHER.
+        "realized_split_shares": {
+            split: round(r.split_totals[split] / r.p1a_prompts, 6) if r.p1a_prompts else 0.0
+            for split in SPLITS
+        },
+        "l_bin_split_totals": {str(t): dict(r.l_bin_split_totals[t]) for t in L_BINS},
     }
+
+
+def write_slice(
+    slice_result: SliceResult,
+    out_dir: Path,
+    *,
+    bindings: Mapping[str, str],
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, str]:
+    """Write ``slice-manifest.json`` and ``coverage-report.json`` once; return filename -> SHA-256.
+
+    ``bindings`` are the SHA-256 hex digests of the inputs the slice was drawn from: exactly
+    ``BINDING_KEYS`` (P1A.json, pool-manifest.json, the labels file, clusters.parquet). They are
+    written under the manifest's top-level ``bindings`` key and verified by the slice audit.
+    Missing, extra or malformed bindings and an ``extra`` key colliding with a built-in key raise
+    ``ValueError``; an existing target raises ``FileExistsError``; all before anything is written.
+    """
+    out_dir = Path(out_dir)
+    checked_bindings = _check_bindings(bindings)
+    extra_items = dict(extra) if extra else {}
+    clash = sorted(_MANIFEST_KEYS & extra_items.keys())
+    if clash:
+        raise ValueError(f"extra keys collide with slice-manifest keys: {clash}")
+    names = (SLICE_MANIFEST_NAME, COVERAGE_REPORT_NAME)
+    for name in names:
+        if os.path.lexists(out_dir / name):
+            raise FileExistsError(f"refusing to overwrite existing file: {out_dir / name}")
+
+    manifest = slice_manifest_body(slice_result, checked_bindings)
+    manifest.update(extra_items)
+    report = coverage_report_body(slice_result)
     shas: dict[str, str] = {}
     for name, body in zip(names, (manifest, report), strict=True):
         shas[name] = write_once(out_dir / name, _canonical(body))

@@ -11,7 +11,11 @@ Checks (each a pure ``check_<name>`` function): ``cardinality``, ``distinct_prom
 ``cross_split_exact_dup``, ``cross_split_near_dup``, ``partition_membership``, ``sealed_inputs``
 (pool and clusters SHA-256 equal the pool-manifest's; optionally the pool-manifest SHA-256 equals
 the recorded one), ``token_recount``,
-``transformers_recount``, ``context_limit``, ``fixed_length``.
+``transformers_recount``, ``context_limit``, ``fixed_length``, ``bindings`` (the slice manifest's
+``bindings`` equal the SHA-256 of P1A.json, pool-manifest.json, the labels file and
+clusters.parquet) and ``rederivation`` (``draw_slice`` re-run from the P1A pool records, the labels
+and the clusters' partition units reproduces the manifest's cells and split_of_unit and the
+coverage report byte for byte).
 
 Privacy: reports never contain prompt text, user keys, cluster ids or vault / OPEN / excluded unit
 ids. Only P1A unit ids may appear, as at most ``MAX_EXAMPLES`` examples of a failed check; an
@@ -25,6 +29,7 @@ import json
 import os
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import fields
 from pathlib import Path
 from typing import Any, Final
 
@@ -33,6 +38,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from analysis.workload.exact_fit import EXACT_FIT_STATUSES, SOURCE_SEPARATOR
+from analysis.workload.labelling.labeller import read_labels
 from analysis.workload.partition import (
     PARTITION_SHARES,
     POOL_MANIFEST_NAME,
@@ -40,8 +46,10 @@ from analysis.workload.partition import (
     load_partition_ids,
 )
 from analysis.workload.provenance import code_state, sha256_file
+from analysis.workload.records import PromptRecord
 from analysis.workload.seal import EXCLUDED_SCHEMA, EXCLUDED_UNITS_NAME
 from analysis.workload.slice_p1a import (
+    BINDING_KEYS,
     COVERAGE_REPORT_NAME,
     H1_SPLITS,
     L_BINS,
@@ -50,6 +58,9 @@ from analysis.workload.slice_p1a import (
     SLICE_MANIFEST_NAME,
     SLICE_SCHEMA,
     SPLITS,
+    coverage_report_body,
+    draw_slice,
+    slice_manifest_body,
 )
 from analysis.workload.text_norm import normalize_text
 from paper1.nvidia_raw_evidence import write_once
@@ -86,6 +97,8 @@ CHECK_ORDER: Final = (
     "transformers_recount",
     "context_limit",
     "fixed_length",
+    "bindings",
+    "rederivation",
 )
 
 Cells = dict[tuple[str, int, str], list[str]]
@@ -468,6 +481,53 @@ def check_fixed_length(
     }
 
 
+def check_bindings(manifest: Mapping[str, Any], actual: Mapping[str, str]) -> dict[str, Any]:
+    """Every ``BINDING_KEYS`` entry of the manifest equals the actual SHA-256 of its input file."""
+    recorded = manifest.get("bindings")
+    recorded = recorded if isinstance(recorded, Mapping) else {}
+    missing = sorted(k for k in BINDING_KEYS if k not in recorded)
+    matches = {k: recorded.get(k) == actual[k] for k in BINDING_KEYS}
+    return {"passed": not missing and all(matches.values()), "matches": matches, "missing": missing}
+
+
+def check_rederivation(
+    manifest: Mapping[str, Any],
+    coverage_bytes: bytes,
+    records: Iterable[PromptRecord],
+    labels: Mapping[str, str],
+    unit_map: Mapping[str, str],
+    p1a: frozenset[str],
+) -> dict[str, Any]:
+    """Re-run ``draw_slice`` with the manifest's ``seed`` and compare canonical bytes.
+
+    Cells and split_of_unit are compared with the manifest's; the coverage report with the file's
+    bytes. A ``draw_slice`` error is a failure (status ``ERROR``, no message: it could name ids).
+    """
+    seed = manifest.get("seed")
+    if not isinstance(seed, str):
+        return {"passed": False, "status": "NO_SEED"}
+    try:
+        result = draw_slice(records, labels, unit_map, p1a, seed=seed)
+    except ValueError:
+        return {"passed": False, "status": "ERROR"}
+    expected = slice_manifest_body(result, dict.fromkeys(BINDING_KEYS, "0" * 64))
+    got_cells = manifest.get("cells")
+    got_cells = got_cells if isinstance(got_cells, Mapping) else {}
+    cells_match = _canonical(expected["cells"]) == _canonical(got_cells)
+    split_match = _canonical(expected["split_of_unit"]) == _canonical(manifest.get("split_of_unit"))
+    coverage_match = _canonical(coverage_report_body(result)) == coverage_bytes
+    keys = set(expected["cells"]) | set(got_cells)
+    differing = sum(1 for k in keys if expected["cells"].get(k) != got_cells.get(k))
+    return {
+        "passed": cells_match and split_match and coverage_match,
+        "status": "REDERIVED",
+        "cells_match": cells_match,
+        "split_of_unit_match": split_match,
+        "coverage_match": coverage_match,
+        "differing_cell_keys": differing,
+    }
+
+
 # -- report rendering ------------------------------------------------------------------------
 _KEY_FIELDS: Final = {
     "cardinality": ("cell_count", "empty_count", "below_min", "coverage_mismatches"),
@@ -479,6 +539,8 @@ _KEY_FIELDS: Final = {
     "token_recount": ("recounted", "mismatches", "out_of_bin", "missing_in_pool"),
     "transformers_recount": ("status", "recounted", "mismatches"),
     "context_limit": ("limit", "violations"),
+    "bindings": ("matches", "missing"),
+    "rederivation": ("status", "cells_match", "split_of_unit_match", "coverage_match", "differing_cell_keys"),
     "fixed_length": (
         "status",
         "source_split",
@@ -556,6 +618,7 @@ def audit_slice(
     count_tokens: Callable[[str], int],
     out_dir: Path,
     *,
+    labels_path: Path,
     transformers_count_tokens: Callable[[str], int] | None = None,
     repo_root: Path | None = None,
     expected_pool_manifest_sha256: str | None = None,
@@ -565,7 +628,7 @@ def audit_slice(
     ``out_dir`` existing and non-empty, or any target already present, raises ``FileExistsError``
     before anything is written.
     """
-    slice_dir, partitions_dir = Path(slice_dir), Path(partitions_dir)
+    slice_dir, partitions_dir, labels_path = Path(slice_dir), Path(partitions_dir), Path(labels_path)
     pool_path, clusters_path, out_dir = Path(pool_path), Path(clusters_path), Path(out_dir)
     targets = [out_dir / n for n in (REPORT_NAME, REPORT_MD_NAME, PROVENANCE_NAME)]
     if out_dir.exists() and any(out_dir.iterdir()):
@@ -582,6 +645,7 @@ def audit_slice(
 
     manifest = read_input(slice_dir / SLICE_MANIFEST_NAME)
     coverage = read_input(slice_dir / COVERAGE_REPORT_NAME)
+    coverage_bytes = (slice_dir / COVERAGE_REPORT_NAME).read_bytes()
     fixed_path = slice_dir / FIXED_LENGTH_NAME
     fixed_doc = read_input(fixed_path) if fixed_path.exists() else None
 
@@ -617,6 +681,24 @@ def audit_slice(
     fixed_rows = _read_slice_columns(pool_path, fixed_sources, ["unit_id", "text"]) if fixed_sources else None
     fixed_texts = dict(zip(fixed_rows["unit_id"], fixed_rows["text"], strict=True)) if fixed_rows else {}
 
+    # Re-derivation inputs: every P1A pool record, the labels and the P1A partition units.
+    inputs[labels_path.name] = sha256_file(labels_path)
+    labels = read_labels(labels_path)
+    record_fields = [f.name for f in fields(PromptRecord)]
+    p1a_rows = _read_slice_columns(pool_path, p1a, record_fields)
+    p1a_records = [
+        PromptRecord(**dict(zip(record_fields, values, strict=True)))
+        for values in zip(*(p1a_rows[name] for name in record_fields), strict=True)
+    ]
+    p1a_units = _read_slice_columns(clusters_path, p1a, ["unit_id", "partition_unit_id"])
+    p1a_unit_map = dict(zip(p1a_units["unit_id"], p1a_units["partition_unit_id"], strict=True))
+    actual_bindings = {
+        "p1a_sha256": inputs["P1A.json"],
+        "pool_manifest_sha256": inputs[POOL_MANIFEST_NAME],
+        "labels_sha256": inputs[labels_path.name],
+        "clusters_sha256": clusters_sha256,
+    }
+
     checks: dict[str, dict[str, Any]] = {
         "cardinality": check_cardinality(manifest, coverage),
         "distinct_prompts": check_distinct_prompts(cells, p1a),
@@ -642,6 +724,10 @@ def audit_slice(
         ),
         "context_limit": check_context_limit(),
         "fixed_length": check_fixed_length(fixed_doc, count_tokens, p1a, fixed_texts),
+        "bindings": check_bindings(manifest, actual_bindings),
+        "rederivation": check_rederivation(
+            manifest, coverage_bytes, p1a_records, labels, p1a_unit_map, p1a
+        ),
     }
     failures = [name for name in CHECK_ORDER if not checks[name]["passed"]]
     report: dict[str, Any] = {

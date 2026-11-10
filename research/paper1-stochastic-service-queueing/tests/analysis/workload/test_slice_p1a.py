@@ -81,6 +81,12 @@ class Pool:
 
 
 FULL = {"TRAIN": 64, "SELECTION": 64, "FINAL": 64, "WARMUP": 3}
+BINDINGS = {
+    "p1a_sha256": "1" * 64,
+    "pool_manifest_sha256": "2" * 64,
+    "labels_sha256": "3" * 64,
+    "clusters_sha256": "4" * 64,
+}
 
 
 def test_constants_verbatim() -> None:
@@ -362,7 +368,7 @@ def _write(pool: Pool, out: Path, shuffle_seed: int | None = None) -> dict[str, 
     if shuffle_seed is not None:
         random.Random(shuffle_seed).shuffle(records)
     r = draw_slice(records, pool.labels, pool.unit_map, pool.p1a())
-    return write_slice(r, out, extra={"labels_sha256": "b" * 64})
+    return write_slice(r, out, bindings=BINDINGS, extra={"note": "b" * 64})
 
 
 def test_reproducible_manifest_bytes(tmp_path: Path) -> None:
@@ -382,7 +388,8 @@ def test_reproducible_manifest_bytes(tmp_path: Path) -> None:
     assert manifest["schema_version"] == "p1a-slice-v1"
     assert manifest["seed"] == SLICE_SEED and manifest["split_seed"] == SPLIT_SEED
     assert manifest["min_prompts"] == 64
-    assert manifest["labels_sha256"] == "b" * 64
+    assert manifest["note"] == "b" * 64
+    assert manifest["bindings"] == BINDINGS
     assert manifest["cells"]["F1|64|TRAIN"] == prompts_for(draw_slice(pool.records, pool.labels, pool.unit_map, pool.p1a()), "F1", 64, "TRAIN")
     assert "F1|256|TRAIN" in manifest["cells"] and "F2|256|TRAIN" not in manifest["cells"]
     assert list(manifest["split_of_unit"]) == sorted(manifest["split_of_unit"])
@@ -398,17 +405,70 @@ def test_reproducible_manifest_bytes(tmp_path: Path) -> None:
 def test_write_slice_refuses_overwrite_and_extra_collision(tmp_path: Path) -> None:
     pool = _h1_pool({64: ("F1",)})
     r = pool.draw()
-    with pytest.raises(ValueError, match="collide"):
-        write_slice(r, tmp_path / "x", extra={"cells": {}})
+    for key in ("cells", "bindings"):
+        with pytest.raises(ValueError, match="collide"):
+            write_slice(r, tmp_path / "x", bindings=BINDINGS, extra={key: {}})
     assert not (tmp_path / "x").exists() or not any((tmp_path / "x").iterdir())
-    write_slice(r, tmp_path / "y")
+    write_slice(r, tmp_path / "y", bindings=BINDINGS)
     before = (tmp_path / "y" / "slice-manifest.json").read_bytes()
     (tmp_path / "z").mkdir()
     (tmp_path / "z" / "coverage-report.json").write_bytes(b"old")
     with pytest.raises(FileExistsError):
-        write_slice(r, tmp_path / "z")
+        write_slice(r, tmp_path / "z", bindings=BINDINGS)
     assert not (tmp_path / "z" / "slice-manifest.json").exists()
     assert (tmp_path / "z" / "coverage-report.json").read_bytes() == b"old"
     with pytest.raises(FileExistsError):
-        write_slice(r, tmp_path / "y")
+        write_slice(r, tmp_path / "y", bindings=BINDINGS)
     assert (tmp_path / "y" / "slice-manifest.json").read_bytes() == before
+
+
+# -- F4: B2 reproduction inputs in the coverage report -----------------------------------------
+def test_coverage_report_realized_split_shares_and_l_bin_totals(tmp_path: Path) -> None:
+    pool = Pool()
+    pool.cell("F1", 64, {"TRAIN": 3, "SELECTION": 2, "FINAL": 1})
+    # Excluded prompts still count: OTHER in-bin (TRAIN), out-of-bin (FINAL), l_tokens None (WARMUP).
+    pool.add("other-1", "OTHER", 256, _small_unit_ids("TRAIN", 1, "pu-o")[0])
+    pool.add("oob-1", "F2", 43, _small_unit_ids("FINAL", 1, "pu-b")[0])
+    pool.add("none-1", "F3", None, _small_unit_ids("WARMUP", 1, "pu-n")[0])
+    write_slice(pool.draw(), tmp_path, bindings=BINDINGS)
+    report = json.loads((tmp_path / "coverage-report.json").read_text())
+    # Hand derivation (all units singletons, hash path): TRAIN 3+1=4, SELECTION 2, FINAL 1+1=2,
+    # WARMUP 0+1=1; n=9. Shares 4/9=0.444444(4), 2/9=0.222222(2), 2/9, 1/9=0.111111(1), 6 places.
+    assert report["p1a_prompts"] == 9
+    assert report["realized_split_shares"] == {
+        "TRAIN": 0.444444,
+        "SELECTION": 0.222222,
+        "FINAL": 0.222222,
+        "WARMUP": 0.111111,
+    }
+    zero = dict.fromkeys(SPLITS, 0)
+    expected = {str(L): dict(zero) for L in L_BINS}
+    expected["64"] = {"TRAIN": 3, "SELECTION": 2, "FINAL": 1, "WARMUP": 0}
+    expected["256"] = {**zero, "TRAIN": 1}  # the OTHER prompt counts here; oob and None do not
+    assert report["l_bin_split_totals"] == expected
+
+
+def test_realized_split_shares_empty_p1a(tmp_path: Path) -> None:
+    write_slice(draw_slice([], {}, {}, frozenset()), tmp_path, bindings=BINDINGS)
+    report = json.loads((tmp_path / "coverage-report.json").read_text())
+    assert report["realized_split_shares"] == dict.fromkeys(SPLITS, 0.0)
+
+
+# -- F1: the slice manifest is bound to its inputs ---------------------------------------------
+def test_write_slice_requires_bindings(tmp_path: Path) -> None:
+    r = _h1_pool({64: ("F1",)}).draw()
+    with pytest.raises(TypeError):
+        write_slice(r, tmp_path / "a")  # type: ignore[call-arg]
+    missing = {k: v for k, v in BINDINGS.items() if k != "labels_sha256"}
+    extra_key = {**BINDINGS, "pool_sha256": "5" * 64}
+    bad_hex = {**BINDINGS, "clusters_sha256": "G" * 64}
+    upper = {**BINDINGS, "p1a_sha256": "A" * 64}
+    short = {**BINDINGS, "pool_manifest_sha256": "2" * 63}
+    non_str = {**BINDINGS, "labels_sha256": 3}
+    for bad in (missing, extra_key, bad_hex, upper, short, non_str):
+        with pytest.raises(ValueError, match="bindings"):
+            write_slice(r, tmp_path / "b", bindings=bad)  # type: ignore[arg-type]
+    assert not (tmp_path / "b").exists() or not any((tmp_path / "b").iterdir())
+    write_slice(r, tmp_path / "c", bindings=BINDINGS)
+    manifest = json.loads((tmp_path / "c" / "slice-manifest.json").read_text())
+    assert manifest["bindings"] == BINDINGS

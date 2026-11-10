@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+from pathlib import Path
 
 import pytest
 
 from analysis.workload.labelling.labeller import (
     FAMILIES,
+    LABELS_SCHEMA,
     check_partition,
     label_units,
     parse_label,
+    read_labels,
     vault_family_counts,
+    write_labels,
 )
 from analysis.workload.labelling.reliability import (
     KAPPA_SEED,
@@ -396,3 +401,45 @@ def test_precision_recall_rejects_non_family_label(bad: str) -> None:
         per_family_precision_recall(["F1", bad], ["F1", "F1"])
     with pytest.raises(ValueError, match=re.escape(f"pred[0] = {bad!r}")):
         per_family_precision_recall(["F1", "F1"], [bad, "F1"])
+
+
+# --- F1: labels file writer / reader -------------------------------------------------------
+
+
+def test_write_and_read_labels_round_trip(tmp_path: Path) -> None:
+    labels = {"b": "F2", "a": "OTHER", "c": "F5"}
+    out = tmp_path / "labels" / "labels.json"
+    digest = write_labels(labels, out)
+    raw = out.read_bytes()
+    assert digest == hashlib.sha256(raw).hexdigest()
+    assert LABELS_SCHEMA == "p1a-labels-v1"
+    # Canonical JSON: sorted keys, compact separators, trailing newline.
+    assert raw == b'{"labels":{"a":"OTHER","b":"F2","c":"F5"},"schema_version":"p1a-labels-v1"}\n'
+    assert read_labels(out) == labels
+    other = tmp_path / "again.json"
+    assert write_labels(dict(reversed(labels.items())), other) == digest
+    with pytest.raises(FileExistsError):
+        write_labels(labels, out)
+
+
+def test_write_labels_rejects_non_family(tmp_path: Path) -> None:
+    out = tmp_path / "labels.json"
+    with pytest.raises(ValueError, match="'f1'") as exc:
+        write_labels({VAULT_ID: "f1"}, out)
+    assert VAULT_ID not in str(exc.value)
+    assert not out.exists()
+
+
+def test_read_labels_rejects_malformed(tmp_path: Path) -> None:
+    cases = {
+        "schema.json": {"schema_version": "other", "labels": {}},
+        "nolabels.json": {"schema_version": LABELS_SCHEMA},
+        "list.json": {"schema_version": LABELS_SCHEMA, "labels": ["F1"]},
+        "family.json": {"schema_version": LABELS_SCHEMA, "labels": {VAULT_ID: "F9"}},
+    }
+    for name, doc in cases.items():
+        path = tmp_path / name
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(ValueError) as exc:
+            read_labels(path)
+        assert VAULT_ID not in str(exc.value)
