@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from paper1.nvidia_workload import (
     prompt_bank_v2_sha256,
 )
 from paper1.pilot_workload import canonical_json_bytes
+
+ROOT = Path(__file__).resolve().parents[1]
 
 # Copies of the slice constants (analysis/workload/slice_p1a.py); tests only.
 L_BINS = {
@@ -532,3 +535,400 @@ def test_load_slice_assets_accepts_bin_edges(tmp_path):
     _set_texts_l_tokens("P1A-F1-256-TRAIN-01", 341)(slice_dir)
     texts = load_slice_assets(slice_dir).texts
     assert (texts["P1A-F1-256-TRAIN-00"]["l_tokens"], texts["P1A-F1-256-TRAIN-01"]["l_tokens"]) == (192, 341)
+
+
+# ---- Task 5: v3 prompt assignment in build_assets ----
+
+V3_PILOT_PATH = ROOT / "configs" / "nvidia-campaign-v3-pilot.toml"
+V1_CAMPAIGN_PATH = ROOT / "configs" / "nvidia-campaign-v1.toml"
+V2_PILOT_PATH = ROOT / "configs" / "nvidia-campaign-v2-pilot.toml"
+# Manifest sha256 of the synthetic-fixture builds below, pinned at 06a16cb (before Task 5).
+# The release-assets-v1 manifest (ae468d4d...) cannot be rebuilt here: it needs the real
+# Qwen tokenizer through transformers, which the test runtime does not install.
+V1_FIXTURE_MANIFEST_SHA256 = "cd24a15af5dbe2a544f142b05074477c7dc5799001364c2b6daacf6634a3e7a7"
+V2_PILOT_FIXTURE_MANIFEST_SHA256 = "99a02d9899020eab0f22e6387b76599a1817912bb8ae37a956ab8f005cda346c"
+V3_FAMILIES = ("F1", "F2", "F3")
+V3_BINS = (64, 256, 1024, 4096)
+V3_PER_SPLIT = 5
+V3_ROW_KEYS = {
+    "phase", "run_id", "attempt_index", "request_id", "split", "input_tokens", "l_bin",
+    "family", "output_tokens_max", "prompt_id", "prompt_source", "arrival_mode",
+    "schedule_mapping",
+}
+V3_OPEN_KEYS = {"unit_rate_exponential_increment", "integrated_intensity_draw"}
+INVENTORY_NAMES = (
+    "measurement-closed-inventory.jsonl",
+    "measurement-open-skeleton.jsonl",
+    "warmup-closed-inventory.jsonl",
+    "warmup-open-skeleton.jsonl",
+)
+SLICE_FILE_NAMES = (
+    "P1A.json", "coverage-report.json", "fixed-length.json", "mix1-weights.json",
+    "pool-texts.jsonl", "slice-manifest.json",
+)
+
+
+def _v3_slice(tmp_path: Path, *, weights=None) -> Path:
+    """Three families over four bins, F3 EMPTY at 4096; fixed blocks needed 3 + reserve 5."""
+    cells, texts = synthetic_cells_and_texts(
+        families=V3_FAMILIES, bins=V3_BINS, per_split=V3_PER_SPLIT
+    )
+    cells = {k: v for k, v in cells.items() if not k.startswith("F3|4096|")}
+    texts = [r for r in texts if not str(r["unit_id"]).startswith("P1A-F3-4096-")]
+    fixed = {
+        str(target): {
+            split: {"needed": 3, "reserve": 5, "source_split": split,
+                    "entries": exact_fit_entries(target, split, 8)}
+            for split in SPLITS
+        }
+        for target in V3_BINS
+    }
+    return make_slice_dir(tmp_path, cells=cells, texts=texts, fixed=fixed, weights=weights)
+
+
+def _v3_build(tmp_path: Path, *, campaign=None, slice_dir=None, dropped=None, name="assets"):
+    from paper1.nvidia_contract import load_campaign
+    from paper1.nvidia_workload import AssetBuildConfig, build_assets
+    from tests.test_nvidia_workload import _synthetic_snapshot
+
+    tmp_path = Path(os.path.realpath(tmp_path))
+    work = tmp_path / f"{name}-work"
+    work.mkdir(parents=True)
+    source = work / "source"
+    source.mkdir()
+    (source / "harness.py").write_text("VALUE = 1\n", encoding="utf-8")
+    config = AssetBuildConfig(
+        campaign=campaign if campaign is not None else load_campaign(V3_PILOT_PATH),
+        source_root=source,
+        source_allowlist=("harness.py",),
+        tokenizer_label="synthetic-test-fixture-not-qwen-evidence",
+        slice_dir=slice_dir if slice_dir is not None else _v3_slice(work),
+    )
+    snapshots = {m: _synthetic_snapshot(work / "snapshots", m) for m in ("main7b", "external3b")}
+    kwargs = {} if dropped is None else {"dropped_exact_fit": frozenset(dropped)}
+    return build_assets(config, snapshots, tmp_path / name, **kwargs)
+
+
+def _rows(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def _run_rows(manifest, run_id: str, phase: str = "MEASUREMENT") -> list[dict]:
+    workloads = manifest.root / "workloads"
+    names = [n for n in INVENTORY_NAMES if n.startswith(phase.lower())]
+    return [r for n in names for r in _rows(workloads / n) if r["run_id"] == run_id]
+
+
+def _bank(manifest) -> dict[str, dict]:
+    return {r["prompt_id"]: r for r in _rows(manifest.root / "workloads" / "prompt-bank-v2.jsonl")}
+
+
+def _run_id(cell: str, mode: str, seed: int) -> str:
+    stage = {"P": "E1", "Q": "E2", "R": "OPEN-DEV", "D": "PILOT"}[cell[0]]
+    return f"nvidia-campaign-v3-pilot-main7b-{stage}-{cell}-{mode}-seed{seed}"
+
+
+def test_build_assets_v3_writes_bank_and_inventories(tmp_path):
+    from paper1.nvidia_contract import expand_runs, load_campaign
+
+    manifest = _v3_build(tmp_path)
+    workloads = manifest.root / "workloads"
+    slice_src = Path(os.path.realpath(tmp_path)) / "assets-work" / "slice"
+    # bank: exactly build_prompt_bank_v2 over the slice, canonical JSONL
+    assets = load_slice_assets(slice_src)
+    expected_bank = build_prompt_bank_v2(
+        assets, output_max_by_l={64: 32, 256: 128, 1024: 256, 4096: 512}
+    )
+    bank_bytes = (workloads / "prompt-bank-v2.jsonl").read_bytes()
+    assert bank_bytes == b"".join(canonical_json_bytes(r) for r in expected_bank)
+    assert not (workloads / "prompt-bank.json").exists()
+    assert manifest.prompt_bank_path == workloads / "prompt-bank-v2.jsonl"
+    # slice copied verbatim
+    assert sorted(p.name for p in (workloads / "slice").iterdir()) == sorted(SLICE_FILE_NAMES)
+    for name in SLICE_FILE_NAMES:
+        assert (workloads / "slice" / name).read_bytes() == (slice_src / name).read_bytes()
+    for name in ("campaign.json", "tokenizer-input-receipt.json"):
+        assert (workloads / name).is_file()
+    assert (manifest.root / "snapshots" / "main7b").is_dir()
+    assert (manifest.root / "source" / "harness.py").is_file()
+    # manifest keys
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert raw["prompt_bank_policy"] == {
+        "version": "nvidia-prompt-bank-v3-p1a",
+        "selection": "seeded_prefix_per_family_bin_split",
+        "family_mix_isolated": "ALL_NON_EMPTY_EQUAL",
+    }
+    assert raw["prompt_bank_v2_sha256"] == prompt_bank_v2_sha256(expected_bank)
+    assert raw["slice_bindings"]["p1a_sha256"] == assets.manifest["bindings"]["p1a_sha256"]
+    assert raw["mix1_weights_sha256"] == hashlib.sha256(
+        (slice_src / "mix1-weights.json").read_bytes()
+    ).hexdigest()
+    assert raw["mix2_weights_sha256"] is None
+    assert raw["empty_cells"] == [list(e) for e in assets.coverage["empty"]]
+    assert raw["tokenizer_equivalent"] is True
+    assert raw["exact_fit_replacements"] == []
+    # inventories
+    runs = expand_runs(load_campaign(V3_PILOT_PATH))
+    bank = _bank(manifest)
+    counts = {}
+    for name in INVENTORY_NAMES:
+        rows = _rows(workloads / name)
+        counts[name] = len(rows)
+        for row in rows:
+            open_loop = "open" in name
+            assert set(row) == (V3_ROW_KEYS | V3_OPEN_KEYS if open_loop else V3_ROW_KEYS)
+            prompt = bank[row["prompt_id"]]
+            assert row["split"] == prompt["split"]
+            assert (row["input_tokens"], row["l_bin"], row["family"], row["prompt_source"]) == (
+                prompt["input_tokens"], prompt["l_bin"], prompt["family"], prompt["prompt_source"]
+            )
+            assert row["phase"] == ("WARMUP" if name.startswith("warmup") else "MEASUREMENT")
+            if row["phase"] == "WARMUP":
+                assert row["split"] == "WARMUP"
+    assert counts[INVENTORY_NAMES[0]] + counts[INVENTORY_NAMES[1]] == sum(
+        r.attempt_budget for r in runs
+    )
+    assert counts[INVENTORY_NAMES[2]] + counts[INVENTORY_NAMES[3]] == sum(
+        r.warmup_attempt_ceiling for r in runs
+    )
+    for run in runs:
+        rows = _run_rows(manifest, run.run_id)
+        assert len(rows) == run.attempt_budget
+        assert {r["split"] for r in rows} == {run.split.value}
+        if run.input_tokens is not None:
+            assert {r["l_bin"] for r in rows} == {run.input_tokens}
+            assert {r["output_tokens_max"] for r in rows} == {run.output_max_tokens}
+            source = "exact-fit" if run.generation_mode.value == "FIXED_LENGTH" else "p1a-v1"
+            assert {r["prompt_source"] for r in rows} == {source}
+            if source == "exact-fit":
+                assert {r["input_tokens"] for r in rows} == {run.input_tokens}
+        else:
+            assert {r["prompt_source"] for r in rows} == {"p1a-v1"}
+
+
+def test_natural_eos_cycles_prefix_order_without_crossing_splits(tmp_path):
+    manifest = _v3_build(tmp_path)
+    assets = load_slice_assets(Path(os.path.realpath(tmp_path)) / "assets-work" / "slice")
+    cells = assets.cells()
+    for cell, target, families in (("P02", 64, V3_FAMILIES), ("P05", 4096, ("F1", "F2"))):
+        run_id = _run_id(cell, "NATURAL_EOS", 11)
+        for phase, split in (("MEASUREMENT", "TRAIN"), ("WARMUP", "WARMUP")):
+            rows = _run_rows(manifest, run_id, phase)
+            assert len(rows) == 220  # far more than 5 prompts per (family, bin, split) cell
+            k = len(families)
+            cycle = [r["family"] for r in rows[:k]]
+            assert sorted(cycle) == sorted(families)  # EMPTY family F3 never used at 4096
+            assert [r["family"] for r in rows] == [cycle[i % k] for i in range(len(rows))]
+            for family in families:
+                ids = cells[(family, target, split)]
+                used = [r["prompt_id"] for r in rows if r["family"] == family]
+                assert used == [ids[j % len(ids)] for j in range(len(used))]
+            assert {r["split"] for r in rows} == {split}
+    # SELECTION run draws only SELECTION prompts, in the same prefix order
+    rows = _run_rows(manifest, _run_id("P02", "NATURAL_EOS", 47))
+    assert {r["split"] for r in rows} == {"SELECTION"}
+    first = [r for r in rows if r["family"] == "F1"][:V3_PER_SPLIT]
+    assert [r["prompt_id"] for r in first] == list(cells[("F1", 64, "SELECTION")])
+    # Q01 (no family_mix in the config) behaves as ALL_NON_EMPTY
+    rows = _run_rows(manifest, _run_id("Q01", "NATURAL_EOS", 11))
+    assert {r["family"] for r in rows} == set(V3_FAMILIES)
+
+
+def test_fixed_length_reserve_replacement_and_exhaustion(tmp_path):
+    manifest = _v3_build(tmp_path, dropped={"xf-64-TRAIN-001"})
+    rows = _run_rows(manifest, _run_id("P02", "FIXED_LENGTH", 11))
+    active = ["xf-64-TRAIN-000", "xf-64-TRAIN-002", "xf-64-TRAIN-003"]
+    assert [r["prompt_id"] for r in rows] == [active[i % 3] for i in range(len(rows))]
+    assert {r["input_tokens"] for r in rows} == {64}
+    # the SELECTION block is untouched: the first `needed` entries, cycling
+    rows = _run_rows(manifest, _run_id("P02", "FIXED_LENGTH", 47))
+    assert [r["prompt_id"] for r in rows[:6]] == [f"xf-64-SELECTION-{i % 3:03d}" for i in range(6)]
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert raw["exact_fit_replacements"] == [
+        {"block": "64|TRAIN", "prompt_id_dropped": "xf-64-TRAIN-001",
+         "prompt_id_used": "xf-64-TRAIN-003"}
+    ]
+    assert raw["exact_fit_dropped"] == ["xf-64-TRAIN-001"]
+    # 8 entries, needed 3: dropping 6 leaves 2 -> exhausted, nothing written
+    dropped = {f"xf-256-WARMUP-{i:03d}" for i in range(6)}
+    with pytest.raises(ValueError, match="exhausted"):
+        _v3_build(tmp_path, dropped=dropped, name="exhausted")
+    assert not (Path(os.path.realpath(tmp_path)) / "exhausted").exists()
+    assert not list(Path(os.path.realpath(tmp_path)).glob(".exhausted.staging-*"))
+    with pytest.raises(ValueError, match="unknown"):
+        _v3_build(tmp_path, dropped={"xf-64-TRAIN-999"}, name="unknown")
+
+
+def test_mix1_uses_frozen_weights_per_mark(tmp_path):
+    import random
+
+    from paper1.nvidia_workload import _seed
+
+    weights = {
+        "64|32": {"F1": 1.0, "F2": 0.0, "F3": 0.0},
+        "256|128": {"F1": 0.0, "F2": 1.0, "F3": 0.0},
+        "1024|256": {"F1": 0.0, "F2": 0.0, "F3": 1.0},
+        "4096|512": {"F1": 0.5, "F2": 0.5},
+    }
+    work = Path(os.path.realpath(tmp_path)) / "slice-src"
+    slice_dir = _v3_slice(work, weights=weights)
+    manifest = _v3_build(tmp_path, slice_dir=slice_dir)
+    cells = load_slice_assets(slice_dir).cells()
+    only = {64: "F1", 256: "F2", 1024: "F3"}
+    for cell in ("RHO040", "RHO075", "RHO092"):
+        for seed, split in ((11, "TRAIN"), (47, "SELECTION")):
+            run_id = _run_id(cell, "NATURAL_EOS", seed)
+            for phase in ("MEASUREMENT", "WARMUP"):
+                rows = _run_rows(manifest, run_id, phase)
+                want_split = split if phase == "MEASUREMENT" else "WARMUP"
+                mark_rng = random.Random(_seed(run_id, phase, "mix-marks"))
+                marks = [MIX_MARKS[mark_rng.randrange(4)] for _ in rows]
+                assert [(r["l_bin"], r["output_tokens_max"]) for r in rows] == marks
+                assert {r["split"] for r in rows} == {want_split}
+                for row in rows:
+                    if row["l_bin"] in only:
+                        assert row["family"] == only[row["l_bin"]]
+                    else:
+                        assert row["family"] in {"F1", "F2"}
+                for target in V3_BINS:
+                    for family in V3_FAMILIES:
+                        used = [r["prompt_id"] for r in rows
+                                if r["l_bin"] == target and r["family"] == family]
+                        if used:
+                            ids = cells[(family, target, want_split)]
+                            assert used == [ids[j % len(ids)] for j in range(len(used))]
+    rows = _run_rows(manifest, _run_id("RHO092", "NATURAL_EOS", 47))
+    assert {r["family"] for r in rows if r["l_bin"] == 4096} == {"F1", "F2"}
+
+
+def _mix2_campaign():
+    from dataclasses import replace
+
+    from paper1.nvidia_contract import load_campaign
+
+    campaign = load_campaign(V3_PILOT_PATH)
+    cells = tuple(
+        replace(c, workload_id="MIX2", weights_required="mix2-weights.json")
+        if c.cell_id == "RHO040" else c
+        for c in campaign.cells
+    )
+    return replace(campaign, cells=cells)
+
+
+def test_mix2_cell_refused_without_weights(tmp_path):
+    campaign = _mix2_campaign()
+    base = Path(os.path.realpath(tmp_path))
+    with pytest.raises(ValueError, match="mix2-weights.json"):
+        _v3_build(tmp_path, campaign=campaign, name="refused")
+    assert not (base / "refused").exists()
+    assert not list(base.glob(".refused.staging-*"))
+    # with the file present, MIX2 cells draw like MIX1 with the MIX2 weights
+    slice_dir = _v3_slice(base / "with-mix2")
+    mix2 = json.loads((slice_dir / "mix1-weights.json").read_bytes())
+    mix2["marks"] = {
+        "64|32": {"F1": 0.0, "F2": 0.0, "F3": 1.0},
+        "256|128": {"F1": 0.0, "F2": 0.0, "F3": 1.0},
+        "1024|256": {"F1": 0.0, "F2": 0.0, "F3": 1.0},
+        "4096|512": {"F1": 0.0, "F2": 1.0},
+    }
+    (slice_dir / "mix2-weights.json").write_bytes(canonical_json_bytes(mix2))
+    manifest = _v3_build(tmp_path, campaign=campaign, slice_dir=slice_dir, name="mix2")
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert raw["mix2_weights_sha256"] == hashlib.sha256(
+        (slice_dir / "mix2-weights.json").read_bytes()
+    ).hexdigest()
+    assert (manifest.root / "workloads" / "slice" / "mix2-weights.json").is_file()
+    rows = _run_rows(manifest, _run_id("RHO040", "NATURAL_EOS", 11))
+    assert {(r["l_bin"], r["family"]) for r in rows} <= {
+        (64, "F3"), (256, "F3"), (1024, "F3"), (4096, "F2")
+    }
+    mix1_rows = _run_rows(manifest, _run_id("RHO075", "NATURAL_EOS", 11))
+    assert {r["family"] for r in mix1_rows} == set(V3_FAMILIES)
+
+
+@pytest.mark.parametrize(
+    ("config_path", "expected"),
+    [
+        (V1_CAMPAIGN_PATH, V1_FIXTURE_MANIFEST_SHA256),
+        (V2_PILOT_PATH, V2_PILOT_FIXTURE_MANIFEST_SHA256),
+    ],
+    ids=["v1", "v2-pilot"],
+)
+def test_v1_assets_byte_identical(tmp_path, config_path, expected):
+    from paper1.nvidia_contract import load_campaign
+    from paper1.nvidia_workload import AssetBuildConfig, build_assets
+    from tests.test_nvidia_workload import _synthetic_snapshot
+
+    root = Path(os.path.realpath(tmp_path))
+    source = root / "source"
+    source.mkdir()
+    (source / "harness.py").write_text("VALUE = 1\n", encoding="utf-8")
+    config = AssetBuildConfig(
+        campaign=load_campaign(config_path),
+        source_root=source,
+        source_allowlist=("harness.py",),
+        tokenizer_label="synthetic-test-fixture-not-qwen-evidence",
+    )
+    manifest = build_assets(
+        config,
+        {m: _synthetic_snapshot(root / "snapshots", m) for m in ("main7b", "external3b")},
+        root / "published-assets",
+    )
+    assert manifest.manifest_sha256 == expected
+    assert manifest.prompt_bank_path == root / "published-assets" / "workloads" / "prompt-bank.json"
+    with pytest.raises(ValueError, match="slice_dir"):
+        build_assets(
+            AssetBuildConfig(
+                campaign=config.campaign,
+                source_root=source,
+                source_allowlist=("harness.py",),
+                tokenizer_label="synthetic-test-fixture-not-qwen-evidence",
+                slice_dir=root,
+            ),
+            {m: _synthetic_snapshot(root / "snapshots-2", m) for m in ("main7b", "external3b")},
+            root / "refused",
+        )
+
+
+def test_build_assets_v3_requires_slice_dir(tmp_path):
+    from paper1.nvidia_contract import load_campaign
+    from paper1.nvidia_workload import AssetBuildConfig, build_assets
+    from tests.test_nvidia_workload import _synthetic_snapshot
+
+    root = Path(os.path.realpath(tmp_path))
+    (root / "source").mkdir()
+    (root / "source" / "harness.py").write_text("VALUE = 1\n", encoding="utf-8")
+    config = AssetBuildConfig(
+        campaign=load_campaign(V3_PILOT_PATH),
+        source_root=root / "source",
+        source_allowlist=("harness.py",),
+        tokenizer_label="synthetic-test-fixture-not-qwen-evidence",
+    )
+    with pytest.raises(ValueError, match="slice_dir"):
+        build_assets(
+            config,
+            {m: _synthetic_snapshot(root / "snapshots", m) for m in ("main7b", "external3b")},
+            root / "assets",
+        )
+    assert not (root / "assets").exists()
+
+
+def test_build_assets_v3_is_deterministic(tmp_path):
+    first = _v3_build(tmp_path / "a")
+    second = _v3_build(tmp_path / "b")
+    assert first.manifest_sha256 == second.manifest_sha256
+    for name in (*INVENTORY_NAMES, "prompt-bank-v2.jsonl"):
+        assert (first.root / "workloads" / name).read_bytes() == (
+            second.root / "workloads" / name
+        ).read_bytes()
+    assert dict(first.file_hashes) == dict(second.file_hashes)
+
+
+def test_build_assets_v3_refuses_uncovered_slice_bin(tmp_path):
+    """R9: a slice bin with cells but no campaign cell or MIX mark (here 32) has no output max."""
+    base = Path(os.path.realpath(tmp_path))
+    cells, texts = synthetic_cells_and_texts(families=("F1", "F2"), bins=(*V3_BINS, 32))
+    slice_dir = make_slice_dir(base / "src", cells=cells, texts=texts)
+    with pytest.raises(ValueError, match="L = 32"):
+        _v3_build(tmp_path, slice_dir=slice_dir, name="uncovered")
+    assert not (base / "uncovered").exists()

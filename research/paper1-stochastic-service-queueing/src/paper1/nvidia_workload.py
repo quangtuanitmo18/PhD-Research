@@ -22,8 +22,10 @@ from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from paper1.nvidia_contract import (
+    V3_SCHEMA_VERSION,
     ArrivalMode,
     CampaignConfig,
+    GenerationMode,
     RunPlan,
     _parse_config,
     canonical_json_bytes,
@@ -122,6 +124,8 @@ class AssetBuildConfig:
     source_root: Path
     source_allowlist: tuple[str, ...]
     tokenizer_label: str
+    # Schema 1.2.0 only: directory holding the six Paper A slice files (and mix2-weights.json).
+    slice_dir: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -840,8 +844,23 @@ def build_assets(
     config: AssetBuildConfig,
     snapshot_paths: Mapping[str, SnapshotPath],
     destination: Path,
+    *,
+    dropped_exact_fit: frozenset[str] = frozenset(),
 ) -> AssetManifest:
-    """Build deterministic offline assets with an atomic no-replace publication."""
+    """Build deterministic offline assets with an atomic no-replace publication.
+
+    A schema 1.2.0 campaign builds the v3 workload from ``config.slice_dir`` (see
+    ``_build_assets_v3``); ``dropped_exact_fit`` names exact-fit prompt ids removed by the
+    tokenizer-gate R3 recount. Older schemas take the v1 path unchanged.
+    """
+    if getattr(config, "campaign", None) is not None and (
+        getattr(config.campaign, "schema_version", None) == V3_SCHEMA_VERSION
+    ):
+        return _build_assets_v3(
+            config, snapshot_paths, destination, dropped_exact_fit=dropped_exact_fit
+        )
+    if getattr(config, "slice_dir", None) is not None or dropped_exact_fit:
+        raise ValueError("slice_dir and dropped_exact_fit apply to schema 1.2.0 campaigns only")
     tokenizers, snapshot_inputs = _validate_inputs(config, snapshot_paths, destination)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -971,6 +990,442 @@ def build_assets(
     finally:
         os.close(parent_fd)
     return _load_manifest(destination)
+
+
+# ---- v3 prompt assignment (schema 1.2.0, Paper A slice) ----
+_PROMPT_BANK_POLICY_V2 = {
+    "version": "nvidia-prompt-bank-v3-p1a",
+    "selection": "seeded_prefix_per_family_bin_split",
+    "family_mix_isolated": "ALL_NON_EMPTY_EQUAL",
+}
+_KNOWN_LIMITATIONS_V2 = [
+    (
+        "Prompts repeat within a run when its attempts exceed a (family, L bin, split) slice "
+        "cell; they cycle in the stored seeded-prefix order and never cross splits."
+    ),
+    "EMPTY (family, L bin) slice cells are never served; see empty_cells.",
+    (
+        "Exact-fit FIXED_LENGTH prompts cycle over the first `needed` non-dropped entries of "
+        "each (target, split) block."
+    ),
+    "Tokenizer-input validation is not model-weight, inference, GPU, or rental qualification.",
+]
+_MANIFEST_SCHEMA_V2 = "release-assets-v2"
+_MIX2_WEIGHTS_NAME = "mix2-weights.json"
+_SLICE_COPY_NAMES = (
+    _P1A_NAME,
+    _COVERAGE_REPORT_NAME,
+    _FIXED_LENGTH_NAME,
+    _MIX1_WEIGHTS_NAME,
+    _POOL_TEXTS_NAME,
+    _SLICE_MANIFEST_NAME,
+)
+_ISOLATED_FAMILY_MIXES = frozenset({None, "ALL_NON_EMPTY"})
+
+
+@dataclass(frozen=True, slots=True)
+class _V3Context:
+    """Everything the v3 attempt rows are drawn from (read-only)."""
+
+    bank: Mapping[str, Mapping[str, object]]
+    cells: Mapping[tuple[str, int, str], tuple[str, ...]]
+    non_empty: Mapping[int, tuple[str, ...]]
+    fixed_active: Mapping[tuple[int, str], tuple[str, ...]]
+    mix_weights: Mapping[str, Mapping[str, Mapping[str, float]]]
+
+
+def _output_max_by_l_v2(runs: Sequence[RunPlan]) -> dict[int, int]:
+    """Ruling R9: per L, the max output budget over cells with that input_tokens and MIX marks."""
+    result: dict[int, int] = {}
+    for run in runs:
+        if run.input_tokens is not None and run.output_max_tokens is not None:
+            result[run.input_tokens] = max(
+                result.get(run.input_tokens, 0), run.output_max_tokens
+            )
+    for target, output in _MIX_MARKS:
+        result[target] = max(result.get(target, 0), output)
+    return result
+
+
+def _exact_fit_active_v2(
+    fixed_length: Mapping[str, object], bank_ids: frozenset[str], dropped: frozenset[str]
+) -> tuple[dict[tuple[int, str], tuple[str, ...]], list[dict[str, str]]]:
+    """Per (target, split): the first ``needed`` entries not dropped, plus the replacement log."""
+    unknown = sorted(
+        d for d in dropped if d not in bank_ids or not d.startswith("xf-")
+    )
+    if unknown:
+        raise ValueError(f"dropped_exact_fit names unknown exact-fit prompt ids {unknown[:5]}")
+    active: dict[tuple[int, str], tuple[str, ...]] = {}
+    replacements: list[dict[str, str]] = []
+    for l_key, by_split in sorted(fixed_length["targets"].items(), key=lambda kv: int(kv[0])):
+        target = int(l_key)
+        for split, block in sorted(by_split.items()):
+            ids = [f"xf-{target}-{split}-{i:03d}" for i in range(len(block["entries"]))]
+            needed = block["needed"]
+            usable = [i for i in ids if i not in dropped]
+            if len(usable) < needed:
+                raise ValueError(
+                    f"exact-fit block {target}|{split} exhausted: {len(usable)} usable entries "
+                    f"after dropping {len(ids) - len(usable)}, needed {needed}"
+                )
+            chosen = usable[:needed]
+            original = ids[:needed]
+            replacements.extend(
+                {"block": f"{target}|{split}", "prompt_id_dropped": old, "prompt_id_used": new}
+                for old, new in zip(
+                    [i for i in original if i in dropped],
+                    [i for i in chosen if i not in original],
+                    strict=True,
+                )
+            )
+            active[(target, split)] = tuple(chosen)
+    return active, replacements
+
+
+def _select_natural_eos_v2(
+    run: RunPlan, ctx: _V3Context, *, phase: str, split: str
+) -> Iterator[tuple[str, int]]:
+    """Ruling R5: equal weights over the bin's non-EMPTY families in a seeded cycle."""
+    target = run.input_tokens
+    families = list(ctx.non_empty.get(target, ()))
+    if not families:
+        raise ValueError(f"{run.run_id}: L bin {target} has no non-EMPTY slice family")
+    random.Random(_seed(run.run_id, phase, "family-cycle")).shuffle(families)
+    pointers = dict.fromkeys(families, 0)
+    index = 0
+    while True:
+        family = families[index % len(families)]
+        ids = _cell_ids_v2(ctx, family, target, split, run)
+        yield ids[pointers[family] % len(ids)], run.output_max_tokens
+        pointers[family] += 1
+        index += 1
+
+
+def _select_fixed_length_v2(
+    run: RunPlan, ctx: _V3Context, *, split: str
+) -> Iterator[tuple[str, int]]:
+    """The next active EXACT_FIT entry of the (target, split) block, cycling."""
+    ids = ctx.fixed_active.get((run.input_tokens, split))
+    if not ids:
+        raise ValueError(
+            f"{run.run_id}: no exact-fit block for target {run.input_tokens} split {split}"
+        )
+    index = 0
+    while True:
+        yield ids[index % len(ids)], run.output_max_tokens
+        index += 1
+
+
+def _select_mix_v2(
+    run: RunPlan, ctx: _V3Context, *, phase: str, split: str
+) -> Iterator[tuple[str, int]]:
+    """Mark uniform over the four MIX marks, family by the mark's frozen weights."""
+    weights = ctx.mix_weights.get(run.workload_id)
+    if weights is None:
+        raise ValueError(f"{run.run_id}: no weights for workload {run.workload_id}")
+    mark_rng = random.Random(_seed(run.run_id, phase, "mix-marks"))
+    family_rng = random.Random(_seed(run.run_id, phase, "mix-family"))
+    pointers: dict[tuple[str, int], int] = {}
+    while True:
+        target, output = _mark_for(run, mark_rng)
+        mark = weights[f"{target}|{output}"]
+        families = sorted(mark)
+        family = family_rng.choices(families, weights=[mark[f] for f in families], k=1)[0]
+        ids = _cell_ids_v2(ctx, family, target, split, run)
+        position = pointers.get((family, target), 0)
+        pointers[(family, target)] = position + 1
+        yield ids[position % len(ids)], output
+
+
+def _cell_ids_v2(
+    ctx: _V3Context, family: str, target: int, split: str, run: RunPlan
+) -> tuple[str, ...]:
+    ids = ctx.cells.get((family, target, split))
+    if not ids:
+        raise ValueError(f"{run.run_id}: slice cell {family}|{target}|{split} is empty or absent")
+    return ids
+
+
+def _selector_v2(
+    run: RunPlan, ctx: _V3Context, *, phase: str, split: str
+) -> Iterator[tuple[str, int]]:
+    if run.input_tokens is not None:
+        if run.output_max_tokens is None or run.family_mix not in _ISOLATED_FAMILY_MIXES:
+            raise ValueError(f"{run.run_id}: unsupported isolated cell for the v3 workload")
+        if run.generation_mode is GenerationMode.FIXED_LENGTH:
+            return _select_fixed_length_v2(run, ctx, split=split)
+        return _select_natural_eos_v2(run, ctx, phase=phase, split=split)
+    if run.workload_id in {"MIX1", "MIX2"} and run.generation_mode is GenerationMode.NATURAL_EOS:
+        return _select_mix_v2(run, ctx, phase=phase, split=split)
+    raise ValueError(f"{run.run_id}: no v3 prompt rule for this cell")
+
+
+def _iter_attempt_rows_v2(
+    runs: Sequence[RunPlan],
+    ctx: _V3Context,
+    *,
+    phase: Literal["MEASUREMENT", "WARMUP"],
+    open_loop: bool,
+) -> Iterator[dict[str, object]]:
+    """v3 attempt rows: v1 row layout minus task_class/variant_id, plus l_bin/family/source."""
+    for run in runs:
+        if (run.arrival_mode in _OPEN_MODES) != open_loop:
+            continue
+        attempts = run.attempt_budget if phase == "MEASUREMENT" else run.warmup_attempt_ceiling
+        split = run.split.value if phase == "MEASUREMENT" else "WARMUP"
+        selector = _selector_v2(run, ctx, phase=phase, split=split)
+        schedule_rng = random.Random(_seed(run.run_id, phase, "unit-exponential"))
+        cumulative = 0.0
+        for index in range(attempts):
+            prompt_id, output_max = next(selector)
+            prompt = ctx.bank[prompt_id]
+            if prompt["split"] != split:
+                raise ValueError(f"{run.run_id}: prompt {prompt_id} crosses into split {split}")
+            row: dict[str, object] = {
+                "phase": phase,
+                "run_id": run.run_id,
+                "attempt_index": index,
+                "request_id": f"{run.run_id}-{phase.lower()}-{index:05d}",
+                "split": split,
+                "input_tokens": prompt["input_tokens"],
+                "l_bin": prompt["l_bin"],
+                "family": prompt["family"],
+                "output_tokens_max": output_max,
+                "prompt_id": prompt_id,
+                "prompt_source": prompt["prompt_source"],
+                "arrival_mode": run.arrival_mode.value,
+            }
+            if open_loop:
+                increment = schedule_rng.expovariate(1.0)
+                cumulative += increment
+                row["unit_rate_exponential_increment"] = increment
+                row["integrated_intensity_draw"] = cumulative
+                if run.arrival_mode is ArrivalMode.PERIODIC_POISSON:
+                    row["schedule_mapping"] = (
+                        "E4_MEASUREMENT_PIECEWISE_0_2_1_0"
+                        if phase == "MEASUREMENT"
+                        else "E4_WARMUP_STEADY_0_6"
+                    )
+                else:
+                    row["schedule_mapping"] = "RHO_LAMBDA_CAP"
+            else:
+                row["schedule_mapping"] = (
+                    "CLOSED_LOOP_INVENTORY"
+                    if run.arrival_mode is ArrivalMode.CLOSED_LOOP
+                    else "SEQUENTIAL_INVENTORY"
+                )
+            yield row
+
+
+def _write_attempts_v2(
+    path: Path,
+    runs: Sequence[RunPlan],
+    ctx: _V3Context,
+    *,
+    phase: Literal["MEASUREMENT", "WARMUP"],
+    open_loop: bool,
+) -> tuple[int, dict[str, str]]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    run_hashes: dict[str, str] = {}
+    with path.open("xb") as handle:
+        for run in runs:
+            if (run.arrival_mode in _OPEN_MODES) != open_loop:
+                continue
+            digest = hashlib.sha256()
+            for row in _iter_attempt_rows_v2((run,), ctx, phase=phase, open_loop=open_loop):
+                encoded = canonical_json_bytes(row)
+                handle.write(encoded)
+                digest.update(encoded)
+                count += 1
+            run_hashes[run.run_id] = digest.hexdigest()
+    return count, run_hashes
+
+
+def _prompt_rows_v2(
+    campaign: CampaignConfig, runs: Sequence[RunPlan], assets: SliceAssets
+) -> list[dict]:
+    rows = build_prompt_bank_v2(assets, output_max_by_l=_output_max_by_l_v2(runs))
+    for row in rows:
+        if row["input_tokens"] + row["output_tokens_max"] > campaign.serving.max_model_len:
+            raise ValueError(f"prompt {row['prompt_id']} exceeds max_model_len with its output")
+    return rows
+
+
+def _build_assets_v3(
+    config: AssetBuildConfig,
+    snapshot_paths: Mapping[str, SnapshotPath],
+    destination: Path,
+    *,
+    dropped_exact_fit: frozenset[str],
+) -> AssetManifest:
+    """Schema 1.2.0: prompt bank v2 and the four inventories from the Paper A slice.
+
+    Everything that can refuse (inputs, slice files, MIX2 weights, exact-fit exhaustion, every
+    attempt's prompt) is checked before the staging directory is created.
+    """
+    if type(config) is not AssetBuildConfig or config.slice_dir is None:
+        raise ValueError("schema 1.2.0 campaigns require AssetBuildConfig.slice_dir")
+    if type(dropped_exact_fit) is not frozenset or not all(
+        type(item) is str for item in dropped_exact_fit
+    ):
+        raise ValueError("dropped_exact_fit must be a frozenset of prompt ids")
+    slice_dir = Path(config.slice_dir)
+    runs = expand_runs(config.campaign)
+    mix2_path = slice_dir / _MIX2_WEIGHTS_NAME
+    required = sorted({run.weights_required for run in runs if run.weights_required})
+    if any(name != _MIX2_WEIGHTS_NAME for name in required):
+        raise ValueError(f"unsupported weights_required {required}")
+    if required and not mix2_path.is_file():
+        raise ValueError(
+            f"MIX2 cells require {_MIX2_WEIGHTS_NAME} in {slice_dir}; refusing to build"
+        )
+    tokenizers, snapshot_inputs = _validate_inputs(config, snapshot_paths, destination)
+    del tokenizers  # sealed l_tokens are served; the R0-R2 recount is separate (Task 6)
+    assets = load_slice_assets(slice_dir)
+    empty = {(family, target) for family, target in assets.coverage["empty"]}
+    mix_weights: dict[str, Mapping[str, Mapping[str, float]]] = {
+        "MIX1": assets.mix1_weights["marks"]
+    }
+    mix2_sha256: str | None = None
+    if mix2_path.is_file():
+        manifest_sha = _sha256_regular(slice_dir / _SLICE_MANIFEST_NAME)
+        mix_weights["MIX2"] = _load_mix1_weights(mix2_path, manifest_sha, assets.manifest, empty)[
+            "marks"
+        ]
+        mix2_sha256 = _sha256_regular(mix2_path)
+    prompt_rows = _prompt_rows_v2(config.campaign, runs, assets)
+    bank = {row["prompt_id"]: row for row in prompt_rows}
+    fixed_active, replacements = _exact_fit_active_v2(
+        assets.fixed_length, frozenset(bank), dropped_exact_fit
+    )
+    ctx = _V3Context(
+        bank=bank,
+        cells=assets.cells(),
+        non_empty={
+            target: tuple(f for f in _SLICE_FAMILIES if (f, target) not in empty)
+            for target in _SLICE_L_BINS
+        },
+        fixed_active=fixed_active,
+        mix_weights=mix_weights,
+    )
+    for phase in ("MEASUREMENT", "WARMUP"):
+        for open_loop in (False, True):
+            for _row in _iter_attempt_rows_v2(runs, ctx, phase=phase, open_loop=open_loop):
+                pass
+    copy_names = (*_SLICE_COPY_NAMES, *((_MIX2_WEIGHTS_NAME,) if mix2_sha256 else ()))
+    slice_bytes = {name: _read_regular_bytes(slice_dir / name) for name in copy_names}
+
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    parent_fd = _open_directory(destination.parent)
+    staging: Path | None = None
+    try:
+        staging = Path(
+            tempfile.mkdtemp(prefix=f".{destination.name}.staging-", dir=destination.parent)
+        )
+        staging_identity = staging.lstat()
+        workloads = staging / "workloads"
+        _write_json(workloads / "campaign.json", json.loads(config.campaign.to_json_bytes()))
+        bank_path = workloads / "prompt-bank-v2.jsonl"
+        with bank_path.open("xb") as handle:
+            for row in prompt_rows:
+                handle.write(canonical_json_bytes(row))
+        (workloads / "slice").mkdir()
+        for name, contents in slice_bytes.items():
+            with (workloads / "slice" / name).open("xb") as handle:
+                handle.write(contents)
+        for model_id, snapshot in sorted(snapshot_paths.items()):
+            _retain_snapshot_files(snapshot, staging / "snapshots" / model_id)
+            snapshot_inputs[model_id]["retained_root"] = (Path("snapshots") / model_id).as_posix()
+        snapshot_inventory_digest = _snapshot_inventory_digest(snapshot_inputs)
+        tokenizer_receipt_path = workloads / "tokenizer-input-receipt.json"
+        _write_json(
+            tokenizer_receipt_path,
+            {
+                "schema_version": "nvidia-tokenizer-input-receipt-v1",
+                "label": config.tokenizer_label,
+                "snapshot_inventory_sha256": snapshot_inventory_digest,
+                "snapshot_inputs": snapshot_inputs,
+            },
+        )
+        source_inventory = package_release_sources(
+            config.source_root, config.source_allowlist, staging / "source"
+        )
+        counts: dict[str, int] = {}
+        run_hashes: dict[str, dict[str, str]] = {"MEASUREMENT": {}, "WARMUP": {}}
+        for name, filename, phase, open_loop in (
+            ("MEASUREMENT_CLOSED", "measurement-closed-inventory.jsonl", "MEASUREMENT", False),
+            ("MEASUREMENT_OPEN", "measurement-open-skeleton.jsonl", "MEASUREMENT", True),
+            ("WARMUP_CLOSED", "warmup-closed-inventory.jsonl", "WARMUP", False),
+            ("WARMUP_OPEN", "warmup-open-skeleton.jsonl", "WARMUP", True),
+        ):
+            count, hashes = _write_attempts_v2(
+                workloads / filename, runs, ctx, phase=phase, open_loop=open_loop
+            )
+            counts[name] = count
+            run_hashes[phase].update(hashes)
+        expected_measurement = sum(run.attempt_budget for run in runs)
+        expected_warmup = sum(run.warmup_attempt_ceiling for run in runs)
+        if counts["MEASUREMENT_CLOSED"] + counts["MEASUREMENT_OPEN"] != expected_measurement:
+            raise ValueError(f"measurement inventory does not retain {expected_measurement} attempts")
+        if counts["WARMUP_CLOSED"] + counts["WARMUP_OPEN"] != expected_warmup:
+            raise ValueError(f"warmup inventory does not retain {expected_warmup} potential attempts")
+
+        provenance_kinds = {item["provenance_kind"] for item in snapshot_inputs.values()}
+        if len(provenance_kinds) != 1:
+            raise ValueError("mixed synthetic and local tokenizer snapshots are unsupported")
+        synthetic = provenance_kinds == {"SYNTHETIC_FIXTURE"}
+        manifest = {
+            "schema_version": _MANIFEST_SCHEMA_V2,
+            "campaign_sha256": hashlib.sha256(config.campaign.to_json_bytes()).hexdigest(),
+            "tokenizer_validation": (
+                "SYNTHETIC_FIXTURE_ONLY" if synthetic else "LOCAL_TOKENIZER_INPUTS_CHECKED"
+            ),
+            "tokenizer_label": config.tokenizer_label,
+            "full_weights_verified": False,
+            "production_main_assets": False,
+            "repeated_prompts_within_split": True,
+            "tokenizer_input_receipt": {
+                "path": tokenizer_receipt_path.relative_to(staging).as_posix(),
+                "sha256": _sha256_regular(tokenizer_receipt_path),
+                "label": config.tokenizer_label,
+                "snapshot_inventory_sha256": snapshot_inventory_digest,
+            },
+            "prompt_bank_policy": _PROMPT_BANK_POLICY_V2,
+            "prompt_bank_v2_sha256": prompt_bank_v2_sha256(prompt_rows),
+            "slice_bindings": dict(assets.manifest["bindings"])
+            | {"slice_manifest_sha256": _sha256_regular(slice_dir / _SLICE_MANIFEST_NAME)},
+            "mix1_weights_sha256": _sha256_regular(slice_dir / _MIX1_WEIGHTS_NAME),
+            "mix2_weights_sha256": mix2_sha256,
+            "empty_cells": [list(item) for item in assets.coverage["empty"]],
+            "tokenizer_equivalent": True,
+            "exact_fit_dropped": sorted(dropped_exact_fit),
+            "exact_fit_replacements": replacements,
+            "attempt_counts": counts
+            | {"MEASUREMENT": expected_measurement, "WARMUP_POTENTIAL": expected_warmup},
+            "run_inventory_sha256": run_hashes,
+            "snapshot_inputs": snapshot_inputs,
+            "source_inventory": [asdict(item) for item in source_inventory.files],
+            "source_inventory_digest": source_inventory.build_code_sha256,
+            "lock_inventory": list(source_inventory.lock_files),
+            "known_limitations": _KNOWN_LIMITATIONS_V2,
+            "files": _inventory_hashes(staging),
+        }
+        _write_json(staging / "manifest.json", manifest)
+        _publish_staging(staging, destination, parent_fd, staging_identity)
+        staging = None
+    except Exception:
+        if staging is not None and staging.exists() and not staging.is_symlink():
+            shutil.rmtree(staging)
+        raise
+    finally:
+        os.close(parent_fd)
+    return _load_manifest(destination)
+
+
+# ---- end v3 prompt assignment ----
 
 
 def verify_assets(
@@ -1998,7 +2453,8 @@ def _load_manifest(root: Path) -> AssetManifest:
         manifest_path=manifest_path,
         manifest_sha256=_sha256_regular(manifest_path),
         campaign_path=workload / "campaign.json",
-        prompt_bank_path=workload / "prompt-bank.json",
+        prompt_bank_path=workload
+        / ("prompt-bank-v2.jsonl" if "prompt_bank_v2_sha256" in raw else "prompt-bank.json"),
         measurement_closed_path=workload / "measurement-closed-inventory.jsonl",
         measurement_open_path=workload / "measurement-open-skeleton.jsonl",
         warmup_closed_path=workload / "warmup-closed-inventory.jsonl",
