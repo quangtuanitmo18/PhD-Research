@@ -58,13 +58,23 @@ joined with the partition manifests on unit id. Vault partitions were not inspec
 | OPEN | 34,604 | 13.7 M | ≈ 11.5 M |
 | Excluded units (not labelled unless MIX1 shares are computed before the cap exclusion) | 161,375 | 110.9 M | ≈ 97 M |
 
-The job is prefill-dominated (one output token). No throughput for this Mac has been measured; a
-plausible range for an 8 B bf16 model on a base M4 is 150–300 prompt tokens/s, which gives
-**≈ 70–140 h for the kept pool** and ≈ 40 h for P1A + OPEN alone. These figures are estimates,
-not measurements: the first action after sign-off is a 500-prompt timing pilot on synthetic text,
-and the record is amended with the measured rate before the full run. Run order: P1A, then OPEN,
-then vaults, so the hand-label gate (Task 7) can start after ≈ 45 % of the work. The vault pass
-is needed only for per-partition family shares (vault rule 5) and can be deferred.
+The job is prefill-dominated (one output token). **Measured on 2026-11-11** (timing pilot,
+`docs/evidence/labeller-timing-pilot-2026-11/pilot-500.json`, 500 synthetic prompts, never pool
+text, bf16 weights, mlx 0.32.2 / mlx-lm 0.32.2, prefix KV cache of 1,309 instruction tokens):
+
+| Quantity | Value |
+|---|---|
+| Text tokens processed | 329,000 in 1,769 s |
+| Throughput with prefix cache | 186 text tokens/s, 0.28 prompts/s at a mean of 658 text tokens per prompt |
+| Cache vs no cache, 50 prompts | 178 s vs 446 s (2.5×); 0 label mismatches |
+| Parse | 0 FALLBACK of 500; labels 493 OTHER, 4 F4, 3 F3 (word-salad prompts are not requests, so OTHER is the intended answer) |
+
+Projection at 186 tokens/s: **kept pool ≈ 112 h with the 8192 cap (≈ 134 h uncapped), P1A + OPEN
+≈ 60–73 h.** These are upper-bound projections from a prefill rate; real prompts are shorter on
+average (389 tokens) so per-prompt overhead matters more, but the order of magnitude is days, not
+hours. Run order: P1A, then OPEN, then vaults, so the hand-label gate (Task 7) can start after
+≈ 45 % of the work. The vault pass is needed only for per-partition family shares (vault rule 5)
+and can be deferred. The runner (Task 8) must therefore checkpoint and resume.
 
 Interaction with open decision 1 (MIX1 shares before or after the c* exclusion): "before" adds
 the 161 k excluded prompts (+111 M tokens, ≈ +120 %) to the labelling run. This is a cost
@@ -136,5 +146,8 @@ re-tested on a fresh 300-prompt sample; v1 is never edited in place.
 - Researcher: Thanh (quangtuanitmo18). Date: 2026-11-11. Decision: signed as proposed, in chat
   ("Ký Llama-3.1-8B"). Freeze executed the same day: instruction-v1 SHA-256 `235420da…`, config
   SHA-256 `1b7a7a3d…`; both recorded in §1 and to be copied into `labels-manifest.json`.
-- Still pending (§6): Hugging Face license acceptance (researcher's account), download approval,
-  `.venv-label` approval, then the 500-prompt timing pilot that amends §3 with a measured rate.
+- Done 2026-11-11: license accepted and access granted by Meta (account `tuanquang123`); the
+  snapshot of revision `0e9e39f2…` downloaded without `original/` (≈ 15 GB, weight blob SHA-256s
+  in the pilot report); `.venv-label` created (`requirements-label.lock`); timing pilot run (§3).
+- Pinned chat template uses a fixed `date_string` ("26 Jul 2024"), no clock dependency; prefix ids
+  SHA-256 `b1439f10…`, suffix `06ecb673…` (pilot report).

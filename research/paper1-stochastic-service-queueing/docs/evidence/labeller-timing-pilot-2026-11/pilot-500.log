@@ -1,0 +1,76 @@
+{
+  "schema_version": "p1a-labeller-pilot-v1",
+  "note": "synthetic prompts only; no pool text",
+  "n": 500,
+  "equivalence": {
+    "n": 50,
+    "mismatches": 0,
+    "s_uncached": 445.9253882910125,
+    "s_cached": 177.9783252920024
+  },
+  "throughput": {
+    "text_tokens": 329000,
+    "seconds": 1769.0797302920255,
+    "text_tokens_per_s": 185.97239817206616,
+    "prompts_per_s": 0.2826328239697054
+  },
+  "labels": {
+    "F3": 3,
+    "F4": 4,
+    "OTHER": 493
+  },
+  "stats": {
+    "calls": 500,
+    "truncated": 0,
+    "fallback": 0,
+    "special_token_strings": 0
+  },
+  "labeller": {
+    "instruction_sha256": "235420da0e163ce61d8a08a614ee08859bc1651a0a897a33db31da3545f820bf",
+    "prefix_ids_sha256": "b1439f10fc3c37dfc80ec0585f6d456e6681ca3a8d7543d1002e486d4a0f2ae1",
+    "suffix_ids_sha256": "06ecb673d2bc2593fe355f73ce99218005a7c53e4cf890adfa59be148fa9b181",
+    "prefix_tokens": 1309,
+    "suffix_tokens": 5,
+    "truncation": {
+      "limit": 8192,
+      "head": 6144,
+      "tail": 2048
+    },
+    "max_tokens": 4,
+    "temperature": 0.0
+  },
+  "engine": {
+    "load": {
+      "mlx_version": "0.32.2",
+      "mlx_lm_version": "0.32.2",
+      "model": {
+        "repository_id": "meta-llama/Llama-3.1-8B-Instruct",
+        "revision": "0e9e39f249a16976918f6564b8830bc894c89659",
+        "files_sha256": {
+          "config.json": "29e4c210b0d6ac178b16b2a255a568bdb23b581e50ca1ef6a6d071dd85704e6e",
+          "tokenizer.json": "79e3e522635f3171300913bb421464a87de6222182a0570b9b2ccba2a964b2b4",
+          "tokenizer_config.json": "177c7b61e616fecb84c17ce0591acb92c6c4d60e9ac5ababfb940ff23bbcd424",
+          "generation_config.json": "189fb0c0d7fd8a527db217c0a60a0e013f0394cd8800f9697a666a9e75e5f7fd"
+        },
+        "weights_blob_sha256": {
+          "model-00001-of-00004.safetensors": "2b1879f356aed350030bb40eb45ad362c89d9891096f79a3ab323d3ba5607668",
+          "model-00002-of-00004.safetensors": "09d433f650646834a83c580877bd60c6d1f88f7755305c12576b5c7058f9af15",
+          "model-00003-of-00004.safetensors": "fc1cdddd6bfa91128d6e94ee73d0ce62bfcdb7af29e978ddcab30c66ae9ea7fa",
+          "model-00004-of-00004.safetensors": "92ecfe1a2414458b4821ac8c13cf8cb70aed66b5eea8dc5ad9eeb4ff309d6d7b"
+        }
+      }
+    },
+    "uncached": {
+      "prefix_tokens": 0,
+      "cache_hits": 0,
+      "cache_misses": 50
+    },
+    "cached": {
+      "prefix_tokens": 1309,
+      "cache_hits": 550,
+      "cache_misses": 0
+    }
+  },
+  "config_sha256": "1b7a7a3d873f679db01e255f63f8719c4dd65dcdd2152985fe86859c2554a12b"
+}
+fbea6f94d8ab71607ca1202e8ab7a32196beeead3ebc9a5edf1ce8703fe55213  pilot-500.json
