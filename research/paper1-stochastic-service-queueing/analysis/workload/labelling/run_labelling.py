@@ -2,12 +2,16 @@
 
 ``run`` labels the prompts of the requested partitions in a fixed order (sorted unit ids) with the
 frozen labeller (``MlxLabeller`` over the pinned model) and appends one JSON line per prompt to
-``<out>/<partition>/labels-raw.jsonl`` after every prompt (flush + fsync), so a crash loses at
-most one answer and a re-run skips what is done. Slice-side partitions (P1A, OPEN) keep the raw
-model answer; vault partitions keep only the parsed label and parse status (never the model's
-text), and no prompt text is ever written. ``finalize`` turns completed partitions into a
-write-once labels file (``write_labels``) plus a manifest bound to the pool, the pool manifest, the
-frozen config and instruction, the engine identity and the code state.
+``<out>/<partition>/labels-raw.jsonl`` after every prompt (flush + fsync). A re-run truncates a
+partial trailing line (crash mid-write), skips what is done and refuses to continue when the
+labeller identity, model, runtime or code differ from the first session (``engine-runs.jsonl``
+keeps one record per session). An exclusive lock file prevents two runs on one partition.
+
+Vault rule 5: vault rows keep ``unit_id``, ``label`` and ``parse_status`` only (no raw answer, no
+per-prompt length or content flag); vault unit ids never appear in messages; no prompt text is
+ever written. ``finalize`` turns completed partitions of one kind (slice-side or vault, never
+mixed) into a write-once labels file plus a manifest bound to the pool, the pool manifest, the
+frozen config and instruction, every session record and the code state.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Self
 
 from analysis.workload.labelling.hand_sample import load_texts
 from analysis.workload.labelling.labeller import (
@@ -30,6 +34,7 @@ from analysis.workload.labelling.labeller import (
 )
 from analysis.workload.labelling.mlx_backend import (
     MlxLabeller,
+    _parse_status,
     build_engine,
     load_frozen_config,
     load_model,
@@ -39,16 +44,18 @@ from analysis.workload.provenance import code_state, sha256_file
 from paper1.nvidia_raw_evidence import write_once
 
 CHECKPOINT_NAME: Final = "labels-raw.jsonl"
-ENGINE_INFO_NAME: Final = "engine.json"
+RUNS_NAME: Final = "engine-runs.jsonl"
+LOCK_NAME: Final = "run.lock"
 LABELS_MANIFEST_SCHEMA: Final = "p1a-labels-manifest-v1"
 DEFAULT_CONFIG: Final = "analysis/workload/labelling/labeller-config-v1.json"
 DEFAULT_INSTRUCTION: Final = "analysis/workload/labelling/instruction-v1.md"
 PROGRESS_EVERY: Final = 100
+VAULT_ROW_KEYS: Final = ("unit_id", "label", "parse_status")
 EngineFactory = Callable[[Mapping[str, Any], Path], tuple[Any, Any, dict[str, Any]]]
 
 
 def read_checkpoint(path: Path) -> list[dict[str, Any]]:
-    """Rows of a checkpoint file; a trailing partial line (crash mid-write) is dropped."""
+    """Rows of a checkpoint file; a trailing partial line (crash mid-write) is ignored."""
     path = Path(path)
     if not path.exists():
         return []
@@ -61,6 +68,36 @@ def read_checkpoint(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def truncate_partial_line(path: Path) -> int:
+    """Cut a checkpoint back to its last complete line; return the number of bytes dropped."""
+    path = Path(path)
+    if not path.exists():
+        return 0
+    data = path.read_bytes()
+    if not data or data.endswith(b"\n"):
+        return 0
+    keep = data.rfind(b"\n") + 1
+    with path.open("r+b") as fh:
+        fh.truncate(keep)
+        fh.flush()
+        os.fsync(fh.fileno())
+    return len(data) - keep
+
+
+def read_runs(path: Path) -> list[dict[str, Any]]:
+    path = Path(path)
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_bytes().splitlines() if line.strip()]
+
+
+def _append_jsonl(path: Path, record: Mapping[str, Any]) -> None:
+    with Path(path).open("ab") as fh:
+        fh.write((json.dumps(record, ensure_ascii=True, sort_keys=True) + "\n").encode("utf-8"))
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
 def _refuse_dirty(repo_root: Path, allow_dirty: bool) -> dict[str, Any]:
     state = code_state(Path(repo_root))
     if state["dirty"] and not allow_dirty:
@@ -71,76 +108,114 @@ def _refuse_dirty(repo_root: Path, allow_dirty: bool) -> dict[str, Any]:
     return state
 
 
-def _default_engine_factory(cfg: Mapping[str, Any], model_path: Path):
-    model, tokenizer, info = load_model(model_path, cfg)
-    probe_engine, _ = build_engine(model, tokenizer)
-    # Prefix ids come from the labeller itself (template rendered with the frozen instruction).
-    return tokenizer, probe_engine, info, model
-
-
 def _make_labeller(
     cfg: Mapping[str, Any],
     instruction_text: str,
     model_path: Path,
     engine_factory: EngineFactory | None,
-) -> tuple[MlxLabeller, dict[str, Any]]:
+) -> tuple[MlxLabeller, dict[str, Any], dict[str, Any] | None]:
+    """(labeller, engine info, live cache counters or None)."""
     if engine_factory is not None:
         tokenizer, engine, info = engine_factory(cfg, model_path)
-        return MlxLabeller(
-            cfg, tokenizer=tokenizer, engine=engine, instruction_text=instruction_text
-        ), info
+        return (
+            MlxLabeller(cfg, tokenizer=tokenizer, engine=engine, instruction_text=instruction_text),
+            info,
+            None,
+        )
     model, tokenizer, info = load_model(model_path, cfg)
+    # The probe only renders the template; its engine is never called.
     probe = MlxLabeller(
         cfg, tokenizer=tokenizer, engine=lambda *a, **k: "", instruction_text=instruction_text
     )
     engine, cache_info = build_engine(model, tokenizer, prefix_ids=probe.prefix_ids)
-    info = {**info, "cache": cache_info}
-    return MlxLabeller(
-        cfg, tokenizer=tokenizer, engine=engine, instruction_text=instruction_text
-    ), info
+    return (
+        MlxLabeller(cfg, tokenizer=tokenizer, engine=engine, instruction_text=instruction_text),
+        info,
+        cache_info,
+    )
+
+
+def _identity_record(
+    labeller: MlxLabeller, info: Mapping[str, Any], state: Mapping[str, Any]
+) -> dict[str, Any]:
+    return {
+        "engine": {k: v for k, v in info.items() if k != "cache"},
+        "labeller": labeller.identity(),
+        "code_state": dict(state),
+    }
+
+
+def check_resume_identity(runs: Sequence[Mapping[str, Any]], current: Mapping[str, Any]) -> None:
+    """The first session's identity is binding for every later session on the same checkpoint."""
+    starts = [r for r in runs if r.get("event") == "start"]
+    if not starts:
+        return
+    first = starts[0]
+    for key in ("engine", "labeller", "code_state"):
+        if first.get(key) != current.get(key):
+            raise RuntimeError(
+                f"resume refused: {key} differs from the first session of this checkpoint "
+                "(same model, runtime, instruction and commit are required)"
+            )
+
+
+class _PartitionLock:
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+
+    def __enter__(self) -> Self:
+        try:
+            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            raise RuntimeError(
+                f"{self.path} exists: another run holds this partition (or crashed; remove it "
+                "after checking no process is running)"
+            ) from None
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.path.unlink(missing_ok=True)
 
 
 def run_partition(
     labeller: MlxLabeller,
     instruction_text: str,
     partition: str,
-    unit_ids: Sequence[str],
+    todo: Sequence[str],
     texts: Mapping[str, str],
     out_dir: Path,
     *,
-    limit: int | None = None,
     progress: Callable[[str], None] = print,
+    already_done: int = 0,
 ) -> int:
-    """Label ``unit_ids`` (sorted order) that are not yet in the checkpoint; return the count done
-    in this call. Vault rows never carry the raw answer."""
+    """Label ``todo`` in the given order, appending one fsynced row each; return the count done.
+
+    Vault rows carry ``VAULT_ROW_KEYS`` only. ``texts`` must cover ``todo`` (checked by count,
+    never naming ids: the partition may be a vault)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    ckpt = out_dir / CHECKPOINT_NAME
-    done = {r["unit_id"] for r in read_checkpoint(ckpt)}
-    todo = [u for u in sorted(unit_ids) if u not in done]
-    if limit is not None:
-        todo = todo[:limit]
-    missing = [u for u in todo if u not in texts]
+    missing = sum(1 for u in todo if u not in texts)
     if missing:
-        raise ValueError(f"{len(missing)} unit(s) of {partition} not in the pool texts")
+        raise ValueError(f"{missing} unit(s) of {partition} have no text")
+    ckpt = out_dir / CHECKPOINT_NAME
     vault = is_vault(partition)
     n_done = 0
     t0 = time.perf_counter()
     with ckpt.open("ab") as fh:
         for u in todo:
-            before = len(labeller.raw_outputs)
             raw = labeller(instruction_text, texts[u])
-            _, status = labeller.raw_outputs[-1]
-            assert len(labeller.raw_outputs) == before + 1
+            labeller.raw_outputs.clear()  # the checkpoint is the record; keep memory flat
             row: dict[str, Any] = {
                 "unit_id": u,
                 "label": parse_label(raw),
-                "parse_status": status,
-                "truncated": labeller.last_truncated,
-                "special_token_strings": labeller.last_special,
+                "parse_status": _parse_status(raw),
             }
             if not vault:
                 row["raw"] = raw
+                row["truncated"] = labeller.last_truncated
+                row["special_token_strings"] = labeller.last_special
             fh.write((json.dumps(row, ensure_ascii=True, sort_keys=True) + "\n").encode("utf-8"))
             fh.flush()
             os.fsync(fh.fileno())
@@ -149,7 +224,7 @@ def run_partition(
                 rate = n_done / (time.perf_counter() - t0)
                 left = (len(todo) - n_done) / rate if rate else float("inf")
                 progress(
-                    f"{partition}: {n_done}/{len(todo)} this run ({len(done) + n_done} total), "
+                    f"{partition}: {n_done}/{len(todo)} this run ({already_done + n_done} total), "
                     f"{rate:.2f} prompts/s, ETA {left / 3600:.1f} h"
                 )
     return n_done
@@ -162,30 +237,61 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
     for p in args.partitions:
         if p not in PARTITION_NAMES:
             raise ValueError(f"unknown partition {p!r}")
-    labeller, info = _make_labeller(cfg, instruction_text, Path(args.model_path), engine_factory)
+    labeller, info, cache_info = _make_labeller(
+        cfg, instruction_text, Path(args.model_path), engine_factory
+    )
+    identity = _identity_record(labeller, info, state)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    session = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     for p in args.partitions:
-        ids = sorted(load_partition_ids(Path(args.partitions_dir), p))
-        done = {r["unit_id"] for r in read_checkpoint(out / p / CHECKPOINT_NAME)}
-        todo = [u for u in ids if u not in done]
-        if args.limit is not None:
-            todo = todo[: args.limit]
-        if not todo:
-            print(f"{p}: complete ({len(done)} rows), nothing to do")
-            continue
-        texts = load_texts(Path(args.pool), todo)
-        (out / p).mkdir(parents=True, exist_ok=True)
-        engine_record = {
-            "engine": info,
-            "labeller": labeller.identity(),
-            "code_state": state,
-            "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        }
-        (out / p / ENGINE_INFO_NAME).write_text(
-            json.dumps(engine_record, indent=2, sort_keys=True) + "\n"
-        )
-        run_partition(labeller, instruction_text, p, todo, texts, out / p, limit=args.limit)
+        pdir = out / p
+        pdir.mkdir(parents=True, exist_ok=True)
+        with _PartitionLock(pdir / LOCK_NAME):
+            dropped = truncate_partial_line(pdir / CHECKPOINT_NAME)
+            if dropped:
+                print(f"{p}: dropped {dropped} bytes of a partial trailing checkpoint line")
+            check_resume_identity(read_runs(pdir / RUNS_NAME), identity)
+            ids = sorted(load_partition_ids(Path(args.partitions_dir), p))
+            done = {r["unit_id"] for r in read_checkpoint(pdir / CHECKPOINT_NAME)}
+            todo = [u for u in ids if u not in done]
+            if args.limit is not None:
+                todo = todo[: args.limit]
+            if not todo:
+                print(f"{p}: complete ({len(done)} rows), nothing to do")
+                continue
+            try:
+                texts = load_texts(Path(args.pool), todo)
+            except ValueError as err:
+                if is_vault(p):
+                    raise ValueError(
+                        f"{p}: requested units missing from the pool (ids withheld)"
+                    ) from None
+                raise
+            _append_jsonl(
+                pdir / RUNS_NAME,
+                {
+                    "event": "start",
+                    "session": session,
+                    "dropped_bytes": dropped,
+                    "todo": len(todo),
+                    "already_done": len(done),
+                    **identity,
+                },
+            )
+            n = run_partition(
+                labeller, instruction_text, p, todo, texts, pdir, already_done=len(done)
+            )
+            _append_jsonl(
+                pdir / RUNS_NAME,
+                {
+                    "event": "end",
+                    "session": session,
+                    "done": n,
+                    "stats": dict(labeller.stats),
+                    "cache": dict(cache_info) if cache_info is not None else None,
+                },
+            )
     return 0
 
 
@@ -202,57 +308,79 @@ def finalize(
     allow_dirty: bool = False,
 ) -> dict[str, str]:
     """Write ``labels-<name>.json`` and ``labels-<name>-manifest.json`` (write-once) from the
-    completed checkpoints of ``partitions``; an incomplete partition raises ``ValueError``."""
+    completed checkpoints of ``partitions`` (all slice-side or all vault, never mixed)."""
     out_dir = Path(out_dir)
     state = _refuse_dirty(repo_root, allow_dirty)
     cfg = load_frozen_config(config_path, instruction_path)
+    kinds = {is_vault(p) for p in partitions}
+    if len(kinds) != 1:
+        raise ValueError(
+            "finalize takes either slice-side partitions or vault partitions, not both"
+        )
+    vault_kind = kinds.pop()
     labels: dict[str, str] = {}
     counts: dict[str, dict[str, int]] = {}
     fallback: dict[str, int] = {}
-    truncated: dict[str, int] = {}
-    specials: dict[str, int] = {}
+    flags: dict[str, dict[str, int]] = {}
     ckpt_sha: dict[str, str] = {}
-    engine: dict[str, Any] = {}
+    runs: dict[str, list[dict[str, Any]]] = {}
     for p in partitions:
         ids = load_partition_ids(partitions_dir, p)
         rows = read_checkpoint(out_dir / p / CHECKPOINT_NAME)
         got = {r["unit_id"] for r in rows}
+        if len(rows) != len(got):
+            raise ValueError(f"{p}: {len(rows) - len(got)} duplicate row(s) in the checkpoint")
         if got != set(ids):
             raise ValueError(
                 f"{p} is incomplete: {len(ids - got)} unit(s) unlabelled, {len(got - ids)} unexpected"
             )
+        if vault_kind and any(set(r) - set(VAULT_ROW_KEYS) for r in rows):
+            raise ValueError(f"{p}: a vault checkpoint row carries fields beyond {VAULT_ROW_KEYS}")
         counts[p] = dict.fromkeys(FAMILIES, 0)
-        fallback[p] = truncated[p] = specials[p] = 0
+        fallback[p] = 0
+        if not vault_kind:
+            flags[p] = {"truncated": 0, "special_token_strings": 0}
         for r in rows:
             labels[r["unit_id"]] = r["label"]
             counts[p][r["label"]] += 1
             fallback[p] += int(r["parse_status"] == "FALLBACK")
-            truncated[p] += int(bool(r["truncated"]))
-            specials[p] += int(bool(r["special_token_strings"]))
+            if not vault_kind:
+                flags[p]["truncated"] += int(bool(r["truncated"]))
+                flags[p]["special_token_strings"] += int(bool(r["special_token_strings"]))
         ckpt_sha[p] = sha256_file(out_dir / p / CHECKPOINT_NAME)
-        info_path = out_dir / p / ENGINE_INFO_NAME
-        engine[p] = json.loads(info_path.read_text())["engine"] if info_path.exists() else None
+        runs[p] = read_runs(out_dir / p / RUNS_NAME)
+        starts = [r for r in runs[p] if r.get("event") == "start"]
+        if not starts:
+            raise ValueError(f"{p}: no session record in {RUNS_NAME}")
+        for r in starts[1:]:
+            for key in ("engine", "labeller", "code_state"):
+                if r.get(key) != starts[0].get(key):
+                    raise ValueError(f"{p}: sessions disagree on {key}")
     labels_name = f"labels-{name}.json"
     manifest_name = f"labels-{name}-manifest.json"
     for n in (labels_name, manifest_name):
         if (out_dir / n).exists():
             raise FileExistsError(f"{out_dir / n} exists; outputs are write-once")
     labels_sha = write_labels(labels, out_dir / labels_name)
+    first = {p: next(r for r in runs[p] if r.get("event") == "start") for p in partitions}
     manifest = {
         "schema_version": LABELS_MANIFEST_SCHEMA,
         "name": name,
+        "kind": "vault" if vault_kind else "slice-side",
         "partitions": list(partitions),
         "labels_file": labels_name,
         "labels_sha256": labels_sha,
         "n_labels": len(labels),
         "counts": counts,
-        "parse_fallback": fallback,
-        "truncated": truncated,
-        "special_token_strings": specials,
+        "parse_fallback": fallback if not vault_kind else {"vaults_pooled": sum(fallback.values())},
+        "flags": flags,
         "instruction_sha256": cfg["instruction"]["sha256"],
         "config_sha256": sha256_file(config_path),
         "checkpoint_sha256": ckpt_sha,
-        "engine": engine,
+        "engine": {p: first[p]["engine"] for p in partitions},
+        "labeller": {p: first[p]["labeller"] for p in partitions},
+        "run_code_state": {p: first[p]["code_state"] for p in partitions},
+        "sessions": runs,
         "bindings": {
             "pool_sha256": sha256_file(pool_path),
             "pool_manifest_sha256": sha256_file(Path(partitions_dir) / POOL_MANIFEST_NAME),
