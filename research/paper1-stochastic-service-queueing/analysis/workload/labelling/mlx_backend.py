@@ -189,6 +189,8 @@ class MlxLabeller:
         self.specials: tuple[str, ...] = special_token_strings(tokenizer)
         self.raw_outputs: list[tuple[str, str]] = []
         self.stats = {"calls": 0, "truncated": 0, "fallback": 0, "special_token_strings": 0}
+        self.last_truncated = False
+        self.last_special = False
 
     def _encode_text(self, text: str) -> list[int]:
         return list(
@@ -229,10 +231,12 @@ class MlxLabeller:
         raw = self.engine(ids, max_tokens=self.max_tokens, temperature=self.temperature)
         status = _parse_status(raw)
         self.raw_outputs.append((raw, status))
+        self.last_truncated = truncated
+        self.last_special = any(s in text for s in self.specials)
         self.stats["calls"] += 1
         self.stats["truncated"] += int(truncated)
         self.stats["fallback"] += int(status == "FALLBACK")
-        self.stats["special_token_strings"] += int(any(s in text for s in self.specials))
+        self.stats["special_token_strings"] += int(self.last_special)
         return raw
 
 
