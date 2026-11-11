@@ -8,6 +8,7 @@ its tokenizer from its verified path with offline, no-remote-code settings.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -168,6 +169,9 @@ class PromptSpecRecord:
     integrated_intensity_draw: float | None = None
     task_class: str | None = None
     split: str | None = None
+    l_bin: int | None = None
+    family: str | None = None
+    prompt_source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +183,432 @@ class WorkloadBundle:
     generation_mode: str
     prompts: tuple[PromptSpecRecord, ...]
     warmup_prompts: tuple[PromptSpecRecord, ...] = ()
+
+
+# ---- v3 slice assets (Paper A slice p1a-v1) ----
+# The slice files are read by schema name; src/paper1 never imports analysis.workload (spec §7.9).
+# Copied from analysis/workload/slice_p1a.py (SLICE_SCHEMA, COVERAGE_SCHEMA, L_BINS,
+# SLICE_FAMILIES, SLICE_MANIFEST_NAME, COVERAGE_REPORT_NAME, BINDING_KEYS) and
+# analysis/workload/exact_fit.py (schema "p1a-fixed-length-v2"); keep in step with those sources.
+_SLICE_SCHEMA = "p1a-slice-v1"
+_COVERAGE_SCHEMA = "p1a-coverage-v1"
+_FIXED_LENGTH_V2_SCHEMA = "p1a-fixed-length-v2"
+_MIX1_WEIGHTS_SCHEMA = "p1a-mix1-weights-v1"
+_SLICE_L_BINS: dict[int, tuple[int, int]] = {
+    32: (24, 42),
+    64: (48, 85),
+    128: (96, 170),
+    256: (192, 341),
+    1024: (768, 1365),
+    2048: (1536, 2730),
+    4096: (3072, 5461),
+}
+_SLICE_FAMILIES = ("F1", "F2", "F3", "F4", "F5")
+_SLICE_BINDING_KEYS = ("p1a_sha256", "pool_manifest_sha256", "labels_sha256", "clusters_sha256")
+_SLICE_MANIFEST_KEYS = frozenset(
+    {
+        "schema_version",
+        "seed",
+        "split_seed",
+        "split_shares",
+        "l_bins",
+        "min_prompts",
+        "mix_marks",
+        "split_of_unit",
+        "cells",
+        "bindings",
+    }
+)
+_SLICE_MANIFEST_NAME = "slice-manifest.json"
+_COVERAGE_REPORT_NAME = "coverage-report.json"
+_FIXED_LENGTH_NAME = "fixed-length.json"
+_MIX1_WEIGHTS_NAME = "mix1-weights.json"
+_POOL_TEXTS_NAME = "pool-texts.jsonl"
+_POOL_TEXT_KEYS = frozenset({"unit_id", "text", "l_tokens", "family"})
+_EXACT_FIT_ENTRY_KEYS = frozenset(
+    {"status", "target", "l_tokens", "prompt", "source_unit_ids", "candidates_evaluated"}
+)
+_MIX1_WEIGHT_TOLERANCE = 1e-9
+# Free-text fields exempt from the VAULT scan (prompt bodies may contain the word).
+_VAULT_SCAN_TEXT_KEYS = frozenset({"text", "prompt"})
+PROMPT_SOURCE_SLICE = "p1a-v1"
+PROMPT_SOURCE_EXACT_FIT = "exact-fit"
+
+
+@dataclass(frozen=True, slots=True)
+class SliceAssets:
+    """The five slice files of a v3 asset build, validated by ``load_slice_assets``."""
+
+    manifest: dict
+    coverage: dict
+    fixed_length: dict
+    mix1_weights: dict
+    texts: dict[str, dict]
+
+    def cells(self) -> dict[tuple[str, int, str], tuple[str, ...]]:
+        """Ordered prompt ids per (family, L, split), parsed from the manifest's ``cells``."""
+        return {
+            _parse_cell_key(key): tuple(ids) for key, ids in self.manifest["cells"].items()
+        }
+
+
+def _parse_cell_key(key: object) -> tuple[str, int, str]:
+    parts = key.split("|") if type(key) is str else []
+    if len(parts) != 3 or parts[0] not in _SLICE_FAMILIES or parts[2] not in _SPLITS:
+        raise ValueError(f"slice-manifest cell key {key!r} is not 'family|L|split'")
+    if not parts[1].isdigit() or int(parts[1]) not in _SLICE_L_BINS:
+        raise ValueError(f"slice-manifest cell key {key!r} names an unknown L bin")
+    return parts[0], int(parts[1]), parts[2]
+
+
+def _reject_vault(value: object, context: str) -> None:
+    if type(value) is str:
+        if "VAULT" in value:
+            raise ValueError(f"{context}: VAULT reference {value!r} in slice assets")
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            _reject_vault(key, context)
+            if key not in _VAULT_SCAN_TEXT_KEYS:
+                _reject_vault(item, context)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_vault(item, context)
+
+
+def _require_dict(value: object, context: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"{context} must be a JSON object")  # noqa: TRY004
+    return value
+
+
+def _require_schema(body: dict, expected: str, name: str) -> None:
+    if body.get("schema_version") != expected:
+        raise ValueError(
+            f"{name}: schema_version {body.get('schema_version')!r} is not {expected!r}"
+        )
+
+
+def _strict_int(value: object) -> bool:
+    return type(value) is int
+
+
+def _load_slice_manifest(path: Path) -> dict:
+    body = _require_dict(_read_json(path), _SLICE_MANIFEST_NAME)
+    _require_schema(body, _SLICE_SCHEMA, _SLICE_MANIFEST_NAME)
+    missing = sorted(_SLICE_MANIFEST_KEYS - body.keys())
+    if missing:
+        raise ValueError(f"{_SLICE_MANIFEST_NAME}: missing keys {missing}")
+    _reject_vault(body, _SLICE_MANIFEST_NAME)
+    bindings = _require_dict(body["bindings"], f"{_SLICE_MANIFEST_NAME} bindings")
+    if set(bindings) != set(_SLICE_BINDING_KEYS) or not all(
+        _valid_sha256(bindings[key]) for key in _SLICE_BINDING_KEYS
+    ):
+        raise ValueError(
+            f"{_SLICE_MANIFEST_NAME}: bindings must be exactly {list(_SLICE_BINDING_KEYS)} "
+            "as lower-case SHA-256 hex"
+        )
+    l_bins = {str(t): list(b) for t, b in _SLICE_L_BINS.items()}
+    if body["l_bins"] != l_bins:
+        raise ValueError(f"{_SLICE_MANIFEST_NAME}: l_bins differ from the p1a-v1 bins")
+    split_of_unit = _require_dict(body["split_of_unit"], f"{_SLICE_MANIFEST_NAME} split_of_unit")
+    for unit, split in split_of_unit.items():
+        if split not in _SPLITS:
+            raise ValueError(f"{_SLICE_MANIFEST_NAME}: partition unit {unit!r} has split {split!r}")
+    cells = _require_dict(body["cells"], f"{_SLICE_MANIFEST_NAME} cells")
+    seen: dict[str, str] = {}
+    for key, ids in cells.items():
+        _parse_cell_key(key)
+        if not isinstance(ids, list) or not all(type(i) is str and i for i in ids):
+            raise ValueError(f"{_SLICE_MANIFEST_NAME}: cell {key!r} must list prompt id strings")
+        for unit_id in ids:
+            if unit_id in seen:
+                raise ValueError(
+                    f"{_SLICE_MANIFEST_NAME}: prompt {unit_id!r} listed in cells "
+                    f"{seen[unit_id]!r} and {key!r}"
+                )
+            seen[unit_id] = key
+    return body
+
+
+def _load_coverage(path: Path, cells: Mapping[tuple[str, int, str], tuple[str, ...]]) -> dict:
+    body = _require_dict(_read_json(path), _COVERAGE_REPORT_NAME)
+    _require_schema(body, _COVERAGE_SCHEMA, _COVERAGE_REPORT_NAME)
+    _reject_vault(body, _COVERAGE_REPORT_NAME)
+    empty_raw = body.get("empty")
+    if not isinstance(empty_raw, list):
+        raise ValueError(f"{_COVERAGE_REPORT_NAME}: 'empty' must be a list of [family, L]")  # noqa: TRY004
+    empty: set[tuple[str, int]] = set()
+    for pair in empty_raw:
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or pair[0] not in _SLICE_FAMILIES
+            or not _strict_int(pair[1])
+            or pair[1] not in _SLICE_L_BINS
+        ):
+            raise ValueError(f"{_COVERAGE_REPORT_NAME}: malformed EMPTY cell {pair!r}")
+        empty.add((pair[0], pair[1]))
+    present: dict[tuple[str, int], set[str]] = {}
+    for family, target, split in cells:
+        present.setdefault((family, target), set()).add(split)
+    for family in _SLICE_FAMILIES:
+        for target in _SLICE_L_BINS:
+            splits = present.get((family, target), set())
+            if (family, target) in empty:
+                if splits:
+                    raise ValueError(
+                        f"slice cell {family}|{target} is declared EMPTY but has prompts"
+                    )
+            elif splits != set(_SPLITS):
+                raise ValueError(
+                    f"slice cell {family}|{target} is not EMPTY but lacks splits "
+                    f"{sorted(set(_SPLITS) - splits)}"
+                )
+    return body
+
+
+def _load_pool_texts(
+    path: Path, cell_of: Mapping[str, tuple[str, int, str]]
+) -> dict[str, dict]:
+    raw = _read_regular_bytes(path).decode("utf-8")
+    lines = raw.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    texts: dict[str, dict] = {}
+    for number, line in enumerate(lines, start=1):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{_POOL_TEXTS_NAME} line {number}: not JSON") from exc
+        if not isinstance(row, dict) or set(row) != _POOL_TEXT_KEYS:
+            raise ValueError(
+                f"{_POOL_TEXTS_NAME} line {number}: keys must be exactly {sorted(_POOL_TEXT_KEYS)}"
+            )
+        _reject_vault(row, _POOL_TEXTS_NAME)
+        unit_id = row["unit_id"]
+        if type(unit_id) is not str or not unit_id:
+            raise ValueError(f"{_POOL_TEXTS_NAME} line {number}: unit_id must be a string")
+        if unit_id in texts:
+            raise ValueError(f"{_POOL_TEXTS_NAME}: duplicate row for {unit_id!r}")
+        if unit_id not in cell_of:
+            raise ValueError(f"{_POOL_TEXTS_NAME}: {unit_id!r} is in no slice cell")
+        family, target, _split = cell_of[unit_id]
+        if type(row["text"]) is not str or not row["text"]:
+            raise ValueError(f"{_POOL_TEXTS_NAME}: {unit_id!r} has an empty text")
+        if row["family"] != family:
+            raise ValueError(
+                f"{_POOL_TEXTS_NAME}: {unit_id!r} family {row['family']!r} differs from its "
+                f"cell family {family!r}"
+            )
+        lo, hi = _SLICE_L_BINS[target]
+        l_tokens = row["l_tokens"]
+        if not _strict_int(l_tokens) or not lo <= l_tokens <= hi:
+            raise ValueError(
+                f"{_POOL_TEXTS_NAME}: {unit_id!r} l_tokens {l_tokens!r} outside the bin "
+                f"[{lo}, {hi}] of L = {target}"
+            )
+        texts[unit_id] = row
+    missing = sorted(set(cell_of) - texts.keys())
+    if missing:
+        raise ValueError(f"{_POOL_TEXTS_NAME}: no text row for cell prompts {missing[:5]}")
+    return texts
+
+
+def _load_fixed_length_v2(path: Path, cell_of: Mapping[str, tuple[str, int, str]]) -> dict:
+    body = _require_dict(_read_json(path), _FIXED_LENGTH_NAME)
+    _require_schema(body, _FIXED_LENGTH_V2_SCHEMA, _FIXED_LENGTH_NAME)
+    _reject_vault(body, _FIXED_LENGTH_NAME)
+    if not isinstance(body.get("failures", []), list):
+        raise ValueError(f"{_FIXED_LENGTH_NAME}: failures must be a list")  # noqa: TRY004
+    targets = _require_dict(body.get("targets"), f"{_FIXED_LENGTH_NAME} targets")
+    for l_key, by_split in targets.items():
+        if type(l_key) is not str or not l_key.isdigit() or int(l_key) <= 0:
+            raise ValueError(f"{_FIXED_LENGTH_NAME}: target key {l_key!r} is not a positive L")
+        target = int(l_key)
+        for split, block in _require_dict(by_split, f"{_FIXED_LENGTH_NAME} {l_key}").items():
+            where = f"{_FIXED_LENGTH_NAME} [{l_key}][{split}]"
+            if split not in _SPLITS:
+                raise ValueError(f"{where}: unknown split")
+            block = _require_dict(block, where)
+            if not (
+                _strict_int(block.get("needed"))
+                and block["needed"] >= 0
+                and _strict_int(block.get("reserve"))
+                and block["reserve"] >= 0
+                and block.get("source_split") == split
+                and isinstance(block.get("entries"), list)
+            ):
+                raise ValueError(f"{where}: needs needed/reserve >= 0, source_split, entries")
+            seen_sources: set[tuple[str, ...]] = set()
+            for index, entry in enumerate(block["entries"]):
+                if (
+                    not isinstance(entry, dict)
+                    or set(entry) != _EXACT_FIT_ENTRY_KEYS
+                    or entry["status"] != "EXACT_FIT"
+                    or entry["target"] != target
+                    or not _strict_int(entry["l_tokens"])
+                    or entry["l_tokens"] != target
+                    or type(entry["prompt"]) is not str
+                    or not entry["prompt"]
+                    or not _strict_int(entry["candidates_evaluated"])
+                    or not isinstance(entry["source_unit_ids"], list)
+                    or not entry["source_unit_ids"]
+                    or not all(type(u) is str and u for u in entry["source_unit_ids"])
+                ):
+                    raise ValueError(f"{where} entry {index}: not a valid EXACT_FIT entry")
+                sources = tuple(entry["source_unit_ids"])
+                if sources in seen_sources:
+                    raise ValueError(f"{where} entry {index}: duplicate source_unit_ids {sources}")
+                seen_sources.add(sources)
+                for unit_id in sources:
+                    if unit_id in cell_of and cell_of[unit_id][2] != split:
+                        raise ValueError(
+                            f"{where} entry {index}: source {unit_id!r} belongs to split "
+                            f"{cell_of[unit_id][2]!r}"
+                        )
+    return body
+
+
+def _load_mix1_weights(
+    path: Path,
+    manifest_sha256: str,
+    manifest: Mapping[str, object],
+    empty: set[tuple[str, int]],
+) -> dict:
+    body = _require_dict(_read_json(path), _MIX1_WEIGHTS_NAME)
+    _require_schema(body, _MIX1_WEIGHTS_SCHEMA, _MIX1_WEIGHTS_NAME)
+    _reject_vault(body, _MIX1_WEIGHTS_NAME)
+    bindings = _require_dict(body.get("bindings"), f"{_MIX1_WEIGHTS_NAME} bindings")
+    manifest_bindings = _require_dict(manifest["bindings"], f"{_SLICE_MANIFEST_NAME} bindings")
+    if bindings.get("slice_manifest_sha256") != manifest_sha256:
+        raise ValueError(f"{_MIX1_WEIGHTS_NAME}: slice_manifest_sha256 does not match the manifest")
+    if bindings.get("labels_sha256") != manifest_bindings["labels_sha256"]:
+        raise ValueError(f"{_MIX1_WEIGHTS_NAME}: labels_sha256 does not match the manifest")
+    _require_dict(body.get("family_shares_pool"), f"{_MIX1_WEIGHTS_NAME} family_shares_pool")
+    marks = _require_dict(body.get("marks"), f"{_MIX1_WEIGHTS_NAME} marks")
+    expected = {f"{target}|{out}" for target, out in _MIX_MARKS}
+    if set(marks) != expected:
+        raise ValueError(f"{_MIX1_WEIGHTS_NAME}: marks must be exactly {sorted(expected)}")
+    for target, out in _MIX_MARKS:
+        mark = f"{target}|{out}"
+        weights = _require_dict(marks[mark], f"{_MIX1_WEIGHTS_NAME} mark {mark}")
+        non_empty = {f for f in _SLICE_FAMILIES if (f, target) not in empty}
+        bad = sorted(set(weights) - non_empty)
+        if bad:
+            raise ValueError(
+                f"{_MIX1_WEIGHTS_NAME}: mark {mark} weights families {bad} that are EMPTY or unknown"
+            )
+        if set(weights) != non_empty:
+            raise ValueError(
+                f"{_MIX1_WEIGHTS_NAME}: mark {mark} lacks non-EMPTY families "
+                f"{sorted(non_empty - set(weights))}"
+            )
+        if not all(_finite_nonnegative(w) and type(w) is not bool for w in weights.values()):
+            raise ValueError(f"{_MIX1_WEIGHTS_NAME}: mark {mark} weights must be finite and >= 0")
+        total = math.fsum(weights.values())
+        if abs(total - 1.0) > _MIX1_WEIGHT_TOLERANCE:
+            raise ValueError(f"{_MIX1_WEIGHTS_NAME}: mark {mark} weights sum to {total!r}, not 1")
+    return body
+
+
+def load_slice_assets(slice_dir: Path) -> SliceAssets:
+    """Read and cross-check the five slice files (schemas, bindings, ids, bins, weights).
+
+    Refuses (``ValueError``) a schema mismatch, a VAULT id or partition string anywhere outside
+    prompt bodies, a prompt id in two cells, a cell prompt without a text row, a text row in no
+    cell or outside its cell's L bin or family, an EMPTY/non-EMPTY inconsistency between the
+    coverage report and the cells, malformed or duplicate exact-fit entries, an exact-fit source
+    listed in a cell of another split, and MIX1 weights that are unbound, name an EMPTY family
+    for a mark or do not sum to 1 within 1e-9 over its non-EMPTY families.
+    """
+    slice_dir = Path(slice_dir)
+    manifest_path = slice_dir / _SLICE_MANIFEST_NAME
+    manifest = _load_slice_manifest(manifest_path)
+    cells = {_parse_cell_key(k): tuple(v) for k, v in manifest["cells"].items()}
+    cell_of = {unit_id: key for key, ids in cells.items() for unit_id in ids}
+    coverage = _load_coverage(slice_dir / _COVERAGE_REPORT_NAME, cells)
+    empty = {(f, t) for f, t in coverage["empty"]}
+    fixed_length = _load_fixed_length_v2(slice_dir / _FIXED_LENGTH_NAME, cell_of)
+    mix1_weights = _load_mix1_weights(
+        slice_dir / _MIX1_WEIGHTS_NAME, _sha256_regular(manifest_path), manifest, empty
+    )
+    texts = _load_pool_texts(slice_dir / _POOL_TEXTS_NAME, cell_of)
+    return SliceAssets(
+        manifest=manifest,
+        coverage=coverage,
+        fixed_length=fixed_length,
+        mix1_weights=mix1_weights,
+        texts=texts,
+    )
+
+
+def build_prompt_bank_v2(
+    assets: SliceAssets, *, output_max_by_l: Mapping[int, int]
+) -> list[dict]:
+    """One row per slice prompt and per exact-fit entry, sorted by ``prompt_id``.
+
+    ``output_max_by_l`` maps each L (bin target or exact-fit target) to the largest output
+    budget among the campaign cells with that ``input_tokens``; a missing L raises.
+    """
+
+    def output_max(target: int) -> int:
+        if target not in output_max_by_l:
+            raise ValueError(f"output_max_by_l has no entry for L = {target}")
+        return output_max_by_l[target]
+
+    rows: list[dict] = []
+    for (family, target, split), ids in assets.cells().items():
+        for unit_id in ids:
+            text_row = assets.texts[unit_id]
+            text = text_row["text"]
+            rows.append(
+                {
+                    "prompt_id": unit_id,
+                    "prompt_text": text,
+                    "input_tokens": text_row["l_tokens"],
+                    "l_bin": target,
+                    "family": family,
+                    "split": split,
+                    "prompt_source": PROMPT_SOURCE_SLICE,
+                    "output_tokens_max": output_max(target),
+                    "target_l": None,
+                    "source_unit_ids": None,
+                    "prompt_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                }
+            )
+    for l_key, by_split in assets.fixed_length["targets"].items():
+        target = int(l_key)
+        for split, block in by_split.items():
+            for index, entry in enumerate(block["entries"]):
+                text = entry["prompt"]
+                rows.append(
+                    {
+                        "prompt_id": f"xf-{target}-{split}-{index:03d}",
+                        "prompt_text": text,
+                        "input_tokens": target,
+                        "l_bin": target,
+                        "family": None,
+                        "split": split,
+                        "prompt_source": PROMPT_SOURCE_EXACT_FIT,
+                        "output_tokens_max": output_max(target),
+                        "target_l": target,
+                        "source_unit_ids": list(entry["source_unit_ids"]),
+                        "prompt_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                    }
+                )
+    rows.sort(key=lambda row: row["prompt_id"])
+    for previous, current in itertools.pairwise(rows):
+        if previous["prompt_id"] == current["prompt_id"]:
+            raise ValueError(f"duplicate prompt_id {current['prompt_id']!r} in prompt bank v2")
+    return rows
+
+
+def prompt_bank_v2_sha256(rows: Sequence[Mapping[str, object]]) -> str:
+    """SHA-256 of the canonical JSONL bytes (one canonical object per line, trailing newline)."""
+    return hashlib.sha256(b"".join(canonical_json_bytes(dict(row)) for row in rows)).hexdigest()
+
+
+# ---- end v3 slice assets ----
 
 
 def load_workload_bundles_from_dir(
