@@ -20,15 +20,25 @@ model, revision `0e9e39f2…`, bf16 weights, instruction-v1 (SHA `235420da…`),
    the Mac before this amendment are not merged; they are kept as a cross-check and their
    agreement rate with the GPU labels on the same units is recorded in the labels manifest.
 3. All five partitions are labelled on the pod (D3 of `2026-11-11-paper1-4096-mark-and-mix1-base.md`
-   unchanged: MIX1 shares on the kept pool, vault counts only). Vault prompt text is sent to the
-   pod only for labelling (design vault rule 5, labelling exception); no vault text or raw model
-   answer is written to any output, as on the Mac.
+   unchanged: MIX1 shares on the kept pool, vault counts only). **Vault rule 4 states that no
+   prompt text from a vault is "read, labelled for analysis, or sent to a GPU" before unsealing;
+   rule 5 excepts the prompt-only family labeller. This amendment applies rule 5 to a rented GPU:
+   vault prompt text is uploaded to the pod solely as labeller input, the pod's copy of the pool
+   is deleted before the pod is terminated (runbook §5), and no vault text, raw model answer or
+   per-prompt vault statistic is written to any output.** The researcher's signature below covers
+   this sentence explicitly.
 4. The labels manifest records: vLLM, torch and CUDA versions, GPU model, snapshot identity
    (config/tokenizer SHA-256s and weight blob SHA-256s), batch size, prefix/suffix id SHA-256s,
    and the pod image digest. The chat template and tokenization are the HF tokenizer's, identical
    to the Mac path (same `tokenizer.json`, same `tokenizer_config.json`).
 5. Threats to validity gains one sentence: greedy bf16 decoding on CUDA can differ from MLX on a
-   few borderline prompts; the labels file, not the hardware, is the frozen artefact.
+   few borderline prompts, and batched bf16 inference is not batch-invariant, so a borderline
+   label can depend on the other prompts in its batch; the batch size is therefore part of the
+   run identity (a resume with another batch size is refused) and the labels file, not the
+   hardware, is the frozen artefact.
+6. The vLLM version is checked at load (`PAPER1_EXPECT_VLLM_VERSION=0.25.0`, the campaign image's
+   vLLM) and recorded with the image digest, GPU model and Mac-vs-GPU agreement (slice-side units
+   only) in the labels manifest (`extra`).
 
 ## 2. Procedure (`docs/plans/2026-11-11-labelling-pod-runbook.md`)
 

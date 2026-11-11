@@ -183,7 +183,9 @@ def _make_labeller(
     if engine_kind == "vllm":
         from analysis.workload.labelling.vllm_backend import load_vllm
 
-        tokenizer, batch_engine, info = load_vllm(model_path, cfg)
+        tokenizer, batch_engine, info = load_vllm(
+            model_path, cfg, expected_vllm_version=os.environ.get("PAPER1_EXPECT_VLLM_VERSION")
+        )
         return (
             MlxLabeller(
                 cfg,
@@ -210,16 +212,21 @@ def _make_labeller(
     )
 
 
+IDENTITY_KEYS: Final = ("engine", "labeller", "code_identity", "batch_size")
+
+
 def _identity_record(
     labeller: MlxLabeller,
     info: Mapping[str, Any],
     state: Mapping[str, Any],
     code: Mapping[str, Any],
+    batch_size: int,
 ) -> dict[str, Any]:
     return {
         "engine": {k: v for k, v in info.items() if k != "cache"},
         "labeller": labeller.identity(),
         "code_identity": dict(code),
+        "batch_size": int(batch_size),  # bf16 batched inference is not batch-invariant
         "code_state": dict(state),
     }
 
@@ -255,11 +262,11 @@ def check_resume_identity(runs: Sequence[Mapping[str, Any]], current: Mapping[st
     if not starts:
         return
     first = starts[0]
-    for key in ("engine", "labeller", "code_identity"):
+    for key in IDENTITY_KEYS:
         if first.get(key) != current.get(key):
             raise RuntimeError(
                 f"resume refused: {key} differs from the first session of this checkpoint "
-                "(same model, runtime, instruction and code tree are required)"
+                "(same model, runtime, instruction, code tree and batch size are required)"
             )
 
 
@@ -358,7 +365,7 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
     labeller, info, cache_info = _make_labeller(
         cfg, instruction_text, Path(args.model_path), engine_factory, engine_kind=args.engine
     )
-    identity = _identity_record(labeller, info, state, code)
+    identity = _identity_record(labeller, info, state, code, args.batch_size)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     session = time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -396,7 +403,6 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
                     "dropped_bytes": dropped,
                     "todo": len(todo),
                     "already_done": len(done),
-                    "batch_size": args.batch_size,
                     **identity,
                 },
             )
@@ -428,6 +434,7 @@ def finalize(
     config_path: Path = Path(DEFAULT_CONFIG),
     instruction_path: Path = Path(DEFAULT_INSTRUCTION),
     allow_dirty: bool = False,
+    extra: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     """Write ``labels-<name>.json`` and ``labels-<name>-manifest.json`` (write-once) from the
     completed checkpoints of ``partitions`` (all slice-side or all vault, never mixed)."""
@@ -477,7 +484,7 @@ def finalize(
         if not starts:
             raise ValueError(f"{p}: no session record in {RUNS_NAME}")
         for r in starts[1:]:
-            for key in ("engine", "labeller", "code_identity"):
+            for key in IDENTITY_KEYS:
                 if r.get(key) != starts[0].get(key):
                     raise ValueError(f"{p}: sessions disagree on {key}")
     labels_name = f"labels-{name}.json"
@@ -505,6 +512,8 @@ def finalize(
         "labeller": {p: first[p]["labeller"] for p in partitions},
         "run_code_state": {p: first[p]["code_state"] for p in partitions},
         "run_code_identity": {p: first[p]["code_identity"] for p in partitions},
+        "batch_size": {p: first[p].get("batch_size") for p in partitions},
+        "extra": dict(extra) if extra else None,
         "sessions": runs,
         "bindings": {
             "pool_sha256": sha256_file(pool_path),
@@ -516,7 +525,34 @@ def finalize(
     return {labels_name: labels_sha, manifest_name: manifest_sha}
 
 
+def compare_checkpoints(a: Path, b: Path) -> dict[str, Any]:
+    """Agreement of two checkpoints on their common units (slice-side cross-check, e.g. Mac vs
+    GPU labels). Counts only; unit ids are not returned."""
+    la = {r["unit_id"]: r["label"] for r in read_checkpoint(a)}
+    lb = {r["unit_id"]: r["label"] for r in read_checkpoint(b)}
+    common = sorted(set(la) & set(lb))
+    agree = sum(1 for u in common if la[u] == lb[u])
+    confusion: dict[str, dict[str, int]] = {}
+    for u in common:
+        confusion.setdefault(la[u], {}).setdefault(lb[u], 0)
+        confusion[la[u]][lb[u]] += 1
+    return {
+        "a": str(a),
+        "b": str(b),
+        "n_common": len(common),
+        "agree": agree,
+        "agreement": agree / len(common) if common else None,
+        "confusion_a_vs_b": confusion,
+    }
+
+
+def _compare(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
+    print(json.dumps(compare_checkpoints(Path(args.a), Path(args.b)), indent=2, sort_keys=True))
+    return 0
+
+
 def _finalize(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
+    extra = json.loads(Path(args.extra).read_text(encoding="utf-8")) if args.extra else None
     shas = finalize(
         Path(args.out_dir),
         Path(args.partitions_dir),
@@ -527,6 +563,7 @@ def _finalize(args: argparse.Namespace, engine_factory: EngineFactory | None) ->
         config_path=Path(args.config),
         instruction_path=Path(args.instruction),
         allow_dirty=args.allow_dirty,
+        extra=extra,
     )
     for n, sha in shas.items():
         print(f"{sha}  {n}")
@@ -565,7 +602,14 @@ def main(argv: Sequence[str] | None = None, engine_factory: EngineFactory | None
     )
     common(fin)
     fin.add_argument("--name", required=True)
+    fin.add_argument(
+        "--extra", default=None, help="JSON file merged into the manifest under 'extra'"
+    )
     fin.set_defaults(func=_finalize)
+    cmp = sub.add_parser("compare", help="agreement of two checkpoints on their common units")
+    cmp.add_argument("--a", required=True)
+    cmp.add_argument("--b", required=True)
+    cmp.set_defaults(func=_compare)
     args = parser.parse_args(argv)
     return int(args.func(args, engine_factory))
 

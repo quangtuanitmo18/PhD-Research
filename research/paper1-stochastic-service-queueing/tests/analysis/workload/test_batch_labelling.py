@@ -33,6 +33,19 @@ class FakeBatchEngine:
         return out
 
 
+class EchoBatchEngine(FakeBatchEngine):
+    """Answer encodes the prompt's own index word, so a permutation of results is detectable."""
+
+    def __call__(self, ids_list, *, max_tokens: int, temperature: float) -> list[str]:
+        self.batches.append(len(ids_list))
+        out = []
+        for ids in ids_list:
+            text = " ".join(self.tokenizer.vocab[i] for i in ids).split("<|hdr|>user")[-1]
+            idx = int(text.split("prompt ")[1].split(" ")[0])
+            out.append(["F1", "F2", "F3", "F4", "F5"][idx % 5])
+        return out
+
+
 def test_call_many_uses_batch_engine_and_records_per_item() -> None:
     cfg = load_frozen_config(CONFIG_PATH, INSTRUCTION_PATH)
     tok = FakeTokenizer()
@@ -117,3 +130,119 @@ def test_runner_batches_rows_and_checkpoints_per_batch(tmp_path, monkeypatch):
         json.loads(line) for line in (out / "P1A" / "engine-runs.jsonl").read_bytes().splitlines()
     ]
     assert runs[0]["batch_size"] == 5 and runs[-1]["done"] == 12
+
+
+def test_runner_batch_results_stay_aligned_and_vault_rows_unchanged(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        rl,
+        "code_state",
+        lambda repo_root, paths=("analysis/workload",): {"commit": "deadbeef", "dirty": []},
+    )
+    monkeypatch.setattr(
+        rl,
+        "code_identity",
+        lambda repo_root, paths=rl.CODE_PATHS: {"trees": {}, "dirty_digest": None},
+    )
+    pool, parts, _, _ = _fixture(tmp_path)
+    out = tmp_path / "labels"
+
+    def factory(cfg, model_path):
+        tok = FakeTokenizer()
+        return tok, None, dict(INFO), EchoBatchEngine(tok)
+
+    assert (
+        main(
+            _args(tmp_path, pool, parts, out, ["P1A", "VAULT-B"], ["--batch-size", "5"]),
+            engine_factory=factory,
+        )
+        == 0
+    )
+    for part in ("P1A", "VAULT-B"):
+        rows = read_checkpoint(out / part / CHECKPOINT_NAME)
+        for r in rows:
+            idx = int(r["unit_id"].rsplit("-", 1)[1])
+            assert r["label"] == ["F1", "F2", "F3", "F4", "F5"][idx % 5], r
+    assert all(
+        set(r) == {"unit_id", "label", "parse_status"}
+        for r in read_checkpoint(out / "VAULT-B" / CHECKPOINT_NAME)
+    )
+    # a resume with another batch size is refused: bf16 batched inference is not batch-invariant
+    with pytest.raises(RuntimeError, match="resume refused: batch_size"):
+        main(
+            _args(tmp_path, pool, parts, out, ["P1A"], ["--batch-size", "7"]),
+            engine_factory=factory,
+        )
+    runs = [
+        json.loads(line) for line in (out / "P1A" / "engine-runs.jsonl").read_bytes().splitlines()
+    ]
+    assert runs[0]["batch_size"] == 5
+
+
+def test_compare_checkpoints_counts_only(tmp_path):
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    a.write_text(
+        '{"unit_id": "u1", "label": "F1"}\n{"unit_id": "u2", "label": "F2"}\n{"unit_id": "u3", "label": "F3"}\n'
+    )
+    b.write_text(
+        '{"unit_id": "u1", "label": "F1"}\n{"unit_id": "u2", "label": "F4"}\n{"unit_id": "u9", "label": "F3"}\n'
+    )
+    rep = rl.compare_checkpoints(a, b)
+    assert rep["n_common"] == 2 and rep["agree"] == 1 and rep["agreement"] == 0.5
+    assert rep["confusion_a_vs_b"] == {"F1": {"F1": 1}, "F2": {"F4": 1}}
+    assert "u1" not in json.dumps(rep["confusion_a_vs_b"])
+
+
+def test_load_vllm_with_fake_module(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from analysis.workload.labelling.vllm_backend import MAX_MODEL_LEN, load_vllm
+
+    cfg = load_frozen_config(CONFIG_PATH, INSTRUCTION_PATH)
+    snap = tmp_path / "snapshots" / cfg["model"]["revision"]
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    blobs = tmp_path / "blobs"
+    blobs.mkdir()
+    (blobs / ("a" * 64)).write_bytes(b"w")
+    (snap / "model-00001-of-00001.safetensors").symlink_to(blobs / ("a" * 64))
+    made = {}
+
+    class FakeLLM:
+        def __init__(self, **kw):
+            made["kw"] = kw
+
+        def get_tokenizer(self):
+            return "tok"
+
+        def generate(self, prompts, params, use_tqdm):
+            made["prompts"], made["params"], made["use_tqdm"] = prompts, params, use_tqdm
+            return [
+                SimpleNamespace(outputs=[SimpleNamespace(text=f"F{len(p['prompt_token_ids'])}")])
+                for p in prompts
+            ]
+
+    fake_vllm = SimpleNamespace(__version__="0.25.0", LLM=FakeLLM, SamplingParams=lambda **kw: kw)
+    fake_torch = SimpleNamespace(
+        __version__="2.9.0",
+        version=SimpleNamespace(cuda="12.8"),
+        cuda=SimpleNamespace(is_available=lambda: True, get_device_name=lambda i: "H100"),
+    )
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    tok, engine, info = load_vllm(snap, cfg, expected_vllm_version="0.25.0")
+    assert tok == "tok"
+    assert made["kw"]["dtype"] == "bfloat16" and made["kw"]["max_model_len"] == MAX_MODEL_LEN
+    assert made["kw"]["enable_prefix_caching"] is True and made["kw"]["seed"] == 0
+    assert engine([[1, 2], [3, 4, 5]], max_tokens=4, temperature=0.0) == ["F2", "F3"]
+    assert (
+        made["params"] == {"temperature": 0.0, "max_tokens": 4, "seed": 0}
+        and made["use_tqdm"] is False
+    )
+    assert (
+        info["gpu"] == "H100"
+        and info["vllm_version"] == "0.25.0"
+        and info["model"]["revision"] == cfg["model"]["revision"]
+    )
+    with pytest.raises(RuntimeError, match="not the expected"):
+        load_vllm(snap, cfg, expected_vllm_version="0.24.0")

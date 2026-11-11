@@ -448,6 +448,7 @@ def test_finalize_writes_labels_and_manifest_once(tmp_path, clean_tree):
         and m["run_code_state"]["P1A"]["commit"] == "deadbeef"
     )
     assert m["engine"]["OPEN"] == INFO and m["run_code_identity"]["P1A"] == CODE_ID
+    assert m["batch_size"] == {"P1A": 1, "OPEN": 1} and m["extra"] is None
     assert [r["event"] for r in m["sessions"]["P1A"]] == ["start", "end"]
     assert m["bindings"]["pool_sha256"] == hashlib.sha256(pool.read_bytes()).hexdigest()
     assert (

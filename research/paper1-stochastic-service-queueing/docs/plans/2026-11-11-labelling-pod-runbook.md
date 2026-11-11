@@ -22,9 +22,13 @@ container disk ≥ 60 GB; SSH enabled. Record pod id, GPU, image digest in the e
 ## 2. Ship (from the worktree project directory)
 
 ```bash
-git archive --format=tar HEAD analysis src pyproject.toml | gzip > /tmp/paper1-label-code.tgz
+git archive --format=tar HEAD analysis src pyproject.toml .gitignore | gzip > /tmp/paper1-label-code.tgz
 git rev-parse HEAD > /tmp/paper1-label-code.commit
 ```
+
+(`.gitignore` is part of the archive so that the pod's git tree matches; every pod command below
+also exports `PYTHONDONTWRITEBYTECODE=1`, otherwise `__pycache__` makes the code tree dirty and
+`run` refuses to start.)
 
 ```bash
 rsync -avP -e "ssh -p $RUNPOD_SSH_PORT -i $RUNPOD_SSH_KEY_PATH" /tmp/paper1-label-code.tgz /tmp/paper1-label-code.commit \
@@ -40,22 +44,26 @@ cd /workspace/label && mkdir -p repo && tar -xzf paper1-label-code.tgz -C repo &
 ```
 
 ```bash
-pip install -q pyarrow==26.0.1 huggingface_hub && hf auth login --token "$HF_READ_TOKEN" && hf download meta-llama/Llama-3.1-8B-Instruct --revision 0e9e39f249a16976918f6564b8830bc894c89659 --exclude "original/*"
+export PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PAPER1_EXPECT_VLLM_VERSION=0.25.0 && pip install -q pyarrow==26.0.1 huggingface_hub && hf auth login --token "$HF_READ_TOKEN" && hf download meta-llama/Llama-3.1-8B-Instruct --revision 0e9e39f249a16976918f6564b8830bc894c89659 --exclude "original/*"
 ```
 
-Smoke (20 prompts, separate out-dir), then compare with the Mac smoke labels before anything else:
+Smoke (20 prompts, separate out-dir). Before anything else check: every raw answer is a bare
+label (`F1`…`OTHER`, no trailing text), `parse_fallback` is 0, the labels equal the Mac smoke
+labels on the same 20 units (`run_labelling compare`), and the `labeller.prefix_ids_sha256` /
+`suffix_ids_sha256` in `engine-runs.jsonl` equal the Mac pilot's (`b1439f10…` / `06ecb673…`).
 
 ```bash
-cd /workspace/label/repo && PYTHONUNBUFFERED=1 PYTHONPATH=src:. python -m analysis.workload.labelling.run_labelling run --engine vllm --batch-size 64 --pool ../pool.parquet --partitions-dir ../partitions --out-dir ../labels-smoke --model-path ~/.cache/huggingface/hub/models--meta-llama--Llama-3.1-8B-Instruct/snapshots/0e9e39f249a16976918f6564b8830bc894c89659 --partitions P1A --limit 20 --repo-root .
+cd /workspace/label/repo && mkdir -p ../labels-smoke && python -m analysis.workload.labelling.run_labelling run --engine vllm --batch-size 64 --pool ../pool.parquet --partitions-dir ../partitions --out-dir ../labels-smoke --model-path ~/.cache/huggingface/hub/models--meta-llama--Llama-3.1-8B-Instruct/snapshots/0e9e39f249a16976918f6564b8830bc894c89659 --partitions P1A --limit 20 --repo-root .
 ```
 
-Full run (checkpointed; re-run the same line to resume):
+Full run (checkpointed; re-run the same line to resume; the batch size is part of the identity,
+so keep 256 for every session):
 
 ```bash
-cd /workspace/label/repo && PYTHONUNBUFFERED=1 PYTHONPATH=src:. python -m analysis.workload.labelling.run_labelling run --engine vllm --batch-size 256 --pool ../pool.parquet --partitions-dir ../partitions --out-dir ../labels --model-path ~/.cache/huggingface/hub/models--meta-llama--Llama-3.1-8B-Instruct/snapshots/0e9e39f249a16976918f6564b8830bc894c89659 --partitions P1A OPEN VAULT-B VAULT-P2 VAULT-P3 --repo-root . 2>&1 | tee -a ../labels/run.log
+cd /workspace/label/repo && mkdir -p ../labels && python -m analysis.workload.labelling.run_labelling run --engine vllm --batch-size 256 --pool ../pool.parquet --partitions-dir ../partitions --out-dir ../labels --model-path ~/.cache/huggingface/hub/models--meta-llama--Llama-3.1-8B-Instruct/snapshots/0e9e39f249a16976918f6564b8830bc894c89659 --partitions P1A OPEN VAULT-B VAULT-P2 VAULT-P3 --repo-root . 2>&1 | tee -a ../labels/run.log
 ```
 
-Record `nvidia-smi -L`, `python -c "import vllm, torch; print(vllm.__version__, torch.__version__, torch.version.cuda)"` and the image digest into `../labels/pod-identity.txt`.
+Record `nvidia-smi -L`, `python -c "import vllm, torch; print(vllm.__version__, torch.__version__, torch.version.cuda)"`, the image digest and the pod id as JSON in `../labels/pod-identity.json` (it becomes `extra` of the manifest).
 
 ## 4. Back on the Mac
 
@@ -63,6 +71,20 @@ Record `nvidia-smi -L`, `python -c "import vllm, torch; print(vllm.__version__, 
 rsync -avP -e "ssh -p $RUNPOD_SSH_PORT -i $RUNPOD_SSH_KEY_PATH" root@$RUNPOD_SSH_HOST:/workspace/label/labels/ data/processed/pool-v1/labels-gpu/
 ```
 
-Then `finalize` twice (slice-side and vaults) with `--out-dir data/processed/pool-v1/labels-gpu`,
-compute the Mac-vs-GPU agreement on the overlapping units, and only then stop the pod billing in
-the console and revoke the HF token.
+Compute the Mac-vs-GPU agreement on the overlapping slice-side units only (never vaults):
+
+```bash
+PYTHONPATH=src:. .venv-label/bin/python -m analysis.workload.labelling.run_labelling compare --a data/processed/pool-v1/labels/P1A/labels-raw.jsonl --b data/processed/pool-v1/labels-gpu/P1A/labels-raw.jsonl
+```
+
+Then `finalize` twice (slice-side, then vaults) with `--out-dir data/processed/pool-v1/labels-gpu`
+and `--extra` pointing at a JSON that merges `pod-identity.json` and the agreement report.
+
+## 5. Clean-up on the pod (before terminating; a stopped pod keeps its volume)
+
+```bash
+rm -rf /workspace/label && hf auth logout
+```
+
+Then terminate the pod and delete any network volume in the console, and revoke the HF read
+token on huggingface.co. The pool (vault texts included) must not remain on rented storage.

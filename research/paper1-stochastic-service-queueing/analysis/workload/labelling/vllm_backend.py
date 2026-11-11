@@ -24,12 +24,18 @@ MAX_MODEL_LEN = TRUNCATION_LIMIT + 2048
 
 
 def load_vllm(
-    model_path: Path, config: Mapping[str, Any], *, gpu_memory_utilization: float = 0.90
+    model_path: Path,
+    config: Mapping[str, Any],
+    *,
+    gpu_memory_utilization: float = 0.90,
+    expected_vllm_version: str | None = None,
 ) -> tuple[Any, BatchEngine, dict[str, Any]]:
     import torch
     import vllm
     from vllm import LLM, SamplingParams
 
+    if expected_vllm_version is not None and vllm.__version__ != expected_vllm_version:
+        raise RuntimeError(f"vLLM {vllm.__version__} is not the expected {expected_vllm_version}")
     identity = snapshot_identity(model_path, config)
     llm = LLM(
         model=str(model_path),
