@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import hashlib
 import os
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
@@ -44,6 +44,7 @@ SPLIT_SEED: Final = "paper1-p1a-v1"
 SLICE_SEED: Final = "paper1-p1a-slice-v1"
 SLICE_SCHEMA: Final = "p1a-slice-v1"
 COVERAGE_SCHEMA: Final = "p1a-coverage-v1"
+EFFECTIVE_N_TRIGGER: Final = 0.25
 SLICE_MANIFEST_NAME: Final = "slice-manifest.json"
 COVERAGE_REPORT_NAME: Final = "coverage-report.json"
 SLICE_FAMILIES: Final = tuple(f for f in FAMILIES if f != "OTHER")
@@ -84,6 +85,12 @@ class SliceResult:
     split_totals: dict[str, int]
     # In-bin P1A prompts per (target L, split), every family including OTHER.
     l_bin_split_totals: dict[int, dict[str, int]]
+    # Effective n per non-EMPTY cell (delegated decisions §4, report only): distinct partition
+    # units and the largest single-unit share, over the whole cell and over its served prefix.
+    effective_n: dict[tuple[str, int, str], dict[str, Any]] = field(default_factory=dict)
+    # Cells whose whole-cell largest-unit share exceeds EFFECTIVE_N_TRIGGER (Category B before
+    # the first real write_slice if non-empty).
+    effective_n_flags: list[list[Any]] = field(default_factory=list)
 
 
 def l_bin(l_tokens: int) -> int | None:
@@ -180,11 +187,31 @@ def draw_slice(
                 ids = members[(fam, target, split)]
                 cells[(fam, target, split)] = sorted(ids, key=lambda u: _order_key(seed, u))
 
+    effective_n: dict[tuple[str, int, str], dict[str, Any]] = {}
+    flags: list[list[Any]] = []
+    for (fam, target, split), ids in cells.items():
+        whole = _effective_n(ids, unit_map)
+        prefix = _effective_n(ids[:MIN_PROMPTS], unit_map)
+        effective_n[(fam, target, split)] = {
+            "prompts": whole["prompts"],
+            "distinct_units": whole["distinct_units"],
+            "largest_unit_share": whole["largest_unit_share"],
+            "prefix_prompts": prefix["prompts"],
+            "prefix_distinct_units": prefix["distinct_units"],
+            "prefix_largest_unit_share": prefix["largest_unit_share"],
+        }
+        # The trigger concerns the H1 splits (served cells); WARMUP is reported only.
+        if split in H1_SPLITS and whole["largest_unit_share"] > EFFECTIVE_N_TRIGGER:
+            flags.append([fam, target, split])
+
     empty_set = set(empty)
     families_per_mark = {
-        str(target): [f for f in SLICE_FAMILIES if (f, target) not in empty_set] for target, _ in MIX_MARKS
+        str(target): [f for f in SLICE_FAMILIES if (f, target) not in empty_set]
+        for target, _ in MIX_MARKS
     }
-    failing = [target for target, _ in MIX_MARKS if len(families_per_mark[str(target)]) < H1_MIN_FAMILIES]
+    failing = [
+        target for target, _ in MIX_MARKS if len(families_per_mark[str(target)]) < H1_MIN_FAMILIES
+    ]
     h1 = {
         "supported": not failing,
         "families_per_mark": families_per_mark,
@@ -204,7 +231,21 @@ def draw_slice(
         eligible_prompts=eligible,
         split_totals=split_totals,
         l_bin_split_totals=l_bin_split_totals,
+        effective_n=effective_n,
+        effective_n_flags=flags,
     )
+
+
+def _effective_n(ids: Sequence[str], unit_map: Mapping[str, str]) -> dict[str, Any]:
+    units: dict[str, int] = {}
+    for u in ids:
+        units[unit_map[u]] = units.get(unit_map[u], 0) + 1
+    largest = max(units.values()) if units else 0
+    return {
+        "prompts": len(ids),
+        "distinct_units": len(units),
+        "largest_unit_share": round(largest / len(ids), 6) if ids else 0.0,
+    }
 
 
 def prompts_for(slice_result: SliceResult, family: str, l_target: int, split: str) -> list[str]:
@@ -298,6 +339,12 @@ def coverage_report_body(slice_result: SliceResult) -> dict[str, Any]:
             for split in SPLITS
         },
         "l_bin_split_totals": {str(t): dict(r.l_bin_split_totals[t]) for t in L_BINS},
+        # Delegated decisions §4: report only; the trigger names cells for a Category B record.
+        "effective_n": {f"{f}|{t}|{s}": dict(v) for (f, t, s), v in r.effective_n.items()},
+        "effective_n_trigger": {
+            "threshold": EFFECTIVE_N_TRIGGER,
+            "cells_over": [list(c) for c in r.effective_n_flags],
+        },
     }
 
 

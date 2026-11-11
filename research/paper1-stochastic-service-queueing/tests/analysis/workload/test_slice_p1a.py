@@ -62,7 +62,9 @@ class Pool:
         self.labels: dict[str, str] = {}
         self.unit_map: dict[str, str] = {}
 
-    def add(self, uid: str, family: str, l_tokens: int | None, pu: str, user: str | None = None) -> None:
+    def add(
+        self, uid: str, family: str, l_tokens: int | None, pu: str, user: str | None = None
+    ) -> None:
         self.records.append(_rec(uid, l_tokens, user))
         self.labels[uid] = family
         self.unit_map[uid] = pu
@@ -157,7 +159,9 @@ def test_unit_spanning_bins_stays_in_one_split() -> None:
         pool.add(f"span-{i}", "F1", 64 if i % 2 else 1024, "pu-span")
     r = pool.draw()
     split = r.split_of_unit["pu-span"]
-    where = {(L, s) for (fam, L, s), ids in r.cells.items() for uid in ids if uid.startswith("span-")}
+    where = {
+        (L, s) for (fam, L, s), ids in r.cells.items() for uid in ids if uid.startswith("span-")
+    }
     assert {L for L, _ in where} == {64, 1024}
     assert {s for _, s in where} == {split}
     assert sum(uid.startswith("span-") for ids in r.cells.values() for uid in ids) == 150
@@ -336,7 +340,12 @@ def test_h1_mark_needs_three_families() -> None:
     r = _h1_pool({64: three, 256: three, 1024: three, 4096: ("F1", "F2")}).draw()
     assert r.h1["supported"] is False
     assert r.h1["failing_marks"] == [4096]
-    assert r.h1["families_per_mark"] == {"64": list(three), "256": list(three), "1024": list(three), "4096": ["F1", "F2"]}
+    assert r.h1["families_per_mark"] == {
+        "64": list(three),
+        "256": list(three),
+        "1024": list(three),
+        "4096": ["F1", "F2"],
+    }
     assert ["F3", 4096] in r.h1["empty_cells"]
     assert r.h1["empty_count"] == 35 - 11
 
@@ -356,8 +365,12 @@ def test_mix1_weights_sum_to_one_per_mark_and_exclude_other() -> None:
         assert all(type(v) is float for v in weights.values())
     assert set(w[(64, 32)]) == {"F1", "F2", "F3", "F4"}
     assert w[(64, 32)]["F1"] == pytest.approx(0.30 / 0.75)
-    assert w[(4096, 512)] == pytest.approx({"F1": 0.30 / 0.55, "F2": 0.20 / 0.55, "F5": 0.05 / 0.55})
-    assert w[(256, 128)] == pytest.approx({f: shares[f] / 0.80 for f in ("F1", "F2", "F3", "F4", "F5")})
+    assert w[(4096, 512)] == pytest.approx(
+        {"F1": 0.30 / 0.55, "F2": 0.20 / 0.55, "F5": 0.05 / 0.55}
+    )
+    assert w[(256, 128)] == pytest.approx(
+        {f: shares[f] / 0.80 for f in ("F1", "F2", "F3", "F4", "F5")}
+    )
     all_4096 = [(f, 4096) for f in ("F1", "F2", "F3", "F4", "F5")]
     with pytest.raises(ValueError):
         mix1_weights(shares, all_4096)
@@ -390,7 +403,9 @@ def test_reproducible_manifest_bytes(tmp_path: Path) -> None:
     assert manifest["min_prompts"] == 64
     assert manifest["note"] == "b" * 64
     assert manifest["bindings"] == BINDINGS
-    assert manifest["cells"]["F1|64|TRAIN"] == prompts_for(draw_slice(pool.records, pool.labels, pool.unit_map, pool.p1a()), "F1", 64, "TRAIN")
+    assert manifest["cells"]["F1|64|TRAIN"] == prompts_for(
+        draw_slice(pool.records, pool.labels, pool.unit_map, pool.p1a()), "F1", 64, "TRAIN"
+    )
     assert "F1|256|TRAIN" in manifest["cells"] and "F2|256|TRAIN" not in manifest["cells"]
     assert list(manifest["split_of_unit"]) == sorted(manifest["split_of_unit"])
     report = json.loads((a / "coverage-report.json").read_text())
@@ -472,3 +487,53 @@ def test_write_slice_requires_bindings(tmp_path: Path) -> None:
     write_slice(r, tmp_path / "c", bindings=BINDINGS)
     manifest = json.loads((tmp_path / "c" / "slice-manifest.json").read_text())
     assert manifest["bindings"] == BINDINGS
+
+
+# -- Effective n per cell (delegated decisions §4: report only, 0.25 trigger) -------------------
+def test_coverage_report_effective_n_per_cell(tmp_path: Path) -> None:
+    pool = Pool()
+    # TRAIN: one big unit of 40 prompts + 24 singletons -> 64 prompts, 25 units, largest 40/64.
+    big = _small_unit_ids("TRAIN", 1, "pu-big")[0]
+    for i in range(40):
+        pool.add(f"big-{i}", "F1", 64, big)
+    for pu in _small_unit_ids("TRAIN", 24, "pu-F1-64-TRAIN-s"):
+        pool.add(f"p-{pu}", "F1", 64, pu)
+    pool.cell("F1", 64, {"SELECTION": 64, "FINAL": 64, "WARMUP": 2})
+    result = pool.draw()
+    eff = result.effective_n[("F1", 64, "TRAIN")]
+    assert eff == {
+        "prompts": 64,
+        "distinct_units": 25,
+        "largest_unit_share": 0.625,
+        "prefix_prompts": 64,
+        "prefix_distinct_units": 25,
+        "prefix_largest_unit_share": 0.625,
+    }
+    assert result.effective_n[("F1", 64, "SELECTION")]["largest_unit_share"] == round(1 / 64, 6)
+    # 0.625 > 0.25 triggers; the 2-prompt WARMUP cell (share 0.5) is reported but never triggers
+    assert result.effective_n_flags == [["F1", 64, "TRAIN"]]
+    assert result.effective_n[("F1", 64, "WARMUP")]["largest_unit_share"] == 0.5
+    write_slice(result, tmp_path, bindings=BINDINGS)
+    report = json.loads((tmp_path / "coverage-report.json").read_text())
+    assert report["effective_n"]["F1|64|TRAIN"] == eff
+    assert report["effective_n_trigger"] == {"threshold": 0.25, "cells_over": [["F1", 64, "TRAIN"]]}
+    assert "F1|64|WARMUP" in report["effective_n"]
+
+
+def test_effective_n_prefix_differs_from_cell_when_cell_is_larger() -> None:
+    pool = Pool()
+    pool.cell("F1", 64, {"TRAIN": 64, "SELECTION": 64, "FINAL": 64})
+    # 100 extra TRAIN prompts in one unit: the cell has 164 prompts but the served prefix has 64.
+    big = _small_unit_ids("TRAIN", 1, "pu-big2")[0]
+    for i in range(100):
+        pool.add(f"big2-{i}", "F1", 64, big)
+    r = pool.draw()
+    eff = r.effective_n[("F1", 64, "TRAIN")]
+    assert eff["prompts"] == 164 and eff["distinct_units"] == 65
+    assert eff["largest_unit_share"] == round(100 / 164, 6)
+    assert eff["prefix_prompts"] == 64
+    prefix = r.cells[("F1", 64, "TRAIN")][:64]
+    big_in_prefix = sum(1 for u in prefix if u.startswith("big2-"))
+    assert eff["prefix_largest_unit_share"] == round(max(big_in_prefix, 1) / 64, 6)
+    assert eff["prefix_distinct_units"] == 64 - big_in_prefix + (1 if big_in_prefix else 0)
+    assert (["F1", 64, "TRAIN"] in r.effective_n_flags) == (100 / 164 > 0.25)
