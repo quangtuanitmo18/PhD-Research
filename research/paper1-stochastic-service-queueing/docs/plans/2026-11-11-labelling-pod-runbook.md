@@ -47,10 +47,12 @@ cd /workspace/label && mkdir -p repo && tar -xzf paper1-label-code.tgz -C repo &
 export PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PAPER1_EXPECT_VLLM_VERSION=0.25.0 && pip install -q pyarrow==26.0.1 huggingface_hub && hf auth login --token "$HF_READ_TOKEN" && hf download meta-llama/Llama-3.1-8B-Instruct --revision 0e9e39f249a16976918f6564b8830bc894c89659 --exclude "original/*"
 ```
 
-Smoke (20 prompts, separate out-dir). Before anything else check: every raw answer is a bare
-label (`F1`…`OTHER`, no trailing text), `parse_fallback` is 0, the labels equal the Mac smoke
-labels on the same 20 units (`run_labelling compare`), and the `labeller.prefix_ids_sha256` /
-`suffix_ids_sha256` in `engine-runs.jsonl` equal the Mac pilot's (`b1439f10…` / `06ecb673…`).
+Smoke (20 prompts, separate out-dir). Before anything else check on the pod: every raw answer is
+a bare label (`F1`…`OTHER`, no trailing text), `parse_fallback` is 0, and the
+`labeller.prefix_ids_sha256` / `suffix_ids_sha256` in `engine-runs.jsonl` equal the Mac pilot's
+(`b1439f10…` / `06ecb673…`). Then rsync `labels-smoke/` to the Mac and run `run_labelling compare`
+against the Mac checkpoint's first 20 units: agreement is reported, not required to be 1.0
+(amendment §1.5); below 0.9 stop and investigate before the full run.
 
 ```bash
 cd /workspace/label/repo && mkdir -p ../labels-smoke && python -m analysis.workload.labelling.run_labelling run --engine vllm --batch-size 64 --pool ../pool.parquet --partitions-dir ../partitions --out-dir ../labels-smoke --model-path ~/.cache/huggingface/hub/models--meta-llama--Llama-3.1-8B-Instruct/snapshots/0e9e39f249a16976918f6564b8830bc894c89659 --partitions P1A --limit 20 --repo-root .
@@ -87,4 +89,5 @@ rm -rf /workspace/label && hf auth logout
 ```
 
 Then terminate the pod and delete any network volume in the console, and revoke the HF read
-token on huggingface.co. The pool (vault texts included) must not remain on rented storage.
+token on huggingface.co. The pool (vault texts included) must not remain on rented storage. Do §5 only after the §4 rsync
+has completed and been checked (row counts per partition equal the partition sizes).

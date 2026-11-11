@@ -180,16 +180,21 @@ def test_runner_batch_results_stay_aligned_and_vault_rows_unchanged(tmp_path, mo
 
 def test_compare_checkpoints_counts_only(tmp_path):
     a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
-    a.write_text(
-        '{"unit_id": "u1", "label": "F1"}\n{"unit_id": "u2", "label": "F2"}\n{"unit_id": "u3", "label": "F3"}\n'
-    )
-    b.write_text(
-        '{"unit_id": "u1", "label": "F1"}\n{"unit_id": "u2", "label": "F4"}\n{"unit_id": "u9", "label": "F3"}\n'
-    )
+
+    def rows(*pairs):
+        return "".join(
+            json.dumps({"unit_id": u, "label": lab, "raw": lab}) + "\n" for u, lab in pairs
+        )
+
+    a.write_text(rows(("u1", "F1"), ("u2", "F2"), ("u3", "F3")))
+    b.write_text(rows(("u1", "F1"), ("u2", "F4"), ("u9", "F3")))
     rep = rl.compare_checkpoints(a, b)
     assert rep["n_common"] == 2 and rep["agree"] == 1 and rep["agreement"] == 0.5
     assert rep["confusion_a_vs_b"] == {"F1": {"F1": 1}, "F2": {"F4": 1}}
     assert "u1" not in json.dumps(rep["confusion_a_vs_b"])
+    b.write_text('{"unit_id": "u1", "label": "F1"}\n')  # a vault-style row (no raw) is refused
+    with pytest.raises(ValueError, match="slice-side"):
+        rl.compare_checkpoints(a, b)
 
 
 def test_load_vllm_with_fake_module(tmp_path, monkeypatch):
