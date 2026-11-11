@@ -243,6 +243,115 @@ def test_build_receipt_records_recount_manifest_sha(tmp_path):
         )
 
 
+# ---- final review I3: v3 readiness gate (tokenizer recount receipt) ----
+
+
+def _receipt(tmp_path: Path, name: str, **recount) -> Path:
+    from paper1.nvidia_release import write_build_delivery_receipt
+
+    digest = "sha256:" + "a" * 64
+    path = tmp_path / name
+    write_build_delivery_receipt(
+        release_json_path=RELEASE_JSON,
+        receipt_path=path,
+        repo_root=ROOT,
+        built_image_digest=digest,
+        built_image_id=digest,
+        **recount,
+    )
+    return path
+
+
+def _as_status(monkeypatch, status: str) -> None:
+    """Report the descriptor's workload_assets_v2 status as ``status`` (built-tree states)."""
+    import dataclasses
+
+    import paper1.nvidia_release as release
+
+    real = release.verify_release_descriptor
+
+    def patched(*args, **kwargs):
+        return dataclasses.replace(real(*args, **kwargs), workload_assets_v2_status=status)
+
+    monkeypatch.setattr(release, "verify_release_descriptor", patched)
+
+
+def _current_status() -> str:
+    from paper1.nvidia_release import workload_assets_v2_status
+
+    return workload_assets_v2_status(ROOT / V2_MANIFEST_REL)
+
+
+def test_v3_release_ready_is_false_while_assets_v2_await_the_slice(tmp_path, monkeypatch):
+    from paper1.nvidia_release import verify_release_and_receipt
+
+    _as_status(monkeypatch, "AWAITING_SLICE")
+    receipt = _receipt(
+        tmp_path, "r.json", recount_manifest_sha256="b" * 64, recount_image_id="sha256:" + "a" * 64
+    )
+    for kwargs in ({"descriptor_only": True}, {"receipt_path": receipt}):
+        report = verify_release_and_receipt(RELEASE_JSON, repo_root=ROOT, **kwargs)
+        assert report.descriptor_verified, report.errors
+        assert report.workload_assets_v2_status == "AWAITING_SLICE"
+        assert report.v3_release_ready is False
+        assert "G2_TOKENIZER_RECOUNT" not in report.pending_gates  # v2 use is not gated
+
+
+def test_built_assets_v2_require_the_recount_in_the_receipt(tmp_path, monkeypatch):
+    from paper1.nvidia_release import verify_release_and_receipt
+
+    _as_status(monkeypatch, "ASSETS_BUILT")
+    report = verify_release_and_receipt(
+        RELEASE_JSON, repo_root=ROOT, receipt_path=_receipt(tmp_path, "none.json")
+    )
+    assert "G2_TOKENIZER_RECOUNT" in report.pending_gates
+    assert "RECEIPT_MISSING_TOKENIZER_RECOUNT" in report.errors
+    assert report.release_ready is False and report.v3_release_ready is False
+    # descriptor-only cannot see a receipt: never v3-ready
+    report = verify_release_and_receipt(RELEASE_JSON, repo_root=ROOT, descriptor_only=True)
+    assert report.v3_release_ready is False
+
+
+def test_built_assets_v2_with_recount_receipt_are_v3_ready(tmp_path, monkeypatch):
+    from paper1.nvidia_release import verify_release_and_receipt
+
+    _as_status(monkeypatch, "ASSETS_BUILT")
+    receipt = _receipt(
+        tmp_path, "r.json", recount_manifest_sha256="b" * 64, recount_image_id="sha256:" + "a" * 64
+    )
+    report = verify_release_and_receipt(RELEASE_JSON, repo_root=ROOT, receipt_path=receipt)
+    assert "G2_TOKENIZER_RECOUNT" not in report.pending_gates
+    assert report.release_ready, report.errors
+    assert report.v3_release_ready is True
+    # a receipt whose recount image is not the built image is refused
+    body = json.loads(receipt.read_bytes())
+    body["recount_image_id"] = "sha256:" + "c" * 64
+    receipt.write_text(json.dumps(body), encoding="utf-8")
+    report = verify_release_and_receipt(RELEASE_JSON, repo_root=ROOT, receipt_path=receipt)
+    assert "G2_TOKENIZER_RECOUNT" in report.pending_gates and not report.v3_release_ready
+
+
+def test_release_check_require_v3_exits_nonzero_unless_v3_ready(tmp_path, monkeypatch, capsys):
+    from paper1.nvidia_commands import main as nvidia_main
+
+    receipt = _receipt(
+        tmp_path, "r.json", recount_manifest_sha256="b" * 64, recount_image_id="sha256:" + "a" * 64
+    )
+    base = ["release-check", "--release", str(RELEASE_JSON)]
+    # the committed descriptor in its current state (the placeholder until the slice lands)
+    assert nvidia_main([*base, "--descriptor-only"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["v3_release_ready"] is False
+    assert nvidia_main([*base, "--descriptor-only", "--require-v3"]) != 0
+    capsys.readouterr()
+    if _current_status() == "AWAITING_SLICE":
+        assert nvidia_main([*base, "--receipt", str(receipt), "--require-v3"]) != 0
+        capsys.readouterr()
+    _as_status(monkeypatch, "ASSETS_BUILT")
+    assert nvidia_main([*base, "--receipt", str(receipt), "--require-v3"]) == 0
+    assert json.loads(capsys.readouterr().out)["v3_release_ready"] is True
+
+
 # ---- init_campaign v3 ----
 
 

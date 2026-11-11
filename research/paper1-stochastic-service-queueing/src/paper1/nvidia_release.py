@@ -564,6 +564,10 @@ class ReleaseCheckReport:
     # ABSENT (no workload_assets_v2 block), AWAITING_SLICE (placeholder manifest),
     # ASSETS_BUILT (schema 2.1.0 manifest) or INVALID.
     workload_assets_v2_status: str = "ABSENT"
+    # Final review I3: true only for a verified descriptor whose release-assets-v2 tree is
+    # ASSETS_BUILT and whose build receipt binds the tokenizer recount (recount_manifest_sha256
+    # and recount_image_id equal to built_image_id). Plain release_ready is unchanged for v2 use.
+    v3_release_ready: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -2734,6 +2738,19 @@ _REQUIRED_BUILD_RECEIPT_FIELDS: tuple[str, ...] = (
 )
 
 
+def _receipt_binds_tokenizer_recount(rec: Mapping[str, Any]) -> bool:
+    """The receipt names a recount manifest and the recount ran in the built image."""
+    recount_sha = rec.get("recount_manifest_sha256")
+    recount_image = rec.get("recount_image_id")
+    return (
+        isinstance(recount_sha, str)
+        and bool(_HEX64_RE.match(recount_sha))
+        and isinstance(recount_image, str)
+        and bool(_IMAGE_DIGEST_RE.match(recount_image))
+        and recount_image == rec.get("built_image_id")
+    )
+
+
 def verify_release_and_receipt(
     release_json_path: Path,
     *,
@@ -2773,6 +2790,8 @@ def verify_release_and_receipt(
     pending_gates: list[str] = []
     built_status = base_report.built_image_digest_status
     qual_status = base_report.qualification_status
+    assets_v2_built = base_report.workload_assets_v2_status == WORKLOAD_ASSETS_V2_BUILT
+    recount_bound = False
 
     if receipt_path is not None:
         receipt_path = Path(receipt_path)
@@ -2847,6 +2866,13 @@ def verify_release_and_receipt(
                         and "G2_DOCKER_IMAGE_BUILD" not in pending_gates
                     ):
                         pending_gates.append("G2_DOCKER_IMAGE_BUILD")
+                    if assets_v2_built:
+                        # Final review I3: a built release-assets-v2 tree ships only behind the
+                        # tokenizer recount run in the shipped image (rulings R22/R24).
+                        recount_bound = _receipt_binds_tokenizer_recount(rec)
+                        if not recount_bound:
+                            pending_gates.append("G2_TOKENIZER_RECOUNT")
+                            errors.append("RECEIPT_MISSING_TOKENIZER_RECOUNT")
                     rec_asset_root = rec.get("asset_root")
                     if (
                         asset_root is None
@@ -2881,6 +2907,7 @@ def verify_release_and_receipt(
     return ReleaseCheckReport(
         descriptor_verified=True,
         release_ready=release_ready,
+        v3_release_ready=release_ready and assets_v2_built and recount_bound,
         schema_version=base_report.schema_version,
         release_descriptor_sha256=base_report.release_descriptor_sha256,
         build_code_sha256=base_report.build_code_sha256,

@@ -135,6 +135,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_rel.add_argument("--asset-root", type=Path, default=None)
     p_rel.add_argument("--descriptor-only", action="store_true")
     p_rel.add_argument("--require-full-weights", action="store_true")
+    # Final review I3: exit non-zero unless the report's v3_release_ready is true.
+    p_rel.add_argument("--require-v3", action="store_true")
 
     p_prep = sub.add_parser("prepare-assets")
     p_prep.add_argument("--release", type=Path, required=True)
@@ -6197,6 +6199,8 @@ def campaign_main(
         )
         sys.stdout.write(json.dumps(rel_report.to_dict(), indent=2, sort_keys=True) + "\n")
         if not digests_ok:
+            return 2
+        if getattr(args, "require_v3", False) and not rel_report.v3_release_ready:
             return 2
         if getattr(args, "descriptor_only", False) and not getattr(args, "require_full_weights", False):
             return 0 if rel_report.descriptor_verified else 2
