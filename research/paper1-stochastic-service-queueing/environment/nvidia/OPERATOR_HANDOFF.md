@@ -184,6 +184,7 @@ To prevent consumer collisions on `asset_root`, the container runtime configurat
 - `server_pid_by_model` and `ownership_token_by_model`: kernel-verifiable process ownership bindings for `stop-owned`.
 - `a_source_manifest_path`, `b_source_manifest_path`, `c_source_manifest_path`: source tree manifests for Condition `A` (unpatched upstream), Condition `B` (patched collector disabled), and Condition `C` (patched collector enabled).
 - `admission_log_dir`: `/workspace/campaigns/nvidia-campaign-v1/logs/admission`, paired with real `clock_domain_id` and `client_clock_domain_id` from the host monotonic clock domain.
+  Each Condition `C` server start by the harness writes a new trace file there: `admission-<model>-c.jsonl` for the first start of a model, then `admission-<model>-c-2.jsonl`, `-3`, ... (the collector never overwrites an existing trace). Never rename, move or delete these files; `qualify` and `collect` read the file of the server that is running.
 - If any live vLLM server or hardware probe prerequisite is absent on the host, the workflow is `BLOCKED` (exit `2`); never inject a synthetic `probe_outputs` dictionary into live execution.
 
 ---

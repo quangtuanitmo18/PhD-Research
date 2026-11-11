@@ -1838,6 +1838,7 @@ def test_missing_reason_values_are_documented() -> None:
         "HOOK_TWO_TUPLE",
         "MALFORMED_RAW_CAPTURE",
         "HOOK_RAISED",
+        "EARLY_RETURN",
     }
 
 
@@ -2366,7 +2367,9 @@ def test_partial_early_return_carries_output_text(tmp_path: Path) -> None:
     assert outcome["status"] == "PARTIAL"
     assert outcome["reason"] == "BUDGET_CEILING_EXCEEDED"
     raw = outcome["raw_evidence"]
-    assert set(raw) == {"schema_version", "status", "output_text"}
+    assert set(raw) == {"schema_version", "status", "missing_reason", "client_clock", "output_text"}
+    assert raw["missing_reason"] == "EARLY_RETURN"
+    assert str(raw["client_clock"]["domain_id"]).startswith("perf_counter:")
     assert raw["schema_version"] == RAW_EVIDENCE_SCHEMA
     assert raw["status"] == "RAW_CAPTURE_MISSING"
     assert set(outcome["_raw_evidence_blobs"]) == {OUTPUT_TEXT_SIDECAR}
@@ -2392,7 +2395,9 @@ def test_client_disconnect_record_is_absent_and_others_kept(tmp_path: Path) -> N
     assert outcome["status"] == "PARTIAL"
     assert outcome["reason"] == "CLIENT_DISCONNECTED"
     raw = outcome["raw_evidence"]
-    assert set(raw) == {"schema_version", "status", "output_text"}
+    assert set(raw) == {"schema_version", "status", "missing_reason", "client_clock", "output_text"}
+    assert raw["missing_reason"] == "EARLY_RETURN"
+    assert str(raw["client_clock"]["domain_id"]).startswith("perf_counter:")
     assert raw["status"] == "RAW_CAPTURE_MISSING"
     assert set(outcome["_raw_evidence_blobs"]) == {OUTPUT_TEXT_SIDECAR}
     meta = raw["output_text"]

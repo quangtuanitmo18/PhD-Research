@@ -2730,6 +2730,36 @@ def canonicalize_serving_config_from_command(cmd: Sequence[str] | str) -> str:
     return " ".join(canonical_parts)
 
 
+def condition_c_admission_log_path_for_start(log_dir: Path, model_id: str) -> Path:
+    """First unused Condition C trace path in ``log_dir`` for one server start.
+
+    The admission writer claims its trace, receipt and marker paths exclusively and never
+    reuses an existing one, so every Condition C start (qualify blocks, then ``collect``) needs
+    a fresh file: ``admission-{model_id}-c.jsonl`` for the first start, then
+    ``admission-{model_id}-c-2.jsonl``, ``-3``, ... A name counts as used when the trace or any
+    of its receipt/abort/confirm sidecars exists (I-1, v13).
+    """
+    from paper1.vllm_admission import (
+        collector_abort_marker_path,
+        collector_confirm_marker_path,
+        collector_receipt_path,
+    )
+
+    n = 1
+    while True:
+        suffix = "" if n == 1 else f"-{n}"
+        cand = Path(log_dir) / f"admission-{model_id}-c{suffix}.jsonl"
+        claimed = (
+            cand,
+            collector_receipt_path(cand),
+            collector_abort_marker_path(cand),
+            collector_confirm_marker_path(cand),
+        )
+        if not any(os.path.lexists(p) for p in claimed):
+            return cand
+        n += 1
+
+
 class SingleGpuServerLifecycleManager:
     """Production server lifecycle manager for single-GPU vLLM execution.
 
@@ -2773,6 +2803,9 @@ class SingleGpuServerLifecycleManager:
         self.active_pid: int | None = None
         self.active_pgid: int | None = None
         self.active_start_identity: str | None = None
+        # Condition C trace file of the running server (None when its condition writes none);
+        # the admission readers resolve the trace from here (I-1, v13).
+        self.active_admission_log_path: str | None = None
         self.running_processes: list[str] = []
         self.port_bound: bool = False
         self.quiescent_drained: bool = True
@@ -2976,6 +3009,7 @@ class SingleGpuServerLifecycleManager:
         self.active_pid = None
         self.active_pgid = None
         self.active_start_identity = None
+        self.active_admission_log_path = None
         self.port_bound = False
         self.active_condition = None
         self.active_model = None
@@ -3035,6 +3069,7 @@ class SingleGpuServerLifecycleManager:
         spawned_start_id: str | None = None
 
         cmd, env = self._build_server_command(model_id, condition)
+        launched_admission_log_path = env.get("PAPER1_ADMISSION_LOG_PATH")
         validate_locked_server_command(cmd)
         self._record_and_verify_launched_serving_config(cmd)
 
@@ -3091,6 +3126,7 @@ class SingleGpuServerLifecycleManager:
             self.port_bound = True
             self.active_condition = condition
             self.active_model = model_id
+            self.active_admission_log_path = launched_admission_log_path
             self.quiescent_drained = False
             self._verify_spawned_process_cmdline(spawned_pid)
             self._unhealthy_startup_retained = True
@@ -3185,11 +3221,14 @@ class SingleGpuServerLifecycleManager:
         else:
             env["PAPER1_ADMISSION_ENABLED"] = "1"
             adm_dir = self.runtime_cfg.get("admission_log_dir")
-            adm_path = self.runtime_cfg.get("c_admission_log_path") or (
-                str(Path(str(adm_dir)) / f"admission-{model_id}-c.jsonl")
-                if adm_dir
-                else str(self.campaign_dir / "logs" / "admission" / f"admission-{model_id}-c.jsonl")
-            )
+            explicit_adm_path = self.runtime_cfg.get("c_admission_log_path")
+            if explicit_adm_path:
+                adm_path = str(explicit_adm_path)
+            else:
+                log_dir = (
+                    Path(str(adm_dir)) if adm_dir else self.campaign_dir / "logs" / "admission"
+                )
+                adm_path = str(condition_c_admission_log_path_for_start(log_dir, model_id))
             env["PAPER1_ADMISSION_LOG_PATH"] = adm_path
 
         cond_py_map = self.runtime_cfg.get("condition_pythonpath")
@@ -4098,11 +4137,12 @@ def _raw_capture_blobs(raw_capture: Any) -> dict[str, bytes] | None:
 #                          {trace_bytes: bytes, receipt_bytes: bytes|None, source_path: str}.
 #   HOOK_RAISED            the hook raised (or its output could not be unpacked) with no capture,
 #                          e.g. trace missing, abort marker, symlink, failed disk verification.
-# Early-return (PARTIAL) runs never reach the admission block: their raw_evidence holds only
-# schema_version, status RAW_CAPTURE_MISSING and output_text (no missing_reason); the offline
-# verifier reports them as RAW_CAPTURE_MISSING.
+#   EARLY_RETURN           the run returned PARTIAL before the admission block; its raw_evidence
+#                          holds only schema_version, status RAW_CAPTURE_MISSING, missing_reason,
+#                          client_clock and output_text.  The offline verifier reports
+#                          RAW_CAPTURE_MISSING for every non-CAPTURED status.
 _RAW_EVIDENCE_MISSING_REASONS = frozenset(
-    {"NO_COLLECTOR", "HOOK_TWO_TUPLE", "MALFORMED_RAW_CAPTURE", "HOOK_RAISED"}
+    {"NO_COLLECTOR", "HOOK_TWO_TUPLE", "MALFORMED_RAW_CAPTURE", "HOOK_RAISED", "EARLY_RETURN"}
 )
 
 
@@ -4130,7 +4170,8 @@ def _attach_output_text_evidence(
     blob goes to ``result["_raw_evidence_blobs"]`` under the bare sidecar name and the metadata
     to ``result["raw_evidence"]["output_text"]``, independent of the admission capture: where no
     ``raw_evidence`` exists yet (PARTIAL early returns) a minimal RAW_CAPTURE_MISSING one is
-    created.  Admission blob keys and ``raw_evidence["status"]`` are left unchanged.
+    created, with ``missing_reason: "EARLY_RETURN"`` and the descriptive ``client_clock``.
+    Admission blob keys and ``raw_evidence["status"]`` are left unchanged.
 
     Encoding is strict JSON (``allow_nan=False``).  If building or encoding the records raises
     ``ValueError``/``TypeError`` (e.g. a NaN in a copied field), the run outcome is kept: no
@@ -4142,6 +4183,8 @@ def _attach_output_text_evidence(
         raw_evidence = {
             "schema_version": _raw_evidence.RAW_EVIDENCE_SCHEMA,
             "status": "RAW_CAPTURE_MISSING",
+            "missing_reason": "EARLY_RETURN",
+            "client_clock": _raw_evidence.client_clock_descriptor(),
         }
         result["raw_evidence"] = raw_evidence
     try:

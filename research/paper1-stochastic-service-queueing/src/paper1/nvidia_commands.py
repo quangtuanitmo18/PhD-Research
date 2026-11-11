@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -831,6 +831,27 @@ def _build_admission_config_from_cfg(
     )
 
 
+def _active_lifecycle_admission_log_path(
+    runtime_cfg: Mapping[str, Any], model_id: str | None
+) -> Path | None:
+    """Trace path the running server writes, as recorded by the CLI lifecycle manager.
+
+    ``SingleGpuServerLifecycleManager`` picks a fresh Condition C trace file per server start
+    and records it as ``active_admission_log_path`` (None for conditions that write none).  When
+    ``model_id`` is given it must match the manager's ``active_model``.
+    """
+    for key in ("lifecycle_manager", "server_switcher", "condition_switch_hook"):
+        mgr = runtime_cfg.get(key)
+        raw = getattr(mgr, "active_admission_log_path", None)
+        if not isinstance(raw, (str, Path)) or not str(raw).strip():
+            continue
+        active_model = getattr(mgr, "active_model", None)
+        if model_id is not None and active_model is not None and str(active_model) != model_id:
+            continue
+        return Path(raw)
+    return None
+
+
 def _resolve_admission_log_path(
     runtime_cfg: Mapping[str, Any],
     campaign_dir: Path | None = None,
@@ -839,6 +860,11 @@ def _resolve_admission_log_path(
     run_id: str | None = None,
     candidate_names: Sequence[str] = (),
 ) -> Path:
+    # The running server's own trace file comes first: it is the only file that server writes
+    # (I-1, v13).  The name search below serves injected configs without a lifecycle manager.
+    active_path = _active_lifecycle_admission_log_path(runtime_cfg, model_id)
+    if active_path is not None:
+        return active_path
     dir_candidates: list[Path] = []
     for dir_key in ("c_admission_log_dir", "admission_log_dir"):
         raw_dir = runtime_cfg.get(dir_key)
@@ -1055,6 +1081,46 @@ class AdmissionParseError(ValueError):
         super().__init__(message)
         self.raw_capture = raw_capture
         self.admission_config = admission_config
+
+
+def _make_production_admission_collector(
+    rt_cfg: Mapping[str, Any],
+    campaign_dir: Path,
+    adm_cfg: Any,
+    model_by_run: Mapping[str, str],
+) -> Callable[..., tuple[tuple[Any, ...], Any, dict[str, Any]]]:
+    """The ``collect`` admission hook: resolve the run's trace, read it once, parse those bytes.
+
+    ``model_by_run`` maps run_id to the run's model, so the trace resolves to the file the
+    running Condition C server of that model writes (I-1, v13).  Capture, then parse: the
+    returned raw_capture holds exactly the bytes the events were parsed from (spec 2026-11-09
+    section 5.2).  A parse failure keeps those bytes on the exception (AdmissionParseError, same
+    message) so the run still persists them as raw evidence.
+    """
+
+    def _prod_admission_collector(
+        run_id: str, client_requests: Sequence[Any] | None = None
+    ) -> tuple[tuple[Any, ...], Any, dict[str, Any]]:
+        from paper1.nvidia_runtime import ADMISSION_JOIN_EXCEPTIONS
+
+        raw_capture = _read_admission_capture(
+            rt_cfg, campaign_dir, model_id=model_by_run.get(run_id), run_id=run_id
+        )
+        try:
+            ev_tuple = parse_admission_trace_bytes(
+                raw_capture["trace_bytes"],
+                raw_capture["receipt_bytes"],
+                request_id_prefix=f"{run_id}-",
+                client_requests=client_requests,
+                source_label=raw_capture["source_path"],
+            )
+        except ADMISSION_JOIN_EXCEPTIONS as exc:
+            raise AdmissionParseError(
+                str(exc), raw_capture=raw_capture, admission_config=adm_cfg
+            ) from exc
+        return ev_tuple, adm_cfg, raw_capture
+
+    return _prod_admission_collector
 
 
 def _read_admission_capture(
@@ -5143,35 +5209,16 @@ def _run_collect_cmd(
                         rt_cfg, eng_clock_dom, campaign_dir
                     )
 
-                    def _prod_admission_collector(
-                        run_id: str,
-                        client_requests: Sequence[Any] | None = None,
-                        _rt_cfg: Mapping[str, Any] = rt_cfg,
-                        _c_dir: Path = campaign_dir,
-                        _adm_cfg: Any = adm_cfg,
-                    ) -> tuple[tuple[Any, ...], Any, dict[str, Any]]:
-                        # Capture, then parse: the returned raw_capture holds exactly the bytes
-                        # the events were parsed from (spec 2026-11-09 section 5.2). A parse
-                        # failure keeps those bytes on the exception (AdmissionParseError, same
-                        # message) so the run still persists them as raw evidence.
-                        from paper1.nvidia_runtime import ADMISSION_JOIN_EXCEPTIONS
-
-                        raw_capture = _read_admission_capture(_rt_cfg, _c_dir, run_id=run_id)
-                        try:
-                            ev_tuple = parse_admission_trace_bytes(
-                                raw_capture["trace_bytes"],
-                                raw_capture["receipt_bytes"],
-                                request_id_prefix=f"{run_id}-",
-                                client_requests=client_requests,
-                                source_label=raw_capture["source_path"],
-                            )
-                        except ADMISSION_JOIN_EXCEPTIONS as exc:
-                            raise AdmissionParseError(
-                                str(exc), raw_capture=raw_capture, admission_config=_adm_cfg
-                            ) from exc
-                        return ev_tuple, _adm_cfg, raw_capture
-
-                    admission_collector = _prod_admission_collector
+                    admission_collector = _make_production_admission_collector(
+                        rt_cfg,
+                        campaign_dir,
+                        adm_cfg,
+                        {
+                            str(r.run_id): str(r.model_id)
+                            for r in runs
+                            if getattr(r, "model_id", None) is not None
+                        },
+                    )
 
             default_rel_copy = campaign_dir / "manifest" / "release.json"
             explicit_rel = runtime_hooks.get("release_manifest") or getattr(args, "release", None)
