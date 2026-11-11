@@ -32,7 +32,6 @@ SLICE_FAMILIES = ("F1", "F2", "F3", "F4", "F5")
 SPLITS = ("TRAIN", "SELECTION", "FINAL", "WARMUP")
 MIX_MARKS = ((64, 32), (256, 128), (1024, 256), (4096, 512))
 _SHA = {
-    "p1a_sha256": "1" * 64,
     "pool_manifest_sha256": "2" * 64,
     "labels_sha256": "3" * 64,
     "clusters_sha256": "4" * 64,
@@ -87,18 +86,33 @@ def make_slice_dir(
     texts: Sequence[Mapping[str, object]],
     fixed: Mapping[str, object] | None = None,
     weights: Mapping[str, Mapping[str, float]] | None = None,
+    p1a_ids: Iterable[str] | None = None,
 ) -> Path:
-    """Write the five slice files with their exact schemas; return the slice directory.
+    """Write the six slice files with their exact schemas; return the slice directory.
 
     ``cells`` uses the manifest key format ``family|L|split``; (family, L) pairs with no cell
     are declared EMPTY in the coverage report. ``fixed`` is the ``targets`` mapping of
     ``fixed-length.json`` (default: none). ``weights`` is the ``marks`` mapping of
     ``mix1-weights.json`` (default: equal weights over the non-EMPTY families of each mark).
+    ``p1a_ids`` are the ``P1A.json`` unit ids (default: every cell id and exact-fit source);
+    the manifest's ``p1a_sha256`` binding is the sha256 of the written ``P1A.json``.
     """
     slice_dir = tmp_path / "slice"
     slice_dir.mkdir(parents=True)
     present = {(key.split("|")[0], int(key.split("|")[1])) for key in cells}
     empty = [[f, t] for f in SLICE_FAMILIES for t in L_BINS if (f, t) not in present]
+    if p1a_ids is None:
+        sources = [
+            u
+            for by_split in (fixed or {}).values()
+            for block in by_split.values()
+            for entry in block["entries"]
+            for u in entry["source_unit_ids"]
+        ]
+        p1a_ids = {u for ids in cells.values() for u in ids} | set(sources)
+    p1a_bytes = canonical_json_bytes(
+        {"partition": "P1A", "schema_version": "pool-partition-v1", "unit_ids": sorted(p1a_ids)}
+    )
     split_of_unit = {
         f"PU-{unit_id}": key.split("|")[2] for key, ids in cells.items() for unit_id in ids
     }
@@ -112,7 +126,7 @@ def make_slice_dir(
         "mix_marks": [list(m) for m in MIX_MARKS],
         "split_of_unit": dict(sorted(split_of_unit.items())),
         "cells": {key: list(ids) for key, ids in cells.items()},
-        "bindings": dict(_SHA),
+        "bindings": {"p1a_sha256": hashlib.sha256(p1a_bytes).hexdigest(), **_SHA},
     }
     coverage = {
         "schema_version": "p1a-coverage-v1",
@@ -141,6 +155,7 @@ def make_slice_dir(
             "slice_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
         },
     }
+    (slice_dir / "P1A.json").write_bytes(p1a_bytes)
     (slice_dir / "slice-manifest.json").write_bytes(manifest_bytes)
     (slice_dir / "coverage-report.json").write_bytes(canonical_json_bytes(coverage))
     (slice_dir / "fixed-length.json").write_bytes(canonical_json_bytes(fixed_length))
@@ -172,7 +187,7 @@ def test_prompt_spec_record_new_fields_default_none():
 def test_load_slice_assets_roundtrip(tmp_path):
     cells, texts = synthetic_cells_and_texts()
     fixed = {"64": {"TRAIN": {"needed": 2, "reserve": 5, "source_split": "TRAIN",
-                               "entries": exact_fit_entries(64, "TRAIN", 3)}}}
+                               "entries": exact_fit_entries(64, "TRAIN", 7)}}}
     slice_dir = make_slice_dir(tmp_path, cells=cells, texts=texts, fixed=fixed)
     assets = load_slice_assets(slice_dir)
     assert isinstance(assets, SliceAssets)
@@ -193,7 +208,8 @@ def test_load_slice_assets_rejects_vault_or_unknown_id(tmp_path):
     def fresh(name: str, cells=cells, texts=texts, fixed=None) -> Path:
         return make_slice_dir(tmp_path / name, cells=cells, texts=texts, fixed=fixed)
 
-    # A vault id inside a cell (and its text row).
+    # A partition label inside a cell id (defence-in-depth scan; real vault ids are caught by
+    # the P1A membership checks in test_load_slice_assets_refusals).
     vault_cells = {k: list(v) for k, v in cells.items()}
     vault_cells["F1|64|TRAIN"][0] = "VAULT-B-0001"
     vault_texts = [dict(r) for r in texts]
@@ -206,7 +222,7 @@ def test_load_slice_assets_rejects_vault_or_unknown_id(tmp_path):
     with pytest.raises(ValueError, match="VAULT"):
         load_slice_assets(d)
     # A vault source in an exact-fit entry.
-    entries = exact_fit_entries(64, "TRAIN", 2)
+    entries = exact_fit_entries(64, "TRAIN", 6)
     entries[1]["source_unit_ids"] = ["VAULT-P3-7"]
     with pytest.raises(ValueError, match="VAULT"):
         load_slice_assets(fresh("vault-fixed", fixed={"64": {"TRAIN": {
@@ -224,7 +240,7 @@ def test_load_slice_assets_rejects_vault_or_unknown_id(tmp_path):
     with pytest.raises(ValueError, match="P1A-F1-64-TRAIN-00"):
         load_slice_assets(fresh("dup-cell", cells=dup_cells))
     # An exact-fit source that a cell of another split lists.
-    cross = exact_fit_entries(64, "TRAIN", 1)
+    cross = exact_fit_entries(64, "TRAIN", 6)
     cross[0]["source_unit_ids"] = ["P1A-F1-64-FINAL-00"]
     with pytest.raises(ValueError, match="P1A-F1-64-FINAL-00"):
         load_slice_assets(fresh("cross-split", fixed={"64": {"TRAIN": {
@@ -288,13 +304,13 @@ def test_load_slice_assets_rejects_out_of_bin_and_bad_weights(tmp_path):
     with pytest.raises(ValueError, match="slice_manifest_sha256"):
         load_slice_assets(d)
     # Duplicate source_unit_ids tuples inside one (L, split) block of fixed-length.json.
-    entries = exact_fit_entries(64, "TRAIN", 3)
+    entries = exact_fit_entries(64, "TRAIN", 6)
     entries[2]["source_unit_ids"] = list(entries[0]["source_unit_ids"])
     fixed = {"64": {"TRAIN": {"needed": 1, "reserve": 5, "source_split": "TRAIN", "entries": entries}}}
     with pytest.raises(ValueError, match="duplicate"):
         load_slice_assets(make_slice_dir(tmp_path / "dupfix", cells=cells, texts=texts, fixed=fixed))
     # An exact-fit entry whose l_tokens differs from its target.
-    entries = exact_fit_entries(64, "TRAIN", 1)
+    entries = exact_fit_entries(64, "TRAIN", 6)
     entries[0]["l_tokens"] = 63
     fixed = {"64": {"TRAIN": {"needed": 1, "reserve": 5, "source_split": "TRAIN", "entries": entries}}}
     with pytest.raises(ValueError, match="EXACT_FIT"):
@@ -306,15 +322,15 @@ def test_build_prompt_bank_v2_rows_and_sha(tmp_path):
     # More entries than needed + reserve are kept, in stored order (ruling R7).
     fixed = {
         "64": {
-            "TRAIN": {"needed": 1, "reserve": 1, "source_split": "TRAIN",
-                      "entries": exact_fit_entries(64, "TRAIN", 3)},
+            "TRAIN": {"needed": 1, "reserve": 5, "source_split": "TRAIN",
+                      "entries": exact_fit_entries(64, "TRAIN", 7)},
             "FINAL": {"needed": 1, "reserve": 5, "source_split": "FINAL",
-                      "entries": exact_fit_entries(64, "FINAL", 1)},
+                      "entries": exact_fit_entries(64, "FINAL", 6)},
         }
     }
     assets = load_slice_assets(make_slice_dir(tmp_path, cells=cells, texts=texts, fixed=fixed))
     rows = build_prompt_bank_v2(assets, output_max_by_l=_output_max())
-    assert len(rows) == len(texts) + 4
+    assert len(rows) == len(texts) + 13
     keys = {
         "prompt_id", "prompt_text", "input_tokens", "l_bin", "family", "split", "prompt_source",
         "output_tokens_max", "target_l", "source_unit_ids", "prompt_sha256",
@@ -357,3 +373,162 @@ def test_build_prompt_bank_v2_rows_and_sha(tmp_path):
     partial = {k: v for k, v in _output_max().items() if k != 4096}
     with pytest.raises(ValueError, match="4096"):
         build_prompt_bank_v2(assets, output_max_by_l=partial)
+
+
+# ---- refusal table (review round 1, I1-I3): each row is one small mutation of a valid dir ----
+
+
+def _valid_slice_dir(tmp_path: Path) -> Path:
+    cells, texts = synthetic_cells_and_texts()
+    fixed = {"64": {"TRAIN": {"needed": 2, "reserve": 5, "source_split": "TRAIN",
+                              "entries": exact_fit_entries(64, "TRAIN", 7)}}}
+    return make_slice_dir(tmp_path, cells=cells, texts=texts, fixed=fixed)
+
+
+def _json(name: str, mutate):
+    def apply(d: Path) -> None:
+        _rewrite(d / name, mutate)
+    return apply
+
+
+def _texts(mutate):
+    def apply(d: Path) -> None:
+        path = d / "pool-texts.jsonl"
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        lines = mutate(rows)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return apply
+
+
+def _set_texts_l_tokens(unit_id: str, value: int):
+    def mutate(rows):
+        for row in rows:
+            if row["unit_id"] == unit_id:
+                row["l_tokens"] = value
+        return [json.dumps(r) for r in rows]
+    return _texts(mutate)
+
+
+def _rebind_p1a(d: Path, body: dict) -> None:
+    """Rewrite P1A.json and keep the manifest and mix1 bindings consistent with it."""
+    p1a_bytes = canonical_json_bytes(body)
+    (d / "P1A.json").write_bytes(p1a_bytes)
+    _rewrite(d / "slice-manifest.json",
+             lambda b: b["bindings"].update({"p1a_sha256": hashlib.sha256(p1a_bytes).hexdigest()}))
+    manifest_sha = hashlib.sha256((d / "slice-manifest.json").read_bytes()).hexdigest()
+    _rewrite(d / "mix1-weights.json",
+             lambda b: b["bindings"].update({"slice_manifest_sha256": manifest_sha}))
+
+
+def _p1a(mutate):
+    def apply(d: Path) -> None:
+        body = json.loads((d / "P1A.json").read_bytes())
+        mutate(body)
+        _rebind_p1a(d, body)
+    return apply
+
+
+def _drop_p1a_id(unit_id: str):
+    return _p1a(lambda b: b.update({"unit_ids": [u for u in b["unit_ids"] if u != unit_id]}))
+
+
+def _block(mutate):
+    return _json("fixed-length.json", lambda b: mutate(b["targets"]["64"]["TRAIN"]))
+
+
+def _mark(mark: str, weights: dict):
+    return _json("mix1-weights.json", lambda b: b["marks"].update({mark: weights}))
+
+
+_REFUSALS = [
+    # P1A membership (ruling R10)
+    ("p1a_missing_file", lambda d: (d / "P1A.json").unlink(), "P1A.json: missing"),
+    ("p1a_sha_mismatch", lambda d: (d / "P1A.json").write_bytes(b'{"x":1}\n'), "p1a_sha256"),
+    ("p1a_wrong_partition", _p1a(lambda b: b.update({"partition": "OPEN"})), "P1A partition"),
+    ("p1a_wrong_schema", _p1a(lambda b: b.update({"schema_version": "x"})), "schema"),
+    ("cell_id_not_in_p1a", _drop_p1a_id("P1A-F2-1024-SELECTION-01"), "P1A-F2-1024-SELECTION-01"),
+    ("source_not_in_p1a", _drop_p1a_id("P1A-SRC-TRAIN-03"), "P1A-SRC-TRAIN-03"),
+    # manifest
+    ("manifest_missing_key", _json("slice-manifest.json", lambda b: b.pop("seed")), "missing keys"),
+    ("manifest_extra_binding",
+     _json("slice-manifest.json", lambda b: b["bindings"].update({"x_sha256": "5" * 64})),
+     "bindings must be exactly"),
+    ("manifest_bad_binding_hex",
+     _json("slice-manifest.json", lambda b: b["bindings"].update({"clusters_sha256": "Z" * 64})),
+     "bindings must be exactly"),
+    ("manifest_l_bins_differ",
+     _json("slice-manifest.json", lambda b: b["l_bins"].update({"64": [48, 86]})), "l_bins"),
+    ("manifest_bad_split_value",
+     _json("slice-manifest.json", lambda b: b["split_of_unit"].update({"PU-x": "TEST"})),
+     "has split"),
+    ("manifest_bad_cell_family",
+     _json("slice-manifest.json", lambda b: b["cells"].update({"F9|64|TRAIN": []})),
+     "family\\|L\\|split"),
+    ("manifest_bad_cell_bin",
+     _json("slice-manifest.json", lambda b: b["cells"].update({"F1|65|TRAIN": []})),
+     "unknown L bin"),
+    ("manifest_cell_not_strings",
+     _json("slice-manifest.json", lambda b: b["cells"].update({"F1|64|TRAIN": [1]})),
+     "prompt id strings"),
+    # coverage
+    ("coverage_empty_not_list",
+     _json("coverage-report.json", lambda b: b.update({"empty": {}})), "'empty' must be a list"),
+    ("coverage_malformed_pair",
+     _json("coverage-report.json", lambda b: b["empty"].append(["F9", 64])), "malformed EMPTY"),
+    ("coverage_empty_with_cells",
+     _json("coverage-report.json", lambda b: b["empty"].append(["F1", 64])), "declared EMPTY"),
+    ("coverage_nonempty_missing_split",
+     _json("slice-manifest.json", lambda b: b["cells"].pop("F1|64|WARMUP")), "lacks splits"),
+    ("coverage_nested_text_not_exempt",
+     _json("coverage-report.json", lambda b: b.update({"extra": {"text": "VAULT-B"}})), "VAULT"),
+    # pool texts
+    ("texts_duplicate_row", _texts(lambda rows: [json.dumps(r) for r in [*rows, rows[0]]]),
+     "duplicate row"),
+    ("texts_not_json", _texts(lambda rows: [*(json.dumps(r) for r in rows), "{"]), "not JSON"),
+    ("texts_below_lower_edge", _set_texts_l_tokens("P1A-F1-256-TRAIN-00", 191), "outside the bin"),
+    ("texts_above_upper_edge", _set_texts_l_tokens("P1A-F1-256-TRAIN-00", 342), "outside the bin"),
+    # fixed length v2
+    ("fixed_target_not_bin",
+     _json("fixed-length.json", lambda b: b["targets"].update({"65": b["targets"].pop("64")})),
+     "not a slice L bin"),
+    ("fixed_unknown_split",
+     _json("fixed-length.json",
+           lambda b: b["targets"]["64"].update({"TEST": b["targets"]["64"].pop("TRAIN")})),
+     "unknown split"),
+    ("fixed_needed_zero", _block(lambda blk: blk.update({"needed": 0})), "needed >= 1"),
+    ("fixed_source_split_mismatch", _block(lambda blk: blk.update({"source_split": "FINAL"})),
+     "needed >= 1"),
+    ("fixed_entries_not_list", _block(lambda blk: blk.update({"entries": {}})), "needed >= 1"),
+    ("fixed_reserve_formula", _block(lambda blk: blk.update({"reserve": 6})), "reserve 6"),
+    ("fixed_short_block", _block(lambda blk: blk["entries"].pop()), "entries < needed 2"),
+    ("fixed_bad_status", _block(lambda blk: blk["entries"][0].update({"status": "NEAR_FIT"})),
+     "EXACT_FIT"),
+    ("fixed_nested_text_not_exempt",
+     _block(lambda blk: blk.update({"note": {"prompt": "VAULT-P2"}})), "VAULT"),
+    # mix1 weights
+    ("mix1_labels_binding",
+     _json("mix1-weights.json", lambda b: b["bindings"].update({"labels_sha256": "9" * 64})),
+     "labels_sha256"),
+    ("mix1_family_shares_missing",
+     _json("mix1-weights.json", lambda b: b.pop("family_shares_pool")), "family_shares_pool"),
+    ("mix1_nonempty_family_missing", _mark("64|32", {"F1": 1.0}), "lacks non-EMPTY"),
+    ("mix1_unknown_family", _mark("64|32", {"F1": 0.5, "F2": 0.5, "F9": 0.0}), "EMPTY or unknown"),
+    ("mix1_negative_weight", _mark("64|32", {"F1": 1.5, "F2": -0.5}), "finite and >= 0"),
+]
+
+
+@pytest.mark.parametrize(("mutate", "match"), [r[1:] for r in _REFUSALS], ids=[r[0] for r in _REFUSALS])
+def test_load_slice_assets_refusals(tmp_path, mutate, match):
+    slice_dir = _valid_slice_dir(tmp_path)
+    load_slice_assets(slice_dir)  # the unmutated directory is accepted
+    mutate(slice_dir)
+    with pytest.raises(ValueError, match=match):
+        load_slice_assets(slice_dir)
+
+
+def test_load_slice_assets_accepts_bin_edges(tmp_path):
+    slice_dir = _valid_slice_dir(tmp_path)
+    _set_texts_l_tokens("P1A-F1-256-TRAIN-00", 192)(slice_dir)
+    _set_texts_l_tokens("P1A-F1-256-TRAIN-01", 341)(slice_dir)
+    texts = load_slice_assets(slice_dir).texts
+    assert (texts["P1A-F1-256-TRAIN-00"]["l_tokens"], texts["P1A-F1-256-TRAIN-01"]["l_tokens"]) == (192, 341)

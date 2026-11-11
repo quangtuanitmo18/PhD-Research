@@ -189,11 +189,16 @@ class WorkloadBundle:
 # The slice files are read by schema name; src/paper1 never imports analysis.workload (spec §7.9).
 # Copied from analysis/workload/slice_p1a.py (SLICE_SCHEMA, COVERAGE_SCHEMA, L_BINS,
 # SLICE_FAMILIES, SLICE_MANIFEST_NAME, COVERAGE_REPORT_NAME, BINDING_KEYS) and
-# analysis/workload/exact_fit.py (schema "p1a-fixed-length-v2"); keep in step with those sources.
+# analysis/workload/exact_fit.py (schema "p1a-fixed-length-v2", RESERVE_MIN, RESERVE_FRACTION) and
+# analysis/workload/partition.py (partition file schema "pool-partition-v1"); keep in step with those
+# sources.
 _SLICE_SCHEMA = "p1a-slice-v1"
 _COVERAGE_SCHEMA = "p1a-coverage-v1"
 _FIXED_LENGTH_V2_SCHEMA = "p1a-fixed-length-v2"
 _MIX1_WEIGHTS_SCHEMA = "p1a-mix1-weights-v1"
+_PARTITION_SCHEMA = "pool-partition-v1"
+_FIXED_RESERVE_MIN = 5
+_FIXED_RESERVE_FRACTION = 0.10
 _SLICE_L_BINS: dict[int, tuple[int, int]] = {
     32: (24, 42),
     64: (48, 85),
@@ -224,20 +229,20 @@ _COVERAGE_REPORT_NAME = "coverage-report.json"
 _FIXED_LENGTH_NAME = "fixed-length.json"
 _MIX1_WEIGHTS_NAME = "mix1-weights.json"
 _POOL_TEXTS_NAME = "pool-texts.jsonl"
+# Id-only P1A partition file (ruling R10), bound by slice-manifest bindings["p1a_sha256"].
+_P1A_NAME = "P1A.json"
 _POOL_TEXT_KEYS = frozenset({"unit_id", "text", "l_tokens", "family"})
 _EXACT_FIT_ENTRY_KEYS = frozenset(
     {"status", "target", "l_tokens", "prompt", "source_unit_ids", "candidates_evaluated"}
 )
 _MIX1_WEIGHT_TOLERANCE = 1e-9
-# Free-text fields exempt from the VAULT scan (prompt bodies may contain the word).
-_VAULT_SCAN_TEXT_KEYS = frozenset({"text", "prompt"})
 PROMPT_SOURCE_SLICE = "p1a-v1"
 PROMPT_SOURCE_EXACT_FIT = "exact-fit"
 
 
 @dataclass(frozen=True, slots=True)
 class SliceAssets:
-    """The five slice files of a v3 asset build, validated by ``load_slice_assets``."""
+    """The slice files of a v3 asset build (P1A.json is checked, not kept), see ``load_slice_assets``."""
 
     manifest: dict
     coverage: dict
@@ -261,18 +266,43 @@ def _parse_cell_key(key: object) -> tuple[str, int, str]:
     return parts[0], int(parts[1]), parts[2]
 
 
-def _reject_vault(value: object, context: str) -> None:
+def _reject_vault(value: object, context: str, *, text_key: str | None = None) -> None:
+    """Refuse any string containing "VAULT" (partition labels); defence in depth only.
+
+    Real vault unit ids do not contain the word; vault exclusion is enforced by the P1A
+    membership check. ``text_key`` exempts the value of that one top-level key (a prompt body).
+    """
     if type(value) is str:
         if "VAULT" in value:
             raise ValueError(f"{context}: VAULT reference {value!r} in slice assets")
     elif isinstance(value, Mapping):
         for key, item in value.items():
             _reject_vault(key, context)
-            if key not in _VAULT_SCAN_TEXT_KEYS:
+            if text_key is None or key != text_key:
                 _reject_vault(item, context)
     elif isinstance(value, list):
         for item in value:
             _reject_vault(item, context)
+
+
+def _load_p1a_ids(path: Path, manifest: Mapping[str, object]) -> frozenset[str]:
+    if not os.path.lexists(path):
+        raise ValueError(f"{_P1A_NAME}: missing from the slice directory")
+    raw = _read_regular_bytes(path)
+    bindings = _require_dict(manifest["bindings"], f"{_SLICE_MANIFEST_NAME} bindings")
+    if hashlib.sha256(raw).hexdigest() != bindings["p1a_sha256"]:
+        raise ValueError(f"{_P1A_NAME}: sha256 does not match slice-manifest p1a_sha256")
+    body = _require_dict(json.loads(raw), _P1A_NAME)
+    _require_schema(body, _PARTITION_SCHEMA, _P1A_NAME)
+    ids = body.get("unit_ids")
+    if (
+        body.get("partition") != "P1A"
+        or not isinstance(ids, list)
+        or not all(type(u) is str and u for u in ids)
+    ):
+        raise ValueError(f"{_P1A_NAME}: must be the P1A partition with a unit_ids string list")
+    _reject_vault(body, _P1A_NAME)
+    return frozenset(ids)
 
 
 def _require_dict(value: object, context: str) -> dict:
@@ -384,7 +414,7 @@ def _load_pool_texts(
             raise ValueError(
                 f"{_POOL_TEXTS_NAME} line {number}: keys must be exactly {sorted(_POOL_TEXT_KEYS)}"
             )
-        _reject_vault(row, _POOL_TEXTS_NAME)
+        _reject_vault(row, _POOL_TEXTS_NAME, text_key="text")
         unit_id = row["unit_id"]
         if type(unit_id) is not str or not unit_id:
             raise ValueError(f"{_POOL_TEXTS_NAME} line {number}: unit_id must be a string")
@@ -414,33 +444,50 @@ def _load_pool_texts(
     return texts
 
 
-def _load_fixed_length_v2(path: Path, cell_of: Mapping[str, tuple[str, int, str]]) -> dict:
+def _fixed_length_reserve(needed: int) -> int:
+    # analysis/workload/exact_fit.py fixed_length_reserve: max(5, ceil(0.10 * needed)).
+    return max(_FIXED_RESERVE_MIN, math.ceil(_FIXED_RESERVE_FRACTION * needed))
+
+
+def _load_fixed_length_v2(
+    path: Path, cell_of: Mapping[str, tuple[str, int, str]], p1a_ids: frozenset[str]
+) -> dict:
     body = _require_dict(_read_json(path), _FIXED_LENGTH_NAME)
     _require_schema(body, _FIXED_LENGTH_V2_SCHEMA, _FIXED_LENGTH_NAME)
-    _reject_vault(body, _FIXED_LENGTH_NAME)
+    _reject_vault({k: v for k, v in body.items() if k != "targets"}, _FIXED_LENGTH_NAME)
     if not isinstance(body.get("failures", []), list):
         raise ValueError(f"{_FIXED_LENGTH_NAME}: failures must be a list")  # noqa: TRY004
     targets = _require_dict(body.get("targets"), f"{_FIXED_LENGTH_NAME} targets")
     for l_key, by_split in targets.items():
-        if type(l_key) is not str or not l_key.isdigit() or int(l_key) <= 0:
-            raise ValueError(f"{_FIXED_LENGTH_NAME}: target key {l_key!r} is not a positive L")
+        if type(l_key) is not str or not l_key.isdigit() or int(l_key) not in _SLICE_L_BINS:
+            raise ValueError(f"{_FIXED_LENGTH_NAME}: target key {l_key!r} is not a slice L bin")
         target = int(l_key)
         for split, block in _require_dict(by_split, f"{_FIXED_LENGTH_NAME} {l_key}").items():
             where = f"{_FIXED_LENGTH_NAME} [{l_key}][{split}]"
             if split not in _SPLITS:
                 raise ValueError(f"{where}: unknown split")
             block = _require_dict(block, where)
+            _reject_vault({k: v for k, v in block.items() if k != "entries"}, where)
             if not (
                 _strict_int(block.get("needed"))
-                and block["needed"] >= 0
+                and block["needed"] >= 1
                 and _strict_int(block.get("reserve"))
-                and block["reserve"] >= 0
                 and block.get("source_split") == split
                 and isinstance(block.get("entries"), list)
             ):
-                raise ValueError(f"{where}: needs needed/reserve >= 0, source_split, entries")
+                raise ValueError(f"{where}: needs needed >= 1, reserve, source_split, entries")
+            needed, reserve = block["needed"], block["reserve"]
+            if reserve != _fixed_length_reserve(needed):
+                raise ValueError(
+                    f"{where}: reserve {reserve} != max(5, ceil(0.10 * {needed}))"
+                )
+            if len(block["entries"]) < needed + reserve:
+                raise ValueError(
+                    f"{where}: {len(block['entries'])} entries < needed {needed} + reserve {reserve}"
+                )
             seen_sources: set[tuple[str, ...]] = set()
             for index, entry in enumerate(block["entries"]):
+                _reject_vault(entry, f"{where} entry {index}", text_key="prompt")
                 if (
                     not isinstance(entry, dict)
                     or set(entry) != _EXACT_FIT_ENTRY_KEYS
@@ -461,6 +508,10 @@ def _load_fixed_length_v2(path: Path, cell_of: Mapping[str, tuple[str, int, str]
                     raise ValueError(f"{where} entry {index}: duplicate source_unit_ids {sources}")
                 seen_sources.add(sources)
                 for unit_id in sources:
+                    if unit_id not in p1a_ids:
+                        raise ValueError(
+                            f"{where} entry {index}: source {unit_id!r} is not a P1A unit"
+                        )
                     if unit_id in cell_of and cell_of[unit_id][2] != split:
                         raise ValueError(
                             f"{where} entry {index}: source {unit_id!r} belongs to split "
@@ -512,12 +563,15 @@ def _load_mix1_weights(
 
 
 def load_slice_assets(slice_dir: Path) -> SliceAssets:
-    """Read and cross-check the five slice files (schemas, bindings, ids, bins, weights).
+    """Read and cross-check the six slice files (schemas, bindings, ids, bins, weights).
 
-    Refuses (``ValueError``) a schema mismatch, a VAULT id or partition string anywhere outside
-    prompt bodies, a prompt id in two cells, a cell prompt without a text row, a text row in no
+    Refuses (``ValueError``) a schema mismatch, a missing ``P1A.json`` or one whose sha256 is not
+    the manifest's ``p1a_sha256`` binding, a cell prompt or exact-fit source that is not a P1A
+    unit (this is what excludes vault prompts), a "VAULT" string anywhere outside prompt bodies
+    (defence in depth), a prompt id in two cells, a cell prompt without a text row, a text row in no
     cell or outside its cell's L bin or family, an EMPTY/non-EMPTY inconsistency between the
-    coverage report and the cells, malformed or duplicate exact-fit entries, an exact-fit source
+    coverage report and the cells, malformed or duplicate exact-fit entries, an exact-fit block
+    shorter than needed + reserve or whose reserve is not max(5, ceil(0.10 * needed)), a source
     listed in a cell of another split, and MIX1 weights that are unbound, name an EMPTY family
     for a mark or do not sum to 1 within 1e-9 over its non-EMPTY families.
     """
@@ -526,9 +580,13 @@ def load_slice_assets(slice_dir: Path) -> SliceAssets:
     manifest = _load_slice_manifest(manifest_path)
     cells = {_parse_cell_key(k): tuple(v) for k, v in manifest["cells"].items()}
     cell_of = {unit_id: key for key, ids in cells.items() for unit_id in ids}
+    p1a_ids = _load_p1a_ids(slice_dir / _P1A_NAME, manifest)
+    outside = sorted(set(cell_of) - p1a_ids)
+    if outside:
+        raise ValueError(f"{_SLICE_MANIFEST_NAME}: cell prompts not in P1A: {outside[:5]}")
     coverage = _load_coverage(slice_dir / _COVERAGE_REPORT_NAME, cells)
     empty = {(f, t) for f, t in coverage["empty"]}
-    fixed_length = _load_fixed_length_v2(slice_dir / _FIXED_LENGTH_NAME, cell_of)
+    fixed_length = _load_fixed_length_v2(slice_dir / _FIXED_LENGTH_NAME, cell_of, p1a_ids)
     mix1_weights = _load_mix1_weights(
         slice_dir / _MIX1_WEIGHTS_NAME, _sha256_regular(manifest_path), manifest, empty
     )
