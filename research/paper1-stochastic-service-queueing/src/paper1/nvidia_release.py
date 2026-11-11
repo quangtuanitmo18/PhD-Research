@@ -287,6 +287,10 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "configs/nvidia-campaign-v2-final.toml",
     "configs/nvidia-campaign-v2-main.toml",
     "configs/nvidia-campaign-v2-pilot.toml",
+    "configs/nvidia-campaign-v3-dev.toml",
+    "configs/nvidia-campaign-v3-final.toml",
+    "configs/nvidia-campaign-v3-main.toml",
+    "configs/nvidia-campaign-v3-pilot.toml",
     "experiments/patches/vllm-0.25.0-admission.patch",
     "environment/nvidia/Dockerfile",
     "environment/nvidia/OPERATOR_HANDOFF.md",
@@ -294,6 +298,9 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "environment/nvidia/entrypoint.sh",
     "environment/nvidia/prepare-operator-inputs.py",
     "environment/nvidia/session.env",
+    # Release assets v2 manifest (placeholder until the Paper A slice exists): also bound by the
+    # workload_assets_v2 block; tracked here so every repo/bundle copy carries it.
+    "environment/nvidia/release-assets-v2/manifest.json",
 )
 
 FORBIDDEN_SELF_HASH_FILES: frozenset[str] = frozenset(
@@ -319,6 +326,19 @@ FORBIDDEN_BUNDLE_PATH_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+
+# Release assets v2 (Task 12): the Paper A slice and the v3 asset tree, shipped beside v1.
+WORKLOAD_ASSETS_V2_DIR = "environment/nvidia/release-assets-v2"
+WORKLOAD_ASSETS_V2_MANIFEST = f"{WORKLOAD_ASSETS_V2_DIR}/manifest.json"
+WORKLOAD_ASSETS_V2_PLACEHOLDER_SCHEMA = "2.1.0-placeholder"
+WORKLOAD_ASSETS_V2_AWAITING = "AWAITING_SLICE"
+WORKLOAD_ASSETS_V2_BUILT = "ASSETS_BUILT"
+V3_PHASE_CAMPAIGNS: tuple[tuple[str, str], ...] = (
+    ("PILOT_V3", "nvidia-campaign-v3-pilot"),
+    ("DEVELOPMENT_V3", "nvidia-campaign-v3-dev"),
+    ("FINAL_V3", "nvidia-campaign-v3-final"),
+    ("FULL_STUDY_V3", "nvidia-campaign-v3-main"),
+)
 _IMAGE_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(sk-[A-Za-z0-9_\-]{12,})"),
@@ -539,6 +559,9 @@ class ReleaseCheckReport:
     mismatched_files: tuple[str, ...]
     pending_gates: tuple[str, ...]
     errors: tuple[str, ...]
+    # ABSENT (no workload_assets_v2 block), AWAITING_SLICE (placeholder manifest),
+    # ASSETS_BUILT (schema 2.1.0 manifest) or INVALID.
+    workload_assets_v2_status: str = "ABSENT"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -2145,6 +2168,53 @@ def verify_dockerfile_contract(
     return len(errors) == 0, tuple(errors)
 
 
+def workload_assets_v2_status(manifest_path: Path) -> str:
+    """Status of the release-assets-v2 manifest named by the ``workload_assets_v2`` block.
+
+    ``AWAITING_SLICE`` for the placeholder (no v3 pod run may start), ``ASSETS_BUILT`` for a
+    manifest of schema 2.1.0 with the v2 field set, ``INVALID`` otherwise.
+    """
+    try:
+        raw = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "INVALID"
+    if not isinstance(raw, Mapping):
+        return "INVALID"
+    schema = raw.get("schema_version")
+    if schema == WORKLOAD_ASSETS_V2_PLACEHOLDER_SCHEMA:
+        if set(raw) == {"schema_version", "status", "note"} and (
+            raw.get("status") == WORKLOAD_ASSETS_V2_AWAITING
+        ):
+            return WORKLOAD_ASSETS_V2_AWAITING
+        return "INVALID"
+    if schema == "2.1.0":
+        from paper1.nvidia_workload import _MANIFEST_FIELDS_V2
+
+        return WORKLOAD_ASSETS_V2_BUILT if set(raw) == _MANIFEST_FIELDS_V2 else "INVALID"
+    return "INVALID"
+
+
+def compute_v3_attempt_counts(repo_root: Path) -> dict[str, dict[str, int]]:
+    """Measurement and warm-up attempt totals of each v3 campaign config, from ``expand_runs``."""
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.nvidia_workload import _OPEN_MODES
+
+    counts: dict[str, dict[str, int]] = {}
+    for _phase, campaign_id in V3_PHASE_CAMPAIGNS:
+        runs = expand_runs(load_campaign(Path(repo_root) / "configs" / f"{campaign_id}.toml"))
+        closed = [run for run in runs if run.arrival_mode not in _OPEN_MODES]
+        opened = [run for run in runs if run.arrival_mode in _OPEN_MODES]
+        counts[campaign_id] = {
+            "MEASUREMENT": sum(run.attempt_budget for run in runs),
+            "MEASUREMENT_CLOSED": sum(run.attempt_budget for run in closed),
+            "MEASUREMENT_OPEN": sum(run.attempt_budget for run in opened),
+            "WARMUP_CLOSED": sum(run.warmup_attempt_ceiling for run in closed),
+            "WARMUP_OPEN": sum(run.warmup_attempt_ceiling for run in opened),
+            "WARMUP_POTENTIAL": sum(run.warmup_attempt_ceiling for run in runs),
+        }
+    return counts
+
+
 def verify_release_descriptor(
     release_json_path: Path,
     *,
@@ -2456,6 +2526,43 @@ def verify_release_descriptor(
                         mismatched_files.append(manifest_rel)
                     errors.append("WORKLOAD_MANIFEST_SHA256_MISMATCH")
 
+    v2_status = "ABSENT"
+    if "workload_assets_v2" in payload:
+        v2_status = "INVALID"
+        v2_block = payload.get("workload_assets_v2")
+        v2_rel = v2_block.get("manifest_path") if isinstance(v2_block, Mapping) else None
+        v2_sha = v2_block.get("manifest_sha256") if isinstance(v2_block, Mapping) else None
+        if (
+            not isinstance(v2_block, Mapping)
+            or v2_rel != WORKLOAD_ASSETS_V2_MANIFEST
+            or not isinstance(v2_sha, str)
+            or not _HEX64_RE.match(v2_sha)
+        ):
+            errors.append("INVALID_WORKLOAD_ASSETS_V2_SECTION")
+        else:
+            v2_path = repo_root / v2_rel
+            if not v2_path.is_file() and (release_json_path.parent / v2_rel).is_file():
+                v2_path = release_json_path.parent / v2_rel
+            if not v2_path.is_file() or os.path.islink(v2_path):
+                missing_files.append(v2_rel)
+                errors.append(f"MISSING_WORKLOAD_ASSETS_V2_MANIFEST:{v2_rel}")
+            else:
+                if _sha256_file(v2_path) != v2_sha:
+                    mismatched_files.append(v2_rel)
+                    errors.append("WORKLOAD_ASSETS_V2_MANIFEST_SHA256_MISMATCH")
+                v2_status = workload_assets_v2_status(v2_path)
+                if v2_status == "INVALID":
+                    errors.append("INVALID_WORKLOAD_ASSETS_V2_MANIFEST")
+                elif v2_block.get("status") != v2_status:
+                    errors.append(f"WORKLOAD_ASSETS_V2_STATUS_MISMATCH:{v2_status}")
+            try:
+                v2_counts = compute_v3_attempt_counts(repo_root)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                errors.append(f"WORKLOAD_ASSETS_V2_ATTEMPT_COUNTS_UNVERIFIABLE:{exc}")
+            else:
+                if v2_block.get("attempt_counts") != v2_counts:
+                    errors.append("WORKLOAD_ASSETS_V2_ATTEMPT_COUNTS_MISMATCH")
+
     study_contract = payload.get("study_contract")
     if isinstance(study_contract, Mapping):
         sc_path = str(study_contract.get("contract_path") or "")
@@ -2467,11 +2574,16 @@ def verify_release_descriptor(
 
     phase_campaigns = payload.get("phase_campaigns")
     if isinstance(phase_campaigns, Mapping):
-        for req_phase in ("PILOT", "DEVELOPMENT", "FINAL"):
+        v3_ids = dict(V3_PHASE_CAMPAIGNS) if "workload_assets_v2" in payload else {}
+        required_phases = ("PILOT", "DEVELOPMENT", "FINAL", *v3_ids)
+        extra_phases = tuple(sorted(str(k) for k in phase_campaigns if k not in required_phases))
+        for req_phase in (*required_phases, *extra_phases):
             p_entry = phase_campaigns.get(req_phase)
             if not isinstance(p_entry, Mapping):
                 errors.append(f"MISSING_PHASE_CAMPAIGN:{req_phase}")
                 continue
+            if req_phase in v3_ids and p_entry.get("campaign_id") != v3_ids[req_phase]:
+                errors.append(f"PHASE_CAMPAIGN_ID_MISMATCH:{req_phase}")
             p_path = str(p_entry.get("contract_path") or "")
             p_sha = str(p_entry.get("contract_sha256") or "")
             if not p_path or not _HEX64_RE.match(p_sha) or str_digests.get(p_path) != p_sha:
@@ -2505,6 +2617,7 @@ def verify_release_descriptor(
         mismatched_files=tuple(mismatched_files),
         pending_gates=(),
         errors=tuple(errors),
+        workload_assets_v2_status=v2_status,
     )
 
 
@@ -2550,6 +2663,7 @@ def verify_release_and_receipt(
             mismatched_files=(),
             pending_gates=(),
             errors=(),
+            workload_assets_v2_status=base_report.workload_assets_v2_status,
         )
 
     errors: list[str] = []
@@ -2674,6 +2788,7 @@ def verify_release_and_receipt(
         mismatched_files=base_report.mismatched_files,
         pending_gates=tuple(pending_gates),
         errors=tuple(errors),
+        workload_assets_v2_status=base_report.workload_assets_v2_status,
     )
 
 
@@ -2688,8 +2803,18 @@ def write_build_delivery_receipt(
     oci_archive_path: Path | None = None,
     qualification_status: str = "PENDING_GPU_QUALIFICATION",
     asset_root: Path | None = None,
+    recount_manifest_sha256: str | None = None,
 ) -> dict[str, Any]:
+    """Write the build receipt; ``recount_manifest_sha256`` binds the R0-R2 recount manifest."""
     receipt_path = Path(receipt_path)
+    if recount_manifest_sha256 is not None and (
+        not isinstance(recount_manifest_sha256, str)
+        or not _HEX64_RE.match(recount_manifest_sha256)
+    ):
+        raise ValueError(
+            f"recount_manifest_sha256 must be a lowercase SHA-256 hex digest: "
+            f"{recount_manifest_sha256!r}"
+        )
     if _has_symlink_in_path(receipt_path):
         raise ValueError(f"Refusing to write build receipt to symlink path: {receipt_path}")
     if os.path.lexists(receipt_path):
@@ -2768,6 +2893,7 @@ def write_build_delivery_receipt(
         "oci_archive_path": str(oci_archive_path.resolve()) if oci_archive_path else None,
         "oci_archive_sha256": oci_sha,
         "asset_root": str(asset_root.resolve()) if asset_root else None,
+        "recount_manifest_sha256": recount_manifest_sha256,
     }
     _atomic_write_no_replace(
         receipt_path,
@@ -2826,6 +2952,15 @@ def stage_docker_build_context(
         "environment/nvidia/release.json",
         "environment/nvidia/release-assets-v1/manifest.json",
     ]
+    v2_assets_root = repo_root / WORKLOAD_ASSETS_V2_DIR
+    if (repo_root / WORKLOAD_ASSETS_V2_MANIFEST).is_file():
+        files_to_stage.append(WORKLOAD_ASSETS_V2_MANIFEST)
+    for sub_dir_name in ("slice", "workloads", "snapshots"):
+        v2_sub_dir = v2_assets_root / sub_dir_name
+        if v2_sub_dir.is_dir():
+            for f in sorted(v2_sub_dir.rglob("*")):
+                if f.is_file():
+                    files_to_stage.append(f.relative_to(repo_root).as_posix())
     for extra_cfg in (
         "nvidia-campaign-v2-pilot.toml",
         "nvidia-campaign-v2-dev.toml",
@@ -3065,6 +3200,25 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
     v2_pilot_cfg = load_campaign(repo_root / "configs" / "nvidia-campaign-v2-pilot.toml")
     v2_dev_cfg = load_campaign(repo_root / "configs" / "nvidia-campaign-v2-dev.toml")
     v2_final_cfg = load_campaign(repo_root / "configs" / "nvidia-campaign-v2-final.toml")
+    v3_phase_entries: dict[str, Any] = {}
+    for phase_key, v3_id in V3_PHASE_CAMPAIGNS:
+        v3_rel = f"configs/{v3_id}.toml"
+        v3_cfg = load_campaign(repo_root / v3_rel)
+        v3_phase_entries[phase_key] = {
+            "campaign_id": v3_id,
+            "contract_path": v3_rel,
+            "contract_sha256": file_digests[v3_rel],
+            "contract_mode": v3_cfg.resolved_contract_mode.value,
+            "shared_calibration_config_sha256": compute_shared_calibration_config_sha256(v3_cfg),
+        }
+    v2_assets_status = workload_assets_v2_status(repo_root / WORKLOAD_ASSETS_V2_MANIFEST)
+    v2_assets_validation = WORKLOAD_ASSETS_V2_AWAITING
+    if v2_assets_status == WORKLOAD_ASSETS_V2_BUILT:
+        v2_assets_validation = str(
+            json.loads((repo_root / WORKLOAD_ASSETS_V2_MANIFEST).read_text(encoding="utf-8"))[
+                "tokenizer_validation"
+            ]
+        )
 
     models_payload: dict[str, Any] = {}
     for key, desc in PINNED_MODEL_ASSET_DESCRIPTORS.items():
@@ -3132,6 +3286,7 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
                     v2_final_cfg
                 ),
             },
+            **v3_phase_entries,
         },
         "build_code_sha256": build_code_sha,
         "container_image": {
@@ -3179,6 +3334,16 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             "manifest_path": workload_manifest_rel,
             "manifest_sha256": workload_manifest_sha,
             "tokenizer_validation": "LOCAL_TOKENIZER_INPUTS_CHECKED",
+        },
+        "workload_assets_v2": {
+            "asset_dir": WORKLOAD_ASSETS_V2_DIR,
+            "asset_root": WORKLOAD_ASSETS_V2_DIR,
+            "attempt_counts": compute_v3_attempt_counts(repo_root),
+            "manifest_path": WORKLOAD_ASSETS_V2_MANIFEST,
+            "manifest_sha256": _sha256_file(repo_root / WORKLOAD_ASSETS_V2_MANIFEST),
+            "slice_dir": f"{WORKLOAD_ASSETS_V2_DIR}/slice",
+            "status": v2_assets_status,
+            "tokenizer_validation": v2_assets_validation,
         },
         "file_digests": file_digests,
     }

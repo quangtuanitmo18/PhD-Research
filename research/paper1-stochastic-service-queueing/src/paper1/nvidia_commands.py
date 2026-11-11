@@ -200,6 +200,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bun.add_argument("--output", type=Path, required=True)
     p_bun.add_argument("--release", type=Path, default=None)
 
+    p_rc = sub.add_parser("recount-slice")
+    p_rc.add_argument("--assets", type=Path, required=True)
+    p_rc.add_argument("--snapshot", type=Path, required=True)
+    p_rc.add_argument("--out", type=Path, required=True)
+    p_rc.add_argument("--slice-manifest-sha", type=str, default=None)
+    p_rc.add_argument("--image-id", type=str, default=None)
+
     return parser
 
 
@@ -356,6 +363,14 @@ def _verify_release_digests(
             return False
         manifest_rel = workload_assets.get("manifest_path")
         expected_manifest_sha = workload_assets.get("manifest_sha256")
+        if not _is_safe_rel_path(manifest_rel) or not is_sha256_hex(expected_manifest_sha):
+            return False
+    if "workload_assets_v2" in payload:
+        workload_assets_v2 = payload.get("workload_assets_v2")
+        if not isinstance(workload_assets_v2, dict):
+            return False
+        manifest_rel = workload_assets_v2.get("manifest_path")
+        expected_manifest_sha = workload_assets_v2.get("manifest_sha256")
         if not _is_safe_rel_path(manifest_rel) or not is_sha256_hex(expected_manifest_sha):
             return False
     report = verify_release_descriptor(release_path, repo_root=base_root)
@@ -3828,6 +3843,13 @@ def _load_verified_asset_manifest(
                     f"production workload asset snapshot for {model_id!r} has invalid local "
                     "tokenizer adapter_provenance"
                 )
+    if raw.get("schema_version") == "2.1.0":
+        from paper1.nvidia_workload import _MANIFEST_FIELDS_V2
+
+        if set(raw) != _MANIFEST_FIELDS_V2:
+            raise ValueError(
+                "workload asset manifest schema 2.1.0 must carry exactly the v2 field set"
+            )
     _verify_tokenizer_receipt(asset_root, raw)
     inv_errors: list[str] = []
     _verify_file_inventory(asset_root, dict(manifest.file_hashes), inv_errors)
@@ -5559,6 +5581,305 @@ def _run_collect_cmd(
     return 0 if final_state is CampaignState.CAPTURE_COMPLETE else 2
 
 
+# ---- recount-slice: tokenizer gate R0-R4 (docs/decisions/2026-11-11-paper1-tokenizer-gate-before-slice.md §6) ----
+
+_RECOUNT_SCHEMA = "paper1-recount-slice-v1"
+_RECOUNT_GATE_RECORD = "docs/decisions/2026-11-11-paper1-tokenizer-gate-before-slice.md"
+# R1: the pinned probe sentence and the values recorded for the Qwen2.5 chat template.
+_RECOUNT_PINNED_SENTENCE = "The quick brown fox jumps over the lazy dog."
+_RECOUNT_EMPTY_CONTENT_TOKENS = 29
+_RECOUNT_PINNED_SENTENCE_TOKENS = 39
+_RECOUNT_CHAT_TEMPLATE_SHA256 = "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+_RECOUNT_TOKENIZER_FILES = ("merges.txt", "tokenizer.json", "tokenizer_config.json", "vocab.json")
+# R4(b) and R4(c).
+_RECOUNT_EXACT_MATCH_MIN = 0.990
+_RECOUNT_CELL_FLOOR = 64
+_RECOUNT_FLOOR_SPLITS = ("TRAIN", "SELECTION", "FINAL")
+
+
+def _default_probe_expectations() -> dict[str, Any]:
+    """R1 values: probe counts 29 / 39, template SHA-256 and the pinned 7B tokenizer files."""
+    from paper1.nvidia_release import PINNED_MODEL_ASSET_DESCRIPTORS
+
+    pinned = PINNED_MODEL_ASSET_DESCRIPTORS["main7b"].required_metadata_files
+    return {
+        "empty_content_tokens": _RECOUNT_EMPTY_CONTENT_TOKENS,
+        "pinned_sentence_tokens": _RECOUNT_PINNED_SENTENCE_TOKENS,
+        "chat_template_sha256": _RECOUNT_CHAT_TEMPLATE_SHA256,
+        "tokenizer_file_sha256": {name: pinned[name].sha256 for name in _RECOUNT_TOKENIZER_FILES},
+    }
+
+
+def _load_recount_tokenizer(snapshot_dir: Path) -> Any:
+    """R0: AutoTokenizer.from_pretrained(local_files_only=True) on the bundled snapshot."""
+    from paper1.nvidia_workload import _load_local_tokenizer
+
+    tokenizer, _provenance = _load_local_tokenizer(Path(snapshot_dir))
+    return tokenizer
+
+
+def _recount_library_versions() -> dict[str, str | None]:
+    from importlib import metadata
+
+    versions: dict[str, str | None] = {}
+    for name in ("transformers", "tokenizers", "jinja2"):
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            versions[name] = None
+    return versions
+
+
+def _recount_file_sha256(path: Path) -> str | None:
+    if not path.is_file() or path.is_symlink():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _recount_probe(
+    tokenizer: Any, snapshot_dir: Path, expectations: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """R1: template probe; returns (probe report, tokenizer provenance)."""
+    from paper1.tokenization import count_chat_input_tokens
+
+    file_sha = {
+        name: _recount_file_sha256(snapshot_dir / name) for name in _RECOUNT_TOKENIZER_FILES
+    }
+    template_sha: str | None = None
+    try:
+        config = json.loads((snapshot_dir / "tokenizer_config.json").read_text(encoding="utf-8"))
+        template = config.get("chat_template") if isinstance(config, dict) else None
+        if isinstance(template, str) and template:
+            template_sha = hashlib.sha256(template.encode("utf-8")).hexdigest()
+    except (OSError, ValueError):
+        template_sha = None
+
+    def check(expected: object, observed: object) -> dict[str, Any]:
+        return {"expected": expected, "observed": observed, "passed": observed == expected}
+
+    probe = {
+        "empty_content_tokens": check(
+            expectations["empty_content_tokens"], count_chat_input_tokens(tokenizer, "")
+        ),
+        "pinned_sentence": _RECOUNT_PINNED_SENTENCE,
+        "pinned_sentence_tokens": check(
+            expectations["pinned_sentence_tokens"],
+            count_chat_input_tokens(tokenizer, _RECOUNT_PINNED_SENTENCE),
+        ),
+        "chat_template_sha256": check(expectations["chat_template_sha256"], template_sha),
+        "tokenizer_file_sha256": check(dict(expectations["tokenizer_file_sha256"]), file_sha),
+    }
+    probe["passed"] = all(
+        probe[key]["passed"]
+        for key in (
+            "empty_content_tokens",
+            "pinned_sentence_tokens",
+            "chat_template_sha256",
+            "tokenizer_file_sha256",
+        )
+    )
+    provenance = {
+        "snapshot_dir": str(snapshot_dir),
+        "file_sha256": file_sha,
+        "chat_template_sha256": template_sha,
+    }
+    return probe, provenance
+
+
+def _recount_inputs(
+    assets_dir: Path, slice_manifest_sha: str | None
+) -> tuple[dict[str, Any], str, list[dict[str, Any]], str, dict[str, Any]]:
+    """Asset manifest, its sha, the bank rows, the bank sha and fixed-length.json; refuses drift."""
+    manifest_path = assets_dir / "manifest.json"
+    manifest_bytes = manifest_path.read_bytes()
+    raw = json.loads(manifest_bytes)
+    if not isinstance(raw, dict) or raw.get("schema_version") != "2.1.0":
+        raise ValueError(
+            "recount-slice needs a built release-assets-v2 tree (asset manifest schema 2.1.0), "
+            f"found {raw.get('schema_version') if isinstance(raw, dict) else type(raw).__name__!r}"
+        )
+    bindings = raw.get("slice_bindings")
+    bound = bindings.get("slice_manifest_sha256") if isinstance(bindings, dict) else None
+    if not is_sha256_hex(bound):
+        raise ValueError("asset manifest slice_bindings.slice_manifest_sha256 is missing")
+    slice_dir = assets_dir / "workloads" / "slice"
+    observed = _recount_file_sha256(slice_dir / "slice-manifest.json")
+    if observed != bound:
+        raise ValueError(
+            f"slice manifest workloads/slice/slice-manifest.json sha256 {observed} does not match "
+            f"slice_bindings.slice_manifest_sha256 {bound}"
+        )
+    if slice_manifest_sha is not None and slice_manifest_sha != bound:
+        raise ValueError(
+            f"--slice-manifest-sha {slice_manifest_sha} does not match the asset slice manifest "
+            f"{bound}"
+        )
+    bank_bytes = (assets_dir / "workloads" / "prompt-bank-v2.jsonl").read_bytes()
+    bank_sha = hashlib.sha256(bank_bytes).hexdigest()
+    if bank_sha != raw.get("prompt_bank_v2_sha256"):
+        raise ValueError("workloads/prompt-bank-v2.jsonl does not match prompt_bank_v2_sha256")
+    rows = [json.loads(line) for line in bank_bytes.splitlines() if line.strip()]
+    fixed = json.loads((slice_dir / "fixed-length.json").read_text(encoding="utf-8"))
+    if not isinstance(fixed, dict) or not isinstance(fixed.get("targets"), dict):
+        raise ValueError("workloads/slice/fixed-length.json has no targets mapping")  # noqa: TRY004
+    return raw, hashlib.sha256(manifest_bytes).hexdigest(), rows, bank_sha, fixed
+
+
+def _recount_rows(tokenizer: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """R2: serving count of every bank row; R3 drop list (leaves its bin, or != exact-fit target)."""
+    from collections import Counter
+
+    from paper1.nvidia_workload import _SLICE_L_BINS
+    from paper1.tokenization import count_chat_input_tokens
+
+    histogram: Counter[int] = Counter()
+    leaves_bin: Counter[str] = Counter()
+    exact_fit_mismatch: Counter[str] = Counter()
+    entered_other_bin: Counter[str] = Counter()
+    exact = 0
+    dropped: list[str] = []
+    for row in rows:
+        served = count_chat_input_tokens(tokenizer, str(row["prompt_text"]))
+        delta = served - int(row["input_tokens"])
+        histogram[delta] += 1
+        exact += delta == 0
+        target = int(row["l_bin"])
+        if row["prompt_source"] == "exact-fit":
+            leaves = served != row["target_l"]
+            if leaves:
+                exact_fit_mismatch[f"{target}|{row['split']}"] += 1
+        else:
+            lo, hi = _SLICE_L_BINS[target]
+            leaves = not lo <= served <= hi
+            if leaves:
+                leaves_bin[f"{row['family']}|{target}|{row['split']}"] += 1
+                into = [t for t, (a, b) in sorted(_SLICE_L_BINS.items()) if a <= served <= b]
+                if into:
+                    # R3 asymmetry: such prompts are dropped, never added to the bin they enter
+                    entered_other_bin[f"{target}->{into[0]}"] += 1
+        if leaves:
+            dropped.append(str(row["prompt_id"]))
+    total = len(rows)
+    return {
+        "total": total,
+        "exact_match": exact,
+        "exact_match_rate": exact / total if total else 0.0,
+        "delta_histogram": {str(k): histogram[k] for k in sorted(histogram)},
+        "leaves_bin_per_cell": dict(sorted(leaves_bin.items())),
+        "exact_fit_mismatch_per_block": dict(sorted(exact_fit_mismatch.items())),
+        "entered_other_bin": dict(sorted(entered_other_bin.items())),
+        "dropped_prompt_ids": sorted(dropped),
+    }
+
+
+def _recount_floor_checks(
+    rows: Sequence[Mapping[str, Any]], fixed: Mapping[str, Any], dropped: Sequence[str]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """R4(c): non-EMPTY TRAIN/SELECTION/FINAL cells under 64, and unfillable exact-fit blocks."""
+    from collections import Counter
+
+    from paper1.nvidia_workload import _exact_fit_prompt_id
+
+    drop = set(dropped)
+    sizes: Counter[str] = Counter()
+    kept: Counter[str] = Counter()
+    for row in rows:
+        if row["prompt_source"] == "exact-fit":
+            continue
+        key = f"{row['family']}|{row['l_bin']}|{row['split']}"
+        sizes[key] += 1
+        kept[key] += row["prompt_id"] not in drop
+    cells = [
+        {"cell": key, "kept": kept[key], "floor": _RECOUNT_CELL_FLOOR}
+        for key in sorted(sizes)
+        if key.rsplit("|", 1)[1] in _RECOUNT_FLOOR_SPLITS and kept[key] < _RECOUNT_CELL_FLOOR
+    ]
+    in_bank = {str(row["prompt_id"]) for row in rows}
+    blocks: list[dict[str, Any]] = []
+    for l_key, by_split in sorted(fixed["targets"].items(), key=lambda kv: int(kv[0])):
+        for split, block in sorted(by_split.items()):
+            ids = [
+                _exact_fit_prompt_id(int(l_key), split, index)
+                for index in range(len(block["entries"]))
+            ]
+            usable = sum(1 for i in ids if i in in_bank and i not in drop)
+            if usable < int(block["needed"]):
+                blocks.append(
+                    {"block": f"{int(l_key)}|{split}", "usable": usable, "needed": block["needed"]}
+                )
+    return cells, blocks
+
+
+def recount_slice(
+    *,
+    assets_dir: Path,
+    snapshot_dir: Path,
+    out_path: Path,
+    tokenizer: Any | None = None,
+    probe_expectations: Mapping[str, Any] | None = None,
+    slice_manifest_sha: str | None = None,
+    image_id: str | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Tokenizer gate R0-R4 on a built release-assets-v2 tree; writes a write-once manifest.
+
+    Returns ``(exit_code, manifest)``: 0 when R1 passes, the exact-match rate is at least
+    0.990 and no R4(c) floor is broken; 2 otherwise (verdict ``STOP_R5``). Input drift
+    (slice manifest or bank sha) raises before anything is written.
+    """
+    from paper1.nvidia_release import _atomic_write_no_replace
+
+    out_path = Path(out_path)
+    if os.path.lexists(out_path):
+        raise FileExistsError(f"refusing to overwrite recount manifest: {out_path}")
+    assets_dir = Path(assets_dir)
+    snapshot_dir = Path(snapshot_dir)
+    raw, asset_manifest_sha, rows, bank_sha, fixed = _recount_inputs(
+        assets_dir, slice_manifest_sha
+    )
+    expectations = (
+        dict(probe_expectations) if probe_expectations is not None else _default_probe_expectations()
+    )
+    if tokenizer is None:
+        tokenizer = _load_recount_tokenizer(snapshot_dir)
+    probe, provenance = _recount_probe(tokenizer, snapshot_dir, expectations)
+    recount = _recount_rows(tokenizer, rows)
+    cells_below, blocks_unfillable = _recount_floor_checks(
+        rows, fixed, recount["dropped_prompt_ids"]
+    )
+    thresholds = {
+        "r4a_probe_failed": not probe["passed"],
+        "r4b_exact_match_below_0_990": recount["exact_match_rate"] < _RECOUNT_EXACT_MATCH_MIN,
+        "r4c_cells_below_floor": cells_below,
+        "r4c_exact_fit_blocks_unfillable": blocks_unfillable,
+    }
+    stop = (
+        thresholds["r4a_probe_failed"]
+        or thresholds["r4b_exact_match_below_0_990"]
+        or bool(cells_below)
+        or bool(blocks_unfillable)
+    )
+    exit_code = 2 if stop else 0
+    body: dict[str, Any] = {
+        "schema_version": _RECOUNT_SCHEMA,
+        "gate_record": _RECOUNT_GATE_RECORD,
+        "slice_manifest_sha256": raw["slice_bindings"]["slice_manifest_sha256"],
+        "asset_manifest_sha256": asset_manifest_sha,
+        "prompt_bank_v2_sha256": bank_sha,
+        "image_id": image_id,
+        "tokenizer": provenance,
+        "library_versions": _recount_library_versions(),
+        "probe": probe,
+        "recount": recount,
+        "thresholds": thresholds,
+        "verdict": "STOP_R5" if stop else "PASS",
+        "exit_code": exit_code,
+    }
+    _atomic_write_no_replace(
+        out_path, (json.dumps(body, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    )
+    return exit_code, body
+
+
 def campaign_main(
     argv: Sequence[str] | None = None,
     *,
@@ -5803,6 +6124,35 @@ def campaign_main(
         except (OwnershipError, ProcessStopError, ValueError, OSError):
             return 2
         return 0
+
+    if cmd == "recount-slice":
+        try:
+            rc_code, rc_body = recount_slice(
+                assets_dir=args.assets,
+                snapshot_dir=args.snapshot,
+                out_path=args.out,
+                slice_manifest_sha=args.slice_manifest_sha,
+                image_id=args.image_id,
+            )
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+            sys.stderr.write(f"recount-slice refused: {exc}\n")
+            return 2
+        sys.stdout.write(
+            json.dumps(
+                {
+                    "verdict": rc_body["verdict"],
+                    "exit_code": rc_code,
+                    "recount_manifest_path": str(args.out),
+                    "recount_manifest_sha256": hashlib.sha256(args.out.read_bytes()).hexdigest(),
+                    "exact_match_rate": rc_body["recount"]["exact_match_rate"],
+                    "dropped_prompt_count": len(rc_body["recount"]["dropped_prompt_ids"]),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        )
+        return rc_code
 
     if cmd == "release-bundle":
         from paper1.nvidia_release import package_release_transfer_bundle

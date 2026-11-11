@@ -1124,6 +1124,8 @@ _V3_OUTPUT_MAX_BY_L = MappingProxyType(
 # Ruling R4(c) of the tokenizer gate: after R3 drops, a non-EMPTY cell keeps >= 64 prompts in
 # every served TRAIN / SELECTION / FINAL split (copied from analysis/workload/slice_p1a.py).
 _MIN_PROMPTS = 64
+# Ruling R17 (Task 6 review): listed recount / inventory-scan errors per model or scan.
+_V2_ERROR_CAP = 50
 _TOKENIZER_FILE_NAMES = ("merges.txt", "tokenizer.json", "tokenizer_config.json", "vocab.json")
 
 
@@ -1828,15 +1830,26 @@ def _recount_bank_v2(
     tokenizers: Mapping[str, ChatTokenizer],
     errors: list[str],
 ) -> None:
-    """Every bank row recounted with every model's tokenizer must equal its input_tokens."""
+    """Every bank row recounted with every model's tokenizer must equal its input_tokens.
+
+    At most ``_V2_ERROR_CAP`` mismatches are listed per model, then one summary error (R17).
+    """
     for model_id, tokenizer in sorted(tokenizers.items()):
+        mismatches = 0
         for row in rows:
             observed = count_chat_input_tokens(tokenizer, row["prompt_text"])
             if observed != row["input_tokens"]:
-                errors.append(
-                    f"token recount mismatch for {row['prompt_id']} with the {model_id} "
-                    f"tokenizer: bank input_tokens {row['input_tokens']}, recounted {observed}"
-                )
+                mismatches += 1
+                if mismatches <= _V2_ERROR_CAP:
+                    errors.append(
+                        f"token recount mismatch for {row['prompt_id']} with the {model_id} "
+                        f"tokenizer: bank input_tokens {row['input_tokens']}, recounted {observed}"
+                    )
+        if mismatches > _V2_ERROR_CAP:
+            errors.append(
+                f"token recount: {mismatches} mismatches with the {model_id} tokenizer, "
+                f"first {_V2_ERROR_CAP} listed"
+            )
 
 
 def _scan_inventories_v2(
@@ -1845,7 +1858,23 @@ def _scan_inventories_v2(
     bank: Mapping[str, Mapping[str, object]],
     errors: list[str],
 ) -> None:
-    """No vault id; every row's prompt belongs to the run's split (WARMUP rows: WARMUP only)."""
+    """No vault id; every row's prompt belongs to the run's split (WARMUP rows: WARMUP only).
+
+    At most ``_V2_ERROR_CAP`` scan errors are listed, then one summary error (R17).
+    """
+    found: list[str] = []
+    _scan_inventory_rows_v2(root, runs, bank, found)
+    errors.extend(found[:_V2_ERROR_CAP])
+    if len(found) > _V2_ERROR_CAP:
+        errors.append(f"inventory scan: {len(found)} errors, first {_V2_ERROR_CAP} listed")
+
+
+def _scan_inventory_rows_v2(
+    root: Path,
+    runs: Sequence[RunPlan],
+    bank: Mapping[str, Mapping[str, object]],
+    errors: list[str],
+) -> None:
     split_of_run = {run.run_id: run.split.value for run in runs}
     for _name, filename, phase, _open_loop in _INVENTORY_SPECS_V2:
         with _open_regular(root / "workloads" / filename, "r") as handle:

@@ -1385,3 +1385,66 @@ def test_exact_fit_exhaustion_in_unserved_split_is_logged(tmp_path):
 def test_bin_floor_error_names_every_bin_of_a_served_split(tmp_path):
     with pytest.raises(ValueError, match="every bin of a served split"):
         _v3_build(tmp_path, dropped={"P1A-F2-256-SELECTION-17"}, name="refused")
+
+
+def _first_run_of_split(manifest, split: str, filename: str = "measurement-closed-inventory.jsonl"):
+    for row in _rows(manifest.root / "workloads" / filename):
+        if row["split"] == split:
+            return row["run_id"]
+    raise AssertionError(f"no {split} run in {filename}")
+
+
+def test_verify_assets_rejects_dropped_id_still_in_bank(tmp_path):
+    # Task 6 review gap: a manifest naming a dropped id that the bank still serves
+    from paper1.nvidia_workload import _load_manifest
+
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert "P1A-F2-64-FINAL-03" in _bank(manifest)
+    raw["dropped_prompt_ids"] = ["P1A-F2-64-FINAL-03"]
+    os.chmod(manifest.manifest_path, 0o644)
+    manifest.manifest_path.write_bytes(canonical_json_bytes(raw))
+    report = _verify(_load_manifest(manifest.root), tokenizers)
+    assert not report.ok
+    assert _has(report.errors, "dropped prompt ids present in the prompt bank", "P1A-F2-64-FINAL-03")
+
+
+def test_verify_assets_rejects_train_prompt_in_selection_run(tmp_path):
+    # Task 6 review gap: a SELECTION run serving a TRAIN id is a split leak
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    run_id = _first_run_of_split(manifest, "SELECTION")
+    _rewrite_jsonl(
+        manifest.root / "workloads" / "measurement-closed-inventory.jsonl",
+        _leak_first_row(run_id, "P1A-F1-64-TRAIN-00"),
+    )
+    report = _verify(manifest, tokenizers)
+    assert not report.ok
+    assert _has(report.errors, "split leak", run_id, "split SELECTION", "P1A-F1-64-TRAIN-00", "TRAIN")
+
+
+def test_verify_assets_caps_recount_and_scan_errors(tmp_path):
+    # R17: at most 50 listed errors per model (recount) and per scan, plus one summary each
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    bank = _bank(manifest)
+    tokenizer = next(iter(tokenizers.values()))
+    for row in bank.values():
+        tokenizer.counts[row["prompt_text"]] = row["input_tokens"] + 1
+    run_id = _first_run_of_split(manifest, "SELECTION")
+
+    def leak_all(_index, row):
+        if row["run_id"] == run_id:
+            row["prompt_id"] = "P1A-F1-64-TRAIN-00"
+
+    path = manifest.root / "workloads" / "measurement-closed-inventory.jsonl"
+    leaked = sum(1 for r in _rows(path) if r["run_id"] == run_id)
+    assert leaked > 50
+    _rewrite_jsonl(path, leak_all)
+    report = _verify(manifest, tokenizers)
+    assert not report.ok
+    for model in ("main7b", "external3b"):
+        listed = [e for e in report.errors if e.startswith("token recount mismatch") and f"the {model} tokenizer" in e]
+        assert len(listed) == 50
+        assert f"token recount: {len(bank)} mismatches with the {model} tokenizer, first 50 listed" in report.errors
+    leaks = [e for e in report.errors if e.startswith("split leak")]
+    assert len(leaks) == 50
+    assert f"inventory scan: {leaked} errors, first 50 listed" in report.errors

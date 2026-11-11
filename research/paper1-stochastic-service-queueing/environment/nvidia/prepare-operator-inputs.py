@@ -566,7 +566,8 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         allowed_qual_cfgs = {cfg_sha}
         phase_map = rel_copy_obj.get("phase_campaigns")
         if isinstance(phase_map, Mapping):
-            dev_entry = phase_map.get("DEVELOPMENT")
+            dev_key = "DEVELOPMENT_V3" if cid.startswith("nvidia-campaign-v3-") else "DEVELOPMENT"
+            dev_entry = phase_map.get(dev_key)
             if isinstance(dev_entry, Mapping) and isinstance(
                 dev_entry.get("contract_sha256"), str
             ):
@@ -827,12 +828,41 @@ def init_campaign(
 
     # 2. Copy or materialize workload assets to <campaign>/workload
     wl_root = Path(workload_root)
-    is_v2_phase = cid in {
+    is_v3_phase = cid in {
+        "nvidia-campaign-v3-pilot",
+        "nvidia-campaign-v3-dev",
+        "nvidia-campaign-v3-final",
+        "nvidia-campaign-v3-main",
+    }
+    is_v2_phase = is_v3_phase or cid in {
         "nvidia-campaign-v2-pilot",
         "nvidia-campaign-v2-dev",
         "nvidia-campaign-v2-final",
         "nvidia-campaign-v2-main",
     }
+    v3_slice_dir: Path | None = None
+    if is_v3_phase:
+        # v3 campaigns serve the Paper A slice shipped in release-assets-v2 (Task 12); the
+        # AWAITING_SLICE placeholder blocks every v3 pod run until Tasks 9-11 produce the slice.
+        from paper1.nvidia_release import (
+            WORKLOAD_ASSETS_V2_BUILT,
+            WORKLOAD_ASSETS_V2_DIR,
+            WORKLOAD_ASSETS_V2_MANIFEST,
+            workload_assets_v2_status,
+        )
+
+        v2_manifest = bundle_root / WORKLOAD_ASSETS_V2_MANIFEST
+        if not v2_manifest.is_file() or v2_manifest.is_symlink():
+            raise ValueError(
+                f"v3 campaign {cid} requires {WORKLOAD_ASSETS_V2_MANIFEST} in the bundle"
+            )
+        v2_status = workload_assets_v2_status(v2_manifest)
+        if v2_status != WORKLOAD_ASSETS_V2_BUILT:
+            raise ValueError(
+                f"refusing v3 campaign {cid}: {WORKLOAD_ASSETS_V2_MANIFEST} status is "
+                f"{v2_status} (the AWAITING_SLICE placeholder blocks every v3 run)"
+            )
+        v3_slice_dir = bundle_root / WORKLOAD_ASSETS_V2_DIR / "slice"
     wl_camp_json = wl_root / "workloads" / "campaign.json" if wl_root.exists() else None
     wl_camp_id: str | None = None
     if wl_camp_json is not None and wl_camp_json.is_file():
@@ -884,6 +914,14 @@ def init_campaign(
             build_assets,
         )
 
+        if v3_slice_dir is not None:
+            if not v3_slice_dir.is_dir() or v3_slice_dir.is_symlink():
+                raise FileNotFoundError(f"v3 slice directory missing: {v3_slice_dir}")
+            if not (v3_slice_dir / "mix1-weights.json").is_file():
+                raise FileNotFoundError(
+                    f"v3 slice directory has no mix1-weights.json: {v3_slice_dir}"
+                )
+
         tok_dirs = {"main7b": tok_7b, "external3b": tok_3b}
         snap_paths: dict[str, SnapshotPath] = {}
         for m_spec in loaded_phase_cfg.models:
@@ -930,6 +968,7 @@ def init_campaign(
                     if synthetic_tokenizers is not None
                     else "qwen2.5-local-tokenizer-v1"
                 ),
+                slice_dir=v3_slice_dir,
             ),
             snap_paths,
             workload_dir,
