@@ -7,7 +7,9 @@ in `analysis/main/length_model.py` (support N in {1..M}, step-indexed hazard, no
 feature, no renormalisation, rejection of N = 0 / N > M) with the payload dimension in
 `service_model.py`; 6B-2 as the offline anomaly count `paper1.nvidia_evidence.count_raw_itl_anomalies`
 (no behaviour change in `telemetry.py`). The §1.4 TOST and §1.5 cap-invariance check are
-pre-registered procedures that run on TRAIN data and are not code yet.**
+implemented as TRAIN-only reporting procedures in `analysis/preregistered/length_checks.py`
+(`c_adm_equivalence_tost`, `cap_invariance_check`; constants δ = 0.05, α = 0.05, B = 2000,
+threshold 0.95 fixed in code with tests), to be run once TRAIN data exist.**
 The 2026-11-09 signature approves the decisions in Section 4. The values that were blank on that
 date (δ, α and B for the `c_adm` TOST in §1.4, the cap-invariance threshold in §1.5, and the §2.3
 choice) are now fixed in §4a; they were proposed by the assistant and adopted by delegation
