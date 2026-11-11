@@ -92,8 +92,10 @@ Implementation notes (backend `analysis/workload/labelling/mlx_backend.py`, 2026
   text; such prompts are counted (`special_token_strings`). The prefix ids are identical for every
   prompt and are reused through a trimmed KV cache; the labels manifest records SHA-256 of the
   prefix and suffix ids, so a template or date-string change between runs is detectable.
-- Truncation is applied to the text token ids (head 6144 + marker + tail 2048 above 8192), with no
-  decode / re-encode round trip.
+- Truncation is applied to the token ids of the wrapped user content (`<prompt>\n{text}\n</prompt>`,
+  about six wrapper tokens): head 6144 + marker + tail 2048 above 8192, with no decode / re-encode
+  round trip. The limits therefore apply to the wrapped content, not to the bare text; every prompt
+  inside an L-bin stays far below the limit either way.
 - The backend refuses any instruction text whose SHA-256 is not the frozen one, checks mlx /
   mlx-lm against the pins and requires the model directory to be the snapshot of the frozen
   revision (its `config.json` / tokenizer file SHA-256s are recorded).
