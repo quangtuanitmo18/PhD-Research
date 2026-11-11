@@ -149,6 +149,10 @@ reserved SELECTION set (design §14).
 2. **`calibration_provenance` is not validated by code.** `service_model.py:380–411`
    checks only `K`, `max_supported_c_adm`, `max_supported_q_adm`, `contract_sha256`.
    F15 is therefore enforced only through F17 and this record until a validator exists.
+   **Update 2026-11-11:** `analysis/preregistered/wp5_contract.py` provides
+   `compute_contract_sha256` (the F17 canonical rule) and `validate_frozen_wp5_contract`
+   (F2–F5, F15–F17 incl. the provenance keys), with tests. It is not wired into
+   `QueuePolicy` (release-tracked); the freeze step must call it explicitly.
 3. **`StateSimulationContract.max_supported_c_adm = 16` default.** A default, not
    evidence. The frozen value comes only from rule F3.
 4. **Preemption vs slot semantics.** The vLLM 0.25.0 collector records `PREEMPTED` and
