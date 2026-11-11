@@ -69,17 +69,32 @@ def _mutated_campaign(tmp_path: Path, name: str, old: str, new: str) -> Path:
     return path
 
 
+_DIAG16_CELL = (
+    "\n[[cells]]\n"
+    'stage = "PILOT"\n'
+    'cell_id = "DIAG16"\n'
+    'model_id = "main7b"\n'
+    "input_tokens = 256\n"
+    "output_max_tokens = 128\n"
+    "client_concurrency = 16\n"
+    'generation_modes = ["NATURAL_EOS"]\n'
+    'arrival_mode = "CLOSED_LOOP"\n'
+    'sampling_class = "ORDINARY"\n'
+    'seed_splits = { "11" = "TRAIN" }\n'
+)
+
+
 def _minimal_v3_toml(
     tmp_path: Path,
     *,
     family_mix: str = "ALL_NON_EMPTY",
     workload: str | None = _WORKLOAD_TABLE,
-    extra_q01: str = "diagnostic = true\n",
+    diag_line: str = "diagnostic = true\n",
 ) -> Path:
-    """Copy the v2 pilot as a 1.2.0 v3 pilot; cells unchanged so the existing pilot validation passes.
+    """Copy the v2 pilot as a 1.2.0 v3 pilot: E1/P02 carries family_mix and a DIAG16 cell is appended.
 
-    The v3 pilot cell list itself (DIAG16, MIX2 rules) is Task 2; here E1/P02 carries family_mix and
-    E2/Q01 carries diagnostic.
+    Task 2 made the v3 pilot require exactly one diagnostic run (ruling R1), so the diagnostic flag
+    sits on the appended DIAG16 cell (Task 1 put it on E2/Q01, which the v3 pilot totals now reject).
     """
     source = (CONFIGS / "nvidia-campaign-v2-pilot.toml").read_text(encoding="utf-8")
     replacements = [
@@ -90,14 +105,11 @@ def _minimal_v3_toml(
             'cell_id = "P02"\nmodel_id = "main7b"\n',
             f'cell_id = "P02"\nmodel_id = "main7b"\nfamily_mix = "{family_mix}"\n',
         ),
-        (
-            'cell_id = "Q01"\nmodel_id = "main7b"\n',
-            'cell_id = "Q01"\nmodel_id = "main7b"\n' + extra_q01,
-        ),
     ]
     for old, new in replacements:
         assert source.count(old) == 1, old
         source = source.replace(old, new, 1)
+    source += _DIAG16_CELL.replace('model_id = "main7b"\n', 'model_id = "main7b"\n' + diag_line, 1)
     path = tmp_path / "nvidia-campaign-v3-pilot.toml"
     path.write_text(source, encoding="utf-8")
     return path
@@ -120,7 +132,7 @@ def _raw_cell(**overrides: object) -> dict[str, object]:
 
 
 @pytest.mark.parametrize("name", sorted(_EXISTING_CONFIG_DIGESTS))
-def test_existing_configs_bytes_unchanged_by_new_fields(name: str) -> None:
+def test_v2_config_bytes_unchanged_by_new_fields(name: str) -> None:
     cfg = load_campaign(CONFIGS / name)
     config_sha, cells_sha = _EXISTING_CONFIG_DIGESTS[name]
     config_bytes = cfg.to_json_bytes()
@@ -148,7 +160,7 @@ def test_v3_fields_parse_and_default(tmp_path: Path) -> None:
     assert cfg.workload == _V3_EXPECTED_WORKLOAD
     by_id = {c.cell_id: c for c in cfg.cells}
     assert by_id["P02"].family_mix == "ALL_NON_EMPTY"
-    assert by_id["Q01"].diagnostic is True
+    assert by_id["DIAG16"].diagnostic is True
     assert by_id["P03"].family_mix is None and by_id["P03"].diagnostic is False
     assert all(c.weights_required is None for c in cfg.cells)  # no MIX2 cell in the pilot copy
     payload = json.loads(cfg.to_json_bytes())
@@ -163,8 +175,8 @@ def test_v3_fields_parse_and_default(tmp_path: Path) -> None:
     assert all(set(_NEW_FIELDS) <= set(cell) for cell in cells_payload)
     runs = expand_runs(cfg)
     assert {r.family_mix for r in runs if r.cell_id == "P02"} == {"ALL_NON_EMPTY"}
-    assert {r.diagnostic for r in runs if r.cell_id == "Q01"} == {True}
-    assert {r.diagnostic for r in runs if r.cell_id != "Q01"} == {False}
+    assert {r.diagnostic for r in runs if r.cell_id == "DIAG16"} == {True}
+    assert {r.diagnostic for r in runs if r.cell_id != "DIAG16"} == {False}
 
 
 @pytest.mark.parametrize(
@@ -214,7 +226,7 @@ def test_v3_rejects_unknown_family_mix_and_bad_types(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="family_mix"):
         load_campaign(_minimal_v3_toml(tmp_path, family_mix="RANDOM"))
     with pytest.raises(ValueError, match="diagnostic"):
-        load_campaign(_minimal_v3_toml(tmp_path, extra_q01='diagnostic = "yes"\n'))
+        load_campaign(_minimal_v3_toml(tmp_path, diag_line='diagnostic = "yes"\n'))
     with pytest.raises(ValueError, match="workload"):
         load_campaign(_minimal_v3_toml(tmp_path, workload=None))
     with pytest.raises(ValueError, match="workload"):
@@ -281,3 +293,253 @@ def test_v3_canonical_json_round_trip(tmp_path: Path) -> None:
     assert again.to_json_bytes() == cfg.to_json_bytes()
     v2 = load_campaign(CONFIGS / "nvidia-campaign-v2-main.toml")
     assert _campaign_from_json(json.loads(v2.to_json_bytes())).to_json_bytes() == v2.to_json_bytes()
+
+
+# ---------------------------------------------------------------------------
+# Task 2: v3 validation rules and the four v3 campaign configs.
+# ---------------------------------------------------------------------------
+
+_V3_PHASES = ("pilot", "dev", "final", "main")
+_LOCKED_SECTIONS = ("hardware", "serving", "generation", "limits", "sampling", "models", "seeds")
+_DEV_SEED_SPLITS = (
+    (11, "TRAIN"), (29, "TRAIN"), (47, "SELECTION"), (61, "SELECTION"), (79, "SELECTION")
+)
+_FINAL_SEED_SPLITS = ((11, "FINAL"), (29, "FINAL"), (47, "FINAL"))
+
+
+def _v3(phase: str):
+    return load_campaign(CONFIGS / f"nvidia-campaign-v3-{phase}.toml")
+
+
+def _v2(phase: str):
+    return load_campaign(CONFIGS / f"nvidia-campaign-v2-{phase}.toml")
+
+
+def _seed_splits(cell) -> tuple[tuple[int, str], ...]:
+    return tuple((s.seed, s.split.value) for s in cell.seed_splits)
+
+
+def _v3_text(phase: str) -> str:
+    return (CONFIGS / f"nvidia-campaign-v3-{phase}.toml").read_text(encoding="utf-8")
+
+
+def _write(tmp_path: Path, text: str, name: str = "campaign.toml") -> Path:
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _replace_once(text: str, old: str, new: str) -> str:
+    assert text.count(old) == 1, old
+    return text.replace(old, new, 1)
+
+
+def _mutate_cell(text: str, stage: str, cell_id: str, old: str, new: str) -> str:
+    """Replace ``old`` once inside the single [[cells]] block identified by (stage, cell_id)."""
+    key = f'[[cells]]\nstage = "{stage}"\ncell_id = "{cell_id}"\n'
+    assert text.count(key) == 1, key
+    start = text.index(key)
+    end = text.find("[[cells]]", start + len(key))
+    end = len(text) if end == -1 else end
+    return text[:start] + _replace_once(text[start:end], old, new) + text[end:]
+
+
+@pytest.mark.parametrize("phase", _V3_PHASES)
+def test_v3_configs_share_locked_sections_and_v2_cells(phase: str) -> None:
+    v3, v2 = _v3(phase), _v2(phase)
+    assert v3.schema_version == "1.2.0"
+    assert v3.campaign_id == f"nvidia-campaign-v3-{phase}"
+    assert v3.workload == _V3_EXPECTED_WORKLOAD
+    assert v3.resolved_contract_mode is v2.resolved_contract_mode
+    for name in _LOCKED_SECTIONS:
+        assert getattr(v3, name) == getattr(v2, name), name
+    v3_cells = {(c.stage, c.cell_id): c for c in v3.cells}
+    for cell in v2.cells:
+        expected_family_mix = (
+            "ALL_NON_EMPTY"
+            if cell.stage == "E1" and any(m.value == "NATURAL_EOS" for m in cell.generation_modes)
+            else None
+        )
+        assert v3_cells[(cell.stage, cell.cell_id)] == replace(cell, family_mix=expected_family_mix)
+
+
+def test_v3_pilot_totals_and_diag16() -> None:
+    cfg = _v3("pilot")
+    runs = expand_runs(cfg)
+    ordinary = [r for r in runs if not r.diagnostic]
+    diagnostic = [r for r in runs if r.diagnostic]
+    assert len(ordinary) == 30
+    assert sum(r.completion_target for r in ordinary) == 6_300
+    assert sum(r.attempt_budget for r in ordinary) == 6_930
+    assert len(diagnostic) == 1
+    (diag,) = diagnostic
+    assert (diag.stage, diag.cell_id, diag.model_id) == ("PILOT", "DIAG16", "main7b")
+    assert (diag.client_concurrency, diag.input_tokens, diag.output_max_tokens) == (16, 256, 128)
+    assert diag.generation_mode.value == "NATURAL_EOS"
+    assert diag.arrival_mode.value == "CLOSED_LOOP"
+    assert (diag.replicate_seed, diag.split.value) == (11, "TRAIN")
+    assert (diag.completion_target, diag.attempt_budget) == (200, 220)
+    assert len(runs) == 31
+    assert {c.cell_id for c in cfg.cells if c.diagnostic} == {"DIAG16"}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "match"),
+    [
+        # no diagnostic run at all: DIAG16 then falls under the pilot seed-split lock
+        ("diagnostic = true\n", "diagnostic = false\n", "DIAG16"),
+        # a second seed on the diagnostic cell
+        ('seed_splits = { "11" = "TRAIN" }\n', 'seed_splits = { "11" = "TRAIN", "47" = "SELECTION" }\n', "diagnostic"),
+        # diagnostic cell parameters are locked
+        ("client_concurrency = 16\n", "client_concurrency = 8\n", "diagnostic"),
+        ('cell_id = "DIAG16"\n', 'cell_id = "DIAG08"\n', "diagnostic"),
+    ],
+)
+def test_v3_pilot_rejects_bad_diagnostic_cell(tmp_path: Path, old: str, new: str, match: str) -> None:
+    mutated = _mutate_cell(_v3_text("pilot"), "PILOT", "DIAG16", old, new)
+    with pytest.raises(ValueError, match=match):
+        load_campaign(_write(tmp_path, mutated))
+
+
+def test_v3_pilot_seed_lock_still_applies_to_non_diagnostic_cells(tmp_path: Path) -> None:
+    text = _v3_text("pilot")
+    p02 = text.index('cell_id = "P02"')
+    head, tail = text[:p02], text[p02:]
+    tail = tail.replace(
+        'seed_splits = { "11" = "TRAIN", "47" = "SELECTION" }', 'seed_splits = { "11" = "TRAIN" }', 1
+    )
+    with pytest.raises(ValueError, match="seed_splits 11=TRAIN, 47=SELECTION"):
+        load_campaign(_write(tmp_path, head + tail))
+
+
+def test_v3_dev_mix2_cells_ordinary_and_counts() -> None:
+    cfg = _v3("dev")
+    runs = expand_runs(cfg)
+    mix2_cells = [c for c in cfg.cells if c.workload_id == "MIX2"]
+    assert {(c.stage, c.cell_id) for c in mix2_cells} == {
+        ("OPEN-DEV", "MIX2-RHO075"),
+        ("OPEN-DEV", "MIX2-RHO092"),
+    }
+    for cell in mix2_cells:
+        assert cell.model_id == "main7b"
+        assert cell.arrival_mode.value == "POISSON_RHO"
+        assert _seed_splits(cell) == _DEV_SEED_SPLITS
+        assert cell.weights_required == "mix2-weights.json"
+    assert {c.cell_id: c.rho_nominal for c in mix2_cells} == {"MIX2-RHO075": 0.75, "MIX2-RHO092": 0.92}
+    mix2_runs = [r for r in runs if r.workload_id == "MIX2"]
+    assert len(mix2_runs) == 10
+    assert all(r.completion_target == 2000 and r.attempt_budget == 2200 for r in mix2_runs)
+    assert len(runs) == 135 + 10
+    assert not any(r.diagnostic for r in runs)
+    # the v2 MIX1 tail rule is unchanged
+    mix1_tail = [r for r in runs if r.workload_id == "MIX1" and r.split.value == "SELECTION"
+                 and r.rho_nominal is not None and r.rho_nominal >= 0.75]
+    assert mix1_tail and all(r.completion_target == 10000 for r in mix1_tail)
+
+
+def test_v3_dev_rejects_tail_mix2_and_ordinary_mix1(tmp_path: Path) -> None:
+    text = _v3_text("dev")
+    tail_mix2 = _mutate_cell(
+        text, "OPEN-DEV", "MIX2-RHO092", 'sampling_class = "ORDINARY"\n',
+        'sampling_class = "ORDINARY"\nselection_sampling_class = "TAIL"\n',
+    )
+    with pytest.raises(ValueError, match="MIX2"):
+        load_campaign(_write(tmp_path, tail_mix2))
+    ordinary_mix1 = _mutate_cell(text, "OPEN-DEV", "RHO092", 'selection_sampling_class = "TAIL"\n', "")
+    with pytest.raises(ValueError, match="must use TAIL sampling for SELECTION"):
+        load_campaign(_write(tmp_path, ordinary_mix1))
+
+
+def test_v3_final_mix2_tail_only_rho092() -> None:
+    cfg = _v3("final")
+    runs = expand_runs(cfg)
+    mix2 = {c.cell_id: c for c in cfg.cells if c.workload_id == "MIX2"}
+    assert set(mix2) == {"MIX2-RHO075", "MIX2-RHO092"}
+    assert all(c.stage == "E3" and _seed_splits(c) == _FINAL_SEED_SPLITS for c in mix2.values())
+    assert mix2["MIX2-RHO075"].sampling_class.value == "ORDINARY"
+    assert mix2["MIX2-RHO092"].sampling_class.value == "TAIL"
+    assert len(runs) == 51 + 6
+    assert sum(r.completion_target for r in runs) == 174_000 + 3 * 2000 + 3 * 10000
+    assert sum(r.attempt_budget for r in runs) == 191_400 + 3 * 2200 + 3 * 11000
+    assert all(r.split.value == "FINAL" for r in runs)
+
+
+@pytest.mark.parametrize(
+    ("cell_id", "old", "new"),
+    [
+        ("MIX2-RHO092", 'sampling_class = "TAIL"\n', 'sampling_class = "ORDINARY"\n'),
+        ("MIX2-RHO075", 'sampling_class = "ORDINARY"\n', 'sampling_class = "TAIL"\n'),
+    ],
+)
+def test_v3_final_rejects_wrong_mix2_sampling(tmp_path: Path, cell_id: str, old: str, new: str) -> None:
+    mutated = _mutate_cell(_v3_text("final"), "E3", cell_id, old, new)
+    with pytest.raises(ValueError, match="MIX2"):
+        load_campaign(_write(tmp_path, mutated))
+
+
+def test_v3_main_run_count_202() -> None:
+    cfg = _v3("main")
+    runs = expand_runs(cfg)
+    assert len(runs) == 186 + 16 == 202
+    assert len([r for r in runs if r.workload_id == "MIX2"]) == 16
+    mix2 = {(c.stage, c.cell_id): c for c in cfg.cells if c.workload_id == "MIX2"}
+    assert set(mix2) == {
+        ("OPEN-DEV", "MIX2-RHO075"), ("OPEN-DEV", "MIX2-RHO092"),
+        ("E3", "MIX2-RHO075"), ("E3", "MIX2-RHO092"),
+    }
+    assert all(_seed_splits(mix2[("OPEN-DEV", cid)]) == _DEV_SEED_SPLITS for cid in ("MIX2-RHO075", "MIX2-RHO092"))
+    assert all(_seed_splits(mix2[("E3", cid)]) == _FINAL_SEED_SPLITS for cid in ("MIX2-RHO075", "MIX2-RHO092"))
+    tail_mix2 = {(r.stage, r.cell_id) for r in runs if r.workload_id == "MIX2" and r.completion_target == 10000}
+    assert tail_mix2 == {("E3", "MIX2-RHO092")}
+    # main = dev ∪ final cells
+    assert {(c.stage, c.cell_id) for c in cfg.cells} == (
+        {(c.stage, c.cell_id) for c in _v3("dev").cells} | {(c.stage, c.cell_id) for c in _v3("final").cells}
+    )
+
+
+def test_open_loop_workload_id_mix1_or_mix2_only(tmp_path: Path) -> None:
+    mix3 = _mutate_cell(_v3_text("dev"), "OPEN-DEV", "MIX2-RHO075", 'workload_id = "MIX2"', 'workload_id = "MIX3"')
+    with pytest.raises(ValueError, match="MIX1 or MIX2"):
+        load_campaign(_write(tmp_path, mix3))
+    # v2 (1.1.0) open-loop cells still accept MIX1 only
+    v2 = (CONFIGS / "nvidia-campaign-v2-dev.toml").read_text(encoding="utf-8")
+    v2_mix2 = _mutate_cell(v2, "OPEN-DEV", "RHO040", 'workload_id = "MIX1"', 'workload_id = "MIX2"')
+    with pytest.raises(ValueError, match="must carry MIX1"):
+        load_campaign(_write(tmp_path, v2_mix2))
+
+
+@pytest.mark.parametrize("phase", ["dev", "final", "main"])
+def test_v3_diagnostic_cells_only_in_pilot(tmp_path: Path, phase: str) -> None:
+    stage = "E3" if phase == "final" else "OPEN-DEV"
+    mutated = _mutate_cell(
+        _v3_text(phase), stage, "MIX2-RHO075", 'model_id = "main7b"\n', 'model_id = "main7b"\ndiagnostic = true\n'
+    )
+    with pytest.raises(ValueError, match="diagnostic"):
+        load_campaign(_write(tmp_path, mutated))
+
+
+@pytest.mark.parametrize("phase", _V3_PHASES)
+def test_v3_config_round_trip_through_campaign_from_json(phase: str) -> None:
+    from paper1.nvidia_workload import _campaign_from_json
+
+    cfg = _v3(phase)
+    again = _campaign_from_json(json.loads(cfg.to_json_bytes()))
+    assert again == cfg
+    assert again.to_json_bytes() == cfg.to_json_bytes()
+    if phase != "pilot":
+        assert any(c.weights_required == "mix2-weights.json" for c in again.cells)
+
+
+@pytest.mark.parametrize("phase", _V3_PHASES)
+def test_schema_1_2_0_rejects_v2_campaign_ids(phase: str) -> None:
+    from paper1.nvidia_contract import _expected_contract_mode
+
+    with pytest.raises(ValueError, match="locked"):
+        _expected_contract_mode("1.2.0", f"nvidia-campaign-v2-{phase}")
+
+
+def test_typed_check_rejects_non_cellconfig_cell_with_value_error() -> None:
+    for cfg in (_v2("pilot"), load_campaign(CONFIGS / "nvidia-campaign-v2-main.toml")):
+        bad = replace(cfg, cells=({"stage": "E1"},) + cfg.cells[1:])
+        with pytest.raises(ValueError, match="typed immutable"):
+            _validate_typed_immutable_config(bad)
