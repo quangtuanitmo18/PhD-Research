@@ -343,9 +343,10 @@ def test_run_refuses_dirty_tree(tmp_path, monkeypatch):
 def test_code_identity_tracks_code_tree_and_dirty_contents(tmp_path):
     import subprocess
 
-    repo = tmp_path / "repo"
+    top = tmp_path / "repo"
+    repo = top / "research" / "project"  # the project is a subdirectory of the repository
     (repo / "analysis" / "workload").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "init", "-q", str(top)], check=True)
     env = {
         "PATH": "/usr/bin:/bin",
         "GIT_AUTHOR_NAME": "t",
@@ -355,12 +356,12 @@ def test_code_identity_tracks_code_tree_and_dirty_contents(tmp_path):
     }
     (repo / "analysis" / "workload" / "a.py").write_text("x = 1\n")
     (repo / "README.md").write_text("doc\n")
-    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "one"], check=True, env=env)
+    subprocess.run(["git", "-C", str(top), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(top), "commit", "-q", "-m", "one"], check=True, env=env)
     base = rl.code_identity(repo)
     assert set(base["trees"]) == {"analysis/workload"} and base["dirty_digest"] is None
     (repo / "README.md").write_text("doc2\n")
-    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-am", "docs"], check=True, env=env)
+    subprocess.run(["git", "-C", str(top), "commit", "-q", "-am", "docs"], check=True, env=env)
     assert rl.code_identity(repo) == base  # a docs-only commit does not change the identity
     (repo / "analysis" / "workload" / "a.py").write_text("x = 2\n")
     d1 = rl.code_identity(repo)
@@ -368,7 +369,10 @@ def test_code_identity_tracks_code_tree_and_dirty_contents(tmp_path):
     (repo / "analysis" / "workload" / "a.py").write_text("x = 3\n")
     assert rl.code_identity(repo)["dirty_digest"] != d1["dirty_digest"]  # a further edit changes it
     (repo / "analysis" / "workload" / "new.py").write_text("y\n")
-    assert rl.code_identity(repo)["dirty_digest"] not in (None, d1["dirty_digest"])
+    d2 = rl.code_identity(repo)
+    assert d2["dirty_digest"] not in (None, d1["dirty_digest"])
+    (repo / "analysis" / "workload" / "new.py").write_text("z\n")
+    assert rl.code_identity(repo)["dirty_digest"] != d2["dirty_digest"]  # untracked contents count
 
 
 def test_runs_file_tolerates_partial_record_and_finalize_respects_lock(tmp_path, clean_tree):

@@ -104,16 +104,41 @@ def code_identity(repo_root: Path, paths: Sequence[str] = CODE_PATHS) -> dict[st
     HEAD, plus a digest of the uncommitted changes to those paths (diff and untracked contents),
     ``None`` when clean. A commit elsewhere in the repository does not change it."""
     root = Path(repo_root)
-    trees = {p: _git(root, "rev-parse", f"HEAD:{p}").strip() for p in paths if (root / p).exists()}
-    diff = _git(root, "--no-optional-locks", "diff", "HEAD", "--", *paths)
-    status = _git(
-        root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", *paths
+    # "HEAD:./p" is relative to root even when root is a subdirectory of the repository.
+    trees = {
+        p: _git(root, "rev-parse", f"HEAD:./{p}").strip() for p in paths if (root / p).exists()
+    }
+    diff = _git(
+        root,
+        "--no-optional-locks",
+        "-c",
+        "core.quotepath=false",
+        "diff",
+        "HEAD",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--binary",
+        "--",
+        *paths,
     )
+    status = _git(
+        root,
+        "--no-optional-locks",
+        "-c",
+        "core.quotepath=false",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        *paths,
+    )
+    toplevel = Path(_git(root, "rev-parse", "--show-toplevel").strip())
     h = hashlib.sha256(diff.encode("utf-8"))
     untracked = [line for line in sorted(status.splitlines()) if line.startswith("?? ")]
     for line in untracked:
         h.update(line.encode("utf-8"))
-        f = root / line[3:]
+        f = toplevel / line[3:]  # porcelain paths are relative to the repository top level
         if f.is_file():
             h.update(f.read_bytes())
     dirty = bool(diff.strip()) or bool(untracked)
@@ -121,7 +146,9 @@ def code_identity(repo_root: Path, paths: Sequence[str] = CODE_PATHS) -> dict[st
 
 
 def _refuse_dirty(repo_root: Path, allow_dirty: bool) -> dict[str, Any]:
-    state = code_state(Path(repo_root))
+    state = code_state(
+        Path(repo_root), paths=tuple(p for p in CODE_PATHS if (Path(repo_root) / p).exists())
+    )
     if state["dirty"] and not allow_dirty:
         raise RuntimeError(
             f"analysis/workload is dirty ({len(state['dirty'])} path(s)); commit first or pass "
