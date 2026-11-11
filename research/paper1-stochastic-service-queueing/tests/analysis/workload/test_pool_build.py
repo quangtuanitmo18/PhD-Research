@@ -195,13 +195,17 @@ def test_short_text_single_shingle_ready(tmp_path):
     assert len(short) == 1 and short[0]["l_tokens"] == 8
 
 
-@pytest.mark.skipif(
-    importlib.util.find_spec("transformers") is None, reason="transformers not installed"
-)
 def test_qwen_counter_matches_retained_snapshot():
+    """With transformers installed the retained snapshot counts the pinned sentence as 39
+    (tokenizer-gate R1 probe); without it the counter fails at import, never silently."""
+    if importlib.util.find_spec("transformers") is None:
+        with pytest.raises(ImportError):
+            qwen_count_tokens(SNAPSHOT)
+        return
     count = qwen_count_tokens(SNAPSHOT)
     # Observed value from the retained snapshot (not tuned): see task-2 report.
     assert count("The quick brown fox jumps over the lazy dog.") == EXPECTED_QWEN_COUNT
+    assert count("") == 29
 
 
 EXPECTED_QWEN_COUNT = 39  # observed in .venv-workload (empty prompt = 29 template tokens)
@@ -239,9 +243,13 @@ def test_build_pool_rejects_wrong_pyarrow_before_any_work(tmp_path, monkeypatch)
     assert not (tmp_path / "out").exists()
 
 
-@pytest.mark.skipif(pa.__version__ != PINNED_PYARROW, reason="needs pinned pyarrow")
 def test_build_pool_real_pin(tmp_path):
     src = tmp_path / "in.parquet"
     _write_parquet(src)
-    summary = build_pool([src], lambda t: 1, tmp_path / "out")
-    assert summary.pyarrow_version == PINNED_PYARROW
+    if pa.__version__ == PINNED_PYARROW:
+        summary = build_pool([src], lambda t: 1, tmp_path / "out")
+        assert summary.pyarrow_version == PINNED_PYARROW
+    else:
+        with pytest.raises(RuntimeError):
+            build_pool([src], lambda t: 1, tmp_path / "out")
+        assert not (tmp_path / "out").exists()

@@ -304,11 +304,17 @@ def test_build_clusters_rejects_wrong_pyarrow(tmp_path, monkeypatch) -> None:
     assert not (tmp_path / "out").exists()
 
 
-@pytest.mark.skipif(pa.__version__ != PINNED_PYARROW, reason="needs pinned pyarrow")
 def test_build_clusters_real_pin(tmp_path) -> None:
+    """Under the pinned pyarrow the build records the pin; under any other version it refuses
+    before writing (no skip: both branches assert real behaviour, T12 policy)."""
     pool = tmp_path / "pool.parquet"
     _write_pool(pool, [_rec("a", BASE, "u1")])
-    assert build_clusters(pool, tmp_path / "out")["pyarrow_version"] == PINNED_PYARROW
+    if pa.__version__ == PINNED_PYARROW:
+        assert build_clusters(pool, tmp_path / "out")["pyarrow_version"] == PINNED_PYARROW
+    else:
+        with pytest.raises(RuntimeError):
+            build_clusters(pool, tmp_path / "out")
+        assert not (tmp_path / "out").exists()
 
 
 # ---------- golden values (final review I1) ----------
