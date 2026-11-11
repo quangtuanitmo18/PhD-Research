@@ -17,6 +17,7 @@ frozen config and instruction, every session record and the code state.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import time
@@ -40,7 +41,7 @@ from analysis.workload.labelling.mlx_backend import (
     load_model,
 )
 from analysis.workload.partition import POOL_MANIFEST_NAME, _canonical, load_partition_ids
-from analysis.workload.provenance import code_state, sha256_file
+from analysis.workload.provenance import _git, code_state, sha256_file
 from paper1.nvidia_raw_evidence import write_once
 
 CHECKPOINT_NAME: Final = "labels-raw.jsonl"
@@ -51,6 +52,7 @@ DEFAULT_CONFIG: Final = "analysis/workload/labelling/labeller-config-v1.json"
 DEFAULT_INSTRUCTION: Final = "analysis/workload/labelling/instruction-v1.md"
 PROGRESS_EVERY: Final = 100
 VAULT_ROW_KEYS: Final = ("unit_id", "label", "parse_status")
+CODE_PATHS: Final = ("analysis/workload", "src/paper1")
 EngineFactory = Callable[[Mapping[str, Any], Path], tuple[Any, Any, dict[str, Any]]]
 
 
@@ -85,17 +87,37 @@ def truncate_partial_line(path: Path) -> int:
 
 
 def read_runs(path: Path) -> list[dict[str, Any]]:
-    path = Path(path)
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_bytes().splitlines() if line.strip()]
+    """Session records; a partial trailing line is ignored (same rule as the checkpoint)."""
+    return read_checkpoint(path)
 
 
 def _append_jsonl(path: Path, record: Mapping[str, Any]) -> None:
+    truncate_partial_line(Path(path))
     with Path(path).open("ab") as fh:
         fh.write((json.dumps(record, ensure_ascii=True, sort_keys=True) + "\n").encode("utf-8"))
         fh.flush()
         os.fsync(fh.fileno())
+
+
+def code_identity(repo_root: Path, paths: Sequence[str] = CODE_PATHS) -> dict[str, Any]:
+    """What must be equal between sessions of one checkpoint: the git tree of each code path at
+    HEAD, plus a digest of the uncommitted changes to those paths (diff and untracked contents),
+    ``None`` when clean. A commit elsewhere in the repository does not change it."""
+    root = Path(repo_root)
+    trees = {p: _git(root, "rev-parse", f"HEAD:{p}").strip() for p in paths if (root / p).exists()}
+    diff = _git(root, "--no-optional-locks", "diff", "HEAD", "--", *paths)
+    status = _git(
+        root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", *paths
+    )
+    h = hashlib.sha256(diff.encode("utf-8"))
+    untracked = [line for line in sorted(status.splitlines()) if line.startswith("?? ")]
+    for line in untracked:
+        h.update(line.encode("utf-8"))
+        f = root / line[3:]
+        if f.is_file():
+            h.update(f.read_bytes())
+    dirty = bool(diff.strip()) or bool(untracked)
+    return {"trees": trees, "dirty_digest": h.hexdigest() if dirty else None}
 
 
 def _refuse_dirty(repo_root: Path, allow_dirty: bool) -> dict[str, Any]:
@@ -136,13 +158,42 @@ def _make_labeller(
 
 
 def _identity_record(
-    labeller: MlxLabeller, info: Mapping[str, Any], state: Mapping[str, Any]
+    labeller: MlxLabeller,
+    info: Mapping[str, Any],
+    state: Mapping[str, Any],
+    code: Mapping[str, Any],
 ) -> dict[str, Any]:
     return {
         "engine": {k: v for k, v in info.items() if k != "cache"},
         "labeller": labeller.identity(),
+        "code_identity": dict(code),
         "code_state": dict(state),
     }
+
+
+def _end_record(
+    session: str,
+    partition: str,
+    done: int,
+    stats: Mapping[str, int],
+    stats0: Mapping[str, int],
+    cache: Mapping[str, Any] | None,
+    cache0: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Per-partition deltas of this session. Vault partitions record only the work done and the
+    cache hit/miss deltas (no parse, length or content statistics: vault rule 5)."""
+    record: dict[str, Any] = {"event": "end", "session": session, "done": done}
+    if cache is not None and cache0 is not None:
+        record["cache"] = {
+            "prefix_tokens": cache.get("prefix_tokens"),
+            "cache_hits": cache["cache_hits"] - cache0["cache_hits"],
+            "cache_misses": cache["cache_misses"] - cache0["cache_misses"],
+        }
+    else:
+        record["cache"] = None
+    if not is_vault(partition):
+        record["stats"] = {k: stats[k] - stats0.get(k, 0) for k in stats}
+    return record
 
 
 def check_resume_identity(runs: Sequence[Mapping[str, Any]], current: Mapping[str, Any]) -> None:
@@ -151,11 +202,11 @@ def check_resume_identity(runs: Sequence[Mapping[str, Any]], current: Mapping[st
     if not starts:
         return
     first = starts[0]
-    for key in ("engine", "labeller", "code_state"):
+    for key in ("engine", "labeller", "code_identity"):
         if first.get(key) != current.get(key):
             raise RuntimeError(
                 f"resume refused: {key} differs from the first session of this checkpoint "
-                "(same model, runtime, instruction and commit are required)"
+                "(same model, runtime, instruction and code tree are required)"
             )
 
 
@@ -231,7 +282,13 @@ def run_partition(
 
 
 def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
+    if args.allow_dirty and args.limit is None:
+        raise RuntimeError(
+            "--allow-dirty is only accepted with --limit (a smoke run); use a separate --out-dir, "
+            "because the first session's identity binds the checkpoint"
+        )
     state = _refuse_dirty(Path(args.repo_root), args.allow_dirty)
+    code = code_identity(Path(args.repo_root))
     cfg = load_frozen_config(Path(args.config), Path(args.instruction))
     instruction_text = Path(args.instruction).read_text(encoding="utf-8")
     for p in args.partitions:
@@ -240,7 +297,7 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
     labeller, info, cache_info = _make_labeller(
         cfg, instruction_text, Path(args.model_path), engine_factory
     )
-    identity = _identity_record(labeller, info, state)
+    identity = _identity_record(labeller, info, state, code)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     session = time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -268,6 +325,8 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
                         f"{p}: requested units missing from the pool (ids withheld)"
                     ) from None
                 raise
+            stats0 = dict(labeller.stats)
+            cache0 = dict(cache_info) if cache_info is not None else None
             _append_jsonl(
                 pdir / RUNS_NAME,
                 {
@@ -284,13 +343,7 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
             )
             _append_jsonl(
                 pdir / RUNS_NAME,
-                {
-                    "event": "end",
-                    "session": session,
-                    "done": n,
-                    "stats": dict(labeller.stats),
-                    "cache": dict(cache_info) if cache_info is not None else None,
-                },
+                _end_record(session, p, n, labeller.stats, stats0, cache_info, cache0),
             )
     return 0
 
@@ -347,13 +400,15 @@ def finalize(
             if not vault_kind:
                 flags[p]["truncated"] += int(bool(r["truncated"]))
                 flags[p]["special_token_strings"] += int(bool(r["special_token_strings"]))
+        if (out_dir / p / LOCK_NAME).exists():
+            raise RuntimeError(f"{p}: {LOCK_NAME} present; a run holds this partition")
         ckpt_sha[p] = sha256_file(out_dir / p / CHECKPOINT_NAME)
         runs[p] = read_runs(out_dir / p / RUNS_NAME)
         starts = [r for r in runs[p] if r.get("event") == "start"]
         if not starts:
             raise ValueError(f"{p}: no session record in {RUNS_NAME}")
         for r in starts[1:]:
-            for key in ("engine", "labeller", "code_state"):
+            for key in ("engine", "labeller", "code_identity"):
                 if r.get(key) != starts[0].get(key):
                     raise ValueError(f"{p}: sessions disagree on {key}")
     labels_name = f"labels-{name}.json"
@@ -380,6 +435,7 @@ def finalize(
         "engine": {p: first[p]["engine"] for p in partitions},
         "labeller": {p: first[p]["labeller"] for p in partitions},
         "run_code_state": {p: first[p]["code_state"] for p in partitions},
+        "run_code_identity": {p: first[p]["code_identity"] for p in partitions},
         "sessions": runs,
         "bindings": {
             "pool_sha256": sha256_file(pool_path),

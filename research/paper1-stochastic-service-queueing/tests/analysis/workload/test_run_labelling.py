@@ -131,13 +131,24 @@ def _args(tmp_path, pool, parts, out, partitions, extra=()):
     ]
 
 
+CODE_ID = {"trees": {"analysis/workload": "t1", "src/paper1": "t2"}, "dirty_digest": None}
+
+
+def _state(commit="deadbeef", dirty=()):
+    return lambda repo_root, paths=("analysis/workload",): {"commit": commit, "dirty": list(dirty)}
+
+
+def _code(trees=None, dirty_digest=None):
+    return lambda repo_root, paths=rl.CODE_PATHS: {
+        "trees": trees or CODE_ID["trees"],
+        "dirty_digest": dirty_digest,
+    }
+
+
 @pytest.fixture
 def clean_tree(monkeypatch):
-    monkeypatch.setattr(
-        rl,
-        "code_state",
-        lambda repo_root, paths=("analysis/workload",): {"commit": "deadbeef", "dirty": []},
-    )
+    monkeypatch.setattr(rl, "code_state", _state())
+    monkeypatch.setattr(rl, "code_identity", _code())
 
 
 def test_run_writes_checkpoint_rows_with_raw_only_for_slice_side(tmp_path, clean_tree):
@@ -176,7 +187,17 @@ def test_run_writes_checkpoint_rows_with_raw_only_for_slice_side(tmp_path, clean
         "commit": "deadbeef",
         "dirty": [],
     }
-    assert runs[1]["done"] == 12
+    assert runs[0]["code_identity"] == CODE_ID
+    # per-partition deltas, not process totals; vault end record carries no statistics
+    assert runs[1] == {
+        "event": "end",
+        "session": runs[0]["session"],
+        "done": 12,
+        "cache": None,
+        "stats": {"calls": 12, "truncated": 0, "fallback": 3, "special_token_strings": 0},
+    }
+    vruns = read_runs(out / "VAULT-B" / RUNS_NAME)
+    assert vruns[1] == {"event": "end", "session": runs[0]["session"], "done": 12, "cache": None}
     assert not (out / "P1A" / LOCK_NAME).exists()
 
 
@@ -233,18 +254,14 @@ def test_resume_refuses_different_identity_and_concurrent_lock(tmp_path, clean_t
     other = _factory(info={**INFO, "mlx_lm_version": "0.31.0"})
     with pytest.raises(RuntimeError, match="resume refused: engine"):
         main(_args(tmp_path, pool, parts, out, ["P1A"]), engine_factory=other)
+    # a commit elsewhere in the repository does not block the resume; a code-tree change does
+    monkeypatch.setattr(rl, "code_state", _state(commit="other"))
     monkeypatch.setattr(
-        rl,
-        "code_state",
-        lambda repo_root, paths=("analysis/workload",): {"commit": "other", "dirty": []},
+        rl, "code_identity", _code(trees={"analysis/workload": "t9", "src/paper1": "t2"})
     )
-    with pytest.raises(RuntimeError, match="resume refused: code_state"):
+    with pytest.raises(RuntimeError, match="resume refused: code_identity"):
         main(_args(tmp_path, pool, parts, out, ["P1A"]), engine_factory=_factory())
-    monkeypatch.setattr(
-        rl,
-        "code_state",
-        lambda repo_root, paths=("analysis/workload",): {"commit": "deadbeef", "dirty": []},
-    )
+    monkeypatch.setattr(rl, "code_identity", _code())
     (out / "P1A" / LOCK_NAME).write_text("123")
     with pytest.raises(RuntimeError, match="another run"):
         main(_args(tmp_path, pool, parts, out, ["P1A"]), engine_factory=_factory())
@@ -302,14 +319,76 @@ def test_real_engine_branch_uses_prefix_cache(tmp_path, clean_tree, monkeypatch)
 
 def test_run_refuses_dirty_tree(tmp_path, monkeypatch):
     pool, parts, _, _ = _fixture(tmp_path)
-    monkeypatch.setattr(
-        rl,
-        "code_state",
-        lambda repo_root, paths=("analysis/workload",): {"commit": "x", "dirty": [" M a"]},
-    )
+    monkeypatch.setattr(rl, "code_state", _state(commit="x", dirty=[" M a"]))
+    monkeypatch.setattr(rl, "code_identity", _code(dirty_digest="d"))
     with pytest.raises(RuntimeError, match="dirty"):
         main(_args(tmp_path, pool, parts, tmp_path / "o", ["P1A"]), engine_factory=_factory())
     assert not (tmp_path / "o").exists()
+    with pytest.raises(RuntimeError, match="only accepted with --limit"):
+        main(
+            _args(tmp_path, pool, parts, tmp_path / "o", ["P1A"], ["--allow-dirty"]),
+            engine_factory=_factory(),
+        )
+    assert (
+        main(
+            _args(
+                tmp_path, pool, parts, tmp_path / "o", ["P1A"], ["--allow-dirty", "--limit", "2"]
+            ),
+            engine_factory=_factory(),
+        )
+        == 0
+    )
+
+
+def test_code_identity_tracks_code_tree_and_dirty_contents(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "analysis" / "workload").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+    }
+    (repo / "analysis" / "workload" / "a.py").write_text("x = 1\n")
+    (repo / "README.md").write_text("doc\n")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "one"], check=True, env=env)
+    base = rl.code_identity(repo)
+    assert set(base["trees"]) == {"analysis/workload"} and base["dirty_digest"] is None
+    (repo / "README.md").write_text("doc2\n")
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-am", "docs"], check=True, env=env)
+    assert rl.code_identity(repo) == base  # a docs-only commit does not change the identity
+    (repo / "analysis" / "workload" / "a.py").write_text("x = 2\n")
+    d1 = rl.code_identity(repo)
+    assert d1["trees"] == base["trees"] and d1["dirty_digest"]
+    (repo / "analysis" / "workload" / "a.py").write_text("x = 3\n")
+    assert rl.code_identity(repo)["dirty_digest"] != d1["dirty_digest"]  # a further edit changes it
+    (repo / "analysis" / "workload" / "new.py").write_text("y\n")
+    assert rl.code_identity(repo)["dirty_digest"] not in (None, d1["dirty_digest"])
+
+
+def test_runs_file_tolerates_partial_record_and_finalize_respects_lock(tmp_path, clean_tree):
+    pool, parts, _, _ = _fixture(tmp_path)
+    out = tmp_path / "labels"
+    main(_args(tmp_path, pool, parts, out, ["P1A"], ["--limit", "6"]), engine_factory=_factory())
+    with (out / "P1A" / RUNS_NAME).open("ab") as fh:
+        fh.write(b'{"event": "sta')
+    assert main(_args(tmp_path, pool, parts, out, ["P1A"]), engine_factory=_factory()) == 0
+    assert [r["event"] for r in read_runs(out / "P1A" / RUNS_NAME)] == [
+        "start",
+        "end",
+        "start",
+        "end",
+    ]
+    (out / "P1A" / LOCK_NAME).write_text("1")
+    with pytest.raises(RuntimeError, match="holds this partition"):
+        finalize(out, parts, pool, ["P1A"], name="x", repo_root=tmp_path)
+    (out / "P1A" / LOCK_NAME).unlink()
+    assert finalize(out, parts, pool, ["P1A"], name="x", repo_root=tmp_path)
 
 
 def test_run_partition_limit_and_progress(tmp_path, clean_tree, capsys):
@@ -364,7 +443,7 @@ def test_finalize_writes_labels_and_manifest_once(tmp_path, clean_tree):
         m["labeller"]["P1A"]["prefix_ids_sha256"]
         and m["run_code_state"]["P1A"]["commit"] == "deadbeef"
     )
-    assert m["engine"]["OPEN"] == INFO
+    assert m["engine"]["OPEN"] == INFO and m["run_code_identity"]["P1A"] == CODE_ID
     assert [r["event"] for r in m["sessions"]["P1A"]] == ["start", "end"]
     assert m["bindings"]["pool_sha256"] == hashlib.sha256(pool.read_bytes()).hexdigest()
     assert (
