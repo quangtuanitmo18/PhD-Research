@@ -259,13 +259,19 @@ V3_PILOT = "nvidia-campaign-v3-pilot"
 TOKENIZER_DIRS = ("qwen2.5-7b-instruct-a09a3545-tokenizer", "qwen2.5-3b-instruct-aa8e7253-tokenizer")
 
 
-def _fake_recount(slice_dir: Path, path: Path, non_final=(), final=()) -> Path:
-    """A minimal recount manifest: the fields build-assets-v3 --dropped-from reads."""
-    path.write_text(json.dumps({
+def _fake_recount(slice_dir: Path, path: Path, non_final=(), final=(), **overrides) -> Path:
+    """A minimal REBUILD_REQUIRED recount manifest: the fields --dropped-from reads (N1)."""
+    body = {
         "schema_version": "paper1-recount-slice-v1",
         "slice_manifest_sha256": _sha(slice_dir / "slice-manifest.json"),
+        "verdict": "REBUILD_REQUIRED",
+        "exit_code": 3,
+        "probe": {"passed": True},
+        "image_id": "sha256:" + "d" * 64,
         "recount": {"dropped_prompt_ids": sorted(non_final), "dropped_prompt_ids_final": sorted(final)},
-    }), encoding="utf-8")
+    }
+    body.update(overrides)
+    path.write_text(json.dumps(body), encoding="utf-8")
     return path
 
 
@@ -631,7 +637,7 @@ def test_recount_slice_cli(tmp_path, monkeypatch, capsys):
     summary = json.loads(capsys.readouterr().out)
     assert summary["verdict"] == "PASS"
     assert summary["recount_manifest_sha256"] == _sha(out)
-    assert commands.campaign_main(argv) == 2  # write-once
+    assert commands.campaign_main(argv) == 4  # write-once: refused input (N2)
     monkeypatch.setattr(commands, "_load_recount_tokenizer", lambda path: OffByOne(tokenizers["main7b"]))
     argv[argv.index("--out") + 1] = str(tmp_path / "cli2.json")
     assert commands.campaign_main(argv) == 2
@@ -698,7 +704,7 @@ def test_recount_pending_drops_require_a_rebuild_then_pass(tmp_path):
     shifted = OffByOne(SliceCountTokenizer(counts), {warm["prompt_text"], final_xf["prompt_text"]})
     snap = _snapshot_dir(tmp_path)
     first = tmp_path / "recount-1.json"
-    code, body = _recount(manifest, shifted, snap, first)
+    code, body = _recount(manifest, shifted, snap, first, image_id="sha256:" + "e" * 64)
     assert code == 3 and body["verdict"] == "REBUILD_REQUIRED"
     assert body["thresholds"]["r4b_exact_match_below_0_990"] is False
     assert body["thresholds"]["r4c_cells_below_floor"] == []
@@ -744,3 +750,48 @@ def test_verify_release_descriptor_checks_every_v2_block_field(tmp_path):
 
     bad = verify_release_descriptor(_tampered_release(tmp_path / "c", wrong_slice_dir), repo_root=ROOT)
     assert "WORKLOAD_ASSETS_V2_FIELD_MISMATCH:slice_dir" in bad.errors
+
+
+@pytest.mark.parametrize(
+    ("overrides", "field"),
+    [
+        ({"verdict": "STOP_R5", "exit_code": 2}, "verdict"),
+        ({"verdict": "PASS", "exit_code": 0}, "verdict"),
+        ({"exit_code": 2}, "exit_code"),
+        ({"probe": {"passed": False}}, "probe.passed"),
+        ({"probe": None}, "probe.passed"),
+        ({"image_id": None}, "image_id"),
+        ({"schema_version": "paper1-recount-slice-v0"}, "schema_version"),
+        ({"slice_manifest_sha256": "2" * 64}, "slice_manifest_sha256"),
+    ],
+)
+def test_dropped_from_accepts_only_a_rebuild_required_recount(tmp_path, overrides, field):
+    # N1: a STOP_R5 (or any non-REBUILD_REQUIRED) recount must never become a drop list
+    from paper1.nvidia_commands import _dropped_from_recount
+
+    slice_dir = _v3_slice(tmp_path / "src")
+    good = _fake_recount(slice_dir, tmp_path / "good.json", ["P1A-F1-64-WARMUP-05"])
+    assert _dropped_from_recount(good, slice_dir) == frozenset({"P1A-F1-64-WARMUP-05"})
+    bad = _fake_recount(slice_dir, tmp_path / "bad.json", ["P1A-F1-64-WARMUP-05"], **overrides)
+    with pytest.raises(ValueError, match=field.replace(".", r"\.")):
+        _dropped_from_recount(bad, slice_dir)
+
+
+def test_recount_slice_refused_input_exits_4(tmp_path, monkeypatch, capsys):
+    # N2: refused input exits 4, distinct from 2 (STOP_R5) and 3 (REBUILD_REQUIRED)
+    import paper1.nvidia_commands as commands
+
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    snap = _snapshot_dir(tmp_path)
+    monkeypatch.setattr(commands, "_load_recount_tokenizer", lambda path: tokenizers["main7b"])
+    monkeypatch.setattr(commands, "_default_probe_expectations", lambda: _expectations(snap))
+    out = tmp_path / "r.json"
+    argv = ["recount-slice", "--assets", str(manifest.root), "--snapshot", str(snap),
+            "--out", str(out), "--slice-manifest-sha", "f" * 64]
+    assert commands.campaign_main(argv) == 4
+    assert "recount-slice refused" in capsys.readouterr().err
+    assert not out.exists()
+    argv[argv.index("--slice-manifest-sha") + 1] = json.loads(
+        manifest.manifest_path.read_bytes())["slice_bindings"]["slice_manifest_sha256"]
+    monkeypatch.setattr(commands, "_load_recount_tokenizer", lambda path: OffByOne(tokenizers["main7b"]))
+    assert commands.campaign_main(argv) == 2  # STOP_R5 keeps exit 2

@@ -92,7 +92,7 @@ docker buildx build \
 # Tokenizer gate R0-R4 (docs/decisions/2026-11-11-paper1-tokenizer-gate-before-slice.md):
 # recount the shipped prompt bank v2 inside the built image, CPU only, before any pod rental.
 # Skipped while release-assets-v2 is the AWAITING_SLICE placeholder. Any non-zero recount exit
-# stops the build: 2 = STOP_R5 (go to R5), 3 = REBUILD_REQUIRED (rulings R22: rebuild the assets
+# stops the build: 2 = STOP_R5 (go to R5), 4 = refused input, 3 = REBUILD_REQUIRED (rulings R22: rebuild the assets
 # locally with `paper1ctl build-assets-v3 ... --dropped-from <recount-manifest.json>`).
 RECOUNT_SHA256=""
 RECOUNT_IMAGE_ID=""
@@ -122,7 +122,13 @@ if [[ "${ASSETS_V2_STATUS}" != "AWAITING_SLICE" ]]; then
     sh -c '"${PAPER1_UPSTREAM_PYTHON}" -m paper1.nvidia_commands recount-slice --assets /opt/paper1/environment/nvidia/release-assets-v2 --snapshot /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer --out /out/recount-manifest.json --image-id "$1"' \
     sh "${RECOUNT_IMAGE_ID}" || RECOUNT_RC=$?
   if [[ "${RECOUNT_RC}" -ne 0 ]]; then
-    echo "ERROR: recount-slice exited ${RECOUNT_RC} (2 = STOP_R5, 3 = REBUILD_REQUIRED); see ${OUT_DIR}/recount-manifest.json" >&2
+    case "${RECOUNT_RC}" in
+      2) RECOUNT_WHY="STOP_R5: the tokenizer gate failed, go to R5 (redraw)" ;;
+      3) RECOUNT_WHY="REBUILD_REQUIRED: rebuild with build-assets-v3 --dropped-from ${OUT_DIR}/recount-manifest.json" ;;
+      4) RECOUNT_WHY="refused input: no recount manifest written, see the message above" ;;
+      *) RECOUNT_WHY="unexpected failure" ;;
+    esac
+    echo "ERROR: recount-slice exited ${RECOUNT_RC} (${RECOUNT_WHY})" >&2
     exit "${RECOUNT_RC}"
   fi
   RECOUNT_SHA256="$(shasum -a 256 "${OUT_DIR}/recount-manifest.json" | cut -d ' ' -f 1)"

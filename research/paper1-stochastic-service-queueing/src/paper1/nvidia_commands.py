@@ -5609,7 +5609,8 @@ Tokenizer gate R3 loop (rulings R21/R22), run locally before shipping:
   2. build-release.sh runs recount-slice inside the built image:
        exit 0 PASS: no drop pending, ship;
        exit 3 REBUILD_REQUIRED: drops pending, see recount-manifest.json;
-       exit 2 STOP_R5: R1 / exact-match / R4(c) failed, go to R5 (redraw).
+       exit 2 STOP_R5: R1 / exact-match / R4(c) failed, go to R5 (redraw);
+       exit 4: refused input (no manifest written; see stderr).
   3. On exit 3: build-assets-v3 ... --dropped-from <recount-manifest.json> (replaces the tree),
      sync the release hashes, rebuild the image and recount again (back to 2).
 """
@@ -5651,10 +5652,29 @@ def _snapshot_paths_from_dirs(
 
 
 def _dropped_from_recount(recount_path: Path, slice_dir: Path) -> frozenset[str]:
-    """R3 rebuild input: every drop (FINAL included) of a recount manifest bound to this slice."""
+    """R3 rebuild input: every drop (FINAL included) of a REBUILD_REQUIRED recount of this slice.
+
+    Review N1: only a recount whose gate passed (verdict REBUILD_REQUIRED, exit_code 3, R1 probe
+    passed) and that ran in a recorded image (image_id) may turn into drops; a STOP_R5 recount
+    goes to R5 (redraw), never into a rebuild.
+    """
     body = json.loads(Path(recount_path).read_text(encoding="utf-8"))
     if not isinstance(body, dict) or body.get("schema_version") != _RECOUNT_SCHEMA:
-        raise ValueError(f"--dropped-from is not a {_RECOUNT_SCHEMA} manifest")
+        found = body.get("schema_version") if isinstance(body, dict) else type(body).__name__
+        raise ValueError(f"--dropped-from schema_version {found!r} is not {_RECOUNT_SCHEMA}")
+    if body.get("verdict") != "REBUILD_REQUIRED":
+        raise ValueError(
+            f"--dropped-from verdict {body.get('verdict')!r} is not REBUILD_REQUIRED "
+            "(a STOP_R5 recount goes to R5, never into drops)"
+        )
+    if body.get("exit_code") != 3:
+        raise ValueError(f"--dropped-from exit_code {body.get('exit_code')!r} is not 3")
+    probe = body.get("probe")
+    if not isinstance(probe, dict) or probe.get("passed") is not True:
+        raise ValueError("--dropped-from probe.passed is not true (R1 failed)")
+    image_id = body.get("image_id")
+    if not isinstance(image_id, str) or not image_id:
+        raise ValueError("--dropped-from image_id is missing: the recount ran in no recorded image")
     slice_sha = hashlib.sha256((Path(slice_dir) / "slice-manifest.json").read_bytes()).hexdigest()
     if body.get("slice_manifest_sha256") != slice_sha:
         raise ValueError(
@@ -6364,7 +6384,7 @@ def campaign_main(
             )
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
             sys.stderr.write(f"recount-slice refused: {exc}\n")
-            return 2
+            return 4  # review N2: refused input, distinct from 2 (STOP_R5) and 3 (REBUILD)
         sys.stdout.write(
             json.dumps(
                 {
