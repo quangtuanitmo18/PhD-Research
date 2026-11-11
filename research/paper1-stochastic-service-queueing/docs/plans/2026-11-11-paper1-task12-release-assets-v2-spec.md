@@ -1,0 +1,102 @@
+# Task 12 spec: Paper A slice into release assets v2, campaign v3 configs, bundle v14 — 2026-11-11
+
+Status: DRAFT implementation spec, for the researcher's review before any `src/paper1` change
+(guardrail 4). Scope = plan Task 12 + 12c (pilot v3 config); Task 12b (sample sizes) comes after
+the pilot. Authority: real-prompt amendment (signed; Task 12 unblocked by the supervisor's
+delegation, CLAUDE.md guardrail 9), tokenizer-gate record (Option B, R0–R7), delegated decisions
+(main b8e91bb). Nothing here changes a pre-registered threshold; it moves the frozen slice into
+the campaign machinery.
+
+## 0. Inputs this task consumes (all frozen before it starts)
+
+| Input | Path | Produced by |
+|---|---|---|
+| Slice manifest + coverage report | `data/processed/pool-v1/slices/p1a-v1/{slice-manifest.json,coverage-report.json}` | Task 9 (`write_slice`), effective-n trigger clear or amended |
+| Labels | `data/processed/pool-v1/labels-gpu/labels-slice.json` (+ manifest) | Task 8 on the GPU pod, kappa gate (Task 7) passed |
+| FIXED_LENGTH exact-fit prompts with ≥ 10 % reserve (min 5) per target | `.../slices/p1a-v1/fixed-length.json` | Task 10 |
+| MIX1 weights | decision record `<date>-paper1-mix1-freeze.md` + `mix1-weights.json` next to the slice | Task 9 |
+| Audit bundle | `docs/evidence/p1a-slice-audit-v1/` | Task 11 |
+| Pool text | `data/interim/pool-v1/pool.parquet` (sha `ff42b791…`) | sealed |
+
+If any input is missing the build refuses (no fallback to the v2 bank).
+
+## 1. Release assets v2 (`environment/nvidia/release-assets-v2/`)
+
+- `workloads/prompt-bank-v2.jsonl`: one row per (cell-usable) prompt: `prompt_id` (= pool
+  `unit_id`), `prompt_text`, `l_tokens` (sealed count), `l_bin`, `family`, `split`,
+  `generation_mode` eligibility (`NATURAL_EOS`/`MIX` for bin prompts; `FIXED_LENGTH` for exact-fit
+  prompts with `target_l` and `source_unit_ids`). Only prompts that `slice-manifest.json` lists;
+  FINAL prompts included as text (they are served, never fitted). Vault prompts never appear.
+- `workloads/slice-manifest.json`, `coverage-report.json`, `mix1-weights.json`, `fixed-length.json`:
+  verbatim copies, SHA-256 recorded.
+- `manifest.json` (schema `release-assets-v2`): SHA-256 of every file, the slice bindings
+  (p1a / pool-manifest / labels / clusters SHAs), the tokenizer snapshot digests (same four files as
+  v1, `cd8e9439…` template), the MIX1 weights SHA, `prompt_bank_policy = "p1a-v1-real-prompts"`,
+  `known_limitations` (B2 exclusion 41.2 %, English only, EMPTY cells list, 4096 mark families).
+- v1 directory untouched; v2 is additive. `prepare-assets` on the pod materializes v2 beside v1.
+
+## 2. Campaign configs v3 (`configs/nvidia-campaign-v3-{pilot,dev,main,final}.toml`)
+
+Schema version `1.2.0`. Deltas from v2 (v2 files untouched):
+
+1. `[workload] assets = "release-assets-v2"`, `prompt_bank = "workloads/prompt-bank-v2.jsonl"`.
+2. E1/E5 sequential cells (`P01`–`P06`, `H01`, `H02`, `S01`, `S02`): `input_tokens` becomes the
+   L-bin target; NATURAL_EOS draws prompts from the cell's `(family × L-bin × split)` cells of the
+   slice in seeded order (prefix-nested, R3-compatible); FIXED_LENGTH uses exact-fit prompts of
+   that target. New field `family_mix = "ALL_NON_EMPTY"` (equal family weights within the bin for
+   isolated cells) — DECIDE: equal weights vs MIX1 weights for E1 NATURAL_EOS; recommendation
+   equal weights (E1 measures per-length behaviour, not the workload mix).
+3. Open-loop cells (`RHO*`, E3, E4): `workload_id = "MIX1"` now resolves to the frozen
+   `mix1-weights.json` (four marks equal, family weights per mark over non-EMPTY cells).
+4. New MIX2 cells: `OPEN-DEV` `MIX2-RHO075`, `MIX2-RHO092` (5 DEVELOPMENT seeds), `E3` FINAL
+   `MIX2-RHO075`, `MIX2-RHO092` (3 seeds); tail sampling only FINAL ρ 0.92. `workload_id = "MIX2"`
+   resolves to a weights file that does not exist until the MIX2 freeze record; the config
+   validator must treat MIX2 cells as `BLOCKED_UNTIL_WEIGHTS` and `collect` must refuse them
+   until `mix2-weights.json` is present and its SHA is listed in the manifest.
+5. Pilot v3 (`-pilot.toml`): cells P02–P05, Q01, Q03, RHO040/075/092, seeds 11 TRAIN / 47
+   SELECTION, 200 completions (500 for RHO092 SELECTION), the optional 16-client diagnostic cell
+   `DIAG16` at (256, 128) NATURAL_EOS 200 completions seed 11, marked `diagnostic = true`
+   (excluded from every analysis), and the O07 additions as qualification probes (KV capacity,
+   prefix-cache hits = 0, EOS counting, power-cap permission).
+6. Contract totals (`nvidia_contract.py`): pilot totals recomputed from the v3 pilot config;
+   DEVELOPMENT/FINAL totals gain the 16 MIX2 runs (≈ +56 k completions, +11 % of 492 k).
+
+## 3. Code changes (TDD, each behind a failing test first)
+
+| File | Change | Why |
+|---|---|---|
+| `src/paper1/nvidia_workload.py` | `build_assets(..., slice_dir=…)` path: read the slice artefacts instead of the synthetic generator (`_TASK_PREFIXES/_CONTENT_UNITS` stay for v1); `PromptSpecRecord` gains `family`, `l_bin`, `prompt_source` ("p1a-v1" / "exact-fit"); `verify_assets` checks the v2 manifest, re-counts `l_tokens` with the retained tokenizer (R2 input), checks every bin prompt is in its bin and every exact-fit prompt counts exactly; `freeze_schedules` draws NATURAL_EOS prompts by seeded prefix per cell and split, MIX cells by `mix1-weights.json` | the only place prompts enter runs |
+| `src/paper1/nvidia_contract.py` | schema `1.2.0` parser: `[workload]`, `family_mix`, `diagnostic`, MIX2 `BLOCKED_UNTIL_WEIGHTS`; pilot v3 contract mode and totals; v2 parsing unchanged | config validation |
+| `src/paper1/nvidia_calibration.py` | CAP-CAL reads MIX1 composition from `mix1-weights.json`; `UNIFORM_4_MARK_MIX1` law kept (marks equal), family check added | CAP-CAL construct validity |
+| `src/paper1/nvidia_release.py` / `build-release.sh` | descriptor lists v2 assets; `prepare-assets` materializes v2; bundle v14 | release integrity |
+| `environment/nvidia/OPERATOR_HANDOFF.md`, pilot checklist | R0–R2 recount step at image build (tokenizer gate) before any pod; MIX2 gate | operations |
+| Tests | `tests/test_nvidia_workload_v2.py` (asset build from a synthetic slice fixture, refusal without inputs, bin/exact checks, seeded prefix draw, MIX1 weights), `tests/test_nvidia_contract_v3.py` (parsing, MIX2 blocked, pilot totals), calibration test for family law, release descriptor test; golden fixtures regenerated only for new v3 artefacts, never for v2 | guardrail 6 |
+
+Out of scope: any change to v2 configs, v12/v13 bundles, estimators, splits or thresholds.
+
+## 4. Tokenizer gate integration (record Option B)
+
+- R0–R2 run in `build-release.sh` after the image exists: probe (29 / 39 tokens, template SHA),
+  then `verify_assets` recount of every slice prompt inside the image's Python; the recount
+  manifest is written write-once and bound to the slice-manifest SHA.
+- R3 drop rule applied by `freeze_schedules` (prompts whose serving count leaves the bin are
+  skipped in seeded order; exact-fit prompts replaced from the reserve); R4 thresholds stop the
+  build; R5 redraw = new slice `p1a-v2` under a short record; R6 pod probe in O07; R7 provenance
+  fields in the v2 manifest and the run bundles.
+
+## 5. Decisions needed before coding (DECIDE)
+
+1. E1 NATURAL_EOS family mix within a bin: equal weights (recommended) or MIX1 weights.
+2. FINAL prompt text inside the asset bundle (needed to serve FINAL cells on the pod) — confirm
+   that this is allowed by guardrail 7 (serving is not reading for analysis); the analysis code
+   never opens FINAL rows.
+3. Bundle numbering: v14 (recommended) vs v13.1.
+
+## 6. Verification at the end
+
+Full suite on Python 3.12 with exact counts; new contract tests; `release-check` on bundle v14;
+dry-run `qualify → collect` on the Mac (dry-run mode) with the v3 pilot config; R0–R2 recount on
+the built image before any pod. Review: 3 rounds max per AGENTS.md, final whole-branch review.
+
+Effort: 3–5 days with reviews. Runs on `feature/paper1-workload-pool` (or its successor branch
+after PR #8 merges).
