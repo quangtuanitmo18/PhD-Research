@@ -24,6 +24,7 @@ wall-clock.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -47,11 +48,15 @@ EXACT_FIT_STATUSES: Final = (
     "TOKENIZER_UNAVAILABLE",
 )
 FIXED_LENGTH_SCHEMA: Final = "p1a-fixed-length-v1"
+FIXED_LENGTH_SCHEMA_V2: Final = "p1a-fixed-length-v2"
+RESERVE_FRACTION: Final = 0.10
+RESERVE_MIN: Final = 5
 DEFAULT_MAX_CANDIDATES: Final = 20_000
 SCAN_RADIUS: Final = 16
 SOURCE_SEPARATOR: Final = "\n\n"
 _WORD: Final = re.compile(r"\S+")
 _BUILTIN_KEYS: Final = frozenset({"schema_version", "entries", "source_split", "source_order"})
+_BUILTIN_KEYS_V2: Final = frozenset({"schema_version", "targets", "failures"})
 
 FitResult = tuple[ExactFitStatus, str | None, tuple[str, ...] | None]
 
@@ -230,6 +235,122 @@ def write_fixed_length(
         "source_split": source_split,
         "source_order": source_order,
         "entries": payload_entries,
+        **extra,
+    }
+    return write_once(Path(out_path), _canonical(payload))
+
+
+def fixed_length_reserve(needed: int) -> int:
+    """Reserve size for ``needed`` exact-fit prompts: ``max(5, ceil(0.10 * needed))``."""
+    return max(RESERVE_MIN, math.ceil(RESERVE_FRACTION * needed))
+
+
+def _entry_dict(entry: FixedLengthEntry) -> dict[str, Any]:
+    return {
+        "target": entry.target,
+        "status": entry.status,
+        "prompt": entry.prompt,
+        "source_unit_ids": None if entry.source_unit_ids is None else list(entry.source_unit_ids),
+        "l_tokens": entry.l_tokens,
+        "candidates_evaluated": entry.candidates_evaluated,
+    }
+
+
+def write_fixed_length_v2(
+    candidates: Mapping[tuple[int, str], Sequence[FixedLengthEntry]],
+    out_path: Path,
+    *,
+    needed: Mapping[tuple[int, str], int],
+    split_of_unit: Mapping[str, str],
+    extra: Mapping[str, Any] | None = None,
+) -> str:
+    """Write the per-(target, split) exact-fit candidate lists once; return the file's sha256.
+
+    Schema ``p1a-fixed-length-v2`` (read literally by the campaign's tokenizer-gate R3 step)::
+
+        {"schema_version": "p1a-fixed-length-v2",
+         "targets": {"<L>": {"<split>": {"needed": n, "reserve": r, "source_split": split,
+                                         "entries": [<EXACT_FIT entry>, ...]}}},
+         "failures": [{"target": L, "split": split, "status": <non-EXACT_FIT>, "unit_ids": [...]}],
+         **extra}
+
+    For every ``(L, split)`` in ``needed``: ``r = max(5, ceil(0.10 * n))`` and the EXACT_FIT
+    entries of ``candidates[(L, split)]`` must number at least ``n + r``. Entries keep the given
+    order (the seeded candidate order; R3 replaces a dropped prompt with the next entry). Entries
+    with any other status are not counted and are listed under ``"failures"``. Every source unit id
+    of an EXACT_FIT entry must map to ``split`` in ``split_of_unit``. Any violation, an unknown
+    split, a key of ``candidates`` absent from ``needed`` (or the reverse), an entry whose target
+    differs from ``L`` or an ``extra`` key colliding with a built-in key raises ``ValueError``
+    before anything is written. A second write to the same path raises ``FileExistsError``.
+    """
+    extra = dict(extra or {})
+    collisions = sorted(_BUILTIN_KEYS_V2 & extra.keys())
+    if collisions:
+        raise ValueError(f"extra keys collide with built-in keys: {collisions}")
+    unexpected = sorted(set(candidates) - set(needed), key=lambda k: (k[0], str(k[1])))
+    if unexpected:
+        raise ValueError(f"candidates for (L, split) not in needed: {unexpected}")
+
+    def _order(key: tuple[int, str]) -> tuple[int, int]:
+        return key[0], SPLITS.index(key[1])
+
+    for key in needed:
+        if not isinstance(key, tuple) or len(key) != 2:
+            raise ValueError(f"needed keys must be (L, split) tuples, got {key!r}")
+        target, split = key
+        if not isinstance(target, int) or isinstance(target, bool) or target < 1:
+            raise ValueError(f"L must be an int >= 1, got {target!r}")
+        if split not in SPLITS:
+            raise ValueError(f"L={target}: split must be one of {list(SPLITS)}, got {split!r}")
+
+    targets: dict[str, dict[str, dict[str, Any]]] = {}
+    failures: list[dict[str, Any]] = []
+    for key in sorted(needed, key=_order):
+        target, split = key
+        n = needed[key]
+        if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+            raise ValueError(f"L={target}, split={split}: needed must be an int >= 1, got {n!r}")
+        if key not in candidates:
+            raise ValueError(f"L={target}, split={split}: no candidates given for a needed (L, split)")
+        reserve = fixed_length_reserve(n)
+        kept: list[dict[str, Any]] = []
+        for entry in candidates[key]:
+            if entry.target != target:
+                raise ValueError(f"L={target}, split={split}: entry has target {entry.target}")
+            if entry.status != "EXACT_FIT":
+                failures.append(
+                    {
+                        "target": target,
+                        "split": split,
+                        "status": entry.status,
+                        "unit_ids": list(entry.source_unit_ids or ()),
+                    }
+                )
+                continue
+            if not entry.source_unit_ids:
+                raise ValueError(f"L={target}, split={split}: EXACT_FIT entry has no source unit ids")
+            for unit_id in entry.source_unit_ids:
+                if split_of_unit.get(unit_id) != split:
+                    raise ValueError(
+                        f"L={target}, split={split}: source unit {unit_id} belongs to "
+                        f"{split_of_unit.get(unit_id)!r}, not {split}"
+                    )
+            kept.append(_entry_dict(entry))
+        if len(kept) < n + reserve:
+            raise ValueError(
+                f"L={target}, split={split}: not enough EXACT_FIT entries: "
+                f"have {len(kept)}, need {n + reserve} (needed {n} + reserve {reserve})"
+            )
+        targets.setdefault(str(target), {})[split] = {
+            "needed": n,
+            "reserve": reserve,
+            "source_split": split,
+            "entries": kept,
+        }
+    payload = {
+        "schema_version": FIXED_LENGTH_SCHEMA_V2,
+        "targets": targets,
+        "failures": failures,
         **extra,
     }
     return write_once(Path(out_path), _canonical(payload))

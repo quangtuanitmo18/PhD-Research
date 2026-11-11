@@ -10,10 +10,12 @@ import pytest
 from analysis.workload.exact_fit import (
     EXACT_FIT_STATUSES,
     FIXED_LENGTH_SCHEMA,
+    FIXED_LENGTH_SCHEMA_V2,
     FixedLengthEntry,
     exact_fit,
     fit_entry,
     write_fixed_length,
+    write_fixed_length_v2,
 )
 
 
@@ -300,3 +302,135 @@ def test_exact_fit_rejects_non_positive_budget(bad: int) -> None:
 def test_exact_fit_rejects_non_int_target(bad: object) -> None:
     with pytest.raises(ValueError, match="target"):
         exact_fit(bad, SOURCES, fake_count)  # type: ignore[arg-type]
+
+
+# -- Task 12 / Task 3: exact-fit schema v2, per-(L, split) candidate lists with a reserve ---------
+def _ok(target: int, *unit_ids: str, prompt: str | None = None) -> FixedLengthEntry:
+    return FixedLengthEntry(target, "EXACT_FIT", prompt or f"p-{'-'.join(unit_ids)}", unit_ids, target, 3)
+
+
+def _failed(target: int, status: str = "SEARCH_BUDGET_EXHAUSTED") -> FixedLengthEntry:
+    return FixedLengthEntry(target, status, None, None, None, 20_000)  # type: ignore[arg-type]
+
+
+def _split_map(split: str, count: int, prefix: str = "P1A-") -> dict[str, str]:
+    return {f"{prefix}{split}-{i:03d}": split for i in range(count)}
+
+
+def _candidates(target: int, split: str, count: int) -> list[FixedLengthEntry]:
+    return [_ok(target, f"P1A-{split}-{i:03d}") for i in range(count)]
+
+
+def test_fixed_length_v2_reserve_rule(tmp_path: Path) -> None:
+    # n = 64 -> r = max(5, ceil(6.4)) = 7, n + r = 71; n = 3 -> r = max(5, ceil(0.3)) = 5, n + r = 8.
+    split_of_unit = {**_split_map("TRAIN", 71), **_split_map("SELECTION", 8)}
+    candidates = {(64, "TRAIN"): _candidates(64, "TRAIN", 71), (256, "SELECTION"): _candidates(256, "SELECTION", 8)}
+    out = tmp_path / "v2" / "fixed-length.json"
+    digest = write_fixed_length_v2(
+        candidates, out, needed={(64, "TRAIN"): 64, (256, "SELECTION"): 3}, split_of_unit=split_of_unit
+    )
+    raw = out.read_bytes()
+    assert digest == hashlib.sha256(raw).hexdigest()
+    assert raw == (json.dumps(json.loads(raw), sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
+    data = json.loads(raw)
+    assert data["schema_version"] == FIXED_LENGTH_SCHEMA_V2 == "p1a-fixed-length-v2"
+    block = data["targets"]["64"]["TRAIN"]
+    assert (block["needed"], block["reserve"], len(block["entries"])) == (64, 7, 71)
+    assert block["source_split"] == "TRAIN"
+    small = data["targets"]["256"]["SELECTION"]
+    assert (small["needed"], small["reserve"], len(small["entries"])) == (3, 5, 8)
+    assert small["entries"][0] == {
+        "target": 256,
+        "status": "EXACT_FIT",
+        "prompt": "p-P1A-SELECTION-000",
+        "source_unit_ids": ["P1A-SELECTION-000"],
+        "l_tokens": 256,
+        "candidates_evaluated": 3,
+    }
+    assert data["failures"] == []
+    # One short of n + r is refused (n = 3 needs 8, 7 given).
+    with pytest.raises(ValueError, match="have 7, need 8"):
+        write_fixed_length_v2(
+            {(256, "SELECTION"): _candidates(256, "SELECTION", 7)},
+            tmp_path / "short.json",
+            needed={(256, "SELECTION"): 3},
+            split_of_unit=split_of_unit,
+        )
+    assert not (tmp_path / "short.json").exists()
+
+
+def test_fixed_length_v2_requires_enough_entries(tmp_path: Path) -> None:
+    split_of_unit = _split_map("FINAL", 70)
+    out = tmp_path / "f.json"
+    with pytest.raises(ValueError, match=r"L=64.*FINAL.*have 70, need 71"):
+        write_fixed_length_v2(
+            {(64, "FINAL"): _candidates(64, "FINAL", 70)}, out, needed={(64, "FINAL"): 64}, split_of_unit=split_of_unit
+        )
+    # Failures do not count towards n + r: 66 EXACT_FIT + 10 failures is still short.
+    padded = _candidates(64, "FINAL", 66) + [_failed(64) for _ in range(10)]
+    with pytest.raises(ValueError, match="have 66, need 71"):
+        write_fixed_length_v2({(64, "FINAL"): padded}, out, needed={(64, "FINAL"): 64}, split_of_unit=split_of_unit)
+    # A needed (L, split) absent from candidates is refused.
+    with pytest.raises(ValueError, match=r"L=1024.*WARMUP"):
+        write_fixed_length_v2({}, out, needed={(1024, "WARMUP"): 3}, split_of_unit=split_of_unit)
+    assert not out.exists()
+
+
+def test_fixed_length_v2_sources_within_split(tmp_path: Path) -> None:
+    split_of_unit = {**_split_map("TRAIN", 8), "P1A-SELECTION-999": "SELECTION"}
+    entries = _candidates(64, "TRAIN", 8)
+    entries[4] = _ok(64, "P1A-TRAIN-004", "P1A-SELECTION-999")  # second source leaks from SELECTION
+    out = tmp_path / "f.json"
+    with pytest.raises(ValueError, match=r"L=64.*TRAIN.*P1A-SELECTION-999"):
+        write_fixed_length_v2({(64, "TRAIN"): entries}, out, needed={(64, "TRAIN"): 3}, split_of_unit=split_of_unit)
+    # A source id unknown to split_of_unit is refused as well.
+    entries[4] = _ok(64, "P1A-UNKNOWN-1")
+    with pytest.raises(ValueError, match="P1A-UNKNOWN-1"):
+        write_fixed_length_v2({(64, "TRAIN"): entries}, out, needed={(64, "TRAIN"): 3}, split_of_unit=split_of_unit)
+    assert not out.exists()
+
+
+def test_fixed_length_v2_write_once(tmp_path: Path) -> None:
+    split_of_unit = _split_map("WARMUP", 8)
+    args = ({(64, "WARMUP"): _candidates(64, "WARMUP", 8)},)
+    out = tmp_path / "f.json"
+    write_fixed_length_v2(*args, out, needed={(64, "WARMUP"): 3}, split_of_unit=split_of_unit)
+    before = out.read_bytes()
+    with pytest.raises(FileExistsError):
+        write_fixed_length_v2(*args, out, needed={(64, "WARMUP"): 3}, split_of_unit=split_of_unit)
+    assert out.read_bytes() == before
+
+
+def test_fixed_length_v2_failures_listed_not_counted_and_order_kept(tmp_path: Path) -> None:
+    split_of_unit = _split_map("TRAIN", 8)
+    ids = [f"P1A-TRAIN-{i:03d}" for i in (5, 2, 7, 0, 3, 6, 1, 4)]  # seeded candidate order, not sorted
+    entries: list[FixedLengthEntry] = []
+    for position, unit_id in enumerate(ids):
+        entries.append(_ok(64, unit_id))
+        if position == 2:
+            entries.append(_failed(64))
+        if position == 5:
+            entries.append(_failed(64, "INFEASIBLE_MIN_OVERHEAD"))
+    out = tmp_path / "f.json"
+    write_fixed_length_v2(
+        {(64, "TRAIN"): entries}, out, needed={(64, "TRAIN"): 3}, split_of_unit=split_of_unit, extra={"tokenizer": "fake"}
+    )
+    data = json.loads(out.read_bytes())
+    block = data["targets"]["64"]["TRAIN"]
+    assert [e["source_unit_ids"] for e in block["entries"]] == [[u] for u in ids]
+    assert all(e["status"] == "EXACT_FIT" for e in block["entries"])
+    assert data["failures"] == [
+        {"target": 64, "split": "TRAIN", "status": "SEARCH_BUDGET_EXHAUSTED", "unit_ids": []},
+        {"target": 64, "split": "TRAIN", "status": "INFEASIBLE_MIN_OVERHEAD", "unit_ids": []},
+    ]
+    assert data["tokenizer"] == "fake"
+    for key in ("schema_version", "targets", "failures"):
+        with pytest.raises(ValueError, match=re.escape(key)):
+            write_fixed_length_v2(
+                {(64, "TRAIN"): entries},
+                tmp_path / "x.json",
+                needed={(64, "TRAIN"): 3},
+                split_of_unit=split_of_unit,
+                extra={key: "x"},
+            )
+    assert not (tmp_path / "x.json").exists()
