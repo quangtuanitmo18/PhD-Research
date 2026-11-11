@@ -333,11 +333,13 @@ WORKLOAD_ASSETS_V2_MANIFEST = f"{WORKLOAD_ASSETS_V2_DIR}/manifest.json"
 WORKLOAD_ASSETS_V2_PLACEHOLDER_SCHEMA = "2.1.0-placeholder"
 WORKLOAD_ASSETS_V2_AWAITING = "AWAITING_SLICE"
 WORKLOAD_ASSETS_V2_BUILT = "ASSETS_BUILT"
+# Keys of the ``phase_campaigns_v3`` sibling block (ruling R20: the v2 ``phase_campaigns`` key set
+# stays exactly PILOT / DEVELOPMENT / FINAL).
 V3_PHASE_CAMPAIGNS: tuple[tuple[str, str], ...] = (
-    ("PILOT_V3", "nvidia-campaign-v3-pilot"),
-    ("DEVELOPMENT_V3", "nvidia-campaign-v3-dev"),
-    ("FINAL_V3", "nvidia-campaign-v3-final"),
-    ("FULL_STUDY_V3", "nvidia-campaign-v3-main"),
+    ("PILOT", "nvidia-campaign-v3-pilot"),
+    ("DEVELOPMENT", "nvidia-campaign-v3-dev"),
+    ("FINAL", "nvidia-campaign-v3-final"),
+    ("FULL_STUDY", "nvidia-campaign-v3-main"),
 )
 _IMAGE_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -2172,7 +2174,9 @@ def workload_assets_v2_status(manifest_path: Path) -> str:
     """Status of the release-assets-v2 manifest named by the ``workload_assets_v2`` block.
 
     ``AWAITING_SLICE`` for the placeholder (no v3 pod run may start), ``ASSETS_BUILT`` for a
-    manifest of schema 2.1.0 with the v2 field set, ``INVALID`` otherwise.
+    manifest of schema 2.1.0 with the v2 field set, ``INVALID`` otherwise. Ruling R21: the tree is
+    built locally by ``build_assets`` from the v3 main config and the slice dir once plan Tasks
+    9-11 replace the placeholder; ``init_campaign`` on the pod requires that built manifest.
     """
     try:
         raw = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
@@ -2574,22 +2578,48 @@ def verify_release_descriptor(
 
     phase_campaigns = payload.get("phase_campaigns")
     if isinstance(phase_campaigns, Mapping):
-        v3_ids = dict(V3_PHASE_CAMPAIGNS) if "workload_assets_v2" in payload else {}
-        required_phases = ("PILOT", "DEVELOPMENT", "FINAL", *v3_ids)
+        required_phases = ("PILOT", "DEVELOPMENT", "FINAL")
         extra_phases = tuple(sorted(str(k) for k in phase_campaigns if k not in required_phases))
         for req_phase in (*required_phases, *extra_phases):
             p_entry = phase_campaigns.get(req_phase)
             if not isinstance(p_entry, Mapping):
                 errors.append(f"MISSING_PHASE_CAMPAIGN:{req_phase}")
                 continue
-            if req_phase in v3_ids and p_entry.get("campaign_id") != v3_ids[req_phase]:
-                errors.append(f"PHASE_CAMPAIGN_ID_MISMATCH:{req_phase}")
             p_path = str(p_entry.get("contract_path") or "")
             p_sha = str(p_entry.get("contract_sha256") or "")
             if not p_path or not _HEX64_RE.match(p_sha) or str_digests.get(p_path) != p_sha:
                 if p_path and p_path not in mismatched_files:
                     mismatched_files.append(p_path)
                 errors.append(f"PHASE_CAMPAIGN_SHA256_MISMATCH:{req_phase}")
+
+    # R20: v3 campaigns live in the sibling block phase_campaigns_v3; it is required with the
+    # workload_assets_v2 block and verified whenever present.
+    phase_campaigns_v3 = payload.get("phase_campaigns_v3")
+    if "phase_campaigns_v3" in payload or "workload_assets_v2" in payload:
+        if not isinstance(phase_campaigns_v3, Mapping):
+            errors.append("MISSING_PHASE_CAMPAIGNS_V3")
+        else:
+            v3_ids = dict(V3_PHASE_CAMPAIGNS)
+            unexpected = sorted(str(k) for k in phase_campaigns_v3 if k not in v3_ids)
+            for key in unexpected:
+                errors.append(f"UNEXPECTED_PHASE_CAMPAIGN_V3:{key}")
+            for v3_phase, v3_id in V3_PHASE_CAMPAIGNS:
+                v3_entry = phase_campaigns_v3.get(v3_phase)
+                if not isinstance(v3_entry, Mapping):
+                    errors.append(f"MISSING_PHASE_CAMPAIGN_V3:{v3_phase}")
+                    continue
+                if v3_entry.get("campaign_id") != v3_id:
+                    errors.append(f"PHASE_CAMPAIGN_V3_ID_MISMATCH:{v3_phase}")
+                v3_path = str(v3_entry.get("contract_path") or "")
+                v3_sha = str(v3_entry.get("contract_sha256") or "")
+                if (
+                    not v3_path
+                    or not _HEX64_RE.match(v3_sha)
+                    or str_digests.get(v3_path) != v3_sha
+                ):
+                    if v3_path and v3_path not in mismatched_files:
+                        mismatched_files.append(v3_path)
+                    errors.append(f"PHASE_CAMPAIGN_V3_SHA256_MISMATCH:{v3_phase}")
 
     container_img = payload.get("container_image")
     built_status = (
@@ -3286,8 +3316,8 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
                     v2_final_cfg
                 ),
             },
-            **v3_phase_entries,
         },
+        "phase_campaigns_v3": v3_phase_entries,
         "build_code_sha256": build_code_sha,
         "container_image": {
             "upstream_image": "vllm/vllm-openai:v0.25.0",

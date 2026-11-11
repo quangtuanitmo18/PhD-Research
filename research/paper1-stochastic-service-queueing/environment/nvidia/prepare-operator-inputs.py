@@ -212,8 +212,12 @@ def _verify_release_and_extract_bindings(
             contract_rel = str(study_contract.get("contract_path") or f"configs/{campaign_id}.toml")
             raw_contract_sha = study_contract.get("contract_sha256")
             matched_phase = True
-        if not matched_phase and isinstance(rel_payload.get("phase_campaigns"), Mapping):
-            for p_entry in rel_payload["phase_campaigns"].values():
+        phase_entries: list[Any] = []
+        for block_name in ("phase_campaigns", "phase_campaigns_v3"):  # R20: v3 sibling block
+            if isinstance(rel_payload.get(block_name), Mapping):
+                phase_entries.extend(rel_payload[block_name].values())
+        if not matched_phase and phase_entries:
+            for p_entry in phase_entries:
                 if isinstance(p_entry, Mapping) and p_entry.get("campaign_id") == campaign_id:
                     contract_rel = str(p_entry.get("contract_path") or f"configs/{campaign_id}.toml")
                     raw_contract_sha = p_entry.get("contract_sha256")
@@ -564,10 +568,12 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         )
         rel_copy_obj = _load_strict_json_object(rel_copy, label="release.json")
         allowed_qual_cfgs = {cfg_sha}
-        phase_map = rel_copy_obj.get("phase_campaigns")
+        # R20: a v3 campaign accepts the qualification of phase_campaigns_v3.DEVELOPMENT.
+        phase_map = rel_copy_obj.get(
+            "phase_campaigns_v3" if cid.startswith("nvidia-campaign-v3-") else "phase_campaigns"
+        )
         if isinstance(phase_map, Mapping):
-            dev_key = "DEVELOPMENT_V3" if cid.startswith("nvidia-campaign-v3-") else "DEVELOPMENT"
-            dev_entry = phase_map.get(dev_key)
+            dev_entry = phase_map.get("DEVELOPMENT")
             if isinstance(dev_entry, Mapping) and isinstance(
                 dev_entry.get("contract_sha256"), str
             ):
@@ -842,8 +848,9 @@ def init_campaign(
     }
     v3_slice_dir: Path | None = None
     if is_v3_phase:
-        # v3 campaigns serve the Paper A slice shipped in release-assets-v2 (Task 12); the
-        # AWAITING_SLICE placeholder blocks every v3 pod run until Tasks 9-11 produce the slice.
+        # v3 campaigns serve the Paper A slice shipped in release-assets-v2 (Task 12). R21: the tree
+        # is built locally by build_assets (v3 main config + slice dir) once Tasks 9-11 replace the
+        # placeholder; until then the AWAITING_SLICE placeholder blocks every v3 pod run.
         from paper1.nvidia_release import (
             WORKLOAD_ASSETS_V2_BUILT,
             WORKLOAD_ASSETS_V2_DIR,

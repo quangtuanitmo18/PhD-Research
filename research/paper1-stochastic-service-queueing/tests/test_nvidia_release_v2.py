@@ -42,8 +42,9 @@ PLACEHOLDER = {
     "schema_version": "2.1.0-placeholder",
     "status": "AWAITING_SLICE",
     "note": (
-        "built on the pod by init_campaign (environment/nvidia/prepare-operator-inputs.py) "
-        "from release-assets-v2/slice after plan Tasks 9-11 produce slices/p1a-v1"
+        "built locally by build_assets from the v3 main config and release-assets-v2/slice "
+        "after plan Tasks 9-11 produce slices/p1a-v1; init_campaign on the pod requires the "
+        "built manifest"
     ),
 }
 OPEN_MODES = {"POISSON_RHO", "PERIODIC_POISSON"}
@@ -92,16 +93,21 @@ def test_descriptor_has_workload_assets_v2_block():
     )
     assert payload["study_contract"]["campaign_id"] == "nvidia-campaign-v2-main"
     phases = payload["phase_campaigns"]
+    assert set(phases) == {"PILOT", "DEVELOPMENT", "FINAL"}  # R20: the v2 key set is unchanged
     assert [phases[p]["campaign_id"] for p in ("PILOT", "DEVELOPMENT", "FINAL")] == list(V2_IDS)
-    v3_keys = ("PILOT_V3", "DEVELOPMENT_V3", "FINAL_V3", "FULL_STUDY_V3")
-    assert [phases[k]["campaign_id"] for k in v3_keys] == list(V3_IDS)
+    phases_v3 = payload["phase_campaigns_v3"]
+    v3_keys = ("PILOT", "DEVELOPMENT", "FINAL", "FULL_STUDY")
+    assert tuple(phases_v3) == v3_keys
+    assert [phases_v3[k]["campaign_id"] for k in v3_keys] == list(V3_IDS)
     for key in v3_keys:
-        entry = phases[key]
+        entry = phases_v3[key]
+        assert set(entry) == set(phases["PILOT"])
         assert entry["contract_sha256"] == _sha(ROOT / entry["contract_path"])
     # the committed release.json carries the same block
     committed = json.loads(RELEASE_JSON.read_bytes())
     assert committed["workload_assets_v2"] == block
     assert committed["phase_campaigns"] == phases
+    assert committed["phase_campaigns_v3"] == phases_v3
 
 
 def _tampered_release(tmp_path: Path, edit) -> Path:
@@ -142,22 +148,33 @@ def test_verify_release_descriptor_checks_v2_block(tmp_path):
     assert _verify_release_digests(rel, json.loads(rel.read_bytes())) is False
 
     def v3_phase_sha(p):
-        p["phase_campaigns"]["FINAL_V3"]["contract_sha256"] = "1" * 64
+        p["phase_campaigns_v3"]["FINAL"]["contract_sha256"] = "1" * 64
 
     bad = verify_release_descriptor(_tampered_release(tmp_path / "d", v3_phase_sha), repo_root=ROOT)
-    assert "PHASE_CAMPAIGN_SHA256_MISMATCH:FINAL_V3" in bad.errors
+    assert "PHASE_CAMPAIGN_V3_SHA256_MISMATCH:FINAL" in bad.errors
 
     def drop_v3_phase(p):
-        del p["phase_campaigns"]["PILOT_V3"]
+        del p["phase_campaigns_v3"]["PILOT"]
 
     bad = verify_release_descriptor(_tampered_release(tmp_path / "e", drop_v3_phase), repo_root=ROOT)
-    assert "MISSING_PHASE_CAMPAIGN:PILOT_V3" in bad.errors
+    assert "MISSING_PHASE_CAMPAIGN_V3:PILOT" in bad.errors
+
+    def swap_v3_id(p):
+        p["phase_campaigns_v3"]["DEVELOPMENT"]["campaign_id"] = "nvidia-campaign-v2-dev"
+
+    bad = verify_release_descriptor(_tampered_release(tmp_path / "g", swap_v3_id), repo_root=ROOT)
+    assert "PHASE_CAMPAIGN_V3_ID_MISMATCH:DEVELOPMENT" in bad.errors
+
+    def drop_v3_block(p):
+        del p["phase_campaigns_v3"]
+
+    bad = verify_release_descriptor(_tampered_release(tmp_path / "h", drop_v3_block), repo_root=ROOT)
+    assert "MISSING_PHASE_CAMPAIGNS_V3" in bad.errors
 
     # a descriptor without the block (frozen v12/v13 shape) reports ABSENT, no block error
     def no_block(p):
         del p["workload_assets_v2"]
-        for key in ("PILOT_V3", "DEVELOPMENT_V3", "FINAL_V3", "FULL_STUDY_V3"):
-            del p["phase_campaigns"][key]
+        del p["phase_campaigns_v3"]
 
     report = verify_release_descriptor(_tampered_release(tmp_path / "f", no_block), repo_root=ROOT)
     assert report.descriptor_verified, report.errors

@@ -122,9 +122,10 @@ def sync_release_hashes() -> dict[str, str]:
     fresh_payload = build_release_descriptor_payload(REPO_ROOT)
     rel_data["study_contract"] = fresh_payload["study_contract"]
     rel_data["phase_campaigns"] = fresh_payload["phase_campaigns"]
-    # R19: the release-assets-v2 block (manifest path/sha, status, v3 attempt counts) is
-    # re-derived on every run, so replacing the placeholder manifest needs no manual step.
+    # R19/R20: the release-assets-v2 block (manifest path/sha, status, v3 attempt counts) and the
+    # phase_campaigns_v3 sibling block are re-derived on every run.
     rel_data["workload_assets_v2"] = fresh_payload["workload_assets_v2"]
+    rel_data["phase_campaigns_v3"] = fresh_payload["phase_campaigns_v3"]
 
     # 2. Recompute canonical build_code_sha256
     new_build_code_sha = compute_build_code_sha256(new_digests)
