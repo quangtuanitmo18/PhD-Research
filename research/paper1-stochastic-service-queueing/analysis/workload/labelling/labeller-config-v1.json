@@ -1,0 +1,53 @@
+{
+  "schema_version": "p1a-labeller-config-v1",
+  "status": "DRAFT-awaiting-sign-off",
+  "model": {
+    "repository_id": "meta-llama/Llama-3.1-8B-Instruct",
+    "revision": "0e9e39f249a16976918f6564b8830bc894c89659",
+    "weights": "upstream bf16 safetensors, loaded by mlx-lm without conversion or quantization",
+    "license": "Llama 3.1 Community License (gated repository; acceptance by the researcher's own Hugging Face account)",
+    "download_size_bytes_approx": 16070000000
+  },
+  "runtime": {
+    "platform": "Mac / Apple Silicon (M4, 32 GB unified memory)",
+    "engine": "mlx-lm",
+    "engine_version_pin": "0.32.2",
+    "mlx_version_pin": "0.32.2",
+    "python": "3.12 (dedicated .venv-label, requirements.lock to be written at install time)",
+    "batch_size": 1,
+    "prompt_cache": "instruction prefix cached once per process; recorded in the labels manifest"
+  },
+  "generation": {
+    "temperature": 0.0,
+    "sampling": "greedy",
+    "max_tokens": 4,
+    "repetition_penalty": 1.0,
+    "stop": null
+  },
+  "input": {
+    "system_message": "instruction-v1.md, text after the first '---' line, verbatim",
+    "user_message": "<prompt>\\n{text}\\n</prompt>",
+    "chat_template": "model's own tokenizer chat template at the pinned revision, add_generation_prompt=true",
+    "fields_sent": ["text"],
+    "fields_never_sent": ["unit_id", "user_key", "partition", "model", "timestamp", "l_tokens", "language", "redacted"],
+    "truncation": {
+      "rule": "if the prompt exceeds 8192 labeller tokens, keep the first 6144 and the last 2048 tokens joined by '\\n[...]\\n'",
+      "note": "every prompt inside an L-bin (l_tokens <= 5461 under the Qwen2.5 template) is sent whole; truncated prompts are counted in the labels manifest"
+    }
+  },
+  "output": {
+    "parse": "analysis.workload.labelling.labeller.parse_label (strip, upper-case, trailing '.'/':'/whitespace tolerated)",
+    "parse_status_values": ["EXACT", "FALLBACK"],
+    "fallback_rule": "a raw answer that is not exactly one of F1..F5/OTHER is stored as OTHER with parse_status=FALLBACK and the raw answer kept; FALLBACK counts are reported separately from true OTHER"
+  },
+  "instruction": {
+    "path": "analysis/workload/labelling/instruction-v1.md",
+    "sha256": "235420da0e163ce61d8a08a614ee08859bc1651a0a897a33db31da3545f820bf",
+    "version": 1
+  },
+  "freeze": {
+    "config_sha256": "computed over this file with status set to FROZEN at sign-off; recorded in the decision record and in labels-manifest.json",
+    "signed_by": null,
+    "signed_on": null
+  }
+}
