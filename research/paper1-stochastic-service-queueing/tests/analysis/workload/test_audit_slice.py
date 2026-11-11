@@ -108,11 +108,17 @@ class World:
         pq.write_table(pa.Table.from_pylist(rows, schema=_SCHEMA), path, **PARQUET_WRITE_SETTINGS)
         return path
 
-    def write_clusters(self, name: str = "clusters.parquet", cluster_of: dict[str, str] | None = None) -> Path:
+    def write_clusters(
+        self,
+        name: str = "clusters.parquet",
+        cluster_of: dict[str, str] | None = None,
+        unit_map: dict[str, str] | None = None,
+    ) -> Path:
         cluster_of = cluster_of or self.cluster_of
+        unit_map = unit_map or self.unit_map
         rows = [
-            {"unit_id": u, "cluster_id": cluster_of[u], "partition_unit_id": self.unit_map[u]}
-            for u in sorted(self.unit_map)
+            {"unit_id": u, "cluster_id": cluster_of[u], "partition_unit_id": unit_map[u]}
+            for u in sorted(unit_map)
         ]
         path = self.root / "pool" / name
         pq.write_table(pa.Table.from_pylist(rows, schema=_CLUSTER_SCHEMA), path, **PARQUET_WRITE_SETTINGS)
@@ -125,13 +131,15 @@ class World:
         *,
         pool_path: Path | None = None,
         clusters_path: Path | None = None,
+        excluded: list[str] | None = None,
     ) -> Path:
         """Seal partitions bound to the given (default: the clean) pool and clusters files."""
         part_of_pu = part_of_pu or self.part_of_pu
         pool_path = pool_path or self.root / "pool" / "pool.parquet"
         clusters_path = clusters_path or self.root / "pool" / "clusters.parquet"
+        excluded = self.excluded if excluded is None else excluded
         out = self.root / name
-        kept = {u: pu for u, pu in self.unit_map.items() if u not in self.excluded}
+        kept = {u: pu for u, pu in self.unit_map.items() if u not in excluded}
         write_partition_manifests(
             kept,
             out,
@@ -140,7 +148,7 @@ class World:
             extra={"clusters_sha256": sha256_file(clusters_path)},
         )
         (out / EXCLUDED_UNITS_NAME).write_bytes(
-            _canonical({"schema_version": EXCLUDED_SCHEMA, "unit_ids": list(self.excluded)})
+            _canonical({"schema_version": EXCLUDED_SCHEMA, "unit_ids": list(excluded)})
         )
         return out
 
@@ -771,3 +779,93 @@ def test_transformers_not_installed_is_an_open_item(world: World, tmp_path: Path
     assert sum(i.startswith("transformers recount NOT_INSTALLED") for i in report["open_items"]) == 1
     report = _run(paths, tmp_path / "b", transformers_count_tokens=lambda t: count_words(t))
     assert not any(i.startswith("transformers recount") for i in report["open_items"])
+
+
+# -- F8: leakage-relevant planted failures --------------------------------------------------------
+def test_planted_cross_split_exact_dup_fails(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    a, b = world.split_ids["TRAIN"][0], world.split_ids["FINAL"][0]  # both F1, L=64
+    text_a = next(r.text for r in world.records if r.unit_id == a)
+    # b gets a's text (same 64 tokens): equal normalize_text in TRAIN and FINAL.
+    records = [r if r.unit_id != b else PromptRecord(**{**r.__dict__, "text": text_a}) for r in world.records]
+    paths["pool_path"] = world.write_pool("pool-planted.parquet", records)
+    paths["partitions_dir"] = world.write_partitions("partitions-resealed", pool_path=paths["pool_path"])
+    world.rebind(paths, "slice-resealed")
+    report = _run(paths, tmp_path / "bundle")
+    assert report["failures"] == ["cross_split_exact_dup"]
+    check = report["checks"]["cross_split_exact_dup"]
+    assert check["spanning_texts"] == 1
+    assert check["examples"] == sorted([a, b])
+
+
+def test_planted_partition_unit_span_fails(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    a, b = world.split_ids["TRAIN"][0], world.split_ids["FINAL"][0]  # both F1, L=64
+    planted = {**world.unit_map, b: world.unit_map[a]}  # b joins a's partition unit (TRAIN)
+    paths["clusters_path"] = world.write_clusters("clusters-planted.parquet", unit_map=planted)
+    paths["partitions_dir"] = world.write_partitions("partitions-resealed", clusters_path=paths["clusters_path"])
+    world.rebind(paths, "slice-resealed")  # cells still drawn with the clean unit map
+    report = _run(paths, tmp_path / "bundle")
+    # Re-derived from the planted partition units, b moves to TRAIN: F1|64 FINAL drops to 63, so
+    # (F1, 64) is EMPTY and its 4 cell keys differ.
+    assert report["failures"] == ["cross_split_near_dup", "rederivation"]
+    check = report["checks"]["cross_split_near_dup"]
+    assert check["partition_unit_id_span"] == 1
+    assert check["cluster_id_span"] == 0
+    assert check["user_key_span"] == 0
+    assert check["examples"] == sorted([a, b])
+    assert report["checks"]["rederivation"]["differing_cell_keys"] == 4
+
+
+def _seal_away(world: World, paths: dict[str, Path], victim: str, *, to: str) -> None:
+    """Re-seal with ``victim``'s unit moved into ``to`` (a partition) or into the excluded list."""
+    if to == "EXCLUDED":
+        paths["partitions_dir"] = world.write_partitions("partitions-planted", excluded=[*world.excluded, victim])
+    else:
+        planted = {**world.part_of_pu, world.unit_map[victim]: to}
+        paths["partitions_dir"] = world.write_partitions("partitions-planted", planted)
+
+
+@pytest.mark.parametrize(
+    ("to", "overlap"),
+    [("OPEN", {"open_overlap": 1, "excluded_overlap": 0}), ("EXCLUDED", {"open_overlap": 0, "excluded_overlap": 1})],
+)
+def test_planted_open_or_excluded_overlap_fails(world: World, tmp_path: Path, to: str, overlap: dict) -> None:
+    paths = world.build()
+    victim = world.split_ids["WARMUP"][0]  # F1, L=64, WARMUP (not an H1 split)
+    _seal_away(world, paths, victim, to=to)
+    out = tmp_path / "bundle"
+    report = _run(paths, out)
+    # The stale slice still lists the victim: bindings (P1A.json, pool-manifest.json) and the
+    # re-derivation (F1|64|WARMUP loses one prompt: 1 differing cell key) fail as well.
+    assert report["failures"] == ["partition_membership", "bindings", "rederivation"]
+    check = report["checks"]["partition_membership"]
+    assert check["not_in_p1a"] == 1
+    assert check["vault_overlap"] == {"VAULT-B": 0, "VAULT-P2": 0, "VAULT-P3": 0}
+    assert {k: check[k] for k in overlap} == overlap
+    assert report["checks"]["rederivation"]["differing_cell_keys"] == 1
+    for name in ("report.json", "report.md", "provenance.json"):
+        assert victim not in (out / name).read_text(encoding="utf-8")
+
+
+def test_fixed_length_source_not_in_p1a_fails(world: World, tmp_path: Path) -> None:
+    paths = world.build()
+    vault_src = "v-VAULT-B-0"
+    entries = _fixed_entries(world)
+    entries[64] = FixedLengthEntry(
+        target=64,
+        status="EXACT_FIT",
+        prompt=_text(vault_src, 64),
+        source_unit_ids=(vault_src,),
+        l_tokens=64,
+        candidates_evaluated=3,
+    )
+    _write_fixed(paths["slice_dir"] / "fixed-length.json", entries)
+    out = tmp_path / "bundle"
+    report = _run(paths, out)
+    assert report["failures"] == ["fixed_length"]
+    check = report["checks"]["fixed_length"]
+    assert check["source_not_in_p1a"] == 1
+    assert check["prefix_violations"] == 1  # a vault source is never read, so it cannot be verified
+    assert check["recount_mismatches"] == 0
+    _texts_contain_no_prompt_or_vault_ids(out, world)
