@@ -19,6 +19,7 @@ import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 from typing import Literal
 
 from paper1.nvidia_contract import (
@@ -645,7 +646,7 @@ def build_prompt_bank_v2(
                 text = entry["prompt"]
                 rows.append(
                     {
-                        "prompt_id": f"xf-{target}-{split}-{index:03d}",
+                        "prompt_id": _exact_fit_prompt_id(target, split, index),
                         "prompt_text": text,
                         "input_tokens": target,
                         "l_bin": target,
@@ -663,6 +664,11 @@ def build_prompt_bank_v2(
         if previous["prompt_id"] == current["prompt_id"]:
             raise ValueError(f"duplicate prompt_id {current['prompt_id']!r} in prompt bank v2")
     return rows
+
+
+def _exact_fit_prompt_id(target: int, split: str, index: int) -> str:
+    """Bank id of the ``index``-th stored entry of the exact-fit block ``(target, split)``."""
+    return f"xf-{target}-{split}-{index:03d}"
 
 
 def prompt_bank_v2_sha256(rows: Sequence[Mapping[str, object]]) -> str:
@@ -845,22 +851,22 @@ def build_assets(
     snapshot_paths: Mapping[str, SnapshotPath],
     destination: Path,
     *,
-    dropped_exact_fit: frozenset[str] = frozenset(),
+    dropped_prompt_ids: frozenset[str] = frozenset(),
 ) -> AssetManifest:
     """Build deterministic offline assets with an atomic no-replace publication.
 
     A schema 1.2.0 campaign builds the v3 workload from ``config.slice_dir`` (see
-    ``_build_assets_v3``); ``dropped_exact_fit`` names exact-fit prompt ids removed by the
-    tokenizer-gate R3 recount. Older schemas take the v1 path unchanged.
+    ``_build_assets_v3``); ``dropped_prompt_ids`` names exact-fit and bin prompt ids removed by
+    the tokenizer-gate R3 recount. Older schemas take the v1 path unchanged.
     """
     if getattr(config, "campaign", None) is not None and (
         getattr(config.campaign, "schema_version", None) == V3_SCHEMA_VERSION
     ):
         return _build_assets_v3(
-            config, snapshot_paths, destination, dropped_exact_fit=dropped_exact_fit
+            config, snapshot_paths, destination, dropped_prompt_ids=dropped_prompt_ids
         )
-    if getattr(config, "slice_dir", None) is not None or dropped_exact_fit:
-        raise ValueError("slice_dir and dropped_exact_fit apply to schema 1.2.0 campaigns only")
+    if getattr(config, "slice_dir", None) is not None or dropped_prompt_ids:
+        raise ValueError("slice_dir and dropped_prompt_ids apply to schema 1.2.0 campaigns only")
     tokenizers, snapshot_inputs = _validate_inputs(config, snapshot_paths, destination)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -1005,6 +1011,10 @@ _KNOWN_LIMITATIONS_V2 = [
     ),
     "EMPTY (family, L bin) slice cells are never served; see empty_cells.",
     (
+        "Prompts dropped by the tokenizer-gate R3 recount are absent from the bank and never "
+        "served; see dropped_prompt_ids and dropped_prompts."
+    ),
+    (
         "Exact-fit FIXED_LENGTH prompts cycle over the first `needed` non-dropped entries of "
         "each (target, split) block."
     ),
@@ -1021,6 +1031,16 @@ _SLICE_COPY_NAMES = (
     _SLICE_MANIFEST_NAME,
 )
 _ISOLATED_FAMILY_MIXES = frozenset({None, "ALL_NON_EMPTY"})
+# Ruling R12: output budget per L for prompt bank v2, fixed from the MAIN v3 cell table (max
+# output_max_tokens over cells with that input_tokens, merged with the MIX marks) so that every
+# phase (pilot included) builds the full seven-bin bank. Pinned against the config by a test.
+_V3_OUTPUT_MAX_BY_L = MappingProxyType(
+    {32: 16, 64: 1024, 128: 64, 256: 128, 1024: 256, 2048: 512, 4096: 512}
+)
+# Ruling R4(c) of the tokenizer gate: after R3 drops, a non-EMPTY cell keeps >= 64 prompts in
+# every served TRAIN / SELECTION / FINAL split (copied from analysis/workload/slice_p1a.py).
+_MIN_PROMPTS = 64
+_TOKENIZER_FILE_NAMES = ("merges.txt", "tokenizer.json", "tokenizer_config.json", "vocab.json")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1034,34 +1054,16 @@ class _V3Context:
     mix_weights: Mapping[str, Mapping[str, Mapping[str, float]]]
 
 
-def _output_max_by_l_v2(runs: Sequence[RunPlan]) -> dict[int, int]:
-    """Ruling R9: per L, the max output budget over cells with that input_tokens and MIX marks."""
-    result: dict[int, int] = {}
-    for run in runs:
-        if run.input_tokens is not None and run.output_max_tokens is not None:
-            result[run.input_tokens] = max(
-                result.get(run.input_tokens, 0), run.output_max_tokens
-            )
-    for target, output in _MIX_MARKS:
-        result[target] = max(result.get(target, 0), output)
-    return result
-
-
 def _exact_fit_active_v2(
-    fixed_length: Mapping[str, object], bank_ids: frozenset[str], dropped: frozenset[str]
+    fixed_length: Mapping[str, object], dropped: frozenset[str]
 ) -> tuple[dict[tuple[int, str], tuple[str, ...]], list[dict[str, str]]]:
     """Per (target, split): the first ``needed`` entries not dropped, plus the replacement log."""
-    unknown = sorted(
-        d for d in dropped if d not in bank_ids or not d.startswith("xf-")
-    )
-    if unknown:
-        raise ValueError(f"dropped_exact_fit names unknown exact-fit prompt ids {unknown[:5]}")
     active: dict[tuple[int, str], tuple[str, ...]] = {}
     replacements: list[dict[str, str]] = []
     for l_key, by_split in sorted(fixed_length["targets"].items(), key=lambda kv: int(kv[0])):
         target = int(l_key)
         for split, block in sorted(by_split.items()):
-            ids = [f"xf-{target}-{split}-{i:03d}" for i in range(len(block["entries"]))]
+            ids = [_exact_fit_prompt_id(target, split, i) for i in range(len(block["entries"]))]
             needed = block["needed"]
             usable = [i for i in ids if i not in dropped]
             if len(usable) < needed:
@@ -1243,14 +1245,66 @@ def _write_attempts_v2(
     return count, run_hashes
 
 
-def _prompt_rows_v2(
-    campaign: CampaignConfig, runs: Sequence[RunPlan], assets: SliceAssets
-) -> list[dict]:
-    rows = build_prompt_bank_v2(assets, output_max_by_l=_output_max_by_l_v2(runs))
+def _prompt_rows_v2(campaign: CampaignConfig, assets: SliceAssets) -> list[dict]:
+    rows = build_prompt_bank_v2(assets, output_max_by_l=_V3_OUTPUT_MAX_BY_L)
     for row in rows:
         if row["input_tokens"] + row["output_tokens_max"] > campaign.serving.max_model_len:
             raise ValueError(f"prompt {row['prompt_id']} exceeds max_model_len with its output")
     return rows
+
+
+def _partition_dropped_v2(
+    dropped: frozenset[str], bank: Mapping[str, Mapping[str, object]]
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Split R3 drops into exact-fit ids and bin (slice) prompt ids; unknown ids raise."""
+    unknown = sorted(d for d in dropped if d not in bank)
+    if unknown:
+        raise ValueError(f"dropped_prompt_ids names unknown prompt ids {unknown[:5]}")
+    exact = frozenset(d for d in dropped if bank[d]["prompt_source"] == PROMPT_SOURCE_EXACT_FIT)
+    return exact, dropped - exact
+
+
+def _drop_bin_prompts_v2(
+    cells: Mapping[tuple[str, int, str], tuple[str, ...]],
+    dropped: frozenset[str],
+    served_splits: frozenset[str],
+) -> tuple[dict[tuple[str, int, str], tuple[str, ...]], dict[str, int]]:
+    """R3 for bin prompts: skip dropped ids in each cell's seeded order; R4(c) floor per cell."""
+    kept: dict[tuple[str, int, str], tuple[str, ...]] = {}
+    counts: dict[str, int] = {}
+    for (family, target, split), ids in sorted(cells.items()):
+        remaining = tuple(i for i in ids if i not in dropped)
+        key = f"{family}|{target}|{split}"
+        if len(remaining) != len(ids):
+            counts[key] = len(ids) - len(remaining)
+        if split in served_splits:
+            floor = 1 if split == "WARMUP" else _MIN_PROMPTS
+            if len(remaining) < floor:
+                raise ValueError(
+                    f"slice cell {key} keeps {len(remaining)} prompts after R3 drops, "
+                    f"fewer than {floor} (tokenizer gate R4(c))"
+                )
+        kept[(family, target, split)] = remaining
+    return kept, counts
+
+
+def _tokenizer_equivalent_v2(snapshot_inputs: Mapping[str, Mapping[str, object]]) -> bool:
+    """R15: tokenizer files present in the snapshots have identical SHA-256 across models."""
+    digests = {
+        model_id: {
+            row["path"]: row["sha256"]
+            for row in record["files"]
+            if row["path"] in _TOKENIZER_FILE_NAMES
+        }
+        for model_id, record in snapshot_inputs.items()
+    }
+    first = next(iter(digests.values()), {})
+    if not first or any(value != first for value in digests.values()):
+        raise ValueError(
+            "schema 1.2.0 serves one prompt bank to every model: retained tokenizer files "
+            f"({', '.join(_TOKENIZER_FILE_NAMES)}) must be present and identical across models"
+        )
+    return True
 
 
 def _build_assets_v3(
@@ -1258,7 +1312,7 @@ def _build_assets_v3(
     snapshot_paths: Mapping[str, SnapshotPath],
     destination: Path,
     *,
-    dropped_exact_fit: frozenset[str],
+    dropped_prompt_ids: frozenset[str],
 ) -> AssetManifest:
     """Schema 1.2.0: prompt bank v2 and the four inventories from the Paper A slice.
 
@@ -1267,10 +1321,10 @@ def _build_assets_v3(
     """
     if type(config) is not AssetBuildConfig or config.slice_dir is None:
         raise ValueError("schema 1.2.0 campaigns require AssetBuildConfig.slice_dir")
-    if type(dropped_exact_fit) is not frozenset or not all(
-        type(item) is str for item in dropped_exact_fit
+    if type(dropped_prompt_ids) is not frozenset or not all(
+        type(item) is str for item in dropped_prompt_ids
     ):
-        raise ValueError("dropped_exact_fit must be a frozenset of prompt ids")
+        raise ValueError("dropped_prompt_ids must be a frozenset of prompt ids")
     slice_dir = Path(config.slice_dir)
     runs = expand_runs(config.campaign)
     mix2_path = slice_dir / _MIX2_WEIGHTS_NAME
@@ -1283,6 +1337,7 @@ def _build_assets_v3(
         )
     tokenizers, snapshot_inputs = _validate_inputs(config, snapshot_paths, destination)
     del tokenizers  # sealed l_tokens are served; the R0-R2 recount is separate (Task 6)
+    tokenizer_equivalent = _tokenizer_equivalent_v2(snapshot_inputs)
     assets = load_slice_assets(slice_dir)
     empty = {(family, target) for family, target in assets.coverage["empty"]}
     mix_weights: dict[str, Mapping[str, Mapping[str, float]]] = {
@@ -1295,14 +1350,23 @@ def _build_assets_v3(
             "marks"
         ]
         mix2_sha256 = _sha256_regular(mix2_path)
-    prompt_rows = _prompt_rows_v2(config.campaign, runs, assets)
+    full_rows = _prompt_rows_v2(config.campaign, assets)
+    dropped_exact, dropped_bin = _partition_dropped_v2(
+        dropped_prompt_ids, {row["prompt_id"]: row for row in full_rows}
+    )
+    # Dropped prompts leave the bank; the manifest lists them (dropped_prompt_ids).
+    prompt_rows = [row for row in full_rows if row["prompt_id"] not in dropped_prompt_ids]
     bank = {row["prompt_id"]: row for row in prompt_rows}
     fixed_active, replacements = _exact_fit_active_v2(
-        assets.fixed_length, frozenset(bank), dropped_exact_fit
+        assets.fixed_length, dropped_exact
     )
+    served_splits = frozenset(run.split.value for run in runs) | (
+        frozenset({"WARMUP"}) if any(run.warmup_attempt_ceiling for run in runs) else frozenset()
+    )
+    cells, dropped_per_cell = _drop_bin_prompts_v2(assets.cells(), dropped_bin, served_splits)
     ctx = _V3Context(
         bank=bank,
-        cells=assets.cells(),
+        cells=cells,
         non_empty={
             target: tuple(f for f in _SLICE_FAMILIES if (f, target) not in empty)
             for target in _SLICE_L_BINS
@@ -1400,8 +1464,9 @@ def _build_assets_v3(
             "mix1_weights_sha256": _sha256_regular(slice_dir / _MIX1_WEIGHTS_NAME),
             "mix2_weights_sha256": mix2_sha256,
             "empty_cells": [list(item) for item in assets.coverage["empty"]],
-            "tokenizer_equivalent": True,
-            "exact_fit_dropped": sorted(dropped_exact_fit),
+            "tokenizer_equivalent": tokenizer_equivalent,
+            "dropped_prompt_ids": sorted(dropped_prompt_ids),
+            "dropped_prompts": dropped_per_cell,
             "exact_fit_replacements": replacements,
             "attempt_counts": counts
             | {"MEASUREMENT": expected_measurement, "WARMUP_POTENTIAL": expected_warmup},
@@ -1446,6 +1511,10 @@ def verify_assets(
         if loaded != manifest:
             errors.append("manifest object does not match on-disk manifest")
         raw = _read_json(manifest.root / "manifest.json")
+        if isinstance(raw, dict) and raw.get("schema_version") == _MANIFEST_SCHEMA_V2:
+            return VerificationReport(
+                False, ("v3 (release-assets-v2) manifest: not verifiable by the v1 verifier",)
+            )
         if set(raw) != _MANIFEST_FIELDS or raw.get("schema_version") != "2.0.0":
             errors.append("manifest schema mismatch")
         if raw.get("full_weights_verified") is not False:

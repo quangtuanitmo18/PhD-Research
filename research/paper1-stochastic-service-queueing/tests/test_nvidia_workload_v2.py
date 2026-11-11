@@ -52,7 +52,7 @@ def synthetic_cells_and_texts(
     texts: list[dict[str, object]] = []
     for family in families:
         for target in bins:
-            lo, _hi = L_BINS[target]
+            lo, hi = L_BINS[target]
             for split in SPLITS:
                 ids = [f"P1A-{family}-{target}-{split}-{i:02d}" for i in range(per_split)]
                 cells[f"{family}|{target}|{split}"] = ids
@@ -61,7 +61,7 @@ def synthetic_cells_and_texts(
                         {
                             "unit_id": unit_id,
                             "text": f"Prompt {unit_id} body.",
-                            "l_tokens": lo + i,
+                            "l_tokens": lo + i % (hi - lo + 1),
                             "family": family,
                         }
                     )
@@ -543,13 +543,16 @@ V3_PILOT_PATH = ROOT / "configs" / "nvidia-campaign-v3-pilot.toml"
 V1_CAMPAIGN_PATH = ROOT / "configs" / "nvidia-campaign-v1.toml"
 V2_PILOT_PATH = ROOT / "configs" / "nvidia-campaign-v2-pilot.toml"
 # Manifest sha256 of the synthetic-fixture builds below, pinned at 06a16cb (before Task 5).
+# They hold only while FixtureTokenizer is imported as tests.test_nvidia_workload: the
+# manifest records adapter_provenance.library = type(tokenizer).__module__.
 # The release-assets-v1 manifest (ae468d4d...) cannot be rebuilt here: it needs the real
 # Qwen tokenizer through transformers, which the test runtime does not install.
 V1_FIXTURE_MANIFEST_SHA256 = "cd24a15af5dbe2a544f142b05074477c7dc5799001364c2b6daacf6634a3e7a7"
 V2_PILOT_FIXTURE_MANIFEST_SHA256 = "99a02d9899020eab0f22e6387b76599a1817912bb8ae37a956ab8f005cda346c"
 V3_FAMILIES = ("F1", "F2", "F3")
 V3_BINS = (64, 256, 1024, 4096)
-V3_PER_SPLIT = 5
+V3_PER_SPLIT = 64  # MIN_PROMPTS: the R4(c) floor applies to every served TRAIN/SELECTION cell
+V3_OUTPUT_MAX_BY_L = {32: 16, 64: 1024, 128: 64, 256: 128, 1024: 256, 2048: 512, 4096: 512}
 V3_ROW_KEYS = {
     "phase", "run_id", "attempt_index", "request_id", "split", "input_tokens", "l_bin",
     "family", "output_tokens_max", "prompt_id", "prompt_source", "arrival_mode",
@@ -568,10 +571,12 @@ SLICE_FILE_NAMES = (
 )
 
 
-def _v3_slice(tmp_path: Path, *, weights=None) -> Path:
-    """Three families over four bins, F3 EMPTY at 4096; fixed blocks needed 3 + reserve 5."""
+def _v3_slice(
+    tmp_path: Path, *, weights=None, bins=V3_BINS, per_split: int = V3_PER_SPLIT
+) -> Path:
+    """Three families over ``bins``, F3 EMPTY at 4096; fixed blocks needed 3 + reserve 5."""
     cells, texts = synthetic_cells_and_texts(
-        families=V3_FAMILIES, bins=V3_BINS, per_split=V3_PER_SPLIT
+        families=V3_FAMILIES, bins=bins, per_split=per_split
     )
     cells = {k: v for k, v in cells.items() if not k.startswith("F3|4096|")}
     texts = [r for r in texts if not str(r["unit_id"]).startswith("P1A-F3-4096-")]
@@ -581,12 +586,14 @@ def _v3_slice(tmp_path: Path, *, weights=None) -> Path:
                     "entries": exact_fit_entries(target, split, 8)}
             for split in SPLITS
         }
-        for target in V3_BINS
+        for target in bins
     }
     return make_slice_dir(tmp_path, cells=cells, texts=texts, fixed=fixed, weights=weights)
 
 
-def _v3_build(tmp_path: Path, *, campaign=None, slice_dir=None, dropped=None, name="assets"):
+def _v3_build(
+    tmp_path: Path, *, campaign=None, slice_dir=None, dropped=None, name="assets", snapshots=None
+):
     from paper1.nvidia_contract import load_campaign
     from paper1.nvidia_workload import AssetBuildConfig, build_assets
     from tests.test_nvidia_workload import _synthetic_snapshot
@@ -604,8 +611,11 @@ def _v3_build(tmp_path: Path, *, campaign=None, slice_dir=None, dropped=None, na
         tokenizer_label="synthetic-test-fixture-not-qwen-evidence",
         slice_dir=slice_dir if slice_dir is not None else _v3_slice(work),
     )
-    snapshots = {m: _synthetic_snapshot(work / "snapshots", m) for m in ("main7b", "external3b")}
-    kwargs = {} if dropped is None else {"dropped_exact_fit": frozenset(dropped)}
+    if snapshots is None:
+        snapshots = {
+            m: _synthetic_snapshot(work / "snapshots", m) for m in ("main7b", "external3b")
+        }
+    kwargs = {} if dropped is None else {"dropped_prompt_ids": frozenset(dropped)}
     return build_assets(config, snapshots, tmp_path / name, **kwargs)
 
 
@@ -636,9 +646,7 @@ def test_build_assets_v3_writes_bank_and_inventories(tmp_path):
     slice_src = Path(os.path.realpath(tmp_path)) / "assets-work" / "slice"
     # bank: exactly build_prompt_bank_v2 over the slice, canonical JSONL
     assets = load_slice_assets(slice_src)
-    expected_bank = build_prompt_bank_v2(
-        assets, output_max_by_l={64: 32, 256: 128, 1024: 256, 4096: 512}
-    )
+    expected_bank = build_prompt_bank_v2(assets, output_max_by_l=V3_OUTPUT_MAX_BY_L)
     bank_bytes = (workloads / "prompt-bank-v2.jsonl").read_bytes()
     assert bank_bytes == b"".join(canonical_json_bytes(r) for r in expected_bank)
     assert not (workloads / "prompt-bank.json").exists()
@@ -667,6 +675,7 @@ def test_build_assets_v3_writes_bank_and_inventories(tmp_path):
     assert raw["empty_cells"] == [list(e) for e in assets.coverage["empty"]]
     assert raw["tokenizer_equivalent"] is True
     assert raw["exact_fit_replacements"] == []
+    assert raw["dropped_prompt_ids"] == [] and raw["dropped_prompts"] == {}
     # inventories
     runs = expand_runs(load_campaign(V3_PILOT_PATH))
     bank = _bank(manifest)
@@ -748,7 +757,9 @@ def test_fixed_length_reserve_replacement_and_exhaustion(tmp_path):
         {"block": "64|TRAIN", "prompt_id_dropped": "xf-64-TRAIN-001",
          "prompt_id_used": "xf-64-TRAIN-003"}
     ]
-    assert raw["exact_fit_dropped"] == ["xf-64-TRAIN-001"]
+    assert raw["dropped_prompt_ids"] == ["xf-64-TRAIN-001"]
+    assert raw["dropped_prompts"] == {}
+    assert "xf-64-TRAIN-001" not in _bank(manifest)
     # 8 entries, needed 3: dropping 6 leaves 2 -> exhausted, nothing written
     dropped = {f"xf-256-WARMUP-{i:03d}" for i in range(6)}
     with pytest.raises(ValueError, match="exhausted"):
@@ -924,11 +935,195 @@ def test_build_assets_v3_is_deterministic(tmp_path):
     assert dict(first.file_hashes) == dict(second.file_hashes)
 
 
-def test_build_assets_v3_refuses_uncovered_slice_bin(tmp_path):
-    """R9: a slice bin with cells but no campaign cell or MIX mark (here 32) has no output max."""
+def test_v3_output_max_table_matches_main_config():
+    """R12: the fixed table equals the MAIN v3 cell table merged with the MIX marks."""
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.nvidia_workload import _V3_OUTPUT_MAX_BY_L
+
+    derived: dict[int, int] = {}
+    for run in expand_runs(load_campaign(ROOT / "configs" / "nvidia-campaign-v3-main.toml")):
+        if run.input_tokens is not None and run.output_max_tokens is not None:
+            derived[run.input_tokens] = max(derived.get(run.input_tokens, 0), run.output_max_tokens)
+    for target, output in MIX_MARKS:
+        derived[target] = max(derived.get(target, 0), output)
+    assert derived == dict(_V3_OUTPUT_MAX_BY_L) == V3_OUTPUT_MAX_BY_L
+    assert set(derived) == set(L_BINS)
+
+
+def test_v3_pilot_builds_full_bank_from_seven_bin_slice(tmp_path):
     base = Path(os.path.realpath(tmp_path))
-    cells, texts = synthetic_cells_and_texts(families=("F1", "F2"), bins=(*V3_BINS, 32))
-    slice_dir = make_slice_dir(base / "src", cells=cells, texts=texts)
-    with pytest.raises(ValueError, match="L = 32"):
-        _v3_build(tmp_path, slice_dir=slice_dir, name="uncovered")
-    assert not (base / "uncovered").exists()
+    slice_dir = _v3_slice(base / "src", bins=tuple(L_BINS))
+    manifest = _v3_build(tmp_path, slice_dir=slice_dir)
+    bank = _bank(manifest)
+    by_bin = {}
+    for row in bank.values():
+        by_bin.setdefault(row["l_bin"], set()).add(row["output_tokens_max"])
+    assert by_bin == {target: {out} for target, out in V3_OUTPUT_MAX_BY_L.items()}
+    served = {r["l_bin"] for n in INVENTORY_NAMES for r in _rows(manifest.root / "workloads" / n)}
+    assert served == set(V3_BINS)  # the pilot serves four bins; the bank carries all seven
+
+
+def test_bin_prompt_drop_skips_in_seeded_order(tmp_path):
+    base = Path(os.path.realpath(tmp_path))
+    slice_dir = _v3_slice(base / "src", per_split=70)  # 70 - 2 drops stays >= 64
+    cells = load_slice_assets(slice_dir).cells()
+    dropped_train = {"P1A-F1-64-TRAIN-00", "P1A-F1-64-TRAIN-05"}
+    dropped_final = set(cells[("F2", 64, "FINAL")])  # FINAL is not served by the pilot
+    manifest = _v3_build(tmp_path, slice_dir=slice_dir, dropped=dropped_train | dropped_final)
+    rows = _run_rows(manifest, _run_id("P02", "NATURAL_EOS", 11))
+    kept = [i for i in cells[("F1", 64, "TRAIN")] if i not in dropped_train]
+    used = [r["prompt_id"] for r in rows if r["family"] == "F1"]
+    assert len(used) > len(kept)  # wraps around
+    assert used == [kept[j % len(kept)] for j in range(len(used))]
+    everything = {r["prompt_id"] for n in INVENTORY_NAMES
+                  for r in _rows(manifest.root / "workloads" / n)}
+    assert not everything & (dropped_train | dropped_final)
+    assert not set(_bank(manifest)) & (dropped_train | dropped_final)
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert raw["dropped_prompts"] == {"F1|64|TRAIN": 2, "F2|64|FINAL": 70}
+    assert raw["dropped_prompt_ids"] == sorted(dropped_train | dropped_final)
+    assert raw["exact_fit_replacements"] == []
+
+
+@pytest.mark.parametrize(
+    ("dropped", "match"),
+    [
+        ({"P1A-F2-256-SELECTION-17"}, r"F2\|256\|SELECTION keeps 63 prompts"),
+        ({f"P1A-F1-64-WARMUP-{i:02d}" for i in range(64)}, r"F1\|64\|WARMUP keeps 0"),
+        ({"P1A-F9-64-TRAIN-00"}, "unknown"),
+    ],
+    ids=["selection-below-64", "warmup-empty", "unknown-bin-id"],
+)
+def test_bin_prompt_drop_refusals(tmp_path, dropped, match):
+    base = Path(os.path.realpath(tmp_path))
+    with pytest.raises(ValueError, match=match):
+        _v3_build(tmp_path, dropped=dropped, name="refused")
+    assert not (base / "refused").exists()
+    assert not list(base.glob(".refused.staging-*"))
+
+
+def test_tokenizer_files_must_match_across_models(tmp_path):
+    from paper1.nvidia_workload import SnapshotFile, SnapshotPath
+    from tests.test_nvidia_workload import _synthetic_snapshot
+
+    base = Path(os.path.realpath(tmp_path))
+    snapshots = {m: _synthetic_snapshot(base / "snaps", m) for m in ("main7b", "external3b")}
+    other = snapshots["external3b"]
+    (other.path / "tokenizer.json").write_bytes(b'{"fixture":"different"}\n')
+    snapshots["external3b"] = SnapshotPath(
+        path=other.path,
+        tokenizer=other.tokenizer,
+        provenance_kind=other.provenance_kind,
+        revision=other.revision,
+        files=tuple(
+            SnapshotFile(f.path, f.role, hashlib.sha256((other.path / f.path).read_bytes()).hexdigest())
+            for f in other.files
+        ),
+    )
+    with pytest.raises(ValueError, match="identical across models"):
+        _v3_build(tmp_path, snapshots=snapshots, name="refused")
+    assert not (base / "refused").exists()
+
+
+# Pinned once from the deterministic seeds (computed with the code at the fix-round-1 commit and
+# checked by hand for plausibility): a wrong seed label, an unshuffled cycle, a skipped draw or a
+# changed open-loop stream changes these values.
+PINNED_FAMILY_CYCLES = {
+    ("P02", "MEASUREMENT"): ["F3", "F1", "F2"],
+    ("P02", "WARMUP"): ["F2", "F1", "F3"],
+    ("P05", "MEASUREMENT"): ["F2", "F1"],
+    ("P05", "WARMUP"): ["F2", "F1"],
+}
+PINNED_MIX1_HEAD = [
+    [4096, "F2", "P1A-F2-4096-TRAIN-00"],
+    [1024, "F2", "P1A-F2-1024-TRAIN-00"],
+    [4096, "F2", "P1A-F2-4096-TRAIN-01"],
+    [1024, "F1", "P1A-F1-1024-TRAIN-00"],
+    [256, "F2", "P1A-F2-256-TRAIN-00"],
+    [64, "F2", "P1A-F2-64-TRAIN-00"],
+    [1024, "F3", "P1A-F3-1024-TRAIN-00"],
+    [1024, "F3", "P1A-F3-1024-TRAIN-01"],
+    [1024, "F1", "P1A-F1-1024-TRAIN-01"],
+    [4096, "F2", "P1A-F2-4096-TRAIN-02"],
+    [256, "F3", "P1A-F3-256-TRAIN-00"],
+    [64, "F2", "P1A-F2-64-TRAIN-01"],
+]
+PINNED_OPEN_LOOP_HEAD = [
+    [2.3147320223591423, 2.3147320223591423, "RHO_LAMBDA_CAP"],
+    [0.9620187419740818, 3.276750764333224, "RHO_LAMBDA_CAP"],
+    [0.852390808821656, 4.12914157315488, "RHO_LAMBDA_CAP"],
+]
+PINNED_V3_FILE_SHA256 = {
+    "workloads/prompt-bank-v2.jsonl": "75b4b814aab3d4aff47421a13a9b5afa5bc945951b9c18e803ea17832aba710e",
+    "workloads/measurement-closed-inventory.jsonl": (
+        "97f3be01f3821fb9f8d44d3d4988bd552360029a347a4e0635c33d9ba0963253"
+    ),
+    "workloads/measurement-open-skeleton.jsonl": (
+        "318fffd971de25965066f638b1be65603aa15be8e2eccccab3903f122ac14e34"
+    ),
+    "workloads/warmup-closed-inventory.jsonl": (
+        "6240fe5c3e152e5566f3b8605754f8c776e05545c20626c4f3aeecf2f98c95fb"
+    ),
+    "workloads/warmup-open-skeleton.jsonl": (
+        "75b1d5424309f42a1f375ad8ec861ce7858bd904373a2f2f3ba3439591308f53"
+    ),
+    "workloads/slice/P1A.json": "eeca1ed6ae4c8ab1062889614ed20e229ad3ca833d9ccf12864860e3b8cd7b03",
+    "workloads/slice/coverage-report.json": (
+        "2d62763e2ec32213fcb5d3a204de0040c8e922c5ddf502ff6e7371c171f7b2e8"
+    ),
+    "workloads/slice/fixed-length.json": (
+        "d24e93d09aa0880d40b8767dde6702522082a36ac41b3580743302909e550a58"
+    ),
+    "workloads/slice/mix1-weights.json": (
+        "31834807fd01b9fc09f5e4011c02eee62fd0fe9a21c7b0f7699a353007a5ae0d"
+    ),
+    "workloads/slice/pool-texts.jsonl": (
+        "49af922ebdf2d5b74adfc9b7050b55379e1544dc2971e8da5f23f091ffa314e3"
+    ),
+    "workloads/slice/slice-manifest.json": (
+        "1ba442b68465e1d9a82222190d3daabac18128d00779f2c3f34f3c6d87375db6"
+    ),
+}
+
+
+def test_v3_seeded_sequences_are_pinned(tmp_path):
+    import random
+
+    from paper1.nvidia_workload import _seed
+
+    manifest = _v3_build(tmp_path)
+    for (cell, phase), expected in PINNED_FAMILY_CYCLES.items():
+        run_id = _run_id(cell, "NATURAL_EOS", 11)
+        rows = _run_rows(manifest, run_id, phase)
+        families = [f for f in SLICE_FAMILIES if f in {r["family"] for r in rows}]
+        random.Random(_seed(run_id, phase, "family-cycle")).shuffle(families)
+        assert families == expected
+        assert [r["family"] for r in rows[: len(expected)]] == expected
+    # MIX1 with the default equal weights: replay the mark and family streams per attempt
+    run_id = _run_id("RHO075", "NATURAL_EOS", 11)
+    rows = _run_rows(manifest, run_id)
+    mark_rng = random.Random(_seed(run_id, "MEASUREMENT", "mix-marks"))
+    family_rng = random.Random(_seed(run_id, "MEASUREMENT", "mix-family"))
+    weights = json.loads((manifest.root / "workloads" / "slice" / "mix1-weights.json").read_bytes())
+    replay = []
+    for _ in rows:
+        target, out = MIX_MARKS[mark_rng.randrange(4)]
+        mark = weights["marks"][f"{target}|{out}"]
+        fams = sorted(mark)
+        replay.append((target, family_rng.choices(fams, weights=[mark[f] for f in fams], k=1)[0]))
+    assert [(r["l_bin"], r["family"]) for r in rows] == replay
+    assert [[r["l_bin"], r["family"], r["prompt_id"]] for r in rows[:12]] == PINNED_MIX1_HEAD
+    # open-loop unit-rate stream (same seed label as v1)
+    run_id = _run_id("RHO040", "NATURAL_EOS", 11)
+    rows = _run_rows(manifest, run_id)
+    rng = random.Random(_seed(run_id, "MEASUREMENT", "unit-exponential"))
+    assert [r["unit_rate_exponential_increment"] for r in rows[:3]] == [
+        rng.expovariate(1.0) for _ in range(3)
+    ]
+    assert [
+        [r["unit_rate_exponential_increment"], r["integrated_intensity_draw"], r["schedule_mapping"]]
+        for r in rows[:3]
+    ] == PINNED_OPEN_LOOP_HEAD
+    # whole-build pins: bank, inventories and every slice copy (P1A.json included)
+    hashes = dict(manifest.file_hashes)
+    assert {k: hashes[k] for k in PINNED_V3_FILE_SHA256} == PINNED_V3_FILE_SHA256
