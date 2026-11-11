@@ -415,7 +415,8 @@ def _replay_join(
     """Replay ``execute_run``'s admission block on persisted inputs, in the live order.
 
     build rows -> production collector parse (``parse_admission_trace_bytes`` with
-    ``request_id_prefix=f"{run_id}-"`` and the rows as ``client_requests``, mutated in place)
+    ``request_id_prefix=f"{run_id}-"``, ``first_event_seq`` from ``admission_trace_segment`` and
+    the rows as ``client_requests``, mutated in place)
     -> ``nvidia_runtime._join_admission`` (reconcile, validate, join_state, validity) ->
     ``request_row_to_dict``. Exceptions in ``ADMISSION_JOIN_EXCEPTIONS`` go through
     ``_failed_admission_join``, exactly as in ``execute_run``. Returns the rebuilt run and the
@@ -434,6 +435,11 @@ def _replay_join(
     source_label = raw.get("admission_trace_source_path")
     if type(source_label) is not str:
         raise ValueError("raw_evidence.admission_trace_source_path must be a string")
+    # the trace sidecar is the run's segment from this event_seq (spec addendum 2026-11-11)
+    segment = raw.get("admission_trace_segment")
+    if not nvidia_runtime._is_valid_trace_segment(segment):
+        raise ValueError("raw_evidence.admission_trace_segment is malformed")
+    first_event_seq = int(segment["first_event_seq"]) if segment else 0
 
     req_rows = nvidia_runtime.build_request_rows_from_observations(
         run_plan,
@@ -447,6 +453,7 @@ def _replay_join(
             request_id_prefix=f"{run_plan.run_id}-",
             client_requests=req_rows,
             source_label=source_label,
+            first_event_seq=first_event_seq,
         )
         events, joined, _trace_invalid, adm_valid, adm_errors = nvidia_runtime._join_admission(
             events, req_rows, admission_cfg

@@ -794,7 +794,16 @@ def test_execute_run_outcome_carries_raw_evidence(tmp_path: Path, monkeypatch) -
         assert set(blobs) == {"admission-trace.jsonl", "output-text.jsonl.gz"}
         blob = blobs["admission-trace.jsonl"]
         assert type(blob) is bytes
-        assert blob == call["file_bytes_at_return"]
+        # the run's own segment of the shared trace (spec addendum 2026-11-11)
+        seg = raw["admission_trace_segment"]
+        off = seg["byte_offset"]
+        assert call["file_bytes_at_return"][off : off + len(blob)] == blob
+        assert call["file_bytes_at_return"][off:] == blob
+        # qualification/warm-up events precede every run on the shared trace; each run's
+        # segment starts after the previous run's (no earlier run's events are copied)
+        assert off > 0 and seg["first_event_seq"] > 0
+        if call is not calls[0]:
+            assert off > calls[0]["result"]["raw_evidence"]["admission_trace_segment"]["byte_offset"]
         # capture, then parse: the persisted bytes are exactly the bytes the parser was given
         assert any(p["trace_bytes"] is blob or p["trace_bytes"] == blob for p in run_parses)
         assert f"{call['run_plan'].run_id}-req-0".encode() in blob
@@ -987,7 +996,9 @@ def test_disk_capture_matches_reader_golden_and_returns_parsed_bytes(tmp_path: P
         if capture is None:
             continue
         seen_ok += 1
-        assert set(capture) == {"trace_bytes", "receipt_bytes", "source_path"}, name
+        # "segment" added by the 2026-11-11 addendum; no mark here, so the whole file
+        assert set(capture) == {"trace_bytes", "receipt_bytes", "source_path", "segment"}, name
+        assert capture["segment"] is None, name
         assert capture["trace_bytes"] == trace_path.read_bytes(), name
         assert capture["source_path"] == str(trace_path), name
         receipt_file = collector_receipt_path(trace_path)
@@ -1468,10 +1479,14 @@ def test_crlf_trace_round_trip(tmp_path: Path) -> None:
     for sidecar, run_dir in zip(sidecars, dry.run_dirs, strict=True):
         data = sidecar.read_bytes()
         assert data.count(b"\n") == data.count(b"\r\n") > 0  # CRLF kept byte for byte
-        assert final_trace.startswith(data)  # exactly what the shared trace held at capture
+        # exactly the run's segment of what the shared trace held at capture (addendum 2026-11-11)
+        seg = _bundle_outcome(run_dir)["raw_evidence"]["admission_trace_segment"]
+        off = seg["byte_offset"]
+        assert final_trace[off : off + len(data)] == data
         assert verify_run_evidence(run_dir).errors == ()
         _assert_rebuild_matches(run_dir)
-    assert sidecars[-1].read_bytes() == final_trace
+    last_off = _bundle_outcome(dry.run_dirs[-1])["raw_evidence"]["admission_trace_segment"]
+    assert final_trace[last_off["byte_offset"] :] == sidecars[-1].read_bytes()
 
 
 def test_verify_and_rebuild_read_only_the_moved_bundle_dir(dry_lf, tmp_path: Path) -> None:
@@ -1759,6 +1774,7 @@ def test_admission_parse_error_keeps_message_and_bytes(tmp_path: Path) -> None:
         "trace_bytes": trace.read_bytes(),
         "receipt_bytes": None,
         "source_path": str(trace),
+        "segment": None,  # no mark: whole file (spec addendum 2026-11-11)
     }
     # the plain reader keeps the parser's own exception type (reader golden unchanged)
     with pytest.raises(UnicodeDecodeError):
@@ -3117,3 +3133,83 @@ def test_release_import_closure_helper_resolves_all_import_forms() -> None:
         "src/paper1/backends/__init__.py"
     )  # relative import inside a package
     assert "src/paper1/records.py" in _imported_paper1_files("src/paper1/workload.py")
+
+
+def test_dryrun_runs_store_their_own_trace_segment(dry_lf) -> None:
+    """Spec addendum 2026-11-11: run 2 on the shared trace stores only its own segment."""
+    from paper1.nvidia_raw_evidence import reconstruct_run_evidence, verify_run_evidence
+
+    full = dry_lf.trace_path.read_bytes()
+    segments = []
+    for run_dir in dry_lf.run_dirs:
+        outcome = _bundle_outcome(run_dir)
+        raw = outcome["raw_evidence"]
+        assert raw["status"] == "CAPTURED"
+        seg = raw["admission_trace_segment"]
+        sidecar = (run_dir / "evidence" / _TRACE).read_bytes()
+        # the sidecar is exactly the trace bytes from the marked offset (integrity chain)
+        assert full[seg["byte_offset"] : seg["byte_offset"] + len(sidecar)] == sidecar
+        assert seg["first_event_seq"] == full[: seg["byte_offset"]].count(b"\n")
+        assert verify_run_evidence(run_dir).errors == ()
+        rebuilt = reconstruct_run_evidence(run_dir)
+        assert rebuilt.request_rows == outcome["request_rows"]
+        segments.append((seg, len(sidecar)))
+    (first, _n0), (second, n1) = segments
+    assert second["byte_offset"] > first["byte_offset"]
+    assert second["first_event_seq"] > 0
+    assert n1 < len(full)  # run 2 no longer copies run 1's events
+
+
+@pytest.mark.parametrize("mark_fails", [False, True])
+def test_execute_run_marks_the_trace_before_the_first_request(
+    tmp_path: Path, mark_fails: bool
+) -> None:
+    """Spec addendum 2026-11-11: the mark precedes dispatch; a failed mark is recorded."""
+    from dataclasses import replace
+
+    from paper1.nvidia_contract import expand_runs, load_campaign
+
+    order: list[str] = []
+    clock = _OtFakeClock(1000.0)
+
+    def _dispatcher(_run, req_idx: int, _timeout_s: float) -> dict[str, object]:
+        order.append(f"dispatch-{req_idx}")
+        clock.advance(15.0)
+        return {"status": "ok", "completed": True, "await_advance_s": 15.0}
+
+    def _collector(run_id: str):
+        order.append("capture")
+        raise ValueError("no trace in this test")
+
+    def _mark(run_id: str) -> None:
+        order.append("mark")
+        if mark_fails:
+            raise OSError("trace not readable")
+
+    _collector.mark_run_start = _mark  # type: ignore[attr-defined]
+    runtime = _ot_runtime(
+        tmp_path,
+        "p1-nv-seg-mark",
+        request_dispatcher=_dispatcher,
+        clock=clock,
+        hourly_rate_usd=3.60,
+        admission_collector=_collector,
+    )
+    base_run = expand_runs(load_campaign(Path("configs/nvidia-campaign-v1.toml")))[0]
+    run = replace(base_run, attempt_budget=2, completion_target=2)
+    runtime.restart_server(run.model_id, run.replicate_seed)
+    clock.advance(2.0)
+    runtime.run_warmup(run.run_id, {"warmup_mode": "sequential", "reset_e4_phase_zero": False})
+    clock.advance(2.0)
+    assert runtime.drain_queue(run.run_id)["drained"] is True
+    clock.advance(2.0)
+    outcome = runtime.execute_run(run, "sequential_s0")
+
+    assert order[0] == "mark"
+    assert order.index("mark") < order.index("dispatch-0") < order.index("capture")
+    raw = outcome["raw_evidence"]
+    assert raw["missing_reason"] == "HOOK_RAISED"
+    if mark_fails:
+        assert raw["admission_trace_segment_mark_error"] == "OSError: trace not readable"
+    else:
+        assert "admission_trace_segment_mark_error" not in raw

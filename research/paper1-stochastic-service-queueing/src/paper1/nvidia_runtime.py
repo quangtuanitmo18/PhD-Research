@@ -4107,6 +4107,17 @@ def _admission_config_evidence(admission_cfg: Any) -> dict[str, Any] | None:
     return None
 
 
+def _is_valid_trace_segment(segment: object) -> bool:
+    """None (whole trace) or ``{"byte_offset": int >= 0, "first_event_seq": int >= 0}``."""
+    if segment is None:
+        return True
+    return (
+        isinstance(segment, Mapping)
+        and set(segment) == {"byte_offset", "first_event_seq"}
+        and all(type(segment[k]) is int and segment[k] >= 0 for k in segment)
+    )
+
+
 def _raw_capture_blobs(raw_capture: Any) -> dict[str, bytes] | None:
     """Sidecar blobs from an admission hook's ``raw_capture``; None unless it is well-formed.
 
@@ -4122,6 +4133,7 @@ def _raw_capture_blobs(raw_capture: Any) -> dict[str, bytes] | None:
         type(trace_bytes) is not bytes
         or (receipt_bytes is not None and type(receipt_bytes) is not bytes)
         or type(source_path) is not str
+        or not _is_valid_trace_segment(raw_capture.get("segment"))
     ):
         return None
     blobs: dict[str, bytes] = {"admission-trace.jsonl": trace_bytes}
@@ -4155,6 +4167,8 @@ def _record_raw_capture(
         raw_evidence["status"] = "CAPTURED"
         raw_evidence["missing_reason"] = None
         raw_evidence["admission_trace_source_path"] = raw_capture["source_path"]
+        # the sidecar is this segment of the trace; None means the whole file was read
+        raw_evidence["admission_trace_segment"] = raw_capture.get("segment")
     return blobs
 
 
@@ -7148,6 +7162,16 @@ class NvidiaRuntime:
         output_texts: dict[int, object] = {}
         run_telemetry: list[dict[str, object]] = []
 
+        # Mark where this run's segment of the live admission trace starts, before the first
+        # request (spec addendum 2026-11-11).  A failed mark only means the whole trace is read.
+        segment_mark_error: str | None = None
+        mark_run_start = getattr(self._admission_collector, "mark_run_start", None)
+        if callable(mark_run_start):
+            try:
+                mark_run_start(run_plan.run_id)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                segment_mark_error = f"{type(exc).__name__}: {exc}"
+
         state_lock = threading.RLock()
         telemetry_lock = threading.Lock()
         abort_event = threading.Event()
@@ -7899,6 +7923,8 @@ class NvidiaRuntime:
             # None when CAPTURED; otherwise why not (see _RAW_EVIDENCE_MISSING_REASONS).
             "missing_reason": "NO_COLLECTOR",
         }
+        if segment_mark_error is not None:
+            raw_evidence["admission_trace_segment_mark_error"] = segment_mark_error
         raw_evidence_blobs: dict[str, bytes] | None = None
         if self._admission_collector is not None:
             raw_evidence["missing_reason"] = "HOOK_RAISED"

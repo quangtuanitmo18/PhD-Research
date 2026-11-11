@@ -154,10 +154,15 @@ def test_collect_hook_reads_the_run_models_live_trace(
 
     calls: list[dict[str, object]] = []
 
-    def _capture(runtime_cfg, campaign_dir=None, **kwargs):
+    def _capture(runtime_cfg, campaign_dir=None, *, segment_start=None, **kwargs):
         calls.append(kwargs)
         path = _resolve_admission_log_path(runtime_cfg, campaign_dir, **kwargs)
-        return {"trace_bytes": b"", "receipt_bytes": None, "source_path": str(path)}
+        return {
+            "trace_bytes": b"",
+            "receipt_bytes": None,
+            "source_path": str(path),
+            "segment": None,
+        }
 
     monkeypatch.setattr(cmd_mod, "_read_admission_capture", _capture)
     monkeypatch.setattr(cmd_mod, "parse_admission_trace_bytes", lambda *a, **k: ())
