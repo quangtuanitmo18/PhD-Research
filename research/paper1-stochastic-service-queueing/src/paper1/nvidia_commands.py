@@ -1429,6 +1429,62 @@ def _load_workload_bundles_from_cfg(
     )
 
 
+def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
+    """Return the frozen MIX1 weights ``<workloads dir>/slice/mix1-weights.json`` or None.
+
+    The workloads dir is resolved exactly as ``load_workload_bundles_from_dir`` does. Only the
+    schema and the ``marks`` mapping are checked here; the bindings are cross-checked when the
+    slice assets are built and verified.
+    """
+    import os
+
+    root = Path(root)
+    workloads_dir = root / "workloads"
+    if not workloads_dir.is_dir():
+        if (root / "workload" / "workloads").is_dir():
+            workloads_dir = root / "workload" / "workloads"
+        elif (root / "workload").is_dir():
+            workloads_dir = root / "workload"
+        else:
+            workloads_dir = root
+    path = workloads_dir / "slice" / "mix1-weights.json"
+    if not os.path.lexists(path):
+        return None
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{path} must be a regular file")
+    body = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(body, dict)
+        or body.get("schema_version") != "p1a-mix1-weights-v1"
+        or not isinstance(body.get("marks"), dict)
+    ):
+        raise ValueError(f"{path}: expected a 'p1a-mix1-weights-v1' body with a 'marks' mapping")
+    return body
+
+
+def _workload_root_from_cfg(
+    runtime_cfg: Mapping[str, Any], campaign_dir: Path | None = None
+) -> Path | None:
+    """Return the first workload directory that ``_load_workload_bundles_from_cfg`` would read."""
+    for key in ("workload_bundles", "workload_bundles_path", "workload_dir", "asset_root"):
+        val = runtime_cfg.get(key)
+        if isinstance(val, (str, Path)) and str(val).strip():
+            if campaign_dir is not None:
+                p, _ = _resolve_campaign_confined_path(campaign_dir, val, label=key)
+            else:
+                p = Path(val)
+            if p.is_dir():
+                return p
+    if campaign_dir is not None and (
+        (campaign_dir / "workload").is_dir() or (campaign_dir / "workload").is_symlink()
+    ):
+        default_wdir, _ = _resolve_campaign_confined_path(
+            campaign_dir, "workload", label="workload_dir"
+        )
+        return default_wdir
+    return None
+
+
 def _select_prompt_item(
     bundles: Mapping[str, Any],
     *keys: str,
@@ -2200,8 +2256,12 @@ class _LiveCapProbe:
 
         if self._prompt_pool is None:
             bundles = _load_workload_bundles_from_cfg(self._runtime_cfg, self._campaign_dir)
+            root = _workload_root_from_cfg(self._runtime_cfg, self._campaign_dir)
             pool, fingerprint = select_cap_cal_prompt_pool(
-                bundles, self._model, tokenizer_equivalent=self._tokenizer_equivalent
+                bundles,
+                self._model,
+                tokenizer_equivalent=self._tokenizer_equivalent,
+                mix1_weights=_load_mix1_weights(root) if root is not None else None,
             )
             self._prompt_pool = pool
             self.workload_fingerprint = fingerprint

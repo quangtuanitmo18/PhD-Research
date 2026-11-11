@@ -1188,6 +1188,9 @@ def load_open_loop_skeletons_from_workload(
 CAP_CAL_WORKLOAD_ID = "MIX1"
 CAP_CAL_GENERATION_MODE = "NATURAL_EOS"
 CAP_CAL_WORKLOAD_SCHEMA = "paper1-cap-cal-workload-v1"
+# Real-prompt (p1a-v1) pools checked against the frozen MIX1 family weights (Task 12).
+CAP_CAL_WORKLOAD_SCHEMA_WEIGHTED = "paper1-cap-cal-workload-v2"
+CAP_CAL_MIX1_WEIGHTS_SCHEMA = "p1a-mix1-weights-v1"
 R0_CLOSED_LOOP_CONCURRENCY = 16
 R0_WARMUP_SECONDS = 30.0
 R0_WINDOW_SECONDS = 120.0
@@ -1256,7 +1259,37 @@ def _normalise_cap_cal_prompt(obj: Any, *, default_mode: str) -> dict[str, Any]:
         "output_tokens_max": int(_item_field(obj, "output_tokens_max", "output_max_tokens")),
         "generation_mode": str(getattr(mode, "value", mode)),
         "split": str(_item_field(obj, "split", default="")).upper(),
+        "l_bin": _optional_int(_item_field(obj, "l_bin")),
+        "family": _optional_str(_item_field(obj, "family")),
+        "prompt_source": _optional_str(_item_field(obj, "prompt_source")),
     }
+
+
+def _optional_int(value: Any) -> int | None:
+    return None if value is None else int(value)
+
+
+def _optional_str(value: Any) -> str | None:
+    return None if value is None else str(value)
+
+
+def _cap_cal_mark_kind(pool: Sequence[Mapping[str, Any]], *, source_label: str) -> bool:
+    """Return True when every prompt carries ``l_bin`` (real pool), False when none does.
+
+    A real-prompt pool is marked by ``(l_bin, output_tokens_max)``; a synthetic v2 pool by the
+    exact ``(input_tokens, output_tokens_max)``. A pool mixing both kinds is refused.
+    """
+    with_bin = {item.get("l_bin") is not None for item in pool}
+    if len(with_bin) > 1:
+        raise CapCalWorkloadError(
+            f"{source_label} mixes L-bin marked prompts and exact-token marked prompts"
+        )
+    return bool(with_bin) and next(iter(with_bin))
+
+
+def _cap_cal_mark(item: Mapping[str, Any], *, by_bin: bool) -> tuple[int, int]:
+    first = item["l_bin"] if by_bin else item["input_tokens"]
+    return (int(first), int(item["output_tokens_max"]))
 
 
 def _validate_mix1_pool_composition(
@@ -1267,7 +1300,10 @@ def _validate_mix1_pool_composition(
     """Verify that ``pool`` satisfies the campaign MIX1 4-mark composition and balance rule.
 
     A prompt pool is construct-valid as ``MIX1`` only if:
-    1. Every prompt mark ``(input_tokens, output_tokens_max)`` is in ``PILOT_MIX1_REQUIRED_MARKS``.
+    0. Either every prompt carries ``l_bin`` (real-prompt pool, mark ``(l_bin,
+       output_tokens_max)``) or none does (synthetic pool, mark ``(input_tokens,
+       output_tokens_max)``); a pool mixing both kinds is refused.
+    1. Every prompt mark is in ``PILOT_MIX1_REQUIRED_MARKS``.
     2. All 4 canonical MIX1 marks ``((64, 32), (256, 128), (1024, 256), (4096, 512))`` are present.
     3. The empirical mark distribution matches the campaign's uniform 4-mark MIX1 law
        (target share ``0.25`` per mark):
@@ -1279,12 +1315,13 @@ def _validate_mix1_pool_composition(
 
     if not pool:
         raise CapCalWorkloadError(f"{source_label} has no prompts")
+    by_bin = _cap_cal_mark_kind(pool, source_label=source_label)
     required_marks = tuple(PILOT_MIX1_REQUIRED_MARKS)
     required_set = set(required_marks)
     counts: dict[tuple[int, int], int] = {m: 0 for m in required_marks}
     outside: set[tuple[int, int]] = set()
     for item in pool:
-        mark = (int(item["input_tokens"]), int(item["output_tokens_max"]))
+        mark = _cap_cal_mark(item, by_bin=by_bin)
         if mark not in required_set:
             outside.add(mark)
         else:
@@ -1317,6 +1354,81 @@ def _validate_mix1_pool_composition(
     return {f"{a}x{b}": int(counts[(a, b)]) for (a, b) in sorted(required_marks)}
 
 
+def _validate_mix1_family_weights(
+    pool: Sequence[Mapping[str, Any]],
+    mix1_weights: Mapping[str, Any],
+    *,
+    source_label: str,
+) -> dict[str, dict[str, int]]:
+    """Check per-mark family proportions of a real-prompt pool against the MIX1 weights.
+
+    ``mix1_weights`` is the ``p1a-mix1-weights-v1`` body (``marks: {"L|M": {family: w}}``).
+    For each MIX1 mark with ``n`` prompts and each family ``f`` of weight ``w``:
+
+    - a pool family absent from the mark's weights, or a family with ``w > 0`` that has no
+      prompt at that mark, is refused;
+    - for ``n < 32`` the count must satisfy ``|c_f - n * w| < 1`` (for equal weights this is
+      exactly the ``max(c) - min(c) <= 1`` spread rule of the mark check);
+    - for ``n >= 32`` the share must lie in ``|c_f / n - w| <= 4 * sqrt(w * (1 - w) / n)``.
+    """
+    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+
+    if not pool or not all(item.get("l_bin") is not None for item in pool):
+        raise CapCalWorkloadError(
+            f"{source_label}: MIX1 family weights require every prompt to carry l_bin"
+        )
+    if any(item.get("family") is None for item in pool):
+        raise CapCalWorkloadError(
+            f"{source_label}: MIX1 family weights require every prompt to carry family"
+        )
+    marks = mix1_weights.get("marks") if isinstance(mix1_weights, Mapping) else None
+    if not isinstance(marks, Mapping):
+        raise CapCalWorkloadError(f"{source_label}: MIX1 weights have no 'marks' mapping")
+    result: dict[str, dict[str, int]] = {}
+    for l_bin, out_max in sorted(PILOT_MIX1_REQUIRED_MARKS):
+        key = f"{l_bin}|{out_max}"
+        weights = marks.get(key)
+        if not isinstance(weights, Mapping):
+            raise CapCalWorkloadError(f"{source_label}: MIX1 weights lack mark {key}")
+        counts: dict[str, int] = {}
+        for item in pool:
+            if _cap_cal_mark(item, by_bin=True) == (l_bin, out_max):
+                fam = str(item["family"])
+                counts[fam] = counts.get(fam, 0) + 1
+        unweighted = sorted(set(counts) - set(weights))
+        if unweighted:
+            raise CapCalWorkloadError(
+                f"{source_label}: mark {key} has family {unweighted} absent from the MIX1 weights"
+            )
+        weighted_missing = sorted(
+            f for f, w in weights.items() if float(w) > 0.0 and counts.get(str(f), 0) == 0
+        )
+        if weighted_missing:
+            raise CapCalWorkloadError(
+                f"{source_label}: mark {key} has no prompt of weighted family {weighted_missing}"
+            )
+        n = sum(counts.values())
+        for fam in sorted(weights):
+            w = float(weights[fam])
+            c = counts.get(str(fam), 0)
+            if n < 32:
+                if abs(float(c) - float(n) * w) >= 1.0:
+                    raise CapCalWorkloadError(
+                        f"{source_label} violates MIX1 family weights on mark {key} for N={n}: "
+                        f"family {fam} count={c}, expected {float(n) * w:.4f} (weight {w})"
+                    )
+            else:
+                tol = 4.0 * math.sqrt(w * (1.0 - w) / float(n))
+                share = float(c) / float(n)
+                if abs(share - w) > tol + 1e-12:
+                    raise CapCalWorkloadError(
+                        f"{source_label} violates MIX1 family weights on mark {key}: family {fam} "
+                        f"share={share:.4f} outside {w:.4f} +/- {tol:.4f} (N={n})"
+                    )
+        result[f"{l_bin}x{out_max}"] = dict(sorted(counts.items()))
+    return result
+
+
 def _cap_cal_pool_fingerprint(
     pool: Sequence[Mapping[str, Any]],
     *,
@@ -1326,22 +1438,47 @@ def _cap_cal_pool_fingerprint(
     source_ref: str,
     source_split: str,
     cross_model_tokenizer_equivalent: bool,
+    mix1_weights: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    mark_counts = _validate_mix1_pool_composition(
-        pool, source_label=f"CAP-CAL pool ({source}:{source_ref})"
-    )
+    source_label = f"CAP-CAL pool ({source}:{source_ref})"
+    mark_counts = _validate_mix1_pool_composition(pool, source_label=source_label)
+    family_counts: dict[str, dict[str, int]] | None = None
+    if mix1_weights is not None:
+        family_counts = _validate_mix1_family_weights(
+            pool, mix1_weights, source_label=source_label
+        )
     content: list[list[object]] = []
     for item in pool:
-        content.append(
-            [
-                str(item["prompt_id"]),
-                int(item["input_tokens"]),
-                int(item["output_tokens_max"]),
-                hashlib.sha256(str(item["prompt_text"]).encode("utf-8")).hexdigest(),
-            ]
-        )
+        row: list[object] = [
+            str(item["prompt_id"]),
+            int(item["input_tokens"]),
+            int(item["output_tokens_max"]),
+            hashlib.sha256(str(item["prompt_text"]).encode("utf-8")).hexdigest(),
+        ]
+        if family_counts is not None:
+            row.extend([int(item["l_bin"]), str(item["family"]), item.get("prompt_source")])
+        content.append(row)
     n = len(pool)
     mark_proportions = {k: round(float(v) / float(n), 6) for k, v in sorted(mark_counts.items())}
+    if family_counts is not None:
+        return {
+            "schema_version": CAP_CAL_WORKLOAD_SCHEMA_WEIGHTED,
+            "workload_id": CAP_CAL_WORKLOAD_ID,
+            "distribution_rule": "UNIFORM_4_MARK_MIX1_FAMILY_WEIGHTED",
+            "generation_mode": CAP_CAL_GENERATION_MODE,
+            "target_model_id": target_model_id,
+            "source_model_id": source_model_id,
+            "cross_model_tokenizer_equivalent": bool(cross_model_tokenizer_equivalent),
+            "source": source,
+            "source_ref": source_ref,
+            "source_split": source_split,
+            "prompt_count": len(pool),
+            "mark_counts": dict(sorted(mark_counts.items())),
+            "mark_proportions": mark_proportions,
+            "family_counts_by_mark": dict(sorted(family_counts.items())),
+            "mix1_weights_sha256": _sha_json(mix1_weights),
+            "prompt_pool_sha256": _sha_json(content),
+        }
     return {
         "schema_version": CAP_CAL_WORKLOAD_SCHEMA,
         "workload_id": CAP_CAL_WORKLOAD_ID,
@@ -1365,6 +1502,7 @@ def select_cap_cal_prompt_pool(
     model_id: str,
     *,
     tokenizer_equivalent: Callable[[str, str], bool] | None = None,
+    mix1_weights: Mapping[str, Any] | None = None,
 ) -> tuple[tuple[dict[str, Any], ...], dict[str, Any]]:
     """Resolve the MIX1 / NATURAL_EOS / non-FINAL prompt pool used by CAP-CAL and DEADLINE-CAL.
 
@@ -1376,6 +1514,12 @@ def select_cap_cal_prompt_pool(
        MIX1 composition and uniform balance rule and one non-FINAL split label.
     3. The same search over other models, only if ``tokenizer_equivalent(source, target)``
        confirms identical tokenizer inputs, so that token marks carry over exactly.
+
+    Real-prompt pools (every prompt carries ``l_bin``) are marked by ``(l_bin,
+    output_tokens_max)``. With ``mix1_weights`` (the frozen ``p1a-mix1-weights-v1`` body) the
+    pool must be such a pool and its per-mark family proportions must match the weights
+    (``_validate_mix1_family_weights``); prepared bundles failing that check are not eligible.
+    Without ``mix1_weights`` the fingerprint is the unchanged v1 fingerprint.
     """
     for key in (f"cap_cal:{model_id}", "cap_cal"):
         if key not in bundles:
@@ -1398,6 +1542,10 @@ def select_cap_cal_prompt_pool(
                 f"explicit CAP-CAL bundle {key!r} must use {CAP_CAL_GENERATION_MODE} only"
             )
         _validate_mix1_pool_composition(pool, source_label=f"explicit CAP-CAL bundle {key!r}")
+        if mix1_weights is not None:
+            _validate_mix1_family_weights(
+                pool, mix1_weights, source_label=f"explicit CAP-CAL bundle {key!r}"
+            )
         splits = sorted({p["split"] for p in pool})
         return pool, _cap_cal_pool_fingerprint(
             pool,
@@ -1407,6 +1555,7 @@ def select_cap_cal_prompt_pool(
             source_ref=key,
             source_split=",".join(s or "UNLABELLED" for s in splits),
             cross_model_tokenizer_equivalent=False,
+            mix1_weights=mix1_weights,
         )
 
     candidates: list[tuple[str, int, str, str, tuple[dict[str, Any], ...]]] = []
@@ -1428,6 +1577,8 @@ def select_cap_cal_prompt_pool(
             continue
         try:
             _validate_mix1_pool_composition(pool, source_label=f"bundle {key!r}")
+            if mix1_weights is not None:
+                _validate_mix1_family_weights(pool, mix1_weights, source_label=f"bundle {key!r}")
         except CapCalWorkloadError:
             continue
         splits = {p["split"] for p in pool}
@@ -1451,6 +1602,11 @@ def select_cap_cal_prompt_pool(
             f"no construct-valid CAP-CAL prompt pool for {model_id!r}: need a non-FINAL "
             f"{CAP_CAL_WORKLOAD_ID}/{CAP_CAL_GENERATION_MODE} prepared bundle for this model "
             "(or a tokenizer-equivalent model), or an explicit 'cap_cal' bundle"
+            + (
+                "; with MIX1 family weights the pool must carry l_bin/family within the weights"
+                if mix1_weights is not None
+                else ""
+            )
         )
     src_model, _rank, run_id, split, pool = min(
         chosen_from, key=lambda c: (c[0] != model_id, c[1], c[2])
@@ -1463,6 +1619,7 @@ def select_cap_cal_prompt_pool(
         source_ref=run_id,
         source_split=split,
         cross_model_tokenizer_equivalent=cross_model,
+        mix1_weights=mix1_weights,
     )
 
 
