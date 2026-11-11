@@ -5808,8 +5808,11 @@ def build_release_assets_v3(
             staging,
             dropped_prompt_ids=dropped,
         )
+        # Final review I2: ship the vetted copy build_assets wrote (only the slice files and
+        # mix2-weights.json), never whatever else sits in the input slice directory.
+        vetted = staging / "workloads" / "slice"
         (staging / "slice").mkdir()
-        for path in sorted(slice_dir.iterdir()):
+        for path in sorted(vetted.iterdir()):
             if path.is_file() and not path.is_symlink():
                 shutil.copy2(path, staging / "slice" / path.name)
         if out_dir.exists():

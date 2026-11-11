@@ -275,7 +275,9 @@ def _fake_recount(slice_dir: Path, path: Path, non_final=(), final=(), **overrid
     return path
 
 
-def _v3_bundle(tmp_path: Path, *, mode: str, drops: tuple = ((), ())) -> tuple[Path, dict]:
+def _v3_bundle(
+    tmp_path: Path, *, mode: str, drops: tuple = ((), ()), stray: dict | None = None
+) -> tuple[Path, dict]:
     """A minimal bundle: configs, locks, synthetic tokenizer dirs and release-assets-v2.
 
     ``mode``: "placeholder", "none" (no manifest) or "built" (built locally by
@@ -301,6 +303,8 @@ def _v3_bundle(tmp_path: Path, *, mode: str, drops: tuple = ((), ())) -> tuple[P
     assets_v2.mkdir()
     source_slice = _v3_slice(bundle / "slices")
     counts = _slice_counts(source_slice)
+    for name, data in (stray or {}).items():  # files in the input dir that are not slice files
+        (source_slice / name).write_bytes(data)
     if mode == "placeholder":
         (assets_v2 / "manifest.json").write_text(json.dumps(PLACEHOLDER), encoding="utf-8")
         shutil.copytree(source_slice, assets_v2 / "slice")
@@ -433,6 +437,46 @@ def test_init_campaign_v3_refuses_placeholder_and_missing_slice(tmp_path):
     (bundle / "environment/nvidia/release-assets-v2/slice/mix1-weights.json").unlink()
     with pytest.raises(FileNotFoundError, match="mix1-weights.json"):
         _init(helper, bundle, counts, bundle / "absent-workload")
+
+
+def test_build_assets_v3_ships_only_the_vetted_slice_copy(tmp_path):
+    # final review I2: slice/ is copied from the built workloads/slice/, never from the input dir
+    from paper1.nvidia_release import _verify_built_assets_v2_tree
+
+    stray = {".DS_Store": b"finder", "vault-manifest.json": b'{"vault": true}\n'}
+    bundle, _counts = _v3_bundle(tmp_path, mode="built", stray=stray)
+    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    shipped = sorted(p.name for p in (assets_v2 / "slice").iterdir())
+    gated = sorted(p.name for p in (assets_v2 / "workloads/slice").iterdir())
+    assert shipped == gated
+    assert not set(stray) & set(shipped)
+    for name in shipped:
+        assert (assets_v2 / "slice" / name).read_bytes() == (
+            assets_v2 / "workloads/slice" / name
+        ).read_bytes()
+    assert _verify_built_assets_v2_tree(assets_v2) == []
+
+
+def test_gitignore_tracks_only_the_assets_v2_manifest():
+    # final review I2: only release-assets-v2/manifest.json is release-tracked
+    import subprocess
+
+    inside = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT, check=False, capture_output=True
+    )
+    if inside.returncode != 0:
+        pytest.skip("not a git work tree (staged bundle)")
+    base = "environment/nvidia/release-assets-v2"
+    for sub in ("slice", "workloads", "snapshots", "source"):
+        probe = f"{base}/{sub}/probe.json"
+        result = subprocess.run(
+            ["git", "check-ignore", "-q", probe], cwd=ROOT, check=False
+        )
+        assert result.returncode == 0, probe
+    result = subprocess.run(
+        ["git", "check-ignore", "-q", f"{base}/manifest.json"], cwd=ROOT, check=False
+    )
+    assert result.returncode == 1
 
 
 def test_build_assets_v3_replaces_only_placeholder_or_rebuilds(tmp_path):
