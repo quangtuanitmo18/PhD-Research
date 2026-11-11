@@ -43,6 +43,13 @@ KAPPA_REPORT_SCHEMA: Final = "p1a-kappa-report-v1"
 KAPPA_THRESHOLD: Final = 0.70
 CSV_COLUMNS: Final = ("sample_index", "unit_id", "text", "hand_label", "note")
 CSV_NAME: Final = "hand-sample-300.csv"
+GUIDANCE: Final = (
+    "Fill only 'hand_label' (and optionally 'note'). Keep 'text' untouched: spreadsheet software "
+    "may rewrite it (formulas, dates, trimmed whitespace) and 'score' then refuses the file. "
+    "Prefer a plain-text/CSV editor; if a spreadsheet was used and 'score' reports changed rows, "
+    "re-run 'score --allow-text-mismatch' (rows are then matched by sample_index and unit_id "
+    "only, and the report records text_check='SKIPPED')."
+)
 KEY_NAME: Final = "hand-sample-300-key.json"
 
 
@@ -119,7 +126,7 @@ def write_hand_sample(
         "rows": [[row["sample_index"], row["unit_id"], _sha_text(row["text"])] for row in rows],
     }
     if extra:
-        clash = sorted(set(extra) & set(key))
+        clash = sorted(set(extra) & (set(key) | {"csv_sha256"}))
         if clash:
             raise ValueError(f"extra keys collide with the key file: {clash}")
         key.update(extra)
@@ -144,15 +151,19 @@ def read_filled_rows(csv_path: Path) -> list[dict[str, str]]:
         return list(reader)
 
 
-def check_rows_against_key(rows: Sequence[Mapping[str, str]], key: Mapping[str, Any]) -> None:
-    """The filled CSV must carry the key's rows in order with unchanged unit ids and texts."""
+def check_rows_against_key(
+    rows: Sequence[Mapping[str, str]], key: Mapping[str, Any], *, skip_text: bool = False
+) -> None:
+    """The filled CSV must carry the key's rows in order with unchanged unit ids and texts
+    (``skip_text`` drops the text-digest comparison: recovery after a spreadsheet rewrite)."""
     expected = key.get("rows")
     if expected is None:
         raise ValueError("key has no 'rows' digest list")
     actual = [[int(r["sample_index"]), r["unit_id"], _sha_text(r["text"])] for r in rows]
     if len(actual) != len(expected):
         raise ValueError(f"filled CSV has {len(actual)} rows, key has {len(expected)}")
-    bad = [e[0] for e, a in zip(expected, actual, strict=True) if e != a]
+    width = 2 if skip_text else 3
+    bad = [e[0] for e, a in zip(expected, actual, strict=True) if e[:width] != a[:width]]
     if bad:
         raise ValueError(f"rows changed (order, unit_id or text) at sample_index {bad[:10]}")
 
@@ -299,6 +310,7 @@ def _draw(args: argparse.Namespace) -> int:
     for name, sha in shas.items():
         print(f"{sha}  {name}")
     print(f"{len(rows)} rows; fill 'hand_label' without opening {KEY_NAME}")
+    print(GUIDANCE)
     return 0
 
 
@@ -310,9 +322,12 @@ def _score(args: argparse.Namespace) -> int:
             "--allow-dirty"
         )
     key = json.loads(Path(args.key).read_text(encoding="utf-8"))
-    check_rows_against_key(read_filled_rows(Path(args.csv)), key)
+    check_rows_against_key(
+        read_filled_rows(Path(args.csv)), key, skip_text=args.allow_text_mismatch
+    )
     hand = read_filled_sample(Path(args.csv))
     report = kappa_report(hand, key, threshold=args.threshold)
+    report["text_check"] = "SKIPPED" if args.allow_text_mismatch else "PASSED"
     report["filled_csv_sha256"] = sha256_file(Path(args.csv))
     report["key_sha256"] = sha256_file(Path(args.key))
     report["code_state"] = {"score": state, "draw": key.get("code_state")}
@@ -342,6 +357,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     score.add_argument("--threshold", type=float, default=KAPPA_THRESHOLD)
     score.add_argument("--repo-root", default=".", help="project root (git) for code_state")
     score.add_argument("--allow-dirty", action="store_true")
+    score.add_argument(
+        "--allow-text-mismatch",
+        action="store_true",
+        help="match rows by sample_index and unit_id only (recovery after a spreadsheet rewrite)",
+    )
     score.set_defaults(func=_score)
     args = parser.parse_args(argv)
     return int(args.func(args))

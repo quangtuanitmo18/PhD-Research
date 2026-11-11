@@ -120,8 +120,7 @@ class FakeTokenizer:
             if not w:
                 continue
             if w == "<|eot|>" and split_special_tokens:
-                w = "<|eot|>"  # kept as text: give it a distinct non-special id
-                w = "LITERAL<|eot|>"
+                w = "LITERAL<|eot|>"  # kept as text: a distinct non-special id
             if w not in self.vocab:
                 self.vocab.append(w)
             ids.append(self.vocab.index(w))
@@ -159,12 +158,15 @@ def _labeller(answers: dict[str, str], **kw) -> tuple[MlxLabeller, FakeTokenizer
 def test_render_template_ids_splits_at_prompt() -> None:
     tok = FakeTokenizer()
     prefix, suffix = render_template_ids(tok, "SYS")
-    assert tok.template_calls == [build_messages("SYS", "\x00P1A_PROMPT_SENTINEL\x00")]
-    assert (
-        " ".join(tok.vocab[i] for i in prefix)
-        == "<|hdr|>system\nSYS <|eot|> <|hdr|>user\n<prompt>\n"
-    )
-    assert " ".join(tok.vocab[i] for i in suffix) == "\n</prompt> <|eot|> <|hdr|>assistant\n"
+    assert tok.template_calls == [
+        [
+            {"role": "system", "content": "SYS"},
+            {"role": "user", "content": "\x00P1A_PROMPT_SENTINEL\x00"},
+        ]
+    ]
+    # the split is at the user-content boundary, not inside the <prompt> wrapper
+    assert " ".join(tok.vocab[i] for i in prefix) == "<|hdr|>system\nSYS <|eot|> <|hdr|>user\n"
+    assert " ".join(tok.vocab[i] for i in suffix) == "<|eot|> <|hdr|>assistant\n"
 
 
 def test_labeller_binds_to_frozen_instruction() -> None:
@@ -188,7 +190,9 @@ def test_labeller_calls_engine_with_frozen_settings_and_records_raw() -> None:
     call = engine.calls[0]
     assert call["max_tokens"] == 4 and call["temperature"] == 0.0
     # exactly prefix + text ids + suffix, nothing else (prompt-only input)
-    text_ids = tok.encode("Write a quicksort function", split_special_tokens=True)
+    text_ids = tok.encode(
+        "<prompt>\nWrite a quicksort function\n</prompt>", split_special_tokens=True
+    )
     assert call["ids"] == [*lab.prefix_ids, *text_ids, *lab.suffix_ids]
     assert call["text"].startswith("<|hdr|>system\n" + lab.system_prompt.split(" ")[0])
     assert lab.raw_outputs[-1] == (" f1.\n", "EXACT")
@@ -218,7 +222,8 @@ def test_labeller_marks_fallback_and_truncation() -> None:
     ids = engine.calls[-1]["ids"]
     text_part = ids[len(lab.prefix_ids) : len(ids) - len(lab.suffix_ids)]
     marker = lab.marker_ids
-    assert text_part[: lab.head] == tok.encode(long_text, split_special_tokens=True)[: lab.head]
+    wrapped = tok.encode("<prompt>\n" + long_text + "\n</prompt>", split_special_tokens=True)
+    assert text_part[: lab.head] == wrapped[: lab.head]
     assert text_part[lab.head : lab.head + len(marker)] == marker
     assert len(text_part) == lab.head + len(marker) + lab.tail == 12 + len(marker)
 
@@ -249,7 +254,8 @@ class FakeApi:
         return SimpleNamespace(path=path), SimpleNamespace(name="tok")
 
     def make_prompt_cache(self, model):
-        return [FakeCacheLayer(), FakeCacheLayer()]
+        self.cache = [FakeCacheLayer(), FakeCacheLayer()]
+        return self.cache
 
     def can_trim_prompt_cache(self, cache) -> bool:
         return True
@@ -298,8 +304,7 @@ def test_build_engine_prefills_prefix_once_and_trims_after_every_hit(eos_after: 
     assert engine([1, 2, 3, 9, 8], max_tokens=4, temperature=0.0) == "F1"
     assert api.calls[-1] == {"prompt": [9, 8], "max_tokens": 4, "cached": True}
     # the cache is back to exactly the prefix after the hit
-    cache_offsets = {api.calls[-1]["cached"]}
-    assert cache_offsets == {True}
+    assert [layer.offset for layer in api.cache] == [3, 3]
     assert api.trims[-1] == 2 + (4 if eos_after is None else 1)
     assert engine([1, 2, 3, 7], max_tokens=4, temperature=0.0) == "F1"
     assert api.calls[-1]["prompt"] == [7]
@@ -324,6 +329,10 @@ def _snapshot(tmp_path: Path, name: str) -> Path:
     d.mkdir(parents=True)
     (d / "config.json").write_text('{"architectures": ["LlamaForCausalLM"]}')
     (d / "tokenizer.json").write_text("{}")
+    blobs = tmp_path / "blobs"
+    blobs.mkdir(exist_ok=True)
+    (blobs / ("f" * 64)).write_bytes(b"weights")
+    (d / "model-00001-of-00001.safetensors").symlink_to(blobs / ("f" * 64))
     return d
 
 
@@ -335,6 +344,7 @@ def test_load_model_enforces_runtime_pins_and_revision(tmp_path: Path) -> None:
     assert info["mlx_version"] == info["mlx_lm_version"] == "0.32.2"
     assert info["model"]["revision"] == cfg["model"]["revision"]
     assert set(info["model"]["files_sha256"]) == {"config.json", "tokenizer.json"}
+    assert info["model"]["weights_blob_sha256"] == {"model-00001-of-00001.safetensors": "f" * 64}
     with pytest.raises(RuntimeError, match="not the frozen"):
         load_model(good, cfg, api=FakeApi(mlx_lm_version="0.31.0"))
     bad = _snapshot(tmp_path, "abcdef0123456789")
@@ -345,6 +355,19 @@ def test_load_model_enforces_runtime_pins_and_revision(tmp_path: Path) -> None:
     (tmp_path / "snapshots" / cfg["model"]["revision"] / "config.json").unlink()
     with pytest.raises(ValueError, match="config.json"):
         snapshot_identity(good, cfg)
+
+
+def test_special_token_strings_includes_added_tokens_decoder() -> None:
+    from analysis.workload.labelling.mlx_backend import special_token_strings
+
+    tok = SimpleNamespace(
+        all_special_tokens=["<|eos|>"],
+        added_tokens_decoder={
+            1: SimpleNamespace(content="<|eot_id|>", special=True),
+            2: SimpleNamespace(content="<|reserved|>", special=False),
+        },
+    )
+    assert special_token_strings(tok) == ("<|eos|>", "<|eot_id|>")
 
 
 def test_synthetic_prompts_are_deterministic_and_pool_free() -> None:

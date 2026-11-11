@@ -121,6 +121,10 @@ def test_write_hand_sample_refuses_orphan_csv_and_extra_key_clash(tmp_path: Path
             rows, labels, tmp_path / "b", seed=KAPPA_SEED, bindings={}, extra={"predicted": {}}
         )
     assert not (tmp_path / "b" / "hand-sample-300.csv").exists()
+    with pytest.raises(ValueError, match="collide"):
+        write_hand_sample(
+            rows, labels, tmp_path / "c", seed=KAPPA_SEED, bindings={}, extra={"csv_sha256": "x"}
+        )
 
 
 def test_read_filled_sample_tolerates_bom(tmp_path: Path) -> None:
@@ -147,6 +151,9 @@ def test_check_rows_against_key_detects_reorder_and_text_edit(tmp_path: Path) ->
         check_rows_against_key(edited, key)
     with pytest.raises(ValueError, match="5 rows, key has 6"):
         check_rows_against_key(filled[:5], key)
+    check_rows_against_key(edited, key, skip_text=True)
+    with pytest.raises(ValueError, match=r"sample_index \[1, 2\]"):
+        check_rows_against_key(swapped, key, skip_text=True)
 
 
 def _write_filled(tmp_path: Path, rows: list[dict[str, str]], fill) -> Path:
@@ -384,6 +391,18 @@ def test_cli_draw_then_score(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
                 str(tmp_path),
             ]
         )
+    # spreadsheet rewrite of a text: refused, then recoverable with the explicit flag
+    rewritten = _write_filled(
+        tmp_path,
+        [dict(rows[0], text=rows[0]["text"].strip() + " "), *rows[1:]],
+        lambda r: key["predicted"][r["unit_id"]],
+    )
+    base = ["score", "--csv", str(rewritten), "--key", str(key_path), "--repo-root", str(tmp_path)]
+    with pytest.raises(ValueError, match="rows changed"):
+        main([*base, "--out", str(out / "kappa-report-3.json")])
+    assert main([*base, "--allow-text-mismatch", "--out", str(out / "kappa-report-3.json")]) == 0
+    assert json.loads((out / "kappa-report-3.json").read_text())["text_check"] == "SKIPPED"
+    assert report["text_check"] == "PASSED"
 
 
 def test_cli_draw_refuses_dirty_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

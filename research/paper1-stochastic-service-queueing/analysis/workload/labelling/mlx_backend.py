@@ -110,22 +110,35 @@ def _parse_status(raw: str) -> str:
     return "EXACT" if raw.strip().upper().rstrip(_TRAILING) in FAMILIES else "FALLBACK"
 
 
+def special_token_strings(tokenizer: Any) -> tuple[str, ...]:
+    """Every special token string the tokenizer knows: ``all_special_tokens`` plus the special
+    entries of ``added_tokens_decoder`` (Llama 3 lists its control tokens only there)."""
+    found = set(getattr(tokenizer, "all_special_tokens", ()) or ())
+    for added in (getattr(tokenizer, "added_tokens_decoder", {}) or {}).values():
+        if getattr(added, "special", False):
+            found.add(str(getattr(added, "content", added)))
+    return tuple(sorted(found))
+
+
 def _sha_ids(ids: Sequence[int]) -> str:
     return hashlib.sha256(json.dumps(list(ids)).encode()).hexdigest()
 
 
 def render_template_ids(tokenizer: Tokenizer, system_prompt: str) -> tuple[list[int], list[int]]:
-    """Token ids of the chat template around the prompt text: ``(prefix_ids, suffix_ids)``.
+    """Token ids of the chat template around the user content: ``(prefix_ids, suffix_ids)``.
 
-    The template is rendered once with a sentinel as the prompt text; the rendered string is split
-    at the sentinel and each side is encoded with special tokens allowed (they are the template's
-    own control tokens). The sentinel must appear exactly once.
+    The template is rendered once with a sentinel as the *whole* user content (so the split falls
+    exactly at the model's own user-content boundary, not inside the ``<prompt>`` wrapper); the
+    rendered string is split at the sentinel and each side is encoded with special tokens allowed
+    (they are the template's own control tokens). The sentinel must appear exactly once.
     """
     rendered = tokenizer.apply_chat_template(
-        build_messages(system_prompt, _SENTINEL), add_generation_prompt=True, tokenize=False
+        [{"role": "system", "content": system_prompt}, {"role": "user", "content": _SENTINEL}],
+        add_generation_prompt=True,
+        tokenize=False,
     )
     if rendered.count(_SENTINEL) != 1:
-        raise ValueError("chat template did not keep the prompt sentinel exactly once")
+        raise ValueError("chat template did not keep the user-content sentinel exactly once")
     before, after = rendered.split(_SENTINEL)
     return (
         list(tokenizer.encode(before, add_special_tokens=False)),
@@ -173,7 +186,7 @@ class MlxLabeller:
         self.limit, self.head, self.tail = limit, head, tail
         self.marker_ids = self._encode_text(TRUNCATION_MARKER)
         self.prefix_ids, self.suffix_ids = render_template_ids(tokenizer, self.system_prompt)
-        self.specials: tuple[str, ...] = tuple(getattr(tokenizer, "all_special_tokens", ()) or ())
+        self.specials: tuple[str, ...] = special_token_strings(tokenizer)
         self.raw_outputs: list[tuple[str, str]] = []
         self.stats = {"calls": 0, "truncated": 0, "fallback": 0, "special_token_strings": 0}
 
@@ -196,9 +209,12 @@ class MlxLabeller:
         }
 
     def input_ids(self, text: str) -> tuple[list[int], bool]:
-        """Full input ids for ``text`` and whether the text was truncated."""
+        """Full input ids for ``text`` (wrapped as the user content) and whether it was truncated.
+
+        The wrapped user content is the split segment, so its boundary tokens are the same ones the
+        model's own template would produce for any user message."""
         kept, truncated = truncate_ids(
-            self._encode_text(text),
+            self._encode_text(USER_TEMPLATE.format(text=text)),
             limit=self.limit,
             head=self.head,
             tail=self.tail,
@@ -271,10 +287,17 @@ def snapshot_identity(model_path: Path, config: Mapping[str, Any]) -> dict[str, 
             files[name] = hashlib.sha256(p.read_bytes()).hexdigest()
     if "config.json" not in files:
         raise ValueError(f"{model_path} has no config.json")
+    weights = {}
+    for p in sorted(model_path.glob("*.safetensors")):
+        # In the Hugging Face cache a snapshot file is a symlink to blobs/<sha256 of content>.
+        weights[p.name] = p.readlink().name if p.is_symlink() else "not-a-cache-symlink"
+    if not weights:
+        raise ValueError(f"{model_path} has no *.safetensors weights")
     return {
         "repository_id": config["model"]["repository_id"],
         "revision": revision,
         "files_sha256": files,
+        "weights_blob_sha256": weights,
     }
 
 
