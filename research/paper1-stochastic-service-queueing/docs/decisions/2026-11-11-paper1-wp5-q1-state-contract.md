@@ -1,10 +1,10 @@
 # Paper 1 WP5 decision record: Q1-state admission-state contract — 2026-11-11
 
-**Status: SIGNED by the researcher in chat on 2026-11-11 ("Đã ký"). NOT frozen. Not yet implemented.**
+**Status: SIGNED by the researcher in chat on 2026-11-11 ("Đã ký"). NOT frozen.**
 The signature approves the procedure (§2–§4, §6) and the threshold values in F3, F16 and §3
 (`n_min`, `δ_blk`, `δ_pre`, `k_sensitivity`), which were chosen in chat the same day ("Dùng đề xuất")
-before any DEV number existed. It does **not** approve the code change proposed in §5 item 1,
-which needs its own explicit authorization. The supervisor delegated the no-objection to the
+before any DEV number existed. It did not approve the code change proposed in §5 item 1; that change was authorized separately
+(§5 item 1, "làm nốt cho tôi đi") and implemented at f74915e, merged to `main` in PR #3 (a5d9f35). The supervisor delegated the no-objection to the
 researcher (reported in chat 2026-11-11; see "Supervisor response" at the end).
 `q1_state_contract.status` stays `"UNSUPPORTED"` until the gate in §3 is passed and this record
 is re-signed with values.
@@ -180,6 +180,25 @@ real-prompt workload no-objection ─► DEV campaign (E0, CAP-CAL, OPEN-DEV) �
 - The workload amendment (`feature/paper1-workload-pool`) changes the prompt bank; every
   DEV number in this record must come from the workload named in F15. Nothing qualified
   on the synthetic v2 bank carries over.
+- **Pending check before G5 — baseline informativeness (κ check).** Added 2026-11-11
+  after the signature, agreed in chat ("oke đồng í"); it is a pre-registered check, not a
+  new gate, and changes no field, threshold or decision rule above. Confirm it at the
+  values re-sign.
+  - Compute `κ = λ_cap_hat · Ê[S0]`, with `λ_cap_hat` from the qualified CAP-CAL of the
+    workload named in F15 and `Ê[S0]` from the frozen S0 fit (SEQUENTIAL TRAIN rows only).
+    Then `ρ_MG1 = rho_nom · κ` for each E3 level `rho_nom ∈ {0.20, 0.40, 0.60, 0.75, 0.85, 0.92}`.
+    No SELECTION or FINAL record is read.
+  - Why: `rho_nom` is normalised by the batched engine capacity (methodology revisions D6),
+    while Q0 and Q1-serial use the isolated law S0. If `ρ_MG1 ≥ 1` in most cells, Q0 has no
+    stationary mean there and Q1-serial backlogs over the window, so Q1-state would be
+    compared against no informative baseline.
+  - Rule **[CONFIRMED 2026-11-11 by delegation: researcher in chat, "quyết hết cho tôi đi"]**: if `ρ_MG1 ≥ 1` in at least 4 of the 6 E3
+    levels, draft a Category B amendment adding an M/G/K baseline with the isolated S0
+    kernel at the frozen `K` (Q1-state with a state-independent kernel), and sign it
+    **before** any Q1-state SELECTION number (G5) is inspected. Otherwise keep the current
+    baselines unchanged and report `κ` and the per-level `ρ_MG1` in the manuscript.
+  - Timing: computed once, after the S0 freeze and CAP-CAL, before G5. Deciding after
+    seeing G5 or FINAL results is not allowed.
 
 ## 7. What can be done now without GPU data
 
@@ -205,6 +224,7 @@ command was run for this draft; no claim here rests on a test result.
 |---|---|---|---|
 | Researcher | Thanh (quangtuanitmo18) | 2026-11-11 | Signed in chat ("Đã ký"); procedure and thresholds |
 | Supervisor no-objection | Prof. V.A. Bogatyrev | 2026-11-11 | delegated to the researcher (as reported by the researcher in chat); treated as no-objection |
+| κ check rule (§6, pending check before G5) | Thanh (by delegation) | 2026-11-11 | Rule confirmed as written ("quyết hết cho tôi đi"); decided before any DEV number exists |
 | Values filled (re-sign) | | | commit: |
 
 ## Supervisor response (recorded 2026-11-11)

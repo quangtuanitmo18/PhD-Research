@@ -1,9 +1,9 @@
 # Paper 1 methodology amendment: Gap 7 — one deadline and interval boundary rule — 2026-11-11
 
-**Status: SIGNED by the researcher in chat on 2026-11-11 ("Duyệt cả hai"): Option 7-1 with 7-1b approved. Not yet implemented.**
+**Status: SIGNED by the researcher in chat on 2026-11-11 ("Duyệt cả hai"): Option 7-1 with 7-1b approved. Implemented at ced2b22, merged to `main` in PR #3 (a5d9f35).**
 Sub-choice taken as the recommended default unless the researcher states otherwise: `test_gap7b_*` is
 rewritten to assert `INCONCLUSIVE` / `STRADDLES_THRESHOLD`, not deleted.
-Implementation (§5) still needs its own explicit authorization for edits to `analysis/main/`;
+Implementation (§5) was done at ced2b22 (merged to `main` in PR #3, a5d9f35);
 the supervisor delegated the no-objection to the researcher (reported in chat 2026-11-11; see
 "Supervisor response" at the end).
 Category B per `reconciliation_and_gap_audit_report.md` §7.5: the change touches
