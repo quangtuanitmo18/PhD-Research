@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "2d59f99ef7c0c1a601e21d744fccba979f71e5a00867918657533c51cdf6022c",
+  "build_code_sha256": "0c5709ff7a1855f7623b0dbc72b0b06a8bd6a645fb2bde27031fa949c107d632",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -43,7 +43,7 @@
     "environment/nvidia/build-release.sh": "f4a891abed600b6881b4608b0df2279c4aa84bb0a51cb9376fb586dbe2b9fc43",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
     "environment/nvidia/prepare-operator-inputs.py": "ebdebcbf934f6698fd06ba54da245c5edb0d470cf209611c7899c15668782f2c",
-    "environment/nvidia/release-assets-v2/manifest.json": "9ca6a98f38de5cdecd8b519b40b62425152741c9f04af9ca339f9062cbeb49ad",
+    "environment/nvidia/release-assets-v2/manifest.json": "490343f515eb3a4898c43c6c63a6d8b393e978f0e9a722fe91c9147913b18cb2",
     "environment/nvidia/session.env": "30975d548acfc10b80d274dd87d20bbb3adc9461ba8e29e128a2dbf1f3d5c9a4",
     "experiments/patches/vllm-0.25.0-admission.patch": "2b965f086101b3cd844f9cdbf0ca9f5aa3a6e49cc465f5d3f475bd1d1f2694fb",
     "pyproject.toml": "bb3e63ade78dc3f77c269a190a741acee99a783c3134b5d6d75b0dc8db7744da",
@@ -361,7 +361,7 @@
       }
     },
     "manifest_path": "environment/nvidia/release-assets-v2/manifest.json",
-    "manifest_sha256": "9ca6a98f38de5cdecd8b519b40b62425152741c9f04af9ca339f9062cbeb49ad",
+    "manifest_sha256": "490343f515eb3a4898c43c6c63a6d8b393e978f0e9a722fe91c9147913b18cb2",
     "slice_dir": "environment/nvidia/release-assets-v2/slice",
     "status": "AWAITING_SLICE",
     "tokenizer_validation": "AWAITING_SLICE"
