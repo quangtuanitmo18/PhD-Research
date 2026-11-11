@@ -23,6 +23,7 @@ import json
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final, Protocol
@@ -47,6 +48,15 @@ SNAPSHOT_FILES: Final = (
 )
 
 Engine = Callable[..., str]  # engine(ids: list[int], *, max_tokens: int, temperature: float) -> str
+BatchEngine = Callable[..., list[str]]  # batch_engine(list[list[int]], *, max_tokens, temperature)
+
+
+@dataclass(frozen=True)
+class LabelResult:
+    raw: str
+    parse_status: str
+    truncated: bool
+    special_token_strings: bool
 
 
 class Tokenizer(Protocol):
@@ -158,8 +168,9 @@ class MlxLabeller:
         config: Mapping[str, Any],
         *,
         tokenizer: Tokenizer,
-        engine: Engine,
+        engine: Engine | None,
         instruction_text: str,
+        batch_engine: BatchEngine | None = None,
         truncation_limit: int | None = None,
         head: int | None = None,
         tail: int | None = None,
@@ -172,7 +183,10 @@ class MlxLabeller:
             )
         self.config = config
         self.tokenizer = tokenizer
+        if engine is None and batch_engine is None:
+            raise ValueError("an engine or a batch_engine is required")
         self.engine = engine
+        self.batch_engine = batch_engine
         self.instruction_text = instruction_text
         self.instruction_sha256 = sha
         self.system_prompt = system_prompt_from_instruction(instruction_text)
@@ -224,20 +238,55 @@ class MlxLabeller:
         )
         return [*self.prefix_ids, *kept, *self.suffix_ids], truncated
 
-    def __call__(self, instruction: str, text: str) -> str:
-        if instruction != self.instruction_text:
-            raise ValueError("instruction argument is not the frozen instruction text")
-        ids, truncated = self.input_ids(text)
-        raw = self.engine(ids, max_tokens=self.max_tokens, temperature=self.temperature)
+    def _record(self, text: str, raw: str, truncated: bool) -> LabelResult:
         status = _parse_status(raw)
+        special = any(s in text for s in self.specials)
         self.raw_outputs.append((raw, status))
         self.last_truncated = truncated
-        self.last_special = any(s in text for s in self.specials)
+        self.last_special = special
         self.stats["calls"] += 1
         self.stats["truncated"] += int(truncated)
         self.stats["fallback"] += int(status == "FALLBACK")
-        self.stats["special_token_strings"] += int(self.last_special)
-        return raw
+        self.stats["special_token_strings"] += int(special)
+        return LabelResult(raw, status, truncated, special)
+
+    def __call__(self, instruction: str, text: str) -> str:
+        if instruction != self.instruction_text:
+            raise ValueError("instruction argument is not the frozen instruction text")
+        if self.engine is None:
+            return self.call_many(instruction, [text])[0].raw
+        ids, truncated = self.input_ids(text)
+        raw = self.engine(ids, max_tokens=self.max_tokens, temperature=self.temperature)
+        return self._record(text, raw, truncated).raw
+
+    def call_many(self, instruction: str, texts: Sequence[str]) -> list[LabelResult]:
+        """Label ``texts`` in one batch-engine call (or one engine call each); one result per text,
+        in order."""
+        if instruction != self.instruction_text:
+            raise ValueError("instruction argument is not the frozen instruction text")
+        if not texts:
+            return []
+        prepared = [self.input_ids(t) for t in texts]
+        if self.batch_engine is None:
+            raws = [
+                self.engine(ids, max_tokens=self.max_tokens, temperature=self.temperature)
+                for ids, _ in prepared
+            ]
+        else:
+            raws = list(
+                self.batch_engine(
+                    [ids for ids, _ in prepared],
+                    max_tokens=self.max_tokens,
+                    temperature=self.temperature,
+                )
+            )
+            if len(raws) != len(texts):
+                raise ValueError(
+                    f"batch engine returned {len(raws)} answer(s) for {len(texts)} inputs"
+                )
+        return [
+            self._record(t, raw, tr) for t, raw, (_, tr) in zip(texts, raws, prepared, strict=True)
+        ]
 
 
 # --------------------------------------------------------------------------------------------

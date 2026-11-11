@@ -35,7 +35,6 @@ from analysis.workload.labelling.labeller import (
 )
 from analysis.workload.labelling.mlx_backend import (
     MlxLabeller,
-    _parse_status,
     build_engine,
     load_frozen_config,
     load_model,
@@ -53,7 +52,8 @@ DEFAULT_INSTRUCTION: Final = "analysis/workload/labelling/instruction-v1.md"
 PROGRESS_EVERY: Final = 100
 VAULT_ROW_KEYS: Final = ("unit_id", "label", "parse_status")
 CODE_PATHS: Final = ("analysis/workload", "src/paper1")
-EngineFactory = Callable[[Mapping[str, Any], Path], tuple[Any, Any, dict[str, Any]]]
+# engine_factory(cfg, model_path) -> (tokenizer, engine, info) or (tokenizer, engine, info, batch_engine)
+EngineFactory = Callable[[Mapping[str, Any], Path], tuple[Any, ...]]
 
 
 def read_checkpoint(path: Path) -> list[dict[str, Any]]:
@@ -162,15 +162,41 @@ def _make_labeller(
     instruction_text: str,
     model_path: Path,
     engine_factory: EngineFactory | None,
+    engine_kind: str = "mlx",
 ) -> tuple[MlxLabeller, dict[str, Any], dict[str, Any] | None]:
     """(labeller, engine info, live cache counters or None)."""
     if engine_factory is not None:
-        tokenizer, engine, info = engine_factory(cfg, model_path)
+        made = engine_factory(cfg, model_path)
+        tokenizer, engine, info = made[:3]
+        batch_engine = made[3] if len(made) > 3 else None
         return (
-            MlxLabeller(cfg, tokenizer=tokenizer, engine=engine, instruction_text=instruction_text),
+            MlxLabeller(
+                cfg,
+                tokenizer=tokenizer,
+                engine=engine,
+                batch_engine=batch_engine,
+                instruction_text=instruction_text,
+            ),
             info,
             None,
         )
+    if engine_kind == "vllm":
+        from analysis.workload.labelling.vllm_backend import load_vllm
+
+        tokenizer, batch_engine, info = load_vllm(model_path, cfg)
+        return (
+            MlxLabeller(
+                cfg,
+                tokenizer=tokenizer,
+                engine=None,
+                batch_engine=batch_engine,
+                instruction_text=instruction_text,
+            ),
+            info,
+            None,
+        )
+    if engine_kind != "mlx":
+        raise ValueError(f"unknown engine {engine_kind!r}")
     model, tokenizer, info = load_model(model_path, cfg)
     # The probe only renders the template; its engine is never called.
     probe = MlxLabeller(
@@ -267,6 +293,7 @@ def run_partition(
     *,
     progress: Callable[[str], None] = print,
     already_done: int = 0,
+    batch_size: int = 1,
 ) -> int:
     """Label ``todo`` in the given order, appending one fsynced row each; return the count done.
 
@@ -281,24 +308,31 @@ def run_partition(
     vault = is_vault(partition)
     n_done = 0
     t0 = time.perf_counter()
+    if batch_size < 1:
+        raise ValueError("batch_size must be >= 1")
+    report_every = max(batch_size, PROGRESS_EVERY - PROGRESS_EVERY % batch_size)
     with ckpt.open("ab") as fh:
-        for u in todo:
-            raw = labeller(instruction_text, texts[u])
+        for start in range(0, len(todo), batch_size):
+            chunk = todo[start : start + batch_size]
+            results = labeller.call_many(instruction_text, [texts[u] for u in chunk])
             labeller.raw_outputs.clear()  # the checkpoint is the record; keep memory flat
-            row: dict[str, Any] = {
-                "unit_id": u,
-                "label": parse_label(raw),
-                "parse_status": _parse_status(raw),
-            }
-            if not vault:
-                row["raw"] = raw
-                row["truncated"] = labeller.last_truncated
-                row["special_token_strings"] = labeller.last_special
-            fh.write((json.dumps(row, ensure_ascii=True, sort_keys=True) + "\n").encode("utf-8"))
+            for u, res in zip(chunk, results, strict=True):
+                row: dict[str, Any] = {
+                    "unit_id": u,
+                    "label": parse_label(res.raw),
+                    "parse_status": res.parse_status,
+                }
+                if not vault:
+                    row["raw"] = res.raw
+                    row["truncated"] = res.truncated
+                    row["special_token_strings"] = res.special_token_strings
+                fh.write(
+                    (json.dumps(row, ensure_ascii=True, sort_keys=True) + "\n").encode("utf-8")
+                )
             fh.flush()
             os.fsync(fh.fileno())
-            n_done += 1
-            if n_done % PROGRESS_EVERY == 0 or n_done == len(todo):
+            n_done += len(chunk)
+            if n_done % report_every == 0 or n_done == len(todo):
                 rate = n_done / (time.perf_counter() - t0)
                 left = (len(todo) - n_done) / rate if rate else float("inf")
                 progress(
@@ -322,7 +356,7 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
         if p not in PARTITION_NAMES:
             raise ValueError(f"unknown partition {p!r}")
     labeller, info, cache_info = _make_labeller(
-        cfg, instruction_text, Path(args.model_path), engine_factory
+        cfg, instruction_text, Path(args.model_path), engine_factory, engine_kind=args.engine
     )
     identity = _identity_record(labeller, info, state, code)
     out = Path(args.out_dir)
@@ -362,11 +396,19 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
                     "dropped_bytes": dropped,
                     "todo": len(todo),
                     "already_done": len(done),
+                    "batch_size": args.batch_size,
                     **identity,
                 },
             )
             n = run_partition(
-                labeller, instruction_text, p, todo, texts, pdir, already_done=len(done)
+                labeller,
+                instruction_text,
+                p,
+                todo,
+                texts,
+                pdir,
+                already_done=len(done),
+                batch_size=args.batch_size,
             )
             _append_jsonl(
                 pdir / RUNS_NAME,
@@ -512,6 +554,10 @@ def main(argv: Sequence[str] | None = None, engine_factory: EngineFactory | None
     )
     run.add_argument(
         "--limit", type=int, default=None, help="label at most N prompts per partition (smoke)"
+    )
+    run.add_argument("--engine", choices=("mlx", "vllm"), default="mlx")
+    run.add_argument(
+        "--batch-size", type=int, default=1, help="prompts per engine call (vLLM: 256)"
     )
     run.set_defaults(func=_run)
     fin = sub.add_parser(
