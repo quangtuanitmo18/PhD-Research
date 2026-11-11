@@ -4063,9 +4063,10 @@ def evaluate_selection_adequacy(
     eff_fitted_sha = compute_fitted_model_sha256(selection_report, length_model, s0_fit)
     if fitted_model_sha256 is not None and fitted_model_sha256 != eff_fitted_sha:
         raise ValueError("fitted_model_sha256 does not match the fitted SELECTION models")
+    # WP5 Q1-state record §5 item 1, option (b) (2026-11-11): the frozen contract alone activates
+    # Q1-state; the winner's feature set (with or without q_adm) is the contract's state subset.
     q1_state_active = (
-        bool(win_m.uses_q_adm)
-        and str(queue_policy.q1_state_contract.get("status", "UNSUPPORTED")) == "FROZEN_WP5"
+        str(queue_policy.q1_state_contract.get("status", "UNSUPPORTED")) == "FROZEN_WP5"
     )
     pipeline_abstraction = "Q1-state" if q1_state_active else "Q1-serial"
     is_diagnostic_only = queue_policy.arrival_source != "FROZEN_CONCRETE_SCHEDULE"
@@ -5473,9 +5474,10 @@ def verify_selection_adequacy_report(
     eff_fitted_sha = compute_fitted_model_sha256(selection_report, length_model, s0_fit)
     if expected_fitted_model_sha256 is not None and expected_fitted_model_sha256 != eff_fitted_sha:
         raise RuntimeError("fitted_model_sha256 does not match the fitted SELECTION models")
+    # WP5 Q1-state record §5 item 1, option (b) (2026-11-11): the frozen contract alone activates
+    # Q1-state; the winner's feature set (with or without q_adm) is the contract's state subset.
     q1_state_active = (
-        bool(win_m.uses_q_adm)
-        and str(queue_policy.q1_state_contract.get("status", "UNSUPPORTED")) == "FROZEN_WP5"
+        str(queue_policy.q1_state_contract.get("status", "UNSUPPORTED")) == "FROZEN_WP5"
     )
     expected_abstraction = "Q1-state" if q1_state_active else "Q1-serial"
     eff_deadlines = [float(d) for d in deadlines_s]

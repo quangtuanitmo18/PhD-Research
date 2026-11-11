@@ -741,6 +741,56 @@ class TestPendingMethodologyDecision:
 _DRAIN_OK: dict[str, Any] = {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0}
 
 
+def _selection_rows_and_bundles(
+    base_row: dict[str, Any], *, n_runs: int = 3
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+    """Three single-record open-arrival SELECTION runs with frozen schedules and verified drain evidence."""
+    rows: list[dict[str, Any]] = []
+    bundles: list[dict[str, Any]] = []
+    anchors: dict[str, str] = {}
+    for i in range(n_runs):
+        rid = f"r-ic-{i}"
+        row = {
+            **base_row,
+            "split": "SELECTION",
+            "run_id": rid,
+            "request_id": f"{rid}-measurement-00000",
+            "total_s": 0.3,
+            "wait_s": 0.1,
+            "service_s": 0.2,
+        }
+        sched_rows = [
+            {
+                "attempt_index": 0,
+                "request_id": row["request_id"],
+                "phase": "MEASUREMENT",
+                "planned_offset_s": 0.0,
+                "input_tokens": row["input_tokens"],
+                "output_max_tokens": row["output_max_tokens"],
+                "task_class": row["task_class"],
+                "generation_mode": row["generation_mode"],
+            }
+        ]
+        sha = canonical_schedule_rows_sha256(sched_rows)
+        anchors[rid] = sha
+        rows.append(row)
+        bundles.append(
+            {
+                "run_id": rid,
+                "model_id": "main7b",
+                "stage": "E3",
+                "arrival_mode": "POISSON_RHO",
+                "rho_target": 0.5,
+                "planned_rate_rps": 1.0,
+                "schedule_sha256": sha,
+                "planned_schedule": sched_rows,
+                "records": [row],
+                "drain_evidence": dict(_DRAIN_OK),
+            }
+        )
+    return rows, bundles, anchors
+
+
 @pytest.fixture
 def gap8b_t9_frozen_fixture(
     gap7_frozen_pipeline_fixture: tuple[ModelManifest, SelectionReport, Any, S0FitResult, dict[str, Any]],
@@ -901,49 +951,7 @@ class TestGap8bEmptyStartInitialCondition:
     ) -> None:
         """§4.2 on SELECTION: open-arrival runs without drain evidence are not an empty-start reference."""
         _manifest, sel_rep, lm, s0_fit, base_row = gap7_frozen_pipeline_fixture
-        run_ids = [f"r-ic-{i}" for i in range(3)]
-        rows: list[dict[str, Any]] = []
-        bundles_ok: list[dict[str, Any]] = []
-        anchors: dict[str, str] = {}
-        for rid in run_ids:
-            row = {
-                **base_row,
-                "split": "SELECTION",
-                "run_id": rid,
-                "request_id": f"{rid}-measurement-00000",
-                "total_s": 0.3,
-                "wait_s": 0.1,
-                "service_s": 0.2,
-            }
-            sched_rows = [
-                {
-                    "attempt_index": 0,
-                    "request_id": row["request_id"],
-                    "phase": "MEASUREMENT",
-                    "planned_offset_s": 0.0,
-                    "input_tokens": row["input_tokens"],
-                    "output_max_tokens": row["output_max_tokens"],
-                    "task_class": row["task_class"],
-                    "generation_mode": row["generation_mode"],
-                }
-            ]
-            sha = canonical_schedule_rows_sha256(sched_rows)
-            anchors[rid] = sha
-            rows.append(row)
-            bundles_ok.append(
-                {
-                    "run_id": rid,
-                    "model_id": "main7b",
-                    "stage": "E3",
-                    "arrival_mode": "POISSON_RHO",
-                    "rho_target": 0.5,
-                    "planned_rate_rps": 1.0,
-                    "schedule_sha256": sha,
-                    "planned_schedule": sched_rows,
-                    "records": [row],
-                    "drain_evidence": dict(_DRAIN_OK),
-                }
-            )
+        rows, bundles_ok, anchors = _selection_rows_and_bundles(base_row)
         common = {
             "selection_report": sel_rep,
             "length_model": lm,
@@ -1030,6 +1038,70 @@ class TestGap8bEmptyStartInitialCondition:
             assert serial.mean_total_s == pytest.approx(5.0)
             assert state.mean_total_s == pytest.approx(serial.mean_total_s, abs=1e-12)
             assert state.miss_prob_by_deadline == serial.miss_prob_by_deadline == {"6": 0.0}
+
+
+class TestWp5ActivationCondition:
+    """WP5 Q1-state record §5 item 1, option (b), decided 2026-11-11.
+
+    Q1-state is the pipeline abstraction whenever ``q1_state_contract.status == "FROZEN_WP5"``;
+    the frozen winner's feature set (with or without ``q_adm``) is the state subset (F5).
+    Written RED: before the change a winner without ``q_adm`` was scored under Q1-serial.
+    """
+
+    def test_wp5_frozen_contract_activates_q1_state_for_winner_without_q_adm(
+        self,
+        gap7_frozen_pipeline_fixture: tuple[ModelManifest, SelectionReport, Any, S0FitResult, dict[str, Any]],
+    ) -> None:
+        _manifest, sel_rep, lm, s0_fit, base_row = gap7_frozen_pipeline_fixture
+        assert sel_rep.winning_model.uses_q_adm is False
+        rows, bundles, anchors = _selection_rows_and_bundles(base_row)
+        q_pol = QueuePolicy(
+            arrival_source="FROZEN_CONCRETE_SCHEDULE",
+            mc_replications=2,
+            base_seed=42,
+            final_schedule_sha256_by_run=anchors,
+            q1_state_contract={"status": "FROZEN_WP5", "K": 1, "max_supported_c_adm": 16},
+        )
+        u_pol = UncertaintyPolicy.default()
+        fitted_sha = compute_fitted_model_sha256(sel_rep, lm, s0_fit)
+        rep = evaluate_selection_adequacy(
+            rows,
+            selection_report=sel_rep,
+            length_model=lm,
+            s0_fit=s0_fit,
+            queue_policy=q_pol,
+            uncertainty_policy=u_pol,
+            deadlines_s=(0.3,),
+            train_split_sha256="a" * 64,
+            selection_split_sha256="b" * 64,
+            fitted_model_sha256=fitted_sha,
+            declared_operating_region=("E3:POISSON_RHO:rho=0.40..0.75",),
+            selection_bundles=bundles,
+        )
+        assert rep["pipeline_abstraction"] == "Q1-state"
+        # The per-run predictions are Q1-state simulations (K=1), not Q1-serial.
+        cell = rep["cells"]["E3:POISSON_RHO:rho=0.50"]
+        assert cell["pipeline_targets"]["mean_latency"]["status"] != "UNSUPPORTED_STATE_CONTRACT"
+        # verify_selection_adequacy_report() derives its expected abstraction from the same
+        # expression; it cannot be exercised here because it also requires an
+        # ADEQUATE_IN_DECLARED_REGION report, which this three-record fixture does not produce.
+
+        # Without a frozen contract the abstraction stays Q1-serial, whatever the winner uses.
+        rep_serial = evaluate_selection_adequacy(
+            rows,
+            selection_report=sel_rep,
+            length_model=lm,
+            s0_fit=s0_fit,
+            queue_policy=replace(q_pol, q1_state_contract={"status": "UNSUPPORTED"}),
+            uncertainty_policy=u_pol,
+            deadlines_s=(0.3,),
+            train_split_sha256="a" * 64,
+            selection_split_sha256="b" * 64,
+            fitted_model_sha256=fitted_sha,
+            declared_operating_region=("E3:POISSON_RHO:rho=0.40..0.75",),
+            selection_bundles=bundles,
+        )
+        assert rep_serial["pipeline_abstraction"] == "Q1-serial"
 
 
 # ---------------------------------------------------------------------------

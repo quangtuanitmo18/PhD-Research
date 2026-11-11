@@ -140,6 +140,12 @@ reserved SELECTION set (design §14).
    and let F5 carry the subset. **Draft recommendation: (b)**, as a Category B change
    because it alters which abstraction FINAL is scored under. Requires explicit
    authorization before any edit to `analysis/main/`.
+   **Decided 2026-11-11: option (b)**, authorized by the researcher in chat ("làm nốt cho
+   tôi đi"). `evaluate_selection_adequacy` and `verify_selection_adequacy_report` now
+   activate Q1-state on `q1_state_contract.status == "FROZEN_WP5"` alone; the frozen
+   winner's feature set (with or without `q_adm`) is the state subset F5. A regression
+   test (`TestWp5ActivationCondition`) pins this; see the commit on
+   `feature/paper1-gap7-gap8b-implementation` dated 2026-11-11.
 2. **`calibration_provenance` is not validated by code.** `service_model.py:380–411`
    checks only `K`, `max_supported_c_adm`, `max_supported_q_adm`, `contract_sha256`.
    F15 is therefore enforced only through F17 and this record until a validator exists.
