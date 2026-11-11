@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import time
 from collections.abc import Collection, Mapping
@@ -1890,7 +1891,7 @@ def _is_valid_raw_itl(value: object) -> bool:
     return math.isfinite(float(value)) and float(value) >= 0.0
 
 
-def count_raw_itl_anomalies(campaign_root: Path) -> dict[str, Any]:
+def count_raw_itl_anomalies(campaign_root: Path, *, include_final: bool = False) -> dict[str, Any]:
     """Offline count of persisted raw ``mean_itl_ms`` anomalies per run and per cell (Gap 6B, Option 6B-2 §2.4).
 
     Under 6B-2 an explicitly invalid ``mean_itl_ms`` never downgrades ``QUALIFIED_SERVER``; it is
@@ -1900,6 +1901,10 @@ def count_raw_itl_anomalies(campaign_root: Path) -> dict[str, Any]:
     is an anomaly when ``raw_metrics["mean_itl_ms"]`` is present, not ``None`` and not a finite
     non-negative number (``bool`` counts as an anomaly). Runs without a recorded bundle digest are
     listed, not counted.
+
+    FINAL isolation (guardrail 7): a run whose ledger ``split`` is ``FINAL`` or whose bundle lies
+    under ``sealed-final/`` is never opened unless ``include_final=True``; such runs are listed in
+    ``final_runs_not_read`` instead.
     """
     root = Path(campaign_root)
     ledger_path = root / "manifest" / "campaign-ledger.json"
@@ -1912,11 +1917,18 @@ def count_raw_itl_anomalies(campaign_root: Path) -> dict[str, Any]:
     per_run: dict[str, dict[str, Any]] = {}
     per_cell: dict[str, dict[str, int]] = {}
     without_bundle: list[str] = []
+    final_not_read: list[str] = []
     for run_id in sorted(ledger["runs"]):
         entry = ledger["runs"][run_id]
         digest = entry.get("bundle_sha256") if isinstance(entry, Mapping) else None
         if digest is None:
             without_bundle.append(str(run_id))
+            continue
+        is_final = (isinstance(entry, Mapping) and entry.get("split") == "FINAL") or os.path.lexists(
+            root / "sealed-final" / str(run_id)
+        )
+        if is_final and not include_final:
+            final_not_read.append(str(run_id))
             continue
         candidates = [root / folder / str(run_id) / "bundle.json" for folder in ("raw", "sealed-final")]
         found = [c for c in candidates if c.is_file() and not c.is_symlink()]
@@ -1965,4 +1977,6 @@ def count_raw_itl_anomalies(campaign_root: Path) -> dict[str, Any]:
         "per_run": per_run,
         "per_cell": per_cell,
         "runs_without_bundle": without_bundle,
+        "include_final": include_final,
+        "final_runs_not_read": final_not_read,
     }
