@@ -185,8 +185,10 @@ cells and all seed counts are unchanged.
    (seeds), not by completions within a run; FIXED_LENGTH fixes N, so S barely varies within a
    run; at temperature 0 repeating a NATURAL_EOS prompt adds no information about N.
 2. FIXED_LENGTH runs: completions per run = smallest n in {300, 500, 1000, 2000} such that,
-   projected with the pilot's within-run and between-run variance components for that cell (or
-   the nearest pilot cell in (L, M)), the 95 % cluster-bootstrap CI half-width of the cell mean
+   projected with the pilot's within-run variance for that cell (or the nearest pilot cell in
+   (L, M)) and the between-run variance **pooled across all pilot E1 cell × mode combinations on
+   the relative (coefficient-of-variation) scale** (the pilot has 2 seeds per cell, i.e. 1 df per
+   cell; pooling gives ≈ 8 df), the 95 % cluster-bootstrap CI half-width of the cell mean
    of S is <= 2 % and of the cell p99 of S is <= 10 %. Never above 2,000 (current design).
 3. NATURAL_EOS runs: one pass over every prompt of the cell's slice and split (each prompt once),
    plus a fixed, seeded 10 % subset executed a second time to estimate service-time noise.
@@ -199,6 +201,31 @@ cells and all seed counts are unchanged.
    Expected saving ≈ 80–90 GPU-h (estimate; recomputed after the pilot).
 
 - [ ] After the pilot: estimate variance components per E1/E5 cell, apply the rule, freeze n per cell in a decision record, write them into the v3 configs.
+
+### Task 12c [Category B, part of v3 configs]: Pilot redesign (pilot v3)
+**Files:** `configs/nvidia-campaign-v3-pilot.toml` (new; v2 pilot config untouched), `src/paper1/nvidia_contract.py` (pilot totals), `docs/plans/2026-11-02-pilot-launch-checklist.md` (new version), qualification step O07
+
+Purpose of the pilot: (i) verify the system end to end; (ii) measure decode speed, λ_cap and the
+real NATURAL_EOS length distribution to re-project campaign cost; (iii) provide the inputs of the
+pre-registered rules (Task 12b variance components, MIX2 family medians).
+
+1. **Prompts:** the pilot uses the frozen Paper A slice (P1A TRAIN/SELECTION/WARMUP prompts,
+   FIXED_LENGTH exact-fit prompts), never the v2 filler bank. Consequence: the pilot runs only
+   after plan Tasks 9–11 and this Task 12 (hence after the supervisor's no-objection).
+2. **Bundle:** the pilot runs on release/bundle v13 (raw evidence + output-text sidecar), not v12.
+3. **Variance input:** Task 12b uses the pooled between-run variance (above); no extra pilot seeds.
+4. **Qualification additions (O07):** record vLLM's KV-cache capacity at start-up (tokens / GPU
+   blocks); confirm prefix-cache hits = 0 during every run (APC truly disabled); record whether
+   `usage.completion_tokens` counts EOS (Gap 1 check); try `nvidia-smi -pl` / clock query and
+   record whether the Pod permits power/clock capping (input for Paper 2; no capping is applied).
+5. **Optional saturating cell:** one short closed-loop cell with 16 clients at (256, 128),
+   NATURAL_EOS, 200 completions, seed 11 TRAIN — early look at whether the running set reaches 16.
+   Diagnostic only; WP5 gate G2 is still evaluated on DEVELOPMENT open-loop cells as signed.
+6. Cell structure otherwise unchanged (P02–P05, Q01, Q03, RHO040, RHO075, RHO092; seeds 11 TRAIN,
+   47 SELECTION; 200 completions, 500 for the RHO092 SELECTION tail run). Pilot data are never
+   used for final claims (research design §9.1).
+
+- [ ] Write the pilot v3 config and contract totals with TDD in Claude Code; update the launch checklist and O07.
 
 ### Task 13 (optional, diagnostic): Mac N preview
 **Files:** `docs/evidence/mac-n-preview-2026-11/` labelled `DIAGNOSTIC_MAC`
@@ -254,6 +281,7 @@ The plan is complete when:
 
 ## Deviations Log
 
+- 2026-11-11 (before any data): pilot redesign (Task 12c) and pooled between-run variance in Task 12b. Does not change H1-H3 or F1-F3.
 - 2026-11-11 (before any data): added the isolated-cell sample-size rule (Task 12b). Does not change H1-H3 or F1-F3.
 - 2026-11-10 (before any data): added text-degeneration measurement (design section "Text degeneration", Tasks 13b, 13c). Does not change H1-H3 or F1-F3.
 

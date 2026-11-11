@@ -1,7 +1,7 @@
 # Paper 1 study-contract amendment: real-prompt workload, MIX2, pool partitioning — 2026-11-10
 
-**Status: SIGNED by the researcher in chat on 2026-11-10 ("oke chốt"). Supervisor no-objection
-PENDING (question 5 of the Track S document). Not yet implemented.**
+**Status: SIGNED by the researcher in chat on 2026-11-10 ("oke chốt"). Supervisor delegated the
+decision to the researcher (reported 2026-11-11, see §4). Not yet implemented.**
 
 Category B (changes the workload, splits and campaign cells). Design:
 `docs/specs/2026-11-09-paper1-workload-dataset-design.md`. Plan (pre-registered 2026-11-10):
@@ -43,6 +43,12 @@ Category B (changes the workload, splits and campaign cells). Design:
    2,000 as tail anchor). Queueing cells, E2 cells and seed counts unchanged. Signed by the
    researcher in chat on 2026-11-11 ("chốt cho tôi đi", delegating the choice).
 
+10. **Pilot redesign (pilot v3, plan Task 12c).** The pilot uses the frozen Paper A slice and
+    bundle v13; Task 12b's between-run variance is pooled across pilot E1 cells on the relative
+    scale; qualification adds KV capacity, prefix-cache-hit = 0, EOS-counting and power-capping
+    permission checks; one optional 16-client diagnostic cell. Blocked with Task 12 until the
+    supervisor's no-objection. Signed by the researcher in chat on 2026-11-11 ("ừ làm đi").
+
 ## 2. What this record authorizes now
 
 - Offline pool and slice work, plan Tasks 1–11 and 13: license verification, dataset downloads
@@ -63,7 +69,26 @@ Category B (changes the workload, splits and campaign cells). Design:
 
 ## 4. Supervisor response
 
-- Date: ____ Response: ____ (to be filled by the researcher)
+- **Date:** 2026-11-11. This is the date the researcher reported the response in chat. The form
+  of the exchange with the supervisor was not stated.
+- **Response:** no verbatim supervisor text exists. The source is the researcher's statement in
+  chat, quoted verbatim: "tôi hỏi lại thầy rồi, thầy cho tôi toàn quyền quyết định với bạn". This
+  is *as reported by the researcher; it is not the supervisor's own words*.
+- **Interpretation:** the supervisor delegated the decision on question 5 (Track S document) to the
+  researcher. The researcher keeps the signed design: real prompts, WildChat first turns. This
+  delegation is treated as the no-objection required by §3.
+- **Not confirmed:** whether the supervisor was told three facts that arose after the seal:
+  - 41.2 % of the English first-turn pool is excluded under B2;
+  - the exclusion is concentrated in the 1024 bin;
+  - the 4096 bin holds TRAIN 258 / SELECTION 283 / FINAL 292 prompts.
+
+  These facts remain to be communicated to the supervisor. They are reported in threats to
+  validity regardless.
+- **Effect:**
+  - The Task 12 block in §3 that comes from this record is lifted for code, configs and assets,
+    when Task 12 is reached.
+  - GPU runs, downloads and any other billable action still need the researcher's explicit
+    approval in chat (CLAUDE.md guardrail 1). That rule is unchanged.
 
 ## 5. Interactions with other records
 
