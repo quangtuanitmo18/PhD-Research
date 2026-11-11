@@ -1370,13 +1370,30 @@ def _load_workload_bundles_from_cfg(
     *,
     runtime_hooks: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    bundles, _ = _load_workload_bundles_and_dir_from_cfg(
+        runtime_cfg, campaign_dir, runtime_hooks=runtime_hooks
+    )
+    return bundles
+
+
+def _load_workload_bundles_and_dir_from_cfg(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    runtime_hooks: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], Path | None]:
+    """Load the prepared workload bundles and return the directory they were read from.
+
+    The directory is None when the bundles came from an inline mapping or a JSON file, i.e.
+    from no workload asset tree; ``_load_mix1_weights`` then has nothing to read.
+    """
     import os
 
     from paper1.nvidia_workload import load_workload_bundles_from_dir
 
     wb_raw = runtime_cfg.get("workload_bundles")
     if isinstance(wb_raw, Mapping) and wb_raw:
-        return dict(wb_raw)
+        return dict(wb_raw), None
     for key in ("workload_bundles", "workload_bundles_path", "workload_dir", "asset_root"):
         val = runtime_cfg.get(key)
         if isinstance(val, (str, Path)) and str(val).strip():
@@ -1389,7 +1406,7 @@ def _load_workload_bundles_from_cfg(
                     _load_verified_asset_manifest(p, runtime_hooks=runtime_hooks)
                 loaded_dir = dict(load_workload_bundles_from_dir(p))
                 if loaded_dir:
-                    return loaded_dir
+                    return loaded_dir, p
                 prompts_jsonl = p / "prompts.jsonl"
                 if prompts_jsonl.is_file() and not prompts_jsonl.is_symlink():
                     rows = [
@@ -1398,11 +1415,11 @@ def _load_workload_bundles_from_cfg(
                         if line.strip()
                     ]
                     if rows:
-                        return {"default": rows}
+                        return {"default": rows}, p
             elif p.is_file() and not p.is_symlink():
                 loaded_json = json.loads(p.read_text(encoding="utf-8"))
                 if isinstance(loaded_json, Mapping) and loaded_json:
-                    return dict(loaded_json)
+                    return dict(loaded_json), None
     if campaign_dir is not None and (
         (campaign_dir / "workload").is_dir() or (campaign_dir / "workload").is_symlink()
     ):
@@ -1413,7 +1430,7 @@ def _load_workload_bundles_from_cfg(
             _load_verified_asset_manifest(default_wdir, runtime_hooks=runtime_hooks)
         loaded_default = dict(load_workload_bundles_from_dir(default_wdir))
         if loaded_default:
-            return loaded_default
+            return loaded_default, default_wdir
         default_prompts_jsonl = default_wdir / "prompts.jsonl"
         if default_prompts_jsonl.is_file() and not default_prompts_jsonl.is_symlink():
             rows = [
@@ -1422,7 +1439,7 @@ def _load_workload_bundles_from_cfg(
                 if line.strip()
             ]
             if rows:
-                return {"default": rows}
+                return {"default": rows}, default_wdir
     raise ValueError(
         "missing prepared workload_bundles in runtime config or campaign workload directory; "
         "refusing to fabricate synthetic prompts"
@@ -1432,9 +1449,9 @@ def _load_workload_bundles_from_cfg(
 def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
     """Return the frozen MIX1 weights ``<workloads dir>/slice/mix1-weights.json`` or None.
 
-    The workloads dir is resolved exactly as ``load_workload_bundles_from_dir`` does. Only the
-    schema and the ``marks`` mapping are checked here; the bindings are cross-checked when the
-    slice assets are built and verified.
+    The workloads dir is resolved exactly as ``load_workload_bundles_from_dir`` does. The schema,
+    the exact four MIX1 mark keys and per-mark sums (1 +/- 1e-9) are checked here; the bindings
+    are cross-checked when the slice assets are built and verified.
     """
     import os
 
@@ -1452,6 +1469,10 @@ def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
         return None
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{path} must be a regular file")
+    import math
+
+    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+
     body = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(body, dict)
@@ -1459,30 +1480,21 @@ def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
         or not isinstance(body.get("marks"), dict)
     ):
         raise ValueError(f"{path}: expected a 'p1a-mix1-weights-v1' body with a 'marks' mapping")
+    marks = body["marks"]
+    expected = {f"{a}|{b}" for a, b in PILOT_MIX1_REQUIRED_MARKS}
+    if set(marks) != expected:
+        raise ValueError(f"{path}: marks must be exactly {sorted(expected)}, got {sorted(marks)}")
+    for key in sorted(expected):
+        weights = marks[key]
+        if not isinstance(weights, dict) or not weights or not all(
+            isinstance(w, (int, float)) and not isinstance(w, bool) and math.isfinite(w) and w >= 0
+            for w in weights.values()
+        ):
+            raise ValueError(f"{path}: mark {key} weights must be finite numbers >= 0")
+        total = math.fsum(weights.values())
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError(f"{path}: mark {key} weights sum to {total!r}, not 1 +/- 1e-9")
     return body
-
-
-def _workload_root_from_cfg(
-    runtime_cfg: Mapping[str, Any], campaign_dir: Path | None = None
-) -> Path | None:
-    """Return the first workload directory that ``_load_workload_bundles_from_cfg`` would read."""
-    for key in ("workload_bundles", "workload_bundles_path", "workload_dir", "asset_root"):
-        val = runtime_cfg.get(key)
-        if isinstance(val, (str, Path)) and str(val).strip():
-            if campaign_dir is not None:
-                p, _ = _resolve_campaign_confined_path(campaign_dir, val, label=key)
-            else:
-                p = Path(val)
-            if p.is_dir():
-                return p
-    if campaign_dir is not None and (
-        (campaign_dir / "workload").is_dir() or (campaign_dir / "workload").is_symlink()
-    ):
-        default_wdir, _ = _resolve_campaign_confined_path(
-            campaign_dir, "workload", label="workload_dir"
-        )
-        return default_wdir
-    return None
 
 
 def _select_prompt_item(
@@ -2255,8 +2267,9 @@ class _LiveCapProbe:
         from paper1.nvidia_calibration import select_cap_cal_prompt_pool
 
         if self._prompt_pool is None:
-            bundles = _load_workload_bundles_from_cfg(self._runtime_cfg, self._campaign_dir)
-            root = _workload_root_from_cfg(self._runtime_cfg, self._campaign_dir)
+            bundles, root = _load_workload_bundles_and_dir_from_cfg(
+                self._runtime_cfg, self._campaign_dir
+            )
             pool, fingerprint = select_cap_cal_prompt_pool(
                 bundles,
                 self._model,
