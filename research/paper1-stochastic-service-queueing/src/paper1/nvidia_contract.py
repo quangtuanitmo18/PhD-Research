@@ -148,6 +148,15 @@ class SeedSplit:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkloadRef:
+    """Schema 1.2.0 pointer to the release asset set serving the real-prompt slice."""
+
+    assets: str
+    prompt_bank: str
+    slice_dir: str
+
+
+@dataclass(frozen=True, slots=True)
 class CellConfig:
     stage: str
     cell_id: str
@@ -166,6 +175,10 @@ class CellConfig:
     phase_low_rho: float | None
     phase_high_rho: float | None
     selection_sampling_class: SamplingClass | None = None
+    # Schema 1.2.0 only; absent from serialised bytes for 1.0.0/1.1.0.
+    family_mix: str | None = None
+    diagnostic: bool = False
+    weights_required: str | None = None
 
     def split_for(self, seed: int) -> Split:
         for seed_split in self.seed_splits:
@@ -192,6 +205,7 @@ class CampaignConfig:
     models: tuple[ModelConfig, ...]
     cells: tuple[CellConfig, ...]
     contract_mode: ContractMode | None = None
+    workload: WorkloadRef | None = None
 
     @property
     def resolved_contract_mode(self) -> ContractMode:
@@ -209,6 +223,11 @@ class CampaignConfig:
         ):
             for cell_dict in payload["cells"]:
                 cell_dict.pop("selection_sampling_class", None)
+        if self.schema_version != V3_SCHEMA_VERSION:
+            payload.pop("workload", None)
+            for cell_dict in payload["cells"]:
+                for name in _V3_CELL_FIELDS:
+                    cell_dict.pop(name, None)
         return canonical_json_bytes(payload)
 
 
@@ -241,6 +260,9 @@ class RunPlan:
     drain_timeout_s: int
     outstanding_cap: int
     actual_lambda: None = None
+    family_mix: str | None = None
+    diagnostic: bool = False
+    weights_required: str | None = None
 
 
 DEFAULT_LIMITS = LimitsConfig(
@@ -287,6 +309,12 @@ _ROOT_REQUIRED_FIELDS = frozenset(
     {"schema_version", "campaign_id", "seeds", "hardware", "serving", "generation", "limits", "sampling", "models", "cells"}
 )
 _ROOT_OPTIONAL_FIELDS = frozenset({"contract_mode"})
+V3_SCHEMA_VERSION = "1.2.0"
+_ROOT_V3_FIELDS = frozenset({"workload"})
+_WORKLOAD_FIELDS = frozenset({"assets", "prompt_bank", "slice_dir"})
+_V3_CELL_FIELDS: tuple[str, ...] = ("family_mix", "diagnostic", "weights_required")
+FAMILY_MIX_VALUES = frozenset({"ALL_NON_EMPTY"})
+MIX2_WEIGHTS_FILE = "mix2-weights.json"
 _HARDWARE_FIELDS = frozenset({"gpu", "gpu_count", "min_vcpu", "min_ram_gb", "container_disk_gb", "persistent_volume_gb"})
 _SERVING_FIELDS = frozenset(
     {
@@ -331,7 +359,16 @@ _CONTRACT_MODE_BY_CAMPAIGN: Mapping[tuple[str, str], ContractMode] = {
     ("1.1.0", "nvidia-campaign-v2-dev"): ContractMode.DEVELOPMENT,
     ("1.1.0", "nvidia-campaign-v2-final"): ContractMode.FINAL,
     ("1.1.0", "nvidia-campaign-v2-main"): ContractMode.FULL_STUDY,
+    ("1.2.0", "nvidia-campaign-v3-pilot"): ContractMode.PILOT_ONLY,
+    ("1.2.0", "nvidia-campaign-v3-dev"): ContractMode.DEVELOPMENT,
+    ("1.2.0", "nvidia-campaign-v3-final"): ContractMode.FINAL,
+    ("1.2.0", "nvidia-campaign-v3-main"): ContractMode.FULL_STUDY,
 }
+
+
+def _weights_required_for(workload_id: str | None) -> str | None:
+    """MIX2 cells are gated on the weights file (spec section 7 item 8)."""
+    return MIX2_WEIGHTS_FILE if workload_id == "MIX2" else None
 
 
 def _expected_contract_mode(schema_version: str, campaign_id: str) -> ContractMode:
@@ -449,7 +486,11 @@ def _parse_cell(
 ) -> CellConfig:
     context = f"cells[{index}]"
     raw = _mapping(value, context)
-    unknown = set(raw) - (_CELL_REQUIRED_FIELDS | _CELL_OPTIONAL_FIELDS)
+    is_v3 = schema_version == V3_SCHEMA_VERSION
+    allowed = _CELL_REQUIRED_FIELDS | _CELL_OPTIONAL_FIELDS
+    if is_v3:
+        allowed = allowed | frozenset(_V3_CELL_FIELDS)
+    unknown = set(raw) - allowed
     missing = _CELL_REQUIRED_FIELDS - set(raw)
     if unknown:
         raise ValueError(f"{context} contains unknown fields: {sorted(unknown)}")
@@ -467,6 +508,27 @@ def _parse_cell(
     )
     if len(set(generation_modes)) != len(generation_modes):
         raise ValueError(f"{context}.generation_modes contains duplicates")
+    workload_id = (
+        None if "workload_id" not in raw else _string(raw["workload_id"], f"{context}.workload_id")
+    )
+    family_mix: str | None = None
+    if "family_mix" in raw:
+        family_mix = _string(raw["family_mix"], f"{context}.family_mix")
+        if family_mix not in FAMILY_MIX_VALUES:
+            raise ValueError(
+                f"{context}.family_mix must be one of {sorted(FAMILY_MIX_VALUES)}"
+            )
+    diagnostic = (
+        False if "diagnostic" not in raw else _boolean(raw["diagnostic"], f"{context}.diagnostic")
+    )
+    weights_required = _weights_required_for(workload_id) if is_v3 else None
+    if "weights_required" in raw:
+        # Derived field; accepted only so canonical JSON re-parses, and only with the derived value.
+        given = _string(raw["weights_required"], f"{context}.weights_required")
+        if given != weights_required:
+            raise ValueError(
+                f"{context}.weights_required is derived from workload_id and must be {weights_required!r}"
+            )
     return CellConfig(
         stage=_string(raw["stage"], f"{context}.stage"),
         cell_id=_string(raw["cell_id"], f"{context}.cell_id"),
@@ -474,7 +536,7 @@ def _parse_cell(
         input_tokens=_optional_integer(raw, "input_tokens"),
         output_max_tokens=_optional_integer(raw, "output_max_tokens"),
         client_concurrency=_optional_integer(raw, "client_concurrency"),
-        workload_id=None if "workload_id" not in raw else _string(raw["workload_id"], f"{context}.workload_id"),
+        workload_id=workload_id,
         rho_nominal=_optional_number(raw, "rho_nominal"),
         generation_modes=generation_modes,
         arrival_mode=_enum(ArrivalMode, raw["arrival_mode"], f"{context}.arrival_mode"),
@@ -483,7 +545,7 @@ def _parse_cell(
             raw["seed_splits"],
             seeds,
             context,
-            allow_subset=(schema_version == "1.1.0"),
+            allow_subset=(schema_version in ("1.1.0", V3_SCHEMA_VERSION)),
         ),
         phase_period_s=_optional_integer(raw, "phase_period_s"),
         phase_low_seconds=_optional_integer(raw, "phase_low_seconds"),
@@ -498,6 +560,9 @@ def _parse_cell(
                 f"{context}.selection_sampling_class",
             )
         ),
+        family_mix=family_mix,
+        diagnostic=diagnostic,
+        weights_required=weights_required,
     )
 
 
@@ -506,9 +571,19 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
         raw,
         _ROOT_REQUIRED_FIELDS,
         "campaign",
-        optional=_ROOT_OPTIONAL_FIELDS,
+        optional=_ROOT_OPTIONAL_FIELDS | _ROOT_V3_FIELDS,
     )
     schema_version = _string(root["schema_version"], "schema_version")
+    workload: WorkloadRef | None = None
+    if schema_version == V3_SCHEMA_VERSION:
+        if "workload" not in root:
+            raise ValueError("schema_version 1.2.0 requires a [workload] table")
+        workload_raw = _fields(root["workload"], _WORKLOAD_FIELDS, "workload")
+        workload = WorkloadRef(
+            **{name: _string(workload_raw[name], f"workload.{name}") for name in sorted(_WORKLOAD_FIELDS)}
+        )
+    elif "workload" in root:
+        raise ValueError("campaign contains unknown fields: ['workload'] (requires schema_version 1.2.0)")
     if schema_version == "1.0.0" and "contract_mode" in root:
         raise ValueError("contract_mode requires schema_version 1.1.0")
     contract_mode = (
@@ -589,6 +664,7 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
             for index, value in enumerate(cells_value)
         ),
         contract_mode=contract_mode,
+        workload=workload,
     )
     _validate_campaign(config)
     return config
@@ -611,7 +687,29 @@ def _validate_typed_immutable_config(config: CampaignConfig) -> None:
         or (config.contract_mode is not None and type(config.contract_mode) is not ContractMode)
     ):
         raise ValueError("campaign must be a typed immutable CampaignConfig")
+    is_v3 = config.schema_version == V3_SCHEMA_VERSION
+    if is_v3:
+        if type(config.workload) is not WorkloadRef or any(
+            type(getattr(config.workload, name)) is not str or not getattr(config.workload, name)
+            for name in _WORKLOAD_FIELDS
+        ):
+            raise ValueError("campaign must be a typed immutable CampaignConfig")
+    elif config.workload is not None:
+        # Pre-1.2.0 serialisation drops the field; refuse rather than hide it.
+        raise ValueError("campaign must be a typed immutable CampaignConfig")
     for cell in config.cells:
+        if is_v3:
+            v3_fields_ok = (
+                (cell.family_mix is None or (type(cell.family_mix) is str and cell.family_mix in FAMILY_MIX_VALUES))
+                and type(cell.diagnostic) is bool
+                and cell.weights_required == _weights_required_for(cell.workload_id)
+            )
+        else:
+            v3_fields_ok = (
+                cell.family_mix is None and cell.diagnostic is False and cell.weights_required is None
+            )
+        if not v3_fields_ok:
+            raise ValueError("campaign must be a typed immutable CampaignConfig")
         if (
             type(cell) is not CellConfig
             or type(cell.generation_modes) is not tuple
@@ -634,16 +732,20 @@ def _validate_typed_immutable_config(config: CampaignConfig) -> None:
 
 
 def _canonical_cells_bytes(config: CampaignConfig) -> bytes:
-    if config.schema_version == "1.0.0" and all(
+    if config.schema_version == V3_SCHEMA_VERSION:
+        return canonical_json_bytes(config.cells)
+    drop_selection = config.schema_version == "1.0.0" and all(
         cell.selection_sampling_class is None for cell in config.cells
-    ):
-        cells_payload = []
-        for cell in config.cells:
-            d = asdict(cell)
+    )
+    cells_payload = []
+    for cell in config.cells:
+        d = asdict(cell)
+        if drop_selection:
             d.pop("selection_sampling_class", None)
-            cells_payload.append(d)
-        return canonical_json_bytes(cells_payload)
-    return canonical_json_bytes(config.cells)
+        for name in _V3_CELL_FIELDS:
+            d.pop(name, None)
+        cells_payload.append(d)
+    return canonical_json_bytes(cells_payload)
 
 
 def _validate_campaign(config: CampaignConfig) -> None:
@@ -892,6 +994,9 @@ def _expand_runs_unchecked(config: CampaignConfig) -> tuple[RunPlan, ...]:
                         warmup_timeout_s=config.limits.warmup_timeout_s,
                         drain_timeout_s=config.limits.drain_timeout_s,
                         outstanding_cap=config.limits.outstanding_cap,
+                        family_mix=cell.family_mix,
+                        diagnostic=cell.diagnostic,
+                        weights_required=cell.weights_required,
                     )
                 )
     run_ids = [run.run_id for run in runs]
