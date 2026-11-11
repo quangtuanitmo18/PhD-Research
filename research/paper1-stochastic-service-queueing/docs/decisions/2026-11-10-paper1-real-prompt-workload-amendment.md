@@ -49,6 +49,11 @@ Category B (changes the workload, splits and campaign cells). Design:
     permission checks; one optional 16-client diagnostic cell. Blocked with Task 12 until the
     supervisor's no-objection. Signed by the researcher in chat on 2026-11-11 ("ừ làm đi").
 
+11. **H3 within marks.** H3/F3 use within-mark CV(N) ratios for the marks with cap >= 128
+    (256, 1024, 4096); supported if the CI lower bound exceeds 1.25 in at least 2 of 3. Decided
+    before any data, after a synthetic simulation. Chosen by Claude at the researcher's request in
+    chat on 2026-11-11 ("b thấy nên làm thế nào"), delegating the choice.
+
 ## 2. What this record authorizes now
 
 - Offline pool and slice work, plan Tasks 1–11 and 13: license verification, dataset downloads
