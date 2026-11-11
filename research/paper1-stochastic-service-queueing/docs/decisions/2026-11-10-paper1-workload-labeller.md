@@ -82,6 +82,22 @@ argument for "after", in addition to the statistical one (step 4b report).
 - Output contract: a single token; the harness parse maps anything else to OTHER with
   `parse_status = FALLBACK`.
 
+Implementation notes (backend `analysis/workload/labelling/mlx_backend.py`, 2026-11-11):
+
+- The system message is the instruction text after the `---` line with leading/trailing blank
+  lines removed (the Llama 3.1 template trims system content anyway); everything else verbatim.
+- The chat template is rendered once with a sentinel in place of the prompt and split into token-id
+  prefix and suffix; each prompt is `prefix_ids + encode(text, split_special_tokens=True) +
+  suffix_ids`. A control-token string inside a prompt (`<|eot_id|>` …) therefore stays ordinary
+  text; such prompts are counted (`special_token_strings`). The prefix ids are identical for every
+  prompt and are reused through a trimmed KV cache; the labels manifest records SHA-256 of the
+  prefix and suffix ids, so a template or date-string change between runs is detectable.
+- Truncation is applied to the text token ids (head 6144 + marker + tail 2048 above 8192), with no
+  decode / re-encode round trip.
+- The backend refuses any instruction text whose SHA-256 is not the frozen one, checks mlx /
+  mlx-lm against the pins and requires the model directory to be the snapshot of the frozen
+  revision (its `config.json` / tokenizer file SHA-256s are recorded).
+
 Revisions: plan F2 allows two instruction revisions (v2, v3) after a failed kappa gate, each
 re-tested on a fresh 300-prompt sample; v1 is never edited in place.
 

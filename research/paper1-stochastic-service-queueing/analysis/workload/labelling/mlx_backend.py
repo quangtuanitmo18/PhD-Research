@@ -2,12 +2,17 @@
 ``docs/decisions/2026-11-10-paper1-workload-labeller.md``).
 
 ``MlxLabeller`` is the ``backend(instruction, text) -> str`` callable expected by
-``labeller.label_units``: it builds the two-message chat (system = frozen instruction, user =
-``<prompt>`` wrapper), applies the model's chat template, generates greedily with the frozen
-settings and returns the raw answer. It records every raw answer with its parse status (EXACT /
-FALLBACK) and counts truncations. The engine (model + generation) is injected, so the unit tests
-run without mlx; ``make_mlx_engine`` builds the real one with mlx-lm and a prefix KV cache for the
-instruction.
+``labeller.label_units``. It is bound at construction to the frozen instruction text (its SHA-256
+must equal the frozen config's) and refuses any other ``instruction`` argument. The chat template
+is rendered once with a sentinel in place of the prompt text and split into token-id prefix and
+suffix; every prompt is then ``prefix_ids + encode(text, split_special_tokens=True) +
+suffix_ids``, so a control-token string inside a prompt (``<|eot_id|>`` ...) stays ordinary text
+and the prefix ids are byte-identical for every prompt (prefix KV cache). Truncation above 8192
+text tokens keeps head 6144 + marker + tail 2048 on the ids themselves (no decode / re-encode).
+
+The engine is injected (``engine(ids, *, max_tokens, temperature) -> str``), so unit tests run
+without mlx. ``load_model`` / ``build_engine`` build the real one with mlx-lm 0.32.2, enforcing
+the pinned mlx / mlx-lm versions and the model revision (snapshot directory name).
 """
 
 from __future__ import annotations
@@ -16,11 +21,15 @@ import argparse
 import hashlib
 import json
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Final, Protocol
 
 from analysis.workload.labelling.labeller import _TRAILING, FAMILIES
+from analysis.workload.partition import _canonical
+from paper1.nvidia_raw_evidence import write_once
 
 CONFIG_SCHEMA: Final = "p1a-labeller-config-v1"
 TRUNCATION_LIMIT: Final = 8192
@@ -28,16 +37,23 @@ TRUNCATION_HEAD: Final = 6144
 TRUNCATION_TAIL: Final = 2048
 TRUNCATION_MARKER: Final = "\n[...]\n"
 USER_TEMPLATE: Final = "<prompt>\n{text}\n</prompt>"
+_SENTINEL: Final = "\u0000P1A_PROMPT_SENTINEL\u0000"
+# Files whose SHA-256 identifies the loaded snapshot beside its directory name.
+SNAPSHOT_FILES: Final = (
+    "config.json",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "generation_config.json",
+)
 
-Engine = Callable[..., str]  # engine(prompt: str, *, max_tokens: int, temperature: float) -> str
+Engine = Callable[..., str]  # engine(ids: list[int], *, max_tokens: int, temperature: float) -> str
 
 
 class Tokenizer(Protocol):
     def apply_chat_template(
         self, messages: Any, add_generation_prompt: bool, tokenize: bool
     ) -> Any: ...
-    def encode(self, text: str, add_special_tokens: bool = ...) -> list[int]: ...
-    def decode(self, ids: list[int]) -> str: ...
+    def encode(self, text: str, add_special_tokens: bool = ..., **kwargs: Any) -> list[int]: ...
 
 
 def load_frozen_config(config_path: Path, instruction_path: Path) -> dict[str, Any]:
@@ -59,7 +75,11 @@ def load_frozen_config(config_path: Path, instruction_path: Path) -> dict[str, A
 
 
 def system_prompt_from_instruction(text: str) -> str:
-    """The instruction text after the first line that is exactly ``---``, stripped."""
+    """The instruction text after the first line that is exactly ``---``.
+
+    Leading and trailing blank lines are removed (the Llama 3.1 template trims the system content
+    anyway); everything else is verbatim.
+    """
     lines = text.splitlines()
     try:
         idx = lines.index("---")
@@ -90,12 +110,34 @@ def _parse_status(raw: str) -> str:
     return "EXACT" if raw.strip().upper().rstrip(_TRAILING) in FAMILIES else "FALLBACK"
 
 
+def _sha_ids(ids: Sequence[int]) -> str:
+    return hashlib.sha256(json.dumps(list(ids)).encode()).hexdigest()
+
+
+def render_template_ids(tokenizer: Tokenizer, system_prompt: str) -> tuple[list[int], list[int]]:
+    """Token ids of the chat template around the prompt text: ``(prefix_ids, suffix_ids)``.
+
+    The template is rendered once with a sentinel as the prompt text; the rendered string is split
+    at the sentinel and each side is encoded with special tokens allowed (they are the template's
+    own control tokens). The sentinel must appear exactly once.
+    """
+    rendered = tokenizer.apply_chat_template(
+        build_messages(system_prompt, _SENTINEL), add_generation_prompt=True, tokenize=False
+    )
+    if rendered.count(_SENTINEL) != 1:
+        raise ValueError("chat template did not keep the prompt sentinel exactly once")
+    before, after = rendered.split(_SENTINEL)
+    return (
+        list(tokenizer.encode(before, add_special_tokens=False)),
+        list(tokenizer.encode(after, add_special_tokens=False)),
+    )
+
+
 class MlxLabeller:
     """``backend(instruction, text) -> raw answer`` with the frozen generation settings.
 
-    The ``instruction`` argument of the call is ignored: the system prompt is fixed at construction
-    from the frozen instruction file (``instruction_sha256`` names it), so a caller cannot label
-    with a different instruction by accident.
+    ``instruction_text`` must be the frozen instruction file content (its SHA-256 is checked
+    against the config); every call must pass that same text as ``instruction``.
     """
 
     def __init__(
@@ -104,16 +146,23 @@ class MlxLabeller:
         *,
         tokenizer: Tokenizer,
         engine: Engine,
-        system_prompt: str,
+        instruction_text: str,
         truncation_limit: int | None = None,
         head: int | None = None,
         tail: int | None = None,
     ) -> None:
+        sha = hashlib.sha256(instruction_text.encode("utf-8")).hexdigest()
+        if sha != config["instruction"]["sha256"]:
+            raise ValueError(
+                f"instruction text sha256 {sha[:12]}… is not the frozen "
+                f"{config['instruction']['sha256'][:12]}…"
+            )
         self.config = config
         self.tokenizer = tokenizer
         self.engine = engine
-        self.system_prompt = system_prompt
-        self.instruction_sha256: str = config["instruction"]["sha256"]
+        self.instruction_text = instruction_text
+        self.instruction_sha256 = sha
+        self.system_prompt = system_prompt_from_instruction(instruction_text)
         self.max_tokens = int(config["generation"]["max_tokens"])
         self.temperature = float(config["generation"]["temperature"])
         limit = TRUNCATION_LIMIT if truncation_limit is None else truncation_limit
@@ -122,102 +171,127 @@ class MlxLabeller:
         if tail is None:
             tail = TRUNCATION_TAIL if truncation_limit is None else limit - head
         self.limit, self.head, self.tail = limit, head, tail
-        self.marker_ids = list(tokenizer.encode(TRUNCATION_MARKER, add_special_tokens=False))
+        self.marker_ids = self._encode_text(TRUNCATION_MARKER)
+        self.prefix_ids, self.suffix_ids = render_template_ids(tokenizer, self.system_prompt)
+        self.specials: tuple[str, ...] = tuple(getattr(tokenizer, "all_special_tokens", ()) or ())
         self.raw_outputs: list[tuple[str, str]] = []
-        self.stats = {"calls": 0, "truncated": 0, "fallback": 0}
+        self.stats = {"calls": 0, "truncated": 0, "fallback": 0, "special_token_strings": 0}
 
-    def prepare_text(self, text: str) -> tuple[str, bool]:
-        ids = self.tokenizer.encode(text, add_special_tokens=False)
-        kept, truncated = truncate_ids(
-            ids, limit=self.limit, head=self.head, tail=self.tail, marker_ids=self.marker_ids
+    def _encode_text(self, text: str) -> list[int]:
+        return list(
+            self.tokenizer.encode(text, add_special_tokens=False, split_special_tokens=True)
         )
-        return (self.tokenizer.decode(kept) if truncated else text), truncated
+
+    def identity(self) -> dict[str, Any]:
+        """What the model sees besides the prompt: for the labels manifest / pilot report."""
+        return {
+            "instruction_sha256": self.instruction_sha256,
+            "prefix_ids_sha256": _sha_ids(self.prefix_ids),
+            "suffix_ids_sha256": _sha_ids(self.suffix_ids),
+            "prefix_tokens": len(self.prefix_ids),
+            "suffix_tokens": len(self.suffix_ids),
+            "truncation": {"limit": self.limit, "head": self.head, "tail": self.tail},
+            "max_tokens": self.max_tokens,
+            "temperature": self.temperature,
+        }
+
+    def input_ids(self, text: str) -> tuple[list[int], bool]:
+        """Full input ids for ``text`` and whether the text was truncated."""
+        kept, truncated = truncate_ids(
+            self._encode_text(text),
+            limit=self.limit,
+            head=self.head,
+            tail=self.tail,
+            marker_ids=self.marker_ids,
+        )
+        return [*self.prefix_ids, *kept, *self.suffix_ids], truncated
 
     def __call__(self, instruction: str, text: str) -> str:
-        text, truncated = self.prepare_text(text)
-        prompt = self.tokenizer.apply_chat_template(
-            build_messages(self.system_prompt, text), add_generation_prompt=True, tokenize=False
-        )
-        raw = self.engine(prompt, max_tokens=self.max_tokens, temperature=self.temperature)
+        if instruction != self.instruction_text:
+            raise ValueError("instruction argument is not the frozen instruction text")
+        ids, truncated = self.input_ids(text)
+        raw = self.engine(ids, max_tokens=self.max_tokens, temperature=self.temperature)
         status = _parse_status(raw)
         self.raw_outputs.append((raw, status))
         self.stats["calls"] += 1
         self.stats["truncated"] += int(truncated)
         self.stats["fallback"] += int(status == "FALLBACK")
+        self.stats["special_token_strings"] += int(any(s in text for s in self.specials))
         return raw
 
 
 # --------------------------------------------------------------------------------------------
-# Real engine (mlx-lm). Imported lazily; exercised by the timing pilot, not by unit tests.
+# Real engine (mlx-lm). Imported lazily; the unit tests inject a fake ``api``.
 # --------------------------------------------------------------------------------------------
 
 
-def make_mlx_engine(
-    model_path: Path, *, prefix_ids: Sequence[int] | None = None
-) -> tuple[Any, Engine, dict[str, Any]]:
-    """Load the model from a local snapshot directory and return ``(tokenizer, engine, info)``.
-
-    With ``prefix_ids`` the KV cache of that token prefix is computed once; every prompt whose
-    token ids start with it is generated from the cache (prefill of the suffix only) and the cache
-    is trimmed back to the prefix afterwards. Prompts that do not share the prefix are generated
-    without the cache; both cases are counted in ``info``.
-    """
+def _mlx_api() -> SimpleNamespace:
     import mlx.core as mx
     import mlx_lm
     from mlx_lm.models.cache import can_trim_prompt_cache, make_prompt_cache, trim_prompt_cache
     from mlx_lm.sample_utils import make_sampler
 
-    model, tokenizer = mlx_lm.load(str(model_path))
-    info: dict[str, Any] = {
-        "mlx_version": mx.__version__,
-        "mlx_lm_version": mlx_lm.__version__,
-        "model_path": str(model_path),
-        "prefix_tokens": 0,
-        "cache_hits": 0,
-        "cache_misses": 0,
+    return SimpleNamespace(
+        mlx_version=mx.__version__,
+        mlx_lm_version=mlx_lm.__version__,
+        load=mlx_lm.load,
+        generate=mlx_lm.generate,
+        make_prompt_cache=make_prompt_cache,
+        trim_prompt_cache=trim_prompt_cache,
+        can_trim_prompt_cache=can_trim_prompt_cache,
+        make_sampler=make_sampler,
+    )
+
+
+def check_runtime(config: Mapping[str, Any], api: Any) -> None:
+    pins = config["runtime"]
+    if (
+        api.mlx_version != pins["mlx_version_pin"]
+        or api.mlx_lm_version != pins["engine_version_pin"]
+    ):
+        raise RuntimeError(
+            f"runtime mlx {api.mlx_version} / mlx-lm {api.mlx_lm_version} is not the frozen "
+            f"{pins['mlx_version_pin']} / {pins['engine_version_pin']}"
+        )
+
+
+def snapshot_identity(model_path: Path, config: Mapping[str, Any]) -> dict[str, Any]:
+    """Check that ``model_path`` is the snapshot of the frozen revision; return its identity."""
+    model_path = Path(model_path).resolve()
+    revision = config["model"]["revision"]
+    if model_path.name != revision:
+        raise ValueError(
+            f"model directory {model_path.name!r} is not the frozen revision {revision!r} "
+            "(expected the Hugging Face snapshot directory named after the commit)"
+        )
+    files = {}
+    for name in SNAPSHOT_FILES:
+        p = model_path / name
+        if p.exists():
+            files[name] = hashlib.sha256(p.read_bytes()).hexdigest()
+    if "config.json" not in files:
+        raise ValueError(f"{model_path} has no config.json")
+    return {
+        "repository_id": config["model"]["repository_id"],
+        "revision": revision,
+        "files_sha256": files,
     }
-    prefix = list(prefix_ids or [])
-    cache = None
-    if prefix:
-        cache = make_prompt_cache(model)
-        if not can_trim_prompt_cache(cache):
-            raise RuntimeError(
-                "prompt cache of this model cannot be trimmed; prefix caching unavailable"
-            )
-        mlx_lm.generate(
-            model,
-            tokenizer,
-            prompt=prefix,
-            max_tokens=1,
-            sampler=make_sampler(temp=0.0),
-            prompt_cache=cache,
-            verbose=False,
-        )
-        _trim_to(cache, len(prefix), trim_prompt_cache)
-        info["prefix_tokens"] = len(prefix)
 
-    def engine(prompt: str, *, max_tokens: int, temperature: float) -> str:
-        sampler = make_sampler(temp=temperature)
-        ids = list(tokenizer.encode(prompt, add_special_tokens=False))
-        if cache is not None and len(ids) > len(prefix) and ids[: len(prefix)] == prefix:
-            info["cache_hits"] += 1
-            out = mlx_lm.generate(
-                model,
-                tokenizer,
-                prompt=ids[len(prefix) :],
-                max_tokens=max_tokens,
-                sampler=sampler,
-                prompt_cache=cache,
-                verbose=False,
-            )
-            _trim_to(cache, len(prefix), trim_prompt_cache)
-            return out
-        info["cache_misses"] += 1
-        return mlx_lm.generate(
-            model, tokenizer, prompt=ids, max_tokens=max_tokens, sampler=sampler, verbose=False
-        )
 
-    return tokenizer, engine, info
+def load_model(
+    model_path: Path, config: Mapping[str, Any], api: Any | None = None
+) -> tuple[Any, Any, dict[str, Any]]:
+    """Load the pinned model once (``(model, tokenizer, info)``), enforcing runtime pins and
+    the snapshot revision."""
+    api = api or _mlx_api()
+    check_runtime(config, api)
+    info = {
+        "mlx_version": api.mlx_version,
+        "mlx_lm_version": api.mlx_lm_version,
+        "model": snapshot_identity(model_path, config),
+    }
+    model, tokenizer = api.load(str(model_path))
+    return model, tokenizer, info
 
 
 def _trim_to(cache: Any, length: int, trim: Callable[[Any, int], Any]) -> None:
@@ -226,6 +300,61 @@ def _trim_to(cache: Any, length: int, trim: Callable[[Any, int], Any]) -> None:
         raise RuntimeError(f"prompt cache holds {offset} tokens, fewer than the prefix {length}")
     if offset > length:
         trim(cache, offset - length)
+
+
+def build_engine(
+    model: Any, tokenizer: Any, *, prefix_ids: Sequence[int] | None = None, api: Any | None = None
+) -> tuple[Engine, dict[str, Any]]:
+    """``engine(ids, *, max_tokens, temperature)`` over a loaded model.
+
+    With ``prefix_ids`` the KV cache of that prefix is filled once; a prompt whose ids start with
+    the prefix (and is longer) is generated from the cache with only its suffix prefilled, and the
+    cache is trimmed back to the prefix afterwards (mlx-lm leaves prompt + generated tokens in the
+    cache). Other prompts are generated without the cache. Both paths are counted in ``info``.
+    """
+    api = api or _mlx_api()
+    prefix = list(prefix_ids or [])
+    info: dict[str, Any] = {"prefix_tokens": len(prefix), "cache_hits": 0, "cache_misses": 0}
+    cache = None
+    if prefix:
+        cache = api.make_prompt_cache(model)
+        if not api.can_trim_prompt_cache(cache):
+            raise RuntimeError(
+                "prompt cache of this model cannot be trimmed; prefix caching unavailable"
+            )
+        api.generate(
+            model,
+            tokenizer,
+            prompt=prefix,
+            max_tokens=1,
+            sampler=api.make_sampler(temp=0.0),
+            prompt_cache=cache,
+            verbose=False,
+        )
+        _trim_to(cache, len(prefix), api.trim_prompt_cache)
+
+    def engine(ids: Sequence[int], *, max_tokens: int, temperature: float) -> str:
+        ids = list(ids)
+        sampler = api.make_sampler(temp=temperature)
+        if cache is not None and len(ids) > len(prefix) and ids[: len(prefix)] == prefix:
+            info["cache_hits"] += 1
+            out = api.generate(
+                model,
+                tokenizer,
+                prompt=ids[len(prefix) :],
+                max_tokens=max_tokens,
+                sampler=sampler,
+                prompt_cache=cache,
+                verbose=False,
+            )
+            _trim_to(cache, len(prefix), api.trim_prompt_cache)
+            return out
+        info["cache_misses"] += 1
+        return api.generate(
+            model, tokenizer, prompt=ids, max_tokens=max_tokens, sampler=sampler, verbose=False
+        )
+
+    return engine, info
 
 
 # --------------------------------------------------------------------------------------------
@@ -288,73 +417,66 @@ def run_pilot(args: argparse.Namespace) -> int:
     from analysis.workload.labelling.labeller import parse_label
 
     cfg = load_frozen_config(Path(args.config), Path(args.instruction))
-    system_prompt = system_prompt_from_instruction(
-        Path(args.instruction).read_text(encoding="utf-8")
+    instruction_text = Path(args.instruction).read_text(encoding="utf-8")
+    model, tokenizer, load_info = load_model(Path(args.model_path), cfg)
+    engine_plain, info_plain = build_engine(model, tokenizer)
+    probe = MlxLabeller(
+        cfg, tokenizer=tokenizer, engine=engine_plain, instruction_text=instruction_text
     )
-    tokenizer, engine, info = make_mlx_engine(Path(args.model_path))
-    # Prefix = longest common token prefix of two probe prompts, minus one token for the boundary.
-    probes = [
-        tokenizer.encode(
-            tokenizer.apply_chat_template(
-                build_messages(system_prompt, t), add_generation_prompt=True, tokenize=False
-            ),
-            add_special_tokens=False,
-        )
-        for t in ("What is the capital of Peru?", "Write a Python function.")
-    ]
-    common = 0
-    while common < min(map(len, probes)) and probes[0][common] == probes[1][common]:
-        common += 1
-    prefix_ids = probes[0][: max(common - 1, 0)]
-    tokenizer, engine_cached, info = make_mlx_engine(Path(args.model_path), prefix_ids=prefix_ids)
+    engine_cached, info_cached = build_engine(model, tokenizer, prefix_ids=probe.prefix_ids)
     prompts = synthetic_prompts(args.n)
 
-    lab_nocache = MlxLabeller(cfg, tokenizer=tokenizer, engine=engine, system_prompt=system_prompt)
-    lab_cached = MlxLabeller(
-        cfg, tokenizer=tokenizer, engine=engine_cached, system_prompt=system_prompt
+    # Equivalence: cached and uncached answers must agree on the first `equiv` prompts.
+    lab_plain = MlxLabeller(
+        cfg, tokenizer=tokenizer, engine=engine_plain, instruction_text=instruction_text
     )
-    # Equivalence check on the first `equiv` prompts: cached and uncached answers must agree.
+    lab_equiv = MlxLabeller(
+        cfg, tokenizer=tokenizer, engine=engine_cached, instruction_text=instruction_text
+    )
     equiv = min(args.equivalence, len(prompts))
     t0 = time.perf_counter()
-    a = [lab_nocache("", p) for p in prompts[:equiv]]
+    a = [lab_plain(instruction_text, p) for p in prompts[:equiv]]
     t1 = time.perf_counter()
-    b = [lab_cached("", p) for p in prompts[:equiv]]
+    b = [lab_equiv(instruction_text, p) for p in prompts[:equiv]]
     t2 = time.perf_counter()
     mismatches = sum(1 for x, y in zip(a, b, strict=True) if x != y)
-    # Throughput run with the cache over all prompts.
-    tokens = 0
+
+    # Throughput with the cache over all prompts, fresh labeller so the counters cover n only.
+    lab = MlxLabeller(
+        cfg, tokenizer=tokenizer, engine=engine_cached, instruction_text=instruction_text
+    )
+    text_tokens = sum(
+        len(lab.input_ids(p)[0]) - len(lab.prefix_ids) - len(lab.suffix_ids) for p in prompts
+    )
     t3 = time.perf_counter()
-    labels = []
-    for p in prompts:
-        tokens += len(tokenizer.encode(p, add_special_tokens=False))
-        labels.append(parse_label(lab_cached("", p)))
+    labels = [parse_label(lab(instruction_text, p)) for p in prompts]
     t4 = time.perf_counter()
-    from collections import Counter
 
     report = {
+        "schema_version": "p1a-labeller-pilot-v1",
+        "note": "synthetic prompts only; no pool text",
         "n": len(prompts),
         "equivalence": {
             "n": equiv,
             "mismatches": mismatches,
-            "s_nocache": t1 - t0,
+            "s_uncached": t1 - t0,
             "s_cached": t2 - t1,
         },
         "throughput": {
-            "prompt_tokens": tokens,
+            "text_tokens": text_tokens,
             "seconds": t4 - t3,
-            "prompt_tokens_per_s": tokens / (t4 - t3),
+            "text_tokens_per_s": text_tokens / (t4 - t3),
             "prompts_per_s": len(prompts) / (t4 - t3),
         },
-        "labels": dict(Counter(labels)),
-        "fallback": lab_cached.stats["fallback"],
-        "truncated": lab_cached.stats["truncated"],
-        "engine": info,
-        "instruction_sha256": cfg["instruction"]["sha256"],
-        "model": cfg["model"],
-        "note": "synthetic prompts only; no pool text",
+        "labels": dict(sorted(Counter(labels).items())),
+        "stats": lab.stats,
+        "labeller": lab.identity(),
+        "engine": {"load": load_info, "uncached": info_plain, "cached": info_cached},
+        "config_sha256": hashlib.sha256(Path(args.config).read_bytes()).hexdigest(),
     }
-    Path(args.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    sha = write_once(Path(args.out), _canonical(report))
     print(json.dumps(report, indent=2))
+    print(f"{sha}  {Path(args.out).name}")
     return 0 if mismatches == 0 else 1
 
 

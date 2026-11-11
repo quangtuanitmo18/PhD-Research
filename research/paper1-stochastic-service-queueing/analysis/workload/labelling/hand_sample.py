@@ -93,30 +93,68 @@ def write_hand_sample(
     seed: str,
     bindings: Mapping[str, str],
     extra: Mapping[str, Any] | None = None,
+    requested_n: int | None = None,
 ) -> dict[str, str]:
     """Write the blind CSV and the sealed key (predicted labels of the sampled units) once.
 
-    Returns ``{filename: sha256}``. The key records the CSV's SHA-256, so a CSV edited before
-    scoring is detected only through the unit ids and order, not the hand labels (those are the
-    researcher's input).
+    Returns ``{filename: sha256}``. The key records the blank CSV's SHA-256 and, per row,
+    ``[sample_index, unit_id, sha256(text)]``; ``score`` checks the filled CSV against that list,
+    so a reordered, dropped or text-edited row is detected (the hand labels are the researcher's
+    input and are not covered).
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    csv_sha = write_once(out_dir / CSV_NAME, _csv_bytes(rows))
+    for name in (CSV_NAME, KEY_NAME):
+        if (out_dir / name).exists():
+            raise FileExistsError(f"{out_dir / name} exists; outputs are write-once")
     predicted = {row["unit_id"]: labels[row["unit_id"]] for row in rows}
     key: dict[str, Any] = {
         "schema_version": HAND_SAMPLE_SCHEMA,
         "seed": seed,
         "n": len(rows),
-        "csv_sha256": csv_sha,
+        "requested_n": requested_n if requested_n is not None else len(rows),
         "bindings": dict(bindings),
         "predicted": predicted,
         "predicted_counts": {f: sum(1 for v in predicted.values() if v == f) for f in FAMILIES},
+        "rows": [[row["sample_index"], row["unit_id"], _sha_text(row["text"])] for row in rows],
     }
     if extra:
+        clash = sorted(set(extra) & set(key))
+        if clash:
+            raise ValueError(f"extra keys collide with the key file: {clash}")
         key.update(extra)
+    csv_sha = write_once(out_dir / CSV_NAME, _csv_bytes(rows))
+    key["csv_sha256"] = csv_sha
     key_sha = write_once(out_dir / KEY_NAME, _canonical(key))
     return {CSV_NAME: csv_sha, KEY_NAME: key_sha}
+
+
+def _sha_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def read_filled_rows(csv_path: Path) -> list[dict[str, str]]:
+    """Rows of the filled CSV (a UTF-8 BOM from spreadsheet software is tolerated)."""
+    with Path(csv_path).open(newline="", encoding="utf-8-sig") as fh:
+        reader = csv.DictReader(fh)
+        if tuple(reader.fieldnames or ()) != CSV_COLUMNS:
+            raise ValueError(
+                f"unexpected columns {reader.fieldnames}; expected {list(CSV_COLUMNS)}"
+            )
+        return list(reader)
+
+
+def check_rows_against_key(rows: Sequence[Mapping[str, str]], key: Mapping[str, Any]) -> None:
+    """The filled CSV must carry the key's rows in order with unchanged unit ids and texts."""
+    expected = key.get("rows")
+    if expected is None:
+        raise ValueError("key has no 'rows' digest list")
+    actual = [[int(r["sample_index"]), r["unit_id"], _sha_text(r["text"])] for r in rows]
+    if len(actual) != len(expected):
+        raise ValueError(f"filled CSV has {len(actual)} rows, key has {len(expected)}")
+    bad = [e[0] for e, a in zip(expected, actual, strict=True) if e != a]
+    if bad:
+        raise ValueError(f"rows changed (order, unit_id or text) at sample_index {bad[:10]}")
 
 
 def read_filled_sample(csv_path: Path) -> dict[str, str]:
@@ -125,13 +163,7 @@ def read_filled_sample(csv_path: Path) -> dict[str, str]:
     Labels are stripped, upper-cased and tolerate trailing ``.``/``:``; an empty or non-family
     value raises ``ValueError`` naming the offending ``sample_index`` values.
     """
-    with Path(csv_path).open(newline="", encoding="utf-8") as fh:
-        reader = csv.DictReader(fh)
-        if tuple(reader.fieldnames or ()) != CSV_COLUMNS:
-            raise ValueError(
-                f"unexpected columns {reader.fieldnames}; expected {list(CSV_COLUMNS)}"
-            )
-        rows = list(reader)
+    rows = read_filled_rows(csv_path)
     hand: dict[str, str] = {}
     empty: list[str] = []
     bad: list[str] = []
@@ -207,14 +239,19 @@ def write_kappa_report(report: Mapping[str, Any], path: Path) -> str:
 
 
 def load_texts(pool_path: Path, unit_ids: Iterable[str]) -> dict[str, str]:
-    """Prompt texts of exactly ``unit_ids`` from the pool parquet; only those rows are read into
-    memory. A requested id absent from the pool raises ``ValueError``."""
-    import pyarrow.compute as pc
+    """Prompt texts of exactly ``unit_ids`` from the pool parquet.
+
+    The parquet is read with a row filter on ``unit_id`` (``recall_check`` pattern), so the returned
+    table holds only the requested rows; pyarrow may still scan row groups that contain other
+    partitions' rows, so this is row-level, not byte-level, avoidance of vault text. A requested id
+    absent from the pool raises ``ValueError``.
+    """
     import pyarrow.parquet as pq
 
     wanted = sorted(set(unit_ids))
-    table = pq.read_table(Path(pool_path), columns=["unit_id", "text"])
-    table = table.filter(pc.is_in(table["unit_id"], value_set=__import__("pyarrow").array(wanted)))
+    table = pq.read_table(
+        Path(pool_path), columns=["unit_id", "text"], filters=[("unit_id", "in", wanted)]
+    )
     texts = dict(zip(table["unit_id"].to_pylist(), table["text"].to_pylist(), strict=True))
     missing = [u for u in wanted if u not in texts]
     if missing:
@@ -257,6 +294,7 @@ def _draw(args: argparse.Namespace) -> int:
         seed=args.seed,
         bindings=bindings,
         extra={"code_state": state},
+        requested_n=args.n,
     )
     for name, sha in shas.items():
         print(f"{sha}  {name}")
@@ -265,9 +303,19 @@ def _draw(args: argparse.Namespace) -> int:
 
 
 def _score(args: argparse.Namespace) -> int:
-    hand = read_filled_sample(Path(args.csv))
+    state = code_state(Path(args.repo_root))
+    if state["dirty"] and not args.allow_dirty:
+        raise RuntimeError(
+            f"analysis/workload is dirty ({len(state['dirty'])} path(s)); commit first or pass "
+            "--allow-dirty"
+        )
     key = json.loads(Path(args.key).read_text(encoding="utf-8"))
+    check_rows_against_key(read_filled_rows(Path(args.csv)), key)
+    hand = read_filled_sample(Path(args.csv))
     report = kappa_report(hand, key, threshold=args.threshold)
+    report["filled_csv_sha256"] = sha256_file(Path(args.csv))
+    report["key_sha256"] = sha256_file(Path(args.key))
+    report["code_state"] = {"score": state, "draw": key.get("code_state")}
     sha = write_kappa_report(report, Path(args.out))
     print(f"{sha}  {Path(args.out).name}")
     print(f"kappa={report['kappa']:.4f} n={report['n']} h2_supported={report['h2_supported']}")
@@ -292,6 +340,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     score.add_argument("--key", required=True)
     score.add_argument("--out", required=True)
     score.add_argument("--threshold", type=float, default=KAPPA_THRESHOLD)
+    score.add_argument("--repo-root", default=".", help="project root (git) for code_state")
+    score.add_argument("--allow-dirty", action="store_true")
     score.set_defaults(func=_score)
     args = parser.parse_args(argv)
     return int(args.func(args))

@@ -17,9 +17,11 @@ from analysis.workload.labelling.hand_sample import (
     KAPPA_THRESHOLD,
     blind_key,
     build_hand_sample,
+    check_rows_against_key,
     kappa_report,
     load_texts,
     main,
+    read_filled_rows,
     read_filled_sample,
     write_hand_sample,
     write_kappa_report,
@@ -98,8 +100,53 @@ def test_write_hand_sample_writes_csv_and_sealed_key_once(tmp_path: Path) -> Non
     assert key["predicted_counts"] == {
         f: sum(1 for r in rows if labels[r["unit_id"]] == f) for f in FAMILIES
     }
+    assert key["requested_n"] == 30
+    assert key["rows"] == [
+        [r["sample_index"], r["unit_id"], hashlib.sha256(r["text"].encode()).hexdigest()]
+        for r in rows
+    ]
     with pytest.raises(FileExistsError):
         write_hand_sample(rows, labels, tmp_path, seed=KAPPA_SEED, bindings=bindings)
+
+
+def test_write_hand_sample_refuses_orphan_csv_and_extra_key_clash(tmp_path: Path) -> None:
+    labels, partition, texts = _fixture()
+    rows = build_hand_sample(labels, partition, texts, n=12, seed=KAPPA_SEED)
+    (tmp_path / "hand-sample-300-key.json").write_text("{}")
+    with pytest.raises(FileExistsError):
+        write_hand_sample(rows, labels, tmp_path, seed=KAPPA_SEED, bindings={})
+    assert not (tmp_path / "hand-sample-300.csv").exists()
+    with pytest.raises(ValueError, match="collide"):
+        write_hand_sample(
+            rows, labels, tmp_path / "b", seed=KAPPA_SEED, bindings={}, extra={"predicted": {}}
+        )
+    assert not (tmp_path / "b" / "hand-sample-300.csv").exists()
+
+
+def test_read_filled_sample_tolerates_bom(tmp_path: Path) -> None:
+    labels, partition, texts = _fixture()
+    rows = build_hand_sample(labels, partition, texts, n=6, seed=KAPPA_SEED)
+    path = _write_filled(tmp_path, rows, lambda r: "F2")
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert set(read_filled_sample(path).values()) == {"F2"}
+
+
+def test_check_rows_against_key_detects_reorder_and_text_edit(tmp_path: Path) -> None:
+    labels, partition, texts = _fixture()
+    rows = build_hand_sample(labels, partition, texts, n=6, seed=KAPPA_SEED)
+    shas = write_hand_sample(rows, labels, tmp_path, seed=KAPPA_SEED, bindings={})
+    key = json.loads((tmp_path / "hand-sample-300-key.json").read_text())
+    assert key["csv_sha256"] == shas["hand-sample-300.csv"]
+    filled = read_filled_rows(_write_filled(tmp_path, rows, lambda r: "F1"))
+    check_rows_against_key(filled, key)
+    swapped = [filled[1], filled[0], *filled[2:]]
+    with pytest.raises(ValueError, match=r"sample_index \[1, 2\]"):
+        check_rows_against_key(swapped, key)
+    edited = [dict(filled[0], text=filled[0]["text"] + "!"), *filled[1:]]
+    with pytest.raises(ValueError, match=r"sample_index \[1\]"):
+        check_rows_against_key(edited, key)
+    with pytest.raises(ValueError, match="5 rows, key has 6"):
+        check_rows_against_key(filled[:5], key)
 
 
 def _write_filled(tmp_path: Path, rows: list[dict[str, str]], fill) -> Path:
@@ -298,21 +345,45 @@ def test_cli_draw_then_score(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     with (out / "hand-sample-300.csv").open(newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     filled = _write_filled(tmp_path, rows, lambda r: key["predicted"][r["unit_id"]])
+    key_path = out / "hand-sample-300-key.json"
     rc = main(
         [
             "score",
             "--csv",
             str(filled),
             "--key",
-            str(out / "hand-sample-300-key.json"),
+            str(key_path),
             "--out",
             str(out / "kappa-report.json"),
+            "--repo-root",
+            str(tmp_path),
         ]
     )
     assert rc == 0
     report = json.loads((out / "kappa-report.json").read_text())
     assert report["kappa"] == 1.0 and report["h2_supported"] is True
     assert report["n"] == 30
+    assert report["filled_csv_sha256"] == hashlib.sha256(filled.read_bytes()).hexdigest()
+    assert report["key_sha256"] == hashlib.sha256(key_path.read_bytes()).hexdigest()
+    clean = {"commit": "deadbeef", "dirty": []}
+    assert report["code_state"] == {"score": clean, "draw": clean}
+    reordered = _write_filled(
+        tmp_path, [rows[1], rows[0], *rows[2:]], lambda r: key["predicted"][r["unit_id"]]
+    )
+    with pytest.raises(ValueError, match="rows changed"):
+        main(
+            [
+                "score",
+                "--csv",
+                str(reordered),
+                "--key",
+                str(key_path),
+                "--out",
+                str(out / "kappa-report-2.json"),
+                "--repo-root",
+                str(tmp_path),
+            ]
+        )
 
 
 def test_cli_draw_refuses_dirty_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
