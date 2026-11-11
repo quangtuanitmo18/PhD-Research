@@ -149,5 +149,11 @@ re-tested on a fresh 300-prompt sample; v1 is never edited in place.
 - Done 2026-11-11: license accepted and access granted by Meta (account `tuanquang123`); the
   snapshot of revision `0e9e39f2…` downloaded without `original/` (≈ 15 GB, weight blob SHA-256s
   in the pilot report); `.venv-label` created (`requirements-label.lock`); timing pilot run (§3).
+- 2026-11-11, by delegation (record `2026-11-11-paper1-workload-delegated-decisions.md` §3, main
+  b8e91bb): the vault-statistics ruling is confirmed as implemented in `run_labelling` (vault rows
+  carry `unit_id`, `label`, `parse_status` only; no per-vault length or content flags; vault parse
+  fallbacks pooled; `finalize` never mixes vault and slice-side partitions). The runtime moves to
+  a rented CUDA GPU per `2026-11-11-paper1-labeller-runtime-cuda-amendment.md` (signed by the same
+  record, §1).
 - Pinned chat template uses a fixed `date_string` ("26 Jul 2024"), no clock dependency; prefix ids
   SHA-256 `b1439f10…`, suffix `06ecb673…` (pilot report).

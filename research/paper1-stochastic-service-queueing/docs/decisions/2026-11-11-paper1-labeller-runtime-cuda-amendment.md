@@ -1,8 +1,12 @@
 # Amendment: labeller runtime moves to a rented CUDA GPU (vLLM) — 2026-11-11
 
-**Status: DRAFT, awaiting the researcher's signature on §1. Approval to rent a GPU pod for
-labelling only was given in chat on 2026-11-11 ("tôi thuê mà gán nhãn chứ chạy trên mac lâu
-quá"). Nothing rented, nothing run on a GPU yet.**
+**Status: SIGNED by delegation on 2026-11-11: the researcher delegated the open workload decisions
+to session c3117a ("quyết hết cho tôi đi") and merged its record
+`2026-11-11-paper1-workload-delegated-decisions.md` into `main` (merge commit b8e91bb, PR #7),
+whose §1 signs this amendment as written (option a) and adds the stop rule in §1.7 below. The
+researcher may revoke before the first GPU label. Approval to rent a GPU pod for labelling only
+was given in this chat on 2026-11-11 ("tôi thuê mà gán nhãn chứ chạy trên mac lâu quá").
+Nothing rented, nothing run on a GPU yet.**
 
 Amends `2026-11-10-paper1-workload-labeller.md` §1 (runtime row) and the `runtime` block of
 `analysis/workload/labelling/labeller-config-v1.json`. Everything else in that record stays:
@@ -39,6 +43,12 @@ model, revision `0e9e39f2…`, bf16 weights, instruction-v1 (SHA `235420da…`),
 6. The vLLM version is checked at load (`PAPER1_EXPECT_VLLM_VERSION=0.25.0`, the campaign image's
    vLLM) and recorded with the image digest, GPU model and Mac-vs-GPU agreement (slice-side units
    only) in the labels manifest (`extra`).
+7. **Stop rule (pre-registered in the delegated-decisions record §1; fixed before any GPU label is
+   seen).** Smoke: the GPU labels of the 20 smoke prompts must equal the Mac smoke labels on at
+   least 19 of 20. Full run: Mac-vs-GPU agreement on the slice-side units labelled on both
+   runtimes must be at least 0.95. If either fails, stop before `finalize`, report the disagreeing
+   units (counts and slice-side ids only), and do not retune instruction, batch size or decoding;
+   a fix needs its own amendment.
 
 ## 2. Procedure (`docs/plans/2026-11-11-labelling-pod-runbook.md`)
 
@@ -47,4 +57,5 @@ vaults; `finalize` locally; pod released. Estimated pod time 1–2 h.
 
 ## 3. Sign-off
 
-- Researcher: ____ Date: ____ Decision: ____
+- Researcher: by delegation (record `2026-11-11-paper1-workload-delegated-decisions.md` §1,
+  merged to `main` at b8e91bb on 2026-11-11). Decision: option (a) with the §1.7 stop rule.

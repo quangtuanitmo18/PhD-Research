@@ -51,8 +51,9 @@ Smoke (20 prompts, separate out-dir). Before anything else check on the pod: eve
 a bare label (`F1`…`OTHER`, no trailing text), `parse_fallback` is 0, and the
 `labeller.prefix_ids_sha256` / `suffix_ids_sha256` in `engine-runs.jsonl` equal the Mac pilot's
 (`b1439f10…` / `06ecb673…`). Then rsync `labels-smoke/` to the Mac and run `run_labelling compare`
-against the Mac checkpoint's first 20 units: agreement is reported, not required to be 1.0
-(amendment §1.5); below 0.9 stop and investigate before the full run.
+against the Mac checkpoint's first 20 units. **Stop rule (amendment §1.7): at least 19 of 20 must
+agree, else stop and report before the full run.** After the full run, slice-side agreement on all
+units labelled on both runtimes must be at least 0.95, else stop before `finalize`.
 
 ```bash
 cd /workspace/label/repo && mkdir -p ../labels-smoke && python -m analysis.workload.labelling.run_labelling run --engine vllm --batch-size 64 --pool ../pool.parquet --partitions-dir ../partitions --out-dir ../labels-smoke --model-path ~/.cache/huggingface/hub/models--meta-llama--Llama-3.1-8B-Instruct/snapshots/0e9e39f249a16976918f6564b8830bc894c89659 --partitions P1A --limit 20 --repo-root .

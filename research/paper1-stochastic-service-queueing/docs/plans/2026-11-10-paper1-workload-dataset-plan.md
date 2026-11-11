@@ -29,10 +29,17 @@ two distinguishable CV(N) regimes, without leakage across splits or across paper
   families. The total number of EMPTY cells (of 35) is reported, not thresholded.
 - **H2 (label reliability):** Agreement between the frozen prompt-only labeller and the
   researcher's hand labels on a stratified sample of 300 prompts reaches Cohen's kappa >= 0.70.
-- **H3 (two CV(N) regimes):** On NVIDIA DEVELOPMENT runs, the ratio
-  R = CV(N | MIX2) / CV(N | MIX1) has a 95 % cluster-bootstrap CI (resampling prompts within
-  runs, B = 2,000) whose lower bound exceeds 1.25. Rationale: CV enters the M/G/1 mean wait as
-  (1 + CV^2); a 25 % higher CV(N) gives a >= 56 % larger CV^2 term, a practically distinct regime.
+- **H3 (two CV(N) regimes, within-mark; amended 2026-11-11 before any data):** On NVIDIA
+  DEVELOPMENT runs, for each MIX mark m with cap M >= 128 (m = 256, 1024, 4096), the ratio
+  R_m = CV(N | MIX2, m) / CV(N | MIX1, m) is computed with a 95 % cluster-bootstrap CI
+  (resampling prompts within runs, B = 2,000). H3 is supported if the CI lower bound of R_m
+  exceeds 1.25 in at least 2 of these 3 marks. The 64 mark (cap 32) is excluded because most
+  outputs hit the cap there, so CV(N) is near zero for both mixes and the ratio is unstable.
+  Rationale for within-mark: both mixes give each mark 25 % weight and caps differ 32–512, so the
+  between-mark spread dominates the whole-mix CV(N) and hides the within-mark polarization that
+  MIX2 is designed to create (seen in a synthetic simulation, 2026-11-11: whole-mix ratio 1.06).
+  CV enters the M/G/1 mean wait as (1 + CV^2); a 25 % higher CV gives a >= 56 % larger CV^2 term.
+  The whole-mix ratio R is still reported, descriptively.
 
 **Falsification Criteria:**
 
@@ -42,7 +49,7 @@ two distinguishable CV(N) regimes, without leakage across splits or across paper
 - **F2:** kappa < 0.70 -> H2 rejected; labelling instruction is revised and re-tested on a
   **fresh** 300-prompt sample (max 2 revisions); if still < 0.70, families are merged
   (pre-declared merge order: F2 into F1, then F5 into F4) and kappa recomputed.
-- **F3:** CI lower bound of R <= 1.25 -> H3 rejected; the MIX2 algorithm may be revised **once**,
+- **F3:** fewer than 2 of the 3 marks have CI lower bound of R_m > 1.25 -> H3 rejected; the MIX2 algorithm may be revised **once**,
   using DEVELOPMENT CV(N) only (never model error), with a decision record; if still rejected, the
   CV(N) axis is reported as not identifiable and novelty point 3 reverts to "boundary along rho".
 
@@ -249,7 +256,7 @@ pre-registered rules (Task 12b variance components, MIX2 family medians).
 ### Task 14: Evaluate H3 on NVIDIA DEVELOPMENT data
 **Files:** `analysis/workload/cv_regimes.py`, `results/reports/h3-cv-regimes.json`
 
-- [ ] After all MIX1 and MIX2 OPEN-DEV TRAIN + SELECTION runs: compute R and the 95 % cluster-bootstrap CI (prompts within runs, B = 2,000).
+- [ ] After all MIX1 and MIX2 OPEN-DEV TRAIN + SELECTION runs: compute R_m per mark (256, 1024, 4096) and the 95 % cluster-bootstrap CIs (prompts within runs, B = 2,000); report the whole-mix R descriptively.
 - [ ] Apply F3 if needed; never read FINAL.
 
 ### Task 15: Realism comparison (report only)
@@ -281,6 +288,12 @@ The plan is complete when:
 
 ## Deviations Log
 
+- 2026-11-11 (before any label): Task 8 output files are `labels-<name>.json` (harness
+  `write_labels` format) and `labels-<name>-manifest.json`, not `labels.parquet` /
+  `labels-manifest.json`; slice-side and vault partitions are finalized into separate files.
+  Recorded by delegation (`docs/decisions/2026-11-11-paper1-workload-delegated-decisions.md` §5).
+  Does not change H1-H3 or F1-F3.
+- 2026-11-11 (before any data): H3/F3 changed from whole-mix CV(N) ratio to within-mark ratios (marks 256/1024/4096, >= 2 of 3), after a synthetic simulation showed cap differences between marks mask MIX2's within-mark polarization. Thresholds (1.25, B = 2,000) unchanged.
 - 2026-11-11 (before any data): pilot redesign (Task 12c) and pooled between-run variance in Task 12b. Does not change H1-H3 or F1-F3.
 - 2026-11-11 (before any data): added the isolated-cell sample-size rule (Task 12b). Does not change H1-H3 or F1-F3.
 - 2026-11-10 (before any data): added text-degeneration measurement (design section "Text degeneration", Tasks 13b, 13c). Does not change H1-H3 or F1-F3.
