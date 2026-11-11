@@ -332,6 +332,14 @@ class QueuePolicy:
         )
         if eff_init not in ("FINITE_WINDOW_EMPTY_START", "FROZEN_WARMUP_PREFIX_MIN"):
             raise ValueError(f"invalid initial_condition: {eff_init!r}")
+        # Gap 8B, option 8B-1 (decision record 2026-11-11 §4.3): the warm-up prefix condition is
+        # diagnostic-only. Campaign-valid scenarios start from the drained empty state.
+        if eff_init == "FROZEN_WARMUP_PREFIX_MIN" and eff_arr == "FROZEN_CONCRETE_SCHEDULE":
+            raise ValueError(
+                "initial_condition='FROZEN_WARMUP_PREFIX_MIN' is diagnostic-only and requires "
+                "arrival_source='DIAGNOSTIC_REPLAY'; campaign-valid scenarios use "
+                "'FINITE_WINDOW_EMPTY_START' (Gap 8B, option 8B-1)"
+            )
         object.__setattr__(self, "initial_condition", str(eff_init))
         object.__setattr__(self, "initial_condition_policy", str(eff_init))
 
@@ -2021,7 +2029,8 @@ def _length_model_to_payload(model: LengthModel, label: str = "length_model") ->
         raise ManifestIntegrityError(
             f"{label}.task_classes {tuple(model.task_classes)} != contract.task_classes {tuple(model.contract.task_classes)}"
         )
-    feat_dim = 4 + len(model.task_classes)
+    # Gap 1 (Option 1-A, 2026-11-09 §1.2): log1p(step_n), log1p(input_tokens), log(c_adm) + task one-hots.
+    feat_dim = 3 + len(model.task_classes)
     weights = [_require_strict_float(w, f"{label}.weights") for w in model.weights]
     means = [_require_strict_float(m, f"{label}.feature_means") for m in model.feature_means]
     stds = [_require_strict_float(s, f"{label}.feature_stds") for s in model.feature_stds]
@@ -2307,6 +2316,9 @@ def select_s0_training_rows(
             continue
         if row.get("state_qualified") is not True:
             continue
+        # Gap 2A: warmup attempts never enter S0 training.
+        if str(row.get("phase", "MEASUREMENT")) != "MEASUREMENT":
+            continue
 
         if policy.require_sequential_arrival_mode:
             arr_mode = row.get("arrival_mode")
@@ -2359,6 +2371,9 @@ def select_s0_training_rows(
         ):
             continue
         if gmode == "FIXED_LENGTH" and int(n_raw) != int(m_raw):
+            continue
+        # Gap 2B: a completed NATURAL_EOS observation has support 1 <= N <= M.
+        if gmode == "NATURAL_EOS" and not 1 <= int(n_raw) <= int(m_raw):
             continue
 
         clean_row = dict(row)

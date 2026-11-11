@@ -5,6 +5,8 @@ Programmatic release-audit test suite verifying:
    and AST presence without skip/xfail decorators or body skip/xfail calls.
 2. Complete test suite collection (>=68 files, >=1066 test functions) and exact function
    counts across all 49 legacy Mac/MLX + core harness test files and 18 remediation test files.
+   No skip/xfail decorators anywhere, except strict-form xfail on the test functions of the
+   files in ``STRICT_XFAIL_ALLOWLIST`` (decision record 2026-11-09).
 3. All 8 protected historical checkpoints, 77 release.json tracked files, 67 pre-existing
    test file SHA-256 digests, and read-only release/manuscript SHA-256 digests.
 4. Layer-1 release descriptor, Docker build-context staging, and isolated clean-directory
@@ -493,7 +495,7 @@ LEGACY_49_TEST_FUNCTION_COUNTS: dict[str, int] = {
 
 REMEDIATION_18_TEST_FUNCTION_COUNTS: dict[str, int] = {
     "tests/analysis/test_evaluation.py": 25,
-    "tests/analysis/test_length_model.py": 4,
+    "tests/analysis/test_length_model.py": 7,
     "tests/analysis/test_probability_scores.py": 10,
     "tests/analysis/test_queue_models.py": 7,
     "tests/analysis/test_service_models.py": 21,
@@ -513,10 +515,10 @@ REMEDIATION_18_TEST_FUNCTION_COUNTS: dict[str, int] = {
 }
 
 PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
-    "tests/analysis/test_evaluation.py": "91c7384a0e880cad55f1965c46a35d92efd3ece34aa97a032085285505b55320",
-    "tests/analysis/test_length_model.py": "8b733082a4e65571cf6460d2dc6fa80936b293e1bb90f555ba90d3cfd0c7badd",
+    "tests/analysis/test_evaluation.py": "a560a502bd69fff05a9348a9db7ad6e835463f13fd27608d33b3c241a864ae62",
+    "tests/analysis/test_length_model.py": "39f6afb6d4db4ebd9805567fd9d1269b871efc830d82107e7a65437d5b98c568",
     "tests/analysis/test_probability_scores.py": "af52fad6af29360a472afec29b861f48e881283f81dfb097f55c62de72a5f8ac",
-    "tests/analysis/test_queue_models.py": "ee0ff92ef95100021e5b9afc0e6a193c8f5df4fdd36e4be867052fd2e9b37b42",
+    "tests/analysis/test_queue_models.py": "4e5e66c93315776e695fed483960a462d15840bec0f19e40f72111044ca20cee",
     "tests/analysis/test_service_models.py": "d03d6fc80dbf91ca183f597de65b5b6b29fa881482d221d7fd54abdf9b881b57",
     "tests/analysis/test_uncertainty.py": "28ec3096f341af4a9fb0af008fc13a07635dd93e8009538759e970b4a4e06390",
     "tests/backends/test_openai_stream.py": "5178303c06c951ecde0be416fb4f3233697de834ea3762af8fab6820a8321e98",
@@ -597,6 +599,51 @@ def _has_skip_or_xfail_decorator(
     return False
 
 
+# Narrow, researcher-approved exception to the "no skip/xfail" rule (decision record
+# docs/decisions/2026-11-09-t12-strict-xfail-allowlist-measurement-integrity.md).
+# Only the listed files may carry xfail decorators, and only on test functions, in the
+# exact form ``@pytest.mark.xfail(strict=True, raises=AssertionError, reason="<non-empty>")``.
+# skip stays forbidden everywhere; class-level and module-level xfail stay forbidden;
+# the R01-R21 regression registry check is unaffected.
+STRICT_XFAIL_ALLOWLIST: frozenset[str] = frozenset(
+    {"tests/analysis/test_measurement_integrity_reproducers.py"}
+)
+
+
+def _is_allowed_strict_xfail_decorator(dec: ast.expr) -> bool:
+    if not isinstance(dec, ast.Call) or ast.unparse(dec.func) != "pytest.mark.xfail":
+        return False
+    if dec.args:
+        return False
+    keywords = {kw.arg: kw.value for kw in dec.keywords}
+    if set(keywords) != {"strict", "raises", "reason"}:
+        return False
+    strict = keywords["strict"]
+    reason = keywords["reason"]
+    return (
+        isinstance(strict, ast.Constant)
+        and strict.value is True
+        and ast.unparse(keywords["raises"]) == "AssertionError"
+        and isinstance(reason, ast.Constant)
+        and isinstance(reason.value, str)
+        and reason.value.strip() != ""
+    )
+
+
+def _has_forbidden_skip_or_xfail_decorator(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    allow_strict_xfail: bool,
+) -> bool:
+    for dec in node.decorator_list:
+        if allow_strict_xfail and _is_allowed_strict_xfail_decorator(dec):
+            continue
+        dec_src = ast.unparse(dec)
+        if "skip" in dec_src or "xfail" in dec_src:
+            return True
+    return False
+
+
 def _has_module_level_pytestmark_skip_or_xfail(tree: ast.Module) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
@@ -670,6 +717,8 @@ def test_t12_complete_test_collection_and_legacy_mac_mlx_suite_integrity() -> No
     )
     assert len(test_files) >= 68
     assert "tests/test_nvidia_remediation_audit.py" in test_files
+    for allowlisted in STRICT_XFAIL_ALLOWLIST:
+        assert allowlisted in test_files, f"Stale strict-xfail allowlist entry: {allowlisted}"
 
     counts_by_file: dict[str, int] = {}
     total_test_functions = 0
@@ -691,10 +740,11 @@ def test_t12_complete_test_collection_and_legacy_mac_mlx_suite_integrity() -> No
             and node.name.startswith("test_")
         ]
         assert len(test_nodes) >= 1, f"Test file {rel_file} defines 0 test_* functions"
+        allow_strict_xfail = rel_file in STRICT_XFAIL_ALLOWLIST
         for node in test_nodes:
-            assert not _has_skip_or_xfail_decorator(node), (
-                f"Test function {rel_file}::{node.name} has forbidden skip/xfail decorator"
-            )
+            assert not _has_forbidden_skip_or_xfail_decorator(
+                node, allow_strict_xfail=allow_strict_xfail
+            ), f"Test function {rel_file}::{node.name} has forbidden skip/xfail decorator"
         counts_by_file[rel_file] = len(test_nodes)
         total_test_functions += len(test_nodes)
 
@@ -716,6 +766,36 @@ def test_t12_complete_test_collection_and_legacy_mac_mlx_suite_integrity() -> No
         )
 
 
+def test_t12_strict_xfail_allowlist_accepts_only_the_fully_specified_strict_form() -> None:
+    def _decorated(decorator_src: str) -> ast.FunctionDef:
+        tree = ast.parse(f"@{decorator_src}\ndef test_x():\n    pass\n")
+        node = tree.body[0]
+        assert isinstance(node, ast.FunctionDef)
+        return node
+
+    accepted = 'pytest.mark.xfail(strict=True, raises=AssertionError, reason="pending")'
+    rejected = (
+        "pytest.mark.xfail",
+        'pytest.mark.xfail(reason="pending")',
+        'pytest.mark.xfail(strict=False, raises=AssertionError, reason="pending")',
+        'pytest.mark.xfail(strict=True, reason="pending")',
+        'pytest.mark.xfail(strict=True, raises=Exception, reason="pending")',
+        'pytest.mark.xfail(strict=True, raises=AssertionError, reason="")',
+        "pytest.mark.xfail(strict=True, raises=AssertionError, reason=REASON)",
+        'pytest.mark.xfail(True, strict=True, raises=AssertionError, reason="pending")',
+        'pytest.mark.xfail(strict=True, raises=AssertionError, reason="p", run=False)',
+        'pytest.mark.skip(reason="pending")',
+        'pytest.mark.skipif(True, reason="pending")',
+    )
+
+    assert not _has_forbidden_skip_or_xfail_decorator(_decorated(accepted), allow_strict_xfail=True)
+    assert _has_forbidden_skip_or_xfail_decorator(_decorated(accepted), allow_strict_xfail=False)
+    for decorator_src in rejected:
+        assert _has_forbidden_skip_or_xfail_decorator(
+            _decorated(decorator_src), allow_strict_xfail=True
+        ), decorator_src
+
+
 def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> None:
     baseline_doc = (
         ROOT / "docs" / "decisions" / "2026-10-16-nvidia-remediation-baseline.md"
@@ -733,11 +813,11 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "d86dc0316721b37eed59ba7862766649acd36d3037a9373bfa753ba15296ed9d"
+        == "08d05cba42d16c639b48777a3026b920f90fdb4800806cad1c14f090a858e914"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
-    assert len(file_digests) == 81
+    assert len(file_digests) == 82
     assert len(file_digests) >= 56
     for rel_path, expected_sha in sorted(file_digests.items()):
         full_path = ROOT / rel_path
@@ -772,9 +852,9 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "3d4b97d2984e26a803be1d509b5a66874aff3a658b7a77fb8219e2fb4d5a6a51"
+        == "9356c815ea0c94ff275a906de2c94a17e874758d758f79590a3ac8f34afbc910"
     )
-    assert report.verified_file_count == 81
+    assert report.verified_file_count == 82
     assert report.missing_files == ()
     assert report.mismatched_files == ()
     assert report.errors == ()
@@ -811,7 +891,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     )
     assert staged_report.descriptor_verified is True
     assert staged_report.build_code_sha256 == report.build_code_sha256
-    assert staged_report.verified_file_count == 81
+    assert staged_report.verified_file_count == 82
     assert staged_report.missing_files == ()
     assert staged_report.mismatched_files == ()
     assert staged_report.errors == ()
@@ -938,9 +1018,9 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "d86dc0316721b37eed59ba7862766649acd36d3037a9373bfa753ba15296ed9d",
-        "3d4b97d2984e26a803be1d509b5a66874aff3a658b7a77fb8219e2fb4d5a6a51",
-        "7c4fbb2a0979c633475feb4414f8e148a3eea33ff493683085318927927f1bf1",
+        "08d05cba42d16c639b48777a3026b920f90fdb4800806cad1c14f090a858e914",
+        "9356c815ea0c94ff275a906de2c94a17e874758d758f79590a3ac8f34afbc910",
+        "ed58c2c3b7e966db3f4f2b184d8d3b438547c3497b444844655bf3e45313547f",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
         *PROTECTED_HISTORICAL_CHECKPOINTS.values(),
@@ -1144,6 +1224,8 @@ def _get_cached_adequacy_passing_selection_fixture() -> dict[str, object]:
                     "phase": "MEASUREMENT",
                     "planned_offset_s": off_s,
                     "arrival_s": off_s,
+                    # Gap 8B (8B-1): run-level drain evidence replicated on SELECTION records.
+                    "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
                     "generation_mode": "FIXED_LENGTH",
                     "task_class": "SYNTHETIC_RETRIEVAL",
                     "completed": True,
@@ -2302,6 +2384,8 @@ def test_p1_finding1_selection_adequacy_evaluates_queue_distribution_not_quantil
                     "phase": "MEASUREMENT",
                     "planned_offset_s": off_s,
                     "arrival_s": off_s,
+                    # Gap 8B (8B-1): run-level drain evidence replicated on SELECTION records.
+                    "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
                     "generation_mode": "FIXED_LENGTH",
                     "task_class": "SYNTHETIC_RETRIEVAL",
                     "completed": True,
@@ -2668,6 +2752,8 @@ def test_p1_finding3_coverage_deadlines_and_operating_region_cells_evaluated_sep
                     "phase": "MEASUREMENT",
                     "planned_offset_s": off_s,
                     "arrival_s": off_s,
+                    # Gap 8B (8B-1): run-level drain evidence replicated on SELECTION records.
+                    "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
                     "generation_mode": "FIXED_LENGTH",
                     "task_class": "SYNTHETIC_RETRIEVAL",
                     "completed": True,
@@ -3034,6 +3120,8 @@ def test_selection_adequacy_edge_cases_and_source_data_cross_verification() -> N
                         "phase": "MEASUREMENT",
                         "planned_offset_s": off_s,
                         "arrival_s": off_s,
+                        # Gap 8B (8B-1): run-level drain evidence replicated on SELECTION records.
+                        "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
                         "generation_mode": "FIXED_LENGTH",
                         "task_class": "SYNTHETIC_RETRIEVAL",
                         "completed": True,

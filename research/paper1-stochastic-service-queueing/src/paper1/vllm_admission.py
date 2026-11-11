@@ -1932,9 +1932,30 @@ class VllmAdmissionCollector:
 
         raw_bytes = _read_regular(trace_path)
         raw_text = raw_bytes.decode("utf-8", errors="strict")
-        raw_lines = raw_text.splitlines(keepends=True)
+        return VllmAdmissionCollector.read_jsonl_events_from_text(
+            raw_text, allow_incomplete=allow_incomplete, receipt=receipt
+        )
+
+    @staticmethod
+    def read_jsonl_events_from_text(
+        text: str,
+        *,
+        allow_incomplete: bool = False,
+        receipt: CollectorReceipt | None = None,
+        first_event_seq: int = 0,
+    ) -> tuple[AdmissionEvent, ...]:
+        """Parse trace text.  With ``allow_incomplete=False`` a verified ``receipt`` is required.
+
+        ``first_event_seq`` is the ``event_seq`` of the first line: 0 for a whole trace, the
+        marked value for a run's segment of a longer trace (spec addendum 2026-11-11).
+        """
+        if not allow_incomplete and receipt is None:
+            raise ValueError("A verified collector receipt is required for a strict trace read")
+        if type(first_event_seq) is not int or first_event_seq < 0:
+            raise ValueError(f"first_event_seq must be a non-negative int, got {first_event_seq!r}")
+        raw_lines = text.splitlines(keepends=True)
         out: list[AdmissionEvent] = []
-        expected_seq = 0
+        expected_seq = first_event_seq
 
         for line_idx, raw_line in enumerate(raw_lines):
             if not raw_line.strip():
@@ -1994,10 +2015,11 @@ class VllmAdmissionCollector:
             out.append(ev)
             expected_seq += 1
 
-        if not allow_incomplete and len(out) != receipt.persisted_count:
+        if not allow_incomplete and first_event_seq + len(out) != receipt.persisted_count:
             raise ValueError(
                 f"Admission trace event count mismatch: receipt persisted_count={receipt.persisted_count}, "
                 f"parsed={len(out)}"
+                + (f" from event_seq {first_event_seq}" if first_event_seq else "")
             )
         return tuple(out)
 
@@ -2366,7 +2388,22 @@ def _parse_receipt_file_payload(
     receipt_file: Path,
     force_aborted: bool = False,
 ) -> CollectorReceipt:
-    payload = json.loads(_read_regular(source_file).decode("utf-8"))
+    return _parse_receipt_payload_bytes(
+        _read_regular(source_file),
+        trace_path=trace_path,
+        receipt_file=receipt_file,
+        force_aborted=force_aborted,
+    )
+
+
+def _parse_receipt_payload_bytes(
+    raw_receipt: bytes,
+    *,
+    trace_path: Path,
+    receipt_file: Path,
+    force_aborted: bool = False,
+) -> CollectorReceipt:
+    payload = json.loads(raw_receipt.decode("utf-8"))
     if not isinstance(payload, dict):
         raise TypeError("Receipt payload must be a JSON object")
     schema_ver = payload.get("schema_version")
@@ -2715,6 +2752,116 @@ def verify_collector_trace(log_path: Path) -> CollectorReceipt:
             write_error=(
                 f"Admission trace line count mismatch: receipt persisted_count={receipt.persisted_count}, "
                 f"actual_lines={non_empty_lines}"
+            ),
+        )
+    return receipt
+
+
+def _receipt_or_corrupt(receipt_bytes: bytes, trace_label: str) -> CollectorReceipt:
+    """Parsed receipt payload, or a failed WRITE_ERROR receipt when it is corrupted."""
+    try:
+        return _parse_receipt_payload_bytes(
+            receipt_bytes,
+            trace_path=Path(trace_label),
+            receipt_file=Path(trace_label + ".receipt.json"),
+        )
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        return CollectorReceipt(
+            schema_version=RECEIPT_SCHEMA_VERSION,
+            instrumentation_version=INSTRUMENTATION_VERSION,
+            clock_domain_id="unknown",
+            enabled=True,
+            captured_count=0,
+            persisted_count=0,
+            dropped_count=0,
+            overflowed=False,
+            healthy=False,
+            complete=False,
+            success=False,
+            flush_status="WRITE_ERROR",
+            trace_sha256=None,
+            write_error=f"Corrupted collector receipt: {exc}",
+            log_path=trace_label,
+            receipt_path=trace_label + ".receipt.json",
+        )
+
+
+def verify_collector_trace_bytes(
+    trace_bytes: bytes,
+    receipt_bytes: bytes,
+    *,
+    trace_label: str = "<bytes>",
+) -> CollectorReceipt:
+    """Byte-level counterpart of ``verify_collector_trace``.
+
+    Checks the receipt payload, the trace SHA-256 and the line count against the given bytes.
+    The on-disk abort and confirmation markers are not visible to a byte-level check; callers that
+    hold a path (``_read_admission_events_from_disk``) still run ``verify_collector_trace`` first.
+    """
+    receipt = _receipt_or_corrupt(receipt_bytes, trace_label)
+    if not receipt.success:
+        return receipt
+    actual_sha = _sha256(trace_bytes)
+    if actual_sha != receipt.trace_sha256:
+        return replace(
+            receipt,
+            healthy=False,
+            complete=False,
+            success=False,
+            flush_status="WRITE_ERROR",
+            write_error=(
+                f"Admission trace SHA-256 mismatch: receipt={receipt.trace_sha256}, "
+                f"actual={actual_sha}"
+            ),
+        )
+    non_empty_lines = sum(1 for ln in trace_bytes.splitlines() if ln.strip())
+    if not trace_bytes.endswith(b"\n") or non_empty_lines != receipt.persisted_count:
+        return replace(
+            receipt,
+            healthy=False,
+            complete=False,
+            success=False,
+            flush_status="WRITE_ERROR",
+            write_error=(
+                f"Admission trace line count mismatch: receipt persisted_count={receipt.persisted_count}, "
+                f"actual_lines={non_empty_lines}"
+            ),
+        )
+    return receipt
+
+
+def verify_collector_trace_segment_bytes(
+    segment_bytes: bytes,
+    receipt_bytes: bytes,
+    *,
+    first_event_seq: int,
+    trace_label: str = "<bytes>",
+) -> CollectorReceipt:
+    """Final-receipt check for a run's segment of a longer trace (spec addendum 2026-11-11).
+
+    The segment starts at the line whose ``event_seq`` is ``first_event_seq`` and runs to the end
+    of the trace.  Checks the receipt payload (success), that the segment is empty or ends with a
+    newline, and that ``first_event_seq`` plus its line count equals ``persisted_count``.  The
+    receipt's SHA-256 covers the whole file, so it cannot be checked here: the capture verifies the
+    whole file on disk (``verify_collector_trace``) before reading the segment.
+    """
+    receipt = _receipt_or_corrupt(receipt_bytes, trace_label)
+    if not receipt.success:
+        return receipt
+    non_empty_lines = sum(1 for ln in segment_bytes.splitlines() if ln.strip())
+    if (segment_bytes and not segment_bytes.endswith(b"\n")) or (
+        first_event_seq + non_empty_lines != receipt.persisted_count
+    ):
+        return replace(
+            receipt,
+            healthy=False,
+            complete=False,
+            success=False,
+            flush_status="WRITE_ERROR",
+            write_error=(
+                f"Admission trace segment line count mismatch: receipt persisted_count="
+                f"{receipt.persisted_count}, first_event_seq={first_event_seq}, "
+                f"segment_lines={non_empty_lines}"
             ),
         )
     return receipt

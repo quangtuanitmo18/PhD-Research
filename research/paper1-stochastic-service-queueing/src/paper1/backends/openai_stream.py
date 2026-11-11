@@ -103,6 +103,7 @@ def _parse_sse_chunk_dict(payload: Mapping[str, Any]) -> Any:
         usage=usage,
         model_extra=extra,
         metrics=payload.get("metrics"),
+        raw_usage=dict(raw_usage) if isinstance(raw_usage, Mapping) else None,
     )
 
 
@@ -293,7 +294,9 @@ class OpenAIStreamingBackend:
                 finish_reason=finish_reason,
                 last_chunk=last_chunk,
             )
-        input_tokens, output_tokens_actual, raw_metrics = self._final_metadata(last_chunk)
+        input_tokens, output_tokens_actual, raw_metrics, raw_usage = self._final_metadata(
+            last_chunk
+        )
         if self.enforce_usage_and_length:
             if (
                 type(input_tokens) is not int
@@ -351,6 +354,7 @@ class OpenAIStreamingBackend:
             input_tokens=input_tokens,
             output_tokens_actual=output_tokens_actual,
             raw_metrics=raw_metrics,
+            raw_usage=raw_usage,
             client_send_ns=client_send_ns,
             client_first_token_ns=client_first_token_ns,
             client_received_ns=client_received_ns,
@@ -553,13 +557,14 @@ class OpenAIStreamingBackend:
         finish_reason: str | None,
         last_chunk: Any | None,
     ) -> BackendResult:
-        input_tokens, output_tokens_actual, raw_metrics = cls._final_metadata(last_chunk)
+        input_tokens, output_tokens_actual, raw_metrics, raw_usage = cls._final_metadata(last_chunk)
         return BackendResult(
             request_id=spec.request_id,
             content="".join(content_parts),
             input_tokens=input_tokens,
             output_tokens_actual=output_tokens_actual,
             raw_metrics=raw_metrics,
+            raw_usage=raw_usage,
             client_send_ns=client_send_ns,
             client_first_token_ns=client_first_token_ns,
             client_received_ns=client_received_ns,
@@ -571,9 +576,18 @@ class OpenAIStreamingBackend:
         )
 
     @staticmethod
-    def _final_metadata(last_chunk: Any | None) -> tuple[int | None, int | None, dict[str, object]]:
+    def _final_metadata(
+        last_chunk: Any | None,
+    ) -> tuple[int | None, int | None, dict[str, object], dict[str, object] | None]:
+        """Return (input_tokens, output_tokens, raw_metrics, raw_usage).
+
+        ``raw_usage`` is verbatim on the HTTP SSE path (``chunk.raw_usage``, the
+        payload's ``usage`` mapping with key order and values preserved). On SDK
+        chunk objects it is SDK-normalised: ``usage.model_dump(exclude_unset=True)``
+        when available, else ``None``.
+        """
         if last_chunk is None:
-            return None, None, {}
+            return None, None, {}, None
         usage = getattr(last_chunk, "usage", None)
         input_tokens = getattr(usage, "prompt_tokens", None)
         output_tokens_actual = getattr(usage, "completion_tokens", None)
@@ -582,7 +596,14 @@ class OpenAIStreamingBackend:
         if not isinstance(metrics, Mapping):
             metrics = getattr(last_chunk, "metrics", None)
         raw_metrics = dict(metrics) if isinstance(metrics, Mapping) else {}
-        return input_tokens, output_tokens_actual, raw_metrics
+        raw_usage = getattr(last_chunk, "raw_usage", None)
+        if isinstance(raw_usage, Mapping):
+            raw_usage = dict(raw_usage)
+        elif usage is not None and callable(getattr(usage, "model_dump", None)):
+            raw_usage = usage.model_dump(exclude_unset=True)
+        else:
+            raw_usage = None
+        return input_tokens, output_tokens_actual, raw_metrics, raw_usage
 
     @staticmethod
     def _qualification(raw_metrics: Mapping[str, object]) -> MetricQualification:

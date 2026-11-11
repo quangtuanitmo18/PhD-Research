@@ -1,0 +1,2667 @@
+{
+  "cases": {
+    "crlf_no_final_eol_no_receipt": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150637330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337150637330291,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150647330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337150647330291,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150707330291,
+            "native_output_envelope_ns": 337150707330291,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150708330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337150708330291,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150718330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337150718330291,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "crlf_no_final_eol"
+      }
+    },
+    "crlf_no_receipt_prefix_client_requests": {
+      "client_requests_after": [
+        {
+          "engine_request_id": "eng-live-1000002",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+          "response_id": "chatcmpl-live-1000002"
+        },
+        {
+          "engine_request_id": "eng-live-1000003",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+          "response_id": "chatcmpl-live-1000003"
+        },
+        {
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-orphan",
+          "response_id": "chatcmpl-absent"
+        }
+      ],
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150637330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337150637330291,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150647330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337150647330291,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150707330291,
+            "native_output_envelope_ns": 337150707330291,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150708330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337150708330291,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150718330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337150718330291,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150778330291,
+            "native_output_envelope_ns": 337150778330291,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "client_requests": true,
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "crlf"
+      }
+    },
+    "crlf_receipt_prefix": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150637330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337150637330291,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150647330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337150647330291,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150707330291,
+            "native_output_envelope_ns": 337150707330291,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150708330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337150708330291,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150718330291,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337150718330291,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337150778330291,
+            "native_output_envelope_ns": 337150778330291,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "crlf"
+      }
+    },
+    "disk_only_abort_marker_error": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> has abort marker"
+      },
+      "spec": {
+        "abort_marker": true,
+        "disk_only": true,
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "disk_only_final_receipt_missing_confirm_error": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=INCOMPLETE, write_error='Collector receipt is unconfirmed (missing final confirmation sidecar)')"
+      },
+      "spec": {
+        "confirm": false,
+        "disk_only": true,
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "error_no_matching_target": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "no matching Condition C admission events found in <TRACE> (total events=18)"
+      },
+      "spec": {
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11",
+        "targets": [
+          "zzz-req-0"
+        ],
+        "trace": "lf"
+      }
+    },
+    "fallback_all_non_probe_events": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135687349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135687349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000000"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001781",
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135697349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135697349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [
+              "eng-live-1000000"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135757349750,
+            "native_output_envelope_ns": 337135757349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135758349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135758349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000001"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001782",
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135768349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135768349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [
+              "eng-live-1000001"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135828349750,
+            "native_output_envelope_ns": 337135828349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 6,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135829349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135829349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 7,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135839349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135839349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 8,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135899349750,
+            "native_output_envelope_ns": 337135899349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 9,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135900349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135900349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 10,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135910349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135910349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "COMPLETED",
+            "event_seq": 11,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135970349750,
+            "native_output_envelope_ns": 337135970349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "no-such-run-",
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11",
+        "trace": "lf"
+      }
+    },
+    "final_receipt_bad_sha_error": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=WRITE_ERROR, write_error='Admission trace SHA-256 mismatch: receipt=0000000000000000000000000000000000000000000000000000000000000000, actual=75b5ad433d5ec7a4fda52b78387e91e28c82921ad491eb2e2c6cda7d43188d11')"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "final_bad_sha",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "lf_no_final_eol_final_receipt_error": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=WRITE_ERROR, write_error='Admission trace line count mismatch: receipt persisted_count=18, actual_lines=18')"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf_no_final_eol"
+      }
+    },
+    "lf_no_final_eol_in_progress_receipt": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135829349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135829349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135839349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135839349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135899349750,
+            "native_output_envelope_ns": 337135899349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135900349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135900349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135910349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135910349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "in_progress",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf_no_final_eol"
+      }
+    },
+    "lf_no_final_eol_no_receipt": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135829349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135829349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135839349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135839349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135899349750,
+            "native_output_envelope_ns": 337135899349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135900349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135900349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135910349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135910349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf_no_final_eol"
+      }
+    },
+    "lf_no_receipt_prefix": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135687349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135687349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000000"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001781",
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135697349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135697349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [
+              "eng-live-1000000"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135757349750,
+            "native_output_envelope_ns": 337135757349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135758349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135758349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000001"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001782",
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135768349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135768349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [
+              "eng-live-1000001"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135828349750,
+            "native_output_envelope_ns": 337135828349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-",
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11",
+        "trace": "lf"
+      }
+    },
+    "lf_receipt_prefix_client_requests": {
+      "client_requests_after": [
+        {
+          "engine_request_id": "eng-live-1000000",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+          "response_id": "chatcmpl-live-1000000"
+        },
+        {
+          "engine_request_id": "eng-live-1000001",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+          "response_id": "chatcmpl-live-1000001"
+        },
+        {
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-orphan",
+          "response_id": "chatcmpl-absent"
+        }
+      ],
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135687349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135687349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000000"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001781",
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135697349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135697349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [
+              "eng-live-1000000"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135757349750,
+            "native_output_envelope_ns": 337135757349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135758349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135758349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000001"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001782",
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135768349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135768349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [
+              "eng-live-1000001"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135828349750,
+            "native_output_envelope_ns": 337135828349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "client_requests": true,
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-",
+        "receipt": true,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11",
+        "trace": "lf"
+      }
+    },
+    "no_prefix_no_target": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135687349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135687349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000000"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001781",
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135697349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135697349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [
+              "eng-live-1000000"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135757349750,
+            "native_output_envelope_ns": 337135757349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135758349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135758349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000001"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001782",
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135768349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135768349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [
+              "eng-live-1000001"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135828349750,
+            "native_output_envelope_ns": 337135828349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 6,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135829349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135829349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 7,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135839349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135839349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 8,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135899349750,
+            "native_output_envelope_ns": 337135899349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 9,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135900349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135900349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 10,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135910349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135910349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "COMPLETED",
+            "event_seq": 11,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135970349750,
+            "native_output_envelope_ns": 337135970349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "receipt": true,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11",
+        "trace": "lf"
+      }
+    },
+    "non_ascii_final_receipt": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135829349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135829349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135839349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135839349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135899349750,
+            "native_output_envelope_ns": 337135899349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135900349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135900349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135910349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135910349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135970349750,
+            "native_output_envelope_ns": 337135970349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf_non_ascii"
+      }
+    },
+    "non_ascii_no_receipt": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135829349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135829349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135839349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135839349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135899349750,
+            "native_output_envelope_ns": 337135899349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135900349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135900349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135910349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135910349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135970349750,
+            "native_output_envelope_ns": 337135970349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "завершено — ✓ 完了",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf_non_ascii"
+      }
+    },
+    "nullid_no_receipt_client_requests": {
+      "client_requests_after": [
+        {
+          "engine_request_id": "eng-live-1000000",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+          "response_id": "chatcmpl-live-1000000"
+        },
+        {
+          "engine_request_id": "eng-live-1000001",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+          "response_id": "chatcmpl-live-1000001"
+        },
+        {
+          "engine_request_id": "eng-live-1000002",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-2",
+          "response_id": "chatcmpl-live-1000002"
+        },
+        {
+          "engine_request_id": "eng-live-1000003",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-3",
+          "response_id": "chatcmpl-live-1000003"
+        },
+        {
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-orphan",
+          "response_id": "chatcmpl-absent"
+        }
+      ],
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135687349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135687349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000000"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001781",
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135697349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135697349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [
+              "eng-live-1000000"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135757349750,
+            "native_output_envelope_ns": 337135757349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135758349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135758349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000001"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001782",
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135768349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135768349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [
+              "eng-live-1000001"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135828349750,
+            "native_output_envelope_ns": 337135828349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 6,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135829349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135829349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-2",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 7,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135839349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135839349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-2",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 8,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135899349750,
+            "native_output_envelope_ns": 337135899349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-2",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 9,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135900349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135900349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-3",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 10,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135910349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135910349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-3",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "COMPLETED",
+            "event_seq": 11,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135970349750,
+            "native_output_envelope_ns": 337135970349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-3",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "client_requests": true,
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-",
+        "receipt": false,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11",
+        "trace": "lf_nullid"
+      }
+    },
+    "nullid_receipt_target_ids": {
+      "client_requests_after": [
+        {
+          "engine_request_id": "eng-live-1000000",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+          "response_id": "chatcmpl-live-1000000"
+        },
+        {
+          "engine_request_id": "eng-live-1000001",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+          "response_id": "chatcmpl-live-1000001"
+        },
+        {
+          "engine_request_id": "eng-live-1000002",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-2",
+          "response_id": "chatcmpl-live-1000002"
+        },
+        {
+          "engine_request_id": "eng-live-1000003",
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-3",
+          "response_id": "chatcmpl-live-1000003"
+        },
+        {
+          "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-orphan",
+          "response_id": "chatcmpl-absent"
+        }
+      ],
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135687349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135687349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000000"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001781",
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135697349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135697349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [
+              "eng-live-1000000"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000000",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000000",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135757349750,
+            "native_output_envelope_ns": 337135757349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135758349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135758349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000001"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001782",
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135768349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135768349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [
+              "eng-live-1000001"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000001",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000001",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135828349750,
+            "native_output_envelope_ns": 337135828349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "client_requests": true,
+        "receipt": true,
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11",
+        "targets": [
+          "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0",
+          "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1"
+        ],
+        "trace": "lf_nullid"
+      }
+    },
+    "receipt_corrupt_bytes_error": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=WRITE_ERROR, write_error=\"Corrupted collector receipt: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte\")"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "corrupt_bytes",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "receipt_corrupt_json_error": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=WRITE_ERROR, write_error='Corrupted collector receipt: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)')"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "corrupt_json",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "receipt_corrupt_nonmapping_error": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=WRITE_ERROR, write_error='Corrupted collector receipt: Receipt payload must be a JSON object')"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "corrupt_nonmapping",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "receipt_in_progress": {
+      "client_requests_after": null,
+      "result": {
+        "events": [
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "QUEUED",
+            "event_seq": 0,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135829349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135829349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000002"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001783",
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 1,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135839349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135839349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [
+              "eng-live-1000002"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000002",
+            "event_kind": "COMPLETED",
+            "event_seq": 2,
+            "external_request_id": "chatcmpl-live-1000002",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135899349750,
+            "native_output_envelope_ns": 337135899349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "QUEUED",
+            "event_seq": 3,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135900349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": 337135900349750,
+            "native_scheduled_ns": null,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": [
+              "eng-live-1000003"
+            ]
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": "dec-001784",
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "FIRST_SCHEDULED",
+            "event_seq": 4,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135910349750,
+            "native_output_envelope_ns": null,
+            "native_queued_ns": null,
+            "native_scheduled_ns": 337135910349750,
+            "pre_finish_status": null,
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [
+              "eng-live-1000003"
+            ],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": null,
+            "waiting_ids": []
+          },
+          {
+            "clock_domain_id": "host-monotonic:local-vllm",
+            "decision_id": null,
+            "engine_request_id": "eng-live-1000003",
+            "event_kind": "COMPLETED",
+            "event_seq": 5,
+            "external_request_id": "chatcmpl-live-1000003",
+            "instrumentation_version": "paper1-vllm-0.25.0-admission-v2",
+            "log_stats_enabled": true,
+            "monotonic_ns": 337135970349750,
+            "native_output_envelope_ns": 337135970349750,
+            "native_queued_ns": null,
+            "native_scheduled_ns": null,
+            "pre_finish_status": "RUNNING",
+            "preempted_ids": [],
+            "request_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1",
+            "running_ids": [],
+            "schema_version": "paper1-vllm-admission-event-v2",
+            "terminal_reason": "length",
+            "waiting_ids": []
+          }
+        ]
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "in_progress",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "receipt_in_progress_complete": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=INCOMPLETE, write_error='Process exited before writing final collector receipt')"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "in_progress_complete",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "receipt_in_progress_overflowed": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=INCOMPLETE, write_error='Process exited before writing final collector receipt')"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "in_progress_overflowed",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "receipt_in_progress_unhealthy": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=INCOMPLETE, write_error='Process exited before writing final collector receipt')"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "in_progress_unhealthy",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    },
+    "receipt_in_progress_write_error": {
+      "client_requests_after": null,
+      "result": {
+        "error": "ValueError",
+        "message": "Admission trace <TRACE> is not complete/healthy (flush_status=INCOMPLETE, write_error='disk full')"
+      },
+      "spec": {
+        "prefix": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-",
+        "receipt": true,
+        "receipt_kind": "in_progress_write_error",
+        "run_id": "nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29",
+        "trace": "lf"
+      }
+    }
+  },
+  "traces": {
+    "crlf": "{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"QUEUED\", \"event_seq\": 0, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988440950291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336988440950291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-10\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000001\", \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 1, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988450950291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336988450950291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-10\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"QUEUED\", \"event_seq\": 2, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988451950291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336988451950291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-10\"], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-9\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000002\", \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 3, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988461950291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336988461950291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-10\", \"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"COMPLETED\", \"event_seq\": 4, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988510950291, \"native_output_envelope_ns\": 336988510950291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"COMPLETED\", \"event_seq\": 5, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988521950291, \"native_output_envelope_ns\": 336988521950291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"QUEUED\", \"event_seq\": 6, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150495330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337150495330291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000000\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001781\", \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 7, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150505330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337150505330291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [\"eng-live-1000000\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"COMPLETED\", \"event_seq\": 8, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150565330291, \"native_output_envelope_ns\": 337150565330291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"QUEUED\", \"event_seq\": 9, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150566330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337150566330291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000001\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001782\", \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 10, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150576330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337150576330291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [\"eng-live-1000001\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"COMPLETED\", \"event_seq\": 11, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150636330291, \"native_output_envelope_ns\": 337150636330291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"QUEUED\", \"event_seq\": 12, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150637330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337150637330291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000002\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001783\", \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 13, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150647330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337150647330291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [\"eng-live-1000002\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"COMPLETED\", \"event_seq\": 14, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150707330291, \"native_output_envelope_ns\": 337150707330291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"QUEUED\", \"event_seq\": 15, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150708330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337150708330291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000003\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001784\", \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 16, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150718330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337150718330291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [\"eng-live-1000003\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"COMPLETED\", \"event_seq\": 17, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150778330291, \"native_output_envelope_ns\": 337150778330291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n",
+    "crlf_no_final_eol": "{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"QUEUED\", \"event_seq\": 0, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988440950291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336988440950291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-10\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000001\", \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 1, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988450950291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336988450950291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-10\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"QUEUED\", \"event_seq\": 2, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988451950291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336988451950291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-10\"], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-9\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000002\", \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 3, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988461950291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336988461950291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-10\", \"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"COMPLETED\", \"event_seq\": 4, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988510950291, \"native_output_envelope_ns\": 336988510950291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"COMPLETED\", \"event_seq\": 5, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336988521950291, \"native_output_envelope_ns\": 336988521950291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"QUEUED\", \"event_seq\": 6, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150495330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337150495330291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000000\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001781\", \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 7, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150505330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337150505330291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [\"eng-live-1000000\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"COMPLETED\", \"event_seq\": 8, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150565330291, \"native_output_envelope_ns\": 337150565330291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"QUEUED\", \"event_seq\": 9, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150566330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337150566330291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000001\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001782\", \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 10, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150576330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337150576330291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [\"eng-live-1000001\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"COMPLETED\", \"event_seq\": 11, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150636330291, \"native_output_envelope_ns\": 337150636330291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"QUEUED\", \"event_seq\": 12, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150637330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337150637330291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000002\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001783\", \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 13, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150647330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337150647330291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [\"eng-live-1000002\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"COMPLETED\", \"event_seq\": 14, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150707330291, \"native_output_envelope_ns\": 337150707330291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"QUEUED\", \"event_seq\": 15, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150708330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337150708330291, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000003\"]}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001784\", \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 16, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150718330291, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337150718330291, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [\"eng-live-1000003\"], \"terminal_reason\": null, \"waiting_ids\": []}\r\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"COMPLETED\", \"event_seq\": 17, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337150778330291, \"native_output_envelope_ns\": 337150778330291, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}",
+    "lf": "{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"QUEUED\", \"event_seq\": 0, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973632969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336973632969750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-9\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000001\", \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 1, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973642969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336973642969750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"QUEUED\", \"event_seq\": 2, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973643969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336973643969750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-10\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000002\", \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 3, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973653969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336973653969750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-9\", \"eng-live-10\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"COMPLETED\", \"event_seq\": 4, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973702969750, \"native_output_envelope_ns\": 336973702969750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-10\"], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"COMPLETED\", \"event_seq\": 5, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973713969750, \"native_output_envelope_ns\": 336973713969750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"QUEUED\", \"event_seq\": 6, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135687349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135687349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000000\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001781\", \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 7, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135697349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135697349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [\"eng-live-1000000\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"COMPLETED\", \"event_seq\": 8, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135757349750, \"native_output_envelope_ns\": 337135757349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"QUEUED\", \"event_seq\": 9, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135758349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135758349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000001\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001782\", \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 10, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135768349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135768349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [\"eng-live-1000001\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"COMPLETED\", \"event_seq\": 11, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135828349750, \"native_output_envelope_ns\": 337135828349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"QUEUED\", \"event_seq\": 12, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135829349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135829349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000002\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001783\", \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 13, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135839349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135839349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [\"eng-live-1000002\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"COMPLETED\", \"event_seq\": 14, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135899349750, \"native_output_envelope_ns\": 337135899349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"QUEUED\", \"event_seq\": 15, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135900349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135900349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000003\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001784\", \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 16, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135910349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135910349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [\"eng-live-1000003\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"COMPLETED\", \"event_seq\": 17, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135970349750, \"native_output_envelope_ns\": 337135970349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n",
+    "lf_no_final_eol": "{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"QUEUED\", \"event_seq\": 0, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973632969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336973632969750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-9\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000001\", \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 1, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973642969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336973642969750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"QUEUED\", \"event_seq\": 2, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973643969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336973643969750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-10\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000002\", \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 3, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973653969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336973653969750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-9\", \"eng-live-10\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"COMPLETED\", \"event_seq\": 4, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973702969750, \"native_output_envelope_ns\": 336973702969750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-10\"], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"COMPLETED\", \"event_seq\": 5, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973713969750, \"native_output_envelope_ns\": 336973713969750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"QUEUED\", \"event_seq\": 6, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135687349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135687349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000000\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001781\", \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 7, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135697349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135697349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [\"eng-live-1000000\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"COMPLETED\", \"event_seq\": 8, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135757349750, \"native_output_envelope_ns\": 337135757349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"QUEUED\", \"event_seq\": 9, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135758349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135758349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000001\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001782\", \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 10, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135768349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135768349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [\"eng-live-1000001\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"COMPLETED\", \"event_seq\": 11, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135828349750, \"native_output_envelope_ns\": 337135828349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"QUEUED\", \"event_seq\": 12, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135829349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135829349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000002\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001783\", \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 13, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135839349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135839349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [\"eng-live-1000002\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"COMPLETED\", \"event_seq\": 14, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135899349750, \"native_output_envelope_ns\": 337135899349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"QUEUED\", \"event_seq\": 15, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135900349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135900349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000003\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001784\", \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 16, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135910349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135910349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [\"eng-live-1000003\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"COMPLETED\", \"event_seq\": 17, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135970349750, \"native_output_envelope_ns\": 337135970349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}",
+    "lf_non_ascii": "{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"QUEUED\", \"event_seq\": 0, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973632969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336973632969750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-9\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000001\", \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 1, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973642969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336973642969750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"QUEUED\", \"event_seq\": 2, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973643969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336973643969750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-10\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000002\", \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 3, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973653969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336973653969750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-9\", \"eng-live-10\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"COMPLETED\", \"event_seq\": 4, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973702969750, \"native_output_envelope_ns\": 336973702969750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-10\"], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"COMPLETED\", \"event_seq\": 5, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973713969750, \"native_output_envelope_ns\": 336973713969750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"QUEUED\", \"event_seq\": 6, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135687349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135687349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": [\"eng-live-1000000\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001781\", \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 7, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135697349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135697349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [\"eng-live-1000000\"], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"COMPLETED\", \"event_seq\": 8, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135757349750, \"native_output_envelope_ns\": 337135757349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-0\", \"running_ids\": [], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"QUEUED\", \"event_seq\": 9, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135758349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135758349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": [\"eng-live-1000001\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001782\", \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 10, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135768349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135768349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [\"eng-live-1000001\"], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"COMPLETED\", \"event_seq\": 11, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135828349750, \"native_output_envelope_ns\": 337135828349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11-req-1\", \"running_ids\": [], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"QUEUED\", \"event_seq\": 12, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135829349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135829349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": [\"eng-live-1000002\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001783\", \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 13, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135839349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135839349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [\"eng-live-1000002\"], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"COMPLETED\", \"event_seq\": 14, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135899349750, \"native_output_envelope_ns\": 337135899349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-0\", \"running_ids\": [], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"QUEUED\", \"event_seq\": 15, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135900349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135900349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": [\"eng-live-1000003\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001784\", \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 16, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135910349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135910349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [\"eng-live-1000003\"], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"COMPLETED\", \"event_seq\": 17, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135970349750, \"native_output_envelope_ns\": 337135970349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed29-req-1\", \"running_ids\": [], \"terminal_reason\": \"завершено — ✓ 完了\", \"waiting_ids\": []}\n",
+    "lf_nullid": "{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"QUEUED\", \"event_seq\": 0, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973632969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336973632969750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-9\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000001\", \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 1, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973642969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336973642969750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"QUEUED\", \"event_seq\": 2, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973643969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 336973643969750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-9\"], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-10\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-000002\", \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 3, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973653969750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 336973653969750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [\"eng-live-9\", \"eng-live-10\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-9\", \"event_kind\": \"COMPLETED\", \"event_seq\": 4, \"external_request_id\": \"chatcmpl-live-9\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973702969750, \"native_output_envelope_ns\": 336973702969750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-0\", \"running_ids\": [\"eng-live-10\"], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-10\", \"event_kind\": \"COMPLETED\", \"event_seq\": 5, \"external_request_id\": \"chatcmpl-live-10\", \"log_stats_enabled\": true, \"monotonic_ns\": 336973713969750, \"native_output_envelope_ns\": 336973713969750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": \"state-req-main7b-1\", \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"QUEUED\", \"event_seq\": 6, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135687349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135687349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000000\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001781\", \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 7, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135697349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135697349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [\"eng-live-1000000\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000000\", \"event_kind\": \"COMPLETED\", \"event_seq\": 8, \"external_request_id\": \"chatcmpl-live-1000000\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135757349750, \"native_output_envelope_ns\": 337135757349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"QUEUED\", \"event_seq\": 9, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135758349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135758349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000001\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001782\", \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 10, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135768349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135768349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [\"eng-live-1000001\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000001\", \"event_kind\": \"COMPLETED\", \"event_seq\": 11, \"external_request_id\": \"chatcmpl-live-1000001\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135828349750, \"native_output_envelope_ns\": 337135828349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"QUEUED\", \"event_seq\": 12, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135829349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135829349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000002\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001783\", \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 13, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135839349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135839349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [\"eng-live-1000002\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000002\", \"event_kind\": \"COMPLETED\", \"event_seq\": 14, \"external_request_id\": \"chatcmpl-live-1000002\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135899349750, \"native_output_envelope_ns\": 337135899349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"QUEUED\", \"event_seq\": 15, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135900349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": 337135900349750, \"native_scheduled_ns\": null, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [], \"terminal_reason\": null, \"waiting_ids\": [\"eng-live-1000003\"]}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": \"dec-001784\", \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"FIRST_SCHEDULED\", \"event_seq\": 16, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135910349750, \"native_output_envelope_ns\": null, \"native_queued_ns\": null, \"native_scheduled_ns\": 337135910349750, \"pre_finish_status\": null, \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [\"eng-live-1000003\"], \"terminal_reason\": null, \"waiting_ids\": []}\n{\"clock_domain_id\": \"host-monotonic:local-vllm\", \"decision_id\": null, \"engine_request_id\": \"eng-live-1000003\", \"event_kind\": \"COMPLETED\", \"event_seq\": 17, \"external_request_id\": \"chatcmpl-live-1000003\", \"log_stats_enabled\": true, \"monotonic_ns\": 337135970349750, \"native_output_envelope_ns\": 337135970349750, \"native_queued_ns\": null, \"native_scheduled_ns\": null, \"pre_finish_status\": \"RUNNING\", \"preempted_ids\": [], \"request_id\": null, \"running_ids\": [], \"terminal_reason\": \"length\", \"waiting_ids\": []}\n"
+  }
+}

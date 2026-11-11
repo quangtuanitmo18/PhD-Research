@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import time
 from collections.abc import Collection, Mapping
@@ -1881,3 +1882,101 @@ def build_main_manifest(
     }
 
 
+RAW_ITL_ANOMALY_COUNT_SCHEMA = "paper1-raw-itl-anomaly-count-v1"
+
+
+def _is_valid_raw_itl(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return math.isfinite(float(value)) and float(value) >= 0.0
+
+
+def count_raw_itl_anomalies(campaign_root: Path, *, include_final: bool = False) -> dict[str, Any]:
+    """Offline count of persisted raw ``mean_itl_ms`` anomalies per run and per cell (Gap 6B, Option 6B-2 §2.4).
+
+    Under 6B-2 an explicitly invalid ``mean_itl_ms`` never downgrades ``QUALIFIED_SERVER``; it is
+    sanitised to ``tpot_ms = None`` and counted here from the immutable run bundles. Each
+    ``bundle.json`` is read only after its SHA-256 matches ``bundle_sha256`` in
+    ``manifest/campaign-ledger.json``; ``observations.json`` copies are never used. An observation
+    is an anomaly when ``raw_metrics["mean_itl_ms"]`` is present, not ``None`` and not a finite
+    non-negative number (``bool`` counts as an anomaly). Runs without a recorded bundle digest are
+    listed, not counted.
+
+    FINAL isolation (guardrail 7): a run whose ledger ``split`` is ``FINAL`` or whose bundle lies
+    under ``sealed-final/`` is never opened unless ``include_final=True``; such runs are listed in
+    ``final_runs_not_read`` instead.
+    """
+    root = Path(campaign_root)
+    ledger_path = root / "manifest" / "campaign-ledger.json"
+    if ledger_path.is_symlink() or not ledger_path.is_file():
+        raise ValueError(f"missing or non-regular campaign ledger at {ledger_path}")
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    if type(ledger) is not dict or type(ledger.get("runs")) is not dict:
+        raise ValueError(f"corrupted campaign ledger at {ledger_path}: runs must be a JSON object")
+
+    per_run: dict[str, dict[str, Any]] = {}
+    per_cell: dict[str, dict[str, int]] = {}
+    without_bundle: list[str] = []
+    final_not_read: list[str] = []
+    for run_id in sorted(ledger["runs"]):
+        entry = ledger["runs"][run_id]
+        digest = entry.get("bundle_sha256") if isinstance(entry, Mapping) else None
+        if digest is None:
+            without_bundle.append(str(run_id))
+            continue
+        is_final = (isinstance(entry, Mapping) and entry.get("split") == "FINAL") or os.path.lexists(
+            root / "sealed-final" / str(run_id)
+        )
+        if is_final and not include_final:
+            final_not_read.append(str(run_id))
+            continue
+        candidates = [root / folder / str(run_id) / "bundle.json" for folder in ("raw", "sealed-final")]
+        found = [c for c in candidates if c.is_file() and not c.is_symlink()]
+        if len(found) != 1:
+            raise ValueError(
+                f"run {run_id!r}: expected exactly one bundle.json under raw/ or sealed-final/, found {len(found)}"
+            )
+        data = found[0].read_bytes()
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != str(digest):
+            raise ValueError(
+                f"run {run_id!r}: bundle.json digest {actual} != ledger bundle_sha256 {digest}; refusing to count"
+            )
+        payload = json.loads(data.decode("utf-8"))
+        if type(payload) is not dict or payload.get("run_id") != run_id:
+            raise ValueError(f"run {run_id!r}: bundle.json run_id mismatch")
+        cell_id = str(payload.get("cell_id", "UNKNOWN"))
+        outcome = payload.get("outcome")
+        observations = outcome.get("observations", ()) if isinstance(outcome, Mapping) else ()
+        n_obs = 0
+        n_with = 0
+        n_anom = 0
+        for obs in observations:
+            n_obs += 1
+            raw = obs.get("raw_metrics") if isinstance(obs, Mapping) else None
+            if not isinstance(raw, Mapping) or "mean_itl_ms" not in raw or raw["mean_itl_ms"] is None:
+                continue
+            n_with += 1
+            if not _is_valid_raw_itl(raw["mean_itl_ms"]):
+                n_anom += 1
+        per_run[str(run_id)] = {
+            "cell_id": cell_id,
+            "observations": n_obs,
+            "with_mean_itl_ms": n_with,
+            "anomalies": n_anom,
+        }
+        cell = per_cell.setdefault(cell_id, {"runs": 0, "observations": 0, "with_mean_itl_ms": 0, "anomalies": 0})
+        cell["runs"] += 1
+        cell["observations"] += n_obs
+        cell["with_mean_itl_ms"] += n_with
+        cell["anomalies"] += n_anom
+    return {
+        "schema_version": RAW_ITL_ANOMALY_COUNT_SCHEMA,
+        "campaign_id": ledger.get("campaign_id"),
+        "source": "bundle.json verified against campaign-ledger.json bundle_sha256",
+        "per_run": per_run,
+        "per_cell": per_cell,
+        "runs_without_bundle": without_bundle,
+        "include_final": include_final,
+        "final_runs_not_read": final_not_read,
+    }

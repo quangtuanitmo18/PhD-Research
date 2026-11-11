@@ -118,6 +118,21 @@ def validate_request_timing(record: RequestRecord, tolerance_ms: float = 0.01) -
 
     errors = _client_timestamp_errors(record)
     if record.metric_qualification is MetricQualification.QUALIFIED_SERVER:
+        # Gap 6A: a QUALIFIED_SERVER row must carry the full decomposition; a missing
+        # sub-metric would otherwise silently skip the T = W + S and S = TTFT + decode checks.
+        missing_core = [
+            name
+            for name in (
+                "server_total_ms",
+                "server_queue_ms",
+                "server_service_ms",
+                "server_ttft_after_schedule_ms",
+                "server_decode_ms",
+            )
+            if getattr(record, name) is None
+        ]
+        if missing_core:
+            errors.append(f"QUALIFIED_SERVER missing {', '.join(missing_core)}")
         if (
             record.server_total_ms is not None
             and record.server_queue_ms is not None

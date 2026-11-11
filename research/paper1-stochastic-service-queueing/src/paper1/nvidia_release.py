@@ -264,6 +264,7 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "src/paper1/nvidia_contract.py",
     "src/paper1/nvidia_evidence.py",
     "src/paper1/nvidia_qualification.py",
+    "src/paper1/nvidia_raw_evidence.py",
     "src/paper1/nvidia_release.py",
     "src/paper1/nvidia_runtime.py",
     "src/paper1/nvidia_workload.py",

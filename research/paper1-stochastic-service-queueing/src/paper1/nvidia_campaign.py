@@ -10,6 +10,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from paper1 import nvidia_raw_evidence as _raw_evidence
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
@@ -1319,6 +1321,31 @@ class CampaignRunner:
         if unsent_count > 0 and not outcome.get("unsent_reason"):
             raise ValueError(f"unsent requests in {run.run_id} require explicit unsent_reason")
         warmup_ev_dict = dict(warmup_evidence) if warmup_evidence is not None else dict(warmup_plan)
+        outcome_dict = dict(outcome)
+        # Raw-evidence persistence (spec G1/G6, §8.4): the captured bytes never reach JSON.  They
+        # are written as O_EXCL sidecars under <bundle_dir>/evidence/ BEFORE bundle.json, and
+        # bundle.json records their digests under outcome["raw_evidence"]["sidecars"], keyed by
+        # the bare names "admission-trace.jsonl" / "admission-receipt.json" (only when the
+        # admission capture is CAPTURED) and "output-text.jsonl.gz" (whenever its blob is present,
+        # independent of the admission status, spec OT6).  Without blobs no sidecars are written
+        # and no "sidecars" key is added.  Nothing goes to runs/<run_id>/.  The caller's
+        # ``outcome`` is never mutated.
+        blobs = outcome_dict.pop("_raw_evidence_blobs", None)
+        sidecar_records: dict[str, dict[str, Any]] = {}
+        if blobs and isinstance(outcome_dict.get("raw_evidence"), dict):
+            evidence_dir = bundle_path.parent / "evidence"
+            names: list[str] = []
+            if outcome_dict["raw_evidence"].get("status") == "CAPTURED":
+                names.extend(("admission-trace.jsonl", "admission-receipt.json"))
+            names.append(_raw_evidence.OUTPUT_TEXT_SIDECAR)
+            for name in names:
+                data = blobs.get(name)
+                if data is None:
+                    continue
+                digest = _raw_evidence.write_once(evidence_dir / name, data)
+                sidecar_records[name] = {"sha256": digest, "bytes": len(data)}
+            if sidecar_records:
+                outcome_dict["raw_evidence"] = {**outcome_dict["raw_evidence"], "sidecars": sidecar_records}
         payload = {
             "schema_version": "paper1-nvidia-run-bundle-v1",
             "campaign_id": self.campaign_id,
@@ -1331,10 +1358,10 @@ class CampaignRunner:
             "warmup_plan": dict(warmup_plan),
             "warmup_evidence": warmup_ev_dict,
             "drain_evidence": dict(drain_evidence),
-            "outcome": dict(outcome),
+            "outcome": outcome_dict,
         }
         encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        bundle_path.write_bytes(encoded)
+        _raw_evidence.write_once(bundle_path, encoded)
         obs_payload = {
             "schema_version": "paper1-nvidia-run-observations-v1",
             "campaign_id": self.campaign_id,

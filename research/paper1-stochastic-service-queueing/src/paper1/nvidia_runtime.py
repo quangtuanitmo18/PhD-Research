@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import ctypes
+import dataclasses
 import fcntl
 import hashlib
 import inspect
@@ -41,6 +42,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from paper1.nvidia_contract import RunPlan
+from paper1 import nvidia_raw_evidence as _raw_evidence
 from paper1.nvidia_evidence import (
     is_sha256_hex,
     load_consumed_authorizations,
@@ -2728,6 +2730,36 @@ def canonicalize_serving_config_from_command(cmd: Sequence[str] | str) -> str:
     return " ".join(canonical_parts)
 
 
+def condition_c_admission_log_path_for_start(log_dir: Path, model_id: str) -> Path:
+    """First unused Condition C trace path in ``log_dir`` for one server start.
+
+    The admission writer claims its trace, receipt and marker paths exclusively and never
+    reuses an existing one, so every Condition C start (qualify blocks, then ``collect``) needs
+    a fresh file: ``admission-{model_id}-c.jsonl`` for the first start, then
+    ``admission-{model_id}-c-2.jsonl``, ``-3``, ... A name counts as used when the trace or any
+    of its receipt/abort/confirm sidecars exists (I-1, v13).
+    """
+    from paper1.vllm_admission import (
+        collector_abort_marker_path,
+        collector_confirm_marker_path,
+        collector_receipt_path,
+    )
+
+    n = 1
+    while True:
+        suffix = "" if n == 1 else f"-{n}"
+        cand = Path(log_dir) / f"admission-{model_id}-c{suffix}.jsonl"
+        claimed = (
+            cand,
+            collector_receipt_path(cand),
+            collector_abort_marker_path(cand),
+            collector_confirm_marker_path(cand),
+        )
+        if not any(os.path.lexists(p) for p in claimed):
+            return cand
+        n += 1
+
+
 class SingleGpuServerLifecycleManager:
     """Production server lifecycle manager for single-GPU vLLM execution.
 
@@ -2771,6 +2803,9 @@ class SingleGpuServerLifecycleManager:
         self.active_pid: int | None = None
         self.active_pgid: int | None = None
         self.active_start_identity: str | None = None
+        # Condition C trace file of the running server (None when its condition writes none);
+        # the admission readers resolve the trace from here (I-1, v13).
+        self.active_admission_log_path: str | None = None
         self.running_processes: list[str] = []
         self.port_bound: bool = False
         self.quiescent_drained: bool = True
@@ -2974,6 +3009,7 @@ class SingleGpuServerLifecycleManager:
         self.active_pid = None
         self.active_pgid = None
         self.active_start_identity = None
+        self.active_admission_log_path = None
         self.port_bound = False
         self.active_condition = None
         self.active_model = None
@@ -3033,6 +3069,7 @@ class SingleGpuServerLifecycleManager:
         spawned_start_id: str | None = None
 
         cmd, env = self._build_server_command(model_id, condition)
+        launched_admission_log_path = env.get("PAPER1_ADMISSION_LOG_PATH")
         validate_locked_server_command(cmd)
         self._record_and_verify_launched_serving_config(cmd)
 
@@ -3089,6 +3126,7 @@ class SingleGpuServerLifecycleManager:
             self.port_bound = True
             self.active_condition = condition
             self.active_model = model_id
+            self.active_admission_log_path = launched_admission_log_path
             self.quiescent_drained = False
             self._verify_spawned_process_cmdline(spawned_pid)
             self._unhealthy_startup_retained = True
@@ -3183,11 +3221,14 @@ class SingleGpuServerLifecycleManager:
         else:
             env["PAPER1_ADMISSION_ENABLED"] = "1"
             adm_dir = self.runtime_cfg.get("admission_log_dir")
-            adm_path = self.runtime_cfg.get("c_admission_log_path") or (
-                str(Path(str(adm_dir)) / f"admission-{model_id}-c.jsonl")
-                if adm_dir
-                else str(self.campaign_dir / "logs" / "admission" / f"admission-{model_id}-c.jsonl")
-            )
+            explicit_adm_path = self.runtime_cfg.get("c_admission_log_path")
+            if explicit_adm_path:
+                adm_path = str(explicit_adm_path)
+            else:
+                log_dir = (
+                    Path(str(adm_dir)) if adm_dir else self.campaign_dir / "logs" / "admission"
+                )
+                adm_path = str(condition_c_admission_log_path_for_start(log_dir, model_id))
             env["PAPER1_ADMISSION_LOG_PATH"] = adm_path
 
         cond_py_map = self.runtime_cfg.get("condition_pythonpath")
@@ -4051,6 +4092,221 @@ def _extract_api_durations(
     return api_q, api_ttft, api_dec, e2e_ms
 
 
+def _tuples_to_lists(value: Any) -> Any:
+    if isinstance(value, (tuple, list)):
+        return [_tuples_to_lists(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _tuples_to_lists(v) for k, v in value.items()}
+    return value
+
+
+def _admission_config_evidence(admission_cfg: Any) -> dict[str, Any] | None:
+    """JSON-able record of the AdmissionConfig the join used (``dataclasses.asdict``, tuples as lists)."""
+    if dataclasses.is_dataclass(admission_cfg) and not isinstance(admission_cfg, type):
+        return _tuples_to_lists(dataclasses.asdict(admission_cfg))
+    return None
+
+
+def _is_valid_trace_segment(segment: object) -> bool:
+    """None (whole trace) or ``{"byte_offset": int >= 0, "first_event_seq": int >= 0}``."""
+    if segment is None:
+        return True
+    return (
+        isinstance(segment, Mapping)
+        and set(segment) == {"byte_offset", "first_event_seq"}
+        and all(type(segment[k]) is int and segment[k] >= 0 for k in segment)
+    )
+
+
+def _raw_capture_blobs(raw_capture: Any) -> dict[str, bytes] | None:
+    """Sidecar blobs from an admission hook's ``raw_capture``; None unless it is well-formed.
+
+    A malformed or absent capture never fails the run (spec section 5.5): the run records
+    ``RAW_CAPTURE_MISSING`` instead.
+    """
+    if not isinstance(raw_capture, Mapping):
+        return None
+    trace_bytes = raw_capture.get("trace_bytes")
+    receipt_bytes = raw_capture.get("receipt_bytes")
+    source_path = raw_capture.get("source_path")
+    if (
+        type(trace_bytes) is not bytes
+        or (receipt_bytes is not None and type(receipt_bytes) is not bytes)
+        or type(source_path) is not str
+        or not _is_valid_trace_segment(raw_capture.get("segment"))
+    ):
+        return None
+    blobs: dict[str, bytes] = {"admission-trace.jsonl": trace_bytes}
+    if receipt_bytes is not None:
+        blobs["admission-receipt.json"] = receipt_bytes
+    return blobs
+
+
+# raw_evidence["missing_reason"] values (None when status is CAPTURED):
+#   NO_COLLECTOR           no admission collector configured; the admission block did not run.
+#   HOOK_TWO_TUPLE         legacy hook returned (events, config) without raw capture.
+#   MALFORMED_RAW_CAPTURE  a capture was offered (3-tuple, or on the hook's exception) but is not
+#                          {trace_bytes: bytes, receipt_bytes: bytes|None, source_path: str}.
+#   HOOK_RAISED            the hook raised (or its output could not be unpacked) with no capture,
+#                          e.g. trace missing, abort marker, symlink, failed disk verification.
+#   EARLY_RETURN           the run returned PARTIAL before the admission block; its raw_evidence
+#                          holds only schema_version, status RAW_CAPTURE_MISSING, missing_reason,
+#                          client_clock and output_text.  The offline verifier reports
+#                          RAW_CAPTURE_MISSING for every non-CAPTURED status.
+_RAW_EVIDENCE_MISSING_REASONS = frozenset(
+    {"NO_COLLECTOR", "HOOK_TWO_TUPLE", "MALFORMED_RAW_CAPTURE", "HOOK_RAISED", "EARLY_RETURN"}
+)
+
+
+def _record_raw_capture(
+    raw_evidence: dict[str, object], raw_capture: Any
+) -> dict[str, bytes] | None:
+    """Mark ``raw_evidence`` CAPTURED when ``raw_capture`` is well-formed; return its blobs."""
+    blobs = _raw_capture_blobs(raw_capture)
+    if blobs is not None:
+        raw_evidence["status"] = "CAPTURED"
+        raw_evidence["missing_reason"] = None
+        raw_evidence["admission_trace_source_path"] = raw_capture["source_path"]
+        # the sidecar is this segment of the trace; None means the whole file was read
+        raw_evidence["admission_trace_segment"] = raw_capture.get("segment")
+    return blobs
+
+
+def _attach_output_text_evidence(
+    result: dict[str, object],
+    observations: Sequence[Mapping[str, object]],
+    output_texts: Mapping[int, object],
+) -> dict[str, object]:
+    """Add the output-text sidecar blob and metadata to an ``execute_run`` result (spec §8.4).
+
+    One record per observation; ``output_texts`` maps ``id(observation)`` to the text the
+    dispatcher returned (missing or not a ``str``: the record is ``capture: "ABSENT"``).  The
+    blob goes to ``result["_raw_evidence_blobs"]`` under the bare sidecar name and the metadata
+    to ``result["raw_evidence"]["output_text"]``, independent of the admission capture: where no
+    ``raw_evidence`` exists yet (PARTIAL early returns) a minimal RAW_CAPTURE_MISSING one is
+    created, with ``missing_reason: "EARLY_RETURN"`` and the descriptive ``client_clock``.
+    Admission blob keys and ``raw_evidence["status"]`` are left unchanged.
+
+    Encoding is strict JSON (``allow_nan=False``).  If building or encoding the records raises
+    ``ValueError``/``TypeError`` (e.g. a NaN in a copied field), the run outcome is kept: no
+    blob is stored and the metadata says ``status: "MISSING"``, ``missing_reason:
+    "ENCODE_FAILED"`` with the error (non-conforming for the offline verifier).
+    """
+    raw_evidence = result.get("raw_evidence")
+    if not isinstance(raw_evidence, dict):
+        raw_evidence = {
+            "schema_version": _raw_evidence.RAW_EVIDENCE_SCHEMA,
+            "status": "RAW_CAPTURE_MISSING",
+            "missing_reason": "EARLY_RETURN",
+            "client_clock": _raw_evidence.client_clock_descriptor(),
+        }
+        result["raw_evidence"] = raw_evidence
+    try:
+        records = [
+            _raw_evidence.build_output_text_record(obs, output_texts.get(id(obs)))
+            for obs in observations
+        ]
+        blob, meta = _raw_evidence.encode_output_text_sidecar(records)
+    except (ValueError, TypeError) as exc:
+        raw_evidence["output_text"] = {
+            "schema_version": _raw_evidence.OUTPUT_TEXT_SCHEMA,
+            "path": f"evidence/{_raw_evidence.OUTPUT_TEXT_SIDECAR}",
+            "status": "MISSING",
+            "missing_reason": "ENCODE_FAILED",
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+        return result
+    raw_evidence["output_text"] = meta
+    blobs = result.get("_raw_evidence_blobs")
+    if not isinstance(blobs, dict):
+        blobs = {}
+        result["_raw_evidence_blobs"] = blobs
+    blobs[_raw_evidence.OUTPUT_TEXT_SIDECAR] = blob
+    return result
+
+
+def _request_row_run_plan_fallbacks(run_plan: Any) -> dict[str, Any]:
+    """Run-plan values ``build_request_rows_from_observations`` falls back to per observation.
+
+    Single source for the join and for ``raw_evidence.run_plan_fields`` (same ``getattr``
+    fallbacks), so the persisted values are exactly the ones the join could use.
+    """
+    return {
+        "run_id": getattr(run_plan, "run_id", "req"),
+        "generation_mode": getattr(
+            getattr(run_plan, "generation_mode", None),
+            "value",
+            getattr(run_plan, "generation_mode", "FIXED_LENGTH"),
+        ),
+        "output_max_tokens": getattr(run_plan, "output_max_tokens", None) or 256,
+    }
+
+
+# Exceptions from the admission hook/parse/join that execute_run (and the offline rebuild in
+# paper1.nvidia_raw_evidence) turn into an invalid admission result instead of propagating.
+ADMISSION_JOIN_EXCEPTIONS: tuple[type[Exception], ...] = (ValueError, OSError, KeyError, TypeError)
+
+
+def _join_admission(
+    events: Sequence[Any],
+    req_rows: list[Any],
+    admission_cfg: Any,
+) -> tuple[tuple[Any, ...], tuple[Any, ...], bool, bool, list[str]]:
+    """Reconcile, validate and join parsed admission events with request rows.
+
+    Returns ``(events, joined, trace_invalid, adm_valid, adm_errors)``. Single source for
+    ``execute_run`` and the offline rebuild (spec 2026-11-09 section 5.4: same code path).
+    The caller keeps the hook/parse call and this call inside one
+    ``try ... except ADMISSION_JOIN_EXCEPTIONS`` and uses ``_failed_admission_join`` there.
+    """
+    from paper1.records import RequestStatus
+    from paper1.vllm_admission import join_state, validate_admission_trace
+
+    events, req_rows = reconcile_admission_events_and_requests(events, req_rows)
+    validated_trace = validate_admission_trace(events, req_rows, admission_cfg)
+    joined = join_state(req_rows, validated_trace)
+    trace_invalid = not validated_trace.valid or any(
+        not qr.state_qualified for qr in joined if qr.request_status is RequestStatus.COMPLETED
+    )
+    adm_valid = bool(validated_trace.valid) and not trace_invalid
+    adm_errors = list(validated_trace.errors)
+    return events, joined, trace_invalid, adm_valid, adm_errors
+
+
+def _failed_admission_join(
+    exc: BaseException,
+) -> tuple[tuple[Any, ...], tuple[Any, ...], bool, bool, list[str]]:
+    """``_join_admission``-shaped result for an exception in ``ADMISSION_JOIN_EXCEPTIONS``."""
+    return (), (), True, False, [str(exc)]
+
+
+def request_row_to_dict(qr: Any) -> dict[str, Any]:
+    """JSON row stored in ``outcome["request_rows"]`` for one joined (qualified) request.
+
+    Single source for ``execute_run`` and the offline rebuild
+    (``paper1.nvidia_raw_evidence.reconstruct_run_evidence``); key order is part of the contract.
+    """
+    return {
+        "request_id": qr.request_id,
+        "response_id": qr.response_id,
+        "engine_request_id": qr.engine_request_id,
+        "generation_mode": qr.generation_mode.value,
+        "output_tokens_max": qr.output_tokens_max,
+        "output_tokens_actual": qr.output_tokens_actual,
+        "request_status": qr.request_status.value,
+        "finish_reason": qr.finish_reason,
+        "C_adm": qr.C_adm,
+        "Q_adm": qr.Q_adm,
+        "W_ms": qr.W_ms,
+        "S_ms": qr.S_ms,
+        "T_ms": qr.T_ms,
+        "preemption_count": qr.preemption_count,
+        "fixed_length_achieved": qr.fixed_length_achieved,
+        "state_qualified": qr.state_qualified,
+        "disqualification_reasons": list(qr.disqualification_reasons),
+    }
+
+
 def build_request_rows_from_observations(
     run_or_observations: Any,
     observations: Sequence[Mapping[str, Any]] | None = None,
@@ -4073,6 +4329,7 @@ def build_request_rows_from_observations(
         obs_seq = observations
 
     rows: list[RequestRow] = []
+    plan_fallbacks = _request_row_run_plan_fallbacks(run_plan)
     default_client_clock: str | None = (
         str(client_clock_domain_id).strip()
         if type(client_clock_domain_id) is str and client_clock_domain_id.strip()
@@ -4089,17 +4346,10 @@ def build_request_rows_from_observations(
         req_id = str(
             obs.get(
                 "request_id",
-                f"{getattr(run_plan, 'run_id', 'req')}-{obs.get('request_index', idx)}",
+                f"{plan_fallbacks['run_id']}-{obs.get('request_index', idx)}",
             )
         )
-        gen_mode_raw = obs.get(
-            "generation_mode",
-            getattr(
-                getattr(run_plan, "generation_mode", None),
-                "value",
-                getattr(run_plan, "generation_mode", "FIXED_LENGTH"),
-            ),
-        )
+        gen_mode_raw = obs.get("generation_mode", plan_fallbacks["generation_mode"])
         gen_mode = (
             GenerationMode.NATURAL_EOS
             if str(getattr(gen_mode_raw, "value", gen_mode_raw)).upper() in {"NATURAL_EOS", "NATURAL"}
@@ -4108,7 +4358,7 @@ def build_request_rows_from_observations(
         out_max = int(
             obs.get(
                 "output_tokens_max",
-                obs.get("max_tokens", getattr(run_plan, "output_max_tokens", None) or 256),
+                obs.get("max_tokens", plan_fallbacks["output_max_tokens"]),
             )
         )
         usage_map = obs.get("usage") if isinstance(obs.get("usage"), Mapping) else {}
@@ -4425,7 +4675,10 @@ class NvidiaRuntime:
         telemetry_sampler: Callable[[], Mapping[str, Any]] | None = None,
         telemetry_interval_s: float = 1.0,
         fingerprint_probe: Callable[[], Mapping[str, Any]] | None = None,
-        admission_collector: Callable[[str], tuple[Sequence[Any], Any]] | None = None,
+        admission_collector: Callable[
+            ..., tuple[Sequence[Any], Any] | tuple[Sequence[Any], Any, Mapping[str, Any] | None]
+        ]
+        | None = None,
         client_clock_domain_probe: Callable[[], str] | None = None,
         max_outstanding_requests: int = 512,
         stop_owned_on_timeout: bool = True,
@@ -6644,6 +6897,14 @@ class NvidiaRuntime:
                     "api_decode_ms": api_dec,
                     "frontend_e2e_wall_ms": e2e_ms,
                     "raw_metrics": raw_metrics,
+                    "usage": (
+                        dict(b_res.raw_usage) if isinstance(b_res.raw_usage, Mapping) else None
+                    ),
+                    # reference to the run-level raw_evidence.client_clock descriptor
+                    "client_clock": "run",
+                    # private: execute_run pops it into the output-text sidecar (spec §8.4);
+                    # never copied into an observation
+                    "_output_text": b_res.content,
                 }
                 if client_clock is not None:
                     common_fields["client_clock_domain_id"] = client_clock
@@ -6757,7 +7018,15 @@ class NvidiaRuntime:
                 "api_decode_ms": api_dec,
                 "frontend_e2e_wall_ms": e2e_ms,
                 "raw_metrics": raw_metrics,
+                "usage": (
+                    dict(getattr(res, "raw_usage", None) or {})
+                    if isinstance(getattr(res, "raw_usage", None), Mapping)
+                    else None
+                ),
+                "client_clock": "run",
             }
+            if isinstance(getattr(res, "content", None), str):
+                base_res["_output_text"] = res.content
             if client_clock is not None:
                 base_res["client_clock_domain_id"] = client_clock
             if bool(getattr(res, "timed_out", False)):
@@ -6888,7 +7157,20 @@ class NvidiaRuntime:
         fixed_length_incomplete_count = 0
         usage_missing_count = 0
         observations: list[dict[str, object]] = []
+        # id(observation) -> the dispatcher's "_output_text"; becomes the output-text sidecar
+        # at return time (_attach_output_text_evidence), never part of an observation.
+        output_texts: dict[int, object] = {}
         run_telemetry: list[dict[str, object]] = []
+
+        # Mark where this run's segment of the live admission trace starts, before the first
+        # request (spec addendum 2026-11-11).  A failed mark only means the whole trace is read.
+        segment_mark_error: str | None = None
+        mark_run_start = getattr(self._admission_collector, "mark_run_start", None)
+        if callable(mark_run_start):
+            try:
+                mark_run_start(run_plan.run_id)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                segment_mark_error = f"{type(exc).__name__}: {exc}"
 
         state_lock = threading.RLock()
         telemetry_lock = threading.Lock()
@@ -7205,6 +7487,7 @@ class NvidiaRuntime:
                     max_in_flight_observed = max(max_in_flight_observed, current_in_flight)
 
             req_start = self.watchdog.sync_clock()
+            output_text: object = None
             try:
                 raw_resp, req_timeout, req_start = self.watchdog.run_with_timeout(
                     "request",
@@ -7217,6 +7500,8 @@ class NvidiaRuntime:
                     cancel_grace_s=self._cancel_grace_s,
                 )
                 resp = dict(raw_resp)
+                # popped before any use: the text never reaches obs_entry (whitelist below)
+                output_text = resp.pop("_output_text", None)
                 with state_lock:
                     await_adv = resp.get("await_advance_s")
                     if (
@@ -7290,6 +7575,7 @@ class NvidiaRuntime:
                             "scheduled_offset_s": round(sched_offset_s, 6),
                         }
                     )
+                    output_texts[id(observations[-1])] = output_text
                     if not early_return_state:
                         early_return_state["kind"] = "CLIENT_DISCONNECTED"
                         early_return_state["error_detail"] = str(exc)
@@ -7314,6 +7600,8 @@ class NvidiaRuntime:
                             "scheduled_offset_s": round(sched_offset_s, 6),
                         }
                     )
+                    # the response may have arrived before the await budget check raised
+                    output_texts[id(observations[-1])] = output_text
                     if not early_return_state or early_return_state.get("kind") in {
                         "CAP_PRE_DISPATCH",
                         "CAP_POST_DISPATCH",
@@ -7476,6 +7764,7 @@ class NvidiaRuntime:
                     "output_tokens_max",
                     "output_tokens_actual",
                     "client_clock_domain_id",
+                    "client_clock",
                     "response_id",
                     "engine_request_id",
                     "send_start_ns",
@@ -7491,6 +7780,7 @@ class NvidiaRuntime:
                     if optional_field in resp:
                         obs_entry[optional_field] = resp[optional_field]
                 observations.append(obs_entry)
+                output_texts[id(obs_entry)] = output_text
                 worker_step_event.set()
 
         try:
@@ -7574,7 +7864,10 @@ class NvidiaRuntime:
         if keyboard_interrupt_holder:
             raise keyboard_interrupt_holder[0]
         if early_return_state:
-            return _build_early_return_dict()
+            # every PARTIAL early return carries observations, so it gets the sidecar too
+            return _attach_output_text_evidence(
+                _build_early_return_dict(), observations, output_texts
+            )
 
         observations.sort(key=lambda x: int(x.get("request_index", 0)))  # type: ignore[arg-type]
         self.watchdog.check_and_advance("stage_boundary")
@@ -7617,10 +7910,24 @@ class NvidiaRuntime:
             )
             result_dict["telemetry_samples_count"] = len(run_telemetry)
             result_dict["telemetry_artifact_path"] = str(tel_path)
+        # Once per run; descriptive only (Gap 5).
+        run_client_clock = _raw_evidence.client_clock_descriptor()
+        raw_evidence: dict[str, object] = {
+            "schema_version": _raw_evidence.RAW_EVIDENCE_SCHEMA,
+            "status": "RAW_CAPTURE_MISSING",
+            "admission_config": None,
+            "client_clock_probe_value": None,
+            "client_clock": run_client_clock,
+            "run_plan_fields": _request_row_run_plan_fallbacks(run_plan),
+            "admission_trace_source_path": None,
+            # None when CAPTURED; otherwise why not (see _RAW_EVIDENCE_MISSING_REASONS).
+            "missing_reason": "NO_COLLECTOR",
+        }
+        if segment_mark_error is not None:
+            raw_evidence["admission_trace_segment_mark_error"] = segment_mark_error
+        raw_evidence_blobs: dict[str, bytes] | None = None
         if self._admission_collector is not None:
-            from paper1.records import RequestStatus
-            from paper1.vllm_admission import join_state, validate_admission_trace
-
+            raw_evidence["missing_reason"] = "HOOK_RAISED"
             probe_clock = (
                 str(self._client_clock_domain_probe()).strip()
                 if self._client_clock_domain_probe is not None
@@ -7631,6 +7938,7 @@ class NvidiaRuntime:
                 observations,
                 client_clock_domain_id=probe_clock,
             )
+            raw_evidence["client_clock_probe_value"] = probe_clock
             collector_exc: Exception | None = None
             try:
                 accepts_req_rows = False
@@ -7642,26 +7950,35 @@ class NvidiaRuntime:
                 except (TypeError, ValueError):
                     accepts_req_rows = False
                 if accepts_req_rows:
-                    events, admission_cfg = self._admission_collector(run_plan.run_id, req_rows)  # type: ignore[call-arg]
+                    hook_out = self._admission_collector(run_plan.run_id, req_rows)
                 else:
-                    events, admission_cfg = self._admission_collector(run_plan.run_id)
-                events, req_rows = reconcile_admission_events_and_requests(events, req_rows)
-                validated_trace = validate_admission_trace(events, req_rows, admission_cfg)
-                joined = join_state(req_rows, validated_trace)
-                trace_invalid = not validated_trace.valid or any(
-                    not qr.state_qualified
-                    for qr in joined
-                    if qr.request_status is RequestStatus.COMPLETED
+                    hook_out = self._admission_collector(run_plan.run_id)
+                raw_capture: object = None
+                if isinstance(hook_out, tuple) and len(hook_out) == 3:
+                    events, admission_cfg, raw_capture = hook_out
+                    missing_reason = "MALFORMED_RAW_CAPTURE"
+                else:
+                    # legacy 2-tuple hook: no raw capture (recorded as RAW_CAPTURE_MISSING)
+                    events, admission_cfg = hook_out
+                    missing_reason = "HOOK_TWO_TUPLE"
+                raw_evidence["missing_reason"] = missing_reason
+                raw_evidence["admission_config"] = _admission_config_evidence(admission_cfg)
+                raw_evidence_blobs = _record_raw_capture(raw_evidence, raw_capture)
+                events, joined, trace_invalid, adm_valid, adm_errors = _join_admission(
+                    events, req_rows, admission_cfg
                 )
-                adm_valid = bool(validated_trace.valid) and not trace_invalid
-                adm_errors = list(validated_trace.errors)
-            except (ValueError, OSError, KeyError, TypeError) as exc:
+            except ADMISSION_JOIN_EXCEPTIONS as exc:
                 collector_exc = exc
-                events = ()
-                joined = ()
-                trace_invalid = True
-                adm_valid = False
-                adm_errors = [str(exc)]
+                if raw_evidence_blobs is None and hasattr(exc, "raw_capture"):
+                    # The production collector read the bytes, then the parse raised
+                    # (AdmissionParseError): persist exactly those bytes. The message, and so
+                    # admission_errors/admission_valid/status, are unchanged.
+                    raw_evidence["missing_reason"] = "MALFORMED_RAW_CAPTURE"
+                    exc_cfg = getattr(exc, "admission_config", None)
+                    if raw_evidence["admission_config"] is None and exc_cfg is not None:
+                        raw_evidence["admission_config"] = _admission_config_evidence(exc_cfg)
+                    raw_evidence_blobs = _record_raw_capture(raw_evidence, exc.raw_capture)
+                events, joined, trace_invalid, adm_valid, adm_errors = _failed_admission_join(exc)
             if trace_invalid and (
                 result_dict.get("status") == "COMPLETE"
                 or len(events) > 0
@@ -7672,29 +7989,12 @@ class NvidiaRuntime:
             result_dict["admission_joined_count"] = len(joined)
             result_dict["admission_valid"] = adm_valid
             result_dict["admission_errors"] = adm_errors
-            result_dict["request_rows"] = [
-                {
-                    "request_id": qr.request_id,
-                    "response_id": qr.response_id,
-                    "engine_request_id": qr.engine_request_id,
-                    "generation_mode": qr.generation_mode.value,
-                    "output_tokens_max": qr.output_tokens_max,
-                    "output_tokens_actual": qr.output_tokens_actual,
-                    "request_status": qr.request_status.value,
-                    "finish_reason": qr.finish_reason,
-                    "C_adm": qr.C_adm,
-                    "Q_adm": qr.Q_adm,
-                    "W_ms": qr.W_ms,
-                    "S_ms": qr.S_ms,
-                    "T_ms": qr.T_ms,
-                    "preemption_count": qr.preemption_count,
-                    "fixed_length_achieved": qr.fixed_length_achieved,
-                    "state_qualified": qr.state_qualified,
-                    "disqualification_reasons": list(qr.disqualification_reasons),
-                }
-                for qr in joined
-            ]
-        return result_dict
+            result_dict["request_rows"] = [request_row_to_dict(qr) for qr in joined]
+        result_dict["raw_evidence"] = raw_evidence
+        if raw_evidence_blobs is not None:
+            # bytes, never JSON-serialised: the campaign commit pops this key
+            result_dict["_raw_evidence_blobs"] = raw_evidence_blobs
+        return _attach_output_text_evidence(result_dict, observations, output_texts)
 
 
 

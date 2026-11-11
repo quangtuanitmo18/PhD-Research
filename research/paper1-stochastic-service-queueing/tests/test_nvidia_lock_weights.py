@@ -309,7 +309,7 @@ def test_release_descriptor_read_only_verification() -> None:
     rel_path = REPO_ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_path, repo_root=REPO_ROOT)
     assert report.descriptor_verified is True
-    assert report.verified_file_count == 81
+    assert report.verified_file_count == 82
     assert len(report.errors) == 0
     assert len(report.missing_files) == 0
     assert len(report.mismatched_files) == 0
