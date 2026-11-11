@@ -1,6 +1,6 @@
 {
   "schema_version": "p1a-labeller-config-v1",
-  "status": "DRAFT-awaiting-sign-off",
+  "status": "FROZEN",
   "model": {
     "repository_id": "meta-llama/Llama-3.1-8B-Instruct",
     "revision": "0e9e39f249a16976918f6564b8830bc894c89659",
@@ -28,8 +28,19 @@
     "system_message": "instruction-v1.md, text after the first '---' line, verbatim",
     "user_message": "<prompt>\\n{text}\\n</prompt>",
     "chat_template": "model's own tokenizer chat template at the pinned revision, add_generation_prompt=true",
-    "fields_sent": ["text"],
-    "fields_never_sent": ["unit_id", "user_key", "partition", "model", "timestamp", "l_tokens", "language", "redacted"],
+    "fields_sent": [
+      "text"
+    ],
+    "fields_never_sent": [
+      "unit_id",
+      "user_key",
+      "partition",
+      "model",
+      "timestamp",
+      "l_tokens",
+      "language",
+      "redacted"
+    ],
     "truncation": {
       "rule": "if the prompt exceeds 8192 labeller tokens, keep the first 6144 and the last 2048 tokens joined by '\\n[...]\\n'",
       "note": "every prompt inside an L-bin (l_tokens <= 5461 under the Qwen2.5 template) is sent whole; truncated prompts are counted in the labels manifest"
@@ -37,7 +48,10 @@
   },
   "output": {
     "parse": "analysis.workload.labelling.labeller.parse_label (strip, upper-case, trailing '.'/':'/whitespace tolerated)",
-    "parse_status_values": ["EXACT", "FALLBACK"],
+    "parse_status_values": [
+      "EXACT",
+      "FALLBACK"
+    ],
     "fallback_rule": "a raw answer that is not exactly one of F1..F5/OTHER is stored as OTHER with parse_status=FALLBACK and the raw answer kept; FALLBACK counts are reported separately from true OTHER"
   },
   "instruction": {
@@ -46,8 +60,8 @@
     "version": 1
   },
   "freeze": {
-    "config_sha256": "computed over this file with status set to FROZEN at sign-off; recorded in the decision record and in labels-manifest.json",
-    "signed_by": null,
-    "signed_on": null
+    "config_sha256": "computed over this file as committed (this field included as written); recorded in the decision record and in labels-manifest.json",
+    "signed_by": "researcher (Thanh, quangtuanitmo18), in chat",
+    "signed_on": "2026-11-11"
   }
 }

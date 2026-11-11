@@ -1,7 +1,9 @@
 # Paper 1 workload labeller: model, runtime and instruction freeze — drafted 2026-11-11
 
-**Status: DRAFT, awaiting the researcher's sign-off. Nothing has been downloaded, installed or
-run.** File name follows the pre-registered plan (Task 6 names
+**Status: SIGNED by the researcher in chat on 2026-11-11 ("Ký Llama-3.1-8B"). Instruction-v1 and
+config are FROZEN (SHA-256 in §1). Nothing has been downloaded, installed or run: license
+acceptance, the ≈ 16.1 GB download and the `.venv-label` install (§6 items 1–3) still need the
+researcher's separate approval in chat.** File name follows the pre-registered plan (Task 6 names
 `docs/decisions/2026-11-10-paper1-workload-labeller.md`); the draft date is 2026-11-11.
 
 Scope: research plan Task 6 (`docs/plans/2026-11-10-paper1-workload-dataset-plan.md`), design
@@ -23,8 +25,8 @@ tests: `analysis/workload/labelling/labeller.py`, `reliability.py` (branch
 | Input | system message = instruction-v1 (text after the `---` line); user message = `<prompt>\n{text}\n</prompt>`; chat template of the pinned revision; nothing but the prompt text is sent |
 | Truncation | none for any prompt inside an L-bin (≤ 5461 Qwen tokens); prompts above 8192 labeller tokens keep head 6144 + tail 2048 with a `[...]` marker; truncated count reported |
 | Output parse | `parse_label`; `parse_status ∈ {EXACT, FALLBACK}` stored per prompt; FALLBACK is reported separately from true OTHER (closes open decision 2 of the 2026-11-11 Tasks 5–8 review) |
-| Instruction | `analysis/workload/labelling/instruction-v1.md`, SHA-256 `235420da0e163ce61d8a08a614ee08859bc1651a0a897a33db31da3545f820bf` (draft; re-computed at freeze) |
-| Config | `analysis/workload/labelling/labeller-config-v1.json` (draft; SHA-256 recorded here at freeze) |
+| Instruction | `analysis/workload/labelling/instruction-v1.md`, SHA-256 `235420da0e163ce61d8a08a614ee08859bc1651a0a897a33db31da3545f820bf` (FROZEN 2026-11-11) |
+| Config | `analysis/workload/labelling/labeller-config-v1.json`, SHA-256 `1b7a7a3d873f679db01e255f63f8719c4dd65dcdd2152985fe86859c2554a12b` (FROZEN 2026-11-11, status field set to FROZEN) |
 
 The model satisfies the design's constraints: open weights, run locally, temperature 0, pinned
 immutable revision, a different vendor and tokenizer from the measured Qwen2.5-7B/3B-Instruct, and
@@ -113,4 +115,8 @@ re-tested on a fresh 300-prompt sample; v1 is never edited in place.
 
 ## 8. Sign-off
 
-- Researcher: ____ Date: ____ Decision: ____ (sign / amend model / amend instruction)
+- Researcher: Thanh (quangtuanitmo18). Date: 2026-11-11. Decision: signed as proposed, in chat
+  ("Ký Llama-3.1-8B"). Freeze executed the same day: instruction-v1 SHA-256 `235420da…`, config
+  SHA-256 `1b7a7a3d…`; both recorded in §1 and to be copied into `labels-manifest.json`.
+- Still pending (§6): Hugging Face license acceptance (researcher's account), download approval,
+  `.venv-label` approval, then the 500-prompt timing pilot that amends §3 with a measured rate.
