@@ -59,6 +59,7 @@ Pilot v3 (`configs/nvidia-campaign-v3-pilot.toml`, schema `1.2.0`) chạy trên 
    - Exit `3` (REBUILD_REQUIRED): build lại trên Mac bằng `build-assets-v3 --dropped-from <recount-manifest.json>`, sync hash, build image lại, recount lại.
    - Exit `2` (STOP_R5): dừng, sang R5 (rút lại slice `p1a-v2` theo decision record).
    - Exit `4`: input bị từ chối, sửa input; không coi là kết quả gate.
+   - Exit `5` (của `build-release.sh`): image nạp để recount không phải image đã export (R24); chưa recount, build image lại, không ship.
    - Mỗi vòng lặp dùng một `--out-dir` mới: `recount-manifest.json` chỉ được ghi một lần, nên chạy lại vào cùng thư mục sẽ ra exit `4`.
    - Receipt phải có `recount_image_id` và `recount_manifest_sha256`.
 5. `paper1ctl release-check --receipt <receipt> --require-v3` trên bundle v14: exit 0, `descriptor_verified=true`, `workload_assets_v2_status = ASSETS_BUILT`, `v3_release_ready = true`. `--require-v3` trả exit khác 0 khi còn placeholder hoặc receipt thiếu `recount_manifest_sha256` / `recount_image_id` (pending gate `G2_TOKENIZER_RECOUNT`); không đọc trạng thái bằng mắt.

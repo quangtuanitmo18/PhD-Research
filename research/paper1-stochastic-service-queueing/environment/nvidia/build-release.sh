@@ -111,7 +111,7 @@ if [[ "${ASSETS_V2_STATUS}" != "AWAITING_SLICE" ]]; then
   RECOUNT_IMAGE_ID="$(cat "${OUT_DIR}/image-loaded.iid")"
   if [[ "${RECOUNT_IMAGE_ID}" != "$(cat "${OUT_DIR}/image.iid")" ]]; then
     echo "ERROR: loaded image ${RECOUNT_IMAGE_ID} differs from the exported image $(cat "${OUT_DIR}/image.iid")" >&2
-    exit 2
+    exit 5  # review M1: distinct from 2 (STOP_R5); no recount ran
   fi
   # PAPER1_UPSTREAM_PYTHON is expanded inside the container (single quotes), never on the host.
   RECOUNT_RC=0

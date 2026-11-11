@@ -5659,7 +5659,8 @@ Tokenizer gate R3 loop (rulings R21/R22), run locally before shipping:
        exit 0 PASS: no drop pending, ship;
        exit 3 REBUILD_REQUIRED: drops pending, see recount-manifest.json;
        exit 2 STOP_R5: R1 / exact-match / R4(c) failed, go to R5 (redraw);
-       exit 4: refused input (no manifest written; see stderr).
+       exit 4: refused input (no manifest written; see stderr);
+     build-release.sh exits 5 when the loaded image is not the exported one (no recount ran).
   3. On exit 3: build-assets-v3 ... --dropped-from <recount-manifest.json> (replaces the tree),
      sync the release hashes, rebuild the image and recount again (back to 2).
 """
