@@ -943,9 +943,10 @@ def parse_admission_trace_bytes(
 
     Holds the logic that ``_read_admission_events_from_disk`` applies after reading the files:
     receipt interpretation, strict UTF-8 decode, JSONL validation, event parsing, reconcile
-    (mutating ``client_requests`` in place), request-ID resolution, the probe filter (including the
-    fallback to all non-probe events) and ``event_seq`` renumbering.  ``source_label`` is only used
-    in error messages.
+    (mutating ``client_requests`` in place), request-ID resolution, the probe filter and
+    ``event_seq`` renumbering.  With ``request_id_prefix`` and no matching event it raises (the
+    pre-v13 reader fell back to all non-probe events).  ``source_label`` is only used in error
+    messages.
     """
     from dataclasses import replace
 
@@ -1030,8 +1031,8 @@ def parse_admission_trace_bytes(
             for ev in all_events
             if str(ev.request_id or "").startswith(request_id_prefix) and not _event_is_probe(ev)
         ]
-        if not filtered:
-            filtered = [ev for ev in all_events if not _event_is_probe(ev)]
+        # No fallback to all non-probe events: a server-start trace holds several runs, so
+        # that would attach other runs' events; no match raises below (I-1 follow-up, v13).
     else:
         filtered = [ev for ev in all_events if not _event_is_probe(ev)]
 

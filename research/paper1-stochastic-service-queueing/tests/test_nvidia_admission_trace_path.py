@@ -169,3 +169,23 @@ def test_collect_hook_reads_the_run_models_live_trace(
     assert cfg_out is adm_cfg
     assert raw_capture["source_path"] == str(live_path)
     assert calls == [{"model_id": "main7b", "run_id": "run-1"}]
+
+
+def test_prefix_without_matching_events_fails_instead_of_taking_other_runs() -> None:
+    """One trace per server start holds several runs: a run never gets another run's events."""
+    import json
+
+    from paper1.nvidia_commands import parse_admission_trace_bytes
+
+    golden_path = Path(__file__).parent / "fixtures" / "raw_evidence" / "golden-pre-v13-events.json"
+    golden = json.loads(golden_path.read_text(encoding="utf-8"))
+    trace = golden["traces"]["lf"].encode("utf-8")  # shared dry-run trace of two runs
+    r0 = golden["cases"]["lf_no_receipt_prefix"]["spec"]["run_id"]
+    r1 = golden["cases"]["crlf_receipt_prefix"]["spec"]["run_id"]
+    assert r0 != r1
+
+    own = parse_admission_trace_bytes(trace, None, request_id_prefix=f"{r1}-")
+    assert own and all(str(ev.request_id).startswith(f"{r1}-") for ev in own)
+
+    with pytest.raises(ValueError, match="no matching Condition C admission events"):
+        parse_admission_trace_bytes(trace, None, request_id_prefix="run-with-no-admitted-req-")

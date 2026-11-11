@@ -48,6 +48,13 @@ the run's request-ID prefix, the reader falls back to **all non-probe events** i
 This design reproduces the reader's behaviour exactly, so the fallback stays visible; it does
 not fix it.
 
+> **Update 2026-11-11 (researcher approval in chat).** Fixed in v13 as a follow-up to I-1: once
+> the reader resolves the running server's trace (one file per Condition C start, holding several
+> runs), the fallback became reachable in production. With a request-ID prefix and no matching
+> event the parser now raises `no matching Condition C admission events ...`. The pre-v13 golden
+> case `fallback_all_non_probe_events` is kept unchanged as history and replayed as an intended
+> deviation.
+
 ## 4. Acceptance criteria
 
 A **completed request** means an observation with `completed is True`,

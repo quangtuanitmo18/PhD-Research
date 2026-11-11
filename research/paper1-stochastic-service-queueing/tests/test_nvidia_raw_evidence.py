@@ -181,6 +181,24 @@ EVENTS_GOLDEN_PATH = (
 )
 _PROBE_EVENTS_KEPT = 6
 
+# Golden cases whose pre-v13 result is intentionally no longer reproduced.  The golden file is
+# the historical capture and stays untouched; the replay checks the new result instead.
+# fallback_all_non_probe_events: with a request-ID prefix that matches no event, the pre-v13
+# reader attached ALL non-probe events (other runs' events in a shared trace); since the
+# I-1 follow-up (researcher approval 2026-11-11) it raises "no matching ..." instead.
+_INTENDED_GOLDEN_DEVIATIONS = {
+    "fallback_all_non_probe_events": "no matching Condition C admission events found in <TRACE>",
+}
+
+
+def _assert_golden_result(name: str, result: dict, expected: dict) -> None:
+    if name in _INTENDED_GOLDEN_DEVIATIONS:
+        assert "events" in expected, name  # the historical capture really was the fallback
+        assert result.get("error") == "ValueError", name
+        assert str(result.get("message", "")).startswith(_INTENDED_GOLDEN_DEVIATIONS[name]), name
+        return
+    assert result == expected, name
+
 
 def _trim_trace(raw: bytes, run_ids: list[str]) -> bytes:
     eol = "\r\n" if b"\r\n" in raw else "\n"
@@ -489,7 +507,7 @@ def test_golden_pre_v13_events_capture(tmp_path: Path) -> None:
         result, cr, _ev = _run_disk_reader(
             entry["spec"], golden["traces"], tmp_path / f"replay-{name}"
         )
-        assert result == entry["result"], name
+        _assert_golden_result(name, result, entry["result"])
         assert cr == entry["client_requests_after"], name
 
 
@@ -507,7 +525,7 @@ def test_bytes_parser_equals_disk_reader_on_dryrun_trace(tmp_path: Path) -> None
         disk_result, cr_disk, disk_events = _run_disk_reader(
             case, golden["traces"], tmp_path / name
         )
-        assert disk_result == entry["result"], name
+        _assert_golden_result(name, disk_result, entry["result"])
         if case.get("disk_only"):
             # abort / confirmation markers exist only on disk; the bytes parser cannot see them
             assert "error" in disk_result, name
@@ -961,7 +979,7 @@ def test_disk_capture_matches_reader_golden_and_returns_parsed_bytes(tmp_path: P
             entry["spec"], golden["traces"], tmp_path / name
         )
         # same events / errors / reconciled client requests as the pre-refactor reader
-        assert result == entry["result"], name
+        _assert_golden_result(name, result, entry["result"])
         assert cr == entry["client_requests_after"], name
         if entry["spec"].get("disk_only"):
             assert capture is None, name  # abort / confirm markers still checked on disk
