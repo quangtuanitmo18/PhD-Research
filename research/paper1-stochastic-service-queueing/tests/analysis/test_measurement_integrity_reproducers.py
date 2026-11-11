@@ -9,11 +9,15 @@ Test organization:
    Asserts the target contract without faking expected values. These tests failed
    on unpatched ``12a273c`` and pass after the authorized Category A fixes
    (2026-11-09); they are now plain regression tests with no xfail marker.
-2. ``TestPendingMethodologyDecision`` (Gaps 1, 6B, 7A, 7B — Category B):
-   Same strict-xfail mechanics, but the expected behaviour depends on a methodology
-   decision that the researcher has not yet signed off. 6B encodes Option 6B-1 and
-   7B encodes a boundary rule with floating-point tolerance; neither is a confirmed
-   bug and neither may drive a code change before sign-off.
+2. ``TestPendingMethodologyDecision`` (Gaps 1, 6B, 7A, 7B — Category B, all decided):
+   Originally strict-xfail tests whose expected behaviour depended on a methodology
+   decision. Gap 1 (Option 1-A) and Gap 6B (6B-2) were signed on 2026-11-09, their open
+   values fixed and both implemented on 2026-11-11; Gap 7 (option 7-1) was decided on
+   2026-11-11. 1 and 7A are plain regression tests; 6B and 7B were rewritten to the signed
+   contracts. The class name is kept for traceability to the reconciliation report.
+2b. ``TestGap8bEmptyStartInitialCondition`` (Gap 8B, option 8B-1, signed 2026-11-11):
+   the queueing initial condition of a campaign-valid scenario is the drained empty
+   state verified by the run's drain evidence. Written RED before the implementation.
 3. ``TestPassingUpstreamGuardsAndContractBehavior``:
    Verifies existing upstream/downstream guards, end-to-end reachability preconditions
    for Gaps 3–5, optional-vs-mandatory telemetry contract rules for Gap 6B, campaign
@@ -40,7 +44,9 @@ from analysis.main.evaluate import (
 )
 from analysis.main.length_model import fit_length, pmf
 from analysis.main.queue_models import (
+    PlannedAttempt,
     QueueScenario,
+    initial_condition_support,
     simulate_scenario_serial,
     simulate_scenario_state,
 )
@@ -51,6 +57,7 @@ from analysis.main.service_model import (
     S0FitResult,
     S0Policy,
     SelectionReport,
+    build_t10_evaluation_policy,
     fit_s0,
     fit_service,
     freeze_models,
@@ -396,13 +403,19 @@ def gap8_campaign_poisson_rho_fixture() -> tuple[dict[str, Any], QueuePolicy, Qu
             }
         ],
     }
+    # Gap 8B (option 8B-1, signed 2026-11-11): a campaign-valid scenario starts from the
+    # drained empty state verified by drain evidence; the warm-up prefix condition is no
+    # longer allowed with FROZEN_CONCRETE_SCHEDULE.
+    bundle["drain_evidence"] = {
+        "drained": True,
+        "active_after_drain": 0,
+        "waiting_after_drain": 0,
+    }
     queue_policy = QueuePolicy(
         arrival_source="FROZEN_CONCRETE_SCHEDULE",
-        initial_condition="FROZEN_WARMUP_PREFIX_MIN",
+        initial_condition="FINITE_WINDOW_EMPTY_START",
         mc_replications=4,
         base_seed=20261013,
-        warmup_min_s=0.0,
-        warmup_min_completions=1,
         final_schedule_sha256_by_run={run_id: sched_sha},
         q1_state_contract={"status": "FROZEN_WP5", "K": 1, "max_supported_c_adm": 16},
     )
@@ -535,25 +548,14 @@ class TestConfirmedBugs:
 
 
 class TestPendingMethodologyDecision:
-    """Strict-xfail tests whose expected behaviour depends on an unsigned methodology decision.
+    """Tests whose expected behaviour was fixed by a signed methodology decision (Category B).
 
-    These are NOT confirmed bugs. Each test encodes one candidate contract (named in its
-    xfail reason) and must not drive a code change until the researcher signs off the
-    corresponding decision record (reconciliation report, section 7). If the decision
-    selects a different option, the test's expectation must be rewritten as part of that
-    approved amendment, not to make it pass.
+    These were NOT confirmed bugs. Each test encoded one candidate contract and stayed strict
+    xfail until the researcher signed the corresponding decision record (reconciliation
+    report, section 7). Where the decision selected a different option (6B-2, 7-1), the
+    expectation was rewritten as part of that approved amendment, not to make it pass.
     """
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Pending methodology decision (Gap 1, Category B, decision record 7.1): "
-            "encodes completed-request support N in {1..M}, i.e. P(N=0)=0, which is common "
-            "to Options 1-A and 1-B. Awaiting the researcher's sign-off; do not change "
-            "length_model.py before it."
-        ),
-    )
     def test_gap1_length_model_pmf_and_online_mixture_must_assign_zero_mass_to_n_equals_zero(
         self,
         gap1_natural_eos_train_rows: list[dict[str, Any]],
@@ -570,25 +572,23 @@ class TestPendingMethodologyDecision:
         probs = pmf(lm, x, z, 8)
         _specs, mix_probs = online_mixture_components(sm, lm, x, z, 8)
 
-        # Scientific contract: completed requests have support N in {1, ..., M}, so
-        # zero probability mass may be allocated to N=0.
+        # Scientific contract (Gap 1, Option 1-A, signed 2026-11-09): completed requests have
+        # support N in {1, ..., M}, so no probability mass is allocated to N=0 and no online
+        # mixture component is built for it. (The original `mix_probs[0] == 0.0` assertion was
+        # wrong: online_mixture_components keeps only positive components, so index 0 is the
+        # first positive component; replaced per record §1.7.)
         assert probs[0] == 0.0
-        assert mix_probs[0] == 0.0
+        assert len(mix_probs) == sum(1 for p in probs[1:] if p > 0.0)
+        assert all(p > 0.0 for p in mix_probs)
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Pending methodology decision (Gap 6B, analysis 7.2): this test ENCODES "
-            "Option 6B-1 (strict rejection: an explicit invalid mean_itl_ms must yield "
-            "UNQUALIFIED_SERVER). Under Option 6B-2 (core-only qualification) this "
-            "expectation is wrong. Awaiting the researcher's decision between 6B-1 and 6B-2."
-        ),
-    )
-    def test_gap6b_strict_policy_parse_vllm_metrics_must_not_qualify_explicit_negative_mean_itl_ms(
-        self,
-    ) -> None:
-        """Priority P0 (Gap 6B — Strict Policy Option 6B-1): corrupted negative mean_itl_ms must not silently qualify."""
+    def test_gap6b_core_only_qualification_sanitises_explicit_invalid_mean_itl_ms(self) -> None:
+        """Gap 6B, Option 6B-2 (signed 2026-11-09, §2.3 scoped 2026-11-11): qualification depends on core fields only.
+
+        The original reproducer encoded Option 6B-1 (UNQUALIFIED_SERVER). Under the signed
+        6B-2 an explicitly invalid `mean_itl_ms` is sanitised to `tpot_ms = None` and does not
+        downgrade qualification; anomalies are counted offline from the persisted raw
+        metrics (`paper1.nvidia_evidence.count_raw_itl_anomalies`). Rewritten per record §2.4.
+        """
         timing = parse_vllm_metrics(
             {
                 "queue_time_ms": 1.0,
@@ -599,21 +599,10 @@ class TestPendingMethodologyDecision:
             }
         )
 
-        # Under Strict Corrupted-Telemetry Rejection Policy (Option 6B-1), an explicitly
-        # present negative duration (-5.0 ms) in raw vLLM telemetry must downgrade
-        # qualification to UNQUALIFIED_SERVER rather than being silently erased to None.
-        assert timing.qualification is MetricQualification.UNQUALIFIED_SERVER
+        assert timing.qualification is MetricQualification.QUALIFIED_SERVER
+        assert timing.tpot_ms is None
+        assert timing.queue_ms == 1.0 and timing.decode_ms == 3.0
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Pending methodology decision (Gap 7A, Category B): evaluate_final() "
-            "(strict t <= d) and evaluate_selection_adequacy() (t <= d + 1e-12) disagree "
-            "at w=0.1, s=0.2, d=0.3. The test requires agreement only, not which rule. "
-            "Awaiting the researcher's decision on the unified deadline boundary rule."
-        ),
-    )
     def test_gap7a_evaluate_final_and_selection_adequacy_must_agree_on_ieee754_deadline_boundary(
         self,
         gap7_frozen_pipeline_fixture: tuple[
@@ -683,22 +672,21 @@ class TestPendingMethodologyDecision:
             ]["observed_point"]
         )
 
-        # Scientific contract: SELECTION and FINAL evaluation must apply the exact same
-        # deadline boundary rule on identical (wait_s=0.1, service_s=0.2, deadline_s=0.3) data.
+        # Scientific contract (Gap 7, option 7-1, signed 2026-11-11): SELECTION and FINAL
+        # evaluation apply the same inclusive, exact deadline rule `t <= d` on identical
+        # (wait_s=0.1, service_s=0.2, deadline_s=0.3) data; the recomputed sum
+        # 0.30000000000000004 is a miss under both.
         assert final_deadline_met == pytest.approx(selection_deadline_met, abs=1e-12)
+        assert final_deadline_met == 0.0
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Pending methodology decision (Gap 7B, Category B): this test ENCODES a "
-            "boundary rule WITH floating-point tolerance (upper=0.1+0.2 against bound 0.3 "
-            "must be PASS). Under a strict no-tolerance rule this expectation is wrong. "
-            "Awaiting the researcher's decision on the interval boundary rule."
-        ),
-    )
-    def test_gap7b_classify_interval_must_not_straddle_on_ieee754_boundary_sum(self) -> None:
-        """Priority P1 (Gap 7B): classify_interval() must tolerate IEEE-754 0.1 + 0.2 == 0.30000000000000004."""
+    def test_gap7b_classify_interval_straddle_by_ieee754_rounding_is_inconclusive(self) -> None:
+        """Gap 7B (option 7-1, signed 2026-11-11): the interval rule is inclusive and exact; a bound exceeded by 4e-17 straddles.
+
+        The original reproducer expected PASS under a tolerance rule. The signed decision
+        record (docs/decisions/2026-11-11-paper1-gap7-deadline-boundary-amendment.md §4.5)
+        fixes the exact rule and authorizes this rewrite; the expectation is not changed to
+        make a test pass but to encode the signed rule.
+        """
         iv = IntervalSummary(
             point=0.2,
             lower=0.1,
@@ -712,10 +700,395 @@ class TestPendingMethodologyDecision:
         )
         label, reasons = classify_interval(iv, lower_bound=-0.3, upper_bound=0.3)
 
-        # Scientific contract: upper = 0.1 + 0.2 against upper_bound = 0.3 should be PASS,
-        # not INCONCLUSIVE ('STRADDLES_THRESHOLD') due to 4e-17 binary64 rounding.
-        assert label == "PASS"
-        assert "INTERVAL_WITHIN_THRESHOLD" in reasons
+        # Scientific contract: upper = 0.1 + 0.2 = 0.30000000000000004 > 0.3 straddles the
+        # bound; design §16 classifies a straddling interval as INCONCLUSIVE, never PASS.
+        assert label == "INCONCLUSIVE"
+        assert "STRADDLES_THRESHOLD" in reasons
+        exact = IntervalSummary(
+            point=0.2,
+            lower=0.1,
+            upper=0.3,
+            level=0.95,
+            n_clusters=3,
+            n_requested=100,
+            n_usable=100,
+            degenerate=False,
+            flags=(),
+        )
+        label_exact, reasons_exact = classify_interval(exact, lower_bound=-0.3, upper_bound=0.3)
+        assert label_exact == "PASS"
+        assert "INTERVAL_WITHIN_THRESHOLD" in reasons_exact
+
+
+# ---------------------------------------------------------------------------
+# PART I-C: Signed methodology decisions of 2026-11-11 (Gap 8B option 8B-1)
+# ---------------------------------------------------------------------------
+
+
+_DRAIN_OK: dict[str, Any] = {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0}
+
+
+def _selection_rows_and_bundles(
+    base_row: dict[str, Any], *, n_runs: int = 3
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+    """Three single-record open-arrival SELECTION runs with frozen schedules and verified drain evidence."""
+    rows: list[dict[str, Any]] = []
+    bundles: list[dict[str, Any]] = []
+    anchors: dict[str, str] = {}
+    for i in range(n_runs):
+        rid = f"r-ic-{i}"
+        row = {
+            **base_row,
+            "split": "SELECTION",
+            "run_id": rid,
+            "request_id": f"{rid}-measurement-00000",
+            "total_s": 0.3,
+            "wait_s": 0.1,
+            "service_s": 0.2,
+        }
+        sched_rows = [
+            {
+                "attempt_index": 0,
+                "request_id": row["request_id"],
+                "phase": "MEASUREMENT",
+                "planned_offset_s": 0.0,
+                "input_tokens": row["input_tokens"],
+                "output_max_tokens": row["output_max_tokens"],
+                "task_class": row["task_class"],
+                "generation_mode": row["generation_mode"],
+            }
+        ]
+        sha = canonical_schedule_rows_sha256(sched_rows)
+        anchors[rid] = sha
+        rows.append(row)
+        bundles.append(
+            {
+                "run_id": rid,
+                "model_id": "main7b",
+                "stage": "E3",
+                "arrival_mode": "POISSON_RHO",
+                "rho_target": 0.5,
+                "planned_rate_rps": 1.0,
+                "schedule_sha256": sha,
+                "planned_schedule": sched_rows,
+                "records": [row],
+                "drain_evidence": dict(_DRAIN_OK),
+            }
+        )
+    return rows, bundles, anchors
+
+
+@pytest.fixture
+def gap8b_t9_frozen_fixture(
+    gap7_frozen_pipeline_fixture: tuple[ModelManifest, SelectionReport, Any, S0FitResult, dict[str, Any]],
+    gap8_campaign_poisson_rho_fixture: tuple[dict[str, Any], QueuePolicy, QueueScenario],
+) -> tuple[ModelManifest, dict[str, Any]]:
+    """T9/T10-frozen manifest (FROZEN_CONCRETE_SCHEDULE, K=1 state contract) and a campaign-valid FINAL bundle."""
+    _manifest_t8, sel_rep, lm, s0_fit, _row = gap7_frozen_pipeline_fixture
+    bundle, _policy, _scenario = gap8_campaign_poisson_rho_fixture
+    train, selection, _lm = make_t8_selection_fixture()
+    qp = QueuePolicy(
+        mc_replications=2,
+        base_seed=20261013,
+        final_schedule_sha256_by_run={bundle["run_id"]: bundle["schedule_sha256"]},
+        q1_state_contract={"status": "FROZEN_WP5", "K": 1, "max_supported_c_adm": 16},
+    )
+    ctx = make_t8_freeze_context(
+        train,
+        selection,
+        deadlines_s=(6.0,),
+        s0_identity=s0_identity_payload(s0_fit),
+    )
+    ctx = replace(
+        ctx,
+        evaluation_policy=build_t10_evaluation_policy(
+            deadlines_s=(6.0,),
+            queue_policy=qp,
+            uncertainty_policy=UncertaintyPolicy.default(),
+        ),
+    )
+    manifest = freeze_models(
+        {"length": lm, "service": sel_rep.winning_model},
+        sel_rep,
+        freeze_context=ctx,
+    )
+    final_bundle = {**copy.deepcopy(bundle), "Deadlines": [6.0]}
+    return manifest, final_bundle
+
+
+class TestGap8bEmptyStartInitialCondition:
+    """Gap 8B, option 8B-1 (docs/decisions/2026-11-11-paper1-gap8b-measurement-origin-amendment.md).
+
+    The queueing initial condition of a campaign-valid scenario is the drained empty state
+    verified by the run's drain evidence. These tests were written before the implementation
+    and failed on commit cdd7336 (RED), as required by the decision record §5.
+    """
+
+    def test_gap8b_queue_policy_rejects_warmup_prefix_with_frozen_concrete_schedule(self) -> None:
+        """§4.3: FROZEN_WARMUP_PREFIX_MIN is a diagnostic-only condition."""
+        with pytest.raises(ValueError, match="FROZEN_WARMUP_PREFIX_MIN"):
+            QueuePolicy(
+                arrival_source="FROZEN_CONCRETE_SCHEDULE",
+                initial_condition="FROZEN_WARMUP_PREFIX_MIN",
+                warmup_min_completions=1,
+            )
+        diag = QueuePolicy(
+            arrival_source="DIAGNOSTIC_REPLAY",
+            initial_condition="FROZEN_WARMUP_PREFIX_MIN",
+            warmup_min_completions=1,
+        )
+        assert diag.initial_condition == "FROZEN_WARMUP_PREFIX_MIN"
+
+    def test_gap8b_build_queue_scenario_binds_drain_evidence(
+        self,
+        gap8_campaign_poisson_rho_fixture: tuple[dict[str, Any], QueuePolicy, QueueScenario],
+    ) -> None:
+        """§4.2: the scenario records whether the run's drain evidence verifies the empty start."""
+        bundle, policy, scenario = gap8_campaign_poisson_rho_fixture
+
+        assert scenario.initial_condition_evidence == "DRAIN_VERIFIED"
+        assert isinstance(scenario.drain_evidence_sha256, str)
+        assert len(scenario.drain_evidence_sha256) == 64
+        assert set(scenario.drain_evidence_sha256) <= set("0123456789abcdef")
+
+        missing = {k: v for k, v in bundle.items() if k != "drain_evidence"}
+        sc_missing = build_queue_scenario(missing, queue_policy=policy)
+        assert sc_missing.initial_condition_evidence == "DRAIN_EVIDENCE_MISSING"
+        assert sc_missing.drain_evidence_sha256 is None
+
+        failed = {**bundle, "drain_evidence": {**_DRAIN_OK, "active_after_drain": 1}}
+        assert build_queue_scenario(failed, queue_policy=policy).initial_condition_evidence == "DRAIN_FAILED"
+
+        # Type strictness mirrors paper1.nvidia_runtime.verify_drain_evidence: bool is not int.
+        bool_typed = {**bundle, "drain_evidence": {**_DRAIN_OK, "waiting_after_drain": False}}
+        assert build_queue_scenario(bool_typed, queue_policy=policy).initial_condition_evidence == "DRAIN_FAILED"
+
+        with pytest.raises(ManifestIntegrityError, match="drain_evidence"):
+            build_queue_scenario({**bundle, "drain_evidence": "drained"}, queue_policy=policy)
+
+    def test_gap8b_initial_condition_support_helper(
+        self,
+        gap8_campaign_poisson_rho_fixture: tuple[dict[str, Any], QueuePolicy, QueueScenario],
+    ) -> None:
+        """A FROZEN_CONCRETE_SCHEDULE scenario is an empty-start reference only with verified drain evidence."""
+        bundle, policy, scenario = gap8_campaign_poisson_rho_fixture
+        ok, reason = initial_condition_support(scenario)
+        assert ok is True
+        assert reason is None
+
+        missing = {k: v for k, v in bundle.items() if k != "drain_evidence"}
+        sc_missing = build_queue_scenario(missing, queue_policy=policy)
+        ok_m, reason_m = initial_condition_support(sc_missing)
+        assert ok_m is False
+        assert "DRAIN_EVIDENCE_MISSING" in str(reason_m)
+
+        diag = replace(
+            sc_missing,
+            arrival_source="DIAGNOSTIC_REPLAY",
+            initial_condition_evidence="NOT_APPLICABLE_DIAGNOSTIC",
+        )
+        assert initial_condition_support(diag)[0] is True
+
+    def test_gap8b_evaluate_final_reports_unsupported_initial_condition_without_drain_evidence(
+        self,
+        gap8b_t9_frozen_fixture: tuple[ModelManifest, dict[str, Any]],
+    ) -> None:
+        """§4.2: a FINAL bundle without passing drain evidence yields no Q0/Q1 number."""
+        manifest, bundle = gap8b_t9_frozen_fixture
+
+        report_ok = evaluate_final(
+            manifest,
+            [copy.deepcopy(bundle)],
+            expected_manifest_sha256=str(manifest.manifest_sha256),
+        )
+        (stratum_ok,) = tuple(dict(report_ok.strata).values())
+        ladder_ok = stratum_ok["queue_ladder"]
+        assert ladder_ok["Q1-serial"]["status"] == "SIMULATED"
+        assert ladder_ok["Q1-state"]["status"] == "SIMULATED"
+        assert ladder_ok["Q0"]["status"] != "UNSUPPORTED_INITIAL_CONDITION"
+        # Empty start: the single measurement arrival at offset 0 never waits.
+        assert ladder_ok["Q1-serial"]["mean_wait_s"] == 0.0
+        assert ladder_ok["Q1-state"]["mean_wait_s"] == 0.0
+
+        no_evidence = {k: v for k, v in copy.deepcopy(bundle).items() if k != "drain_evidence"}
+        report_missing = evaluate_final(
+            manifest,
+            [no_evidence],
+            expected_manifest_sha256=str(manifest.manifest_sha256),
+        )
+        (stratum_missing,) = tuple(dict(report_missing.strata).values())
+        ladder = stratum_missing["queue_ladder"]
+        for model_key in ("Q0", "Q1-serial", "Q1-state"):
+            assert ladder[model_key]["status"] == "UNSUPPORTED_INITIAL_CONDITION", model_key
+            assert ladder[model_key]["mean_wait_s"] is None, model_key
+        assert stratum_missing["adequacy"]["Q1-serial"] == "UNSUPPORTED_INITIAL_CONDITION"
+
+        failed = {**copy.deepcopy(bundle), "drain_evidence": {**_DRAIN_OK, "waiting_after_drain": 2}}
+        report_failed = evaluate_final(
+            manifest,
+            [failed],
+            expected_manifest_sha256=str(manifest.manifest_sha256),
+        )
+        (stratum_failed,) = tuple(dict(report_failed.strata).values())
+        assert stratum_failed["queue_ladder"]["Q1-serial"]["status"] == "UNSUPPORTED_INITIAL_CONDITION"
+
+    def test_gap8b_selection_adequacy_reports_unsupported_initial_condition_without_drain_evidence(
+        self,
+        gap7_frozen_pipeline_fixture: tuple[ModelManifest, SelectionReport, Any, S0FitResult, dict[str, Any]],
+    ) -> None:
+        """§4.2 on SELECTION: open-arrival runs without drain evidence are not an empty-start reference."""
+        _manifest, sel_rep, lm, s0_fit, base_row = gap7_frozen_pipeline_fixture
+        rows, bundles_ok, anchors = _selection_rows_and_bundles(base_row)
+        common = {
+            "selection_report": sel_rep,
+            "length_model": lm,
+            "s0_fit": s0_fit,
+            "queue_policy": QueuePolicy(
+                arrival_source="FROZEN_CONCRETE_SCHEDULE",
+                mc_replications=2,
+                base_seed=42,
+                final_schedule_sha256_by_run=anchors,
+            ),
+            "uncertainty_policy": UncertaintyPolicy.default(),
+            "deadlines_s": (0.3,),
+            "train_split_sha256": "a" * 64,
+            "selection_split_sha256": "b" * 64,
+            "fitted_model_sha256": compute_fitted_model_sha256(sel_rep, lm, s0_fit),
+            "declared_operating_region": ("E3:POISSON_RHO:rho=0.40..0.75",),
+        }
+        cell_key = "E3:POISSON_RHO:rho=0.50"
+
+        rep_ok = evaluate_selection_adequacy(rows, selection_bundles=bundles_ok, **common)
+        assert (
+            rep_ok["cells"][cell_key]["pipeline_targets"]["mean_latency"]["status"]
+            != "UNSUPPORTED_INITIAL_CONDITION"
+        )
+
+        bundles_missing = [{k: v for k, v in b.items() if k != "drain_evidence"} for b in bundles_ok]
+        rep_missing = evaluate_selection_adequacy(rows, selection_bundles=bundles_missing, **common)
+        assert (
+            rep_missing["cells"][cell_key]["pipeline_targets"]["mean_latency"]["status"]
+            == "UNSUPPORTED_INITIAL_CONDITION"
+        )
+        assert rep_missing["cells"][cell_key]["cell_adequacy_decision"] == "UNSUPPORTED_INITIAL_CONDITION"
+        assert rep_missing["adequacy_decision"] != "ADEQUATE_IN_DECLARED_REGION"
+
+    def test_gap8b_diagnostic_prefix_origin_is_anchored_at_warmup_departure(self) -> None:
+        """§4.4: in the diagnostic variant the measurement origin follows the last warm-up departure, so the system is empty."""
+        warm = PlannedAttempt(
+            attempt_index=0,
+            request_id="diag-warmup-00000",
+            phase="WARMUP",
+            planned_offset_s=0.0,
+            input_tokens=64,
+            output_max_tokens=8,
+            task_class="SYNTHETIC_RETRIEVAL",
+            generation_mode="FIXED_LENGTH",
+        )
+        meas = replace(warm, request_id="diag-measurement-00000", phase="MEASUREMENT")
+        scenario = QueueScenario(
+            run_id="diag-prefix",
+            model_id="main7b",
+            stage="E3",
+            arrival_mode="POISSON_RHO",
+            generation_mode="FIXED_LENGTH",
+            rho_target=0.5,
+            planned_rate_rps=1.0,
+            schedule_sha256="c" * 64,
+            arrival_source="DIAGNOSTIC_REPLAY",
+            initial_condition="FROZEN_WARMUP_PREFIX_MIN",
+            warmup_attempts=(warm,),
+            measurement_attempts=(meas,),
+            initial_condition_evidence="NOT_APPLICABLE_DIAGNOSTIC",
+        )
+        for warmup_min_s in (0.0, 7.0):
+            policy = QueuePolicy(
+                arrival_source="DIAGNOSTIC_REPLAY",
+                initial_condition="FROZEN_WARMUP_PREFIX_MIN",
+                mc_replications=3,
+                base_seed=20261013,
+                warmup_min_s=warmup_min_s,
+                warmup_min_completions=1,
+                q1_state_contract={"status": "FROZEN_WP5", "K": 1, "max_supported_c_adm": 16},
+            )
+            serial = simulate_scenario_serial(
+                scenario, lambda _att, _rng: 5.0, policy=policy, deadlines_s=(6.0,)
+            )
+            state = simulate_scenario_state(
+                scenario, lambda _att, _c, _q, _rng: 5.0, policy=policy, deadlines_s=(6.0,)
+            )
+            assert serial.status == "SIMULATED" and state.status == "SIMULATED"
+            # The warm-up request departs at 5.0 s; the measurement origin is max(5.0, warmup_min_s),
+            # so the first measurement arrival finds an empty server in both simulators.
+            assert serial.mean_wait_s == 0.0, warmup_min_s
+            assert state.mean_wait_s == 0.0, warmup_min_s
+            assert serial.mean_total_s == pytest.approx(5.0)
+            assert state.mean_total_s == pytest.approx(serial.mean_total_s, abs=1e-12)
+            assert state.miss_prob_by_deadline == serial.miss_prob_by_deadline == {"6": 0.0}
+
+
+class TestWp5ActivationCondition:
+    """WP5 Q1-state record §5 item 1, option (b), decided 2026-11-11.
+
+    Q1-state is the pipeline abstraction whenever ``q1_state_contract.status == "FROZEN_WP5"``;
+    the frozen winner's feature set (with or without ``q_adm``) is the state subset (F5).
+    Written RED: before the change a winner without ``q_adm`` was scored under Q1-serial.
+    """
+
+    def test_wp5_frozen_contract_activates_q1_state_for_winner_without_q_adm(
+        self,
+        gap7_frozen_pipeline_fixture: tuple[ModelManifest, SelectionReport, Any, S0FitResult, dict[str, Any]],
+    ) -> None:
+        _manifest, sel_rep, lm, s0_fit, base_row = gap7_frozen_pipeline_fixture
+        assert sel_rep.winning_model.uses_q_adm is False
+        rows, bundles, anchors = _selection_rows_and_bundles(base_row)
+        q_pol = QueuePolicy(
+            arrival_source="FROZEN_CONCRETE_SCHEDULE",
+            mc_replications=2,
+            base_seed=42,
+            final_schedule_sha256_by_run=anchors,
+            q1_state_contract={"status": "FROZEN_WP5", "K": 1, "max_supported_c_adm": 16},
+        )
+        u_pol = UncertaintyPolicy.default()
+        fitted_sha = compute_fitted_model_sha256(sel_rep, lm, s0_fit)
+        rep = evaluate_selection_adequacy(
+            rows,
+            selection_report=sel_rep,
+            length_model=lm,
+            s0_fit=s0_fit,
+            queue_policy=q_pol,
+            uncertainty_policy=u_pol,
+            deadlines_s=(0.3,),
+            train_split_sha256="a" * 64,
+            selection_split_sha256="b" * 64,
+            fitted_model_sha256=fitted_sha,
+            declared_operating_region=("E3:POISSON_RHO:rho=0.40..0.75",),
+            selection_bundles=bundles,
+        )
+        assert rep["pipeline_abstraction"] == "Q1-state"
+        # The per-run predictions are Q1-state simulations (K=1), not Q1-serial.
+        cell = rep["cells"]["E3:POISSON_RHO:rho=0.50"]
+        assert cell["pipeline_targets"]["mean_latency"]["status"] != "UNSUPPORTED_STATE_CONTRACT"
+        # verify_selection_adequacy_report() derives its expected abstraction from the same
+        # expression; it cannot be exercised here because it also requires an
+        # ADEQUATE_IN_DECLARED_REGION report, which this three-record fixture does not produce.
+
+        # Without a frozen contract the abstraction stays Q1-serial, whatever the winner uses.
+        rep_serial = evaluate_selection_adequacy(
+            rows,
+            selection_report=sel_rep,
+            length_model=lm,
+            s0_fit=s0_fit,
+            queue_policy=replace(q_pol, q1_state_contract={"status": "UNSUPPORTED"}),
+            uncertainty_policy=u_pol,
+            deadlines_s=(0.3,),
+            train_split_sha256="a" * 64,
+            selection_split_sha256="b" * 64,
+            fitted_model_sha256=fitted_sha,
+            declared_operating_region=("E3:POISSON_RHO:rho=0.40..0.75",),
+            selection_bundles=bundles,
+        )
+        assert rep_serial["pipeline_abstraction"] == "Q1-serial"
 
 
 # ---------------------------------------------------------------------------
