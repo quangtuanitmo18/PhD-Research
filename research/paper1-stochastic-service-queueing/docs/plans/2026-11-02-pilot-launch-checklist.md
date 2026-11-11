@@ -2,6 +2,49 @@
 
 Ngày đối chiếu: 02/11/2026. Đây là kế hoạch vận hành có điểm dừng, không phải script tự động thuê/chạy GPU.
 
+## 0. Run sheet buổi chạy GPU đầu tiên (release v13, soạn 11/11/2026)
+
+Chuỗi `qualify` → `collect` của v13 chưa từng chạy với vLLM thật. Mọi kiểm tra trước đây đều chạy trên dry-run giả lập. Buổi này vì vậy chia hai chặng. Chặng A kết thúc ở gate của run đầu tiên; chỉ khi gate sạch thì mới để `collect` chạy hết 30 run. Chi tiết từng lệnh nằm ở các mục 2–6 bên dưới và trong [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md).
+
+**Trước khi thuê (Mac)**
+
+1. Hoàn tất mục 2: GPU, giá, ngân sách và cách dừng tính phí. Thiếu một ô là dừng.
+2. Chạy `release-check` trên bundle v13 như mục 3, phải ra exit 0 và `descriptor_verified=true`.
+
+**Chặng A: tới hết run đầu tiên (pod)**
+
+3. Qua G2 như mục 4: GPU, khóa weights, build image và receipt, `prepare-assets`, rồi O05.
+4. Chạy O06 `init-campaign` và `preflight`, rồi O07 `qualify`; authorization do người nghiên cứu duyệt.
+   Kiểm thêm cho v13 ngay sau `qualify`:
+   - `ls -l "${PAPER1_CAMPAIGN_DIR}/logs/admission/"` phải thấy `admission-main7b-c.jsonl`, và `-c-2`, `-c-3`, … nếu server C khởi động lại. Mỗi lần khởi động C ghi một file mới, không file nào bị ghi đè.
+   - Log của server C không được có `Failed to start collector writer`.
+   - Có một trong hai dấu hiệu trên là dừng: không `estimate`, không `collect`.
+5. Chạy O08 `estimate`, rồi O09 `candidate`, cost approval và `freeze`, mỗi bước có một lần duyệt riêng. Ghi lại thời gian và chi phí thực của O06–O09.
+6. Chạy O10 `collect`. `collect` **không dừng lại để chờ gate**, nên ngay khi run đầu tiên commit `bundle.json`, mở shell thứ hai:
+   - Chạy *First-Run Raw-Evidence Gate* như mục 5 (`verify_run_evidence` và `load_output_texts`).
+   - Kiểm thêm bằng harness venv:
+     ```text
+     "${PAPER1_HARNESS_VENV:-/opt/paper1-harness-venv}/bin/python" -c 'import json,os; o=json.load(open(os.path.join(os.environ["PAPER1_FIRST_RUN_DIR"],"bundle.json")))["outcome"]; r=o.get("raw_evidence") or {}; print(json.dumps({"status": o.get("status"), "admission_valid": o.get("admission_valid"), "raw_status": r.get("status"), "missing_reason": r.get("missing_reason"), "segment": r.get("admission_trace_segment"), "mark_error": r.get("admission_trace_segment_mark_error")}))'
+     ```
+   - Kết quả mong đợi: `raw_status` là `CAPTURED`, `segment` không `null`, không có `mark_error`, và `admission_valid` là `true`.
+   - Nếu gate ra `ok: false`, `load_output_texts` raise, `raw_status` khác `CAPTURED`, hoặc `admission_valid` là `false`: **Ctrl-C `collect`**, không resume, rồi chuyển sang O11 → O12 → O13.
+
+**Chặng B: hết pilot**
+
+7. Gate sạch thì để `collect` chạy hết 30 run, khoảng 6.930 attempts. Theo dõi bằng `paper1ctl status`. Trạng thái `PARTIAL` hoặc `FAILED` không được coi là hoàn tất.
+8. Xuất dữ liệu và dừng tính phí như mục 6: O11 `stop-owned` + `export`, O12 chuyển về Mac + `verify-copy`, rồi O13 dừng instance.
+
+**Gửi về để phân tích** (dán vào chat, không kèm key hay secret)
+
+- Dòng JSON của gate và dòng JSON kiểm thêm ở bước 6.
+- Output `ls -l logs/admission/` sau `qualify` và sau `collect`.
+- Output cuối của `paper1ctl status` và `verify --measurement-only`.
+- Thời gian và chi phí thực của từng bước O06–O13.
+- Nếu có lỗi: lệnh đã chạy, exit code, và khoảng 50 dòng log cuối.
+- Archive `.tar` và `.SHA256SUMS` chỉ cần nằm trên Mac sau `verify-copy`; không gửi qua chat.
+
+Sau buổi này, audit trên Mac theo mục 7; chưa mở DEVELOPMENT.
+
 ## 1. Snapshot được chọn và phạm vi
 
 - [x] Bundle (active từ 11/11/2026, release v13): `outputs/releases/2026-11-11-transfer-bundle-v13/bundle`.
