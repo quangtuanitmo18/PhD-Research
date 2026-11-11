@@ -52,6 +52,9 @@ DEFAULT_INSTRUCTION: Final = "analysis/workload/labelling/instruction-v1.md"
 PROGRESS_EVERY: Final = 100
 VAULT_ROW_KEYS: Final = ("unit_id", "label", "parse_status")
 CODE_PATHS: Final = ("analysis/workload", "src/paper1")
+EXPECTED_VLLM_VERSION: Final = (
+    "0.25.0"  # the campaign image's vLLM; override via PAPER1_EXPECT_VLLM_VERSION
+)
 # engine_factory(cfg, model_path) -> (tokenizer, engine, info) or (tokenizer, engine, info, batch_engine)
 EngineFactory = Callable[[Mapping[str, Any], Path], tuple[Any, ...]]
 
@@ -184,7 +187,11 @@ def _make_labeller(
         from analysis.workload.labelling.vllm_backend import load_vllm
 
         tokenizer, batch_engine, info = load_vllm(
-            model_path, cfg, expected_vllm_version=os.environ.get("PAPER1_EXPECT_VLLM_VERSION")
+            model_path,
+            cfg,
+            expected_vllm_version=os.environ.get(
+                "PAPER1_EXPECT_VLLM_VERSION", EXPECTED_VLLM_VERSION
+            ),
         )
         return (
             MlxLabeller(
@@ -528,8 +535,13 @@ def finalize(
 def compare_checkpoints(a: Path, b: Path) -> dict[str, Any]:
     """Agreement of two checkpoints on their common units (slice-side cross-check, e.g. Mac vs
     GPU labels). Counts only; unit ids are not returned."""
-    la = {r["unit_id"]: r["label"] for r in read_checkpoint(a)}
-    lb = {r["unit_id"]: r["label"] for r in read_checkpoint(b)}
+    rows_a, rows_b = read_checkpoint(a), read_checkpoint(b)
+    if any("raw" not in r for r in rows_a + rows_b):
+        raise ValueError(
+            "compare is for slice-side checkpoints only (vault rows carry no raw answer)"
+        )
+    la = {r["unit_id"]: r["label"] for r in rows_a}
+    lb = {r["unit_id"]: r["label"] for r in rows_b}
     common = sorted(set(la) & set(lb))
     agree = sum(1 for u in common if la[u] == lb[u])
     confusion: dict[str, dict[str, int]] = {}
