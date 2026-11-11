@@ -2029,7 +2029,8 @@ def _length_model_to_payload(model: LengthModel, label: str = "length_model") ->
         raise ManifestIntegrityError(
             f"{label}.task_classes {tuple(model.task_classes)} != contract.task_classes {tuple(model.contract.task_classes)}"
         )
-    feat_dim = 4 + len(model.task_classes)
+    # Gap 1 (Option 1-A, 2026-11-09 §1.2): log1p(step_n), log1p(input_tokens), log(c_adm) + task one-hots.
+    feat_dim = 3 + len(model.task_classes)
     weights = [_require_strict_float(w, f"{label}.weights") for w in model.weights]
     means = [_require_strict_float(m, f"{label}.feature_means") for m in model.feature_means]
     stds = [_require_strict_float(s, f"{label}.feature_stds") for s in model.feature_stds]

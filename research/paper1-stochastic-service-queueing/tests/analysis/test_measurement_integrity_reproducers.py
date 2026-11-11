@@ -9,11 +9,12 @@ Test organization:
    Asserts the target contract without faking expected values. These tests failed
    on unpatched ``12a273c`` and pass after the authorized Category A fixes
    (2026-11-09); they are now plain regression tests with no xfail marker.
-2. ``TestPendingMethodologyDecision`` (Gaps 1, 6B, 7A, 7B — Category B):
-   Same strict-xfail mechanics, but the expected behaviour depends on a methodology
-   decision. Gaps 1 and 6B are still pending (6B encodes Option 6B-1). Gap 7 was
-   decided on 2026-11-11 (option 7-1, exact inclusive boundary): 7A is now a plain
-   regression test and 7B was rewritten to the signed rule.
+2. ``TestPendingMethodologyDecision`` (Gaps 1, 6B, 7A, 7B — Category B, all decided):
+   Originally strict-xfail tests whose expected behaviour depended on a methodology
+   decision. Gap 1 (Option 1-A) and Gap 6B (6B-2) were signed on 2026-11-09, their open
+   values fixed and both implemented on 2026-11-11; Gap 7 (option 7-1) was decided on
+   2026-11-11. 1 and 7A are plain regression tests; 6B and 7B were rewritten to the signed
+   contracts. The class name is kept for traceability to the reconciliation report.
 2b. ``TestGap8bEmptyStartInitialCondition`` (Gap 8B, option 8B-1, signed 2026-11-11):
    the queueing initial condition of a campaign-valid scenario is the drained empty
    state verified by the run's drain evidence. Written RED before the implementation.
@@ -547,25 +548,14 @@ class TestConfirmedBugs:
 
 
 class TestPendingMethodologyDecision:
-    """Strict-xfail tests whose expected behaviour depends on an unsigned methodology decision.
+    """Tests whose expected behaviour was fixed by a signed methodology decision (Category B).
 
-    These are NOT confirmed bugs. Each test encodes one candidate contract (named in its
-    xfail reason) and must not drive a code change until the researcher signs off the
-    corresponding decision record (reconciliation report, section 7). If the decision
-    selects a different option, the test's expectation must be rewritten as part of that
-    approved amendment, not to make it pass.
+    These were NOT confirmed bugs. Each test encoded one candidate contract and stayed strict
+    xfail until the researcher signed the corresponding decision record (reconciliation
+    report, section 7). Where the decision selected a different option (6B-2, 7-1), the
+    expectation was rewritten as part of that approved amendment, not to make it pass.
     """
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Pending methodology decision (Gap 1, Category B, decision record 7.1): "
-            "encodes completed-request support N in {1..M}, i.e. P(N=0)=0, which is common "
-            "to Options 1-A and 1-B. Awaiting the researcher's sign-off; do not change "
-            "length_model.py before it."
-        ),
-    )
     def test_gap1_length_model_pmf_and_online_mixture_must_assign_zero_mass_to_n_equals_zero(
         self,
         gap1_natural_eos_train_rows: list[dict[str, Any]],
@@ -582,25 +572,23 @@ class TestPendingMethodologyDecision:
         probs = pmf(lm, x, z, 8)
         _specs, mix_probs = online_mixture_components(sm, lm, x, z, 8)
 
-        # Scientific contract: completed requests have support N in {1, ..., M}, so
-        # zero probability mass may be allocated to N=0.
+        # Scientific contract (Gap 1, Option 1-A, signed 2026-11-09): completed requests have
+        # support N in {1, ..., M}, so no probability mass is allocated to N=0 and no online
+        # mixture component is built for it. (The original `mix_probs[0] == 0.0` assertion was
+        # wrong: online_mixture_components keeps only positive components, so index 0 is the
+        # first positive component; replaced per record §1.7.)
         assert probs[0] == 0.0
-        assert mix_probs[0] == 0.0
+        assert len(mix_probs) == sum(1 for p in probs[1:] if p > 0.0)
+        assert all(p > 0.0 for p in mix_probs)
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "Pending methodology decision (Gap 6B, analysis 7.2): this test ENCODES "
-            "Option 6B-1 (strict rejection: an explicit invalid mean_itl_ms must yield "
-            "UNQUALIFIED_SERVER). Under Option 6B-2 (core-only qualification) this "
-            "expectation is wrong. Awaiting the researcher's decision between 6B-1 and 6B-2."
-        ),
-    )
-    def test_gap6b_strict_policy_parse_vllm_metrics_must_not_qualify_explicit_negative_mean_itl_ms(
-        self,
-    ) -> None:
-        """Priority P0 (Gap 6B — Strict Policy Option 6B-1): corrupted negative mean_itl_ms must not silently qualify."""
+    def test_gap6b_core_only_qualification_sanitises_explicit_invalid_mean_itl_ms(self) -> None:
+        """Gap 6B, Option 6B-2 (signed 2026-11-09, §2.3 scoped 2026-11-11): qualification depends on core fields only.
+
+        The original reproducer encoded Option 6B-1 (UNQUALIFIED_SERVER). Under the signed
+        6B-2 an explicitly invalid `mean_itl_ms` is sanitised to `tpot_ms = None` and does not
+        downgrade qualification; anomalies are counted offline from the persisted raw
+        metrics (`paper1.nvidia_evidence.count_raw_itl_anomalies`). Rewritten per record §2.4.
+        """
         timing = parse_vllm_metrics(
             {
                 "queue_time_ms": 1.0,
@@ -611,10 +599,9 @@ class TestPendingMethodologyDecision:
             }
         )
 
-        # Under Strict Corrupted-Telemetry Rejection Policy (Option 6B-1), an explicitly
-        # present negative duration (-5.0 ms) in raw vLLM telemetry must downgrade
-        # qualification to UNQUALIFIED_SERVER rather than being silently erased to None.
-        assert timing.qualification is MetricQualification.UNQUALIFIED_SERVER
+        assert timing.qualification is MetricQualification.QUALIFIED_SERVER
+        assert timing.tpot_ms is None
+        assert timing.queue_ms == 1.0 and timing.decode_ms == 3.0
 
     def test_gap7a_evaluate_final_and_selection_adequacy_must_agree_on_ieee754_deadline_boundary(
         self,

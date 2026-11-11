@@ -2,7 +2,12 @@
 
 **Status: SIGNED by the researcher in chat on 2026-11-09 ("Đã ký"). Open values filled on
 2026-11-11 by the researcher's delegation in chat ("làm nốt cho tôi đi"); see §4a for the values
-and their rationale. Not yet implemented.**
+and their rationale. IMPLEMENTED on 2026-11-11 (authorized in chat, "Triển khai Gap 1/6B"): Option 1-A
+in `analysis/main/length_model.py` (support N in {1..M}, step-indexed hazard, no `log1p(cap_m)`
+feature, no renormalisation, rejection of N = 0 / N > M) with the payload dimension in
+`service_model.py`; 6B-2 as the offline anomaly count `paper1.nvidia_evidence.count_raw_itl_anomalies`
+(no behaviour change in `telemetry.py`). The §1.4 TOST and §1.5 cap-invariance check are
+pre-registered procedures that run on TRAIN data and are not code yet.**
 The 2026-11-09 signature approves the decisions in Section 4. The values that were blank on that
 date (δ, α and B for the `c_adm` TOST in §1.4, the cap-invariance threshold in §1.5, and the §2.3
 choice) are now fixed in §4a; they were proposed by the assistant and adopted by delegation
