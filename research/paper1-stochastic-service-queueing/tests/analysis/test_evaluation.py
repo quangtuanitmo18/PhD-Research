@@ -942,6 +942,8 @@ def _build_t10_synthetic_run_bundle(
         "schedule_sha256": sched_sha,
         "planned_schedule": sched_rows,
         "records": records,
+        # Gap 8B (8B-1): verified drained empty start of the synthetic run.
+        "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
     }
     return bundle, sched_sha
 

@@ -15,8 +15,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -42,6 +42,8 @@ class DryRun:
     trace_path: Path
     sent_metrics: dict[str, dict[str, object]]
     sent_usage: dict[str, dict[str, object]]
+    # measurement request id -> content deltas actually streamed (only scripted requests)
+    sent_deltas: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def canon(x: object) -> str:
@@ -56,18 +58,35 @@ def run_dryrun_campaign(
     runs: int = 2,
     shared_trace: bool = True,
     crlf_trace: bool = False,
+    content_script: Callable[[str], Sequence[str] | None] | None = None,
+    stream_cut: Callable[[str], int | None] | None = None,
 ) -> DryRun:
     """Run preflight/qualify/estimate/freeze/collect against a local fake vLLM server.
 
     The first ``runs`` runs of the v1 campaign expansion are collected.  All runs append to
     one trace file (``shared_trace``) or, if False, to per-run files in ``c_admission_log_dir``.
+
+    For a measurement request (warmup excluded), ``content_script(req_id)`` may return content
+    deltas: the server then streams one chunk per delta (the first also has ``"role"``) followed
+    by the usual final chunk (finish reason, usage, metrics) with ``"content": ""``.  If
+    ``stream_cut(req_id)`` returns ``k`` for a scripted request, only the first ``k`` delta
+    chunks are sent and the connection is closed (no final chunk, no ``[DONE]``).  With both
+    ``None`` the server output is byte-identical to the unscripted harness.
     """
     if not mean_itl_variants:
         raise ValueError("mean_itl_variants must be non-empty")
     mean_itl_variants = tuple(mean_itl_variants)
     orig_urlopen = urllib.request.urlopen
     try:
-        return _run(tmp_path, mean_itl_variants, runs, shared_trace, crlf_trace)
+        return _run(
+            tmp_path,
+            mean_itl_variants,
+            runs,
+            shared_trace,
+            crlf_trace,
+            content_script,
+            stream_cut,
+        )
     finally:
         urllib.request.urlopen = orig_urlopen
 
@@ -78,6 +97,8 @@ def _run(
     runs: int,
     shared_trace: bool,
     crlf_trace: bool,
+    content_script: Callable[[str], Sequence[str] | None] | None,
+    stream_cut: Callable[[str], int | None] | None,
 ) -> DryRun:
     selected_runs = expand_runs(load_campaign(Path("configs/nvidia-campaign-v1.toml")))[:runs]
     if len(selected_runs) != runs:
@@ -86,6 +107,7 @@ def _run(
     run_positions = {r.run_id: i for i, r in enumerate(selected_runs)}
     sent_metrics: dict[str, dict[str, object]] = {}
     sent_usage: dict[str, dict[str, object]] = {}
+    sent_deltas: dict[str, tuple[str, ...]] = {}
     captured_chat_prompts: list[str] = []
     count_lock = threading.Lock()
     trace_lock = threading.Lock()
@@ -607,6 +629,8 @@ def _run(
                     "clock_domain_id": clock_domain_id,
                 },
             }
+            deltas: tuple[str, ...] | None = None
+            cut: int | None = None
             if "-warmup-" not in req_id and "-req-" in req_id:
                 owner, _, req_suffix = req_id.rpartition("-req-")
                 if owner in run_positions and req_suffix.isdigit():
@@ -614,13 +638,43 @@ def _run(
                     variant = mean_itl_variants[meas_idx % len(mean_itl_variants)]
                     if variant is not ABSENT:
                         chunk2["metrics"]["mean_itl_ms"] = variant
-                    with count_lock:
-                        sent_metrics[req_id] = copy.deepcopy(chunk2["metrics"])
-                        sent_usage[req_id] = copy.deepcopy(chunk2["usage"])
-            sse_payload = (
-                f"data: {json.dumps(chunk1)}\n\ndata: {json.dumps(chunk2)}\n\ndata: [DONE]\n\n"
-            ).encode()
-            return 200, sse_payload
+                    if content_script is not None:
+                        scripted = content_script(req_id)
+                        deltas = tuple(scripted) if scripted is not None else None
+                    if stream_cut is not None:
+                        cut = stream_cut(req_id)
+                    if cut is not None and deltas is None:
+                        raise ValueError(f"stream_cut for {req_id} needs scripted deltas")
+                    if cut is None:  # metrics/usage are only "sent" with the final chunk
+                        with count_lock:
+                            sent_metrics[req_id] = copy.deepcopy(chunk2["metrics"])
+                            sent_usage[req_id] = copy.deepcopy(chunk2["usage"])
+            if deltas is None:
+                sse_payload = (
+                    f"data: {json.dumps(chunk1)}\n\ndata: {json.dumps(chunk2)}\n\ndata: [DONE]\n\n"
+                ).encode()
+                return 200, sse_payload
+            sent = deltas if cut is None else deltas[:cut]
+            with count_lock:
+                sent_deltas[req_id] = sent
+            frames = []
+            for pos, text in enumerate(sent):
+                delta = {"role": "assistant", "content": text} if pos == 0 else {"content": text}
+                frames.append(
+                    {
+                        "id": resp_id,
+                        "object": "chat.completion.chunk",
+                        "model": req_json.get("model", "main7b"),
+                        "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
+                    }
+                )
+            if cut is None:
+                chunk2["choices"][0]["delta"] = {"content": ""}
+                frames.append(chunk2)
+            body = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
+            if cut is None:
+                body += "data: [DONE]\n\n"
+            return 200, body.encode()
         return 404, b""
 
     class _LocalVllmHandler(BaseHTTPRequestHandler):
@@ -925,6 +979,7 @@ def _run(
             trace_path=adm_log_path,
             sent_metrics=sent_metrics,
             sent_usage=sent_usage,
+            sent_deltas=sent_deltas,
         )
     finally:
         if httpd is not None:

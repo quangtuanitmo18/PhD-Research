@@ -2,10 +2,55 @@
 
 Ngày đối chiếu: 02/11/2026. Đây là kế hoạch vận hành có điểm dừng, không phải script tự động thuê/chạy GPU.
 
+## 0. Run sheet buổi chạy GPU đầu tiên (release v13, soạn 11/11/2026)
+
+Chuỗi `qualify` → `collect` của v13 chưa từng chạy với vLLM thật. Mọi kiểm tra trước đây đều chạy trên dry-run giả lập. Buổi này vì vậy chia hai chặng. Chặng A kết thúc ở gate của run đầu tiên; chỉ khi gate sạch thì mới để `collect` chạy hết 30 run. Chi tiết từng lệnh nằm ở các mục 2–6 bên dưới và trong [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md).
+
+**Trước khi thuê (Mac)**
+
+1. Hoàn tất mục 2: GPU, giá, ngân sách và cách dừng tính phí. Thiếu một ô là dừng.
+2. Chạy `release-check` trên bundle v13 như mục 3, phải ra exit 0 và `descriptor_verified=true`.
+
+**Chặng A: tới hết run đầu tiên (pod)**
+
+3. Qua G2 như mục 4: GPU, khóa weights, build image và receipt, `prepare-assets`, rồi O05.
+4. Chạy O06 `init-campaign` và `preflight`, rồi O07 `qualify`; authorization do người nghiên cứu duyệt.
+   Kiểm thêm cho v13 ngay sau `qualify`:
+   - `ls -l "${PAPER1_CAMPAIGN_DIR}/logs/admission/"` phải thấy `admission-main7b-c.jsonl`, và `-c-2`, `-c-3`, … nếu server C khởi động lại. Mỗi lần khởi động C ghi một file mới, không file nào bị ghi đè.
+   - Log của server C không được có `Failed to start collector writer`.
+   - Có một trong hai dấu hiệu trên là dừng: không `estimate`, không `collect`.
+5. Chạy O08 `estimate`, rồi O09 `candidate`, cost approval và `freeze`, mỗi bước có một lần duyệt riêng. Ghi lại thời gian và chi phí thực của O06–O09.
+6. Chạy O10 `collect`. `collect` **không dừng lại để chờ gate**, nên ngay khi run đầu tiên commit `bundle.json`, mở shell thứ hai:
+   - Chạy *First-Run Raw-Evidence Gate* như mục 5 (`verify_run_evidence` và `load_output_texts`).
+   - Kiểm thêm bằng harness venv:
+     ```text
+     "${PAPER1_HARNESS_VENV:-/opt/paper1-harness-venv}/bin/python" -c 'import json,os; o=json.load(open(os.path.join(os.environ["PAPER1_FIRST_RUN_DIR"],"bundle.json")))["outcome"]; r=o.get("raw_evidence") or {}; print(json.dumps({"status": o.get("status"), "admission_valid": o.get("admission_valid"), "raw_status": r.get("status"), "missing_reason": r.get("missing_reason"), "segment": r.get("admission_trace_segment"), "mark_error": r.get("admission_trace_segment_mark_error")}))'
+     ```
+   - Kết quả mong đợi: `raw_status` là `CAPTURED`, `segment` không `null`, không có `mark_error`, và `admission_valid` là `true`.
+   - Nếu gate ra `ok: false`, `load_output_texts` raise, `raw_status` khác `CAPTURED`, hoặc `admission_valid` là `false`: **Ctrl-C `collect`**, không resume, rồi chuyển sang O11 → O12 → O13.
+
+**Chặng B: hết pilot**
+
+7. Gate sạch thì để `collect` chạy hết 30 run, khoảng 6.930 attempts. Theo dõi bằng `paper1ctl status`. Trạng thái `PARTIAL` hoặc `FAILED` không được coi là hoàn tất.
+8. Xuất dữ liệu và dừng tính phí như mục 6: O11 `stop-owned` + `export`, O12 chuyển về Mac + `verify-copy`, rồi O13 dừng instance.
+
+**Gửi về để phân tích** (dán vào chat, không kèm key hay secret)
+
+- Dòng JSON của gate và dòng JSON kiểm thêm ở bước 6.
+- Output `ls -l logs/admission/` sau `qualify` và sau `collect`.
+- Output cuối của `paper1ctl status` và `verify --measurement-only`.
+- Thời gian và chi phí thực của từng bước O06–O13.
+- Nếu có lỗi: lệnh đã chạy, exit code, và khoảng 50 dòng log cuối.
+- Archive `.tar` và `.SHA256SUMS` chỉ cần nằm trên Mac sau `verify-copy`; không gửi qua chat.
+
+Sau buổi này, audit trên Mac theo mục 7; chưa mở DEVELOPMENT.
+
 ## 1. Snapshot được chọn và phạm vi
 
-- [x] Bundle: `outputs/releases/2026-11-02-transfer-bundle-v12/bundle`.
-- [x] Descriptor xác minh 81/81 file; handoff trong bundle giống source.
+- [x] Bundle (active từ 11/11/2026, release v13): `outputs/releases/2026-11-11-transfer-bundle-v13/bundle`.
+- [x] Descriptor v13 xác minh 82/82 file (thêm `src/paper1/nvidia_raw_evidence.py`) ở repo và ở bản trong bundle; handoff trong bundle giống source.
+- [x] (Lịch sử, thay bằng v13) Bundle: `outputs/releases/2026-11-02-transfer-bundle-v12/bundle`.
+- [x] (Lịch sử, thay bằng v13) Descriptor xác minh 81/81 file; handoff trong bundle giống source.
 - [x] Contract: `configs/nvidia-campaign-v2-pilot.toml`, mode `PILOT_ONLY`.
 - [x] 9 cell, 30 run, 6.300 completion mục tiêu, 6.930 measured attempts; không có FINAL:
   - `E1` (`P02`, `P03`, `P04`, `P05`): `SEQUENTIAL`, isolated (`client_concurrency = 1`), `FIXED_LENGTH` + `NATURAL_EOS`, seeds `11=TRAIN`, `47=SELECTION` (16 runs).
@@ -19,10 +64,11 @@ Ngày đối chiếu: 02/11/2026. Đây là kế hoạch vận hành có điểm
 Hash release.json và build-code digest được đồng bộ qua `scripts/sync_release_hashes.py`.
 
 Tham chiếu lệnh chi tiết: [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md).
-Không thay đổi hoặc ghi đè các bundle trước. Bundle v12 được đóng gói độc lập.
+Không thay đổi hoặc ghi đè các bundle trước. Bundle v12 được đóng gói độc lập. Bundle v13 được đóng gói độc lập; cây file v12 không đổi (tree digest `e5b3bae620ca2de414b6d2e53d5047d5cf87de8377e328df363321ae1e8fe4f6`).
 
 > **Lưu ý vận hành bắt buộc (Active Release Override):**
-> - **Active release duy nhất được chọn là `outputs/releases/2026-11-02-transfer-bundle-v12/bundle`** (`release_descriptor_sha256 = d86dc0316721b37eed59ba7862766649acd36d3037a9373bfa753ba15296ed9d`, `build_code_sha256 = 3d4b97d2984e26a803be1d509b5a66874aff3a658b7a77fb8219e2fb4d5a6a51`).
+> - **Active release duy nhất được chọn là `outputs/releases/2026-11-11-transfer-bundle-v13/bundle`** (`release_descriptor_sha256 = 08d05cba42d16c639b48777a3026b920f90fdb4800806cad1c14f090a858e914`, `build_code_sha256 = 9356c815ea0c94ff275a906de2c94a17e874758d758f79590a3ac8f34afbc910`, 82 tracked files). v13 = v12 + các sửa Category A (2A, 2B, 6A, 8A) + Category B đã ký (Gap 1 1-A, Gap 6B-2, Gap 7 7-1, Gap 8B 8B-1, Q1-state) + lưu raw evidence (admission trace/receipt) và output text theo từng run + sửa đường dẫn trace Condition C (mỗi lần khởi động server C ghi một file mới; reader đọc đúng file của server đang chạy; run không có event nào khớp prefix thì fail rõ ràng, không lấy event của run khác) + mỗi run chỉ lưu và parse đoạn trace của chính nó (offset + event_seq đầu).
+> - Lịch sử (active đến 11/11/2026, đã thay bằng v13): `outputs/releases/2026-11-02-transfer-bundle-v12/bundle` (`release_descriptor_sha256 = d86dc0316721b37eed59ba7862766649acd36d3037a9373bfa753ba15296ed9d`, `build_code_sha256 = 3d4b97d2984e26a803be1d509b5a66874aff3a658b7a77fb8219e2fb4d5a6a51`).
 > - Mục *"Pre-Pilot Task 1 — Local Offline Verification & Transfer Bundle v9 Packaging"* trong [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md) chỉ là tham chiếu lịch sử (được giữ nguyên để không làm thay đổi mã băm đóng băng 81/81 file của `bundle v12`) và **tuyệt đối không được thực hiện** khi triển khai `PILOT_ONLY` hiện tại.
 > - Trạng thái `OFFLINE_READY` hiện tại chỉ áp dụng cho hạ tầng thực nghiệm `PILOT_ONLY` trên **synthetic prompt bank (`1.344 prompts`)**. Các hạng mục dữ liệu nền tảng gồm tích hợp tập dữ liệu tự nhiên (`WildChat` — hiện `NOT IMPLEMENTED`), khử trùng lặp/chia tách theo prompt identity thực tế và xác thực data lineage là **cổng bắt buộc riêng trước khi mở `DEVELOPMENT freeze`**.
 
@@ -46,7 +92,7 @@ Chạy từ đúng worktree hoặc repository chính với asset đồng bộ:
 
 ```bash
 cd /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing
-export PAPER1_LOCAL_BUNDLE="$PWD/outputs/releases/2026-11-02-transfer-bundle-v12/bundle"
+export PAPER1_LOCAL_BUNDLE="$PWD/outputs/releases/2026-11-11-transfer-bundle-v13/bundle"
 .venv/bin/paper1ctl release-check \
   --release "$PAPER1_LOCAL_BUNDLE/environment/nvidia/release.json" \
   --descriptor-only --offline
@@ -102,6 +148,9 @@ test "$PAPER1_CAMPAIGN_ID" = "nvidia-campaign-v2-pilot"
 | O08 | Tạo stage estimate, **duyệt authorization mới**, chạy CAP-CAL/DEADLINE-CAL/ETA | Capacity có bracket, engine timing hợp lệ, workload NATURAL_EOS/MIX1 đúng; xem chi phí thực trước capture |
 | O09 | Người dùng tạo cost approval, tạo candidate, **duyệt candidate hash + approvals + main authorization**, rồi freeze | Hash và ngân sách khớp, đúng PILOT_ONLY |
 | O10 | Collect; status; verify measurement-only | Đọc đúng trạng thái; PARTIAL/FAILED không được đổi thành hoàn tất |
+| O10 (run đầu) | First-Run Raw-Evidence Gate trong handoff: `verify_run_evidence` + `load_output_texts` trên bundle dir của run pilot đầu tiên đã commit | `ok: true` và `load_output_texts` không raise; nếu không: dừng campaign |
+
+- [ ] **Gate raw evidence sau run pilot đầu tiên (release v13).** Ngay khi run đầu tiên được commit (có `${PAPER1_CAMPAIGN_DIR}/raw/<run_id>/bundle.json`), mở shell thứ hai trên pod và chạy đúng lệnh trong mục *First-Run Raw-Evidence Gate* của [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md) (harness venv `${PAPER1_HARNESS_VENV:-/opt/paper1-harness-venv}/bin/python`, gọi `verify_run_evidence(<bundle dir>)` rồi `load_output_texts(<bundle dir>)`). Ghi nguyên dòng JSON (`ok`, `errors`) vào run log. **Nếu `report.ok` là `False` hoặc `load_output_texts` raise: dừng campaign** (Ctrl-C `collect`, không resume; O11 → O12 → O13) và báo `report.errors` cho người nghiên cứu trước khi dùng thêm GPU. `ok: true` chỉ nói raw evidence nguyên vẹn và tái lập được, không nói run hợp lệ.
 
 `collect --manifest` nhận **authorization file**, không phải candidate/main-manifest tùy ý.
 Không tự tái sử dụng authorization của phase/campaign khác. PILOT calibration không được chuyển sang DEVELOPMENT/FINAL.

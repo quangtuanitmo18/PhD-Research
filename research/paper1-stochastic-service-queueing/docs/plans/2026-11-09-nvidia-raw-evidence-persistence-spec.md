@@ -48,6 +48,13 @@ the run's request-ID prefix, the reader falls back to **all non-probe events** i
 This design reproduces the reader's behaviour exactly, so the fallback stays visible; it does
 not fix it.
 
+> **Update 2026-11-11 (researcher approval in chat).** Fixed in v13 as a follow-up to I-1: once
+> the reader resolves the running server's trace (one file per Condition C start, holding several
+> runs), the fallback became reachable in production. With a request-ID prefix and no matching
+> event the parser now raises `no matching Condition C admission events ...`. The pre-v13 golden
+> case `fallback_all_non_probe_events` is kept unchanged as history and replayed as an intended
+> deviation.
+
 ## 4. Acceptance criteria
 
 A **completed request** means an observation with `completed is True`,
@@ -467,3 +474,66 @@ and offline verification), added on 2026-11-10 after Task 7 and before Task 8. T
 already committed when the addendum was approved, so they are not reopened. Release impact is
 unchanged from §5.6 (v13); `nvidia_raw_evidence.py` is already planned for the release source
 list.
+
+---
+
+## Addendum 2026-11-11: per-run trace segments (researcher approval in chat: "Duyệt, làm luôn")
+
+**Problem.** Since I-1, the lifecycle manager gives each Condition C server start one trace file,
+and `collect` keeps one server per model across runs (`switch_model` is a no-op for the same
+model). Each run's capture read and parsed the whole, growing file and stored it as its
+`admission-trace.jsonl` sidecar. Sidecar storage and parse time are therefore quadratic in the
+number of runs. Pilot (30 runs, about 6.9k attempts) is unaffected in practice. Dev (135 runs,
+about 350k attempts) and main (186 runs, about 540k) would store tens of GB and reparse
+hundreds of MB per run.
+
+**Decision.** The capture becomes the run's own segment of the trace. The vLLM-side writer is
+unchanged, so B/C overhead qualification and the methodology are unaffected, and no server is
+restarted.
+
+1. **Mark.** At the start of `execute_run`, after warm-up and drain and before the first
+   measurement request, the admission hook records the run's segment start:
+   - `byte_offset`: the end of the last complete line;
+   - `first_event_seq`: the `event_seq` of the next line, i.e. last complete line's
+     `event_seq` + 1, or 0 for an empty file;
+   - the resolved trace path.
+2. **Capture.** The capture reads the trace from `byte_offset` to EOF, exactly once.
+   - The on-disk checks are unchanged: symlinks, abort marker, and a full-file
+     `verify_collector_trace` when the receipt is final.
+   - The capture fails when the trace path at capture differs from the marked path (the run
+     would span two server starts) or the byte before `byte_offset` is not `\n`.
+   - Without a mark, for example for injected hooks, the whole file is read as before.
+3. **Parse.** `parse_admission_trace_bytes(..., first_event_seq=s0)` checks `event_seq`
+   contiguity from `s0`.
+   - `s0 = 0` is byte-for-byte the previous behaviour.
+   - With `s0 > 0` and a final receipt, the segment check
+     `verify_collector_trace_segment_bytes` requires receipt success, a terminated last line
+     and `s0 + lines == persisted_count`.
+   - The receipt's SHA-256 covers the whole file, so it is checked on disk at capture
+     (point 2), not on the segment.
+4. **Evidence.** A CAPTURED `raw_evidence` adds `admission_trace_segment` =
+   `{"byte_offset", "first_event_seq"}`, or `null` when the whole file was read. The
+   `admission-trace.jsonl` sidecar holds exactly the segment bytes that were parsed. The
+   offline rebuild passes `first_event_seq` from this field, so live and replay stay identical
+   (AC4).
+5. **Integrity chain, and its limit.**
+   - **What is anchored.** The final trace file of each server start stays in
+     `logs/admission/`, and its receipt SHA-256 covers that file. For any run, the sidecar
+     must equal `trace[byte_offset : byte_offset + len(sidecar)]`.
+   - **What is weaker.** Offline, inside a bundle, a segment is bound only by the bundle's
+     sidecar digests and the receipt's `persisted_count`. The receipt SHA cannot be checked
+     on a segment. Before this change it could be, but only for runs captured after a final
+     receipt; in `collect` almost every run is captured while the receipt is `IN_PROGRESS`.
+   - **Not implemented in v13.** An export-time check that ties every segment to the
+     receipt-verified full trace is a follow-up.
+6. **Mark source.** A mark records whether its path is the running server's own trace
+   (lifecycle manager, `live_server: true`).
+   - Only then does a different path at capture mean the run spanned two server starts,
+     and the capture fails.
+   - A name-resolved mark on another file means the whole file is read. Example: a per-run
+     `{run_id}.jsonl` that did not exist yet at mark time.
+   - A new mark first drops any stale mark of the same run, left by an early return. A
+     failing mark is recorded as `raw_evidence.admission_trace_segment_mark_error`, and the
+     whole file is read.
+
+Storage and parse time become linear in the run's own events. Raw-evidence schema stays `paper1-nvidia-raw-evidence-v1` (unreleased; additive key).

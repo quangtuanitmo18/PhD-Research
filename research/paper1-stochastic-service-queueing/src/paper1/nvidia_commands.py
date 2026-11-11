@@ -4,9 +4,10 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -831,6 +832,27 @@ def _build_admission_config_from_cfg(
     )
 
 
+def _active_lifecycle_admission_log_path(
+    runtime_cfg: Mapping[str, Any], model_id: str | None
+) -> Path | None:
+    """Trace path the running server writes, as recorded by the CLI lifecycle manager.
+
+    ``SingleGpuServerLifecycleManager`` picks a fresh Condition C trace file per server start
+    and records it as ``active_admission_log_path`` (None for conditions that write none).  When
+    ``model_id`` is given it must match the manager's ``active_model``.
+    """
+    for key in ("lifecycle_manager", "server_switcher", "condition_switch_hook"):
+        mgr = runtime_cfg.get(key)
+        raw = getattr(mgr, "active_admission_log_path", None)
+        if not isinstance(raw, (str, Path)) or not str(raw).strip():
+            continue
+        active_model = getattr(mgr, "active_model", None)
+        if model_id is not None and active_model is not None and str(active_model) != model_id:
+            continue
+        return Path(raw)
+    return None
+
+
 def _resolve_admission_log_path(
     runtime_cfg: Mapping[str, Any],
     campaign_dir: Path | None = None,
@@ -839,6 +861,11 @@ def _resolve_admission_log_path(
     run_id: str | None = None,
     candidate_names: Sequence[str] = (),
 ) -> Path:
+    # The running server's own trace file comes first: it is the only file that server writes
+    # (I-1, v13).  The name search below serves injected configs without a lifecycle manager.
+    active_path = _active_lifecycle_admission_log_path(runtime_cfg, model_id)
+    if active_path is not None:
+        return active_path
     dir_candidates: list[Path] = []
     for dir_key in ("c_admission_log_dir", "admission_log_dir"):
         raw_dir = runtime_cfg.get(dir_key)
@@ -912,14 +939,17 @@ def parse_admission_trace_bytes(
     target_request_ids: set[str] | None = None,
     client_requests: list[Any] | None = None,
     source_label: str = "<bytes>",
+    first_event_seq: int = 0,
 ) -> tuple[Any, ...]:
     """Pure parse of captured admission trace bytes (and optional receipt bytes) into events.
 
     Holds the logic that ``_read_admission_events_from_disk`` applies after reading the files:
     receipt interpretation, strict UTF-8 decode, JSONL validation, event parsing, reconcile
-    (mutating ``client_requests`` in place), request-ID resolution, the probe filter (including the
-    fallback to all non-probe events) and ``event_seq`` renumbering.  ``source_label`` is only used
-    in error messages.
+    (mutating ``client_requests`` in place), request-ID resolution, the probe filter and
+    ``event_seq`` renumbering.  With ``request_id_prefix`` and no matching event it raises (the
+    pre-v13 reader fell back to all non-probe events).  ``first_event_seq`` is the ``event_seq``
+    of the first line when ``trace_bytes`` is a run's segment of a longer trace (spec addendum
+    2026-11-11); 0 is the whole-trace path.  ``source_label`` is only used in error messages.
     """
     from dataclasses import replace
 
@@ -927,7 +957,11 @@ def parse_admission_trace_bytes(
         _canonical_request_id_candidates,
         reconcile_admission_events_and_requests,
     )
-    from paper1.vllm_admission import VllmAdmissionCollector, verify_collector_trace_bytes
+    from paper1.vllm_admission import (
+        VllmAdmissionCollector,
+        verify_collector_trace_bytes,
+        verify_collector_trace_segment_bytes,
+    )
 
     has_final_receipt = _admission_receipt_is_final(receipt_bytes)
 
@@ -941,22 +975,31 @@ def parse_admission_trace_bytes(
                 raise ValueError(f"Invalid JSONL object at line {line_no} in {source_label}")  # noqa: TRY004
 
     if has_final_receipt:
-        receipt = verify_collector_trace_bytes(
-            trace_bytes,
-            receipt_bytes if receipt_bytes is not None else b"",
-            trace_label=source_label,
-        )
+        if first_event_seq:
+            # a run's segment: the whole-file SHA-256 was verified on disk at capture
+            receipt = verify_collector_trace_segment_bytes(
+                trace_bytes,
+                receipt_bytes if receipt_bytes is not None else b"",
+                first_event_seq=first_event_seq,
+                trace_label=source_label,
+            )
+        else:
+            receipt = verify_collector_trace_bytes(
+                trace_bytes,
+                receipt_bytes if receipt_bytes is not None else b"",
+                trace_label=source_label,
+            )
         if not receipt.success:
             raise ValueError(
                 f"Admission trace {source_label} is not complete/healthy "
                 f"(flush_status={receipt.flush_status}, write_error={receipt.write_error!r})"
             )
         all_events = VllmAdmissionCollector.read_jsonl_events_from_text(
-            raw_text, allow_incomplete=False, receipt=receipt
+            raw_text, allow_incomplete=False, receipt=receipt, first_event_seq=first_event_seq
         )
     else:
         all_events = VllmAdmissionCollector.read_jsonl_events_from_text(
-            raw_text, allow_incomplete=True
+            raw_text, allow_incomplete=True, first_event_seq=first_event_seq
         )
     if client_requests is not None:
         all_events, updated_reqs = reconcile_admission_events_and_requests(
@@ -1004,8 +1047,8 @@ def parse_admission_trace_bytes(
             for ev in all_events
             if str(ev.request_id or "").startswith(request_id_prefix) and not _event_is_probe(ev)
         ]
-        if not filtered:
-            filtered = [ev for ev in all_events if not _event_is_probe(ev)]
+        # No fallback to all non-probe events: a server-start trace holds several runs, so
+        # that would attach other runs' events; no match raises below (I-1 follow-up, v13).
     else:
         filtered = [ev for ev in all_events if not _event_is_probe(ev)]
 
@@ -1057,6 +1100,79 @@ class AdmissionParseError(ValueError):
         self.admission_config = admission_config
 
 
+def _make_production_admission_collector(
+    rt_cfg: Mapping[str, Any],
+    campaign_dir: Path,
+    adm_cfg: Any,
+    model_by_run: Mapping[str, str],
+) -> Callable[..., tuple[tuple[Any, ...], Any, dict[str, Any]]]:
+    """The ``collect`` admission hook: resolve the run's trace, read it once, parse those bytes.
+
+    ``model_by_run`` maps run_id to the run's model, so the trace resolves to the file the
+    running Condition C server of that model writes (I-1, v13).  The hook's ``mark_run_start``
+    (called by ``execute_run`` before the first request) records where the run's segment of
+    that trace starts; the capture then reads and parses only that segment (spec addendum
+    2026-11-11).  Without a mark the whole trace is read.  Capture, then parse: the
+    returned raw_capture holds exactly the bytes the events were parsed from (spec 2026-11-09
+    section 5.2).  A parse failure keeps those bytes on the exception (AdmissionParseError, same
+    message) so the run still persists them as raw evidence.
+    """
+
+    marks: dict[str, dict[str, Any]] = {}
+
+    def _mark_run_start(run_id: str) -> None:
+        """Record where ``run_id``'s segment of the trace starts (spec addendum 2026-11-11).
+
+        A stale mark (left by an early return) is dropped first, so a failing mark always means
+        a whole-file read.  ``live_server`` says the path is the running server's own trace
+        (lifecycle manager): only then does a different path at capture mean the run spanned two
+        server starts; for name-resolved paths (e.g. per-run files that do not exist yet at mark
+        time) a different path just means the whole file is read.
+        """
+        marks.pop(run_id, None)
+        model_id = model_by_run.get(run_id)
+        live = _active_lifecycle_admission_log_path(rt_cfg, model_id)
+        path = live or _resolve_admission_log_path(
+            rt_cfg, campaign_dir, model_id=model_id, run_id=run_id
+        )
+        marks[run_id] = {
+            "source_path": str(path),
+            "live_server": live is not None,
+            **_trace_segment_start(path),
+        }
+
+    def _prod_admission_collector(
+        run_id: str, client_requests: Sequence[Any] | None = None
+    ) -> tuple[tuple[Any, ...], Any, dict[str, Any]]:
+        from paper1.nvidia_runtime import ADMISSION_JOIN_EXCEPTIONS
+
+        raw_capture = _read_admission_capture(
+            rt_cfg,
+            campaign_dir,
+            model_id=model_by_run.get(run_id),
+            run_id=run_id,
+            segment_start=marks.pop(run_id, None),
+        )
+        segment = raw_capture.get("segment")
+        try:
+            ev_tuple = parse_admission_trace_bytes(
+                raw_capture["trace_bytes"],
+                raw_capture["receipt_bytes"],
+                request_id_prefix=f"{run_id}-",
+                client_requests=client_requests,
+                source_label=raw_capture["source_path"],
+                first_event_seq=int(segment["first_event_seq"]) if segment else 0,
+            )
+        except ADMISSION_JOIN_EXCEPTIONS as exc:
+            raise AdmissionParseError(
+                str(exc), raw_capture=raw_capture, admission_config=adm_cfg
+            ) from exc
+        return ev_tuple, adm_cfg, raw_capture
+
+    _prod_admission_collector.mark_run_start = _mark_run_start  # type: ignore[attr-defined]
+    return _prod_admission_collector
+
+
 def _read_admission_capture(
     runtime_cfg: Mapping[str, Any],
     campaign_dir: Path | None = None,
@@ -1064,12 +1180,18 @@ def _read_admission_capture(
     model_id: str | None = None,
     run_id: str | None = None,
     candidate_names: Sequence[str] = (),
+    segment_start: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Resolve the admission trace, run the on-disk-only checks and read the bytes exactly once.
 
-    Returns ``{"trace_bytes": bytes, "receipt_bytes": bytes | None, "source_path": str}``.
-    The abort marker, symlink chain and confirmation marker (via ``verify_collector_trace``)
-    are checked before the read, because the byte parser cannot see them.
+    Returns ``{"trace_bytes": bytes, "receipt_bytes": bytes | None, "source_path": str,
+    "segment": {"byte_offset": int, "first_event_seq": int} | None}``.  The abort marker,
+    symlink chain and confirmation marker (via ``verify_collector_trace``) are checked before
+    the read, because the byte parser cannot see them.  With ``segment_start`` (a mark from
+    ``_trace_segment_start`` plus its ``source_path``) only the bytes from ``byte_offset`` to
+    EOF are read; the trace must be the marked file and the offset a line boundary (spec
+    addendum 2026-11-11).  A mark with ``live_server: False`` on another file is ignored (whole
+    file read).
     """
     from paper1.vllm_admission import (
         _assert_no_symlink_chain,
@@ -1116,12 +1238,95 @@ def _read_admission_capture(
                 f"Admission trace {trace_path} is not complete/healthy "
                 f"(flush_status={disk_receipt.flush_status}, write_error={disk_receipt.write_error!r})"
             )
-    trace_bytes = _read_regular(trace_path)
+    segment: dict[str, int] | None = None
+    if segment_start is None:
+        trace_bytes = _read_regular(trace_path)
+    elif str(segment_start.get("source_path")) != str(trace_path) and (
+        segment_start.get("live_server") is False
+    ):
+        # a name-resolved mark on another file (e.g. a per-run file created after the mark)
+        trace_bytes = _read_regular(trace_path)
+    else:
+        if str(segment_start.get("source_path")) != str(trace_path):
+            raise ValueError(
+                f"Admission trace {trace_path} is not the marked segment trace "
+                f"{segment_start.get('source_path')!r} (the run spans two server starts)"
+            )
+        offset = segment_start.get("byte_offset")
+        first_seq = segment_start.get("first_event_seq")
+        if type(offset) is not int or offset < 0 or type(first_seq) is not int or first_seq < 0:
+            raise ValueError(f"malformed admission trace segment mark: {dict(segment_start)!r}")
+        trace_bytes = _read_regular_from(trace_path, offset)
+        segment = {"byte_offset": offset, "first_event_seq": first_seq}
     return {
         "trace_bytes": trace_bytes,
         "receipt_bytes": receipt_bytes,
         "source_path": str(trace_path),
+        "segment": segment,
     }
+
+
+def _read_regular_from(path: Path, offset: int) -> bytes:
+    """Bytes of the single-link regular file ``path`` from ``offset`` (a line boundary) to EOF."""
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"Expected single-link regular file: {path}")
+        if info.st_size < offset:
+            raise ValueError(
+                f"Admission trace {path} is shorter than its segment mark ({info.st_size} < {offset})"
+            )
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            if offset > 0:
+                handle.seek(offset - 1)
+                if handle.read(1) != b"\n":
+                    raise ValueError(
+                        f"Admission trace segment mark {offset} in {path} is not a line boundary"
+                    )
+            return handle.read()
+    finally:
+        os.close(fd)
+
+
+def _trace_segment_start(path: Path, *, window: int = 1 << 20) -> dict[str, int]:
+    """Where the next run's segment of ``path`` starts: after the last complete line.
+
+    ``first_event_seq`` is that line's ``event_seq`` + 1 (0 for no complete line).  Only the tail
+    window is read; when it holds no whole line the file is scanned from the start instead (the
+    line count is then the next ``event_seq``).
+    """
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Expected regular file: {path}")
+        size = info.st_size
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            start = max(0, size - window)
+            handle.seek(start)
+            tail = handle.read(size - start)
+            last_nl = tail.rfind(b"\n")
+            if last_nl < 0 and start == 0:
+                return {"byte_offset": 0, "first_event_seq": 0}
+            prev_nl = tail.rfind(b"\n", 0, last_nl) if last_nl >= 0 else -1
+            if last_nl >= 0 and (prev_nl >= 0 or start == 0):
+                last_line = json.loads(tail[prev_nl + 1 : last_nl].decode("utf-8"))
+                seq = last_line.get("event_seq") if isinstance(last_line, dict) else None
+                if type(seq) is not int or seq < 0:
+                    raise ValueError(f"last complete line of {path} has no valid event_seq")
+                return {"byte_offset": start + last_nl + 1, "first_event_seq": seq + 1}
+            # the tail window holds no whole line: count non-blank lines from the start (the
+            # reader skips blank lines, so this is the next event_seq)
+            handle.seek(0)
+            data = handle.read(size)
+            end = data.rfind(b"\n") + 1
+            lines = sum(1 for ln in data[:end].splitlines() if ln.strip())
+            return {"byte_offset": end, "first_event_seq": lines}
+    finally:
+        os.close(fd)
 
 
 def _capture_admission_events_from_disk(
@@ -5143,35 +5348,16 @@ def _run_collect_cmd(
                         rt_cfg, eng_clock_dom, campaign_dir
                     )
 
-                    def _prod_admission_collector(
-                        run_id: str,
-                        client_requests: Sequence[Any] | None = None,
-                        _rt_cfg: Mapping[str, Any] = rt_cfg,
-                        _c_dir: Path = campaign_dir,
-                        _adm_cfg: Any = adm_cfg,
-                    ) -> tuple[tuple[Any, ...], Any, dict[str, Any]]:
-                        # Capture, then parse: the returned raw_capture holds exactly the bytes
-                        # the events were parsed from (spec 2026-11-09 section 5.2). A parse
-                        # failure keeps those bytes on the exception (AdmissionParseError, same
-                        # message) so the run still persists them as raw evidence.
-                        from paper1.nvidia_runtime import ADMISSION_JOIN_EXCEPTIONS
-
-                        raw_capture = _read_admission_capture(_rt_cfg, _c_dir, run_id=run_id)
-                        try:
-                            ev_tuple = parse_admission_trace_bytes(
-                                raw_capture["trace_bytes"],
-                                raw_capture["receipt_bytes"],
-                                request_id_prefix=f"{run_id}-",
-                                client_requests=client_requests,
-                                source_label=raw_capture["source_path"],
-                            )
-                        except ADMISSION_JOIN_EXCEPTIONS as exc:
-                            raise AdmissionParseError(
-                                str(exc), raw_capture=raw_capture, admission_config=_adm_cfg
-                            ) from exc
-                        return ev_tuple, _adm_cfg, raw_capture
-
-                    admission_collector = _prod_admission_collector
+                    admission_collector = _make_production_admission_collector(
+                        rt_cfg,
+                        campaign_dir,
+                        adm_cfg,
+                        {
+                            str(r.run_id): str(r.model_id)
+                            for r in runs
+                            if getattr(r, "model_id", None) is not None
+                        },
+                    )
 
             default_rel_copy = campaign_dir / "manifest" / "release.json"
             explicit_rel = runtime_hooks.get("release_manifest") or getattr(args, "release", None)

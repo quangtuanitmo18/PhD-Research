@@ -169,6 +169,7 @@ def test_t9_q1_serial_draws_once_and_agrees_with_mm1_and_md1() -> None:
         initial_condition="FINITE_WINDOW_EMPTY_START",
         warmup_attempts=(),
         measurement_attempts=attempts,
+        initial_condition_evidence="DRAIN_VERIFIED",
     )
     policy = sm.QueuePolicy(
         mc_replications=4,
@@ -308,6 +309,7 @@ def test_t9_q1_state_k1_equivalence_mm2_erlang_c_and_tie_breaking() -> None:
         initial_condition="FINITE_WINDOW_EMPTY_START",
         warmup_attempts=(),
         measurement_attempts=attempts,
+        initial_condition_evidence="DRAIN_VERIFIED",
     )
     default_pol = sm.QueuePolicy(final_schedule_sha256_by_run={"e3-state-check": "b" * 64})
     state_pred = qm.simulate_scenario_state(

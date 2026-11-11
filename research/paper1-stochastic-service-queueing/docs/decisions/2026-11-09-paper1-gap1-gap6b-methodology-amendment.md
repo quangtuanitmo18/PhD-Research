@@ -1,11 +1,21 @@
 # Paper 1 methodology amendment: Gap 1 (Option 1-A) and Gap 6B (Option 6B-2) — 2026-11-09
 
-**Status: SIGNED by the researcher in chat on 2026-11-09 ("Đã ký"). Not yet implemented.**
-The signature approves the decisions in Section 4. These open values were **not** supplied and
-stay blank until the researcher fills them; nothing that depends on them may be implemented:
-δ, α and B for the `c_adm` TOST (§1.4), the cap-invariance threshold (§1.5), and the choice
-between the two options in §2.3. Implementing Gap 1 / 6B is not part of step 3, which covers
-only the Category A fixes 2A, 2B, 6A and 8A.
+**Status: SIGNED by the researcher in chat on 2026-11-09 ("Đã ký"). Open values filled on
+2026-11-11 by the researcher's delegation in chat ("làm nốt cho tôi đi"); see §4a for the values
+and their rationale. IMPLEMENTED on 2026-11-11 (authorized in chat, "Triển khai Gap 1/6B"): Option 1-A
+in `analysis/main/length_model.py` (support N in {1..M}, step-indexed hazard, no `log1p(cap_m)`
+feature, no renormalisation, rejection of N = 0 / N > M) with the payload dimension in
+`service_model.py`; 6B-2 as the offline anomaly count `paper1.nvidia_evidence.count_raw_itl_anomalies`
+(no behaviour change in `telemetry.py`). The §1.4 TOST and §1.5 cap-invariance check are
+implemented as TRAIN-only reporting procedures in `analysis/preregistered/length_checks.py`
+(`c_adm_equivalence_tost`, `cap_invariance_check`; constants δ = 0.05, α = 0.05, B = 2000,
+threshold 0.95 fixed in code with tests), to be run once TRAIN data exist.**
+The 2026-11-09 signature approves the decisions in Section 4. The values that were blank on that
+date (δ, α and B for the `c_adm` TOST in §1.4, the cap-invariance threshold in §1.5, and the §2.3
+choice) are now fixed in §4a; they were proposed by the assistant and adopted by delegation
+before any GPU data exist, and the researcher may override any of them before the first fit.
+Implementing Gap 1 / 6B is a separate step that needs its own authorization for edits to
+`analysis/main/` and `src/paper1/`.
 
 - Branch: `audit/paper1-gap-reconciliation-12a273c` at `dd81dd4` (code baseline `12a273c`).
 - Context: reconciliation report §7.1 (Gap 1 options), §7.2 (Gap 6B options), §7.5 (Category B);
@@ -248,12 +258,38 @@ remain open. Step 3 (production fixes for 2A, 2B, 6A, 8A) starts only after the 
 
 | Item | Decision | Researcher signature / date |
 | :--- | :--- | :--- |
-| Gap 1 → Option 1-A (§1.1) | ☐ approve ☐ reject | |
-| Remove `log1p(cap_m)` (§1.2) | ☐ approve ☐ reject | |
-| Limitation wording: interpolation, not extrapolation (§1.3) | ☐ approve ☐ amend | |
-| `c_adm` TOST protocol (§1.4), with δ = ☐, α = ☐, B = ☐ | ☐ approve ☐ amend | |
-| Cap-invariance check (§1.5), threshold ☐ | ☐ include ☐ omit | |
-| Checklist item: EOS in `completion_tokens` (§1.6) | ☐ approve | |
-| Replace the wrong `mix_probs[0]` assertion in the Gap 1 reproducer (§1.7) | ☐ approve | |
-| Gap 6B → 6B-2 (§2.1) | ☐ approve ☐ reject | |
-| Legacy-path gap (§2.3) | ☐ accept as limitation ☐ authorise persistence fix | |
+| Gap 1 → Option 1-A (§1.1) | ☑ approve (confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| Remove `log1p(cap_m)` (§1.2) | ☑ approve (confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| Limitation wording: interpolation, not extrapolation (§1.3) | ☑ approve (confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| `c_adm` TOST protocol (§1.4), with δ = 0.05, α = 0.05, B = 2000 | ☑ approve (protocol signed 2026-11-09; values by delegation 2026-11-11, confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| Cap-invariance check (§1.5), threshold 0.95 | ☑ include (threshold by delegation 2026-11-11, confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| Checklist item: EOS in `completion_tokens` (§1.6) | ☑ approve (2026-11-09) | Thanh |
+| Replace the wrong `mix_probs[0]` assertion in the Gap 1 reproducer (§1.7) | ☑ approve (2026-11-09) | Thanh |
+| Gap 6B → 6B-2 (§2.1) | ☑ approve (2026-11-09) | Thanh |
+| Legacy-path gap (§2.3) | ☑ accept as limitation (by delegation 2026-11-11, confirmed in chat 2026-11-11, answer "Ký tất cả") ☐ authorise persistence fix | Thanh |
+
+### 4a. Values fixed on 2026-11-11 (by delegation, before any GPU data)
+
+| Value | Fixed at | Rationale | What it implies |
+| :--- | :--- | :--- | :--- |
+| B (cluster-bootstrap resamples, §1.4 item 3) | 2 000 | Same count and seed convention as the T10 hierarchical bootstrap (`20261013`), so one precision standard applies across the paper. | Percentile CI; `n_usable / B < 0.95` → inconclusive, as in T10. |
+| α (§1.4 item 4) | 0.05 | TOST at the conventional level; the equivalence CI is the central 90 % interval (1 − 2α). | — |
+| δ (equivalence margin on `OR₂`, §1.4 item 4) | 0.05 | Per doubling of `c_adm` the hazard odds may move by at most 5 %. Over the full campaign range `c_adm` 1 → 16 (four doublings) that bounds the cumulative hazard-odds change at about 1.05⁴ ≈ 1.22, i.e. roughly a one-fifth shift of the per-step stopping odds; a larger undetected effect would be visible in the E[N] secondary check (§1.4 item 5) and in the queue predictions. A tighter margin (0.02) would make equivalence unattainable at the planned TRAIN size and only produce "inconclusive". | Equivalence declared iff the 90 % CI of `OR₂` lies inside [1/1.05, 1.05] = [0.952, 1.050]. Otherwise the result is reported; no model change (§1.4 item 6). |
+| Cap-invariance threshold (§1.5) | 0.95 | At `client_concurrency = 1` with greedy decoding the only sources of mismatch are floating-point non-determinism and prefix-cache state, which should affect well under 5 % of prompts; below that rate `max_tokens` is influencing decoding on this stack and §1.2 must be revisited before the freeze. | Proportion of exact matches `N(cap 32) = min(N(cap 1024), 32)` on TRAIN P02/P06 pairs, per seed, must be ≥ 0.95. |
+| §2.3 choice | 6B-2 scoped to the NVIDIA path; legacy runner accepted as a limitation | Mac/MLX evidence is engineering-only (CLAUDE.md guardrail 8) and never main evidence; a persistence fix in `RequestRecord` is extra production code with no scientific gain for Paper 1. | Documented limitation; no code change on the legacy path. The offline anomaly count of §2.4 applies to NVIDIA `bundle.json` only. |
+
+These are design choices, not estimates. Changing any of them after TRAIN data exist requires a
+versioned amendment.
+
+## Supervisor response (recorded 2026-11-11)
+
+- **Source:** the researcher's statement in chat on 2026-11-11, quoted verbatim: "b tự quyết đi, thầy bảo
+  tự quyết" (on the real-prompt workload amendment) and "oke" (on sending this record together with
+  the other signed records for the same no-objection). This is *as reported by the researcher; it is
+  not the supervisor's own words*, and no verbatim supervisor text exists. The form of the exchange was
+  not stated.
+- **Interpretation:** the supervisor delegated the decision to the researcher. Consistent with §4 of
+  `2026-11-10-paper1-real-prompt-workload-amendment.md`, the delegation is treated as the no-objection
+  this record required, and the researcher's signature above stands as the decision.
+- **Not confirmed:** whether the supervisor read this record; its content remains to be communicated
+  to the supervisor and is reported in threats to validity regardless.

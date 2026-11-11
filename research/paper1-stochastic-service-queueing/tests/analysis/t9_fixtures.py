@@ -463,6 +463,12 @@ def build_synthetic_t9_dataset(
                 "schedule_sha256": sched_sha,
                 "planned_schedule": list(sched_tuple),
                 "records": rec_rows,
+                # Gap 8B (8B-1): verified drained empty start of the synthetic run.
+                "drain_evidence": {
+                    "drained": True,
+                    "active_after_drain": 0,
+                    "waiting_after_drain": 0,
+                },
             }
         )
 

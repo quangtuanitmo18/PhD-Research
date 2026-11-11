@@ -125,10 +125,17 @@ def _reject_constant(name: str) -> object:
 
 def decode_output_text_sidecar(gz_bytes: bytes) -> list[dict[str, object]]:
     """Inverse of :func:`encode_output_text_sidecar`; every failure is a ``ValueError``."""
+    return _parse_output_text_lines(_gunzip_output_text(gz_bytes))
+
+
+def _gunzip_output_text(gz_bytes: bytes) -> bytes:
     try:
-        data = gzip.decompress(gz_bytes)
+        return gzip.decompress(gz_bytes)
     except (OSError, EOFError, TypeError, zlib.error) as exc:
         raise ValueError(f"output-text sidecar is not valid gzip: {exc}") from exc
+
+
+def _parse_output_text_lines(data: bytes) -> list[dict[str, object]]:
     if data and not data.endswith(b"\n"):
         raise ValueError("output-text sidecar lacks a final newline")
     records: list[dict[str, object]] = []
@@ -209,7 +216,14 @@ def client_clock_descriptor() -> dict[str, object]:
 
 TRACE_SIDECAR = "admission-trace.jsonl"
 RECEIPT_SIDECAR = "admission-receipt.json"
-SIDECAR_NAMES = (TRACE_SIDECAR, RECEIPT_SIDECAR)
+SIDECAR_NAMES = (TRACE_SIDECAR, RECEIPT_SIDECAR, OUTPUT_TEXT_SIDECAR)
+_OUTPUT_TEXT_PRESENT_STATUSES = ("CAPTURED", "PARTIAL_CAPTURE")
+_OUTPUT_TEXT_OBS_FIELDS = (
+    "request_status",
+    "finish_reason",
+    "generation_mode",
+    "output_tokens_actual",
+)
 _USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens")
 _CLIENT_NS_FIELDS = ("client_send_ns", "first_token_ns", "completion_ns")
 _ENGINE_EVENT_KINDS = ("QUEUED", "FIRST_SCHEDULED", "TERMINAL")
@@ -311,23 +325,33 @@ def _raw_evidence_state(
 def _check_sidecars(
     bundle_dir: Path, raw: Mapping[str, Any] | None, captured: bool
 ) -> tuple[dict[str, bytes], list[str], bool]:
-    """(digest-verified blobs, errors, failed). Never raises on missing or altered sidecars."""
+    """(digest-verified blobs, errors, failed). Never raises on missing or altered sidecars.
+
+    ``failed`` (skip the admission rebuild) is set only by the admission sidecars and by unknown
+    record names (Ruling P16). A missing or altered output-text sidecar is reported with its own
+    ``SIDECAR_*`` code and its bytes are left out of ``blobs`` (never decoded), but it does not
+    block replaying the intact admission evidence.
+    """
     recorded = raw.get("sidecars") if raw is not None else None
     if not isinstance(recorded, Mapping):
         recorded = {}
+    required = {TRACE_SIDECAR} if captured else set()
+    if _output_text_meta_status(raw) in _OUTPUT_TEXT_PRESENT_STATUSES:
+        required.add(OUTPUT_TEXT_SIDECAR)
     blobs: dict[str, bytes] = {}
     errors: list[str] = []
     failed = False
     for name in SIDECAR_NAMES:
+        blocks_rebuild = name != OUTPUT_TEXT_SIDECAR
         if name not in recorded:
-            if name == TRACE_SIDECAR and captured:
+            if name in required:
                 errors.append(f"SIDECAR_MISSING:{name}")
-                failed = True
+                failed = failed or blocks_rebuild
             continue
         data = _read_regular_in(bundle_dir, "evidence", name)
         if data is None:
             errors.append(f"SIDECAR_MISSING:{name}")
-            failed = True
+            failed = failed or blocks_rebuild
             continue
         rec = recorded[name]
         if (
@@ -338,7 +362,7 @@ def _check_sidecars(
             or rec["sha256"] != hashlib.sha256(data).hexdigest()
         ):
             errors.append(f"SIDECAR_DIGEST_MISMATCH:{name}")
-            failed = True
+            failed = failed or blocks_rebuild
             continue
         blobs[name] = data
     for name in sorted(str(k) for k in recorded if k not in SIDECAR_NAMES):
@@ -391,7 +415,8 @@ def _replay_join(
     """Replay ``execute_run``'s admission block on persisted inputs, in the live order.
 
     build rows -> production collector parse (``parse_admission_trace_bytes`` with
-    ``request_id_prefix=f"{run_id}-"`` and the rows as ``client_requests``, mutated in place)
+    ``request_id_prefix=f"{run_id}-"``, ``first_event_seq`` from ``admission_trace_segment`` and
+    the rows as ``client_requests``, mutated in place)
     -> ``nvidia_runtime._join_admission`` (reconcile, validate, join_state, validity) ->
     ``request_row_to_dict``. Exceptions in ``ADMISSION_JOIN_EXCEPTIONS`` go through
     ``_failed_admission_join``, exactly as in ``execute_run``. Returns the rebuilt run and the
@@ -410,6 +435,11 @@ def _replay_join(
     source_label = raw.get("admission_trace_source_path")
     if type(source_label) is not str:
         raise ValueError("raw_evidence.admission_trace_source_path must be a string")
+    # the trace sidecar is the run's segment from this event_seq (spec addendum 2026-11-11)
+    segment = raw.get("admission_trace_segment")
+    if not nvidia_runtime._is_valid_trace_segment(segment):
+        raise ValueError("raw_evidence.admission_trace_segment is malformed")
+    first_event_seq = int(segment["first_event_seq"]) if segment else 0
 
     req_rows = nvidia_runtime.build_request_rows_from_observations(
         run_plan,
@@ -423,6 +453,7 @@ def _replay_join(
             request_id_prefix=f"{run_plan.run_id}-",
             client_requests=req_rows,
             source_label=source_label,
+            first_event_seq=first_event_seq,
         )
         events, joined, _trace_invalid, adm_valid, adm_errors = nvidia_runtime._join_admission(
             events, req_rows, admission_cfg
@@ -439,8 +470,10 @@ def reconstruct_run_evidence(bundle_dir: Path) -> ReconstructedRun:
     """Rebuild ``request_rows``/``admission_valid``/``admission_errors`` from ``bundle_dir`` alone.
 
     No network, runtime config or campaign directory. Raises ``ValueError`` (message carries the
-    verifier error codes) when the bundle is unreadable, has no captured raw evidence, or a
-    sidecar is missing or fails its recorded digest: tampered bytes are never replayed.
+    verifier error codes) when the bundle is unreadable, has no captured raw evidence, or an
+    admission sidecar is missing or fails its recorded digest: tampered bytes are never replayed.
+    The output-text sidecar is not an input of the rebuild; its state does not affect this call
+    (Ruling P16; ``verify_run_evidence`` reports it).
     """
     bundle_dir = Path(bundle_dir)
     payload, err = _load_bundle(bundle_dir)
@@ -523,6 +556,157 @@ def _rebuild_matches(rebuilt: ReconstructedRun, outcome: Mapping[str, Any]) -> b
     )
 
 
+def _output_text_meta_status(raw: Mapping[str, Any] | None) -> object:
+    meta = raw.get("output_text") if raw is not None else None
+    return meta.get("status") if isinstance(meta, Mapping) else None
+
+
+def _same_value(a: object, b: object) -> bool:
+    return type(a) is type(b) and a == b
+
+
+def _output_text_join_key(item: object) -> str:
+    """Hashable, type-exact ``(request_index, request_id)`` key (``1`` and ``1.0`` differ)."""
+    if not isinstance(item, Mapping):
+        return "<not-a-mapping>"
+    return json.dumps([item.get("request_index"), item.get("request_id")], sort_keys=True)
+
+
+def _output_text_labels(records: Sequence[Mapping[str, object]]) -> list[str]:
+    """Per-record label: ``request_id``, or ``f"{request_id}#{request_index}"`` for every record
+    whose ``request_id`` occurs more than once (used in error codes and by load_output_texts)."""
+    rids = [str(r.get("request_id")) for r in records]
+    counts: dict[str, int] = {}
+    for rid in rids:
+        counts[rid] = counts.get(rid, 0) + 1
+    return [
+        f"{rid}#{r.get('request_index')}" if counts[rid] > 1 else rid
+        for rid, r in zip(rids, records, strict=True)
+    ]
+
+
+def _output_texts_by_key(records: Sequence[Mapping[str, object]]) -> dict[str, str | None]:
+    labels = _output_text_labels(records)
+    if len(set(labels)) != len(labels):  # final guard: never drop a text silently
+        raise ValueError("OUTPUT_TEXT_DUPLICATE_KEY")
+    return {
+        label: r.get("output_text")  # type: ignore[misc]
+        for label, r in zip(labels, records, strict=True)
+    }
+
+
+def _record_digest_ok(rec: Mapping[str, object]) -> bool:
+    capture = rec.get("capture")
+    text = rec.get("output_text")
+    if capture == "ABSENT":
+        return (
+            text is None
+            and rec.get("output_text_sha256") is None
+            and rec.get("output_text_utf8_bytes") is None
+        )
+    if capture != "STREAM_CONTENT" or type(text) is not str:
+        return False
+    raw = text.encode("utf-8", "surrogatepass")
+    return _same_value(rec.get("output_text_sha256"), hashlib.sha256(raw).hexdigest()) and (
+        _same_value(rec.get("output_text_utf8_bytes"), len(raw))
+    )
+
+
+def _record_order_ok(records: Sequence[Mapping[str, object]]) -> bool:
+    keys = [
+        (_none_first(r.get("request_index")), _none_first(r.get("request_id"))) for r in records
+    ]
+    try:
+        return keys == sorted(keys)
+    except TypeError:  # mixed types in a sort column: not the encoder's output
+        return False
+
+
+def _output_text_errors(
+    outcome: Mapping[str, Any],
+    raw: Mapping[str, Any] | None,
+    blobs: Mapping[str, bytes],
+) -> tuple[list[str], list[dict[str, object]] | None]:
+    """Spec §8.4/OT5 content checks of the output-text sidecar. Never raises.
+
+    Returns (errors, decoded records or None). The sidecar's own digest is checked by
+    ``_check_sidecars`` (``SIDECAR_DIGEST_MISMATCH``/``SIDECAR_MISSING``); without a digest-verified
+    blob nothing is decoded here. Metadata absent or with status ``MISSING`` (any
+    ``missing_reason``) is ``OUTPUT_TEXT_MISSING``.
+    """
+    meta = raw.get("output_text") if raw is not None else None
+    if not isinstance(meta, Mapping) or meta.get("status") == "MISSING":
+        return ["OUTPUT_TEXT_MISSING"], None
+    for field, expected in (
+        ("schema_version", OUTPUT_TEXT_SCHEMA),
+        ("path", f"evidence/{OUTPUT_TEXT_SIDECAR}"),
+        ("compression", _OUTPUT_TEXT_COMPRESSION),
+    ):
+        if not _same_value(meta.get(field), expected):
+            return [f"OUTPUT_TEXT_METADATA_INVALID:{field}"], None
+    if meta.get("status") not in _OUTPUT_TEXT_PRESENT_STATUSES:
+        return ["OUTPUT_TEXT_METADATA_INVALID:status"], None
+    blob = blobs.get(OUTPUT_TEXT_SIDECAR)
+    if blob is None:
+        return [], None  # SIDECAR_MISSING / SIDECAR_DIGEST_MISMATCH already reported
+    try:
+        data = _gunzip_output_text(blob)
+    except ValueError:
+        return ["OUTPUT_TEXT_UNDECODABLE"], None
+    errors: list[str] = []
+    content_ok = _same_value(
+        meta.get("uncompressed_sha256"), hashlib.sha256(data).hexdigest()
+    ) and _same_value(meta.get("uncompressed_bytes"), len(data))
+    try:
+        records = _parse_output_text_lines(data)
+    except ValueError:
+        if not content_ok:
+            errors.append("OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH")
+        return [*errors, "OUTPUT_TEXT_UNDECODABLE"], None
+
+    absent = sum(1 for r in records if r.get("capture") == "ABSENT")
+    if not (
+        content_ok
+        and _same_value(meta.get("record_count"), len(records))
+        and _same_value(meta.get("absent_count"), absent)
+        and meta.get("status") == ("PARTIAL_CAPTURE" if absent else "CAPTURED")
+    ):
+        errors.append("OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH")
+
+    observations = outcome.get("observations")
+    obs_list = observations if isinstance(observations, list) else []
+    by_key: dict[str, list[Mapping[str, Any]]] = {}
+    for obs in obs_list:
+        by_key.setdefault(_output_text_join_key(obs), []).append(obs)
+    obs_keys = sorted(_output_text_join_key(o) for o in obs_list)
+    rec_keys = sorted(_output_text_join_key(r) for r in records)
+    if rec_keys != obs_keys or not _record_order_ok(records):
+        errors.append("OUTPUT_TEXT_RECORD_SET_MISMATCH")
+    labels = _output_text_labels(records)
+    if (
+        len(set(obs_keys)) != len(obs_keys)
+        or len(set(rec_keys)) != len(rec_keys)
+        or len(set(labels)) != len(labels)
+    ):
+        errors.append("OUTPUT_TEXT_DUPLICATE_KEY")
+
+    for label, rec in zip(labels, records, strict=True):
+        if not _record_digest_ok(rec):
+            errors.append(f"OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:{label}")
+        if rec.get("capture") == "ABSENT":
+            errors.append(f"OUTPUT_TEXT_ABSENT:{label}")
+        matches = by_key.get(_output_text_join_key(rec))
+        if not matches:
+            continue  # unmatched records are reported as RECORD_SET_MISMATCH
+        obs = matches.pop(0)
+        errors.extend(
+            f"OUTPUT_TEXT_FIELD_MISMATCH:{label}:{field}"
+            for field in _OUTPUT_TEXT_OBS_FIELDS
+            if not _same_value(rec.get(field), obs.get(field))
+        )
+    return errors, records
+
+
 def verify_run_evidence(bundle_dir: Path) -> EvidenceReport:
     """Offline AC1/AC3/AC4 check of one committed run bundle, reading only ``bundle_dir``.
 
@@ -540,14 +724,31 @@ def verify_run_evidence(bundle_dir: Path) -> EvidenceReport:
     directories. Errors come in a fixed order: bundle-level, raw-evidence status, sidecars
     (fixed name order, then unknown/unrecorded names sorted), ``NO_COMPLETED_REQUESTS``, then
     per completed request (observation order) the AC1 field errors followed by
-    ``MISSING_ENGINE_EVENT`` codes, then the rebuild result. When any recorded sidecar is missing
-    or fails its digest, the engine-event checks and the rebuild are skipped (tampered bytes are
-    never replayed) and ``REBUILD_SKIPPED_DIGEST`` is reported instead of ``REBUILD_MISMATCH``.
+    ``MISSING_ENGINE_EVENT`` codes, then the rebuild result, then the output-text checks (spec
+    §8.4/OT5): ``OUTPUT_TEXT_MISSING`` (no metadata, or status ``MISSING``),
+    ``OUTPUT_TEXT_METADATA_INVALID:<field>``, ``OUTPUT_TEXT_UNDECODABLE``,
+    ``OUTPUT_TEXT_CONTENT_DIGEST_MISMATCH``, ``OUTPUT_TEXT_RECORD_SET_MISMATCH``, then per record
+    (file order) ``OUTPUT_TEXT_RECORD_DIGEST_MISMATCH:<id>``, ``OUTPUT_TEXT_ABSENT:<id>`` and
+    ``OUTPUT_TEXT_FIELD_MISMATCH:<id>:<field>``; ``<id>`` is the ``request_id``, or
+    ``request_id#request_index`` when that ``request_id`` occurs more than once.
+    ``OUTPUT_TEXT_DUPLICATE_KEY`` is reported (once) when a ``(request_index, request_id)`` key
+    repeats among the observations or the records, or two records get the same label. When an
+    admission sidecar is missing or fails its digest, the engine-event checks and the rebuild are
+    skipped (tampered bytes are never replayed) and ``REBUILD_SKIPPED_DIGEST`` is reported
+    instead of ``REBUILD_MISMATCH``. A missing or altered output-text sidecar is reported by its
+    own ``SIDECAR_*:output-text.jsonl.gz`` code, is never decoded, and does not skip the
+    admission rebuild (Ruling P16).
     """
-    bundle_dir = Path(bundle_dir)
+    return _verify_bundle(Path(bundle_dir))[0]
+
+
+def _verify_bundle(
+    bundle_dir: Path,
+) -> tuple[EvidenceReport, list[dict[str, object]] | None]:
+    """:func:`verify_run_evidence` plus the decoded output-text records it checked (one read)."""
     payload, err = _load_bundle(bundle_dir)
     if payload is None:
-        return EvidenceReport(ok=False, errors=(str(err),), completed_count=0)
+        return EvidenceReport(ok=False, errors=(str(err),), completed_count=0), None
     outcome = payload["outcome"]
     errors: list[str] = []
     raw, raw_errors, captured = _raw_evidence_state(outcome)
@@ -592,4 +793,54 @@ def verify_run_evidence(bundle_dir: Path) -> EvidenceReport:
             errors.append("REBUILD_MISMATCH")
     elif rebuild_error is not None:
         errors.append(rebuild_error)
-    return EvidenceReport(ok=not errors, errors=tuple(errors), completed_count=len(completed))
+    ot_errors, ot_records = _output_text_errors(outcome, raw, blobs)
+    errors.extend(ot_errors)
+    report = EvidenceReport(ok=not errors, errors=tuple(errors), completed_count=len(completed))
+    return report, ot_records
+
+
+_TEXT_LOAD_BLOCKING_BUNDLE_CODES = frozenset(
+    {"BUNDLE_MISSING", "BUNDLE_UNREADABLE", "ORPHAN_SIDECARS_NO_BUNDLE"}
+)
+
+
+def blocks_text_load(code: str) -> bool:
+    """True for a verifier error that makes the output text untrustworthy (Ruling P15).
+
+    Blocking: every ``OUTPUT_TEXT_*`` code except ``OUTPUT_TEXT_ABSENT:<id>``; every
+    ``SIDECAR_*``/``UNRECORDED_SIDECAR`` code naming the output-text file (digest mismatch,
+    missing, unknown, unrecorded); a bundle that is missing or unreadable
+    (``BUNDLE_MISSING``, ``BUNDLE_UNREADABLE``, ``ORPHAN_SIDECARS_NO_BUNDLE``); and
+    ``RAW_EVIDENCE_SCHEMA_UNSUPPORTED:<v>``. Run-level codes (``NO_COMPLETED_REQUESTS``,
+    ``RAW_CAPTURE_MISSING``, ``INCOMPLETE_REQUEST_EVIDENCE``, ``MISSING_ENGINE_EVENT``,
+    ``REBUILD_*``, admission sidecar codes) do not block.
+    """
+    if code.startswith("OUTPUT_TEXT_"):
+        return not code.startswith("OUTPUT_TEXT_ABSENT:")
+    if code.startswith(("SIDECAR_", "UNRECORDED_SIDECAR:")):
+        return code.endswith(f":{OUTPUT_TEXT_SIDECAR}")
+    return code in _TEXT_LOAD_BLOCKING_BUNDLE_CODES or code.startswith(
+        "RAW_EVIDENCE_SCHEMA_UNSUPPORTED:"
+    )
+
+
+def load_output_texts(bundle_dir: Path) -> dict[str, str | None]:
+    """Generated text per request of one committed run bundle (spec OT8), read offline.
+
+    Runs :func:`verify_run_evidence` and raises ``ValueError`` listing all its error codes if any
+    of them is a text-integrity error (:func:`blocks_text_load`), so every OT5 corruption raises.
+    Run-level errors do not block: the texts of FAILED, PARTIAL, RAW_CAPTURE_MISSING and
+    zero-completed runs (cut streams, spec OT3) are returned. **Loadable texts do not mean a
+    conforming run**: callers decide run validity with ``verify_run_evidence(...).ok`` and the
+    stored status. An ``ABSENT`` record maps to ``None``. The texts are those of the very bytes
+    that were verified (one read). Keyed by ``request_id``; when a ``request_id`` occurs more
+    than once every one of its records is keyed ``f"{request_id}#{request_index}"``. Reads only
+    ``bundle_dir`` (no runtime config, campaign dir, network, sibling or FINAL directories): a
+    ``sealed-final/`` bundle is read only when its own path is passed.
+    """
+    report, records = _verify_bundle(Path(bundle_dir))
+    if records is None or any(blocks_text_load(e) for e in report.errors):
+        raise ValueError(
+            "output-text evidence does not verify: " + ", ".join(report.errors or ("NO_RECORDS",))
+        )
+    return _output_texts_by_key(records)

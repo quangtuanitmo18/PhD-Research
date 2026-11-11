@@ -127,16 +127,20 @@ def _sigmoid(z: float) -> float:
 def _raw_hazard_features(
     step_n: int,
     input_tokens: int,
-    cap_m: int,
     c_adm: int,
     task_class: str,
     task_classes: tuple[str, ...],
 ) -> list[float]:
+    """Hazard features at step n >= 1 (Gap 1, Option 1-A): the cap M is not a feature.
+
+    With greedy decoding the engine never sees ``max_tokens``, so the latent length N* cannot
+    depend on it; M enters the model only as the truncation point in :func:`pmf`
+    (decision record 2026-11-09 §1.2).
+    """
     canon = normalize_task_class(task_class)
     feats = [
-        math.log1p(max(0, step_n)),
+        math.log1p(max(1, step_n)),
         math.log1p(max(1, input_tokens)),
-        math.log1p(max(1, cap_m)),
         math.log(max(1, c_adm)),
     ]
     for tc in task_classes:
@@ -148,7 +152,14 @@ def fit_length(
     train: Sequence[Mapping[str, Any]],
     contract: AnalysisContract | None = None,
 ) -> LengthModel:
-    """Fit capped discrete-time logistic hazard model over n=0..M-1 on TRAIN records."""
+    """Fit the capped discrete-time logistic hazard model on TRAIN records (Gap 1, Option 1-A).
+
+    Completed-request support is N in {1, ..., M} with hazard ``h_n = P(N* = n | N* >= n, X, Z)``
+    indexed by step ``n >= 1``. A ``NATURAL_EOS`` row with ``1 <= N < M`` contributes steps
+    ``1..N`` (``y = 1`` at ``N``); a row with ``N = M`` contributes steps ``1..M-1`` with ``y = 0``.
+    Step ``M`` is never in the likelihood. Rows with ``N = 0`` or ``N > M`` are contract
+    violations and are rejected, not dropped (decision record 2026-11-09 §1.1).
+    """
     cfg = contract or AnalysisContract()
     if not train:
         raise ValueError("train records must not be empty")
@@ -162,17 +173,23 @@ def fit_length(
             continue
         lin = int(row["input_tokens"])
         cap_m = int(row["output_max_tokens"])
-        obs_n = min(int(row["output_tokens"]), cap_m)
+        obs_n = int(row["output_tokens"])
+        if cap_m < 1 or obs_n < 1 or obs_n > cap_m:
+            raise ValueError(
+                "fit_length: completed NATURAL_EOS TRAIN row must satisfy 1 <= output_tokens <= "
+                f"output_max_tokens, got output_tokens={obs_n}, output_max_tokens={cap_m} "
+                f"(request_id={row.get('request_id')!r})"
+            )
         c_adm = int(row["c_adm"])
         task_class = str(row.get("task_class", cfg.task_classes[0]))
-        limit_step = cap_m if obs_n >= cap_m else obs_n + 1
-        for step_n in range(limit_step):
+        last_step = obs_n if obs_n < cap_m else cap_m - 1
+        for step_n in range(1, last_step + 1):
             hazard_X.append(
-                _raw_hazard_features(step_n, lin, cap_m, c_adm, task_class, cfg.task_classes)
+                _raw_hazard_features(step_n, lin, c_adm, task_class, cfg.task_classes)
             )
             hazard_y.append(1.0 if (obs_n < cap_m and step_n == obs_n) else 0.0)
 
-    dim_non_intercept = 4 + len(cfg.task_classes)
+    dim_non_intercept = 3 + len(cfg.task_classes)
     if not hazard_X:
         return LengthModel(
             weights=(0.0,) * (1 + dim_non_intercept),
@@ -239,9 +256,14 @@ def pmf(
     z: Mapping[str, Any],
     M: int,
 ) -> list[float]:
-    """Compute discrete output-length PMF over 0..M given arrival features x and admission state z."""
-    if M < 0:
-        raise ValueError("M must be non-negative")
+    """Compute the output-length PMF over 0..M at (x, z); index 0 is always 0 (Gap 1, Option 1-A).
+
+    ``P(N = n) = h_n * prod_{k < n} (1 - h_k)`` for ``1 <= n <= M - 1`` and
+    ``P(N = M) = prod_{k=1}^{M-1} (1 - h_k)``. This sums to 1 by construction; no post-hoc
+    renormalisation is applied. ``M = 1`` is a point mass at ``N = 1``.
+    """
+    if M < 1:
+        raise ValueError("M must be at least 1")
     mode = str(x.get("generation_mode", "NATURAL_EOS"))
     if mode == "FIXED_LENGTH":
         return [0.0] * M + [1.0]
@@ -251,8 +273,8 @@ def pmf(
     task_class = str(x.get("task_class", model.task_classes[0]))
     probs = [0.0] * (M + 1)
     survival = 1.0
-    for step_n in range(M):
-        raw = _raw_hazard_features(step_n, lin, M, c_adm, task_class, model.task_classes)
+    for step_n in range(1, M):
+        raw = _raw_hazard_features(step_n, lin, c_adm, task_class, model.task_classes)
         normed = [
             1.0,
             *[
@@ -265,7 +287,4 @@ def pmf(
         probs[step_n] = survival * hazard
         survival *= 1.0 - hazard
     probs[M] = max(0.0, survival)
-    total = sum(probs)
-    if total > 0.0:
-        probs = [p / total for p in probs]
     return probs

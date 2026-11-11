@@ -110,7 +110,7 @@ def sync_release_hashes() -> dict[str, str]:
 
     rel_data = json.loads(rel_path.read_text(encoding="utf-8"))
 
-    # 1. Update file_digests for all REQUIRED_RELEASE_SOURCE_FILES (81 tracked files)
+    # 1. Update file_digests for all REQUIRED_RELEASE_SOURCE_FILES (82 tracked files)
     new_digests: dict[str, str] = {}
     for f in sorted(REQUIRED_RELEASE_SOURCE_FILES):
         p = REPO_ROOT / f
@@ -143,7 +143,7 @@ def sync_release_hashes() -> dict[str, str]:
             acc_text,
         )
         acc_text = re.sub(
-            r"(\|\s*\*\*Release Build Code Digest \(`(?:77|81)` tracked files\)\*\*\s*\|\s*`environment/nvidia/release\.json\[\"build_code_sha256\"\]`\s*\|\s*`)[0-9a-f]{64}(`\s*\|)",
+            r"(\|\s*\*\*Release Build Code Digest \(`(?:77|81|82)` tracked files\)\*\*\s*\|\s*`environment/nvidia/release\.json\[\"build_code_sha256\"\]`\s*\|\s*`)[0-9a-f]{64}(`\s*\|)",
             rf"\g<1>{new_build_code_sha}\g<2>",
             acc_text,
         )
