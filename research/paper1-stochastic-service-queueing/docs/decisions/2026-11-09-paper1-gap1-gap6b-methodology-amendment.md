@@ -256,15 +256,15 @@ remain open. Step 3 (production fixes for 2A, 2B, 6A, 8A) starts only after the 
 
 | Item | Decision | Researcher signature / date |
 | :--- | :--- | :--- |
-| Gap 1 → Option 1-A (§1.1) | ☐ approve ☐ reject | |
-| Remove `log1p(cap_m)` (§1.2) | ☐ approve ☐ reject | |
-| Limitation wording: interpolation, not extrapolation (§1.3) | ☐ approve ☐ amend | |
-| `c_adm` TOST protocol (§1.4), with δ = 0.05, α = 0.05, B = 2000 | ☑ approve (protocol signed 2026-11-09; values by delegation 2026-11-11) | Thanh |
-| Cap-invariance check (§1.5), threshold 0.95 | ☑ include (threshold by delegation 2026-11-11) | Thanh |
+| Gap 1 → Option 1-A (§1.1) | ☑ approve (confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| Remove `log1p(cap_m)` (§1.2) | ☑ approve (confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| Limitation wording: interpolation, not extrapolation (§1.3) | ☑ approve (confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| `c_adm` TOST protocol (§1.4), with δ = 0.05, α = 0.05, B = 2000 | ☑ approve (protocol signed 2026-11-09; values by delegation 2026-11-11, confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
+| Cap-invariance check (§1.5), threshold 0.95 | ☑ include (threshold by delegation 2026-11-11, confirmed in chat 2026-11-11, answer "Ký tất cả") | Thanh |
 | Checklist item: EOS in `completion_tokens` (§1.6) | ☑ approve (2026-11-09) | Thanh |
 | Replace the wrong `mix_probs[0]` assertion in the Gap 1 reproducer (§1.7) | ☑ approve (2026-11-09) | Thanh |
 | Gap 6B → 6B-2 (§2.1) | ☑ approve (2026-11-09) | Thanh |
-| Legacy-path gap (§2.3) | ☑ accept as limitation (by delegation 2026-11-11) ☐ authorise persistence fix | Thanh |
+| Legacy-path gap (§2.3) | ☑ accept as limitation (by delegation 2026-11-11, confirmed in chat 2026-11-11, answer "Ký tất cả") ☐ authorise persistence fix | Thanh |
 
 ### 4a. Values fixed on 2026-11-11 (by delegation, before any GPU data)
 
