@@ -1,10 +1,10 @@
 # Paper 1 methodology amendment: Gap 7 — one deadline and interval boundary rule — 2026-11-11
 
-**Status: SIGNED by the researcher in chat on 2026-11-11 ("Duyệt cả hai"): Option 7-1 with 7-1b approved. Not yet implemented.**
+**Status: SIGNED by the researcher in chat on 2026-11-11 ("Duyệt cả hai"): Option 7-1 with 7-1b approved. Implemented at ced2b22, merged to `main` in PR #3 (a5d9f35).**
 Sub-choice taken as the recommended default unless the researcher states otherwise: `test_gap7b_*` is
 rewritten to assert `INCONCLUSIVE` / `STRADDLES_THRESHOLD`, not deleted.
-Implementation (§5) still needs its own explicit authorization for edits to `analysis/main/`;
-the supervisor's no-objection is pending.
+Implementation (§5) was done at ced2b22 (merged to `main` in PR #3, a5d9f35);
+the supervisor delegated the decision to the researcher (§6).
 Category B per `reconciliation_and_gap_audit_report.md` §7.5: the change touches
 `analysis/main/evaluate.py` (release-tracked digest) and can, on a boundary case, change a
 deadline indicator or an adequacy label. No code change is authorized by this text; the
@@ -107,4 +107,4 @@ flags this: "under a strict no-tolerance rule this expectation is wrong".
 | 7-1b data rule: stored total first, identical fallback (§3) | ☑ approve | Thanh, 2026-11-11 (chat) |
 | `test_gap7b_*`: ☑ rewrite to `INCONCLUSIVE` ☐ delete (§4.5) | recommended default | Thanh, 2026-11-11 (chat; default, may be overridden) |
 | Wording in manuscript/protocol (§4.6) | ☑ approve | Thanh, 2026-11-11 (chat) |
-| Supervisor no-objection | | |
+| Supervisor no-objection | Delegated to the researcher (researcher in chat 2026-11-11: "thầy cho tự quyết r"); no separate supervisor signature | 2026-11-11 |

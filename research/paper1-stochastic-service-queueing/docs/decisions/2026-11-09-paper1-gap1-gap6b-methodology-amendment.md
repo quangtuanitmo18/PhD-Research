@@ -267,6 +267,7 @@ remain open. Step 3 (production fixes for 2A, 2B, 6A, 8A) starts only after the 
 | Replace the wrong `mix_probs[0]` assertion in the Gap 1 reproducer (§1.7) | ☑ approve (2026-11-09) | Thanh |
 | Gap 6B → 6B-2 (§2.1) | ☑ approve (2026-11-09) | Thanh |
 | Legacy-path gap (§2.3) | ☑ accept as limitation (by delegation 2026-11-11, confirmed in chat 2026-11-11, answer "Ký tất cả") ☐ authorise persistence fix | Thanh |
+| Supervisor no-objection | Delegated to the researcher (researcher in chat 2026-11-11: "thầy cho tự quyết r"); no separate supervisor signature | 2026-11-11 |
 
 ### 4a. Values fixed on 2026-11-11 (by delegation, before any GPU data)
 

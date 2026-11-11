@@ -1,10 +1,10 @@
 # Paper 1 methodology amendment: Gap 8B — measurement origin and queue initial condition — 2026-11-11
 
-**Status: SIGNED by the researcher in chat on 2026-11-11 ("Duyệt cả hai"): Option 8B-1 approved. Not yet implemented.**
+**Status: SIGNED by the researcher in chat on 2026-11-11 ("Duyệt cả hai"): Option 8B-1 approved. Implemented at ced2b22, merged to `main` in PR #3 (a5d9f35).**
 Sub-choice taken as the recommended default unless the researcher states otherwise: `FROZEN_WARMUP_PREFIX_MIN`
 is kept as a diagnostic-only variant with the departure-anchored origin (§4.4), not deleted.
-Implementation (§5) still needs its own explicit authorization for edits to `analysis/main/`;
-the supervisor's no-objection is pending.
+Implementation (§5) was done at ced2b22 (merged to `main` in PR #3, a5d9f35);
+the supervisor delegated the decision to the researcher (§6).
 Category B per `reconciliation_and_gap_audit_report.md` §7.5: the choice changes the queueing
 initial-condition definition and therefore the alignment between Q0/Q1 predictions and the
 measured Q2 reference. No code change is authorized by this text; the sign-off table in §6 is
@@ -131,4 +131,4 @@ Related:
 | `FROZEN_WARMUP_PREFIX_MIN`: ☑ keep as diagnostic with departure-anchored origin (§4.4) ☐ delete | recommended default | Thanh, 2026-11-11 (chat; default, may be overridden) |
 | Reporting wording (§4.5) | ☑ approve | Thanh, 2026-11-11 (chat) |
 | WP5 record F11 resolves to `FINITE_WINDOW_EMPTY_START` (§4.6) | ☑ approve | Thanh, 2026-11-11 (chat) |
-| Supervisor no-objection | | |
+| Supervisor no-objection | Delegated to the researcher (researcher in chat 2026-11-11: "thầy cho tự quyết r"); no separate supervisor signature | 2026-11-11 |
