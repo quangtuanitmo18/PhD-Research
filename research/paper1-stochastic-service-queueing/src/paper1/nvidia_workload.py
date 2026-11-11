@@ -695,16 +695,46 @@ def load_workload_bundles_from_dir(
         else:
             workloads_dir = root
 
-    prompt_bank_path = workloads_dir / "prompt-bank.json"
+    bank_v2_path = workloads_dir / "prompt-bank-v2.jsonl"
+    bank_v2 = bank_v2_path.is_file()
+    prompt_bank_path = bank_v2_path if bank_v2 else workloads_dir / "prompt-bank.json"
     if not prompt_bank_path.is_file():
         return {}
 
-    raw_prompts = _read_json(prompt_bank_path)
+    if bank_v2:
+        # Prompt bank v2 (schema 1.2.0): JSONL rows carry l_bin, family and prompt_source.
+        raw_prompts = []
+        with _open_regular(bank_v2_path, "r") as handle:
+            for line in handle:
+                if line.strip():
+                    raw_prompts.append(json.loads(line))
+    else:
+        raw_prompts = _read_json(prompt_bank_path)
     if not isinstance(raw_prompts, list):
         raise TypeError(f"prompt-bank.json at {prompt_bank_path} must be a list")
 
     prompt_map: dict[str, dict[str, object]] = {}
-    for row in raw_prompts:
+    for row in raw_prompts if bank_v2 else ():
+        if (
+            not isinstance(row, dict)
+            or type(row.get("prompt_id")) is not str
+            or type(row.get("prompt_text")) is not str
+        ):
+            raise ValueError(f"invalid prompt row in {prompt_bank_path}")
+        prompt_map[row["prompt_id"]] = {
+            "prompt_text": row["prompt_text"],
+            "input_tokens": int(row["input_tokens"]),
+            "output_tokens_max": int(row["output_tokens_max"]),
+            "model_id": "",
+            "task_class": None,
+            "split": str(row["split"]),
+            "l_bin": None if row.get("l_bin") is None else int(row["l_bin"]),
+            "family": None if row.get("family") is None else str(row["family"]),
+            "prompt_source": (
+                None if row.get("prompt_source") is None else str(row["prompt_source"])
+            ),
+        }
+    for row in () if bank_v2 else raw_prompts:
         if not isinstance(row, dict) or type(row.get("prompt_id")) is not str:
             raise ValueError(f"invalid prompt row in {prompt_bank_path}")
         messages = row.get("messages")
@@ -807,18 +837,36 @@ def load_workload_bundles_from_dir(
                     if row.get("integrated_intensity_draw") is not None
                     else None
                 )
-                rec = PromptSpecRecord(
-                    request_id=str(row["request_id"]),
-                    prompt_id=pid,
-                    prompt_text=str(pinfo["prompt_text"]),
-                    input_tokens=in_tok,
-                    output_tokens_max=out_tok,
-                    generation_mode=gen_mode,
-                    scheduled_offset_s=offset_s,
-                    integrated_intensity_draw=integrated,
-                    task_class=str(row.get("task_class", pinfo["task_class"])),
-                    split=str(row.get("split", pinfo["split"])),
-                )
+                if bank_v2:
+                    # input_tokens from the bank row, output_tokens_max from the inventory row.
+                    rec = PromptSpecRecord(
+                        request_id=str(row["request_id"]),
+                        prompt_id=pid,
+                        prompt_text=str(pinfo["prompt_text"]),
+                        input_tokens=int(pinfo["input_tokens"]),
+                        output_tokens_max=int(row["output_tokens_max"]),
+                        generation_mode=gen_mode,
+                        scheduled_offset_s=offset_s,
+                        integrated_intensity_draw=integrated,
+                        task_class=None,
+                        split=str(row.get("split", pinfo["split"])),
+                        l_bin=pinfo["l_bin"],
+                        family=pinfo["family"],
+                        prompt_source=pinfo["prompt_source"],
+                    )
+                else:
+                    rec = PromptSpecRecord(
+                        request_id=str(row["request_id"]),
+                        prompt_id=pid,
+                        prompt_text=str(pinfo["prompt_text"]),
+                        input_tokens=in_tok,
+                        output_tokens_max=out_tok,
+                        generation_mode=gen_mode,
+                        scheduled_offset_s=offset_s,
+                        integrated_intensity_draw=integrated,
+                        task_class=str(row.get("task_class", pinfo["task_class"])),
+                        split=str(row.get("split", pinfo["split"])),
+                    )
                 if phase == "WARMUP":
                     warm_by_run.setdefault(run_id, []).append(rec)
                 else:
@@ -1020,7 +1068,43 @@ _KNOWN_LIMITATIONS_V2 = [
     ),
     "Tokenizer-input validation is not model-weight, inference, GPU, or rental qualification.",
 ]
-_MANIFEST_SCHEMA_V2 = "release-assets-v2"
+# Ruling R16: the v3 asset manifest schema; verify_assets dispatches on it.
+_MANIFEST_SCHEMA_V2 = "2.1.0"
+_MANIFEST_FIELDS_V2 = _MANIFEST_FIELDS | frozenset(
+    {
+        "slice_bindings",
+        "prompt_bank_v2_sha256",
+        "mix1_weights_sha256",
+        "mix2_weights_sha256",
+        "tokenizer_equivalent",
+        "empty_cells",
+        "dropped_prompt_ids",
+        "dropped_prompts",
+        "exact_fit_replacements",
+    }
+)
+_PROMPT_BANK_V2_NAME = "prompt-bank-v2.jsonl"
+_PROMPT_BANK_V2_KEYS = frozenset(
+    {
+        "prompt_id",
+        "prompt_text",
+        "input_tokens",
+        "l_bin",
+        "family",
+        "split",
+        "prompt_source",
+        "output_tokens_max",
+        "target_l",
+        "source_unit_ids",
+        "prompt_sha256",
+    }
+)
+_INVENTORY_SPECS_V2: tuple[tuple[str, str, Literal["MEASUREMENT", "WARMUP"], bool], ...] = (
+    ("MEASUREMENT_CLOSED", "measurement-closed-inventory.jsonl", "MEASUREMENT", False),
+    ("MEASUREMENT_OPEN", "measurement-open-skeleton.jsonl", "MEASUREMENT", True),
+    ("WARMUP_CLOSED", "warmup-closed-inventory.jsonl", "WARMUP", False),
+    ("WARMUP_OPEN", "warmup-open-skeleton.jsonl", "WARMUP", True),
+)
 _MIX2_WEIGHTS_NAME = "mix2-weights.json"
 _SLICE_COPY_NAMES = (
     _P1A_NAME,
@@ -1055,31 +1139,37 @@ class _V3Context:
 
 
 def _exact_fit_active_v2(
-    fixed_length: Mapping[str, object], dropped: frozenset[str]
-) -> tuple[dict[tuple[int, str], tuple[str, ...]], list[dict[str, str]]]:
-    """Per (target, split): the first ``needed`` entries not dropped, plus the replacement log."""
+    fixed_length: Mapping[str, object],
+    dropped: frozenset[str],
+    served_splits: frozenset[str],
+) -> tuple[dict[tuple[int, str], tuple[str, ...]], list[dict[str, str | None]]]:
+    """Per (target, split): the first ``needed`` entries not dropped, plus the replacement log.
+
+    An exhausted block (fewer than ``needed`` usable entries) raises in a served split; in an
+    unserved split it is logged instead (a drop with no replacement has ``prompt_id_used`` None),
+    as unserved bin cells are (review N2).
+    """
     active: dict[tuple[int, str], tuple[str, ...]] = {}
-    replacements: list[dict[str, str]] = []
+    replacements: list[dict[str, str | None]] = []
     for l_key, by_split in sorted(fixed_length["targets"].items(), key=lambda kv: int(kv[0])):
         target = int(l_key)
         for split, block in sorted(by_split.items()):
             ids = [_exact_fit_prompt_id(target, split, i) for i in range(len(block["entries"]))]
             needed = block["needed"]
             usable = [i for i in ids if i not in dropped]
-            if len(usable) < needed:
+            if len(usable) < needed and split in served_splits:
                 raise ValueError(
                     f"exact-fit block {target}|{split} exhausted: {len(usable)} usable entries "
                     f"after dropping {len(ids) - len(usable)}, needed {needed}"
                 )
             chosen = usable[:needed]
             original = ids[:needed]
+            lost = [i for i in original if i in dropped]
+            used: list[str | None] = [i for i in chosen if i not in original]
+            used.extend([None] * (len(lost) - len(used)))
             replacements.extend(
                 {"block": f"{target}|{split}", "prompt_id_dropped": old, "prompt_id_used": new}
-                for old, new in zip(
-                    [i for i in original if i in dropped],
-                    [i for i in chosen if i not in original],
-                    strict=True,
-                )
+                for old, new in zip(lost, used, strict=True)
             )
             active[(target, split)] = tuple(chosen)
     return active, replacements
@@ -1282,10 +1372,18 @@ def _drop_bin_prompts_v2(
             if len(remaining) < floor:
                 raise ValueError(
                     f"slice cell {key} keeps {len(remaining)} prompts after R3 drops, "
-                    f"fewer than {floor} (tokenizer gate R4(c))"
+                    f"fewer than {floor}: the tokenizer-gate R4(c) floor applies to every bin "
+                    f"of a served split, and split {split} is served"
                 )
         kept[(family, target, split)] = remaining
     return kept, counts
+
+
+def _served_splits_v2(runs: Sequence[RunPlan]) -> frozenset[str]:
+    """The runs' measurement splits, plus WARMUP when any run has warm-up attempts."""
+    return frozenset(run.split.value for run in runs) | (
+        frozenset({"WARMUP"}) if any(run.warmup_attempt_ceiling for run in runs) else frozenset()
+    )
 
 
 def _tokenizer_equivalent_v2(snapshot_inputs: Mapping[str, Mapping[str, object]]) -> bool:
@@ -1357,11 +1455,9 @@ def _build_assets_v3(
     # Dropped prompts leave the bank; the manifest lists them (dropped_prompt_ids).
     prompt_rows = [row for row in full_rows if row["prompt_id"] not in dropped_prompt_ids]
     bank = {row["prompt_id"]: row for row in prompt_rows}
+    served_splits = _served_splits_v2(runs)
     fixed_active, replacements = _exact_fit_active_v2(
-        assets.fixed_length, dropped_exact
-    )
-    served_splits = frozenset(run.split.value for run in runs) | (
-        frozenset({"WARMUP"}) if any(run.warmup_attempt_ceiling for run in runs) else frozenset()
+        assets.fixed_length, dropped_exact, served_splits
     )
     cells, dropped_per_cell = _drop_bin_prompts_v2(assets.cells(), dropped_bin, served_splits)
     ctx = _V3Context(
@@ -1392,7 +1488,7 @@ def _build_assets_v3(
         staging_identity = staging.lstat()
         workloads = staging / "workloads"
         _write_json(workloads / "campaign.json", json.loads(config.campaign.to_json_bytes()))
-        bank_path = workloads / "prompt-bank-v2.jsonl"
+        bank_path = workloads / _PROMPT_BANK_V2_NAME
         with bank_path.open("xb") as handle:
             for row in prompt_rows:
                 handle.write(canonical_json_bytes(row))
@@ -1419,12 +1515,7 @@ def _build_assets_v3(
         )
         counts: dict[str, int] = {}
         run_hashes: dict[str, dict[str, str]] = {"MEASUREMENT": {}, "WARMUP": {}}
-        for name, filename, phase, open_loop in (
-            ("MEASUREMENT_CLOSED", "measurement-closed-inventory.jsonl", "MEASUREMENT", False),
-            ("MEASUREMENT_OPEN", "measurement-open-skeleton.jsonl", "MEASUREMENT", True),
-            ("WARMUP_CLOSED", "warmup-closed-inventory.jsonl", "WARMUP", False),
-            ("WARMUP_OPEN", "warmup-open-skeleton.jsonl", "WARMUP", True),
-        ):
+        for name, filename, phase, open_loop in _INVENTORY_SPECS_V2:
             count, hashes = _write_attempts_v2(
                 workloads / filename, runs, ctx, phase=phase, open_loop=open_loop
             )
@@ -1490,6 +1581,420 @@ def _build_assets_v3(
     return _load_manifest(destination)
 
 
+# ---- v3 asset verification (manifest schema 2.1.0) ----
+
+
+def _v2_step(errors: list[str], label: str, function, *args):
+    """Run one verifier step; record (never raise) its failure so later checks still run (N1)."""
+    try:
+        return function(*args)
+    except Exception as error:  # noqa: BLE001 - untrusted verifier must report, not crash
+        errors.append(f"{label}: {type(error).__name__}: {error}")
+        return None
+
+
+def _check_manifest_header_v2(raw: Mapping[str, object], errors: list[str]) -> None:
+    missing = sorted(_MANIFEST_FIELDS_V2 - set(raw))
+    unexpected = sorted(set(raw) - _MANIFEST_FIELDS_V2)
+    if missing or unexpected:
+        errors.append(
+            f"v2 manifest field set mismatch: missing {missing}, unexpected {unexpected}"
+        )
+    if raw.get("full_weights_verified") is not False:
+        errors.append("Task2 must never claim full model weights verified")
+    if raw.get("production_main_assets") is not False:
+        errors.append("Task2 assets must remain non-production until later gates")
+    if raw.get("repeated_prompts_within_split") is not True:
+        errors.append("repeated prompt policy must remain true")
+    if raw.get("prompt_bank_policy") != _PROMPT_BANK_POLICY_V2:
+        errors.append("prompt bank policy is not the v3 prompt bank v2 policy")
+    if raw.get("known_limitations") != _KNOWN_LIMITATIONS_V2:
+        errors.append("known limitations metadata mismatch")
+    dropped = raw.get("dropped_prompt_ids")
+    if (
+        not isinstance(dropped, list)
+        or not all(type(item) is str for item in dropped)
+        or dropped != sorted(set(dropped))
+    ):
+        errors.append("dropped_prompt_ids must be a sorted list of unique prompt ids")
+
+
+def _load_campaign_v2(root: Path, raw: Mapping[str, object], errors: list[str]) -> CampaignConfig:
+    campaign_bytes = _read_regular_bytes(root / "workloads" / "campaign.json")
+    campaign = _campaign_from_json(json.loads(campaign_bytes))
+    if campaign_bytes != campaign.to_json_bytes():
+        errors.append("campaign is not canonical")
+    if hashlib.sha256(campaign_bytes).hexdigest() != raw.get("campaign_sha256"):
+        errors.append("campaign checksum provenance mismatch")
+    if campaign.schema_version != V3_SCHEMA_VERSION:
+        errors.append(
+            f"v2 assets require a schema {V3_SCHEMA_VERSION} campaign, "
+            f"found {campaign.schema_version}"
+        )
+    return campaign
+
+
+def _read_bank_v2(root: Path, raw: Mapping[str, object], errors: list[str]) -> list[dict]:
+    """Re-read prompt-bank-v2.jsonl: recomputed sha256, canonical lines, sorted unique ids."""
+    data = _read_regular_bytes(root / "workloads" / _PROMPT_BANK_V2_NAME)
+    if hashlib.sha256(data).hexdigest() != raw.get("prompt_bank_v2_sha256"):
+        errors.append(
+            f"prompt_bank_v2_sha256 does not match workloads/{_PROMPT_BANK_V2_NAME}"
+        )
+    rows: list[dict] = []
+    for number, line in enumerate(data.decode("utf-8").splitlines(keepends=True), start=1):
+        row = json.loads(line)
+        if not isinstance(row, dict) or set(row) != _PROMPT_BANK_V2_KEYS:
+            raise ValueError(f"{_PROMPT_BANK_V2_NAME} line {number}: bank row schema mismatch")
+        if line.encode("utf-8") != canonical_json_bytes(row):
+            errors.append(f"{_PROMPT_BANK_V2_NAME} line {number}: not canonical JSON")
+        rows.append(row)
+    ids = [row["prompt_id"] for row in rows]
+    if ids != sorted(set(ids)):
+        errors.append(f"{_PROMPT_BANK_V2_NAME}: prompt ids are not sorted and unique")
+    return rows
+
+
+def _check_bank_rows_v2(
+    rows: Sequence[Mapping[str, object]], campaign: CampaignConfig | None, errors: list[str]
+) -> None:
+    """Every bank row: slice rows inside their L bin (inclusive), exact-fit rows exactly target_l."""
+    for row in rows:
+        prompt_id = row["prompt_id"]
+        tokens, l_bin = row["input_tokens"], row["l_bin"]
+        if type(prompt_id) is not str or "VAULT" in prompt_id:
+            errors.append(f"VAULT or malformed prompt id {prompt_id!r} in the prompt bank")
+            continue
+        if row["split"] not in _SPLITS:
+            errors.append(f"prompt {prompt_id}: unknown split {row['split']!r}")
+        if not _strict_int(tokens) or not _strict_int(l_bin) or l_bin not in _SLICE_L_BINS:
+            errors.append(f"prompt {prompt_id}: input_tokens/l_bin are not a slice L bin count")
+            continue
+        text = row["prompt_text"]
+        if type(text) is not str or row["prompt_sha256"] != hashlib.sha256(
+            text.encode("utf-8")
+        ).hexdigest():
+            errors.append(f"prompt {prompt_id}: prompt_sha256 does not match prompt_text")
+        if row["prompt_source"] == PROMPT_SOURCE_SLICE:
+            lo, hi = _SLICE_L_BINS[l_bin]
+            if not lo <= tokens <= hi:
+                errors.append(
+                    f"prompt {prompt_id}: input_tokens {tokens} outside the bin [{lo}, {hi}] "
+                    f"of L = {l_bin}"
+                )
+            if row["family"] not in _SLICE_FAMILIES or row["target_l"] is not None:
+                errors.append(f"prompt {prompt_id}: slice row family/target_l malformed")
+        elif row["prompt_source"] == PROMPT_SOURCE_EXACT_FIT:
+            if tokens != row["target_l"] or l_bin != row["target_l"]:
+                errors.append(
+                    f"prompt {prompt_id}: exact-fit input_tokens {tokens} (l_bin {l_bin}) "
+                    f"!= target_l {row['target_l']}"
+                )
+            if row["family"] is not None:
+                errors.append(f"prompt {prompt_id}: exact-fit row carries a family")
+        else:
+            errors.append(f"prompt {prompt_id}: unknown prompt_source {row['prompt_source']!r}")
+        if row["output_tokens_max"] != _V3_OUTPUT_MAX_BY_L[l_bin]:
+            errors.append(f"prompt {prompt_id}: output_tokens_max is not the R12 value")
+        if campaign is not None and (
+            _strict_int(row["output_tokens_max"])
+            and tokens + row["output_tokens_max"] > campaign.serving.max_model_len
+        ):
+            errors.append(f"prompt {prompt_id}: exceeds max_model_len with its output")
+
+
+def _check_slice_bindings_v2(root: Path, raw: Mapping[str, object], errors: list[str]) -> None:
+    """Manifest bindings against the copied slice files.
+
+    ``slice_bindings.slice_manifest_sha256`` <-> slice/slice-manifest.json;
+    ``slice_bindings.p1a_sha256`` <-> slice/P1A.json; the other three ``slice_bindings`` keys
+    (pool_manifest, labels, clusters) <-> the copied slice manifest's own ``bindings``;
+    ``mix1_weights_sha256`` <-> slice/mix1-weights.json; ``mix2_weights_sha256`` <->
+    slice/mix2-weights.json (null exactly when absent). coverage-report.json, fixed-length.json
+    and pool-texts.jsonl have no binding key: they are bound by ``files`` and by the bank rebuild.
+    """
+    slice_dir = root / "workloads" / "slice"
+    present = {path.name for path in _walk_regular_files(slice_dir)}
+    expected = set(_SLICE_COPY_NAMES) | ({_MIX2_WEIGHTS_NAME} & present)
+    if present != expected:
+        errors.append(
+            f"workloads/slice holds {sorted(present)}, expected {sorted(expected)}"
+        )
+    bindings = raw.get("slice_bindings")
+    if not isinstance(bindings, dict) or set(bindings) != {
+        *_SLICE_BINDING_KEYS,
+        "slice_manifest_sha256",
+    }:
+        errors.append("slice_bindings schema mismatch")
+        bindings = {}
+    manifest_path = slice_dir / _SLICE_MANIFEST_NAME
+    if bindings.get("slice_manifest_sha256") != _sha256_regular(manifest_path):
+        errors.append(
+            f"slice_bindings.slice_manifest_sha256 does not match workloads/slice/"
+            f"{_SLICE_MANIFEST_NAME}"
+        )
+    if bindings.get("p1a_sha256") != _sha256_regular(slice_dir / _P1A_NAME):
+        errors.append(f"slice_bindings.p1a_sha256 does not match workloads/slice/{_P1A_NAME}")
+    copied = _read_json(manifest_path)
+    copied_bindings = copied.get("bindings") if isinstance(copied, dict) else None
+    if not isinstance(copied_bindings, dict) or any(
+        bindings.get(key) != copied_bindings.get(key) for key in _SLICE_BINDING_KEYS
+    ):
+        errors.append(
+            f"slice_bindings differ from the bindings of workloads/slice/{_SLICE_MANIFEST_NAME}"
+        )
+    if raw.get("mix1_weights_sha256") != _sha256_regular(slice_dir / _MIX1_WEIGHTS_NAME):
+        errors.append(
+            f"mix1_weights_sha256 does not match workloads/slice/{_MIX1_WEIGHTS_NAME}"
+        )
+    mix2_path = slice_dir / _MIX2_WEIGHTS_NAME
+    expected_mix2 = _sha256_regular(mix2_path) if _MIX2_WEIGHTS_NAME in present else None
+    if raw.get("mix2_weights_sha256") != expected_mix2:
+        errors.append(
+            "mix2_weights_sha256 must be null without workloads/slice/mix2-weights.json and "
+            "its sha256 with it"
+        )
+
+
+def _rebuild_context_v2(
+    root: Path,
+    raw: Mapping[str, object],
+    campaign: CampaignConfig,
+    bank_rows: Sequence[Mapping[str, object]] | None,
+    errors: list[str],
+) -> _V3Context:
+    """Rebuild the bank and the assignment context from the copied slice files and the drops."""
+    slice_dir = root / "workloads" / "slice"
+    assets = load_slice_assets(slice_dir)
+    empty = [list(item) for item in assets.coverage["empty"]]
+    if raw.get("empty_cells") != empty:
+        errors.append("empty_cells differ from the copied coverage report")
+    full_rows = _prompt_rows_v2(campaign, assets)
+    full_bank = {row["prompt_id"]: row for row in full_rows}
+    dropped_raw = raw.get("dropped_prompt_ids")
+    dropped = frozenset(dropped_raw) if isinstance(dropped_raw, list) else frozenset()
+    dropped_exact, dropped_bin = _partition_dropped_v2(dropped, full_bank)
+    rebuilt = [row for row in full_rows if row["prompt_id"] not in dropped]
+    if bank_rows is not None:
+        on_disk = {row["prompt_id"] for row in bank_rows}
+        leaked = sorted(dropped & on_disk)
+        if leaked:
+            errors.append(f"dropped prompt ids present in the prompt bank: {leaked[:5]}")
+        differing = sorted(
+            {row["prompt_id"] for row in rebuilt}.symmetric_difference(on_disk)
+            | {
+                row["prompt_id"]
+                for row, disk in zip(rebuilt, bank_rows, strict=False)
+                if row != disk
+            }
+        )
+        if len(rebuilt) != len(bank_rows) or differing:
+            errors.append(
+                "prompt bank v2 differs from the bank rebuilt from the copied slice files: "
+                f"{differing[:5]}"
+            )
+    runs = expand_runs(campaign)
+    served = _served_splits_v2(runs)
+    fixed_active, replacements = _exact_fit_active_v2(assets.fixed_length, dropped_exact, served)
+    if raw.get("exact_fit_replacements") != replacements:
+        errors.append("exact_fit_replacements are not re-derived from dropped_prompt_ids")
+    cells, dropped_per_cell = _drop_bin_prompts_v2(assets.cells(), dropped_bin, served)
+    if raw.get("dropped_prompts") != dropped_per_cell:
+        errors.append("dropped_prompts are not re-derived from dropped_prompt_ids")
+    empty_pairs = {(family, target) for family, target in assets.coverage["empty"]}
+    mix_weights: dict[str, Mapping[str, Mapping[str, float]]] = {
+        "MIX1": assets.mix1_weights["marks"]
+    }
+    mix2_path = slice_dir / _MIX2_WEIGHTS_NAME
+    if mix2_path.is_file():
+        mix_weights["MIX2"] = _load_mix1_weights(
+            mix2_path, _sha256_regular(slice_dir / _SLICE_MANIFEST_NAME), assets.manifest, empty_pairs
+        )["marks"]
+    bank_source = bank_rows if bank_rows is not None else rebuilt
+    return _V3Context(
+        bank={row["prompt_id"]: row for row in bank_source},
+        cells=cells,
+        non_empty={
+            target: tuple(f for f in _SLICE_FAMILIES if (f, target) not in empty_pairs)
+            for target in _SLICE_L_BINS
+        },
+        fixed_active=fixed_active,
+        mix_weights=mix_weights,
+    )
+
+
+def _recount_bank_v2(
+    rows: Sequence[Mapping[str, object]],
+    tokenizers: Mapping[str, ChatTokenizer],
+    errors: list[str],
+) -> None:
+    """Every bank row recounted with every model's tokenizer must equal its input_tokens."""
+    for model_id, tokenizer in sorted(tokenizers.items()):
+        for row in rows:
+            observed = count_chat_input_tokens(tokenizer, row["prompt_text"])
+            if observed != row["input_tokens"]:
+                errors.append(
+                    f"token recount mismatch for {row['prompt_id']} with the {model_id} "
+                    f"tokenizer: bank input_tokens {row['input_tokens']}, recounted {observed}"
+                )
+
+
+def _scan_inventories_v2(
+    root: Path,
+    runs: Sequence[RunPlan],
+    bank: Mapping[str, Mapping[str, object]],
+    errors: list[str],
+) -> None:
+    """No vault id; every row's prompt belongs to the run's split (WARMUP rows: WARMUP only)."""
+    split_of_run = {run.run_id: run.split.value for run in runs}
+    for _name, filename, phase, _open_loop in _INVENTORY_SPECS_V2:
+        with _open_regular(root / "workloads" / filename, "r") as handle:
+            for number, line in enumerate(handle, start=1):
+                row = json.loads(line)
+                prompt_id, run_id = row.get("prompt_id"), row.get("run_id")
+                where = f"{filename} line {number}"
+                if type(prompt_id) is not str or "VAULT" in prompt_id:
+                    errors.append(f"VAULT or malformed prompt id {prompt_id!r} at {where}")
+                    continue
+                if run_id not in split_of_run:
+                    errors.append(f"{where}: unknown run {run_id!r}")
+                    continue
+                expected = "WARMUP" if phase == "WARMUP" else split_of_run[run_id]
+                actual = bank[prompt_id]["split"] if prompt_id in bank else None
+                if actual is None:
+                    errors.append(f"{where}: prompt {prompt_id} is not in the prompt bank")
+                elif actual != expected or row.get("split") != expected:
+                    errors.append(
+                        f"split leak: {where} of run {run_id} ({phase}, split {expected}) "
+                        f"serves prompt {prompt_id} of split {actual} (row split "
+                        f"{row.get('split')})"
+                    )
+
+
+def _replay_rows_v2(path: Path, expected: Iterator[dict[str, object]]) -> tuple[int, dict[str, str]]:
+    """Byte-identical replay of one v3 inventory against the regenerated rows."""
+    digests: dict[str, hashlib._Hash] = {}
+    count = 0
+    with _open_regular(path, "r") as handle:
+        for expected_row in expected:
+            line = handle.readline()
+            if not line:
+                raise ValueError(f"semantic replay missing row in {path.name}")
+            actual = json.loads(line)
+            if actual != expected_row or line.encode("utf-8") != canonical_json_bytes(actual):
+                raise ValueError(
+                    f"semantic replay row mismatch in {path.name} at {expected_row['request_id']}"
+                )
+            digests.setdefault(expected_row["run_id"], hashlib.sha256()).update(
+                line.encode("utf-8")
+            )
+            count += 1
+        if handle.readline():
+            raise ValueError(f"semantic replay found extra row in {path.name}")
+    return count, {run_id: digest.hexdigest() for run_id, digest in digests.items()}
+
+
+def _replay_inventories_v2(
+    root: Path,
+    raw: Mapping[str, object],
+    runs: Sequence[RunPlan],
+    ctx: _V3Context,
+    errors: list[str],
+) -> None:
+    counts: dict[str, int] = {}
+    hashes: dict[str, dict[str, str]] = {"MEASUREMENT": {}, "WARMUP": {}}
+    complete = True
+    for name, filename, phase, open_loop in _INVENTORY_SPECS_V2:
+        result = _v2_step(
+            errors,
+            f"semantic replay of {filename} failed",
+            _replay_rows_v2,
+            root / "workloads" / filename,
+            _iter_attempt_rows_v2(runs, ctx, phase=phase, open_loop=open_loop),
+        )
+        if result is None:
+            complete = False
+            continue
+        counts[name] = result[0]
+        hashes[phase].update(result[1])
+    if not complete:
+        return
+    expected_measurement = sum(run.attempt_budget for run in runs)
+    expected_warmup = sum(run.warmup_attempt_ceiling for run in runs)
+    if raw.get("attempt_counts") != counts | {
+        "MEASUREMENT": expected_measurement,
+        "WARMUP_POTENTIAL": expected_warmup,
+    }:
+        errors.append("semantic replay attempt counts mismatch")
+    if counts["MEASUREMENT_CLOSED"] + counts["MEASUREMENT_OPEN"] != expected_measurement:
+        errors.append("semantic replay measurement total mismatch")
+    if counts["WARMUP_CLOSED"] + counts["WARMUP_OPEN"] != expected_warmup:
+        errors.append("semantic replay warmup total mismatch")
+    if hashes != raw.get("run_inventory_sha256"):
+        errors.append("semantic replay per-run hashes mismatch")
+
+
+def _verify_assets_v2(
+    root: Path,
+    raw: Mapping[str, object],
+    synthetic_tokenizers: Mapping[str, ChatTokenizer] | None,
+    errors: list[str],
+) -> None:
+    """Manifest schema 2.1.0 (v3 assets): every check runs and every failure is collected.
+
+    Token recounts use the retained snapshot tokenizers, or the injected
+    ``synthetic_tokenizers`` for synthetic fixtures (the same hook as the v1 verifier).
+    """
+    _check_manifest_header_v2(raw, errors)
+    _v2_step(errors, "file inventory", _verify_file_inventory, root, raw.get("files"), errors)
+    campaign = _v2_step(errors, "campaign", _load_campaign_v2, root, raw, errors)
+    bank_rows = _v2_step(errors, "prompt bank v2", _read_bank_v2, root, raw, errors)
+    if bank_rows is not None:
+        _check_bank_rows_v2(bank_rows, campaign, errors)
+    _v2_step(errors, "slice bindings", _check_slice_bindings_v2, root, raw, errors)
+    ctx = None
+    if campaign is not None:
+        ctx = _v2_step(
+            errors,
+            "slice rebuild",
+            _rebuild_context_v2,
+            root,
+            raw,
+            campaign,
+            bank_rows,
+            errors,
+        )
+        tokenizers = _v2_step(
+            errors,
+            "retained snapshots",
+            _validate_retained_snapshots,
+            root,
+            raw,
+            campaign,
+            synthetic_tokenizers,
+        )
+        if tokenizers is not None and bank_rows is not None:
+            _v2_step(errors, "token recount", _recount_bank_v2, bank_rows, tokenizers, errors)
+    equivalent = _v2_step(
+        errors, "tokenizer equivalence", _tokenizer_equivalent_v2, raw.get("snapshot_inputs")
+    )
+    if raw.get("tokenizer_equivalent") is not equivalent:
+        errors.append("tokenizer_equivalent is not re-derived from the retained snapshot digests")
+    _v2_step(errors, "tokenizer input receipt", _verify_tokenizer_receipt, root, raw)
+    _v2_step(errors, "source inventory", _verify_source_inventory, root, raw, errors)
+    if campaign is not None:
+        runs = expand_runs(campaign)
+        bank = (
+            {row["prompt_id"]: row for row in bank_rows}
+            if bank_rows is not None
+            else (dict(ctx.bank) if ctx is not None else {})
+        )
+        if bank:
+            _v2_step(errors, "inventory scan", _scan_inventories_v2, root, runs, bank, errors)
+        if ctx is not None:
+            _replay_inventories_v2(root, raw, runs, ctx, errors)
+
+
 # ---- end v3 prompt assignment ----
 
 
@@ -1512,9 +2017,8 @@ def verify_assets(
             errors.append("manifest object does not match on-disk manifest")
         raw = _read_json(manifest.root / "manifest.json")
         if isinstance(raw, dict) and raw.get("schema_version") == _MANIFEST_SCHEMA_V2:
-            return VerificationReport(
-                False, ("v3 (release-assets-v2) manifest: not verifiable by the v1 verifier",)
-            )
+            _verify_assets_v2(manifest.root, raw, synthetic_tokenizers, errors)
+            return VerificationReport(not errors, tuple(errors))
         if set(raw) != _MANIFEST_FIELDS or raw.get("schema_version") != "2.0.0":
             errors.append("manifest schema mismatch")
         if raw.get("full_weights_verified") is not False:

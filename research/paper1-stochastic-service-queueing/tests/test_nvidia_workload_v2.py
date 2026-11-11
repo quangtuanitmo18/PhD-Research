@@ -1127,3 +1127,261 @@ def test_v3_seeded_sequences_are_pinned(tmp_path):
     # whole-build pins: bank, inventories and every slice copy (P1A.json included)
     hashes = dict(manifest.file_hashes)
     assert {k: hashes[k] for k in PINNED_V3_FILE_SHA256} == PINNED_V3_FILE_SHA256
+
+
+# ---- Task 6: verify_assets v2 and the bundle loader for prompt bank v2 ----
+
+V3_MANIFEST_FIELDS = {
+    "schema_version", "campaign_sha256", "tokenizer_validation", "tokenizer_label",
+    "tokenizer_input_receipt", "full_weights_verified", "production_main_assets",
+    "repeated_prompts_within_split", "prompt_bank_policy", "attempt_counts",
+    "run_inventory_sha256", "snapshot_inputs", "source_inventory", "source_inventory_digest",
+    "lock_inventory", "known_limitations", "files",
+    "slice_bindings", "prompt_bank_v2_sha256", "mix1_weights_sha256", "mix2_weights_sha256",
+    "tokenizer_equivalent", "empty_cells", "dropped_prompt_ids", "dropped_prompts",
+    "exact_fit_replacements",
+}
+
+
+class SliceCountTokenizer:
+    """Synthetic tokenizer returning the sealed slice count of a known text (not Qwen evidence)."""
+
+    def __init__(self, counts: Mapping[str, int]):
+        self.counts = dict(counts)
+
+    def apply_chat_template(self, messages, **kwargs):
+        assert kwargs["tools"] is None
+        assert kwargs["add_generation_prompt"] is True
+        text = messages[0]["content"]
+        return list(range(self.counts.get(text, 4 + len(text.split()))))
+
+
+def _slice_counts(slice_dir: Path) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for line in (slice_dir / "pool-texts.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        counts[row["text"]] = row["l_tokens"]
+    fixed = json.loads((slice_dir / "fixed-length.json").read_bytes())
+    for by_split in fixed["targets"].values():
+        for block in by_split.values():
+            for entry in block["entries"]:
+                counts[entry["prompt"]] = entry["target"]
+    return counts
+
+
+def _v3_verified_build(tmp_path, *, slice_dir=None, dropped=None, name="assets"):
+    """A v3 build whose snapshots carry a SliceCountTokenizer; returns (manifest, tokenizers)."""
+    import dataclasses
+
+    from tests.test_nvidia_workload import _synthetic_snapshot
+
+    base = Path(os.path.realpath(tmp_path))
+    if slice_dir is None:
+        slice_dir = _v3_slice(base / f"{name}-src")
+    tokenizer = SliceCountTokenizer(_slice_counts(slice_dir))
+    models = ("main7b", "external3b")
+    snapshots = {
+        m: dataclasses.replace(_synthetic_snapshot(base / f"{name}-snaps", m), tokenizer=tokenizer)
+        for m in models
+    }
+    manifest = _v3_build(
+        tmp_path, slice_dir=slice_dir, dropped=dropped, name=name, snapshots=snapshots
+    )
+    return manifest, dict.fromkeys(models, tokenizer)
+
+
+def _rewrite_jsonl(path: Path, edit) -> None:
+    rows = _rows(path)
+    for index, row in enumerate(rows):
+        edit(index, row)
+    os.chmod(path, 0o644)
+    path.write_bytes(b"".join(canonical_json_bytes(r) for r in rows))
+
+
+def _set_field(prompt_id: str, **values):
+    def edit(_index, row):
+        if row["prompt_id"] == prompt_id:
+            row.update(values)
+
+    return edit
+
+
+def _leak_first_row(run_id: str, prompt_id: str, phase: str = "MEASUREMENT"):
+    done = []
+
+    def edit(_index, row):
+        if not done and row["run_id"] == run_id and row["phase"] == phase:
+            row["prompt_id"] = prompt_id
+            done.append(True)
+
+    return edit
+
+
+def _verify(manifest, tokenizers):
+    from paper1.nvidia_workload import verify_assets
+
+    return verify_assets(manifest, synthetic_tokenizers=tokenizers)
+
+
+def _has(errors, *parts: str) -> bool:
+    return any(all(part in error for part in parts) for error in errors)
+
+
+def test_verify_assets_v2_passes_on_fresh_build(tmp_path):
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert raw["schema_version"] == "2.1.0"
+    assert set(raw) == V3_MANIFEST_FIELDS
+    report = _verify(manifest, tokenizers)
+    assert report.ok, report.errors
+    # drops (an exact-fit replacement and an unserved FINAL bin prompt) replay too
+    dropped = {"xf-64-TRAIN-001", "P1A-F2-64-FINAL-03"}
+    manifest, tokenizers = _v3_verified_build(tmp_path, dropped=dropped, name="dropped")
+    report = _verify(manifest, tokenizers)
+    assert report.ok, report.errors
+
+
+def test_verify_assets_rejects_prompt_outside_its_bin(tmp_path):
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    bank_path = manifest.root / "workloads" / "prompt-bank-v2.jsonl"
+    _rewrite_jsonl(bank_path, _set_field("P1A-F1-256-TRAIN-00", input_tokens=500))
+    _rewrite_jsonl(bank_path, _set_field("xf-64-TRAIN-000", input_tokens=65))
+    report = _verify(manifest, tokenizers)
+    assert not report.ok
+    assert _has(report.errors, "P1A-F1-256-TRAIN-00", "outside the bin [192, 341]", "500")
+    assert _has(report.errors, "xf-64-TRAIN-000", "65", "target_l 64")
+
+
+def test_verify_assets_rejects_split_leak(tmp_path):
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    workloads = manifest.root / "workloads"
+    train_run = _run_id("P02", "NATURAL_EOS", 11)
+    _rewrite_jsonl(
+        workloads / "measurement-closed-inventory.jsonl",
+        _leak_first_row(train_run, "P1A-F1-64-FINAL-00"),
+    )
+    _rewrite_jsonl(
+        workloads / "warmup-closed-inventory.jsonl",
+        _leak_first_row(train_run, "P1A-F1-64-TRAIN-00", phase="WARMUP"),
+    )
+    report = _verify(manifest, tokenizers)
+    assert not report.ok
+    assert _has(report.errors, "split leak", train_run, "P1A-F1-64-FINAL-00", "FINAL")
+    assert _has(report.errors, "split leak", train_run, "P1A-F1-64-TRAIN-00", "WARMUP")
+
+
+def test_verify_assets_rejects_token_recount_mismatch(tmp_path):
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    bank = _bank(manifest)
+    target = bank["P1A-F2-1024-TRAIN-03"]
+    tokenizer = next(iter(tokenizers.values()))
+    tokenizer.counts[target["prompt_text"]] = target["input_tokens"] + 1
+    report = _verify(manifest, tokenizers)
+    assert not report.ok
+    expected, observed = str(target["input_tokens"]), str(target["input_tokens"] + 1)
+    for model in ("main7b", "external3b"):
+        assert _has(report.errors, "token recount", "P1A-F2-1024-TRAIN-03", model, expected, observed)
+
+
+def test_verify_assets_rejects_bindings_mismatch(tmp_path):
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    p1a = manifest.root / "workloads" / "slice" / "P1A.json"
+    os.chmod(p1a, 0o644)
+    p1a.write_bytes(p1a.read_bytes() + b"\n")
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    raw["mix2_weights_sha256"] = "0" * 64
+    raw["slice_bindings"]["slice_manifest_sha256"] = "1" * 64
+    os.chmod(manifest.manifest_path, 0o644)
+    manifest.manifest_path.write_bytes(canonical_json_bytes(raw))
+    report = _verify(manifest, tokenizers)
+    assert not report.ok
+    assert _has(report.errors, "p1a_sha256", "P1A.json")
+    assert _has(report.errors, "slice_manifest_sha256", "slice-manifest.json")
+    assert _has(report.errors, "mix2_weights_sha256")
+
+
+def test_verify_assets_accumulates_errors(tmp_path):
+    manifest, tokenizers = _v3_verified_build(tmp_path)
+    workloads = manifest.root / "workloads"
+    _rewrite_jsonl(
+        workloads / "prompt-bank-v2.jsonl", _set_field("P1A-F1-256-TRAIN-00", input_tokens=500)
+    )
+    _rewrite_jsonl(
+        workloads / "measurement-closed-inventory.jsonl",
+        _leak_first_row(_run_id("P02", "NATURAL_EOS", 11), "P1A-F1-64-FINAL-00"),
+    )
+    _rewrite_jsonl(
+        workloads / "measurement-open-skeleton.jsonl",
+        _leak_first_row(_run_id("RHO040", "NATURAL_EOS", 11), "P1A-VAULT-0001"),
+    )
+    p1a = workloads / "slice" / "P1A.json"
+    os.chmod(p1a, 0o644)
+    p1a.write_bytes(p1a.read_bytes() + b"\n")
+    report = _verify(manifest, tokenizers)
+    assert not report.ok
+    assert _has(report.errors, "P1A-F1-256-TRAIN-00", "outside the bin")
+    assert _has(report.errors, "split leak", "P1A-F1-64-FINAL-00")
+    assert _has(report.errors, "VAULT", "P1A-VAULT-0001")
+    assert _has(report.errors, "p1a_sha256", "P1A.json")
+    assert _has(report.errors, "hash mismatch: workloads/slice/P1A.json")
+    assert _has(report.errors, "token recount", "P1A-F1-256-TRAIN-00")
+
+
+def test_load_bundles_v2_fills_new_fields(tmp_path):
+    from paper1.nvidia_calibration import select_cap_cal_prompt_pool
+    from paper1.nvidia_workload import load_workload_bundles_from_dir
+
+    manifest, _tokenizers = _v3_verified_build(tmp_path)
+    bundles = load_workload_bundles_from_dir(manifest.root)
+    bank = _bank(manifest)
+    for run_id, cell in (
+        (_run_id("P02", "NATURAL_EOS", 11), "P02"),
+        (_run_id("P02", "FIXED_LENGTH", 11), "P02"),
+        (_run_id("RHO075", "NATURAL_EOS", 11), "RHO075"),
+    ):
+        bundle = bundles[run_id]
+        assert bundle.cell_id == cell and bundle.model_id == "main7b"
+        rows = _run_rows(manifest, run_id)
+        assert len(bundle.prompts) == len(rows)
+        for prompt, row in zip(bundle.prompts, rows, strict=True):
+            assert isinstance(prompt, PromptSpecRecord)
+            source = bank[row["prompt_id"]]
+            assert (prompt.prompt_id, prompt.request_id) == (row["prompt_id"], row["request_id"])
+            assert prompt.prompt_text == source["prompt_text"]
+            assert prompt.input_tokens == source["input_tokens"]
+            assert prompt.output_tokens_max == row["output_tokens_max"]
+            assert (prompt.l_bin, prompt.family, prompt.prompt_source) == (
+                source["l_bin"], source["family"], source["prompt_source"]
+            )
+            assert prompt.task_class is None and prompt.split == "TRAIN"
+        warm = _run_rows(manifest, run_id, phase="WARMUP")
+        assert [p.prompt_id for p in bundle.warmup_prompts] == [r["prompt_id"] for r in warm]
+        assert {p.split for p in bundle.warmup_prompts} <= {"WARMUP"}
+    fixed = bundles[_run_id("P02", "FIXED_LENGTH", 11)].prompts
+    assert {(p.prompt_source, p.family, p.input_tokens) for p in fixed} == {("exact-fit", None, 64)}
+    weights = json.loads((manifest.root / "workloads" / "slice" / "mix1-weights.json").read_bytes())
+    pool, fingerprint = select_cap_cal_prompt_pool(bundles, "main7b", mix1_weights=weights)
+    assert pool and all(p["l_bin"] is not None and p["family"] for p in pool)
+    assert {p["split"] for p in pool} == {"TRAIN"}
+    assert fingerprint
+
+
+def test_exact_fit_exhaustion_in_unserved_split_is_logged(tmp_path):
+    # FINAL is not served by the pilot: exhausting its 64 block logs instead of raising (N2)
+    dropped = {f"xf-64-FINAL-{i:03d}" for i in range(6)}
+    manifest, tokenizers = _v3_verified_build(tmp_path, dropped=dropped)
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert raw["exact_fit_replacements"] == [
+        {"block": "64|FINAL", "prompt_id_dropped": "xf-64-FINAL-000",
+         "prompt_id_used": "xf-64-FINAL-006"},
+        {"block": "64|FINAL", "prompt_id_dropped": "xf-64-FINAL-001",
+         "prompt_id_used": "xf-64-FINAL-007"},
+        {"block": "64|FINAL", "prompt_id_dropped": "xf-64-FINAL-002", "prompt_id_used": None},
+    ]
+    report = _verify(manifest, tokenizers)
+    assert report.ok, report.errors
+
+
+def test_bin_floor_error_names_every_bin_of_a_served_split(tmp_path):
+    with pytest.raises(ValueError, match="every bin of a served split"):
+        _v3_build(tmp_path, dropped={"P1A-F2-256-SELECTION-17"}, name="refused")
