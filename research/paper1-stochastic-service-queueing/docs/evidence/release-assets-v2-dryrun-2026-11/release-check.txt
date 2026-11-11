@@ -1,0 +1,46 @@
+# Run 1 (descriptor-only, the O01 form)
+# cwd: research/paper1-stochastic-service-queueing (worktree .worktrees/paper1-workload-pool)
+# command: PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
+# exit code: 0
+## stdout
+{
+  "build_code_sha256": "ca9a1bd5802d39414bd91451180d81d233e3b990990559a8776a62007fbe19b6",
+  "built_image_digest_status": "PENDING_DOCKER_DAEMON_BUILD",
+  "descriptor_verified": true,
+  "errors": [],
+  "mismatched_files": [],
+  "missing_files": [],
+  "pending_gates": [],
+  "qualification_status": "PENDING_GPU_QUALIFICATION",
+  "release_descriptor_sha256": "f7c93364f4a53fefd240e0e6c619ca2409760ef8f788de393a03eebd0e000e49",
+  "release_ready": true,
+  "schema_version": "paper1-nvidia-release-v2",
+  "verified_file_count": 87,
+  "workload_assets_v2_status": "AWAITING_SLICE"
+}
+## stderr (empty)
+
+# Run 2 (full check without a build receipt)
+# command: PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --offline
+# exit code: 2
+## stdout
+{
+  "build_code_sha256": "ca9a1bd5802d39414bd91451180d81d233e3b990990559a8776a62007fbe19b6",
+  "built_image_digest_status": "PENDING_DOCKER_DAEMON_BUILD",
+  "descriptor_verified": true,
+  "errors": [
+    "G2_PENDING_DOCKER_DAEMON_BUILD"
+  ],
+  "mismatched_files": [],
+  "missing_files": [],
+  "pending_gates": [
+    "G2_DOCKER_IMAGE_BUILD"
+  ],
+  "qualification_status": "PENDING_GPU_QUALIFICATION",
+  "release_descriptor_sha256": "f7c93364f4a53fefd240e0e6c619ca2409760ef8f788de393a03eebd0e000e49",
+  "release_ready": false,
+  "schema_version": "paper1-nvidia-release-v2",
+  "verified_file_count": 87,
+  "workload_assets_v2_status": "AWAITING_SLICE"
+}
+## stderr (empty)

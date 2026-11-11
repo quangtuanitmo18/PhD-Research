@@ -176,9 +176,9 @@ asset (v2) and bundle v13 without touching v1/v12.
 ### Task 12 [Category B, after Task 0 sign-off]: Integrate into release assets and configs
 **Files:** `environment/nvidia/release-assets-v2/` (new), `configs/nvidia-campaign-v3-*.toml` (new; v2 configs untouched), `src/paper1/nvidia_workload.py`, `src/paper1/nvidia_contract.py`, `src/paper1/nvidia_calibration.py`
 
-- [ ] New asset directory with the slice prompt bank + manifest; v1 assets untouched.
-- [ ] New campaign configs: NATURAL_EOS/MIX cells reference L-bins; MIX2 OPEN-DEV and FINAL cells at rho 0.75 / 0.92 (16 runs, tail sampling only FINAL rho 0.92); pilot contract totals updated.
-- [ ] CAP-CAL prompt selection reads MIX1 from the new slice (`UNIFORM_4_MARK_MIX1` kept).
+- [x] New asset directory with the slice prompt bank + manifest; v1 assets untouched. (2026-11-11: `environment/nvidia/release-assets-v2/` + `paper1ctl build-assets-v3`; manifest is the `AWAITING_SLICE` placeholder until Tasks 9-11.)
+- [x] New campaign configs: NATURAL_EOS/MIX cells reference L-bins; MIX2 OPEN-DEV and FINAL cells at rho 0.75 / 0.92 (16 runs, tail sampling only FINAL rho 0.92); pilot contract totals updated.
+- [x] CAP-CAL prompt selection reads MIX1 from the new slice (`UNIFORM_4_MARK_MIX1` kept).
 - [ ] Expanded in Claude Code via `superpowers:writing-plans` with TDD; full test suite and new contract tests pass; build bundle v13 with new receipt.
 
 ### Task 12b [Category B, part of v3 configs]: Apply the isolated-cell sample-size rule
@@ -232,7 +232,7 @@ pre-registered rules (Task 12b variance components, MIX2 family medians).
    47 SELECTION; 200 completions, 500 for the RHO092 SELECTION tail run). Pilot data are never
    used for final claims (research design §9.1).
 
-- [ ] Write the pilot v3 config and contract totals with TDD in Claude Code; update the launch checklist and O07.
+- [x] Write the pilot v3 config and contract totals with TDD in Claude Code; update the launch checklist and O07. (2026-11-11: pilot v3 config with DIAG16 and totals in code; the four O07 additions are manual run-log records per checklist §0b, `qualify` does not record them.)
 
 ### Task 13 (optional, diagnostic): Mac N preview
 **Files:** `docs/evidence/mac-n-preview-2026-11/` labelled `DIAGNOSTIC_MAC`
@@ -288,6 +288,7 @@ The plan is complete when:
 
 ## Deviations Log
 
+- 2026-11-11 (before any data): Task 12 implemented as release assets v2 + campaign v3 (schema 1.2.0) with a tokenizer-gate recount loop at image build; MIX2 cells blocked until the weights record; DIAG16 diagnostic cell; FINAL text shipped for serving only. Does not change H1-H3 or F1-F3.
 - 2026-11-11 (before any label): Task 8 output files are `labels-<name>.json` (harness
   `write_labels` format) and `labels-<name>-manifest.json`, not `labels.parquet` /
   `labels-manifest.json`; slice-side and vault partitions are finalized into separate files.

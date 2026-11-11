@@ -45,6 +45,30 @@ Chuỗi `qualify` → `collect` của v13 chưa từng chạy với vLLM thật.
 
 Sau buổi này, audit trên Mac theo mục 7; chưa mở DEVELOPMENT.
 
+## 0b. Release v14 / pilot v3 (sau khi có slice)
+
+Pilot v3 (`configs/nvidia-campaign-v3-pilot.toml`, schema `1.2.0`) chạy trên slice prompt thật, không dùng bank v2. Run sheet §0 ở trên vẫn là của v13/pilot v2 và không đổi. Các gate dưới đây đi theo đúng thứ tự; chưa qua gate trước thì không làm gate sau. Chi tiết vận hành nằm ở mục *Release Assets v2 / Campaign v3* trong [OPERATOR_HANDOFF.md](../../environment/nvidia/OPERATOR_HANDOFF.md).
+
+1. PR #8 đã merge.
+2. Workload plan Tasks 9–11 xong: slice `p1a-v1` đã rút, gate kappa (H2, Task 7) đã có kết luận, decision record đóng băng MIX1 (`mix1-weights.json`) đã ký.
+3. Trên Mac: `paper1ctl build-assets-v3` (config v3 main + thư mục slice) thay placeholder `AWAITING_SLICE` của `environment/nvidia/release-assets-v2/`, rồi chạy `scripts/sync_release_hashes.py`.
+   - Lưu ý: config v3 main có cell MIX2 nên `build-assets-v3` hiện từ chối khi chưa có `mix2-weights.json`. Cần quyết định của người nghiên cứu về cách build assets cho pilot trước khi có trọng số MIX2; không tự tạo file trọng số để vượt gate.
+4. Trên host Docker Linux/amd64: `build-release.sh` với gate recount trong image.
+   - Exit `0`: được ship.
+   - Exit `3` (REBUILD_REQUIRED): build lại trên Mac bằng `build-assets-v3 --dropped-from <recount-manifest.json>`, sync hash, build image lại, recount lại.
+   - Exit `2` (STOP_R5): dừng, sang R5 (rút lại slice `p1a-v2` theo decision record).
+   - Exit `4`: input bị từ chối, sửa input; không coi là kết quả gate.
+   - Receipt phải có `recount_image_id` và `recount_manifest_sha256`.
+5. `paper1ctl release-check` trên bundle v14: exit 0, `descriptor_verified=true`, `workload_assets_v2_status = ASSETS_BUILT`.
+6. Trên pod: `prepare-assets`, rồi `init_campaign` cho `nvidia-campaign-v3-pilot` (kiểm tra tái lập: dựng lại từ `slice/` đã ship với các drop đã ship; lệch sha là từ chối, không vá trên pod).
+7. `qualify` (O07) cùng các bổ sung của Task 12c, ghi vào log run:
+   - dung lượng KV cache của vLLM lúc khởi động (tokens / GPU blocks);
+   - prefix-cache hits = 0 trong mọi run (APC thật sự tắt);
+   - `usage.completion_tokens` có đếm EOS hay không (kiểm Gap 1);
+   - thử `nvidia-smi -pl` / truy vấn clock và ghi Pod có cho phép giới hạn power/clock không (input cho Paper 2; không áp giới hạn).
+8. Các run pilot v3, gồm gate raw-evidence của run đầu tiên như §0 bước 6. `DIAG16` chỉ là chẩn đoán; không cell MIX2 nào chạy trước decision record MIX2.
+9. Sau pilot: Task 12b (cỡ mẫu cho cell cô lập), đóng băng n mỗi cell bằng decision record trước DEVELOPMENT.
+
 ## 1. Snapshot được chọn và phạm vi
 
 - [x] Bundle (active từ 11/11/2026, release v13): `outputs/releases/2026-11-11-transfer-bundle-v13/bundle`.
