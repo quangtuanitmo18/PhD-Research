@@ -110,7 +110,7 @@ def sync_release_hashes() -> dict[str, str]:
 
     rel_data = json.loads(rel_path.read_text(encoding="utf-8"))
 
-    # 1. Update file_digests for all REQUIRED_RELEASE_SOURCE_FILES (82 tracked files)
+    # 1. Update file_digests for all REQUIRED_RELEASE_SOURCE_FILES (87 tracked files, R18)
     new_digests: dict[str, str] = {}
     for f in sorted(REQUIRED_RELEASE_SOURCE_FILES):
         p = REPO_ROOT / f
@@ -122,6 +122,9 @@ def sync_release_hashes() -> dict[str, str]:
     fresh_payload = build_release_descriptor_payload(REPO_ROOT)
     rel_data["study_contract"] = fresh_payload["study_contract"]
     rel_data["phase_campaigns"] = fresh_payload["phase_campaigns"]
+    # R19: the release-assets-v2 block (manifest path/sha, status, v3 attempt counts) is
+    # re-derived on every run, so replacing the placeholder manifest needs no manual step.
+    rel_data["workload_assets_v2"] = fresh_payload["workload_assets_v2"]
 
     # 2. Recompute canonical build_code_sha256
     new_build_code_sha = compute_build_code_sha256(new_digests)
@@ -143,7 +146,7 @@ def sync_release_hashes() -> dict[str, str]:
             acc_text,
         )
         acc_text = re.sub(
-            r"(\|\s*\*\*Release Build Code Digest \(`(?:77|81|82)` tracked files\)\*\*\s*\|\s*`environment/nvidia/release\.json\[\"build_code_sha256\"\]`\s*\|\s*`)[0-9a-f]{64}(`\s*\|)",
+            r"(\|\s*\*\*Release Build Code Digest \(`(?:77|81|82|87)` tracked files\)\*\*\s*\|\s*`environment/nvidia/release\.json\[\"build_code_sha256\"\]`\s*\|\s*`)[0-9a-f]{64}(`\s*\|)",
             rf"\g<1>{new_build_code_sha}\g<2>",
             acc_text,
         )

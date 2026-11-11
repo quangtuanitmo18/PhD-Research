@@ -134,7 +134,7 @@ def test_adversarial_release_check_clean_baseline() -> None:
     rc, payload = _run_release_check_cli(rel_json)
     assert rc == 0
     assert payload.get("descriptor_verified") is True
-    assert payload.get("verified_file_count") == 82
+    assert payload.get("verified_file_count") == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
     assert payload.get("mismatched_files") == []
     assert payload.get("missing_files") == []
     assert payload.get("errors") == []

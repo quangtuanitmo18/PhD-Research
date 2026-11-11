@@ -105,12 +105,13 @@ Per `docs/plans/2026-10-16-paper1-nvidia-review-remediation-plan.md` (line 318),
 
 ## 4. Immutable Artifact & Release Descriptor SHA-256 Ledger
 
-All release-tracked files (`82` files in `environment/nvidia/release.json["file_digests"]`), all `8` protected historical checkpoints from `docs/decisions/2026-10-16-nvidia-remediation-baseline.md`, the compiled Russian manuscript (`manuscript/paper1_ru.{tex,pdf}`), and all `67` pre-existing test modules under `tests/` were verified byte-for-byte during `T12`:
+<!-- R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest -->
+All release-tracked files (`87` files in `environment/nvidia/release.json["file_digests"]`), all `8` protected historical checkpoints from `docs/decisions/2026-10-16-nvidia-remediation-baseline.md`, the compiled Russian manuscript (`manuscript/paper1_ru.{tex,pdf}`), and all `67` pre-existing test modules under `tests/` were verified byte-for-byte during `T12`:
 
 | Artifact / Checkpoint | Relative Path | Verified SHA-256 Digest |
 | --- | --- | --- |
 | **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `6612d7ba91804b02f081fa3524f50235316777c28c7b5a610a6aaee4ca3f1cf5` |
-| **Release Build Code Digest (`82` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `2d59f99ef7c0c1a601e21d744fccba979f71e5a00867918657533c51cdf6022c` |
+| **Release Build Code Digest (`87` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `2d59f99ef7c0c1a601e21d744fccba979f71e5a00867918657533c51cdf6022c` |
 | **Operator Handoff (`O01`–`O13` + Post-`O13` CPU Boundary)** | `environment/nvidia/OPERATOR_HANDOFF.md` | `ed58c2c3b7e966db3f4f2b184d8d3b438547c3497b444844655bf3e45313547f` |
 | **Russian Manuscript LaTeX Source** | `manuscript/paper1_ru.tex` | `430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349` |
 | **Russian Manuscript Compiled PDF (`10` pages)** | `manuscript/paper1_ru.pdf` | `ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839` |

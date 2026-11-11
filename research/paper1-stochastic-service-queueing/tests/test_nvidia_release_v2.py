@@ -41,7 +41,10 @@ V2_IDS = (
 PLACEHOLDER = {
     "schema_version": "2.1.0-placeholder",
     "status": "AWAITING_SLICE",
-    "note": "built by `paper1ctl build-assets-v3` after plan Tasks 9-11 produce slices/p1a-v1",
+    "note": (
+        "built on the pod by init_campaign (environment/nvidia/prepare-operator-inputs.py) "
+        "from release-assets-v2/slice after plan Tasks 9-11 produce slices/p1a-v1"
+    ),
 }
 OPEN_MODES = {"POISSON_RHO", "PERIODIC_POISSON"}
 
