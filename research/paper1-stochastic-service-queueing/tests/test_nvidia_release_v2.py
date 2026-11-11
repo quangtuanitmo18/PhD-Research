@@ -73,7 +73,17 @@ def _expected_counts(campaign_id: str) -> dict[str, int]:
 
 def test_descriptor_has_workload_assets_v2_block():
     manifest_path = ROOT / V2_MANIFEST_REL
-    assert json.loads(manifest_path.read_bytes()) == PLACEHOLDER
+    # Ruling R27: expectations follow the committed manifest's state (placeholder or built),
+    # so replacing the placeholder with a real build needs no hand edit here.
+    status = _current_status()
+    raw = json.loads(manifest_path.read_bytes())
+    if status == "AWAITING_SLICE":
+        assert raw == PLACEHOLDER
+        expected_validation = "AWAITING_SLICE"
+    else:
+        assert status == "ASSETS_BUILT"
+        assert raw["schema_version"] == "2.1.0"
+        expected_validation = raw["tokenizer_validation"]
     for campaign_id in V3_IDS:
         assert f"configs/{campaign_id}.toml" in REQUIRED_RELEASE_SOURCE_FILES
     assert V2_MANIFEST_REL in REQUIRED_RELEASE_SOURCE_FILES
@@ -83,8 +93,8 @@ def test_descriptor_has_workload_assets_v2_block():
     assert block["asset_root"] == "environment/nvidia/release-assets-v2"
     assert block["manifest_path"] == V2_MANIFEST_REL
     assert block["manifest_sha256"] == _sha(manifest_path)
-    assert block["status"] == "AWAITING_SLICE"
-    assert block["tokenizer_validation"] == "AWAITING_SLICE"
+    assert block["status"] == status  # R27: state-derived
+    assert block["tokenizer_validation"] == expected_validation  # R27: state-derived
     assert block["slice_dir"] == "environment/nvidia/release-assets-v2/slice"
     assert block["attempt_counts"] == {cid: _expected_counts(cid) for cid in V3_IDS}
     # the v1 block and the v2 phase entries are unchanged; v3 phase entries are added
@@ -124,7 +134,10 @@ def test_verify_release_descriptor_checks_v2_block(tmp_path):
 
     report = verify_release_descriptor(RELEASE_JSON, repo_root=ROOT)
     assert report.descriptor_verified, report.errors
-    assert report.workload_assets_v2_status == "AWAITING_SLICE"
+    status = _current_status()
+    assert report.workload_assets_v2_status == status  # R27: state-derived
+    # R27: the tamper case claims the opposite of the current state
+    opposite = "ASSETS_BUILT" if status == "AWAITING_SLICE" else "AWAITING_SLICE"
 
     def wrong_sha(p):
         p["workload_assets_v2"]["manifest_sha256"] = "0" * 64
@@ -133,11 +146,13 @@ def test_verify_release_descriptor_checks_v2_block(tmp_path):
     assert not bad.descriptor_verified
     assert "WORKLOAD_ASSETS_V2_MANIFEST_SHA256_MISMATCH" in bad.errors
 
-    def claims_built(p):
-        p["workload_assets_v2"]["status"] = "ASSETS_BUILT"
+    def claims_opposite(p):
+        p["workload_assets_v2"]["status"] = opposite
 
-    bad = verify_release_descriptor(_tampered_release(tmp_path / "b", claims_built), repo_root=ROOT)
-    assert "WORKLOAD_ASSETS_V2_STATUS_MISMATCH:AWAITING_SLICE" in bad.errors
+    bad = verify_release_descriptor(
+        _tampered_release(tmp_path / "b", claims_opposite), repo_root=ROOT
+    )
+    assert f"WORKLOAD_ASSETS_V2_STATUS_MISMATCH:{status}" in bad.errors
 
     def unsafe_path(p):
         p["workload_assets_v2"]["manifest_path"] = "../manifest.json"
@@ -182,11 +197,46 @@ def test_verify_release_descriptor_checks_v2_block(tmp_path):
 
 
 def test_stage_docker_build_context_ships_assets_v2(tmp_path):
+    # Final review T2: the whole release-assets-v2 tree (slice/, workloads/, ...) is staged byte
+    # for byte, not only the manifest that REQUIRED_RELEASE_SOURCE_FILES already carries.
     from paper1.nvidia_release import stage_docker_build_context
 
-    info = stage_docker_build_context(repo_root=ROOT, stage_dir=tmp_path / "context")
+    tree = ROOT / "environment/nvidia/release-assets-v2"
+    added: list[Path] = []
+    if _current_status() == "AWAITING_SLICE":
+        # The placeholder tree has only manifest.json; the descriptor does not walk the tree in
+        # this state, so probe files (gitignored subfolders) stand in for a built tree.
+        for rel, data in (
+            ("slice/t2-probe-slice.json", b'{"probe": "slice"}\n'),
+            ("workloads/t2-probe/inventory.jsonl", b'{"probe": "workloads"}\n'),
+        ):
+            path = tree / rel
+            assert not path.exists()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            added.append(path)
+    try:
+        expected = {
+            f.relative_to(ROOT).as_posix(): f.read_bytes()
+            for f in sorted(tree.rglob("*"))
+            if f.is_file()
+        }
+        context = tmp_path / "context"
+        info = stage_docker_build_context(repo_root=ROOT, stage_dir=context)
+    finally:
+        for path in added:
+            path.unlink()
+        for sub in ("slice", "workloads/t2-probe", "workloads"):
+            if added and (tree / sub).is_dir() and not any((tree / sub).iterdir()):
+                (tree / sub).rmdir()
+    assert any("/slice/" in rel for rel in expected)
+    assert any("/workloads/" in rel for rel in expected)
     staged = info["staged_files"]
     assert staged[V2_MANIFEST_REL] == _sha(ROOT / V2_MANIFEST_REL)
+    for rel, data in expected.items():
+        assert rel in staged, rel
+        assert (context / rel).read_bytes() == data, rel
+        assert staged[rel] == hashlib.sha256(data).hexdigest(), rel
     for campaign_id in V3_IDS:
         assert f"configs/{campaign_id}.toml" in staged
 
@@ -385,7 +435,13 @@ def _fake_recount(slice_dir: Path, path: Path, non_final=(), final=(), **overrid
 
 
 def _v3_bundle(
-    tmp_path: Path, *, mode: str, drops: tuple = ((), ()), stray: dict | None = None
+    tmp_path: Path,
+    *,
+    mode: str,
+    drops: tuple = ((), ()),
+    stray: dict | None = None,
+    build_campaign: str = V3_PILOT,
+    bins: tuple | None = None,
 ) -> tuple[Path, dict]:
     """A minimal bundle: configs, locks, synthetic tokenizer dirs and release-assets-v2.
 
@@ -396,7 +452,8 @@ def _v3_bundle(
 
     bundle = Path(os.path.realpath(tmp_path)) / "bundle"
     (bundle / "configs").mkdir(parents=True)
-    shutil.copy2(ROOT / f"configs/{V3_PILOT}.toml", bundle / "configs")
+    for campaign_id in sorted({V3_PILOT, build_campaign}):
+        shutil.copy2(ROOT / f"configs/{campaign_id}.toml", bundle / "configs")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy2(ROOT / name, bundle / name)
     (bundle / "environment/nvidia").mkdir(parents=True)
@@ -410,7 +467,7 @@ def _v3_bundle(
         shutil.copy2(ROOT / "inputs/upstream" / name / "REVISION", tok / "REVISION")
     assets_v2 = bundle / "environment/nvidia/release-assets-v2"
     assets_v2.mkdir()
-    source_slice = _v3_slice(bundle / "slices")
+    source_slice = _v3_slice(bundle / "slices", **({} if bins is None else {"bins": bins}))
     counts = _slice_counts(source_slice)
     for name, data in (stray or {}).items():  # files in the input dir that are not slice files
         (source_slice / name).write_bytes(data)
@@ -424,7 +481,7 @@ def _v3_bundle(
         if any(drops):
             dropped_from = _fake_recount(source_slice, bundle / "recount.json", *drops)
         build_release_assets_v3(
-            config_path=bundle / f"configs/{V3_PILOT}.toml",
+            config_path=bundle / f"configs/{build_campaign}.toml",
             slice_dir=source_slice,
             snapshot_dirs={
                 "main7b": bundle / "inputs/upstream" / TOKENIZER_DIRS[0],
@@ -477,6 +534,39 @@ def test_init_campaign_v3_reproduces_the_shipped_tree(tmp_path):
     assert json.loads((_workload(bundle) / "manifest.json").read_bytes())[
         "prompt_bank_v2_sha256"
     ] == shipped["prompt_bank_v2_sha256"]
+
+
+def test_production_shape_main_tree_and_pod_pilot_build(tmp_path):
+    # Final review T1 (rulings R21/R23/R26): the shipped tree is built from the v3 MAIN config
+    # against a seven-bin slice (no MIX2 weights yet: its MIX2 runs are BLOCKED_UNTIL_WEIGHTS);
+    # the pod builds the v3 PILOT campaign from the shipped slice/ and must pass the R23 check.
+    from paper1.nvidia_release import _verify_built_assets_v2_tree, workload_assets_v2_status
+    from tests.test_nvidia_workload_v2 import L_BINS
+
+    helper = _helper()
+    main_id = "nvidia-campaign-v3-main"
+    bundle, counts = _v3_bundle(
+        tmp_path, mode="built", build_campaign=main_id, bins=tuple(L_BINS)
+    )
+    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    assert workload_assets_v2_status(assets_v2 / "manifest.json") == "ASSETS_BUILT"
+    assert _verify_built_assets_v2_tree(assets_v2) == []
+    shipped = json.loads((assets_v2 / "manifest.json").read_bytes())
+    main_runs = expand_runs(load_campaign(ROOT / f"configs/{main_id}.toml"))
+    blocked = sorted(r.run_id for r in main_runs if r.weights_required)
+    assert blocked
+    assert shipped["mix2_status"] == "BLOCKED_UNTIL_WEIGHTS"
+    assert shipped["mix2_blocked_run_ids"] == blocked
+    assert shipped["mix2_weights_sha256"] is None
+    built = [r for r in main_runs if not r.weights_required]
+    assert shipped["attempt_counts"]["MEASUREMENT"] == sum(r.attempt_budget for r in built)
+    _init(helper, bundle, counts, bundle / "absent-workload")
+    raw = json.loads((_workload(bundle) / "manifest.json").read_bytes())
+    assert raw["mix2_status"] == "NOT_REQUIRED" and raw["mix2_blocked_run_ids"] == []
+    for key in helper._V3_REPRODUCED_KEYS:
+        assert raw[key] == shipped[key], key
+    pilot = json.loads((_workload(bundle) / "workloads/campaign.json").read_bytes())
+    assert pilot["campaign_id"] == V3_PILOT
 
 
 def test_init_campaign_v3_refuses_a_tampered_shipped_tree(tmp_path):
