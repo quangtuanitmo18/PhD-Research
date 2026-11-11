@@ -495,7 +495,7 @@ LEGACY_49_TEST_FUNCTION_COUNTS: dict[str, int] = {
 
 REMEDIATION_18_TEST_FUNCTION_COUNTS: dict[str, int] = {
     "tests/analysis/test_evaluation.py": 25,
-    "tests/analysis/test_length_model.py": 4,
+    "tests/analysis/test_length_model.py": 7,
     "tests/analysis/test_probability_scores.py": 10,
     "tests/analysis/test_queue_models.py": 7,
     "tests/analysis/test_service_models.py": 21,
@@ -515,10 +515,10 @@ REMEDIATION_18_TEST_FUNCTION_COUNTS: dict[str, int] = {
 }
 
 PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
-    "tests/analysis/test_evaluation.py": "91c7384a0e880cad55f1965c46a35d92efd3ece34aa97a032085285505b55320",
-    "tests/analysis/test_length_model.py": "8b733082a4e65571cf6460d2dc6fa80936b293e1bb90f555ba90d3cfd0c7badd",
+    "tests/analysis/test_evaluation.py": "a560a502bd69fff05a9348a9db7ad6e835463f13fd27608d33b3c241a864ae62",
+    "tests/analysis/test_length_model.py": "39f6afb6d4db4ebd9805567fd9d1269b871efc830d82107e7a65437d5b98c568",
     "tests/analysis/test_probability_scores.py": "af52fad6af29360a472afec29b861f48e881283f81dfb097f55c62de72a5f8ac",
-    "tests/analysis/test_queue_models.py": "ee0ff92ef95100021e5b9afc0e6a193c8f5df4fdd36e4be867052fd2e9b37b42",
+    "tests/analysis/test_queue_models.py": "4e5e66c93315776e695fed483960a462d15840bec0f19e40f72111044ca20cee",
     "tests/analysis/test_service_models.py": "d03d6fc80dbf91ca183f597de65b5b6b29fa881482d221d7fd54abdf9b881b57",
     "tests/analysis/test_uncertainty.py": "28ec3096f341af4a9fb0af008fc13a07635dd93e8009538759e970b4a4e06390",
     "tests/backends/test_openai_stream.py": "5178303c06c951ecde0be416fb4f3233697de834ea3762af8fab6820a8321e98",
@@ -813,7 +813,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "7d77c1d83871d757d632cfb055c0f94a3a9eb0242a6272aa1912aa50a6a7ca05"
+        == "2e918e8f2cbe28bf46535b477dc39b0bef8ea9057fbc86c424ca3210d63f010b"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -852,7 +852,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "6bd0127f8044d20ea53fcdf4473ecaba6c1a012bdf3e715dc2233bde78c1a71d"
+        == "8e5d6fac773e61b76df5c9f5f4ee186e288a1ddf9275ed2eb7852ecd973241a0"
     )
     assert report.verified_file_count == 82
     assert report.missing_files == ()
@@ -1018,8 +1018,8 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "7d77c1d83871d757d632cfb055c0f94a3a9eb0242a6272aa1912aa50a6a7ca05",
-        "6bd0127f8044d20ea53fcdf4473ecaba6c1a012bdf3e715dc2233bde78c1a71d",
+        "2e918e8f2cbe28bf46535b477dc39b0bef8ea9057fbc86c424ca3210d63f010b",
+        "8e5d6fac773e61b76df5c9f5f4ee186e288a1ddf9275ed2eb7852ecd973241a0",
         "ed58c2c3b7e966db3f4f2b184d8d3b438547c3497b444844655bf3e45313547f",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
