@@ -813,7 +813,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "4cf8c4ceb009c0216698323d9ea83416fce6949627a4ac909da632a0b39892b5"
+        == "3e0d795a9282f607a28a0634d6767fd2a560cccd2cacf6c215047c7b7161c972"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -852,7 +852,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "e3730d00f66e49bb596baffb994b4cdf603e6a41be72339355bfe24632283e46"
+        == "749c5e111874788439ff3bafd04621c395fad2637c74b630e6af6a6d0b38e858"
     )
     assert report.verified_file_count == 82
     assert report.missing_files == ()
@@ -1018,8 +1018,8 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "4cf8c4ceb009c0216698323d9ea83416fce6949627a4ac909da632a0b39892b5",
-        "e3730d00f66e49bb596baffb994b4cdf603e6a41be72339355bfe24632283e46",
+        "3e0d795a9282f607a28a0634d6767fd2a560cccd2cacf6c215047c7b7161c972",
+        "749c5e111874788439ff3bafd04621c395fad2637c74b630e6af6a6d0b38e858",
         "ed58c2c3b7e966db3f4f2b184d8d3b438547c3497b444844655bf3e45313547f",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
