@@ -280,3 +280,16 @@ remain open. Step 3 (production fixes for 2A, 2B, 6A, 8A) starts only after the 
 
 These are design choices, not estimates. Changing any of them after TRAIN data exist requires a
 versioned amendment.
+
+## Supervisor response (recorded 2026-11-11)
+
+- **Source:** the researcher's statement in chat on 2026-11-11, quoted verbatim: "b tự quyết đi, thầy bảo
+  tự quyết" (on the real-prompt workload amendment) and "oke" (on sending this record together with
+  the other signed records for the same no-objection). This is *as reported by the researcher; it is
+  not the supervisor's own words*, and no verbatim supervisor text exists. The form of the exchange was
+  not stated.
+- **Interpretation:** the supervisor delegated the decision to the researcher. Consistent with §4 of
+  `2026-11-10-paper1-real-prompt-workload-amendment.md`, the delegation is treated as the no-objection
+  this record required, and the researcher's signature above stands as the decision.
+- **Not confirmed:** whether the supervisor read this record; its content remains to be communicated
+  to the supervisor and is reported in threats to validity regardless.

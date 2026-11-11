@@ -4,7 +4,8 @@
 Sub-choice taken as the recommended default unless the researcher states otherwise: `test_gap7b_*` is
 rewritten to assert `INCONCLUSIVE` / `STRADDLES_THRESHOLD`, not deleted.
 Implementation (§5) still needs its own explicit authorization for edits to `analysis/main/`;
-the supervisor's no-objection is pending.
+the supervisor delegated the no-objection to the researcher (reported in chat 2026-11-11; see
+"Supervisor response" at the end).
 Category B per `reconciliation_and_gap_audit_report.md` §7.5: the change touches
 `analysis/main/evaluate.py` (release-tracked digest) and can, on a boundary case, change a
 deadline indicator or an adequacy label. No code change is authorized by this text; the
@@ -107,4 +108,17 @@ flags this: "under a strict no-tolerance rule this expectation is wrong".
 | 7-1b data rule: stored total first, identical fallback (§3) | ☑ approve | Thanh, 2026-11-11 (chat) |
 | `test_gap7b_*`: ☑ rewrite to `INCONCLUSIVE` ☐ delete (§4.5) | recommended default | Thanh, 2026-11-11 (chat; default, may be overridden) |
 | Wording in manuscript/protocol (§4.6) | ☑ approve | Thanh, 2026-11-11 (chat) |
-| Supervisor no-objection | | |
+| Supervisor no-objection | delegated to the researcher (as reported in chat); treated as no-objection | Thanh, 2026-11-11 |
+
+## Supervisor response (recorded 2026-11-11)
+
+- **Source:** the researcher's statement in chat on 2026-11-11, quoted verbatim: "b tự quyết đi, thầy bảo
+  tự quyết" (on the real-prompt workload amendment) and "oke" (on sending this record together with
+  the other signed records for the same no-objection). This is *as reported by the researcher; it is
+  not the supervisor's own words*, and no verbatim supervisor text exists. The form of the exchange was
+  not stated.
+- **Interpretation:** the supervisor delegated the decision to the researcher. Consistent with §4 of
+  `2026-11-10-paper1-real-prompt-workload-amendment.md`, the delegation is treated as the no-objection
+  this record required, and the researcher's signature above stands as the decision.
+- **Not confirmed:** whether the supervisor read this record; its content remains to be communicated
+  to the supervisor and is reported in threats to validity regardless.
