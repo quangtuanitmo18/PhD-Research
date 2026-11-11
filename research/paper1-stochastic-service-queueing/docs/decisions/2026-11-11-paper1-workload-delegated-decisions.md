@@ -76,4 +76,4 @@ The next task, G-LIC long-context subsets (D2, plan Task 1), stays behind its ga
 | §3 I4 | confirm as implemented | same |
 | §4 effective n | report only + 0.25 trigger | same |
 | §5 M4 | deviations log | same |
-| Supervisor no-objection | Delegated to the researcher ("thầy cho tự quyết r") | researcher, chat 2026-11-11 |
+| Supervisor no-objection | Delegated to the researcher; see "Supervisor response" in the WP5 and Gap records (PR #6) | researcher, chat 2026-11-11 |

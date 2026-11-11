@@ -267,7 +267,6 @@ remain open. Step 3 (production fixes for 2A, 2B, 6A, 8A) starts only after the 
 | Replace the wrong `mix_probs[0]` assertion in the Gap 1 reproducer (§1.7) | ☑ approve (2026-11-09) | Thanh |
 | Gap 6B → 6B-2 (§2.1) | ☑ approve (2026-11-09) | Thanh |
 | Legacy-path gap (§2.3) | ☑ accept as limitation (by delegation 2026-11-11, confirmed in chat 2026-11-11, answer "Ký tất cả") ☐ authorise persistence fix | Thanh |
-| Supervisor no-objection | Delegated to the researcher (researcher in chat 2026-11-11: "thầy cho tự quyết r"); no separate supervisor signature | 2026-11-11 |
 
 ### 4a. Values fixed on 2026-11-11 (by delegation, before any GPU data)
 
@@ -281,3 +280,16 @@ remain open. Step 3 (production fixes for 2A, 2B, 6A, 8A) starts only after the 
 
 These are design choices, not estimates. Changing any of them after TRAIN data exist requires a
 versioned amendment.
+
+## Supervisor response (recorded 2026-11-11)
+
+- **Source:** the researcher's statement in chat on 2026-11-11, quoted verbatim: "b tự quyết đi, thầy bảo
+  tự quyết" (on the real-prompt workload amendment) and "oke" (on sending this record together with
+  the other signed records for the same no-objection). This is *as reported by the researcher; it is
+  not the supervisor's own words*, and no verbatim supervisor text exists. The form of the exchange was
+  not stated.
+- **Interpretation:** the supervisor delegated the decision to the researcher. Consistent with §4 of
+  `2026-11-10-paper1-real-prompt-workload-amendment.md`, the delegation is treated as the no-objection
+  this record required, and the researcher's signature above stands as the decision.
+- **Not confirmed:** whether the supervisor read this record; its content remains to be communicated
+  to the supervisor and is reported in threats to validity regardless.

@@ -4,7 +4,8 @@
 Sub-choice taken as the recommended default unless the researcher states otherwise: `FROZEN_WARMUP_PREFIX_MIN`
 is kept as a diagnostic-only variant with the departure-anchored origin (§4.4), not deleted.
 Implementation (§5) was done at ced2b22 (merged to `main` in PR #3, a5d9f35);
-the supervisor delegated the decision to the researcher (§6).
+the supervisor delegated the no-objection to the researcher (reported in chat 2026-11-11; see
+"Supervisor response" at the end).
 Category B per `reconciliation_and_gap_audit_report.md` §7.5: the choice changes the queueing
 initial-condition definition and therefore the alignment between Q0/Q1 predictions and the
 measured Q2 reference. No code change is authorized by this text; the sign-off table in §6 is
@@ -131,4 +132,17 @@ Related:
 | `FROZEN_WARMUP_PREFIX_MIN`: ☑ keep as diagnostic with departure-anchored origin (§4.4) ☐ delete | recommended default | Thanh, 2026-11-11 (chat; default, may be overridden) |
 | Reporting wording (§4.5) | ☑ approve | Thanh, 2026-11-11 (chat) |
 | WP5 record F11 resolves to `FINITE_WINDOW_EMPTY_START` (§4.6) | ☑ approve | Thanh, 2026-11-11 (chat) |
-| Supervisor no-objection | Delegated to the researcher (researcher in chat 2026-11-11: "thầy cho tự quyết r"); no separate supervisor signature | 2026-11-11 |
+| Supervisor no-objection | delegated to the researcher (as reported in chat); treated as no-objection | Thanh, 2026-11-11 |
+
+## Supervisor response (recorded 2026-11-11)
+
+- **Source:** the researcher's statement in chat on 2026-11-11, quoted verbatim: "b tự quyết đi, thầy bảo
+  tự quyết" (on the real-prompt workload amendment) and "oke" (on sending this record together with
+  the other signed records for the same no-objection). This is *as reported by the researcher; it is
+  not the supervisor's own words*, and no verbatim supervisor text exists. The form of the exchange was
+  not stated.
+- **Interpretation:** the supervisor delegated the decision to the researcher. Consistent with §4 of
+  `2026-11-10-paper1-real-prompt-workload-amendment.md`, the delegation is treated as the no-objection
+  this record required, and the researcher's signature above stands as the decision.
+- **Not confirmed:** whether the supervisor read this record; its content remains to be communicated
+  to the supervisor and is reported in threats to validity regardless.

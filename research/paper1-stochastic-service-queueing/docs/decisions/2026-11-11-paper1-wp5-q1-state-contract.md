@@ -4,8 +4,8 @@
 The signature approves the procedure (§2–§4, §6) and the threshold values in F3, F16 and §3
 (`n_min`, `δ_blk`, `δ_pre`, `k_sensitivity`), which were chosen in chat the same day ("Dùng đề xuất")
 before any DEV number existed. It did not approve the code change proposed in §5 item 1; that change was authorized separately
-(§5 item 1, "làm nốt cho tôi đi") and implemented at f74915e, merged to `main` in PR #3 (a5d9f35).
-Supervisor: the decision was delegated to the researcher (§9).
+(§5 item 1, "làm nốt cho tôi đi") and implemented at f74915e, merged to `main` in PR #3 (a5d9f35). The supervisor delegated the no-objection to the
+researcher (reported in chat 2026-11-11; see "Supervisor response" at the end).
 `q1_state_contract.status` stays `"UNSUPPORTED"` until the gate in §3 is passed and this record
 is re-signed with values.
 Nothing in this record authorizes a GPU run, a production-code change, or setting
@@ -223,6 +223,19 @@ command was run for this draft; no claim here rests on a test result.
 | Role | Name | Date | Signature / note |
 |---|---|---|---|
 | Researcher | Thanh (quangtuanitmo18) | 2026-11-11 | Signed in chat ("Đã ký"); procedure and thresholds |
-| Supervisor no-objection | Prof. V.A. Bogatyrev | 2026-11-11 | Delegated to the researcher (researcher in chat 2026-11-11: "thầy cho tự quyết r"); no separate supervisor signature |
+| Supervisor no-objection | Prof. V.A. Bogatyrev | 2026-11-11 | delegated to the researcher (as reported by the researcher in chat); treated as no-objection |
 | κ check rule (§6, pending check before G5) | Thanh (by delegation) | 2026-11-11 | Rule confirmed as written ("quyết hết cho tôi đi"); decided before any DEV number exists |
 | Values filled (re-sign) | | | commit: |
+
+## Supervisor response (recorded 2026-11-11)
+
+- **Source:** the researcher's statement in chat on 2026-11-11, quoted verbatim: "b tự quyết đi, thầy bảo
+  tự quyết" (on the real-prompt workload amendment) and "oke" (on sending this record together with
+  the other signed records for the same no-objection). This is *as reported by the researcher; it is
+  not the supervisor's own words*, and no verbatim supervisor text exists. The form of the exchange was
+  not stated.
+- **Interpretation:** the supervisor delegated the decision to the researcher. Consistent with §4 of
+  `2026-11-10-paper1-real-prompt-workload-amendment.md`, the delegation is treated as the no-objection
+  this record required, and the researcher's signature above stands as the decision.
+- **Not confirmed:** whether the supervisor read this record; its content remains to be communicated
+  to the supervisor and is reported in threats to validity regardless.
