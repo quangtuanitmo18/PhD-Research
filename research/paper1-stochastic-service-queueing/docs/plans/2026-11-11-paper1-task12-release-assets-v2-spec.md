@@ -100,3 +100,55 @@ the built image before any pod. Review: 3 rounds max per AGENTS.md, final whole-
 
 Effort: 3–5 days with reviews. Runs on `feature/paper1-workload-pool` (or its successor branch
 after PR #8 merges).
+
+## 7. Corrections after the code survey (spec v1.1, 2026-11-11)
+
+A read-only survey of `nvidia_workload.py`, `nvidia_contract.py`, `nvidia_calibration.py`,
+`nvidia_release.py`, `prepare-operator-inputs.py` and the tests found six places where §1–§4
+described the code wrongly. The corrected design, binding for the plan:
+
+1. **Prompt-to-attempt assignment lives in `build_assets`** (`_write_attempts` → `_iter_attempt_rows`),
+   replayed by `verify_assets` (`_replay_inventory`); `freeze_schedules` only maps open-loop
+   intensities to offsets. The seeded-prefix NATURAL_EOS draw, the MIX1 draw and the R3 drop rule
+   therefore go into new schema-selected functions `_prompt_rows_v2`, `_iter_attempt_rows_v2`,
+   `_validate_prompt_rows_v2` (chosen when `campaign.schema_version == "1.2.0"`), leaving the v1/v2
+   path byte-identical.
+2. **Assets are built on the pod by `init_campaign`** (`prepare-operator-inputs.py`), not by
+   `prepare-assets`. The slice artefacts ship inside the bundle under
+   `environment/nvidia/release-assets-v2/slice/` and `init_campaign` builds the v3 workload from
+   them; `prepare-assets` is unchanged.
+3. **`PromptSpecRecord.input_tokens` stays the exact serving count** (the runtime treats it as
+   `expected_input_tokens`). Bin prompts carry their real `l_tokens` in `input_tokens` plus new
+   fields `l_bin: int | None`, `family: str | None`, `prompt_source: str | None`. CAP-CAL's mark
+   check uses `(l_bin, output_tokens_max)` for v3 pools, exact `(input_tokens, output_tokens_max)`
+   for v2 pools.
+4. **FIXED_LENGTH needs a per-target, per-split candidate list with a reserve.** Task 10's
+   `write_fixed_length` (ours, `analysis/workload/exact_fit.py`) gains schema
+   `p1a-fixed-length-v2`: for each target L and each split (TRAIN, SELECTION, FINAL, WARMUP) an
+   ordered list of `EXACT_FIT` entries, length = needed + max(5, ceil(0.10 × needed)), built from
+   that split's P1A prompts only (sources ⊆ split). The v1 writer stays for history.
+5. **MIX2 sampling in DEVELOPMENT.** The signed amendment item 6 says tail sampling only for
+   FINAL ρ = 0.92, 2,000 completions otherwise. The v3 DEVELOPMENT validator therefore applies
+   the v2 rule "ρ ≥ 0.75 → TAIL SELECTION" to MIX1 cells only; MIX2 DEV cells are ORDINARY. Not a
+   new decision: it implements the signed item.
+6. **Prompt bank v2 is model-independent.** The 7B and 3B tokenizer files are byte-identical
+   (tokenizer-gate record §2), so one `l_tokens` serves both models; the manifest records
+   `tokenizer_equivalent = true` with both snapshot digests, and `verify_assets` recounts with
+   each model's retained tokenizer.
+7. Cells not named in §2 item 2 follow the same rule: every cell with `input_tokens` set
+   (E1 P01–P06, E2 Q01–Q06, E5 S01–S04, H01, H02) draws from the slice bin of its `input_tokens`
+   target; H01 (128) and H02 (2048) and P06 (64, 1024) use the 128 / 2048 / 64 bins, all present
+   in `L_BINS`. Warm-up prompts come from the slice's WARMUP split cells.
+8. **MIX2 gating:** `CellConfig` gains `weights_required: str | None` (set to `"mix2-weights.json"`
+   for MIX2 cells by the parser); `build_assets` refuses a config whose required weights file is
+   not in the asset dir; `collect` refuses such runs. The pilot validator exempts
+   `diagnostic = true` cells from the seed-split lock.
+9. Release: a second descriptor block `workload_assets_v2` (verified like the first), v3 tomls and
+   `analysis/workload/{slice_p1a,exact_fit}.py` readers are NOT imported by `src/paper1`; instead
+   `nvidia_workload` reads the slice JSON files directly (schemas `p1a-slice-v1`, `p1a-fixed-length-v2`,
+   `p1a-mix1-weights-v1`) so `REQUIRED_RELEASE_SOURCE_FILES` stays inside `src/paper1`.
+10. R0–R2 run as a new `paper1ctl recount-slice` subcommand executed by `build-release.sh` inside
+    the built image; its write-once recount manifest SHA goes into the build receipt.
+
+DECIDE items 1–3 of §5 stand as approved (equal family weights in isolated cells; FINAL text
+shipped for serving only; bundle v14).
