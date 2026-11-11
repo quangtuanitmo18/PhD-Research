@@ -146,6 +146,7 @@ def sync_release_hashes() -> dict[str, str]:
             rf"\g<1>{new_release_sha}\g<2>",
             acc_text,
         )
+        # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
         acc_text = re.sub(
             r"(\|\s*\*\*Release Build Code Digest \(`(?:77|81|82|87)` tracked files\)\*\*\s*\|\s*`environment/nvidia/release\.json\[\"build_code_sha256\"\]`\s*\|\s*`)[0-9a-f]{64}(`\s*\|)",
             rf"\g<1>{new_build_code_sha}\g<2>",

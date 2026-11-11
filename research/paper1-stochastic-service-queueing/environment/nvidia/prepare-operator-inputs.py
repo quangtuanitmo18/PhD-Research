@@ -772,6 +772,52 @@ def _compute_source_manifest(source_path: Path, *, label: str) -> dict[str, str]
     raise ValueError(f"unsupported {label} source path: {p}")
 
 
+# R23: keys of the shipped release-assets-v2 manifest that every v3 pod build must reproduce.
+_V3_REPRODUCED_KEYS = (
+    "prompt_bank_v2_sha256",
+    "slice_bindings",
+    "mix1_weights_sha256",
+    "mix2_weights_sha256",
+    "empty_cells",
+    "dropped_prompt_ids",
+    "dropped_prompt_ids_final",
+    "dropped_prompts",
+    "tokenizer_equivalent",
+)
+_V3_INVENTORY_FILES = (
+    "workloads/measurement-closed-inventory.jsonl",
+    "workloads/measurement-open-skeleton.jsonl",
+    "workloads/warmup-closed-inventory.jsonl",
+    "workloads/warmup-open-skeleton.jsonl",
+)
+
+
+def _require_v3_reproduction(
+    cid: str, workload_dir: Path, shipped: Mapping[str, Any], *, same_campaign: bool
+) -> None:
+    """R23: the pod-built v3 workload must reproduce the gated release-assets-v2 tree.
+
+    The prompt bank and every campaign-independent binding must match; the four inventory
+    shas are compared when the pod campaign is the one the shipped tree was built for (other
+    campaigns have other run ids, hence other inventories). A mismatch removes the built
+    workload and refuses the campaign, naming the differing keys.
+    """
+    rebuilt = _load_strict_json_object(workload_dir / "manifest.json", label="rebuilt manifest")
+    differing = [key for key in _V3_REPRODUCED_KEYS if rebuilt.get(key) != shipped.get(key)]
+    if same_campaign:
+        rebuilt_files = rebuilt.get("files") if isinstance(rebuilt.get("files"), Mapping) else {}
+        shipped_files = shipped.get("files") if isinstance(shipped.get("files"), Mapping) else {}
+        differing.extend(
+            rel for rel in _V3_INVENTORY_FILES if rebuilt_files.get(rel) != shipped_files.get(rel)
+        )
+    if differing:
+        shutil.rmtree(workload_dir, ignore_errors=True)
+        raise ValueError(
+            f"refusing v3 campaign {cid}: the pod build does not reproduce the shipped "
+            f"release-assets-v2 manifest; differing: {differing}"
+        )
+
+
 def init_campaign(
     campaign_id: str,
     root: Path,
@@ -847,6 +893,8 @@ def init_campaign(
         "nvidia-campaign-v2-main",
     }
     v3_slice_dir: Path | None = None
+    v3_shipped: dict[str, Any] | None = None
+    v3_shipped_cid: str | None = None
     if is_v3_phase:
         # v3 campaigns serve the Paper A slice shipped in release-assets-v2 (Task 12). R21: the tree
         # is built locally by build_assets (v3 main config + slice dir) once Tasks 9-11 replace the
@@ -870,6 +918,16 @@ def init_campaign(
                 f"{v2_status} (the AWAITING_SLICE placeholder blocks every v3 run)"
             )
         v3_slice_dir = bundle_root / WORKLOAD_ASSETS_V2_DIR / "slice"
+        # R23: the pod build is a reproduction check of the shipped (gated) tree.
+        v3_shipped = _load_strict_json_object(v2_manifest, label="release-assets-v2 manifest")
+        try:
+            v3_shipped_cid = json.loads(
+                (bundle_root / WORKLOAD_ASSETS_V2_DIR / "workloads" / "campaign.json").read_text(
+                    encoding="utf-8"
+                )
+            ).get("campaign_id")
+        except (OSError, ValueError, AttributeError):
+            v3_shipped_cid = None
     wl_camp_json = wl_root / "workloads" / "campaign.json" if wl_root.exists() else None
     wl_camp_id: str | None = None
     if wl_camp_json is not None and wl_camp_json.is_file():
@@ -887,7 +945,8 @@ def init_campaign(
             "existing workload root has no valid campaign identity in workloads/campaign.json; "
             "use a verified asset bundle or an absent path for explicit phase materialization"
         )
-    need_materialize_phase_wl = is_v2_phase and (
+    # R23: a v3 campaign is always rebuilt from the shipped slice and checked against the gate.
+    need_materialize_phase_wl = is_v3_phase or is_v2_phase and (
         not wl_root.exists() or (wl_camp_id is not None and wl_camp_id != cid)
     )
     if need_materialize_phase_wl:
@@ -927,6 +986,21 @@ def init_campaign(
             if not (v3_slice_dir / "mix1-weights.json").is_file():
                 raise FileNotFoundError(
                     f"v3 slice directory has no mix1-weights.json: {v3_slice_dir}"
+                )
+            shipped_bindings = (v3_shipped or {}).get("slice_bindings")
+            bound_sha = (
+                shipped_bindings.get("slice_manifest_sha256")
+                if isinstance(shipped_bindings, Mapping)
+                else None
+            )
+            served_sha = hashlib.sha256(
+                (v3_slice_dir / "slice-manifest.json").read_bytes()
+            ).hexdigest()
+            if served_sha != bound_sha:
+                raise ValueError(
+                    f"refusing v3 campaign {cid}: release-assets-v2/slice/slice-manifest.json "
+                    f"sha256 {served_sha} != the gated slice_bindings.slice_manifest_sha256 "
+                    f"{bound_sha}"
                 )
 
         tok_dirs = {"main7b": tok_7b, "external3b": tok_3b}
@@ -979,7 +1053,21 @@ def init_campaign(
             ),
             snap_paths,
             workload_dir,
+            dropped_prompt_ids=(
+                frozenset(
+                    [
+                        *(v3_shipped or {}).get("dropped_prompt_ids", []),
+                        *(v3_shipped or {}).get("dropped_prompt_ids_final", []),
+                    ]
+                )
+                if v3_shipped is not None
+                else frozenset()
+            ),
         )
+        if v3_shipped is not None:
+            _require_v3_reproduction(
+                cid, workload_dir, v3_shipped, same_campaign=v3_shipped_cid == cid
+            )
     else:
         if not wl_root.exists():
             raise FileNotFoundError(f"workload root does not exist: {wl_root}")

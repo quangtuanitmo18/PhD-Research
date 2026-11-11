@@ -981,7 +981,9 @@ def test_bin_prompt_drop_skips_in_seeded_order(tmp_path):
     assert not set(_bank(manifest)) & (dropped_train | dropped_final)
     raw = json.loads(manifest.manifest_path.read_bytes())
     assert raw["dropped_prompts"] == {"F1|64|TRAIN": 2, "F2|64|FINAL": 70}
-    assert raw["dropped_prompt_ids"] == sorted(dropped_train | dropped_final)
+    # R25: FINAL drops are listed apart from the TRAIN/SELECTION/WARMUP drops
+    assert raw["dropped_prompt_ids"] == sorted(dropped_train)
+    assert raw["dropped_prompt_ids_final"] == sorted(dropped_final)
     assert raw["exact_fit_replacements"] == []
 
 
@@ -1140,6 +1142,7 @@ V3_MANIFEST_FIELDS = {
     "slice_bindings", "prompt_bank_v2_sha256", "mix1_weights_sha256", "mix2_weights_sha256",
     "tokenizer_equivalent", "empty_cells", "dropped_prompt_ids", "dropped_prompts",
     "exact_fit_replacements",
+    "dropped_prompt_ids_final",  # R25: FINAL drops kept apart
 }
 
 

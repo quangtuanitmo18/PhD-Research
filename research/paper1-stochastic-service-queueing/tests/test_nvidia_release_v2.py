@@ -207,9 +207,32 @@ def test_build_receipt_records_recount_manifest_sha(tmp_path):
         receipt_path=tmp_path / "r2.json",
         repo_root=ROOT,
         built_image_digest=digest,
+        built_image_id=digest,
         recount_manifest_sha256="b" * 64,
+        recount_image_id=digest,
     )
-    assert json.loads((tmp_path / "r2.json").read_bytes())["recount_manifest_sha256"] == "b" * 64
+    written = json.loads((tmp_path / "r2.json").read_bytes())
+    assert written["recount_manifest_sha256"] == "b" * 64
+    assert written["recount_image_id"] == written["built_image_id"] == digest
+    # R24: the recount must have run in the shipped image, and its id is required
+    with pytest.raises(ValueError, match="did not run in the shipped image"):
+        write_build_delivery_receipt(
+            release_json_path=RELEASE_JSON,
+            receipt_path=tmp_path / "r4.json",
+            repo_root=ROOT,
+            built_image_digest=digest,
+            built_image_id=digest,
+            recount_manifest_sha256="b" * 64,
+            recount_image_id="sha256:" + "c" * 64,
+        )
+    with pytest.raises(ValueError, match="recount_image_id is required"):
+        write_build_delivery_receipt(
+            release_json_path=RELEASE_JSON,
+            receipt_path=tmp_path / "r5.json",
+            repo_root=ROOT,
+            built_image_digest=digest,
+            recount_manifest_sha256="b" * 64,
+        )
     with pytest.raises(ValueError, match="recount_manifest_sha256"):
         write_build_delivery_receipt(
             release_json_path=RELEASE_JSON,
@@ -232,22 +255,36 @@ def _helper():
     return module
 
 
-def _built_manifest() -> dict:
-    from paper1.nvidia_workload import _MANIFEST_FIELDS_V2
-
-    return dict.fromkeys(_MANIFEST_FIELDS_V2) | {"schema_version": "2.1.0"}
+V3_PILOT = "nvidia-campaign-v3-pilot"
+TOKENIZER_DIRS = ("qwen2.5-7b-instruct-a09a3545-tokenizer", "qwen2.5-3b-instruct-aa8e7253-tokenizer")
 
 
-def _v3_bundle(tmp_path: Path, *, manifest: dict | None, with_slice: bool = True) -> tuple[Path, dict]:
-    """A minimal bundle: configs, locks, synthetic tokenizer dirs and release-assets-v2."""
+def _fake_recount(slice_dir: Path, path: Path, non_final=(), final=()) -> Path:
+    """A minimal recount manifest: the fields build-assets-v3 --dropped-from reads."""
+    path.write_text(json.dumps({
+        "schema_version": "paper1-recount-slice-v1",
+        "slice_manifest_sha256": _sha(slice_dir / "slice-manifest.json"),
+        "recount": {"dropped_prompt_ids": sorted(non_final), "dropped_prompt_ids_final": sorted(final)},
+    }), encoding="utf-8")
+    return path
+
+
+def _v3_bundle(tmp_path: Path, *, mode: str, drops: tuple = ((), ())) -> tuple[Path, dict]:
+    """A minimal bundle: configs, locks, synthetic tokenizer dirs and release-assets-v2.
+
+    ``mode``: "placeholder", "none" (no manifest) or "built" (built locally by
+    build_release_assets_v3 from the v3 pilot config and a synthetic slice, R21).
+    """
+    from paper1.nvidia_commands import build_release_assets_v3
+
     bundle = Path(os.path.realpath(tmp_path)) / "bundle"
     (bundle / "configs").mkdir(parents=True)
-    shutil.copy2(ROOT / "configs/nvidia-campaign-v3-pilot.toml", bundle / "configs")
+    shutil.copy2(ROOT / f"configs/{V3_PILOT}.toml", bundle / "configs")
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy2(ROOT / name, bundle / name)
     (bundle / "environment/nvidia").mkdir(parents=True)
     (bundle / "environment/nvidia/release.json").write_text("{}\n", encoding="utf-8")
-    for name in ("qwen2.5-7b-instruct-a09a3545-tokenizer", "qwen2.5-3b-instruct-aa8e7253-tokenizer"):
+    for name in TOKENIZER_DIRS:
         tok = bundle / "inputs/upstream" / name
         tok.mkdir(parents=True)
         (tok / "tokenizer.json").write_bytes(b'{"fixture":true}\n')
@@ -256,19 +293,36 @@ def _v3_bundle(tmp_path: Path, *, manifest: dict | None, with_slice: bool = True
         shutil.copy2(ROOT / "inputs/upstream" / name / "REVISION", tok / "REVISION")
     assets_v2 = bundle / "environment/nvidia/release-assets-v2"
     assets_v2.mkdir()
-    if manifest is not None:
-        (assets_v2 / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    counts: dict = {}
-    if with_slice:
-        slice_dir = _v3_slice(assets_v2)
-        counts = _slice_counts(slice_dir)
+    source_slice = _v3_slice(bundle / "slices")
+    counts = _slice_counts(source_slice)
+    if mode == "placeholder":
+        (assets_v2 / "manifest.json").write_text(json.dumps(PLACEHOLDER), encoding="utf-8")
+        shutil.copytree(source_slice, assets_v2 / "slice")
+    elif mode == "built":
+        (assets_v2 / "manifest.json").write_text(json.dumps(PLACEHOLDER), encoding="utf-8")
+        tokenizer = SliceCountTokenizer(counts)
+        dropped_from = None
+        if any(drops):
+            dropped_from = _fake_recount(source_slice, bundle / "recount.json", *drops)
+        build_release_assets_v3(
+            config_path=bundle / f"configs/{V3_PILOT}.toml",
+            slice_dir=source_slice,
+            snapshot_dirs={
+                "main7b": bundle / "inputs/upstream" / TOKENIZER_DIRS[0],
+                "external3b": bundle / "inputs/upstream" / TOKENIZER_DIRS[1],
+            },
+            out_dir=assets_v2,
+            dropped_from=dropped_from,
+            synthetic_tokenizers={"main7b": tokenizer, "external3b": tokenizer},
+            source_root=bundle,
+        )
     return bundle, counts
 
 
 def _init(helper, bundle: Path, counts: dict, workload_root: Path):
     tokenizer = SliceCountTokenizer(counts)
     return helper.init_campaign(
-        campaign_id="nvidia-campaign-v3-pilot",
+        campaign_id=V3_PILOT,
         root=bundle / "campaigns",
         workload_root=workload_root,
         release_path=bundle / "environment/nvidia/release.json",
@@ -276,41 +330,128 @@ def _init(helper, bundle: Path, counts: dict, workload_root: Path):
     )
 
 
-def test_init_campaign_v3_builds_from_slice(tmp_path):
+def _workload(bundle: Path) -> Path:
+    return bundle / f"campaigns/{V3_PILOT}/workload"
+
+
+def test_init_campaign_v3_reproduces_the_shipped_tree(tmp_path):
+    # R23: the pod rebuild uses the shipped drops (FINAL apart, R25) and reproduces the tree
     helper = _helper()
-    bundle, counts = _v3_bundle(tmp_path, manifest=_built_manifest())
+    drops = (("P1A-F1-64-WARMUP-05",), ("xf-64-FINAL-000",))
+    bundle, counts = _v3_bundle(tmp_path, mode="built", drops=drops)
+    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    shipped = json.loads((assets_v2 / "manifest.json").read_bytes())
+    assert shipped["dropped_prompt_ids"] == ["P1A-F1-64-WARMUP-05"]
+    assert shipped["dropped_prompt_ids_final"] == ["xf-64-FINAL-000"]
     _init(helper, bundle, counts, bundle / "absent-workload")
-    workload = bundle / "campaigns/nvidia-campaign-v3-pilot/workload"
-    raw = json.loads((workload / "manifest.json").read_bytes())
-    assert raw["schema_version"] == "2.1.0"
-    slice_dir = bundle / "environment/nvidia/release-assets-v2/slice"
-    assert raw["slice_bindings"]["slice_manifest_sha256"] == _sha(slice_dir / "slice-manifest.json")
-    campaign = json.loads((workload / "workloads/campaign.json").read_bytes())
-    assert campaign["campaign_id"] == "nvidia-campaign-v3-pilot"
-    assert (workload / "workloads/prompt-bank-v2.jsonl").is_file()
+    raw = json.loads((_workload(bundle) / "manifest.json").read_bytes())
+    for key in ("prompt_bank_v2_sha256", "slice_bindings", "dropped_prompt_ids",
+                "dropped_prompt_ids_final", "dropped_prompts"):
+        assert raw[key] == shipped[key], key
+    for name in ("measurement-closed-inventory.jsonl", "warmup-closed-inventory.jsonl"):
+        assert raw["files"][f"workloads/{name}"] == shipped["files"][f"workloads/{name}"]
+    bank = (_workload(bundle) / "workloads/prompt-bank-v2.jsonl").read_text()
+    assert "P1A-F1-64-WARMUP-05" not in bank and "xf-64-FINAL-000" not in bank
+    # a pre-built workload root of the same campaign is rebuilt and checked too
+    shutil.rmtree(bundle / "campaigns")
+    _init(helper, bundle, counts, assets_v2)
+    assert json.loads((_workload(bundle) / "manifest.json").read_bytes())[
+        "prompt_bank_v2_sha256"
+    ] == shipped["prompt_bank_v2_sha256"]
+
+
+def test_init_campaign_v3_refuses_a_tampered_shipped_tree(tmp_path):
+    helper = _helper()
+    bundle, counts = _v3_bundle(tmp_path / "a", mode="built")
+    manifest_path = bundle / "environment/nvidia/release-assets-v2/manifest.json"
+    shipped = json.loads(manifest_path.read_bytes())
+    shipped["prompt_bank_v2_sha256"] = "0" * 64
+    shipped["files"]["workloads/warmup-open-skeleton.jsonl"] = "1" * 64
+    os.chmod(manifest_path, 0o644)
+    manifest_path.write_text(json.dumps(shipped), encoding="utf-8")
+    with pytest.raises(ValueError, match="does not reproduce") as refusal:
+        _init(helper, bundle, counts, bundle / "absent-workload")
+    assert "prompt_bank_v2_sha256" in str(refusal.value)
+    assert "workloads/warmup-open-skeleton.jsonl" in str(refusal.value)
+    assert not (_workload(bundle) / "manifest.json").exists()
+
+    # the served slice/ copy must be the gated one
+    bundle, counts = _v3_bundle(tmp_path / "b", mode="built")
+    served = bundle / "environment/nvidia/release-assets-v2/slice/slice-manifest.json"
+    os.chmod(served, 0o644)
+    served.write_bytes(served.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="slice_manifest_sha256"):
+        _init(helper, bundle, counts, bundle / "absent-workload")
 
 
 def test_init_campaign_v3_refuses_placeholder_and_missing_slice(tmp_path):
     helper = _helper()
-    bundle, counts = _v3_bundle(tmp_path / "a", manifest=PLACEHOLDER)
+    bundle, counts = _v3_bundle(tmp_path / "a", mode="placeholder")
     with pytest.raises(ValueError, match="AWAITING_SLICE"):
         _init(helper, bundle, counts, bundle / "absent-workload")
     with pytest.raises(ValueError, match="AWAITING_SLICE"):  # a pre-built workload too
         _init(helper, bundle, counts, bundle / "environment/nvidia/release-assets-v2")
-    assert not (bundle / "campaigns/nvidia-campaign-v3-pilot/workload/manifest.json").exists()
+    assert not (_workload(bundle) / "manifest.json").exists()
 
-    bundle, counts = _v3_bundle(tmp_path / "b", manifest=None)
+    bundle, counts = _v3_bundle(tmp_path / "b", mode="none")
     with pytest.raises(ValueError, match="release-assets-v2/manifest.json"):
         _init(helper, bundle, counts, bundle / "absent-workload")
 
-    bundle, _ = _v3_bundle(tmp_path / "c", manifest=_built_manifest(), with_slice=False)
+    bundle, counts = _v3_bundle(tmp_path / "c", mode="built")
+    shutil.rmtree(bundle / "environment/nvidia/release-assets-v2/slice")
     with pytest.raises(FileNotFoundError, match="slice"):
-        _init(helper, bundle, {}, bundle / "absent-workload")
+        _init(helper, bundle, counts, bundle / "absent-workload")
 
-    bundle, counts = _v3_bundle(tmp_path / "d", manifest=_built_manifest())
+    bundle, counts = _v3_bundle(tmp_path / "d", mode="built")
     (bundle / "environment/nvidia/release-assets-v2/slice/mix1-weights.json").unlink()
     with pytest.raises(FileNotFoundError, match="mix1-weights.json"):
         _init(helper, bundle, counts, bundle / "absent-workload")
+
+
+def test_build_assets_v3_replaces_only_placeholder_or_rebuilds(tmp_path):
+    from paper1.nvidia_commands import build_release_assets_v3
+    from paper1.nvidia_release import _verify_built_assets_v2_tree, workload_assets_v2_status
+
+    bundle, counts = _v3_bundle(tmp_path, mode="built")
+    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    assert workload_assets_v2_status(assets_v2 / "manifest.json") == "ASSETS_BUILT"
+    assert _verify_built_assets_v2_tree(assets_v2) == []
+    tokenizer = SliceCountTokenizer(counts)
+    kwargs = {
+        "config_path": bundle / f"configs/{V3_PILOT}.toml",
+        "slice_dir": bundle / "slices/slice",
+        "snapshot_dirs": {
+            "main7b": bundle / "inputs/upstream" / TOKENIZER_DIRS[0],
+            "external3b": bundle / "inputs/upstream" / TOKENIZER_DIRS[1],
+        },
+        "out_dir": assets_v2,
+        "synthetic_tokenizers": {"main7b": tokenizer, "external3b": tokenizer},
+        "source_root": bundle,
+    }
+    with pytest.raises(FileExistsError, match="refusing to replace"):
+        build_release_assets_v3(**kwargs)
+    recount = _fake_recount(bundle / "slices/slice", tmp_path / "r.json", ["P1A-F1-64-WARMUP-05"])
+    build_release_assets_v3(**kwargs, dropped_from=recount)
+    raw = json.loads((assets_v2 / "manifest.json").read_bytes())
+    assert raw["dropped_prompt_ids"] == ["P1A-F1-64-WARMUP-05"]
+    assert _verify_built_assets_v2_tree(assets_v2) == []
+    # tampering: the served slice copy and an inventory file
+    mix1 = assets_v2 / "slice/mix1-weights.json"
+    os.chmod(mix1, 0o644)
+    mix1.write_bytes(mix1.read_bytes() + b" ")
+    bank = assets_v2 / "workloads/prompt-bank-v2.jsonl"
+    os.chmod(bank, 0o644)
+    bank.write_bytes(bank.read_bytes() + b"\n")
+    errors = _verify_built_assets_v2_tree(assets_v2)
+    assert "WORKLOAD_ASSETS_V2_SLICE_COPY_MISMATCH:mix1-weights.json" in errors
+    assert "WORKLOAD_ASSETS_V2_FILE_INVENTORY:hash mismatch workloads/prompt-bank-v2.jsonl" in errors
+    # a recount of another slice is refused as a drop source
+    other = _fake_recount(bundle / "slices/slice", tmp_path / "o.json")
+    body = json.loads(other.read_bytes())
+    body["slice_manifest_sha256"] = "2" * 64
+    other.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(ValueError, match="another slice"):
+        build_release_assets_v3(**kwargs, dropped_from=other)
 
 
 # ---- recount-slice (tokenizer gate R0-R4) ----
@@ -394,6 +535,8 @@ def test_recount_slice_probe_and_thresholds(tmp_path):
     assert body["recount"]["exact_match_rate"] == 1.0
     assert body["recount"]["delta_histogram"] == {"0": len(bank)}
     assert body["recount"]["dropped_prompt_ids"] == []
+    assert body["recount"]["dropped_prompt_ids_final"] == []
+    assert body["recount"]["pending_drop_count"] == 0
     assert body["thresholds"]["r4c_cells_below_floor"] == []
     assert body["tokenizer"]["file_sha256"] == _expectations(snap)["tokenizer_file_sha256"]
     assert set(body["library_versions"]) == {"transformers", "tokenizers", "jinja2"}
@@ -416,8 +559,11 @@ def test_recount_slice_probe_and_thresholds(tmp_path):
         if (r["prompt_source"] == "exact-fit")
         or r["input_tokens"] + 1 > {64: 85, 256: 341, 1024: 1365, 4096: 5461}[r["l_bin"]]
     )
-    assert body["recount"]["dropped_prompt_ids"] == leaving
-    assert body["recount"]["dropped_prompt_ids"]
+    final_ids = {r["prompt_id"] for r in bank if r["split"] == "FINAL"}
+    # R25: FINAL ids are kept apart (a rebuild input), the rest in dropped_prompt_ids
+    assert body["recount"]["dropped_prompt_ids"] == [i for i in leaving if i not in final_ids]
+    assert body["recount"]["dropped_prompt_ids_final"] == [i for i in leaving if i in final_ids]
+    assert body["recount"]["dropped_prompt_ids"] and body["recount"]["dropped_prompt_ids_final"]
     per_cell = body["recount"]["leaves_bin_per_cell"]
     assert sum(per_cell.values()) == sum(1 for r in bank if r["prompt_source"] == "p1a-v1" and r["prompt_id"] in leaving)
 
@@ -531,3 +677,70 @@ def test_load_verified_asset_manifest_accepts_schema_2_1_0(tmp_path):
         _load_verified_asset_manifest(
             manifest.root, runtime_hooks={"synthetic_tokenizers": tokenizers}
         )
+
+
+def test_recount_pending_drops_require_a_rebuild_then_pass(tmp_path):
+    # R22: drops pending against the recounted assets give exit 3 (REBUILD_REQUIRED); the
+    # local rebuild with --dropped-from converges to PASS (exit 0).
+    from paper1.nvidia_commands import build_release_assets_v3
+    from paper1.nvidia_workload import _load_manifest
+
+    bundle, counts = _v3_bundle(tmp_path, mode="built")
+    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    manifest = _load_manifest(assets_v2)
+    bank = {
+        json.loads(line)["prompt_id"]: json.loads(line)
+        for line in (assets_v2 / "workloads/prompt-bank-v2.jsonl").read_text().splitlines()
+    }
+    warm = bank["P1A-F1-64-WARMUP-37"]  # top bin edge (85) of a WARMUP cell: no R4(c) floor
+    final_xf = bank["xf-64-FINAL-000"]  # one of 8 stored entries, 3 needed
+    assert warm["input_tokens"] == 85
+    shifted = OffByOne(SliceCountTokenizer(counts), {warm["prompt_text"], final_xf["prompt_text"]})
+    snap = _snapshot_dir(tmp_path)
+    first = tmp_path / "recount-1.json"
+    code, body = _recount(manifest, shifted, snap, first)
+    assert code == 3 and body["verdict"] == "REBUILD_REQUIRED"
+    assert body["thresholds"]["r4b_exact_match_below_0_990"] is False
+    assert body["thresholds"]["r4c_cells_below_floor"] == []
+    assert body["recount"]["dropped_prompt_ids"] == ["P1A-F1-64-WARMUP-37"]
+    assert body["recount"]["dropped_prompt_ids_final"] == ["xf-64-FINAL-000"]
+    assert body["recount"]["pending_drop_count"] == 1
+    assert body["recount"]["pending_drop_count_final"] == 1
+    build_release_assets_v3(
+        config_path=bundle / f"configs/{V3_PILOT}.toml",
+        slice_dir=bundle / "slices/slice",
+        snapshot_dirs={
+            "main7b": bundle / "inputs/upstream" / TOKENIZER_DIRS[0],
+            "external3b": bundle / "inputs/upstream" / TOKENIZER_DIRS[1],
+        },
+        out_dir=assets_v2,
+        dropped_from=first,
+        synthetic_tokenizers={"main7b": shifted.inner, "external3b": shifted.inner},
+        source_root=bundle,
+    )
+    code, body = _recount(_load_manifest(assets_v2), shifted, snap, tmp_path / "recount-2.json")
+    assert code == 0 and body["verdict"] == "PASS"
+    assert body["recount"]["pending_drop_count"] == 0
+    # the cumulative drop lists carry over from the rebuilt manifest
+    assert body["recount"]["dropped_prompt_ids"] == ["P1A-F1-64-WARMUP-37"]
+    assert body["recount"]["dropped_prompt_ids_final"] == ["xf-64-FINAL-000"]
+
+
+def test_verify_release_descriptor_checks_every_v2_block_field(tmp_path):
+    def wrong_validation(p):
+        p["workload_assets_v2"]["tokenizer_validation"] = "LOCAL_TOKENIZER_INPUTS_CHECKED"
+
+    bad = verify_release_descriptor(_tampered_release(tmp_path / "a", wrong_validation), repo_root=ROOT)
+    assert "WORKLOAD_ASSETS_V2_FIELD_MISMATCH:tokenizer_validation" in bad.errors
+
+    def extra_key(p):
+        p["workload_assets_v2"]["extra"] = 1
+
+    bad = verify_release_descriptor(_tampered_release(tmp_path / "b", extra_key), repo_root=ROOT)
+    assert "WORKLOAD_ASSETS_V2_SECTION_KEYS_MISMATCH" in bad.errors
+
+    def wrong_slice_dir(p):
+        p["workload_assets_v2"]["slice_dir"] = "environment/nvidia/release-assets-v2/workloads/slice"
+
+    bad = verify_release_descriptor(_tampered_release(tmp_path / "c", wrong_slice_dir), repo_root=ROOT)
+    assert "WORKLOAD_ASSETS_V2_FIELD_MISMATCH:slice_dir" in bad.errors

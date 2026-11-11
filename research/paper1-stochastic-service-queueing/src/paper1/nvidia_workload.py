@@ -1079,6 +1079,8 @@ _MANIFEST_FIELDS_V2 = _MANIFEST_FIELDS | frozenset(
         "tokenizer_equivalent",
         "empty_cells",
         "dropped_prompt_ids",
+        # Ruling R25: R3 drops of FINAL prompts, kept apart from TRAIN/SELECTION/WARMUP ids.
+        "dropped_prompt_ids_final",
         "dropped_prompts",
         "exact_fit_replacements",
     }
@@ -1454,7 +1456,9 @@ def _build_assets_v3(
     dropped_exact, dropped_bin = _partition_dropped_v2(
         dropped_prompt_ids, {row["prompt_id"]: row for row in full_rows}
     )
-    # Dropped prompts leave the bank; the manifest lists them (dropped_prompt_ids).
+    full_split = {row["prompt_id"]: row["split"] for row in full_rows}
+    # Dropped prompts leave the bank; the manifest lists them (dropped_prompt_ids, and the FINAL
+    # ones under dropped_prompt_ids_final, ruling R25).
     prompt_rows = [row for row in full_rows if row["prompt_id"] not in dropped_prompt_ids]
     bank = {row["prompt_id"]: row for row in prompt_rows}
     served_splits = _served_splits_v2(runs)
@@ -1558,7 +1562,12 @@ def _build_assets_v3(
             "mix2_weights_sha256": mix2_sha256,
             "empty_cells": [list(item) for item in assets.coverage["empty"]],
             "tokenizer_equivalent": tokenizer_equivalent,
-            "dropped_prompt_ids": sorted(dropped_prompt_ids),
+            "dropped_prompt_ids": sorted(
+                d for d in dropped_prompt_ids if full_split[d] != "FINAL"
+            ),
+            "dropped_prompt_ids_final": sorted(
+                d for d in dropped_prompt_ids if full_split[d] == "FINAL"
+            ),
             "dropped_prompts": dropped_per_cell,
             "exact_fit_replacements": replacements,
             "attempt_counts": counts
@@ -1612,13 +1621,14 @@ def _check_manifest_header_v2(raw: Mapping[str, object], errors: list[str]) -> N
         errors.append("prompt bank policy is not the v3 prompt bank v2 policy")
     if raw.get("known_limitations") != _KNOWN_LIMITATIONS_V2:
         errors.append("known limitations metadata mismatch")
-    dropped = raw.get("dropped_prompt_ids")
-    if (
-        not isinstance(dropped, list)
-        or not all(type(item) is str for item in dropped)
-        or dropped != sorted(set(dropped))
-    ):
-        errors.append("dropped_prompt_ids must be a sorted list of unique prompt ids")
+    for key in ("dropped_prompt_ids", "dropped_prompt_ids_final"):
+        dropped = raw.get(key)
+        if (
+            not isinstance(dropped, list)
+            or not all(type(item) is str for item in dropped)
+            or dropped != sorted(set(dropped))
+        ):
+            errors.append(f"{key} must be a sorted list of unique prompt ids")
 
 
 def _load_campaign_v2(root: Path, raw: Mapping[str, object], errors: list[str]) -> CampaignConfig:
@@ -1774,8 +1784,20 @@ def _rebuild_context_v2(
     full_rows = _prompt_rows_v2(campaign, assets)
     full_bank = {row["prompt_id"]: row for row in full_rows}
     dropped_raw = raw.get("dropped_prompt_ids")
-    dropped = frozenset(dropped_raw) if isinstance(dropped_raw, list) else frozenset()
+    dropped_final_raw = raw.get("dropped_prompt_ids_final")
+    non_final = frozenset(dropped_raw) if isinstance(dropped_raw, list) else frozenset()
+    final = frozenset(dropped_final_raw) if isinstance(dropped_final_raw, list) else frozenset()
+    dropped = non_final | final
     dropped_exact, dropped_bin = _partition_dropped_v2(dropped, full_bank)
+    misfiled = sorted(
+        [d for d in non_final if full_bank[d]["split"] == "FINAL"]
+        + [d for d in final if full_bank[d]["split"] != "FINAL"]
+    )
+    if misfiled:
+        errors.append(
+            "dropped_prompt_ids_final must hold exactly the FINAL drops (ruling R25): "
+            f"{len(misfiled)} misfiled ids"
+        )
     rebuilt = [row for row in full_rows if row["prompt_id"] not in dropped]
     if bank_rows is not None:
         on_disk = {row["prompt_id"] for row in bank_rows}

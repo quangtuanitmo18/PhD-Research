@@ -2198,6 +2198,68 @@ def workload_assets_v2_status(manifest_path: Path) -> str:
     return "INVALID"
 
 
+def expected_workload_assets_v2_block(repo_root: Path, manifest_path: Path) -> dict[str, Any]:
+    """The ``workload_assets_v2`` block derived from the manifest and the v3 configs.
+
+    The release builder writes it and the verifier compares the descriptor's block with it, key
+    for key (review M1).
+    """
+    status = workload_assets_v2_status(manifest_path)
+    validation = WORKLOAD_ASSETS_V2_AWAITING
+    if status == WORKLOAD_ASSETS_V2_BUILT:
+        raw = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+        validation = str(raw["tokenizer_validation"])
+    return {
+        "asset_dir": WORKLOAD_ASSETS_V2_DIR,
+        "asset_root": WORKLOAD_ASSETS_V2_DIR,
+        "attempt_counts": compute_v3_attempt_counts(repo_root),
+        "manifest_path": WORKLOAD_ASSETS_V2_MANIFEST,
+        "manifest_sha256": _sha256_file(Path(manifest_path)),
+        "slice_dir": f"{WORKLOAD_ASSETS_V2_DIR}/slice",
+        "status": status,
+        "tokenizer_validation": validation,
+    }
+
+
+def _verify_built_assets_v2_tree(asset_root: Path) -> list[str]:
+    """A built release-assets-v2 tree: its file inventory, and ``slice/`` equal to the gated copy.
+
+    ``init_campaign`` builds from ``slice/``; the manifest binds ``workloads/slice/``. Both copies
+    must hold the same files byte for byte (review I1).
+    """
+    found: list[str] = []
+    raw = json.loads((asset_root / "manifest.json").read_text(encoding="utf-8"))
+    inventory = raw.get("files")
+    if not isinstance(inventory, Mapping):
+        return ["WORKLOAD_ASSETS_V2_FILE_INVENTORY:malformed"]
+    actual: dict[str, Path] = {}
+    for path in sorted(asset_root.rglob("*")):
+        if os.path.islink(path):
+            found.append(f"WORKLOAD_ASSETS_V2_FILE_INVENTORY:symlink {path.relative_to(asset_root)}")
+            continue
+        rel = path.relative_to(asset_root).as_posix()
+        if path.is_file() and rel != "manifest.json" and not rel.startswith("slice/"):
+            actual[rel] = path
+    for rel in sorted(set(actual) ^ set(inventory)):
+        found.append(f"WORKLOAD_ASSETS_V2_FILE_INVENTORY:missing or unexpected {rel}")
+    for rel in sorted(set(actual) & set(inventory)):
+        if _sha256_file(actual[rel]) != inventory[rel]:
+            found.append(f"WORKLOAD_ASSETS_V2_FILE_INVENTORY:hash mismatch {rel}")
+    gated = asset_root / "workloads" / "slice"
+    shipped = asset_root / "slice"
+    gated_names = sorted(p.name for p in gated.iterdir() if p.is_file()) if gated.is_dir() else []
+    shipped_names = (
+        sorted(p.name for p in shipped.iterdir() if p.is_file()) if shipped.is_dir() else []
+    )
+    if not shipped_names or gated_names != shipped_names:
+        found.append("WORKLOAD_ASSETS_V2_SLICE_COPY_MISMATCH:file set")
+    else:
+        for name in gated_names:
+            if _sha256_file(gated / name) != _sha256_file(shipped / name):
+                found.append(f"WORKLOAD_ASSETS_V2_SLICE_COPY_MISMATCH:{name}")
+    return found
+
+
 def compute_v3_attempt_counts(repo_root: Path) -> dict[str, dict[str, int]]:
     """Measurement and warm-up attempt totals of each v3 campaign config, from ``expand_runs``."""
     from paper1.nvidia_contract import expand_runs, load_campaign
@@ -2557,15 +2619,26 @@ def verify_release_descriptor(
                 v2_status = workload_assets_v2_status(v2_path)
                 if v2_status == "INVALID":
                     errors.append("INVALID_WORKLOAD_ASSETS_V2_MANIFEST")
-                elif v2_block.get("status") != v2_status:
-                    errors.append(f"WORKLOAD_ASSETS_V2_STATUS_MISMATCH:{v2_status}")
-            try:
-                v2_counts = compute_v3_attempt_counts(repo_root)
-            except (OSError, ValueError, TypeError, KeyError) as exc:
-                errors.append(f"WORKLOAD_ASSETS_V2_ATTEMPT_COUNTS_UNVERIFIABLE:{exc}")
-            else:
-                if v2_block.get("attempt_counts") != v2_counts:
-                    errors.append("WORKLOAD_ASSETS_V2_ATTEMPT_COUNTS_MISMATCH")
+                else:
+                    if v2_block.get("status") != v2_status:
+                        errors.append(f"WORKLOAD_ASSETS_V2_STATUS_MISMATCH:{v2_status}")
+                    try:
+                        expected_v2 = expected_workload_assets_v2_block(repo_root, v2_path)
+                    except (OSError, ValueError, TypeError, KeyError) as exc:
+                        errors.append(f"WORKLOAD_ASSETS_V2_BLOCK_UNVERIFIABLE:{exc}")
+                    else:
+                        if set(v2_block) != set(expected_v2):
+                            errors.append("WORKLOAD_ASSETS_V2_SECTION_KEYS_MISMATCH")
+                        if v2_block.get("attempt_counts") != expected_v2["attempt_counts"]:
+                            errors.append("WORKLOAD_ASSETS_V2_ATTEMPT_COUNTS_MISMATCH")
+                        for v2_key in ("asset_dir", "asset_root", "slice_dir", "tokenizer_validation"):
+                            if v2_block.get(v2_key) != expected_v2[v2_key]:
+                                errors.append(f"WORKLOAD_ASSETS_V2_FIELD_MISMATCH:{v2_key}")
+                    if v2_status == WORKLOAD_ASSETS_V2_BUILT:
+                        try:
+                            errors.extend(_verify_built_assets_v2_tree(v2_path.parent))
+                        except (OSError, ValueError) as exc:
+                            errors.append(f"WORKLOAD_ASSETS_V2_TREE_UNVERIFIABLE:{exc}")
 
     study_contract = payload.get("study_contract")
     if isinstance(study_contract, Mapping):
@@ -2834,8 +2907,13 @@ def write_build_delivery_receipt(
     qualification_status: str = "PENDING_GPU_QUALIFICATION",
     asset_root: Path | None = None,
     recount_manifest_sha256: str | None = None,
+    recount_image_id: str | None = None,
 ) -> dict[str, Any]:
-    """Write the build receipt; ``recount_manifest_sha256`` binds the R0-R2 recount manifest."""
+    """Write the build receipt; ``recount_manifest_sha256`` binds the R0-R2 recount manifest.
+
+    ``recount_image_id`` is the id of the image the recount ran in (the ``--load`` build); it is
+    required with a recount manifest and must equal the built image id (ruling R24).
+    """
     receipt_path = Path(receipt_path)
     if recount_manifest_sha256 is not None and (
         not isinstance(recount_manifest_sha256, str)
@@ -2897,6 +2975,13 @@ def write_build_delivery_receipt(
     eff_image_id = built_image_id if built_image_id is not None else built_image_digest
     if not _IMAGE_DIGEST_RE.match(eff_image_id):
         raise ValueError(f"Invalid built_image_id: {eff_image_id!r}")
+    if recount_manifest_sha256 is not None and recount_image_id is None:
+        raise ValueError("recount_image_id is required with recount_manifest_sha256")
+    if recount_image_id is not None and recount_image_id != eff_image_id:
+        raise ValueError(
+            f"recount_image_id {recount_image_id!r} differs from the built image id "
+            f"{eff_image_id!r}: the recount did not run in the shipped image"
+        )
     if (build_metadata_path is not None or built_image_id is not None) and (
         built_image_digest == base_image_digest or eff_image_id == base_image_digest
     ):
@@ -2924,6 +3009,7 @@ def write_build_delivery_receipt(
         "oci_archive_sha256": oci_sha,
         "asset_root": str(asset_root.resolve()) if asset_root else None,
         "recount_manifest_sha256": recount_manifest_sha256,
+        "recount_image_id": recount_image_id,
     }
     _atomic_write_no_replace(
         receipt_path,
@@ -2982,15 +3068,13 @@ def stage_docker_build_context(
         "environment/nvidia/release.json",
         "environment/nvidia/release-assets-v1/manifest.json",
     ]
+    # The whole release-assets-v2 tree ships (the placeholder manifest, or the built tree with
+    # slice/, workloads/, snapshots/ and source/), so the staged copy re-verifies its inventory.
     v2_assets_root = repo_root / WORKLOAD_ASSETS_V2_DIR
-    if (repo_root / WORKLOAD_ASSETS_V2_MANIFEST).is_file():
-        files_to_stage.append(WORKLOAD_ASSETS_V2_MANIFEST)
-    for sub_dir_name in ("slice", "workloads", "snapshots"):
-        v2_sub_dir = v2_assets_root / sub_dir_name
-        if v2_sub_dir.is_dir():
-            for f in sorted(v2_sub_dir.rglob("*")):
-                if f.is_file():
-                    files_to_stage.append(f.relative_to(repo_root).as_posix())
+    if v2_assets_root.is_dir():
+        for f in sorted(v2_assets_root.rglob("*")):
+            if f.is_file():
+                files_to_stage.append(f.relative_to(repo_root).as_posix())
     for extra_cfg in (
         "nvidia-campaign-v2-pilot.toml",
         "nvidia-campaign-v2-dev.toml",
@@ -3241,14 +3325,6 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             "contract_mode": v3_cfg.resolved_contract_mode.value,
             "shared_calibration_config_sha256": compute_shared_calibration_config_sha256(v3_cfg),
         }
-    v2_assets_status = workload_assets_v2_status(repo_root / WORKLOAD_ASSETS_V2_MANIFEST)
-    v2_assets_validation = WORKLOAD_ASSETS_V2_AWAITING
-    if v2_assets_status == WORKLOAD_ASSETS_V2_BUILT:
-        v2_assets_validation = str(
-            json.loads((repo_root / WORKLOAD_ASSETS_V2_MANIFEST).read_text(encoding="utf-8"))[
-                "tokenizer_validation"
-            ]
-        )
 
     models_payload: dict[str, Any] = {}
     for key, desc in PINNED_MODEL_ASSET_DESCRIPTORS.items():
@@ -3365,16 +3441,9 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             "manifest_sha256": workload_manifest_sha,
             "tokenizer_validation": "LOCAL_TOKENIZER_INPUTS_CHECKED",
         },
-        "workload_assets_v2": {
-            "asset_dir": WORKLOAD_ASSETS_V2_DIR,
-            "asset_root": WORKLOAD_ASSETS_V2_DIR,
-            "attempt_counts": compute_v3_attempt_counts(repo_root),
-            "manifest_path": WORKLOAD_ASSETS_V2_MANIFEST,
-            "manifest_sha256": _sha256_file(repo_root / WORKLOAD_ASSETS_V2_MANIFEST),
-            "slice_dir": f"{WORKLOAD_ASSETS_V2_DIR}/slice",
-            "status": v2_assets_status,
-            "tokenizer_validation": v2_assets_validation,
-        },
+        "workload_assets_v2": expected_workload_assets_v2_block(
+            repo_root, repo_root / WORKLOAD_ASSETS_V2_MANIFEST
+        ),
         "file_digests": file_digests,
     }
 
