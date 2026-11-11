@@ -262,7 +262,7 @@ def _run(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
                 continue
             try:
                 texts = load_texts(Path(args.pool), todo)
-            except ValueError as err:
+            except ValueError:
                 if is_vault(p):
                     raise ValueError(
                         f"{p}: requested units missing from the pool (ids withheld)"
