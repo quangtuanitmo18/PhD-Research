@@ -390,6 +390,27 @@ def test_init_campaign_v3_refuses_a_tampered_shipped_tree(tmp_path):
         _init(helper, bundle, counts, bundle / "absent-workload")
 
 
+def test_v3_reproduction_compares_mix2_gate_only_for_the_same_campaign(tmp_path):
+    # Ruling R26: mix2_status / mix2_blocked_run_ids depend on the campaign
+    helper = _helper()
+    shipped = {key: None for key in helper._V3_REPRODUCED_KEYS} | {
+        "mix2_status": "BLOCKED_UNTIL_WEIGHTS",
+        "mix2_blocked_run_ids": ["run-a"],
+        "files": {},
+    }
+    rebuilt = dict(shipped, mix2_status="NOT_REQUIRED", mix2_blocked_run_ids=[])
+    for same_campaign in (False, True):
+        workload = tmp_path / f"w-{same_campaign}"
+        workload.mkdir()
+        (workload / "manifest.json").write_text(json.dumps(rebuilt), encoding="utf-8")
+        if same_campaign:
+            with pytest.raises(ValueError, match="mix2_status.*mix2_blocked_run_ids"):
+                helper._require_v3_reproduction("c", workload, shipped, same_campaign=True)
+            assert not workload.exists()
+        else:
+            helper._require_v3_reproduction("c", workload, shipped, same_campaign=False)
+
+
 def test_init_campaign_v3_refuses_placeholder_and_missing_slice(tmp_path):
     helper = _helper()
     bundle, counts = _v3_bundle(tmp_path / "a", mode="placeholder")

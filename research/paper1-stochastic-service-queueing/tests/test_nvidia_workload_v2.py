@@ -826,15 +826,7 @@ def _mix2_campaign():
     return replace(campaign, cells=cells)
 
 
-def test_mix2_cell_refused_without_weights(tmp_path):
-    campaign = _mix2_campaign()
-    base = Path(os.path.realpath(tmp_path))
-    with pytest.raises(ValueError, match="mix2-weights.json"):
-        _v3_build(tmp_path, campaign=campaign, name="refused")
-    assert not (base / "refused").exists()
-    assert not list(base.glob(".refused.staging-*"))
-    # with the file present, MIX2 cells draw like MIX1 with the MIX2 weights
-    slice_dir = _v3_slice(base / "with-mix2")
+def _mix2_weights_file(slice_dir: Path) -> Path:
     mix2 = json.loads((slice_dir / "mix1-weights.json").read_bytes())
     mix2["marks"] = {
         "64|32": {"F1": 0.0, "F2": 0.0, "F3": 1.0},
@@ -842,19 +834,166 @@ def test_mix2_cell_refused_without_weights(tmp_path):
         "1024|256": {"F1": 0.0, "F2": 0.0, "F3": 1.0},
         "4096|512": {"F1": 0.0, "F2": 1.0},
     }
-    (slice_dir / "mix2-weights.json").write_bytes(canonical_json_bytes(mix2))
-    manifest = _v3_build(tmp_path, campaign=campaign, slice_dir=slice_dir, name="mix2")
+    path = slice_dir / "mix2-weights.json"
+    path.write_bytes(canonical_json_bytes(mix2))
+    return path
+
+
+def _mix2_run_ids(campaign) -> list[str]:
+    from paper1.nvidia_contract import expand_runs
+
+    return sorted(r.run_id for r in expand_runs(campaign) if r.weights_required)
+
+
+def _mix2_tokenizers(slice_dir: Path) -> dict[str, SliceCountTokenizer]:
+    return dict.fromkeys(("main7b", "external3b"), SliceCountTokenizer(_slice_counts(slice_dir)))
+
+
+def _mix2_snapshots(base: Path, slice_dir: Path):
+    import dataclasses
+
+    from tests.test_nvidia_workload import _synthetic_snapshot
+
+    tokenizer = SliceCountTokenizer(_slice_counts(slice_dir))
+    return {
+        m: dataclasses.replace(_synthetic_snapshot(base, m), tokenizer=tokenizer)
+        for m in ("main7b", "external3b")
+    }
+
+
+# Consequence of ruling R26 (spec section 2.4 over plan Review Focus 4): the former
+# test_mix2_cell_refused_without_weights expected a build refusal; MIX2 cells are now
+# BLOCKED_UNTIL_WEIGHTS (build succeeds, their runs are skipped and listed).
+def test_mix2_cells_blocked_without_weights(tmp_path):
+    from paper1.nvidia_contract import expand_runs
+
+    campaign = _mix2_campaign()
+    base = Path(os.path.realpath(tmp_path))
+    slice_dir = _v3_slice(base / "blocked-src")
+    blocked_ids = _mix2_run_ids(campaign)
+    assert blocked_ids
+    manifest = _v3_build(
+        tmp_path, campaign=campaign, slice_dir=slice_dir, name="blocked",
+        snapshots=_mix2_snapshots(base / "blocked-snaps", slice_dir),
+    )
     raw = json.loads(manifest.manifest_path.read_bytes())
-    assert raw["mix2_weights_sha256"] == hashlib.sha256(
-        (slice_dir / "mix2-weights.json").read_bytes()
-    ).hexdigest()
+    assert raw["mix2_status"] == "BLOCKED_UNTIL_WEIGHTS"
+    assert raw["mix2_blocked_run_ids"] == blocked_ids
+    assert raw["mix2_weights_sha256"] is None
+    assert not (manifest.root / "workloads" / "slice" / "mix2-weights.json").exists()
+    for run_id in blocked_ids:
+        assert _run_rows(manifest, run_id) == []
+        assert _run_rows(manifest, run_id, "WARMUP") == []
+        assert run_id not in raw["run_inventory_sha256"]["MEASUREMENT"]
+    built = [r for r in expand_runs(campaign) if not r.weights_required]
+    assert raw["attempt_counts"]["MEASUREMENT"] == sum(r.attempt_budget for r in built)
+    assert raw["attempt_counts"]["WARMUP_POTENTIAL"] == sum(
+        r.warmup_attempt_ceiling for r in built
+    )
+    report = _verify(manifest, _mix2_tokenizers(slice_dir))
+    assert report.ok, report.errors
+    # the verifier re-derives the gate: a tampered status or list is reported
+    for key, value in (("mix2_status", "ENABLED"), ("mix2_blocked_run_ids", [])):
+        tampered = dict(raw, **{key: value})
+        os.chmod(manifest.manifest_path, 0o644)
+        manifest.manifest_path.write_bytes(canonical_json_bytes(tampered))
+        from paper1.nvidia_workload import _load_manifest
+
+        report = _verify(_load_manifest(manifest.root), _mix2_tokenizers(slice_dir))
+        assert not report.ok and _has(report.errors, key), report.errors
+    manifest.manifest_path.write_bytes(canonical_json_bytes(raw))
+
+
+def test_mix2_cells_built_with_weights(tmp_path):
+    campaign = _mix2_campaign()
+    base = Path(os.path.realpath(tmp_path))
+    slice_dir = _v3_slice(base / "with-mix2")
+    weights = _mix2_weights_file(slice_dir)
+    manifest = _v3_build(
+        tmp_path, campaign=campaign, slice_dir=slice_dir, name="mix2",
+        snapshots=_mix2_snapshots(base / "mix2-snaps", slice_dir),
+    )
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert raw["mix2_status"] == "ENABLED"
+    assert raw["mix2_blocked_run_ids"] == []
+    assert raw["mix2_weights_sha256"] == hashlib.sha256(weights.read_bytes()).hexdigest()
     assert (manifest.root / "workloads" / "slice" / "mix2-weights.json").is_file()
+    # MIX2 cells draw like MIX1 with the MIX2 weights
     rows = _run_rows(manifest, _run_id("RHO040", "NATURAL_EOS", 11))
+    assert rows
     assert {(r["l_bin"], r["family"]) for r in rows} <= {
         (64, "F3"), (256, "F3"), (1024, "F3"), (4096, "F2")
     }
     mix1_rows = _run_rows(manifest, _run_id("RHO075", "NATURAL_EOS", 11))
     assert {r["family"] for r in mix1_rows} == set(V3_FAMILIES)
+    report = _verify(manifest, _mix2_tokenizers(slice_dir))
+    assert report.ok, report.errors
+
+
+def test_campaign_without_mix2_cells_is_not_required(tmp_path):
+    manifest = _v3_build(tmp_path)
+    raw = json.loads(manifest.manifest_path.read_bytes())
+    assert raw["mix2_status"] == "NOT_REQUIRED"
+    assert raw["mix2_blocked_run_ids"] == []
+
+
+def _collect_refusal(campaign_dir: Path, campaign, run_ids=None):
+    from paper1.nvidia_commands import mix2_blocked_collect_refusal
+    from paper1.nvidia_contract import expand_runs
+
+    runs = [r for r in expand_runs(campaign) if run_ids is None or r.run_id in run_ids]
+    hooks = {"synthetic_tokenizers": {"main7b": object(), "external3b": object()}}
+    return mix2_blocked_collect_refusal(campaign_dir, runs, hooks, {})
+
+
+def test_collect_refuses_blocked_mix2_runs(tmp_path):
+    from paper1.nvidia_contract import expand_runs
+
+    campaign = _mix2_campaign()
+    base = Path(os.path.realpath(tmp_path))
+    _v3_build(tmp_path, campaign=campaign, slice_dir=_v3_slice(base / "src"), name="workload")
+    blocked = _mix2_run_ids(campaign)
+    message = _collect_refusal(base, campaign)
+    assert message is not None
+    assert "BLOCKED_UNTIL_WEIGHTS" in message and "MIX2 freeze record" in message
+    assert all(run_id in message for run_id in blocked)
+    # the operator may still collect the non-MIX2 runs by listing them
+    others = {_run_id("RHO075", "NATURAL_EOS", 11), _run_id("P02", "NATURAL_EOS", 11)}
+    others &= {r.run_id for r in expand_runs(campaign)}
+    assert others
+    assert _collect_refusal(base, campaign, others) is None
+    # no workload manifest at all: refused too
+    assert "none is configured" in _collect_refusal(base / "empty", campaign)
+
+
+def test_collect_accepts_mix2_runs_with_weights(tmp_path):
+    campaign = _mix2_campaign()
+    base = Path(os.path.realpath(tmp_path))
+    slice_dir = _v3_slice(base / "src")
+    _mix2_weights_file(slice_dir)
+    _v3_build(tmp_path, campaign=campaign, slice_dir=slice_dir, name="workload")
+    assert _collect_refusal(base, campaign) is None
+
+
+def test_freeze_schedules_refuses_a_blocked_mix2_row(tmp_path, monkeypatch):
+    import paper1.nvidia_workload as workload
+
+    campaign = _mix2_campaign()
+    base = Path(os.path.realpath(tmp_path))
+    manifest = _v3_build(tmp_path, campaign=campaign, slice_dir=_v3_slice(base / "src"))
+    blocked = json.loads(manifest.manifest_path.read_bytes())["mix2_blocked_run_ids"]
+    skeleton = manifest.root / "workloads" / "measurement-open-skeleton.jsonl"
+    rows = _rows(skeleton)
+    rows[0]["run_id"] = blocked[0]
+    os.chmod(skeleton, 0o644)
+    skeleton.write_bytes(b"".join(canonical_json_bytes(r) for r in rows))
+    monkeypatch.setattr(
+        workload, "verify_assets", lambda *a, **k: workload.VerificationReport(True, ())
+    )
+    with pytest.raises(ValueError, match="BLOCKED_UNTIL_WEIGHTS.*MIX2 freeze record"):
+        workload.freeze_schedules(
+            manifest, {"main7b": 1.0, "external3b": 1.0}, base / "sched"
+        )
 
 
 @pytest.mark.parametrize(
@@ -1143,6 +1282,7 @@ V3_MANIFEST_FIELDS = {
     "tokenizer_equivalent", "empty_cells", "dropped_prompt_ids", "dropped_prompts",
     "exact_fit_replacements",
     "dropped_prompt_ids_final",  # R25: FINAL drops kept apart
+    "mix2_status", "mix2_blocked_run_ids",  # consequence of ruling R26
 }
 
 

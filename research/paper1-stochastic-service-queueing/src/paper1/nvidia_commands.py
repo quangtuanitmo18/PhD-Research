@@ -3880,6 +3880,49 @@ def _load_verified_asset_manifest(
     return manifest
 
 
+def mix2_blocked_collect_refusal(
+    campaign_dir: Path,
+    runs: Sequence[Any],
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any],
+) -> str | None:
+    """Ruling R26 (spec section 2.4): the refusal message for runs that need MIX2 weights.
+
+    Runs with ``weights_required`` may be collected only when the campaign's workload asset
+    manifest is ``mix2_status == "ENABLED"`` and none of them is in ``mix2_blocked_run_ids``.
+    Returns None when nothing is refused. Campaigns without such runs never read the manifest.
+    """
+    from paper1.nvidia_workload import (
+        MIX2_BLOCKED,
+        MIX2_ENABLED,
+        MIX2_FREEZE_RECORD_HINT,
+        _read_json,
+    )
+
+    needing = sorted(str(r.run_id) for r in runs if getattr(r, "weights_required", None))
+    if not needing:
+        return None
+    asset_manifest, _, _ = _extract_asset_manifest_config(campaign_dir, runtime_hooks, rt_cfg)
+    if asset_manifest is None:
+        return (
+            f"collect refused: MIX2 runs {needing} need a workload asset manifest with "
+            f"mix2_status ENABLED; none is configured"
+        )
+    raw = _read_json(Path(asset_manifest.root) / "manifest.json")
+    blocked_raw = raw.get("mix2_blocked_run_ids") if isinstance(raw, Mapping) else None
+    status = raw.get("mix2_status") if isinstance(raw, Mapping) else None
+    blocked = (
+        {str(item) for item in blocked_raw} if isinstance(blocked_raw, list) else set(needing)
+    )
+    hit = sorted(set(needing) & blocked) if status == MIX2_ENABLED else needing
+    if hit:
+        return (
+            f"collect refused: MIX2 runs {hit} are {MIX2_BLOCKED} (workload mix2_status "
+            f"{status!r}); {MIX2_FREEZE_RECORD_HINT}"
+        )
+    return None
+
+
 def _extract_asset_manifest_config(
     campaign_dir: Path,
     runtime_hooks: Mapping[str, Any],
@@ -5392,6 +5435,10 @@ def _run_collect_cmd(
             else:
                 runs = all_ordered
         if not runs:
+            return 2
+        mix2_refusal = mix2_blocked_collect_refusal(campaign_dir, runs, runtime_hooks, rt_cfg)
+        if mix2_refusal is not None:
+            print(mix2_refusal, file=sys.stderr)
             return 2
 
         open_loop_runs = [

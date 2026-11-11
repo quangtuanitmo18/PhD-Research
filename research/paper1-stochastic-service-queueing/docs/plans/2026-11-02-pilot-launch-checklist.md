@@ -52,7 +52,7 @@ Pilot v3 (`configs/nvidia-campaign-v3-pilot.toml`, schema `1.2.0`) chạy trên 
 1. PR #8 đã merge.
 2. Workload plan Tasks 9–11 xong: slice `p1a-v1` đã rút, gate kappa (H2, Task 7) đã có kết luận, decision record đóng băng MIX1 (`mix1-weights.json`) đã ký.
 3. Trên Mac: `paper1ctl build-assets-v3` (config v3 main + thư mục slice) thay placeholder `AWAITING_SLICE` của `environment/nvidia/release-assets-v2/`, rồi chạy `scripts/sync_release_hashes.py`.
-   - Lưu ý: config v3 main có cell MIX2 nên `build-assets-v3` hiện từ chối khi chưa có `mix2-weights.json`. Cần quyết định của người nghiên cứu về cách build assets cho pilot trước khi có trọng số MIX2; không tự tạo file trọng số để vượt gate.
+   - MIX2 (ruling R26, spec §2.4): khi chưa có `mix2-weights.json`, `build-assets-v3` vẫn build từ config v3 main nhưng bỏ qua mọi run MIX2; manifest ghi `mix2_status: "BLOCKED_UNTIL_WEIGHTS"` và danh sách `mix2_blocked_run_ids`. `collect` và bước freeze lịch từ chối các run này cho tới khi có decision record MIX2 (freeze record) và assets được build lại với file trọng số. Không tự tạo file trọng số để vượt gate.
 4. Trên host Docker Linux/amd64: `build-release.sh` với gate recount trong image.
    - Exit `0`: được ship.
    - Exit `3` (REBUILD_REQUIRED): build lại trên Mac bằng `build-assets-v3 --dropped-from <recount-manifest.json>`, sync hash, build image lại, recount lại.

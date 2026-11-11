@@ -1083,6 +1083,9 @@ _MANIFEST_FIELDS_V2 = _MANIFEST_FIELDS | frozenset(
         "dropped_prompt_ids_final",
         "dropped_prompts",
         "exact_fit_replacements",
+        # Ruling R26 (spec section 2.4): MIX2 cells are BLOCKED_UNTIL_WEIGHTS, not a refusal.
+        "mix2_status",
+        "mix2_blocked_run_ids",
     }
 )
 _PROMPT_BANK_V2_NAME = "prompt-bank-v2.jsonl"
@@ -1108,6 +1111,30 @@ _INVENTORY_SPECS_V2: tuple[tuple[str, str, Literal["MEASUREMENT", "WARMUP"], boo
     ("WARMUP_OPEN", "warmup-open-skeleton.jsonl", "WARMUP", True),
 )
 _MIX2_WEIGHTS_NAME = "mix2-weights.json"
+# Ruling R26: mix2_status values. ENABLED: mix2-weights.json is in the slice; NOT_REQUIRED: no
+# run needs it; BLOCKED_UNTIL_WEIGHTS: runs need it and it is absent, so they are not built.
+MIX2_ENABLED = "ENABLED"
+MIX2_NOT_REQUIRED = "NOT_REQUIRED"
+MIX2_BLOCKED = "BLOCKED_UNTIL_WEIGHTS"
+MIX2_FREEZE_RECORD_HINT = (
+    "mix2-weights.json comes only from the MIX2 freeze record (spec section 2.4, ruling R26); "
+    "rebuild the assets with it in the slice"
+)
+
+
+def mix2_gate_v2(
+    runs: Sequence[RunPlan], weights_present: bool
+) -> tuple[str, list[str], tuple[RunPlan, ...]]:
+    """Ruling R26: (mix2_status, sorted blocked run ids, the runs that are built)."""
+    required = sorted({run.weights_required for run in runs if run.weights_required})
+    if any(name != _MIX2_WEIGHTS_NAME for name in required):
+        raise ValueError(f"unsupported weights_required {required}")
+    if weights_present:
+        return MIX2_ENABLED, [], tuple(runs)
+    if not required:
+        return MIX2_NOT_REQUIRED, [], tuple(runs)
+    blocked = sorted(run.run_id for run in runs if run.weights_required)
+    return MIX2_BLOCKED, blocked, tuple(run for run in runs if not run.weights_required)
 _SLICE_COPY_NAMES = (
     _P1A_NAME,
     _COVERAGE_REPORT_NAME,
@@ -1428,15 +1455,12 @@ def _build_assets_v3(
     ):
         raise ValueError("dropped_prompt_ids must be a frozenset of prompt ids")
     slice_dir = Path(config.slice_dir)
-    runs = expand_runs(config.campaign)
     mix2_path = slice_dir / _MIX2_WEIGHTS_NAME
-    required = sorted({run.weights_required for run in runs if run.weights_required})
-    if any(name != _MIX2_WEIGHTS_NAME for name in required):
-        raise ValueError(f"unsupported weights_required {required}")
-    if required and not mix2_path.is_file():
-        raise ValueError(
-            f"MIX2 cells require {_MIX2_WEIGHTS_NAME} in {slice_dir}; refusing to build"
-        )
+    # Ruling R26: without mix2-weights.json the MIX2 runs are skipped (BLOCKED_UNTIL_WEIGHTS);
+    # every later use of ``runs`` (served splits, dry run, inventories, totals) sees only built runs.
+    mix2_status, mix2_blocked, runs = mix2_gate_v2(
+        expand_runs(config.campaign), mix2_path.is_file()
+    )
     tokenizers, snapshot_inputs = _validate_inputs(config, snapshot_paths, destination)
     del tokenizers  # sealed l_tokens are served; the R0-R2 recount is separate (Task 6)
     tokenizer_equivalent = _tokenizer_equivalent_v2(snapshot_inputs)
@@ -1560,6 +1584,8 @@ def _build_assets_v3(
             | {"slice_manifest_sha256": _sha256_regular(slice_dir / _SLICE_MANIFEST_NAME)},
             "mix1_weights_sha256": _sha256_regular(slice_dir / _MIX1_WEIGHTS_NAME),
             "mix2_weights_sha256": mix2_sha256,
+            "mix2_status": mix2_status,
+            "mix2_blocked_run_ids": mix2_blocked,
             "empty_cells": [list(item) for item in assets.coverage["empty"]],
             "tokenizer_equivalent": tokenizer_equivalent,
             "dropped_prompt_ids": sorted(
@@ -1774,8 +1800,12 @@ def _rebuild_context_v2(
     campaign: CampaignConfig,
     bank_rows: Sequence[Mapping[str, object]] | None,
     errors: list[str],
+    runs: Sequence[RunPlan],
 ) -> _V3Context:
-    """Rebuild the bank and the assignment context from the copied slice files and the drops."""
+    """Rebuild the bank and the assignment context from the copied slice files and the drops.
+
+    ``runs`` are the built runs (ruling R26: BLOCKED_UNTIL_WEIGHTS MIX2 runs filtered out).
+    """
     slice_dir = root / "workloads" / "slice"
     assets = load_slice_assets(slice_dir)
     empty = [list(item) for item in assets.coverage["empty"]]
@@ -1817,7 +1847,6 @@ def _rebuild_context_v2(
                 "prompt bank v2 differs from the bank rebuilt from the copied slice files: "
                 f"{differing[:5]}"
             )
-    runs = expand_runs(campaign)
     served = _served_splits_v2(runs)
     fixed_active, replacements = _exact_fit_active_v2(assets.fixed_length, dropped_exact, served)
     if raw.get("exact_fit_replacements") != replacements:
@@ -1845,6 +1874,21 @@ def _rebuild_context_v2(
         fixed_active=fixed_active,
         mix_weights=mix_weights,
     )
+
+
+def _check_mix2_gate_v2(
+    root: Path, raw: Mapping[str, object], campaign: CampaignConfig, errors: list[str]
+) -> tuple[RunPlan, ...]:
+    """Ruling R26: re-derive mix2_status / mix2_blocked_run_ids; return the built runs."""
+    weights_present = (root / "workloads" / "slice" / _MIX2_WEIGHTS_NAME).is_file()
+    status, blocked, runs = mix2_gate_v2(expand_runs(campaign), weights_present)
+    if raw.get("mix2_status") != status:
+        errors.append(
+            f"mix2_status {raw.get('mix2_status')!r} is not the re-derived {status!r}"
+        )
+    if raw.get("mix2_blocked_run_ids") != blocked:
+        errors.append("mix2_blocked_run_ids are not re-derived from the campaign and the slice")
+    return runs
 
 
 def _recount_bank_v2(
@@ -2004,7 +2048,10 @@ def _verify_assets_v2(
         _check_bank_rows_v2(bank_rows, campaign, errors)
     _v2_step(errors, "slice bindings", _check_slice_bindings_v2, root, raw, errors)
     ctx = None
+    runs: tuple[RunPlan, ...] | None = None
     if campaign is not None:
+        runs = _v2_step(errors, "MIX2 gate", _check_mix2_gate_v2, root, raw, campaign, errors)
+    if campaign is not None and runs is not None:
         ctx = _v2_step(
             errors,
             "slice rebuild",
@@ -2014,6 +2061,7 @@ def _verify_assets_v2(
             campaign,
             bank_rows,
             errors,
+            runs,
         )
         tokenizers = _v2_step(
             errors,
@@ -2033,8 +2081,7 @@ def _verify_assets_v2(
         errors.append("tokenizer_equivalent is not re-derived from the retained snapshot digests")
     _v2_step(errors, "tokenizer input receipt", _verify_tokenizer_receipt, root, raw)
     _v2_step(errors, "source inventory", _verify_source_inventory, root, raw, errors)
-    if campaign is not None:
-        runs = expand_runs(campaign)
+    if campaign is not None and runs is not None:
         bank = (
             {row["prompt_id"]: row for row in bank_rows}
             if bank_rows is not None
@@ -2188,6 +2235,9 @@ def freeze_schedules(
         identity = staging.lstat()
         schedule_path = staging / "concrete-open-loop-schedules.jsonl"
         run_lookup = {run.run_id: run for run in expand_runs(campaign)}
+        # Ruling R26: no schedule (hence no authorization) may cover a BLOCKED_UNTIL_WEIGHTS run.
+        blocked_raw = _read_json(manifest.manifest_path).get("mix2_blocked_run_ids") or []
+        blocked_runs = frozenset(str(item) for item in blocked_raw)
         row_count = 0
         phase_counts: dict[str, int] = {}
         run_schedule_digests: dict[str, dict[str, hashlib._Hash]] = {}
@@ -2197,6 +2247,11 @@ def freeze_schedules(
                 with _open_regular(source_path, "r") as source:
                     for line in source:
                         row = json.loads(line)
+                        if row["run_id"] in blocked_runs:
+                            raise ValueError(
+                                f"schedule freeze refused: MIX2 run {row['run_id']} is "
+                                f"{MIX2_BLOCKED}; {MIX2_FREEZE_RECORD_HINT}"
+                            )
                         run = run_lookup[row["run_id"]]
                         lambda_cap = float(lambda_caps[run.model_id])
                         integrated = float(row["integrated_intensity_draw"])

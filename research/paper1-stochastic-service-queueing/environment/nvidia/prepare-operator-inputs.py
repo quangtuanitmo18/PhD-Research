@@ -784,6 +784,7 @@ _V3_REPRODUCED_KEYS = (
     "dropped_prompts",
     "tokenizer_equivalent",
 )
+_V3_SAME_CAMPAIGN_KEYS = ("mix2_status", "mix2_blocked_run_ids")
 _V3_INVENTORY_FILES = (
     "workloads/measurement-closed-inventory.jsonl",
     "workloads/measurement-open-skeleton.jsonl",
@@ -805,6 +806,12 @@ def _require_v3_reproduction(
     rebuilt = _load_strict_json_object(workload_dir / "manifest.json", label="rebuilt manifest")
     differing = [key for key in _V3_REPRODUCED_KEYS if rebuilt.get(key) != shipped.get(key)]
     if same_campaign:
+        # Ruling R26: the MIX2 gate depends on the campaign (the shipped main tree is
+        # BLOCKED_UNTIL_WEIGHTS, a pilot build NOT_REQUIRED), so it is compared only here;
+        # mix2_weights_sha256 above carries the campaign-independent part.
+        differing.extend(
+            key for key in _V3_SAME_CAMPAIGN_KEYS if rebuilt.get(key) != shipped.get(key)
+        )
         rebuilt_files = rebuilt.get("files") if isinstance(rebuilt.get("files"), Mapping) else {}
         shipped_files = shipped.get("files") if isinstance(shipped.get("files"), Mapping) else {}
         differing.extend(
