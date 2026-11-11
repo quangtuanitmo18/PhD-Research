@@ -52,14 +52,16 @@ Pilot v3 (`configs/nvidia-campaign-v3-pilot.toml`, schema `1.2.0`) chạy trên 
 1. PR #8 đã merge.
 2. Workload plan Tasks 9–11 xong: slice `p1a-v1` đã rút, gate kappa (H2, Task 7) đã có kết luận, decision record đóng băng MIX1 (`mix1-weights.json`) đã ký.
 3. Trên Mac: `paper1ctl build-assets-v3` (config v3 main + thư mục slice) thay placeholder `AWAITING_SLICE` của `environment/nvidia/release-assets-v2/`, rồi chạy `scripts/sync_release_hashes.py`.
+   - Môi trường Python: `.venv` của project không có `transformers`, nên `build-assets-v3` (và `recount-slice` nếu chạy trên Mac) phải chạy bằng `.venv-workload` — môi trường đã niêm phong pool (transformers 5.17, pyarrow 26.0.1). Từ thư mục project: `PYTHONPATH=src .venv-workload/bin/python -m paper1.nvidia_commands build-assets-v3 ...`. Phiên bản transformers được ghi trong `snapshot_inputs` nhưng không thuộc phép so sánh tái lập R23. Không cài thêm gói nào.
    - MIX2 (ruling R26, spec §2.4): khi chưa có `mix2-weights.json`, `build-assets-v3` vẫn build từ config v3 main nhưng bỏ qua mọi run MIX2; manifest ghi `mix2_status: "BLOCKED_UNTIL_WEIGHTS"` và danh sách `mix2_blocked_run_ids`. `collect` và bước freeze lịch từ chối các run này cho tới khi có decision record MIX2 (freeze record) và assets được build lại với file trọng số. Không tự tạo file trọng số để vượt gate.
 4. Trên host Docker Linux/amd64: `build-release.sh` với gate recount trong image.
    - Exit `0`: được ship.
    - Exit `3` (REBUILD_REQUIRED): build lại trên Mac bằng `build-assets-v3 --dropped-from <recount-manifest.json>`, sync hash, build image lại, recount lại.
    - Exit `2` (STOP_R5): dừng, sang R5 (rút lại slice `p1a-v2` theo decision record).
    - Exit `4`: input bị từ chối, sửa input; không coi là kết quả gate.
+   - Mỗi vòng lặp dùng một `--out-dir` mới: `recount-manifest.json` chỉ được ghi một lần, nên chạy lại vào cùng thư mục sẽ ra exit `4`.
    - Receipt phải có `recount_image_id` và `recount_manifest_sha256`.
-5. `paper1ctl release-check` trên bundle v14: exit 0, `descriptor_verified=true`, `workload_assets_v2_status = ASSETS_BUILT`.
+5. `paper1ctl release-check --receipt <receipt> --require-v3` trên bundle v14: exit 0, `descriptor_verified=true`, `workload_assets_v2_status = ASSETS_BUILT`, `v3_release_ready = true`. `--require-v3` trả exit khác 0 khi còn placeholder hoặc receipt thiếu `recount_manifest_sha256` / `recount_image_id` (pending gate `G2_TOKENIZER_RECOUNT`); không đọc trạng thái bằng mắt.
 6. Trên pod: `prepare-assets`, rồi `init_campaign` cho `nvidia-campaign-v3-pilot` (kiểm tra tái lập: dựng lại từ `slice/` đã ship với các drop đã ship; lệch sha là từ chối, không vá trên pod).
 7. `qualify` (O07) cùng các bổ sung của Task 12c, ghi vào log run:
    - dung lượng KV cache của vLLM lúc khởi động (tokens / GPU blocks);
