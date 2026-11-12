@@ -93,6 +93,10 @@ signature covers that sentence. The researcher confirms §1.3 here in their own 
 vault partitions are left out of tomorrow's run (P1A and OPEN only; MIX1 then stays preliminary
 until a later vault pass).
 
+**Confirmed by the researcher in chat on 2026-11-12 ("Xác nhận mục 8"): CUDA amendment §1.3 as
+written. All five partitions are labelled on the pod; the pool copy is deleted before termination;
+no vault text, raw answer or per-prompt vault statistic is written to any output.**
+
 ## 9. Confirmation: equal family weights in binned NATURAL_EOS cells (S-07)
 
 Task 12 spec §5 item 1 and ruling R5: every binned NATURAL_EOS cell (E1, E2 Q01–Q06, E5 S01–S04)
@@ -125,4 +129,4 @@ the date goes into amendment §4 when done.
 
 ## Sign-off
 
-- Researcher: ____ (date, "as written" per item, or the alternative beside the item).
+- Researcher: item 8 confirmed 2026-11-12 in chat. Items 1–7, 9–11: ____ (date, "as written" per item, or the alternative beside the item).
