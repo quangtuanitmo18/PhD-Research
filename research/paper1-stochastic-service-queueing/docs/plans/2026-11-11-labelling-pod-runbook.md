@@ -166,21 +166,22 @@ intersection with the smoke run is exactly 20 units):
 
 ```bash
 rsync -avP -e "ssh -p $RUNPOD_SSH_PORT -i $RUNPOD_SSH_KEY_PATH" root@$RUNPOD_SSH_HOST:/workspace/label/labels-smoke/ data/processed/pool-v1/labels-gpu-smoke/
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. $PYL -m analysis.workload.labelling.run_labelling compare --a data/processed/pool-v1/labels/P1A/labels-raw.jsonl --b data/processed/pool-v1/labels-gpu-smoke/P1A/labels-raw.jsonl | tee /tmp/paper1-smoke-compare.json
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. $PYL -m analysis.workload.labelling.run_labelling compare --a data/processed/pool-v1/labels/P1A/labels-raw.jsonl --b data/processed/pool-v1/labels-gpu-smoke/P1A/labels-raw.jsonl --min-agree 19 | tee /tmp/paper1-smoke-compare.json
 ```
 
-Pass: `n_common` 20 and `agree` ≥ 19. Otherwise stop (no full run, no tuning, go to §5).
+Pass: exit 0 with `n_common` 20 (`--min-agree 19` enforces `agree` ≥ 19 and prints STOP with exit 1 otherwise). On STOP: no full run, no tuning, go to §5; the `disagreements` list in the JSON names the slice-side units for the report.
 
 Full-run retrieval and the slice-side agreement (never vaults):
 
 ```bash
 rsync -avP -e "ssh -p $RUNPOD_SSH_PORT -i $RUNPOD_SSH_KEY_PATH" root@$RUNPOD_SSH_HOST:/workspace/label/labels/ data/processed/pool-v1/labels-gpu/
 wc -l data/processed/pool-v1/labels-gpu/*/labels-raw.jsonl; ls data/processed/pool-v1/labels-gpu/*/run.lock 2>/dev/null   # same counts as on the pod; no lock
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. $PYL -m analysis.workload.labelling.run_labelling compare --a data/processed/pool-v1/labels/P1A/labels-raw.jsonl --b data/processed/pool-v1/labels-gpu/P1A/labels-raw.jsonl | tee /tmp/paper1-full-compare.json
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. $PYL -m analysis.workload.labelling.run_labelling compare --a data/processed/pool-v1/labels/P1A/labels-raw.jsonl --b data/processed/pool-v1/labels-gpu/P1A/labels-raw.jsonl --min-agreement 0.95 | tee /tmp/paper1-full-compare.json
 ```
 
-Pass: `n_common` 3452 and `agreement` ≥ 0.95 (`agree` ≥ 3280). Otherwise **stop before
-`finalize`**, report counts and the disagreeing slice-side ids, tune nothing (amendment §1.7).
+Pass: exit 0 with `n_common` 3452 (`--min-agreement 0.95` enforces `agree` ≥ 3280 and prints STOP
+with exit 1 otherwise). On STOP: **no `finalize`**, report the counts and the `disagreements`
+list (slice-side ids only), tune nothing (amendment §1.7).
 
 When both pass and the rsync is checked, clean the pod first (§5), then finalize twice. `finalize`
 refuses a dirty `analysis/workload` or `src/paper1` in this checkout, so the status line must be

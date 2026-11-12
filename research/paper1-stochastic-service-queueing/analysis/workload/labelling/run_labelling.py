@@ -20,6 +20,7 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -534,7 +535,8 @@ def finalize(
 
 def compare_checkpoints(a: Path, b: Path) -> dict[str, Any]:
     """Agreement of two checkpoints on their common units (slice-side cross-check, e.g. Mac vs
-    GPU labels). Counts only; unit ids are not returned."""
+    GPU labels). Vault checkpoints are refused, so the ``disagreements`` list (unit id and both
+    labels, sorted by id) only ever names slice-side units (CUDA amendment §1.7)."""
     rows_a, rows_b = read_checkpoint(a), read_checkpoint(b)
     if any("raw" not in r for r in rows_a + rows_b):
         raise ValueError(
@@ -555,11 +557,28 @@ def compare_checkpoints(a: Path, b: Path) -> dict[str, Any]:
         "agree": agree,
         "agreement": agree / len(common) if common else None,
         "confusion_a_vs_b": confusion,
+        "disagreements": [
+            {"unit_id": u, "a": la[u], "b": lb[u]} for u in common if la[u] != lb[u]
+        ],
     }
 
 
 def _compare(args: argparse.Namespace, engine_factory: EngineFactory | None) -> int:
-    print(json.dumps(compare_checkpoints(Path(args.a), Path(args.b)), indent=2, sort_keys=True))
+    report = compare_checkpoints(Path(args.a), Path(args.b))
+    print(json.dumps(report, indent=2, sort_keys=True))
+    failed: list[str] = []
+    if args.min_agree is not None and report["agree"] < args.min_agree:
+        failed.append(f"agree {report['agree']} < {args.min_agree}")
+    if args.min_agreement is not None and (
+        report["agreement"] is None or report["agreement"] < args.min_agreement
+    ):
+        failed.append(f"agreement {report['agreement']} < {args.min_agreement}")
+    if failed:
+        print(
+            "STOP (CUDA amendment §1.7): " + "; ".join(failed) + "; do not finalize, do not retune",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
@@ -621,6 +640,10 @@ def main(argv: Sequence[str] | None = None, engine_factory: EngineFactory | None
     cmp = sub.add_parser("compare", help="agreement of two checkpoints on their common units")
     cmp.add_argument("--a", required=True)
     cmp.add_argument("--b", required=True)
+    cmp.add_argument("--min-agree", type=int, default=None, help="stop rule: least agreeing count")
+    cmp.add_argument(
+        "--min-agreement", type=float, default=None, help="stop rule: least agreement rate"
+    )
     cmp.set_defaults(func=_compare)
     args = parser.parse_args(argv)
     return int(args.func(args, engine_factory))
