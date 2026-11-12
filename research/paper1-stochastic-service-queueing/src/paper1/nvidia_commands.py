@@ -135,6 +135,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_rel.add_argument("--asset-root", type=Path, default=None)
     p_rel.add_argument("--descriptor-only", action="store_true")
     p_rel.add_argument("--require-full-weights", action="store_true")
+    # Final review I3: exit non-zero unless the report's v3_release_ready is true.
+    p_rel.add_argument("--require-v3", action="store_true")
 
     p_prep = sub.add_parser("prepare-assets")
     p_prep.add_argument("--release", type=Path, required=True)
@@ -199,6 +201,33 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bun = sub.add_parser("release-bundle")
     p_bun.add_argument("--output", type=Path, required=True)
     p_bun.add_argument("--release", type=Path, default=None)
+
+    p_rc = sub.add_parser(
+        "recount-slice",
+        help="tokenizer gate R0-R4: recount the release-assets-v2 prompt bank in the image",
+        description=_RECOUNT_LOOP_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_rc.add_argument("--assets", type=Path, required=True)
+    p_rc.add_argument("--snapshot", type=Path, required=True)
+    p_rc.add_argument("--out", type=Path, required=True)
+    p_rc.add_argument("--slice-manifest-sha", type=str, default=None)
+    p_rc.add_argument("--image-id", type=str, default=None)
+
+    p_ba = sub.add_parser(
+        "build-assets-v3",
+        help="build release-assets-v2 locally from a v3 config and the Paper A slice (R21)",
+        description=_RECOUNT_LOOP_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_ba.add_argument("--config", type=Path, required=True)
+    p_ba.add_argument("--slice-dir", type=Path, required=True)
+    p_ba.add_argument(
+        "--snapshots", nargs="+", required=True, metavar="MODEL=DIR",
+        help="tokenizer snapshot dir per model, e.g. main7b=inputs/upstream/qwen2.5-7b-...",
+    )
+    p_ba.add_argument("--out", type=Path, required=True)
+    p_ba.add_argument("--dropped-from", type=Path, default=None)
 
     return parser
 
@@ -356,6 +385,14 @@ def _verify_release_digests(
             return False
         manifest_rel = workload_assets.get("manifest_path")
         expected_manifest_sha = workload_assets.get("manifest_sha256")
+        if not _is_safe_rel_path(manifest_rel) or not is_sha256_hex(expected_manifest_sha):
+            return False
+    if "workload_assets_v2" in payload:
+        workload_assets_v2 = payload.get("workload_assets_v2")
+        if not isinstance(workload_assets_v2, dict):
+            return False
+        manifest_rel = workload_assets_v2.get("manifest_path")
+        expected_manifest_sha = workload_assets_v2.get("manifest_sha256")
         if not _is_safe_rel_path(manifest_rel) or not is_sha256_hex(expected_manifest_sha):
             return False
     report = verify_release_descriptor(release_path, repo_root=base_root)
@@ -1370,13 +1407,30 @@ def _load_workload_bundles_from_cfg(
     *,
     runtime_hooks: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    bundles, _ = _load_workload_bundles_and_dir_from_cfg(
+        runtime_cfg, campaign_dir, runtime_hooks=runtime_hooks
+    )
+    return bundles
+
+
+def _load_workload_bundles_and_dir_from_cfg(
+    runtime_cfg: Mapping[str, Any],
+    campaign_dir: Path | None = None,
+    *,
+    runtime_hooks: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], Path | None]:
+    """Load the prepared workload bundles and return the directory they were read from.
+
+    The directory is None when the bundles came from an inline mapping or a JSON file, i.e.
+    from no workload asset tree; ``_load_mix1_weights`` then has nothing to read.
+    """
     import os
 
     from paper1.nvidia_workload import load_workload_bundles_from_dir
 
     wb_raw = runtime_cfg.get("workload_bundles")
     if isinstance(wb_raw, Mapping) and wb_raw:
-        return dict(wb_raw)
+        return dict(wb_raw), None
     for key in ("workload_bundles", "workload_bundles_path", "workload_dir", "asset_root"):
         val = runtime_cfg.get(key)
         if isinstance(val, (str, Path)) and str(val).strip():
@@ -1389,7 +1443,7 @@ def _load_workload_bundles_from_cfg(
                     _load_verified_asset_manifest(p, runtime_hooks=runtime_hooks)
                 loaded_dir = dict(load_workload_bundles_from_dir(p))
                 if loaded_dir:
-                    return loaded_dir
+                    return loaded_dir, p
                 prompts_jsonl = p / "prompts.jsonl"
                 if prompts_jsonl.is_file() and not prompts_jsonl.is_symlink():
                     rows = [
@@ -1398,11 +1452,11 @@ def _load_workload_bundles_from_cfg(
                         if line.strip()
                     ]
                     if rows:
-                        return {"default": rows}
+                        return {"default": rows}, p
             elif p.is_file() and not p.is_symlink():
                 loaded_json = json.loads(p.read_text(encoding="utf-8"))
                 if isinstance(loaded_json, Mapping) and loaded_json:
-                    return dict(loaded_json)
+                    return dict(loaded_json), None
     if campaign_dir is not None and (
         (campaign_dir / "workload").is_dir() or (campaign_dir / "workload").is_symlink()
     ):
@@ -1413,7 +1467,7 @@ def _load_workload_bundles_from_cfg(
             _load_verified_asset_manifest(default_wdir, runtime_hooks=runtime_hooks)
         loaded_default = dict(load_workload_bundles_from_dir(default_wdir))
         if loaded_default:
-            return loaded_default
+            return loaded_default, default_wdir
         default_prompts_jsonl = default_wdir / "prompts.jsonl"
         if default_prompts_jsonl.is_file() and not default_prompts_jsonl.is_symlink():
             rows = [
@@ -1422,11 +1476,62 @@ def _load_workload_bundles_from_cfg(
                 if line.strip()
             ]
             if rows:
-                return {"default": rows}
+                return {"default": rows}, default_wdir
     raise ValueError(
         "missing prepared workload_bundles in runtime config or campaign workload directory; "
         "refusing to fabricate synthetic prompts"
     )
+
+
+def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
+    """Return the frozen MIX1 weights ``<workloads dir>/slice/mix1-weights.json`` or None.
+
+    The workloads dir is resolved exactly as ``load_workload_bundles_from_dir`` does. The schema,
+    the exact four MIX1 mark keys and per-mark sums (1 +/- 1e-9) are checked here; the bindings
+    are cross-checked when the slice assets are built and verified.
+    """
+    import os
+
+    root = Path(root)
+    workloads_dir = root / "workloads"
+    if not workloads_dir.is_dir():
+        if (root / "workload" / "workloads").is_dir():
+            workloads_dir = root / "workload" / "workloads"
+        elif (root / "workload").is_dir():
+            workloads_dir = root / "workload"
+        else:
+            workloads_dir = root
+    path = workloads_dir / "slice" / "mix1-weights.json"
+    if not os.path.lexists(path):
+        return None
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{path} must be a regular file")
+    import math
+
+    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+
+    body = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(body, dict)
+        or body.get("schema_version") != "p1a-mix1-weights-v1"
+        or not isinstance(body.get("marks"), dict)
+    ):
+        raise ValueError(f"{path}: expected a 'p1a-mix1-weights-v1' body with a 'marks' mapping")
+    marks = body["marks"]
+    expected = {f"{a}|{b}" for a, b in PILOT_MIX1_REQUIRED_MARKS}
+    if set(marks) != expected:
+        raise ValueError(f"{path}: marks must be exactly {sorted(expected)}, got {sorted(marks)}")
+    for key in sorted(expected):
+        weights = marks[key]
+        if not isinstance(weights, dict) or not weights or not all(
+            isinstance(w, (int, float)) and not isinstance(w, bool) and math.isfinite(w) and w >= 0
+            for w in weights.values()
+        ):
+            raise ValueError(f"{path}: mark {key} weights must be finite numbers >= 0")
+        total = math.fsum(weights.values())
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError(f"{path}: mark {key} weights sum to {total!r}, not 1 +/- 1e-9")
+    return body
 
 
 def _select_prompt_item(
@@ -2199,9 +2304,14 @@ class _LiveCapProbe:
         from paper1.nvidia_calibration import select_cap_cal_prompt_pool
 
         if self._prompt_pool is None:
-            bundles = _load_workload_bundles_from_cfg(self._runtime_cfg, self._campaign_dir)
+            bundles, root = _load_workload_bundles_and_dir_from_cfg(
+                self._runtime_cfg, self._campaign_dir
+            )
             pool, fingerprint = select_cap_cal_prompt_pool(
-                bundles, self._model, tokenizer_equivalent=self._tokenizer_equivalent
+                bundles,
+                self._model,
+                tokenizer_equivalent=self._tokenizer_equivalent,
+                mix1_weights=_load_mix1_weights(root) if root is not None else None,
             )
             self._prompt_pool = pool
             self.workload_fingerprint = fingerprint
@@ -3755,6 +3865,13 @@ def _load_verified_asset_manifest(
                     f"production workload asset snapshot for {model_id!r} has invalid local "
                     "tokenizer adapter_provenance"
                 )
+    if raw.get("schema_version") == "2.1.0":
+        from paper1.nvidia_workload import _MANIFEST_FIELDS_V2
+
+        if set(raw) != _MANIFEST_FIELDS_V2:
+            raise ValueError(
+                "workload asset manifest schema 2.1.0 must carry exactly the v2 field set"
+            )
     _verify_tokenizer_receipt(asset_root, raw)
     inv_errors: list[str] = []
     _verify_file_inventory(asset_root, dict(manifest.file_hashes), inv_errors)
@@ -3763,6 +3880,49 @@ def _load_verified_asset_manifest(
             f"workload asset file inventory verification failed: {'; '.join(inv_errors)}"
         )
     return manifest
+
+
+def mix2_blocked_collect_refusal(
+    campaign_dir: Path,
+    runs: Sequence[Any],
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any],
+) -> str | None:
+    """Ruling R26 (spec section 2.4): the refusal message for runs that need MIX2 weights.
+
+    Runs with ``weights_required`` may be collected only when the campaign's workload asset
+    manifest is ``mix2_status == "ENABLED"`` and none of them is in ``mix2_blocked_run_ids``.
+    Returns None when nothing is refused. Campaigns without such runs never read the manifest.
+    """
+    from paper1.nvidia_workload import (
+        MIX2_BLOCKED,
+        MIX2_ENABLED,
+        MIX2_FREEZE_RECORD_HINT,
+        _read_json,
+    )
+
+    needing = sorted(str(r.run_id) for r in runs if getattr(r, "weights_required", None))
+    if not needing:
+        return None
+    asset_manifest, _, _ = _extract_asset_manifest_config(campaign_dir, runtime_hooks, rt_cfg)
+    if asset_manifest is None:
+        return (
+            f"collect refused: MIX2 runs {needing} need a workload asset manifest with "
+            f"mix2_status ENABLED; none is configured"
+        )
+    raw = _read_json(Path(asset_manifest.root) / "manifest.json")
+    blocked_raw = raw.get("mix2_blocked_run_ids") if isinstance(raw, Mapping) else None
+    status = raw.get("mix2_status") if isinstance(raw, Mapping) else None
+    blocked = (
+        {str(item) for item in blocked_raw} if isinstance(blocked_raw, list) else set(needing)
+    )
+    hit = sorted(set(needing) & blocked) if status == MIX2_ENABLED else needing
+    if hit:
+        return (
+            f"collect refused: MIX2 runs {hit} are {MIX2_BLOCKED} (workload mix2_status "
+            f"{status!r}); {MIX2_FREEZE_RECORD_HINT}"
+        )
+    return None
 
 
 def _extract_asset_manifest_config(
@@ -5278,6 +5438,10 @@ def _run_collect_cmd(
                 runs = all_ordered
         if not runs:
             return 2
+        mix2_refusal = mix2_blocked_collect_refusal(campaign_dir, runs, runtime_hooks, rt_cfg)
+        if mix2_refusal is not None:
+            print(mix2_refusal, file=sys.stderr)
+            return 2
 
         open_loop_runs = [
             r
@@ -5486,6 +5650,507 @@ def _run_collect_cmd(
     return 0 if final_state is CampaignState.CAPTURE_COMPLETE else 2
 
 
+_RECOUNT_LOOP_HELP = """\
+Tokenizer gate R3 loop (rulings R21/R22), run locally before shipping:
+  1. paper1ctl build-assets-v3 --config configs/nvidia-campaign-v3-main.toml \\
+       --slice-dir <slices/p1a-v1> --snapshots main7b=<dir> external3b=<dir> \\
+       --out environment/nvidia/release-assets-v2
+  2. build-release.sh runs recount-slice inside the built image:
+       exit 0 PASS: no drop pending, ship;
+       exit 3 REBUILD_REQUIRED: drops pending, see recount-manifest.json;
+       exit 2 STOP_R5: R1 / exact-match / R4(c) failed, go to R5 (redraw);
+       exit 4: refused input (no manifest written; see stderr);
+     build-release.sh exits 5 when the loaded image is not the exported one (no recount ran).
+  3. On exit 3: build-assets-v3 ... --dropped-from <recount-manifest.json> (replaces the tree),
+     sync the release hashes, rebuild the image and recount again (back to 2).
+"""
+
+
+def _snapshot_paths_from_dirs(
+    campaign: Any,
+    snapshot_dirs: Mapping[str, Path],
+    synthetic_tokenizers: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """SnapshotPath per campaign model from a tokenizer directory (as init_campaign does)."""
+    from paper1.nvidia_workload import SnapshotFile, SnapshotPath
+
+    paths: dict[str, Any] = {}
+    for model in campaign.models:
+        if model.model_id not in snapshot_dirs:
+            raise ValueError(f"no tokenizer snapshot given for model {model.model_id}")
+        directory = Path(snapshot_dirs[model.model_id])
+        files = []
+        for path in sorted(directory.iterdir()):
+            if not path.is_file() or path.is_symlink():
+                continue
+            role = path.name if path.name in ("LICENSE", "REVISION") else "TOKENIZER_INPUT"
+            files.append(
+                SnapshotFile(
+                    path=path.name, role=role, sha256=hashlib.sha256(path.read_bytes()).hexdigest()
+                )
+            )
+        paths[model.model_id] = SnapshotPath(
+            path=directory,
+            tokenizer=synthetic_tokenizers[model.model_id] if synthetic_tokenizers else None,
+            provenance_kind=(
+                "SYNTHETIC_FIXTURE" if synthetic_tokenizers else "LOCAL_TOKENIZER_SNAPSHOT"
+            ),
+            revision=model.revision,
+            files=tuple(files),
+        )
+    return paths
+
+
+def _dropped_from_recount(recount_path: Path, slice_dir: Path) -> frozenset[str]:
+    """R3 rebuild input: every drop (FINAL included) of a REBUILD_REQUIRED recount of this slice.
+
+    Review N1: only a recount whose gate passed (verdict REBUILD_REQUIRED, exit_code 3, R1 probe
+    passed) and that ran in a recorded image (image_id) may turn into drops; a STOP_R5 recount
+    goes to R5 (redraw), never into a rebuild.
+    """
+    body = json.loads(Path(recount_path).read_text(encoding="utf-8"))
+    if not isinstance(body, dict) or body.get("schema_version") != _RECOUNT_SCHEMA:
+        found = body.get("schema_version") if isinstance(body, dict) else type(body).__name__
+        raise ValueError(f"--dropped-from schema_version {found!r} is not {_RECOUNT_SCHEMA}")
+    if body.get("verdict") != "REBUILD_REQUIRED":
+        raise ValueError(
+            f"--dropped-from verdict {body.get('verdict')!r} is not REBUILD_REQUIRED "
+            "(a STOP_R5 recount goes to R5, never into drops)"
+        )
+    if body.get("exit_code") != 3:
+        raise ValueError(f"--dropped-from exit_code {body.get('exit_code')!r} is not 3")
+    probe = body.get("probe")
+    if not isinstance(probe, dict) or probe.get("passed") is not True:
+        raise ValueError("--dropped-from probe.passed is not true (R1 failed)")
+    image_id = body.get("image_id")
+    if not isinstance(image_id, str) or not image_id:
+        raise ValueError("--dropped-from image_id is missing: the recount ran in no recorded image")
+    slice_sha = hashlib.sha256((Path(slice_dir) / "slice-manifest.json").read_bytes()).hexdigest()
+    if body.get("slice_manifest_sha256") != slice_sha:
+        raise ValueError(
+            "--dropped-from was recounted on another slice: slice_manifest_sha256 "
+            f"{body.get('slice_manifest_sha256')} != {slice_sha}"
+        )
+    recount = body.get("recount")
+    if not isinstance(recount, dict):
+        raise ValueError("--dropped-from has no recount section")  # noqa: TRY004
+    ids = [*recount.get("dropped_prompt_ids", []), *recount.get("dropped_prompt_ids_final", [])]
+    if not all(type(item) is str for item in ids):
+        raise ValueError("--dropped-from drop lists must hold prompt ids")
+    return frozenset(ids)
+
+
+def build_release_assets_v3(
+    *,
+    config_path: Path,
+    slice_dir: Path,
+    snapshot_dirs: Mapping[str, Path],
+    out_dir: Path,
+    dropped_from: Path | None = None,
+    synthetic_tokenizers: Mapping[str, Any] | None = None,
+    source_root: Path | None = None,
+) -> Any:
+    """Ruling R21: build release-assets-v2 locally (``build_assets``) and ship ``slice/`` with it.
+
+    ``out_dir`` may hold the AWAITING_SLICE placeholder (replaced) or, with ``dropped_from`` (the
+    R3 loop), a previously built tree (replaced); anything else refuses. The tree is staged next to
+    ``out_dir`` and swapped in only after the build succeeds.
+    """
+    from paper1.nvidia_contract import V3_SCHEMA_VERSION, load_campaign
+    from paper1.nvidia_release import (
+        WORKLOAD_ASSETS_V2_AWAITING,
+        WORKLOAD_ASSETS_V2_BUILT,
+        workload_assets_v2_status,
+    )
+    from paper1.nvidia_workload import AssetBuildConfig, _load_manifest, build_assets
+
+    source_root = Path(source_root or Path(__file__).resolve().parents[2]).resolve()
+    config_path = Path(config_path).resolve()
+    slice_dir = Path(slice_dir)
+    out_dir = Path(out_dir)
+    campaign = load_campaign(config_path)
+    if campaign.schema_version != V3_SCHEMA_VERSION:
+        raise ValueError(f"build-assets-v3 needs a schema {V3_SCHEMA_VERSION} config")
+    if out_dir.exists():
+        status = workload_assets_v2_status(out_dir / "manifest.json")
+        placeholder_only = status == WORKLOAD_ASSETS_V2_AWAITING and [
+            p.name for p in out_dir.iterdir()
+        ] == ["manifest.json"]
+        rebuild = status == WORKLOAD_ASSETS_V2_BUILT and dropped_from is not None
+        if not (placeholder_only or rebuild):
+            raise FileExistsError(
+                f"refusing to replace {out_dir} (status {status}); only the placeholder, or a "
+                "built tree with --dropped-from, is replaced"
+            )
+    dropped = (
+        _dropped_from_recount(dropped_from, slice_dir) if dropped_from is not None else frozenset()
+    )
+    snapshots = _snapshot_paths_from_dirs(campaign, snapshot_dirs, synthetic_tokenizers)
+    staging = out_dir.parent / f".{out_dir.name}.build-{os.getpid()}"
+    previous = out_dir.parent / f".{out_dir.name}.previous-{os.getpid()}"
+    if os.path.lexists(staging) or os.path.lexists(previous):
+        raise FileExistsError(f"stale build directory next to {out_dir}")
+    import shutil
+
+    try:
+        build_assets(
+            AssetBuildConfig(
+                campaign=campaign,
+                source_root=source_root,
+                source_allowlist=(
+                    "pyproject.toml",
+                    "uv.lock",
+                    config_path.relative_to(source_root).as_posix(),
+                ),
+                tokenizer_label=(
+                    "synthetic-v2-fixture" if synthetic_tokenizers else "qwen2.5-local-tokenizer-v1"
+                ),
+                slice_dir=slice_dir,
+            ),
+            snapshots,
+            staging,
+            dropped_prompt_ids=dropped,
+        )
+        # Final review I2: ship the vetted copy build_assets wrote (only the slice files and
+        # mix2-weights.json), never whatever else sits in the input slice directory.
+        vetted = staging / "workloads" / "slice"
+        (staging / "slice").mkdir()
+        for path in sorted(vetted.iterdir()):
+            if path.is_file() and not path.is_symlink():
+                shutil.copy2(path, staging / "slice" / path.name)
+        if out_dir.exists():
+            os.rename(out_dir, previous)
+        os.rename(staging, out_dir)
+    except BaseException:
+        if staging.exists():
+            shutil.rmtree(staging)
+        if previous.exists() and not out_dir.exists():
+            os.rename(previous, out_dir)
+        raise
+    if previous.exists():
+        shutil.rmtree(previous)
+    return _load_manifest(out_dir)
+
+
+# ---- recount-slice: tokenizer gate R0-R4 (docs/decisions/2026-11-11-paper1-tokenizer-gate-before-slice.md §6) ----
+
+_RECOUNT_SCHEMA = "paper1-recount-slice-v1"
+_RECOUNT_GATE_RECORD = "docs/decisions/2026-11-11-paper1-tokenizer-gate-before-slice.md"
+# R1: the pinned probe sentence and the values recorded for the Qwen2.5 chat template.
+_RECOUNT_PINNED_SENTENCE = "The quick brown fox jumps over the lazy dog."
+_RECOUNT_EMPTY_CONTENT_TOKENS = 29
+_RECOUNT_PINNED_SENTENCE_TOKENS = 39
+_RECOUNT_CHAT_TEMPLATE_SHA256 = "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+_RECOUNT_TOKENIZER_FILES = ("merges.txt", "tokenizer.json", "tokenizer_config.json", "vocab.json")
+# R4(b) and R4(c).
+_RECOUNT_EXACT_MATCH_MIN = 0.990
+_RECOUNT_CELL_FLOOR = 64
+_RECOUNT_FLOOR_SPLITS = ("TRAIN", "SELECTION", "FINAL")
+
+
+def _default_probe_expectations() -> dict[str, Any]:
+    """R1 values: probe counts 29 / 39, template SHA-256 and the pinned 7B tokenizer files."""
+    from paper1.nvidia_release import PINNED_MODEL_ASSET_DESCRIPTORS
+
+    pinned = PINNED_MODEL_ASSET_DESCRIPTORS["main7b"].required_metadata_files
+    return {
+        "empty_content_tokens": _RECOUNT_EMPTY_CONTENT_TOKENS,
+        "pinned_sentence_tokens": _RECOUNT_PINNED_SENTENCE_TOKENS,
+        "chat_template_sha256": _RECOUNT_CHAT_TEMPLATE_SHA256,
+        "tokenizer_file_sha256": {name: pinned[name].sha256 for name in _RECOUNT_TOKENIZER_FILES},
+    }
+
+
+def _load_recount_tokenizer(snapshot_dir: Path) -> Any:
+    """R0: AutoTokenizer.from_pretrained(local_files_only=True) on the bundled snapshot."""
+    from paper1.nvidia_workload import _load_local_tokenizer
+
+    tokenizer, _provenance = _load_local_tokenizer(Path(snapshot_dir))
+    return tokenizer
+
+
+def _recount_library_versions() -> dict[str, str | None]:
+    from importlib import metadata
+
+    versions: dict[str, str | None] = {}
+    for name in ("transformers", "tokenizers", "jinja2"):
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            versions[name] = None
+    return versions
+
+
+def _recount_file_sha256(path: Path) -> str | None:
+    if not path.is_file() or path.is_symlink():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _recount_probe(
+    tokenizer: Any, snapshot_dir: Path, expectations: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """R1: template probe; returns (probe report, tokenizer provenance)."""
+    from paper1.tokenization import count_chat_input_tokens
+
+    file_sha = {
+        name: _recount_file_sha256(snapshot_dir / name) for name in _RECOUNT_TOKENIZER_FILES
+    }
+    template_sha: str | None = None
+    try:
+        config = json.loads((snapshot_dir / "tokenizer_config.json").read_text(encoding="utf-8"))
+        template = config.get("chat_template") if isinstance(config, dict) else None
+        if isinstance(template, str) and template:
+            template_sha = hashlib.sha256(template.encode("utf-8")).hexdigest()
+    except (OSError, ValueError):
+        template_sha = None
+
+    def check(expected: object, observed: object) -> dict[str, Any]:
+        return {"expected": expected, "observed": observed, "passed": observed == expected}
+
+    probe = {
+        "empty_content_tokens": check(
+            expectations["empty_content_tokens"], count_chat_input_tokens(tokenizer, "")
+        ),
+        "pinned_sentence": _RECOUNT_PINNED_SENTENCE,
+        "pinned_sentence_tokens": check(
+            expectations["pinned_sentence_tokens"],
+            count_chat_input_tokens(tokenizer, _RECOUNT_PINNED_SENTENCE),
+        ),
+        "chat_template_sha256": check(expectations["chat_template_sha256"], template_sha),
+        "tokenizer_file_sha256": check(dict(expectations["tokenizer_file_sha256"]), file_sha),
+    }
+    probe["passed"] = all(
+        probe[key]["passed"]
+        for key in (
+            "empty_content_tokens",
+            "pinned_sentence_tokens",
+            "chat_template_sha256",
+            "tokenizer_file_sha256",
+        )
+    )
+    provenance = {
+        "snapshot_dir": str(snapshot_dir),
+        "file_sha256": file_sha,
+        "chat_template_sha256": template_sha,
+    }
+    return probe, provenance
+
+
+def _recount_inputs(
+    assets_dir: Path, slice_manifest_sha: str | None
+) -> tuple[dict[str, Any], str, list[dict[str, Any]], str, dict[str, Any]]:
+    """Asset manifest, its sha, the bank rows, the bank sha and fixed-length.json; refuses drift."""
+    manifest_path = assets_dir / "manifest.json"
+    manifest_bytes = manifest_path.read_bytes()
+    raw = json.loads(manifest_bytes)
+    if not isinstance(raw, dict) or raw.get("schema_version") != "2.1.0":
+        raise ValueError(
+            "recount-slice needs a built release-assets-v2 tree (asset manifest schema 2.1.0), "
+            f"found {raw.get('schema_version') if isinstance(raw, dict) else type(raw).__name__!r}"
+        )
+    bindings = raw.get("slice_bindings")
+    bound = bindings.get("slice_manifest_sha256") if isinstance(bindings, dict) else None
+    if not is_sha256_hex(bound):
+        raise ValueError("asset manifest slice_bindings.slice_manifest_sha256 is missing")
+    slice_dir = assets_dir / "workloads" / "slice"
+    observed = _recount_file_sha256(slice_dir / "slice-manifest.json")
+    if observed != bound:
+        raise ValueError(
+            f"slice manifest workloads/slice/slice-manifest.json sha256 {observed} does not match "
+            f"slice_bindings.slice_manifest_sha256 {bound}"
+        )
+    if slice_manifest_sha is not None and slice_manifest_sha != bound:
+        raise ValueError(
+            f"--slice-manifest-sha {slice_manifest_sha} does not match the asset slice manifest "
+            f"{bound}"
+        )
+    bank_bytes = (assets_dir / "workloads" / "prompt-bank-v2.jsonl").read_bytes()
+    bank_sha = hashlib.sha256(bank_bytes).hexdigest()
+    if bank_sha != raw.get("prompt_bank_v2_sha256"):
+        raise ValueError("workloads/prompt-bank-v2.jsonl does not match prompt_bank_v2_sha256")
+    rows = [json.loads(line) for line in bank_bytes.splitlines() if line.strip()]
+    fixed = json.loads((slice_dir / "fixed-length.json").read_text(encoding="utf-8"))
+    if not isinstance(fixed, dict) or not isinstance(fixed.get("targets"), dict):
+        raise ValueError("workloads/slice/fixed-length.json has no targets mapping")  # noqa: TRY004
+    return raw, hashlib.sha256(manifest_bytes).hexdigest(), rows, bank_sha, fixed
+
+
+def _recount_rows(tokenizer: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """R2: serving count of every bank row; R3 drop list (leaves its bin, or != exact-fit target)."""
+    from collections import Counter
+
+    from paper1.nvidia_workload import _SLICE_L_BINS
+    from paper1.tokenization import count_chat_input_tokens
+
+    histogram: Counter[int] = Counter()
+    leaves_bin: Counter[str] = Counter()
+    exact_fit_mismatch: Counter[str] = Counter()
+    entered_other_bin: Counter[str] = Counter()
+    exact = 0
+    dropped: list[str] = []
+    dropped_final: list[str] = []
+    for row in rows:
+        served = count_chat_input_tokens(tokenizer, str(row["prompt_text"]))
+        delta = served - int(row["input_tokens"])
+        histogram[delta] += 1
+        exact += delta == 0
+        target = int(row["l_bin"])
+        if row["prompt_source"] == "exact-fit":
+            leaves = served != row["target_l"]
+            if leaves:
+                exact_fit_mismatch[f"{target}|{row['split']}"] += 1
+        else:
+            lo, hi = _SLICE_L_BINS[target]
+            leaves = not lo <= served <= hi
+            if leaves:
+                leaves_bin[f"{row['family']}|{target}|{row['split']}"] += 1
+                into = [t for t, (a, b) in sorted(_SLICE_L_BINS.items()) if a <= served <= b]
+                if into:
+                    # R3 asymmetry: such prompts are dropped, never added to the bin they enter
+                    entered_other_bin[f"{target}->{into[0]}"] += 1
+        if leaves:
+            # R25: FINAL ids are a rebuild input only; summaries report FINAL as counts
+            (dropped_final if row["split"] == "FINAL" else dropped).append(str(row["prompt_id"]))
+    total = len(rows)
+    return {
+        "total": total,
+        "exact_match": exact,
+        "exact_match_rate": exact / total if total else 0.0,
+        "delta_histogram": {str(k): histogram[k] for k in sorted(histogram)},
+        "leaves_bin_per_cell": dict(sorted(leaves_bin.items())),
+        "exact_fit_mismatch_per_block": dict(sorted(exact_fit_mismatch.items())),
+        "entered_other_bin": dict(sorted(entered_other_bin.items())),
+        "found_prompt_ids": sorted(dropped),
+        "found_prompt_ids_final": sorted(dropped_final),
+    }
+
+
+def _recount_floor_checks(
+    rows: Sequence[Mapping[str, Any]], fixed: Mapping[str, Any], dropped: Sequence[str]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """R4(c): non-EMPTY TRAIN/SELECTION/FINAL cells under 64, and unfillable exact-fit blocks."""
+    from collections import Counter
+
+    from paper1.nvidia_workload import _exact_fit_prompt_id
+
+    drop = set(dropped)
+    sizes: Counter[str] = Counter()
+    kept: Counter[str] = Counter()
+    for row in rows:
+        if row["prompt_source"] == "exact-fit":
+            continue
+        key = f"{row['family']}|{row['l_bin']}|{row['split']}"
+        sizes[key] += 1
+        kept[key] += row["prompt_id"] not in drop
+    cells = [
+        {"cell": key, "kept": kept[key], "floor": _RECOUNT_CELL_FLOOR}
+        for key in sorted(sizes)
+        if key.rsplit("|", 1)[1] in _RECOUNT_FLOOR_SPLITS and kept[key] < _RECOUNT_CELL_FLOOR
+    ]
+    in_bank = {str(row["prompt_id"]) for row in rows}
+    blocks: list[dict[str, Any]] = []
+    for l_key, by_split in sorted(fixed["targets"].items(), key=lambda kv: int(kv[0])):
+        for split, block in sorted(by_split.items()):
+            ids = [
+                _exact_fit_prompt_id(int(l_key), split, index)
+                for index in range(len(block["entries"]))
+            ]
+            usable = sum(1 for i in ids if i in in_bank and i not in drop)
+            if usable < int(block["needed"]):
+                blocks.append(
+                    {"block": f"{int(l_key)}|{split}", "usable": usable, "needed": block["needed"]}
+                )
+    return cells, blocks
+
+
+def recount_slice(
+    *,
+    assets_dir: Path,
+    snapshot_dir: Path,
+    out_path: Path,
+    tokenizer: Any | None = None,
+    probe_expectations: Mapping[str, Any] | None = None,
+    slice_manifest_sha: str | None = None,
+    image_id: str | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Tokenizer gate R0-R4 on a built release-assets-v2 tree; writes a write-once manifest.
+
+    Returns ``(exit_code, manifest)``:
+
+    - 2, verdict ``STOP_R5``: R1 fails, the exact-match rate is below 0.990, or an R4(c) floor
+      breaks (go to R5);
+    - 3, verdict ``REBUILD_REQUIRED`` (ruling R22): the gate passes but the recounted bank still
+      holds prompts that R3 drops; rebuild with ``build-assets-v3 --dropped-from`` this manifest;
+    - 0, verdict ``PASS``: the gate passes and no drop is pending against these assets.
+
+    ``dropped_prompt_ids`` / ``dropped_prompt_ids_final`` are cumulative (the asset manifest's
+    drops plus the pending ones), FINAL ids apart (ruling R25). Input drift (slice manifest or bank
+    sha) raises before anything is written.
+    """
+    from paper1.nvidia_release import _atomic_write_no_replace
+
+    out_path = Path(out_path)
+    if os.path.lexists(out_path):
+        raise FileExistsError(f"refusing to overwrite recount manifest: {out_path}")
+    assets_dir = Path(assets_dir)
+    snapshot_dir = Path(snapshot_dir)
+    raw, asset_manifest_sha, rows, bank_sha, fixed = _recount_inputs(
+        assets_dir, slice_manifest_sha
+    )
+    expectations = (
+        dict(probe_expectations) if probe_expectations is not None else _default_probe_expectations()
+    )
+    if tokenizer is None:
+        tokenizer = _load_recount_tokenizer(snapshot_dir)
+    probe, provenance = _recount_probe(tokenizer, snapshot_dir, expectations)
+    recount = _recount_rows(tokenizer, rows)
+    found = recount.pop("found_prompt_ids")
+    found_final = recount.pop("found_prompt_ids_final")
+    # Dropped rows are absent from the bank, so every id found here is a pending drop.
+    recount["pending_drop_count"] = len(found)
+    recount["pending_drop_count_final"] = len(found_final)
+    recount["dropped_prompt_ids"] = sorted(set(raw.get("dropped_prompt_ids") or []) | set(found))
+    recount["dropped_prompt_ids_final"] = sorted(
+        set(raw.get("dropped_prompt_ids_final") or []) | set(found_final)
+    )
+    cells_below, blocks_unfillable = _recount_floor_checks(rows, fixed, [*found, *found_final])
+    thresholds = {
+        "r4a_probe_failed": not probe["passed"],
+        "r4b_exact_match_below_0_990": recount["exact_match_rate"] < _RECOUNT_EXACT_MATCH_MIN,
+        "r4c_cells_below_floor": cells_below,
+        "r4c_exact_fit_blocks_unfillable": blocks_unfillable,
+    }
+    stop = (
+        thresholds["r4a_probe_failed"]
+        or thresholds["r4b_exact_match_below_0_990"]
+        or bool(cells_below)
+        or bool(blocks_unfillable)
+    )
+    pending = bool(found or found_final)
+    verdict = "STOP_R5" if stop else ("REBUILD_REQUIRED" if pending else "PASS")
+    exit_code = {"STOP_R5": 2, "REBUILD_REQUIRED": 3, "PASS": 0}[verdict]
+    body: dict[str, Any] = {
+        "schema_version": _RECOUNT_SCHEMA,
+        "gate_record": _RECOUNT_GATE_RECORD,
+        "slice_manifest_sha256": raw["slice_bindings"]["slice_manifest_sha256"],
+        "asset_manifest_sha256": asset_manifest_sha,
+        "prompt_bank_v2_sha256": bank_sha,
+        "image_id": image_id,
+        "tokenizer": provenance,
+        "library_versions": _recount_library_versions(),
+        "probe": probe,
+        "recount": recount,
+        "thresholds": thresholds,
+        "verdict": verdict,
+        "exit_code": exit_code,
+    }
+    _atomic_write_no_replace(
+        out_path, (json.dumps(body, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    )
+    return exit_code, body
+
+
 def campaign_main(
     argv: Sequence[str] | None = None,
     *,
@@ -5535,6 +6200,8 @@ def campaign_main(
         )
         sys.stdout.write(json.dumps(rel_report.to_dict(), indent=2, sort_keys=True) + "\n")
         if not digests_ok:
+            return 2
+        if getattr(args, "require_v3", False) and not rel_report.v3_release_ready:
             return 2
         if getattr(args, "descriptor_only", False) and not getattr(args, "require_full_weights", False):
             return 0 if rel_report.descriptor_verified else 2
@@ -5730,6 +6397,70 @@ def campaign_main(
         except (OwnershipError, ProcessStopError, ValueError, OSError):
             return 2
         return 0
+
+    if cmd == "build-assets-v3":
+        try:
+            snapshot_dirs: dict[str, Path] = {}
+            for item in args.snapshots:
+                model_id, sep, directory = str(item).partition("=")
+                if not sep or not model_id or not directory:
+                    raise ValueError(f"--snapshots expects MODEL=DIR, got {item!r}")
+                snapshot_dirs[model_id] = Path(directory)
+            built = build_release_assets_v3(
+                config_path=args.config,
+                slice_dir=args.slice_dir,
+                snapshot_dirs=snapshot_dirs,
+                out_dir=args.out,
+                dropped_from=args.dropped_from,
+                synthetic_tokenizers=hooks.get("synthetic_tokenizers"),
+                source_root=hooks.get("source_root"),
+            )
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+            sys.stderr.write(f"build-assets-v3 refused: {exc}\n")
+            return 2
+        sys.stdout.write(
+            json.dumps(
+                {"out": str(args.out), "manifest_sha256": built.manifest_sha256},
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        )
+        return 0
+
+    if cmd == "recount-slice":
+        try:
+            rc_code, rc_body = recount_slice(
+                assets_dir=args.assets,
+                snapshot_dir=args.snapshot,
+                out_path=args.out,
+                slice_manifest_sha=args.slice_manifest_sha,
+                image_id=args.image_id,
+            )
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+            sys.stderr.write(f"recount-slice refused: {exc}\n")
+            return 4  # review N2: refused input, distinct from 2 (STOP_R5) and 3 (REBUILD)
+        sys.stdout.write(
+            json.dumps(
+                {
+                    "verdict": rc_body["verdict"],
+                    "exit_code": rc_code,
+                    "recount_manifest_path": str(args.out),
+                    "recount_manifest_sha256": hashlib.sha256(args.out.read_bytes()).hexdigest(),
+                    "exact_match_rate": rc_body["recount"]["exact_match_rate"],
+                    "dropped_prompt_count": len(rc_body["recount"]["dropped_prompt_ids"]),
+                    "dropped_prompt_count_final": len(
+                        rc_body["recount"]["dropped_prompt_ids_final"]
+                    ),
+                    "pending_drop_count": rc_body["recount"]["pending_drop_count"],
+                    "pending_drop_count_final": rc_body["recount"]["pending_drop_count_final"],
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        )
+        return rc_code
 
     if cmd == "release-bundle":
         from paper1.nvidia_release import package_release_transfer_bundle

@@ -1,0 +1,193 @@
+{
+  "c_star": 921,
+  "cap_1pct_pool": 3916,
+  "feasible_B1": [
+    32,
+    64,
+    128,
+    256,
+    1024,
+    2048,
+    4096
+  ],
+  "feasible_B2": [
+    32,
+    64,
+    128,
+    256,
+    1024,
+    2048,
+    4096
+  ],
+  "inputs": {
+    "clusters_sha256": "751af7d482f4d5ec39e1ac00bfa625fa160a0fb084ef68b4b93144ff88666e18",
+    "pool_sha256": "ff42b791345051b332b85697c10b840bc315430919d5be717d9cd32f18169f05"
+  },
+  "results": {
+    "B1": {
+      "a3_unit_cap_ok": true,
+      "cap": 3916,
+      "excluded_out_of_bins": 43783,
+      "excluded_prompts": 121734,
+      "ineligible_for_p1a_prompts": 34515,
+      "ineligible_for_p1a_units": 19,
+      "kept_prompts": 269948,
+      "max_p1a_unit": 1069,
+      "p1a_prompts": 108000,
+      "partition_shares": {
+        "OPEN": 0.1499,
+        "P1A": 0.4001,
+        "VAULT-B": 0.15,
+        "VAULT-P2": 0.15,
+        "VAULT-P3": 0.1499
+      },
+      "per_bin": {
+        "1024": {
+          "FINAL": 1453,
+          "SELECTION": 1355,
+          "TRAIN": 1527,
+          "WARMUP": 330,
+          "excluded_prompts_in_bin": 40599,
+          "feasible": true
+        },
+        "128": {
+          "FINAL": 4172,
+          "SELECTION": 3856,
+          "TRAIN": 4194,
+          "WARMUP": 1914,
+          "excluded_prompts_in_bin": 11762,
+          "feasible": true
+        },
+        "2048": {
+          "FINAL": 847,
+          "SELECTION": 942,
+          "TRAIN": 818,
+          "WARMUP": 156,
+          "excluded_prompts_in_bin": 1697,
+          "feasible": true
+        },
+        "256": {
+          "FINAL": 2703,
+          "SELECTION": 3357,
+          "TRAIN": 2718,
+          "WARMUP": 890,
+          "excluded_prompts_in_bin": 4034,
+          "feasible": true
+        },
+        "32": {
+          "FINAL": 6808,
+          "SELECTION": 6755,
+          "TRAIN": 6550,
+          "WARMUP": 2124,
+          "excluded_prompts_in_bin": 7003,
+          "feasible": true
+        },
+        "4096": {
+          "FINAL": 369,
+          "SELECTION": 384,
+          "TRAIN": 340,
+          "WARMUP": 79,
+          "excluded_prompts_in_bin": 586,
+          "feasible": true
+        },
+        "64": {
+          "FINAL": 8542,
+          "SELECTION": 7809,
+          "TRAIN": 8136,
+          "WARMUP": 2814,
+          "excluded_prompts_in_bin": 12270,
+          "feasible": true
+        }
+      },
+      "split_shares_in_p1a": {
+        "FINAL": 0.2994,
+        "SELECTION": 0.3003,
+        "TRAIN": 0.3003,
+        "WARMUP": 0.0999
+      }
+    },
+    "B2": {
+      "a3_unit_cap_ok": true,
+      "cap": 921,
+      "excluded_out_of_bins": 54547,
+      "excluded_prompts": 161375,
+      "ineligible_for_p1a_prompts": 0,
+      "ineligible_for_p1a_units": 0,
+      "kept_prompts": 230307,
+      "max_p1a_unit": 721,
+      "p1a_prompts": 92060,
+      "partition_shares": {
+        "OPEN": 0.1503,
+        "P1A": 0.3997,
+        "VAULT-B": 0.1499,
+        "VAULT-P2": 0.1499,
+        "VAULT-P3": 0.1503
+      },
+      "per_bin": {
+        "1024": {
+          "FINAL": 1179,
+          "SELECTION": 1239,
+          "TRAIN": 1086,
+          "WARMUP": 320,
+          "excluded_prompts_in_bin": 43327,
+          "feasible": true
+        },
+        "128": {
+          "FINAL": 3456,
+          "SELECTION": 3135,
+          "TRAIN": 3196,
+          "WARMUP": 1045,
+          "excluded_prompts_in_bin": 20544,
+          "feasible": true
+        },
+        "2048": {
+          "FINAL": 836,
+          "SELECTION": 776,
+          "TRAIN": 683,
+          "WARMUP": 289,
+          "excluded_prompts_in_bin": 3717,
+          "feasible": true
+        },
+        "256": {
+          "FINAL": 2233,
+          "SELECTION": 2256,
+          "TRAIN": 2158,
+          "WARMUP": 684,
+          "excluded_prompts_in_bin": 9685,
+          "feasible": true
+        },
+        "32": {
+          "FINAL": 6454,
+          "SELECTION": 6255,
+          "TRAIN": 6128,
+          "WARMUP": 2133,
+          "excluded_prompts_in_bin": 9374,
+          "feasible": true
+        },
+        "4096": {
+          "FINAL": 292,
+          "SELECTION": 283,
+          "TRAIN": 258,
+          "WARMUP": 133,
+          "excluded_prompts_in_bin": 1382,
+          "feasible": true
+        },
+        "64": {
+          "FINAL": 6915,
+          "SELECTION": 6901,
+          "TRAIN": 7309,
+          "WARMUP": 2442,
+          "excluded_prompts_in_bin": 18799,
+          "feasible": true
+        }
+      },
+      "split_shares_in_p1a": {
+        "FINAL": 0.3005,
+        "SELECTION": 0.2994,
+        "TRAIN": 0.2994,
+        "WARMUP": 0.1006
+      }
+    }
+  },
+  "selected_by_rule": "B2"
+}

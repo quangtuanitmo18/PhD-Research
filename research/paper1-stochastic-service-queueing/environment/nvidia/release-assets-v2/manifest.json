@@ -1,0 +1,5 @@
+{
+  "note": "built locally by build_assets from the v3 main config and release-assets-v2/slice after plan Tasks 9-11 produce slices/p1a-v1; init_campaign on the pod requires the built manifest",
+  "schema_version": "2.1.0-placeholder",
+  "status": "AWAITING_SLICE"
+}

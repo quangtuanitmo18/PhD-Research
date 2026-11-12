@@ -703,3 +703,345 @@ def test_select_prompt_item_rejects_final_and_matches_regime_token_length() -> N
     }
     with pytest.raises(ValueError, match="refusing FINAL prompt selection"):
         _select_prompt_item(final_only, "qual-main7b-O1", "main7b", idx=0, default_in_tok=256, default_out_max=128)
+
+
+# ---------------------------------------------------------------------------
+# Task 12 / Task 7: real-prompt (p1a-v1) pools are marked by L-bin and checked against the
+# frozen MIX1 family weights; v2 (synthetic, exact-count) pools stay byte-identical.
+# ---------------------------------------------------------------------------
+
+# Fingerprint of select_cap_cal_prompt_pool(_dev_like_bundles(), "main7b") computed from the code
+# at e0b37ed (before the L-bin / family-weights change): sha256 of the canonical JSON
+# (sort_keys, separators (",", ":")) of the fingerprint dict.
+_V2_DEV_LIKE_FINGERPRINT_SHA256 = "5dc680b91bfe5db02d9f93e11e1493f109b46b5cc3ae92ca852d51232cf27d1d"
+_V2_DEV_LIKE_POOL_SHA256 = "a69521f02cab6b6e331a38613282ab0164358c64fa988602259285d0f57c36fe"
+# Same for the explicit 4-row cap_cal bundle of test_explicit_cap_cal_bundle_rejects_final_and_fixed_length.
+_V2_EXPLICIT_FINGERPRINT_SHA256 = "7108432ac1fa0dd068272ee1c453885b27f290745ccc13476d0882a1bb5b64a2"
+
+
+def _canonical_sha(value: Any) -> str:
+    import hashlib
+    import json
+
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def _real_bundle(
+    run_id: str,
+    families_by_mark: dict[tuple[int, int], list[str]],
+    *,
+    model_id: str = "main7b",
+    split: str = "TRAIN",
+    with_bin: bool = True,
+) -> WorkloadBundle:
+    prompts = []
+    i = 0
+    for (l_bin, out_max), families in families_by_mark.items():
+        for family in families:
+            # Real l_tokens differ from the bin label (in-bin, not exact).
+            prompts.append(
+                PromptSpecRecord(
+                    request_id=f"{run_id}-{i}",
+                    prompt_id=f"{run_id}-p{i}",
+                    prompt_text=f"real prompt {run_id} {i}",
+                    input_tokens=l_bin - 3 - (i % 5),
+                    output_tokens_max=out_max,
+                    generation_mode="NATURAL_EOS",
+                    split=split,
+                    l_bin=l_bin if with_bin else None,
+                    family=family if with_bin else None,
+                    prompt_source="p1a-v1" if with_bin else None,
+                )
+            )
+            i += 1
+    return WorkloadBundle(
+        run_id=run_id,
+        model_id=model_id,
+        cell_id=run_id,
+        phase="MEASUREMENT",
+        generation_mode="NATURAL_EOS",
+        prompts=tuple(prompts),
+    )
+
+
+def _weights(per_mark: dict[str, float]) -> dict[str, Any]:
+    return {
+        "schema_version": "p1a-mix1-weights-v1",
+        "marks": {f"{a}|{b}": dict(per_mark) for a, b in MIX1},
+        "family_shares_pool": dict(per_mark),
+        "bindings": {"slice_manifest_sha256": "0" * 64, "labels_sha256": "1" * 64},
+    }
+
+
+def test_cap_cal_v2_pool_unchanged() -> None:
+    _, fp = select_cap_cal_prompt_pool(_dev_like_bundles(), "main7b")
+    assert _canonical_sha(fp) == _V2_DEV_LIKE_FINGERPRINT_SHA256
+    assert fp["prompt_pool_sha256"] == _V2_DEV_LIKE_POOL_SHA256
+    assert fp["schema_version"] == "paper1-cap-cal-workload-v1"
+    assert fp["distribution_rule"] == "UNIFORM_4_MARK_MIX1"
+    assert "mix1_weights_sha256" not in fp and "family_counts_by_mark" not in fp
+    rows = [
+        {"prompt_text": f"x-{in_t}x{out_t}", "input_tokens": in_t, "output_tokens_max": out_t}
+        for in_t, out_t in MIX1
+    ]
+    pool, fp_explicit = select_cap_cal_prompt_pool({"cap_cal": rows}, "main7b")
+    assert _canonical_sha(fp_explicit) == _V2_EXPLICIT_FINGERPRINT_SHA256
+    assert all(p["l_bin"] is None and p["family"] is None and p["prompt_source"] is None for p in pool)
+
+
+def test_cap_cal_accepts_real_pool_by_bin() -> None:
+    bundle = _real_bundle("d-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11", {m: ["F1", "F2"] for m in MIX1})
+    # Exact (input_tokens, output_tokens_max) marks are not MIX1 marks: only the bin makes it MIX1.
+    assert all(p.input_tokens != p.l_bin for p in bundle.prompts)
+    weights = _weights({"F1": 0.5, "F2": 0.5})
+    pool, fp = select_cap_cal_prompt_pool({bundle.run_id: bundle}, "main7b", mix1_weights=weights)
+    assert fp["mark_counts"] == {"1024x256": 2, "256x128": 2, "4096x512": 2, "64x32": 2}
+    assert fp["schema_version"] == "paper1-cap-cal-workload-v2"
+    assert {(p["l_bin"], p["output_tokens_max"]) for p in pool} == set(MIX1)
+    assert {p["family"] for p in pool} == {"F1", "F2"}
+    assert {p["prompt_source"] for p in pool} == {"p1a-v1"}
+    # The real serving count is kept as input_tokens (runtime expected_input_tokens).
+    assert all(p["input_tokens"] < p["l_bin"] for p in pool)
+
+
+def test_cap_cal_bin_pool_without_weights_never_fails_open() -> None:
+    """Review I2: an L-bin pool without MIX1 weights never takes the v1 fingerprint shape."""
+    bundle = _real_bundle("d-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11", {m: ["F1", "F2"] for m in MIX1})
+    # Prepared-bundle path: the bin bundle is not eligible, and the error names the weights file.
+    with pytest.raises(ValueError, match="no construct-valid.*mix1-weights.json"):
+        select_cap_cal_prompt_pool({bundle.run_id: bundle}, "main7b")
+    # Explicit path: refused outright.
+    with pytest.raises(ValueError, match="explicit CAP-CAL bundle 'cap_cal'.*mix1-weights.json"):
+        select_cap_cal_prompt_pool({"cap_cal": list(bundle.prompts)}, "main7b")
+
+
+def test_cap_cal_rejects_mixed_mark_kinds() -> None:
+    rows = [
+        {"prompt_text": "a", "input_tokens": 61, "output_tokens_max": 32, "l_bin": 64, "family": "F1"},
+        {"prompt_text": "b", "input_tokens": 256, "output_tokens_max": 128},
+        {"prompt_text": "c", "input_tokens": 1000, "output_tokens_max": 256, "l_bin": 1024, "family": "F1"},
+        {"prompt_text": "d", "input_tokens": 4096, "output_tokens_max": 512},
+    ]
+    with pytest.raises(ValueError, match="explicit CAP-CAL bundle 'cap_cal'.*mixes"):
+        select_cap_cal_prompt_pool({"cap_cal": rows}, "main7b")
+
+
+def test_cap_cal_family_weights_checked() -> None:
+    run_id = "d-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11"
+    equal = _weights({"F1": 0.5, "F2": 0.5})
+
+    # Pass: two prompts per mark, one per family, equal weights.
+    bundle = _real_bundle(run_id, {m: ["F1", "F2"] for m in MIX1})
+    _, fp = select_cap_cal_prompt_pool({run_id: bundle}, "main7b", mix1_weights=equal)
+    assert fp["schema_version"] == "paper1-cap-cal-workload-v2"
+    assert fp["distribution_rule"] == "UNIFORM_4_MARK_MIX1_FAMILY_WEIGHTED"
+    assert fp["mix1_weights_sha256"] == _canonical_sha(equal)
+    assert fp["family_counts_by_mark"] == {
+        f"{a}x{b}": {"F1": 1, "F2": 1} for a, b in sorted(MIX1)
+    }
+    _, fp_again = select_cap_cal_prompt_pool({run_id: bundle}, "main7b", mix1_weights=equal)
+    assert fp_again == fp
+    # The same bin pool without weights is never fingerprinted (review I2: no fail-open).
+    with pytest.raises(ValueError, match="mix1-weights.json"):
+        select_cap_cal_prompt_pool({run_id: bundle}, "main7b")
+
+    # Pass with N >= 32 per mark inside the 4-sigma band (21/19 against 0.5/0.5).
+    big = _real_bundle(run_id, {m: ["F1"] * 21 + ["F2"] * 19 for m in MIX1})
+    _, fp_big = select_cap_cal_prompt_pool({run_id: big}, "main7b", mix1_weights=equal)
+    assert fp_big["family_counts_by_mark"]["64x32"] == {"F1": 21, "F2": 19}
+
+    def explicit(families_by_mark: dict[tuple[int, int], list[str]]) -> list[PromptSpecRecord]:
+        return list(_real_bundle(run_id, families_by_mark).prompts)
+
+    # Fail: N >= 32 per mark, skewed outside the band (36/4 against 0.5/0.5).
+    skewed = explicit({m: ["F1"] * 36 + ["F2"] * 4 for m in MIX1})
+    with pytest.raises(ValueError, match="family"):
+        select_cap_cal_prompt_pool({"cap_cal": skewed}, "main7b", mix1_weights=equal)
+    # Fail: small n, count off the expected n*w by 1 or more (2/2 against 0.75/0.25).
+    with pytest.raises(ValueError, match="family"):
+        select_cap_cal_prompt_pool(
+            {"cap_cal": explicit({m: ["F1", "F1", "F2", "F2"] for m in MIX1})},
+            "main7b",
+            mix1_weights=_weights({"F1": 0.75, "F2": 0.25}),
+        )
+    # Fail: a pool family that the weights do not name.
+    with pytest.raises(ValueError, match="F3"):
+        select_cap_cal_prompt_pool(
+            {"cap_cal": explicit({m: ["F1", "F3"] for m in MIX1})}, "main7b", mix1_weights=equal
+        )
+    # Fail: a weighted family absent from the pool where the tolerance refuses it (n*w = 1).
+    with pytest.raises(ValueError, match=r"violates MIX1 family weights on mark 64\|32 for N=2"):
+        select_cap_cal_prompt_pool(
+            {"cap_cal": explicit({m: ["F1", "F1"] for m in MIX1})}, "main7b", mix1_weights=equal
+        )
+    # Pass (review I1): a weighted family absent where the tolerance accepts it (n*w = 0.2 < 1).
+    _, fp_small = select_cap_cal_prompt_pool(
+        {"cap_cal": explicit({m: ["F1", "F1"] for m in MIX1})},
+        "main7b",
+        mix1_weights=_weights({"F1": 0.9, "F2": 0.1}),
+    )
+    assert fp_small["family_counts_by_mark"]["64x32"] == {"F1": 2}
+    # Pass (review I1, D3-like weights): F5 at 1 % absent from 50 prompts per mark is inside
+    # the 4-sigma band (tol about 0.056).
+    d3 = _weights({"F1": 0.10, "F2": 0.08, "F3": 0.42, "F4": 0.39, "F5": 0.01})
+    d3_families = ["F1"] * 5 + ["F2"] * 4 + ["F3"] * 21 + ["F4"] * 20
+    _, fp_d3 = select_cap_cal_prompt_pool(
+        {"cap_cal": explicit({m: d3_families for m in MIX1})}, "main7b", mix1_weights=d3
+    )
+    assert "F5" not in fp_d3["family_counts_by_mark"]["4096x512"]
+    # Fail: weights given but the pool carries no l_bin (a v2 synthetic pool).
+    rows = [
+        {"prompt_text": f"x-{in_t}x{out_t}", "input_tokens": in_t, "output_tokens_max": out_t}
+        for in_t, out_t in MIX1
+    ]
+    with pytest.raises(ValueError, match="l_bin"):
+        select_cap_cal_prompt_pool({"cap_cal": rows}, "main7b", mix1_weights=equal)
+    # A prepared v2 bundle with weights given is never selected.
+    with pytest.raises(ValueError, match="no construct-valid CAP-CAL prompt pool"):
+        select_cap_cal_prompt_pool(_dev_like_bundles(), "main7b", mix1_weights=equal)
+
+
+def test_load_mix1_weights_from_workload_root(tmp_path: Any) -> None:
+    import json
+
+    from paper1.nvidia_commands import _load_mix1_weights
+
+    assert _load_mix1_weights(tmp_path) is None
+    slice_dir = tmp_path / "workloads" / "slice"
+    slice_dir.mkdir(parents=True)
+    body = _weights({"F1": 0.5, "F2": 0.5})
+    (slice_dir / "mix1-weights.json").write_text(json.dumps(body), encoding="utf-8")
+    assert _load_mix1_weights(tmp_path) == body
+    # Same workloads-dir resolution as load_workload_bundles_from_dir (campaign "workload" dir).
+    nested = tmp_path / "campaign" / "workload" / "workloads" / "slice"
+    nested.mkdir(parents=True)
+    (nested / "mix1-weights.json").write_text(json.dumps(body), encoding="utf-8")
+    assert _load_mix1_weights(tmp_path / "campaign") == body
+    (slice_dir / "mix1-weights.json").write_text(
+        json.dumps({**body, "schema_version": "other"}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="p1a-mix1-weights-v1"):
+        _load_mix1_weights(tmp_path)
+
+
+def _write_workload_dir(root: Any, *, weights: dict[str, Any] | None) -> None:
+    """Write a minimal real workload tree that load_workload_bundles_from_dir can read."""
+    import json
+
+    wdir = root / "workloads"
+    wdir.mkdir(parents=True)
+    bank = [
+        {
+            "prompt_id": "p0",
+            "prompt_text": "hello",
+            "expected_input_tokens": 64,
+            "output_tokens_max": 32,
+            "split": "TRAIN",
+        }
+    ]
+    (wdir / "prompt-bank.json").write_text(json.dumps(bank), encoding="utf-8")
+    inv = {"run_id": "r0", "attempt_index": 0, "prompt_id": "p0", "request_id": "r0-0"}
+    (wdir / "measurement-closed-inventory.jsonl").write_text(json.dumps(inv) + "\n", encoding="utf-8")
+    if weights is not None:
+        (wdir / "slice").mkdir()
+        (wdir / "slice" / "mix1-weights.json").write_text(json.dumps(weights), encoding="utf-8")
+
+
+def test_bundles_and_dir_loader_reports_the_directory_it_read(tmp_path: Any) -> None:
+    """Review I3: the weights come from the directory the bundles were read from."""
+    import json
+
+    from paper1.nvidia_commands import _load_workload_bundles_and_dir_from_cfg
+
+    (tmp_path / "empty").mkdir()
+    _write_workload_dir(tmp_path / "empty", weights=None)
+    (tmp_path / "empty" / "workloads" / "prompt-bank.json").unlink()  # exists, yields no bundles
+    _write_workload_dir(tmp_path / "assets", weights=None)
+    cfg = {"workload_dir": "empty", "asset_root": "assets"}
+    bundles, root = _load_workload_bundles_and_dir_from_cfg(cfg, tmp_path)
+    assert "r0" in bundles and root == (tmp_path / "assets").resolve()
+    # Inline mapping and JSON-file sources have no asset directory.
+    _, root_inline = _load_workload_bundles_and_dir_from_cfg({"workload_bundles": {"x": []}}, tmp_path)
+    assert root_inline is None
+    (tmp_path / "bundles.json").write_text(json.dumps({"x": []}), encoding="utf-8")
+    _, root_json = _load_workload_bundles_and_dir_from_cfg({"workload_bundles_path": "bundles.json"}, tmp_path)
+    assert root_json is None
+
+
+def test_live_cap_probe_reads_weights_from_the_bundle_directory(tmp_path: Any, monkeypatch: Any) -> None:
+    import paper1.nvidia_calibration as cal
+    from paper1.nvidia_commands import _LiveCapProbe
+
+    good = _weights({"F1": 0.5, "F2": 0.5})
+    decoy = _weights({"F1": 0.25, "F2": 0.75})
+    # "empty" exists and carries a decoy weights file but yields no bundles; the loader falls
+    # through to "assets", so the weights must come from "assets" too.
+    _write_workload_dir(tmp_path / "empty", weights=decoy)
+    (tmp_path / "empty" / "workloads" / "prompt-bank.json").unlink()
+    _write_workload_dir(tmp_path / "assets", weights=good)
+    # A campaign "workload" dir with weights must not leak into an inline-bundles config.
+    _write_workload_dir(tmp_path / "workload", weights=decoy)
+    seen: dict[str, Any] = {}
+
+    def spy(bundles: Any, model_id: str, **kwargs: Any) -> Any:
+        seen["bundles"] = bundles
+        seen.update(kwargs)
+        return ({"prompt_text": "x"},), {"schema_version": "stub"}
+
+    monkeypatch.setattr(cal, "select_cap_cal_prompt_pool", spy)
+    cfg = {"workload_dir": "empty", "asset_root": "assets"}
+    _LiveCapProbe("main7b", "http://127.0.0.1:1", runtime_cfg=cfg, campaign_dir=tmp_path).prompt_pool()
+    assert "r0" in seen["bundles"] and seen["mix1_weights"] == good
+    seen.clear()
+    inline = {"workload_bundles": {"cap_cal": [{"prompt_text": "x"}]}}
+    _LiveCapProbe("main7b", "http://127.0.0.1:1", runtime_cfg=inline, campaign_dir=tmp_path).prompt_pool()
+    assert seen["mix1_weights"] is None
+
+
+def test_load_mix1_weights_requires_exact_marks_and_unit_sums(tmp_path: Any) -> None:
+    """Review M4."""
+    import json
+
+    from paper1.nvidia_commands import _load_mix1_weights
+
+    path = tmp_path / "workloads" / "slice" / "mix1-weights.json"
+    path.parent.mkdir(parents=True)
+    body = _weights({"F1": 0.5, "F2": 0.5})
+    extra = {**body, "marks": {**body["marks"], "128|64": {"F1": 1.0}}}
+    path.write_text(json.dumps(extra), encoding="utf-8")
+    with pytest.raises(ValueError, match="marks must be exactly"):
+        _load_mix1_weights(tmp_path)
+    missing = {**body, "marks": {k: v for k, v in body["marks"].items() if k != "4096|512"}}
+    path.write_text(json.dumps(missing), encoding="utf-8")
+    with pytest.raises(ValueError, match="marks must be exactly"):
+        _load_mix1_weights(tmp_path)
+    bad_sum = {**body, "marks": {**body["marks"], "64|32": {"F1": 0.5, "F2": 0.6}}}
+    path.write_text(json.dumps(bad_sum), encoding="utf-8")
+    with pytest.raises(ValueError, match="sum to"):
+        _load_mix1_weights(tmp_path)
+    near = {**body, "marks": {**body["marks"], "64|32": {"F1": 0.5, "F2": 0.5 + 5e-10}}}
+    path.write_text(json.dumps(near), encoding="utf-8")
+    assert _load_mix1_weights(tmp_path) == near
+
+
+def test_cap_cal_prepared_bundle_failing_weights_is_skipped() -> None:
+    """Review M2: the prepared-bundle search skips a weights-failing bundle."""
+    equal = _weights({"F1": 0.5, "F2": 0.5})
+    # Alphabetically first TRAIN bundle, skewed outside the 4-sigma band: skipped.
+    bad = _real_bundle("a-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11", {m: ["F1"] * 36 + ["F2"] * 4 for m in MIX1})
+    good = _real_bundle("b-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed13", {m: ["F1", "F2"] for m in MIX1})
+    _, fp = select_cap_cal_prompt_pool({bad.run_id: bad, good.run_id: good}, "main7b", mix1_weights=equal)
+    assert fp["source_ref"] == good.run_id
+    assert fp["distribution_rule"] == "UNIFORM_4_MARK_MIX1_FAMILY_WEIGHTED"
+    # Control: an unskewed bundle under the first name wins, so the skip above is due to the weights.
+    good_a = _real_bundle(bad.run_id, {m: ["F1", "F2"] for m in MIX1})
+    _, fp_first = select_cap_cal_prompt_pool(
+        {good_a.run_id: good_a, good.run_id: good}, "main7b", mix1_weights=equal
+    )
+    assert fp_first["source_ref"] == bad.run_id
+    # None qualifies: every prepared bundle fails the weights check.
+    bad2 = _real_bundle("c-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed17", {m: ["F2"] * 36 + ["F1"] * 4 for m in MIX1})
+    with pytest.raises(ValueError, match="no construct-valid CAP-CAL prompt pool.*family weights"):
+        select_cap_cal_prompt_pool({bad.run_id: bad, bad2.run_id: bad2}, "main7b", mix1_weights=equal)

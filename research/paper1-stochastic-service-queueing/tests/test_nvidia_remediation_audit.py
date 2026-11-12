@@ -813,11 +813,11 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "08d05cba42d16c639b48777a3026b920f90fdb4800806cad1c14f090a858e914"
+        == "5581039489f4f79c7cb0ec8c331719cda6d1d5d3582ee65e448490ca8f64bce8"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
-    assert len(file_digests) == 82
+    assert len(file_digests) == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
     assert len(file_digests) >= 56
     for rel_path, expected_sha in sorted(file_digests.items()):
         full_path = ROOT / rel_path
@@ -852,9 +852,9 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "9356c815ea0c94ff275a906de2c94a17e874758d758f79590a3ac8f34afbc910"
+        == "7b5286310cfa9b5ecc1a132420b49619859371714bcaad35f43b4cee04afa211"
     )
-    assert report.verified_file_count == 82
+    assert report.verified_file_count == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
     assert report.missing_files == ()
     assert report.mismatched_files == ()
     assert report.errors == ()
@@ -891,7 +891,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     )
     assert staged_report.descriptor_verified is True
     assert staged_report.build_code_sha256 == report.build_code_sha256
-    assert staged_report.verified_file_count == 82
+    assert staged_report.verified_file_count == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
     assert staged_report.missing_files == ()
     assert staged_report.mismatched_files == ()
     assert staged_report.errors == ()
@@ -1018,9 +1018,9 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "08d05cba42d16c639b48777a3026b920f90fdb4800806cad1c14f090a858e914",
-        "9356c815ea0c94ff275a906de2c94a17e874758d758f79590a3ac8f34afbc910",
-        "ed58c2c3b7e966db3f4f2b184d8d3b438547c3497b444844655bf3e45313547f",
+        "5581039489f4f79c7cb0ec8c331719cda6d1d5d3582ee65e448490ca8f64bce8",
+        "7b5286310cfa9b5ecc1a132420b49619859371714bcaad35f43b4cee04afa211",
+        "723c03130a749869ddfde9eaaa0280ce3c6bcdb5558599f4460fa6465b779ff8",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
         *PROTECTED_HISTORICAL_CHECKPOINTS.values(),

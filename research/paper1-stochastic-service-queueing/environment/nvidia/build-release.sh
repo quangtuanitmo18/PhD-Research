@@ -89,6 +89,51 @@ docker buildx build \
   --output "type=oci,dest=${OUT_DIR}/paper1-nvidia-harness-oci.tar" \
   "${STAGE_DIR}"
 
+# Tokenizer gate R0-R4 (docs/decisions/2026-11-11-paper1-tokenizer-gate-before-slice.md):
+# recount the shipped prompt bank v2 inside the built image, CPU only, before any pod rental.
+# Skipped while release-assets-v2 is the AWAITING_SLICE placeholder. Any non-zero recount exit
+# stops the build: 2 = STOP_R5 (go to R5), 4 = refused input, 3 = REBUILD_REQUIRED (rulings R22: rebuild the assets
+# locally with `paper1ctl build-assets-v3 ... --dropped-from <recount-manifest.json>`).
+RECOUNT_SHA256=""
+RECOUNT_IMAGE_ID=""
+ASSETS_V2_STATUS="$("${PYTHON_BIN}" -c 'import sys; from paper1.nvidia_release import workload_assets_v2_status; print(workload_assets_v2_status(sys.argv[1]))' "${STAGE_DIR}/environment/nvidia/release-assets-v2/manifest.json")"
+if [[ "${ASSETS_V2_STATUS}" != "AWAITING_SLICE" ]]; then
+  # The OCI export above does not load the image into the daemon; load the cached build to run it
+  # and require the loaded image to be the exported one (ruling R24).
+  docker buildx build \
+    --platform linux/amd64 \
+    --pull=false \
+    --file "${STAGE_DIR}/environment/nvidia/Dockerfile" \
+    --tag "${IMAGE_TAG}" \
+    --iidfile "${OUT_DIR}/image-loaded.iid" \
+    --load \
+    "${STAGE_DIR}"
+  RECOUNT_IMAGE_ID="$(cat "${OUT_DIR}/image-loaded.iid")"
+  if [[ "${RECOUNT_IMAGE_ID}" != "$(cat "${OUT_DIR}/image.iid")" ]]; then
+    echo "ERROR: loaded image ${RECOUNT_IMAGE_ID} differs from the exported image $(cat "${OUT_DIR}/image.iid")" >&2
+    exit 5  # review M1: distinct from 2 (STOP_R5); no recount ran
+  fi
+  # PAPER1_UPSTREAM_PYTHON is expanded inside the container (single quotes), never on the host.
+  RECOUNT_RC=0
+  docker run --rm --network none \
+    -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1 \
+    -v "${OUT_DIR}:/out" \
+    "${RECOUNT_IMAGE_ID}" \
+    sh -c '"${PAPER1_UPSTREAM_PYTHON}" -m paper1.nvidia_commands recount-slice --assets /opt/paper1/environment/nvidia/release-assets-v2 --snapshot /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer --out /out/recount-manifest.json --image-id "$1"' \
+    sh "${RECOUNT_IMAGE_ID}" || RECOUNT_RC=$?
+  if [[ "${RECOUNT_RC}" -ne 0 ]]; then
+    case "${RECOUNT_RC}" in
+      2) RECOUNT_WHY="STOP_R5: the tokenizer gate failed, go to R5 (redraw)" ;;
+      3) RECOUNT_WHY="REBUILD_REQUIRED: rebuild with build-assets-v3 --dropped-from ${OUT_DIR}/recount-manifest.json" ;;
+      4) RECOUNT_WHY="refused input: no recount manifest written, see the message above" ;;
+      *) RECOUNT_WHY="unexpected failure" ;;
+    esac
+    echo "ERROR: recount-slice exited ${RECOUNT_RC} (${RECOUNT_WHY})" >&2
+    exit "${RECOUNT_RC}"
+  fi
+  RECOUNT_SHA256="$(shasum -a 256 "${OUT_DIR}/recount-manifest.json" | cut -d ' ' -f 1)"
+fi
+
 zstd -f -19 "${OUT_DIR}/paper1-nvidia-harness-oci.tar" -o "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst"
 shasum -a 256 "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" > "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst.sha256"
 
@@ -111,5 +156,7 @@ write_build_delivery_receipt(
     built_image_id=iid_digest,
     build_metadata_path=metadata_path,
     oci_archive_path=oci_archive,
+    recount_manifest_sha256=sys.argv[7] or None,
+    recount_image_id=sys.argv[8] or None,
 )
-' "${REPO_ROOT}" "${RELEASE_JSON}" "${OUT_DIR}/image.iid" "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" "${RECEIPT_OUT}" "${OUT_DIR}/build-metadata.json"
+' "${REPO_ROOT}" "${RELEASE_JSON}" "${OUT_DIR}/image.iid" "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" "${RECEIPT_OUT}" "${OUT_DIR}/build-metadata.json" "${RECOUNT_SHA256}" "${RECOUNT_IMAGE_ID}"

@@ -105,13 +105,14 @@ Per `docs/plans/2026-10-16-paper1-nvidia-review-remediation-plan.md` (line 318),
 
 ## 4. Immutable Artifact & Release Descriptor SHA-256 Ledger
 
-All release-tracked files (`82` files in `environment/nvidia/release.json["file_digests"]`), all `8` protected historical checkpoints from `docs/decisions/2026-10-16-nvidia-remediation-baseline.md`, the compiled Russian manuscript (`manuscript/paper1_ru.{tex,pdf}`), and all `67` pre-existing test modules under `tests/` were verified byte-for-byte during `T12`:
+<!-- R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest -->
+All release-tracked files (`87` files in `environment/nvidia/release.json["file_digests"]`), all `8` protected historical checkpoints from `docs/decisions/2026-10-16-nvidia-remediation-baseline.md`, the compiled Russian manuscript (`manuscript/paper1_ru.{tex,pdf}`), and all `67` pre-existing test modules under `tests/` were verified byte-for-byte during `T12`:
 
 | Artifact / Checkpoint | Relative Path | Verified SHA-256 Digest |
 | --- | --- | --- |
-| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `08d05cba42d16c639b48777a3026b920f90fdb4800806cad1c14f090a858e914` |
-| **Release Build Code Digest (`82` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `9356c815ea0c94ff275a906de2c94a17e874758d758f79590a3ac8f34afbc910` |
-| **Operator Handoff (`O01`–`O13` + Post-`O13` CPU Boundary)** | `environment/nvidia/OPERATOR_HANDOFF.md` | `ed58c2c3b7e966db3f4f2b184d8d3b438547c3497b444844655bf3e45313547f` |
+| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `5581039489f4f79c7cb0ec8c331719cda6d1d5d3582ee65e448490ca8f64bce8` |
+| **Release Build Code Digest (`87` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `7b5286310cfa9b5ecc1a132420b49619859371714bcaad35f43b4cee04afa211` |
+| **Operator Handoff (`O01`–`O13` + Post-`O13` CPU Boundary)** | `environment/nvidia/OPERATOR_HANDOFF.md` | `723c03130a749869ddfde9eaaa0280ce3c6bcdb5558599f4460fa6465b779ff8` |
 | **Russian Manuscript LaTeX Source** | `manuscript/paper1_ru.tex` | `430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349` |
 | **Russian Manuscript Compiled PDF (`10` pages)** | `manuscript/paper1_ru.pdf` | `ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839` |
 | **Historical Checkpoint 1 (`protocol-v1.toml`)** | `configs/protocol-v1.toml` | `34fcbdb333fd5b1bb4eeeb62e702931a1bb250c9bb68d5e5373408a2e6dff1c0` |

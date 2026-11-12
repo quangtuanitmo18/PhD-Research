@@ -1,0 +1,37 @@
+{
+  "acceptance_dry_run": {
+    "cap_units": 3916,
+    "excluded_partition_units": {
+      "pu:31223a04b86698f3": 5871,
+      "pu:5545e0fe18b1e174": 6057,
+      "pu:57e8cb262014b5be": 5634,
+      "pu:a44b25523ccaa8d7": 3959,
+      "pu:ca2e61b0ee9c73ac": 100213
+    },
+    "excluded_prompt_units": 121734,
+    "failures": [
+      "P1A: realized share 0.435747 outside target 0.40 +/- 0.02",
+      "OPEN: realized share 0.126706 outside target 0.15 +/- 0.02"
+    ],
+    "realized_shares": {
+      "OPEN": 0.1267058840961963,
+      "P1A": 0.43574688458517935,
+      "VAULT-B": 0.13841554669788256,
+      "VAULT-P2": 0.15535955072828841,
+      "VAULT-P3": 0.14377213389245336
+    },
+    "share_ok": false,
+    "total_units": 391682
+  },
+  "kept_units": 269948,
+  "recall": {
+    "ci95": [
+      0.9999891734038744,
+      1.0
+    ],
+    "elapsed_s": 25.0,
+    "missed_pairs": 0,
+    "recall": 1.0,
+    "true_pairs": 340722
+  }
+}
