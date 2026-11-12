@@ -4,7 +4,7 @@
 first real `write_slice`). Nothing here changes a sealed artefact; every rule below is fixed
 BEFORE any GPU label is seen (the labelling pod is planned for 2026-11-13), so that outcomes
 cannot steer the slice.** Source: the science-consistency audit of 2026-11-12 (findings S-01 to
-S-17, ledger `.superpowers/sdd/2026-11-12-paper1-slice-tooling-plan/science-audit.md`), run over
+S-17, `docs/evidence/pre-slice-audit-2026-11/science-audit.md`), run over
 the signed records, the plans and the code at `feature/paper1-slice-tooling` (base `main` 21dac60).
 
 Each item names the record it clarifies, the rule proposed, and why. The researcher signs each
