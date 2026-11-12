@@ -82,13 +82,13 @@ Category B (changes the workload, splits and campaign cells). Design:
 - **Interpretation:** the supervisor delegated the decision on question 5 (Track S document) to the
   researcher. The researcher keeps the signed design: real prompts, WildChat first turns. This
   delegation is treated as the no-objection required by §3.
-- **Not confirmed:** whether the supervisor was told three facts that arose after the seal:
+- **Communicated (researcher's statement in chat, 2026-11-12: "đã báo"):** the supervisor was told the three facts that arose after the seal:
   - 41.2 % of the English first-turn pool is excluded under B2;
   - the exclusion is concentrated in the 1024 bin;
   - the 4096 bin holds TRAIN 258 / SELECTION 283 / FINAL 292 prompts.
 
-  These facts remain to be communicated to the supervisor. They are reported in threats to
-  validity regardless.
+  Reported by the researcher on or before 2026-11-12; no objection recorded. They are reported in
+  threats to validity regardless.
 - **Effect:**
   - The Task 12 block in §3 that comes from this record is lifted for code, configs and assets,
     when Task 12 is reached.
