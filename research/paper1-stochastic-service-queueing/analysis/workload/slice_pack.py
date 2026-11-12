@@ -148,7 +148,7 @@ def pack_slice(
     """
     from paper1.nvidia_workload import load_slice_assets
 
-    out_dir = Path(out_dir)
+    out_dir = Path(out_dir).resolve()  # final review N1: load_slice_assets walks with O_NOFOLLOW
     if os.path.lexists(out_dir):
         raise FileExistsError(f"refusing to write into an existing slice directory: {out_dir}")
     manifest = json.loads(Path(slice_manifest).read_bytes())
@@ -256,7 +256,7 @@ def _run(
     count_tokens: Callable[[str], int] | None,
     fixed_length_options: Mapping[str, Any] | None,
 ) -> int:
-    out_dir = Path(args.out_dir)
+    out_dir = Path(args.out_dir).resolve()
     if os.path.lexists(out_dir):
         raise FileExistsError(f"refusing to write into an existing slice directory: {out_dir}")
     state = _refuse_dirty(Path(args.repo_root), args.allow_dirty)

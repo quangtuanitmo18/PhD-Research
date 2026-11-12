@@ -106,7 +106,9 @@ researcher confirms it here (it fixes the family composition of the length-model
 P1A, OPEN, VAULT-B, VAULT-P2, VAULT-P3 from the union of both labels files, vault labels used for
 counts only; the vault labels file SHA-256 is bound in the slice manifest `extra`
 (`mix1_labels_vault_sha256`) because `mix1-weights.json` binds exactly the slice-side labels file
-and the slice manifest. The researcher confirms this binding place.
+and the slice manifest. The researcher confirms this binding place, and that the pooled F1–F5 counts of the
+three vaults together (derivable by subtraction of the slice-side counts from `family_counts_pool`)
+may be published; per-vault counts are not written anywhere.
 
 ## 11. Open: Q2 (no long-context source) versus D2 (option B at 4096) (S-01)
 
