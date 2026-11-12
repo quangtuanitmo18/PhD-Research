@@ -251,3 +251,28 @@ def test_load_vllm_with_fake_module(tmp_path, monkeypatch):
     )
     with pytest.raises(RuntimeError, match="not the expected"):
         load_vllm(snap, cfg, expected_vllm_version="0.24.0")
+
+
+def test_compare_reports_disagreeing_ids_and_stop_rule(tmp_path, capsys):
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+
+    def rows(*pairs):
+        return "".join(
+            json.dumps({"unit_id": u, "label": lab, "raw": lab}) + "\n" for u, lab in pairs
+        )
+
+    a.write_text(rows(("u1", "F1"), ("u2", "F2"), ("u3", "F3"), ("u4", "F4")))
+    b.write_text(rows(("u1", "F1"), ("u2", "F4"), ("u3", "F3"), ("u4", "F5")))
+    rep = rl.compare_checkpoints(a, b)
+    assert rep["disagreements"] == [
+        {"unit_id": "u2", "a": "F2", "b": "F4"},
+        {"unit_id": "u4", "a": "F4", "b": "F5"},
+    ]
+    # the amendment §1.7 stop rule: exit 1 (and say so) when the floor is not met
+    assert main(["compare", "--a", str(a), "--b", str(b), "--min-agree", "4"]) == 1
+    out = capsys.readouterr()
+    assert "STOP" in out.err and "agree 2 < 4" in out.err
+    assert main(["compare", "--a", str(a), "--b", str(b), "--min-agreement", "0.95"]) == 1
+    assert "STOP" in capsys.readouterr().err
+    assert main(["compare", "--a", str(a), "--b", str(b), "--min-agree", "2"]) == 0
+    assert main(["compare", "--a", str(a), "--b", str(b)]) == 0
