@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import math
 from pathlib import Path
 
 import pyarrow as pa
@@ -54,7 +55,7 @@ def _words(uid: str, n: int = 10) -> str:
 class Fixture:
     """Synthetic pool, clusters, partitions and labels (no real data, no model)."""
 
-    def __init__(self, tmp_path: Path, *, big_unit: bool = False) -> None:
+    def __init__(self, tmp_path: Path, *, big_unit: bool = False, multi_family: bool = False) -> None:
         self.root = tmp_path
         self.rows: list[dict] = []
         self.clusters: list[dict] = []
@@ -63,14 +64,17 @@ class Fixture:
         self.labels_vault: dict[str, str] = {}
         self.split_of_prompt: dict[str, str] = {}
         n = 0
-        # F1 at every MIX mark L, enough prompts per H1 split to be non-EMPTY.
-        for target in MARK_LS:
-            for split, count in PER_SPLIT.items():
-                for pu in _units_for(split, count, f"pu-{target}-{split}"):
-                    uid = f"wc:p1a-{n:05d}"
-                    n += 1
-                    self._add(uid, pu, "P1A", target, "F1")
-                    self.split_of_prompt[uid] = split
+        # F1 (and with multi_family F2, F3) at every MIX mark L, enough prompts per H1 split to
+        # be non-EMPTY; every prompt is its own partition unit.
+        families = ("F1", "F2", "F3") if multi_family else ("F1",)
+        for family in families:
+            for target in MARK_LS:
+                for split, count in PER_SPLIT.items():
+                    for pu in _units_for(split, count, f"pu-{family}-{target}-{split}"):
+                        uid = f"wc:p1a-{n:05d}"
+                        n += 1
+                        self._add(uid, pu, "P1A", target, family)
+                        self.split_of_prompt[uid] = split
         # A family that stays EMPTY, OTHER prompts, out-of-bin and unknown lengths.
         for i in range(10):
             self._add(f"wc:p1a-f2-{i}", f"pu-f2-{i}", "P1A", 64, "F2")
@@ -251,6 +255,36 @@ def test_pack_roundtrip_through_load_slice_assets(tmp_path: Path, clean, capsys)
     assert shas == {name: _sha(out / name) for name in SIX}
 
 
+def test_pack_roundtrip_h1_supported(tmp_path: Path, clean, capsys) -> None:
+    fx = Fixture(tmp_path, multi_family=True)
+    out = tmp_path / "slices" / "p1a-v1"
+    assert _run(fx, out) == 0
+    stdout = capsys.readouterr().out
+    assert "H1 supported: True; failing marks: []" in stdout
+    assets = load_slice_assets(out)
+    assert {(f, t) for f, t, _ in assets.cells()} == {
+        (f, t) for f in ("F1", "F2", "F3") for t in MARK_LS
+    }
+    # expected weights: pool family shares over the union of both label files (five partitions,
+    # OTHER excluded), renormalised over the non-EMPTY families F1, F2, F3 at every mark
+    union = {**fx.labels_slice, **fx.labels_vault}
+    counts = {f: sum(1 for v in union.values() if v == f) for f in ("F1", "F2", "F3", "F4", "F5")}
+    total = sum(counts.values())
+    shares = {f: c / total for f, c in counts.items()}
+    kept = sum(shares[f] for f in ("F1", "F2", "F3"))
+    expected = {f: shares[f] / kept for f in ("F1", "F2", "F3")}
+    mix1 = assets.mix1_weights
+    assert mix1["family_counts_pool"] == {**counts, "OTHER": 10 + 3}
+    assert set(mix1["marks"]) == {f"{t}|{o}" for t, o in ((64, 32), (256, 128), (1024, 256), (4096, 512))}
+    for weights in mix1["marks"].values():
+        assert set(weights) == {"F1", "F2", "F3"}
+        for f, w in weights.items():
+            assert w == pytest.approx(expected[f], abs=1e-12)
+        assert abs(math.fsum(weights.values()) - 1.0) <= 1e-9
+    # the F2 and F3 weights differ from F1 (the weights are not degenerate)
+    assert len({round(w, 9) for w in next(iter(mix1["marks"].values())).values()}) == 3
+
+
 def test_write_pool_texts_exact_ids_sorted_write_once(tmp_path: Path) -> None:
     fx = Fixture(tmp_path)
     ids = ["wc:p1a-00003", "wc:p1a-00001", "wc:p1a-00002"]
@@ -386,7 +420,7 @@ def test_cli_refuses_dirty_tree_and_trigger(tmp_path: Path, monkeypatch, capsys)
         _run(fx, out)
     assert not out.exists()
     # --allow-dirty passes the tree check; the effective-n trigger then aborts
-    assert _run(fx, out, "--allow-dirty") != 0
+    assert _run(fx, out, "--allow-dirty") == 2
     err = capsys.readouterr().err
     assert "F1|64|TRAIN" in err and "largest_unit_share" in err
     assert "wc:" not in err
@@ -394,7 +428,8 @@ def test_cli_refuses_dirty_tree_and_trigger(tmp_path: Path, monkeypatch, capsys)
     assert not out.parent.exists()  # nothing (not even a staging directory) was created
     # a trigger record that does not exist is refused
     missing = tmp_path / "missing-record.md"
-    assert _run(fx, out, "--allow-dirty", "--trigger-record", str(missing)) != 0
+    assert _run(fx, out, "--allow-dirty", "--trigger-record", str(missing)) == 2
+    assert "is not an existing file" in capsys.readouterr().err
     assert not out.exists()
     # an existing record lets the run proceed and is bound in the manifest
     record = tmp_path / "2026-11-12-effective-n-record.md"
