@@ -215,29 +215,7 @@ def fit_length(
     for r in hazard_X:
         design.append([1.0, *[(r[j] - means[j]) / stds[j] for j in range(dim_non_intercept)]])
 
-    dim = 1 + dim_non_intercept
-    weights = [0.0] * dim
-    converged = False
-    iters = 0
-    for it in range(1, cfg.max_iter + 1):
-        iters = it
-        grad = [0.0] * dim
-        for row_vec, y_val in zip(design, hazard_y, strict=True):
-            z_val = sum(w * f for w, f in zip(weights, row_vec, strict=True))
-            pred = _sigmoid(z_val)
-            diff = pred - y_val
-            for j in range(dim):
-                grad[j] += diff * row_vec[j]
-        max_step = 0.0
-        for j in range(dim):
-            reg = 0.0 if j == 0 else cfg.l2_penalty * weights[j]
-            g_j = (grad[j] / n_rows) + reg
-            step = cfg.learning_rate * g_j
-            weights[j] -= step
-            max_step = max(max_step, abs(step))
-        if max_step < cfg.tol:
-            converged = True
-            break
+    weights, converged, iters = _newton_logistic(design, hazard_y, cfg)
 
     return LengthModel(
         weights=tuple(weights),
@@ -248,6 +226,107 @@ def fit_length(
         iterations=iters,
         contract=cfg,
     )
+
+
+def _solve_spd(a_mat: list[list[float]], b_vec: list[float]) -> list[float] | None:
+    """Gaussian elimination with partial pivoting; None if the system is singular."""
+    n = len(b_vec)
+    aug = [list(map(float, row)) + [float(b)] for row, b in zip(a_mat, b_vec, strict=True)]
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(aug[r][col]))
+        if abs(aug[piv][col]) < 1e-14:
+            return None
+        aug[col], aug[piv] = aug[piv], aug[col]
+        for r in range(col + 1, n):
+            f = aug[r][col] / aug[col][col]
+            if f:
+                for k in range(col, n + 1):
+                    aug[r][k] -= f * aug[col][k]
+    out = [0.0] * n
+    for r in range(n - 1, -1, -1):
+        out[r] = (aug[r][n] - sum(aug[r][k] * out[k] for k in range(r + 1, n))) / aug[r][r]
+    return out
+
+
+def _penalised_logloss(
+    design: Sequence[Sequence[float]], y: Sequence[float], w: Sequence[float], l2: float
+) -> float:
+    total = 0.0
+    for row, y_val in zip(design, y, strict=True):
+        z = sum(a * b for a, b in zip(w, row, strict=True))
+        # log(1 + exp(z)) - y z, computed stably
+        total += (max(z, 0.0) + math.log1p(math.exp(-abs(z)))) - y_val * z
+    return total / len(y) + 0.5 * l2 * sum(v * v for v in w[1:])
+
+
+def _newton_logistic(
+    design: Sequence[Sequence[float]], y: Sequence[float], cfg: AnalysisContract
+) -> tuple[list[float], bool, int]:
+    """Penalised logistic MLE by Newton-Raphson (IRLS) with step halving (decision record D-R1).
+
+    Objective: mean log-loss + (l2/2) * ||w_non-intercept||^2, the criterion the earlier gradient
+    descent minimised. Starts from the empirical log-odds of the hazard; columns that are zero in
+    every row keep weight 0 (unidentified); exact collinearity is resolved by a 1e-9 ridge
+    (minimum-norm, predictions unchanged). Converged when the largest accepted step is below
+    ``cfg.tol`` within ``cfg.max_iter`` Newton iterations.
+    """
+    dim = len(design[0])
+    n = len(y)
+    l2 = float(cfg.l2_penalty)
+    active = [j for j in range(dim) if j == 0 or any(row[j] != 0.0 for row in design)]
+    rate = min(max(sum(y) / n, 1e-12), 1.0 - 1e-12)
+    w = [0.0] * dim
+    w[0] = math.log(rate / (1.0 - rate))
+    obj = _penalised_logloss(design, y, w, l2)
+    for it in range(1, cfg.max_iter + 1):
+        k = len(active)
+        grad = [0.0] * k
+        hess = [[0.0] * k for _ in range(k)]
+        for row, y_val in zip(design, y, strict=True):
+            z = sum(a * b for a, b in zip(w, row, strict=True))
+            p = _sigmoid(z)
+            diff = p - y_val
+            wt = p * (1.0 - p)
+            xa = [row[j] for j in active]
+            for a in range(k):
+                grad[a] += diff * xa[a]
+                if wt:
+                    ha = hess[a]
+                    xw = wt * xa[a]
+                    for b in range(a, k):
+                        ha[b] += xw * xa[b]
+        for a in range(k):
+            grad[a] /= n
+            for b in range(a, k):
+                hess[a][b] /= n
+                hess[b][a] = hess[a][b]
+            if active[a] != 0:
+                grad[a] += l2 * w[active[a]]
+                hess[a][a] += l2
+        step = _solve_spd(hess, grad)
+        if step is None:
+            # Exactly collinear columns (e.g. standardised task-class dummies that sum to zero) have
+            # a null direction that leaves every linear predictor unchanged; a 1e-9 ridge picks the
+            # minimum-norm solution along it.
+            ridged = [[h + (1e-9 if (a == b and active[a] != 0) else 0.0) for b, h in enumerate(row)]
+                      for a, row in enumerate(hess)]
+            step = _solve_spd(ridged, grad)
+            if step is None:
+                return w, False, it
+        scale = 1.0
+        while True:
+            cand = list(w)
+            for a, j in enumerate(active):
+                cand[j] = w[j] - scale * step[a]
+            cand_obj = _penalised_logloss(design, y, cand, l2)
+            if cand_obj <= obj + 1e-15 or scale < 1e-8:
+                break
+            scale *= 0.5
+        max_step = max(abs(cand[j] - w[j]) for j in active)
+        w, obj = cand, cand_obj
+        if max_step < cfg.tol:
+            return w, True, it
+    return w, False, cfg.max_iter
 
 
 def pmf(

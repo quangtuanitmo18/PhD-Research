@@ -207,7 +207,16 @@ def test_c6_i4_canonical_task_classes_token_linear_lognormal_unbiased_online_sel
         sel_online,
         freeze_context=ctx,
     )
-    mutated_length = replace(length_model, converged=not length_model.converged)
+    # D-R1 (signed 2026-11-13): an unconverged length model is refused at freeze, so the
+    # all-fields-hashed check mutates the iteration count instead of the converged flag.
+    assert length_model.converged is True
+    with pytest.raises(ManifestIntegrityError, match="did not converge"):
+        freeze_models(
+            {"length": replace(length_model, converged=False), "service": sel_online.winning_model},
+            sel_online,
+            freeze_context=ctx,
+        )
+    mutated_length = replace(length_model, iterations=length_model.iterations + 1)
     m2 = freeze_models(
         {"length": mutated_length, "service": sel_online.winning_model},
         sel_online,

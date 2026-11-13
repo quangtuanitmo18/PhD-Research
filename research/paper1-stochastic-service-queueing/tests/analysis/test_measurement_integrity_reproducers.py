@@ -1733,11 +1733,6 @@ def _rehearsal_chain():
 
 @pytest.mark.usefixtures("_rehearsal_chain")
 class TestRehearsalDefects:
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="D-R1 (Category B, signed 2026-11-13): fit_length gradient descent (lr 0.15, max_iter 80) does not converge for long outputs",
-    )
     def test_dr1_length_model_converges(self, _rehearsal_chain) -> None:
         chain, _checks = _rehearsal_chain
         assert chain.length_model.converged is True

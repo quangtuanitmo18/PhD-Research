@@ -3204,6 +3204,11 @@ def freeze_models(
         )
     if not isinstance(selection_report, SelectionReport):
         raise ManifestIntegrityError("selection_report must be a SelectionReport")
+    # D-R1 (decision record 2026-11-13, signed): an unconverged length model is never frozen.
+    if length_model.converged is not True:
+        raise ManifestIntegrityError(
+            f"length model did not converge ({length_model.iterations} iterations); refusing to freeze"
+        )
 
     frozen_ctx = _freeze_context_from_payload(
         _validate_freeze_context(
