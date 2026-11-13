@@ -1,6 +1,7 @@
 # Paper 1: adapter from collected v3 runs to the analysis inputs (D-R4) — implementation spec (2026-11-13)
 
-**Status: SPEC FOR REVIEW. No code written.** Implements D-R4 of the signed record
+**Status: §5 choices C1–C10 SIGNED by the researcher in chat on 2026-11-13 ("Ký theo đề xuất"),
+as proposed, before any real data. No code written.** Implements D-R4 of the signed record
 `docs/decisions/2026-11-13-paper1-analysis-chain-defects.md` (Category A unless §5 finds a choice no
 signed record fixes; the choices in §5 are listed for signature before implementation).
 Branch: `feature/paper1-pre-pilot-tools`. Stop point: researcher review of this spec and
@@ -123,7 +124,7 @@ generation_mode, task_class, completed` (C4, C7, C8).
 - The rehearsal (`analysis/rehearsal`) gains a mode that writes synthetic data as v3 trees and
   goes through the adapter, so the whole chain is rehearsed from the runner's format.
 
-## 5. Choices no signed record fixes (sign before implementation)
+## 5. Choices no signed record fixes (SIGNED 2026-11-13, "Ký theo đề xuất")
 
 | # | Question | Proposal | Why it matters |
 |---|---|---|---|
