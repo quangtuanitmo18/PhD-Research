@@ -2,9 +2,9 @@
 
 **Status: SIGNED by the researcher in chat on 2026-11-13 ("Ký như nháp") for §2, §3 and §5.
 Contains no data.** Prepared before any GPU run so that the choice of what the paper shows
-cannot depend on the results. Addendum §7 (same day): A1 (RQ label mapping) is approved;
-A2 (primary deadline) and A3 (correction of the Q0 column of Table R) are PROPOSED and NOT
-signed. Until A3 is signed, §2.1 and §2.2 stand as written but cannot be produced for Q0.
+cannot depend on the results. Addendum §7 (same day): A1 (RQ label mapping) approved; A2 (primary deadline) and A3
+(correction of the Q0 entries of Table R and Figure R1) SIGNED ("Ký cả hai"). Where §2.1,
+§2.2 or §4 differ from §7, §7 applies.
 
 Scope: presentation only. This record does not change any estimator, split, threshold,
 campaign cell or source digest. It is therefore not a Category B change. It binds which
@@ -33,6 +33,8 @@ below by cells, quantity, interval and verdict rule. All of them use FINAL runs 
 
 ### 2.1 Table R (answers RQ2 and RQ4): adequacy of each queue abstraction on FINAL
 
+Corrected for Q0 by §7 A3; primary deadline fixed by §7 A2.
+
 - **Rows (8):** the FINAL open-loop Poisson cells: MIX1 at nominal load 0.20, 0.40, 0.60,
   0.75, 0.85, 0.92 and MIX2 at 0.75, 0.92.
 - **Column groups (3):** Q0 (M/G/1 formula), Q1-serial, Q1-state. The Q1-state group is
@@ -48,6 +50,8 @@ below by cells, quantity, interval and verdict rule. All of them use FINAL runs 
 - **Intervals:** 95 %, printed for (a) and (b).
 
 ### 2.2 Figure R1 (answers RQ4): applicability boundary along load
+
+Corrected for Q0 by §7 A3 (Q0 in the mean panel only).
 
 - Three panels: relative error of mean, p95 and p99 of `T` against nominal load.
 - One line per queue abstraction over the six MIX1 loads, with 95 % interval bands.
@@ -162,7 +166,7 @@ mapping once:
 | periodic arrivals (one sentence, §2.4) | report RQ3 |
 | transfer to 3B, called RQ4a as in D9 (one paragraph, §2.4) | report RQ4a |
 
-### A2. Primary deadline. PROPOSED, not signed
+### A2. Primary deadline. SIGNED by the researcher in chat on 2026-11-13 ("Ký cả hai")
 
 Observed:
 - The deadline grid has four values per model: the 0.50, 0.90 and 0.95 quantiles of engine
@@ -175,17 +179,17 @@ Observed:
   between them. If the frozen `deadlines_s` keeps the sorted grid order, index 0 is the
   0.50 quantile. That order was not verified.
 
-Proposal: entry (b) of Table R uses the grid value defined as the 0.90 quantile of the
+Decision: entry (b) of Table R uses the grid value defined as the 0.90 quantile of the
 DEADLINE-CAL run of `main7b` (named by its definition, not by its index). Reason: at the
 median the deadline is not a service objective anyone sets; at twice the 0.95 quantile
 the probability is close to 1 for every model at low load and the entry passes trivially.
 No code change is needed for Table R because all grid values are already computed.
 
-Cost of the proposal: the RQ4a row of the report stays wired to index 0, so the transfer
+Cost accepted: the RQ4a row of the report stays wired to index 0, so the transfer
 paragraph (§2.4) must quote the 0.90-quantile entry from the per-deadline metrics, not the
 row's headline number. The alternative with no such mismatch is to use index 0 everywhere.
 
-### A3. Correction to §2.1 and §2.2 for Q0. PROPOSED, not signed (error in the signed text)
+### A3. Correction to §2.1 and §2.2 for Q0. SIGNED by the researcher in chat on 2026-11-13 ("Ký cả hai")
 
 The signed §2.1 prints, for each of Q0, Q1-serial and Q1-state, the p99 error and the
 deadline error. That is wrong for Q0: it is the M/G/1 formula and yields means only. The
@@ -193,7 +197,7 @@ report marks p95, p99 and every deadline metric of Q0 as not applicable and form
 verdict from the two mean metrics (`evaluate.py:2530-2548`). The signed §2.2 likewise
 draws a Q0 line in the p95 and p99 panels, which cannot exist.
 
-Proposed correction:
+Correction:
 - Table R, Q0 group: one entry, the relative error of mean `T` with its interval, and the
   verdict marked "mean only". If Q0 is unstable in a cell (load at or above 1 under the
   isolated service law, design §11.1), the cell prints "no stationary mean".
@@ -205,5 +209,6 @@ Proposed correction:
 ### Sign-off for §7
 
 - A1: approved in chat on 2026-11-13 (words above).
-- A2: ____________
-- A3: ____________
+- A2 and A3: signed in chat on 2026-11-13, words used: "Ký cả hai".
+- Still to verify before FINAL (reading only): that the frozen `deadlines_s` contains the
+  0.90-quantile value as a distinct entry for `main7b`.
