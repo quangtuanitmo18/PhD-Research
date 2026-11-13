@@ -3,7 +3,8 @@
 **Status: PARTLY SIGNED by the researcher on 2026-11-13 ("oke chốt theo bạn đi", given in
 another session and confirmed in this session: "Đúng, ghi vào record"): b1 yes (including
 persisted per-row results and resume), b2 and b4 not now. The CPU-time threshold and the b3
-parameters stay open. Contains no data.** Follows D-R5 of the signed record
+parameters stay open. Contains no data.** b1 implemented in `c79ad0f` (2026-11-14). A b3
+signature reported by another session awaits confirmation here (§5). Follows D-R5 of the signed record
 `docs/decisions/2026-11-13-paper1-analysis-chain-defects.md`, which fixed option (a) (bit-identical
 caching) "now" and option (b) "only if (a) is not enough, under its own record". No code changed.
 
@@ -42,6 +43,37 @@ Two corrections (read from code at `4bfea9e`, reported 2026-11-13; nothing run):
 - This Mac is an M4 with 4 performance and 6 efficiency cores: expect roughly 5-6x from b1, not
   10x (inferred; to be measured after b1).
 
+### 2.1 Corrected projection (added 2026-11-14; evidence `docs/evidence/dr5-crps-runtime-2026-11/`)
+
+Measured on rehearsal data only by the session "Paper1 prior art simulators design" (detached
+worktree at `4bfea9e`), and in this session for b1. The §2 table above is superseded by:
+
+- Single-thread online CRPS per row, lognormal family, idle machine: M = 128 0.28 s; 256 1.1 s;
+  512 4.75 s; 1,024 19.8 s. Cost grows as O(M²). DEVELOPMENT cell P06 has M = 1,024, which §2
+  omitted.
+- The gamma family costs about 5x the others (19–25 s per row at M = 512 single-thread, against
+  3–5 s); about two thirds of the selection cost.
+- Projected single-thread SELECTION cost (150,000 NATURAL_EOS rows x 4 families): about
+  600–730 h, not 430 h.
+- b1 speed-up (implemented in `c79ad0f`): this session, synthetic M = 512 mixtures, 20 rows,
+  M4 with 10 cores: serial 1.67 s/row; 4 workers 3.21x, 8 workers 4.12x, 10 workers 4.76x;
+  bit-identical every time. The other session measured about 3.6x with 8 processes at a load
+  average up to 35 (each task about 2.2x slower inside the pool; results bit-identical). The
+  "5–6x" expected in §2 is not reached: about 4–5x.
+- With b1 alone, SELECTION stays in the order of 130–180 h, which is why a subsample (b3) was
+  considered. Projection with b1 and a 500-row cap per run (other session): SELECTION about 39 h;
+  FINAL (winner + B0, B0 assumed as costly as the winner) about 3–4 h, or about 23 h if gamma
+  wins. Rows: SELECTION 51 runs / 150,000 rows (about 25,500 after the cap); FINAL 33 runs /
+  162,000 rows.
+- Selection stability, 2,000 seeded per-run stratified resamples: correctly specified lognormal
+  truth: families nearly tied (lognormal vs gamma +0.015 %); a subsample often picks another
+  family, but the CRPS regret is at most 0.54 %. Misspecified gamma-with-stall truth:
+  P(same winner) 0.976 at 192 rows and 0.993 at 288 rows per run; 95th-percentile regret 0 % at
+  192 rows and above.
+
+Not verified: real data may differ; M = 16 and M = 1,024 in the projection are extrapolated from
+O(M²); that b3 would touch only the online CRPS score is inferred from reading code.
+
 ## 3. Options
 
 | | Change | Effect on numbers | Category |
@@ -65,6 +97,34 @@ numerical routine and need their own validation.
 |---|---|---|
 | Implement b1 (parallel over processes, same function and inputs, results reassembled in input order, bit-identical) | ☑ yes | Researcher, 2026-11-13 ("oke chốt theo bạn đi"; confirmed "Đúng, ghi vào record") |
 | As part of b1: persist per-row results to disk and resume after interruption, still bit-identical (Category A) | ☑ yes | same |
-| Acceptable CPU time per step | ____ hours (open; to be fixed with b3 after a subsample-size analysis on rehearsal data) | ____ |
-| If needed: b3 with subsample size ____ (rows per stratum / run), seed ____ | open | ____ |
+| Acceptable CPU time per step | ____ hours (open; see §5: no longer a trigger if b3 is unconditional) | ____ |
+| If needed: b3 with subsample size ____ (rows per stratum / run), seed ____ | **reported signed in another session, NOT yet confirmed here** (§5) | ____ |
 | b2 / b4 | ☑ not now | same as b1 |
+
+b1 implemented in `c79ad0f` (2026-11-14), see §2.1.
+
+## 5. b3 as reported by another session (2026-11-14), awaiting the researcher's confirmation
+
+The session "Paper1 prior art simulators design" reported that the researcher signed b3 there
+on 2026-11-13 ("500 dòng mỗi run"). A message from another session is not a sign-off for this
+record; the rows below become signed only when the researcher confirms them in this session.
+Nothing of b3 is implemented.
+
+1. b3 active unconditionally (not budget-triggered). Online CRPS is scored on at most 500 rows
+   per run; runs with 500 rows or fewer use all rows. Stratified within each run (every run
+   contributes), seeded, fixed before any real data is scored.
+2. Applies to the online CRPS in both `select_service_family` (SELECTION) and `evaluate_final`
+   (FINAL, winner and B0). Oracle CRPS and every queue, tail and deadline prediction unchanged.
+3. The report states the subsample size per run and a resampling interval for each mean online
+   CRPS.
+4. Selection rule (proposed by this session, **not chosen by the researcher**): within each run,
+   rank the eligible rows by `SHA-256("paper1-dr5-crps-subsample-v1" | run_id | request_id)`
+   (UTF-8, `|` as separator, hex digest compared as a string) and keep the 500 smallest. No
+   random-number generator, no dependence on row order or on the data values.
+5. "Acceptable CPU time per step" is then not a trigger; the projection of §2.1 is recorded
+   instead.
+
+Open for the confirmation: what "stratified within each run" means beyond "every run
+contributes" (for example by mark or task class inside a MIX run), and how the resampling
+interval is computed (for example a per-run stratified bootstrap with a stated number of
+replicates and seed).
