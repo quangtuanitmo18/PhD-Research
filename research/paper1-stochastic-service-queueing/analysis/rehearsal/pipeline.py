@@ -208,6 +208,17 @@ def deadline_grid_s(cfg: Config) -> tuple[tuple[float, ...], float]:
 # ------------------------------------------------------------------------------- chain
 
 
+def frozen_models(train, contract, length_model, sel) -> dict[str, Any]:
+    """Models to freeze: length, winning service model and the B0 baseline (D-R3, token_linear on TRAIN)."""
+    import analysis.main.service_model as sm
+
+    return {
+        "length": length_model,
+        "service": sel.winning_model,
+        "baseline": sm.fit_service(train, "token_linear", contract),
+    }
+
+
 @dataclass
 class ChainResult:
     train: list[dict[str, Any]]
@@ -268,7 +279,7 @@ def run_chain(cfg: Config) -> ChainResult:
         s0_identity=sm.s0_identity_payload(s0_fit),
         crps_policy=sel.crps_policy,
     )
-    manifest = sm.freeze_models({"length": length_model, "service": sel.winning_model}, sel, freeze_context=ctx)
+    manifest = sm.freeze_models(frozen_models(train, contract, length_model, sel), sel, freeze_context=ctx)
     report = evaluate_final(manifest, bundles, expected_manifest_sha256=str(manifest.manifest_sha256))
     return ChainResult(train, selection, length_model, sel, s0_fit, manifest, bundles, report,
                        deadlines_s, primary)

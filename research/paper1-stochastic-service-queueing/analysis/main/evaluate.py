@@ -20,6 +20,7 @@ from analysis.main.queue_models import (
     QueuePrediction,
     QueueScenario,
     UnsupportedStateError,
+    _prepare_scenario_attempts,
     initial_condition_support,
     q0_mg1,
     simulate_scenario_serial,
@@ -45,6 +46,7 @@ from analysis.main.service_model import (
     s0_models_from_identity_payload,
     sample_distribution,
     sample_online_service,
+    sample_service,
     score_service_observation,
     service_distribution_spec,
     service_median,
@@ -1103,6 +1105,92 @@ def _evaluate_deadline_metric(
     return out
 
 
+def _q1_serial_oracle_kernel_prediction(
+    scenarios: Sequence[QueueScenario],
+    bundles: Sequence[Mapping[str, Any]],
+    *,
+    service_model: ServiceModel,
+    length_model: LengthModel,
+    queue_policy: QueuePolicy,
+    deadlines_s: Sequence[float],
+) -> dict[str, Any]:
+    """D-R3: Q1-serial with the oracle kernel, S ~ P(S | x, z, N) at the realised N of each attempt.
+
+    The kernel is the same S0 service model the online Q1-serial uses, at z = {c_adm: 1,
+    q_adm: 0}, so the online/oracle difference isolates output-length uncertainty (display record
+    §2.3, P1-A01: the oracle's only extra feature is the realised N). An attempt
+    without a realised N (no completed record with its request_id, e.g. warm-up or unresolved)
+    draws N from the frozen length model as the online sampler does; these are counted per run
+    in ``oracle_kernel_fallback_attempts``. Reported only: no label or verdict reads it.
+    """
+    preds: list[dict[str, Any]] = []
+    fallback_by_run: dict[str, int] = {}
+    for sc, bundle in zip(scenarios, bundles, strict=True):
+        realised_n: dict[str, int] = {}
+        for rec in bundle.get("records", ()):
+            if not rec.get("completed", True):
+                continue
+            rid = rec.get("request_id")
+            if rid is None or rec.get("output_tokens") is None:
+                continue
+            realised_n[str(rid)] = validate_output_token_count(rec["output_tokens"])
+
+        warm_atts, meas_atts = _prepare_scenario_attempts(sc, queue_policy)
+        fallback_by_run[sc.run_id] = sum(
+            1 for att in (*warm_atts, *meas_atts) if att.request_id not in realised_n
+        )
+
+        def _oracle_sampler(
+            att: PlannedAttempt,
+            rng_inst: random.Random,
+            _svc: ServiceModel = service_model,
+            _len: LengthModel = length_model,
+            _n_by_req: Mapping[str, int] = realised_n,
+        ) -> float:
+            x_a = {
+                "input_tokens": att.input_tokens,
+                "task_class": att.task_class,
+                "generation_mode": att.generation_mode,
+            }
+            z_a = {"c_adm": 1, "q_adm": 0}
+            n_real = _n_by_req.get(att.request_id)
+            if n_real is None:
+                _n_draw, s_draw = sample_online_service(
+                    _svc, _len, x_a, z_a, att.output_max_tokens, rng_inst
+                )
+                return float(s_draw)
+            return float(sample_service(_svc, x_a, z_a, n_real, rng_inst))
+
+        pred = dict(
+            simulate_scenario_serial(
+                sc,
+                _oracle_sampler,
+                policy=queue_policy,
+                deadlines_s=deadlines_s,
+                queue_model_name="Q1-serial-oracle",
+            ).to_payload()
+        )
+        pred["oracle_kernel_fallback_attempts"] = fallback_by_run[sc.run_id]
+        preds.append(pred)
+
+    out = _average_queue_predictions(preds, [sc.run_id for sc in scenarios])
+    out["oracle_kernel_fallback_attempts"] = int(sum(fallback_by_run.values()))
+    out["oracle_kernel_fallback_attempts_by_run"] = dict(fallback_by_run)
+    out["kernel"] = "ORACLE_REALISED_N_S0_SERVICE_MODEL"
+    out["reported_only"] = True
+    if out.get("status") == "SIMULATED":
+        for qf in (
+            "p50_wait_s",
+            "p95_wait_s",
+            "p99_wait_s",
+            "p50_total_s",
+            "p95_total_s",
+            "p99_total_s",
+        ):
+            out[f"equal_run_mean_{qf}"] = out.get(qf)
+    return out
+
+
 def evaluate_final(
     frozen_manifest: ModelManifest,
     final_bundles: Sequence[Mapping[str, Any]],
@@ -1189,6 +1277,12 @@ def evaluate_final(
     ora_crps_cache: dict[tuple[Any, ...], float] = {}
     onl_crps_cache: dict[tuple[Any, ...], float] = {}
     s0_mom_cache: dict[tuple[Any, ...], tuple[float, float]] = {}
+    # D-R3 (decision record 2026-11-13, signed option (a)): baseline B0 scored on FINAL beside the
+    # winner. Reported quantities only (Figure R2 panel (a)); v3 reports only, so the pre-T10 v2
+    # report stays byte-identical.
+    b0_model = frozen_manifest.baseline_service_model if is_t10_uncertainty_frozen else None
+    b0_ora_crps_cache: dict[tuple[Any, ...], float] = {}
+    b0_onl_crps_cache: dict[tuple[Any, ...], float] = {}
 
     stratum_groups: dict[tuple[Any, ...], list[tuple[Mapping[str, Any], QueueScenario, str, bool, bool]]] = {}
     seen_final_run_ids: set[str] = set()
@@ -1396,6 +1490,8 @@ def evaluate_final(
         onl_med_list: list[float] = []
         ora_crps_list: list[float] = []
         onl_crps_list: list[float] = []
+        b0_ora_crps_list: list[float] = []
+        b0_onl_crps_list: list[float] = []
         s_total_attempts = 0
         s_completed_attempts = 0
         s_limitations: list[str] = []
@@ -1526,6 +1622,24 @@ def evaluate_final(
                         policy=crps_policy,
                     ).value_s
                 onl_crps_list.append(onl_crps_cache[onl_c_key])
+
+                if b0_model is not None:
+                    if ora_c_key not in b0_ora_crps_cache:
+                        b0_ora_crps_cache[ora_c_key] = score_service_observation(
+                            b0_model,
+                            row_for_scoring,
+                            length_model=None,
+                            policy=crps_policy,
+                        ).value_s
+                    b0_ora_crps_list.append(b0_ora_crps_cache[ora_c_key])
+                    if onl_c_key not in b0_onl_crps_cache:
+                        b0_onl_crps_cache[onl_c_key] = score_service_observation(
+                            b0_model,
+                            row_for_scoring,
+                            length_model=frozen_manifest.length_model,
+                            policy=crps_policy,
+                        ).value_s
+                    b0_onl_crps_list.append(b0_onl_crps_cache[onl_c_key])
 
                 ora_key = (lin, norm_tc, gmode, cadm, qadm, n_tok)
                 if ora_key not in oracle_mom_cache:
@@ -1718,6 +1832,19 @@ def evaluate_final(
             "point_error_online_mean_s": _point_error(onl_pred_mean_s, obs_mean_s),
             "point_error_oracle_mean_s": _point_error(ora_pred_mean_s, obs_mean_s),
         }
+        if is_t10_uncertainty_frozen:
+            # D-R3: B0 CRPS on the same completed records, same CrpsPolicy; reported only.
+            service_eval_entry["b0_status"] = "FROZEN" if b0_model is not None else "NOT_FROZEN"
+            service_eval_entry["mean_b0_oracle_crps_s"] = (
+                math.fsum(b0_ora_crps_list) / len(b0_ora_crps_list)
+                if b0_model is not None and b0_ora_crps_list
+                else None
+            )
+            service_eval_entry["mean_b0_online_crps_s"] = (
+                math.fsum(b0_onl_crps_list) / len(b0_onl_crps_list)
+                if b0_model is not None and b0_onl_crps_list
+                else None
+            )
 
         s_unresolved = s_total_attempts - s_completed_attempts
         dl_bounds: dict[str, dict[str, float]] = {}
@@ -1775,6 +1902,7 @@ def evaluate_final(
 
         q0_by_run: dict[str, dict[str, Any]] = {}
         q1_ser_by_run: dict[str, dict[str, Any]] = {}
+        q1_ser_oracle_dict: dict[str, Any] | None = None
         q1_st_by_run: dict[str, dict[str, Any]] = {}
 
         # Queue ladder: strictly driven by QueueScenario (planned schedule + S0 / service+length models), NEVER by FINAL outcomes
@@ -1985,6 +2113,15 @@ def evaluate_final(
                 q1_ser_dict = _average_queue_predictions(
                     q1_ser_runs, [sc.run_id for sc in scenarios]
                 )
+                if is_t10_uncertainty_frozen:
+                    q1_ser_oracle_dict = _q1_serial_oracle_kernel_prediction(
+                        scenarios,
+                        [item[0] for item in group_items],
+                        service_model=s0_model,
+                        length_model=frozen_manifest.length_model,
+                        queue_policy=queue_policy,
+                        deadlines_s=effective_deadlines,
+                    )
                 if is_t10_uncertainty_frozen and q1_ser_dict.get("status") == "SIMULATED":
                     for qf in (
                         "p50_wait_s",
@@ -2106,6 +2243,16 @@ def evaluate_final(
             "Q1-state": q1_st_dict,
             "Q2": q2_dict,
         }
+        if is_t10_uncertainty_frozen:
+            # D-R3: Q1-serial with the oracle kernel (Figure R2 panel (b)); reported only. Where
+            # Q1-serial is not simulated, the oracle variant carries the same status and reason.
+            if q1_ser_oracle_dict is None:
+                q1_ser_oracle_dict = _unsupported_queue_ladder_entry(
+                    "Q1-serial-oracle",
+                    str(q1_ser_dict.get("status")),
+                    str(q1_ser_dict.get("reason") or "Q1-serial was not simulated"),
+                )
+            queue_ladder["Q1-serial-oracle"] = q1_ser_oracle_dict
 
         stratum_key_dict: dict[str, Any] = {
             "model_id": model_id,

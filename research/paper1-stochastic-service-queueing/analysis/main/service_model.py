@@ -544,6 +544,13 @@ class ModelManifest:
     manifest_sha256: str
     selection_report: SelectionReport | None = None
     freeze_context: FreezeContext | None = None
+    # D-R3 (decision record 2026-11-13, signed option (a)): baseline B0 (token_linear, design
+    # §8.1), fitted on the same TRAIN rows and frozen beside the winner. Reported only on FINAL.
+    # None keeps the canonical payload of a manifest without B0 byte-identical to before.
+    baseline_service_model: ServiceModel | None = None
+
+
+_BASELINE_B0_FAMILY = "token_linear"
 
 
 def _is_hex64(value: object) -> bool:
@@ -3137,7 +3144,7 @@ def model_manifest_payload(manifest: ModelManifest) -> dict[str, object]:
         selection_report=manifest.selection_report,
     )
 
-    return {
+    payload: dict[str, object] = {
         "schema_version": manifest.schema_version,
         "frozen": True,
         "winning_family": manifest.winning_family,
@@ -3147,6 +3154,36 @@ def model_manifest_payload(manifest: ModelManifest) -> dict[str, object]:
         "selection_report": selection_payload,
         "freeze_context": freeze_ctx_payload,
     }
+    if manifest.baseline_service_model is not None:
+        payload["baseline_service_model"] = _baseline_service_model_to_payload(
+            manifest.baseline_service_model,
+            service_model=manifest.service_model,
+            length_model=manifest.length_model,
+        )
+    return payload
+
+
+def _baseline_service_model_to_payload(
+    baseline: object,
+    *,
+    service_model: ServiceModel,
+    length_model: LengthModel,
+) -> dict[str, object]:
+    """Validate and serialise the D-R3 baseline B0 (token_linear, same contract as the winner)."""
+    if not isinstance(baseline, ServiceModel):
+        raise ManifestIntegrityError("baseline_service_model must be a ServiceModel")
+    if baseline.family != _BASELINE_B0_FAMILY:
+        raise ManifestIntegrityError(
+            f"baseline_service_model.family must be {_BASELINE_B0_FAMILY!r} (B0, design §8.1), got {baseline.family!r}"
+        )
+    _validate_contracts_compatible(baseline.contract, length_model.contract)
+    if _contract_to_payload(baseline.contract, "baseline_service_model.contract") != _contract_to_payload(
+        service_model.contract, "service_model.contract"
+    ):
+        raise ManifestIntegrityError(
+            "baseline_service_model.contract must equal service_model.contract (same information boundary)"
+        )
+    return _service_model_to_payload(baseline, "baseline_service_model")
 
 
 def _verify_live_source_inventory(ctx: FreezeContext, project_root: Path = _PROJECT_ROOT) -> None:
@@ -3193,8 +3230,13 @@ def freeze_models(
     """Freeze fitted length and winning service models into an immutable, content-verified v2 ModelManifest."""
     if freeze_context is None or not isinstance(freeze_context, FreezeContext):
         raise ManifestIntegrityError("freeze_models requires an explicit FreezeContext")
-    if not isinstance(models, Mapping) or set(models.keys()) != {"length", "service"}:
-        raise ManifestIntegrityError("models must be a mapping with exact keys {'length', 'service'}")
+    if not isinstance(models, Mapping) or set(models.keys()) not in (
+        {"length", "service"},
+        {"length", "service", "baseline"},
+    ):
+        raise ManifestIntegrityError(
+            "models must be a mapping with exact keys {'length', 'service'} or {'length', 'service', 'baseline'}"
+        )
 
     length_model = models["length"]
     service_model = models["service"]
@@ -3229,6 +3271,14 @@ def freeze_models(
     frozen_selection = _selection_report_from_payload(
         _selection_report_to_payload(selection_report)
     )
+    frozen_baseline: ServiceModel | None = None
+    if "baseline" in models:
+        frozen_baseline = _service_model_from_payload(
+            _baseline_service_model_to_payload(
+                models["baseline"], service_model=frozen_service, length_model=frozen_length
+            ),
+            "baseline_service_model",
+        )
 
     provisional = ModelManifest(
         schema_version=FROZEN_MANIFEST_SCHEMA_V2,
@@ -3240,6 +3290,7 @@ def freeze_models(
         manifest_sha256="0" * 64,
         selection_report=frozen_selection,
         freeze_context=frozen_ctx,
+        baseline_service_model=frozen_baseline,
     )
     payload = model_manifest_payload(provisional)
     digest = _canonical_payload_sha256(payload)
@@ -3253,6 +3304,7 @@ def freeze_models(
         manifest_sha256=digest,
         selection_report=frozen_selection,
         freeze_context=frozen_ctx,
+        baseline_service_model=frozen_baseline,
     )
     verify_model_manifest(final_manifest, digest)
     return final_manifest
@@ -3440,7 +3492,10 @@ def load_frozen_model_bundle(
         "freeze_context",
         "manifest_sha256",
     }
-    if set(manifest_obj.keys()) != expected_manifest_keys:
+    if set(manifest_obj.keys()) not in (
+        expected_manifest_keys,
+        expected_manifest_keys | {"baseline_service_model"},
+    ):
         raise ManifestIntegrityError(
             f"manifest.json keys mismatch: {sorted(manifest_obj.keys())}"
         )
@@ -3463,6 +3518,14 @@ def load_frozen_model_bundle(
         manifest_sha256=_require_hex64(manifest_obj["manifest_sha256"], "manifest.manifest_sha256"),
         selection_report=_selection_report_from_payload(manifest_obj["selection_report"]),  # type: ignore[arg-type]
         freeze_context=_freeze_context_from_payload(manifest_obj["freeze_context"]),  # type: ignore[arg-type]
+        baseline_service_model=(
+            _service_model_from_payload(
+                manifest_obj["baseline_service_model"],  # type: ignore[arg-type]
+                "baseline_service_model",
+            )
+            if "baseline_service_model" in manifest_obj
+            else None
+        ),
     )
 
     expected_payload_sha = _require_hex64(

@@ -1743,11 +1743,6 @@ class TestRehearsalDefects:
         _chain, checks = _rehearsal_chain
         assert checks["each_table_r_row_has_its_own_stratum"]["status"] == "PASS"
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="D-R3 (Category B, signed 2026-11-13): report v3 lacks B0 CRPS and the oracle-kernel queue prediction of Figure R2",
-    )
     def test_dr3_figure_r2_inputs_in_report(self, _rehearsal_chain) -> None:
         _chain, checks = _rehearsal_chain
         assert checks["figure_r2_inputs_in_report"]["status"] == "PASS"
