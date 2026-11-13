@@ -1,0 +1,297 @@
+"""v3 -> analysis adapter (D-R4, signed choices C1-C10). Synthetic campaign trees only."""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+from pathlib import Path
+
+import pytest
+
+from analysis.adapter import final_bundles as fb
+from analysis.adapter import model_rows as mr
+from analysis.adapter import schedule as sc
+from analysis.adapter.__main__ import main as cli
+from analysis.adapter.common import load_scenario_freeze, run_plans, sha256_file
+from analysis.preregistered import campaign_rows as cr
+from tests.analysis.campaign_fixture import (
+    RunSpec,
+    build_campaign,
+    write_receipt,
+    write_scenario_freeze,
+)
+
+REPO = Path(__file__).resolve().parents[3]
+PILOT_CFG = REPO / "configs" / "nvidia-campaign-v3-pilot.toml"
+FINAL_CFG = REPO / "configs" / "nvidia-campaign-v3-final.toml"
+P = "nvidia-campaign-v3-pilot-main7b-E1-P02"
+F = "nvidia-campaign-v3-final-main7b-E3-RHO020-NATURAL_EOS-seed"
+
+
+def _s_ms(rng, n):
+    return 1000.0 * math.exp(-4.6 + 0.06 * math.log1p(64) + 0.85 * math.log1p(n) + rng.gauss(0, 0.12))
+
+
+def _attempts(seed, n_att, mode):
+    rng = random.Random(seed)
+    out = []
+    for i in range(n_att):
+        n = 32 if mode == "FIXED_LENGTH" else min(32, 1 + int(rng.expovariate(1 / 12)))
+        out.append((f"p{seed}-{i}", "F1", 64, 32, n, "length" if n == 32 else "stop", _s_ms(rng, n)))
+    return out
+
+
+def _pilot_runs(n_att=40):
+    runs = []
+    for mode in ("FIXED_LENGTH", "NATURAL_EOS"):
+        for seed, split in ((11, "TRAIN"), (47, "SELECTION")):
+            runs.append(RunSpec(f"{P}-{mode}-seed{seed}", "P02", split, seed, mode, _attempts(seed + len(mode), n_att, mode)))
+    return runs
+
+
+@pytest.fixture
+def pilot(tmp_path):
+    campaign, assets = build_campaign(tmp_path / "pilot", _pilot_runs())
+    return campaign, assets, run_plans(PILOT_CFG)
+
+
+# ---------------------------------------------------------------- model rows
+
+
+def test_model_rows_values_units_and_explicit_fields(pilot):
+    campaign, assets, plans = pilot
+    rows, report = mr.model_rows(campaign, assets, splits=["TRAIN"], plans=plans)
+    assert report["rows_returned"] == 80 and len(rows) == 80
+    bundle = json.loads((campaign / "raw" / f"{P}-NATURAL_EOS-seed11" / "bundle.json").read_text())
+    first = next(r for r in rows if r["run_id"] == f"{P}-NATURAL_EOS-seed11" and r["request_id"].endswith("00000"))
+    assert first["service_s"] == pytest.approx(bundle["outcome"]["request_rows"][0]["S_ms"] / 1000.0)
+    assert 0.01 < first["service_s"] < 5.0  # seconds, not ms
+    for key in ("model_id", "stage", "arrival_mode", "task_class", "completed", "state_qualified", "q_adm", "c_adm", "split"):
+        assert all(key in r and r[key] is not None for r in rows), key
+    assert {r["arrival_mode"] for r in rows} == {"SEQUENTIAL"}
+    assert {r["task_class"] for r in rows} == {"SYNTHETIC_RETRIEVAL"}
+
+
+def test_model_rows_drop_rules_and_counts(tmp_path):
+    runs = _pilot_runs(10)
+    runs[0].request_status = lambda i: "TIMED_OUT" if i == 0 else "COMPLETED"
+    runs[0].fixed_length_achieved = lambda i: i != 1
+    campaign, assets = build_campaign(tmp_path, runs)
+    rows, report = mr.model_rows(campaign, assets, splits=["TRAIN"], plans=run_plans(PILOT_CFG))
+    assert report["rows_dropped"] == {
+        f"{P}-FIXED_LENGTH-seed11|fixed length not achieved": 1,
+        f"{P}-FIXED_LENGTH-seed11|status TIMED_OUT": 1,
+    }
+    assert len(rows) == 18
+
+
+def test_model_rows_refuse_final_and_unknown_runs(pilot, tmp_path):
+    campaign, assets, plans = pilot
+    with pytest.raises(ValueError, match="TRAIN or SELECTION"):
+        mr.model_rows(campaign, assets, splits=["FINAL"], plans=plans)
+    with pytest.raises(ValueError, match="not in the campaign config"):
+        mr.model_rows(campaign, assets, splits=["TRAIN"], plans={})
+
+
+def test_split_sha256_is_order_free(pilot):
+    campaign, assets, plans = pilot
+    rows, _ = mr.model_rows(campaign, assets, splits=["TRAIN"], plans=plans)
+    assert mr.split_sha256(rows) == mr.split_sha256(list(reversed(rows)))
+
+
+# ---------------------------------------------------------------- schedule
+
+
+def _final_runs(n_att=24, unsent=0):
+    runs = []
+    for seed in (11, 29, 47):
+        offs = [round(0.5 * i, 6) for i in range(n_att)]
+        rs = RunSpec(f"{F}{seed}", "RHO020", "FINAL", seed, "NATURAL_EOS", _attempts(seed, n_att, "NATURAL_EOS"),
+                     stage="E3", arrivals_s=offs, unsent=unsent if seed == 11 else 0)
+        runs.append((rs, offs))
+    return runs
+
+
+@pytest.fixture
+def final_tree(tmp_path):
+    specs = _final_runs(unsent=2)
+    campaign, assets = build_campaign(tmp_path / "final", [s for s, _ in specs])
+    write_scenario_freeze(campaign, {s.run_id: (offs, 2.0) for s, offs in specs})
+    return campaign, assets, run_plans(FINAL_CFG), load_scenario_freeze(campaign)
+
+
+def test_schedule_rows_keys_offsets_and_hash(final_tree):
+    _campaign, assets, plans, freeze = final_tree
+    by_run, _ = cr.inventory_rows(assets, [f"{F}11"])
+    rows = sc.schedule_rows(plans[f"{F}11"], by_run[f"{F}11"], freeze)
+    assert all(tuple(sorted(r)) == sc.ROW_KEYS for r in rows)
+    assert [r["planned_offset_s"] for r in rows[:3]] == [0.0, 0.5, 1.0]
+    h = sc.schedule_sha256(rows)
+    rows2 = [dict(r) for r in rows]
+    rows2[3]["planned_offset_s"] += 0.001
+    assert sc.schedule_sha256(rows2) != h
+    hashes = sc.final_schedule_hashes(plans, by_run, freeze)
+    assert hashes == {f"{F}11": h}
+
+
+def test_schedule_refuses_offset_count_mismatch(tmp_path):
+    specs = _final_runs()
+    campaign, assets = build_campaign(tmp_path, [s for s, _ in specs])
+    write_scenario_freeze(campaign, {s.run_id: (offs[:-1], 2.0) for s, offs in specs})
+    by_run, _ = cr.inventory_rows(assets, [f"{F}11"])
+    with pytest.raises(ValueError, match="offsets for"):
+        sc.schedule_rows(run_plans(FINAL_CFG)[f"{F}11"], by_run[f"{F}11"], load_scenario_freeze(campaign))
+
+
+def test_scenario_freeze_tamper_refused(final_tree):
+    campaign, *_ = final_tree
+    path = campaign / "qualification" / "scenario-freeze.json"
+    body = json.loads(path.read_text())
+    next(iter(body["schedules"].values()))["actual_lambda_rps"] = 9.0
+    path.write_text(json.dumps(body))
+    with pytest.raises(ValueError):
+        load_scenario_freeze(campaign)
+
+
+# ---------------------------------------------------------------- FINAL gate and bundles
+
+
+def test_final_rows_refused_without_gate_and_sealed_final_untouched(final_tree, monkeypatch):
+    campaign, assets, _plans, _freeze = final_tree
+    opened = []
+    real = cr._read_json
+    monkeypatch.setattr(cr, "_read_json", lambda p: (opened.append(str(p)), real(p))[1])
+    with pytest.raises(cr.ForbiddenSplitError):
+        cr.load_rows(campaign, assets, splits=["FINAL"])
+    with pytest.raises(cr.ForbiddenSplitError):
+        cr.load_rows(campaign, assets, splits=["FINAL"], final_gate=cr.FinalGate("x", "y", object()))
+    with pytest.raises(cr.ForbiddenSplitError):
+        cr.load_rows(campaign, assets, splits=["TRAIN", "FINAL"])
+    assert not any("sealed-final" in p for p in opened)
+
+
+def _gate_ok():
+    return cr.FinalGate("m" * 64, "r" * 64, cr._GATE_TOKEN)
+
+
+def test_final_bundles_fields_unsent_and_unresolved(final_tree):
+    campaign, assets, plans, freeze = final_tree
+    bundles, report = fb.final_bundles(campaign, assets, gate=_gate_ok(), plans=plans, freeze=freeze)
+    b = next(x for x in bundles if x["run_id"] == f"{F}11")
+    for key in ("model_id", "stage", "arrival_mode", "generation_mode", "rho_target", "planned_rate_rps",
+                "transfer_mode", "Deadlines", "drain_evidence", "generator_limited", "workload_id"):
+        assert b.get(key) is not None, key
+    assert b["transfer_mode"] == "NOT_APPLICABLE" and b["workload_id"] == "MIX1"
+    assert b["rho_target"] == 0.2 and b["planned_rate_rps"] == 2.0
+    assert b["Deadlines"] == [1.0, 2.0, 2.5, 5.0]
+    assert b["generator_limited"] is True
+    assert len(b["records"]) == 24 and sum(not r["completed"] for r in b["records"]) == 2
+    assert report["runs"][f"{F}11"]["unsent"] == 2
+    assert all(r["task_class"] == "SYNTHETIC_RETRIEVAL" and "completed" in r for r in b["records"])
+    done = next(r for r in b["records"] if r["completed"])
+    assert done["service_s"] < 5 and done["total_s"] == pytest.approx(done["wait_s"] + done["service_s"])
+    assert report["runs"][f"{F}11"]["max_arrival_minus_planned_s"] == 0.0
+
+
+def test_final_bundle_plan_mismatch_refused(final_tree):
+    campaign, assets, plans, freeze = final_tree
+    bundle = campaign / "sealed-final" / f"{F}11" / "bundle.json"
+    body = json.loads(bundle.read_text())
+    body["cell_id"] = "RHO040"
+    bundle.write_text(json.dumps(body))
+    with pytest.raises(ValueError, match="differs from the campaign plan"):
+        fb.final_bundles(campaign, assets, gate=_gate_ok(), plans=plans, freeze=freeze)
+
+
+# ---------------------------------------------------------------- CLI guards
+
+
+def _common(campaign, assets, cfg, out, asset_sha=None):
+    return ["--campaign", str(campaign), "--asset-root", str(assets), "--campaign-config", str(cfg),
+            "--repo-root", str(REPO), "--out", str(out),
+            "--expected-asset-manifest-sha256", asset_sha or sha256_file(assets / "manifest.json")]
+
+
+@pytest.fixture
+def clean(monkeypatch):
+    import analysis.adapter.__main__ as m
+
+    monkeypatch.setattr(m, "_code_state", lambda _r: {"commit": "c0ffee", "dirty": []})
+
+
+def test_cli_model_rows_and_guards(pilot, tmp_path, clean):
+    campaign, assets, _ = pilot
+    rc = write_receipt(tmp_path / "rc.json", campaign, "nvidia-campaign-v3-pilot")
+    out = tmp_path / "out"
+    assert cli(["model-rows", *_common(campaign, assets, PILOT_CFG, out), "--receipt", str(rc),
+                "--splits", "TRAIN", "SELECTION"]) == 0
+    man = json.loads((out / "manifest.json").read_text())
+    assert set(man["outputs"]) == {"rows-train.jsonl", "rows-selection.jsonl"}
+    assert man["reports"]["TRAIN"]["rows_returned"] == 80
+    # write-once, wrong asset hash (C10), foreign receipt
+    assert cli(["model-rows", *_common(campaign, assets, PILOT_CFG, out), "--receipt", str(rc), "--splits", "TRAIN"]) == 2
+    assert cli(["model-rows", *_common(campaign, assets, PILOT_CFG, tmp_path / "o2", "0" * 64), "--receipt", str(rc),
+                "--splits", "TRAIN"]) == 2
+    bad = write_receipt(tmp_path / "bad.json", campaign, "nvidia-campaign-v3-dev")
+    assert cli(["model-rows", *_common(campaign, assets, PILOT_CFG, tmp_path / "o3"), "--receipt", str(bad),
+                "--splits", "TRAIN"]) == 2
+
+
+def test_cli_final_refuses_bad_freeze_receipt(final_tree, tmp_path, clean):
+    campaign, assets, _, _ = final_tree
+    rc = write_receipt(tmp_path / "rc.json", campaign, "nvidia-campaign-v3-final")
+    (tmp_path / "m.json").write_text("{}")
+    (tmp_path / "r.json").write_text("{}")
+    assert cli(["final-bundles", *_common(campaign, assets, FINAL_CFG, tmp_path / "o"), "--receipt", str(rc),
+                "--frozen-manifest", str(tmp_path / "m.json"), "--freeze-receipt", str(tmp_path / "r.json"),
+                "--expected-freeze-receipt-sha256", "0" * 64]) == 2
+    assert not (tmp_path / "o").exists()
+
+
+# ---------------------------------------------------------------- end to end into the production chain
+
+
+def test_round_trip_into_production_chain(pilot, final_tree, tmp_path):
+    import analysis.main.service_model as sm
+    from analysis.adapter.common import frozen_deadlines_s
+    from analysis.main.evaluate import evaluate_final
+    from analysis.main.length_model import AnalysisContract, fit_length
+    from analysis.main.uncertainty import UncertaintyPolicy
+
+    campaign, assets, plans = pilot
+    train, _ = mr.model_rows(campaign, assets, splits=["TRAIN"], plans=plans)
+    selection, _ = mr.model_rows(campaign, assets, splits=["SELECTION"], plans=plans)
+    c = AnalysisContract()
+    lm = fit_length(train, c)
+    sel = sm.select_service_family(train, selection, families=("lognormal",), contract=c, length_model=lm)
+    s0 = sm.fit_s0(train, winning_family=sel.winning_family, contract=c, length_model=lm,
+                   policy=sm.S0Policy(min_rows_per_mode=30))
+    f_campaign, f_assets, f_plans, freeze = final_tree
+    by_run, _ = cr.inventory_rows(f_assets, [rid for rid in f_plans if rid.startswith(F)])
+    hashes = sc.final_schedule_hashes(f_plans, by_run, freeze)
+    deadlines = frozen_deadlines_s(freeze, "main7b")
+    qp = sm.QueuePolicy(mc_replications=5, final_schedule_sha256_by_run=hashes)
+    src, lock = sm.compute_analysis_source_digests()
+    ctx = sm.FreezeContext(
+        feature_policy=sm.build_default_feature_policy(c, c),
+        selection_provenance={"train_split_sha256": mr.split_sha256(train),
+                              "selection_split_sha256": mr.split_sha256(selection),
+                              "train_run_ids": sorted({r["run_id"] for r in train}),
+                              "selection_run_ids": sorted({r["run_id"] for r in selection}),
+                              "evidence_kind": "OFFLINE_SYNTHETIC"},
+        source_file_digests=src, dependency_lock_sha256=lock,
+        evaluation_policy=sm.build_t10_evaluation_policy(deadlines_s=deadlines, queue_policy=qp,
+                                                         uncertainty_policy=UncertaintyPolicy()),
+        s0_identity=sm.s0_identity_payload(s0), crps_policy=sel.crps_policy,
+    )
+    manifest = sm.freeze_models({"length": lm, "service": sel.winning_model}, sel, freeze_context=ctx)
+    written = sm.write_frozen_model_bundle(manifest, tmp_path / "frozen")
+    gate = cr.open_final_gate(Path(written["manifest_path"]), Path(written["receipt_path"]),
+                              expected_receipt_sha256=str(written["receipt_sha256"]))
+    bundles, _ = fb.final_bundles(f_campaign, f_assets, gate=gate, plans=f_plans, freeze=freeze)
+    report = evaluate_final(manifest, bundles, expected_manifest_sha256=str(manifest.manifest_sha256))
+    assert report.schema_version == "paper1-final-evaluation-report-v3"
+    (stratum,) = report.strata.values()
+    assert sorted(stratum["run_ids"]) == sorted(b["run_id"] for b in bundles)
+    assert stratum["service_evaluation"]["completed_attempts"] == 3 * 24 - 2

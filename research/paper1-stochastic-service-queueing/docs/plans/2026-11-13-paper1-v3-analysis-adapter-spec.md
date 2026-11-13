@@ -146,3 +146,28 @@ generation_mode, task_class, completed` (C4, C7, C8).
 - The exact location and format of concrete open-loop schedules in a collected campaign versus
   the asset tree.
 - The evaluator's use of `transfer_mode` (C6) and `generator_limited`.
+
+## 7. Implementation notes (2026-11-13)
+
+- C6 needed no question: the signed D9 (methodology revisions 2026-11-01) fixes Paper 1 to RQ4a,
+  zero-shot transfer; `transfer_mode` is `ZERO_SHOT` for E5 and `NOT_APPLICABLE` otherwise, the
+  two values `evaluate.py:1223-1245` accepts.
+- C5 and offsets: both come from the verified scenario freeze
+  (`<campaign>/qualification/scenario-freeze.json`, `actual_lambda_rps`, `arrival_offsets_s`,
+  recomputed SHA-256 via `scenario_freeze_from_dict`). The same file gives the `main7b` deadline
+  grid; every FINAL bundle carries it in s as `Deadlines`, and `evaluate_final` refuses a bundle
+  whose `Deadlines` differ from the frozen `deadlines_s` (`evaluate.py:1199-1208`), which is the
+  O2 equality check at FINAL time.
+- C8 correction found by the round-trip test: `evaluate_final` sorts records by
+  `(attempt_index, arrival_s, request_id)` and needs a number (`evaluate.py:1422-1431`). Since
+  `attempt_index` is unique, `arrival_s` never changes the order. Unsent attempts therefore carry
+  the planned offset, marked `arrival_source = "PLANNED"`; sent ones the observed value
+  (`"OBSERVED"`). No metric depends on `arrival_s`.
+- Run identity comes from the campaign config (`paper1.nvidia_contract.expand_runs`), not from
+  the main config by cell id: cell ids repeat across stages (`RHO075` is both OPEN-DEV and E3).
+- Non-open-loop runs (SEQUENTIAL, CONCURRENCY_CAP, CLOSED_LOOP) get `planned_offset_s = 0.0`;
+  the queue models are not applicable to them.
+- C9 handoff edit deferred: `environment/nvidia/OPERATOR_HANDOFF.md` is pinned in
+  `environment/nvidia/release.json` (line 42) and in `scripts/sync_release_hashes.py`; editing it
+  now breaks the release-digest tests. It moves to the v14 source batch with the D-R1 to D-R3 fixes
+  (the handoff also still describes the v2 campaigns).

@@ -38,11 +38,39 @@ LEDGER: Final = Path("manifest") / "campaign-ledger.json"
 RAW_DIR: Final = "raw"
 INVENTORIES: Final = ("measurement-closed-inventory.jsonl", "measurement-open-skeleton.jsonl")
 ALLOWED_SPLITS: Final = frozenset({"TRAIN", "SELECTION"})
+FINAL_DIR: Final = "sealed-final"
 _SPLIT_ALIASES: Final = {"SELECT": "SELECTION"}
 
 
 class ForbiddenSplitError(ValueError):
     """FINAL (or another forbidden split) was requested or found."""
+
+
+class FinalGate:
+    """Proof that a frozen model bundle verified before any FINAL file is opened (guardrail 7).
+
+    Only :func:`open_final_gate` creates a usable gate; :func:`load_rows` refuses FINAL without one.
+    """
+
+    __slots__ = ("_ok", "manifest_sha256", "receipt_sha256")
+
+    def __init__(self, manifest_sha256: str, receipt_sha256: str, _ok: object) -> None:
+        self.manifest_sha256 = manifest_sha256
+        self.receipt_sha256 = receipt_sha256
+        self._ok = _ok
+
+
+_GATE_TOKEN: Final = object()
+
+
+def open_final_gate(manifest_path: Path, receipt_path: Path, *, expected_receipt_sha256: str) -> FinalGate:
+    """Verify the frozen model bundle (``load_frozen_model_bundle``); raise if it does not verify."""
+    from analysis.main.service_model import load_frozen_model_bundle
+
+    _manifest, manifest_sha = load_frozen_model_bundle(
+        Path(manifest_path), Path(receipt_path), expected_receipt_sha256=expected_receipt_sha256
+    )
+    return FinalGate(manifest_sha, expected_receipt_sha256, _GATE_TOKEN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +91,16 @@ class MeasurementRow:
     output_tokens_actual: int | None
     s_ms: float | None
     fixed_length_achieved: bool | None
+    # Fields used by analysis.adapter (defaults keep older callers unchanged).
+    input_tokens: int | None = None
+    model_id: str | None = None
+    c_adm: int | None = None
+    q_adm: int | None = None
+    w_ms: float | None = None
+    t_ms: float | None = None
+    state_qualified: bool | None = None
+    arrival_s: float | None = None
+    usage_input_tokens: int | None = None
 
 
 @dataclass
@@ -74,6 +112,10 @@ class CampaignRows:
     ledger_sha256: str = ""
     asset_manifest_sha256: str = ""
     inventory_sha256: dict[str, str] = field(default_factory=dict)
+    # run id -> its measurement inventory rows ordered by attempt index (scheduled attempts)
+    inventory_by_run: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # run id -> bundle header fields (model_id, stage, cell_id, drain_evidence, unsent_count)
+    run_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _sha256(path: Path) -> str:
@@ -152,15 +194,24 @@ def load_rows(
     splits: Collection[str],
     run_filter: Callable[[Mapping[str, Any]], bool] = lambda _entry: True,
     include_lengths: bool = True,
+    final_gate: FinalGate | None = None,
 ) -> CampaignRows:
     """Measurement rows of usable runs whose ledger split is in ``splits``.
 
-    ``include_lengths=False`` drops ``output_tokens_actual`` and ``S_ms`` while parsing (both are
-    ``None`` in the returned rows), for the MIX2 M-a counting phase.
+    ``include_lengths=False`` drops ``output_tokens_actual``, ``S_ms``, ``W_ms`` and ``T_ms``
+    while parsing (all ``None`` in the returned rows), for the MIX2 M-a counting phase.
+    ``splits=["FINAL"]`` (alone) requires a gate from :func:`open_final_gate`; FINAL bundles are
+    then read from ``sealed-final/``.
     """
     wanted = {_split(s) for s in splits}
-    if not wanted or not wanted <= ALLOWED_SPLITS:
-        raise ForbiddenSplitError(f"splits must be a non-empty subset of {sorted(ALLOWED_SPLITS)}")
+    if wanted == {"FINAL"}:
+        if not isinstance(final_gate, FinalGate) or final_gate._ok is not _GATE_TOKEN:
+            raise ForbiddenSplitError("FINAL rows need a verified frozen-model gate (open_final_gate)")
+        sub_dir = FINAL_DIR
+    elif not wanted or not wanted <= ALLOWED_SPLITS:
+        raise ForbiddenSplitError(f"splits must be a non-empty subset of {sorted(ALLOWED_SPLITS)}, or FINAL alone")
+    else:
+        sub_dir = RAW_DIR
     campaign_dir = Path(campaign_dir)
     ledger = _read_json(campaign_dir / LEDGER)
     result = CampaignRows(ledger_sha256=_sha256(campaign_dir / LEDGER))
@@ -175,7 +226,7 @@ def load_rows(
         if entry.get("status") != "COMPLETE":
             result.excluded.append({"run_id": run_id, "reason": f"ledger status {entry.get('status')}"})
             continue
-        bundle_path = campaign_dir / RAW_DIR / run_id / "bundle.json"
+        bundle_path = campaign_dir / sub_dir / run_id / "bundle.json"
         if not bundle_path.is_file():
             result.excluded.append({"run_id": run_id, "reason": "bundle.json missing"})
             continue
@@ -194,10 +245,32 @@ def load_rows(
         if raw_status != "CAPTURED":
             result.excluded.append({"run_id": run_id, "reason": f"raw evidence {raw_status}"})
             continue
-        selected[run_id] = {**entry, "split": split, "bundle": bundle}
+        selected[run_id] = {**entry, "split": split, "bundle": bundle, "dir": bundle_path.parent}
     inventory = _load_inventory(asset_root, selected, result)
+    for inv_row in inventory.values():
+        result.inventory_by_run.setdefault(str(inv_row["run_id"]), []).append(inv_row)
+    for rows in result.inventory_by_run.values():
+        rows.sort(key=lambda r: int(r["attempt_index"]))
     for run_id, info in selected.items():
         bundle = info["bundle"]
+        result.run_meta[run_id] = {
+            "model_id": bundle.get("model_id"),
+            "stage": bundle.get("stage"),
+            "cell_id": bundle.get("cell_id"),
+            "drain_evidence": bundle.get("drain_evidence"),
+            "unsent_count": int((bundle.get("outcome") or {}).get("unsent_count", 0) or 0),
+        }
+        arrivals: dict[str, float] = {}
+        usage_in: dict[str, int] = {}
+        obs_path = info["dir"] / "observations.json"
+        if obs_path.is_file():
+            for obs in (_read_json(obs_path).get("observations") or []):
+                if not isinstance(obs, Mapping) or obs.get("request_id") is None:
+                    continue
+                if obs.get("arrival_s") is not None:
+                    arrivals[str(obs["request_id"])] = float(obs["arrival_s"])
+                if obs.get("input_tokens") is not None:
+                    usage_in[str(obs["request_id"])] = int(obs["input_tokens"])
         for req in bundle["outcome"].get("request_rows", []):
             request_id = str(req["request_id"])
             inv = inventory.get(request_id)
@@ -227,6 +300,15 @@ def load_rows(
                     output_tokens_actual=None if n_actual is None else int(n_actual),
                     s_ms=None if s_ms is None else float(s_ms),
                     fixed_length_achieved=req.get("fixed_length_achieved"),
+                    input_tokens=None if inv.get("input_tokens") is None else int(inv["input_tokens"]),
+                    model_id=None if bundle.get("model_id") is None else str(bundle["model_id"]),
+                    c_adm=None if req.get("C_adm") is None else int(req["C_adm"]),
+                    q_adm=None if req.get("Q_adm") is None else int(req["Q_adm"]),
+                    w_ms=None if (not include_lengths or req.get("W_ms") is None) else float(req["W_ms"]),
+                    t_ms=None if (not include_lengths or req.get("T_ms") is None) else float(req["T_ms"]),
+                    state_qualified=req.get("state_qualified"),
+                    arrival_s=arrivals.get(request_id),
+                    usage_input_tokens=usage_in.get(request_id),
                 )
             )
         result.used_runs.append(run_id)
@@ -243,3 +325,18 @@ def iter_runs(rows: list[MeasurementRow]) -> Iterator[tuple[str, list[Measuremen
         current.append(row)
     if current:
         yield current[0].run_id, current
+
+
+def inventory_rows(asset_root: Path, run_ids: Collection[str]) -> tuple[dict[str, list[dict[str, Any]]], str]:
+    """Measurement inventory rows of ``run_ids`` (design data, no outcome) and the asset manifest SHA-256.
+
+    For the freeze-time FINAL schedule hashes, before any FINAL run is collected.
+    """
+    meta = CampaignRows()
+    by_request = _load_inventory(asset_root, run_ids, meta)
+    by_run: dict[str, list[dict[str, Any]]] = {}
+    for row in by_request.values():
+        by_run.setdefault(str(row["run_id"]), []).append(row)
+    for rows in by_run.values():
+        rows.sort(key=lambda r: int(r["attempt_index"]))
+    return by_run, meta.asset_manifest_sha256

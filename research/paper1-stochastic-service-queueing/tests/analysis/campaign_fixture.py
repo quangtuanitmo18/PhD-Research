@@ -22,6 +22,12 @@ class RunSpec:
     status: str = "COMPLETE"
     raw_status: str = "CAPTURED"
     request_status: Callable[[int], str] = field(default=lambda _i: "COMPLETED")
+    model_id: str = "main7b"
+    # wait in ms per attempt (default 0); the last ``unsent`` attempts are scheduled but never sent
+    waits_ms: Sequence[float] | None = None
+    unsent: int = 0
+    arrivals_s: Sequence[float] | None = None
+    fixed_length_achieved: Callable[[int], bool] = field(default=lambda _i: True)
 
 
 def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
@@ -34,7 +40,7 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
     for run in runs:
         ledger["runs"][run.run_id] = {
             "run_id": run.run_id,
-            "model_id": "main7b",
+            "model_id": run.model_id,
             "replicate_seed": run.seed,
             "stage": run.stage,
             "split": run.split,
@@ -43,6 +49,7 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
             "bundle_sha256": None,
         }
         rows = []
+        observations = []
         for i, (pid, fam, l_bin, out_max, n, finish, s_ms) in enumerate(run.attempts):
             request_id = f"{run.run_id}-measurement-{i:05d}"
             inventory.append(
@@ -54,10 +61,16 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
                     "split": run.split,
                     "l_bin": l_bin,
                     "family": fam,
+                    "input_tokens": l_bin,
                     "output_tokens_max": out_max,
                     "prompt_id": pid,
                 }
             )
+            if i >= len(run.attempts) - run.unsent:
+                continue
+            wait = 0.0 if run.waits_ms is None else float(run.waits_ms[i])
+            arrival = float(i) if run.arrivals_s is None else float(run.arrivals_s[i])
+            observations.append({"request_id": request_id, "arrival_s": arrival, "input_tokens": l_bin})
             rows.append(
                 {
                     "request_id": request_id,
@@ -67,7 +80,12 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
                     "request_status": run.request_status(i),
                     "finish_reason": finish,
                     "S_ms": s_ms,
-                    "fixed_length_achieved": True if run.mode == "FIXED_LENGTH" else None,
+                    "W_ms": None if s_ms is None else wait,
+                    "T_ms": None if s_ms is None else wait + s_ms,
+                    "C_adm": 1,
+                    "Q_adm": 0,
+                    "state_qualified": True,
+                    "fixed_length_achieved": run.fixed_length_achieved(i) if run.mode == "FIXED_LENGTH" else None,
                 }
             )
         sub = "sealed-final" if run.split == "FINAL" else "raw"
@@ -78,6 +96,8 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
             "cell_id": run.cell_id,
             "split": run.split,
             "replicate_seed": run.seed,
+            "model_id": run.model_id,
+            "drain_evidence": {"drained": True, "active_after_drain": 0, "waiting_after_drain": 0},
             "outcome": {
                 "status": run.status,
                 "raw_evidence": {"status": run.raw_status},
@@ -87,6 +107,9 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
         path = campaign / sub / run.run_id / "bundle.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(bundle), encoding="utf-8")
+        (path.parent / "observations.json").write_text(
+            json.dumps({"status": run.status, "observations": observations}), encoding="utf-8"
+        )
     (campaign / "manifest" / "campaign-ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
     inv_path = assets / "workloads" / "measurement-closed-inventory.jsonl"
     with inv_path.open("w") as handle:
@@ -114,3 +137,27 @@ def rehash_assets(assets: Path) -> None:
     inv_path = assets / "workloads" / "measurement-closed-inventory.jsonl"
     files = {"workloads/measurement-closed-inventory.jsonl": hashlib.sha256(inv_path.read_bytes()).hexdigest()}
     (assets / "manifest.json").write_text(json.dumps({"files": files}), encoding="utf-8")
+
+
+def write_scenario_freeze(
+    campaign: Path, schedules: dict[str, tuple[list[float], float]], grid_ms=(1000.0, 2000.0, 2500.0, 5000.0)
+) -> Path:
+    """A verified scenario freeze: run id -> (arrival offsets, frozen lambda); main7b deadline grid."""
+    import dataclasses
+
+    from paper1.nvidia_calibration import ConcreteSchedule, ScenarioFreeze, scenario_freeze_to_dict
+    from paper1.nvidia_evidence import canonical_sha256, scenario_freeze_payload
+
+    scheds = {
+        rid: ConcreteSchedule(run_id=rid, model_id="main7b", stage="E3", rho_nominal=None,
+                              actual_lambda=lam, arrival_offsets_s=tuple(offs), schedule_sha256="0" * 64)
+        for rid, (offs, lam) in schedules.items()
+    }
+    freeze = ScenarioFreeze(capacities={"main7b": 10.0}, deadline_grids={"main7b": tuple(grid_ms)},
+                            concrete_schedules=scheds, freeze_sha256="0" * 64,
+                            capacity_evidence_sha256={}, deadline_source_sha256={})
+    freeze = dataclasses.replace(freeze, freeze_sha256=canonical_sha256(scenario_freeze_payload(freeze)))
+    path = campaign / "qualification" / "scenario-freeze.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(scenario_freeze_to_dict(freeze)), encoding="utf-8")
+    return path
