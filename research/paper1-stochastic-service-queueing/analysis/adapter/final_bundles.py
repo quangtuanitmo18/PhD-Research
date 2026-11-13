@@ -65,7 +65,9 @@ def _bind_gate(gate: Any, plans: Mapping[str, Any], asset_root: Path, freeze: An
     final_ids = [rid for rid, p in plans.items() if plan_field(p, "split") == "FINAL"]
     by_run, _ = inventory_rows(asset_root, final_ids)
     design = final_schedule_hashes(plans, by_run, freeze)
-    frozen = {k: v for k, v in getattr(gate, "schedule_hashes", {}).items() if k in plans}
+    # The frozen map also holds the open-loop SELECTION anchors of the DEVELOPMENT campaign
+    # (evaluate_selection_adequacy, evaluate.py:4043-4051); only this campaign's FINAL runs bind.
+    frozen = {k: v for k, v in getattr(gate, "schedule_hashes", {}).items() if k in set(final_ids)}
     if frozen != design:
         missing = sorted(set(design) - set(frozen))[:3]
         differ = sorted(k for k in set(design) & set(frozen) if design[k] != frozen[k])[:3]
@@ -84,6 +86,10 @@ def final_bundles(
 
     design_hashes = _bind_gate(gate, plans, asset_root, freeze)  # before any FINAL file is read
     loaded = load_rows(campaign_dir, asset_root, splits=["FINAL"], final_gate=gate)
+    planned_final = {rid for rid, p in plans.items() if plan_field(p, "split") == "FINAL"}
+    accounted = set(loaded.used_runs) | {e["run_id"] for e in loaded.excluded}
+    for rid in sorted(planned_final - accounted):
+        loaded.excluded.append({"run_id": rid, "reason": "planned FINAL run absent from the ledger"})
     if loaded.excluded and not allow_excluded_runs:
         raise ValueError(f"FINAL runs not usable: {loaded.excluded}; set allow_excluded_runs to record them")
     deadlines = list(frozen_deadlines_s(freeze, "main7b"))

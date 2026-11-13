@@ -187,3 +187,10 @@ Review round 1 (2026-11-13) fixes:
   `environment/nvidia/release.json` (line 42) and in `scripts/sync_release_hashes.py`; editing it
   now breaks the release-digest tests. It moves to the v14 source batch with the D-R1 to D-R3 fixes
   (the handoff also still describes the v2 campaigns).
+
+Review round 2 (2026-11-13, diff of `ff00a5a`) found that the binding compared the whole frozen
+map, which legitimately also holds the DEVELOPMENT open-loop SELECTION anchors, so every real
+manifest would have been refused. Round 3 fix: only this campaign's planned FINAL run ids bind
+(keys and values). Map entries for other runs are not rejected, because those anchors belong to
+the frozen policy; the binding is therefore to the design (config, assets, scenario freeze), not
+to a campaign id. A planned FINAL run absent from the ledger is now listed as excluded.

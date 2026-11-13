@@ -347,3 +347,24 @@ def test_round_trip_into_production_chain(pilot, final_tree, tmp_path):
     (stratum,) = report.strata.values()
     assert sorted(stratum["run_ids"]) == sorted(b["run_id"] for b in bundles)
     assert stratum["service_evaluation"]["completed_attempts"] == 3 * 24 - 2
+
+
+def test_gate_with_merged_selection_anchors_accepted(final_tree):
+    """A real frozen map holds FINAL hashes plus DEVELOPMENT open-loop SELECTION anchors."""
+    campaign, assets, plans, freeze = final_tree
+    gate = _gate_ok(plans, assets, freeze)
+    merged = {**gate.schedule_hashes, "nvidia-campaign-v3-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": "a" * 64}
+    gate = cr.FinalGate("m" * 64, "r" * 64, cr._GATE_TOKEN, merged)
+    bundles, _ = fb.final_bundles(campaign, assets, gate=gate, plans=plans, freeze=freeze)
+    assert len(bundles) == 3
+
+
+def test_planned_final_run_missing_from_ledger_is_accounted(final_tree):
+    campaign, assets, plans, freeze = final_tree
+    gate = _gate_ok(plans, assets, freeze)
+    led = campaign / "manifest" / "campaign-ledger.json"
+    body = json.loads(led.read_text())
+    del body["runs"][f"{F}47"]
+    led.write_text(json.dumps(body))
+    with pytest.raises(ValueError, match="absent from the ledger"):
+        fb.final_bundles(campaign, assets, gate=gate, plans=plans, freeze=freeze)
