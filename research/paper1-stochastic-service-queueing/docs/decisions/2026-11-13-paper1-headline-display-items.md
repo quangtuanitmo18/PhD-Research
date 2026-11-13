@@ -1,10 +1,10 @@
 # Decision: headline table and figures of Paper A (2026-11-13)
 
-**Status: SIGNED by the researcher in chat on 2026-11-13 ("Ký như nháp"). Contains no data.**
-Prepared before any GPU run so that the choice of what the paper shows cannot depend on the
-results. The signature covers §2, §3 and §5 as written. The signature did not answer the
-questions in §4: items 1 (RQ labels against the final-report schema) and 3 (which deadline of
-the frozen grid is primary) stay open and must be closed in writing before FINAL is opened.
+**Status: SIGNED by the researcher in chat on 2026-11-13 ("Ký như nháp") for §2, §3 and §5.
+Contains no data.** Prepared before any GPU run so that the choice of what the paper shows
+cannot depend on the results. Addendum §7 (same day): A1 (RQ label mapping) is approved;
+A2 (primary deadline) and A3 (correction of the Q0 column of Table R) are PROPOSED and NOT
+signed. Until A3 is signed, §2.1 and §2.2 stand as written but cannot be produced for Q0.
 
 Scope: presentation only. This record does not change any estimator, split, threshold,
 campaign cell or source digest. It is therefore not a Category B change. It binds which
@@ -107,7 +107,7 @@ One of the three is used, chosen by the WP5 outcome and Table R, not by preferen
 Sentence 3 is a limitation of this study, not evidence against request-level modelling
 (WP5 §4).
 
-## 4. Points raised before signing (items 1 and 3 still open)
+## 4. Points raised before signing (items 1 and 3 are taken up in §7)
 
 1. **RQ labels differ between documents.** P1-A01 locks RQ3 as the oracle/online difference
    and RQ4 as adequacy regions. The manuscript's table 2 maps RQ3 to the periodic-arrival
@@ -139,3 +139,71 @@ task after signature.
 - Researcher: signed in chat on 2026-11-13, words used: "Ký như nháp".
 - Committed after signing on branch `docs/paper1-headline-display-prereg` (base `main`
   0a9d954); the commit is the one that introduces this file (`git log --diff-filter=A`).
+
+## 7. Addendum (2026-11-13, after reading `analysis/main/evaluate.py`; nothing was run or edited)
+
+### A1. RQ label mapping. APPROVED by the researcher in chat on 2026-11-13 ("oke làm cho tôi", in reply to the proposal to keep the P1-A01 labels and add a mapping)
+
+Observed: the final-report code labels its rows differently from P1-A01
+(`analysis/main/evaluate.py:2900-2927` and the v3 row builder at `:3105-3112`): report RQ1 =
+"service-time distribution and oracle vs online output-length gap"; report RQ2 = queue
+waiting and response-time tail; report RQ3 = bursty arrivals (E4); report RQ4a/RQ4b =
+transfer to the 3B model (E5). The manuscript's table 2 follows the report.
+
+Decision: the paper keeps the P1-A01 labels. No code is changed. The manuscript states the
+mapping once:
+
+| Paper (P1-A01) | Taken from the report |
+|---|---|
+| RQ1 conditional service distribution | report RQ1, service-distribution part |
+| RQ2 scenario-level queue prediction | report RQ2 |
+| RQ3 oracle/online difference | report RQ1, oracle-vs-online part (Figure R2) |
+| RQ4 adequacy and failure regions | report RQ2 rows and per-model adequacy labels over all FINAL open-loop cells (Table R, Figure R1) |
+| periodic arrivals (one sentence, §2.4) | report RQ3 |
+| transfer to 3B, called RQ4a as in D9 (one paragraph, §2.4) | report RQ4a |
+
+### A2. Primary deadline. PROPOSED, not signed
+
+Observed:
+- The deadline grid has four values per model: the 0.50, 0.90 and 0.95 quantiles of engine
+  total time in the DEADLINE-CAL run and twice the 0.95 quantile
+  (`src/paper1/nvidia_calibration.py:311-331`).
+- The report computes the deadline metric for every grid value and every queue model
+  (keys `deadline_<value>`, e.g. `evaluate.py:1702-1707`, `:2534`, `:2692`).
+- The single-number RQ rows use the first grid value (`evaluate.py:2782`, `:3109`). The
+  code calls it `d1`, the manuscript `d_0`; both are index 0, so there is no conflict
+  between them. If the frozen `deadlines_s` keeps the sorted grid order, index 0 is the
+  0.50 quantile. That order was not verified.
+
+Proposal: entry (b) of Table R uses the grid value defined as the 0.90 quantile of the
+DEADLINE-CAL run of `main7b` (named by its definition, not by its index). Reason: at the
+median the deadline is not a service objective anyone sets; at twice the 0.95 quantile
+the probability is close to 1 for every model at low load and the entry passes trivially.
+No code change is needed for Table R because all grid values are already computed.
+
+Cost of the proposal: the RQ4a row of the report stays wired to index 0, so the transfer
+paragraph (§2.4) must quote the 0.90-quantile entry from the per-deadline metrics, not the
+row's headline number. The alternative with no such mismatch is to use index 0 everywhere.
+
+### A3. Correction to §2.1 and §2.2 for Q0. PROPOSED, not signed (error in the signed text)
+
+The signed §2.1 prints, for each of Q0, Q1-serial and Q1-state, the p99 error and the
+deadline error. That is wrong for Q0: it is the M/G/1 formula and yields means only. The
+report marks p95, p99 and every deadline metric of Q0 as not applicable and forms the Q0
+verdict from the two mean metrics (`evaluate.py:2530-2548`). The signed §2.2 likewise
+draws a Q0 line in the p95 and p99 panels, which cannot exist.
+
+Proposed correction:
+- Table R, Q0 group: one entry, the relative error of mean `T` with its interval, and the
+  verdict marked "mean only". If Q0 is unstable in a cell (load at or above 1 under the
+  isolated service law, design §11.1), the cell prints "no stationary mean".
+- Table R, Q1-serial and Q1-state groups: unchanged.
+- Figure R1: Q0 appears in the mean panel only.
+- Consequence for the claims: no tail or deadline statement about Q0 is possible in this
+  paper. The tail result rests on Q1-serial and, if frozen, Q1-state.
+
+### Sign-off for §7
+
+- A1: approved in chat on 2026-11-13 (words above).
+- A2: ____________
+- A3: ____________
