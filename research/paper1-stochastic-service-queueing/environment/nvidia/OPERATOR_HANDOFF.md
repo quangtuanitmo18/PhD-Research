@@ -575,7 +575,7 @@ Offline statistical modeling (`T8`), queue propagation (`T9`), two-stage hierarc
 
 **v3 adapter (2026-11-13, `analysis/adapter/`, spec `docs/plans/2026-11-13-paper1-v3-analysis-adapter-spec.md`).** Collected v3 runs are not in the evaluator's format; nothing else converts them. All commands write once into a new `--out` directory and check `--expected-asset-manifest-sha256` (the asset manifest of the release used for the campaign) before reading any run.
 - Before the freeze (Step 1): `python -m analysis.adapter schedule-hashes --splits FINAL` on the FINAL campaign tree (its `qualification/scenario-freeze.json` exists before FINAL collection) and `--splits SELECTION` on the DEVELOPMENT tree; merge both maps into `QueuePolicy.final_schedule_sha256_by_run`.
-- After DEVELOPMENT: `python -m analysis.adapter model-rows --splits TRAIN SELECTION --receipt <dev verify-copy receipt>` gives the rows for `fit_length`, `select_service_family`, `fit_s0` and `split_sha256` for the freeze provenance. Freeze the baseline B0 (`token_linear`) beside the winner (`models={"length", "service", "baseline"}`, D-R3).
+- After DEVELOPMENT: `python -m analysis.adapter model-rows --splits TRAIN SELECTION --receipt <dev verify-copy receipt>` gives the rows for `fit_length`, `select_service_family`, `fit_s0` and `split_sha256` for the freeze provenance. B0 (`token_linear`, D-R3) can be frozen beside the winner only after `src/paper1/nvidia_evidence.verify_final_model_freeze_bundle` accepts the optional `baseline_service_model` key; until then FINAL initialisation would refuse such a bundle (open item, needs authorisation for `src/paper1/`).
 - After FINAL: `python -m analysis.adapter final-bundles --receipt <final verify-copy receipt> --frozen-manifest <manifest.json> --freeze-receipt <freeze-receipt.json> --expected-freeze-receipt-sha256 <sha>`; it refuses before reading `sealed-final/` unless the frozen schedule hashes equal this campaign's design, and refuses excluded FINAL runs unless `--allow-excluded-runs` is given. Its `final/{e1,e3,e4,e5}-final.json` are the `final_paths` of Step 2 (place them where Step 2 reads them; for v3 add `e1-final.json`, the E1 H01/H02 FINAL runs).
 
 1. **Inter-Phase Development-Only Analysis Model Fit, Selection, Adequacy Generation/Verification & Freeze (`T8`–`T10`, Executed Between `DEVELOPMENT` `O13` and `FINAL` `O06`–`O13`):**
@@ -801,6 +801,8 @@ freeze_context = FreezeContext(
     crps_policy=selection_report.crps_policy,
 )
 frozen_manifest = freeze_models(
+    # D-R3 B0 baseline: not added here until src/paper1/nvidia_evidence.verify_final_model_freeze_bundle
+    # accepts the optional baseline_service_model key (FINAL init would refuse the bundle otherwise)
     {"length": length_model, "service": selection_report.winning_model},
     selection_report,
     freeze_context=freeze_context,

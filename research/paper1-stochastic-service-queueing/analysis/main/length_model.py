@@ -319,8 +319,11 @@ def _newton_logistic(
             for a, j in enumerate(active):
                 cand[j] = w[j] - scale * step[a]
             cand_obj = _penalised_logloss(design, y, cand, l2)
-            if cand_obj <= obj + 1e-15 or scale < 1e-8:
+            if cand_obj <= obj + 1e-15:
                 break
+            if scale < 1e-8:
+                # no decrease along the Newton direction: not a verified optimum
+                return w, False, it
             scale *= 0.5
         max_step = max(abs(cand[j] - w[j]) for j in active)
         w, obj = cand, cand_obj
