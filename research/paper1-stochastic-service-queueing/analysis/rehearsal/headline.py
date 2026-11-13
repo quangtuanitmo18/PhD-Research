@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 DEV_LOADS: Final = (0.40, 0.75, 0.92)
+NOT_EVALUATED_PREFIXES: Final = ("UNSUPPORTED", "NOT_APPLICABLE", "NOT_EVALUATED", "NOT_FROZEN")
 THRESHOLDS: Final = {"mean": 0.10, "p95": 0.15, "p99": 0.20}
 
 
@@ -74,7 +75,11 @@ def table_r(
         rec["Q1_serial_p99_total"] = _metric(s, "Q1-serial", "p99_total_s")
         rec["Q1_serial_deadline_primary"] = _metric(s, "Q1-serial", deadline_key(primary_deadline_s))
         rec["Q1_serial_verdict"] = adequacy.get("Q1-serial")
-        rec["Q1_state"] = f"not evaluated: {adequacy.get('Q1-state')}" if adequacy.get("Q1-state") != "ADEQUATE_IN_DECLARED_REGION" else adequacy.get("Q1-state")
+        q1s = adequacy.get("Q1-state")
+        # "not evaluated" only for gate states; an evaluated NOT_ADEQUATE/INCONCLUSIVE stays a verdict
+        rec["Q1_state"] = f"not evaluated: {q1s}" if str(q1s).startswith(NOT_EVALUATED_PREFIXES) else q1s
+        rec["Q1_state_p99_total"] = _metric(s, "Q1-state", "p99_total_s")
+        rec["Q1_state_deadline_primary"] = _metric(s, "Q1-state", deadline_key(primary_deadline_s))
         for model in ("Q0", "Q1-serial"):
             for kind in ("mean", "p95", "p99"):
                 rec[f"fig_{model}_{kind}"] = _metric(s, model, f"{kind}_total_s")
@@ -172,14 +177,18 @@ def figure_r1_svg(records: Sequence[Mapping[str, Any]]) -> str:
         series = []
         models = (("Q0", "#1f77b4"), ("Q1-serial", "#2ca02c")) if kind == "mean" else (("Q1-serial", "#2ca02c"),)
         for model, color in models:
-            mix1 = [(r["rho"], r.get(f"fig_{model}_{kind}")) for r in records if r["workload"] == "MIX1" and "stratum" in r]
-            mix2 = [(r["rho"], r.get(f"fig_{model}_{kind}")) for r in records if r["workload"] == "MIX2" and "stratum" in r]
+            mix1 = [(r["rho"], r.get(f"fig_{model}_{kind}")) for r in records
+                    if r["workload"] == "MIX1" and r.get("stratum") and not r.get("pooled")]
+            mix2 = [(r["rho"], r.get(f"fig_{model}_{kind}")) for r in records
+                    if r["workload"] == "MIX2" and r.get("stratum") and not r.get("pooled")]
             series.append((f"{model} MIX1", color, mix1, True))
             series.append((f"{model} MIX2", "#9467bd", mix2, False))
         panels.append(_panel(40 + i * (w + gap), 40, w, h, f"{kind} of T: relative error", series, THRESHOLDS[kind]))
     total_w = 40 + 3 * (w + gap)
+    pooled = [f"{r['workload']} {r['rho']:.2f}" for r in records if r.get("pooled")]
     note = ("circles: loads in DEVELOPMENT; squares: FINAL-only loads; purple: MIX2; dashed: threshold. "
-            "Rehearsal on simulated data.")
+            + (f"Omitted (stratum pools MIX1 and MIX2): {', '.join(pooled)}. " if pooled else "")
+            + "Rehearsal on simulated data.")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{total_w}" height="{h + 90}" font-family="sans-serif">\n'
             + "\n".join(panels)
             + f'\n<text x="40" y="{h + 80}" font-size="10">{_esc(note)}</text>\n</svg>\n')

@@ -44,7 +44,7 @@ def _truth_mean_n(truth: Truth, workload: str, cap: int) -> float:
 
 def recovery_checks(cfg: pl.Config, chain: pl.ChainResult) -> list[dict[str, Any]]:
     import analysis.main.service_model as sm
-    from analysis.main.length_model import AnalysisContract, pmf
+    from analysis.main.length_model import pmf
     from analysis.main.queue_models import q0_mg1
 
     truth = cfg.truth
@@ -54,7 +54,7 @@ def recovery_checks(cfg: pl.Config, chain: pl.ChainResult) -> list[dict[str, Any
     sel = chain.selection_report
     out.append(_check("family_selected_is_truth", sel.winning_family.removesuffix("_q") == truth.family,
                       selected=sel.winning_family, truth=truth.family, mean_crps=dict(sel.mean_crps_by_family)))
-    svc = sm.fit_service(chain.train, truth.family, AnalysisContract())
+    svc = sel.winning_model  # the model that was frozen and evaluated
     errs = {}
     for L, cap in MIX_MARKS:
         n = cap // 2
@@ -66,22 +66,37 @@ def recovery_checks(cfg: pl.Config, chain: pl.ChainResult) -> list[dict[str, Any
                       abs(svc.dispersion / truth.sigma - 1.0) <= DISPERSION_TOLERANCE,
                       fitted=svc.dispersion, truth=truth.sigma, tolerance=DISPERSION_TOLERANCE))
     lm = chain.length_model
+    out.append(_check("length_model_converged", bool(lm.converged), converged=lm.converged,
+                      iterations=lm.iterations, max_iter=lm.contract.max_iter))
     nerr = {}
     for L, cap in MIX_MARKS:
         fitted = math.fsum(n * p for n, p in enumerate(pmf(lm, {**x0, "input_tokens": L}, z0, cap)))
-        # TRAIN rows cycle F1..F5 equally, i.e. the MIX1 family weights
-        nerr[f"{L}|{cap}"] = {"fitted_mean_n": fitted, "true_mean_n": _truth_mean_n(truth, "MIX1", cap)}
+        train_n = [r["output_tokens"] for r in chain.train
+                   if r["generation_mode"] == "NATURAL_EOS" and r["input_tokens"] == L]
+        nerr[f"{L}|{cap}"] = {
+            "fitted_mean_n": fitted,
+            "train_mean_n": sum(train_n) / len(train_n),
+            # TRAIN rows cycle F1..F5 equally, i.e. the MIX1 family weights
+            "true_mean_n": _truth_mean_n(truth, "MIX1", cap),
+        }
     out.append(_check(
-        "length_mean_recovered",
-        all(abs(v["fitted_mean_n"] / v["true_mean_n"] - 1.0) <= LENGTH_TOLERANCE for v in nerr.values()),
-        by_mark=nerr, converged=lm.converged, iterations=lm.iterations, tolerance=LENGTH_TOLERANCE,
+        "length_mean_matches_train_data",
+        all(abs(v["fitted_mean_n"] / v["train_mean_n"] - 1.0) <= LENGTH_TOLERANCE for v in nerr.values()),
+        by_mark=nerr, tolerance=LENGTH_TOLERANCE,
+        note="compared with the empirical TRAIN mean (sampling noise excluded); the truth is a mixture "
+             "of geometrics, which the hazard model fits only through its log(step) feature",
     ))
-    # Q0 against Pollaczek-Khinchine with exact moments
-    es, es2 = 1.7, 4.0
-    q0 = q0_mg1(0.3, es, es2, arrival_mode="POISSON_RHO", s0_supported=True)
-    out.append(_check("q0_equals_pollaczek_khinchine",
-                      q0.mean_wait_s is not None and abs(q0.mean_wait_s - pk_mean_wait(0.3, es, es2)) < 1e-9,
-                      q0_mean_wait_s=q0.mean_wait_s, pk=pk_mean_wait(0.3, es, es2)))
+    # Production Q0 formula against Pollaczek-Khinchine at the truth's MIX1 moments (a unit check)
+    rng = random.Random(7)
+    draws = [truth.draw_request("MIX1", rng)[4] for _ in range(20000)]
+    es = sum(draws) / len(draws)
+    es2 = sum(d * d for d in draws) / len(draws)
+    lam = 0.4 / es
+    q0 = q0_mg1(lam, es, es2, arrival_mode="POISSON_RHO", s0_supported=True)
+    out.append(_check("q0_production_formula_unit_check",
+                      q0.mean_wait_s is not None and abs(q0.mean_wait_s - pk_mean_wait(lam, es, es2)) < 1e-9,
+                      q0_mean_wait_s=q0.mean_wait_s, pk=pk_mean_wait(lam, es, es2),
+                      note="unit check of analysis.main.queue_models.q0_mg1, not a recovery check"))
     out.append(q1_serial_check(cfg, chain))
     return out
 
@@ -117,16 +132,22 @@ def q1_serial_check(cfg: pl.Config, chain: pl.ChainResult) -> dict[str, Any]:
 
 def structural_checks(records: Sequence[dict[str, Any]], report) -> list[dict[str, Any]]:
     pooled = [f"{r['workload']} {r['rho']:.2f}" for r in records if r.get("pooled")]
-    se_keys = set()
+    se_keys: set[str] = set()
+    ladder_keys: set[str] = set()
     for s in report.strata.values():
         se_keys |= set((s.get("service_evaluation") or {}).keys())
+        for entry in (s.get("queue_ladder") or {}).values():
+            if isinstance(entry, dict):
+                ladder_keys |= set(entry.keys())
+    has_b0 = any("b0" in k.lower() or "baseline" in k.lower() for k in se_keys)
+    has_oracle_queue = any("oracle" in k.lower() for k in ladder_keys)
     return [
         _check("each_table_r_row_has_its_own_stratum", not pooled, pooled_rows=pooled,
                note="v3 stratum key = (model, stage, arrival, generation mode, rho[, transfer]); no workload"),
-        _check("figure_r2_inputs_in_report", False,
-               missing=["B0 baseline CRPS", "oracle-kernel queue prediction (p99 of T)"],
-               present=sorted(k for k in se_keys if "crps" in k),
-               note="report v3 (analysis/main/evaluate.py) has oracle and online CRPS only"),
+        _check("figure_r2_inputs_in_report", has_b0 and has_oracle_queue,
+               b0_crps_present=has_b0, oracle_kernel_queue_present=has_oracle_queue,
+               crps_keys=sorted(k for k in se_keys if "crps" in k),
+               note="searched service_evaluation keys for b0/baseline and queue_ladder keys for oracle"),
     ]
 
 
@@ -164,7 +185,10 @@ def run(cfg: pl.Config, out_dir: Path) -> dict[str, Any]:
         "runtime_s": {"chain": t_chain, "total": time.time() - t0},
         "runtime_note": ("FINAL service times are quantised to final_s_resolution so that the "
                          "production CRPS cache is hit; real S_ms values are not, and online CRPS "
-                         "cost grows roughly with the square of the cap M."),
+                         "cost grows roughly with the square of the cap M. Quantisation leaves the "
+                         "mean unchanged but moves a few per cent of short S by more than 10 %; "
+                         "TRAIN, SELECTION and DEADLINE-CAL are not quantised, and the Q1-serial "
+                         "info check samples unquantised S."),
     }
     (out_dir / "rehearsal-report.json").write_text(
         json.dumps(body, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8"

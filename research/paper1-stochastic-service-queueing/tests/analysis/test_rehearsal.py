@@ -83,6 +83,21 @@ def test_table_r_rows_pooled_flag_and_entries():
     assert headline.table_r_csv(recs).count("\n") == 5
 
 
+def test_evaluated_q1_state_verdict_is_not_called_not_evaluated():
+    s = _stratum(["a"])
+    s["adequacy"]["Q1-state"] = "NOT_ADEQUATE"
+    rec = headline.table_r({"s": s}, [("MIX1", 0.4, ["a"])], 4.104044)[0]
+    assert rec["Q1_state"] == "NOT_ADEQUATE"
+
+
+def test_pooled_rows_are_omitted_from_figure_r1():
+    strata = {"s1": _stratum(["a", "b"])}
+    recs = headline.table_r(strata, [("MIX1", 0.4, ["a"]), ("MIX2", 0.4, ["b"])], 4.104044)
+    svg = headline.figure_r1_svg(recs)
+    assert "Omitted (stratum pools MIX1 and MIX2): MIX1 0.40, MIX2 0.40" in svg
+    assert "<circle" not in svg
+
+
 def test_runs_split_across_strata_refused():
     with pytest.raises(ValueError, match="split across strata"):
         headline.stratum_of_runs({"s1": {"run_ids": ["a"]}, "s2": {"run_ids": ["b"]}}, ["a", "b"])
@@ -130,7 +145,8 @@ def test_e2e_service_model_and_family_recovered(e2e):
     assert checks["family_selected_is_truth"]["status"] == "PASS"
     assert checks["service_location_recovered"]["status"] == "PASS"
     assert checks["service_dispersion_recovered"]["status"] == "PASS"
-    assert checks["q0_equals_pollaczek_khinchine"]["status"] == "PASS"
+    assert checks["q0_production_formula_unit_check"]["status"] == "PASS"
+    assert "length_mean_matches_train_data" in checks
 
 
 @pytest.mark.xfail(
@@ -139,9 +155,9 @@ def test_e2e_service_model_and_family_recovered(e2e):
     "does not converge and under-predicts mean N (~10 tokens) for long outputs; non-convergence is "
     "recorded but never refused (found by this rehearsal, 2026-11-13; fix needs authorisation)",
 )
-def test_e2e_length_model_recovers_mean_n(e2e):
+def test_e2e_length_model_converges(e2e):
     _out, _body, checks = e2e
-    assert checks["length_mean_recovered"]["status"] == "PASS"
+    assert checks["length_model_converged"]["status"] == "PASS"
 
 
 @pytest.mark.xfail(

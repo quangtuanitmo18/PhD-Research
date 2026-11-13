@@ -250,7 +250,10 @@ Production defects found (tests in `tests/analysis/test_rehearsal.py`, `xfail(st
 
 - D-R1 `analysis/main/length_model.fit_length`: gradient descent (lr 0.15, max_iter 80) does
   not converge for long outputs; mean N predicted about 10 tokens where the truth is 24-140
-  (2,000 iterations come close). `converged=False` is recorded but never refused. The online
+  (with 60 TRAIN NATURAL rows per mark and `max_iter=2000`, `converged` is still False and mean N
+  is 24.9 / 66.5 / 95.0 / 120.8 against a truth of 24.5 / 67.9 / 102.4 / 139.9; measured once,
+  2026-11-13). `converged=False` is recorded but never refused. The reproducer test asserts
+  convergence; the mean-N check compares with the empirical TRAIN mean, not the truth. The online
   service mean is then too small (Q0 mean T error about -91 % in the tiny run) and the
   oracle-online difference of Figure R2 would measure an optimiser failure, not output-length
   uncertainty.
@@ -258,7 +261,12 @@ Production defects found (tests in `tests/analysis/test_rehearsal.py`, `xfail(st
   mode, rho[, transfer]) has no workload; FINAL MIX1 and MIX2 at rho 0.75 and 0.92 share it
   and are pooled. Table R cannot show MIX2 rows, and the MIX1 0.75 / 0.92 rows are contaminated.
 - D-R3 report v3 has no B0 CRPS and no oracle-kernel queue prediction; signed Figure R2 cannot
-  be drawn from it.
+  be drawn from it. The check searches the report's keys, so it turns green when they are added.
+
+Review round 2 (2026-11-13) confirmed D-R1 to D-R3 and led to: the D-R1 reproducer asserts
+convergence; the D-R3 check reads report keys instead of a constant; an evaluated Q1-state
+verdict is no longer printed as "not evaluated"; pooled rows are left out of Figure R1 and named;
+service checks use the frozen winning model; the Q0 check is labelled a unit check.
 
 Fixing any of them touches `analysis/main/` (guardrail 4) and pinned release sources (v14 hash
 cascade); D-R1 changes an estimator (Category B). Not done here.
