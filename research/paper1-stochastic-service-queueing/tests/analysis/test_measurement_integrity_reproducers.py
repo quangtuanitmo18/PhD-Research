@@ -1699,3 +1699,63 @@ class TestDeadlineGridBinding:
             deadline_grids_ms=_DEADLINE_BINDING_GRIDS_MS,
             model_id="main7b",
         )
+
+
+# ---------------------------------------------------------------------------
+# D-R1 to D-R3: defects found by the end-to-end rehearsal (decision record
+# docs/decisions/2026-11-13-paper1-analysis-chain-defects.md, signed 2026-11-13).
+# One small rehearsal chain on simulated data with known parameters, FINAL runs at the
+# 64|32 mark only (cheap online CRPS). Fixes go to the v14 source batch; each marker is
+# removed in the commit that fixes its defect.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="class")
+def _rehearsal_chain():
+    import dataclasses
+
+    from analysis.rehearsal import headline
+    from analysis.rehearsal import pipeline as pl
+    from analysis.rehearsal import run as rr
+
+    cfg = dataclasses.replace(
+        pl.TINY, rows=(("MIX1", 0.40), ("MIX2", 0.40)), final_records=40, final_marks=((64, 32),)
+    )
+    chain = pl.run_chain(cfg)
+    rows = [
+        (wl, rho, [b["run_id"] for b in chain.bundles if b["workload_id"] == wl and b["rho_target"] == rho])
+        for wl, rho in cfg.rows
+    ]
+    records = headline.table_r(chain.report.strata, rows, chain.primary_deadline_s)
+    checks = {c["check"]: c for c in rr.structural_checks(records, chain.report)}
+    return chain, checks
+
+
+@pytest.mark.usefixtures("_rehearsal_chain")
+class TestRehearsalDefects:
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="D-R1 (Category B, signed 2026-11-13): fit_length gradient descent (lr 0.15, max_iter 80) does not converge for long outputs",
+    )
+    def test_dr1_length_model_converges(self, _rehearsal_chain) -> None:
+        chain, _checks = _rehearsal_chain
+        assert chain.length_model.converged is True
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="D-R2 (Category B, signed 2026-11-13): the v3 stratum key has no workload, MIX1 and MIX2 at one load are pooled",
+    )
+    def test_dr2_mix1_and_mix2_have_separate_strata(self, _rehearsal_chain) -> None:
+        _chain, checks = _rehearsal_chain
+        assert checks["each_table_r_row_has_its_own_stratum"]["status"] == "PASS"
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="D-R3 (Category B, signed 2026-11-13): report v3 lacks B0 CRPS and the oracle-kernel queue prediction of Figure R2",
+    )
+    def test_dr3_figure_r2_inputs_in_report(self, _rehearsal_chain) -> None:
+        _chain, checks = _rehearsal_chain
+        assert checks["figure_r2_inputs_in_report"]["status"] == "PASS"
