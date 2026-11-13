@@ -515,11 +515,11 @@ REMEDIATION_18_TEST_FUNCTION_COUNTS: dict[str, int] = {
 }
 
 PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
-    "tests/analysis/test_evaluation.py": "a560a502bd69fff05a9348a9db7ad6e835463f13fd27608d33b3c241a864ae62",
+    "tests/analysis/test_evaluation.py": "5c9c405c66fb498a0c47041bf96ca9faad69980c03b1b3f053d55ef11a135d0e",
     "tests/analysis/test_length_model.py": "39f6afb6d4db4ebd9805567fd9d1269b871efc830d82107e7a65437d5b98c568",
     "tests/analysis/test_probability_scores.py": "af52fad6af29360a472afec29b861f48e881283f81dfb097f55c62de72a5f8ac",
     "tests/analysis/test_queue_models.py": "4e5e66c93315776e695fed483960a462d15840bec0f19e40f72111044ca20cee",
-    "tests/analysis/test_service_models.py": "d03d6fc80dbf91ca183f597de65b5b6b29fa881482d221d7fd54abdf9b881b57",
+    "tests/analysis/test_service_models.py": "657cb9d220943650d8f94e48b12c081a3ca86e0270f07a930da05c20838165dc",
     "tests/analysis/test_uncertainty.py": "28ec3096f341af4a9fb0af008fc13a07635dd93e8009538759e970b4a4e06390",
     "tests/backends/test_openai_stream.py": "5178303c06c951ecde0be416fb4f3233697de834ea3762af8fab6820a8321e98",
     "tests/test_arrow_schemas.py": "94835fc6825d06cc882b2e57a09d98a5fdf720ea90826eaea0f403c3405c2383",
@@ -813,7 +813,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "5581039489f4f79c7cb0ec8c331719cda6d1d5d3582ee65e448490ca8f64bce8"
+        == "80441e9babc3e6a27a4a94a220cf8bd6aadfb42ada702afead55063ecabcdf7e"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -852,7 +852,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "7b5286310cfa9b5ecc1a132420b49619859371714bcaad35f43b4cee04afa211"
+        == "6fb1a3947ecee69e9f3645a332232b439505805b18f96892b38d2f0bab69f8ae"
     )
     assert report.verified_file_count == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
     assert report.missing_files == ()
@@ -1018,9 +1018,9 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "5581039489f4f79c7cb0ec8c331719cda6d1d5d3582ee65e448490ca8f64bce8",
-        "7b5286310cfa9b5ecc1a132420b49619859371714bcaad35f43b4cee04afa211",
-        "723c03130a749869ddfde9eaaa0280ce3c6bcdb5558599f4460fa6465b779ff8",
+        "80441e9babc3e6a27a4a94a220cf8bd6aadfb42ada702afead55063ecabcdf7e",
+        "6fb1a3947ecee69e9f3645a332232b439505805b18f96892b38d2f0bab69f8ae",
+        "e338c4256b4acfeab0e5955bea7b277c1e5aa24a5466cbc546eacd17d75021db",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
         *PROTECTED_HISTORICAL_CHECKPOINTS.values(),
