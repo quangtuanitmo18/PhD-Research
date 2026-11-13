@@ -1,8 +1,10 @@
-# Paper 1 decision record (DRAFT): defects of the analysis chain found by the rehearsal (2026-11-13)
+# Paper 1 decision record: defects of the analysis chain found by the rehearsal (2026-11-13)
 
-**Status: DRAFT. NOT SIGNED. Contains no data.** No code has been changed. Every item that
-touches `analysis/main/` needs the researcher's authorisation in chat (guardrail 4); D-R1 and
-D-R2 change estimators or how estimates are grouped and are Category B (guardrail 5).
+**Status: SIGNED by the researcher in chat on 2026-11-13 ("Ký theo đề xuất"): every proposal of §2
+as written, and authorisation to edit `analysis/main/` for these items in the v14 source batch.
+Contains no data. No code has been changed by this record.** D-R1, D-R2 and D-R3 change
+estimators, how estimates are grouped, or what is reported (Category B, guardrail 5); D-R4 and
+D-R5 (a) are Category A unless their spec finds a choice no signed record fixes.
 
 - Origin: the end-to-end rehearsal on simulated data with known parameters
   (`analysis/rehearsal/`, commits `fbc2bd1`, `eb4e2fe` on `feature/paper1-pre-pilot-tools`;
@@ -123,9 +125,9 @@ Marking: **[run]** verified by running; **[read]** inferred from reading code.
 
 | Item | Decision | Researcher / date |
 |---|---|---|
-| D-R1 option | ☐ (b) as proposed ☐ other: ____ | ____ |
-| D-R2 option | ☐ (a) as proposed ☐ other: ____ | ____ |
-| D-R3 option | ☐ (a) as proposed ☐ (b) amend Figure R2 | ____ |
-| D-R4: write the adapter spec now | ☐ yes ☐ later | ____ |
-| D-R5 (a): bit-identical caching and runtime measurement | ☐ yes ☐ later | ____ |
-| Authorisation to edit `analysis/main/` for the accepted items, in the v14 source batch | ☐ | ____ |
+| D-R1 option | ☑ (b) as proposed | Researcher (Thanh), chat 2026-11-13, "Ký theo đề xuất" |
+| D-R2 option | ☑ (a) as proposed | same |
+| D-R3 option | ☑ (a) as proposed; display record §5 sentence amended by this record | same |
+| D-R4: write the adapter spec now | ☑ yes | same |
+| D-R5 (a): bit-identical caching and runtime measurement | ☑ yes | same |
+| Authorisation to edit `analysis/main/` for the accepted items, in the v14 source batch | ☑ | same |
