@@ -10,7 +10,7 @@ import pytest
 
 from analysis.workload import mix2_weights as m2
 from analysis.workload.slice_p1a import MIX_MARKS, SLICE_FAMILIES
-from tests.analysis.campaign_fixture import RunSpec, build_campaign
+from tests.analysis.campaign_fixture import RunSpec, build_campaign, write_receipt
 from tests.analysis.workload import test_slice_pack as tsp
 
 MARK_LS = tuple(m[0] for m in MIX_MARKS)
@@ -333,8 +333,9 @@ def clean_code(monkeypatch):
     monkeypatch.setattr(m2, "_code_state", lambda _root: {"commit": "c0ffee", "dirty": []})
 
 
-def _kw(asset_root, slice_dir, out):
+def _kw(asset_root, slice_dir, out, receipt):
     return {
+        "receipt": receipt,
         "asset_root": asset_root,
         "slice_dir": slice_dir,
         "rules_record": RULES,
@@ -347,10 +348,11 @@ def test_end_to_end_pilot_branch_loads_in_production(tmp_path, slice_dir, clean_
     from paper1.nvidia_workload import _load_mix1_weights, load_slice_assets
 
     campaign, assets = build_campaign(tmp_path / "pilot", _e1_runs(30))
-    branch = m2.run_branch(pilot_campaign=campaign, **_kw(assets, slice_dir, tmp_path / "branch.json"))
+    rc = write_receipt(tmp_path / "rc.json", campaign, m2.PILOT_CAMPAIGN_ID)
+    branch = m2.run_branch(pilot_campaign=campaign, **_kw(assets, slice_dir, tmp_path / "branch.json", rc))
     assert branch["branch"] == m2.PILOT
     out = tmp_path / "mix2-weights.json"
-    m2.run_weights(branch_path=tmp_path / "branch.json", campaign=campaign, **_kw(assets, slice_dir, out))
+    m2.run_weights(branch_path=tmp_path / "branch.json", campaign=campaign, **_kw(assets, slice_dir, out, rc))
     sa = load_slice_assets(slice_dir)
     empty = {(f, int(t)) for f, t in sa.coverage["empty"]}
     loaded = _load_mix1_weights(out, _sha((slice_dir / "slice-manifest.json").read_bytes()), sa.manifest, empty)
@@ -366,18 +368,24 @@ def test_branch_never_reads_output_lengths(tmp_path, slice_dir, clean_code, monk
     monkeypatch.setattr(m2, "length_rows", boom)
     monkeypatch.setattr(m2, "family_stats", boom)
     campaign, assets = build_campaign(tmp_path / "pilot", _e1_runs(29))
-    body = m2.run_branch(pilot_campaign=campaign, **_kw(assets, slice_dir, tmp_path / "b.json"))
+    rc = write_receipt(tmp_path / "rc.json", campaign, m2.PILOT_CAMPAIGN_ID)
+    body = m2.run_branch(pilot_campaign=campaign, **_kw(assets, slice_dir, tmp_path / "b.json", rc))
     assert body["branch"] == m2.DEVELOPMENT
     assert all(c["prompts"] == 29 for c in body["short_cells"])
 
 
 def test_development_branch_requires_another_campaign(tmp_path, slice_dir, clean_code):
     pilot, p_assets = build_campaign(tmp_path / "pilot", _e1_runs(29))
-    m2.run_branch(pilot_campaign=pilot, **_kw(p_assets, slice_dir, tmp_path / "b.json"))
+    prc = write_receipt(tmp_path / "prc.json", pilot, m2.PILOT_CAMPAIGN_ID)
+    m2.run_branch(pilot_campaign=pilot, **_kw(p_assets, slice_dir, tmp_path / "b.json", prc))
     with pytest.raises(ValueError, match="pilot campaign was given"):
-        m2.run_weights(branch_path=tmp_path / "b.json", campaign=pilot, **_kw(p_assets, slice_dir, tmp_path / "w.json"))
+        m2.run_weights(branch_path=tmp_path / "b.json", campaign=pilot, **_kw(p_assets, slice_dir, tmp_path / "w.json", prc))
     dev, d_assets = build_campaign(tmp_path / "dev", _e1_runs(64, seeds=(11, 29), tag="dev"))
-    m2.run_weights(branch_path=tmp_path / "b.json", campaign=dev, **_kw(d_assets, slice_dir, tmp_path / "w.json"))
+    wrong = write_receipt(tmp_path / "wrong.json", dev, m2.PILOT_CAMPAIGN_ID)
+    with pytest.raises(ValueError, match="campaign_id"):
+        m2.run_weights(branch_path=tmp_path / "b.json", campaign=dev, **_kw(d_assets, slice_dir, tmp_path / "w.json", wrong))
+    drc = write_receipt(tmp_path / "drc.json", dev, m2.DEVELOPMENT_CAMPAIGN_ID)
+    m2.run_weights(branch_path=tmp_path / "b.json", campaign=dev, **_kw(d_assets, slice_dir, tmp_path / "w.json", drc))
     body = json.loads((tmp_path / "w.json").read_text())
     assert body["mix2_provenance"]["seeds"] == [11, 29]
     assert body["mix2_provenance"]["branch"] == m2.DEVELOPMENT
@@ -387,8 +395,11 @@ def test_cli_exit_codes(tmp_path, slice_dir, clean_code):
     campaign, assets = build_campaign(tmp_path / "pilot", _e1_runs(30))
     bad = tmp_path / "rec.md"
     bad.write_text("x")
-    common = ["--asset-root", str(assets), "--slice-dir", str(slice_dir), "--repo-root", str(REPO)]
+    rc = write_receipt(tmp_path / "rc.json", campaign, m2.PILOT_CAMPAIGN_ID)
+    common = ["--asset-root", str(assets), "--slice-dir", str(slice_dir), "--repo-root", str(REPO), "--receipt", str(rc)]
     argv = ["branch", "--pilot-campaign", str(campaign), *common, "--out", str(tmp_path / "b.json")]
     assert m2.main([*argv, "--rules-record", str(bad)]) == 3
     assert m2.main([*argv, "--rules-record", str(RULES)]) == 0
+    recorded = json.loads((tmp_path / "b.json").read_text())
+    assert recorded["argv"][0] == "branch" and recorded["pilot_receipt_sha256"]
     assert m2.main([*argv, "--rules-record", str(RULES)]) == 2  # write-once

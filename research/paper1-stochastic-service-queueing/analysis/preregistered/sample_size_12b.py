@@ -19,7 +19,11 @@ Rule source: ``docs/decisions/2026-11-13-paper1-task12b-rule-amendment.md`` (pin
 Interpretations fixed here (not stated in the record): usable rows are ``COMPLETED`` with a
 numeric S, and FIXED_LENGTH rows must also have ``fixed_length_achieved`` true; completion order
 within a run is the attempt index (all isolated cells are SEQUENTIAL with concurrency 1); R6
-uses the pooled mean of squared CVs; S01/S02 are NATURAL_EOS only, so R1 does not apply to them.
+uses the pooled mean of squared CVs (df = rows with two runs); S01/S02 are NATURAL_EOS only, so
+R1 does not apply to them; R3(b) divides by the fitted lognormal's p99 (its own "source
+distribution"), R3(a) by the empirical p99; R4 is applied as written, so a dominant negative
+lag-1 value gives a factor below 1; R8 rounds 10 % half up; R8 subsets for FINAL splits are drawn
+from FINAL prompt ids in the slice manifest (design metadata, no measurement is read).
 
 Pure Python (the project ``.venv`` has no numpy). Reads pilot TRAIN and SELECTION rows only
 (R9); FINAL is refused by :mod:`analysis.preregistered.campaign_rows`.
@@ -28,7 +32,6 @@ Pure Python (the project ``.venv`` has no numpy). Reads pilot TRAIN and SELECTIO
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import random
 import statistics
@@ -295,17 +298,11 @@ def usable_s(rows) -> dict[tuple[str, str], dict[str, list[float]]]:
     return {k: dict(v) for k, v in out.items()}
 
 
-def _check_receipt(path: Path) -> str:
-    body = json.loads(Path(path).read_text(encoding="utf-8"))
-    if body.get("state") != "COPY_VERIFIED":
-        raise ValueError(f"{path}: verify-copy receipt state is {body.get('state')!r}")
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
 def compute(
     *, s_by_cell: Mapping[tuple[str, str], Mapping[str, Sequence[float]]],
     targets: Mapping[str, CellSpec], sources: Mapping[str, CellSpec],
     slice_cells: Mapping[tuple[str, int, str], Sequence[str]], k: int = K_DRAWS,
+    run_seeds: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
     variance_rows = []
     for (cell, mode), runs in sorted(s_by_cell.items()):
@@ -314,8 +311,12 @@ def compute(
     projections = {}
     for cell in sorted(sources):
         runs = s_by_cell.get((cell, "FIXED_LENGTH"), {})
-        if len(runs) != len(PILOT_SEEDS):
-            raise ValueError(f"source cell {cell}: expected {len(PILOT_SEEDS)} usable FIXED_LENGTH runs, got {len(runs)}")
+        seeds = sorted(run_seeds.get(r) for r in runs) if run_seeds is not None else None
+        if len(runs) != len(PILOT_SEEDS) or (seeds is not None and seeds != sorted(PILOT_SEEDS)):
+            raise ValueError(
+                f"source cell {cell}: expected usable FIXED_LENGTH runs for seeds {list(PILOT_SEEDS)}, "
+                f"got {len(runs)} run(s) with seeds {seeds}"
+            )
         projections[cell] = project_source(runs, k=k, stream=cell)
     fixed_targets = {c: (s.L, s.M) for c, s in targets.items() if "FIXED_LENGTH" in s.modes}
     mapping = source_mapping(fixed_targets, {c: (s.L, s.M) for c, s in sources.items()})
@@ -356,9 +357,9 @@ def _code_state(repo_root: Path) -> dict:
 def run(
     *, pilot_campaign: Path, asset_root: Path, slice_dir: Path, pilot_config: Path,
     main_config: Path, receipt: Path, rules_record: Path, repo_root: Path, out_path: Path,
-    k: int = K_DRAWS,
+    k: int = K_DRAWS, argv: Sequence[str] = (),
 ) -> dict[str, object]:
-    from analysis.preregistered.campaign_rows import load_rows
+    from analysis.preregistered.campaign_rows import check_receipt, load_rows
     from analysis.workload.partition import _canonical
     from paper1.nvidia_raw_evidence import write_once
     from paper1.nvidia_workload import load_slice_assets
@@ -366,7 +367,9 @@ def run(
     check_rules_record(rules_record)
     if Path(out_path).exists() or Path(out_path).is_symlink():
         raise FileExistsError(f"{out_path} exists; outputs are written once")
-    receipt_sha = _check_receipt(receipt)
+    with Path(pilot_config).open("rb") as handle:
+        pilot_campaign_id = tomllib.load(handle)["campaign_id"]
+    receipt_sha = check_receipt(receipt, pilot_campaign, pilot_campaign_id)
     state = _code_state(repo_root)
     sources = {c: s for c, s in isolated_cells(pilot_config).items() if c in SOURCE_CELLS}
     if sorted(sources) != list(SOURCE_CELLS):
@@ -380,6 +383,7 @@ def run(
     result = compute(
         s_by_cell=usable_s(rows), targets=targets, sources=sources,
         slice_cells=load_slice_assets(slice_dir).cells(), k=k,
+        run_seeds={r.run_id: r.seed for r in rows},
     )
     body = {
         "schema_version": SCHEMA,
@@ -389,7 +393,14 @@ def run(
             "pilot_ledger_sha256": hashlib.sha256(
                 (Path(pilot_campaign) / "manifest" / "campaign-ledger.json").read_bytes()
             ).hexdigest(),
+            "pilot_campaign_id": pilot_campaign_id,
             "verify_copy_receipt_sha256": receipt_sha,
+            "asset_manifest_sha256": loaded.asset_manifest_sha256,
+            "inventory_sha256": loaded.inventory_sha256,
+            "slice_manifest_sha256": hashlib.sha256((Path(slice_dir) / "slice-manifest.json").read_bytes()).hexdigest(),
+            "pilot_config_sha256": hashlib.sha256(Path(pilot_config).read_bytes()).hexdigest(),
+            "main_config_sha256": hashlib.sha256(Path(main_config).read_bytes()).hexdigest(),
+            "argv": list(argv),
             "runs_used": loaded.used_runs,
             "runs_excluded": loaded.excluded,
             "rows_read": len(rows),
@@ -436,6 +447,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             pilot_campaign=args.pilot_campaign, asset_root=args.asset_root, slice_dir=args.slice_dir,
             pilot_config=args.pilot_config, main_config=args.main_config, receipt=args.receipt,
             rules_record=args.rules_record, repo_root=args.repo_root, out_path=args.out,
+            argv=list(argv) if argv is not None else sys.argv[1:],
         )
     except RecordMismatchError as exc:
         print(f"error: {exc}", file=sys.stderr)

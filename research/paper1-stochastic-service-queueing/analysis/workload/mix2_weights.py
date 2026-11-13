@@ -337,7 +337,13 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def _campaign_rows(campaign: Path, asset_root: Path, seeds: Sequence[int]):
+PILOT_CAMPAIGN_ID: Final = "nvidia-campaign-v3-pilot"
+DEVELOPMENT_CAMPAIGN_ID: Final = "nvidia-campaign-v3-dev"
+
+
+def _campaign_rows(
+    campaign: Path, asset_root: Path, seeds: Sequence[int], *, include_lengths: bool
+):
     from analysis.preregistered.campaign_rows import load_rows
 
     loaded = load_rows(
@@ -345,6 +351,7 @@ def _campaign_rows(campaign: Path, asset_root: Path, seeds: Sequence[int]):
         asset_root,
         splits=["TRAIN"],
         run_filter=lambda e: e.get("stage") == E1_STAGE and int(e["replicate_seed"]) in seeds,
+        include_lengths=include_lengths,
     )
     rows = [
         r
@@ -357,7 +364,7 @@ def _campaign_rows(campaign: Path, asset_root: Path, seeds: Sequence[int]):
 
 
 def _completed(row) -> bool:
-    return row.request_status == "COMPLETED" and row.output_tokens_actual is not None
+    return row.request_status == "COMPLETED"
 
 
 def prompt_refs(rows) -> list[PromptRef]:
@@ -389,7 +396,7 @@ def length_rows(rows) -> list[LengthRow]:
             finish_reason=r.finish_reason,
         )
         for r in rows
-        if _completed(r)
+        if _completed(r) and r.output_tokens_actual is not None
     ]
 
 
@@ -419,13 +426,19 @@ def _code_state(repo_root: Path) -> dict:
 
 def run_branch(
     *, pilot_campaign: Path, asset_root: Path, slice_dir: Path, rules_record: Path,
-    repo_root: Path, out_path: Path,
+    repo_root: Path, out_path: Path, receipt: Path, argv: Sequence[str] = (),
 ) -> dict[str, object]:
-    """Phase 1 (M-a): count prompts in the pilot, choose the branch, write it once."""
+    """Phase 1 (M-a): count prompts in the pilot, choose the branch, write it once.
+
+    The rows are parsed with ``include_lengths=False``: no output length is held in memory.
+    """
+    from analysis.preregistered.campaign_rows import check_receipt
+
     check_rules_record(rules_record)
+    receipt_sha = check_receipt(receipt, pilot_campaign, PILOT_CAMPAIGN_ID)
     state = _code_state(repo_root)
     _assets, non_empty, bindings = _slice_inputs(slice_dir)
-    loaded, rows = _campaign_rows(pilot_campaign, asset_root, PILOT_SEEDS)
+    loaded, rows = _campaign_rows(pilot_campaign, asset_root, PILOT_SEEDS, include_lengths=False)
     counts = count_prompts(prompt_refs(rows))
     branch = choose_branch(counts, non_empty)
     body = {
@@ -439,6 +452,10 @@ def run_branch(
         "pilot_ledger_sha256": _sha256_file(Path(pilot_campaign) / "manifest" / "campaign-ledger.json"),
         "pilot_runs_used": loaded.used_runs,
         "pilot_runs_excluded": loaded.excluded,
+        "pilot_receipt_sha256": receipt_sha,
+        "asset_manifest_sha256": loaded.asset_manifest_sha256,
+        "inventory_sha256": loaded.inventory_sha256,
+        "argv": list(argv),
         "bindings": bindings,
         "rules_record_sha256": SIGNED_RECORD_SHA256,
         "code_state": state,
@@ -451,9 +468,11 @@ def run_branch(
 
 def run_weights(
     *, branch_path: Path, campaign: Path, asset_root: Path, slice_dir: Path, rules_record: Path,
-    repo_root: Path, out_path: Path,
+    repo_root: Path, out_path: Path, receipt: Path, argv: Sequence[str] = (),
 ) -> str:
     """Phase 2: read N from the campaign the branch names, then write ``mix2-weights.json``."""
+    from analysis.preregistered.campaign_rows import check_receipt
+
     check_rules_record(rules_record)
     state = _code_state(repo_root)
     branch_body = json.loads(Path(branch_path).read_text(encoding="utf-8"))
@@ -468,13 +487,20 @@ def run_weights(
         raise ValueError("branch is PILOT but the campaign is not the counted pilot campaign")
     if branch == DEVELOPMENT and ledger_sha == branch_body["pilot_ledger_sha256"]:
         raise ValueError("branch is DEVELOPMENT but the pilot campaign was given")
+    campaign_id = PILOT_CAMPAIGN_ID if branch == PILOT else DEVELOPMENT_CAMPAIGN_ID
+    receipt_sha = check_receipt(receipt, campaign, campaign_id)
     seeds = PILOT_SEEDS if branch == PILOT else DEVELOPMENT_SEEDS
-    loaded, rows = _campaign_rows(campaign, asset_root, seeds)
+    loaded, rows = _campaign_rows(campaign, asset_root, seeds, include_lengths=True)
     stats = family_stats(length_rows(rows))
     provenance = {
         "branch": branch,
         "branch_record_sha256": _sha256_file(branch_path),
         "campaign_ledger_sha256": ledger_sha,
+        "campaign_id": campaign_id,
+        "receipt_sha256": receipt_sha,
+        "asset_manifest_sha256": loaded.asset_manifest_sha256,
+        "inventory_sha256": loaded.inventory_sha256,
+        "argv": list(argv),
         "seeds": list(seeds),
         "run_ids": loaded.used_runs,
         "runs_excluded": loaded.excluded,
@@ -497,7 +523,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m analysis.workload.mix2_weights")
     sub = parser.add_subparsers(dest="cmd", required=True)
     common = argparse.ArgumentParser(add_help=False)
-    for flag in ("--asset-root", "--slice-dir", "--rules-record", "--repo-root", "--out"):
+    for flag in ("--asset-root", "--slice-dir", "--rules-record", "--repo-root", "--out", "--receipt"):
         common.add_argument(flag, type=Path, required=True)
     b = sub.add_parser("branch", parents=[common])
     b.add_argument("--pilot-campaign", type=Path, required=True)
@@ -511,6 +537,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "rules_record": args.rules_record,
         "repo_root": args.repo_root,
         "out_path": args.out,
+        "receipt": args.receipt,
+        "argv": list(argv) if argv is not None else sys.argv[1:],
     }
     try:
         if args.cmd == "branch":

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import random
 from pathlib import Path
@@ -12,7 +11,7 @@ import pytest
 
 from analysis.main.uncertainty import hyndman_fan_type7_quantile
 from analysis.preregistered import sample_size_12b as ss
-from tests.analysis.campaign_fixture import RunSpec, build_campaign
+from tests.analysis.campaign_fixture import RunSpec, build_campaign, write_receipt
 from tests.analysis.workload import test_slice_pack as tsp
 
 REPO = Path(__file__).resolve().parents[2]
@@ -250,8 +249,7 @@ def env(tmp_path, monkeypatch):
     campaign, assets = build_campaign(tmp_path / "pilot", _pilot_runs())
     main_cfg = tmp_path / "main.toml"
     main_cfg.write_text(MAIN_CFG_TEXT)
-    receipt = tmp_path / "receipt.json"
-    receipt.write_text(json.dumps({"state": "COPY_VERIFIED"}))
+    receipt = write_receipt(tmp_path / "receipt.json", campaign, "nvidia-campaign-v3-pilot")
     return {
         "pilot_campaign": campaign, "asset_root": assets, "slice_dir": slice_dir,
         "pilot_config": PILOT_CFG, "main_config": main_cfg, "receipt": receipt,
@@ -287,10 +285,20 @@ def test_cli_guards(tmp_path, env):
     bad = tmp_path / "bad.md"
     bad.write_text("x")
     assert ss.main(_argv({**env, "rules_record": bad}, tmp_path / "o1.json")) == 3
-    unverified = tmp_path / "rc.json"
-    unverified.write_text(json.dumps({"state": "COPYING"}))
+    unverified = write_receipt(tmp_path / "rc.json", env["pilot_campaign"], "nvidia-campaign-v3-pilot", state="COPYING")
+    foreign = write_receipt(tmp_path / "rf.json", env["pilot_campaign"], "nvidia-campaign-v3-dev")
+    assert ss.main(_argv({**env, "receipt": foreign}, tmp_path / "o5.json")) == 2
     assert ss.main(_argv({**env, "receipt": unverified}, tmp_path / "o2.json")) == 2
     assert ss.main(_argv({**env, "receipt": tmp_path / "missing.json"}, tmp_path / "o3.json")) == 2
     existing = tmp_path / "o4.json"
     existing.write_text("{}")
     assert ss.main(_argv(env, existing)) == 2
+
+
+def test_source_runs_must_be_seeds_11_and_47():
+    runs = {"a": [1.0] * 10, "b": [1.0] * 10}
+    with pytest.raises(ValueError, match="seeds"):
+        ss.compute(
+            s_by_cell={("P02", "FIXED_LENGTH"): runs}, targets={}, sources={"P02": None},
+            slice_cells={}, k=5, run_seeds={"a": 11, "b": 29},
+        )

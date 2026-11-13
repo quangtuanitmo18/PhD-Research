@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -87,7 +88,29 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(bundle), encoding="utf-8")
     (campaign / "manifest" / "campaign-ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
-    with (assets / "workloads" / "measurement-closed-inventory.jsonl").open("w") as handle:
+    inv_path = assets / "workloads" / "measurement-closed-inventory.jsonl"
+    with inv_path.open("w") as handle:
         for row in inventory:
             handle.write(json.dumps(row) + "\n")
+    files = {"workloads/measurement-closed-inventory.jsonl": hashlib.sha256(inv_path.read_bytes()).hexdigest()}
+    (assets / "manifest.json").write_text(json.dumps({"files": files}), encoding="utf-8")
     return campaign, assets
+
+
+def write_receipt(path: Path, campaign: Path, campaign_id: str, state: str = "COPY_VERIFIED") -> Path:
+    ledger = campaign / "manifest" / "campaign-ledger.json"
+    body = {
+        "schema_version": "paper1-nvidia-copy-receipt-v2",
+        "campaign_id": campaign_id,
+        "source_ledger_sha256": hashlib.sha256(ledger.read_bytes()).hexdigest(),
+        "state": state,
+    }
+    path.write_text(json.dumps(body), encoding="utf-8")
+    return path
+
+
+def rehash_assets(assets: Path) -> None:
+    """Re-record the inventory hash after a test edits the inventory on purpose."""
+    inv_path = assets / "workloads" / "measurement-closed-inventory.jsonl"
+    files = {"workloads/measurement-closed-inventory.jsonl": hashlib.sha256(inv_path.read_bytes()).hexdigest()}
+    (assets / "manifest.json").write_text(json.dumps({"files": files}), encoding="utf-8")

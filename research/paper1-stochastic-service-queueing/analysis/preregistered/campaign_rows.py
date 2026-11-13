@@ -12,6 +12,13 @@ Layout (read from ``src/paper1``, not changed here):
   attempt with ``request_id = f"{run_id}-measurement-{index:05d}"``, ``split``, ``prompt_id``,
   ``family``, ``l_bin``, ``output_tokens_max`` (``nvidia_workload.py``).
 
+Bindings: every inventory file read must match its SHA-256 in ``<asset_root>/manifest.json``
+(``files``); each request row's ``output_tokens_max`` must equal its inventory row's; the bundle's
+``replicate_seed``, ``stage`` and ``cell_id`` must match the ledger. :func:`check_receipt` ties a
+``verify-copy`` receipt to the campaign ledger and campaign id. The campaign itself does not record
+which asset tree it ran with, so a wrong ``--asset-root`` built from the same slice with the same
+attempts cannot be told apart here; the manifest hash is returned for the record.
+
 Guards: FINAL may not be requested; a run is opened only if its ledger split is allowed; the
 bundle's and the inventory's split must equal the ledger's; inventory rows of other runs are
 skipped without being kept. A run is usable only if its ledger and bundle status are COMPLETE and
@@ -20,6 +27,7 @@ its raw evidence is CAPTURED; every other run is returned in ``excluded`` with t
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -62,6 +70,26 @@ class CampaignRows:
     rows: list[MeasurementRow] = field(default_factory=list)
     used_runs: list[str] = field(default_factory=list)
     excluded: list[dict[str, str]] = field(default_factory=list)
+    skipped_other_splits: int = 0
+    ledger_sha256: str = ""
+    asset_manifest_sha256: str = ""
+    inventory_sha256: dict[str, str] = field(default_factory=dict)
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def check_receipt(receipt: Path, campaign_dir: Path, campaign_id: str) -> str:
+    """A COPY_VERIFIED ``verify-copy`` receipt of this campaign's ledger; returns its SHA-256."""
+    body = _read_json(Path(receipt))
+    if body.get("state") != "COPY_VERIFIED":
+        raise ValueError(f"{receipt}: verify-copy receipt state is {body.get('state')!r}")
+    if body.get("campaign_id") != campaign_id:
+        raise ValueError(f"{receipt}: campaign_id {body.get('campaign_id')!r}, expected {campaign_id!r}")
+    if body.get("source_ledger_sha256") != _sha256(Path(campaign_dir) / LEDGER):
+        raise ValueError(f"{receipt}: source_ledger_sha256 does not match {Path(campaign_dir) / LEDGER}")
+    return _sha256(Path(receipt))
 
 
 def _split(value: object) -> str:
@@ -80,15 +108,26 @@ def _request_index(run_id: str, request_id: str) -> int:
     return int(request_id[len(prefix) :])
 
 
-def _load_inventory(asset_root: Path, run_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+def _load_inventory(
+    asset_root: Path, run_ids: Collection[str], result: CampaignRows
+) -> dict[str, dict[str, Any]]:
     wanted = set(run_ids)
     out: dict[str, dict[str, Any]] = {}
     found = False
+    manifest_path = Path(asset_root) / "manifest.json"
+    files = _read_json(manifest_path).get("files")
+    if not isinstance(files, dict):
+        raise ValueError(f"{manifest_path}: no 'files' inventory")  # noqa: TRY004 (malformed file)
+    result.asset_manifest_sha256 = _sha256(manifest_path)
     for name in INVENTORIES:
         path = Path(asset_root) / "workloads" / name
         if not path.is_file():
             continue
         found = True
+        digest = _sha256(path)
+        if files.get(f"workloads/{name}") != digest:
+            raise ValueError(f"{path}: SHA-256 does not match the asset manifest")
+        result.inventory_sha256[name] = digest
         with path.open(encoding="utf-8") as handle:
             for line in handle:
                 text = line.strip()
@@ -112,18 +151,26 @@ def load_rows(
     *,
     splits: Collection[str],
     run_filter: Callable[[Mapping[str, Any]], bool] = lambda _entry: True,
+    include_lengths: bool = True,
 ) -> CampaignRows:
-    """Measurement rows of usable runs whose ledger split is in ``splits``."""
+    """Measurement rows of usable runs whose ledger split is in ``splits``.
+
+    ``include_lengths=False`` drops ``output_tokens_actual`` and ``S_ms`` while parsing (both are
+    ``None`` in the returned rows), for the MIX2 M-a counting phase.
+    """
     wanted = {_split(s) for s in splits}
     if not wanted or not wanted <= ALLOWED_SPLITS:
         raise ForbiddenSplitError(f"splits must be a non-empty subset of {sorted(ALLOWED_SPLITS)}")
     campaign_dir = Path(campaign_dir)
     ledger = _read_json(campaign_dir / LEDGER)
-    result = CampaignRows()
+    result = CampaignRows(ledger_sha256=_sha256(campaign_dir / LEDGER))
     selected: dict[str, dict[str, Any]] = {}
     for run_id, entry in sorted(ledger["runs"].items()):
         split = _split(entry.get("split"))
-        if split not in wanted or not run_filter(entry):
+        if split not in wanted:
+            result.skipped_other_splits += 1
+            continue
+        if not run_filter(entry):
             continue
         if entry.get("status") != "COMPLETE":
             result.excluded.append({"run_id": run_id, "reason": f"ledger status {entry.get('status')}"})
@@ -135,6 +182,10 @@ def load_rows(
         bundle = _read_json(bundle_path)
         if _split(bundle.get("split")) != split or bundle.get("run_id") != run_id:
             raise ValueError(f"{run_id}: bundle split/run id disagree with the ledger")
+        if bundle.get("replicate_seed") != entry.get("replicate_seed") or bundle.get("stage") != entry.get("stage"):
+            raise ValueError(f"{run_id}: bundle seed/stage disagree with the ledger")
+        if not isinstance(bundle.get("cell_id"), str):
+            raise ValueError(f"{run_id}: bundle has no cell_id")  # noqa: TRY004 (malformed file)
         outcome = bundle.get("outcome") or {}
         raw_status = (outcome.get("raw_evidence") or {}).get("status")
         if outcome.get("status") != "COMPLETE":
@@ -144,7 +195,7 @@ def load_rows(
             result.excluded.append({"run_id": run_id, "reason": f"raw evidence {raw_status}"})
             continue
         selected[run_id] = {**entry, "split": split, "bundle": bundle}
-    inventory = _load_inventory(asset_root, selected)
+    inventory = _load_inventory(asset_root, selected, result)
     for run_id, info in selected.items():
         bundle = info["bundle"]
         for req in bundle["outcome"].get("request_rows", []):
@@ -154,8 +205,10 @@ def load_rows(
                 raise ValueError(f"{run_id}: request {request_id} not in the measurement inventory")
             if _split(inv.get("split")) != info["split"]:
                 raise ValueError(f"{run_id}: inventory split for {request_id} disagrees")
-            n_actual = req.get("output_tokens_actual")
-            s_ms = req.get("S_ms")
+            if int(inv["output_tokens_max"]) != int(req["output_tokens_max"]):
+                raise ValueError(f"{run_id}: output_tokens_max of {request_id} differs from the inventory")
+            n_actual = req.get("output_tokens_actual") if include_lengths else None
+            s_ms = req.get("S_ms") if include_lengths else None
             result.rows.append(
                 MeasurementRow(
                     run_id=run_id,
