@@ -191,12 +191,17 @@ cells and all seed counts are unchanged.
 1. Why: cell-level precision of service-time estimates is limited by between-run variance
    (seeds), not by completions within a run; FIXED_LENGTH fixes N, so S barely varies within a
    run; at temperature 0 repeating a NATURAL_EOS prompt adds no information about N.
-2. FIXED_LENGTH runs: completions per run = smallest n in {300, 500, 1000, 2000} such that,
-   projected with the pilot's within-run variance for that cell (or the nearest pilot cell in
-   (L, M)) and the between-run variance **pooled across all pilot E1 cell × mode combinations on
-   the relative (coefficient-of-variation) scale** (the pilot has 2 seeds per cell, i.e. 1 df per
-   cell; pooling gives ≈ 8 df), the 95 % cluster-bootstrap CI half-width of the cell mean
-   of S is <= 2 % and of the cell p99 of S is <= 10 %. Never above 2,000 (current design).
+2. FIXED_LENGTH runs: **amended 2026-11-13, before any pilot v3 data** by
+   `docs/decisions/2026-11-13-paper1-task12b-rule-amendment.md` (R1–R9, signed). Completions per
+   run = smallest n in {300, 500, 1000, 2000} such that the projected 95 % relative half-width of
+   the **within-run p99 of S** is <= 10 % (projection rules R2–R4 of that record). The 2 % mean
+   criterion and the use of pooled between-run variance in the choice of n are withdrawn
+   (two TRAIN seeds per cell give no cluster-bootstrap interval, and n cannot move the mean
+   criterion); between-run variance is reported only (R6). Never above 2,000 (current design).
+   Superseded text: "projected with the pilot's within-run variance ... and the between-run
+   variance pooled across all pilot E1 cell × mode combinations on the CV scale ..., the 95 %
+   cluster-bootstrap CI half-width of the cell mean of S is <= 2 % and of the cell p99 of S is
+   <= 10 %".
 3. NATURAL_EOS runs: one pass over every prompt of the cell's slice and split (each prompt once),
    plus a fixed, seeded 10 % subset executed a second time to estimate service-time noise.
 4. Tail anchor: for every cell, the first TRAIN seed (11) keeps the full 2,000 completions, so
@@ -220,7 +225,7 @@ pre-registered rules (Task 12b variance components, MIX2 family medians).
    FIXED_LENGTH exact-fit prompts), never the v2 filler bank. Consequence: the pilot runs only
    after plan Tasks 9–11 and this Task 12 (hence after the supervisor's no-objection).
 2. **Bundle:** the pilot runs on release/bundle v13 (raw evidence + output-text sidecar), not v12.
-3. **Variance input:** Task 12b uses the pooled between-run variance (above); no extra pilot seeds.
+3. **Variance input:** Task 12b uses the within-run distribution of each pilot cell (amendment 2026-11-13, R2); pooled between-run variance is reported only; no extra pilot seeds.
 4. **Qualification additions (O07):** record vLLM's KV-cache capacity at start-up (tokens / GPU
    blocks); confirm prefix-cache hits = 0 during every run (APC truly disabled); record whether
    `usage.completion_tokens` counts EOS (Gap 1 check); try `nvidia-smi -pl` / clock query and
@@ -257,6 +262,7 @@ pre-registered rules (Task 12b variance components, MIX2 family medians).
 **Files:** `analysis/workload/cv_regimes.py`, `results/reports/h3-cv-regimes.json`
 
 - [ ] After all MIX1 and MIX2 OPEN-DEV TRAIN + SELECTION runs: compute R_m per mark (256, 1024, 4096) and the 95 % cluster-bootstrap CIs (prompts within runs, B = 2,000); report the whole-mix R descriptively.
+- [ ] Descriptive, not deciding H3/F3 (added 2026-11-13 before any data, `docs/decisions/2026-11-13-paper1-mix2-rules-before-data.md` M-i): R_m per mark on SELECTION prompts only, same bootstrap.
 - [ ] Apply F3 if needed; never read FINAL.
 
 ### Task 15: Realism comparison (report only)
@@ -288,6 +294,8 @@ The plan is complete when:
 
 ## Deviations Log
 
+- 2026-11-13 (before any pilot v3 data): MIX2 weight rules fixed (`docs/decisions/2026-11-13-paper1-mix2-rules-before-data.md`, M-a to M-j, signed): input branch by prompt counts, tie-breaks, degenerate marks; Task 14 gains a descriptive SELECTION-only R_m. H3 unchanged; if a mark among 256/1024/4096 is degenerate, H3 effectively requires both other marks (stated before data). Does not change H1-H3 or F1-F3.
+- 2026-11-13 (before any pilot v3 data): Task 12b item 2 amended to a within-run p99 criterion (`docs/decisions/2026-11-13-paper1-task12b-rule-amendment.md`, R1–R9, signed); Task 12c item 3 aligned. Thresholds (10 % p99), candidate n, fallback, tail anchor and NATURAL_EOS rule unchanged; 2 % mean criterion withdrawn from the choice of n. Does not change H1-H3 or F1-F3.
 - 2026-11-11 (before any data): Task 12 implemented as release assets v2 + campaign v3 (schema 1.2.0) with a tokenizer-gate recount loop at image build; MIX2 cells blocked until the weights record; DIAG16 diagnostic cell; FINAL text shipped for serving only. Does not change H1-H3 or F1-F3.
 - 2026-11-11 (before any label): Task 8 output files are `labels-<name>.json` (harness
   `write_labels` format) and `labels-<name>-manifest.json`, not `labels.parquet` /
