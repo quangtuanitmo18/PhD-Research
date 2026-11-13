@@ -1,7 +1,9 @@
 # Pre-slice conditional rules and confirmations — 2026-11-12
 
-**Status: DRAFT, for the researcher's signature before the first real `slice_pack run` (the
-first real `write_slice`). Nothing here changes a sealed artefact; every rule below is fixed
+**Status: SIGNED by the researcher in chat on 2026-11-13 ("Ký tất cả"): items 1–7, 9 and 10 as
+written; item 11 resolved as "keep Q2" (see item 11). Item 8 was confirmed on 2026-11-12. The
+signature was given before any GPU label existed (the labelling pod had not run; only the stopped
+Mac cross-check of 3,452 P1A units exists). Nothing here changes a sealed artefact; every rule below is fixed
 BEFORE any GPU label is seen (the labelling pod is planned for 2026-11-13), so that outcomes
 cannot steer the slice.** Source: the science-consistency audit of 2026-11-12 (findings S-01 to
 S-17, `docs/evidence/pre-slice-audit-2026-11/science-audit.md`), run over
@@ -114,7 +116,14 @@ and the slice manifest. The researcher confirms this binding place, and that the
 three vaults together (derivable by subtraction of the slice-side counts from `family_counts_pool`)
 may be published; per-vault counts are not written anywhere.
 
-## 11. Open: Q2 (no long-context source) versus D2 (option B at 4096) (S-01)
+## 11. Resolved: Q2 (no long-context source) is kept; D2 option B is void (S-01)
+
+**Decided by the researcher in chat on 2026-11-13 ("Ký tất cả", on the recommendation below):
+Q2 of `2026-11-10-paper1-workload-pool-open-questions.md` stands. Option B of D2 in
+`2026-11-11-paper1-4096-mark-and-mix1-base.md` (a long-context source for F1/F2 at 4096) is void
+for pool-v1; D1 (option A) and D3 are unchanged. No long-context dataset is downloaded, pool-v1
+is not re-sealed, and no second labelling pass is planned. The text below is the recommendation
+as it stood before the decision.**
 
 Unchanged recommendation: keep Q2 (option A only); drop option B unless the labels show zero or one
 family at 4096 (item 4). The decision is the researcher's and is not needed for the labelling pod;
@@ -129,4 +138,23 @@ the date goes into amendment §4 when done.
 
 ## Sign-off
 
-- Researcher: item 8 confirmed 2026-11-12 in chat. Items 1–7, 9–11: ____ (date, "as written" per item, or the alternative beside the item).
+- Researcher: item 8 confirmed 2026-11-12 in chat. Items 1–7, 9, 10: signed "as written" in chat
+  on 2026-11-13, words used: "Ký tất cả". Item 11: keep Q2, same date and words.
+
+### Note recorded with the signature (2026-11-13; from reading code, nothing was run)
+
+Stated to the researcher before signing, and accepted with it:
+
+- Item 4's zero-family case at 4096 is not remote. The 4096 bin keeps 258 TRAIN / 283 SELECTION /
+  292 FINAL prompts; a cell needs 64 per family and split, so an even spread over five families
+  (about 52 in TRAIN) leaves every family EMPTY. Which case holds is unknown until labels exist.
+- With item 11 resolved as "keep Q2", item 4's fallback to option B no longer exists: in the
+  zero-family case the 4096 mark is dropped and H1 is reported as rejected there.
+- A three-mark MIX1 is not supported by the calibration check as read on `main` 7414c8c:
+  `src/paper1/nvidia_calibration.py:1300-1351` requires the uniform four-mark MIX1 composition.
+  Whether the v3 path relaxes this was not checked. If it does not, the zero-family case stops
+  the campaign at calibration (fail closed) and needs a change to pinned source under its own
+  record before any GPU run. This is to be checked when the labels exist, before `slice_pack run`.
+- Item 9 relies on the length model conditioning on the task class
+  (`analysis/main/length_model.py:127-149`). That the v3 task class equals the F1–F5 label was
+  not checked.
