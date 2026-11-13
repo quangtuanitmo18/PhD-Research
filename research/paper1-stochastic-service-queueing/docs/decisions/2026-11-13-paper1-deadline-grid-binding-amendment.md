@@ -99,4 +99,10 @@ existing test.
 - Option: O2, with the rounding rule of §3.
 - Timing: with the v14 source batch (no separate re-pin).
 - Researcher: signed in chat on 2026-11-13, words used: "Ký O2, cùng v14".
+- Reproducers (written before the implementation, 2026-11-13): class
+  `TestDeadlineGridBinding` in `tests/analysis/test_measurement_integrity_reproducers.py`,
+  five tests marked `xfail(strict=True, raises=AssertionError)`. They cover the pure
+  contract (no default, exact conversion, same-model match, unit mix-up, model mix-up);
+  the wiring into freeze verification still needs its own tests. The two helper names they
+  use are a proposal and may be renamed by the implementing commit.
 - Implementation commit: to be named here when it exists.

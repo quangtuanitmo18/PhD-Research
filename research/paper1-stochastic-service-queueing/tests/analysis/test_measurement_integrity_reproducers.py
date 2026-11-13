@@ -1535,3 +1535,167 @@ class TestPassingUpstreamGuardsAndContractBehavior:
             deadlines_s=(6.0,),
         )
         assert sta_alt_seed.mean_service_s != sta_clean.mean_service_s
+
+
+# ---------------------------------------------------------------------------
+# PART IV: Deadline-grid binding (Category B, option O2, strict xfail until implemented)
+# ---------------------------------------------------------------------------
+
+
+_DEADLINE_BINDING_GRIDS_MS: dict[str, tuple[float, ...]] = {
+    "main7b": (1500.0, 4200.123456, 5100.5, 10201.0),
+    "external3b": (700.0, 1900.0, 2300.25, 4600.5),
+}
+
+
+def _deadline_binding_api(name: str) -> Any:
+    from analysis.main import service_model as sm
+
+    fn = getattr(sm, name, None)
+    assert callable(fn), (
+        f"analysis.main.service_model.{name} does not exist: the evaluation deadlines are "
+        "not bound to the calibration grid"
+    )
+    return fn
+
+
+def _assert_rejected_as_manifest_integrity_error(fn: Any, **kwargs: Any) -> None:
+    try:
+        fn(**kwargs)
+    except ManifestIntegrityError:
+        return
+    raise AssertionError(f"{fn.__name__} accepted {kwargs!r}")
+
+
+class TestDeadlineGridBinding:
+    """Reproducers for docs/decisions/2026-11-13-paper1-deadline-grid-binding-amendment.md.
+
+    Signed 2026-11-13, option O2, to be implemented with the v14 source batch. Written
+    RED before the implementation; no production code was changed with these tests.
+
+    The calibration yields ``deadline_grids_ms[model_id]`` (milliseconds); the evaluation
+    reads ``evaluation_policy.deadlines_s`` (seconds). Nothing binds the two, and the policy
+    builders default to ``(0.5, 1.0, 2.0)``. The three failure modes of the record are:
+    no deadlines passed, a grid passed in milliseconds, and the other model's grid passed.
+
+    The two helper names used below are the proposed pure contract in
+    ``analysis.main.service_model``:
+
+    - ``deadlines_s_from_calibration_grid_ms(grid_ms) -> tuple[float, ...]``;
+    - ``require_deadlines_match_calibration_grid(*, deadlines_s, deadline_grids_ms,
+      model_id) -> None``, raising ``ManifestIntegrityError`` on any mismatch.
+
+    The implementer may rename them in the commit that removes the xfail markers. The
+    wiring of the check into freeze verification (record §3, O2) needs its own tests.
+    """
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="Deadline binding O2 (Category B, signed 2026-11-13): policy builders still default deadlines_s to (0.5, 1.0, 2.0)",
+    )
+    def test_deadline_binding_policy_builders_must_not_default_deadlines(self) -> None:
+        from analysis.main import service_model as sm
+
+        for builder in (sm.build_t9_evaluation_policy, sm.build_t10_evaluation_policy):
+            try:
+                policy = builder()
+            except TypeError:
+                continue
+            raise AssertionError(
+                f"{builder.__name__}() silently returned deadlines_s={policy['deadlines_s']!r}"
+            )
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="Deadline binding O2 (Category B, signed 2026-11-13): no conversion from the calibration grid in ms to deadlines_s",
+    )
+    def test_deadline_binding_conversion_is_exact_division_by_1000(self) -> None:
+        convert = _deadline_binding_api("deadlines_s_from_calibration_grid_ms")
+
+        for grid_ms in _DEADLINE_BINDING_GRIDS_MS.values():
+            converted = convert(grid_ms)
+            assert isinstance(converted, tuple)
+            # Record §3 rounding rule: double-precision x / 1000.0, compared exactly.
+            assert converted == tuple(x / 1000.0 for x in grid_ms)
+
+        for bad_grid in ((), (1500.0, 1500.0), (4200.0, 1500.0), (0.0, 1500.0), (-1.0, 2.0)):
+            _assert_rejected_as_manifest_integrity_error(convert, grid_ms=bad_grid)
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="Deadline binding O2 (Category B, signed 2026-11-13): default or unrelated deadlines are not checked against the calibration grid",
+    )
+    def test_deadline_binding_accepts_only_the_converted_grid_of_the_same_model(self) -> None:
+        require = _deadline_binding_api("require_deadlines_match_calibration_grid")
+        grid_s = tuple(x / 1000.0 for x in _DEADLINE_BINDING_GRIDS_MS["main7b"])
+
+        assert (
+            require(
+                deadlines_s=grid_s,
+                deadline_grids_ms=_DEADLINE_BINDING_GRIDS_MS,
+                model_id="main7b",
+            )
+            is None
+        )
+
+        # Failure mode 1 of the record: the builders' former default.
+        _assert_rejected_as_manifest_integrity_error(
+            require,
+            deadlines_s=(0.5, 1.0, 2.0),
+            deadline_grids_ms=_DEADLINE_BINDING_GRIDS_MS,
+            model_id="main7b",
+        )
+        # A prefix of the grid, a value off by one ulp-scale step, and an unknown model.
+        _assert_rejected_as_manifest_integrity_error(
+            require,
+            deadlines_s=grid_s[:3],
+            deadline_grids_ms=_DEADLINE_BINDING_GRIDS_MS,
+            model_id="main7b",
+        )
+        _assert_rejected_as_manifest_integrity_error(
+            require,
+            deadlines_s=(grid_s[0], grid_s[1] + 1e-9, grid_s[2], grid_s[3]),
+            deadline_grids_ms=_DEADLINE_BINDING_GRIDS_MS,
+            model_id="main7b",
+        )
+        _assert_rejected_as_manifest_integrity_error(
+            require,
+            deadlines_s=grid_s,
+            deadline_grids_ms=_DEADLINE_BINDING_GRIDS_MS,
+            model_id="not-a-calibrated-model",
+        )
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="Deadline binding O2 (Category B, signed 2026-11-13): a grid left in milliseconds passes as deadlines_s",
+    )
+    def test_deadline_binding_rejects_grid_left_in_milliseconds(self) -> None:
+        require = _deadline_binding_api("require_deadlines_match_calibration_grid")
+
+        # Failure mode 2: strictly increasing and positive, so today's validation accepts it.
+        _assert_rejected_as_manifest_integrity_error(
+            require,
+            deadlines_s=_DEADLINE_BINDING_GRIDS_MS["main7b"],
+            deadline_grids_ms=_DEADLINE_BINDING_GRIDS_MS,
+            model_id="main7b",
+        )
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="Deadline binding O2 (Category B, signed 2026-11-13): the other model's grid passes as deadlines_s",
+    )
+    def test_deadline_binding_rejects_grid_of_the_other_model(self) -> None:
+        require = _deadline_binding_api("require_deadlines_match_calibration_grid")
+
+        # Failure mode 3: a correctly converted grid, but calibrated for the other model.
+        _assert_rejected_as_manifest_integrity_error(
+            require,
+            deadlines_s=tuple(x / 1000.0 for x in _DEADLINE_BINDING_GRIDS_MS["external3b"]),
+            deadline_grids_ms=_DEADLINE_BINDING_GRIDS_MS,
+            model_id="main7b",
+        )
