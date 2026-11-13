@@ -10,10 +10,11 @@ D-R5 (a) are Category A unless their spec finds a choice no signed record fixes.
   (`analysis/rehearsal/`, commits `fbc2bd1`, `eb4e2fe` on `feature/paper1-pre-pilot-tools`;
   spec `docs/plans/2026-11-13-paper1-pre-pilot-tools-and-rehearsal-spec.md` §7). An independent
   review (round 2, 2026-11-13) confirmed D-R1 to D-R3 against the code and the real v3 configs.
-- Reproducers: `tests/analysis/test_rehearsal.py`, three `xfail(strict=True)` tests
-  (`test_e2e_length_model_converges`, `test_e2e_mix1_and_mix2_have_separate_strata`,
-  `test_e2e_figure_r2_inputs_available`). Each must XPASS, and lose its marker, in the commit that
-  fixes it.
+- Reproducers: `tests/analysis/test_measurement_integrity_reproducers.py::TestRehearsalDefects`
+  (`test_dr1_length_model_converges`, `test_dr2_mix1_and_mix2_have_separate_strata`,
+  `test_dr3_figure_r2_inputs_in_report`), strict xfail in the allowlisted form (moved there on
+  2026-11-13 from `test_rehearsal.py`, because the T12 audit allows strict xfail only in that
+  file). Each must XPASS, and lose its marker, in the commit that fixes it.
 - Related signed records: Gap 1 / 6B amendment `2026-11-09` (§1.4 item 2), display items
   `2026-11-13` (Table R, Figures R1 and R2), deadline-grid binding `2026-11-13` (option O2,
   planned for the v14 source batch).

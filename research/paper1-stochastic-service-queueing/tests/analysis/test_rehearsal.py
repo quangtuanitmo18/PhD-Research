@@ -149,35 +149,12 @@ def test_e2e_service_model_and_family_recovered(e2e):
     assert "length_mean_matches_train_data" in checks
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="analysis/main/length_model.fit_length: plain gradient descent, lr 0.15, max_iter 80; "
-    "does not converge and under-predicts mean N (~10 tokens) for long outputs; non-convergence is "
-    "recorded but never refused (found by this rehearsal, 2026-11-13; fix needs authorisation)",
-)
-def test_e2e_length_model_converges(e2e):
+def test_e2e_defect_checks_are_reported(e2e):
+    """D-R1..D-R3 reproducers live in test_measurement_integrity_reproducers.py (strict xfail)."""
     _out, _body, checks = e2e
-    assert checks["length_model_converged"]["status"] == "PASS"
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="analysis/main/evaluate.py: the v3 stratum key has no workload, so MIX1 and MIX2 runs "
-    "at the same nominal load are pooled into one stratum (found by this rehearsal, 2026-11-13)",
-)
-def test_e2e_mix1_and_mix2_have_separate_strata(e2e):
-    _out, _body, checks = e2e
-    assert checks["each_table_r_row_has_its_own_stratum"]["status"] == "PASS"
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="report v3 has no B0 CRPS and no oracle-kernel queue prediction, which signed Figure R2 "
-    "needs (found by this rehearsal, 2026-11-13)",
-)
-def test_e2e_figure_r2_inputs_available(e2e):
-    _out, _body, checks = e2e
-    assert checks["figure_r2_inputs_in_report"]["status"] == "PASS"
+    for name in ("length_model_converged", "length_mean_matches_train_data",
+                 "each_table_r_row_has_its_own_stratum", "figure_r2_inputs_in_report"):
+        assert checks[name]["status"] in ("PASS", "FAIL")
 
 
 def test_cli_refuses_existing_out(tmp_path):

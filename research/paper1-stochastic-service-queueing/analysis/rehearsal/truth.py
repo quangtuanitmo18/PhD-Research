@@ -91,23 +91,25 @@ class Truth:
         base = loc * math.exp(0.5 * self.sigma**2) if self.family == "lognormal" else loc
         return base * (1.0 + self.stall_prob * (self.stall_factor - 1.0))
 
-    def mix_mean_service(self, workload: str) -> float:
+    def mix_mean_service(self, workload: str, marks: tuple[tuple[int, int], ...] = MIX_MARKS) -> float:
         """E[S] of one request of a MIX workload: marks equally weighted, families by weight."""
         weights = MIX_WEIGHTS[workload]
         total = 0.0
-        for L, cap in MIX_MARKS:
+        for L, cap in marks:
             for fam, w in weights.items():
                 if w == 0.0:
                     continue
                 pmf = self.length_pmf(fam, cap)
-                total += (w / len(MIX_MARKS)) * math.fsum(
+                total += (w / len(marks)) * math.fsum(
                     p * self.mean_service(L, n) for n, p in enumerate(pmf) if p > 0.0
                 )
         return total
 
-    def draw_request(self, workload: str, rng: random.Random) -> tuple[int, int, str, int, float]:
-        """(L, M, family, N, S) of one MIX request."""
-        L, cap = MIX_MARKS[rng.randrange(len(MIX_MARKS))]
+    def draw_request(
+        self, workload: str, rng: random.Random, marks: tuple[tuple[int, int], ...] = MIX_MARKS
+    ) -> tuple[int, int, str, int, float]:
+        """(L, M, family, N, S) of one MIX request (marks equally weighted)."""
+        L, cap = marks[rng.randrange(len(marks))]
         weights = MIX_WEIGHTS[workload]
         fams = [f for f in SLICE_FAMILIES if weights[f] > 0.0]
         fam = rng.choices(fams, weights=[weights[f] for f in fams], k=1)[0]

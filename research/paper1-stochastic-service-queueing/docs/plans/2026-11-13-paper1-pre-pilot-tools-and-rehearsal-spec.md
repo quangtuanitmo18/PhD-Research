@@ -270,3 +270,9 @@ service checks use the frozen winning model; the Q0 check is labelled a unit che
 
 Fixing any of them touches `analysis/main/` (guardrail 4) and pinned release sources (v14 hash
 cascade); D-R1 changes an estimator (Category B). Not done here.
+
+Note (2026-11-13, before merge): the T12 audit
+(`tests/test_nvidia_remediation_audit.py::test_t12_complete_test_collection_and_legacy_mac_mlx_suite_integrity`)
+allows strict xfail only in `tests/analysis/test_measurement_integrity_reproducers.py`. The D-R1 to
+D-R3 reproducers moved there (`TestRehearsalDefects`, FINAL runs at the 64|32 mark only, ~20 s);
+`tests/analysis/test_rehearsal.py` keeps the end-to-end checks without markers.

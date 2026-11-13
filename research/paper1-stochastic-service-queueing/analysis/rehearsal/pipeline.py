@@ -47,6 +47,8 @@ class Config:
     # do not get this speed-up (see the rehearsal report's runtime note).
     final_s_resolution: float = 0.01
     rows: tuple[tuple[str, float], ...] = TABLE_R_ROWS
+    # marks drawn in FINAL runs; a single small mark keeps online CRPS cheap (reproducer tests)
+    final_marks: tuple[tuple[int, int], ...] = MIX_MARKS
     truth: Truth = field(default_factory=Truth)
 
 
@@ -111,13 +113,13 @@ def final_bundle(cfg: Config, workload: str, rho: float, seed: int, deadlines_s)
     truth = cfg.truth
     run_id = f"rehearsal-final-{workload}-rho{round(rho * 100):03d}-{seed}"
     rng = _rng(cfg, run_id)
-    lam = rho / truth.mix_mean_service(workload)
+    lam = rho / truth.mix_mean_service(workload, cfg.final_marks)
     t = 0.0
     sched, draws, arrivals = [], [], []
     for i in range(cfg.final_records):
         off = 0.0 if i == 0 else round(t + rng.expovariate(lam), 6)
         t = off
-        L, cap, fam, n, s = truth.draw_request(workload, rng)
+        L, cap, fam, n, s = truth.draw_request(workload, rng, cfg.final_marks)
         s = max(cfg.final_s_resolution, round(s / cfg.final_s_resolution) * cfg.final_s_resolution)
         req_id = f"{run_id}-measurement-{i:05d}"
         sched.append(
