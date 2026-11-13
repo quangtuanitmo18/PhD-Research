@@ -225,3 +225,40 @@ The tools hard-code these; leaving them open means choosing them in code.
 - The loader behaviour in §2.1 is read from code, not run.
 - The run-record schema the rehearsal must emit has not been pinned yet; it is fixed in the
   implementation plan after this spec is approved.
+
+## 7. Implementation notes for deliverable (a) (2026-11-13, after implementation)
+
+Deviations from §3, each forced by what running the production chain showed:
+
+1. No `analysis/reporting/` package: `analysis.main.evaluate.generate_reproducible_tables_and_figures`
+   already exists (§3.1 item 6 was wrong). The rehearsal calls it and adds only the signed
+   Table R / Figure R1 / R2 extraction (`analysis/rehearsal/headline.py`, SVG written directly;
+   the project `.venv` has no numpy or matplotlib).
+2. Runtime: `evaluate_final` and `select_service_family` score every observation with an online
+   CRPS by adaptive Simpson over a mixture of up to M + 1 components. Measured on this Mac
+   (one family, 10 rows each): about 0.02 s/row at M = 32, 0.27 at 128, 1.1 at 256, 4.5 at 512.
+   The rehearsal therefore quantises simulated FINAL S to 10 ms (production caches CRPS by exact
+   value) and uses small configs (`tiny`, `fast`); real S_ms data get no such reuse. A
+   projection of the real DEVELOPMENT/FINAL runtime has not been made.
+3. §3.2 coefficient coverage over 50 replications and the "verdict able to FAIL" configuration
+   were not run as tests (runtime). Single-run recovery checks are reported instead; the
+   misspecified-tail truth is available with `--misspecified-tail`.
+4. Truth fixed during implementation: the latent length N* does not depend on the cap M (the
+   signed Gap 1 assumption); a first version that made N depend on M was wrong and was replaced.
+
+Production defects found (tests in `tests/analysis/test_rehearsal.py`, `xfail(strict=True)`):
+
+- D-R1 `analysis/main/length_model.fit_length`: gradient descent (lr 0.15, max_iter 80) does
+  not converge for long outputs; mean N predicted about 10 tokens where the truth is 24-140
+  (2,000 iterations come close). `converged=False` is recorded but never refused. The online
+  service mean is then too small (Q0 mean T error about -91 % in the tiny run) and the
+  oracle-online difference of Figure R2 would measure an optimiser failure, not output-length
+  uncertainty.
+- D-R2 `analysis/main/evaluate.py`: the v3 stratum key (model, stage, arrival mode, generation
+  mode, rho[, transfer]) has no workload; FINAL MIX1 and MIX2 at rho 0.75 and 0.92 share it
+  and are pooled. Table R cannot show MIX2 rows, and the MIX1 0.75 / 0.92 rows are contaminated.
+- D-R3 report v3 has no B0 CRPS and no oracle-kernel queue prediction; signed Figure R2 cannot
+  be drawn from it.
+
+Fixing any of them touches `analysis/main/` (guardrail 4) and pinned release sources (v14 hash
+cascade); D-R1 changes an estimator (Category B). Not done here.
