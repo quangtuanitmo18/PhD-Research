@@ -158,11 +158,27 @@ generation_mode, task_class, completed` (C4, C7, C8).
   grid; every FINAL bundle carries it in s as `Deadlines`, and `evaluate_final` refuses a bundle
   whose `Deadlines` differ from the frozen `deadlines_s` (`evaluate.py:1199-1208`), which is the
   O2 equality check at FINAL time.
-- C8 correction found by the round-trip test: `evaluate_final` sorts records by
-  `(attempt_index, arrival_s, request_id)` and needs a number (`evaluate.py:1422-1431`). Since
-  `attempt_index` is unique, `arrival_s` never changes the order. Unsent attempts therefore carry
-  the planned offset, marked `arrival_source = "PLANNED"`; sent ones the observed value
-  (`"OBSERVED"`). No metric depends on `arrival_s`.
+- C8 correction (round-trip test, then review round 1): `evaluate_final` sorts records by
+  `(attempt_index, arrival_s, request_id)` and needs a number (`evaluate.py:1422-1431`); the
+  observed `arrival_s` is a raw `perf_counter` value with an arbitrary zero
+  (`nvidia_runtime.py:6841,6892`), not seconds from the measurement origin. Every record therefore
+  carries the planned offset (`arrival_source = "PLANNED"`); the observed send lateness relative to
+  the run's first send is reported per run (`max_send_lateness_s`). Order and metrics are
+  unaffected (`attempt_index` is unique and sorted first).
+
+Review round 1 (2026-11-13) fixes:
+
+- Guardrail 7 binding: the gate carries the frozen `final_schedule_sha256_by_run`; before any
+  FINAL file is read, it must equal the design hashes of this campaign's FINAL runs (keys and
+  values). A frozen bundle of another campaign is refused.
+- The bundle file must hash to the ledger's `bundle_sha256` (required for COMPLETE runs);
+  observations are read from `bundle.outcome.observations`, never from the overwritable
+  `observations.json` copy. The usage counter reads `usage.prompt_tokens`.
+- `schedule-hashes --splits SELECTION` gives the open-loop SELECTION anchors that
+  `evaluate_selection_adequacy` requires (`evaluate.py:4043-4051`); a planned run without
+  inventory rows raises instead of being left out.
+- A FINAL run excluded for its outcome refuses the conversion unless `--allow-excluded-runs` is
+  given (recorded in the output manifest); `final-bundles` records the scenario-freeze SHA-256.
 - Run identity comes from the campaign config (`paper1.nvidia_contract.expand_runs`), not from
   the main config by cell id: cell ids repeat across stages (`RHO075` is both OPEN-DEV and E3).
 - Non-open-loop runs (SEQUENTIAL, CONCURRENCY_CAP, CLOSED_LOOP) get `planned_offset_s = 0.0`;

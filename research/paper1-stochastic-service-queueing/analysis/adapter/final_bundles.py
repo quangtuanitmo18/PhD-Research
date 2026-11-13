@@ -4,9 +4,13 @@ Signed choices: C4 a FINAL record is completed when ``request_status == COMPLETE
 T are present, otherwise ``completed=False`` (unresolved); C5 ``planned_rate_rps`` = the scenario
 freeze's frozen rate; C6 transfer mode by stage (D9); C7 every scheduled measurement attempt
 without a request row gets a ``completed=False`` record and the bundle ``generator_limited=True``;
-C8 ``arrival_s`` from the observations, its gap to ``planned_offset_s`` reported only; where no
-observation exists (unsent attempts) the planned offset is used and ``arrival_source`` says so,
-because ``evaluate_final`` sorts records by it after ``attempt_index``. Every field
+C8 (corrected, spec §7): ``arrival_s`` in every record is the planned offset
+(``arrival_source = "PLANNED"``), because the observed ``arrival_s`` is a raw ``perf_counter``
+clock with an arbitrary zero; the observed send lateness relative to the run's own first send is
+reported per run, never used. Binding (guardrail 7): before any FINAL file is read, the frozen
+``final_schedule_sha256_by_run`` carried by the gate must equal the design hashes of this
+campaign's FINAL runs, keys and values. Whole FINAL runs that are not usable (not COMPLETE, raw
+evidence missing) refuse the conversion unless ``allow_excluded_runs`` is set. Every field
 the evaluator would otherwise default is written explicitly.
 """
 
@@ -38,10 +42,8 @@ def _record(sched: Mapping[str, Any], row: Any | None) -> dict[str, Any]:
     return {
         "request_id": sched["request_id"],
         "attempt_index": sched["attempt_index"],
-        # evaluate_final orders records by (attempt_index, arrival_s, request_id) and needs a
-        # number: the observed send time when present, else the planned offset (source recorded).
-        "arrival_s": row.arrival_s if (row is not None and row.arrival_s is not None) else sched["planned_offset_s"],
-        "arrival_source": "OBSERVED" if (row is not None and row.arrival_s is not None) else "PLANNED",
+        "arrival_s": sched["planned_offset_s"],
+        "arrival_source": "PLANNED",
         "wait_s": ms_to_s(row.w_ms) if done else None,
         "service_s": ms_to_s(row.s_ms) if done else None,
         "total_s": ms_to_s(row.t_ms) if done else None,
@@ -56,12 +58,34 @@ def _record(sched: Mapping[str, Any], row: Any | None) -> dict[str, Any]:
     }
 
 
+def _bind_gate(gate: Any, plans: Mapping[str, Any], asset_root: Path, freeze: Any) -> dict[str, str]:
+    from analysis.adapter.schedule import final_schedule_hashes
+    from analysis.preregistered.campaign_rows import inventory_rows
+
+    final_ids = [rid for rid, p in plans.items() if plan_field(p, "split") == "FINAL"]
+    by_run, _ = inventory_rows(asset_root, final_ids)
+    design = final_schedule_hashes(plans, by_run, freeze)
+    frozen = {k: v for k, v in getattr(gate, "schedule_hashes", {}).items() if k in plans}
+    if frozen != design:
+        missing = sorted(set(design) - set(frozen))[:3]
+        differ = sorted(k for k in set(design) & set(frozen) if design[k] != frozen[k])[:3]
+        raise ValueError(
+            "frozen final_schedule_sha256_by_run does not match this campaign's design schedules "
+            f"(missing {missing}, different {differ}): the frozen bundle is not for this campaign"
+        )
+    return design
+
+
 def final_bundles(
-    campaign_dir: Path, asset_root: Path, *, gate: Any, plans: Mapping[str, Any], freeze: Any
+    campaign_dir: Path, asset_root: Path, *, gate: Any, plans: Mapping[str, Any], freeze: Any,
+    allow_excluded_runs: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from analysis.preregistered.campaign_rows import load_rows
 
+    design_hashes = _bind_gate(gate, plans, asset_root, freeze)  # before any FINAL file is read
     loaded = load_rows(campaign_dir, asset_root, splits=["FINAL"], final_gate=gate)
+    if loaded.excluded and not allow_excluded_runs:
+        raise ValueError(f"FINAL runs not usable: {loaded.excluded}; set allow_excluded_runs to record them")
     deadlines = list(frozen_deadlines_s(freeze, "main7b"))
     rows_by_run: dict[str, dict[int, Any]] = {}
     for r in loaded.rows:
@@ -87,11 +111,18 @@ def final_bundles(
         rate = None
         if arrival in OPEN_LOOP_MODES:
             rate = float(freeze.concrete_schedules[run_id].actual_lambda)
-        gaps = [
-            abs(rec["arrival_s"] - s["planned_offset_s"])
-            for rec, s in zip(records, sched, strict=True)
-            if rec["arrival_source"] == "OBSERVED" and arrival in OPEN_LOOP_MODES
-        ]
+        sent = [by_idx[s["attempt_index"]] for s in sched if s["attempt_index"] in by_idx]
+        sent = [r for r in sent if r.arrival_s is not None]
+        gaps: list[float] = []
+        if sent and arrival in OPEN_LOOP_MODES:
+            origin = min(sent, key=lambda r: r.attempt_index)
+            plan_off = {s["attempt_index"]: s["planned_offset_s"] for s in sched}
+            gaps = [
+                (r.arrival_s - origin.arrival_s) - (plan_off[r.attempt_index] - plan_off[origin.attempt_index])
+                for r in sent
+            ]
+        if design_hashes.get(run_id) != schedule_sha256(sched):
+            raise ValueError(f"{run_id}: schedule hash differs from the bound design hash")
         bundles.append(
             {
                 "run_id": run_id,
@@ -118,7 +149,7 @@ def final_bundles(
             "completed": sum(1 for r in records if r["completed"]),
             "unresolved": sum(1 for r in records if not r["completed"]) - unsent,
             "unsent": unsent,
-            "max_arrival_minus_planned_s": max(gaps) if gaps else None,
+            "max_send_lateness_s": max(gaps) if gaps else None,
         }
     report = {
         "freeze_gate": {"manifest_sha256": gate.manifest_sha256, "receipt_sha256": gate.receipt_sha256},

@@ -52,12 +52,17 @@ class FinalGate:
     Only :func:`open_final_gate` creates a usable gate; :func:`load_rows` refuses FINAL without one.
     """
 
-    __slots__ = ("_ok", "manifest_sha256", "receipt_sha256")
+    __slots__ = ("_ok", "manifest_sha256", "receipt_sha256", "schedule_hashes")
 
-    def __init__(self, manifest_sha256: str, receipt_sha256: str, _ok: object) -> None:
+    def __init__(
+        self, manifest_sha256: str, receipt_sha256: str, _ok: object,
+        schedule_hashes: Mapping[str, str] | None = None,
+    ) -> None:
         self.manifest_sha256 = manifest_sha256
         self.receipt_sha256 = receipt_sha256
         self._ok = _ok
+        # the frozen QueuePolicy.final_schedule_sha256_by_run; callers bind it to their campaign
+        self.schedule_hashes = dict(schedule_hashes or {})
 
 
 _GATE_TOKEN: Final = object()
@@ -67,10 +72,12 @@ def open_final_gate(manifest_path: Path, receipt_path: Path, *, expected_receipt
     """Verify the frozen model bundle (``load_frozen_model_bundle``); raise if it does not verify."""
     from analysis.main.service_model import load_frozen_model_bundle
 
-    _manifest, manifest_sha = load_frozen_model_bundle(
+    manifest, manifest_sha = load_frozen_model_bundle(
         Path(manifest_path), Path(receipt_path), expected_receipt_sha256=expected_receipt_sha256
     )
-    return FinalGate(manifest_sha, expected_receipt_sha256, _GATE_TOKEN)
+    policy = (manifest.freeze_context.evaluation_policy or {}) if manifest.freeze_context else {}
+    hashes = (policy.get("queue_policy") or {}).get("final_schedule_sha256_by_run") or {}
+    return FinalGate(manifest_sha, expected_receipt_sha256, _GATE_TOKEN, hashes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,8 +106,9 @@ class MeasurementRow:
     w_ms: float | None = None
     t_ms: float | None = None
     state_qualified: bool | None = None
-    arrival_s: float | None = None
+    arrival_s: float | None = None  # raw client clock (perf_counter), not run-relative
     usage_input_tokens: int | None = None
+    scheduled_offset_s: float | None = None
 
 
 @dataclass
@@ -230,6 +238,11 @@ def load_rows(
         if not bundle_path.is_file():
             result.excluded.append({"run_id": run_id, "reason": "bundle.json missing"})
             continue
+        expected_sha = entry.get("bundle_sha256")
+        if not (isinstance(expected_sha, str) and len(expected_sha) == 64):
+            raise ValueError(f"{run_id}: COMPLETE run without a ledger bundle_sha256")
+        if _sha256(bundle_path) != expected_sha:
+            raise ValueError(f"{run_id}: bundle.json SHA-256 does not match the ledger")
         bundle = _read_json(bundle_path)
         if _split(bundle.get("split")) != split or bundle.get("run_id") != run_id:
             raise ValueError(f"{run_id}: bundle split/run id disagree with the ledger")
@@ -260,17 +273,22 @@ def load_rows(
             "drain_evidence": bundle.get("drain_evidence"),
             "unsent_count": int((bundle.get("outcome") or {}).get("unsent_count", 0) or 0),
         }
+        # Observations from the bundle (covered by the ledger hash), never the overwritable
+        # observations.json copy (nvidia_evidence notes those copies are not used).
         arrivals: dict[str, float] = {}
         usage_in: dict[str, int] = {}
-        obs_path = info["dir"] / "observations.json"
-        if obs_path.is_file():
-            for obs in (_read_json(obs_path).get("observations") or []):
-                if not isinstance(obs, Mapping) or obs.get("request_id") is None:
-                    continue
-                if obs.get("arrival_s") is not None:
-                    arrivals[str(obs["request_id"])] = float(obs["arrival_s"])
-                if obs.get("input_tokens") is not None:
-                    usage_in[str(obs["request_id"])] = int(obs["input_tokens"])
+        sched_off: dict[str, float] = {}
+        for obs in ((bundle.get("outcome") or {}).get("observations") or []):
+            if not isinstance(obs, Mapping) or obs.get("request_id") is None:
+                continue
+            rid = str(obs["request_id"])
+            if obs.get("arrival_s") is not None:
+                arrivals[rid] = float(obs["arrival_s"])
+            if obs.get("scheduled_offset_s") is not None:
+                sched_off[rid] = float(obs["scheduled_offset_s"])
+            usage = obs.get("usage")
+            if isinstance(usage, Mapping) and usage.get("prompt_tokens") is not None:
+                usage_in[rid] = int(usage["prompt_tokens"])
         for req in bundle["outcome"].get("request_rows", []):
             request_id = str(req["request_id"])
             inv = inventory.get(request_id)
@@ -309,6 +327,7 @@ def load_rows(
                     state_qualified=req.get("state_qualified"),
                     arrival_s=arrivals.get(request_id),
                     usage_input_tokens=usage_in.get(request_id),
+                    scheduled_offset_s=sched_off.get(request_id),
                 )
             )
         result.used_runs.append(run_id)

@@ -26,8 +26,12 @@ class RunSpec:
     # wait in ms per attempt (default 0); the last ``unsent`` attempts are scheduled but never sent
     waits_ms: Sequence[float] | None = None
     unsent: int = 0
-    arrivals_s: Sequence[float] | None = None
+    arrivals_s: Sequence[float] | None = None  # planned offsets; observed send = CLOCK0 + offset
+    usage_prompt_tokens: Callable[[int, int], int] = field(default=lambda _i, l_bin: l_bin)
     fixed_length_achieved: Callable[[int], bool] = field(default=lambda _i: True)
+
+
+CLOCK0 = 12345.678  # raw perf_counter origin of the client clock (arbitrary, as in the runner)
 
 
 def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
@@ -69,8 +73,15 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
             if i >= len(run.attempts) - run.unsent:
                 continue
             wait = 0.0 if run.waits_ms is None else float(run.waits_ms[i])
-            arrival = float(i) if run.arrivals_s is None else float(run.arrivals_s[i])
-            observations.append({"request_id": request_id, "arrival_s": arrival, "input_tokens": l_bin})
+            offset = float(i) if run.arrivals_s is None else float(run.arrivals_s[i])
+            observations.append({
+                "request_index": i,
+                "request_id": request_id,
+                "scheduled_offset_s": offset,
+                "arrival_s": CLOCK0 + offset,
+                "input_tokens": l_bin,
+                "usage": {"prompt_tokens": run.usage_prompt_tokens(i, l_bin)},
+            })
             rows.append(
                 {
                     "request_id": request_id,
@@ -101,15 +112,16 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
             "outcome": {
                 "status": run.status,
                 "raw_evidence": {"status": run.raw_status},
+                "unsent_count": run.unsent,
+                "unsent_reason": "SYNTHETIC" if run.unsent else None,
+                "observations": observations,
                 "request_rows": rows,
             },
         }
         path = campaign / sub / run.run_id / "bundle.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(bundle), encoding="utf-8")
-        (path.parent / "observations.json").write_text(
-            json.dumps({"status": run.status, "observations": observations}), encoding="utf-8"
-        )
+        ledger["runs"][run.run_id]["bundle_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     (campaign / "manifest" / "campaign-ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
     inv_path = assets / "workloads" / "measurement-closed-inventory.jsonl"
     with inv_path.open("w") as handle:
@@ -161,3 +173,13 @@ def write_scenario_freeze(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(scenario_freeze_to_dict(freeze)), encoding="utf-8")
     return path
+
+
+def rehash_bundle(campaign: Path, run_id: str) -> None:
+    """Re-record a bundle's SHA-256 in the ledger after a test edits the bundle on purpose."""
+    ledger_path = campaign / "manifest" / "campaign-ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    sub = "sealed-final" if ledger["runs"][run_id]["split"] == "FINAL" else "raw"
+    path = campaign / sub / run_id / "bundle.json"
+    ledger["runs"][run_id]["bundle_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    ledger_path.write_text(json.dumps(ledger), encoding="utf-8")

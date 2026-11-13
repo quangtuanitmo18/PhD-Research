@@ -5,7 +5,13 @@ import json
 import pytest
 
 from analysis.preregistered import campaign_rows as cr
-from tests.analysis.campaign_fixture import RunSpec, build_campaign, rehash_assets, write_receipt
+from tests.analysis.campaign_fixture import (
+    RunSpec,
+    build_campaign,
+    rehash_assets,
+    rehash_bundle,
+    write_receipt,
+)
 
 
 def _att(n, *, pid="p", fam="F1", l_bin=256, out_max=128, s=100.0):
@@ -69,6 +75,7 @@ def test_ledger_select_alias(tmp_path):
     led.write_text(led.read_text().replace('"SELECTION"', '"SELECT"'))
     bundle = campaign / "raw" / "r" / "bundle.json"
     bundle.write_text(bundle.read_text().replace('"SELECTION"', '"SELECT"'))
+    rehash_bundle(campaign, "r")
     out = cr.load_rows(campaign, assets, splits=["SELECTION"])
     assert out.used_runs == ["r"] and out.rows[0].split == "SELECTION"
 
@@ -99,6 +106,9 @@ def test_output_max_and_bundle_identity_checked(tmp_path):
     body = json.loads(bundle.read_text())
     body["replicate_seed"] = 29
     bundle.write_text(json.dumps(body))
+    with pytest.raises(ValueError, match="does not match the ledger"):
+        cr.load_rows(campaign2, assets2, splits=["TRAIN"])
+    rehash_bundle(campaign2, "r-train")
     with pytest.raises(ValueError, match="seed/stage"):
         cr.load_rows(campaign2, assets2, splits=["TRAIN"])
 
@@ -123,3 +133,20 @@ def test_receipt_binding(tmp_path):
     foreign = write_receipt(tmp_path / "f.json", other, "c-pilot")
     with pytest.raises(ValueError, match="source_ledger_sha256"):
         cr.check_receipt(foreign, campaign, "c-pilot")
+
+
+def test_completed_run_without_ledger_hash_refused(tmp_path):
+    campaign, assets = build_campaign(tmp_path, _runs()[:1])
+    led = campaign / "manifest" / "campaign-ledger.json"
+    body = json.loads(led.read_text())
+    body["runs"]["r-train"]["bundle_sha256"] = None
+    led.write_text(json.dumps(body))
+    with pytest.raises(ValueError, match="without a ledger bundle_sha256"):
+        cr.load_rows(campaign, assets, splits=["TRAIN"])
+
+
+def test_observations_read_from_the_bundle_only(tmp_path):
+    campaign, assets = build_campaign(tmp_path, _runs()[:1])
+    (campaign / "raw" / "r-train" / "observations.json").write_text('{"observations": [{"request_id": "x"}]}')
+    out = cr.load_rows(campaign, assets, splits=["TRAIN"])
+    assert out.rows[0].scheduled_offset_s == 0.0 and out.rows[0].arrival_s > 12000

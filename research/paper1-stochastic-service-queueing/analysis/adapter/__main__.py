@@ -64,11 +64,13 @@ def cmd_schedule_hashes(args: argparse.Namespace) -> dict[str, Any]:
     state = _code_state(args.repo_root)
     asset_sha = _check_assets(args.asset_root, args.expected_asset_manifest_sha256)
     plans = run_plans(args.campaign_config)
-    final_ids = [rid for rid, p in plans.items() if getattr(p.split, "value", p.split) == "FINAL"]
-    by_run, _ = inventory_rows(args.asset_root, final_ids)
-    hashes = final_schedule_hashes(plans, by_run, load_scenario_freeze(args.campaign))
+    splits = tuple(args.splits)
+    ids = [rid for rid, p in plans.items() if getattr(p.split, "value", p.split) in splits]
+    by_run, _ = inventory_rows(args.asset_root, ids)
+    hashes = final_schedule_hashes(plans, by_run, load_scenario_freeze(args.campaign), splits=splits,
+                                   open_loop_only=(splits == ("SELECTION",)))
     out = _new_dir(args.out)
-    body = {"final_schedule_sha256_by_run": hashes}
+    body = {"final_schedule_sha256_by_run": hashes, "splits": list(splits)}
     sha = _write(out / "final-schedule-hashes.json", canonical_bytes(body))
     manifest = {"outputs": {"final-schedule-hashes.json": sha}, "asset_manifest_sha256": asset_sha,
                 "scenario_freeze_sha256": sha256_file(Path(args.campaign) / "qualification" / "scenario-freeze.json"),
@@ -111,7 +113,8 @@ def cmd_final_bundles(args: argparse.Namespace) -> dict[str, Any]:
                            expected_receipt_sha256=args.expected_freeze_receipt_sha256)
     plans = run_plans(args.campaign_config)
     bundles, report = final_bundles(args.campaign, args.asset_root, gate=gate, plans=plans,
-                                    freeze=load_scenario_freeze(args.campaign))
+                                    freeze=load_scenario_freeze(args.campaign),
+                                    allow_excluded_runs=args.allow_excluded_runs)
     out = _new_dir(args.out)
     by_stage: dict[str, list[dict[str, Any]]] = {}
     for b in bundles:
@@ -122,6 +125,7 @@ def cmd_final_bundles(args: argparse.Namespace) -> dict[str, Any]:
         data = (json.dumps(items, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
         outputs[name] = _write(out / name, data)
     manifest = {"outputs": outputs, "report": report, "asset_manifest_sha256": asset_sha,
+                "scenario_freeze_sha256": sha256_file(Path(args.campaign) / "qualification" / "scenario-freeze.json"),
                 "receipt_sha256": receipt_sha, "campaign_config_sha256": sha256_file(args.campaign_config),
                 "code_state": state, "argv": args.argv}
     _write(out / "manifest.json", canonical_bytes(manifest))
@@ -136,7 +140,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     for flag in ("--campaign", "--asset-root", "--campaign-config", "--repo-root", "--out"):
         common.add_argument(flag, type=Path, required=True)
     common.add_argument("--expected-asset-manifest-sha256", required=True)
-    sub.add_parser("schedule-hashes", parents=[common])
+    h = sub.add_parser("schedule-hashes", parents=[common])
+    h.add_argument("--splits", nargs="+", choices=["SELECTION", "FINAL"], default=["FINAL"])
     m = sub.add_parser("model-rows", parents=[common])
     m.add_argument("--receipt", type=Path, required=True)
     m.add_argument("--splits", nargs="+", choices=["TRAIN", "SELECTION"], required=True)
@@ -145,6 +150,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     f.add_argument("--frozen-manifest", type=Path, required=True)
     f.add_argument("--freeze-receipt", type=Path, required=True)
     f.add_argument("--expected-freeze-receipt-sha256", required=True)
+    f.add_argument("--allow-excluded-runs", action="store_true")
     args = parser.parse_args(argv)
     args.argv = argv
     handler = {"schedule-hashes": cmd_schedule_hashes, "model-rows": cmd_model_rows,

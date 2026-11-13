@@ -83,11 +83,27 @@ def schedule_sha256(rows: Sequence[Mapping[str, Any]]) -> str:
 
 
 def final_schedule_hashes(
-    plans: Mapping[str, Any], inventory_by_run: Mapping[str, Sequence[Mapping[str, Any]]], freeze: Any
+    plans: Mapping[str, Any],
+    inventory_by_run: Mapping[str, Sequence[Mapping[str, Any]]],
+    freeze: Any,
+    *,
+    splits: Sequence[str] = ("FINAL",),
+    open_loop_only: bool = False,
 ) -> dict[str, str]:
-    """``QueuePolicy.final_schedule_sha256_by_run`` for the FINAL runs, from design data only."""
-    return {
-        run_id: schedule_sha256(schedule_rows(plans[run_id], inventory_by_run[run_id], freeze))
-        for run_id in sorted(inventory_by_run)
-        if run_id in plans and plan_field(plans[run_id], "split") == "FINAL"
-    }
+    """Schedule hashes of every run of ``splits`` in ``plans``, from design data only.
+
+    For ``QueuePolicy.final_schedule_sha256_by_run``: FINAL runs (``evaluate_final``) and, with
+    ``splits=("SELECTION",), open_loop_only=True``, the open-loop SELECTION runs that
+    ``evaluate_selection_adequacy`` also requires. A planned run without inventory rows raises.
+    """
+    out = {}
+    for run_id, plan in sorted(plans.items()):
+        if plan_field(plan, "split") not in splits:
+            continue
+        if open_loop_only and plan_field(plan, "arrival_mode") not in OPEN_LOOP_MODES:
+            continue
+        rows = inventory_by_run.get(run_id)
+        if not rows:
+            raise ValueError(f"{run_id}: planned run has no measurement inventory rows")
+        out[run_id] = schedule_sha256(schedule_rows(plan, rows, freeze))
+    return out

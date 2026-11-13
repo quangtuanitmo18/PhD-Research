@@ -18,6 +18,7 @@ from analysis.preregistered import campaign_rows as cr
 from tests.analysis.campaign_fixture import (
     RunSpec,
     build_campaign,
+    rehash_bundle,
     write_receipt,
     write_scenario_freeze,
 )
@@ -118,7 +119,8 @@ def final_tree(tmp_path):
     specs = _final_runs(unsent=2)
     campaign, assets = build_campaign(tmp_path / "final", [s for s, _ in specs])
     write_scenario_freeze(campaign, {s.run_id: (offs, 2.0) for s, offs in specs})
-    return campaign, assets, run_plans(FINAL_CFG), load_scenario_freeze(campaign)
+    plans = {k: v for k, v in run_plans(FINAL_CFG).items() if k.startswith(F)}
+    return campaign, assets, plans, load_scenario_freeze(campaign)
 
 
 def test_schedule_rows_keys_offsets_and_hash(final_tree):
@@ -131,8 +133,11 @@ def test_schedule_rows_keys_offsets_and_hash(final_tree):
     rows2 = [dict(r) for r in rows]
     rows2[3]["planned_offset_s"] += 0.001
     assert sc.schedule_sha256(rows2) != h
-    hashes = sc.final_schedule_hashes(plans, by_run, freeze)
-    assert hashes == {f"{F}11": h}
+    with pytest.raises(ValueError, match="no measurement inventory rows"):
+        sc.final_schedule_hashes(plans, by_run, freeze)  # seeds 29 and 47 have no rows here
+    all_rows, _ = cr.inventory_rows(assets, list(plans))
+    hashes = sc.final_schedule_hashes(plans, all_rows, freeze)
+    assert set(hashes) == set(plans) and hashes[f"{F}11"] == h
 
 
 def test_schedule_refuses_offset_count_mismatch(tmp_path):
@@ -171,13 +176,15 @@ def test_final_rows_refused_without_gate_and_sealed_final_untouched(final_tree, 
     assert not any("sealed-final" in p for p in opened)
 
 
-def _gate_ok():
-    return cr.FinalGate("m" * 64, "r" * 64, cr._GATE_TOKEN)
+def _gate_ok(plans, assets, freeze):
+    """A gate as open_final_gate would build it for a manifest frozen with this campaign's hashes."""
+    by_run, _ = cr.inventory_rows(assets, list(plans))
+    return cr.FinalGate("m" * 64, "r" * 64, cr._GATE_TOKEN, sc.final_schedule_hashes(plans, by_run, freeze))
 
 
 def test_final_bundles_fields_unsent_and_unresolved(final_tree):
     campaign, assets, plans, freeze = final_tree
-    bundles, report = fb.final_bundles(campaign, assets, gate=_gate_ok(), plans=plans, freeze=freeze)
+    bundles, report = fb.final_bundles(campaign, assets, gate=_gate_ok(plans, assets, freeze), plans=plans, freeze=freeze)
     b = next(x for x in bundles if x["run_id"] == f"{F}11")
     for key in ("model_id", "stage", "arrival_mode", "generation_mode", "rho_target", "planned_rate_rps",
                 "transfer_mode", "Deadlines", "drain_evidence", "generator_limited", "workload_id"):
@@ -191,7 +198,9 @@ def test_final_bundles_fields_unsent_and_unresolved(final_tree):
     assert all(r["task_class"] == "SYNTHETIC_RETRIEVAL" and "completed" in r for r in b["records"])
     done = next(r for r in b["records"] if r["completed"])
     assert done["service_s"] < 5 and done["total_s"] == pytest.approx(done["wait_s"] + done["service_s"])
-    assert report["runs"][f"{F}11"]["max_arrival_minus_planned_s"] == 0.0
+    assert report["runs"][f"{F}11"]["max_send_lateness_s"] == pytest.approx(0.0, abs=1e-6)
+    assert {r["arrival_source"] for r in b["records"]} == {"PLANNED"}
+    assert [r["arrival_s"] for r in b["records"][:3]] == [0.0, 0.5, 1.0]  # not the raw client clock
 
 
 def test_final_bundle_plan_mismatch_refused(final_tree):
@@ -200,8 +209,51 @@ def test_final_bundle_plan_mismatch_refused(final_tree):
     body = json.loads(bundle.read_text())
     body["cell_id"] = "RHO040"
     bundle.write_text(json.dumps(body))
+    rehash_bundle(campaign, f"{F}11")
     with pytest.raises(ValueError, match="differs from the campaign plan"):
-        fb.final_bundles(campaign, assets, gate=_gate_ok(), plans=plans, freeze=freeze)
+        fb.final_bundles(campaign, assets, gate=_gate_ok(plans, assets, freeze), plans=plans, freeze=freeze)
+
+
+def test_gate_for_another_campaign_refused_before_final_read(final_tree, monkeypatch):
+    campaign, assets, plans, freeze = final_tree
+    opened = []
+    real = cr._read_json
+    monkeypatch.setattr(cr, "_read_json", lambda p: (opened.append(str(p)), real(p))[1])
+    foreign = cr.FinalGate("m" * 64, "r" * 64, cr._GATE_TOKEN, {f"{F}11": "0" * 64})
+    with pytest.raises(ValueError, match="not for this campaign"):
+        fb.final_bundles(campaign, assets, gate=foreign, plans=plans, freeze=freeze)
+    assert not any("sealed-final" in p for p in opened)
+
+
+def test_excluded_final_run_refused_unless_allowed(tmp_path):
+    specs = _final_runs()
+    specs[1][0].raw_status = "RAW_CAPTURE_MISSING"
+    campaign, assets = build_campaign(tmp_path, [s for s, _ in specs])
+    write_scenario_freeze(campaign, {s.run_id: (offs, 2.0) for s, offs in specs})
+    plans = {k: v for k, v in run_plans(FINAL_CFG).items() if k.startswith(F)}
+    freeze = load_scenario_freeze(campaign)
+    gate = _gate_ok(plans, assets, freeze)
+    with pytest.raises(ValueError, match="FINAL runs not usable"):
+        fb.final_bundles(campaign, assets, gate=gate, plans=plans, freeze=freeze)
+    bundles, report = fb.final_bundles(campaign, assets, gate=gate, plans=plans, freeze=freeze, allow_excluded_runs=True)
+    assert len(bundles) == 2 and report["runs_excluded"][0]["run_id"] == f"{F}29"
+
+
+def test_usage_mismatch_counted(tmp_path):
+    runs = _pilot_runs(10)
+    runs[0].usage_prompt_tokens = lambda i, l_bin: l_bin + 1 if i < 3 else l_bin
+    campaign, assets = build_campaign(tmp_path, runs)
+    _rows, report = mr.model_rows(campaign, assets, splits=["TRAIN"], plans=run_plans(PILOT_CFG))
+    assert report["usage_input_tokens_mismatch"] == 3
+
+
+def test_selection_schedule_hashes_open_loop_only():
+    plans = run_plans(REPO / "configs" / "nvidia-campaign-v3-dev.toml")
+    sel_open = [k for k, p in plans.items() if str(getattr(p.split, "value", p.split)) == "SELECTION"
+                and str(getattr(p.arrival_mode, "value", p.arrival_mode)) in ("POISSON_RHO", "PERIODIC_POISSON")]
+    assert sel_open, "the dev config has open-loop SELECTION runs"
+    with pytest.raises(ValueError, match="no measurement inventory rows"):
+        sc.final_schedule_hashes(plans, {}, None, splits=("SELECTION",), open_loop_only=True)
 
 
 # ---------------------------------------------------------------- CLI guards
@@ -268,7 +320,7 @@ def test_round_trip_into_production_chain(pilot, final_tree, tmp_path):
     s0 = sm.fit_s0(train, winning_family=sel.winning_family, contract=c, length_model=lm,
                    policy=sm.S0Policy(min_rows_per_mode=30))
     f_campaign, f_assets, f_plans, freeze = final_tree
-    by_run, _ = cr.inventory_rows(f_assets, [rid for rid in f_plans if rid.startswith(F)])
+    by_run, _ = cr.inventory_rows(f_assets, list(f_plans))
     hashes = sc.final_schedule_hashes(f_plans, by_run, freeze)
     deadlines = frozen_deadlines_s(freeze, "main7b")
     qp = sm.QueuePolicy(mc_replications=5, final_schedule_sha256_by_run=hashes)
