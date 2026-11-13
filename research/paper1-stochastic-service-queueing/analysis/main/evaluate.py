@@ -1261,6 +1261,24 @@ def evaluate_final(
             else:
                 effective_tm = str(raw_tm).strip() if raw_tm is not None else "NOT_APPLICABLE"
 
+        # D-R2 (decision record 2026-11-13, signed): the workload is part of the stratum, so MIX1
+        # and MIX2 runs at the same nominal load are never pooled. Required for open-loop E3/E4
+        # bundles under the T10 policy; ignored by the pre-T10 v2 report (ids unchanged there).
+        raw_wl = bundle.get("workload_id")
+        workload_id = (
+            str(raw_wl).strip()
+            if is_t10_uncertainty_frozen and raw_wl is not None and str(raw_wl).strip()
+            else None
+        )
+        if (
+            is_t10_uncertainty_frozen
+            and scenario.stage in ("E3", "E4")
+            and scenario.arrival_mode in ("POISSON_RHO", "PERIODIC_POISSON")
+            and workload_id is None
+        ):
+            raise ManifestIntegrityError(
+                f"open-loop FINAL bundle run_id={scenario.run_id!r} has no workload_id (D-R2)"
+            )
         s_key: tuple[Any, ...] = (
             (
                 scenario.model_id,
@@ -1269,6 +1287,7 @@ def evaluate_final(
                 scenario.generation_mode,
                 scenario.rho_target,
                 effective_tm,
+                workload_id,
             )
             if is_t10_uncertainty_frozen
             else (
@@ -1277,6 +1296,7 @@ def evaluate_final(
                 scenario.arrival_mode,
                 scenario.generation_mode,
                 scenario.rho_target,
+                workload_id,
             )
         )
         stratum_groups.setdefault(s_key, []).append(
@@ -1350,15 +1370,17 @@ def evaluate_final(
 
     for s_key, group_items in stratum_groups.items():
         if is_t10_uncertainty_frozen:
-            model_id, stage, arrival_mode, generation_mode, rho_target, effective_tm = s_key
+            model_id, stage, arrival_mode, generation_mode, rho_target, effective_tm, workload_id = s_key
         else:
-            model_id, stage, arrival_mode, generation_mode, rho_target = s_key
+            model_id, stage, arrival_mode, generation_mode, rho_target, workload_id = s_key
             effective_tm = "NOT_APPLICABLE"
         rho_str = f"rho{rho_target:.2f}" if rho_target is not None else "norho"
         if is_t10_uncertainty_frozen and stage == "E5" and effective_tm == "CALIBRATED":
             stratum_id = f"{model_id}:{stage}:{arrival_mode}:{generation_mode}:{rho_str}:CALIBRATED"
         else:
             stratum_id = f"{model_id}:{stage}:{arrival_mode}:{generation_mode}:{rho_str}"
+        if workload_id is not None:
+            stratum_id = f"{stratum_id}:{workload_id}"
 
         all_model_id_explicit = all(bool(item[3]) for item in group_items)
         all_transfer_mode_explicit = all(bool(item[4]) for item in group_items)
@@ -2092,6 +2114,8 @@ def evaluate_final(
             "generation_mode": generation_mode,
             "rho_target": rho_target,
         }
+        if workload_id is not None:
+            stratum_key_dict["workload_id"] = workload_id
         if is_t10_uncertainty_frozen:
             stratum_key_dict["transfer_mode"] = effective_tm
             stratum_key_dict["model_id_explicit"] = all_model_id_explicit
@@ -2169,7 +2193,7 @@ def evaluate_final(
 
         if is_t10_uncertainty_frozen:
             t10_stratum_state[stratum_id] = {
-                "s_key": (model_id, stage, arrival_mode, generation_mode, rho_target),
+                "s_key": (model_id, stage, arrival_mode, generation_mode, rho_target, workload_id),
                 "run_t10_by_id": run_t10_by_id,
                 "run_blocks_by_id": run_blocks_by_id,
                 "run_svc_bias_pairs": run_svc_bias_pairs,
@@ -2182,11 +2206,12 @@ def evaluate_final(
     if is_t10_uncertainty_frozen and uncertainty_policy is not None:
         ref_cutoff_s = float(uncertainty_policy.near_zero["reference_cutoff_s"])
         # Evaluate D9 residual pattern rule across adjacent rho strata per queue model (Q0, Q1-serial, Q1-state)
-        rho_groups: dict[tuple[str, str, str, str], list[tuple[float, str]]] = {}
+        rho_groups: dict[tuple[Any, ...], list[tuple[float, str]]] = {}
         for sid, st_data in t10_stratum_state.items():
-            m_id, stg, arr_m, gen_m, rho_t = st_data["s_key"]
+            m_id, stg, arr_m, gen_m, rho_t, wl_id = st_data["s_key"]
             if rho_t is not None:
-                rho_groups.setdefault((m_id, stg, arr_m, gen_m), []).append((float(rho_t), sid))
+                # adjacency along rho only within one workload (D-R2)
+                rho_groups.setdefault((m_id, stg, arr_m, gen_m, wl_id), []).append((float(rho_t), sid))
 
         queue_model_specs: tuple[tuple[str, str, str], ...] = (
             ("Q0", "q0_by_run", "STATIONARY_MEAN"),
@@ -2271,7 +2296,7 @@ def evaluate_final(
         tail_cell_set = set(uncertainty_policy.tail["tail_cells"])
         for sid, st_entry in strata_dict.items():
             st_state = t10_stratum_state[sid]
-            m_id, stg, arr_m, gen_m, rho_t = st_state["s_key"]
+            m_id, stg, arr_m, gen_m, rho_t, _wl_id = st_state["s_key"]
             run_t10_map: dict[str, _RunT10Data] = st_state["run_t10_by_id"]
             run_blocks_map: dict[str, RunBlocks] = st_state["run_blocks_by_id"]
             sorted_run_blocks = tuple(run_blocks_map[rid] for rid in sorted(run_blocks_map.keys()))

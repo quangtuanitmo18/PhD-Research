@@ -377,6 +377,7 @@ def gap8_campaign_poisson_rho_fixture() -> tuple[dict[str, Any], QueuePolicy, Qu
         "stage": "E3",
         "split": "FINAL",
         "arrival_mode": "POISSON_RHO",
+        "workload_id": "MIX1",
         "generation_mode": "FIXED_LENGTH",
         "rho_target": 0.5,
         "planned_rate_rps": 1.0,
@@ -767,6 +768,7 @@ def _selection_rows_and_bundles(
                 "model_id": "main7b",
                 "stage": "E3",
                 "arrival_mode": "POISSON_RHO",
+                "workload_id": "MIX1",
                 "rho_target": 0.5,
                 "planned_rate_rps": 1.0,
                 "schedule_sha256": sha,
@@ -1737,11 +1739,6 @@ class TestRehearsalDefects:
         chain, _checks = _rehearsal_chain
         assert chain.length_model.converged is True
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="D-R2 (Category B, signed 2026-11-13): the v3 stratum key has no workload, MIX1 and MIX2 at one load are pooled",
-    )
     def test_dr2_mix1_and_mix2_have_separate_strata(self, _rehearsal_chain) -> None:
         _chain, checks = _rehearsal_chain
         assert checks["each_table_r_row_has_its_own_stratum"]["status"] == "PASS"

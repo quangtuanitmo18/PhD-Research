@@ -935,6 +935,8 @@ def _build_t10_synthetic_run_bundle(
         "stage": stage,
         "arrival_mode": arrival_mode,
         "generation_mode": "FIXED_LENGTH",
+        # D-R2: open-loop E3/E4 bundles name their workload
+        **({"workload_id": "MIX1"} if stage in ("E3", "E4") else {}),
         "rho_target": rho_target,
         "planned_rate_rps": planned_rate_rps,
         "split": "FINAL",
@@ -2392,7 +2394,8 @@ def test_t11_ce3_per_stratum_rq_rows_no_pooling_and_no_ci_averaging(tmp_path: Pa
     # RQ2: 1 row for the E3 rho=0.75 tail stratum only
     assert len(rq_by_id["RQ2"]) == 1
     r2 = rq_by_id["RQ2"][0]
-    assert r2["stratum_id"] == "main7b:E3:POISSON_RHO:FIXED_LENGTH:rho0.75"
+    # D-R2 (signed 2026-11-13): the workload is part of the stratum id
+    assert r2["stratum_id"] == "main7b:E3:POISSON_RHO:FIXED_LENGTH:rho0.75:MIX1"
     assert r2["metric_name"] == "p99_total_s"
     assert r2["error_estimand"] == "relative_error_p99_total_s"
 
