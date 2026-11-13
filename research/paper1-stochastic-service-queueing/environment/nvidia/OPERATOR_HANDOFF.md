@@ -612,6 +612,7 @@ from analysis.main.service_model import (
     build_default_feature_policy,
     build_t10_evaluation_policy,
     compute_analysis_source_digests,
+    deadlines_s_from_calibration_grid_ms,
     fit_s0,
     fit_service,
     freeze_models,
@@ -680,10 +681,14 @@ campaign_main_manifest = json.loads(
 dev_manifest_provenance = extract_development_manifest_provenance(
     campaign_main_manifest
 )
-frozen_deadlines_s = tuple(
-    float(ms) / 1000.0
-    for ms in campaign_main_manifest["scenario_freeze"]["deadline_grids_ms"]["main7b"]
-)
+# O2 (deadline-grid binding, signed 2026-11-13): main7b calibration grid, ms / 1000.0 exactly
+main7b_grid_ms = campaign_main_manifest["scenario_freeze"]["deadline_grids_ms"]["main7b"]
+frozen_deadlines_s = deadlines_s_from_calibration_grid_ms(main7b_grid_ms)
+deadline_source = {
+    "model_id": "main7b",
+    "deadline_grid_ms": [float(v) for v in main7b_grid_ms],
+    "scenario_freeze_sha256": str(campaign_main_manifest["scenario_freeze_sha256"]),
+}
 uncertainty_policy = UncertaintyPolicy()
 expected_selection_run_ids = sorted({str(r["run_id"]) for r in selection_records})
 selection_adequacy_path = Path("results/nvidia-campaign-v1/selection-adequacy-main7b.json")
@@ -797,6 +802,7 @@ freeze_context = FreezeContext(
         deadlines_s=frozen_deadlines_s,
         queue_policy=queue_policy,
         uncertainty_policy=uncertainty_policy,
+        deadline_source=deadline_source,
     ),
     s0_identity=s0_identity_payload(s0_fit),
     crps_policy=selection_report.crps_policy,

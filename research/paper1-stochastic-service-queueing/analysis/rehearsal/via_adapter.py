@@ -53,8 +53,7 @@ def write_dev_tree(cfg: pl.Config, root: Path, plans: dict[str, Any]) -> tuple[P
             })
     for run_id, attempts in sorted(groups.items()):
         writer.add_run(run_id=run_id, plan=plans[run_id], attempts=attempts)
-    grid_s, _ = pl.deadline_grid_s(cfg)
-    return writer.write(deadline_grid_ms=[1000.0 * g for g in grid_s])
+    return writer.write(deadline_grid_ms=pl.deadline_grid_ms(cfg))
 
 
 def write_final_tree(cfg: pl.Config, root: Path, plans: dict[str, Any]) -> tuple[Path, Path, Path, str, list[str]]:
@@ -75,13 +74,18 @@ def write_final_tree(cfg: pl.Config, root: Path, plans: dict[str, Any]) -> tuple
             writer.add_run(run_id=run_id, plan=plans[run_id], attempts=attempts, offsets=offsets,
                            rate=b["planned_rate_rps"])
             run_ids.append(run_id)
-    campaign, assets, receipt, asset_sha = writer.write(deadline_grid_ms=[1000.0 * g for g in grid_s])
+    campaign, assets, receipt, asset_sha = writer.write(deadline_grid_ms=pl.deadline_grid_ms(cfg))
     return campaign, assets, receipt, asset_sha, run_ids
 
 
 def run_chain(cfg: pl.Config, work_dir: Path) -> AdapterChain:
     import analysis.main.service_model as sm
-    from analysis.adapter.common import frozen_deadlines_s, load_scenario_freeze, run_plans
+    from analysis.adapter.common import (
+        deadline_source,
+        frozen_deadlines_s,
+        load_scenario_freeze,
+        run_plans,
+    )
     from analysis.adapter.final_bundles import final_bundles
     from analysis.adapter.model_rows import model_rows, split_sha256
     from analysis.adapter.schedule import final_schedule_hashes
@@ -124,8 +128,10 @@ def run_chain(cfg: pl.Config, work_dir: Path) -> AdapterChain:
         },
         source_file_digests=src_digests,
         dependency_lock_sha256=lock_sha,
-        evaluation_policy=sm.build_t10_evaluation_policy(deadlines_s=deadlines, queue_policy=q_policy,
-                                                         uncertainty_policy=UncertaintyPolicy()),
+        evaluation_policy=sm.build_t10_evaluation_policy(
+            deadlines_s=deadlines, queue_policy=q_policy, uncertainty_policy=UncertaintyPolicy(),
+            deadline_source=deadline_source(freeze, "main7b"),
+        ),
         s0_identity=sm.s0_identity_payload(s0_fit),
         crps_policy=sel.crps_policy,
     )

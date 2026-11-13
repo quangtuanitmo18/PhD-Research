@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -2770,9 +2771,68 @@ def is_s0_mark_supported(
     return (str(generation_mode), int(input_tokens), int(output_max_tokens)) in support_set
 
 
+def deadlines_s_from_calibration_grid_ms(grid_ms: Sequence[float]) -> tuple[float, ...]:
+    """O2 (deadline-grid binding, signed 2026-11-13): calibration grid in ms -> deadlines in s.
+
+    Rounding rule of the record (section 3): ``grid_ms[i] / 1000.0`` in double precision, same
+    length and order, compared exactly elsewhere. The grid must be non-empty, finite, strictly
+    positive and strictly increasing.
+    """
+    if isinstance(grid_ms, (str, bytes)) or not hasattr(grid_ms, "__iter__"):
+        raise ManifestIntegrityError("deadline grid must be a sequence of milliseconds")
+    vals = tuple(_require_strict_float(v, "deadline_grid_ms") for v in grid_ms)
+    if not vals:
+        raise ManifestIntegrityError("deadline grid must not be empty")
+    if any(not math.isfinite(v) or v <= 0.0 for v in vals):
+        raise ManifestIntegrityError(f"deadline grid must be finite and > 0 ms, got {vals}")
+    if any(b <= a for a, b in itertools.pairwise(vals)):
+        raise ManifestIntegrityError(f"deadline grid must be strictly increasing, got {vals}")
+    return tuple(v / 1000.0 for v in vals)
+
+
+def require_deadlines_match_calibration_grid(
+    *,
+    deadlines_s: Sequence[float],
+    deadline_grids_ms: Mapping[str, Sequence[float]],
+    model_id: str,
+) -> None:
+    """O2: ``deadlines_s`` must equal the converted calibration grid of ``model_id`` exactly."""
+    if not isinstance(deadline_grids_ms, Mapping) or model_id not in deadline_grids_ms:
+        raise ManifestIntegrityError(f"no calibration deadline grid for model {model_id!r}")
+    expected = deadlines_s_from_calibration_grid_ms(deadline_grids_ms[model_id])
+    if isinstance(deadlines_s, (str, bytes)) or not hasattr(deadlines_s, "__iter__"):
+        raise ManifestIntegrityError("deadlines_s must be a sequence of seconds")
+    actual = tuple(_require_strict_float(d, "deadlines_s") for d in deadlines_s)
+    if actual != expected:
+        raise ManifestIntegrityError(
+            f"deadlines_s {actual} != calibration grid of {model_id!r} converted to seconds {expected}"
+        )
+
+
+def _deadline_source_payload(
+    deadline_source: Mapping[str, object] | None, deadlines_s: Sequence[float]
+) -> dict[str, object] | None:
+    """Validate and canonicalise the recorded deadline source (model, grid in ms, scenario freeze)."""
+    if deadline_source is None:
+        return None
+    if not isinstance(deadline_source, Mapping) or set(deadline_source) != {
+        "model_id", "deadline_grid_ms", "scenario_freeze_sha256"
+    }:
+        raise ManifestIntegrityError(
+            "deadline_source must have exactly model_id, deadline_grid_ms, scenario_freeze_sha256"
+        )
+    model_id = str(deadline_source["model_id"])
+    grid = [float(v) for v in deadline_source["deadline_grid_ms"]]  # type: ignore[union-attr]
+    sha = _require_hex64(deadline_source["scenario_freeze_sha256"], "deadline_source.scenario_freeze_sha256")
+    require_deadlines_match_calibration_grid(
+        deadlines_s=deadlines_s, deadline_grids_ms={model_id: grid}, model_id=model_id
+    )
+    return {"model_id": model_id, "deadline_grid_ms": grid, "scenario_freeze_sha256": sha}
+
+
 def build_t9_evaluation_policy(
     *,
-    deadlines_s: Sequence[float] = (0.5, 1.0, 2.0),
+    deadlines_s: Sequence[float],
     queue_policy: QueuePolicy | None = None,
 ) -> dict[str, object]:
     """Build a canonical T9 evaluation_policy dictionary with frozen queue_policy."""
@@ -2791,18 +2851,24 @@ def build_t9_evaluation_policy(
 
 def build_t10_evaluation_policy(
     *,
-    deadlines_s: Sequence[float] = (0.5, 1.0, 2.0),
+    deadlines_s: Sequence[float],
     queue_policy: QueuePolicy | None = None,
     uncertainty_policy: UncertaintyPolicy | None = None,
+    deadline_source: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """Build a canonical T10 evaluation_policy dictionary with frozen queue_policy and uncertainty_policy."""
+    """Build a canonical T10 evaluation_policy dictionary with frozen queue_policy and uncertainty_policy.
+
+    ``deadlines_s`` is required (O2: no default). ``deadline_source`` (model_id, its calibration
+    grid in ms, the scenario-freeze SHA-256) records where the deadlines came from; when given,
+    ``deadlines_s`` must equal the converted grid exactly and the source is stored in the policy.
+    """
     qp = queue_policy or QueuePolicy()
     if not isinstance(qp, QueuePolicy):
         raise TypeError("queue_policy must be a QueuePolicy")
     up = uncertainty_policy or UncertaintyPolicy()
     if not isinstance(up, UncertaintyPolicy):
         raise TypeError("uncertainty_policy must be an UncertaintyPolicy")
-    return {
+    policy: dict[str, object] = {
         "units": "seconds",
         "deadlines_s": [float(d) for d in deadlines_s],
         "queue_validation_status": "QUEUE_POLICY_FROZEN_T9",
@@ -2811,6 +2877,10 @@ def build_t10_evaluation_policy(
         "queue_policy": qp.to_payload(),
         "uncertainty_policy": up.to_payload(),
     }
+    source = _deadline_source_payload(deadline_source, deadlines_s)
+    if source is not None:
+        policy["deadline_source"] = source
+    return policy
 
 
 def _validate_freeze_context(
@@ -2949,6 +3019,9 @@ def _validate_freeze_context(
         raise ManifestIntegrityError(
             f"evaluation_policy.uncertainty_validation_status must be 'PENDING_T10' or 'HIERARCHICAL_BOOTSTRAP_T10', got {u_val_status!r}"
         )
+    # O2: a recorded deadline source must match the frozen deadlines exactly.
+    if "deadline_source" in ctx.evaluation_policy:
+        _deadline_source_payload(ctx.evaluation_policy["deadline_source"], deadlines_clean)  # type: ignore[arg-type]
     if ctx.evaluation_policy["scientific_acceptance"] is not False:
         raise ManifestIntegrityError("evaluation_policy.scientific_acceptance must be False")
     if u_val_status == "HIERARCHICAL_BOOTSTRAP_T10":

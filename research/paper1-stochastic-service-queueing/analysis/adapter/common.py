@@ -45,11 +45,22 @@ def load_scenario_freeze(campaign_dir: Path) -> Any:
 
 
 def frozen_deadlines_s(freeze: Any, model_id: str) -> tuple[float, ...]:
-    """O2 (signed deadline-grid binding): the model's calibration grid, ms -> s, 6 decimals."""
+    """O2 (signed deadline-grid binding): the model's calibration grid, ms / 1000.0 exactly."""
+    from analysis.main.service_model import deadlines_s_from_calibration_grid_ms
+
     grid = freeze.deadline_grids.get(model_id)
     if not grid:
         raise ValueError(f"scenario freeze has no deadline grid for {model_id}")
-    return tuple(round(float(v) / MS, 6) for v in grid)
+    return deadlines_s_from_calibration_grid_ms(grid)
+
+
+def deadline_source(freeze: Any, model_id: str) -> dict[str, Any]:
+    """The ``deadline_source`` recorded in the T10 evaluation policy (O2)."""
+    return {
+        "model_id": model_id,
+        "deadline_grid_ms": [float(v) for v in freeze.deadline_grids[model_id]],
+        "scenario_freeze_sha256": str(freeze.freeze_sha256),
+    }
 
 
 def ms_to_s(value: float | None) -> float | None:
