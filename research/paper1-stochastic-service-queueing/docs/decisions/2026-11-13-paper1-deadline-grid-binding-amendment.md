@@ -1,6 +1,8 @@
 # Decision: binding the evaluation deadlines to the calibration grid (2026-11-13)
 
-**Status: DRAFT. NOT SIGNED. No code has been changed.** Category B under guardrail 5,
+**Status: SIGNED by the researcher in chat on 2026-11-13 ("Ký O2, cùng v14"): option O2,
+implemented with the v14 source batch. No code has been changed yet; O3 is the interim
+rule until then.** Category B under guardrail 5,
 because every option except O3 changes a file whose SHA-256 is pinned in the release
 descriptor. The researcher approved "fix it in code" in chat on 2026-11-13 ("oke sửa trong
 code"); that approval was given before the pinning consequence below was known, so this
@@ -94,6 +96,7 @@ existing test.
 
 ## 6. Sign-off
 
-- Option (O1 / O2 / O3): ____________
-- Timing (with the v14 source batch / now, as its own re-pin): ____________
-- Researcher: ____________ (date, words used in chat)
+- Option: O2, with the rounding rule of §3.
+- Timing: with the v14 source batch (no separate re-pin).
+- Researcher: signed in chat on 2026-11-13, words used: "Ký O2, cùng v14".
+- Implementation commit: to be named here when it exists.
