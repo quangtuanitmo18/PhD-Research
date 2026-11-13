@@ -1078,3 +1078,165 @@ def crps_from_cdf(
             f"crps_from_cdf error {total_err:.3e} exceeds target tolerance {eps_target:.3e}"
         )
     return float(interior_val)
+
+
+# ---------------------------------------------------------------------------------------------
+# D-R5 option b1 (decision record 2026-11-13-paper1-crps-runtime, signed): the same per-row
+# crps_mixture over worker processes, results reassembled in input order, optionally persisted
+# per row so an interrupted run resumes. Bit-identical to the serial loop: every row is computed by
+# the unchanged function on the same inputs. Configured at run time only (never part of a frozen
+# manifest): PAPER1_CRPS_WORKERS (default 1, serial) and PAPER1_CRPS_CACHE_DIR (default off).
+# ---------------------------------------------------------------------------------------------
+
+CRPS_WORKERS_ENV = "PAPER1_CRPS_WORKERS"
+CRPS_CACHE_DIR_ENV = "PAPER1_CRPS_CACHE_DIR"
+_CRPS_STORE_NAME = "crps-results.jsonl"
+_CRPS_TASK_SCHEMA = "paper1-crps-task-v1"
+
+
+def crps_parallel_settings() -> tuple[int, str | None]:
+    """(workers >= 1, cache directory or None) from the environment."""
+    import os
+
+    raw = os.environ.get(CRPS_WORKERS_ENV, "1").strip() or "1"
+    workers = int(raw)
+    if workers < 1:
+        raise ValueError(f"{CRPS_WORKERS_ENV} must be >= 1, got {raw!r}")
+    cache = os.environ.get(CRPS_CACHE_DIR_ENV, "").strip() or None
+    return workers, cache
+
+
+def crps_parallel_enabled() -> bool:
+    workers, cache = crps_parallel_settings()
+    return workers > 1 or cache is not None
+
+
+def _crps_task_key(
+    components: Sequence[DistributionSpec], probabilities: Sequence[float], y_obs: float,
+    policy: CrpsPolicy, for_selection: bool,
+) -> str:
+    import hashlib
+    import json
+    from dataclasses import asdict
+
+    payload = {
+        "schema": _CRPS_TASK_SCHEMA,
+        "components": [asdict(c) for c in components],
+        "probabilities": [float(p) for p in probabilities],
+        "y_obs": float(y_obs),
+        "policy": asdict(policy),
+        "for_selection": bool(for_selection),
+    }
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _crps_chunk(args: tuple[list[tuple[int, tuple, tuple, float]], CrpsPolicy, bool]) -> list[tuple[int, object]]:
+    """Worker: compute a chunk; returns (index, CrpsResult or the raised exception)."""
+    chunk, policy, for_selection = args
+    out: list[tuple[int, object]] = []
+    for idx, comps, probs, y in chunk:
+        try:
+            out.append((idx, crps_mixture(comps, probs, y, policy=policy, for_selection=for_selection)))
+        except Exception as exc:  # noqa: BLE001 - re-raised in the parent, in input order
+            out.append((idx, exc))
+    return out
+
+
+class _CrpsStore:
+    """Append-only JSONL of per-row results keyed by the task SHA-256 (resume after interruption)."""
+
+    def __init__(self, directory: str) -> None:
+        import json
+        from pathlib import Path
+
+        self.path = Path(directory) / _CRPS_STORE_NAME
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.results: dict[str, CrpsResult] = {}
+        if self.path.is_file():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                    self.results[str(rec["key"])] = CrpsResult(**rec["result"])
+                except (ValueError, KeyError, TypeError):
+                    continue  # a line cut by an interruption is recomputed
+        self._fh = self.path.open("a", encoding="utf-8")
+
+    def put(self, key: str, result: CrpsResult) -> None:
+        import json
+        import os
+        from dataclasses import asdict
+
+        self._fh.write(json.dumps({"key": key, "result": asdict(result)}, sort_keys=True, allow_nan=False) + "\n")
+        self._fh.flush()
+        os.fsync(self._fh.fileno())
+        self.results[key] = result
+
+    def close(self) -> None:
+        self._fh.close()
+
+
+def crps_mixture_many(
+    tasks: Sequence[tuple[Sequence[DistributionSpec], Sequence[float], float]],
+    *,
+    policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+    for_selection: bool = False,
+    workers: int | None = None,
+    cache_dir: str | None = None,
+) -> list[CrpsResult]:
+    """``[crps_mixture(c, p, y, policy=policy, for_selection=for_selection) for c, p, y in tasks]``.
+
+    Same results in the same order; the first failing task (by input order) re-raises its error.
+    ``workers`` / ``cache_dir`` default to :func:`crps_parallel_settings`.
+    """
+    env_workers, env_cache = crps_parallel_settings()
+    workers = env_workers if workers is None else int(workers)
+    cache_dir = env_cache if cache_dir is None else cache_dir
+    n = len(tasks)
+    results: list[object] = [None] * n
+    store = _CrpsStore(cache_dir) if cache_dir else None
+    keys: list[str] = []
+    try:
+        if store is not None:
+            keys = [_crps_task_key(c, p, y, policy, for_selection) for c, p, y in tasks]
+            for i, k in enumerate(keys):
+                if k in store.results:
+                    results[i] = store.results[k]
+        todo = [i for i in range(n) if results[i] is None]
+
+        def _record(idx: int, value: object) -> None:
+            results[idx] = value
+            if store is not None and isinstance(value, CrpsResult):
+                store.put(keys[idx], value)
+
+        if workers <= 1 or len(todo) < 2:
+            for i in todo:
+                c, p, y = tasks[i]
+                try:
+                    _record(i, crps_mixture(c, p, y, policy=policy, for_selection=for_selection))
+                except Exception as exc:  # noqa: BLE001 - re-raised below, as the serial loop would
+                    results[i] = exc
+                    break  # serial order: nothing after the first failure is computed
+        else:
+            import multiprocessing as mp
+            from concurrent.futures import ProcessPoolExecutor, as_completed
+
+            size = max(1, min(64, len(todo) // (workers * 4) or 1))
+            chunks = [
+                [(i, tuple(tasks[i][0]), tuple(tasks[i][1]), float(tasks[i][2])) for i in todo[j:j + size]]
+                for j in range(0, len(todo), size)
+            ]
+            with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
+                futures = [pool.submit(_crps_chunk, (chunk, policy, for_selection)) for chunk in chunks]
+                for fut in as_completed(futures):
+                    for idx, value in fut.result():
+                        _record(idx, value)
+    finally:
+        if store is not None:
+            store.close()
+    for value in results:
+        if isinstance(value, BaseException):
+            raise value
+    return results  # type: ignore[return-value]

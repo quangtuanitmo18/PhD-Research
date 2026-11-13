@@ -37,6 +37,8 @@ from analysis.main.probability_scores import (
     crps_distribution,
     crps_from_cdf,
     crps_mixture,
+    crps_mixture_many,
+    crps_parallel_enabled,
     distribution_cdf,
     regularized_gamma_pq,
 )
@@ -1618,6 +1620,45 @@ def _score_fitted_family_on_selection(
     online_cache: dict[tuple[object, ...], tuple[tuple[DistributionSpec, ...], tuple[float, ...]]] = {}
     oracle_cache: dict[tuple[object, ...], DistributionSpec] = {}
     crps_obs_cache: dict[tuple[tuple[object, ...], float], Any] = {}
+
+    if length_model is not None and crps_parallel_enabled():
+        # D-R5 b1: fill the online CRPS cache with the same keys in parallel / from the resume
+        # store; the loop below then reads it. Rows the loop would reject are left to the loop.
+        pre_keys: list[tuple[tuple[object, ...], float]] = []
+        pre_seen: set[tuple[tuple[object, ...], float]] = set()
+        pre_tasks: list[tuple[tuple[DistributionSpec, ...], tuple[float, ...], float]] = []
+        for rows in by_run.values():
+            for row in rows:
+                try:
+                    s_pre = _require_strict_float(row.get("service_s"), "service_s")
+                except (TypeError, ValueError):
+                    continue
+                if s_pre <= 0.0:
+                    continue
+                lin_p = int(row["input_tokens"])
+                tc_p = str(row.get("task_class", model.task_classes[0]))
+                gm_p = str(row.get("generation_mode", "NATURAL_EOS"))
+                ca_p = int(row["c_adm"])
+                qa_p = int(row.get("q_adm", 0))
+                m_p = validate_output_token_count(row["output_max_tokens"], cap=True)
+                ck = (lin_p, tc_p, gm_p, ca_p, qa_p, m_p)
+                ok = (ck, s_pre)
+                if ok in crps_obs_cache or ok in pre_seen:
+                    continue
+                if ck not in online_cache:
+                    online_cache[ck] = online_mixture_components(
+                        model, length_model,
+                        {"input_tokens": lin_p, "task_class": tc_p, "generation_mode": gm_p},
+                        {"c_adm": ca_p, "q_adm": qa_p}, m_p,
+                    )
+                specs_p, probs_p = online_cache[ck]
+                pre_seen.add(ok)
+                pre_keys.append(ok)
+                pre_tasks.append((tuple(specs_p), tuple(probs_p), s_pre))
+        for ok, res_p in zip(
+            pre_keys, crps_mixture_many(pre_tasks, policy=policy, for_selection=True), strict=True
+        ):
+            crps_obs_cache[ok] = res_p
 
     for run_id, rows in by_run.items():
         if not rows:

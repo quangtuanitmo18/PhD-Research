@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from analysis.main.length_model import normalize_task_class, pmf
+from analysis.main.probability_scores import crps_parallel_enabled
 from analysis.main.queue_models import (
     PlannedAttempt,
     Q0Result,
@@ -1191,6 +1192,58 @@ def _q1_serial_oracle_kernel_prediction(
     return out
 
 
+def _prefill_online_crps(
+    final_bundles: Sequence[Mapping[str, Any]],
+    model: ServiceModel,
+    length_model: LengthModel,
+    policy: Any,
+    cache: dict[tuple[Any, ...], float],
+) -> None:
+    """D-R5 b1: fill an online-CRPS cache with the keys the FINAL loops use, in parallel or from the
+    resume store. Values equal score_service_observation(..., length_model=...).value_s exactly;
+    records the loops would reject are left to them."""
+    from analysis.main.probability_scores import crps_mixture_many
+
+    keys: list[tuple[Any, ...]] = []
+    seen: set[tuple[Any, ...]] = set()
+    tasks: list[tuple[Any, Any, float]] = []
+    mix_cache: dict[tuple[Any, ...], tuple[Any, Any]] = {}
+    for bundle in final_bundles:
+        if not isinstance(bundle, Mapping):
+            continue
+        for rec in bundle.get("records", ()) or ():
+            if not isinstance(rec, Mapping) or not rec.get("completed", True):
+                continue
+            try:
+                s_obs = float(rec["service_s"])
+                lin = int(rec["input_tokens"])
+                cadm = int(rec["c_adm"])
+                qadm = int(rec.get("q_adm", 0))
+                cap_m = validate_output_token_count(rec["output_max_tokens"], cap=True)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not (s_obs > 0.0 and math.isfinite(s_obs)):
+                continue
+            tc = str(rec.get("task_class", "SYNTHETIC_RETRIEVAL"))
+            gmode = str(rec.get("generation_mode", "NATURAL_EOS"))
+            key = (lin, normalize_task_class(tc), gmode, cadm, qadm, cap_m, s_obs)
+            if key in cache or key in seen:
+                continue
+            mk = (lin, normalize_task_class(tc), gmode, cadm, qadm, cap_m)
+            if mk not in mix_cache:
+                mix_cache[mk] = online_mixture_components(
+                    model, length_model,
+                    {"input_tokens": lin, "task_class": tc, "generation_mode": gmode},
+                    {"c_adm": cadm, "q_adm": qadm}, cap_m,
+                )
+            specs, probs = mix_cache[mk]
+            seen.add(key)
+            keys.append(key)
+            tasks.append((tuple(specs), tuple(probs), s_obs))
+    for key, res in zip(keys, crps_mixture_many(tasks, policy=policy, for_selection=False), strict=True):
+        cache[key] = res.value_s
+
+
 def evaluate_final(
     frozen_manifest: ModelManifest,
     final_bundles: Sequence[Mapping[str, Any]],
@@ -1283,6 +1336,12 @@ def evaluate_final(
     b0_model = frozen_manifest.baseline_service_model if is_t10_uncertainty_frozen else None
     b0_ora_crps_cache: dict[tuple[Any, ...], float] = {}
     b0_onl_crps_cache: dict[tuple[Any, ...], float] = {}
+    if crps_parallel_enabled():
+        _prefill_online_crps(final_bundles, frozen_manifest.service_model,
+                             frozen_manifest.length_model, crps_policy, onl_crps_cache)
+        if b0_model is not None:
+            _prefill_online_crps(final_bundles, b0_model, frozen_manifest.length_model,
+                                 crps_policy, b0_onl_crps_cache)
 
     stratum_groups: dict[tuple[Any, ...], list[tuple[Mapping[str, Any], QueueScenario, str, bool, bool]]] = {}
     seen_final_run_ids: set[str] = set()
