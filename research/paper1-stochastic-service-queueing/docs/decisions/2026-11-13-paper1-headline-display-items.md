@@ -212,3 +212,35 @@ Correction:
 - A2 and A3: signed in chat on 2026-11-13, words used: "Ký cả hai".
 - Still to verify before FINAL (reading only): that the frozen `deadlines_s` contains the
   0.90-quantile value as a distinct entry for `main7b`.
+
+### A4. Check of the deadline path (2026-11-13, by reading code and records; nothing was run)
+
+Question: does the frozen deadline list contain the 0.90-quantile value as its own entry
+for `main7b`?
+
+- **By construction, yes.** `_compute_deadline_grid` (`src/paper1/nvidia_calibration.py:311-331`)
+  returns the sorted set of the 0.50, 0.90 and 0.95 quantiles and twice the 0.95 quantile of
+  engine total time, per model, from a DEADLINE-CAL run of 1 100 attempts with at least
+  1 000 completions. The evaluation requires a strictly increasing list
+  (`analysis/main/service_model.py:2921-2933`). With four distinct values the 0.90 quantile
+  is the second entry. It would merge with the 0.95 quantile only if the two were equal
+  after rounding to six decimals, which needs tied durations.
+- **Units.** The calibration grid is in milliseconds (`deadline_grids_ms`); the evaluation
+  policy is in seconds (`deadlines_s`).
+- **Gap found.** The step that carries the grid into the evaluation policy is described in
+  `docs/decisions/2026-10-16-nvidia-remediation-acceptance.md:162` ("load `frozen_deadlines_s`
+  from `main-manifest.json` ... converted from `ms` to `s`"). A search of `src/`, `analysis/`
+  and `scripts/` (tests excluded) found no code that reads `deadline_grids_ms` for this
+  purpose. `build_t9_evaluation_policy` and `build_t10_evaluation_policy`
+  (`analysis/main/service_model.py:2766-2800`) fall back to `(0.5, 1.0, 2.0)` seconds when
+  the caller passes no deadlines. If the freeze is run without passing the calibrated grid,
+  the report is computed at 0.5, 1 and 2 seconds and no 0.90-quantile entry exists. The
+  later checks compare supplied deadlines with the frozen ones (`evaluate.py:1120-1137`,
+  `:1195-1208`); they do not compare the frozen ones with the calibration grid. Whether a
+  test or an operator script outside the searched paths covers this was not checked.
+- **Cannot be checked yet:** the actual values, which exist only after DEADLINE-CAL on the GPU.
+
+Consequence for this record: A2 holds only if, at freeze time, `deadlines_s` for `main7b`
+equals its calibration grid converted to seconds. That equality is to be shown in the freeze
+evidence (the two lists side by side) before FINAL is opened. Closing the gap in code would
+touch `analysis/main/` and needs its own authorisation (guardrail 4); it is not done here.
