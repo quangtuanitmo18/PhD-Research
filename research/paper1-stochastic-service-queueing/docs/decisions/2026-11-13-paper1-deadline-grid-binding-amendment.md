@@ -105,4 +105,4 @@ existing test.
   contract (no default, exact conversion, same-model match, unit mix-up, model mix-up);
   the wiring into freeze verification still needs its own tests. The two helper names they
   use are a proposal and may be renamed by the implementing commit.
-- Implementation commit: to be named here when it exists.
+- Implementation commit: `1f58ba9` on `feature/paper1-v14-analysis-fixes` (2026-11-13), with the v14 source batch; the five TestDeadlineGridBinding reproducers pass without markers; new tests in `tests/analysis/test_o2_deadline_binding.py`.
