@@ -1,6 +1,9 @@
-# Paper 1 decision record (DRAFT): online CRPS runtime, D-R5 option (b) (2026-11-13)
+# Paper 1 decision record: online CRPS runtime, D-R5 option (b) (2026-11-13)
 
-**Status: DRAFT. NOT SIGNED. Contains no data.** Follows D-R5 of the signed record
+**Status: PARTLY SIGNED by the researcher on 2026-11-13 ("oke chốt theo bạn đi", given in
+another session and confirmed in this session: "Đúng, ghi vào record"): b1 yes (including
+persisted per-row results and resume), b2 and b4 not now. The CPU-time threshold and the b3
+parameters stay open. Contains no data.** Follows D-R5 of the signed record
 `docs/decisions/2026-11-13-paper1-analysis-chain-defects.md`, which fixed option (a) (bit-identical
 caching) "now" and option (b) "only if (a) is not enough, under its own record". No code changed.
 
@@ -31,6 +34,14 @@ Completion targets of the v3 configs (NATURAL_EOS rows only), cost per row by ca
 Single-threaded. Whether `select_service_family` scores every SELECTION row (including E2 and
 OPEN-DEV) or only some was not checked; the numbers assume all.
 
+Two corrections (read from code at `4bfea9e`, reported 2026-11-13; nothing run):
+- The projection is not a strict upper bound: `select_service_family` re-scores a whole family
+  at a 10x tighter tolerance when its mean crosses the 6-decimal rounding boundary
+  (`analysis/main/service_model.py`, around the `_crosses_round6_boundary` branch); that cost is
+  not included.
+- This Mac is an M4 with 4 performance and 6 efficiency cores: expect roughly 5-6x from b1, not
+  10x (inferred; to be measured after b1).
+
 ## 3. Options
 
 | | Change | Effect on numbers | Category |
@@ -52,7 +63,8 @@ numerical routine and need their own validation.
 
 | Item | Decision | Researcher / date |
 |---|---|---|
-| Implement b1 (parallel, bit-identical) | ☐ | ____ |
-| Acceptable CPU time per step | ____ hours | ____ |
-| If needed: b3 with subsample size ____ (rows per stratum / run), seed ____ | ☐ | ____ |
-| b2 / b4 | ☐ not now ☐ ____ | ____ |
+| Implement b1 (parallel over processes, same function and inputs, results reassembled in input order, bit-identical) | ☑ yes | Researcher, 2026-11-13 ("oke chốt theo bạn đi"; confirmed "Đúng, ghi vào record") |
+| As part of b1: persist per-row results to disk and resume after interruption, still bit-identical (Category A) | ☑ yes | same |
+| Acceptable CPU time per step | ____ hours (open; to be fixed with b3 after a subsample-size analysis on rehearsal data) | ____ |
+| If needed: b3 with subsample size ____ (rows per stratum / run), seed ____ | open | ____ |
+| b2 / b4 | ☑ not now | same as b1 |
