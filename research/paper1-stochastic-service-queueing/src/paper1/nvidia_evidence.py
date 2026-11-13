@@ -929,6 +929,9 @@ _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS = frozenset(
         "manifest_sha256",
     }
 )
+# D-R3 (decision record 2026-11-13-paper1-analysis-chain-defects, signed; src/paper1 edit
+# authorised in chat 2026-11-13): the B0 baseline frozen beside the winner is optional.
+_OPTIONAL_FROZEN_MODEL_MANIFEST_KEYS = frozenset({"baseline_service_model"})
 
 
 def resolve_final_model_freeze_paths(
@@ -1196,10 +1199,18 @@ def verify_final_model_freeze_bundle(
         raise ValueError(f"manifest.json is not valid JSON: {exc}") from exc
     if not isinstance(manifest_obj, Mapping):
         raise ValueError("manifest.json must be a JSON object")  # noqa: TRY004
-    if set(manifest_obj.keys()) != _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS:
+    extra_keys = set(manifest_obj.keys()) - _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS
+    if (
+        not _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS <= set(manifest_obj.keys())
+        or not extra_keys <= _OPTIONAL_FROZEN_MODEL_MANIFEST_KEYS
+    ):
         raise ValueError(
             f"manifest.json keys mismatch: {sorted(manifest_obj.keys())}"
         )
+    if "baseline_service_model" in manifest_obj:
+        baseline = manifest_obj["baseline_service_model"]
+        if not isinstance(baseline, Mapping) or baseline.get("family") != "token_linear":
+            raise ValueError("manifest.json baseline_service_model must be a token_linear service model")
     if manifest_obj.get("schema_version") != "paper1-frozen-model-manifest-v2":
         raise ValueError(
             f"unsupported frozen model manifest schema_version: {manifest_obj.get('schema_version')!r}"

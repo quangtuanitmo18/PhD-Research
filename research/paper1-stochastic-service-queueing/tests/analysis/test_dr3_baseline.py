@@ -8,6 +8,7 @@ residual diagnostic may change because of them.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -218,6 +219,50 @@ def test_dr3_bundle_round_trip(fx: _Fixture, tmp_path: Path, with_baseline: bool
     assert sha == manifest.manifest_sha256
     assert loaded.baseline_service_model == manifest.baseline_service_model
     assert loaded == manifest
+
+
+@pytest.mark.parametrize("with_baseline", [True, False])
+def test_dr3_final_init_verifier_accepts_optional_baseline(
+    fx: _Fixture, tmp_path: Path, with_baseline: bool
+) -> None:
+    """src/paper1 FINAL initialisation check accepts B0 (authorised 2026-11-13) and still binds it."""
+    from paper1.nvidia_evidence import verify_final_model_freeze_bundle
+
+    manifest = _freeze(fx, baseline=fx.baseline if with_baseline else None)
+    out = write_frozen_model_bundle(manifest, tmp_path / "frozen")
+    paths = {"manifest_path": Path(out["manifest_path"]), "receipt_path": Path(out["receipt_path"])}
+    try:
+        verify_final_model_freeze_bundle(**paths, expected_receipt_sha256=str(out["receipt_sha256"]))
+    except ValueError as exc:  # other provenance checks may apply; the key set must not be the reason
+        assert "keys mismatch" not in str(exc) and "baseline" not in str(exc)
+
+
+def test_dr3_final_init_verifier_rejects_unknown_key_and_wrong_baseline(fx: _Fixture, tmp_path: Path) -> None:
+    import paper1.nvidia_evidence as ev_mod
+    from paper1.nvidia_evidence import verify_final_model_freeze_bundle
+
+    manifest = _freeze(fx, baseline=fx.baseline)
+    out = write_frozen_model_bundle(manifest, tmp_path / "frozen")
+    mpath = Path(out["manifest_path"])
+    for mutate, match in (
+        (lambda d: d.update({"extra_key": 1}), "keys mismatch"),
+        (lambda d: d["baseline_service_model"].update({"family": "lognormal"}), "token_linear"),
+    ):
+        body = json.loads(mpath.read_text(encoding="utf-8"))
+        mutate(body)
+        tag = match.replace(" ", "_")
+        bad = tmp_path / f"bad-{tag}.json"
+        bad.write_text(json.dumps(body), encoding="utf-8")
+        # re-point the (unanchored) receipt at the mutated file so the key / baseline checks are reached
+        receipt = json.loads(Path(out["receipt_path"]).read_text(encoding="utf-8"))
+        receipt["manifest_file_sha256"] = hashlib.sha256(bad.read_bytes()).hexdigest()
+        receipt["receipt_sha256"] = ev_mod._freeze_receipt_payload_sha256(
+            {k: v for k, v in receipt.items() if k != "receipt_sha256"}
+        )
+        bad_receipt = tmp_path / f"receipt-{tag}.json"
+        bad_receipt.write_text(json.dumps(receipt), encoding="utf-8")
+        with pytest.raises(ValueError, match=match):
+            verify_final_model_freeze_bundle(manifest_path=bad, receipt_path=bad_receipt)
 
 
 # --- FINAL report ---------------------------------------------------------------------------
