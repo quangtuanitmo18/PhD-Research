@@ -86,27 +86,25 @@ def _deadline_reason(fn) -> str | None:
 def test_final_verification_accepts_the_campaign_grid(frozen):
     _ctx, out = frozen
     msg = _deadline_reason(lambda: _verify(out, expected_deadline_grids_ms={"main7b": GRID_MS},
-                                           deadline_model_id="main7b", expected_scenario_freeze_sha256=FREEZE_SHA))
+                                           deadline_model_id="main7b"))
     # other provenance checks may apply to the synthetic bundle; the deadline binding must not be the reason
     assert msg is None or "deadline" not in msg.lower()
 
 
 @pytest.mark.parametrize(
-    ("grids", "model", "sha"),
+    ("grids", "model"),
     [
-        ({"main7b": tuple(v / 1000.0 for v in GRID_MS)}, "main7b", FREEZE_SHA),  # grid left in seconds / ms mix-up
-        ({"main7b": OTHER_MS, "external3b": GRID_MS}, "main7b", FREEZE_SHA),  # the other model's grid
-        ({"external3b": GRID_MS}, "main7b", FREEZE_SHA),  # no grid for the model
-        ({"main7b": GRID_MS}, "main7b", "e" * 64),  # deadline source of another scenario freeze
-        ({"main7b": GRID_MS}, "external3b", FREEZE_SHA),  # wrong model for the recorded source
+        ({"main7b": tuple(v / 1000.0 for v in GRID_MS)}, "main7b"),  # grid left in seconds / ms mix-up
+        ({"main7b": OTHER_MS, "external3b": GRID_MS}, "main7b"),  # the other model's grid
+        ({"external3b": GRID_MS}, "main7b"),  # no grid for the model
+        ({"main7b": GRID_MS}, "external3b"),  # wrong model for the recorded source
     ],
 )
-def test_final_verification_refuses_unbound_deadlines(frozen, grids, model, sha):
+def test_final_verification_refuses_unbound_deadlines(frozen, grids, model):
     _ctx, out = frozen
     if model == "external3b":
         grids = {**grids, "external3b": GRID_MS}
-    msg = _deadline_reason(lambda: _verify(out, expected_deadline_grids_ms=grids, deadline_model_id=model,
-                                           expected_scenario_freeze_sha256=sha))
+    msg = _deadline_reason(lambda: _verify(out, expected_deadline_grids_ms=grids, deadline_model_id=model))
     assert msg is not None and ("deadline" in msg.lower() or "grid" in msg.lower())
 
 
@@ -114,3 +112,25 @@ def test_final_verification_needs_grids_and_model_together(frozen):
     _ctx, out = frozen
     with pytest.raises(ValueError, match="go together"):
         _verify(out, expected_deadline_grids_ms={"main7b": GRID_MS})
+
+
+def _ctx_with(source, deadlines=(0.5, 1.0, 2.0)):
+    return {"evaluation_policy": {"deadlines_s": list(deadlines), "deadline_source": source}}
+
+
+def test_deadline_source_of_another_scenario_freeze_is_provenance_only():
+    """The source records the DEVELOPMENT freeze; FINAL has its own freeze file (t11 three-phase)."""
+    from paper1.nvidia_evidence import _verify_frozen_deadlines
+
+    _verify_frozen_deadlines(_ctx_with(_source(sha="e" * 64)), expected_deadline_grids_ms={"main7b": GRID_MS},
+                             deadline_model_id="main7b")
+
+
+@pytest.mark.parametrize("bad_grid", [OTHER_MS, GRID_MS[:2], "500,1000,2000"])
+def test_deadline_source_grid_must_equal_the_campaign_grid(bad_grid):
+    from paper1.nvidia_evidence import _verify_frozen_deadlines
+
+    src = {**_source(), "deadline_grid_ms": bad_grid if isinstance(bad_grid, str) else list(bad_grid)}
+    with pytest.raises(ValueError, match="deadline_grid_ms"):
+        _verify_frozen_deadlines(_ctx_with(src), expected_deadline_grids_ms={"main7b": GRID_MS},
+                                 deadline_model_id="main7b")

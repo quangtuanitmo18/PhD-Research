@@ -5392,7 +5392,6 @@ def _run_collect_cmd(
                 verify_final_model_freeze_bundle(
                     expected_deadline_grids_ms=scen_freeze_obj.get("deadline_grids_ms") or {},
                     deadline_model_id="main7b",
-                    expected_scenario_freeze_sha256=str(scen_freeze_obj.get("freeze_sha256")),
                     manifest_path=m_freeze_p,
                     receipt_path=r_freeze_p,
                     expected_shared_calibration_config_sha256=(

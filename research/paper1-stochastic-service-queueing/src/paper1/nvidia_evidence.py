@@ -1140,9 +1140,13 @@ def _verify_frozen_deadlines(
     *,
     expected_deadline_grids_ms: Mapping[str, Sequence[float]],
     deadline_model_id: str,
-    expected_scenario_freeze_sha256: str | None,
 ) -> None:
-    """O2: the frozen deadlines equal the campaign's calibration grid of the model, in seconds."""
+    """O2: the frozen deadlines equal the campaign's calibration grid of the model, in seconds.
+
+    A recorded ``deadline_source`` must name the same model and the same grid. Its
+    ``scenario_freeze_sha256`` is provenance only (the DEVELOPMENT freeze the grid was read from at
+    model freeze); it is not compared with the FINAL campaign's freeze, which is a different file.
+    """
     policy = freeze_ctx.get("evaluation_policy")
     if not isinstance(policy, Mapping):
         raise ValueError("manifest.freeze_context.evaluation_policy must be a mapping")  # noqa: TRY004
@@ -1159,11 +1163,16 @@ def _verify_frozen_deadlines(
     if isinstance(source, Mapping):
         if str(source.get("model_id")) != deadline_model_id:
             raise ValueError("frozen deadline_source model_id differs from the evaluated model")
-        if (
-            expected_scenario_freeze_sha256 is not None
-            and source.get("scenario_freeze_sha256") != expected_scenario_freeze_sha256
+        src_grid = source.get("deadline_grid_ms")
+        if not isinstance(src_grid, Sequence) or isinstance(src_grid, (str, bytes)):
+            raise ValueError("frozen deadline_source deadline_grid_ms must be a list")  # noqa: TRY004
+        if tuple(float(v) for v in src_grid) != tuple(
+            float(v) for v in expected_deadline_grids_ms[deadline_model_id]
         ):
-            raise ValueError("frozen deadline_source scenario_freeze_sha256 differs from this campaign's freeze")
+            raise ValueError(
+                f"frozen deadline_source deadline_grid_ms differs from this campaign's {deadline_model_id!r} "
+                "calibration grid (deadline-grid binding O2)"
+            )
 
 
 def verify_final_model_freeze_bundle(
@@ -1174,7 +1183,6 @@ def verify_final_model_freeze_bundle(
     expected_receipt_sha256: str | None = None,
     expected_deadline_grids_ms: Mapping[str, Sequence[float]] | None = None,
     deadline_model_id: str | None = None,
-    expected_scenario_freeze_sha256: str | None = None,
 ) -> dict[str, object]:
     """Load and cryptographically verify a frozen DEVELOPMENT model bundle for FINAL.
 
@@ -1315,7 +1323,6 @@ def verify_final_model_freeze_bundle(
             freeze_ctx,
             expected_deadline_grids_ms=expected_deadline_grids_ms,
             deadline_model_id=deadline_model_id,
-            expected_scenario_freeze_sha256=expected_scenario_freeze_sha256,
         )
     sel_prov_sha = _freeze_receipt_payload_sha256(sel_prov)
     if sel_prov_sha != require_sha256_hex(
