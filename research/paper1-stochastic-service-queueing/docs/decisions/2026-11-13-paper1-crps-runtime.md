@@ -3,8 +3,9 @@
 **Status: PARTLY SIGNED by the researcher on 2026-11-13 ("oke chốt theo bạn đi", given in
 another session and confirmed in this session: "Đúng, ghi vào record"): b1 yes (including
 persisted per-row results and resume), b2 and b4 not now. The CPU-time threshold and the b3
-parameters stay open. Contains no data.** b1 implemented in `c79ad0f` (2026-11-14). A b3
-signature reported by another session awaits confirmation here (§5). Follows D-R5 of the signed record
+parameters stay open. Contains no data.** b1 implemented in `c79ad0f` (2026-11-14). **b3 SIGNED
+by the researcher on 2026-11-14 (§6): 500 rows per run, SHA-256 rank rule, run-level only,
+within-run bootstrap interval.** Follows D-R5 of the signed record
 `docs/decisions/2026-11-13-paper1-analysis-chain-defects.md`, which fixed option (a) (bit-identical
 caching) "now" and option (b) "only if (a) is not enough, under its own record". No code changed.
 
@@ -98,7 +99,7 @@ numerical routine and need their own validation.
 | Implement b1 (parallel over processes, same function and inputs, results reassembled in input order, bit-identical) | ☑ yes | Researcher, 2026-11-13 ("oke chốt theo bạn đi"; confirmed "Đúng, ghi vào record") |
 | As part of b1: persist per-row results to disk and resume after interruption, still bit-identical (Category A) | ☑ yes | same |
 | Acceptable CPU time per step | ____ hours (open; see §5: no longer a trigger if b3 is unconditional) | ____ |
-| If needed: b3 with subsample size ____ (rows per stratum / run), seed ____ | **reported signed in another session, NOT yet confirmed here** (§5) | ____ |
+| b3, unconditional: online CRPS on at most 500 rows per run, chosen by the SHA-256 rank rule of §5 item 4 (no seed) | ☑ yes (§6) | Researcher, 2026-11-14 |
 | b2 / b4 | ☑ not now | same as b1 |
 
 b1 implemented in `c79ad0f` (2026-11-14), see §2.1.
@@ -128,3 +129,51 @@ Open for the confirmation: what "stratified within each run" means beyond "every
 contributes" (for example by mark or task class inside a MIX run), and how the resampling
 interval is computed (for example a per-run stratified bootstrap with a stated number of
 replicates and seed).
+
+## 6. b3 sign-off (2026-11-14) and implementation notes
+
+Signed by the researcher on 2026-11-14 in the session that also holds the deadline-grid binding
+record, by choosing these answers to three questions:
+
+| Question | Answer chosen |
+|---|---|
+| 500 rows per run and the SHA-256 rank rule of §5 item 4 | "Xác nhận" |
+| Meaning of "stratified within each run" | "Chỉ theo run": each run contributes at most 500 rows by hash rank; no strata inside a run |
+| Resampling interval | "Bootstrap trong run": rows resampled with replacement inside each run, 2,000 replicates, fixed seed, 95% percentile interval |
+
+§5 items 1–5 are therefore in force, with the two open points closed as above.
+
+Implementation choices made by the implementer, **not chosen by the researcher** (reported to the
+researcher with the commit; each can be revised by an addendum):
+
+1. Eligible rows. SELECTION: every row of the run. FINAL: every completed record of the run.
+   A run with 500 eligible rows or fewer is scored in full and needs no `request_id`. A run with
+   more needs a unique non-empty string `request_id` on every eligible row; otherwise scoring
+   stops with an error (no fallback to row order).
+2. Ties in the hash rank are broken by `request_id`; ids are unique, so this never decides.
+3. Weights in FINAL. The per-stratum and pooled means were means over all completed records.
+   When at least one run of the group is subsampled, the mean is
+   sum_r n_r * mean_r / sum_r n_r, with n_r the number of completed records of run r and mean_r
+   the mean over its scored rows, so the value estimates the same quantity as before. When no
+   run is subsampled the earlier formula is used unchanged (bit-identical reports). SELECTION is
+   unchanged in form: mean over runs of per-run means.
+4. Interval. Percentile interval over the 2,000 sorted replicate means b_(1..R):
+   lower = b_(floor(0.025 R) + 1), upper = b_(ceil(0.975 R)). The seed is the first 16 hex digits
+   of SHA-256("paper1-dr5-crps-subsample-v1|bootstrap|<label>|<run ids, sorted>"), with label
+   `selection|<family>`, `final|winner` or `final|b0`; Python `random.Random`. Run weights stay
+   fixed across replicates.
+5. Where it is reported. A block `online_crps_subsample` (and `b0_online_crps_subsample`) with
+   the rule tag, rows scored and rows eligible per run, and the interval, in each FINAL stratum's
+   `service_evaluation` and in each family's SELECTION numerical diagnostics. The block is
+   present **only when at least one run was subsampled**; with all runs at 500 rows or fewer the
+   reports are byte-identical to those before b3 and carry no interval. The legacy pooled
+   `mean_online_crps` gets the weighted value but no interval of its own.
+6. The interval measures row-sampling variability inside the scored runs only. It is not an
+   interval across runs or seeds and must not be used as the adequacy interval.
+
+Consequence stated for the record: family selection on SELECTION now uses the subsampled online
+CRPS whenever a SELECTION run has more than 500 rows, so the winning family can differ from the
+full-data choice. This is the estimator change the signature covers.
+
+Implementation commit: named in the commit that adds this section (`git log` of this file).
+Tests: `tests/analysis/test_crps_subsample.py`.

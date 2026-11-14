@@ -39,6 +39,8 @@ from analysis.main.probability_scores import (
     crps_mixture,
     crps_mixture_many,
     crps_parallel_enabled,
+    crps_subsample_block,
+    crps_subsample_request_ids,
     distribution_cdf,
     regularized_gamma_pq,
 )
@@ -1612,6 +1614,7 @@ def _score_fitted_family_on_selection(
     policy: CrpsPolicy,
 ) -> tuple[dict[str, float], float, dict[str, object]]:
     run_scores: dict[str, float] = {}
+    run_row_vals: dict[str, list[float]] = {}
     max_error_est = 0.0
     max_tail_bound = 0.0
     total_evals = 0
@@ -1621,14 +1624,25 @@ def _score_fitted_family_on_selection(
     oracle_cache: dict[tuple[object, ...], DistributionSpec] = {}
     crps_obs_cache: dict[tuple[tuple[object, ...], float], Any] = {}
 
+    # D-R5 b3: online scoring uses at most 500 hash-ranked rows per run; None = every row.
+    keep_by_run: dict[str, frozenset[str] | None] = {}
+    if length_model is not None:
+        for run_id_k, rows_k in by_run.items():
+            keep_by_run[run_id_k] = crps_subsample_request_ids(
+                run_id_k, [row.get("request_id") for row in rows_k]
+            )
+
     if length_model is not None and crps_parallel_enabled():
         # D-R5 b1: fill the online CRPS cache with the same keys in parallel / from the resume
         # store; the loop below then reads it. Rows the loop would reject are left to the loop.
         pre_keys: list[tuple[tuple[object, ...], float]] = []
         pre_seen: set[tuple[tuple[object, ...], float]] = set()
         pre_tasks: list[tuple[tuple[DistributionSpec, ...], tuple[float, ...], float]] = []
-        for rows in by_run.values():
+        for run_id_p, rows in by_run.items():
+            keep_p = keep_by_run[run_id_p]
             for row in rows:
+                if keep_p is not None and row.get("request_id") not in keep_p:
+                    continue
                 try:
                     s_pre = _require_strict_float(row.get("service_s"), "service_s")
                 except (TypeError, ValueError):
@@ -1664,7 +1678,10 @@ def _score_fitted_family_on_selection(
         if not rows:
             raise ValueError(f"selection run {run_id!r} has no rows")
         row_vals: list[float] = []
+        keep = keep_by_run.get(run_id)
         for row in rows:
+            if keep is not None and row.get("request_id") not in keep:
+                continue
             s_obs = _require_strict_float(row.get("service_s"), "service_s")
             if s_obs <= 0.0:
                 raise ValueError(f"selection row service_s must be > 0, got {s_obs}")
@@ -1711,6 +1728,7 @@ def _score_fitted_family_on_selection(
             total_evals += res.evaluations
             methods_seen.add(res.method)
         run_scores[run_id] = math.fsum(row_vals) / len(row_vals)
+        run_row_vals[run_id] = row_vals
 
     mean_score = math.fsum(run_scores.values()) / len(run_scores)
     diag = {
@@ -1721,6 +1739,14 @@ def _score_fitted_family_on_selection(
         "converged": True,
         "policy_version": policy.schema_version,
     }
+    if any(k is not None for k in keep_by_run.values()):
+        # Present only when at least one run was subsampled, so earlier reports are unchanged.
+        diag["online_crps_subsample"] = crps_subsample_block(
+            run_row_vals,
+            {r: len(rows_e) for r, rows_e in by_run.items()},
+            {r: 1.0 for r in by_run},
+            label=f"selection|{model.family}",
+        )
     return run_scores, mean_score, diag
 
 

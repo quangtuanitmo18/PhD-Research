@@ -1240,3 +1240,141 @@ def crps_mixture_many(
         if isinstance(value, BaseException):
             raise value
     return results  # type: ignore[return-value]
+
+
+# D-R5 b3 (decision record 2026-11-13-paper1-crps-runtime.md, section 5, signed 2026-11-14):
+# the online CRPS is scored on at most CRPS_SUBSAMPLE_MAX_ROWS_PER_RUN rows of each run. The rows
+# are chosen by a hash of (tag, run_id, request_id); no random-number generator, no dependence on
+# row order or on data values. Oracle CRPS and every queue, tail and deadline prediction use all rows.
+CRPS_SUBSAMPLE_TAG = "paper1-dr5-crps-subsample-v1"
+CRPS_SUBSAMPLE_MAX_ROWS_PER_RUN = 500
+CRPS_SUBSAMPLE_BOOTSTRAP_REPLICATES = 2000
+CRPS_SUBSAMPLE_INTERVAL_LEVEL = 0.95
+
+
+def crps_subsample_rank(run_id: str, request_id: str) -> str:
+    """Hex SHA-256 of 'tag|run_id|request_id' (UTF-8); rows with the smallest digests are kept."""
+    import hashlib
+
+    return hashlib.sha256(f"{CRPS_SUBSAMPLE_TAG}|{run_id}|{request_id}".encode()).hexdigest()
+
+
+def crps_subsample_request_ids(
+    run_id: str,
+    request_ids: Sequence[object],
+    *,
+    max_rows: int | None = None,
+) -> frozenset[str] | None:
+    """Request ids of one run whose online CRPS is scored.
+
+    Returns None when the run has at most max_rows eligible rows (all rows are scored, ids are not
+    needed). Otherwise every eligible row needs a unique non-empty string request_id, and the
+    max_rows ids with the smallest crps_subsample_rank are returned.
+    """
+    if max_rows is None:
+        max_rows = CRPS_SUBSAMPLE_MAX_ROWS_PER_RUN
+    if max_rows < 1:
+        raise ValueError(f"max_rows must be >= 1, got {max_rows}")
+    if len(request_ids) <= max_rows:
+        return None
+    ids: list[str] = []
+    for rid in request_ids:
+        if not isinstance(rid, str) or not rid:
+            raise ValueError(
+                f"run {run_id!r} has {len(request_ids)} rows eligible for online CRPS (> {max_rows}); "
+                "the subsample needs a non-empty string request_id on every such row"
+            )
+        ids.append(rid)
+    if len(set(ids)) != len(ids):
+        raise ValueError(
+            f"run {run_id!r}: request_id values are not unique among rows eligible for online CRPS; "
+            "the subsample cannot be defined"
+        )
+    ranked = sorted(ids, key=lambda rid: (crps_subsample_rank(run_id, rid), rid))
+    return frozenset(ranked[:max_rows])
+
+
+def crps_subsample_mean(
+    values_by_run: Mapping[str, Sequence[float]], weight_by_run: Mapping[str, float]
+) -> float:
+    """Weighted mean of per-run means: sum_r w_r * mean_r / sum_r w_r."""
+    num: list[float] = []
+    den: list[float] = []
+    for run_id in sorted(values_by_run):
+        vals = values_by_run[run_id]
+        if not vals:
+            raise ValueError(f"run {run_id!r} has no online CRPS values")
+        w = float(weight_by_run[run_id])
+        if not (w > 0.0 and math.isfinite(w)):
+            raise ValueError(f"run {run_id!r} has invalid weight {w!r}")
+        num.append(w * (math.fsum(vals) / len(vals)))
+        den.append(w)
+    if not den:
+        raise ValueError("no runs to average")
+    return math.fsum(num) / math.fsum(den)
+
+
+def crps_subsample_interval(
+    values_by_run: Mapping[str, Sequence[float]],
+    weight_by_run: Mapping[str, float],
+    *,
+    label: str,
+    replicates: int = CRPS_SUBSAMPLE_BOOTSTRAP_REPLICATES,
+    level: float = CRPS_SUBSAMPLE_INTERVAL_LEVEL,
+) -> dict[str, object]:
+    """Resampling interval of crps_subsample_mean: rows are resampled with replacement inside each
+    run (the run is the stratum; the weights stay fixed). Percentile interval over the sorted
+    replicate means b_(1) <= ... <= b_(R): lower = b_(floor(R*(1-level)/2)+1), upper =
+    b_(ceil(R*(1+level)/2)). The seed is the first 16 hex digits of
+    SHA-256('tag|bootstrap|label|run ids in sorted order'), so it depends on no data value."""
+    import hashlib
+    import random
+
+    if replicates < 2:
+        raise ValueError(f"replicates must be >= 2, got {replicates}")
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"level must be in (0, 1), got {level}")
+    run_ids = sorted(values_by_run)
+    seed_text = "|".join((CRPS_SUBSAMPLE_TAG, "bootstrap", label, *run_ids))
+    seed_hex = hashlib.sha256(seed_text.encode()).hexdigest()[:16]
+    rng = random.Random(int(seed_hex, 16))
+    weights = [float(weight_by_run[r]) for r in run_ids]
+    w_total = math.fsum(weights)
+    point = crps_subsample_mean(values_by_run, weight_by_run)
+    reps: list[float] = []
+    for _ in range(replicates):
+        parts: list[float] = []
+        for r, w in zip(run_ids, weights, strict=True):
+            vals = values_by_run[r]
+            draw = rng.choices(vals, k=len(vals))
+            parts.append(w * (math.fsum(draw) / len(draw)))
+        reps.append(math.fsum(parts) / w_total)
+    reps.sort()
+    lo_idx = math.floor(replicates * (1.0 - level) / 2.0)
+    hi_idx = math.ceil(replicates * (1.0 + level) / 2.0) - 1
+    return {
+        "method": "WITHIN_RUN_ROW_BOOTSTRAP_PERCENTILE",
+        "level": level,
+        "replicates": replicates,
+        "seed_hex": seed_hex,
+        "point_s": point,
+        "lower_s": reps[lo_idx],
+        "upper_s": reps[min(hi_idx, replicates - 1)],
+    }
+
+
+def crps_subsample_block(
+    values_by_run: Mapping[str, Sequence[float]],
+    eligible_by_run: Mapping[str, int],
+    weight_by_run: Mapping[str, float],
+    *,
+    label: str,
+) -> dict[str, object]:
+    """Report block for one mean online CRPS scored on the b3 subsample."""
+    return {
+        "rule": CRPS_SUBSAMPLE_TAG,
+        "max_rows_per_run": CRPS_SUBSAMPLE_MAX_ROWS_PER_RUN,
+        "rows_scored_by_run": {r: len(values_by_run[r]) for r in sorted(values_by_run)},
+        "rows_eligible_by_run": {r: int(eligible_by_run[r]) for r in sorted(values_by_run)},
+        "interval": crps_subsample_interval(values_by_run, weight_by_run, label=label),
+    }

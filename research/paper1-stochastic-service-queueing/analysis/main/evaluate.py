@@ -14,7 +14,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from analysis.main.length_model import normalize_task_class, pmf
-from analysis.main.probability_scores import crps_parallel_enabled
+from analysis.main.probability_scores import (
+    crps_parallel_enabled,
+    crps_subsample_block,
+    crps_subsample_mean,
+    crps_subsample_request_ids,
+)
 from analysis.main.queue_models import (
     PlannedAttempt,
     Q0Result,
@@ -1192,6 +1197,18 @@ def _q1_serial_oracle_kernel_prediction(
     return out
 
 
+def _online_crps_keep(bundle: Mapping[str, Any]) -> frozenset[str] | None:
+    """D-R5 b3: request ids of the completed records of one FINAL run whose online CRPS is scored
+    (at most 500, hash-ranked); None when every completed record is scored."""
+    run_id = str(bundle.get("run_id", "default"))
+    ids = [
+        rec.get("request_id")
+        for rec in bundle.get("records", ()) or ()
+        if isinstance(rec, Mapping) and rec.get("completed", True)
+    ]
+    return crps_subsample_request_ids(run_id, ids)
+
+
 def _prefill_online_crps(
     final_bundles: Sequence[Mapping[str, Any]],
     model: ServiceModel,
@@ -1211,8 +1228,11 @@ def _prefill_online_crps(
     for bundle in final_bundles:
         if not isinstance(bundle, Mapping):
             continue
+        keep = _online_crps_keep(bundle)
         for rec in bundle.get("records", ()) or ():
             if not isinstance(rec, Mapping) or not rec.get("completed", True):
+                continue
+            if keep is not None and rec.get("request_id") not in keep:
                 continue
             try:
                 s_obs = float(rec["service_s"])
@@ -1318,6 +1338,9 @@ def evaluate_final(
     all_totals: list[float] = []
     oracle_crps_vals: list[float] = []
     online_crps_vals: list[float] = []
+    g_onl_by_run: dict[str, list[float]] = {}
+    g_elig_by_run: dict[str, int] = {}
+    g_any_subsampled = False
     block_means_t: list[float] = []
     total_attempts = 0
     completed_attempts = 0
@@ -1457,11 +1480,15 @@ def evaluate_final(
         )
 
         b_totals: list[float] = []
+        g_keep = _online_crps_keep(bundle)
+        g_any_subsampled = g_any_subsampled or g_keep is not None
+        g_onl_run = g_onl_by_run.setdefault(scenario.run_id, [])
         for rec in bundle.get("records", ()):
             total_attempts += 1
             if not rec.get("completed", True):
                 continue
             completed_attempts += 1
+            g_elig_by_run[scenario.run_id] = g_elig_by_run.get(scenario.run_id, 0) + 1
             s_obs = float(rec["service_s"])
             w_obs = float(rec["wait_s"])
             t_obs = float(rec.get("total_s", w_obs + s_obs))
@@ -1499,15 +1526,17 @@ def evaluate_final(
                 ).value_s
             oracle_crps_vals.append(ora_crps_cache[ora_c_key])
 
-            onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_obs)
-            if onl_c_key not in onl_crps_cache:
-                onl_crps_cache[onl_c_key] = score_service_observation(
-                    frozen_manifest.service_model,
-                    row_for_scoring,
-                    length_model=frozen_manifest.length_model,
-                    policy=crps_policy,
-                ).value_s
-            online_crps_vals.append(onl_crps_cache[onl_c_key])
+            if g_keep is None or rec.get("request_id") in g_keep:
+                onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_obs)
+                if onl_c_key not in onl_crps_cache:
+                    onl_crps_cache[onl_c_key] = score_service_observation(
+                        frozen_manifest.service_model,
+                        row_for_scoring,
+                        length_model=frozen_manifest.length_model,
+                        policy=crps_policy,
+                    ).value_s
+                online_crps_vals.append(onl_crps_cache[onl_c_key])
+                g_onl_run.append(onl_crps_cache[onl_c_key])
 
         for start in range(0, len(b_totals), 100):
             blk = b_totals[start : start + 100]
@@ -1551,6 +1580,10 @@ def evaluate_final(
         onl_crps_list: list[float] = []
         b0_ora_crps_list: list[float] = []
         b0_onl_crps_list: list[float] = []
+        s_onl_by_run: dict[str, list[float]] = {}
+        s_b0_onl_by_run: dict[str, list[float]] = {}
+        s_elig_by_run: dict[str, int] = {}
+        s_any_subsampled = False
         s_total_attempts = 0
         s_completed_attempts = 0
         s_limitations: list[str] = []
@@ -1569,6 +1602,10 @@ def evaluate_final(
                 s_limitations.append("GENERATOR_LIMITED_ARRIVALS")
 
             r_id = _scen.run_id
+            s_keep = _online_crps_keep(bundle)
+            s_any_subsampled = s_any_subsampled or s_keep is not None
+            s_onl_run = s_onl_by_run.setdefault(r_id, [])
+            s_b0_onl_run = s_b0_onl_by_run.setdefault(r_id, [])
             r_comp_flags: list[bool] = []
             r_s_obs: list[float] = []
             r_onl_mean: list[float] = []
@@ -1634,6 +1671,8 @@ def evaluate_final(
                     continue
 
                 s_completed_attempts += 1
+                s_elig_by_run[r_id] = s_elig_by_run.get(r_id, 0) + 1
+                s_onl_scored = s_keep is None or rec.get("request_id") in s_keep
                 s_val = float(rec["service_s"])
                 w_val = float(rec["wait_s"])
                 t_val = float(rec.get("total_s", w_val + s_val))
@@ -1673,14 +1712,16 @@ def evaluate_final(
                 ora_crps_list.append(ora_crps_cache[ora_c_key])
 
                 onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_val)
-                if onl_c_key not in onl_crps_cache:
-                    onl_crps_cache[onl_c_key] = score_service_observation(
-                        frozen_manifest.service_model,
-                        row_for_scoring,
-                        length_model=frozen_manifest.length_model,
-                        policy=crps_policy,
-                    ).value_s
-                onl_crps_list.append(onl_crps_cache[onl_c_key])
+                if s_onl_scored:
+                    if onl_c_key not in onl_crps_cache:
+                        onl_crps_cache[onl_c_key] = score_service_observation(
+                            frozen_manifest.service_model,
+                            row_for_scoring,
+                            length_model=frozen_manifest.length_model,
+                            policy=crps_policy,
+                        ).value_s
+                    onl_crps_list.append(onl_crps_cache[onl_c_key])
+                    s_onl_run.append(onl_crps_cache[onl_c_key])
 
                 if b0_model is not None:
                     if ora_c_key not in b0_ora_crps_cache:
@@ -1691,14 +1732,16 @@ def evaluate_final(
                             policy=crps_policy,
                         ).value_s
                     b0_ora_crps_list.append(b0_ora_crps_cache[ora_c_key])
-                    if onl_c_key not in b0_onl_crps_cache:
-                        b0_onl_crps_cache[onl_c_key] = score_service_observation(
-                            b0_model,
-                            row_for_scoring,
-                            length_model=frozen_manifest.length_model,
-                            policy=crps_policy,
-                        ).value_s
-                    b0_onl_crps_list.append(b0_onl_crps_cache[onl_c_key])
+                    if s_onl_scored:
+                        if onl_c_key not in b0_onl_crps_cache:
+                            b0_onl_crps_cache[onl_c_key] = score_service_observation(
+                                b0_model,
+                                row_for_scoring,
+                                length_model=frozen_manifest.length_model,
+                                policy=crps_policy,
+                            ).value_s
+                        b0_onl_crps_list.append(b0_onl_crps_cache[onl_c_key])
+                        s_b0_onl_run.append(b0_onl_crps_cache[onl_c_key])
 
                 ora_key = (lin, norm_tc, gmode, cadm, qadm, n_tok)
                 if ora_key not in oracle_mom_cache:
@@ -1869,6 +1912,12 @@ def evaluate_final(
         onl_pred_med_s = math.fsum(onl_med_list) / max(1, len(onl_med_list))
         mean_ora_crps = math.fsum(ora_crps_list) / max(1, len(ora_crps_list))
         mean_onl_crps = math.fsum(onl_crps_list) / max(1, len(onl_crps_list))
+        if s_any_subsampled:
+            # D-R5 b3: weight each run by its completed records, so the value estimates the same
+            # pooled mean as the unsubsampled formula above.
+            s_onl_by_run = {r: v for r, v in s_onl_by_run.items() if v}
+            s_b0_onl_by_run = {r: v for r, v in s_b0_onl_by_run.items() if v}
+            mean_onl_crps = crps_subsample_mean(s_onl_by_run, s_elig_by_run)
 
         service_eval_entry: dict[str, Any] = {
             "diagnostic_scope": "ADMISSION_CONDITIONED_DIAGNOSTIC",
@@ -1903,6 +1952,18 @@ def evaluate_final(
                 math.fsum(b0_onl_crps_list) / len(b0_onl_crps_list)
                 if b0_model is not None and b0_onl_crps_list
                 else None
+            )
+            if s_any_subsampled and b0_model is not None and b0_onl_crps_list:
+                service_eval_entry["mean_b0_online_crps_s"] = crps_subsample_mean(
+                    s_b0_onl_by_run, s_elig_by_run
+                )
+                service_eval_entry["b0_online_crps_subsample"] = crps_subsample_block(
+                    s_b0_onl_by_run, s_elig_by_run, s_elig_by_run, label="final|b0"
+                )
+        if s_any_subsampled:
+            # Present only when a run of this stratum was subsampled; earlier reports are unchanged.
+            service_eval_entry["online_crps_subsample"] = crps_subsample_block(
+                s_onl_by_run, s_elig_by_run, s_elig_by_run, label="final|winner"
             )
 
         s_unresolved = s_total_attempts - s_completed_attempts
@@ -3089,7 +3150,12 @@ def evaluate_final(
         "observed_pooled_descriptive_p95_total_s": p95_t,
         "observed_pooled_descriptive_p99_total_s": p99_t,
         "mean_oracle_crps": math.fsum(oracle_crps_vals) / max(1, len(oracle_crps_vals)),
-        "mean_online_crps": math.fsum(online_crps_vals) / max(1, len(online_crps_vals)),
+        # D-R5 b3: with a subsampled run the pooled mean weights each run by its completed records.
+        "mean_online_crps": (
+            crps_subsample_mean({r: v for r, v in g_onl_by_run.items() if v}, g_elig_by_run)
+            if g_any_subsampled
+            else math.fsum(online_crps_vals) / max(1, len(online_crps_vals))
+        ),
         "deadline_d1_prob_lower": deadline_prob_lower,
         "deadline_d1_prob_upper": deadline_prob_upper,
         "total_attempts": float(total_attempts),
