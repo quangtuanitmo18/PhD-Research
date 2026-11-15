@@ -139,3 +139,63 @@ def test_3b_freeze_without_a_7b_entry_is_refused(tmp_path: Path, key: str) -> No
     stripped = {**dev3b, key: {k: v for k, v in dev3b[key].items() if k != "main7b"}}
     message = cmds.v4_dev_7b_copy_refusal(_campaign(tmp_path, dev, stripped), {}, RT)
     assert message.startswith("freeze refused:")
+
+
+def _final_payload(*, r0_7b: float = 8.0, r0_3b: float = 16.0, shift_3b_deadlines: float = 0.0) -> dict:
+    """The scenario freeze payload a FINAL freeze would build from the calibration files in its
+    directory (both models; E3 and E5 schedules)."""
+    from paper1.nvidia_evidence import scenario_freeze_payload
+
+    dl_7b = DeadlineCalibrationRun("main7b", "DEADLINE-CAL", 101, 1100, 1050,
+                                   tuple(float(100 + (i % 900)) for i in range(1050)), "1" * 64)
+    dl_3b = DeadlineCalibrationRun("external3b", "DEADLINE-CAL", 101, 1100, 1040,
+                                   tuple(float(50 + (i % 450)) + shift_3b_deadlines for i in range(1040)), "2" * 64)
+    freeze = freeze_rates_and_deadlines(
+        capacities={"main7b": capacity_search(_Probe(r0_7b), calibration_config(model_id="main7b")),
+                    "external3b": capacity_search(_Probe(r0_3b), calibration_config(model_id="external3b"))},
+        deadline_calibrations={"main7b": dl_7b, "external3b": dl_3b},
+        skeletons=(SkeletonSchedule("final-e3-rho040-s11", "main7b", "E3", 0.40, (0.5, 1.5, 3.0), "c" * 64),
+                   SkeletonSchedule("final-e5-rho085-s11", "external3b", "E5", 0.85, (0.4, 1.2, 2.0), "d" * 64)),
+        operator_cost_approved=True, include_deadline_quantiles=True,
+    )
+    return scenario_freeze_payload(freeze)
+
+
+def test_final_freeze_with_verbatim_dev_calibration_is_accepted(tmp_path: Path) -> None:
+    dev, dev3b = _freezes()
+    camp = _campaign(tmp_path, dev, dev3b)
+    assert cmds.v4_final_freeze_equals_dev_refusal(camp, {}, RT, _final_payload()) is None
+
+
+def test_final_freeze_refuses_calibration_inputs_that_differ_from_the_dev_freezes(tmp_path: Path) -> None:
+    dev, dev3b = _freezes()
+    camp = _campaign(tmp_path, dev, dev3b)
+    # 7B re-calibrated on a new host: 8.2 against 8.0 is inside the 5 % of R4.12, and still refused
+    recal = cmds.v4_final_freeze_equals_dev_refusal(camp, {}, RT, _final_payload(r0_7b=8.2))
+    assert recal.startswith("freeze refused: the main7b calibration of the FINAL freeze differs")
+    assert "capacities_rps" in recal and "dev_scenario_freeze_path" in recal
+    assert "verbatim copies of the DEV ones" in recal
+    # a different 3B deadline calibration
+    other_3b = cmds.v4_final_freeze_equals_dev_refusal(camp, {}, RT, _final_payload(shift_3b_deadlines=1.0))
+    assert other_3b.startswith("freeze refused: the external3b calibration of the FINAL freeze differs")
+    assert "deadline_grids_ms" in other_3b and "dev3b_scenario_freeze_path" in other_3b
+    # a different 3B capacity
+    cap_3b = cmds.v4_final_freeze_equals_dev_refusal(camp, {}, RT, _final_payload(r0_3b=16.4))
+    assert "external3b" in cap_3b and "capacities_rps" in cap_3b
+    # the DEV freezes must be there
+    assert "cannot be read" in cmds.v4_final_freeze_equals_dev_refusal(camp, {}, {}, _final_payload())
+
+
+def test_r4_12_host_check_is_separate_evidence_and_never_a_freeze_input() -> None:
+    from paper1.nvidia_calibration import HOST_IDENTITY_TOLERANCE, host_identity_evidence
+
+    ok = host_identity_evidence("main7b", 8.0, 8.3)
+    assert ok["relative_difference"] == pytest.approx(0.0375) and ok["final_may_start"] is True
+    assert ok["enters_scenario_freeze"] is False and ok["frozen_lambda_cap_rps"] == 8.0
+    edge = host_identity_evidence("main7b", 8.0, 8.4)
+    assert edge["relative_difference"] == pytest.approx(0.05) and HOST_IDENTITY_TOLERANCE == 0.05
+    bad = host_identity_evidence("external3b", 16.0, 14.9)
+    assert bad["relative_difference"] == pytest.approx(1.1 / 16.0) and bad["final_may_start"] is False
+    for values in ((0.0, 8.0), (8.0, -1.0), (True, 8.0), (8.0, float("nan"))):
+        with pytest.raises(ValueError, match="positive finite"):
+            host_identity_evidence("main7b", *values)

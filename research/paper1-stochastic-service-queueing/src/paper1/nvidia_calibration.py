@@ -333,6 +333,39 @@ def _compute_deadline_grid(dl_run: DeadlineCalibrationRun) -> tuple[float, ...]:
     return grid
 
 
+HOST_IDENTITY_SCHEMA = "paper1-nvidia-host-identity-v1"
+HOST_IDENTITY_TOLERANCE = 0.05
+
+
+def host_identity_evidence(
+    model_id: str, frozen_lambda_cap_rps: float, new_lambda_cap_rps: float
+) -> dict[str, object]:
+    """DR-4 R4.12: evidence that a new host reproduces the frozen capacity within 5 %.
+
+    When the host changes between DEV and FINAL, CAP-CAL is run again on the new host. Its
+    result is a check, not a calibration: FINAL may start only if
+    |lambda_cap(new) - lambda_cap(DEV)| / lambda_cap(DEV) <= 5 %, and the frozen DEV value keeps
+    defining rho_nom and the schedules. This payload is written to its own qualification file;
+    it is never an input of a scenario freeze.
+    """
+    values = (frozen_lambda_cap_rps, new_lambda_cap_rps)
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values) or any(
+        not math.isfinite(float(v)) or float(v) <= 0.0 for v in values
+    ):
+        raise ValueError("lambda_cap values must be positive finite numbers")
+    gap = abs(float(new_lambda_cap_rps) - float(frozen_lambda_cap_rps)) / float(frozen_lambda_cap_rps)
+    return {
+        "schema_version": HOST_IDENTITY_SCHEMA,
+        "model_id": str(model_id),
+        "frozen_lambda_cap_rps": float(frozen_lambda_cap_rps),
+        "new_host_lambda_cap_rps": float(new_lambda_cap_rps),
+        "relative_difference": gap,
+        "tolerance": HOST_IDENTITY_TOLERANCE,
+        "final_may_start": gap <= HOST_IDENTITY_TOLERANCE,
+        "enters_scenario_freeze": False,
+    }
+
+
 DEADLINE_QUANTILE_LABELS: tuple[str, ...] = ("q0.50", "q0.90", "q0.95", "2xq0.95")
 PRIMARY_DEADLINE_LABEL = "q0.90"
 

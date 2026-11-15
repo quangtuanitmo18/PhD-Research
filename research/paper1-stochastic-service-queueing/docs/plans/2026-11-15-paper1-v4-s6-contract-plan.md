@@ -249,10 +249,20 @@ Added after the review of step 5b (chat, 2026-11-15):
   E5 cells now requires the two DEV scenario freezes, copied into the FINAL campaign directory
   and named by `dev_scenario_freeze_path` and `dev3b_scenario_freeze_path`; each is verified
   against its own digest and their 7B parts (capacity, capacity evidence digest, deadline grid,
-  deadline source digest, quantile labels) must be identical. The 7B values of the FINAL freeze
-  itself come from the FINAL directory's calibration files, because DR-4 R4.12 allows a
-  re-calibration on a new host (researcher's choice, 2026-11-15). The check holds only if the
-  3B calibration campaign reuses the 7B calibration files unchanged, which is the intent.
+  deadline source digest, quantile labels) must be identical. The check holds only if the 3B
+  calibration campaign reuses the 7B calibration files unchanged, which is the intent.
+- **Correction (researcher, later the same day).** An earlier version of this paragraph said
+  that the 7B values of the FINAL freeze come from the FINAL directory's own calibration files
+  "because DR-4 R4.12 allows a re-calibration on a new host". That reading of R4.12 was the
+  implementer's and is withdrawn: λ̂_cap (which defines ρ_nom and the schedules) and the
+  deadline grid with d₀ are DEV quantities frozen with the models. The 7B and 3B entries of the
+  FINAL scenario freeze must be byte-identical to the two DEV freezes
+  (`v4_final_freeze_equals_dev_refusal`); calibration files in the FINAL directory may only be
+  verbatim copies of the DEV ones. A CAP-CAL on a new host under R4.12 is separate evidence
+  (`host_identity_evidence`: |Δλ̂_cap| / λ̂_cap ≤ 5 %) and never enters a freeze.
+- **Not done:** no command yet runs that CAP-CAL into its own file; today `estimate` writes
+  `capacity-<model>.json`, which is exactly what must not be fed to the FINAL freeze. To be
+  designed with the pilot runbook (S8).
 - **G-code criterion** restated by the researcher: no new failures relative to the baseline in
   the same environment. The 15 Mac/MLX test files, run in the worktree with copy-on-write
   copies of `.venv-mlx` and `data/interim/`: 706 passed, 15 failed at `d8064c5` and at the v14

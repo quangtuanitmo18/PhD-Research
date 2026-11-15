@@ -3962,13 +3962,74 @@ def v4_freeze_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = No
 
 DEV_SCENARIO_FREEZE_PATH_KEY = "dev_scenario_freeze_path"
 DEV3B_SCENARIO_FREEZE_PATH_KEY = "dev3b_scenario_freeze_path"
-_SEVEN_B_FREEZE_KEYS = (
+_PER_MODEL_FREEZE_KEYS = (
     "capacities_rps",
     "capacity_evidence_sha256",
     "deadline_grids_ms",
     "deadline_source_sha256",
     "deadline_quantiles_ms",
 )
+
+
+def _model_freeze_part(payload: Mapping[str, Any], model_id: str) -> dict[str, object] | str:
+    """The entries of one model in a scenario freeze payload; the name of a missing block otherwise."""
+    part: dict[str, object] = {}
+    for name in _PER_MODEL_FREEZE_KEYS:
+        block = payload.get(name)
+        if name == "deadline_quantiles_ms" and block is None:
+            continue
+        if not isinstance(block, Mapping) or model_id not in block:
+            return name
+        part[name] = block[model_id]
+    return part
+
+
+def v4_final_freeze_equals_dev_refusal(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any] | None,
+    rt_cfg: Mapping[str, Any] | None,
+    final_payload: Mapping[str, Any],
+) -> str | None:
+    """The FINAL scenario freeze of a campaign v4 must carry the DEV calibration unchanged.
+
+    lambda_cap (which defines rho_nom and every arrival schedule) and the deadline grid with d0
+    are DEV quantities, frozen with the models that were fitted against them. The 7B entries of
+    the FINAL freeze must therefore be identical to those of the 7B DEV freeze, and the 3B
+    entries to those of the 3B calibration freeze (capacity, capacity evidence digest, deadline
+    grid, deadline source digest, quantile labels). The calibration files in the FINAL directory
+    may only be verbatim copies of the DEV ones. A CAP-CAL run on a new host (DR-4 R4.12) is
+    separate qualification evidence (:func:`paper1.nvidia_calibration.host_identity_evidence`)
+    and never enters a freeze.
+    """
+    from paper1.nvidia_evidence import canonical_sha256
+
+    merged = {
+        **(dict(rt_cfg) if isinstance(rt_cfg, Mapping) else {}),
+        **(dict(runtime_hooks) if isinstance(runtime_hooks, Mapping) else {}),
+    }
+    for key, model_id in (
+        (DEV_SCENARIO_FREEZE_PATH_KEY, "main7b"),
+        (DEV3B_SCENARIO_FREEZE_PATH_KEY, "external3b"),
+    ):
+        try:
+            path, _rel = _resolve_campaign_confined_path(campaign_dir, merged.get(key), label=key)
+            dev_payload = json.loads(path.read_text(encoding="utf-8"))
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            return f"freeze refused: {key} cannot be read ({exc})"
+        dev_part = _model_freeze_part(dev_payload, model_id)
+        final_part = _model_freeze_part(final_payload, model_id)
+        if isinstance(dev_part, str) or isinstance(final_part, str):
+            return f"freeze refused: no {model_id} entry to compare with {key}"
+        if canonical_sha256(dev_part) != canonical_sha256(final_part):
+            differing = sorted(
+                name for name in set(dev_part) | set(final_part) if dev_part.get(name) != final_part.get(name)
+            )
+            return (
+                f"freeze refused: the {model_id} calibration of the FINAL freeze differs from the DEV "
+                f"freeze named by {key} ({', '.join(differing)}); calibration files in the FINAL "
+                "directory may only be verbatim copies of the DEV ones"
+            )
+    return None
 
 
 def v4_dev_7b_copy_refusal(
@@ -3983,8 +4044,8 @@ def v4_dev_7b_copy_refusal(
     of a campaign v4 the operator copies both DEV scenario freezes into the FINAL campaign
     directory and names them in the runtime config; each file is verified against its own
     ``freeze_sha256`` and the 7B part of the two must be byte-identical in canonical JSON.
-    The 7B values of the FINAL freeze itself come from the FINAL directory's own calibration
-    files (DR-4 R4.12 allows a re-calibration on a new host); they are not compared here.
+    The FINAL freeze itself is compared with both DEV freezes by
+    :func:`v4_final_freeze_equals_dev_refusal`.
     """
     from paper1.nvidia_calibration import scenario_freeze_from_dict
     from paper1.nvidia_evidence import canonical_sha256
@@ -4004,14 +4065,9 @@ def v4_dev_7b_copy_refusal(
             scenario_freeze_from_dict(payload)  # recomputes and checks freeze_sha256
         except (KeyError, TypeError, ValueError, OSError) as exc:
             return f"freeze refused: {key} is not a verified scenario freeze ({exc})"
-        seven_b: dict[str, object] = {}
-        for name in _SEVEN_B_FREEZE_KEYS:
-            block = payload.get(name)
-            if name == "deadline_quantiles_ms" and block is None:
-                continue
-            if not isinstance(block, Mapping) or "main7b" not in block:
-                return f"freeze refused: {key} has no main7b entry in {name}"
-            seven_b[name] = block["main7b"]
+        seven_b = _model_freeze_part(payload, "main7b")
+        if isinstance(seven_b, str):
+            return f"freeze refused: {key} has no main7b entry in {seven_b}"
         parts[key] = seven_b
     dev, dev3b = parts[DEV_SCENARIO_FREEZE_PATH_KEY], parts[DEV3B_SCENARIO_FREEZE_PATH_KEY]
     if canonical_sha256(dev) != canonical_sha256(dev3b):
@@ -5251,6 +5307,17 @@ def prepare_candidate_main_manifest(
                 phase_cfg is not None and phase_cfg.schema_version == "1.3.0"
             ),
         )
+        if contract_mode == "FINAL" and is_v4_campaign(campaign_id, phase_cfg):
+            from paper1.nvidia_evidence import scenario_freeze_payload
+
+            equality_refusal = v4_final_freeze_equals_dev_refusal(
+                campaign_dir,
+                hooks,
+                rt_cfg if isinstance(rt_cfg, Mapping) else None,
+                scenario_freeze_payload(freeze),
+            )
+            if equality_refusal is not None:
+                raise ValueError(equality_refusal)
         external3b_receipt_sha256: str | None = None
         if (
             contract_mode == "FINAL"
