@@ -1,0 +1,162 @@
+"""v4 S9: open-loop sample-size rule (DR-4 R4.6-R4.9) and coverage gates (DR-4 section 5)."""
+
+from __future__ import annotations
+
+import math
+import random
+from pathlib import Path
+
+import pytest
+
+from analysis.main.length_model import FinalSplitLeakageError, SplitIsolationError
+from analysis.main.service_rate import ServiceRateEstimate
+from analysis.preregistered import coverage_gates_v4 as cg
+from analysis.preregistered import sample_size_open_loop as ss
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _ar1(n: int, phi: float, seed: int) -> list[float]:
+    rng = random.Random(seed)
+    x = 0.0
+    out = []
+    for _ in range(n):
+        x = phi * x + rng.gauss(0.0, 1.0)
+        out.append(x)
+    return out
+
+
+def test_signed_record_pin(tmp_path: Path) -> None:
+    assert ss.check_rules_record(ROOT / ss.RULES_RECORD) == ss.SIGNED_RECORD_SHA256
+    other = tmp_path / "dr4.md"
+    other.write_text("edited", encoding="utf-8")
+    with pytest.raises(ValueError, match="is not the signed DR-4"):
+        ss.check_rules_record(other)
+
+
+@pytest.mark.parametrize("phi", [0.0, 0.5, 0.8])
+def test_iact_on_ar1_within_ten_percent(phi: float) -> None:
+    n = 1_000_000
+    true_tau = 0.5 * (1.0 + phi) / (1.0 - phi)
+    got = ss.iact_batch_means(_ar1(n, phi, 7))
+    assert got["tau"] == pytest.approx(true_tau, rel=0.10)
+    assert got["n_eff"] == pytest.approx(n / (2.0 * got["tau"]), rel=1e-12)
+
+
+def test_projection_shrinks_with_n_and_grows_with_correlation() -> None:
+    rng = random.Random(3)
+    iid = [math.exp(0.5 * rng.gauss(0.0, 1.0)) for _ in range(5000)]
+    widths = [ss.projected_half_width(iid, n, 0.5, draws=300)["relative_half_width"] for n in ss.CANDIDATE_N]
+    assert widths == sorted(widths, reverse=True)
+    assert widths[0] > 1.5 * widths[-1]
+    corr = [math.exp(0.3 * v) for v in _ar1(5000, 0.9, 4)]
+    tau = ss.iact_batch_means(corr)["tau"]
+    assert tau > 3.0
+    blocked = ss.projected_half_width(corr, 5000, tau, draws=300)["relative_half_width"]
+    naive = ss.projected_half_width(corr, 5000, 0.5, draws=300)["relative_half_width"]
+    assert blocked > naive
+    again = ss.projected_half_width(corr, 5000, tau, draws=300)["relative_half_width"]
+    assert again == blocked  # seeded
+
+
+def test_choice_respects_floors_and_source_load() -> None:
+    proj = {n: {"relative_half_width": hw, "relative_se_run": hw / 1.96}
+            for n, hw in zip(ss.CANDIDATE_N, (0.08, 0.05, 0.03, 0.02), strict=True)}
+    assert ss.choose_n(0.40, proj) == {"n": 2000, "floor": 2000, "flags": []}
+    assert ss.choose_n(0.92, proj) == {"n": 10000, "floor": 10000, "flags": ["RAISED_TO_FLOOR"]}
+    wide = {n: {"relative_half_width": 0.3, "relative_se_run": 0.15} for n in ss.CANDIDATE_N}
+    assert ss.choose_n(0.60, wide) == {"n": 20000, "floor": 2000, "flags": ["TARGET_NOT_MET"]}
+    pilots = [0.75, 0.92]
+    assert [ss.source_load(x, pilots) for x in ss.E3_LOADS] == [0.75, 0.75, 0.75, 0.75, 0.92, 0.92]
+    with pytest.raises(ValueError, match="at or above"):
+        ss.source_load(0.95, pilots)
+
+
+def test_seed_option_by_hand() -> None:
+    proj = {n: {"relative_half_width": 0.0, "relative_se_run": se}
+            for n, se in zip(ss.CANDIDATE_N, (0.20, 0.12, 0.085, 0.06), strict=True)}
+    opt = ss.seed_option(0.85, proj)
+    rows = {(int(r["seeds"]), int(r["n"])): r["t_half_width"] for r in opt["table"]}
+    assert rows[(6, 10000)] == pytest.approx(2.5705818356363146 * 0.085 / math.sqrt(6), rel=1e-9)
+    assert rows[(8, 10000)] == pytest.approx(2.3646242510102993 * 0.085 / math.sqrt(8), rel=1e-9)
+    # 6 x 10000 (0.0892) meets 10 % with 60 000; 8 x 5000 (0.1003) does not
+    best = opt["smallest_total_meeting_target"]
+    assert (best["seeds"], best["n"], best["total"]) == (6.0, 10000.0, 60000.0)
+
+
+def test_cap_option_a() -> None:
+    within = ss.apply_cap({0.20: 2000, 0.40: 2000, 0.60: 2000, 0.75: 10000, 0.85: 2000, 0.92: 10000})
+    assert within["total_completions"] == 168000 and within["flags"] == []
+    over = ss.apply_cap({0.20: 2000, 0.40: 2000, 0.60: 5000, 0.75: 10000, 0.85: 10000, 0.92: 20000})
+    assert over["n_by_load"][0.92] == (220000 - 6 * 29000) // 6
+    assert over["n_by_load"][0.85] == 10000
+    assert over["total_completions"] <= 220000
+    assert over["flags"] == ["R4_9A_APPLIED_P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE"]
+
+
+def test_compute_end_to_end_small() -> None:
+    rng = random.Random(5)
+    pilots = {0.75: [math.exp(0.4 * rng.gauss(0, 1)) for _ in range(5000)],
+              0.92: [math.exp(0.4 * v) for v in _ar1(5000, 0.7, 6)]}
+    body = ss.compute(pilots, draws=100)
+    assert body["rules_record_sha256"] == ss.SIGNED_RECORD_SHA256
+    assert set(body["per_load"]) == {"0.2", "0.4", "0.6", "0.75", "0.85", "0.92"}
+    for key, floor in (("0.75", 10000), ("0.92", 10000), ("0.2", 2000)):
+        assert body["per_load"][key]["choice"]["n"] >= floor
+    assert body["per_load"]["0.6"]["r4_8b_seed_option"] is None
+    assert body["per_load"]["0.85"]["r4_8b_seed_option"] is not None
+    assert body["cap"]["total_completions"] <= ss.E3_TOTAL_CAP
+
+
+def _train_rows(*, per_mark_prompts: int = 200, c_levels: range = range(1, 17), per_level: int = 100) -> list[dict]:
+    rows = []
+    for mark in cg.MIX1_MARKS:
+        cap = int(mark.split("x")[1])
+        for c in c_levels:
+            for i in range(per_level):
+                rows.append({"split": "TRAIN", "mark": mark, "prompt_id": f"{mark}-{i % per_mark_prompts}",
+                             "c_adm": c, "generation_mode": "NATURAL_EOS",
+                             "output_tokens": cap if i % 2 else cap - 1, "output_max_tokens": cap})
+    return rows
+
+
+def test_coverage_gates_pass_and_each_failure() -> None:
+    assert cg.coverage_report(_train_rows(per_level=200))["all_passed"] is True
+
+    few = cg.distinct_prompts_gate(_train_rows(per_mark_prompts=199, per_level=200))
+    assert few["passed"] is False and few["failing"] == list(cg.MIX1_MARKS)
+    assert few["action"] == "limitation stated; no top-up possible"
+
+    gap = cg.c_adm_gate(_train_rows(c_levels=range(1, 16), per_level=200))
+    assert gap["failing"] == [16] and gap["passed"] is False
+    thin = cg.c_adm_gate(_train_rows(per_level=24))  # 4 marks x 24 = 96 rows per level
+    assert thin["failing"] == list(range(1, 17))
+
+    rows = [{**r, "output_tokens": r["output_max_tokens"]} for r in _train_rows(per_level=200)]
+    hz = cg.hazard_support_gate(rows)
+    assert hz["passed"] is False and hz["natural_stops"]["64x32"] == 0
+
+    cells = cg.slice_cell_gate({("4096", "TRAIN"): 258, ("4096", "SELECTION"): 63})
+    assert cells["failing"] == ["4096|SELECTION"]
+
+    with pytest.raises(FinalSplitLeakageError):
+        cg.coverage_report([{**r, "split": "FINAL"} for r in _train_rows(per_level=1)])
+    with pytest.raises(SplitIsolationError):
+        cg.coverage_report([{**r, "split": "SELECTION"} for r in _train_rows(per_level=1)])
+
+
+def test_mu_precision_gate_names_the_nearest_cl_level() -> None:
+    k = 16
+    passes = [True] * k
+    for c in (3, 6, 10, 14):
+        passes[c - 1] = False
+    est = ServiceRateEstimate(
+        k=k, completions=(0,) * k, time_s=(0.0,) * k, raw=(None,) * k, rel_se=(None,) * k,
+        min_completions=(0,) * k, passes_precision=tuple(passes), isotonic=(None,) * k,
+        isotonic_changed=False, used=(None,) * k, interpolated_levels=(), status="QUALIFIED",
+        reason=None, capacity_rps=None, capacity_relative_gap=None, capacity_consistent=None, n_runs=1,
+    )
+    gate = cg.mu_precision_gate(est)
+    assert gate["failing"] == [3, 6, 10, 14]
+    # 3 is between 2 and 4 (tie -> 4); 6 between 4 and 8 (tie -> 8); 10 between 8 and 12 (tie -> 12)
+    assert gate["top_up_cl_mix1_k"] == {3: 4, 6: 8, 10: 12, 14: 16}
