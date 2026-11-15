@@ -290,3 +290,24 @@ in this environment (13 in `tests/test_engine_overhead_child_environment.py`, 1 
 `tests/test_engine_event_launcher.py`, 1 in `tests/test_engine_overhead_prepare.py`): no new
 failure. The count is 15 here, not the 13 of the main checkout, because two of these tests also
 depend on the worktree location; the comparison is made within one environment.
+
+### 8.5 The 15 failures of the baseline set, with their cause
+
+All fifteen are in the legacy Mac/MLX engine-overhead harness; none is in `tests/analysis` or in
+a `tests/test_nvidia_*` file (checked on the full list of failed ids at `780a8d8`).
+
+| # | Test id | Cause (one line, from the `--tb=line` output) |
+|---|---|---|
+| 1 | `tests/test_engine_event_launcher.py::test_runtime_import_cannot_mutate_attested_source_with_bytecode` | `ValueError: runtime_version_attestation_failed` (`experiments/run_mlx_event_smoke.py:821`): the MLX runtime of the cloned `.venv-mlx` is not the attested one |
+| 2 | `tests/test_engine_overhead_child_environment.py::test_real_non_no_site_outer_exits_before_attempt_marker` | `OSError: directory is absent or is a symlink; no-follow required` (`engine_event_source.py:66`), after `FileNotFoundError: 'paper1-wp0-wp1'` |
+| 3–5 | `…::test_generated_child_environment_imports_pinned_harness_without_loading_mlx[outer|server|client]` | same `OSError` (`paper1-wp0-wp1` source root absent) |
+| 6 | `…::test_child_environment_drops_python_startup_overrides` | same `OSError` |
+| 7 | `…::test_native_runtime_shadowing_is_rejected_without_import` | same `OSError` |
+| 8 | `…::test_mlx_namespace_shadowing_is_rejected_without_metal_import` | same `OSError` |
+| 9–14 | `…::test_child_environment_rejects_unbound_roots_versions_and_inventory[order|root|version|origin|file_escape|duplicate]` | same `OSError` |
+| 15 | `tests/test_engine_overhead_prepare.py::test_generated_env_i_runs_real_frozen_wrapper_and_environment_contract` | same `OSError`, after `FileNotFoundError: '.venv'` (the worktree has no `.venv` directory) |
+
+Rows 2–14 are the thirteen failures of the v14 baseline (a pinned source directory
+`paper1-wp0-wp1` that does not exist on this machine). Rows 1 and 15 fail only in the worktree:
+they need the attested MLX runtime and a `.venv` directory at the project root, which a
+worktree does not have (inferred from the two messages; not re-run in the main checkout).
