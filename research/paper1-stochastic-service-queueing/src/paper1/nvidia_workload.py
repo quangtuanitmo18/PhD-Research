@@ -3151,6 +3151,16 @@ def _campaign_from_json(value: object) -> CampaignConfig:
     normalized = dict(value)
     if normalized.get("contract_mode") is None:
         normalized.pop("contract_mode", None)
+    # Schema 1.3.0 root fields: an empty reserve list and a missing sample-size table are absent
+    # in TOML; the sample-size table drops its None members.
+    if not normalized.get("reserve_seeds"):
+        normalized.pop("reserve_seeds", None)
+    if normalized.get("final_sample_size") is None:
+        normalized.pop("final_sample_size", None)
+    elif isinstance(normalized["final_sample_size"], dict):
+        normalized["final_sample_size"] = {
+            key: item for key, item in normalized["final_sample_size"].items() if item is not None
+        }
     normalized_cells = []
     for cell in value["cells"]:
         if not isinstance(cell, dict):

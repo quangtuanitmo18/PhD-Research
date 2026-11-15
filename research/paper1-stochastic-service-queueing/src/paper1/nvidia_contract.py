@@ -12,7 +12,7 @@ import json
 import math
 import tomllib
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, is_dataclass
+from dataclasses import asdict, dataclass, is_dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -58,6 +58,8 @@ class ArrivalMode(str, Enum):
     CLOSED_LOOP = "CLOSED_LOOP"
     POISSON_RHO = "POISSON_RHO"
     PERIODIC_POISSON = "PERIODIC_POISSON"
+    # Schema 1.3.0 only (DR-4 R4.9b): renewal arrivals with Gamma inter-arrival times.
+    GAMMA_RENEWAL = "GAMMA_RENEWAL"
 
 
 class SamplingClass(str, Enum):
@@ -179,6 +181,11 @@ class CellConfig:
     family_mix: str | None = None
     diagnostic: bool = False
     weights_required: str | None = None
+    # Schema 1.3.0 only; absent from serialised bytes for every older schema.
+    completion_target: int | None = None
+    attempt_budget: int | None = None
+    interarrival_shape: float | None = None
+    request_sequence_from: str | None = None
 
     def split_for(self, seed: int) -> Split:
         for seed_split in self.seed_splits:
@@ -190,6 +197,19 @@ class CellConfig:
         if split is Split.SELECTION and self.selection_sampling_class is not None:
             return self.selection_sampling_class
         return self.sampling_class
+
+
+@dataclass(frozen=True, slots=True)
+class FinalSampleSize:
+    """Where the E3 per-run targets of a 1.3.0 FINAL config come from (S6 decision Q2).
+
+    ``PROVISIONAL``: the pre-pilot values of DR-4 section 1; a FINAL run may not start from it.
+    ``SIGNED``: the values of the signed sample-size record, bound by path and SHA-256.
+    """
+
+    status: str
+    record: str | None = None
+    record_sha256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +226,9 @@ class CampaignConfig:
     cells: tuple[CellConfig, ...]
     contract_mode: ContractMode | None = None
     workload: WorkloadRef | None = None
+    # Schema 1.3.0 only; absent from serialised bytes for every older schema.
+    reserve_seeds: tuple[int, ...] = ()
+    final_sample_size: FinalSampleSize | None = None
 
     @property
     def resolved_contract_mode(self) -> ContractMode:
@@ -223,10 +246,16 @@ class CampaignConfig:
         ):
             for cell_dict in payload["cells"]:
                 cell_dict.pop("selection_sampling_class", None)
-        if self.schema_version != V3_SCHEMA_VERSION:
+        if not _at_least_v3(self.schema_version):
             payload.pop("workload", None)
             for cell_dict in payload["cells"]:
                 for name in _V3_CELL_FIELDS:
+                    cell_dict.pop(name, None)
+        if self.schema_version != V4_SCHEMA_VERSION:
+            for name in _V4_ROOT_FIELDS:
+                payload.pop(name, None)
+            for cell_dict in payload["cells"]:
+                for name in _V4_CELL_FIELDS:
                     cell_dict.pop(name, None)
         return canonical_json_bytes(payload)
 
@@ -263,6 +292,8 @@ class RunPlan:
     family_mix: str | None = None
     diagnostic: bool = False
     weights_required: str | None = None
+    interarrival_shape: float | None = None
+    request_sequence_from: str | None = None
 
 
 DEFAULT_LIMITS = LimitsConfig(
@@ -310,6 +341,20 @@ _ROOT_REQUIRED_FIELDS = frozenset(
 )
 _ROOT_OPTIONAL_FIELDS = frozenset({"contract_mode"})
 V3_SCHEMA_VERSION = "1.2.0"
+V4_SCHEMA_VERSION = "1.3.0"
+_V4_CELL_FIELDS: tuple[str, ...] = (
+    "completion_target", "attempt_budget", "interarrival_shape", "request_sequence_from",
+)
+_V4_ROOT_FIELDS: tuple[str, ...] = ("reserve_seeds", "final_sample_size")
+_FINAL_SAMPLE_SIZE_FIELDS = frozenset({"status"})
+_FINAL_SAMPLE_SIZE_OPTIONAL = frozenset({"record", "record_sha256"})
+FINAL_SAMPLE_SIZE_PROVISIONAL = "PROVISIONAL"
+FINAL_SAMPLE_SIZE_SIGNED = "SIGNED"
+
+
+def _at_least_v3(schema_version: str) -> bool:
+    """Schemas that carry the [workload] table and the v3 cell fields (1.2.0 and 1.3.0)."""
+    return schema_version in (V3_SCHEMA_VERSION, V4_SCHEMA_VERSION)
 _ROOT_V3_FIELDS = frozenset({"workload"})
 _WORKLOAD_FIELDS = frozenset({"assets", "prompt_bank", "slice_dir"})
 _V3_CELL_FIELDS: tuple[str, ...] = ("family_mix", "diagnostic", "weights_required")
@@ -373,6 +418,10 @@ _CONTRACT_MODE_BY_CAMPAIGN: Mapping[tuple[str, str], ContractMode] = {
     ("1.2.0", "nvidia-campaign-v3-dev"): ContractMode.DEVELOPMENT,
     ("1.2.0", "nvidia-campaign-v3-final"): ContractMode.FINAL,
     ("1.2.0", "nvidia-campaign-v3-main"): ContractMode.FULL_STUDY,
+    ("1.3.0", "nvidia-campaign-v4-dev"): ContractMode.DEVELOPMENT,
+    ("1.3.0", "nvidia-campaign-v4-dev-3b"): ContractMode.DEVELOPMENT,
+    ("1.3.0", "nvidia-campaign-v4-final"): ContractMode.FINAL,
+    ("1.3.0", "nvidia-campaign-v4-main"): ContractMode.FULL_STUDY,
 }
 
 
@@ -496,10 +545,13 @@ def _parse_cell(
 ) -> CellConfig:
     context = f"cells[{index}]"
     raw = _mapping(value, context)
-    is_v3 = schema_version == V3_SCHEMA_VERSION
+    is_v3 = _at_least_v3(schema_version)
+    is_v4 = schema_version == V4_SCHEMA_VERSION
     allowed = _CELL_REQUIRED_FIELDS | _CELL_OPTIONAL_FIELDS
     if is_v3:
         allowed = allowed | frozenset(_V3_CELL_FIELDS)
+    if is_v4:
+        allowed = allowed | frozenset(_V4_CELL_FIELDS)
     unknown = set(raw) - allowed
     missing = _CELL_REQUIRED_FIELDS - set(raw)
     if unknown:
@@ -539,6 +591,9 @@ def _parse_cell(
             raise ValueError(
                 f"{context}.weights_required is derived from workload_id and must be {weights_required!r}"
             )
+    arrival_mode = _enum(ArrivalMode, raw["arrival_mode"], f"{context}.arrival_mode")
+    if arrival_mode is ArrivalMode.GAMMA_RENEWAL and not is_v4:
+        raise ValueError(f"{context}.arrival_mode GAMMA_RENEWAL requires schema_version 1.3.0")
     return CellConfig(
         stage=_string(raw["stage"], f"{context}.stage"),
         cell_id=_string(raw["cell_id"], f"{context}.cell_id"),
@@ -549,13 +604,13 @@ def _parse_cell(
         workload_id=workload_id,
         rho_nominal=_optional_number(raw, "rho_nominal"),
         generation_modes=generation_modes,
-        arrival_mode=_enum(ArrivalMode, raw["arrival_mode"], f"{context}.arrival_mode"),
+        arrival_mode=arrival_mode,
         sampling_class=_enum(SamplingClass, raw["sampling_class"], f"{context}.sampling_class"),
         seed_splits=_parse_seed_splits(
             raw["seed_splits"],
             seeds,
             context,
-            allow_subset=(schema_version in ("1.1.0", V3_SCHEMA_VERSION)),
+            allow_subset=(schema_version in ("1.1.0", V3_SCHEMA_VERSION, V4_SCHEMA_VERSION)),
         ),
         phase_period_s=_optional_integer(raw, "phase_period_s"),
         phase_low_seconds=_optional_integer(raw, "phase_low_seconds"),
@@ -573,6 +628,27 @@ def _parse_cell(
         family_mix=family_mix,
         diagnostic=diagnostic,
         weights_required=weights_required,
+        completion_target=_optional_integer(raw, "completion_target"),
+        attempt_budget=_optional_integer(raw, "attempt_budget"),
+        interarrival_shape=_optional_number(raw, "interarrival_shape"),
+        request_sequence_from=(
+            None
+            if "request_sequence_from" not in raw
+            else _string(raw["request_sequence_from"], f"{context}.request_sequence_from")
+        ),
+    )
+
+
+def _parse_final_sample_size(value: object) -> FinalSampleSize:
+    raw = _fields(value, _FINAL_SAMPLE_SIZE_FIELDS, "final_sample_size", optional=_FINAL_SAMPLE_SIZE_OPTIONAL)
+    return FinalSampleSize(
+        status=_string(raw["status"], "final_sample_size.status"),
+        record=None if "record" not in raw else _string(raw["record"], "final_sample_size.record"),
+        record_sha256=(
+            None
+            if "record_sha256" not in raw
+            else _string(raw["record_sha256"], "final_sample_size.record_sha256")
+        ),
     )
 
 
@@ -581,13 +657,25 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
         raw,
         _ROOT_REQUIRED_FIELDS,
         "campaign",
-        optional=_ROOT_OPTIONAL_FIELDS | _ROOT_V3_FIELDS,
+        optional=_ROOT_OPTIONAL_FIELDS | _ROOT_V3_FIELDS | frozenset(_V4_ROOT_FIELDS),
     )
     schema_version = _string(root["schema_version"], "schema_version")
+    v4_root = sorted(set(_V4_ROOT_FIELDS) & set(root))
+    if v4_root and schema_version != V4_SCHEMA_VERSION:
+        raise ValueError(f"campaign contains unknown fields: {v4_root} (requires schema_version 1.3.0)")
+    reserve_seeds: tuple[int, ...] = ()
+    if "reserve_seeds" in root:
+        reserve_raw = root["reserve_seeds"]
+        if not isinstance(reserve_raw, list) or not reserve_raw:
+            raise ValueError("reserve_seeds must be a non-empty array")
+        reserve_seeds = tuple(_integer(seed, "reserve_seeds", positive=True) for seed in reserve_raw)
+    final_sample_size = (
+        None if "final_sample_size" not in root else _parse_final_sample_size(root["final_sample_size"])
+    )
     workload: WorkloadRef | None = None
-    if schema_version == V3_SCHEMA_VERSION:
+    if _at_least_v3(schema_version):
         if "workload" not in root:
-            raise ValueError("schema_version 1.2.0 requires a [workload] table")
+            raise ValueError(f"schema_version {schema_version} requires a [workload] table")
         workload_raw = _fields(root["workload"], _WORKLOAD_FIELDS, "workload")
         workload = WorkloadRef(
             **{name: _string(workload_raw[name], f"workload.{name}") for name in sorted(_WORKLOAD_FIELDS)}
@@ -607,6 +695,11 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
     seeds = tuple(_integer(seed, "seeds", positive=True) for seed in seed_values)
     if len(set(seeds)) != len(seeds):
         raise ValueError("seeds must be unique")
+    if len(set(reserve_seeds)) != len(reserve_seeds) or set(reserve_seeds) & set(seeds):
+        raise ValueError("reserve_seeds must be unique and disjoint from seeds")
+    # A cell may name a reserve seed (activation by the signed sample-size record); the
+    # validator decides where that is allowed.
+    cell_seeds = seeds + reserve_seeds
     hardware = _fields(root["hardware"], _HARDWARE_FIELDS, "hardware")
     serving = _fields(root["serving"], _SERVING_FIELDS, "serving")
     generation = _fields(root["generation"], _GENERATION_FIELDS, "generation")
@@ -670,11 +763,13 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
         sampling=SamplingConfig(**{name: _integer(sampling[name], name, positive=True) for name in _SAMPLING_FIELDS}),
         models=models,
         cells=tuple(
-            _parse_cell(value, seeds, index, schema_version=schema_version)
+            _parse_cell(value, cell_seeds, index, schema_version=schema_version)
             for index, value in enumerate(cells_value)
         ),
         contract_mode=contract_mode,
         workload=workload,
+        reserve_seeds=reserve_seeds,
+        final_sample_size=final_sample_size,
     )
     _validate_campaign(config)
     return config
@@ -697,7 +792,22 @@ def _validate_typed_immutable_config(config: CampaignConfig) -> None:
         or (config.contract_mode is not None and type(config.contract_mode) is not ContractMode)
     ):
         raise ValueError("campaign must be a typed immutable CampaignConfig")
-    is_v3 = config.schema_version == V3_SCHEMA_VERSION
+    is_v3 = _at_least_v3(config.schema_version)
+    is_v4 = config.schema_version == V4_SCHEMA_VERSION
+    if type(config.reserve_seeds) is not tuple or any(type(s) is not int for s in config.reserve_seeds):
+        raise ValueError("campaign must be a typed immutable CampaignConfig")
+    if config.final_sample_size is not None and (
+        type(config.final_sample_size) is not FinalSampleSize
+        or type(config.final_sample_size.status) is not str
+        or any(
+            value is not None and type(value) is not str
+            for value in (config.final_sample_size.record, config.final_sample_size.record_sha256)
+        )
+    ):
+        raise ValueError("campaign must be a typed immutable CampaignConfig")
+    if not is_v4 and (config.reserve_seeds or config.final_sample_size is not None):
+        # Pre-1.3.0 serialisation drops these fields; refuse rather than hide them.
+        raise ValueError("campaign must be a typed immutable CampaignConfig")
     if is_v3:
         if type(config.workload) is not WorkloadRef or any(
             type(getattr(config.workload, name)) is not str or not getattr(config.workload, name)
@@ -738,6 +848,19 @@ def _validate_typed_immutable_config(config: CampaignConfig) -> None:
                 cell.family_mix is None and cell.diagnostic is False and cell.weights_required is None
             )
         if not v3_fields_ok:
+            raise ValueError("campaign must be a typed immutable CampaignConfig")
+        if is_v4:
+            v4_fields_ok = (
+                all(
+                    value is None or type(value) is int
+                    for value in (cell.completion_target, cell.attempt_budget)
+                )
+                and (cell.interarrival_shape is None or type(cell.interarrival_shape) is float)
+                and (cell.request_sequence_from is None or type(cell.request_sequence_from) is str)
+            )
+        else:
+            v4_fields_ok = all(getattr(cell, name) is None for name in _V4_CELL_FIELDS)
+        if not v4_fields_ok:
             raise ValueError("campaign must be a typed immutable CampaignConfig")
 
 
@@ -787,8 +910,16 @@ def _validate_v3_mix2_sampling(cell: CellConfig) -> None:
 
 
 def _canonical_cells_bytes(config: CampaignConfig) -> bytes:
-    if config.schema_version == V3_SCHEMA_VERSION:
+    if config.schema_version == V4_SCHEMA_VERSION:
         return canonical_json_bytes(config.cells)
+    if config.schema_version == V3_SCHEMA_VERSION:
+        cells_v3 = []
+        for cell in config.cells:
+            d = asdict(cell)
+            for name in _V4_CELL_FIELDS:
+                d.pop(name, None)
+            cells_v3.append(d)
+        return canonical_json_bytes(cells_v3)
     drop_selection = config.schema_version == "1.0.0" and all(
         cell.selection_sampling_class is None for cell in config.cells
     )
@@ -797,10 +928,240 @@ def _canonical_cells_bytes(config: CampaignConfig) -> bytes:
         d = asdict(cell)
         if drop_selection:
             d.pop("selection_sampling_class", None)
-        for name in _V3_CELL_FIELDS:
+        for name in (*_V3_CELL_FIELDS, *_V4_CELL_FIELDS):
             d.pop(name, None)
         cells_payload.append(d)
     return canonical_json_bytes(cells_payload)
+
+
+# ---------------------------------------------------------------------------------------------
+# Campaign v4 (schema 1.3.0): the cell table of the signed DR-4 section 1-2, in code. A v4 config
+# must reproduce it exactly; the only values that may differ are the E3 per-run targets and the
+# reserve seeds once the signed sample-size record replaces the provisional values (S6 Q2, Q3).
+# ---------------------------------------------------------------------------------------------
+
+V4_FINAL_SEEDS: tuple[int, ...] = (11, 29, 47, 83, 89, 97)
+V4_RESERVE_SEEDS: tuple[int, ...] = (103, 107)
+V4_RESERVE_SEED_CELLS: frozenset[tuple[str, str]] = frozenset({("E3", "RHO085"), ("E3", "RHO092")})
+V4_E3_TOTAL_CAP = 220_000
+V4_E3_MAX_PER_RUN = 20_000
+V4_E3_FLOORS: Mapping[str, int] = {
+    "RHO020": 2_000, "RHO040": 2_000, "RHO060": 2_000, "RHO075": 10_000, "RHO085": 2_000, "RHO092": 10_000,
+}
+V4_E6_SHAPE = 0.5
+V4_E6_SEQUENCE_SOURCE = "E3/RHO075"
+V4_FINAL_STAGES: frozenset[str] = frozenset({"E3", "E5", "E6"})
+V4_MAIN_RUNS = 109
+V4_MAIN_COMPLETIONS = 278_000
+E3_FINAL_SIZES_SCHEMA = "p1-e3-final-sizes-v1"
+
+# campaign id -> (seeds, stages)
+V4_CAMPAIGNS: Mapping[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
+    "nvidia-campaign-v4-dev": ((11, 29, 47, 61, 79), ("E1", "CL-MIX1", "OPEN-DEV")),
+    "nvidia-campaign-v4-dev-3b": ((11, 29), ("CL-MIX1-3B", "OPEN-DEV-3B")),
+    "nvidia-campaign-v4-final": (V4_FINAL_SEEDS, ("E3", "E5", "E6")),
+    "nvidia-campaign-v4-main": (
+        (11, 29, 47, 61, 79, 83, 89, 97),
+        ("E1", "CL-MIX1", "OPEN-DEV", "E3", "CL-MIX1-3B", "OPEN-DEV-3B", "E5", "E6"),
+    ),
+}
+
+
+def attempt_budget_for(completion_target: int) -> int:
+    """Attempt budget of a v4 cell: 1.1 x the completion target, rounded down (2 000 -> 2 200)."""
+    return completion_target * 11 // 10
+
+
+def _v4_splits(pairs: tuple[tuple[int, Split], ...]) -> tuple[SeedSplit, ...]:
+    return tuple(SeedSplit(seed, split) for seed, split in pairs)
+
+
+def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
+    """The cells of campaign v4 with their provisional (pre-pilot) targets."""
+    train, selection, final = Split.TRAIN, Split.SELECTION, Split.FINAL
+    cl_splits = _v4_splits(((11, train), (29, train), (47, selection), (61, selection)))
+    dev_splits = _v4_splits(((11, train), (29, train), (47, selection), (61, selection), (79, selection)))
+    train_only = _v4_splits(((11, train), (29, train)))
+    final_splits = _v4_splits(tuple((seed, final) for seed in V4_FINAL_SEEDS))
+
+    def cell(stage: str, cell_id: str, model: str, mode: ArrivalMode, gen: GenerationMode,
+             splits: tuple[SeedSplit, ...], target: int, **extra: Any) -> CellConfig:
+        return CellConfig(
+            stage=stage, cell_id=cell_id, model_id=model,
+            input_tokens=extra.get("input_tokens"), output_max_tokens=extra.get("output_max_tokens"),
+            client_concurrency=extra.get("client_concurrency"), workload_id=extra.get("workload_id"),
+            rho_nominal=extra.get("rho_nominal"), generation_modes=(gen,), arrival_mode=mode,
+            sampling_class=SamplingClass.ORDINARY, seed_splits=splits,
+            phase_period_s=None, phase_low_seconds=None, phase_low_rho=None, phase_high_rho=None,
+            completion_target=target, attempt_budget=attempt_budget_for(target),
+            interarrival_shape=extra.get("interarrival_shape"),
+            request_sequence_from=extra.get("request_sequence_from"),
+        )
+
+    natural, fixed = GenerationMode.NATURAL_EOS, GenerationMode.FIXED_LENGTH
+    cells: list[CellConfig] = []
+    # E1-min (R4.0): the four MIX1 marks, FIXED_LENGTH only, seed 11 TRAIN, 500 per run.
+    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, PILOT_MIX1_REQUIRED_MARKS, strict=True):
+        cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed,
+                          _v4_splits(((11, train),)), 500,
+                          input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
+    # CL-MIX1 (R4.2): k = 1 is declared SEQUENTIAL so that the S0 row filter applies unchanged.
+    for model, stage, levels, splits in (
+        ("main7b", "CL-MIX1", (1, 2, 4, 8, 12, 16), cl_splits),
+        ("external3b", "CL-MIX1-3B", (1, 2, 4, 8, 16), train_only),
+    ):
+        for k in levels:
+            target = 2_000 if (k == 1 and model == "main7b") else 1_000
+            cells.append(cell(stage, f"K{k:02d}", model,
+                              ArrivalMode.SEQUENTIAL if k == 1 else ArrivalMode.CLOSED_LOOP,
+                              natural, splits, target, client_concurrency=k, workload_id="MIX1"))
+    for rho in (0.40, 0.75, 0.92):
+        cells.append(cell("OPEN-DEV", f"RHO{round(rho * 100):03d}", "main7b", ArrivalMode.POISSON_RHO,
+                          natural, dev_splits, 2_000, workload_id="MIX1", rho_nominal=rho))
+    cells.append(cell("OPEN-DEV-3B", "RHO075", "external3b", ArrivalMode.POISSON_RHO, natural,
+                      train_only, 2_000, workload_id="MIX1", rho_nominal=0.75))
+    for rho in (0.20, 0.40, 0.60, 0.75, 0.85, 0.92):
+        cell_id = f"RHO{round(rho * 100):03d}"
+        cells.append(cell("E3", cell_id, "main7b", ArrivalMode.POISSON_RHO, natural, final_splits,
+                          V4_E3_FLOORS[cell_id], workload_id="MIX1", rho_nominal=rho))
+    for rho in (0.40, 0.85):
+        cells.append(cell("E5", f"MIX{round(rho * 100):03d}", "external3b", ArrivalMode.POISSON_RHO,
+                          natural, final_splits, 2_000, workload_id="MIX1", rho_nominal=rho))
+    cells.append(cell("E6", "BURST075", "main7b", ArrivalMode.GAMMA_RENEWAL, natural, final_splits,
+                      2_000, workload_id="MIX1", rho_nominal=0.75, interarrival_shape=V4_E6_SHAPE,
+                      request_sequence_from=V4_E6_SEQUENCE_SOURCE))
+    return {(c.stage, c.cell_id): c for c in cells}
+
+
+def _is_hex64(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
+
+
+def _validate_v4(config: CampaignConfig, runs: tuple[RunPlan, ...]) -> None:
+    _seeds, stages = V4_CAMPAIGNS[config.campaign_id]
+    table = {key: cell for key, cell in v4_cell_table().items() if key[0] in stages}
+    actual = {(cell.stage, cell.cell_id): cell for cell in config.cells}
+    if set(actual) != set(table):
+        extra = sorted(set(actual) - set(table))
+        missing = sorted(set(table) - set(actual))
+        raise ValueError(f"campaign v4 cell set mismatch: unexpected {extra}, missing {missing}")
+    has_e3 = "E3" in stages
+    sizes = config.final_sample_size
+    if has_e3:
+        if sizes is None or sizes.status not in {FINAL_SAMPLE_SIZE_PROVISIONAL, FINAL_SAMPLE_SIZE_SIGNED}:
+            raise ValueError("a v4 campaign with E3 needs [final_sample_size] status PROVISIONAL or SIGNED")
+        if config.reserve_seeds != V4_RESERVE_SEEDS:
+            raise ValueError(f"reserve_seeds must be {list(V4_RESERVE_SEEDS)} for a v4 campaign with E3")
+        if sizes.status == FINAL_SAMPLE_SIZE_PROVISIONAL:
+            if sizes.record is not None or sizes.record_sha256 is not None:
+                raise ValueError("a PROVISIONAL final_sample_size names no record")
+        elif not sizes.record or not _is_hex64(sizes.record_sha256):
+            raise ValueError("a SIGNED final_sample_size needs record and a SHA-256 record_sha256")
+    elif sizes is not None or config.reserve_seeds:
+        raise ValueError("final_sample_size and reserve_seeds belong to v4 campaigns with E3 only")
+    signed = has_e3 and sizes is not None and sizes.status == FINAL_SAMPLE_SIZE_SIGNED
+    e3_total = 0
+    for key, expected in table.items():
+        cell = actual[key]
+        if key[0] == "E3" and signed:
+            seeds_here = tuple(s.seed for s in cell.seed_splits)
+            reserve_used = tuple(s for s in seeds_here if s in V4_RESERVE_SEEDS)
+            if reserve_used and (key not in V4_RESERVE_SEED_CELLS or reserve_used != V4_RESERVE_SEEDS):
+                raise ValueError(
+                    f"reserve seeds may be used only by {sorted(V4_RESERVE_SEED_CELLS)}, both together"
+                )
+            splits = _v4_splits(tuple((seed, Split.FINAL) for seed in (*V4_FINAL_SEEDS, *reserve_used)))
+            target = cell.completion_target
+            if (
+                target is None
+                or not V4_E3_FLOORS[key[1]] <= target <= V4_E3_MAX_PER_RUN
+                or cell.attempt_budget != attempt_budget_for(target)
+            ):
+                raise ValueError(f"E3/{key[1]}: completion target outside the signed bounds")
+            expected = replace(expected, seed_splits=splits, completion_target=target,
+                               attempt_budget=attempt_budget_for(target))
+            e3_total += target * len(splits)
+        elif key[0] == "E3":
+            e3_total += expected.completion_target * len(expected.seed_splits)  # type: ignore[operator]
+        if cell != expected:
+            raise ValueError(
+                f"campaign v4 cell {key[0]}/{key[1]} does not match the signed cell table (DR-4 section 1)"
+            )
+    if e3_total > V4_E3_TOTAL_CAP:
+        raise ValueError(f"E3 completions {e3_total} exceed the {V4_E3_TOTAL_CAP} cap (DR-4 section 6)")
+    if any(run.split is not Split.FINAL for run in runs if run.stage in V4_FINAL_STAGES) or any(
+        run.split is Split.FINAL for run in runs if run.stage not in V4_FINAL_STAGES
+    ):
+        raise ValueError("final-stage split integrity violation")
+    if any(
+        run.split is not Split.TRAIN for run in runs if run.model_id == "external3b" and run.stage != "E5"
+    ):
+        raise ValueError("3B calibration runs use TRAIN prompts only")
+    if (
+        config.campaign_id == "nvidia-campaign-v4-main"
+        and not signed
+        and (len(runs) != V4_MAIN_RUNS or sum(run.completion_target for run in runs) != V4_MAIN_COMPLETIONS)
+    ):
+        raise ValueError("campaign v4 main does not match 109 runs / 278 000 completions")
+
+
+def load_signed_e3_sizes(record_path: Path, expected_sha256: str) -> tuple[dict[str, int], dict[str, int]]:
+    """Read the machine-readable sample-size record: per-load n and number of seeds for E3."""
+    data = record_path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != expected_sha256:
+        raise ValueError(f"{record_path}: SHA-256 {digest} is not the bound sample-size record {expected_sha256}")
+    body = json.loads(data)
+    if not isinstance(body, dict) or body.get("schema") != E3_FINAL_SIZES_SCHEMA:
+        raise ValueError(f"{record_path}: not a {E3_FINAL_SIZES_SCHEMA} record")
+    n_by_cell = body.get("n_by_cell")
+    seeds_by_cell = body.get("seeds_by_cell")
+    if (
+        not isinstance(n_by_cell, dict) or not isinstance(seeds_by_cell, dict)
+        or set(n_by_cell) != set(V4_E3_FLOORS) or set(seeds_by_cell) != set(V4_E3_FLOORS)
+        or any(type(v) is not int for v in (*n_by_cell.values(), *seeds_by_cell.values()))
+    ):
+        raise ValueError(f"{record_path}: n_by_cell and seeds_by_cell must cover exactly {sorted(V4_E3_FLOORS)}")
+    return dict(n_by_cell), dict(seeds_by_cell)
+
+
+def require_final_executable(config: CampaignConfig, project_root: Path) -> None:
+    """Refuse to start FINAL runs of a v4 campaign unless the E3 sizes are the signed ones (S6 Q2).
+
+    A PROVISIONAL config loads and validates (planning may read it) but is not executable. For a
+    SIGNED config the record is re-hashed and every E3 cell must equal it exactly: n per run,
+    and six seeds, or eight where the record activates the reserve seeds (R4.8b).
+    """
+    _validate_campaign(config)
+    if config.schema_version != V4_SCHEMA_VERSION or not any(c.stage in V4_FINAL_STAGES for c in config.cells):
+        return
+    sizes = config.final_sample_size
+    if sizes is None or sizes.status != FINAL_SAMPLE_SIZE_SIGNED:
+        raise ValueError(
+            "FINAL runs cannot start from a PROVISIONAL config: rewrite the E3 targets from the signed "
+            "sample-size record and set [final_sample_size] status = \"SIGNED\""
+        )
+    assert sizes.record is not None and sizes.record_sha256 is not None
+    n_by_cell, seeds_by_cell = load_signed_e3_sizes(project_root / sizes.record, sizes.record_sha256)
+    for cell in config.cells:
+        if cell.stage != "E3":
+            continue
+        if cell.completion_target != n_by_cell[cell.cell_id] or len(cell.seed_splits) != seeds_by_cell[cell.cell_id]:
+            raise ValueError(
+                f"E3/{cell.cell_id}: config has n={cell.completion_target}, seeds={len(cell.seed_splits)}; "
+                f"the signed record has n={n_by_cell[cell.cell_id]}, seeds={seeds_by_cell[cell.cell_id]}"
+            )
+
+
+def require_3b_freeze_receipt(run: RunPlan, receipt_path: Path | None, expected_sha256: str | None) -> None:
+    """Refuse an E5 run unless the 3B model freeze receipt exists and has the expected digest (S6 Q7)."""
+    if run.stage != "E5":
+        return
+    if receipt_path is None or expected_sha256 is None or not receipt_path.is_file():
+        raise ValueError(f"{run.run_id}: an E5 run needs the 3B freeze receipt and its SHA-256")
+    digest = hashlib.sha256(receipt_path.read_bytes()).hexdigest()
+    if digest != expected_sha256:
+        raise ValueError(f"{run.run_id}: 3B freeze receipt SHA-256 {digest} != expected {expected_sha256}")
 
 
 def _validate_campaign(config: CampaignConfig) -> None:
@@ -812,13 +1173,22 @@ def _validate_campaign(config: CampaignConfig) -> None:
         )
     is_v1 = expected_mode is ContractMode.LEGACY_V1
     is_v3 = config.schema_version == V3_SCHEMA_VERSION
-    if is_v1 and config.seeds != (11, 29, 47):
+    is_v4 = config.schema_version == V4_SCHEMA_VERSION
+    if is_v4:
+        if config.seeds != V4_CAMPAIGNS[config.campaign_id][0]:
+            raise ValueError(
+                f"seeds do not match campaign v4 ({config.campaign_id}: "
+                f"expected {list(V4_CAMPAIGNS[config.campaign_id][0])})"
+            )
+    elif is_v1 and config.seeds != (11, 29, 47):
         raise ValueError("seeds do not match the locked campaign")
-    if expected_mode is ContractMode.PILOT_ONLY and config.seeds != (11, 47):
+    if is_v4:
+        pass
+    elif expected_mode is ContractMode.PILOT_ONLY and config.seeds != (11, 47):
         raise ValueError("seeds do not match the pilot campaign contract (expected [11, 47])")
-    if expected_mode in {ContractMode.DEVELOPMENT, ContractMode.FULL_STUDY} and config.seeds != (11, 29, 47, 61, 79):
+    elif expected_mode in {ContractMode.DEVELOPMENT, ContractMode.FULL_STUDY} and config.seeds != (11, 29, 47, 61, 79):
         raise ValueError("seeds do not match the amended v2 campaign contract")
-    if expected_mode is ContractMode.FINAL and config.seeds not in {(11, 29, 47), (11, 29, 47, 61, 79)}:
+    elif expected_mode is ContractMode.FINAL and config.seeds not in {(11, 29, 47), (11, 29, 47, 61, 79)}:
         raise ValueError("seeds do not match the final campaign contract")
     if config.hardware != HardwareConfig("NVIDIA_A100_SXM_80GB", 1, 16, 64, 80, 200):
         raise ValueError("hardware configuration is locked")
@@ -895,6 +1265,9 @@ def _validate_campaign(config: CampaignConfig) -> None:
     runs = _expand_runs_unchecked(config)
     if any(run.split is not Split.FINAL for run in runs if run.stage in {"E3", "E4", "E5"}):
         raise ValueError("final-stage split integrity violation")
+    if is_v4:
+        _validate_v4(config, runs)
+        return
     if is_v1:
         if len(runs) != 132 or sum(run.completion_target for run in runs) != 336_000:
             raise ValueError("cell matrix does not match the 132-run specified campaign")
@@ -1062,6 +1435,10 @@ def _expand_runs_unchecked(config: CampaignConfig) -> tuple[RunPlan, ...]:
                 else:
                     completion_target = config.sampling.ordinary_completion_target
                     attempt_budget = config.sampling.ordinary_attempt_budget
+                if cell.completion_target is not None and cell.attempt_budget is not None:
+                    # Schema 1.3.0: per-cell targets (the validator requires both for every cell).
+                    completion_target = cell.completion_target
+                    attempt_budget = cell.attempt_budget
                 runs.append(
                     RunPlan(
                         run_id=(f"{config.campaign_id}-{cell.model_id}-{cell.stage}-{cell.cell_id}-"
@@ -1094,6 +1471,8 @@ def _expand_runs_unchecked(config: CampaignConfig) -> tuple[RunPlan, ...]:
                         family_mix=cell.family_mix,
                         diagnostic=cell.diagnostic,
                         weights_required=cell.weights_required,
+                        interarrival_shape=cell.interarrival_shape,
+                        request_sequence_from=cell.request_sequence_from,
                     )
                 )
     run_ids = [run.run_id for run in runs]
