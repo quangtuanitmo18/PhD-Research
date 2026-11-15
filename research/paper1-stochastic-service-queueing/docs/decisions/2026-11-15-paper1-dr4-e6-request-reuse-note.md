@@ -26,7 +26,8 @@ rule. Then E3<=2000 and E6 are the same requests under two arrival processes, so
 measures burstiness alone. prefix_cache=false, so reuse across runs has no cache effect. Test:
 E6 request rows equal E3 rows 0..1999 except scheduled offsets.
 
-## 3. How the implementation reads the rule (implementer's interpretation, not yet reviewed)
+## 3. How the implementation reads the rule (implementer's interpretation; accepted and signed by the
+researcher on 2026-11-15, second line of §5)
 
 - E6 has an attempt budget above 2 000 (2 200 under the 1.1 ratio). Rows 0..1999 are the E3
   rows 0..1999 as signed; rows 2 000 and above continue the same E3 sequence (E3 rows 2 000 and
@@ -37,9 +38,8 @@ E6 request rows equal E3 rows 0..1999 except scheduled offsets.
   warm-up is excluded from every metric and both runs start the measurement window after it.
 - Request seeds (`request_seed_enabled = true`) follow the reused rows, so a reused request
   carries the same per-request seed in both runs.
-- The contrast of R4.9b should restrict **both** sides to arrival index below 2 000 (E6 may send
-  up to its attempt budget). This is a proposal for the evaluation layer, not part of the
-  signed rule.
+- The contrast of R4.9b restricts **both** sides to arrival index below 2 000 (E6 may send up
+  to its attempt budget). Proposed here for the evaluation layer; signed with this section.
 - Dependence created by the rule: the E3 run at 0.75 must keep its first rows unchanged when its
   length is rewritten from the sample-size record. The builder test asserts that the first rows
   of a run do not depend on its attempt budget.
@@ -57,5 +57,9 @@ E6 request rows equal E3 rows 0..1999 except scheduled offsets.
 |---|---|---|---|
 | Researcher — §2 | Thanh (quangtuanitmo18) | 2026-11-15 | "Ký thêm (ghi chú 2026-11-15, chi tiết DR-4 R4.9b chưa quy định, chốt trước dữ liệu): …" followed by the rule of §2 (chat) |
 
+| Researcher — §3 | Thanh (quangtuanitmo18) | 2026-11-15 | "E6 request-reuse note §3 interpretations: accepted and signed as written, including the evaluation-layer proposal (both sides of the R4.9b contrast restricted to arrival index < 2000) and the builder test that the first rows of a run do not depend on its attempt budget. Implement in S7 as the note says." (chat) |
+
 - Signed in chat on 2026-11-15, before any pilot v4 or campaign v4 run. The signing message was
-  sent by the researcher as text prepared in the review session (Claude Science).
+  sent by the researcher as text prepared in the review session (Claude Science); so was the
+  second one. After the second signature only the heading of §3, its fourth item and this table
+  were edited; §1, §2 and §4 are as first committed (`49c4071`).
