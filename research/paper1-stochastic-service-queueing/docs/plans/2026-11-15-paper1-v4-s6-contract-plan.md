@@ -214,3 +214,48 @@ the full suite, with `PYTHONPATH=src` and the import paths printed.
 S7 (label-free slice and selector, v4 asset build), S8 (pilot v4 config, per-run checks,
 out-of-band KV sampling: separate process, at most 1 Hz, never on the request path), S11,
 release v14, any GPU action.
+
+## 6. Status and decisions after the plan (2026-11-15)
+
+Decisions taken in chat after the reading report
+`docs/plans/2026-11-15-paper1-v4-s6-freeze-collect-reading.md`:
+
+- **Order A.** DEV 7B (TRAIN + SELECTION) → signed 7B analysis freeze (structure and parameters
+  selected on 7B SELECTION) → DEV 3B → 3B re-estimation of θ on the frozen 7B structure → signed
+  3B freeze → one FINAL scenario freeze → E3, E6, E5. Every freeze precedes every FINAL run. The
+  7B analysis freeze is signed before any 3B fit.
+- Gates wired as proposed (gate (i) after the config is resolved; gate (ii) as a pre-scan that
+  refuses the whole collect; both print `collect refused: <reason>`); the sample-size record is
+  resolved relative to the campaign directory; no fallback to a sibling
+  `nvidia-campaign-v2-dev` bundle for v4; freeze refuses once a FINAL run artifact exists;
+  estimate refuses once `scenario-freeze.json` exists. The digest of the 3B model-freeze receipt
+  is sealed in the main manifest at the FINAL freeze.
+
+| Step | Commit | State |
+|---|---|---|
+| 0 pin v3 digests | `bb1a69a` | done |
+| 1, 2, 4 schema, rules, configs, gates defined | `cf9da07` | done |
+| 3 GAMMA_RENEWAL | `1855fdc` | done |
+| 5a freeze labels | `e53cd38` | done |
+| 6 GPU name gate | `f509363` | done |
+| 5b gates wired into estimate / freeze / collect | this commit | done |
+
+### Pending before G-code (not done; they need the v4 asset builder of S7)
+
+1. `collect` end to end with a real v4 FINAL config and built v4 assets, without the test hook
+   `runs`: gate (i) refuses a `PROVISIONAL` config and accepts a `SIGNED` one whose record is in
+   the campaign `manifest/`.
+2. The same path with E5 runs: gate (ii) refuses without the sealed 3B receipt and accepts with
+   it; the FINAL freeze refuses without `model_freeze_receipt_path_external3b` and seals the
+   digest in the main manifest (`build_main_manifest` with the new key is not exercised by any
+   test yet).
+3. `collect` with an E6 run: the run is in the open-loop list, its schedule is verified against
+   the frozen schedule, its warm-up is `FROZEN_WARMUP_SCHEDULE`, and it reaches
+   `backend.execute_run` with adapter `open_loop_precomputed`.
+4. The skeleton loader on a built v4 asset directory resolves every v4 run from `campaign.json`
+   (today only the refusal of the name-based guess is tested).
+5. Full suite and `graphify update .`.
+
+Also open, not part of S6: the sample-size tool does not emit the `p1-e3-final-sizes-v1` record
+that gate (i) reads, and R4.8b (eight seeds) is not counted in the total under the cap
+(`analysis/preregistered/sample_size_open_loop.py`).

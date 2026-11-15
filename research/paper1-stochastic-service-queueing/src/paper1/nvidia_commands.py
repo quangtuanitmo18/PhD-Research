@@ -3340,6 +3340,10 @@ def _run_estimate_cmd(
         rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None,
     ):
         return 2
+    est_refusal = v4_estimate_refusal(campaign_dir, args.campaign)
+    if est_refusal is not None:
+        print(est_refusal, file=sys.stderr)
+        return 2
     auth = _require_valid_manifest_authorization(
         args.authorization,
         expected_scope=args.campaign,
@@ -3888,6 +3892,117 @@ def _load_verified_asset_manifest(
             f"workload asset file inventory verification failed: {'; '.join(inv_errors)}"
         )
     return manifest
+
+
+# ---------------------------------------------------------------------------------------------
+# Campaign v4 execution gates (spec v4 S6; decisions of 2026-11-15). They only refuse: nothing
+# on the request path changes. Order of work they enforce: every calibration and both model
+# freezes precede the one FINAL scenario freeze, which precedes every FINAL run.
+# ---------------------------------------------------------------------------------------------
+
+V4_CAMPAIGN_ID_PREFIX = "nvidia-campaign-v4"
+EXTERNAL3B_RECEIPT_PATH_KEY = "model_freeze_receipt_path_external3b"
+EXTERNAL3B_RECEIPT_SHA256_KEY = "model_freeze_receipt_sha256_external3b"
+
+
+def is_v4_campaign(campaign_id: object, cfg: Any | None = None) -> bool:
+    """True for a campaign v4 directory: by its id, or by the schema of its resolved config."""
+    return str(campaign_id).startswith(V4_CAMPAIGN_ID_PREFIX) or (
+        getattr(cfg, "schema_version", None) == "1.3.0"
+    )
+
+
+def external3b_receipt_path(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any] | None,
+    rt_cfg: Mapping[str, Any] | None,
+) -> Path | None:
+    """Campaign-confined path of the 3B model-freeze receipt named by the runtime config."""
+    merged = {
+        **(dict(rt_cfg) if isinstance(rt_cfg, Mapping) else {}),
+        **(dict(runtime_hooks) if isinstance(runtime_hooks, Mapping) else {}),
+    }
+    raw = merged.get(EXTERNAL3B_RECEIPT_PATH_KEY)
+    if not raw:
+        return None
+    path, _rel = _resolve_campaign_confined_path(campaign_dir, raw, label=EXTERNAL3B_RECEIPT_PATH_KEY)
+    return path
+
+
+def v4_estimate_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = None) -> str | None:
+    """estimate may not rewrite calibration files once the scenario freeze exists."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    frozen = campaign_dir / "qualification" / "scenario-freeze.json"
+    if os.path.lexists(frozen):
+        return (
+            "estimate refused: qualification/scenario-freeze.json exists; calibration files of a "
+            "frozen campaign v4 directory are not rewritten (use a new campaign directory)"
+        )
+    return None
+
+
+def v4_freeze_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = None) -> str | None:
+    """freeze may not run once any FINAL run artifact exists in the campaign directory."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    sealed = campaign_dir / "sealed-final"
+    if sealed.is_symlink():
+        return "freeze refused: sealed-final is a symlink"
+    if sealed.is_dir():
+        for entry in sealed.rglob("*"):
+            if entry.is_symlink() or not entry.is_dir():
+                return (
+                    "freeze refused: FINAL run artifacts exist under sealed-final/ "
+                    f"({entry.relative_to(campaign_dir).as_posix()}); the scenario freeze precedes "
+                    "every FINAL run"
+                )
+    return None
+
+
+def v4_final_config_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None) -> str | None:
+    """Gate (i): a PROVISIONAL final config, or one that differs from the signed record, is refused."""
+    if cfg is None or not is_v4_campaign(campaign_id, cfg):
+        return None
+    from paper1.nvidia_contract import require_final_executable
+
+    try:
+        require_final_executable(cfg, campaign_dir)
+    except (ValueError, OSError) as exc:
+        return f"collect refused: {exc}"
+    return None
+
+
+def v4_e5_receipt_refusal(
+    campaign_dir: Path,
+    campaign_id: str,
+    cfg: Any | None,
+    runs: Sequence[Any],
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any],
+    main_manifest: Mapping[str, Any],
+) -> str | None:
+    """Gate (ii): E5 runs need the 3B model-freeze receipt whose digest the main manifest seals."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    e5_runs = [r for r in runs if str(getattr(r, "stage", "")) == "E5"]
+    if not e5_runs:
+        return None
+    from paper1.nvidia_contract import require_3b_freeze_receipt
+
+    listed = ", ".join(sorted(str(r.run_id) for r in e5_runs))
+    sealed = main_manifest.get(EXTERNAL3B_RECEIPT_SHA256_KEY)
+    if not sealed:
+        return (
+            f"collect refused: the main manifest does not seal {EXTERNAL3B_RECEIPT_SHA256_KEY}; "
+            f"E5 runs need the 3B model freeze before the scenario freeze (runs: {listed})"
+        )
+    try:
+        path = external3b_receipt_path(campaign_dir, runtime_hooks, rt_cfg)
+        require_3b_freeze_receipt(e5_runs[0], path, str(sealed))
+    except (ValueError, OSError) as exc:
+        return f"collect refused: {exc} (runs: {listed})"
+    return None
 
 
 def mix2_blocked_collect_refusal(
@@ -5037,7 +5152,9 @@ def prepare_candidate_main_manifest(
         if contract_mode == "FINAL":
             combined_hooks = {**dict(rt_cfg), **dict(hooks)}
             m_path, r_path = resolve_final_model_freeze_paths(
-                campaign_dir, hooks=combined_hooks
+                campaign_dir,
+                hooks=combined_hooks,
+                allow_sibling_fallback=not is_v4_campaign(campaign_id, phase_cfg),
             )
             model_freeze_evidence = verify_final_model_freeze_bundle(
                 manifest_path=m_path,
@@ -5069,7 +5186,23 @@ def prepare_candidate_main_manifest(
                 phase_cfg is not None and phase_cfg.schema_version == "1.3.0"
             ),
         )
+        external3b_receipt_sha256: str | None = None
+        if (
+            contract_mode == "FINAL"
+            and phase_cfg is not None
+            and is_v4_campaign(campaign_id, phase_cfg)
+            and any(str(c.stage) == "E5" for c in phase_cfg.cells)
+        ):
+            # Order of work for campaign v4: the 3B model freeze exists before the one FINAL
+            # scenario freeze; its receipt digest is sealed here and re-checked at collect.
+            r3_path = external3b_receipt_path(campaign_dir, hooks, rt_cfg if isinstance(rt_cfg, Mapping) else None)
+            if r3_path is None or not r3_path.is_file():
+                raise ValueError(
+                    f"campaign v4 FINAL freeze needs {EXTERNAL3B_RECEIPT_PATH_KEY} (3B model-freeze receipt)"
+                )
+            external3b_receipt_sha256 = hashlib.sha256(r3_path.read_bytes()).hexdigest()
         main_manifest = build_main_manifest(
+            model_freeze_receipt_sha256_external3b=external3b_receipt_sha256,
             campaign_id=campaign_id,
             qualification_report=q_rep,
             capacity_reports=cap_reports_map,
@@ -5112,6 +5245,10 @@ def _run_freeze_cmd(
         runtime_hooks,
         rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None,
     ):
+        return 2
+    frz_refusal = v4_freeze_refusal(campaign_dir, args.campaign)
+    if frz_refusal is not None:
+        print(frz_refusal, file=sys.stderr)
         return 2
     qual_dir = campaign_dir / "qualification"
     manifest_dir = campaign_dir / "manifest"
@@ -5394,7 +5531,9 @@ def _run_collect_cmd(
                 )
             if manifest_contract_mode == "FINAL":
                 m_freeze_p, r_freeze_p = resolve_final_model_freeze_paths(
-                    campaign_dir, hooks={**dict(rt_cfg), **dict(runtime_hooks)}
+                    campaign_dir,
+                    hooks={**dict(rt_cfg), **dict(runtime_hooks)},
+                    allow_sibling_fallback=not is_v4_campaign(args.campaign),
                 )
                 # O2 (deadline-grid binding, signed 2026-11-13): the frozen evaluation deadlines
                 # must equal this campaign's main7b DEADLINE-CAL grid in seconds, before any FINAL
@@ -5423,6 +5562,7 @@ def _run_collect_cmd(
         )
 
         runs = runtime_hooks.get("runs")
+        cfg = None
         if runs is None:
             cfg, _ = _resolve_campaign_toml_and_config(
                 campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg
@@ -5434,6 +5574,10 @@ def _run_collect_cmd(
                         cfg = load_campaign(v1_toml)
                         break
             if cfg is None:
+                return 2
+            cfg_refusal = v4_final_config_refusal(campaign_dir, args.campaign, cfg)
+            if cfg_refusal is not None:
+                print(cfg_refusal, file=sys.stderr)
                 return 2
             all_ordered = build_macroblock_schedule(expand_runs(cfg), lambda_cap_by_model=caps)
             if isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
@@ -5460,6 +5604,12 @@ def _run_collect_cmd(
         mix2_refusal = mix2_blocked_collect_refusal(campaign_dir, runs, runtime_hooks, rt_cfg)
         if mix2_refusal is not None:
             print(mix2_refusal, file=sys.stderr)
+            return 2
+        e5_refusal = v4_e5_receipt_refusal(
+            campaign_dir, args.campaign, cfg, runs, runtime_hooks, rt_cfg, main_manifest
+        )
+        if e5_refusal is not None:
+            print(e5_refusal, file=sys.stderr)
             return 2
 
         open_loop_runs = [

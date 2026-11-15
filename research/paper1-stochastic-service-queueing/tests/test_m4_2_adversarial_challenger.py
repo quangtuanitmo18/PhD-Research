@@ -140,11 +140,11 @@ def test_adversarial_release_check_clean_baseline() -> None:
     assert payload.get("errors") == []
     assert (
         payload.get("build_code_sha256")
-        == "7ba4f8e7a66930fe350774d8b91bc7c0235b8cec238a7036d099829fa68c9793"
+        == "6d6677b571781f3ff98d7a0268ea1d98961f90302f18b0900f75ef39036fa5dd"
     )
     assert (
         payload.get("release_descriptor_sha256")
-        == "7a87cd21a9e1f49d0afe02125ddd62dedf4084f1ac2347337345a20d5406a08a"
+        == "0c8d8ee8d13aab618c7315b1fe11612ab8fee8732b48a3e3149a672a211ab8e4"
     )
 
 
@@ -349,7 +349,7 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    pinned_release_sha = "7a87cd21a9e1f49d0afe02125ddd62dedf4084f1ac2347337345a20d5406a08a"
+    pinned_release_sha = "0c8d8ee8d13aab618c7315b1fe11612ab8fee8732b48a3e3149a672a211ab8e4"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -362,7 +362,7 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    pinned_build_sha = "7ba4f8e7a66930fe350774d8b91bc7c0235b8cec238a7036d099829fa68c9793"
+    pinned_build_sha = "6d6677b571781f3ff98d7a0268ea1d98961f90302f18b0900f75ef39036fa5dd"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

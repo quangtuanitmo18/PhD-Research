@@ -1128,6 +1128,11 @@ def load_signed_e3_sizes(record_path: Path, expected_sha256: str) -> tuple[dict[
 def require_final_executable(config: CampaignConfig, project_root: Path) -> None:
     """Refuse to start FINAL runs of a v4 campaign unless the E3 sizes are the signed ones (S6 Q2).
 
+    ``project_root`` is the directory against which ``[final_sample_size] record`` is resolved.
+    ``collect`` passes the campaign directory: the operator copies the signed record into the
+    campaign's ``manifest/`` (the pod has no ``docs/``), and the record is re-hashed against
+    ``record_sha256`` from the config, so its location does not weaken the binding.
+
     A PROVISIONAL config loads and validates (planning may read it) but is not executable. For a
     SIGNED config the record is re-hashed and every E3 cell must equal it exactly: n per run,
     and six seeds, or eight where the record activates the reserve seeds (R4.8b).
