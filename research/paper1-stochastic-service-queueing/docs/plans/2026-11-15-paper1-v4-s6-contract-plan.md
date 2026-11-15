@@ -73,6 +73,47 @@ Not a question, stated for the record: the asset builder for 1.3.0 (label-free s
 selector) is S7. After S6 a v4 config loads, validates and expands into runs; assets for it
 cannot be built until S7.
 
+### 2.1 Decisions (researcher, chat, 2026-11-15)
+
+First answer: "Duyệt cả tám". Then, in a second message (text prepared in the review session),
+the conditions below; they prevail where they differ from the proposals in the table.
+
+- **Q1** agreed: `cli.py` is not touched.
+- **Q2** agreed with conditions: the FINAL config written now carries status `PROVISIONAL` and
+  the contract refuses to execute FINAL from a `PROVISIONAL` config; the rewrite binds the
+  SHA-256 of the signed sample-size record and the contract checks that n per load equals that
+  record exactly. Bounds are used only for the provisional file.
+- **Q3** agreed: reserve seeds may generate runs only at 0.85 and 0.92 and only when the signed
+  sample-size record activates R4.8b.
+- **Q4** agreed: arrival stream keyed `(run_id, phase, "unit-gamma")`; Poisson schedules stay
+  byte-identical.
+- **Q5** agreed for all campaigns: the `nvidia-smi` name must contain `A100-SXM4-80GB`.
+- **Q6** agreed for now; the four v4 configs must be in `release.json` before the image build
+  (P4, gate G2).
+- **Q7** read first. Invariant whatever the layout: 3B calibration runs use TRAIN prompts only,
+  and the contract requires the 3B freeze record before any E5 run. If DEV is single-model,
+  a separate `dev-3b` config is preferred over putting 3B calibration into `main`.
+- **Q8** agreed (S8).
+- Step 0 (pin the v3 digests first) agreed.
+- Added by a signed note, `docs/decisions/2026-11-15-paper1-dr4-e6-request-reuse-note.md`: an E6
+  run reuses the request sequence of the E3 run at 0.75 with the same seed; only the
+  inter-arrival times differ.
+
+Consequences for the steps below:
+
+- Step 1 adds a root table for the E3 sample sizes: `status = "PROVISIONAL"`, or
+  `status = "SIGNED"` with the path and SHA-256 of the machine-readable sample-size record (the
+  JSON body of `analysis/preregistered/sample_size_open_loop.py`, signed after the pilot).
+- Step 2 adds two execution gates, separate from validation (a provisional config must still
+  load so that DEV planning can read it): `require_final_executable(config)` refuses
+  `PROVISIONAL` and, for `SIGNED`, re-hashes the record and compares every E3 target with it;
+  `require_3b_freeze(...)` refuses an E5 run without the 3B freeze receipt. Where the runner
+  calls them is fixed in step 5 after the run entry points are read; until then the gates exist
+  and are tested but are not yet wired, and the step report says so.
+- Step 3 covers only the arrival process of E6. The reuse of E3 request rows is implemented in
+  the v4 asset builder (S7); step 2 records the link in the cell table
+  (`request_sequence_from = "E3/RHO075"`).
+
 ## 3. Steps (one commit each; tests in new files)
 
 **Step 0 — pin what must not change.** New `tests/test_nvidia_contract_v4.py`: SHA-256 of
