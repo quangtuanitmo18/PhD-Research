@@ -51,7 +51,38 @@ _SPLITS = ("TRAIN", "SELECTION", "FINAL", "WARMUP")
 _MIX_MARKS = ((64, 32), (256, 128), (1024, 256), (4096, 512))
 _VARIANTS_PER_CLASS = 8
 _MAX_CONTENT_REPETITIONS = 8192
-_OPEN_MODES = frozenset({ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON})
+_OPEN_MODES = frozenset(
+    {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON, ArrivalMode.GAMMA_RENEWAL}
+)
+UNIT_EXPONENTIAL_STREAM = "unit-exponential"
+UNIT_GAMMA_STREAM = "unit-gamma"
+
+
+def unit_increments(
+    run_id: str,
+    phase: str,
+    arrival_mode: ArrivalMode,
+    interarrival_shape: float | None = None,
+) -> Iterator[float]:
+    """Unit-mean inter-arrival increments of one open-loop run and phase.
+
+    Poisson cells (and every warm-up) draw Exp(1) from the stream ``(run_id, phase,
+    "unit-exponential")``, exactly as before schema 1.3.0. The MEASUREMENT phase of a
+    ``GAMMA_RENEWAL`` run (DR-4 R4.9b) draws Gamma(shape alpha, scale 1 / alpha) from the separate
+    stream ``(run_id, phase, "unit-gamma")``: mean 1 and squared coefficient of variation
+    1 / alpha, so after the mapping offset = integrated / (rho * lambda_cap) the mean
+    inter-arrival time is 1 / lambda. alpha = 1 is the exponential law.
+    """
+    if arrival_mode is ArrivalMode.GAMMA_RENEWAL and phase == "MEASUREMENT":
+        if interarrival_shape is None or not interarrival_shape > 0.0:
+            raise ValueError(f"{run_id}: GAMMA_RENEWAL needs a positive interarrival_shape")
+        rng = random.Random(_seed(run_id, phase, UNIT_GAMMA_STREAM))
+        alpha = float(interarrival_shape)
+        while True:
+            yield rng.gammavariate(alpha, 1.0 / alpha)
+    rng = random.Random(_seed(run_id, phase, UNIT_EXPONENTIAL_STREAM))
+    while True:
+        yield rng.expovariate(1.0)
 _MODEL_WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".gguf")
 _IDENTITIES = {
     "TRAIN": ("amber", "cloud", "coal", "delta", "ember", "gold", "hill", "iron"),
@@ -1298,7 +1329,8 @@ def _iter_attempt_rows_v2(
         attempts = run.attempt_budget if phase == "MEASUREMENT" else run.warmup_attempt_ceiling
         split = run.split.value if phase == "MEASUREMENT" else "WARMUP"
         selector = _selector_v2(run, ctx, phase=phase, split=split)
-        schedule_rng = random.Random(_seed(run.run_id, phase, "unit-exponential"))
+        increments = unit_increments(run.run_id, phase, run.arrival_mode, run.interarrival_shape)
+        gamma_measurement = run.arrival_mode is ArrivalMode.GAMMA_RENEWAL and phase == "MEASUREMENT"
         cumulative = 0.0
         for index in range(attempts):
             prompt_id, output_max = next(selector)
@@ -1320,9 +1352,13 @@ def _iter_attempt_rows_v2(
                 "arrival_mode": run.arrival_mode.value,
             }
             if open_loop:
-                increment = schedule_rng.expovariate(1.0)
+                increment = next(increments)
                 cumulative += increment
-                row["unit_rate_exponential_increment"] = increment
+                if gamma_measurement:
+                    row["unit_rate_gamma_increment"] = increment
+                    row["interarrival_shape"] = run.interarrival_shape
+                else:
+                    row["unit_rate_exponential_increment"] = increment
                 row["integrated_intensity_draw"] = cumulative
                 if run.arrival_mode is ArrivalMode.PERIODIC_POISSON:
                     row["schedule_mapping"] = (

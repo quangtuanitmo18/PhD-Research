@@ -7112,7 +7112,7 @@ class NvidiaRuntime:
         }
         regime_label = (
             "finite-window empty-start"
-            if arrival_val in {"POISSON_RHO", "PERIODIC_POISSON", "POISSON", "NHPP_SINUSOIDAL"}
+            if arrival_val in {"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL", "POISSON", "NHPP_SINUSOIDAL"}
             else "controlled"
         )
         schedule_obj = self._concrete_schedules.get(run_plan.run_id)

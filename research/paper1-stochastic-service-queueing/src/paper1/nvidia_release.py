@@ -4094,6 +4094,7 @@ def estimate_budget(
         is_open = plan.arrival_mode in {
             ArrivalMode.POISSON_RHO,
             ArrivalMode.PERIODIC_POISSON,
+            ArrivalMode.GAMMA_RENEWAL,
         }
         if is_open:
             if not _nonnegative(probe.last_scheduled_arrival_offset_s):

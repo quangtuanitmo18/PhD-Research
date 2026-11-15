@@ -266,7 +266,7 @@ def adapter_kind_for_run(run_plan: RunPlan) -> str:
         return "sequential"
     if mode == "CLOSED_LOOP":
         return "closed_loop"
-    if mode in {"POISSON_RHO", "PERIODIC_POISSON"}:
+    if mode in {"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL"}:
         return "open_loop_precomputed"
     raise ValueError(f"unsupported arrival_mode for adapter dispatch: {mode!r}")
 
@@ -308,7 +308,9 @@ def plan_cell_warmup(run_plan: RunPlan, *, lambda_cap: float) -> dict[str, Any]:
             "reset_e4_phase_zero": True,
             "window_label": "finite-window empty-start",
         }
-    if mode == "POISSON_RHO":
+    if mode in {"POISSON_RHO", "GAMMA_RENEWAL"}:
+        # A GAMMA_RENEWAL run warms up with Poisson arrivals at its nominal load; only its
+        # measurement window uses the Gamma inter-arrival law.
         rho = float(run_plan.rho_nominal or 0.4)
         rho_rate = round(rho * lambda_cap, 6)
         return {

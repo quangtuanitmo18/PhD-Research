@@ -3208,6 +3208,12 @@ def _load_open_loop_skeletons_from_workload(
         elif rid in row_meta:
             m_id, stg, rho_nom = row_meta[rid]
         else:
+            if "nvidia-campaign-v4" in rid:
+                # Campaign v4 has stages (OPEN-DEV-3B, E6) that the name-based guess below would
+                # resolve to the wrong stage or load; refuse instead of guessing.
+                raise ValueError(
+                    f"{rid}: stage and nominal load of a campaign v4 run must come from campaign.json"
+                )
             m_id = "external3b" if "external3b" in rid else "main7b"
             if "OPEN-DEV" in rid:
                 stg = "OPEN-DEV"
@@ -3605,7 +3611,9 @@ def _run_estimate_cmd(
                 for r in expand_runs(camp_obj_eta):
                     if r.model_id not in probe_rates_rps:
                         continue
-                    if r.arrival_mode not in {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON}:
+                    if r.arrival_mode not in {
+                        ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON, ArrivalMode.GAMMA_RENEWAL
+                    }:
                         closed_budgets[r.model_id] = (
                             closed_budgets.get(r.model_id, 0) + int(r.attempt_budget)
                         )
@@ -5454,9 +5462,9 @@ def _run_collect_cmd(
             r
             for r in runs
             if getattr(r, "arrival_mode", None)
-            in {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON}
+            in {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON, ArrivalMode.GAMMA_RENEWAL}
             or str(getattr(getattr(r, "arrival_mode", None), "value", getattr(r, "arrival_mode", "")))
-            in {"POISSON_RHO", "PERIODIC_POISSON"}
+            in {"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL"}
         ]
         warmup_sched_descriptor = _resolve_and_verify_collect_warmup_schedule(
             campaign_dir,
