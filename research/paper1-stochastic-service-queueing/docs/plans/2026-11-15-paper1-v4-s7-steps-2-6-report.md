@@ -280,3 +280,13 @@ None of this is needed for the pass-1 image, which ships the placeholder. All of
 before the pass-2 image and any pod run of a v4 campaign. It is release work with choices of
 its own (block names, which config the shipped tree is built from, how the pod reproduces a
 per-campaign tree); a reading report first, as for S6 and CAP-CAL, is proposed.
+
+### 8.4 Full suite after the follow-up
+
+`pytest -q --tb=line -rfE` (whole `tests/`, worktree with APFS clones of `.venv-mlx` and
+`data/interim/` so that the 15 Mac/MLX files run), at `780a8d8`: **3 549 passed, 15 failed**
+(3 120 s). The 15 failures are the same test ids as at the baseline `719f723` and at `59d843b`
+in this environment (13 in `tests/test_engine_overhead_child_environment.py`, 1 in
+`tests/test_engine_event_launcher.py`, 1 in `tests/test_engine_overhead_prepare.py`): no new
+failure. The count is 15 here, not the 13 of the main checkout, because two of these tests also
+depend on the worktree location; the comparison is made within one environment.
