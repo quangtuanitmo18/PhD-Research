@@ -1,0 +1,290 @@
+"""v4 S5: feature sets under the v2 analysis contract, the hazard side check and the
+mean-preservation rule (DR-3 R3.5-R3.7, DR-2 R4.3-R4.4, spec v4 S5). Hand-computed cases."""
+
+from __future__ import annotations
+
+import math
+import random
+
+import pytest
+
+import analysis.main.service_model as sm
+from analysis.main.length_model import (
+    ANALYSIS_CONTRACT_V1,
+    ANALYSIS_CONTRACT_V2,
+    AnalysisContract,
+    FinalSplitLeakageError,
+    SplitIsolationError,
+    _raw_hazard_features,
+    fit_length,
+    fit_length_augmented,
+    pmf,
+    require_v4_contract,
+    score_hazard_on_selection,
+    v4_contract,
+)
+
+
+def _row(split: str, run: str, *, lin: int, n: int, cap: int, c: int, s: float, **extra: object) -> dict:
+    return {
+        "split": split, "run_id": run, "request_id": f"{run}-{extra.pop('idx', 0)}",
+        "input_tokens": lin, "output_tokens": n, "output_max_tokens": cap, "c_adm": c, "q_adm": 0,
+        "service_s": s, "generation_mode": "NATURAL_EOS", **extra,
+    }
+
+
+def _length_rows(split: str, n_rows: int, seed: int, *, c_effect: float = 0.0) -> list[dict]:
+    rng = random.Random(seed)
+    rows = []
+    for idx in range(n_rows):
+        lin = rng.choice((50, 200, 800))
+        c_adm = rng.choice((1, 4, 16))
+        hazard = min(0.9, 0.05 + 0.02 * math.log1p(lin) / 7.0 + c_effect * math.log(c_adm))
+        n = 1
+        while n < 40 and rng.random() >= hazard:
+            n += 1
+        rows.append(_row(split, f"r{idx % 3}", lin=lin, n=n, cap=40, c=c_adm, s=1.0, idx=idx))
+    return rows
+
+
+def test_default_contract_is_still_v1_and_v4_contract_has_no_task_classes() -> None:
+    assert AnalysisContract().schema_version == ANALYSIS_CONTRACT_V1
+    cfg = v4_contract()
+    assert cfg.schema_version == ANALYSIS_CONTRACT_V2
+    assert cfg.task_classes == ()
+    with pytest.raises(ValueError, match="no task-class features"):
+        fit_length(_length_rows("TRAIN", 20, 1), AnalysisContract(schema_version=ANALYSIS_CONTRACT_V2))
+
+
+def test_hazard_features_by_hand() -> None:
+    assert _raw_hazard_features(3, 100, 9, "anything", (), v4=True) == [math.log(4.0), math.log(101.0)]
+    legacy = _raw_hazard_features(3, 100, 9, "A", ("A", "B"))
+    assert legacy == [math.log(4.0), math.log(101.0), math.log(9.0), 1.0, 0.0]
+
+
+def test_v4_length_model_matches_policy_and_ignores_admission_state() -> None:
+    cfg = v4_contract()
+    model = fit_length(_length_rows("TRAIN", 300, 2), cfg)
+    policy = sm.build_default_feature_policy(cfg, cfg)
+    assert policy["length_weight_order"] == ["intercept", "log1p_step_n", "log1p_input_tokens"]
+    assert len(model.weights) == len(policy["length_weight_order"])
+    assert len(model.feature_means) == len(policy["ordered_length_features"])
+    x = {"input_tokens": 200}
+    p_empty = pmf(model, x, {}, 40)
+    assert math.isclose(math.fsum(p_empty), 1.0, abs_tol=1e-12)
+    assert p_empty[0] == 0.0
+    assert pmf(model, x, {"c_adm": 1}, 40) == p_empty == pmf(model, x, {"c_adm": 16}, 40)
+    payload = sm._length_model_to_payload(model)
+    assert sm._length_model_from_payload(payload) == model
+
+
+def test_service_feature_vectors_by_hand() -> None:
+    base = sm._feature_vector(100, 20, 4, 3, "", (), uses_q_adm=False)
+    assert base == [1.0, math.log(101.0), math.log(21.0), math.log(4.0)]
+    rho = sm._feature_vector(100, 20, 4, 3, "", (), uses_q_adm=False, log_rho=sm.log_rho_nom(0.6))
+    assert rho == [*base, math.log(0.6)]
+    rho_q = sm._feature_vector(100, 20, 4, 3, "", (), uses_q_adm=True, log_rho=sm.log_rho_nom(0.6))
+    assert rho_q == [*base, math.log(0.6), math.log(4.0)]
+    assert sm.family_parts("weibull_rho_q") == ("weibull", True, True)
+    assert sm.family_parts("gamma_q") == ("gamma", False, True)
+    assert sm.family_parts("lognormal") == ("lognormal", False, False)
+    for fam in ("lognormal", "gamma", "weibull"):
+        assert sm._COMPLEXITY_RANK[f"{fam}_rho"] > sm._COMPLEXITY_RANK[fam]
+        assert sm._COMPLEXITY_RANK[f"{fam}_rho_q"] > sm._COMPLEXITY_RANK[f"{fam}_rho"]
+
+
+def test_rho_nom_is_clamped_to_the_train_range() -> None:
+    assert sm.RHO_NOM_CLAMP == (0.40, 0.92)
+    assert sm.log_rho_nom(0.20) == math.log(0.40)
+    assert sm.log_rho_nom(0.99) == math.log(0.92)
+    assert sm.log_rho_nom(0.75) == math.log(0.75)
+    for bad in (None, "0.6", True, 0.0, -1.0, math.nan):
+        with pytest.raises(ValueError, match="rho_target"):
+            sm.log_rho_nom(bad)
+
+
+def _service_rows(split: str, runs: int, per_run: int, seed: int, *, sigma: float = 0.3,
+                  rho_effect: float = 0.0, with_rho: bool = True) -> list[dict]:
+    rng = random.Random(seed)
+    rows = []
+    for r in range(runs):
+        rho = (0.40, 0.60, 0.75, 0.92)[r % 4]
+        for idx in range(per_run):
+            lin = rng.choice((50, 200, 800))
+            n = rng.randint(5, 60)
+            c_adm = rng.choice((1, 4, 16))
+            eta = -3.0 + 0.1 * math.log1p(lin) + 0.9 * math.log1p(n) + 0.3 * math.log(c_adm)
+            eta += rho_effect * math.log(rho)
+            extra = {"rho_target": rho} if with_rho else {}
+            rows.append(_row(split, f"{split}-r{r}", lin=lin, n=n, cap=64, c=c_adm,
+                             s=math.exp(eta + sigma * rng.gauss(0.0, 1.0)), idx=idx, **extra))
+    return rows
+
+
+def test_v4_service_weights_match_policy_and_round_trip() -> None:
+    cfg = v4_contract()
+    train = _service_rows("TRAIN", 4, 150, 3, rho_effect=0.5)
+    policy = sm.build_default_feature_policy(cfg, cfg)
+    n_base = len(policy["ordered_service_base_features"])
+    assert policy["ordered_service_base_features"] == [
+        "intercept", "log1p_input_tokens", "log1p_output_tokens", "log_c_adm"
+    ]
+    assert policy["task_classes"] == []
+    for family, extra in (("lognormal", 0), ("lognormal_rho", 1), ("lognormal_rho_q", 2), ("gamma_q", 1)):
+        model = sm.fit_service(train, family, cfg)
+        assert len(model.weights_natural) == len(model.weights_fixed) == n_base + extra
+        assert model.task_classes == ()
+        payload = sm._service_model_to_payload(model)
+        assert sm._service_model_from_payload(payload) == model
+    rho_model = sm.fit_service(train, "lognormal_rho", cfg)
+    assert rho_model.weights_natural[4] == pytest.approx(0.5, abs=0.15)
+
+
+def test_rho_candidates_are_refused_without_rho_target_or_under_a_v1_contract() -> None:
+    cfg = v4_contract()
+    no_rho = _service_rows("TRAIN", 4, 30, 4, with_rho=False)
+    with pytest.raises(ValueError, match="rho_target"):
+        sm.fit_service(no_rho, "lognormal_rho", cfg)
+    with pytest.raises(ValueError, match="paper1-analysis-contract-v2"):
+        sm.fit_service(_service_rows("TRAIN", 4, 30, 4), "lognormal_rho", AnalysisContract())
+    model = sm.fit_service(_service_rows("TRAIN", 4, 30, 4), "lognormal_rho", cfg)
+    with pytest.raises(ValueError, match="rho_target"):
+        sm.service_distribution_spec(model, {"input_tokens": 100}, {"c_adm": 1}, 10)
+    spec_low = sm.service_distribution_spec(model, {"input_tokens": 100, "rho_target": 0.20}, {"c_adm": 1}, 10)
+    spec_min = sm.service_distribution_spec(model, {"input_tokens": 100, "rho_target": 0.40}, {"c_adm": 1}, 10)
+    assert spec_low == spec_min
+
+
+def test_v3_models_are_refused_for_v4_use_and_forbidden_features_stay_forbidden() -> None:
+    legacy_rows = [{**r, "task_class": "SYNTHETIC_RETRIEVAL"} for r in _length_rows("TRAIN", 60, 5)]
+    legacy = fit_length(legacy_rows)
+    with pytest.raises(ValueError, match="Models frozen under the v3 feature sets"):
+        require_v4_contract(legacy.contract, caller="v4 loader")
+    require_v4_contract(v4_contract(), caller="v4 loader")
+    train = _service_rows("TRAIN", 4, 30, 6)
+    for name in ("wait_s", "total_s", "future_c", "future_q"):
+        with pytest.raises(sm.FutureFeatureLeakageError):
+            sm.fit_service(train, "lognormal_rho", v4_contract(), extra_features=(name,))
+    assert sm._FORBIDDEN_FEATURES == frozenset(
+        {"wait_s", "w", "total_s", "t", "future_c", "future_q", "heldout_label"}
+    )
+
+
+def test_hazard_side_check_split_guards_and_signal() -> None:
+    train_null = _length_rows("TRAIN", 600, 7)
+    sel_null = _length_rows("SELECTION", 300, 8)
+    with pytest.raises(SplitIsolationError):
+        fit_length_augmented(sel_null)
+    with pytest.raises(FinalSplitLeakageError):
+        fit_length_augmented([{**r, "split": "FINAL"} for r in train_null])
+    base = fit_length(train_null, v4_contract())
+    aug = fit_length_augmented(train_null)
+    with pytest.raises(SplitIsolationError):
+        score_hazard_on_selection(base, aug, train_null)
+    # a single cap M on TRAIN is unidentified: no interval, not a spurious zero-width one
+    assert aug.wald_ci95["log1p_output_max_tokens"] is None
+    assert aug.standard_errors["log1p_output_max_tokens"] is None
+    report = score_hazard_on_selection(base, aug, sel_null)
+    assert report["used_for_freeze"] is False
+    assert sum(report["n_rows_by_run"].values()) == 300
+    assert math.isclose(
+        report["mean_log_score_diff"],
+        math.fsum(report["mean_log_score_diff_by_run"].values()) / 3, rel_tol=1e-12,
+    )
+
+    train_dep = _length_rows("TRAIN", 600, 9, c_effect=0.05)
+    sel_dep = _length_rows("SELECTION", 300, 10, c_effect=0.05)
+    aug_dep = fit_length_augmented(train_dep)
+    low, high = aug_dep.wald_ci95["log_c_adm"]
+    assert low > 0.0 and high > low
+    dep = score_hazard_on_selection(fit_length(train_dep, v4_contract()), aug_dep, sel_dep)
+    assert dep["mean_log_score_diff"] > 0.0
+    assert dep["mean_log_score_diff"] > report["mean_log_score_diff"]
+
+
+def _constant_kernel(median_s: float, sigma: float) -> sm.ServiceModel:
+    w = (math.log(median_s), 0.0, 0.0, 0.0)
+    return sm.ServiceModel(family="lognormal", weights_fixed=w, weights_natural=w, dispersion=sigma,
+                           empirical_samples=(), uses_q_adm=False, task_classes=(), contract=v4_contract())
+
+
+def _obs_rows(split: str, values_by_run: dict[str, list[float]]) -> list[dict]:
+    return [
+        _row(split, run, lin=100, n=10, cap=64, c=1, s=s, idx=i)
+        for run, values in values_by_run.items() for i, s in enumerate(values)
+    ]
+
+
+def test_mean_preservation_check_by_hand() -> None:
+    model = _constant_kernel(1.0, 0.2)
+    mean = math.exp(0.02)  # lognormal mean with median 1 and sigma 0.2
+    sel = _obs_rows("SELECTION", {"a": [mean, mean], "b": [1.01 * mean] * 2, "c": [0.99 * mean] * 2})
+    res = sm.mean_preservation_check(model, sel)
+    assert res["ratio_by_run"]["a"] == pytest.approx(1.0, rel=1e-12)
+    assert res["ratio_by_run"]["b"] == pytest.approx(1 / 1.01, rel=1e-12)
+    ratios = list(res["ratio_by_run"].values())
+    centre = math.fsum(ratios) / 3
+    sd = math.sqrt(math.fsum((v - centre) ** 2 for v in ratios) / 2)
+    half = 4.302652729749462 * sd / math.sqrt(3)
+    assert res["ratio"] == pytest.approx(centre, rel=1e-12)
+    assert res["ci95"] == pytest.approx([centre - half, centre + half], rel=1e-9)
+    assert res["eligible"] is True and res["n_runs"] == 3
+
+    biased = _obs_rows("SELECTION", {r: [0.9 * mean * f] * 2 for r, f in (("a", 1.0), ("b", 1.001), ("c", 0.999))})
+    assert sm.mean_preservation_check(model, biased)["eligible"] is False
+    two_runs = _obs_rows("SELECTION", {"a": [mean], "b": [mean * 1.001]})
+    res2 = sm.mean_preservation_check(model, two_runs)
+    assert res2["ci95"] is None and res2["eligible"] is False
+    with pytest.raises(SplitIsolationError):
+        sm.mean_preservation_check(model, _obs_rows("TRAIN", {"a": [1.0]}))
+
+
+def test_duan_scale_by_hand_and_train_only() -> None:
+    model = _constant_kernel(1.0, 0.2)
+    mean = math.exp(0.02)
+    train = _obs_rows("TRAIN", {"a": [1.0, 2.0, 3.0]})
+    scale = sm.duan_mean_scale(model, train)
+    assert scale == pytest.approx(2.0 / mean, rel=1e-12)
+    corrected = sm.apply_mean_scale(model, scale)
+    assert sm._oracle_mean_s(corrected, train[0]) == pytest.approx(2.0, rel=1e-12)
+    assert corrected.dispersion == model.dispersion
+    with pytest.raises(SplitIsolationError):
+        sm.duan_mean_scale(model, _obs_rows("SELECTION", {"a": [1.0]}))
+    with pytest.raises(FinalSplitLeakageError):
+        sm.duan_mean_scale(model, _obs_rows("FINAL", {"a": [1.0]}))
+
+
+def test_select_service_family_v4_three_outcomes() -> None:
+    cfg = v4_contract()
+    # Sizes chosen so that sampling error of the mean (about 0.4 % here) is small against the
+    # 3 % band; with 4 000 TRAIN rows and sigma = 0.5 a correct lognormal kernel misses the band
+    # by sampling error alone (ratio 0.977), which is the amplification the rule guards against.
+    train = _service_rows("TRAIN", 4, 8000, 11, sigma=0.4)
+    sel = _service_rows("SELECTION", 6, 4000, 12, sigma=0.4)
+
+    report, record = sm.select_service_family_v4(train, sel, families=("lognormal", "token_linear"), contract=cfg)
+    assert record["status"] == sm.MEAN_ELIGIBLE
+    assert record["eligible_families"] == ["lognormal"]  # token_linear fixes sigma = 0.15: biased low
+    assert record["checks"]["token_linear"]["eligible"] is False
+    assert record["checks"]["token_linear"]["ratio"] < 0.97
+    assert report is not None and report.winning_family == "lognormal"
+    assert report.candidate_order == ("lognormal",)
+
+    report, record = sm.select_service_family_v4(train, sel, families=("token_linear",), contract=cfg)
+    assert record["status"] == sm.MEAN_ELIGIBLE_AFTER_SMEARING
+    assert record["correction_estimated_on"] == "TRAIN"
+    assert record["mean_scale"] == pytest.approx(math.exp(0.5 * (0.4**2 - 0.15**2)), rel=0.05)
+    assert record["checks_after_smearing"]["token_linear"]["eligible"] is True
+    assert report is not None
+    assert report.winning_model.weights_natural[0] != sm.fit_service(train, "token_linear", cfg).weights_natural[0]
+
+    drifting = [
+        {**r, "service_s": r["service_s"] * (0.8, 0.9, 1.0, 1.0, 1.1, 1.2)[int(str(r["run_id"])[-1])]}
+        for r in sel
+    ]
+    report, record = sm.select_service_family_v4(train, drifting, families=("lognormal", "token_linear"), contract=cfg)
+    assert report is None
+    assert record["status"] == sm.MEAN_NOT_QUALIFIED and record["winning_family"] is None
+
+    with pytest.raises(ValueError, match="v4 feature sets"):
+        sm.select_service_family_v4(train, sel, families=("lognormal",), contract=AnalysisContract())

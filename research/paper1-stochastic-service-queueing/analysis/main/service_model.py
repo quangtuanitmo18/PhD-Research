@@ -12,19 +12,25 @@ import sys
 import uuid
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 from analysis.main.length_model import (
+    ANALYSIS_CONTRACT_V2,
     AnalysisContract,
     FinalSplitLeakageError,
     LengthModel,
     SplitIsolationError,
+    contract_is_v4,
+    default_task_class,
     fit_length,
+    hazard_feature_count,
     normalize_task_class,
     pmf,
     require_split,
+    require_v4_contract,
+    v4_contract,
 )
 from analysis.main.probability_scores import (
     CRPS_IMPLEMENTATION_VERSION,
@@ -94,7 +100,41 @@ _COMPLEXITY_RANK = {
     "lognormal_q": 3,
     "gamma_q": 3,
     "weibull_q": 3,
+    # v4 (DR-2 R4.4): candidates with the ln rho_nom column rank above their base.
+    "lognormal_rho": 3,
+    "gamma_rho": 3,
+    "weibull_rho": 3,
+    "lognormal_rho_q": 4,
+    "gamma_rho_q": 4,
+    "weibull_rho_q": 4,
 }
+# ln rho_nom is clamped to the OPEN-DEV (TRAIN) range of nominal loads at fit and at prediction
+# time (spec v4 S5); FINAL cells at rho = 0.20 are evaluated at the lower bound.
+RHO_NOM_CLAMP: tuple[float, float] = (0.40, 0.92)
+
+
+def family_parts(family: str) -> tuple[str, bool, bool]:
+    """Split a family name into (base family, uses ln rho_nom, uses ln(1+Q_adm))."""
+    uses_q = family.endswith("_q")
+    stem = family.removesuffix("_q")
+    uses_rho = stem.endswith("_rho")
+    return stem.removesuffix("_rho"), uses_rho, uses_q
+
+
+def base_family_of(family: str) -> str:
+    return family_parts(family)[0]
+
+
+def log_rho_nom(value: object) -> float:
+    """ln of the planned nominal load, clamped to ``RHO_NOM_CLAMP``; refuses a missing value."""
+    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    rho = float(value) if is_number else math.nan
+    if not math.isfinite(rho) or rho <= 0.0:
+        raise ValueError(
+            "a *_rho service family needs the planned rho_target of the row as a positive finite "
+            f"number, got {value!r}"
+        )
+    return math.log(min(RHO_NOM_CLAMP[1], max(RHO_NOM_CLAMP[0], rho)))
 _TASK_CLASS_ALIASES = {
     "short_qa": "SYNTHETIC_RETRIEVAL",
     "summarization": "BOUNDED_SUMMARIZATION",
@@ -717,7 +757,10 @@ def _feature_vector(
     task_classes: tuple[str, ...],
     *,
     uses_q_adm: bool,
+    log_rho: float | None = None,
 ) -> list[float]:
+    """Service features. Order: intercept, ln(1+L), ln(1+N), ln C_adm, task indicators (v1
+    contracts only; a v2 contract has none), ln rho_nom (``*_rho`` families), ln(1+Q_adm)."""
     canon = normalize_task_class(task_class)
     vec = [
         1.0,
@@ -727,6 +770,8 @@ def _feature_vector(
     ]
     for tc in task_classes:
         vec.append(1.0 if canon == normalize_task_class(tc) else 0.0)
+    if log_rho is not None:
+        vec.append(log_rho)
     if uses_q_adm:
         vec.append(math.log1p(max(0, q_adm)))
     return vec
@@ -774,14 +819,20 @@ def fit_service(
     if family not in _COMPLEXITY_RANK:
         raise ValueError(f"unsupported service model family: {family!r}")
 
-    uses_q_adm = family.endswith("_q")
-    base_family = family.removesuffix("_q")
+    base_family, uses_rho, uses_q_adm = family_parts(family)
+    if uses_rho:
+        require_v4_contract(cfg, caller=f"fit_service(family={family!r})")
+    else:
+        contract_is_v4(cfg)  # refuses a v2 contract that lists task classes
     fixed_rows = [r for r in train if str(r.get("generation_mode")) == "FIXED_LENGTH"]
     nat_rows = [r for r in train if str(r.get("generation_mode")) != "FIXED_LENGTH"]
     # Each generation mode has its own location weights; the dispersion is shared. A mode
     # without TRAIN rows falls back to all TRAIN rows (unchanged legacy behaviour).
     blocks = (fixed_rows or list(train), nat_rows or list(train))
-    designs = tuple(_design_matrix(rows, cfg.task_classes, uses_q_adm=uses_q_adm) for rows in blocks)
+    designs = tuple(
+        _design_matrix(rows, cfg.task_classes, uses_q_adm=uses_q_adm, uses_rho=uses_rho)
+        for rows in blocks
+    )
     if base_family in {"gamma", "weibull"}:
         # Family-specific maximum likelihood (gamma GLM with log link; Weibull AFT), so that
         # all parametric families are compared under the same estimation criterion.
@@ -828,6 +879,7 @@ def _design_matrix(
     task_classes: tuple[str, ...],
     *,
     uses_q_adm: bool,
+    uses_rho: bool = False,
 ) -> tuple[list[list[float]], list[float]]:
     x_mat: list[list[float]] = []
     y_log: list[float] = []
@@ -838,9 +890,10 @@ def _design_matrix(
                 int(r["output_tokens"]),
                 int(r["c_adm"]),
                 int(r.get("q_adm", 0)),
-                str(r.get("task_class", task_classes[0])),
+                str(r.get("task_class", default_task_class(task_classes))),
                 task_classes,
                 uses_q_adm=uses_q_adm,
+                log_rho=log_rho_nom(r.get("rho_target")) if uses_rho else None,
             )
         )
         y_log.append(math.log(max(1e-6, float(r["service_s"]))))
@@ -1127,9 +1180,10 @@ def _predict_log_location_median(
         int(N),
         int(z["c_adm"]),
         int(z.get("q_adm", 0)),
-        str(x.get("task_class", model.task_classes[0])),
+        str(x.get("task_class", default_task_class(model.task_classes))),
         model.task_classes,
         uses_q_adm=model.uses_q_adm,
+        log_rho=log_rho_nom(x.get("rho_target")) if family_parts(model.family)[1] else None,
     )
     eta = sum(w * f for w, f in zip(weights, vec, strict=True))
     if not math.isfinite(eta):
@@ -1178,7 +1232,7 @@ def service_distribution_spec(
 
     location_s = _predict_log_location_median(model, x, z, int(N))
     eta_clamped = math.log(location_s)
-    base_family = model.family.removesuffix("_q")
+    base_family = base_family_of(model.family)
     floor = _FAMILY_DISPERSION_BOUNDS.get(base_family, _LOG_SD_BOUNDS)[0]
     sigma = max(floor, float(model.dispersion))
     if not math.isfinite(sigma) or sigma <= 0.0:
@@ -1586,9 +1640,11 @@ def score_service_observation(
 
     x = {
         "input_tokens": int(row["input_tokens"]),
-        "task_class": str(row.get("task_class", model.task_classes[0])),
+        "task_class": str(row.get("task_class", default_task_class(model.task_classes))),
         "generation_mode": str(row.get("generation_mode", "NATURAL_EOS")),
     }
+    if family_parts(model.family)[1]:
+        x["rho_target"] = row.get("rho_target")
     z = {"c_adm": int(row["c_adm"]), "q_adm": int(row.get("q_adm", 0))}
 
     if length_model is not None:
@@ -1620,6 +1676,14 @@ def _score_fitted_family_on_selection(
     total_evals = 0
     methods_seen: set[str] = set()
 
+    model_uses_rho = family_parts(model.family)[1]
+
+    def rho_x(row: Mapping[str, Any]) -> dict[str, object]:
+        return {"rho_target": row.get("rho_target")} if model_uses_rho else {}
+
+    def rho_key(row: Mapping[str, Any]) -> tuple[object, ...]:
+        return (log_rho_nom(row.get("rho_target")),) if model_uses_rho else ()
+
     online_cache: dict[tuple[object, ...], tuple[tuple[DistributionSpec, ...], tuple[float, ...]]] = {}
     oracle_cache: dict[tuple[object, ...], DistributionSpec] = {}
     crps_obs_cache: dict[tuple[tuple[object, ...], float], Any] = {}
@@ -1650,19 +1714,20 @@ def _score_fitted_family_on_selection(
                 if s_pre <= 0.0:
                     continue
                 lin_p = int(row["input_tokens"])
-                tc_p = str(row.get("task_class", model.task_classes[0]))
+                tc_p = str(row.get("task_class", default_task_class(model.task_classes)))
                 gm_p = str(row.get("generation_mode", "NATURAL_EOS"))
                 ca_p = int(row["c_adm"])
                 qa_p = int(row.get("q_adm", 0))
                 m_p = validate_output_token_count(row["output_max_tokens"], cap=True)
-                ck = (lin_p, tc_p, gm_p, ca_p, qa_p, m_p)
+                ck = (lin_p, tc_p, gm_p, ca_p, qa_p, m_p, *rho_key(row))
                 ok = (ck, s_pre)
                 if ok in crps_obs_cache or ok in pre_seen:
                     continue
                 if ck not in online_cache:
                     online_cache[ck] = online_mixture_components(
                         model, length_model,
-                        {"input_tokens": lin_p, "task_class": tc_p, "generation_mode": gm_p},
+                        {"input_tokens": lin_p, "task_class": tc_p, "generation_mode": gm_p,
+                         **rho_x(row)},
                         {"c_adm": ca_p, "q_adm": qa_p}, m_p,
                     )
                 specs_p, probs_p = online_cache[ck]
@@ -1686,16 +1751,16 @@ def _score_fitted_family_on_selection(
             if s_obs <= 0.0:
                 raise ValueError(f"selection row service_s must be > 0, got {s_obs}")
             lin = int(row["input_tokens"])
-            tc = str(row.get("task_class", model.task_classes[0]))
+            tc = str(row.get("task_class", default_task_class(model.task_classes)))
             gmode = str(row.get("generation_mode", "NATURAL_EOS"))
             cadm = int(row["c_adm"])
             qadm = int(row.get("q_adm", 0))
-            x = {"input_tokens": lin, "task_class": tc, "generation_mode": gmode}
+            x = {"input_tokens": lin, "task_class": tc, "generation_mode": gmode, **rho_x(row)}
             z = {"c_adm": cadm, "q_adm": qadm}
 
             if length_model is not None:
                 m_cap = validate_output_token_count(row["output_max_tokens"], cap=True)
-                cache_key = (lin, tc, gmode, cadm, qadm, m_cap)
+                cache_key = (lin, tc, gmode, cadm, qadm, m_cap, *rho_key(row))
                 obs_key = (cache_key, s_obs)
                 res = crps_obs_cache.get(obs_key)
                 if res is None:
@@ -1708,7 +1773,7 @@ def _score_fitted_family_on_selection(
                     crps_obs_cache[obs_key] = res
             else:
                 n_obs = validate_output_token_count(row["output_tokens"])
-                cache_key = (lin, tc, gmode, cadm, qadm, n_obs)
+                cache_key = (lin, tc, gmode, cadm, qadm, n_obs, *rho_key(row))
                 obs_key = (cache_key, s_obs)
                 res = crps_obs_cache.get(obs_key)
                 if res is None:
@@ -1748,6 +1813,218 @@ def _score_fitted_family_on_selection(
             label=f"selection|{model.family}",
         )
     return run_scores, mean_score, diag
+
+
+# ---------------------------------------------------------------------------------------------
+# v4 S5: mean-preservation rule (spec v4 S5; reference numerics Finding R4). A bias of a few
+# percent in E[S] is amplified by 1 / (1 - rho) in the queue, so a kernel must reproduce the mean
+# service time on SELECTION before it may be frozen.
+# ---------------------------------------------------------------------------------------------
+
+MEAN_PRESERVATION_BAND: tuple[float, float] = (0.97, 1.03)
+MEAN_PRESERVATION_SCHEMA = "paper1-mean-preservation-v1"
+MEAN_ELIGIBLE = "ELIGIBLE"
+MEAN_ELIGIBLE_AFTER_SMEARING = "ELIGIBLE_AFTER_SMEARING"
+MEAN_NOT_QUALIFIED = "NOT_QUALIFIED"
+
+
+def _oracle_mean_s(model: ServiceModel, row: Mapping[str, Any]) -> float:
+    x: dict[str, object] = {
+        "input_tokens": int(row["input_tokens"]),
+        "task_class": str(row.get("task_class", default_task_class(model.task_classes))),
+        "generation_mode": str(row.get("generation_mode", "NATURAL_EOS")),
+    }
+    if family_parts(model.family)[1]:
+        x["rho_target"] = row.get("rho_target")
+    z = {"c_adm": int(row["c_adm"]), "q_adm": int(row.get("q_adm", 0))}
+    n_obs = validate_output_token_count(row["output_tokens"])
+    return float(distribution_moments(service_distribution_spec(model, x, z, n_obs))[0])
+
+
+def mean_preservation_check(
+    model: ServiceModel,
+    selection: Sequence[Mapping[str, Any]],
+) -> dict[str, object]:
+    """Ratio of predicted to observed mean service time on SELECTION, per run, with a t interval.
+
+    For run r the ratio is sum_i E[S | x_i, z_i, N_i] / sum_i S_i (oracle N: the kernel alone is
+    checked). The 95 % interval is the per-seed t interval over runs; the kernel is eligible when
+    the whole interval lies inside ``MEAN_PRESERVATION_BAND``. Fewer runs than the decision
+    minimum give no interval and therefore no eligibility.
+    """
+    from analysis.main.uncertainty import per_seed_t_interval
+
+    if not selection:
+        raise ValueError("selection records must not be empty")
+    require_split(selection, "SELECTION", caller="mean_preservation_check")
+    pred: dict[str, list[float]] = defaultdict(list)
+    obs: dict[str, list[float]] = defaultdict(list)
+    for row in selection:
+        s_obs = _require_strict_float(row.get("service_s"), "service_s")
+        if s_obs <= 0.0:
+            raise ValueError(f"selection row service_s must be > 0, got {s_obs}")
+        run_id = str(row.get("run_id", "default"))
+        pred[run_id].append(_oracle_mean_s(model, row))
+        obs[run_id].append(s_obs)
+    ratios = {run: math.fsum(pred[run]) / math.fsum(obs[run]) for run in sorted(pred)}
+    interval = per_seed_t_interval(ratios)
+    low, high = MEAN_PRESERVATION_BAND
+    eligible = (
+        interval.lower is not None
+        and interval.upper is not None
+        and low <= interval.lower
+        and interval.upper <= high
+    )
+    return {
+        "family": model.family,
+        "ratio_by_run": ratios,
+        "ratio": interval.point,
+        "ci95": None if interval.lower is None else [interval.lower, interval.upper],
+        "n_runs": interval.n_clusters,
+        "flags": list(interval.flags),
+        "band": [low, high],
+        "eligible": bool(eligible),
+    }
+
+
+def duan_mean_scale(model: ServiceModel, train: Sequence[Mapping[str, Any]]) -> float:
+    """Duan (1983) smearing factor on TRAIN: mean of S_i / E_model[S | x_i, z_i, N_i].
+
+    Multiplying the kernel's location by this factor makes its mean reproduce the TRAIN mean
+    without a distributional assumption on the residuals. TRAIN only; SELECTION is refused.
+    """
+    if not train:
+        raise ValueError("train records must not be empty")
+    require_split(train, "TRAIN", caller="duan_mean_scale")
+    ratios = [float(row["service_s"]) / _oracle_mean_s(model, row) for row in train]
+    scale = math.fsum(ratios) / len(ratios)
+    if not math.isfinite(scale) or scale <= 0.0:
+        raise ValueError(f"invalid smearing factor {scale!r}")
+    return scale
+
+
+def apply_mean_scale(model: ServiceModel, scale: float) -> ServiceModel:
+    """Return the kernel with every service time multiplied by ``scale`` (intercept + ln scale).
+
+    For the log-location families (lognormal median, gamma mean, Weibull scale) this rescales
+    the whole conditional law and keeps its shape. The empirical family has no location weights.
+    """
+    if not math.isfinite(scale) or scale <= 0.0:
+        raise ValueError(f"invalid mean scale {scale!r}")
+    if model.family == "empirical":
+        raise ValueError("the empirical family has no location to rescale")
+    shift = math.log(scale)
+    return replace(
+        model,
+        weights_fixed=(model.weights_fixed[0] + shift, *model.weights_fixed[1:]),
+        weights_natural=(model.weights_natural[0] + shift, *model.weights_natural[1:]),
+    )
+
+
+def select_service_family_v4(
+    train: Sequence[Mapping[str, Any]],
+    selection: Sequence[Mapping[str, Any]],
+    *,
+    families: Sequence[str],
+    contract: AnalysisContract | None = None,
+    length_model: LengthModel | None = None,
+    crps_policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+) -> tuple[SelectionReport | None, dict[str, object]]:
+    """CRPS selection restricted to mean-preserving kernels (pre-declared rule, spec v4 S5).
+
+    1. Every candidate is fitted on TRAIN and checked on SELECTION; selection by CRPS runs over
+       the eligible candidates only.
+    2. If none is eligible, each candidate gets a Duan smearing factor estimated on TRAIN, is
+       re-checked on SELECTION, and the best-CRPS corrected candidate among the eligible wins.
+    3. If still none is eligible there is no kernel: status ``NOT_QUALIFIED`` (M3 is descriptive
+       only and excluded from H2) and the report is ``None``.
+    The second element is the record to store in the freeze receipt.
+    """
+    cfg = contract or v4_contract()
+    require_v4_contract(cfg, caller="select_service_family_v4")
+    if not families:
+        raise ValueError("families must not be empty")
+    require_split(train, "TRAIN", caller="select_service_family_v4")
+    require_split(selection, "SELECTION", caller="select_service_family_v4")
+    order = tuple(str(f) for f in families)
+    models: dict[str, ServiceModel] = {}
+    failures: dict[str, str] = {}
+    checks: dict[str, dict[str, object]] = {}
+    for fam in order:
+        try:
+            models[fam] = fit_service(train, fam, cfg)
+            checks[fam] = mean_preservation_check(models[fam], selection)
+        except (FinalSplitLeakageError, SplitIsolationError, FutureFeatureLeakageError):
+            raise
+        except (ValueError, ZeroDivisionError, OverflowError) as exc:
+            failures[fam] = str(exc)
+            models.pop(fam, None)
+    record: dict[str, object] = {
+        "schema_version": MEAN_PRESERVATION_SCHEMA,
+        "band": list(MEAN_PRESERVATION_BAND),
+        "candidate_order": list(order),
+        "candidate_failures": dict(failures),
+        "checks": checks,
+        "correction_estimated_on": "TRAIN",
+    }
+    eligible = tuple(f for f in order if f in checks and checks[f]["eligible"])
+    if eligible:
+        report = select_service_family(
+            train, selection, families=eligible, contract=cfg,
+            length_model=length_model, crps_policy=crps_policy,
+        )
+        record.update(status=MEAN_ELIGIBLE, eligible_families=list(eligible),
+                      winning_family=report.winning_family, mean_scale=None)
+        return report, record
+
+    corrected: dict[str, ServiceModel] = {}
+    scales: dict[str, float] = {}
+    corrected_checks: dict[str, dict[str, object]] = {}
+    for fam, model in models.items():
+        if fam == "empirical":
+            continue
+        scales[fam] = duan_mean_scale(model, train)
+        corrected[fam] = apply_mean_scale(model, scales[fam])
+        corrected_checks[fam] = mean_preservation_check(corrected[fam], selection)
+    record.update(smearing_scale_by_family=scales, checks_after_smearing=corrected_checks)
+    eligible_after = tuple(f for f in order if f in corrected_checks and corrected_checks[f]["eligible"])
+    if not eligible_after:
+        record.update(status=MEAN_NOT_QUALIFIED, eligible_families=[], winning_family=None,
+                      mean_scale=None)
+        return None, record
+
+    by_run: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for row in selection:
+        by_run[str(row.get("run_id", "default"))].append(row)
+    per_run: dict[str, dict[str, float]] = {}
+    mean_crps: dict[str, float] = {}
+    diagnostics: dict[str, dict[str, object]] = {}
+    for fam in eligible_after:
+        per_run[fam], mean_crps[fam], diagnostics[fam] = _score_fitted_family_on_selection(
+            corrected[fam], by_run, length_model=length_model, policy=crps_policy
+        )
+    order_index = {fam: idx for idx, fam in enumerate(eligible_after)}
+    best = min(
+        mean_crps,
+        key=lambda f: (round(mean_crps[f], 6), _COMPLEXITY_RANK.get(f, 99), order_index.get(f, 999)),
+    )
+    report = SelectionReport(
+        winning_family=best,
+        winning_model=corrected[best],
+        mean_crps_by_family=mean_crps,
+        candidate_failures=failures,
+        per_run_crps_by_family=per_run,
+        candidate_order=eligible_after,
+        scoring_mode="ONLINE" if length_model is not None else "ORACLE",
+        crps_policy=crps_policy,
+        crps_implementation_version=CRPS_IMPLEMENTATION_VERSION,
+        numerical_diagnostics_by_family=diagnostics,
+        tie_break_policy="round_6_then_complexity_rank_then_candidate_order",
+        aggregation_policy="mean_within_run_then_equal_run_mean",
+    )
+    record.update(status=MEAN_ELIGIBLE_AFTER_SMEARING, eligible_families=list(eligible_after),
+                  winning_family=best, mean_scale=scales[best])
+    return report, record
 
 
 def _crosses_round6_boundary(mean_val: float, err_val: float) -> bool:
@@ -1875,7 +2152,12 @@ def _contract_to_payload(contract: AnalysisContract, label: str) -> dict[str, ob
         raise ManifestIntegrityError(f"{label} must be an AnalysisContract")
     if not isinstance(contract.schema_version, str) or not contract.schema_version:
         raise ManifestIntegrityError(f"{label}.schema_version must be a non-empty string")
-    if not contract.task_classes or not all(
+    if contract.schema_version == ANALYSIS_CONTRACT_V2:
+        if contract.task_classes:
+            raise ManifestIntegrityError(
+                f"{label}: a {ANALYSIS_CONTRACT_V2} contract has no task classes"
+            )
+    elif not contract.task_classes or not all(
         isinstance(tc, str) and tc for tc in contract.task_classes
     ):
         raise ManifestIntegrityError(f"{label}.task_classes must be non-empty strings")
@@ -1953,6 +2235,37 @@ def build_default_feature_policy(
 ) -> dict[str, object]:
     """Build canonical T8 feature policy dictionary from verified analysis contracts."""
     _validate_contracts_compatible(service_contract, length_contract)
+    if contract_is_v4(service_contract):
+        return {
+            "ordered_service_base_features": [
+                "intercept",
+                "log1p_input_tokens",
+                "log1p_output_tokens",
+                "log_c_adm",
+            ],
+            "ordered_service_rho_feature": "log_rho_nom",
+            "ordered_service_q_feature": "log1p_q_adm",
+            "service_feature_order": "base, then log_rho_nom (*_rho), then log1p_q_adm (*_q)",
+            "rho_nom_clamp": list(RHO_NOM_CLAMP),
+            "ordered_length_features": ["log1p_step_n", "log1p_input_tokens"],
+            "length_weight_order": ["intercept", "log1p_step_n", "log1p_input_tokens"],
+            "task_classes": [],
+            "numeric_clamps": {
+                "eta_min": -20.0,
+                "eta_max": 20.0,
+                "service_sigma_floor": 0.05,
+                "token_linear_sigma": 0.15,
+                "gamma_shape_floor": 0.5,
+                "weibull_shape_floor": 0.5,
+                "weibull_scale_floor": 1e-9,
+            },
+            "mode_mapping": {
+                "FIXED_LENGTH": "weights_fixed",
+                "NATURAL_EOS": "weights_natural",
+            },
+            "cap_semantics": "FIXED_LENGTH_POINT_MASS_AT_M_NATURAL_EOS_CAPPED_HAZARD_PMF_ON_0_TO_M",
+            "prediction_information_boundary": "NO_ACTUAL_OUTPUT_TOKENS_IN_ONLINE_SCORING_NO_WAIT_OR_TOTAL_LATENCY",
+        }
     service_task_features = [f"task_{tc}" for tc in service_contract.task_classes]
     length_task_features = [f"task_{tc}" for tc in length_contract.task_classes]
     return {
@@ -2006,7 +2319,11 @@ def _service_model_to_payload(model: ServiceModel, label: str = "service_model")
         raise ManifestIntegrityError(f"{label}.family unsupported: {model.family!r}")
     if not isinstance(model.uses_q_adm, bool):
         raise ManifestIntegrityError(f"{label}.uses_q_adm must be bool")
-    expected_uses_q = model.family.endswith("_q")
+    _, model_uses_rho, expected_uses_q = family_parts(model.family)
+    if model_uses_rho and model.contract.schema_version != ANALYSIS_CONTRACT_V2:
+        raise ManifestIntegrityError(
+            f"{label}.family={model.family!r} requires a {ANALYSIS_CONTRACT_V2} contract"
+        )
     if model.uses_q_adm != expected_uses_q:
         raise ManifestIntegrityError(
             f"{label}.uses_q_adm={model.uses_q_adm} inconsistent with family={model.family!r}"
@@ -2016,7 +2333,9 @@ def _service_model_to_payload(model: ServiceModel, label: str = "service_model")
         raise ManifestIntegrityError(
             f"{label}.task_classes {tuple(model.task_classes)} != contract.task_classes {tuple(model.contract.task_classes)}"
         )
-    expected_dim = 4 + len(model.task_classes) + (1 if model.uses_q_adm else 0)
+    expected_dim = (
+        4 + len(model.task_classes) + (1 if model_uses_rho else 0) + (1 if model.uses_q_adm else 0)
+    )
     w_fixed = [_require_strict_float(w, f"{label}.weights_fixed") for w in model.weights_fixed]
     w_nat = [_require_strict_float(w, f"{label}.weights_natural") for w in model.weights_natural]
     if len(w_fixed) != expected_dim or len(w_nat) != expected_dim:
@@ -2105,7 +2424,7 @@ def _length_model_to_payload(model: LengthModel, label: str = "length_model") ->
             f"{label}.task_classes {tuple(model.task_classes)} != contract.task_classes {tuple(model.contract.task_classes)}"
         )
     # Gap 1 (Option 1-A, 2026-11-09 §1.2): log1p(step_n), log1p(input_tokens), log(c_adm) + task one-hots.
-    feat_dim = 3 + len(model.task_classes)
+    feat_dim = hazard_feature_count(model.contract)
     weights = [_require_strict_float(w, f"{label}.weights") for w in model.weights]
     means = [_require_strict_float(m, f"{label}.feature_means") for m in model.feature_means]
     stds = [_require_strict_float(s, f"{label}.feature_stds") for s in model.feature_stds]
@@ -2539,7 +2858,7 @@ def fit_s0(
         )
 
     training_sha = _canonical_s0_rows_sha256(eligible_rows)
-    base_family = winning_family.removesuffix("_q")
+    base_family = base_family_of(winning_family)
     if base_family == "empirical":
         return S0FitResult(
             status="UNSUPPORTED",
@@ -3136,7 +3455,7 @@ def _validate_freeze_context(
             )
         _validate_t9_s0_identity_payload(
             ctx.s0_identity,
-            expected_base_family=service_model.family.removesuffix("_q"),
+            expected_base_family=base_family_of(service_model.family),
         )
     else:
         if s0_status in ("PENDING_T9", "UNSUPPORTED"):
@@ -3151,7 +3470,7 @@ def _validate_freeze_context(
             if "support_marks" in ctx.s0_identity:
                 _validate_t9_s0_identity_payload(
                     ctx.s0_identity,
-                    expected_base_family=service_model.family.removesuffix("_q"),
+                    expected_base_family=base_family_of(service_model.family),
                 )
             else:
                 model_sha = _require_hex64(
