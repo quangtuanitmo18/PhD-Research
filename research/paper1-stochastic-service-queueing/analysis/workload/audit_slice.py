@@ -48,6 +48,14 @@ from analysis.workload.partition import (
 from analysis.workload.provenance import code_state, sha256_file
 from analysis.workload.records import PromptRecord
 from analysis.workload.seal import EXCLUDED_SCHEMA, EXCLUDED_UNITS_NAME
+from analysis.workload.slice_label_free import (
+    BINDING_KEYS_V2,
+    SLICE_SCHEMA_V2,
+    coverage_gates,
+    coverage_report_body_v2,
+    draw_slice_label_free,
+    slice_manifest_body_v2,
+)
 from analysis.workload.slice_p1a import (
     BINDING_KEYS,
     COVERAGE_REPORT_NAME,
@@ -109,11 +117,27 @@ def _examples(ids: Iterable[str], p1a: frozenset[str]) -> list[str]:
     return sorted(u for u in set(ids) if u in p1a)[:MAX_EXAMPLES]
 
 
+# Family slot of a label-free cell (manifest key ``L|split``); the family-independent checks
+# only use the L bin, the split and the ids.
+LABEL_FREE_FAMILY: Final = "*"
+
+
+def is_label_free(manifest: Mapping[str, Any]) -> bool:
+    return manifest.get("schema_version") == SLICE_SCHEMA_V2
+
+
 def parse_cells(manifest: Mapping[str, Any]) -> Cells:
-    """``cells`` of a slice manifest keyed ``(family, L, split)``; a malformed key raises."""
+    """``cells`` of a slice manifest keyed ``(family, L, split)``; a malformed key raises.
+
+    A label-free manifest (``p1a-slice-v2``, keys ``L|split``) gets ``LABEL_FREE_FAMILY``."""
     out: Cells = {}
+    label_free = is_label_free(manifest)
     for key, ids in manifest["cells"].items():
-        family, target, split = key.split("|")
+        if label_free:
+            target, split = key.split("|")
+            family = LABEL_FREE_FAMILY
+        else:
+            family, target, split = key.split("|")
         out[(family, int(target), split)] = list(ids)
     return out
 
@@ -199,6 +223,94 @@ def check_cardinality(manifest: Mapping[str, Any], coverage: Mapping[str, Any]) 
         "missing_splits": missing_splits,
         "below_min": below_min,
         "coverage_mismatches": mismatches,
+    }
+
+
+def check_cardinality_label_free(
+    manifest: Mapping[str, Any], coverage: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Label-free slice: cells ``(L, split)`` against the coverage counts, EMPTY bins, the R3.11
+    repeat subsets (a prefix of each cell of the signed size) and the two recorded DR-3 gates.
+
+    Passing means the files are consistent; the gate verdicts themselves are reported
+    (``r3_3_passed``, ``r3_12_passed``) and a failing R3.3 gate fails the check, because MIX1
+    cannot then be served as designed. A failing R3.12 gate is a stated limitation.
+    """
+    from analysis.workload.slice_label_free import repeat_count
+
+    cells = {(t, s): ids for (_f, t, s), ids in parse_cells(manifest).items()}
+    counts = coverage.get("counts") or {}
+    empty = sorted(int(t) for t in coverage.get("empty_bins") or [])
+    recomputed_empty = sorted(
+        int(t) for t, c in counts.items() if any(c.get(s, 0) < MIN_PROMPTS for s in H1_SPLITS)
+    )
+    unknown_keys = sorted(f"{t}|{s}" for t, s in cells if t not in L_BINS or s not in SPLITS)
+    empty_with_cells = sorted(f"{t}|{s}" for t, s in cells if t in empty)
+    missing_splits: list[str] = []
+    below_min: list[str] = []
+    mismatches: list[str] = []
+    for t in sorted(set(L_BINS) - set(empty)):
+        for s in SPLITS:
+            key = f"{t}|{s}"
+            if (t, s) not in cells:
+                missing_splits.append(key)
+                continue
+            n = len(cells[(t, s)])
+            if s in H1_SPLITS and n < MIN_PROMPTS:
+                below_min.append(key)
+            if (counts.get(str(t)) or {}).get(s) != n:
+                mismatches.append(key)
+    repeat = manifest.get("repeat_subset")
+    repeat = repeat if isinstance(repeat, Mapping) else {}
+    repeat_bad = sorted(
+        f"{t}|{s}"
+        for (t, s), ids in cells.items()
+        if list(repeat.get(f"{t}|{s}", ())) != ids[: repeat_count(len(ids))]
+    ) + sorted(k for k in repeat if tuple(k.split("|")) not in {(str(t), s) for t, s in cells})
+    gates = coverage.get("gates")
+    gates = gates if isinstance(gates, Mapping) else {}
+    floor = gates.get("r3_3_cell_floor") if isinstance(gates.get("r3_3_cell_floor"), Mapping) else {}
+    train = gates.get("r3_12_train_prompts_per_mark")
+    train = train if isinstance(train, Mapping) else {}
+    constants_match = (
+        manifest.get("mode") == "LABEL_FREE"
+        and manifest.get("min_prompts") == MIN_PROMPTS
+        and manifest.get("l_bins") == {str(t): list(b) for t, b in L_BINS.items()}
+        and coverage.get("min_prompts") == MIN_PROMPTS
+    )
+    passed = (
+        constants_match
+        and not unknown_keys
+        and not empty_with_cells
+        and not missing_splits
+        and not below_min
+        and not mismatches
+        and not repeat_bad
+        and {int(t) for t in counts} == set(L_BINS)
+        and recomputed_empty == empty
+        and floor.get("passed") is True
+    )
+    return {
+        "passed": passed,
+        "mode": "LABEL_FREE",
+        "cells": {f"{t}|{s}": len(ids) for (t, s), ids in sorted(cells.items())},
+        "cell_count": len(cells),
+        "empty": [[LABEL_FREE_FAMILY, t] for t in empty],
+        "empty_count": len(empty),
+        "empty_consistent": recomputed_empty == empty,
+        "coverage_pairs_complete": {int(t) for t in counts} == set(L_BINS),
+        "constants_match": constants_match,
+        "unknown_cell_keys": unknown_keys,
+        "empty_with_cells": empty_with_cells,
+        "missing_splits": missing_splits,
+        "below_min": below_min,
+        "coverage_mismatches": mismatches,
+        "repeat_subset_mismatches": repeat_bad,
+        "r3_3_passed": floor.get("passed"),
+        "r3_3_failing": floor.get("failing"),
+        "r3_12_passed": train.get("passed"),
+        "r3_12_failing": train.get("failing"),
+        "r3_12_train_prompts": train.get("distinct_train_prompts"),
     }
 
 
@@ -482,13 +594,64 @@ def check_fixed_length(
     }
 
 
-def check_bindings(manifest: Mapping[str, Any], actual: Mapping[str, str]) -> dict[str, Any]:
-    """Every ``BINDING_KEYS`` entry of the manifest equals the actual SHA-256 of its input file."""
+def check_bindings(
+    manifest: Mapping[str, Any],
+    actual: Mapping[str, str],
+    keys: Sequence[str] = BINDING_KEYS,
+) -> dict[str, Any]:
+    """Every binding key of the manifest equals the actual SHA-256 of its input file.
+
+    ``keys`` are ``BINDING_KEYS`` for a labelled slice and ``BINDING_KEYS_V2`` (no labels file)
+    for a label-free one, where any other recorded key is a failure (``unexpected``)."""
     recorded = manifest.get("bindings")
     recorded = recorded if isinstance(recorded, Mapping) else {}
-    missing = sorted(k for k in BINDING_KEYS if k not in recorded)
-    matches = {k: recorded.get(k) == actual[k] for k in BINDING_KEYS}
-    return {"passed": not missing and all(matches.values()), "matches": matches, "missing": missing}
+    missing = sorted(k for k in keys if k not in recorded)
+    matches = {k: recorded.get(k) == actual[k] for k in keys}
+    result = {"passed": not missing and all(matches.values()), "matches": matches, "missing": missing}
+    if tuple(keys) != tuple(BINDING_KEYS):
+        result["unexpected"] = sorted(set(recorded) - set(keys))
+        result["passed"] = result["passed"] and not result["unexpected"]
+    return result
+
+
+def check_rederivation_label_free(
+    manifest: Mapping[str, Any],
+    coverage_bytes: bytes,
+    records: Iterable[PromptRecord],
+    unit_map: Mapping[str, str],
+    p1a: frozenset[str],
+) -> dict[str, Any]:
+    """Re-run ``draw_slice_label_free`` with the manifest's ``seed`` and compare canonical bytes
+    of the cells, ``split_of_unit``, the repeat subsets and the coverage report (gates included).
+    No labels are read."""
+    seed = manifest.get("seed")
+    if not isinstance(seed, str):
+        return {"passed": False, "status": "NO_SEED"}
+    try:
+        result = draw_slice_label_free(records, unit_map, p1a, seed=seed)
+    except ValueError:
+        return {"passed": False, "status": "ERROR"}
+    expected = slice_manifest_body_v2(result, dict.fromkeys(BINDING_KEYS_V2, "0" * 64))
+    got_cells = manifest.get("cells")
+    got_cells = got_cells if isinstance(got_cells, Mapping) else {}
+    cells_match = _canonical(expected["cells"]) == _canonical(got_cells)
+    split_match = _canonical(expected["split_of_unit"]) == _canonical(manifest.get("split_of_unit"))
+    repeat_match = _canonical(expected["repeat_subset"]) == _canonical(manifest.get("repeat_subset"))
+    coverage_match = _canonical(coverage_report_body_v2(result)) == coverage_bytes
+    keys = set(expected["cells"]) | set(got_cells)
+    differing = sum(1 for k in keys if expected["cells"].get(k) != got_cells.get(k))
+    gates = coverage_gates(result)
+    return {
+        "passed": cells_match and split_match and repeat_match and coverage_match,
+        "status": "REDERIVED",
+        "cells_match": cells_match,
+        "split_of_unit_match": split_match,
+        "repeat_subset_match": repeat_match,
+        "coverage_match": coverage_match,
+        "differing_cell_keys": differing,
+        "rederived_r3_3_passed": gates["r3_3_cell_floor"]["passed"],
+        "rederived_r3_12_passed": gates["r3_12_train_prompts_per_mark"]["passed"],
+    }
 
 
 def check_rederivation(
@@ -625,7 +788,7 @@ def audit_slice(
     count_tokens: Callable[[str], int],
     out_dir: Path,
     *,
-    labels_path: Path,
+    labels_path: Path | None = None,
     count_tokens_id: str,
     transformers_count_tokens: Callable[[str], int] | None = None,
     transformers_count_tokens_id: str | None = None,
@@ -656,7 +819,15 @@ def audit_slice(
             raise ValueError(
                 "recount counters must differ: transformers_count_tokens_id equals count_tokens_id"
             )
-    slice_dir, partitions_dir, labels_path = Path(slice_dir), Path(partitions_dir), Path(labels_path)
+    slice_dir, partitions_dir = Path(slice_dir), Path(partitions_dir)
+    # A label-free slice (p1a-slice-v2) is audited without any labels file; a labelled one needs it.
+    label_free = is_label_free(_read_json(slice_dir / SLICE_MANIFEST_NAME))
+    if label_free and labels_path is not None:
+        raise ValueError("a label-free slice (p1a-slice-v2) is audited without a labels file")
+    if not label_free and labels_path is None:
+        raise ValueError("labels_path is required for a labelled slice (p1a-slice-v1)")
+    if labels_path is not None:
+        labels_path = Path(labels_path)
     pool_path, clusters_path, out_dir = Path(pool_path), Path(clusters_path), Path(out_dir)
     targets = [out_dir / n for n in (REPORT_NAME, REPORT_MD_NAME, PROVENANCE_NAME)]
     if out_dir.exists() and any(out_dir.iterdir()):
@@ -710,8 +881,10 @@ def audit_slice(
     fixed_texts = dict(zip(fixed_rows["unit_id"], fixed_rows["text"], strict=True)) if fixed_rows else {}
 
     # Re-derivation inputs: every P1A pool record, the labels and the P1A partition units.
-    inputs[labels_path.name] = sha256_file(labels_path)
-    labels = read_labels(labels_path)
+    labels: dict[str, str] = {}
+    if labels_path is not None:
+        inputs[labels_path.name] = sha256_file(labels_path)
+        labels = read_labels(labels_path)
     record_fields = [f.name for f in fields(PromptRecord)]
     p1a_rows = _read_slice_columns(pool_path, p1a, record_fields)
     p1a_records = [
@@ -723,12 +896,17 @@ def audit_slice(
     actual_bindings = {
         "p1a_sha256": inputs["P1A.json"],
         "pool_manifest_sha256": inputs[POOL_MANIFEST_NAME],
-        "labels_sha256": inputs[labels_path.name],
         "clusters_sha256": clusters_sha256,
     }
+    if labels_path is not None:
+        actual_bindings["labels_sha256"] = inputs[labels_path.name]
 
     checks: dict[str, dict[str, Any]] = {
-        "cardinality": check_cardinality(manifest, coverage),
+        "cardinality": (
+            check_cardinality_label_free(manifest, coverage)
+            if label_free
+            else check_cardinality(manifest, coverage)
+        ),
         "distinct_prompts": check_distinct_prompts(cells, p1a),
         "cross_split_exact_dup": check_cross_split_exact_dup(cells, texts, p1a),
         "cross_split_near_dup": check_cross_split_near_dup(cells, cluster_of, pu_of, user_of, p1a),
@@ -752,9 +930,15 @@ def audit_slice(
         ),
         "context_limit": check_context_limit(),
         "fixed_length": check_fixed_length(fixed_doc, count_tokens, p1a, fixed_texts),
-        "bindings": check_bindings(manifest, actual_bindings),
-        "rederivation": check_rederivation(
-            manifest, coverage_bytes, p1a_records, labels, p1a_unit_map, p1a
+        "bindings": (
+            check_bindings(manifest, actual_bindings, BINDING_KEYS_V2)
+            if label_free
+            else check_bindings(manifest, actual_bindings)
+        ),
+        "rederivation": (
+            check_rederivation_label_free(manifest, coverage_bytes, p1a_records, p1a_unit_map, p1a)
+            if label_free
+            else check_rederivation(manifest, coverage_bytes, p1a_records, labels, p1a_unit_map, p1a)
         ),
     }
     failures = [name for name in CHECK_ORDER if not checks[name]["passed"]]
@@ -765,6 +949,13 @@ def audit_slice(
         "failures": failures,
         "open_items": open_items(checks),
     }
+    if label_free:
+        report["slice_schema_version"] = SLICE_SCHEMA_V2
+        if checks["cardinality"].get("r3_12_passed") is False:
+            report["open_items"].append(
+                "R3.12 gate not met (fewer than 200 TRAIN prompts at a MIX1 mark): stated "
+                "limitation, no prompt is added."
+            )
     state = code_state(_PROJECT_ROOT if repo_root is None else Path(repo_root))
     provenance = {
         "schema_version": PROVENANCE_SCHEMA,

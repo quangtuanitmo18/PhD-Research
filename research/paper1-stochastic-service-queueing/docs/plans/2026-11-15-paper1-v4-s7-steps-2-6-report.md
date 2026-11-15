@@ -210,3 +210,73 @@ use hook runners and the probe class directly; the freeze of a FINAL directory w
 - The host-change CAP-CAL command (R4.12, before P6); the FINAL ETA path (§5).
 - The real slice: needs the two-pass image build and the engine recount (approval in chat).
 - Full suite against the baseline and `graphify update .` (after step 8).
+
+## 8. Review of this report and follow-up (2026-11-15)
+
+Decisions of the researcher (chat, 2026-11-15; text prepared in the review session). Steps 2–6
+accepted at `7676f47`.
+
+| Point | Decision | Effect on the code |
+|---|---|---|
+| Common prompt sequence across runs of a split | Kept by design: common random numbers across loads and models; inference is conditional on the fixed control prompt set (already stated in the manuscript). | none |
+| 1. FINAL ETA | A read-only planning command computing ETA and budget from the DEV calibration copies; before P6, not before the pilot. | not done (open) |
+| 2. 64-prompt floor on the four MIX1 bins of a served split | Accepted (R3.3). | none; `recount-slice` now applies the same rule to a label-free tree |
+| 3. Explicit `cap_cal` bundle for v4 | **Refused.** The named run is the only source (purpose of C2). | `select_cap_cal_prompt_pool_label_free` raises on `cap_cal` / `cap_cal:<model>`; supersedes §5 consequence 3 and the C6 row about explicit bundles |
+| 4. Three verbatim files per model in the FINAL directory | Accepted. | none |
+| 5. Packer on R3.3 / R3.12 | Accepted. | none |
+| 6. Missing E6 source | Cannot occur: R4.8b and the reserve seeds apply only at 0.85 and 0.92, E3 at 0.75 always has the six FINAL seeds. The refusal stays as a guard; no fallback. | none; supersedes §2 point 2 |
+
+### 8.1 Distinct FINAL prompts served per mark
+
+Computed from the real mark streams of the six FINAL seeds of E3 (`(run_id, "MEASUREMENT",
+"mix-marks")`, config `nvidia-campaign-v4-final`) and the **provisional** FINAL cell sizes of
+the evidence bundle `label-free-slice-provisional-counts-2026-11` (Mac-side lengths: 6 915 /
+2 233 / 1 179 / 292 prompts at 64 / 256 / 1024 / 4096). A mark's number of distinct prompts is
+`min(requests at that mark, cell size)`. Minimum–maximum over the six seeds:
+
+| Requests of the run | 64 | 256 | 1024 | 4096 |
+|---|---|---|---|---|
+| first 2 000 (E3 ρ = 0.20, a 2 000-completion cell) | 464–522 | 475–528 | 485–529 | 292 (whole cell) |
+| 2 200 (its attempt budget) | 511–580 | 522–576 | 528–581 | 292 (whole cell) |
+| first 10 000 (E3 ρ = 0.75) | 2 462–2 616 | 2 233 (whole cell) | 1 179 (whole cell) | 292 (whole cell) |
+| 11 000 (its attempt budget) | 2 728–2 869 | 2 233 (whole cell) | 1 179 (whole cell) | 292 (whole cell) |
+
+So a 2 000-run already serves every FINAL prompt of mark 4096 (each about 1.7 times), and a
+10 000-run cycles marks 256, 1024 and 4096 (about 1.1, 2.1 and 8.6 times) while mark 64 is not
+exhausted. These numbers must be recomputed on the real slice; the cell sizes will change with
+the engine recount, the mark counts will not.
+
+### 8.2 The ±3-point mark check and the real slice
+
+The mark sequence of a run is a function of its run id only. The outcome reported in §5
+(both models pass on seed 11) therefore holds for the real slice **as long as the run ids do
+not change**, i.e. the campaign ids `nvidia-campaign-v4-dev` and `nvidia-campaign-v4-dev-3b`,
+the stage and cell names, the model aliases and the seed stay as they are. It is re-checked in
+the P3 dry run on the rows built from the real slice.
+
+### 8.3 Commands for a v4 tree (asked before the pass-1 build)
+
+| Item | State | Test |
+|---|---|---|
+| `build-assets-v3` accepts a schema 1.3.0 config and a label-free slice (placeholder replaced; a built tree only with `--dropped-from`; `slice/` copied from the vetted `workloads/slice/`, five files) | done | `tests/test_nvidia_release_v4_assets.py` |
+| `recount-slice` accepts asset manifest 2.2.0: label-free cell keys `L|split`; the R4(c) floor on the four MIX1 bins; PASS → REBUILD_REQUIRED → rebuild → PASS loop | done | same file (4 tests) |
+| `workload_assets_v2_status` returns `ASSETS_BUILT` for manifest 2.2.0 with exactly the v4 field set, `INVALID` otherwise | done | same file |
+| `audit_slice` on a label-free slice: no labels file (refused if given), three bindings (a `labels_sha256` binding fails), re-derivation with `draw_slice_label_free` including the repeat subsets and the gates, R3.12 failure as an open item | done | `tests/analysis/workload/test_audit_slice_label_free.py` (7 tests) |
+
+**Not covered by these three items, found while doing them** (read from code, nothing run):
+
+1. `environment/nvidia/prepare-operator-inputs.py init-campaign` builds the campaign's
+   workload on the pod and compares it with the shipped tree on v3 keys
+   (`mix1_weights_sha256`, `mix2_weights_sha256`, `empty_cells`, `mix2_status`, …). A v4 tree
+   has none of them; the pod path for a v4 campaign is not implemented.
+2. `release.json` has no v4 block: the v4 configs are not tracked release sources, there is
+   no `phase_campaigns` entry for them, and `expected_workload_assets_v2_block` takes its
+   attempt counts from the v3 configs.
+3. There is no v4 pilot config (the four v4 configs are dev, dev-3b, final, main).
+4. `build-release.sh` runs `recount-slice` on whatever tree is shipped; with the placeholder
+   (pass 1) it is skipped, as before.
+
+None of this is needed for the pass-1 image, which ships the placeholder. All of it is needed
+before the pass-2 image and any pod run of a v4 campaign. It is release work with choices of
+its own (block names, which config the shipped tree is built from, how the pod reproduces a
+per-campaign tree); a reading report first, as for S6 and CAP-CAL, is proposed.

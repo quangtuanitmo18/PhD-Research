@@ -180,17 +180,12 @@ def test_named_source_refusals(bundle: WorkloadBundle, match: str) -> None:
         _select(_bundles(a=bundle))
 
 
-def test_explicit_bundle_must_be_labelled_train_and_pass_the_same_checks() -> None:
+def test_explicit_cap_cal_bundle_is_refused_for_v4() -> None:
+    """Decision of 2026-11-15 on the S7 report: the named run is the only source."""
     rows = list(_bundle("x").prompts)
-    pool, fp = _select({**_bundles(), "cap_cal": rows})
-    assert fp["source"] == "EXPLICIT_CAP_CAL_BUNDLE" and len(pool) == 2200
-    unlabelled = list(_bundle("x", split=None).prompts)
-    with pytest.raises(CapCalWorkloadError, match="carry no split label"):
-        _select({**_bundles(), "cap_cal": unlabelled})
-    with pytest.raises(CapCalWorkloadError, match="contains prompts of split"):
-        _select({**_bundles(), "cap_cal:main7b": list(_bundle("x", split="FINAL").prompts)})
-    with pytest.raises(CapCalWorkloadError, match="fails the MIX1 mark-share check"):
-        _select({**_bundles(), "cap_cal": list(_bundle("x", marks=[0] * 600 + _marks(1600)).prompts)})
+    for key in ("cap_cal", "cap_cal:main7b"):
+        with pytest.raises(CapCalWorkloadError, match="named source run is the only source"):
+            _select({**_bundles(), key: rows})
 
 
 def test_row_split_is_cross_checked_with_the_prompt_bank() -> None:

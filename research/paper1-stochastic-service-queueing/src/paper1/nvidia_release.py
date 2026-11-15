@@ -2199,6 +2199,11 @@ def workload_assets_v2_status(manifest_path: Path) -> str:
         from paper1.nvidia_workload import _MANIFEST_FIELDS_V2
 
         return WORKLOAD_ASSETS_V2_BUILT if set(raw) == _MANIFEST_FIELDS_V2 else "INVALID"
+    if schema == "2.2.0":
+        # Campaign v4 tree built from a label-free slice (schema 1.3.0 config).
+        from paper1.nvidia_workload import _MANIFEST_FIELDS_V4
+
+        return WORKLOAD_ASSETS_V2_BUILT if set(raw) == _MANIFEST_FIELDS_V4 else "INVALID"
     return "INVALID"
 
 

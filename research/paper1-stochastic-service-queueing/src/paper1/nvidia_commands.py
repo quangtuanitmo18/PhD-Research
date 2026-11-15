@@ -6260,7 +6260,7 @@ def build_release_assets_v3(
     R3 loop), a previously built tree (replaced); anything else refuses. The tree is staged next to
     ``out_dir`` and swapped in only after the build succeeds.
     """
-    from paper1.nvidia_contract import V3_SCHEMA_VERSION, load_campaign
+    from paper1.nvidia_contract import V3_SCHEMA_VERSION, V4_SCHEMA_VERSION, load_campaign
     from paper1.nvidia_release import (
         WORKLOAD_ASSETS_V2_AWAITING,
         WORKLOAD_ASSETS_V2_BUILT,
@@ -6273,8 +6273,11 @@ def build_release_assets_v3(
     slice_dir = Path(slice_dir)
     out_dir = Path(out_dir)
     campaign = load_campaign(config_path)
-    if campaign.schema_version != V3_SCHEMA_VERSION:
-        raise ValueError(f"build-assets-v3 needs a schema {V3_SCHEMA_VERSION} config")
+    # Schema 1.3.0 (campaign v4) builds from a label-free slice; ``build_assets`` dispatches.
+    if campaign.schema_version not in (V3_SCHEMA_VERSION, V4_SCHEMA_VERSION):
+        raise ValueError(
+            f"build-assets-v3 needs a schema {V3_SCHEMA_VERSION} or {V4_SCHEMA_VERSION} config"
+        )
     if out_dir.exists():
         status = workload_assets_v2_status(out_dir / "manifest.json")
         placeholder_only = status == WORKLOAD_ASSETS_V2_AWAITING and [
@@ -6448,9 +6451,10 @@ def _recount_inputs(
     manifest_path = assets_dir / "manifest.json"
     manifest_bytes = manifest_path.read_bytes()
     raw = json.loads(manifest_bytes)
-    if not isinstance(raw, dict) or raw.get("schema_version") != "2.1.0":
+    if not isinstance(raw, dict) or raw.get("schema_version") not in ("2.1.0", "2.2.0"):
         raise ValueError(
-            "recount-slice needs a built release-assets-v2 tree (asset manifest schema 2.1.0), "
+            "recount-slice needs a built release-assets-v2 tree (asset manifest schema 2.1.0, "
+            "or 2.2.0 for a label-free campaign v4 tree), "
             f"found {raw.get('schema_version') if isinstance(raw, dict) else type(raw).__name__!r}"
         )
     bindings = raw.get("slice_bindings")
@@ -6478,6 +6482,16 @@ def _recount_inputs(
     if not isinstance(fixed, dict) or not isinstance(fixed.get("targets"), dict):
         raise ValueError("workloads/slice/fixed-length.json has no targets mapping")  # noqa: TRY004
     return raw, hashlib.sha256(manifest_bytes).hexdigest(), rows, bank_sha, fixed
+
+
+_RECOUNT_MIX1_BINS = frozenset({64, 256, 1024, 4096})
+
+
+def _recount_cell_key(row: Mapping[str, Any]) -> str:
+    """``family|L|split`` for a labelled bank row, ``L|split`` for a label-free one."""
+    if "family" in row:
+        return f"{row['family']}|{row['l_bin']}|{row['split']}"
+    return f"{row['l_bin']}|{row['split']}"
 
 
 def _recount_rows(tokenizer: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -6508,7 +6522,7 @@ def _recount_rows(tokenizer: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str
             lo, hi = _SLICE_L_BINS[target]
             leaves = not lo <= served <= hi
             if leaves:
-                leaves_bin[f"{row['family']}|{target}|{row['split']}"] += 1
+                leaves_bin[_recount_cell_key(row)] += 1
                 into = [t for t, (a, b) in sorted(_SLICE_L_BINS.items()) if a <= served <= b]
                 if into:
                     # R3 asymmetry: such prompts are dropped, never added to the bin they enter
@@ -6544,7 +6558,11 @@ def _recount_floor_checks(
     for row in rows:
         if row["prompt_source"] == "exact-fit":
             continue
-        key = f"{row['family']}|{row['l_bin']}|{row['split']}"
+        if "family" not in row and int(row["l_bin"]) not in _RECOUNT_MIX1_BINS:
+            # Label-free tree (campaign v4): the floor is decided on the four MIX1 bins, the
+            # only ones served from the cells (DR-3 R3.3; decision of 2026-11-15).
+            continue
+        key = _recount_cell_key(row)
         sizes[key] += 1
         kept[key] += row["prompt_id"] not in drop
     cells = [

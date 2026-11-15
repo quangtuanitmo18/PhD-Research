@@ -1874,9 +1874,9 @@ def select_cap_cal_prompt_pool_label_free(
 ) -> tuple[tuple[dict[str, Any], ...], dict[str, Any]]:
     """CAP-CAL / DEADLINE-CAL pool of a campaign v4 (label-free MIX1); fails closed.
 
-    1. An explicit ``cap_cal:<model_id>`` / ``cap_cal`` entry is accepted only when every row
-       is labelled TRAIN (C6) and it passes every check below; nothing falls back from it.
-    2. Otherwise the pool is the MEASUREMENT rows, in order, of the named source run (C2):
+    1. An explicit ``cap_cal:<model_id>`` / ``cap_cal`` entry is refused (researcher's decision
+       of 2026-11-15 on the S7 report: the named run is the only source).
+    2. The pool is the MEASUREMENT rows, in order, of the named source run (C2):
        OPEN-DEV rho 0.75 seed 11 of this model in this campaign. If that run fails the
        mark-share check (C3), the same cell with seed 29 is used; if it fails too the pool is
        refused and both results are reported. No other run is ever considered.
@@ -1924,25 +1924,11 @@ def select_cap_cal_prompt_pool_label_free(
         }
 
     for key in (f"cap_cal:{model_id}", "cap_cal"):
-        if key not in bundles:
-            continue
-        raw = bundles[key]
-        if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-            items = list(raw)
-        else:
-            items = list(_item_field(raw, "prompts", default=()) or ())
-        label = f"explicit CAP-CAL bundle {key!r}"
-        pool = _label_free_pool_rows(items, source_label=label, bank_split=bank_split)
-        check, failures = label_free_mark_share_check(pool)
-        if failures:
-            raise CapCalWorkloadError(f"{label} fails the MIX1 mark-share check: " + "; ".join(failures))
-        return pool, fingerprint(
-            pool,
-            source="EXPLICIT_CAP_CAL_BUNDLE",
-            source_ref=key,
-            source_model_id=str(_item_field(raw, "model_id", default=model_id)),
-            check=check,
-        )
+        if key in bundles:
+            raise CapCalWorkloadError(
+                f"explicit CAP-CAL bundle {key!r} is not accepted for a campaign v4: the named "
+                "source run is the only source of the calibration pool"
+            )
 
     for seed in CAP_CAL_SOURCE_SEEDS:
         run_id = cap_cal_source_run_id(campaign_id, model_id, seed)
