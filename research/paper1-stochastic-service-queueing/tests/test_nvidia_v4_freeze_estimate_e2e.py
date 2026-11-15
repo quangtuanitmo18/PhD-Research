@@ -16,14 +16,15 @@ import pytest
 
 from paper1 import nvidia_calibration as cal
 from paper1 import nvidia_commands as cmds
-from paper1.nvidia_calibration import DeadlineCalibrationRun, ProbeObservation
 from paper1.nvidia_evidence import build_stage_manifest
 from tests.operator_workflow_fixtures import REPO_ROOT, OperatorWorkflowFixture
 
 DEV = "nvidia-campaign-v4-dev"
 DEV_3B = "nvidia-campaign-v4-dev-3b"
 MAIN = "nvidia-campaign-v4-main"
-THREE_B_FILES = ("capacity-external3b.json", "deadline-cal-external3b.json")
+THREE_B_FILES = (
+    "capacity-external3b.json", "deadline-cal-external3b.json", "capacity-workload-external3b.json",
+)
 SKEL_7B = [{"run_id": f"{DEV}-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11", "model_id": "main7b",
             "stage": "OPEN-DEV", "rho_nominal": 0.40, "unit_arrival_offsets_s": [0.5, 1.5, 3.0],
             "skeleton_sha256": "a" * 64}]
@@ -49,6 +50,12 @@ class _Seeded:
         self.fix.config_sha256 = hashlib.sha256(toml.read_bytes()).hexdigest()
         self.fix.seed_qualification_and_calibration()
         (target / "manifest" / "runtime-config.json").write_text("{}", encoding="utf-8")
+        # CAP-CAL decision C7: a campaign v4 freeze binds the workload evidence of every model.
+        for model in ("main7b", "external3b"):
+            (target / "qualification" / f"capacity-workload-{model}.json").write_text(
+                json.dumps({"schema_version": "paper1-cap-cal-evidence-v2", "model_id": model}),
+                encoding="utf-8",
+            )
         if drop_3b:
             for name in THREE_B_FILES:
                 (target / "qualification" / name).unlink()
@@ -148,52 +155,37 @@ def test_a_later_freeze_never_rewrites_an_existing_7b_freeze(seeded: _Seeded) ->
     assert side_toml == t7
 
 
-def test_estimate_does_not_count_a_gamma_renewal_run_as_closed_loop(seeded: _Seeded, monkeypatch) -> None:
-    captured: dict[str, object] = {}
-    original = cal.estimate_campaign_eta_from_probes
+def test_estimate_refuses_a_campaign_v4_with_final_runs(seeded: _Seeded, capsys) -> None:
+    """CAP-CAL decision C4 (2026-11-15): FINAL uses the DEV calibration and is never calibrated,
+    so ``estimate`` refuses the FINAL and the union configs and rewrites no calibration file.
 
-    def spy(*args, **kwargs):
-        captured["attempt_budgets"] = kwargs.get("attempt_budgets")
-        return original(*args, **kwargs)
+    This replaces the earlier test that drove ``estimate`` on the union config to check that a
+    GAMMA_RENEWAL run is not counted as closed loop in the ETA: with C4 that path is not reachable
+    for a campaign v4 (GAMMA_RENEWAL exists only in FINAL).
+    """
 
-    monkeypatch.setattr(cal, "estimate_campaign_eta_from_probes", spy)
-    campaign_dir, toml = seeded.seat(MAIN)
-
-    class _Probe:
-        def __init__(self, r0: float) -> None:
-            self._r0 = r0
-
+    class _Unused:
         def measure_closed_loop_r0(self) -> float:
-            return self._r0
+            raise AssertionError("no calibration may start")
 
-        def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
-            ok = rate_rps <= self._r0 * 1.25
-            return ProbeObservation(
-                rate_rps=rate_rps, attempted_requests=1200, completed_requests=1200 if ok else 900,
-                model_or_server_errors=0, safety_cap_reached=False, dispatch_lag_p99_s=0.001,
-                window_mean_q=(1.0, 1.1, 1.2, 1.2) if ok else (2.0, 8.0, 15.0, 30.0), resource_samples_count=120,
-            )
-
-    deadline_runs = {
-        model: DeadlineCalibrationRun(model, "DEADLINE-CAL", 101, 1100, 1050,
-                                      tuple(float(100 + (i % 900)) for i in range(1050)), digit * 64)
-        for model, digit in (("main7b", "3"), ("external3b", "4"))
-    }
-    stage = build_stage_manifest(
-        campaign_id=MAIN, stage_scope="estimate", source_sha256=seeded.fix.source_sha256,
-        config_sha256=seeded.fix.config_sha256, runtime_sha256=seeded.fix.runtime_sha256,
-        max_seconds=3600.0, max_usd=15.0,
-    )
-    auth = seeded.tmp / "estimate-authorisation.json"
-    auth.write_text(json.dumps({**stage, "run_scope": MAIN}), encoding="utf-8")
-    code = cmds.campaign_main(
-        ["estimate", "--campaign", MAIN, "--root", str(seeded.root), "--authorization", str(auth)],
-        runtime_hooks={"capacity_runners": {"main7b": _Probe(8.0), "external3b": _Probe(12.8)},
-                       "deadline_calibrations": deadline_runs, "skeletons": [],
-                       "campaign_config_path": str(toml)},
-    )
-    assert code == 0
-    # closed-loop attempt budgets only: E1 4 x 550 + CL-MIX1 4 x 2 200 + 20 x 1 100 = 33 000 (7B);
-    # CL-MIX1-3B 10 x 1 100 = 11 000 (3B). The six E6 runs (6 x 2 200, GAMMA_RENEWAL) are open loop.
-    assert captured["attempt_budgets"] == {"main7b": 33_000, "external3b": 11_000}
-    assert campaign_dir.joinpath("estimate.json").is_file()
+    for campaign_id in (MAIN, "nvidia-campaign-v4-final"):
+        campaign_dir, toml = seeded.seat(campaign_id)
+        before = _tree(campaign_dir)
+        stage = build_stage_manifest(
+            campaign_id=campaign_id, stage_scope="estimate", source_sha256=seeded.fix.source_sha256,
+            config_sha256=seeded.fix.config_sha256, runtime_sha256=seeded.fix.runtime_sha256,
+            max_seconds=3600.0, max_usd=15.0,
+        )
+        auth = seeded.tmp / f"estimate-authorisation-{campaign_id}.json"
+        auth.write_text(json.dumps({**stage, "run_scope": campaign_id}), encoding="utf-8")
+        code = cmds.campaign_main(
+            ["estimate", "--campaign", campaign_id, "--root", str(seeded.root), "--authorization", str(auth)],
+            runtime_hooks={"capacity_runners": {"main7b": _Unused(), "external3b": _Unused()},
+                           "skeletons": [], "campaign_config_path": str(toml)},
+        )
+        assert code == 2
+        assert "has FINAL runs; FINAL uses the DEV calibration" in capsys.readouterr().err
+        after = _tree(campaign_dir)
+        assert {k: v for k, v in after.items() if "watchdog" not in k and "budget" not in k} == {
+            k: v for k, v in before.items() if "watchdog" not in k and "budget" not in k
+        }

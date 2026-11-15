@@ -1483,6 +1483,32 @@ def _load_workload_bundles_and_dir_from_cfg(
     )
 
 
+def _load_bank_split(root: Path) -> dict[str, str] | None:
+    """Prompt id -> split from ``<workloads dir>/prompt-bank-v2.jsonl`` (None when absent).
+
+    Used by the campaign v4 CAP-CAL pool to cross-check the split label of each inventory row
+    against the prompt bank (signed CAP-CAL decision C6).
+    """
+    root = Path(root)
+    workloads_dir = root / "workloads"
+    if not workloads_dir.is_dir():
+        if (root / "workload" / "workloads").is_dir():
+            workloads_dir = root / "workload" / "workloads"
+        elif (root / "workload").is_dir():
+            workloads_dir = root / "workload"
+        else:
+            workloads_dir = root
+    bank = workloads_dir / "prompt-bank-v2.jsonl"
+    if not bank.is_file() or bank.is_symlink():
+        return None
+    result: dict[str, str] = {}
+    for line in bank.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            row = json.loads(line)
+            result[str(row["prompt_id"])] = str(row["split"])
+    return result
+
+
 def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
     """Return the frozen MIX1 weights ``<workloads dir>/slice/mix1-weights.json`` or None.
 
@@ -2281,12 +2307,17 @@ class _LiveCapProbe:
         runtime_cfg: Mapping[str, Any] | None = None,
         campaign_dir: Path | None = None,
         tokenizer_equivalent: Any = None,
+        label_free_campaign_id: str | None = None,
     ) -> None:
         self._model = model_name
         self._base_url = base_url
         self._runtime_cfg = dict(runtime_cfg) if runtime_cfg is not None else {}
         self._campaign_dir = campaign_dir
         self._tokenizer_equivalent = tokenizer_equivalent
+        # Campaign v4 (schema 1.3.0): the label-free pool rule of the signed CAP-CAL decisions.
+        self._label_free_campaign_id = label_free_campaign_id
+        # Realised mark counts of every replayed segment (R0, each probe, DEADLINE-CAL); C3.
+        self.replayed_segments: list[dict[str, Any]] = []
         self._measured_r0: float | None = None
         self._prompt_pool: tuple[dict[str, Any], ...] | None = None
         self.workload_fingerprint: dict[str, Any] | None = None
@@ -2301,8 +2332,23 @@ class _LiveCapProbe:
 
     def prompt_pool(self) -> tuple[dict[str, Any], ...]:
         """Resolve (once) the CAP-CAL prompt pool and record its workload fingerprint."""
-        from paper1.nvidia_calibration import select_cap_cal_prompt_pool
+        from paper1.nvidia_calibration import (
+            select_cap_cal_prompt_pool,
+            select_cap_cal_prompt_pool_label_free,
+        )
 
+        if self._prompt_pool is None and self._label_free_campaign_id is not None:
+            bundles, root = _load_workload_bundles_and_dir_from_cfg(
+                self._runtime_cfg, self._campaign_dir
+            )
+            pool, fingerprint = select_cap_cal_prompt_pool_label_free(
+                bundles,
+                self._model,
+                campaign_id=self._label_free_campaign_id,
+                bank_split=_load_bank_split(root) if root is not None else None,
+            )
+            self._prompt_pool = pool
+            self.workload_fingerprint = fingerprint
         if self._prompt_pool is None:
             bundles, root = _load_workload_bundles_and_dir_from_cfg(
                 self._runtime_cfg, self._campaign_dir
@@ -2316,6 +2362,21 @@ class _LiveCapProbe:
             self._prompt_pool = pool
             self.workload_fingerprint = fingerprint
         return self._prompt_pool
+
+    def record_replayed_segment(self, kind: str, requests: int, **extra: Any) -> None:
+        """Record the mark counts of the first ``requests`` rows of the pool (label-free only)."""
+        from paper1.nvidia_calibration import replayed_mark_counts
+
+        if self._label_free_campaign_id is None:
+            return
+        self.replayed_segments.append(
+            {
+                "kind": kind,
+                "requests": int(requests),
+                "mark_counts": replayed_mark_counts(self.prompt_pool(), int(requests)),
+                **extra,
+            }
+        )
 
     def _request_spec(self, request_id: str, idx: int) -> Any:
         from paper1.nvidia_calibration import resolve_calibration_request_timeout_s
@@ -2416,6 +2477,7 @@ class _LiveCapProbe:
             "truncated_by_max_requests": thr.truncated_by_max_requests,
             "r0_rps": thr.throughput_rps,
         }
+        self.record_replayed_segment("R0", int(thr.issued_requests))
         self._measured_r0 = float(thr.throughput_rps)
         return self._measured_r0
 
@@ -2478,6 +2540,7 @@ class _LiveCapProbe:
         self.last_scheduled_offsets_s = tuple(scheduled_offsets_s)
         if scheduled_offsets_s:
             self.prompt_pool()
+        self.record_replayed_segment("PROBE", len(scheduled_offsets_s), rate_rps=float(rate_rps))
         backend = self._backend(seed=probe_seed)
         specs_and_sched = [
             (self._request_spec(f"cap-{self._model}-{rate_rps:.3f}-{idx}", idx), sched_s)
@@ -2672,6 +2735,9 @@ class _LiveDeadlineProbe:
         active_b_url = _resolve_model_base_url(runtime_cfg, target_model_id) or probe._base_url
         probe.set_base_url(active_b_url)
         probe.prompt_pool()
+        probe.record_replayed_segment(
+            "DEADLINE_CAL", int(attempted_requests), rate_rps=float(rate_rps)
+        )
         backend = probe._backend(seed=int(seed))
         specs = [
             probe._request_spec(f"dlcal-{target_model_id}-{idx}", idx)
@@ -2824,6 +2890,9 @@ def _load_cap_cal_tokenizer_receipt(
 def _build_production_estimate_probes(
     runtime_cfg: Mapping[str, Any],
     campaign_dir: Path | None = None,
+    *,
+    models: Sequence[str] = ("main7b", "external3b"),
+    label_free_campaign_id: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     from paper1.nvidia_calibration import tokenizers_equivalent_by_receipt
 
@@ -2841,7 +2910,7 @@ def _build_production_estimate_probes(
         runtime_cfg.get(k) is not None
         for k in ("condition_switch_hook", "server_switcher", "lifecycle_manager")
     )
-    for m_id in ("main7b", "external3b"):
+    for m_id in models:
         if has_switcher:
             b_url = (
                 _resolve_model_base_url(runtime_cfg)
@@ -2861,6 +2930,7 @@ def _build_production_estimate_probes(
             runtime_cfg=runtime_cfg,
             campaign_dir=campaign_dir,
             tokenizer_equivalent=_tokenizer_equivalent,
+            label_free_campaign_id=label_free_campaign_id,
         )
         cap_runners[m_id] = cap_probe
         dl_probes[m_id] = _LiveDeadlineProbe(cap_probe)
@@ -3380,6 +3450,20 @@ def _run_estimate_cmd(
         capacity_runners = runtime_hooks.get("capacity_runners") or runtime_hooks.get(
             "capacity_probes"
         )
+        # Campaign v4 (signed CAP-CAL decision C4): only the models that have runs in this
+        # campaign are calibrated; a campaign with FINAL runs is never calibrated.
+        v4_cfg, _ = _resolve_campaign_toml_and_config(
+            campaign_dir,
+            args.campaign,
+            hooks=runtime_hooks,
+            rt_cfg=rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None,
+        )
+        v4_models: tuple[str, ...] | None = None
+        if is_v4_campaign(args.campaign, v4_cfg):
+            v4_refusal, v4_models = v4_estimate_models(args.campaign, v4_cfg)
+            if v4_refusal is not None:
+                print(v4_refusal, file=sys.stderr)
+                return 2
         deadline_probes = runtime_hooks.get("deadline_probes")
         deadline_runner = runtime_hooks.get("deadline_runner")
         deadline_runs = runtime_hooks.get("deadline_calibrations")
@@ -3400,7 +3484,15 @@ def _run_estimate_cmd(
             if camp_limits is not None:
                 rt_cfg.setdefault("request_timeout_s", float(camp_limits.request_timeout_s))
                 rt_cfg.setdefault("outstanding_cap", int(camp_limits.outstanding_cap))
-            built_est = _build_production_estimate_probes(rt_cfg, campaign_dir)
+            if v4_models is not None:
+                built_est = _build_production_estimate_probes(
+                    rt_cfg,
+                    campaign_dir,
+                    models=v4_models,
+                    label_free_campaign_id=args.campaign,
+                )
+            else:
+                built_est = _build_production_estimate_probes(rt_cfg, campaign_dir)
             if built_est is not None:
                 capacity_runners, deadline_probes = built_est
         if not isinstance(capacity_runners, Mapping):
@@ -3435,8 +3527,22 @@ def _run_estimate_cmd(
             else {"main7b", "external3b"}
         )
 
+        estimate_models = v4_models if v4_models is not None else ("main7b", "external3b")
+        # Signed CAP-CAL decision C5: resolve and validate every prompt pool before a model
+        # server is started, and say why when the workload is refused.
+        from paper1.nvidia_calibration import CapCalWorkloadError
+
+        for model_id in estimate_models:
+            pool_resolver = getattr(capacity_runners.get(model_id), "prompt_pool", None)
+            if callable(pool_resolver):
+                try:
+                    pool_resolver()
+                except CapCalWorkloadError as exc:
+                    print(f"estimate refused: {exc}", file=sys.stderr)
+                    return 2
+
         resolved_probe_rates: dict[str, float] = {}
-        for model_id in ("main7b", "external3b"):
+        for model_id in estimate_models:
             watchdog.check_and_advance("stage_boundary")
             runner = capacity_runners.get(model_id)
             if runner is None:
@@ -3525,6 +3631,12 @@ def _run_estimate_cmd(
                     "deadline_cal_rho": DEADLINE_CAL_RHO,
                     "deadline_cal_rate_rps": getattr(dl_probe_obj, "last_rate_rps", None),
                 }
+                if v4_models is not None:
+                    # C3: realised mark counts of R0, of every probe and of DEADLINE-CAL.
+                    cap_cal_evidence["schema_version"] = "paper1-cap-cal-evidence-v2"
+                    cap_cal_evidence["replayed_segments"] = list(
+                        getattr(runner, "replayed_segments", ())
+                    )
                 (qual_dir / f"capacity-workload-{model_id}.json").write_text(
                     json.dumps(cap_cal_evidence, indent=2, sort_keys=True) + "\n",
                     encoding="utf-8",
@@ -3949,6 +4061,61 @@ def v4_estimate_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = 
     return None
 
 
+def v4_estimate_models(
+    campaign_id: str, cfg: Any | None
+) -> tuple[str | None, tuple[str, ...] | None]:
+    """(refusal, models) for ``estimate`` in a campaign v4 directory (CAP-CAL decision C4).
+
+    ``nvidia-campaign-v4-dev`` calibrates 7B, ``nvidia-campaign-v4-dev-3b`` calibrates 3B (the
+    7B files there are verbatim copies and are not touched). A campaign with FINAL runs
+    (``-final``, ``-main``) is refused: FINAL uses the DEV calibration unchanged. Without a
+    resolved config nothing can be decided, so estimate is refused.
+    """
+    from paper1.nvidia_contract import Split, expand_runs
+
+    if cfg is None:
+        reason = (
+            f"estimate refused: the config of campaign v4 {campaign_id!r} cannot be resolved; "
+            "the models to calibrate are taken from it"
+        )
+        return reason, None
+    runs = expand_runs(cfg)
+    if any(run.split is Split.FINAL for run in runs):
+        reason = (
+            f"estimate refused: {campaign_id!r} has FINAL runs; FINAL uses the DEV calibration "
+            "(verbatim copies of the DEV files), it is never calibrated itself"
+        )
+        return reason, None
+    models = tuple(m for m in ("main7b", "external3b") if any(r.model_id == m for r in runs))
+    if not models:
+        return f"estimate refused: {campaign_id!r} has no runs", None
+    return None, models
+
+
+CAPACITY_WORKLOAD_INVENTORY_KEY = "qualification/capacity-workload-{model_id}.json"
+
+
+def v4_capacity_workload_inventory(qual_dir: Path, model_ids: Sequence[str]) -> dict[str, str]:
+    """SHA-256 of ``capacity-workload-<model>.json`` per frozen model (CAP-CAL decision C7).
+
+    The file states on which workload lambda_cap was measured (source run, mark counts of every
+    replayed segment). The scenario freeze of a campaign v4 binds it; a missing file refuses.
+    """
+    import hashlib
+
+    inventory: dict[str, str] = {}
+    for model_id in model_ids:
+        path = qual_dir / f"capacity-workload-{model_id}.json"
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(
+                f"freeze refused: qualification/capacity-workload-{model_id}.json is missing; a "
+                "campaign v4 scenario freeze binds the CAP-CAL workload evidence of every model"
+            )
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        inventory[CAPACITY_WORKLOAD_INVENTORY_KEY.format(model_id=model_id)] = digest
+    return inventory
+
+
 def v4_freeze_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = None) -> str | None:
     """freeze may not run once any FINAL run artifact exists in the campaign directory."""
     if not is_v4_campaign(campaign_id, cfg):
@@ -3988,6 +4155,10 @@ def _model_freeze_part(payload: Mapping[str, Any], model_id: str) -> dict[str, o
         if not isinstance(block, Mapping) or model_id not in block:
             return name
         part[name] = block[model_id]
+    inventory = payload.get("raw_file_inventory")
+    workload_key = CAPACITY_WORKLOAD_INVENTORY_KEY.format(model_id=model_id)
+    if isinstance(inventory, Mapping) and workload_key in inventory:
+        part["capacity_workload_sha256"] = inventory[workload_key]
     return part
 
 
@@ -5165,6 +5336,12 @@ def prepare_candidate_main_manifest(
                     if ks in merged_inv and merged_inv[ks] != vs:
                         raise ValueError(f"conflicting raw_file_inventory digest for {ks!r}")
                     merged_inv[ks] = vs
+
+        if phase_cfg is not None and phase_cfg.schema_version == "1.3.0":
+            for k, v in v4_capacity_workload_inventory(qual_dir, sorted(caps_map)).items():
+                if k in merged_inv and merged_inv[k] != v:
+                    raise ValueError(f"conflicting raw_file_inventory digest for {k!r}")
+                merged_inv[k] = v
 
         sched_inv, created_sched_dir = _freeze_or_verify_campaign_schedules(
             campaign_dir,

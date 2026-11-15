@@ -1742,6 +1742,245 @@ def select_cap_cal_prompt_pool(
     )
 
 
+# ---------------------------------------------------------------------------
+# CAP-CAL / DEADLINE-CAL workload of a campaign v4 (schema 1.3.0), label-free MIX1.
+# Signed decisions C1-C7 of 2026-11-15 (docs/plans/2026-11-15-paper1-v4-s7-cap-cal-reading.md,
+# section 6). The v2/v3 selection above is not used and not changed by these functions.
+# ---------------------------------------------------------------------------
+
+CAP_CAL_WORKLOAD_SCHEMA_LABEL_FREE = "paper1-cap-cal-workload-v3"
+CAP_CAL_LABEL_FREE_RULE = "UNIFORM_4_MARK_MIX1_LABEL_FREE"
+# C2: the pool is the MEASUREMENT row sequence of a named run, not the first run by name.
+CAP_CAL_SOURCE_CELL = {
+    "main7b": ("OPEN-DEV", "RHO075"),
+    "external3b": ("OPEN-DEV-3B", "RHO075"),
+}
+CAP_CAL_SOURCE_SEEDS = (11, 29)  # seed 29 only if seed 11 fails the mark-share check (C3)
+CAP_CAL_SOURCE_SPLIT = "TRAIN"
+# C3: each mark's share within +/- 3 percentage points of the MIX1 weight 0.25.
+CAP_CAL_MARK_SHARE_TOLERANCE = 0.03
+DEADLINE_CAL_SEGMENT_ROWS = 1100
+
+
+def cap_cal_source_run_id(campaign_id: str, model_id: str, seed: int) -> str:
+    """Run id of the named CAP-CAL source of ``model_id`` in a campaign v4."""
+    if model_id not in CAP_CAL_SOURCE_CELL:
+        raise CapCalWorkloadError(f"no named CAP-CAL source for model {model_id!r}")
+    stage, cell = CAP_CAL_SOURCE_CELL[model_id]
+    return f"{campaign_id}-{model_id}-{stage}-{cell}-{CAP_CAL_GENERATION_MODE}-seed{int(seed)}"
+
+
+def replayed_mark_counts(pool: Sequence[Mapping[str, Any]], requests: int) -> dict[str, int]:
+    """Mark counts of the first ``requests`` calibration requests (request i is pool row
+    ``i mod len(pool)``), keyed ``"<L bin>x<output cap>"`` over the four MIX1 marks."""
+    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+
+    counts = {f"{a}x{b}": 0 for (a, b) in sorted(PILOT_MIX1_REQUIRED_MARKS)}
+    if not pool or requests <= 0:
+        return counts
+    for index in range(int(requests)):
+        item = pool[index % len(pool)]
+        counts[f"{int(item['l_bin'])}x{int(item['output_tokens_max'])}"] += 1
+    return counts
+
+
+def _label_free_share_failures(counts: Mapping[str, int], *, segment: str) -> list[str]:
+    total = sum(counts.values())
+    failures = []
+    for mark, count in sorted(counts.items()):
+        share = float(count) / float(total) if total else 0.0
+        if abs(share - 0.25) > CAP_CAL_MARK_SHARE_TOLERANCE + 1e-12:
+            failures.append(
+                f"{segment}: mark {mark} share {share:.4f} outside 0.25 +/- "
+                f"{CAP_CAL_MARK_SHARE_TOLERANCE:.2f} ({count} of {total})"
+            )
+    return failures
+
+
+def _label_free_pool_rows(
+    prompts: Sequence[Any],
+    *,
+    source_label: str,
+    bank_split: Mapping[str, str] | None,
+) -> tuple[dict[str, Any], ...]:
+    """Normalise and check one pool: NATURAL_EOS, TRAIN (also in the bank), L bin, no family,
+    MIX1 marks only. Every refusal is a :class:`CapCalWorkloadError`."""
+    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+
+    pool = tuple(
+        _normalise_cap_cal_prompt(item, default_mode=CAP_CAL_GENERATION_MODE) for item in prompts
+    )
+    if not pool:
+        raise CapCalWorkloadError(f"{source_label} has no prompts")
+    if any(p["generation_mode"] != CAP_CAL_GENERATION_MODE for p in pool):
+        raise CapCalWorkloadError(f"{source_label} must use {CAP_CAL_GENERATION_MODE} only")
+    unlabelled = sum(1 for p in pool if not p["split"])
+    if unlabelled:
+        raise CapCalWorkloadError(
+            f"{source_label}: {unlabelled} prompt rows carry no split label; a campaign v4 "
+            "calibration pool must be labelled TRAIN"
+        )
+    other = sorted({p["split"] for p in pool} - {CAP_CAL_SOURCE_SPLIT})
+    if other:
+        raise CapCalWorkloadError(
+            f"{source_label} contains prompts of split {other}; calibration uses "
+            f"{CAP_CAL_SOURCE_SPLIT} prompts only"
+        )
+    if bank_split is not None:
+        mismatched = sum(1 for p in pool if bank_split.get(p["prompt_id"]) != CAP_CAL_SOURCE_SPLIT)
+        if mismatched:
+            raise CapCalWorkloadError(
+                f"{source_label}: {mismatched} prompt rows are not {CAP_CAL_SOURCE_SPLIT} "
+                "prompts of the prompt bank"
+            )
+    if any(p["l_bin"] is None for p in pool):
+        raise CapCalWorkloadError(f"{source_label}: a label-free pool must carry l_bin on every row")
+    with_family = sum(1 for p in pool if p["family"] is not None)
+    if with_family:
+        raise CapCalWorkloadError(
+            f"{source_label}: {with_family} rows carry a family; a label-free pool has none"
+        )
+    marks = set(PILOT_MIX1_REQUIRED_MARKS)
+    outside = sorted({(p["l_bin"], p["output_tokens_max"]) for p in pool} - marks)
+    if outside:
+        raise CapCalWorkloadError(f"{source_label} contains prompts outside the MIX1 marks: {outside}")
+    return pool
+
+
+def label_free_mark_share_check(
+    pool: Sequence[Mapping[str, Any]],
+) -> tuple[dict[str, Any], list[str]]:
+    """C3: mark counts of the DEADLINE-CAL segment (first 1 100 requests) and of the whole
+    pool, with the list of shares outside the tolerance (empty when the pool passes)."""
+    segment = replayed_mark_counts(pool, DEADLINE_CAL_SEGMENT_ROWS)
+    whole = replayed_mark_counts(pool, len(pool))
+    failures = _label_free_share_failures(
+        segment, segment=f"DEADLINE-CAL segment (first {DEADLINE_CAL_SEGMENT_ROWS} requests)"
+    ) + _label_free_share_failures(whole, segment="whole pool")
+    return {
+        "tolerance": CAP_CAL_MARK_SHARE_TOLERANCE,
+        "deadline_cal_segment_requests": DEADLINE_CAL_SEGMENT_ROWS,
+        "deadline_cal_segment_mark_counts": segment,
+        "pool_mark_counts": whole,
+    }, failures
+
+
+def select_cap_cal_prompt_pool_label_free(
+    bundles: Mapping[str, Any],
+    model_id: str,
+    *,
+    campaign_id: str,
+    bank_split: Mapping[str, str] | None = None,
+) -> tuple[tuple[dict[str, Any], ...], dict[str, Any]]:
+    """CAP-CAL / DEADLINE-CAL pool of a campaign v4 (label-free MIX1); fails closed.
+
+    1. An explicit ``cap_cal:<model_id>`` / ``cap_cal`` entry is accepted only when every row
+       is labelled TRAIN (C6) and it passes every check below; nothing falls back from it.
+    2. Otherwise the pool is the MEASUREMENT rows, in order, of the named source run (C2):
+       OPEN-DEV rho 0.75 seed 11 of this model in this campaign. If that run fails the
+       mark-share check (C3), the same cell with seed 29 is used; if it fails too the pool is
+       refused and both results are reported. No other run is ever considered.
+
+    Checks: NATURAL_EOS; TRAIN on every row and in the prompt bank (``bank_split``); ``l_bin``
+    on every row and no ``family``; MIX1 marks only; each mark's share within +/- 3 points of
+    0.25 in the first 1 100 requests and in the whole pool. There is no cross-model source.
+    """
+    attempts: list[dict[str, Any]] = []
+
+    def fingerprint(pool, *, source, source_ref, source_model_id, check):
+        content = [
+            [
+                str(item["prompt_id"]),
+                int(item["input_tokens"]),
+                int(item["output_tokens_max"]),
+                hashlib.sha256(str(item["prompt_text"]).encode("utf-8")).hexdigest(),
+                int(item["l_bin"]),
+                item.get("prompt_source"),
+            ]
+            for item in pool
+        ]
+        counts = check["pool_mark_counts"]
+        return {
+            "schema_version": CAP_CAL_WORKLOAD_SCHEMA_LABEL_FREE,
+            "workload_id": CAP_CAL_WORKLOAD_ID,
+            "distribution_rule": CAP_CAL_LABEL_FREE_RULE,
+            "generation_mode": CAP_CAL_GENERATION_MODE,
+            "target_model_id": model_id,
+            "source_model_id": source_model_id,
+            "cross_model_tokenizer_equivalent": False,
+            "source": source,
+            "source_ref": source_ref,
+            "source_split": CAP_CAL_SOURCE_SPLIT,
+            "source_rule": {
+                "cell": list(CAP_CAL_SOURCE_CELL.get(model_id, ())),
+                "seeds_in_order": list(CAP_CAL_SOURCE_SEEDS),
+            },
+            "prompt_count": len(pool),
+            "mark_counts": dict(counts),
+            "mark_proportions": {k: round(v / len(pool), 6) for k, v in counts.items()},
+            "mark_share_check": check,
+            "rejected_sources": list(attempts),
+            "prompt_pool_sha256": _sha_json(content),
+        }
+
+    for key in (f"cap_cal:{model_id}", "cap_cal"):
+        if key not in bundles:
+            continue
+        raw = bundles[key]
+        if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+            items = list(raw)
+        else:
+            items = list(_item_field(raw, "prompts", default=()) or ())
+        label = f"explicit CAP-CAL bundle {key!r}"
+        pool = _label_free_pool_rows(items, source_label=label, bank_split=bank_split)
+        check, failures = label_free_mark_share_check(pool)
+        if failures:
+            raise CapCalWorkloadError(f"{label} fails the MIX1 mark-share check: " + "; ".join(failures))
+        return pool, fingerprint(
+            pool,
+            source="EXPLICIT_CAP_CAL_BUNDLE",
+            source_ref=key,
+            source_model_id=str(_item_field(raw, "model_id", default=model_id)),
+            check=check,
+        )
+
+    for seed in CAP_CAL_SOURCE_SEEDS:
+        run_id = cap_cal_source_run_id(campaign_id, model_id, seed)
+        bundle = bundles.get(run_id)
+        if bundle is None:
+            raise CapCalWorkloadError(
+                f"named CAP-CAL source run {run_id!r} is not among the prepared bundles"
+            )
+        if str(_item_field(bundle, "model_id", default=model_id)) != model_id:
+            raise CapCalWorkloadError(f"named CAP-CAL source run {run_id!r} is of another model")
+        gen_mode = _item_field(bundle, "generation_mode", default="")
+        if str(getattr(gen_mode, "value", gen_mode)) != CAP_CAL_GENERATION_MODE:
+            raise CapCalWorkloadError(
+                f"named CAP-CAL source run {run_id!r} is not {CAP_CAL_GENERATION_MODE}"
+            )
+        prompts = _item_field(bundle, "prompts")
+        if not isinstance(prompts, Sequence) or isinstance(prompts, (str, bytes)):
+            raise CapCalWorkloadError(f"named CAP-CAL source run {run_id!r} has no prompt rows")
+        pool = _label_free_pool_rows(
+            prompts, source_label=f"CAP-CAL source run {run_id!r}", bank_split=bank_split
+        )
+        check, failures = label_free_mark_share_check(pool)
+        if not failures:
+            return pool, fingerprint(
+                pool,
+                source="NAMED_WORKLOAD_RUN",
+                source_ref=run_id,
+                source_model_id=model_id,
+                check=check,
+            )
+        attempts.append({"source_ref": run_id, "mark_share_check": check, "failures": failures})
+    raise CapCalWorkloadError(
+        f"no CAP-CAL prompt pool for {model_id!r}: the named source and its fallback both fail "
+        "the MIX1 mark-share check: "
+        + " | ".join(f"{a['source_ref']}: {'; '.join(a['failures'])}" for a in attempts)
+    )
+
+
 def tokenizer_identity_from_receipt(
     receipt: Mapping[str, Any], model_id: str
 ) -> tuple[tuple[str, ...], str] | None:

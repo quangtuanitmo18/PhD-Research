@@ -314,6 +314,24 @@ def test_mix_marks_are_near_uniform_and_differ_between_runs(dev):
     assert [r["l_bin"] for r in a] != [r["l_bin"] for r in b]
 
 
+def test_every_mix_run_reaches_the_repeat_positions_of_each_cell(dev, final):
+    """R3.11 (signed Q6): the repeat set of a cell is its first K <= 100 positions. Every MIX run
+    draws each mark at least 100 times, so it serves those positions whatever the cell size."""
+    minimum = None
+    for manifest, _tok, slice_dir in (dev, final):
+        repeat = json.loads((slice_dir / "slice-manifest.json").read_bytes())["repeat_subset"]
+        for rows in _all_rows(manifest, "MEASUREMENT").values():
+            marks = Counter(r["l_bin"] for r in rows)
+            if set(marks) != set(MIX_BINS):
+                continue  # E1 exact-fit cell
+            minimum = min(marks.values()) if minimum is None else min(minimum, *marks.values())
+            served = {r["prompt_id"] for r in rows}
+            split = rows[0]["split"]
+            for target in MIX_BINS:
+                assert set(repeat[f"{target}|{split}"]) <= served
+    assert minimum is not None and minimum >= 100
+
+
 def test_e1_runs_cycle_the_exact_fit_block(dev):
     manifest, _tok, _slice = dev
     rows = _all_rows(manifest, "MEASUREMENT")["nvidia-campaign-v4-dev-main7b-E1-P03-FIXED_LENGTH-seed11"]
@@ -452,7 +470,7 @@ def test_verify_detects_a_changed_e6_row_a_family_key_and_a_changed_source_map(t
     errors = verify_assets(manifest, synthetic_tokenizers=tokenizers).errors
     assert _has(errors, "bank row schema mismatch")
     assert _has(errors, "request_sequence_sources are not re-derived")
-    assert _has(errors, _e6(11)) or _has(errors, "measurement-open-skeleton")
+    assert _has(errors, "semantic replay row mismatch", _e6(11))
 
 
 def test_dropped_bin_prompt_is_skipped_in_order_and_floor_is_on_mix_bins_only(tmp_path):
