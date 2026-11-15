@@ -75,25 +75,92 @@ def test_signed_batch_note_pin(tmp_path: Path) -> None:
         ss.check_batch_note(other)
 
 
-def test_unstable_tau_at_the_top_load_sends_the_remainder_there() -> None:
-    chosen = {0.20: 2000, 0.40: 2000, 0.60: 2000, 0.75: 10000, 0.85: 2000, 0.92: 10000}
-    res = ss.apply_cap(chosen, tau_unstable_at_top=True)
-    assert res["n_by_load"][0.92] == (220000 - 6 * 18000) // 6 == 18666
-    assert res["n_by_load"][0.75] == 10000 and res["total_completions"] <= 220000
-    assert res["flags"] == ["TAU_UNSTABLE_AT_TOP_LOAD", "R4_9A_APPLIED_P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE"]
+FLOORS = {0.20: 2000, 0.40: 2000, 0.60: 2000, 0.75: 10000, 0.85: 2000, 0.92: 10000}
+
+
+def test_signed_allocation_addendum_pin(tmp_path: Path) -> None:
+    assert ss.check_allocation_addendum(ROOT / ss.ALLOCATION_ADDENDUM) == ss.ALLOCATION_ADDENDUM_SHA256
+    other = tmp_path / "addendum.md"
+    other.write_text("edited", encoding="utf-8")
+    with pytest.raises(ValueError, match="is not the signed R4.6 addendum"):
+        ss.check_allocation_addendum(other)
+
+
+def test_allocation_only_pilot_0_92_unstable_splits_the_remainder() -> None:
+    chosen = {**FLOORS, 0.85: 20000, 0.92: 20000}
+    res = ss.allocate(chosen, unstable_pilot_loads=[0.92])
+    # R = (220 000 - 6 * 16 000) / 6 = 20 666; each of 0.85 and 0.92 gets floor(R / 2)
+    assert res["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    assert res["held_at_floor_tau_unstable"] == [] and res["r4_8b_applicable_at"] == []
+    assert res["total_completions"] == 6 * (16000 + 20666) <= 220000
+    assert res["flags"] == ["TAU_UNSTABLE_AT_TOP_LOAD", "REMAINDER_SPLIT_BETWEEN_0_85_AND_0_92",
+                            "P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE"]
+    # lower loads keep their R4.8 values when the remainder still covers both floors
+    kept = ss.allocate({**chosen, 0.60: 5000}, unstable_pilot_loads=[0.92])
+    assert kept["n_by_load"][0.60] == 5000
+    # R = (220 000 - 6 * 19 000) / 6 = 17 666: half is below the 0.92 floor -> 10 000 and 7 666
+    assert (kept["n_by_load"][0.92], kept["n_by_load"][0.85]) == (10000, 7666)
+
+
+def test_allocation_only_pilot_0_75_unstable_holds_the_lower_loads() -> None:
+    chosen = {0.20: 20000, 0.40: 20000, 0.60: 20000, 0.75: 20000, 0.85: 5000, 0.92: 10000}
+    res = ss.allocate(chosen, unstable_pilot_loads=[0.75])
+    assert res["n_by_load"] == {**FLOORS, 0.85: 5000, 0.92: 10000}
+    assert res["held_at_floor_tau_unstable"] == [0.20, 0.40, 0.60, 0.75]
+    assert res["r4_8b_applicable_at"] == [0.85, 0.92] and res["flags"] == []
+    assert res["total_completions"] == 6 * 31000
+    # still over the cap after holding (6 * 56 000): rule 6 splits R = 20 666 between 0.85 and 0.92
+    over = ss.allocate({**chosen, 0.85: 20000, 0.92: 20000}, unstable_pilot_loads=[0.75])
+    assert over["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    assert over["r4_8b_applicable_at"] == []
+    assert "CAP_RULE_6_APPLIED" in over["flags"] and "REMAINDER_SPLIT_BETWEEN_0_85_AND_0_92" in over["flags"]
+
+
+def test_allocation_both_pilots_unstable() -> None:
+    chosen = dict.fromkeys(ss.E3_LOADS, 20000)
+    res = ss.allocate(chosen, unstable_pilot_loads=[0.75, 0.92])
+    assert res["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    assert res["held_at_floor_tau_unstable"] == [0.20, 0.40, 0.60, 0.75]
+
+
+def test_allocation_infeasible_remainder_lowers_low_loads_then_0_75() -> None:
+    # R = (220 000 - 6 * 25 000) / 6 = 11 666 < 12 000: 0.20-0.60 go to their floors, 0.75 stays
+    step1 = ss.allocate({0.20: 5000, 0.40: 5000, 0.60: 5000, 0.75: 10000, 0.85: 20000, 0.92: 20000},
+                        unstable_pilot_loads=[0.92])
+    assert step1["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    assert "LOW_LOADS_LOWERED_TO_FLOOR" in step1["flags"]
+    assert "TAIL_LOAD_BELOW_TOP_LOWERED_TO_FLOOR" not in step1["flags"]
+    # low loads at their floors are not enough (R = (220 000 - 6 * 26 000) / 6 = 10 666): 0.75 too
+    step2 = ss.allocate({0.20: 10000, 0.40: 10000, 0.60: 10000, 0.75: 20000, 0.85: 20000, 0.92: 20000},
+                        unstable_pilot_loads=[0.92])
+    assert step2["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    assert step2["flags"][:3] == ["TAU_UNSTABLE_AT_TOP_LOAD", "LOW_LOADS_LOWERED_TO_FLOOR",
+                                  "TAIL_LOAD_BELOW_TOP_LOWERED_TO_FLOOR"]
+    # 0.75 above its floor but the low loads alone free enough: 0.75 keeps its value
+    keep75 = ss.allocate({0.20: 10000, 0.40: 10000, 0.60: 10000, 0.75: 12000, 0.85: 20000, 0.92: 20000},
+                         unstable_pilot_loads=[0.92])
+    assert keep75["n_by_load"][0.75] == 12000  # R = (220 000 - 6 * 18 000) / 6 = 18 666
+    assert (keep75["n_by_load"][0.92], keep75["n_by_load"][0.85]) == (10000, 8666)
+    for case in (step1, step2, keep75):
+        assert case["total_completions"] <= 220000
+        assert all(case["n_by_load"][load] >= FLOORS[load] for load in FLOORS)
+
+
+def test_compute_applies_the_addendum_on_an_unstable_pilot_0_92() -> None:
     rng = random.Random(9)
     pilots = {0.75: [math.exp(0.4 * rng.gauss(0, 1)) for _ in range(5000)],
               0.92: [math.exp(0.2 * v) for v in _ar1(5000, 0.99, 11)]}
     body = ss.compute(pilots, draws=50)
     assert body["iact"]["0.92"]["flags"] == ["TAU_UNSTABLE"] and body["iact"]["0.75"]["flags"] == []
-    assert "TAU_UNSTABLE_AT_TOP_LOAD" in body["cap"]["flags"]
-    # 0.85 borrows the unstable tau of the 0.92 pilot run (R4.7), so its own n can absorb the
-    # budget before 0.92 gets the remainder; the tool reports that instead of hiding it.
-    others = sum(6 * n for load, n in body["cap"]["n_by_load"].items() if load != 0.92)
-    assert body["cap"]["n_by_load"][0.92] == (220000 - others) // 6
-    assert body["cap"]["total_completions"] <= 220000
     assert body["per_load"]["0.85"]["tau_flags"] == ["TAU_UNSTABLE"]
+    cap = body["cap"]
+    assert "REMAINDER_SPLIT_BETWEEN_0_85_AND_0_92" in cap["flags"]
+    assert cap["n_by_load"][0.85] >= 2000 and cap["n_by_load"][0.92] >= 10000
+    assert cap["total_completions"] <= 220000
+    assert body["per_load"]["0.85"]["n_final"] == cap["n_by_load"][0.85]
+    assert body["per_load"]["0.92"]["r4_8b"]["applied"] is False
     assert body["batch_note_sha256"] == ss.BATCH_NOTE_SHA256
+    assert body["allocation_addendum_sha256"] == ss.ALLOCATION_ADDENDUM_SHA256
 
 
 def test_projection_shrinks_with_n_and_grows_with_correlation() -> None:
@@ -137,15 +204,44 @@ def test_seed_option_by_hand() -> None:
     assert (best["seeds"], best["n"], best["total"]) == (6.0, 10000.0, 60000.0)
 
 
-def test_cap_option_a() -> None:
-    within = ss.apply_cap({0.20: 2000, 0.40: 2000, 0.60: 2000, 0.75: 10000, 0.85: 2000, 0.92: 10000})
-    assert within["total_completions"] == 168000 and within["flags"] == []
-    over = ss.apply_cap({0.20: 2000, 0.40: 2000, 0.60: 5000, 0.75: 10000, 0.85: 10000, 0.92: 20000})
-    assert over["n_by_load"][0.92] == (220000 - 6 * 29000) // 6
-    assert over["n_by_load"][0.85] == 10000
-    assert over["total_completions"] <= 220000
-    # (220000 - 6 * 29000) // 6 = 7666 is below the 10 000 tail floor: flagged, not repaired
-    assert over["flags"] == ["TOP_LOAD_BELOW_TAIL_FLOOR", "R4_9A_APPLIED_P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE"]
+def test_rule_6_uncapped_case_is_unchanged() -> None:
+    chosen = {0.20: 2000, 0.40: 5000, 0.60: 5000, 0.75: 10000, 0.85: 2000, 0.92: 10000}
+    within = ss.allocate(chosen)  # 6 * 34 000 = 204 000 <= 220 000
+    assert within["n_by_load"] == chosen
+    assert within["total_completions"] == 204000 and within["flags"] == []
+    assert within["r4_8b_applicable_at"] == [0.85, 0.92] and within["held_at_floor_tau_unstable"] == []
+
+
+def test_rule_6_lowers_low_loads_first_and_keeps_0_85_and_0_92() -> None:
+    # the researcher's example: 6 * 45 000 = 270 000 > cap; step (i) gives 6 * 36 000 = 216 000
+    res = ss.allocate({0.20: 5000, 0.40: 5000, 0.60: 5000, 0.75: 10000, 0.85: 10000, 0.92: 10000})
+    assert res["n_by_load"] == {0.20: 2000, 0.40: 2000, 0.60: 2000, 0.75: 10000, 0.85: 10000, 0.92: 10000}
+    assert res["flags"] == ["CAP_RULE_6_APPLIED", "LOW_LOADS_LOWERED_TO_FLOOR"]
+    assert res["r4_8b_applicable_at"] == [0.85, 0.92]
+    # step (i) is enough: 0.75 keeps a value above its floor (6 * 36 000 = 216 000)
+    keep = ss.allocate({0.20: 5000, 0.40: 5000, 0.60: 5000, 0.75: 12000, 0.85: 8000, 0.92: 10000})
+    assert keep["n_by_load"] == {0.20: 2000, 0.40: 2000, 0.60: 2000, 0.75: 12000, 0.85: 8000, 0.92: 10000}
+    # step (ii) needed: 6 * 38 000 after (i), 6 * 36 000 after 0.75 goes to its floor
+    step2 = ss.allocate({0.20: 5000, 0.40: 5000, 0.60: 5000, 0.75: 12000, 0.85: 10000, 0.92: 10000})
+    assert step2["n_by_load"] == {**FLOORS, 0.85: 10000, 0.92: 10000}
+    assert step2["flags"] == ["CAP_RULE_6_APPLIED", "LOW_LOADS_LOWERED_TO_FLOOR",
+                              "TAIL_LOAD_BELOW_TOP_LOWERED_TO_FLOOR"]
+
+
+def test_rule_6_splits_when_0_85_and_0_92_do_not_fit() -> None:
+    # the 0.85 = 20 000 variant: 6 * 46 000 after (i), 0.75 already at its floor, R = 20 666
+    res = ss.allocate({0.20: 5000, 0.40: 5000, 0.60: 5000, 0.75: 10000, 0.85: 20000, 0.92: 10000})
+    assert res["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    assert res["r4_8b_applicable_at"] == []
+    assert res["flags"] == ["CAP_RULE_6_APPLIED", "LOW_LOADS_LOWERED_TO_FLOOR",
+                            "TAIL_LOAD_BELOW_TOP_LOWERED_TO_FLOOR",
+                            "REMAINDER_SPLIT_BETWEEN_0_85_AND_0_92", "P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE"]
+    # every load at the largest candidate: always a result, 0.92 never below its tail floor
+    worst = ss.allocate(dict.fromkeys(ss.E3_LOADS, 20000))
+    assert worst["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    for case in (res, worst):
+        assert case["total_completions"] <= 220000 and case["n_by_load"][0.92] >= 10000
+    assert "TOP_LOAD_BELOW_TAIL_FLOOR" not in " ".join(res["flags"] + worst["flags"])
 
 
 def test_compute_end_to_end_small() -> None:

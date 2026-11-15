@@ -13,14 +13,18 @@ Rule source: ``docs/decisions/2026-11-14-paper1-dr4-campaign-v4.md`` (pinned by
   (10 000 in the tail cells 0.75 and 0.92, 2 000 elsewhere).
 - R4.8b: at 0.85 and 0.92, the projected per-seed t half-width t_{0.975; s-1} SE_run / sqrt(s) for
   s in {6, 8}, SE_run being the bootstrap standard deviation of the p99 over the pilot p99.
-- R4.9 (option a): total E3 <= 220 000; if exceeded, the lower loads keep their n and 0.92 gets
-  the remainder, with the declaration that p99 at 0.92 may come out INCONCLUSIVE.
+- Cap: total E3 <= 220 000. DR-4 R4.9 option (a) is replaced by rule 6 of the signed addendum
+  (see :func:`allocate`): under the cap, completions go first to 0.85 and 0.92, the loads whose
+  p99 decides H1 and H2.
 
 R4.6 batch length (signed note ``docs/decisions/2026-11-15-paper1-dr4-r46-batch-length-note.md``,
 pinned by :data:`BATCH_NOTE_SHA256`): tau is estimated with batch lengths floor(n^(1/2)) and
 floor(n^(2/3)); the larger value is used and both are reported; if the long-batch value exceeds
-1.5 times the short-batch value the run is flagged ``TAU_UNSTABLE``, and when the run that
-supplies tau for the load 0.92 is flagged, 0.92 takes the remainder under the cap (R4.9 option a).
+1.5 times the short-batch value the run is flagged ``TAU_UNSTABLE``. What a flag does to n is
+fixed by the signed addendum ``docs/decisions/2026-11-15-paper1-dr4-r46-allocation-addendum.md``
+(pinned by :data:`ALLOCATION_ADDENDUM_SHA256`; see :func:`allocate`): flagged source at 0.75 ->
+the loads 0.20-0.75 stay at their floors; flagged source at 0.92 -> 0.85 and 0.92 split the
+remainder under the cap equally, subject to their floors.
 
 Interpretations fixed here (not stated in the records): each batch-means value is half the ratio
 batch_length * var(batch means) / var(series), floored at 0.5 (an uncorrelated series);
@@ -36,7 +40,7 @@ from __future__ import annotations
 import hashlib
 import math
 import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -46,9 +50,11 @@ RULES_RECORD: Final = "docs/decisions/2026-11-14-paper1-dr4-campaign-v4.md"
 SIGNED_RECORD_SHA256: Final = "4f9d61c9b15cbd3d592804924cbd22443fc5c7f0881d6d6a13f31a619fcc4d44"
 BATCH_NOTE: Final = "docs/decisions/2026-11-15-paper1-dr4-r46-batch-length-note.md"
 BATCH_NOTE_SHA256: Final = "b98fdca529b5b2d3b87c1eeb2d3d9eb4781fea94082a84357110d1fc267f0d64"
+ALLOCATION_ADDENDUM: Final = "docs/decisions/2026-11-15-paper1-dr4-r46-allocation-addendum.md"
+ALLOCATION_ADDENDUM_SHA256: Final = "e7c4cb9c5fe49ae8f6f2a0cd3c9d4d587c3e7eda32f1f1cacda36fafc4bf8a1e"
+HELD_AT_FLOOR: Final = "HELD_AT_FLOOR_TAU_UNSTABLE"
 TAU_UNSTABLE_RATIO: Final = 1.5
 TAU_UNSTABLE: Final = "TAU_UNSTABLE"
-TOP_LOAD: Final = 0.92
 SCHEMA: Final = "p1-sample-sizes-open-loop-v4"
 CANDIDATE_N: Final = (2000, 5000, 10000, 20000)
 TARGET_HALF_WIDTH: Final = 0.10
@@ -69,6 +75,15 @@ def check_rules_record(path: Path) -> str:
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if digest != SIGNED_RECORD_SHA256:
         raise ValueError(f"{path}: SHA-256 {digest} is not the signed DR-4 {SIGNED_RECORD_SHA256}")
+    return digest
+
+
+def check_allocation_addendum(path: Path) -> str:
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != ALLOCATION_ADDENDUM_SHA256:
+        raise ValueError(
+            f"{path}: SHA-256 {digest} is not the signed R4.6 addendum {ALLOCATION_ADDENDUM_SHA256}"
+        )
     return digest
 
 
@@ -203,33 +218,86 @@ def seed_option(load: float, projection: Mapping[int, Mapping[str, float]]) -> d
     return {"table": table, "r4_8b_rule_choice": best}
 
 
-def apply_cap(
-    chosen: Mapping[float, int], *, seeds: int = FINAL_SEEDS, tau_unstable_at_top: bool = False,
+def allocate(
+    chosen: Mapping[float, int],
+    *,
+    unstable_pilot_loads: Sequence[float] = (),
+    pilot_loads: Sequence[float] = (0.75, 0.92),
+    seeds: int = FINAL_SEEDS,
 ) -> dict[str, object]:
-    """R4.9 option (a): lower loads keep their n; 0.92 gets what is left under the cap.
+    """Final n per load under the cap (signed R4.6 addendum; replaces DR-4 R4.9 option a).
 
-    The same allocation applies when the run that supplies tau for 0.92 is ``TAU_UNSTABLE``
-    (signed R4.6 note, rule 4), whatever the R4.8 value at 0.92 was.
+    In this order:
+    1. a load of 0.20-0.75 whose tau source is ``TAU_UNSTABLE`` is held at its floor (rule 1);
+    2. if the tau source of 0.92 is ``TAU_UNSTABLE``, 0.85 and 0.92 split the per-run remainder
+       R = (cap - total of the loads 0.20-0.75) / seeds, after lowering 0.20-0.60 and then 0.75
+       to their floors if R cannot cover the two floors (rules 2-3);
+    3. otherwise, if the total exceeds the cap (rule 6): 0.20-0.60 go to their floors; if still
+       exceeded, 0.75 goes to its floor; if still exceeded, 0.85 and 0.92 split R.
+    A split gives each floor(R / 2); if that is below the 0.92 floor, 0.92 takes its floor and
+    0.85 the rest. The floors total 168 000, below the cap, so a result always exists and 0.92
+    is never below its tail floor.
     """
-    total = sum(n * seeds for n in chosen.values())
     out = {load: int(n) for load, n in chosen.items()}
     flags: list[str] = []
-    if tau_unstable_at_top:
+    unstable = {source_load(u, pilot_loads) for u in unstable_pilot_loads}
+    top = max(out)
+    pair = [load for load in sorted(out) if source_load(load, pilot_loads) == source_load(top, pilot_loads)]
+    lower = [load for load in sorted(out) if load not in pair]
+    low_group = [load for load in lower if floor_for(load) != FLOOR_TAIL]
+    tail_group = [load for load in lower if floor_for(load) == FLOOR_TAIL]
+    held = [load for load in lower if source_load(load, pilot_loads) in unstable]
+    for load in held:
+        out[load] = floor_for(load)
+    need = sum(floor_for(load) for load in pair)
+
+    def remainder() -> int:
+        return (E3_TOTAL_CAP - seeds * sum(out[load] for load in lower)) // seeds
+
+    def total() -> int:
+        return seeds * sum(out.values())
+
+    def lower_until(done: Callable[[], bool]) -> None:
+        for group, flag in ((low_group, "LOW_LOADS_LOWERED_TO_FLOOR"),
+                            (tail_group, "TAIL_LOAD_BELOW_TOP_LOWERED_TO_FLOOR")):
+            if done():
+                return
+            for load in group:
+                out[load] = floor_for(load)
+            flags.append(flag)
+
+    def split() -> None:
+        r_per_run = remainder()
+        half = r_per_run // 2
+        n_top = max(floor_for(top), half)
+        rest = (r_per_run - n_top) if n_top > half else half
+        partners = [load for load in pair if load != top]
+        for load in partners:
+            out[load] = rest // len(partners)
+        out[top] = n_top
+        flags.append("REMAINDER_SPLIT_BETWEEN_0_85_AND_0_92")
+        flags.append("P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE")
+
+    split_done = False
+    if source_load(top, pilot_loads) in unstable:
         flags.append("TAU_UNSTABLE_AT_TOP_LOAD")
-    if total > E3_TOTAL_CAP or tau_unstable_at_top:
-        top = max(out)
-        others = sum(n * seeds for load, n in out.items() if load != top)
-        remainder = (E3_TOTAL_CAP - others) // seeds
-        if remainder <= 0:
-            raise ValueError("the loads below the highest already exceed the E3 cap")
-        out[top] = remainder
-        if remainder < floor_for(top):
-            # As signed, 0.92 takes what is left; below the tail floor its p99 will carry
-            # INSUFFICIENT_COMPLETIONS and come out INCONCLUSIVE. Reported, not repaired here.
-            flags.append("TOP_LOAD_BELOW_TAIL_FLOOR")
-        flags.append("R4_9A_APPLIED_P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE")
-        total = sum(n * seeds for n in out.values())
-    return {"n_by_load": out, "total_completions": total, "cap": E3_TOTAL_CAP, "flags": flags}
+        lower_until(lambda: remainder() >= need)
+        split()
+        split_done = True
+    elif total() > E3_TOTAL_CAP:
+        flags.append("CAP_RULE_6_APPLIED")
+        lower_until(lambda: total() <= E3_TOTAL_CAP)
+        if total() > E3_TOTAL_CAP:
+            split()
+            split_done = True
+    return {
+        "n_by_load": out,
+        "total_completions": total(),
+        "cap": E3_TOTAL_CAP,
+        "held_at_floor_tau_unstable": held,
+        "r4_8b_applicable_at": [] if split_done else [load for load in RESERVE_SEED_LOADS if load in out],
+        "flags": flags,
+    }
 
 
 def compute(pilot_runs: Mapping[float, Sequence[float]], *, draws: int = K_DRAWS) -> dict[str, object]:
@@ -252,12 +320,24 @@ def compute(pilot_runs: Mapping[float, Sequence[float]], *, draws: int = K_DRAWS
             "choice": choice,
             "r4_8b": seed_option(load, projection) if load in RESERVE_SEED_LOADS else None,
         }
+    allocation = allocate(
+        chosen,
+        unstable_pilot_loads=[load for load, v in iact.items() if TAU_UNSTABLE in v["flags"]],  # type: ignore[operator]
+        pilot_loads=list(pilot_runs),
+    )
+    for load in E3_LOADS:
+        entry: dict[str, object] = per_load[f"{load:g}"]  # type: ignore[assignment]
+        entry["n_final"] = allocation["n_by_load"][load]  # type: ignore[index]
+        entry["allocation_flags"] = (
+            [HELD_AT_FLOOR] if load in allocation["held_at_floor_tau_unstable"] else []  # type: ignore[operator]
+        )
+        if load in RESERVE_SEED_LOADS and load not in allocation["r4_8b_applicable_at"]:  # type: ignore[operator]
+            entry["r4_8b"] = {"applied": False, "reason": "remainder split under the cap (addendum rules 2 and 6)"}
     return {
         "schema": SCHEMA, "rules_record": RULES_RECORD, "rules_record_sha256": SIGNED_RECORD_SHA256,
         "iact": {f"{load:g}": v for load, v in iact.items()}, "per_load": per_load,
         "batch_note": BATCH_NOTE, "batch_note_sha256": BATCH_NOTE_SHA256,
-        "cap": apply_cap(
-            chosen,
-            tau_unstable_at_top=TAU_UNSTABLE in iact[source_load(TOP_LOAD, list(pilot_runs))]["flags"],  # type: ignore[operator]
-        ),
+        "allocation_addendum": ALLOCATION_ADDENDUM,
+        "allocation_addendum_sha256": ALLOCATION_ADDENDUM_SHA256,
+        "cap": allocation,
     }
