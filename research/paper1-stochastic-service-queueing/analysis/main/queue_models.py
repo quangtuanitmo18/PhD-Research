@@ -67,6 +67,7 @@ class QueueScenario:
 
 
 UNSUPPORTED_INITIAL_CONDITION = "UNSUPPORTED_INITIAL_CONDITION"
+PREDICTION_RULE_PER_REPLICATION = "MEAN_OVER_REPLICATIONS_OF_PER_RUN_METRIC_HF7"
 _INITIAL_CONDITION_EVIDENCE_VALUES = frozenset(
     {"DRAIN_VERIFIED", "DRAIN_EVIDENCE_MISSING", "DRAIN_FAILED", "NOT_APPLICABLE_DIAGNOSTIC"}
 )
@@ -166,9 +167,20 @@ class QueuePrediction:
     mc_se_wait_s: float | None = None
     mc_se_total_s: float | None = None
     mc_quantile_spread: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+    # v4 S4 (DR-2 R6.2-R6.5): every simulated prediction is the mean over replications of the
+    # per-run metric (Hyndman-Fan type 7 quantiles). Quantiles of the replications pooled
+    # together are kept as diagnostics only.
+    prediction_rule: str | None = None
+    mc_se_by_metric: Mapping[str, float] = field(default_factory=dict)
+    unresolved_share: float | None = None
+    diagnostics: Mapping[str, object] = field(default_factory=dict)
 
     def to_payload(self) -> dict[str, object]:
         return {
+            "prediction_rule": self.prediction_rule,
+            "mc_se_by_metric": {str(k): float(v) for k, v in self.mc_se_by_metric.items()},
+            "unresolved_share": self.unresolved_share,
+            "diagnostics": dict(self.diagnostics),
             "queue_model": self.queue_model,
             "status": self.status,
             "regime_label": self.regime_label,
@@ -524,6 +536,7 @@ def simulate_scenario_serial(
     policy: QueuePolicy,
     deadlines_s: Sequence[float] = (),
     queue_model_name: str = "Q1-serial",
+    timeout_s: float | None = None,
 ) -> QueuePrediction:
     """Run Q1-serial FCFS single-server simulation over a QueueScenario drawing service once per request.
 
@@ -556,18 +569,9 @@ def simulate_scenario_serial(
     if not meas_attempts:
         raise ValueError(f"QueueScenario {scenario.run_id!r} has no measurement_attempts")
 
-    rep_mean_waits: list[float] = []
-    rep_p50_waits: list[float] = []
-    rep_p95_waits: list[float] = []
-    rep_p99_waits: list[float] = []
-    rep_mean_totals: list[float] = []
-    rep_p50_totals: list[float] = []
-    rep_p95_totals: list[float] = []
-    rep_p99_totals: list[float] = []
-    rep_mean_services: list[float] = []
+    per_replication: list[dict[str, object]] = []
     pooled_waits: list[float] = []
     pooled_totals: list[float] = []
-    rep_miss_by_d: dict[str, list[float]] = {f"{float(d):g}": [] for d in deadlines_s}
 
     for rep_idx in range(policy.mc_replications):
         rep_seed = derive_replication_seed(
@@ -610,72 +614,20 @@ def simulate_scenario_serial(
             services.append(svc_t)
             totals.append(tot_t)
 
-        n_m = len(meas_attempts)
         pooled_waits.extend(waits)
         pooled_totals.extend(totals)
-        rep_mean_waits.append(math.fsum(waits) / n_m)
-        rep_p50_waits.append(_empirical_quantile(waits, 0.50))
-        rep_p95_waits.append(_empirical_quantile(waits, 0.95))
-        rep_p99_waits.append(_empirical_quantile(waits, 0.99))
-        rep_mean_totals.append(math.fsum(totals) / n_m)
-        rep_p50_totals.append(_empirical_quantile(totals, 0.50))
-        rep_p95_totals.append(_empirical_quantile(totals, 0.95))
-        rep_p99_totals.append(_empirical_quantile(totals, 0.99))
-        rep_mean_services.append(math.fsum(services) / n_m)
-        for d in deadlines_s:
-            d_val = float(d)
-            d_key = f"{d_val:g}"
-            rep_miss_by_d[d_key].append(sum(1 for t_val in totals if t_val > d_val) / n_m)
+        per_replication.append(
+            run_metrics(
+                totals,
+                deadlines_s=deadlines_s,
+                waits_s=waits,
+                services_s=services,
+                timeout_s=timeout_s,
+            )
+        )
 
-    n_rep = policy.mc_replications
-    return QueuePrediction(
-        queue_model=queue_model_name,
-        status="SIMULATED",
-        regime_label=scenario.initial_condition,
-        arrival_source=scenario.arrival_source,
-        replications=n_rep,
-        seed=policy.base_seed,
-        mean_wait_s=float(math.fsum(rep_mean_waits) / n_rep),
-        p50_wait_s=_empirical_quantile(pooled_waits, 0.50),
-        p95_wait_s=_empirical_quantile(pooled_waits, 0.95),
-        p99_wait_s=_empirical_quantile(pooled_waits, 0.99),
-        mean_total_s=float(math.fsum(rep_mean_totals) / n_rep),
-        p50_total_s=_empirical_quantile(pooled_totals, 0.50),
-        p95_total_s=_empirical_quantile(pooled_totals, 0.95),
-        p99_total_s=_empirical_quantile(pooled_totals, 0.99),
-        mean_service_s=float(math.fsum(rep_mean_services) / n_rep),
-        miss_prob_by_deadline={
-            k: float(math.fsum(vals) / n_rep) for k, vals in rep_miss_by_d.items()
-        },
-        reason=None,
-        mc_se_wait_s=_sample_se(rep_mean_waits),
-        mc_se_total_s=_sample_se(rep_mean_totals),
-        mc_quantile_spread={
-            "p50_wait_s": (
-                _empirical_quantile(rep_p50_waits, 0.025),
-                _empirical_quantile(rep_p50_waits, 0.975),
-            ),
-            "p95_wait_s": (
-                _empirical_quantile(rep_p95_waits, 0.025),
-                _empirical_quantile(rep_p95_waits, 0.975),
-            ),
-            "p99_wait_s": (
-                _empirical_quantile(rep_p99_waits, 0.025),
-                _empirical_quantile(rep_p99_waits, 0.975),
-            ),
-            "p50_total_s": (
-                _empirical_quantile(rep_p50_totals, 0.025),
-                _empirical_quantile(rep_p50_totals, 0.975),
-            ),
-            "p95_total_s": (
-                _empirical_quantile(rep_p95_totals, 0.025),
-                _empirical_quantile(rep_p95_totals, 0.975),
-            ),
-            "p99_total_s": (
-                _empirical_quantile(rep_p99_totals, 0.025),
-                _empirical_quantile(rep_p99_totals, 0.975),
-            ),
-        },
+    return _prediction_from_replications(
+        scenario, policy, queue_model_name, per_replication, pooled_waits, pooled_totals
     )
 
 
@@ -685,6 +637,7 @@ def simulate_scenario_state(
     *,
     policy: QueuePolicy,
     deadlines_s: Sequence[float] = (),
+    timeout_s: float | None = None,
 ) -> QueuePrediction:
     """Run Q1-state simulation when a FROZEN_WP5 state contract is present, or return UNSUPPORTED_STATE_CONTRACT."""
     q1_contract_map = policy.q1_state_contract
@@ -764,18 +717,9 @@ def simulate_scenario_state(
     ]
     warm_count = len(warm_attempts)
 
-    rep_mean_waits: list[float] = []
-    rep_p50_waits: list[float] = []
-    rep_p95_waits: list[float] = []
-    rep_p99_waits: list[float] = []
-    rep_mean_totals: list[float] = []
-    rep_p50_totals: list[float] = []
-    rep_p95_totals: list[float] = []
-    rep_p99_totals: list[float] = []
-    rep_mean_services: list[float] = []
+    per_replication: list[dict[str, object]] = []
     pooled_waits: list[float] = []
     pooled_totals: list[float] = []
-    rep_miss_by_d: dict[str, list[float]] = {f"{float(d):g}": [] for d in deadlines_s}
 
     for rep_idx in range(policy.mc_replications):
         rep_seed = derive_replication_seed(
@@ -817,72 +761,20 @@ def simulate_scenario_state(
         waits = sim.waits[warm_count:]
         services = sim.services[warm_count:]
         totals = sim.responses[warm_count:]
-        n_m = len(meas_attempts)
         pooled_waits.extend(waits)
         pooled_totals.extend(totals)
-        rep_mean_waits.append(math.fsum(waits) / n_m)
-        rep_p50_waits.append(_empirical_quantile(waits, 0.50))
-        rep_p95_waits.append(_empirical_quantile(waits, 0.95))
-        rep_p99_waits.append(_empirical_quantile(waits, 0.99))
-        rep_mean_totals.append(math.fsum(totals) / n_m)
-        rep_p50_totals.append(_empirical_quantile(totals, 0.50))
-        rep_p95_totals.append(_empirical_quantile(totals, 0.95))
-        rep_p99_totals.append(_empirical_quantile(totals, 0.99))
-        rep_mean_services.append(math.fsum(services) / n_m)
-        for d in deadlines_s:
-            d_val = float(d)
-            d_key = f"{d_val:g}"
-            rep_miss_by_d[d_key].append(sum(1 for t_val in totals if t_val > d_val) / n_m)
+        per_replication.append(
+            run_metrics(
+                totals,
+                deadlines_s=deadlines_s,
+                waits_s=waits,
+                services_s=services,
+                timeout_s=timeout_s,
+            )
+        )
 
-    n_rep = policy.mc_replications
-    return QueuePrediction(
-        queue_model="Q1-state",
-        status="SIMULATED",
-        regime_label=scenario.initial_condition,
-        arrival_source=scenario.arrival_source,
-        replications=n_rep,
-        seed=policy.base_seed,
-        mean_wait_s=float(math.fsum(rep_mean_waits) / n_rep),
-        p50_wait_s=_empirical_quantile(pooled_waits, 0.50),
-        p95_wait_s=_empirical_quantile(pooled_waits, 0.95),
-        p99_wait_s=_empirical_quantile(pooled_waits, 0.99),
-        mean_total_s=float(math.fsum(rep_mean_totals) / n_rep),
-        p50_total_s=_empirical_quantile(pooled_totals, 0.50),
-        p95_total_s=_empirical_quantile(pooled_totals, 0.95),
-        p99_total_s=_empirical_quantile(pooled_totals, 0.99),
-        mean_service_s=float(math.fsum(rep_mean_services) / n_rep),
-        miss_prob_by_deadline={
-            k: float(math.fsum(vals) / n_rep) for k, vals in rep_miss_by_d.items()
-        },
-        reason=None,
-        mc_se_wait_s=_sample_se(rep_mean_waits),
-        mc_se_total_s=_sample_se(rep_mean_totals),
-        mc_quantile_spread={
-            "p50_wait_s": (
-                _empirical_quantile(rep_p50_waits, 0.025),
-                _empirical_quantile(rep_p50_waits, 0.975),
-            ),
-            "p95_wait_s": (
-                _empirical_quantile(rep_p95_waits, 0.025),
-                _empirical_quantile(rep_p95_waits, 0.975),
-            ),
-            "p99_wait_s": (
-                _empirical_quantile(rep_p99_waits, 0.025),
-                _empirical_quantile(rep_p99_waits, 0.975),
-            ),
-            "p50_total_s": (
-                _empirical_quantile(rep_p50_totals, 0.025),
-                _empirical_quantile(rep_p50_totals, 0.975),
-            ),
-            "p95_total_s": (
-                _empirical_quantile(rep_p95_totals, 0.025),
-                _empirical_quantile(rep_p95_totals, 0.975),
-            ),
-            "p99_total_s": (
-                _empirical_quantile(rep_p99_totals, 0.025),
-                _empirical_quantile(rep_p99_totals, 0.975),
-            ),
-        },
+    return _prediction_from_replications(
+        scenario, policy, "Q1-state", per_replication, pooled_waits, pooled_totals
     )
 
 
@@ -1231,3 +1123,305 @@ def lps_sojourn_cdf(
         values.append(1.0 - (not_done + st.tail_mass))
     n_states = p_max * nb + (k - 1) + nb
     return LpsSojournCdf(ds, tuple(values), st.tail_mass, worst_truncation, b_cap, n_states, big, n_terms)
+
+
+# ---------------------------------------------------------------------------------------------
+# v4 S4 (DR-2 sections 2.3 and 6, DR-5 section 1): finite-window scoring.
+# ---------------------------------------------------------------------------------------------
+
+L1_QUEUE_MODELS: frozenset[str] = frozenset({"L1", "L1-const"})
+RUN_METRIC_QUANTILES: tuple[tuple[str, float], ...] = (("p50", 0.50), ("p95", 0.95), ("p99", 0.99))
+
+
+def deadline_key(deadline_s: float) -> str:
+    """Key of a deadline in ``miss_prob_by_deadline`` (unchanged legacy format)."""
+    return f"{float(deadline_s):g}"
+
+
+def run_metrics(
+    totals_s: Sequence[float],
+    *,
+    n_attempts: int | None = None,
+    deadlines_s: Sequence[float] = (),
+    waits_s: Sequence[float] | None = None,
+    services_s: Sequence[float] | None = None,
+    timeout_s: float | None = None,
+) -> dict[str, object]:
+    """Metrics of one run, measured or simulated (DR-5 section 1, DR-2 R6.2).
+
+    ``totals_s`` are the total times T of the requests that produced one; ``n_attempts`` is the
+    number of measurement attempts A_r (default: ``len(totals_s)``). A request whose T exceeds
+    ``timeout_s`` is unresolved: it leaves the completed set C_r and counts as a miss (R6.4).
+    Mean and Hyndman-Fan type 7 quantiles are taken over C_r; P(T <= d) has |A_r| as
+    denominator. ``waits_s`` and ``services_s`` are aligned with ``totals_s``.
+    """
+    from analysis.main.uncertainty import hyndman_fan_type7_quantile
+
+    totals = [float(v) for v in totals_s]
+    for value in totals:
+        if not math.isfinite(value) or value < 0.0:
+            raise ValueError(f"invalid total time {value!r}")
+    attempts = len(totals) if n_attempts is None else int(n_attempts)
+    if attempts < len(totals) or attempts <= 0:
+        raise ValueError(f"n_attempts={attempts} is below the number of totals or not positive")
+    for name, series in (("waits_s", waits_s), ("services_s", services_s)):
+        if series is not None and len(series) != len(totals):
+            raise ValueError(f"{name} must be aligned with totals_s")
+    if timeout_s is not None and not (math.isfinite(timeout_s) and timeout_s > 0.0):
+        raise ValueError(f"invalid timeout_s {timeout_s!r}")
+    keep = [timeout_s is None or t <= timeout_s for t in totals]
+    done = [t for t, ok in zip(totals, keep, strict=True) if ok]
+    n_done = len(done)
+    out: dict[str, object] = {
+        "n_attempts": attempts,
+        "n_completed": n_done,
+        "unresolved_share": (attempts - n_done) / attempts,
+        "mean_total_s": math.fsum(done) / n_done if n_done else None,
+    }
+    for label, q in RUN_METRIC_QUANTILES:
+        out[f"{label}_total_s"] = hyndman_fan_type7_quantile(done, q) if n_done else None
+    for name, series in (("wait", waits_s), ("service", services_s)):
+        if series is None:
+            continue
+        kept = [float(v) for v, ok in zip(series, keep, strict=True) if ok]
+        out[f"mean_{name}_s"] = math.fsum(kept) / n_done if n_done else None
+        if name == "wait":
+            for label, q in RUN_METRIC_QUANTILES:
+                out[f"{label}_wait_s"] = hyndman_fan_type7_quantile(kept, q) if n_done else None
+    out["deadline_prob"] = {
+        deadline_key(d): sum(1 for t in done if t <= float(d)) / attempts for d in deadlines_s
+    }
+    return out
+
+
+def summarise_replications(
+    per_replication: Sequence[Mapping[str, object]],
+) -> tuple[dict[str, float | None], dict[str, float | None], dict[str, float], dict[str, float]]:
+    """Point prediction = mean over replications of each run metric (DR-2 R6.3), with MC SE.
+
+    Returns (means, mc_se, deadline_prob_mean, deadline_prob_mc_se). A metric that is undefined
+    in any replication (no completed request) is undefined for the prediction.
+    """
+    if not per_replication:
+        raise ValueError("no replications to summarise")
+    scalar_keys = [
+        k for k, v in per_replication[0].items() if k.endswith("_s") or k == "unresolved_share"
+    ]
+    means: dict[str, float | None] = {}
+    mc_se: dict[str, float | None] = {}
+    for key in scalar_keys:
+        values = [rep[key] for rep in per_replication]
+        if any(v is None for v in values):
+            means[key] = None
+            mc_se[key] = None
+            continue
+        floats = [float(v) for v in values]  # type: ignore[arg-type]
+        means[key] = math.fsum(floats) / len(floats)
+        mc_se[key] = _sample_se(floats)
+    prob_mean: dict[str, float] = {}
+    prob_se: dict[str, float] = {}
+    for d_key in per_replication[0]["deadline_prob"]:  # type: ignore[union-attr]
+        floats = [float(rep["deadline_prob"][d_key]) for rep in per_replication]  # type: ignore[index]
+        prob_mean[d_key] = math.fsum(floats) / len(floats)
+        prob_se[d_key] = _sample_se(floats)
+    return means, mc_se, prob_mean, prob_se
+
+
+def _prediction_from_replications(
+    scenario: QueueScenario,
+    policy: QueuePolicy,
+    queue_model: str,
+    per_replication: Sequence[Mapping[str, object]],
+    pooled_waits: Sequence[float],
+    pooled_totals: Sequence[float],
+) -> QueuePrediction:
+    """Build the prediction of a simulated model from its per-replication run metrics (DR-2 section 6)."""
+    means, mc_se, prob_mean, prob_se = summarise_replications(per_replication)
+    spread: dict[str, tuple[float, float]] = {}
+    for key in ("p50_wait_s", "p95_wait_s", "p99_wait_s", "p50_total_s", "p95_total_s", "p99_total_s"):
+        values = [rep[key] for rep in per_replication]
+        if all(v is not None for v in values):
+            floats = [float(v) for v in values]  # type: ignore[arg-type]
+            spread[key] = (_empirical_quantile(floats, 0.025), _empirical_quantile(floats, 0.975))
+    diagnostics: dict[str, object] = {} if not pooled_totals else {
+        "pooled_replication_quantiles": {
+            "estimator": "INVERSE_ECDF_OF_POOLED_REPLICATIONS",
+            "p50_wait_s": _empirical_quantile(pooled_waits, 0.50),
+            "p95_wait_s": _empirical_quantile(pooled_waits, 0.95),
+            "p99_wait_s": _empirical_quantile(pooled_waits, 0.99),
+            "p50_total_s": _empirical_quantile(pooled_totals, 0.50),
+            "p95_total_s": _empirical_quantile(pooled_totals, 0.95),
+            "p99_total_s": _empirical_quantile(pooled_totals, 0.99),
+        }
+    }
+    return QueuePrediction(
+        queue_model=queue_model,
+        status="SIMULATED",
+        regime_label=scenario.initial_condition,
+        arrival_source=scenario.arrival_source,
+        replications=len(per_replication),
+        seed=policy.base_seed,
+        mean_wait_s=means["mean_wait_s"],
+        p50_wait_s=means["p50_wait_s"],
+        p95_wait_s=means["p95_wait_s"],
+        p99_wait_s=means["p99_wait_s"],
+        mean_total_s=means["mean_total_s"],
+        p50_total_s=means["p50_total_s"],
+        p95_total_s=means["p95_total_s"],
+        p99_total_s=means["p99_total_s"],
+        mean_service_s=means["mean_service_s"],
+        miss_prob_by_deadline={k: 1.0 - v for k, v in prob_mean.items()},
+        reason=None,
+        mc_se_wait_s=mc_se["mean_wait_s"],
+        mc_se_total_s=mc_se["mean_total_s"],
+        mc_quantile_spread=spread,
+        prediction_rule=PREDICTION_RULE_PER_REPLICATION,
+        mc_se_by_metric={
+            **{k: v for k, v in mc_se.items() if v is not None},
+            **{f"deadline_prob_{k}": v for k, v in prob_se.items()},
+        },
+        unresolved_share=means["unresolved_share"],
+        diagnostics=diagnostics,
+    )
+
+
+def simulate_lps_once(
+    arrivals_s: Sequence[float],
+    mu: Sequence[float],
+    rng: random.Random,
+) -> tuple[list[float], list[float]]:
+    """One empty-start path of the L1 birth-death chain on a fixed arrival schedule.
+
+    ``arrivals_s`` must be non-decreasing. While n requests are present the next departure
+    occurs at rate mu(min(n, K)) and removes a request chosen uniformly among the min(n, K) in
+    service; admission is FCFS. Returns (waits, totals) aligned with ``arrivals_s``.
+    """
+    rates = tuple(float(v) for v in mu)
+    k = len(rates)
+    if k < 1 or any(not math.isfinite(v) or v <= 0.0 for v in rates):
+        raise ValueError("mu must list finite positive rates mu(1), ..., mu(K)")
+    n_total = len(arrivals_s)
+    waits = [0.0] * n_total
+    totals = [0.0] * n_total
+    in_service: list[int] = []
+    queue_head = 0  # requests queue_head .. next_arrival - 1 minus those admitted are waiting
+    waiting: list[int] = []
+    next_arrival = 0
+    now = 0.0
+    previous = -math.inf
+    while next_arrival < n_total or in_service:
+        if in_service:
+            candidate = now + rng.expovariate(rates[len(in_service) - 1])
+        else:
+            candidate = math.inf
+        if next_arrival < n_total and float(arrivals_s[next_arrival]) <= candidate:
+            # Arrival first. The exponential clock restarts (memoryless), also when the rate changes.
+            arrival = float(arrivals_s[next_arrival])
+            if arrival < previous:
+                raise ValueError("arrivals_s must be non-decreasing")
+            previous = arrival
+            now = max(now, arrival)
+            if len(in_service) < k:
+                in_service.append(next_arrival)
+            else:
+                waiting.append(next_arrival)
+            next_arrival += 1
+            continue
+        now = candidate
+        slot = rng.randrange(len(in_service))
+        leaving = in_service[slot]
+        in_service[slot] = in_service[-1]
+        in_service.pop()
+        totals[leaving] = now - float(arrivals_s[leaving])
+        if queue_head < len(waiting):
+            admitted = waiting[queue_head]
+            queue_head += 1
+            waits[admitted] = now - float(arrivals_s[admitted])
+            in_service.append(admitted)
+    return waits, totals
+
+
+def _no_number_prediction(
+    scenario: QueueScenario, policy: QueuePolicy, queue_model: str, status: str, reason: str
+) -> QueuePrediction:
+    return QueuePrediction(
+        queue_model=queue_model,
+        status=status,
+        regime_label=scenario.initial_condition,
+        arrival_source=scenario.arrival_source,
+        replications=0,
+        seed=policy.base_seed,
+        mean_wait_s=None,
+        p95_wait_s=None,
+        p99_wait_s=None,
+        mean_total_s=None,
+        p95_total_s=None,
+        p99_total_s=None,
+        mean_service_s=None,
+        p50_wait_s=None,
+        p50_total_s=None,
+        miss_prob_by_deadline={},
+        reason=reason,
+    )
+
+
+def simulate_scenario_lps(
+    scenario: QueueScenario,
+    mu: Sequence[float],
+    *,
+    policy: QueuePolicy,
+    deadlines_s: Sequence[float] = (),
+    queue_model: str = "L1",
+    timeout_s: float | None = None,
+) -> QueuePrediction:
+    """Finite-window empty-start prediction of L1 or L1-const for one run (DR-2 sections 2.3, 3, 6).
+
+    ``mu`` is (mu_hat(1), ..., mu_hat(K)). For ``queue_model="L1-const"`` only mu_hat(K) is used:
+    the chain runs with mu_n = min(n, K) mu_hat(K) / K. Each replication is summarised by
+    ``run_metrics`` and the prediction is the mean over replications.
+    """
+    if queue_model not in L1_QUEUE_MODELS:
+        raise ValueError(f"queue_model must be one of {sorted(L1_QUEUE_MODELS)}, got {queue_model!r}")
+    rates = tuple(float(v) for v in mu)
+    if not rates or any(not math.isfinite(v) or v <= 0.0 for v in rates):
+        raise ValueError("mu must list finite positive rates mu(1), ..., mu(K)")
+    if queue_model == "L1-const":
+        rates = l1_const_rates(rates[-1], len(rates))
+    if scenario.arrival_mode in ("SEQUENTIAL", "CONCURRENCY_CAP", "CLOSED_LOOP"):
+        return _no_number_prediction(
+            scenario, policy, queue_model, "NOT_APPLICABLE",
+            f"{queue_model} open-loop simulation is not applicable to arrival_mode={scenario.arrival_mode}",
+        )
+    supported, why = initial_condition_support(scenario)
+    if not supported:
+        return _no_number_prediction(
+            scenario, policy, queue_model, UNSUPPORTED_INITIAL_CONDITION, str(why)
+        )
+    warm_attempts, meas_attempts = _prepare_scenario_attempts(scenario, policy)
+    if warm_attempts:
+        return _no_number_prediction(
+            scenario, policy, queue_model, "NOT_APPLICABLE",
+            f"{queue_model} is defined for the empty-start window only (no simulated warm-up prefix)",
+        )
+    if not meas_attempts:
+        raise ValueError(f"QueueScenario {scenario.run_id!r} has no measurement_attempts")
+    arrivals = [float(a.planned_offset_s) for a in meas_attempts]
+    per_replication: list[dict[str, object]] = []
+    for rep_idx in range(policy.mc_replications):
+        rng = random.Random(
+            derive_replication_seed(
+                policy.base_seed, scenario.run_id, scenario.model_id, queue_model, rep_idx
+            )
+        )
+        waits, totals = simulate_lps_once(arrivals, rates, rng)
+        services = [t - w for t, w in zip(totals, waits, strict=True)]
+        per_replication.append(
+            run_metrics(
+                totals,
+                deadlines_s=deadlines_s,
+                waits_s=waits,
+                services_s=services,
+                timeout_s=timeout_s,
+            )
+        )
+    return _prediction_from_replications(scenario, policy, queue_model, per_replication, (), ())
