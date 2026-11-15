@@ -184,6 +184,14 @@ PINNED_BASE_IMAGE_DIGEST = (
     "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1"
 )
 PINNED_BASE_IMAGE_LINUX_AMD64_DIGEST = PINNED_BASE_IMAGE_DIGEST
+# The uv binary is copied from this image; pinned by its index digest like the vLLM base, so
+# that two builds of the same sources cannot pick up different uv binaries (decision of
+# 2026-11-16). linux/amd64 manifest of that index:
+# sha256:155de41fe986842f4e792877d4ad8016a6def259cc53312c2b29b9be044c668a
+PINNED_UV_IMAGE_REF = "ghcr.io/astral-sh/uv:0.6.6"
+PINNED_UV_IMAGE_INDEX_DIGEST = (
+    "sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d"
+)
 PINNED_BASE_IMAGE_REF = f"vllm/vllm-openai:v0.25.0@{PINNED_BASE_IMAGE_DIGEST}"
 
 PINNED_PATCH_RELPATH = "experiments/patches/vllm-0.25.0-admission.patch"
@@ -2124,6 +2132,8 @@ def verify_dockerfile_contract(
     # Ensure locked dependency installation via uv.lock (--frozen) and no unconstrained pip install or --no-deps
     if "COPY --from=ghcr.io/astral-sh/uv:" not in text:
         errors.append("DOCKERFILE_MISSING_UV_BINARY_INSTALL")
+    elif f"COPY --from={PINNED_UV_IMAGE_REF}@{PINNED_UV_IMAGE_INDEX_DIGEST} " not in text:
+        errors.append("DOCKERFILE_UV_IMAGE_NOT_PINNED_BY_DIGEST")
     if "uv sync --frozen" not in text:
         errors.append("DOCKERFILE_MISSING_LOCKED_UV_SYNC")
     if "--no-deps" in text:
@@ -3032,6 +3042,9 @@ def write_build_delivery_receipt(
         "release_descriptor_sha256": desc_report.release_descriptor_sha256,
         "build_code_sha256": desc_report.build_code_sha256,
         "base_image_digest": base_image_digest,
+        # The Dockerfile contract (checked with the descriptor above) requires this digest.
+        "uv_image_ref": PINNED_UV_IMAGE_REF,
+        "uv_image_digest": PINNED_UV_IMAGE_INDEX_DIGEST,
         "built_image_digest": built_image_digest,
         "built_image_id": eff_image_id,
         "oci_manifest_digest": built_image_digest,

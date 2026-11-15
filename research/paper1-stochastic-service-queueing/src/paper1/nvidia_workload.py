@@ -3362,7 +3362,9 @@ _SLICE_BINDING_KEYS_V4 = (
     "engine_lengths_sha256",
     "recount_manifest_sha256",
 )
-_SLICE_MANIFEST_KEYS_V4 = _SLICE_MANIFEST_KEYS | frozenset({"mode", "repeat_subset", "repeat_rule"})
+_SLICE_MANIFEST_KEYS_V4 = _SLICE_MANIFEST_KEYS | frozenset(
+    {"mode", "lengths_source", "repeat_subset", "repeat_rule"}
+)
 _POOL_TEXT_KEYS_V4 = frozenset({"unit_id", "text", "l_tokens"})
 _SLICE_COPY_NAMES_V4 = (
     _P1A_NAME,
@@ -3440,6 +3442,11 @@ def _load_slice_manifest_v4(path: Path) -> dict:
         raise ValueError(f"{_SLICE_MANIFEST_NAME}: missing keys {missing}")
     if body["mode"] != _SLICE_MODE_LABEL_FREE:
         raise ValueError(f"{_SLICE_MANIFEST_NAME}: mode must be {_SLICE_MODE_LABEL_FREE}")
+    if body["lengths_source"] != "ENGINE":
+        raise ValueError(
+            f"{_SLICE_MANIFEST_NAME}: lengths_source must be ENGINE (L-bin membership follows "
+            "the lengths counted in the image, DR-3 R3.2)"
+        )
     _reject_vault(body, _SLICE_MANIFEST_NAME)
     bindings = _require_dict(body["bindings"], f"{_SLICE_MANIFEST_NAME} bindings")
     if set(bindings) != set(_SLICE_BINDING_KEYS_V4) or not all(

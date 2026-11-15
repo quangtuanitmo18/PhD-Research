@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "b617acb43171e4bfd373d9cc5b55f2f77087a3fd05c1cbcae4d50c2ad6777606",
+  "build_code_sha256": "9e99da49a9efb1c4c87bbe3fdd4dc75834a4faef49f041ec43500f619b554da6",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -38,7 +38,7 @@
     "configs/nvidia-campaign-v3-final.toml": "53f446307077f039f3b1e2fcd3091d56b3d7741239e54d5fc2a92ce3ece0237e",
     "configs/nvidia-campaign-v3-main.toml": "6ebcfb3763b481eeaad3b4baf883192b42f559f32d7ae24a94517c0dc225368a",
     "configs/nvidia-campaign-v3-pilot.toml": "5620f2d7be76f0326bbffbb28851d71aed9a224ec96a1c25acabd42b124899cf",
-    "environment/nvidia/Dockerfile": "c76be352d9a77939ce9fe6ac7f8a2dd0ccf5a84295e93cffb3070a6a7b1fef51",
+    "environment/nvidia/Dockerfile": "9fb042e7ae3e4853a07ab9b2ab00512166a103c8e3071c4555836e8857d2723f",
     "environment/nvidia/OPERATOR_HANDOFF.md": "3540fdda7bbf25f41557b21d90e35bae8dbbed377dbee7f83fd1ed0536da6cda",
     "environment/nvidia/build-release.sh": "d61d5906221a52a8962edad4d4b88527bd9fc6465fac9de22c3668b053d6507c",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
@@ -89,9 +89,9 @@
     "src/paper1/nvidia_evidence.py": "ba18bb7e8588efaf60a0720c7bc1446c7bae595d987ec4668db9ca650c53d38b",
     "src/paper1/nvidia_qualification.py": "3f91703b025db62f48469db130ebb917bdaddd7a5de5fbf2c446c72c2d9d505d",
     "src/paper1/nvidia_raw_evidence.py": "134f854426aad327c3054472f2af9ce69dc4be25d0ce344bf19099785f167e60",
-    "src/paper1/nvidia_release.py": "a2de99321a19d56b4ca51f5574496da23eba1e2af02aaec97cbe23ba6c746426",
+    "src/paper1/nvidia_release.py": "ae3de4b3775e29a99b4ddadf2540edc3d4f19a4bb77838e632612e30d0a3cdac",
     "src/paper1/nvidia_runtime.py": "d5cc4f1d402caf8af64b16e7a0fc1af46b76cf332347ae55ff0394a4264ab04f",
-    "src/paper1/nvidia_workload.py": "5d7ff86d26ef4b3d01dc7cd2cd9cdd0fb67070aca4313f9c217c15fade90e36b",
+    "src/paper1/nvidia_workload.py": "0a9ce1214498953bce3151d1cad31388c28ff4ea64387b05fbd4b0c47034374c",
     "src/paper1/pilot.py": "49714b7a1c7b67cde8eacfd2e5ed5fc839358c39d9c5ad29663b6a3d399dc6f9",
     "src/paper1/pilot_config.py": "190a4a027d0d102e42e8b5f9e5c18c851916b006489d5df04e73aeff5f5e9885",
     "src/paper1/pilot_report.py": "d60b0f1b9aaa2ace850fd825b79e1fff245590e2957792288fb523c5153a1f4c",

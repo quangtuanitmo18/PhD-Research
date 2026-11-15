@@ -50,6 +50,7 @@ from paper1.nvidia_raw_evidence import write_once
 SLICE_SCHEMA_V2: Final = "p1a-slice-v2"
 COVERAGE_SCHEMA_V2: Final = "p1a-coverage-v2"
 SLICE_MODE: Final = "LABEL_FREE"
+LENGTHS_SOURCE: Final = "ENGINE"
 # No labels file is bound: the slice does not depend on one.
 # The last two bind the engine lengths that decide L-bin membership (DR-3 R3.2; required keys
 # of the schema since 2026-11-16): the file written by ``recount-pool`` in the image and its
@@ -69,6 +70,7 @@ _MANIFEST_KEYS_V2: Final = frozenset(
     {
         "schema_version",
         "mode",
+        "lengths_source",
         "seed",
         "split_seed",
         "split_shares",
@@ -284,6 +286,9 @@ def slice_manifest_body_v2(slice_result: LabelFreeSlice, bindings: Mapping[str, 
     return {
         "schema_version": SLICE_SCHEMA_V2,
         "mode": SLICE_MODE,
+        # L-bin membership is decided by the lengths counted by the engine's tokenizer in the
+        # image (recount-pool), never by host-side lengths (DR-3 R3.2).
+        "lengths_source": LENGTHS_SOURCE,
         "seed": r.seed,
         "split_seed": SPLIT_SEED,
         "split_shares": dict(SPLIT_SHARES),

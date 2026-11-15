@@ -162,3 +162,64 @@ outside the repository.
   R24 comparison in step 4 is what shows the two contexts built the same image.
 - Step 8 needs `transformers` on the Mac for the exact-fit candidates (`.venv-workload`, as in
   the operator handoff); whether that environment is intact was not checked.
+
+## 8. Decisions on the pass-1 downloads and length source (researcher, chat, 2026-11-16)
+
+P1–P3 accepted at `743954f`.
+
+- **uv image:** approved, pinned by digest like the vLLM base. `docker buildx imagetools inspect
+  ghcr.io/astral-sh/uv:0.6.6` (2026-11-16) gives the index digest
+  `sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d` (linux/amd64
+  manifest `sha256:155de41f…c668a`). The Dockerfile line is now
+  `COPY --from=ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc7…8e2d`; `verify_dockerfile_contract`
+  refuses a tag-only or different digest (`DOCKERFILE_UV_IMAGE_NOT_PINNED_BY_DIGEST`); the build
+  receipt records `uv_image_ref` and `uv_image_digest`.
+- **Python packages during the build:** approved (`uv sync --frozen` from `uv.lock`, hashes per
+  package).
+- **`.venv-workload`:** `transformers` must import before the slice step. Checked 2026-11-16 in
+  the main checkout: Python 3.12.14, transformers 5.17.0, pyarrow 26.0.1. It is used only to
+  make the exact-fit prompts.
+- **Length source:** bin eligibility uses the `recount-pool` lengths only. The slice manifest
+  now carries the required key `lengths_source = "ENGINE"`; the loader refuses any other value.
+- **Scope of the run:** the procedure of §7.1 (pull base by digest, build, load, recount-pool
+  with `--network none` and read-only input, draw slice, `audit_slice`, report R3.3 / R3.12,
+  counts of length and bin changes, the ±3-point mark check). No push, no pass 2.
+
+Docker at the time of the run (read by the author, 2026-11-16): client and server 29.4.0,
+`linux/aarch64`, 10 CPUs, 7.75 GiB memory, buildx `linux/amd64` available, 282 GiB free on
+the data volume. The Rosetta setting could not be read (no key in `settings-store.json`); if
+it is off the amd64 image runs under QEMU.
+
+Additions to §7.1: step 1 also resolves the uv image by digest during the build (no separate
+pull needed); the build installs the harness environment from `uv.lock`.
+
+## 9. Pass-1 build stopped at step 1: the pinned vLLM base digests are not on the registry
+
+Run by the author on 2026-11-16 (metadata queries and one failed pull; nothing was downloaded,
+built or run).
+
+| Query | Result |
+|---|---|
+| `docker pull --platform linux/amd64 vllm/vllm-openai@sha256:9c210e2d…72c2a1` (the digest in the Dockerfile `FROM`, `PINNED_BASE_IMAGE_DIGEST`, and in the approval text) | `not found` |
+| `docker buildx imagetools inspect vllm/vllm-openai@sha256:8c645a33…4dc9` (`PINNED_BASE_IMAGE_INDEX_DIGEST`) | `not found` |
+| `docker buildx imagetools inspect vllm/vllm-openai:v0.25.0` | index `sha256:fc56161ee42a011aeee78b65d0a81b6683c7d04402fd40503d14d4d6c98f07cb`; linux/amd64 `sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97`; linux/arm64 `sha256:2f726db9…1286` |
+
+What is known and what is not:
+
+- The two pinned digests entered the repository in commit `100433f` (2026-10-31). They appear in
+  the tokenizer-gate record (2026-11-11, step A1) and in the labelling-pod runbook, always as
+  a value to use. No evidence bundle in `docs/evidence/` records a pull or a run of that
+  digest (searched by the digest string). No image of this release was ever built.
+- Not known: whether the digests were once valid and the tag was re-pushed, or were never
+  valid. The registry query alone cannot tell.
+- Consequence: with `--pull=false` and a `FROM …@sha256:9c210e…` the build cannot start. The
+  descriptor (`release.json`: `upstream_index_digest`, `docker_index_digest`,
+  `docker_linux_amd64_digest`, `dockerfile_from_digest`) binds the same two values.
+
+Not done, because it needs a decision: replacing the pinned digests changes pinned source
+digests of the release (guardrail 5) and is outside the approval, which names the old digest.
+Before any replacement the image behind the tag has to be shown to be the vLLM the release
+assumes: `PINNED_VLLM_VERSION` 0.25.0, commit `702f4814…`, the source manifest SHA-256, and
+the admission patch applying cleanly — the patch step of the Dockerfile checks the last one
+during the build; the commit can be read from the image's `vllm` package metadata after a
+pull.

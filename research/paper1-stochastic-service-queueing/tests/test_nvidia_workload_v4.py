@@ -91,6 +91,7 @@ def label_free_slice(base: Path, *, extra_bins=(2048,), per_cell: int = PER_CELL
     manifest = {
         "schema_version": "p1a-slice-v2",
         "mode": "LABEL_FREE",
+        "lengths_source": "ENGINE",
         "seed": "paper1-p1a-slice-v1",
         "split_seed": "paper1-p1a-v1",
         "split_shares": {"TRAIN": 0.3, "SELECTION": 0.3, "FINAL": 0.3, "WARMUP": 0.1},
@@ -235,6 +236,8 @@ def _duplicate(body: dict) -> None:
         (_manifest_edit(_labels_binding), "binds no labels file"),
         (_manifest_edit(lambda b: b.update(schema_version="p1a-slice-v1")), "schema_version"),
         (_manifest_edit(lambda b: b.update(mode="FAMILY")), "mode must be LABEL_FREE"),
+        (_manifest_edit(lambda b: b.update(lengths_source="POOL")), "lengths_source must be ENGINE"),
+        (_manifest_edit(lambda b: b["bindings"].pop("engine_lengths_sha256")), "bindings must be exactly"),
         (_manifest_edit(_reorder_repeat), "not a prefix of the cell"),
         (_manifest_edit(_family_key), "is not 'L|split'"),
         (_manifest_edit(_duplicate), "listed in cells"),
