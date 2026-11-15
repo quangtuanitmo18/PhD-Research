@@ -79,6 +79,24 @@ fi
 
 mkdir -p "${OUT_DIR}"
 
+# G2 (decision of 2026-11-16): both external images are pulled by their pinned digests before
+# the build (which runs with --pull=false); a failed pull stops here with exit 6. The record
+# goes into the build receipt.
+DIGEST_PULLS_JSON="${OUT_DIR}/digest-pulls.json"
+: > "${OUT_DIR}/digest-pulls.tsv"
+while IFS=$'\t' read -r pull_name pull_ref; do
+  if ! docker pull --platform linux/amd64 "${pull_ref}"; then
+    echo "ERROR: by-digest pull of ${pull_name} failed: ${pull_ref}" >&2
+    exit 6
+  fi
+  printf '%s\t%s\t%s\n' "${pull_name}" "${pull_ref}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${OUT_DIR}/digest-pulls.tsv"
+done < <("${PYTHON_BIN}" -c 'from paper1.nvidia_release import expected_digest_pull_refs
+for name, ref in expected_digest_pull_refs().items():
+    print(name, ref, sep="\t")')
+"${PYTHON_BIN}" -c 'import json, sys
+rows = [line.rstrip("\n").split("\t") for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+json.dump({n: {"ref": r, "pulled": True, "pulled_at_utc": t} for n, r, t in rows}, open(sys.argv[2], "w", encoding="utf-8"), indent=2, sort_keys=True)' "${OUT_DIR}/digest-pulls.tsv" "${DIGEST_PULLS_JSON}"
+
 docker buildx build \
   --platform linux/amd64 \
   --pull=false \
@@ -158,5 +176,6 @@ write_build_delivery_receipt(
     oci_archive_path=oci_archive,
     recount_manifest_sha256=sys.argv[7] or None,
     recount_image_id=sys.argv[8] or None,
+    digest_pulls=json.loads(pathlib.Path(sys.argv[9]).read_text(encoding="utf-8")),
 )
-' "${REPO_ROOT}" "${RELEASE_JSON}" "${OUT_DIR}/image.iid" "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" "${RECEIPT_OUT}" "${OUT_DIR}/build-metadata.json" "${RECOUNT_SHA256}" "${RECOUNT_IMAGE_ID}"
+' "${REPO_ROOT}" "${RELEASE_JSON}" "${OUT_DIR}/image.iid" "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" "${RECEIPT_OUT}" "${OUT_DIR}/build-metadata.json" "${RECOUNT_SHA256}" "${RECOUNT_IMAGE_ID}" "${DIGEST_PULLS_JSON}"

@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "9e99da49a9efb1c4c87bbe3fdd4dc75834a4faef49f041ec43500f619b554da6",
+  "build_code_sha256": "51691e2c8cf9a46e1c9c281a10fdfd3a873a3ec528592825db2d5783e6ea279f",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -8,7 +8,7 @@
     "built_image_tag": "paper1-nvidia-harness:0.1.0",
     "dockerfile_from_digest": "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1",
     "dockerfile_path": "environment/nvidia/Dockerfile",
-    "dockerfile_sha256": "c76be352d9a77939ce9fe6ac7f8a2dd0ccf5a84295e93cffb3070a6a7b1fef51",
+    "dockerfile_sha256": "fbf90c4c32bba812c22ae320a2e5ae779c35b1ae7a8d94c7f55c251ea9c03a47",
     "linux_amd64_digest": "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1",
     "platform_digests": {
       "linux/amd64": "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1"
@@ -38,14 +38,14 @@
     "configs/nvidia-campaign-v3-final.toml": "53f446307077f039f3b1e2fcd3091d56b3d7741239e54d5fc2a92ce3ece0237e",
     "configs/nvidia-campaign-v3-main.toml": "6ebcfb3763b481eeaad3b4baf883192b42f559f32d7ae24a94517c0dc225368a",
     "configs/nvidia-campaign-v3-pilot.toml": "5620f2d7be76f0326bbffbb28851d71aed9a224ec96a1c25acabd42b124899cf",
-    "environment/nvidia/Dockerfile": "9fb042e7ae3e4853a07ab9b2ab00512166a103c8e3071c4555836e8857d2723f",
-    "environment/nvidia/OPERATOR_HANDOFF.md": "3540fdda7bbf25f41557b21d90e35bae8dbbed377dbee7f83fd1ed0536da6cda",
-    "environment/nvidia/build-release.sh": "d61d5906221a52a8962edad4d4b88527bd9fc6465fac9de22c3668b053d6507c",
+    "environment/nvidia/Dockerfile": "fbf90c4c32bba812c22ae320a2e5ae779c35b1ae7a8d94c7f55c251ea9c03a47",
+    "environment/nvidia/OPERATOR_HANDOFF.md": "0ffc1c96cd859336de44ef1b9c3f0d07c09a410d4739a005a36140fb443d4bae",
+    "environment/nvidia/build-release.sh": "56a10d41958f3bda0d64836579988e98865f5db7d52d694d0b31f1d97895033d",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
     "environment/nvidia/prepare-operator-inputs.py": "d4cdac64ebf8d2164524c9d14374c7106bdb522e1a038018f4ea1db3bdffbc15",
     "environment/nvidia/release-assets-v2/manifest.json": "9a8dcc58d6eb70432b90386a795eaf587e6c8e90241039d8df36900bd52c8cea",
     "environment/nvidia/session.env": "30975d548acfc10b80d274dd87d20bbb3adc9461ba8e29e128a2dbf1f3d5c9a4",
-    "experiments/patches/vllm-0.25.0-admission.patch": "2b965f086101b3cd844f9cdbf0ca9f5aa3a6e49cc465f5d3f475bd1d1f2694fb",
+    "experiments/patches/vllm-0.25.0-admission.patch": "88152fe8a48b5c27300f7856d7dc7a74324adfbeb508dff67cb74aabd2f0434e",
     "pyproject.toml": "bb3e63ade78dc3f77c269a190a741acee99a783c3134b5d6d75b0dc8db7744da",
     "src/paper1/__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
     "src/paper1/arrow_schemas.py": "87c7d0d209ba597b23e4315142f09d7e160564c1bdf9b13b98bb6a2179edaafb",
@@ -89,7 +89,7 @@
     "src/paper1/nvidia_evidence.py": "ba18bb7e8588efaf60a0720c7bc1446c7bae595d987ec4668db9ca650c53d38b",
     "src/paper1/nvidia_qualification.py": "3f91703b025db62f48469db130ebb917bdaddd7a5de5fbf2c446c72c2d9d505d",
     "src/paper1/nvidia_raw_evidence.py": "134f854426aad327c3054472f2af9ce69dc4be25d0ce344bf19099785f167e60",
-    "src/paper1/nvidia_release.py": "ae3de4b3775e29a99b4ddadf2540edc3d4f19a4bb77838e632612e30d0a3cdac",
+    "src/paper1/nvidia_release.py": "9161d1c9465ca3df2cbf60ef29732efa23f28474f015e608fc97b8e14b2ec609",
     "src/paper1/nvidia_runtime.py": "d5cc4f1d402caf8af64b16e7a0fc1af46b76cf332347ae55ff0394a4264ab04f",
     "src/paper1/nvidia_workload.py": "0a9ce1214498953bce3151d1cad31388c28ff4ea64387b05fbd4b0c47034374c",
     "src/paper1/pilot.py": "49714b7a1c7b67cde8eacfd2e5ed5fc839358c39d9c5ad29663b6a3d399dc6f9",
@@ -292,13 +292,19 @@
   },
   "upstream_vllm": {
     "admission_patch_path": "experiments/patches/vllm-0.25.0-admission.patch",
-    "admission_patch_sha256": "2b965f086101b3cd844f9cdbf0ca9f5aa3a6e49cc465f5d3f475bd1d1f2694fb",
+    "admission_patch_sha256": "88152fe8a48b5c27300f7856d7dc7a74324adfbeb508dff67cb74aabd2f0434e",
     "base_image": "vllm/vllm-openai:v0.25.0@sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1",
     "commit": "702f4814fe54fabff350d43cb753ae3e47c0c276",
     "docker_index_digest": "sha256:8c645a3335a6c75c5553fb44daed9d282555da10ce5bf9b5c0fa1bb091b34dc9",
     "docker_linux_amd64_digest": "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1",
     "git_commit": "702f4814fe54fabff350d43cb753ae3e47c0c276",
     "harness_venv": "/opt/paper1-harness-venv",
+    "image_build_commit": "dd10e03f95f94edbea1975c67ace3a35ec9a8a40",
+    "image_build_commit_difference": [
+      "vllm/model_executor/layers/fused_moe/layer.py (docstring)",
+      "vllm/v1/kv_offload/tiering/p2p/manager.py (type annotation)"
+    ],
+    "image_build_commit_id": "gdd10e03f9",
     "required_cli_flags": [
       "--scheduling-policy",
       "--no-async-scheduling",

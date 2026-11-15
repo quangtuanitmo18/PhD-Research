@@ -297,10 +297,15 @@ def test_build_receipt_records_recount_manifest_sha(tmp_path):
 
 
 def _receipt(tmp_path: Path, name: str, **recount) -> Path:
-    from paper1.nvidia_release import write_build_delivery_receipt
+    from paper1.nvidia_release import expected_digest_pull_refs, write_build_delivery_receipt
 
     digest = "sha256:" + "a" * 64
     path = tmp_path / name
+    # G2 since 2026-11-16: v3 readiness needs the by-digest pulls of both images in the receipt.
+    recount.setdefault(
+        "digest_pulls",
+        {name_: {"ref": ref, "pulled": True} for name_, ref in expected_digest_pull_refs().items()},
+    )
     write_build_delivery_receipt(
         release_json_path=RELEASE_JSON,
         receipt_path=path,

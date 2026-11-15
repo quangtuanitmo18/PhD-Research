@@ -50,6 +50,7 @@ COPY inputs/upstream/vllm-0.25.0-702f4814-source /opt/paper1/inputs/upstream/vll
 RUN set -euo pipefail \
     && test -x "${PAPER1_UPSTREAM_PYTHON}" \
     && vllm_site_dir="$("${PAPER1_UPSTREAM_PYTHON}" -c 'import pathlib, vllm; assert vllm.__version__ == "0.25.0", vllm.__version__; print(pathlib.Path(vllm.__file__).resolve().parent.parent)')" \
+    && "${PAPER1_UPSTREAM_PYTHON}" -c 'import hashlib, json, pathlib, sys; from vllm._version import __commit_id__ as commit_id; assert commit_id == "gdd10e03f9", commit_id; site = pathlib.Path(sys.argv[1]); files = [f for f in json.loads(pathlib.Path(sys.argv[2]).read_text())["files"] if f["path"].startswith("vllm/")]; assert len(files) == 24, len(files); bad = [f["path"] for f in files if hashlib.sha256((site / f["path"]).read_bytes()).hexdigest() != f["sha256"]]; assert not bad, bad' "${vllm_site_dir}" "${PAPER1_RELEASE_ROOT}/inputs/upstream/vllm-0.25.0-702f4814-source/manifest.json" \
     && echo "/opt/paper1/src" > "${vllm_site_dir}/paper1_release.pth" \
     && patch -d "${vllm_site_dir}" -p1 --dry-run -f -F 0 < "${PAPER1_RELEASE_ROOT}/experiments/patches/vllm-0.25.0-admission.patch" \
     && patch -d "${vllm_site_dir}" -p1 -f -F 0 < "${PAPER1_RELEASE_ROOT}/experiments/patches/vllm-0.25.0-admission.patch" \

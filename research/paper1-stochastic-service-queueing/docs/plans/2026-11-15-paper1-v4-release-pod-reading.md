@@ -269,3 +269,68 @@ further was done. For decision:
 
 Not verified: `import vllm` in the image (not run; under emulation it may be slow or fail),
 the `serve --help` flag check of Dockerfile step 1, and everything after that step.
+
+## 11. V1, V2, V4 implemented; the two remaining image checks; V3 and pass 1 held (2026-11-16)
+
+Decisions (researcher, chat, 2026-11-16): V1–V4 approved; before V3 run `import vllm` and the
+`serve --help` flag check in the image; if `import vllm` fails because of emulation, report it
+(trigger for a Linux amd64 VM); then resume pass 1.
+
+### 11.1 The two remaining checks, in the image (`--network none`, CPU)
+
+| Check | Result | Evidence |
+|---|---|---|
+| `import vllm` | **passes** in 8 s: `vllm.__version__ == "0.25.0"`, `platform.machine() == "x86_64"` | emulation is not a problem for the import; no reason to move the build to a VM on this account |
+| `python -m vllm.entrypoints.cli.main serve --help=all` and the five required flags (Dockerfile step 1) | **fails**: exit 1, `RuntimeError: Failed to infer device type` (`vllm/config/device.py:56`); none of the five flags can be read | see below |
+
+Why the flag check fails: building the `serve` argument parser instantiates the default
+`DeviceConfig`, which asks `vllm.platforms.current_platform` for a device type. In a container
+without the NVIDIA runtime the platform is `UnspecifiedPlatform` (`torch.cuda.is_available()`
+is false) and importing the CUDA platform directly fails with `ImportError: libcuda.so.1:
+cannot open shared object file`. Tried and failing the same way: `--help`, `--help=all`,
+`--help=listgroup`, `VLLM_TARGET_DEVICE=cpu`, `--device cpu`, and building the parser from
+Python. `libcuda.so.1` is provided by the GPU driver at run time, never by an image, so this
+is **not an emulation effect**: step 1 of the Dockerfile cannot pass in any `docker build`
+without a GPU runtime, on a Mac or on a Linux amd64 VM. It is the third latent defect of the
+build found on this day (after the digest and the patch).
+
+Not decided here, for the researcher (V5): how the five serving flags are verified.
+
+| Option | What it checks | Cost |
+|---|---|---|
+| V5-a | Static: the build greps the flag definitions in the installed package (the config dataclass fields / argument names) instead of running the CLI. | Verifies that the flags are defined, not that the CLI accepts them. Needs the exact definition sites to be read first. |
+| V5-b | Move the CLI check to the pod: `preflight` already runs with a GPU; it runs `serve --help=all` there and refuses the campaign if a flag is missing. The Dockerfile keeps only version, commit, file identity and patch. | The first failure would be seen on a rented GPU (minutes, not hours). |
+| V5-c | Both: V5-a at build time, V5-b at preflight. | Most code; no gap. |
+
+Proposal: V5-c. Nothing of it is implemented.
+
+### 11.2 Implemented
+
+| Item | Change | Test / in-image evidence |
+|---|---|---|
+| V2 patch | Two hunks of `experiments/patches/vllm-0.25.0-admission.patch` got one more context line each and a corrected header: `vllm/v1/request.py` `-77,7 +77,10` → `-77,8 +77,11` (trailing context `self.sampling_params = sampling_params`); `vllm/v1/core/sched/scheduler.py` `-2340,5 +2429,18` → `-2339,6 +2428,19` (one leading blank context line). The second one was accepted by GNU patch already; it was changed so that the approved rule "equal leading and trailing context in every hunk" holds for all nine hunks. No `+` or `-` line changed. New SHA-256 `88152fe8a48b5c27300f7856d7dc7a74324adfbeb508dff67cb74aabd2f0434e`. | GNU patch 2.7.6 in the image: `--dry-run -f -F 0` on the image's package directory exits 0; applied on a copy of the shipped source, `request.py` and `scheduler.py` are byte-identical to the result of the previous patch under BSD patch. `tests/test_vllm_patch_and_image_identity.py` |
+| V1 identity | `PINNED_VLLM_IMAGE_BUILD_COMMIT = dd10e03f95f9…8a40`, `PINNED_VLLM_IMAGE_COMMIT_ID = "gdd10e03f9"`; `release.json` `upstream_vllm` carries `image_build_commit`, `image_build_commit_id` and the two-file difference; Dockerfile step 1 asserts `__commit_id__ == "gdd10e03f9"` and the 24 shipped `vllm/` files byte-identical to `inputs/upstream/…/manifest.json`, before the patch; `verify_dockerfile_contract` requires both assertions and their position. | the exact Dockerfile snippet was run in the image: exit 0 |
+| V4 pulls | `build-release.sh` pulls `vllm/vllm-openai@<amd64 digest>` and `ghcr.io/astral-sh/uv@<index digest>` before the build (exit 6 on failure) and passes the record to the receipt (`digest_pulls`). `verify_release_and_receipt`: a record that is present but incomplete, or for other digests, is an error (`RECEIPT_INVALID_DIGEST_PULLS`, pending gate `G2_BASE_IMAGES_PULLED_BY_DIGEST`); the report has `digest_pulls_recorded`; **`v3_release_ready` (what `release-check --require-v3` demands for every v3 / v4 campaign) is false without a complete record.** | `tests/test_nvidia_digest_pull_gate.py` (the script itself was not executed) |
+| Sync script | `scripts/sync_release_hashes.py` now re-derives `upstream_vllm` and the pinned keys of `container_image`; before, a change of a pinned commit, digest or of the patch file left the descriptor stale and unverifiable. | the descriptor verifies after the sync |
+| Runbook | `OPERATOR_HANDOFF.md`: Dockerfile steps are validated in the image or on Linux, never on macOS; external digests are pinned only after a real pull; the identity checks. | — |
+
+**Scope of V4, narrower than the decision's wording, for the researcher to confirm.** The
+decision says "release-check treats a release without it as not ready". Applied to
+`release_ready` itself, that breaks tests that assert a receipt without the record is ready,
+among them `tests/test_nvidia_release.py`, whose SHA-256 is pinned by the T12 audit
+(`test_t12_protected_historical_checkpoints_and_readonly_release_digests`), and the operator
+rehearsal (step O05). A digest-pinned test file is not edited without an explicit decision, so
+the requirement is attached to `v3_release_ready` only: a receipt without the record stays
+valid for the v1/v2 campaigns and can never make the release ready for a v3 or v4 campaign.
+Only the receipt helper of `tests/test_nvidia_release_v2.py` (not digest-pinned) now passes
+the record; no asserted value changed. Making plain `release_ready` strict needs: the pinned
+digest of `tests/test_nvidia_release.py` updated in the audit, and the rehearsal fixture
+changed.
+
+### 11.3 Held
+
+- **V3 (replace the old digests) is not done.** The decision makes it conditional on the two
+  remaining checks, and one of them fails. The old, non-existent digests are still pinned in
+  `FROM`, `nvidia_release.py`, `nvidia_qualification.py`, `session.env` and the handoff; with
+  them the build stops at the by-digest pull (exit 6), which is the intended behaviour.
+- **Pass 1 is not run**: with the digests replaced it would stop at the flag check of step 1.

@@ -140,11 +140,11 @@ def test_adversarial_release_check_clean_baseline() -> None:
     assert payload.get("errors") == []
     assert (
         payload.get("build_code_sha256")
-        == "9e99da49a9efb1c4c87bbe3fdd4dc75834a4faef49f041ec43500f619b554da6"
+        == "51691e2c8cf9a46e1c9c281a10fdfd3a873a3ec528592825db2d5783e6ea279f"
     )
     assert (
         payload.get("release_descriptor_sha256")
-        == "bf111ee9460622ab192719899297fa70cd350e3152002f9cea8c7ab23ad0ac80"
+        == "4cbf58c29f2e929e804bd5aef580aacd612b2dc0e611d98cbb79f9ede1aaa5f3"
     )
 
 
@@ -349,7 +349,7 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    pinned_release_sha = "bf111ee9460622ab192719899297fa70cd350e3152002f9cea8c7ab23ad0ac80"
+    pinned_release_sha = "4cbf58c29f2e929e804bd5aef580aacd612b2dc0e611d98cbb79f9ede1aaa5f3"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -362,7 +362,7 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    pinned_build_sha = "9e99da49a9efb1c4c87bbe3fdd4dc75834a4faef49f041ec43500f619b554da6"
+    pinned_build_sha = "51691e2c8cf9a46e1c9c281a10fdfd3a873a3ec528592825db2d5783e6ea279f"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha
@@ -375,7 +375,7 @@ def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_operator_handoff_sha() -> None:
     """Verify acceptance decision audit fails closed if OPERATOR_HANDOFF.md digest is altered."""
-    pinned_handoff_sha = "3540fdda7bbf25f41557b21d90e35bae8dbbed377dbee7f83fd1ed0536da6cda"
+    pinned_handoff_sha = "0ffc1c96cd859336de44ef1b9c3f0d07c09a410d4739a005a36140fb443d4bae"
     handoff_path = ROOT / "environment" / "nvidia" / "OPERATOR_HANDOFF.md"
     actual_sha = _sha256_file(handoff_path)
     assert actual_sha == pinned_handoff_sha

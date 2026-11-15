@@ -184,6 +184,16 @@ PINNED_BASE_IMAGE_DIGEST = (
     "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1"
 )
 PINNED_BASE_IMAGE_LINUX_AMD64_DIGEST = PINNED_BASE_IMAGE_DIGEST
+# The published vllm/vllm-openai:v0.25.0 image holds a wheel built from the PARENT of the tag
+# commit (verified in the image on 2026-11-16: vllm/_version.py __commit_id__ "gdd10e03f9").
+# The tag commit PINNED_VLLM_COMMIT differs from it by one docs commit (#48008): a docstring in
+# vllm/model_executor/layers/fused_moe/layer.py and a type annotation in
+# vllm/v1/kv_offload/tiering/p2p/manager.py; the 24 vllm/ files shipped in
+# inputs/upstream/vllm-0.25.0-702f4814-source are byte-identical in both. The Dockerfile
+# asserts both facts before patching; either mismatch stops the build.
+PINNED_VLLM_IMAGE_BUILD_COMMIT = "dd10e03f95f94edbea1975c67ace3a35ec9a8a40"
+PINNED_VLLM_IMAGE_COMMIT_ID = "gdd10e03f9"
+PINNED_VLLM_SHIPPED_PACKAGE_FILES = 24
 # The uv binary is copied from this image; pinned by its index digest like the vLLM base, so
 # that two builds of the same sources cannot pick up different uv binaries (decision of
 # 2026-11-16). linux/amd64 manifest of that index:
@@ -576,6 +586,9 @@ class ReleaseCheckReport:
     # ASSETS_BUILT and whose build receipt binds the tokenizer recount (recount_manifest_sha256
     # and recount_image_id equal to built_image_id). Plain release_ready is unchanged for v2 use.
     v3_release_ready: bool = False
+    # The build receipt records successful by-digest pulls of the base image and the uv image
+    # for the digests this release pins (G2, 2026-11-16); required by v3_release_ready.
+    digest_pulls_recorded: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -2122,6 +2135,20 @@ def verify_dockerfile_contract(
         errors.append("DOCKERFILE_MISSING_HARNESS_VENV_PATH")
     if "vllm-0.25.0-admission.patch" not in text:
         errors.append("DOCKERFILE_MISSING_ADMISSION_PATCH")
+    # The image identity is checked by value before the patch is applied (decision of
+    # 2026-11-16): the wheel's build commit, and the shipped vllm files byte for byte.
+    if f'assert commit_id == "{PINNED_VLLM_IMAGE_COMMIT_ID}", commit_id' not in text:
+        errors.append("DOCKERFILE_MISSING_VLLM_IMAGE_COMMIT_CHECK")
+    if (
+        f"assert len(files) == {PINNED_VLLM_SHIPPED_PACKAGE_FILES}, len(files)" not in text
+        or "assert not bad, bad" not in text
+        or f"{PINNED_UPSTREAM_VLLM_RELPATH}/manifest.json" not in text
+    ):
+        errors.append("DOCKERFILE_MISSING_VLLM_SOURCE_IDENTITY_CHECK")
+    identity_at = text.find("assert commit_id ==")
+    patch_at = text.find("patch -d ")
+    if identity_at != -1 and patch_at != -1 and identity_at > patch_at:
+        errors.append("DOCKERFILE_VLLM_IDENTITY_CHECK_AFTER_PATCH")
 
     # Ensure vLLM locate/patch uses explicit PAPER1_UPSTREAM_PYTHON, never bare python3
     if re.search(r"(?<![/\w\"\{\$])python3\s+-c\s+['\"][^'\"]*import\s+[^'\"]*vllm", text):
@@ -2171,6 +2198,8 @@ def verify_dockerfile_contract(
                 errors.append("UPSTREAM_VLLM_VERSION_MISMATCH")
             if upstream_vllm.get("commit") != PINNED_VLLM_COMMIT:
                 errors.append("UPSTREAM_VLLM_COMMIT_MISMATCH")
+            if upstream_vllm.get("image_build_commit") != PINNED_VLLM_IMAGE_BUILD_COMMIT:
+                errors.append("UPSTREAM_VLLM_IMAGE_BUILD_COMMIT_MISMATCH")
             if upstream_vllm.get("source_manifest_sha256") != PINNED_VLLM_MANIFEST_SHA256:
                 errors.append("UPSTREAM_VLLM_MANIFEST_SHA256_MISMATCH")
             if upstream_vllm.get("docker_index_digest") != PINNED_BASE_IMAGE_INDEX_DIGEST:
@@ -2753,6 +2782,28 @@ _REQUIRED_BUILD_RECEIPT_FIELDS: tuple[str, ...] = (
 )
 
 
+def expected_digest_pull_refs() -> dict[str, str]:
+    """The two external images of the build, as by-digest references (G2; decision of
+    2026-11-16: an external digest is pinned only after a real pull of it succeeded)."""
+    return {
+        "base": f"vllm/vllm-openai@{PINNED_BASE_IMAGE_LINUX_AMD64_DIGEST}",
+        "uv": f"{PINNED_UV_IMAGE_REF.split(':', 1)[0]}@{PINNED_UV_IMAGE_INDEX_DIGEST}",
+    }
+
+
+def _receipt_records_digest_pulls(rec: Mapping[str, Any]) -> bool:
+    """The receipt records a successful by-digest pull of the base image and of the uv image,
+    for exactly the digests this release pins."""
+    pulls = rec.get("digest_pulls")
+    if not isinstance(pulls, Mapping):
+        return False
+    for name, ref in expected_digest_pull_refs().items():
+        entry = pulls.get(name)
+        if not isinstance(entry, Mapping) or entry.get("ref") != ref or entry.get("pulled") is not True:
+            return False
+    return True
+
+
 def _receipt_binds_tokenizer_recount(rec: Mapping[str, Any]) -> bool:
     """The receipt names a recount manifest and the recount ran in the built image."""
     recount_sha = rec.get("recount_manifest_sha256")
@@ -2807,6 +2858,7 @@ def verify_release_and_receipt(
     qual_status = base_report.qualification_status
     assets_v2_built = base_report.workload_assets_v2_status == WORKLOAD_ASSETS_V2_BUILT
     recount_bound = False
+    pulls_recorded = False
 
     if receipt_path is not None:
         receipt_path = Path(receipt_path)
@@ -2881,6 +2933,15 @@ def verify_release_and_receipt(
                         and "G2_DOCKER_IMAGE_BUILD" not in pending_gates
                     ):
                         pending_gates.append("G2_DOCKER_IMAGE_BUILD")
+                    # G2 (2026-11-16): both external images were pulled by the pinned digests
+                    # when this image was built. A record that is present but incomplete or
+                    # for other digests is an error; a receipt without any record (written
+                    # before this rule) stays valid for the v1/v2 campaigns but never makes
+                    # the release ready for v3 / v4 campaigns (v3_release_ready below).
+                    pulls_recorded = _receipt_records_digest_pulls(rec)
+                    if rec.get("digest_pulls") is not None and not pulls_recorded:
+                        pending_gates.append("G2_BASE_IMAGES_PULLED_BY_DIGEST")
+                        errors.append("RECEIPT_INVALID_DIGEST_PULLS")
                     if assets_v2_built:
                         # Final review I3: a built release-assets-v2 tree ships only behind the
                         # tokenizer recount run in the shipped image (rulings R22/R24).
@@ -2922,7 +2983,8 @@ def verify_release_and_receipt(
     return ReleaseCheckReport(
         descriptor_verified=True,
         release_ready=release_ready,
-        v3_release_ready=release_ready and assets_v2_built and recount_bound,
+        v3_release_ready=release_ready and assets_v2_built and recount_bound and pulls_recorded,
+        digest_pulls_recorded=pulls_recorded,
         schema_version=base_report.schema_version,
         release_descriptor_sha256=base_report.release_descriptor_sha256,
         build_code_sha256=base_report.build_code_sha256,
@@ -2950,8 +3012,13 @@ def write_build_delivery_receipt(
     asset_root: Path | None = None,
     recount_manifest_sha256: str | None = None,
     recount_image_id: str | None = None,
+    digest_pulls: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write the build receipt; ``recount_manifest_sha256`` binds the R0-R2 recount manifest.
+
+    ``digest_pulls`` is the record written by ``build-release.sh`` of the by-digest pulls of
+    the base image and the uv image (``{"base": {"ref", "pulled", "pulled_at_utc"}, "uv":
+    {...}}``); ``release-check`` treats a receipt without a complete record as not ready.
 
     ``recount_image_id`` is the id of the image the recount ran in (the ``--load`` build); it is
     required with a recount manifest and must equal the built image id (ruling R24).
@@ -3055,6 +3122,9 @@ def write_build_delivery_receipt(
         "asset_root": str(asset_root.resolve()) if asset_root else None,
         "recount_manifest_sha256": recount_manifest_sha256,
         "recount_image_id": recount_image_id,
+        "digest_pulls": (
+            {str(k): dict(v) for k, v in digest_pulls.items()} if digest_pulls is not None else None
+        ),
     }
     _atomic_write_no_replace(
         receipt_path,
@@ -3460,6 +3530,14 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             "version": PINNED_VLLM_VERSION,
             "commit": PINNED_VLLM_COMMIT,
             "git_commit": PINNED_VLLM_COMMIT,
+            # The image's wheel is built from the parent of the tag commit; see the note at
+            # PINNED_VLLM_IMAGE_BUILD_COMMIT.
+            "image_build_commit": PINNED_VLLM_IMAGE_BUILD_COMMIT,
+            "image_build_commit_id": PINNED_VLLM_IMAGE_COMMIT_ID,
+            "image_build_commit_difference": [
+                "vllm/model_executor/layers/fused_moe/layer.py (docstring)",
+                "vllm/v1/kv_offload/tiering/p2p/manager.py (type annotation)",
+            ],
             "source_manifest_sha256": PINNED_VLLM_MANIFEST_SHA256,
             "base_image": f"vllm/vllm-openai:v0.25.0@{PINNED_BASE_IMAGE_LINUX_AMD64_DIGEST}",
             "docker_index_digest": PINNED_BASE_IMAGE_INDEX_DIGEST,
