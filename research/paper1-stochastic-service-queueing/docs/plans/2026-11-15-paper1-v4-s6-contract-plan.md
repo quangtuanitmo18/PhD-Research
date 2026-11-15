@@ -269,6 +269,15 @@ Added after the review of step 5b (chat, 2026-11-15):
   baseline `719f723`, with identical failure sets (13 `directory is absent or is a symlink`,
   1 `runtime_version_attestation_failed`, 1 `AssertionError`).
 
+- **Full suite at `59d843b`** (worktree with the Mac/MLX environment copied in, Python 3.12.14,
+  `PYTHONPATH=src`, nothing else running): 3 468 passed, 15 failed, 0 errors in 48 min 57 s.
+  The 15 failures are exactly the 15 of the v14 baseline `719f723` in the same environment.
+  One run earlier, at `fca89b1`, had a sixteenth failure,
+  `tests/test_nvidia_raw_evidence.py::test_late_trace_append_does_not_change_captured_bytes`
+  (`dry-run estimate rc=2`); it passed in the two full runs before, three times alone, and in
+  this run. Other pytest sessions were running on the machine during the `fca89b1` run; the
+  cause was not established beyond that.
+
 ### Pending before G-code (not done; they need the v4 asset builder of S7)
 
 1. `collect` end to end with a real v4 FINAL config and built v4 assets, without the test hook
