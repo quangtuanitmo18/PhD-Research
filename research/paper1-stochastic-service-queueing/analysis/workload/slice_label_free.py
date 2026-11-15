@@ -51,7 +51,16 @@ SLICE_SCHEMA_V2: Final = "p1a-slice-v2"
 COVERAGE_SCHEMA_V2: Final = "p1a-coverage-v2"
 SLICE_MODE: Final = "LABEL_FREE"
 # No labels file is bound: the slice does not depend on one.
-BINDING_KEYS_V2: Final = ("p1a_sha256", "pool_manifest_sha256", "clusters_sha256")
+# The last two bind the engine lengths that decide L-bin membership (DR-3 R3.2; required keys
+# of the schema since 2026-11-16): the file written by ``recount-pool`` in the image and its
+# manifest. Split membership does not depend on them.
+BINDING_KEYS_V2: Final = (
+    "p1a_sha256",
+    "pool_manifest_sha256",
+    "clusters_sha256",
+    "engine_lengths_sha256",
+    "recount_manifest_sha256",
+)
 MIN_TRAIN_PROMPTS_PER_MARK: Final = 200  # DR-3 R3.12
 REPEAT_SHARE: Final = 0.10  # DR-3 R3.11
 REPEAT_CAP: Final = 100  # signed note 2026-11-15
@@ -326,7 +335,8 @@ def write_slice_label_free(
 ) -> dict[str, str]:
     """Write ``slice-manifest.json`` and ``coverage-report.json`` once; return filename -> SHA-256.
 
-    ``bindings`` are exactly ``BINDING_KEYS_V2`` (P1A.json, pool-manifest.json, clusters.parquet).
+    ``bindings`` are exactly ``BINDING_KEYS_V2`` (P1A.json, pool-manifest.json, clusters.parquet,
+    the engine-lengths file and the recount manifest).
     Missing, extra or malformed bindings and an ``extra`` key colliding with a built-in key raise
     ``ValueError``; an existing target raises ``FileExistsError``; all before anything is written.
     """

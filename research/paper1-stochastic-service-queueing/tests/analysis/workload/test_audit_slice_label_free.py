@@ -14,6 +14,7 @@ from analysis.workload.partition import _canonical
 from analysis.workload.provenance import sha256_file
 from analysis.workload.slice_label_free import draw_slice_label_free, write_slice_label_free
 from tests.analysis.workload.test_audit_slice import COUNT_ID, World, count_words
+from tests.analysis.workload.test_engine_lengths import write_fake_recount
 
 MARKS = (64, 256, 1024, 4096)
 
@@ -40,7 +41,11 @@ class LabelFreeWorld(World):
     def build_label_free(self) -> dict[str, Path]:
         pool_path, clusters_path = self.write_pool(), self.write_clusters()
         partitions_dir = self.write_partitions()
-        result = draw_slice_label_free(self.records, self.unit_map, self.p1a())
+        p1a = self.p1a()
+        lengths_path, recount_manifest = write_fake_recount(
+            self.root / "recount", {r.unit_id: r.l_tokens for r in self.records if r.unit_id in p1a}
+        )
+        result = draw_slice_label_free(self.records, self.unit_map, p1a)
         slice_dir = self.root / "slice"
         write_slice_label_free(
             result,
@@ -49,17 +54,23 @@ class LabelFreeWorld(World):
                 "p1a_sha256": sha256_file(partitions_dir / "P1A.json"),
                 "pool_manifest_sha256": sha256_file(partitions_dir / "pool-manifest.json"),
                 "clusters_sha256": sha256_file(clusters_path),
+                "engine_lengths_sha256": sha256_file(lengths_path),
+                "recount_manifest_sha256": sha256_file(recount_manifest),
             },
         )
         return {"slice_dir": slice_dir, "partitions_dir": partitions_dir, "pool_path": pool_path,
-                "clusters_path": clusters_path}
+                "clusters_path": clusters_path, "engine_lengths_path": lengths_path,
+                "recount_manifest_path": recount_manifest}
 
 
 def _run(paths: dict[str, Path], out_dir: Path, **kw) -> dict:
     return audit_slice(
         paths["slice_dir"], paths["partitions_dir"], paths["pool_path"], paths["clusters_path"],
         count_words, out_dir, count_tokens_id=COUNT_ID, allow_unanchored=True,
-        repo_root=Path("/nonexistent"), **kw,
+        repo_root=Path("/nonexistent"),
+        engine_lengths_path=kw.pop("engine_lengths_path", paths.get("engine_lengths_path")),
+        recount_manifest_path=kw.pop("recount_manifest_path", paths.get("recount_manifest_path")),
+        **kw,
     )
 
 
@@ -94,7 +105,8 @@ def test_clean_label_free_slice_passes_without_labels(clean) -> None:
     assert [t for _f, t in card["empty"]] == [32, 128, 2048]
     assert card["r3_3_passed"] is True and card["repeat_subset_mismatches"] == []
     assert report["checks"]["bindings"]["matches"] == {
-        "p1a_sha256": True, "pool_manifest_sha256": True, "clusters_sha256": True
+        "p1a_sha256": True, "pool_manifest_sha256": True, "clusters_sha256": True,
+        "engine_lengths_sha256": True, "recount_manifest_sha256": True,
     }
     assert report["checks"]["bindings"]["unexpected"] == []
     red = report["checks"]["rederivation"]

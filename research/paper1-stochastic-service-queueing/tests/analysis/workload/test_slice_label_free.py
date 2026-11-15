@@ -13,7 +13,10 @@ from analysis.workload import slice_label_free as lf
 from analysis.workload.slice_p1a import L_BINS, MIN_PROMPTS, SLICE_FAMILIES, draw_slice
 from tests.analysis.workload.test_slice_p1a import FULL, Pool, _rec, _small_unit_ids
 
-BINDINGS = {"p1a_sha256": "1" * 64, "pool_manifest_sha256": "2" * 64, "clusters_sha256": "4" * 64}
+BINDINGS = {
+    "p1a_sha256": "1" * 64, "pool_manifest_sha256": "2" * 64, "clusters_sha256": "4" * 64,
+    "engine_lengths_sha256": "6" * 64, "recount_manifest_sha256": "7" * 64,
+}
 H1 = ("TRAIN", "SELECTION", "FINAL")
 
 

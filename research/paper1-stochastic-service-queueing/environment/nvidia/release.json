@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "59ccdc8d6170f05155f5c9a89807ce0d1fd8029c0f0e9311ad47cfe330566f49",
+  "build_code_sha256": "b617acb43171e4bfd373d9cc5b55f2f77087a3fd05c1cbcae4d50c2ad6777606",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -84,14 +84,14 @@
     "src/paper1/mlx_instrumented_timing_export.py": "797b0399d15bef26f03439d667d3e5a400e26ba017bbb462e85021a75a2d6175",
     "src/paper1/nvidia_calibration.py": "07c79b3ccadc372dbdef225790478334779af0a883e2b241fc9dfeea4aeeb497",
     "src/paper1/nvidia_campaign.py": "340122c750abe03630a8f9b078262e68b40c1c8f9e8994a7c552cafeda301bb7",
-    "src/paper1/nvidia_commands.py": "50bd13f2d9235dad344ffe2942c86466c0deccc1c874316f358ea087abdb9035",
+    "src/paper1/nvidia_commands.py": "d8865cd3a7ace7a892e1ccc1e17d7ddad1509ca0f5248b1b99cfe0d05d94fcc6",
     "src/paper1/nvidia_contract.py": "2300275494c2c447e54ef30bb3a88fb04f2f26ee0aa4a3c44855709b40f3b6e9",
     "src/paper1/nvidia_evidence.py": "ba18bb7e8588efaf60a0720c7bc1446c7bae595d987ec4668db9ca650c53d38b",
     "src/paper1/nvidia_qualification.py": "3f91703b025db62f48469db130ebb917bdaddd7a5de5fbf2c446c72c2d9d505d",
     "src/paper1/nvidia_raw_evidence.py": "134f854426aad327c3054472f2af9ce69dc4be25d0ce344bf19099785f167e60",
     "src/paper1/nvidia_release.py": "a2de99321a19d56b4ca51f5574496da23eba1e2af02aaec97cbe23ba6c746426",
     "src/paper1/nvidia_runtime.py": "d5cc4f1d402caf8af64b16e7a0fc1af46b76cf332347ae55ff0394a4264ab04f",
-    "src/paper1/nvidia_workload.py": "40aaba2b215459551d060c30ed144da8076f677f863bfe5c1e375ca428373a0e",
+    "src/paper1/nvidia_workload.py": "5d7ff86d26ef4b3d01dc7cd2cd9cdd0fb67070aca4313f9c217c15fade90e36b",
     "src/paper1/pilot.py": "49714b7a1c7b67cde8eacfd2e5ed5fc839358c39d9c5ad29663b6a3d399dc6f9",
     "src/paper1/pilot_config.py": "190a4a027d0d102e42e8b5f9e5c18c851916b006489d5df04e73aeff5f5e9885",
     "src/paper1/pilot_report.py": "d60b0f1b9aaa2ace850fd825b79e1fff245590e2957792288fb523c5153a1f4c",

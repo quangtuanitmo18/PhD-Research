@@ -3354,7 +3354,14 @@ def _finite_positive(value: object) -> bool:
 _SLICE_SCHEMA_V2 = "p1a-slice-v2"
 _COVERAGE_SCHEMA_V2 = "p1a-coverage-v2"
 _SLICE_MODE_LABEL_FREE = "LABEL_FREE"
-_SLICE_BINDING_KEYS_V4 = ("p1a_sha256", "pool_manifest_sha256", "clusters_sha256")
+_SLICE_BINDING_KEYS_V4 = (
+    "p1a_sha256",
+    "pool_manifest_sha256",
+    "clusters_sha256",
+    # Engine lengths that decide L-bin membership and the manifest of their recount (R3.2).
+    "engine_lengths_sha256",
+    "recount_manifest_sha256",
+)
 _SLICE_MANIFEST_KEYS_V4 = _SLICE_MANIFEST_KEYS | frozenset({"mode", "repeat_subset", "repeat_rule"})
 _POOL_TEXT_KEYS_V4 = frozenset({"unit_id", "text", "l_tokens"})
 _SLICE_COPY_NAMES_V4 = (

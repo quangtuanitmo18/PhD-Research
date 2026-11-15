@@ -214,6 +214,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_rc.add_argument("--slice-manifest-sha", type=str, default=None)
     p_rc.add_argument("--image-id", type=str, default=None)
 
+    p_rp = sub.add_parser(
+        "recount-pool",
+        help="count P1A pool prompts with the in-image tokenizer (same function as recount-slice)",
+    )
+    p_rp.add_argument("--input", type=Path, required=True, help="JSONL of {unit_id, text}")
+    p_rp.add_argument("--snapshot", type=Path, required=True)
+    p_rp.add_argument("--out-dir", type=Path, required=True)
+    p_rp.add_argument("--image-id", type=str, default=None)
+
     p_ba = sub.add_parser(
         "build-assets-v3",
         help="build release-assets-v2 locally from a v3 config and the Paper A slice (R21)",
@@ -6673,6 +6682,117 @@ def recount_slice(
     return exit_code, body
 
 
+# ---- recount-pool: engine lengths of the P1A pool for the label-free slice (DR-3 R3.2) ----
+
+_RECOUNT_POOL_SCHEMA = "paper1-recount-pool-v1"
+RECOUNT_POOL_LENGTHS_NAME = "engine-lengths.jsonl"
+RECOUNT_POOL_MANIFEST_NAME = "recount-pool-manifest.json"
+
+
+def recount_pool(
+    *,
+    input_path: Path,
+    snapshot_dir: Path,
+    out_dir: Path,
+    tokenizer: Any | None = None,
+    probe_expectations: Mapping[str, Any] | None = None,
+    image_id: str | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Count every prompt of ``input_path`` with the tokenizer of ``snapshot_dir``; write-once.
+
+    ``input_path`` is a JSONL of ``{"unit_id", "text"}`` rows (the P1A prompts exported on the
+    host; it holds FINAL texts and is handled like the pool). The count is
+    ``count_chat_input_tokens`` on the tokenizer loaded by ``_load_recount_tokenizer``, i.e. the
+    function, chat-template handling and R1 probe of ``recount-slice`` (tokenizer gate R0-R4),
+    so the gate of a later image build reproduces these lengths.
+
+    Writes into ``out_dir`` (created; neither target may exist): ``recount-pool-manifest.json``
+    always, and ``engine-lengths.jsonl`` (``{"unit_id", "l_tokens"}``, sorted by ``unit_id``)
+    only when the R1 probe passes. Returns ``(exit_code, manifest)``: 0 ``PASS``, 2 ``STOP_R1``
+    (probe failed, no lengths written). Malformed input raises before anything is written.
+    Nothing here prints or records a unit id or a text; refusals carry counts only.
+    """
+    from paper1.nvidia_release import _atomic_write_no_replace
+    from paper1.tokenization import count_chat_input_tokens
+
+    input_path, snapshot_dir, out_dir = Path(input_path), Path(snapshot_dir), Path(out_dir)
+    lengths_path = out_dir / RECOUNT_POOL_LENGTHS_NAME
+    manifest_path = out_dir / RECOUNT_POOL_MANIFEST_NAME
+    for target in (lengths_path, manifest_path):
+        if os.path.lexists(target):
+            raise FileExistsError(f"refusing to overwrite {target.name} in the output directory")
+    if input_path.is_symlink() or not input_path.is_file():
+        raise ValueError("recount-pool input is not a regular file")
+    raw = input_path.read_bytes()
+    rows: list[tuple[str, str]] = []
+    malformed = 0
+    for line in raw.decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            malformed += 1
+            continue
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"unit_id", "text"}
+            or type(row["unit_id"]) is not str
+            or not row["unit_id"]
+            or type(row["text"]) is not str
+            or not row["text"]
+        ):
+            malformed += 1
+            continue
+        rows.append((row["unit_id"], row["text"]))
+    if malformed:
+        raise ValueError(f"recount-pool input has {malformed} malformed row(s)")
+    if not rows:
+        raise ValueError("recount-pool input has no rows")
+    duplicates = len(rows) - len({unit_id for unit_id, _text in rows})
+    if duplicates:
+        raise ValueError(f"recount-pool input has {duplicates} duplicate unit id(s)")
+    expectations = (
+        dict(probe_expectations) if probe_expectations is not None else _default_probe_expectations()
+    )
+    if tokenizer is None:
+        tokenizer = _load_recount_tokenizer(snapshot_dir)
+    probe, provenance = _recount_probe(tokenizer, snapshot_dir, expectations)
+    verdict = "PASS" if probe["passed"] else "STOP_R1"
+    exit_code = 0 if probe["passed"] else 2
+    lengths_sha: str | None = None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if probe["passed"]:
+        counted = sorted(
+            (unit_id, int(count_chat_input_tokens(tokenizer, text))) for unit_id, text in rows
+        )
+        lengths_bytes = b"".join(
+            (json.dumps({"l_tokens": n, "unit_id": u}, sort_keys=True, separators=(",", ":")) + "\n")
+            .encode("utf-8")
+            for u, n in counted
+        )
+        _atomic_write_no_replace(lengths_path, lengths_bytes)
+        lengths_sha = hashlib.sha256(lengths_bytes).hexdigest()
+    body: dict[str, Any] = {
+        "schema_version": _RECOUNT_POOL_SCHEMA,
+        "gate_record": _RECOUNT_GATE_RECORD,
+        "counting_function": "paper1.tokenization.count_chat_input_tokens",
+        "input_sha256": hashlib.sha256(raw).hexdigest(),
+        "input_rows": len(rows),
+        "engine_lengths_sha256": lengths_sha,
+        "image_id": image_id,
+        "tokenizer": provenance,
+        "library_versions": _recount_library_versions(),
+        "probe": probe,
+        "verdict": verdict,
+        "exit_code": exit_code,
+    }
+    _atomic_write_no_replace(
+        manifest_path, (json.dumps(body, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    )
+    return exit_code, body
+
+
 def campaign_main(
     argv: Sequence[str] | None = None,
     *,
@@ -6949,6 +7069,36 @@ def campaign_main(
             + "\n"
         )
         return 0
+
+    if cmd == "recount-pool":
+        try:
+            rp_code, rp_body = recount_pool(
+                input_path=args.input,
+                snapshot_dir=args.snapshot,
+                out_dir=args.out_dir,
+                image_id=args.image_id,
+            )
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+            sys.stderr.write(f"recount-pool refused: {exc}\n")
+            return 4
+        sys.stdout.write(
+            json.dumps(
+                {
+                    "verdict": rp_body["verdict"],
+                    "exit_code": rp_code,
+                    "input_rows": rp_body["input_rows"],
+                    "input_sha256": rp_body["input_sha256"],
+                    "engine_lengths_sha256": rp_body["engine_lengths_sha256"],
+                    "recount_pool_manifest_sha256": hashlib.sha256(
+                        (args.out_dir / RECOUNT_POOL_MANIFEST_NAME).read_bytes()
+                    ).hexdigest(),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        )
+        return rp_code
 
     if cmd == "recount-slice":
         try:

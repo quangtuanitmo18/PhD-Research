@@ -27,10 +27,12 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
 from analysis.workload import slice_pack as _labelled
+from analysis.workload.engine_lengths import compare_lengths, load_engine_lengths
 from analysis.workload.fixed_length_run import run_fixed_length
 from analysis.workload.partition import POOL_MANIFEST_NAME, _canonical, load_partition_ids
 from analysis.workload.provenance import sha256_file
@@ -56,9 +58,15 @@ SLICE_FILES: Final = (
 )
 
 
-def write_pool_texts_label_free(cell_ids: Iterable[str], pool_path: Path, out_path: Path) -> str:
+def write_pool_texts_label_free(
+    cell_ids: Iterable[str],
+    pool_path: Path,
+    out_path: Path,
+    engine_lengths: Mapping[str, int],
+) -> str:
     """Write ``pool-texts.jsonl`` once: one canonical ``{"unit_id","text","l_tokens"}`` row per
-    id, sorted by ``unit_id``; return its SHA-256. Refusals carry counts only, never ids."""
+    id, sorted by ``unit_id``; return its SHA-256. ``l_tokens`` is the engine length (the pool's
+    host-side length is not written). Refusals carry counts only, never ids."""
     import pyarrow.parquet as pq
 
     ids = list(cell_ids)
@@ -79,7 +87,8 @@ def write_pool_texts_label_free(cell_ids: Iterable[str], pool_path: Path, out_pa
     ):
         if unit_id in rows:
             duplicates += 1
-        rows[unit_id] = {"unit_id": unit_id, "text": text, "l_tokens": l_tokens}
+        del l_tokens  # the pool's host-side length; the engine length is the one served
+        rows[unit_id] = {"unit_id": unit_id, "text": text, "l_tokens": engine_lengths.get(unit_id)}
     if duplicates:
         raise ValueError(f"{duplicates} cell id(s) occur more than once in the pool")
     missing = sum(1 for u in wanted if u not in rows)
@@ -90,7 +99,7 @@ def write_pool_texts_label_free(cell_ids: Iterable[str], pool_path: Path, out_pa
         raise ValueError(f"{bad_text} cell prompt(s) have an empty text")
     bad_len = sum(1 for r in rows.values() if type(r["l_tokens"]) is not int)
     if bad_len:
-        raise ValueError(f"{bad_len} cell prompt(s) have no integer l_tokens")
+        raise ValueError(f"{bad_len} cell prompt(s) have no engine length")
     return write_once(Path(out_path), b"".join(_canonical(rows[u]) for u in wanted))
 
 
@@ -102,6 +111,7 @@ def pack_slice_label_free(
     fixed_length: Path,
     p1a_manifest_path: Path,
     pool_path: Path,
+    engine_lengths: Mapping[str, int],
 ) -> dict[str, str]:
     """Create ``out_dir`` (it must not exist) with the five files; return name -> SHA-256.
 
@@ -127,7 +137,7 @@ def pack_slice_label_free(
             COVERAGE_REPORT_NAME: copy(coverage_report, out_dir / COVERAGE_REPORT_NAME),
             FIXED_LENGTH_NAME: copy(fixed_length, out_dir / FIXED_LENGTH_NAME),
             POOL_TEXTS_NAME: write_pool_texts_label_free(
-                cell_ids, pool_path, out_dir / POOL_TEXTS_NAME
+                cell_ids, pool_path, out_dir / POOL_TEXTS_NAME, engine_lengths
             ),
             P1A_NAME: copy(p1a_manifest_path, out_dir / P1A_NAME),
         }
@@ -161,6 +171,11 @@ def _run(
     clusters_path = Path(args.clusters)
     p1a_ids = load_partition_ids(partitions_dir, "P1A")
     records, unit_map = _labelled._p1a_records(pool_path, clusters_path, p1a_ids)
+    # DR-3 R3.2: L-bin membership follows the length counted by the engine's tokenizer in the
+    # image. The split of a prompt depends only on its partition unit and is not affected.
+    engine = load_engine_lengths(Path(args.engine_lengths), Path(args.recount_manifest), p1a_ids)
+    comparison = compare_lengths({r.unit_id: r.l_tokens for r in records}, engine.lengths)
+    records = [replace(r, l_tokens=engine.lengths[r.unit_id]) for r in records]
     result = draw_slice_label_free(records, unit_map, p1a_ids)
     gates = coverage_gates(result)
     floor, train = gates["r3_3_cell_floor"], gates["r3_12_train_prompts_per_mark"]
@@ -177,11 +192,24 @@ def _run(
         "p1a_sha256": sha256_file(partitions_dir / P1A_NAME),
         "pool_manifest_sha256": sha256_file(partitions_dir / POOL_MANIFEST_NAME),
         "clusters_sha256": sha256_file(clusters_path),
+        **engine.bindings(),
     }
     out_dir.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{out_dir.name}.staging-", dir=out_dir.parent))
     try:
-        write_slice_label_free(result, staging, bindings=bindings, extra={"code_state": state})
+        write_slice_label_free(
+            result,
+            staging,
+            bindings=bindings,
+            extra={
+                "code_state": state,
+                "engine_lengths": {
+                    "image_id": engine.image_id,
+                    "recount_input_sha256": engine.input_sha256,
+                    "comparison_with_pool_lengths": comparison,
+                },
+            },
+        )
         run_fixed_length(
             staging / SLICE_MANIFEST_NAME,
             pool_path,
@@ -198,6 +226,7 @@ def _run(
             fixed_length=staging / FIXED_LENGTH_NAME,
             p1a_manifest_path=partitions_dir / P1A_NAME,
             pool_path=pool_path,
+            engine_lengths=engine.lengths,
         )
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -205,6 +234,10 @@ def _run(
     for name in SLICE_FILES:
         print(f"{shas[name]}  {name}")
     print(f"EMPTY L bins: {result.empty_bins}; excluded: {result.excluded}")
+    print(
+        f"engine lengths vs pool lengths: {comparison['equal']} equal, {comparison['changed']} "
+        f"changed, {comparison['bin_changed']} changed L bin; moves: {comparison['bin_moves']}"
+    )
     print(
         f"R3.12 (at least {train['threshold']} TRAIN prompts per MIX1 mark): "
         f"passed={train['passed']}; TRAIN prompts per mark: {train['distinct_train_prompts']}"
@@ -232,6 +265,12 @@ def main(
     run.add_argument("--pool", required=True)
     run.add_argument("--partitions-dir", required=True)
     run.add_argument("--clusters", required=True)
+    run.add_argument(
+        "--engine-lengths", required=True, help="engine-lengths.jsonl written by recount-pool"
+    )
+    run.add_argument(
+        "--recount-manifest", required=True, help="recount-pool-manifest.json of that file"
+    )
     run.add_argument("--out-dir", required=True, help="slice directory; must not exist")
     run.add_argument("--repo-root", default=".")
     run.add_argument("--allow-dirty", action="store_true")

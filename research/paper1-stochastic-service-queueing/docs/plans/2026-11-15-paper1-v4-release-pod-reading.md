@@ -90,3 +90,75 @@ before the pass-2 build; P5's pilot entry with S8.
 - Whether the image contains `pyarrow` or any JSON-lines tooling beyond the standard library.
 - The size of the base image and of the build cache; the 100 GB figure is the reviewer's.
 - Every statement of §1–2 is read from code; none was exercised.
+
+## 6. Decisions (researcher, chat, 2026-11-16; text prepared in the review session)
+
+- **P1 accepted, two conditions.** (a) `recount-pool` uses the exact counting function of
+  `recount-slice` / the tokenizer gate R0–R4 (same chat-template handling, same R1 probe), so
+  that the gate of pass 2 reproduces the pass-1 lengths. (b) The exported `{unit_id, text}`
+  JSONL contains FINAL texts and is handled like the pool: untracked location, SHA-256 in the
+  recount manifest, mounted read-only with `--network none`, no ids or texts printed, deleted
+  (or sealed like a vault) after the recount.
+- **P2 accepted.** The two binding keys (engine-lengths file SHA-256, recount manifest SHA-256)
+  are required keys of `p1a-slice-v2` (unreleased schema); no `extra` block and no new schema
+  value. Split membership is unchanged (R3.2); only L-bin membership follows the engine lengths.
+- **P3 accepted.** One extra `buildx --load` of the same staged context; the loaded id must
+  equal the exported id (R24). The script is not changed.
+- **P4–P6 accepted for pass 2.** P6's refusal of an unknown 1.3.0 campaign falling through to
+  the copy branch is mandatory.
+- **P7 accepted**, with this consequence for the runbook: the pilot uses the pass-2 image
+  (provisional E3 sizes); after the signed sample-size record, config + tree + image are
+  rebuilt (**pass 3**) and rental 2 uses pass 3. Pass 3 may differ from pass 2 only in the v4
+  config(s) and the asset tree; this is proved with a diff of the release source list.
+
+## 7. P1–P3 as implemented (2026-11-16)
+
+| Item | Where | Notes |
+|---|---|---|
+| Host export | `analysis/workload/engine_lengths.py export` | P1A ids only (row filter); write-once; refuses a path inside the repository that is not git-ignored; prints the SHA-256 and the row count, nothing else |
+| In-image count | `paper1ctl recount-pool --input --snapshot --out-dir [--image-id]` (`src/paper1/nvidia_commands.py`, `recount_pool`) | `count_chat_input_tokens` on the tokenizer loaded by `_load_recount_tokenizer`, R1 probe by `_recount_probe` with `_default_probe_expectations` — the three functions `recount-slice` uses. Writes `recount-pool-manifest.json` (input SHA-256, row count, lengths SHA-256, image id, tokenizer provenance, library versions, probe, verdict) and, only when the probe passes, `engine-lengths.jsonl`. Exit 0 PASS, 2 STOP_R1, 4 refused input. Standard library only; no id or text is printed or written to the manifest |
+| Reader and comparison | `load_engine_lengths`, `compare_lengths` (same module) | manifest must be a PASS that binds the lengths file; lengths must cover the P1A ids exactly; comparison with the pool lengths as counts (equal, changed, bin moves) |
+| Draw and pack | `slice_pack_label_free run --engine-lengths --recount-manifest` (both required) | each record's `l_tokens` is replaced by the engine length before the draw; `pool-texts.jsonl` carries the engine length; the manifest binds both files and records the comparison counts and the image id under `engine_lengths` |
+| Schema | `BINDING_KEYS_V2` (slice), `_SLICE_BINDING_KEYS_V4` (loader, asset manifest `slice_bindings`) | five required keys; a slice without the two new ones is refused by the writer, the loader and the audit |
+| Audit | `audit_slice(..., engine_lengths_path, recount_manifest_path)` | required for a label-free slice; bindings and re-derivation use the engine lengths; bin membership by the engine length must hold; a difference between the host-side counter and the engine is reported as an open item, not a failure |
+
+Chain test (`tests/test_nvidia_recount_pool.py`, synthetic pool, word-counting tokenizer):
+export → `recount-pool` → pack → asset tree → `recount-slice` gives exact-match rate 1.0 and no
+pending drop; prompts that the pool placed on a bin edge and the engine counts one token longer
+are absent from the slice; `split_of_unit` is identical with pool and engine lengths.
+
+### 7.1 Pass-1 procedure (P3), nothing of it run yet
+
+All on the Mac, from the project directory; `<ctx>`, `<out>`, `<private>` are new directories
+outside the repository.
+
+1. Pull the base image by digest (approved): `docker pull --platform linux/amd64
+   vllm/vllm-openai@sha256:9c210e2d…72c2a1`. The build runs with `--pull=false`.
+2. `environment/nvidia/build-release.sh --stage-only <ctx>` — the staged context that step 4
+   re-uses.
+3. `environment/nvidia/build-release.sh --out-dir <out>` — the pass-1 build (placeholder, the
+   tokenizer gate is skipped); writes `<out>/image.iid` and the OCI archive.
+4. `docker buildx build --platform linux/amd64 --pull=false --file
+   <ctx>/environment/nvidia/Dockerfile --tag paper1-nvidia-harness:0.1.0 --iidfile
+   <out>/image-loaded.iid --load <ctx>`; stop unless `image-loaded.iid` equals `image.iid`.
+5. `python -m analysis.workload.engine_lengths export --pool … --partitions-dir … --out
+   <private>/p1a-texts.jsonl`.
+6. `docker run --rm --network none -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1 -v
+   <private>:/in:ro -v <out>/recount:/out <image id> sh -c '"${PAPER1_UPSTREAM_PYTHON}" -m
+   paper1.nvidia_commands recount-pool --input /in/p1a-texts.jsonl --snapshot
+   /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer --out-dir /out --image-id
+   "$1"' sh <image id>` (the form `build-release.sh` uses for `recount-slice`).
+7. Check `input_sha256` of the manifest against the export; delete `<private>/p1a-texts.jsonl`.
+8. `slice_pack_label_free run … --engine-lengths <out>/recount/engine-lengths.jsonl
+   --recount-manifest <out>/recount/recount-pool-manifest.json --count-tokens-snapshot …`;
+   then `audit_slice`; report R3.3, R3.12, the bin moves and the ±3-point mark check.
+
+**Found while writing this, not covered by the approval of 2026-11-15:**
+
+- The Dockerfile also copies from `ghcr.io/astral-sh/uv:0.6.6` (a second image, by tag, not by
+  digest), and the build installs the harness environment, which downloads Python packages.
+  The approval names only the vLLM base image. Both are downloads and need a yes.
+- Steps 2 and 3 stage the context twice (the script deletes its own temporary context); the
+  R24 comparison in step 4 is what shows the two contexts built the same image.
+- Step 8 needs `transformers` on the Mac for the exact-fit candidates (`.venv-workload`, as in
+  the operator handoff); whether that environment is intact was not checked.

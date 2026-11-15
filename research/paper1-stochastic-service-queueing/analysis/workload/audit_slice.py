@@ -29,7 +29,7 @@ import json
 import os
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -37,6 +37,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from analysis.workload.engine_lengths import load_engine_lengths
 from analysis.workload.exact_fit import EXACT_FIT_STATUSES, SOURCE_SEPARATOR
 from analysis.workload.labelling.labeller import read_labels
 from analysis.workload.partition import (
@@ -795,6 +796,8 @@ def audit_slice(
     repo_root: Path | None = None,
     expected_pool_manifest_sha256: str | None = None,
     allow_unanchored: bool = False,
+    engine_lengths_path: Path | None = None,
+    recount_manifest_path: Path | None = None,
 ) -> dict[str, Any]:
     """Run every check, write the bundle once into ``out_dir``, return the report dict.
 
@@ -828,6 +831,13 @@ def audit_slice(
         raise ValueError("labels_path is required for a labelled slice (p1a-slice-v1)")
     if labels_path is not None:
         labels_path = Path(labels_path)
+    # A label-free slice is drawn from the engine lengths (DR-3 R3.2): both files are required.
+    if label_free and (engine_lengths_path is None or recount_manifest_path is None):
+        raise ValueError(
+            "a label-free slice is audited with engine_lengths_path and recount_manifest_path"
+        )
+    if not label_free and (engine_lengths_path is not None or recount_manifest_path is not None):
+        raise ValueError("engine lengths apply to a label-free slice (p1a-slice-v2) only")
     pool_path, clusters_path, out_dir = Path(pool_path), Path(clusters_path), Path(out_dir)
     targets = [out_dir / n for n in (REPORT_NAME, REPORT_MD_NAME, PROVENANCE_NAME)]
     if out_dir.exists() and any(out_dir.iterdir()):
@@ -891,6 +901,14 @@ def audit_slice(
         PromptRecord(**dict(zip(record_fields, values, strict=True)))
         for values in zip(*(p1a_rows[name] for name in record_fields), strict=True)
     ]
+    counter_vs_engine: int | None = None
+    if label_free:
+        engine = load_engine_lengths(Path(engine_lengths_path), Path(recount_manifest_path), p1a)
+        inputs[Path(engine_lengths_path).name] = engine.engine_lengths_sha256
+        inputs[Path(recount_manifest_path).name] = engine.recount_manifest_sha256
+        # The slice was drawn from the engine lengths; every check below uses them too.
+        p1a_records = [replace(r, l_tokens=engine.lengths[r.unit_id]) for r in p1a_records]
+        l_tokens = {u: engine.lengths.get(u) for u in l_tokens}
     p1a_units = _read_slice_columns(clusters_path, p1a, ["unit_id", "partition_unit_id"])
     p1a_unit_map = dict(zip(p1a_units["unit_id"], p1a_units["partition_unit_id"], strict=True))
     actual_bindings = {
@@ -900,6 +918,8 @@ def audit_slice(
     }
     if labels_path is not None:
         actual_bindings["labels_sha256"] = inputs[labels_path.name]
+    if label_free:
+        actual_bindings.update(engine.bindings())
 
     checks: dict[str, dict[str, Any]] = {
         "cardinality": (
@@ -941,6 +961,13 @@ def audit_slice(
             else check_rederivation(manifest, coverage_bytes, p1a_records, labels, p1a_unit_map, p1a)
         ),
     }
+    if label_free:
+        # The engine length is authoritative (R3.2). A difference from the host-side counter
+        # is reported, not failed; bin membership by the engine length is what must hold.
+        recount = checks["token_recount"]
+        counter_vs_engine = recount["mismatches"]
+        recount["counter_vs_engine_mismatches"] = counter_vs_engine
+        recount["passed"] = not (recount["missing_in_pool"] or recount["out_of_bin"])
     failures = [name for name in CHECK_ORDER if not checks[name]["passed"]]
     report: dict[str, Any] = {
         "schema_version": AUDIT_SCHEMA,
@@ -951,6 +978,11 @@ def audit_slice(
     }
     if label_free:
         report["slice_schema_version"] = SLICE_SCHEMA_V2
+        if counter_vs_engine:
+            report["open_items"].append(
+                f"{counter_vs_engine} slice prompt(s) are counted differently by the host-side "
+                "counter and by the engine; the engine length is used (DR-3 R3.2)."
+            )
         if checks["cardinality"].get("r3_12_passed") is False:
             report["open_items"].append(
                 "R3.12 gate not met (fewer than 200 TRAIN prompts at a MIX1 mark): stated "

@@ -105,6 +105,8 @@ def label_free_slice(base: Path, *, extra_bins=(2048,), per_cell: int = PER_CELL
             "p1a_sha256": hashlib.sha256(p1a).hexdigest(),
             "pool_manifest_sha256": "2" * 64,
             "clusters_sha256": "4" * 64,
+            "engine_lengths_sha256": "6" * 64,
+            "recount_manifest_sha256": "7" * 64,
         },
     }
     present = {int(k.split("|")[0]) for k in cells}
@@ -261,7 +263,8 @@ def test_dev_build_has_no_family_anywhere_and_verifies(dev):
     assert raw["empty_bins"] == [32, 128]
     assert not {"mix1_weights_sha256", "mix2_status", "empty_cells"} & raw.keys()
     assert set(raw["slice_bindings"]) == {
-        "p1a_sha256", "pool_manifest_sha256", "clusters_sha256", "slice_manifest_sha256"
+        "p1a_sha256", "pool_manifest_sha256", "clusters_sha256", "engine_lengths_sha256",
+        "recount_manifest_sha256", "slice_manifest_sha256",
     }
     assert sorted(p.name for p in (manifest.root / "workloads" / "slice").iterdir()) == [
         "P1A.json", "coverage-report.json", "fixed-length.json", "pool-texts.jsonl",

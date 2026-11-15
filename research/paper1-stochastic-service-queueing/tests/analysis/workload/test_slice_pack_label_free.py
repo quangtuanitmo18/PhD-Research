@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 import analysis.workload.slice_pack as sp
 import analysis.workload.slice_pack_label_free as lf
 from paper1.nvidia_workload import load_slice_assets_v4
+from tests.analysis.workload.test_engine_lengths import write_fake_recount
 from tests.analysis.workload.test_slice_pack import FIXED_OPTIONS, Fixture, _state, fake_count
 
 MARKS = (64, 256, 1024, 4096)
@@ -52,11 +54,21 @@ class LabelFreeFixture(Fixture):
                 self._add(uid, f"pu-{uid}", part, 64, "F4")
         self.vault_ids = sorted(u for u, p in self.partition.items() if p.startswith("VAULT-"))
         self._write()
+        # Engine lengths of the P1A prompts: the pool length, except the prompt without one
+        # (the engine counts every prompt; 10 tokens here, outside every bin).
+        self.engine = {
+            r["unit_id"]: (r["l_tokens"] if r["l_tokens"] is not None else 10)
+            for r in self.rows
+            if self.partition[r["unit_id"]] == "P1A"
+        }
+        self.lengths_path, self.recount_manifest = write_fake_recount(self.root / "recount", self.engine)
 
     def argv(self, out_dir: Path, *extra: str) -> list[str]:
         return [
             "run", "--pool", str(self.pool), "--partitions-dir", str(self.parts_dir),
             "--clusters", str(self.clusters_path), "--out-dir", str(out_dir),
+            "--engine-lengths", str(self.lengths_path),
+            "--recount-manifest", str(self.recount_manifest),
             "--repo-root", str(self.root), *extra,
         ]
 
@@ -81,7 +93,16 @@ def test_pack_writes_five_files_that_the_v4_loader_accepts(tmp_path, clean, caps
     assert assets.coverage["empty_bins"] == [32, 128, 2048]
     manifest = json.loads((out / "slice-manifest.json").read_bytes())
     assert manifest["schema_version"] == "p1a-slice-v2" and manifest["mode"] == "LABEL_FREE"
-    assert set(manifest["bindings"]) == {"p1a_sha256", "pool_manifest_sha256", "clusters_sha256"}
+    assert set(manifest["bindings"]) == {
+        "p1a_sha256", "pool_manifest_sha256", "clusters_sha256", "engine_lengths_sha256",
+        "recount_manifest_sha256",
+    }
+    assert manifest["bindings"]["engine_lengths_sha256"] == hashlib.sha256(
+        fx.lengths_path.read_bytes()
+    ).hexdigest()
+    comparison = manifest["engine_lengths"]["comparison_with_pool_lengths"]
+    # one prompt has no pool length and gets an engine length outside every bin: changed, no bin move
+    assert (comparison["changed"], comparison["pool_length_none"], comparison["bin_changed"]) == (1, 1, 0)
     assert manifest["code_state"] == {"commit": "c0ffee", "dirty": []}
     rows = [json.loads(line) for line in (out / "pool-texts.jsonl").read_text().splitlines()]
     assert all(set(r) == {"unit_id", "text", "l_tokens"} for r in rows)
@@ -91,7 +112,8 @@ def test_pack_writes_five_files_that_the_v4_loader_accepts(tmp_path, clean, caps
     assert len(ids) == 4 * 800
     assert not any(u in ids for u in fx.vault_ids) and not any(u.startswith("wc:open") for u in ids)
     coverage = json.loads((out / "coverage-report.json").read_bytes())
-    assert coverage["excluded"] == {"l_tokens_none": 1, "out_of_bin": 1}
+    # the prompt without a pool length is counted by the engine (10 tokens): out of bin
+    assert coverage["excluded"] == {"l_tokens_none": 0, "out_of_bin": 2}
     assert coverage["gates"]["r3_12_train_prompts_per_mark"]["passed"] is True
     printed = capsys.readouterr()
     assert "R3.12" in printed.out and "passed=True" in printed.out
