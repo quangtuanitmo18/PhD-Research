@@ -44,6 +44,18 @@ researcher on 2026-11-15, second line of §5)
   length is rewritten from the sample-size record. The builder test asserts that the first rows
   of a run do not depend on its attempt budget.
 
+### Erratum to §3 (researcher, chat, 2026-11-15)
+
+The item "Request seeds (`request_seed_enabled = true`) follow the reused rows" has nothing to
+apply on the NVIDIA path: the collect backend sends no per-request seed (the flag is only parsed
+and serialised; `src/paper1/backends/openai_stream.py:455-456` sends a seed only when a
+backend-wide one is configured, which qualification and probes do). With `temperature = 0`
+(greedy decoding) this does not affect the reuse. No seed is added to requests. The reuse test
+compares `prompt_id`, `input_tokens`, `l_bin`, `output_tokens_max`, `split`, `prompt_source` and
+`attempt_index` over the whole E6 attempt budget; `run_id`, `request_id`, `arrival_mode` and the
+arrival increments differ by construction. E6 takes its sequence from the E3 run at 0.75 of the
+same seed in the same campaign id (`nvidia-campaign-v4-final`).
+
 ## 4. Limits
 
 - The pairing removes the between-sequence randomness of the request mix; it does not remove

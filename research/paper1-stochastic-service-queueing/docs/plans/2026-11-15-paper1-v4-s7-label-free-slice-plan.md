@@ -71,7 +71,40 @@
 | Q6 | R3.11 repeat subset in the label-free design. | No extra serving rule. With in-order cycling every MIX1 run of a split starts each mark at position 0 of the same cell, so the prompts at the first positions of each `(L, split)` cell recur in every run of that split. The repeat set of a `(mark, split)` is **defined** as the prompts at positions `0 .. K−1` of the cell, with `K = min(⌈0.10 · n_cell⌉, 100)`, written into the slice manifest; a test asserts that every run with at least 2 000 attempts serves all of them (≈ 500 draws per mark). The analysis reports N reproducibility on that set. | A separate interleaved subset would need a serving rule keyed on something other than position and would interact with E6 reuse and prefix stability. The cap of 100 keeps the set inside what a 2 000-request run reaches at every mark. The record says "10 %, same prompt ids across loads and seeds" and does not fix how the subset is drawn — this is a Category B detail and needs a signed line. |
 | Q7 | CAP-CAL on a label-free workload. | For a 1.3.0 campaign the CAP-CAL workload is checked on marks only (uniform over the four marks), not on family weights; the v2/v3 path is unchanged. To be read in full before coding (step 6). | Finding 8. CAP-CAL defines λ̂_cap, so this is on the measurement path and gets its own report. |
 | Q8 | What "done" means for S7 without the engine recount. | S7 delivers code and tests on synthetic pools, plus a **provisional** count table on the real pool from `l_tokens` (counts per (L, split) and the two gates; no text read; FINAL as counts only). The real slice (exact-fit with the Qwen chat template, tokenizer-gate recount R0–R7) is built after the image exists (P4) and is listed as pending. | Finding 10. No download and no Docker build are needed for the S7 code. |
-| Q9 | Reserve seeds 103, 107 and the R3 recount drops. | Stated as a constraint, no code: a recount drop or a slice redraw after E3 schedules are frozen changes the sequences, so the slice (with its drops) must be final before the FINAL scenario freeze. | Finding 5; consistent with order A. |
+| Q9 | When the slice and the R3 recount drops must be final (superseded by §2.1). | Stated as a constraint, no code: a recount drop or a slice redraw after E3 schedules are frozen changes the sequences, so the slice (with its drops) must be final before the FINAL scenario freeze. | Finding 5; consistent with order A. |
+
+### 2.1 Decisions (researcher, chat, 2026-11-15; text prepared in the review session)
+
+- **Q1, Q2, Q4, Q8** accepted as proposed.
+- **Q3** accepted: compare the seven fields over the whole E6 budget; no per-request seed. An
+  erratum line was added to the E6 request-reuse note.
+- **Q5** accepted, with a test that E6 takes its sequence from the E3 run at 0.75 of the same
+  seed in the same campaign id (`nvidia-campaign-v4-final`).
+- **Q6** signed: `docs/decisions/2026-11-15-paper1-dr3-r311-repeat-subset-note.md`.
+- **Q7** read first and report before any change. Principle: λ̂_cap must be estimated on the
+  same MIX1 mark mixture that E3 uses, so that ρ_nom is the load of the workload under test.
+- **Q9 corrected.** The proposal ("final before the FINAL scenario freeze") was too late. The
+  slice defines the TRAIN / SELECTION / FINAL prompt sets; if it changed after DEV, the models
+  would have been fitted on a TRAIN set that no longer exists. **The slice and every exclusion
+  after the recount must be final before pilot v4** (execution-plan step P3).
+- **Mark 4096** (258 TRAIN prompts on Mac-side counts): no further decision. If the recount
+  brings it below 200, R3.12 applies as signed: stated as a limitation, no prompts added.
+
+### 2.2 Sequencing consequence: two-pass image build
+
+DR-3 R3.2 needs the engine recount of the P1A pool inside the image, and the image build runs
+the tokenizer gate on the slice. The dependency is circular, so:
+
+1. **Pass 1:** build with `release-assets-v2` in state `AWAITING_SLICE` (the build skips the
+   tokenizer gate; the script already has this branch).
+2. Engine recount of the P1A pool inside that image (CPU only).
+3. Draw the label-free slice (R3.2–R3.3) from the recounted lengths; report the R3.12 gate.
+4. **Pass 2:** build with the real slice; the tokenizer gate R0–R4 runs and writes its receipt.
+   Only the pass-2 image is used for rental.
+
+Both passes are Docker builds and need approval in chat (guardrail 1). Nothing in this plan
+runs them. What S7 delivers before that: the code and its tests on synthetic pools, and the
+provisional count table of step 7.
 
 ## 3. Steps (one commit each; new tests in new files)
 
@@ -136,8 +169,9 @@ suite compared with the baseline failure set, and `graphify update .`.
   duplication.
 - **Provisional counts.** The 4096 mark has 258 TRAIN prompts on Mac-side counts, 58 above the
   R3.12 gate; the engine recount can move prompts across the bin edge.
-- **Order of work.** The slice and its recount drops must be final before the FINAL scenario
-  freeze (Q9); otherwise E3 and E6 sequences change after schedules are frozen.
+- **Order of work.** The slice and its recount drops must be final before pilot v4 (Q9 as
+  corrected in §2.1); a later change would alter the TRAIN / SELECTION / FINAL prompt sets and
+  the E3 and E6 sequences.
 
 ## 5. Not in this plan
 
