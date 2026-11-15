@@ -91,3 +91,35 @@ the release hashes, so each change needs the hash sync.
   except two in-memory checks of the refusal messages made by the delegated pass.
 - That `estimate` always builds runners for both models on the production path, and what a
   1.3.0 config without `slice_dir` would do in the builder, are read from code only.
+
+## 6. Decisions (researcher, chat, 2026-11-15; text prepared in the review session)
+
+All seven proposals accepted, with C2 changed and C3 specified.
+
+- **C1** accepted: explicit label-free mode for 1.3.0; four-mark mixture check; the old default
+  still refuses.
+- **C2 changed.** The source is named as **OPEN-DEV ρ_nom = 0.75, seed 11, TRAIN for both
+  models** (7B: `OPEN-DEV/RHO075`; 3B: `OPEN-DEV-3B/RHO075`). CAP-CAL replays the row sequence
+  with its own probe rates, so the source run's ρ does not enter the measurement; one rule for
+  both models is simpler to state. Continuity with v3 has no value (never run on a GPU).
+- **C3** accepted with a fixed tolerance: the share of each mark in the replayed segment must be
+  within ±3 percentage points of the MIX1 weight (0.25), for the DEADLINE-CAL segment (the
+  first 1 100 rows) and for the whole pool. The check runs offline on the generated rows in the
+  P3 dry run. If the named source fails, the same cell with **seed 29** (TRAIN) is used; this is
+  fixed in P3, before any GPU run. The realised mark counts of R0, of each probe and of
+  DEADLINE-CAL are recorded.
+- **C4** accepted (required for order A). Consequence: since `v4-final` refuses `estimate`, the
+  host-change CAP-CAL of R4.12 needs its own command writing to a separate
+  qualification-evidence file, never to a freeze input; needed before the second rental (P6),
+  not before the pilot.
+- **C5, C6** accepted.
+- **C7** accepted now, for schema 1.3.0 only.
+
+Implementer's notes on these decisions (not reviewed):
+
+- With 1 100 rows the standard deviation of a mark share is about 1.3 percentage points, so
+  ±3 points is about 2.3 σ per mark; a correct uniform draw fails the DEADLINE-CAL check in
+  roughly one case in twelve. That is what the seed-29 fallback is for. If seed 29 fails too,
+  the tool refuses and reports both; no third source is defined.
+- For 1.3.0 the ±3-point rule replaces the 4 σ pool tolerance of the v2/v3 check; v2/v3 keep
+  theirs.
