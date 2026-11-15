@@ -694,7 +694,20 @@ def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
             "schedule_sha256": str(sched.schedule_sha256),
         }
     raw_inv = validate_raw_file_inventory(getattr(freeze, "raw_file_inventory", {}) or {})
+    quantiles = getattr(freeze, "deadline_quantiles_ms", None)
+    labelled: dict[str, Any] = {}
+    if quantiles is not None:
+        # Campaign v4 (DR-5 R5.6). Absent for earlier campaigns: their payload is unchanged.
+        labelled["deadline_quantiles_ms"] = {
+            str(model): {str(label): float(value) for label, value in sorted(labels.items())}
+            for model, labels in sorted(quantiles.items())
+        }
+        for model, labels in labelled["deadline_quantiles_ms"].items():
+            grid = [float(x) for x in freeze.deadline_grids.get(model, ())]
+            if any(value not in grid for value in labels.values()):
+                raise ValueError(f"deadline_quantiles_ms[{model!r}] has a value outside the deadline grid")
     return {
+        **labelled,
         "schema_version": "paper1-nvidia-scenario-freeze-v2",
         "capacities_rps": {str(k): float(v) for k, v in sorted(freeze.capacities.items())},
         "capacity_evidence_sha256": dict(

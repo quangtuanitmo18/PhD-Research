@@ -5064,6 +5064,10 @@ def prepare_candidate_main_manifest(
             config_sha256=target_config_sha256,
             runtime_sha256=q_rep.runtime_sha256,
             raw_file_inventory=merged_inv,
+            # Campaign v4: carry the quantile labels so that d0 is selected by definition.
+            include_deadline_quantiles=(
+                phase_cfg is not None and phase_cfg.schema_version == "1.3.0"
+            ),
         )
         main_manifest = build_main_manifest(
             campaign_id=campaign_id,

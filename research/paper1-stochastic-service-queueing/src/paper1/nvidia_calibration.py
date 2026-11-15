@@ -110,6 +110,9 @@ class ScenarioFreeze:
     config_sha256: str = ""
     runtime_sha256: str = ""
     raw_file_inventory: Mapping[str, str] | None = None
+    # Campaign v4 only (DR-5 R5.6): which grid value is which DEADLINE-CAL quantile, per model.
+    # None for earlier campaigns, whose freeze payload and digest are unchanged.
+    deadline_quantiles_ms: Mapping[str, Mapping[str, float]] | None = None
 
 
 
@@ -365,8 +368,13 @@ def freeze_rates_and_deadlines(
     config_sha256: str = "",
     runtime_sha256: str = "",
     raw_file_inventory: Mapping[str, str] | None = None,
+    include_deadline_quantiles: bool = False,
 ) -> ScenarioFreeze:
-    """Bind both-model capacity calibrations, DEADLINE-CAL grids, and concrete schedules."""
+    """Bind both-model capacity calibrations, DEADLINE-CAL grids, and concrete schedules.
+
+    ``include_deadline_quantiles`` (campaign v4) also stores the labelled DEADLINE-CAL quantiles,
+    so that the primary deadline d0 can be selected by its label q0.90.
+    """
     from paper1.nvidia_evidence import (
         canonical_sha256,
         scenario_freeze_payload,
@@ -384,6 +392,7 @@ def freeze_rates_and_deadlines(
     cap_map: dict[str, float] = {}
     cap_sha_map: dict[str, str] = {}
     grid_map: dict[str, tuple[float, ...]] = {}
+    quantile_map: dict[str, dict[str, float]] = {}
     dl_sha_map: dict[str, str] = {}
     for model_id in active_models:
         cap = capacities[model_id]
@@ -400,6 +409,8 @@ def freeze_rates_and_deadlines(
             raise ValueError(f"deadline calibration model_id mismatch for {model_id}")
         cap_map[model_id] = float(cap.lambda_cap_hat)
         grid_map[model_id] = _compute_deadline_grid(dl)
+        if include_deadline_quantiles:
+            quantile_map[model_id] = compute_deadline_quantiles_ms(dl)
         dl_sha_map[model_id] = canonical_sha256(
             {
                 "model_id": dl.model_id,
@@ -486,6 +497,7 @@ def freeze_rates_and_deadlines(
         config_sha256=eff_cfg,
         runtime_sha256=eff_rt,
         raw_file_inventory=eff_inv,
+        deadline_quantiles_ms=quantile_map if include_deadline_quantiles else None,
     )
     freeze_sha = canonical_sha256(scenario_freeze_payload(provisional_freeze))
     return ScenarioFreeze(
@@ -499,6 +511,7 @@ def freeze_rates_and_deadlines(
         config_sha256=eff_cfg,
         runtime_sha256=eff_rt,
         raw_file_inventory=eff_inv,
+        deadline_quantiles_ms=quantile_map if include_deadline_quantiles else None,
     )
 
 
@@ -686,6 +699,14 @@ def scenario_freeze_from_dict(payload: Mapping[str, Any]) -> ScenarioFreeze:
         config_sha256=str(payload.get("config_sha256", "")),
         runtime_sha256=str(payload.get("runtime_sha256", "")),
         raw_file_inventory=raw_inv,
+        deadline_quantiles_ms=(
+            {
+                str(model): {str(label): float(value) for label, value in labels.items()}
+                for model, labels in payload["deadline_quantiles_ms"].items()
+            }
+            if isinstance(payload.get("deadline_quantiles_ms"), Mapping)
+            else None
+        ),
     )
     verify_scenario_freeze(freeze)
     return freeze
