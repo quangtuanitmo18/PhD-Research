@@ -223,3 +223,49 @@ assumes: `PINNED_VLLM_VERSION` 0.25.0, commit `702f4814…`, the source manifest
 the admission patch applying cleanly — the patch step of the Dockerfile checks the last one
 during the build; the commit can be read from the image's `vllm` package metadata after a
 pull.
+
+## 10. Verification of the image behind `vllm/vllm-openai:v0.25.0` (2026-11-16): stopped, two of three checks do not hold as stated
+
+Approved and done: one pull of `vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97`
+(linux/amd64, 27.8 GB, kept locally). Every check below ran in that image with
+`--network none` and read-only mounts, on the CPU, without importing `vllm`. **Nothing in the
+repository was changed**: the old digests are still pinned.
+
+| # | Check asked | Result | Evidence |
+|---|---|---|---|
+| 1 | version is 0.25.0 | **holds** | package metadata `vllm 0.25.0`; `vllm/_version.py`: `__version__ = '0.25.0'` (read from the files; `import vllm` was not run) |
+| 2 | vLLM commit `702f4814…` | **does not hold as stated; the shipped files are identical** | `vllm/_version.py`: `__commit_id__ = 'gdd10e03f9'`, i.e. the wheel in the image was built from commit `dd10e03f95f9…`, not from `702f4814…`. Source-tree comparison: all 24 `vllm/` files of `inputs/upstream/vllm-0.25.0-702f4814-source/manifest.json` are byte-identical (SHA-256) to the files in the image |
+| 3 | admission patch applies with `patch --dry-run -F 0` | **fails** | GNU patch 2.7.6 in the image: `Hunk #1 FAILED at 77` in `vllm/v1/request.py` (1 of 2 hunks). This is the command of Dockerfile step 1, so the build would stop there |
+
+What the two failures are (found by further read-only checks):
+
+- **Check 2.** GitHub (public API, 2026-11-16): the tag `v0.25.0` points at `702f4814…`;
+  `dd10e03f9` is its **parent** (compare: behind by 1, ahead by 0). The one commit between them,
+  "[docs] Fix the docs build (#48008)", changes two package files, neither among the 24 the
+  release ships: a docstring in `vllm/model_executor/layers/fused_moe/layer.py` (+4 −3) and a
+  type annotation (`**kwargs: Any`, one import) in `vllm/v1/kv_offload/tiering/p2p/manager.py`
+  (+2 −2). No executable statement differs. So the published image is "v0.25.0 built one
+  docs commit before the tag"; the release's statement "commit 702f4814" is not literally
+  true of the image.
+- **Check 3 is a defect of the patch file, not of the image.** `vllm/v1/request.py` in the
+  image is byte-identical to the shipped source, and the same strict dry-run fails on a copy
+  of the shipped source too. The hunk at line 77 has three lines of leading context and two
+  of trailing context; GNU patch with fuzz 0 then requires the hunk to end the file. BSD
+  `patch` on macOS accepts it, which is why it was never seen. With one more trailing context
+  line (`self.sampling_params = sampling_params`, header `-77,8 +77,11`) the strict dry-run
+  passes on the image's package directory, and the patched `request.py` and `scheduler.py`
+  are byte-identical to what the present patch produces under BSD patch (tested on scratch
+  copies; the candidate file is not in the repository).
+
+Per the decision ("if any fails: stop and report; do not substitute another image") nothing
+further was done. For decision:
+
+| # | Question | Proposal |
+|---|---|---|
+| V1 | The image is built from `dd10e03f9`, the release says `702f4814`. | Keep the image (it is the published v0.25.0); record both commits in the release (`upstream_vllm.commit` = tag commit, a new `image_build_commit` = `dd10e03f9…`) with the two-file docs-only difference; the Dockerfile asserts `__commit_id__` so a re-pushed tag is caught at build time. The shipped 24-file source stays as it is (identical in both commits). |
+| V2 | The admission patch does not apply under GNU patch with fuzz 0. | Replace the one hunk header and add the missing trailing context line; no added or removed code line changes. The patch's SHA-256 is a pinned release source, so this needs a yes. Add a test that parses the patch and requires equal leading and trailing context in every hunk (so the Mac cannot hide it again). |
+| V3 | Old digests. | After V1 and V2: replace them in `FROM`, `release.json` (via the sync script), `nvidia_release.py`, `nvidia_qualification.py`, `session.env`, `OPERATOR_HANDOFF.md`. The signed tokenizer-gate record (2026-11-11, step A1) and the labelling-pod runbook get an erratum line, not an edit; `environment/nvidia/release-assets-v1/source/` is a hashed historical copy and is not touched. |
+| V4 | G2 gate. | The build receipt records that the base image and the uv image were pulled by digest (digest, date, `docker pull` exit status); `release-check` treats a release whose receipt lacks this as not ready. To be implemented with V3. |
+
+Not verified: `import vllm` in the image (not run; under emulation it may be slow or fail),
+the `serve --help` flag check of Dockerfile step 1, and everything after that step.
