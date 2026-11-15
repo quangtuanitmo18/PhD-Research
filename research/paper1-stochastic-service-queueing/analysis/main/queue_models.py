@@ -904,3 +904,330 @@ __all__ = [
     "simulate_serial",
     "simulate_state",
 ]
+
+
+# ---------------------------------------------------------------------------------------------
+# v4 S4 (DR-2 sections 2.2 and 3, signed 2026-11-14): stationary formulas for
+# L1 (M/M/1-LPS_K, state-dependent total rate) and L1-const (M/M/K).
+#
+# Units: seconds and requests per second. ``mu`` is the sequence (mu(1), ..., mu(K)) of TOTAL
+# completion rates with c requests in service; the birth-death chain has birth rate ``lam`` and
+# death rate mu(min(n, K)). L1-const is the special case mu(c) = c * mu(K) / K. These formulas
+# are for presentation and lambda_max only; scoring uses the finite-window simulation.
+# ---------------------------------------------------------------------------------------------
+
+LPS_TAIL_EPS = 1e-8
+LPS_POISSON_EPS = 1e-10
+LPS_BEHIND_EPS = 1e-8  # DR-2 section 2.2: the same truncation applies to b
+
+
+def _validated_rates(lam: float, mu: Sequence[float]) -> tuple[float, tuple[float, ...]]:
+    if isinstance(lam, bool) or not isinstance(lam, (int, float)) or not math.isfinite(lam) or lam <= 0:
+        raise ValueError(f"lam must be a finite positive number, got {lam!r}")
+    rates = tuple(float(v) for v in mu)
+    if not rates:
+        raise ValueError("mu must list mu(1), ..., mu(K) with K >= 1")
+    for c, value in enumerate(rates, start=1):
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"mu({c}) must be finite and positive, got {value!r}")
+    if lam >= rates[-1]:
+        raise NoStationaryMean(f"lam={lam!r} is not below mu(K)={rates[-1]!r}")
+    return float(lam), rates
+
+
+def _log_sum_exp(values: Sequence[float]) -> float:
+    top = max(values)
+    return top + math.log(math.fsum(math.exp(v - top) for v in values))
+
+
+def l1_const_rates(mu_k: float, k: int) -> tuple[float, ...]:
+    """Rates of L1-const: mu(c) = c * mu(K) / K, c = 1..K (M/M/K with per-server rate mu(K)/K)."""
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError(f"K must be a positive int, got {k!r}")
+    if not math.isfinite(mu_k) or mu_k <= 0:
+        raise ValueError(f"mu(K) must be finite and positive, got {mu_k!r}")
+    return tuple(c * float(mu_k) / k for c in range(1, k + 1))
+
+
+@dataclass(frozen=True, slots=True)
+class LpsStationary:
+    lam: float
+    k: int
+    pi: tuple[float, ...]  # pi[0..n_max]; the geometric tail beyond n_max has mass tail_mass
+    tail_mass: float
+    utilisation: float  # lam / mu(K)
+    mean_in_system: float  # exact, tail summed in closed form
+    mean_waiting: float  # exact E[(n - K)^+]
+    mean_total_s: float  # E[T] = E[n] / lam (Little)
+    mean_wait_s: float  # E[W] = E[(n - K)^+] / lam
+    p_wait: float  # P(n >= K) seen by an arrival (PASTA)
+
+
+def lps_stationary(lam: float, mu: Sequence[float], *, tail_eps: float = LPS_TAIL_EPS) -> LpsStationary:
+    """Stationary law pi_n = pi_0 lam^n / prod_{j<=n} mu(min(j, K)), computed in log space.
+
+    For n >= K the law is geometric with ratio r = lam / mu(K). pi is truncated at the smallest
+    n_max whose remaining tail mass is below ``tail_eps``; the moments use the exact tail.
+    """
+    lam, rates = _validated_rates(lam, mu)
+    if not (0.0 < tail_eps < 1.0):
+        raise ValueError("tail_eps must lie in (0, 1)")
+    k = len(rates)
+    r = lam / rates[-1]
+    log_w = [0.0]
+    for c in range(1, k + 1):
+        log_w.append(log_w[-1] + math.log(lam) - math.log(rates[c - 1]))
+    log_z = _log_sum_exp([*log_w[:k], log_w[k] - math.log1p(-r)])
+    log_pi_k = log_w[k] - log_z
+    pi_k = math.exp(log_pi_k)
+    if pi_k / (1.0 - r) < tail_eps:
+        extra = 0
+    else:
+        extra = max(0, math.ceil((math.log(tail_eps) - log_pi_k + math.log1p(-r)) / math.log(r)))
+    pi = [math.exp(v - log_z) for v in log_w]
+    pi.extend(math.exp(log_pi_k + j * math.log(r)) for j in range(1, extra + 1))
+    n_max = k + extra
+    tail = pi_k * r ** (n_max + 1 - k) / (1.0 - r)
+    mean_n = math.fsum(n * pi[n] for n in range(k)) + pi_k * (k / (1.0 - r) + r / (1.0 - r) ** 2)
+    mean_q = pi_k * r / (1.0 - r) ** 2
+    return LpsStationary(
+        lam=lam,
+        k=k,
+        pi=tuple(pi),
+        tail_mass=tail,
+        utilisation=r,
+        mean_in_system=mean_n,
+        mean_waiting=mean_q,
+        mean_total_s=mean_n / lam,
+        mean_wait_s=mean_q / lam,
+        p_wait=pi_k / (1.0 - r),
+    )
+
+
+def lps_mean_T(lam: float, mu: Sequence[float]) -> float:
+    return lps_stationary(lam, mu).mean_total_s
+
+
+def lps_mean_W(lam: float, mu: Sequence[float]) -> float:
+    return lps_stationary(lam, mu).mean_wait_s
+
+
+def _poisson_cdf(k: int, mean: float) -> float:
+    """P(Poisson(mean) <= k), summed in log space term by term."""
+    if k < 0:
+        return 0.0
+    if mean <= 0.0:
+        return 1.0
+    log_mean = math.log(mean)
+    return min(1.0, math.fsum(math.exp(j * log_mean - mean - math.lgamma(j + 1)) for j in range(k + 1)))
+
+
+def _poisson_upper_index(mean: float, eps: float) -> int:
+    """Smallest k with P(Poisson(mean) > k) < eps."""
+    if mean <= 0.0:
+        return 0
+    log_mean = math.log(mean)
+    total = 0.0
+    k = 0
+    while True:
+        total += math.exp(k * log_mean - mean - math.lgamma(k + 1))
+        if 1.0 - total < eps and k >= mean:
+            return k
+        k += 1
+        if k > mean + 60.0 * math.sqrt(mean) + 200.0:
+            return k
+
+
+def lps_wait_ccdf(
+    t: float, lam: float, mu: Sequence[float], *, tail_eps: float = LPS_TAIL_EPS
+) -> float:
+    """P(W > t) = sum_{n >= K} pi_n P(Erlang(n - K + 1, mu(K)) > t), the truncated Erlang mixture.
+
+    The geometric tail makes this equal to P(n >= K) exp(-(mu(K) - lam) t) up to ``tail_eps``.
+    """
+    st = lps_stationary(lam, mu, tail_eps=tail_eps)
+    if t <= 0:
+        return math.fsum(st.pi[st.k :])
+    mu_k = float(tuple(mu)[-1])
+    mean = mu_k * t
+    log_mean = math.log(mean)
+    total = 0.0
+    cdf = 0.0
+    for j, weight in enumerate(st.pi[st.k :]):
+        cdf += math.exp(j * log_mean - mean - math.lgamma(j + 1))  # P(Poisson <= j)
+        total += weight * min(1.0, cdf)
+    return total
+
+
+def erlang_c(k: int, offered_load: float) -> float:
+    """Erlang C probability of waiting for M/M/K with offered load a = lam / mu_server < K."""
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError(f"K must be a positive int, got {k!r}")
+    if not (0.0 < offered_load < k):
+        raise NoStationaryMean(f"offered load {offered_load!r} is not in (0, K={k})")
+    log_a = math.log(offered_load)
+    log_terms = [j * log_a - math.lgamma(j + 1) for j in range(k)]
+    log_last = k * log_a - math.lgamma(k + 1) - math.log1p(-offered_load / k)
+    return math.exp(log_last - _log_sum_exp([*log_terms, log_last]))
+
+
+def mmk_wait_ccdf(t: float, lam: float, mu_server: float, k: int) -> float:
+    """P(W > t) for M/M/K: C(K, a) exp(-(K mu - lam) t)."""
+    c = erlang_c(k, lam / mu_server)
+    return c if t <= 0 else c * math.exp(-(k * mu_server - lam) * t)
+
+
+def mmk_sojourn_cdf(d: float, lam: float, mu_server: float, k: int) -> float:
+    """P(T <= d) for M/M/K, T = W + S with S ~ Exp(mu) and W ~ (1 - C) delta_0 + C Exp(K mu - lam)."""
+    if d <= 0:
+        return 0.0
+    c = erlang_c(k, lam / mu_server)
+    theta = k * mu_server - lam
+    service = math.exp(-mu_server * d)
+    if abs(theta - mu_server) < 1e-12 * mu_server:
+        hypo = (1.0 + mu_server * d) * service
+    else:
+        hypo = (theta * service - mu_server * math.exp(-theta * d)) / (theta - mu_server)
+    return 1.0 - ((1.0 - c) * service + c * hypo)
+
+
+@dataclass(frozen=True, slots=True)
+class LpsSojournCdf:
+    deadlines_s: tuple[float, ...]
+    cdf: tuple[float, ...]  # P(T <= d); truncated mass is counted as not completed
+    initial_tail_mass: float  # stationary mass beyond the truncation of pi
+    poisson_truncation: float  # bound on the neglected Poisson mass of the uniformization
+    behind_cap: int  # arrivals behind the tagged request are held at this count
+    n_states: int
+    uniformization_rate: float
+    n_terms: int
+
+
+def lps_sojourn_cdf(
+    deadlines_s: Sequence[float],
+    lam: float,
+    mu: Sequence[float],
+    *,
+    tail_eps: float = LPS_TAIL_EPS,
+    poisson_eps: float = LPS_POISSON_EPS,
+    behind_eps: float = LPS_BEHIND_EPS,
+) -> LpsSojournCdf:
+    """P(T <= d) under L1 by uniformization of the tagged-request CTMC (DR-2 section 2.2).
+
+    Waiting states (p, b): p >= 1 departures are still needed before the tagged request is
+    admitted and b requests arrived behind it; departures occur at rate mu(K). Service states
+    (m, b): m requests in service including the tagged one and b waiting behind it (b > 0 only
+    when m = K). The tagged request completes at rate mu(m)/m, another one in service at rate
+    (m - 1) mu(m)/m, and arrivals at rate lam join service if m < K, otherwise the queue behind.
+    Initial law (PASTA): an arrival that sees n < K starts in service with m = n + 1; one that
+    sees n >= K starts waiting with p = n - K + 1.
+    """
+    lam, rates = _validated_rates(lam, mu)
+    ds = tuple(float(d) for d in deadlines_s)
+    if not ds or any(not math.isfinite(d) for d in ds):
+        raise ValueError("deadlines_s must be a non-empty sequence of finite numbers")
+    st = lps_stationary(lam, rates, tail_eps=tail_eps)
+    k = st.k
+    mu_k = rates[-1]
+    d_max = max(ds)
+    if d_max <= 0:
+        return LpsSojournCdf(ds, tuple(0.0 for _ in ds), st.tail_mass, 0.0, 0, 0, 0.0, 0)
+    p_max = len(st.pi) - k  # waiting depths p = 1..p_max for n = K..n_max
+    b_cap = _poisson_upper_index(lam * d_max, behind_eps) + 2
+    nb = b_cap + 1
+
+    # Rates out of each state; the uniformization rate bounds all of them.
+    wait_out = mu_k + lam
+    serve_out = [0.0] * (k + 1)
+    for m in range(1, k + 1):
+        serve_out[m] = rates[m - 1] + lam  # tagged + others + arrival (capped states leave less)
+    big = max(wait_out, max(serve_out[1:])) * 1.0000001
+
+    # State vectors: wait[p-1][b], low[m-1] for m = 1..K-1, full[b] for m = K.
+    wait = [[0.0] * nb for _ in range(p_max)]
+    low = [0.0] * max(k - 1, 0)
+    full = [0.0] * nb
+    for n, mass in enumerate(st.pi):
+        if n < k - 1:
+            low[n] += mass  # m = n + 1 <= K - 1
+        elif n == k - 1:
+            full[0] += mass  # m = K, nobody behind
+        else:
+            wait[n - k][0] += mass  # p = n - K + 1
+
+    n_terms = _poisson_upper_index(big * d_max, poisson_eps) + 5
+    a_dep = mu_k / big
+    a_arr = lam / big
+    stay_wait = 1.0 - (mu_k + lam) / big
+    stay_wait_cap = 1.0 - mu_k / big
+    tagged_full = (mu_k / k) / big
+    other_full = ((k - 1) * mu_k / k) / big
+    survive = [0.0] * (n_terms + 1)
+    for step in range(n_terms + 1):
+        survive[step] = math.fsum(math.fsum(row) for row in wait) + math.fsum(low) + math.fsum(full)
+        if step == n_terms:
+            break
+        new_wait = [[0.0] * nb for _ in range(p_max)]
+        new_low = [0.0] * len(low)
+        new_full = [0.0] * nb
+        # waiting block
+        for p_index in range(p_max):
+            row = wait[p_index]
+            target = new_wait[p_index - 1] if p_index > 0 else new_full
+            out_row = new_wait[p_index]
+            for b in range(nb):
+                v = row[b]
+                if v == 0.0:
+                    continue
+                target[b] += a_dep * v
+                if b < b_cap:
+                    out_row[b + 1] += a_arr * v
+                    out_row[b] += stay_wait * v
+                else:
+                    out_row[b] += stay_wait_cap * v
+        # service block, m < K
+        for m in range(1, k):
+            v = low[m - 1]
+            if v == 0.0:
+                continue
+            rate_m = rates[m - 1]
+            other = (m - 1) * rate_m / m
+            if m >= 2:
+                new_low[m - 2] += other / big * v
+            if m + 1 < k:
+                new_low[m] += a_arr * v
+            else:
+                new_full[0] += a_arr * v
+            new_low[m - 1] += (1.0 - (rate_m / m + other + lam) / big) * v
+        # service block, m = K
+        for b in range(nb):
+            v = full[b]
+            if v == 0.0:
+                continue
+            out = tagged_full * big
+            if k >= 2:
+                if b > 0:
+                    new_full[b - 1] += other_full * v
+                else:
+                    new_low[k - 2] += other_full * v
+                out += other_full * big
+            if b < b_cap:
+                new_full[b + 1] += a_arr * v
+                out += lam
+            new_full[b] += (1.0 - out / big) * v
+        wait, low, full = new_wait, new_low, new_full
+
+    values: list[float] = []
+    worst_truncation = 0.0
+    for d in ds:
+        if d <= 0:
+            values.append(0.0)
+            continue
+        mean = big * d
+        log_mean = math.log(mean)
+        weights = [math.exp(j * log_mean - mean - math.lgamma(j + 1)) for j in range(n_terms + 1)]
+        worst_truncation = max(worst_truncation, max(0.0, 1.0 - math.fsum(weights)))
+        not_done = math.fsum(w * s for w, s in zip(weights, survive, strict=True))
+        values.append(1.0 - (not_done + st.tail_mass))
+    n_states = p_max * nb + (k - 1) + nb
+    return LpsSojournCdf(ds, tuple(values), st.tail_mass, worst_truncation, b_cap, n_states, big, n_terms)
