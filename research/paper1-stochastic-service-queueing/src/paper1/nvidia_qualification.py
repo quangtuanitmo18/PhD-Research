@@ -1915,6 +1915,9 @@ def capture_runtime(
     )
 
 
+# nvidia-smi "name" must contain this string (for example "NVIDIA A100-SXM4-80GB").
+APPROVED_GPU_NAME_SUBSTRING = "A100-SXM4-80GB"
+
 def check_runtime(
     release: Any,
     evidence: Any,
@@ -2094,8 +2097,9 @@ def check_runtime(
         or "H100" in raw_allowed_subs
     )
 
-    # Strictly restrict allowed GPU substrings ONLY to approved SKUs: "A100" and optionally "H100"
-    effective_allowed_gpus: list[str] = ["A100"]
+    # Strictly restrict allowed GPU names to the approved SKU - the SXM4 80 GB A100 of the locked
+    # hardware class (DR-4 R4.12), so a PCIe A100 no longer passes - and optionally "H100".
+    effective_allowed_gpus: list[str] = [APPROVED_GPU_NAME_SUBSTRING]
     if allow_h100:
         effective_allowed_gpus.append("H100")
 
