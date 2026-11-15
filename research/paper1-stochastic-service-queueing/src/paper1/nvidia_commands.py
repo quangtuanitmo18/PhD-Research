@@ -3884,6 +3884,13 @@ def _load_verified_asset_manifest(
             raise ValueError(
                 "workload asset manifest schema 2.1.0 must carry exactly the v2 field set"
             )
+    if raw.get("schema_version") == "2.2.0":
+        from paper1.nvidia_workload import _MANIFEST_FIELDS_V4
+
+        if set(raw) != _MANIFEST_FIELDS_V4:
+            raise ValueError(
+                "workload asset manifest schema 2.2.0 must carry exactly the v4 field set"
+            )
     _verify_tokenizer_receipt(asset_root, raw)
     inv_errors: list[str] = []
     _verify_file_inventory(asset_root, dict(manifest.file_hashes), inv_errors)

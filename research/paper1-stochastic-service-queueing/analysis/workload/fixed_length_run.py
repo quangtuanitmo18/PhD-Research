@@ -37,6 +37,7 @@ NEEDED: Final = {"TRAIN": 64, "SELECTION": 64, "FINAL": 64, "WARMUP": 8}
 TARGETS: Final = (32, 64, 128, 256, 1024, 2048, 4096)
 WINDOW: Final = 4
 
+_SLICE_SCHEMAS: Final = (SLICE_SCHEMA, "p1a-slice-v2")
 Block = tuple[int, str]
 
 
@@ -121,8 +122,10 @@ def _p1a_split_map(manifest: Mapping[str, Any], pool_path: Path, clusters_path: 
 
 def _read_manifest(path: Path) -> dict[str, Any]:
     body = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(body, dict) or body.get("schema_version") != SLICE_SCHEMA:
-        raise ValueError(f"slice manifest must have schema_version {SLICE_SCHEMA!r}")
+    # Exact fit reads only split_of_unit and the cell keys' split, which the label-free
+    # manifest (p1a-slice-v2, cells keyed "L|split") carries in the same form.
+    if not isinstance(body, dict) or body.get("schema_version") not in _SLICE_SCHEMAS:
+        raise ValueError(f"slice manifest must have schema_version in {list(_SLICE_SCHEMAS)}")
     split_of_unit = body.get("split_of_unit")
     if not isinstance(split_of_unit, dict) or not all(s in SPLITS for s in split_of_unit.values()):
         raise ValueError("slice manifest split_of_unit must map partition units to slice splits")
