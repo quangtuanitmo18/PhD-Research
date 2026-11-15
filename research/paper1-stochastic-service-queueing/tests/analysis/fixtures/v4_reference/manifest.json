@@ -1,0 +1,17 @@
+{
+  "export_command": "python tests/analysis/fixtures/v4_reference/export_fixtures.py <zip>",
+  "fixtures_sha256": {
+    "analytic_curves.json": "162b1ea7efd72649a0faebd0fda0b6fb245cb9442ae9ce354be60b910e85d953",
+    "measured_P_by_deadline.json": "e42fd2b4730bfc0f283e81a182277b259e9a386957cf3f7edb0fdf62ffc0076c",
+    "mu_hat.json": "2d922a3fb52fb1c2ab8212236ef7f9ab7c361ae9781e51f2a5c5e6975133bdab",
+    "runs_errors.json": "ef25e70a69d776b4b968830ac6ebca23a275c7ad8b4721d0877ef3de764c1970",
+    "stationary_vs_window.json": "86ed72a2784c9c124e9764f6b5b5b2c444801fe029f2e11fb667a7f28706d72a",
+    "summary.json": "cf1edce15286f0a68d9ffba5098d9c2526a8b1be392fcb84cba6cba154302946",
+    "verdicts.json": "980f58eedf80be6b44541dd28869e38a052307a8afcac791190bc7bcfcc9a789"
+  },
+  "reference_results_command": "python scripts/run_all.py 200 (inside the archive; not re-run here)",
+  "reference_version": "paper1_reference_numerics 2026-11-14",
+  "reference_zip_sha256": "bb716a1fd7f216e3e7fc1e64b23bf87dedbec20b524a1ee79c69f71edfd54c8d",
+  "schema_version": "paper1.v4_reference_fixtures.v1",
+  "synthetic": true
+}
