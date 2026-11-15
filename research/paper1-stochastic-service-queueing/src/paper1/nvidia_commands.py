@@ -3960,6 +3960,71 @@ def v4_freeze_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = No
     return None
 
 
+DEV_SCENARIO_FREEZE_PATH_KEY = "dev_scenario_freeze_path"
+DEV3B_SCENARIO_FREEZE_PATH_KEY = "dev3b_scenario_freeze_path"
+_SEVEN_B_FREEZE_KEYS = (
+    "capacities_rps",
+    "capacity_evidence_sha256",
+    "deadline_grids_ms",
+    "deadline_source_sha256",
+    "deadline_quantiles_ms",
+)
+
+
+def v4_dev_7b_copy_refusal(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any] | None,
+    rt_cfg: Mapping[str, Any] | None,
+) -> str | None:
+    """The 7B values copied into the 3B calibration freeze must equal the 7B DEV freeze exactly.
+
+    The freeze command has no 3B-only mode, so the scenario freeze of ``nvidia-campaign-v4-dev-3b``
+    carries a copy of the 7B capacity and deadline calibration. Before the FINAL scenario freeze
+    of a campaign v4 the operator copies both DEV scenario freezes into the FINAL campaign
+    directory and names them in the runtime config; each file is verified against its own
+    ``freeze_sha256`` and the 7B part of the two must be byte-identical in canonical JSON.
+    The 7B values of the FINAL freeze itself come from the FINAL directory's own calibration
+    files (DR-4 R4.12 allows a re-calibration on a new host); they are not compared here.
+    """
+    from paper1.nvidia_calibration import scenario_freeze_from_dict
+    from paper1.nvidia_evidence import canonical_sha256
+
+    merged = {
+        **(dict(rt_cfg) if isinstance(rt_cfg, Mapping) else {}),
+        **(dict(runtime_hooks) if isinstance(runtime_hooks, Mapping) else {}),
+    }
+    parts: dict[str, dict[str, object]] = {}
+    for key in (DEV_SCENARIO_FREEZE_PATH_KEY, DEV3B_SCENARIO_FREEZE_PATH_KEY):
+        raw = merged.get(key)
+        if not raw:
+            return f"freeze refused: campaign v4 FINAL freeze needs {key} (copy of the DEV scenario freeze)"
+        try:
+            path, _rel = _resolve_campaign_confined_path(campaign_dir, raw, label=key)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            scenario_freeze_from_dict(payload)  # recomputes and checks freeze_sha256
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            return f"freeze refused: {key} is not a verified scenario freeze ({exc})"
+        seven_b: dict[str, object] = {}
+        for name in _SEVEN_B_FREEZE_KEYS:
+            block = payload.get(name)
+            if name == "deadline_quantiles_ms" and block is None:
+                continue
+            if not isinstance(block, Mapping) or "main7b" not in block:
+                return f"freeze refused: {key} has no main7b entry in {name}"
+            seven_b[name] = block["main7b"]
+        parts[key] = seven_b
+    dev, dev3b = parts[DEV_SCENARIO_FREEZE_PATH_KEY], parts[DEV3B_SCENARIO_FREEZE_PATH_KEY]
+    if canonical_sha256(dev) != canonical_sha256(dev3b):
+        differing = sorted(
+            name for name in set(dev) | set(dev3b) if dev.get(name) != dev3b.get(name)
+        )
+        return (
+            "freeze refused: the 7B values copied into the 3B calibration freeze differ from the 7B "
+            f"DEV freeze ({', '.join(differing)})"
+        )
+    return None
+
+
 def v4_final_config_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None) -> str | None:
     """Gate (i): a PROVISIONAL final config, or one that differs from the signed record, is refused."""
     if cfg is None or not is_v4_campaign(campaign_id, cfg):
@@ -5193,6 +5258,11 @@ def prepare_candidate_main_manifest(
             and is_v4_campaign(campaign_id, phase_cfg)
             and any(str(c.stage) == "E5" for c in phase_cfg.cells)
         ):
+            copy_refusal = v4_dev_7b_copy_refusal(
+                campaign_dir, hooks, rt_cfg if isinstance(rt_cfg, Mapping) else None
+            )
+            if copy_refusal is not None:
+                raise ValueError(copy_refusal)
             # Order of work for campaign v4: the 3B model freeze exists before the one FINAL
             # scenario freeze; its receipt digest is sealed here and re-checked at collect.
             r3_path = external3b_receipt_path(campaign_dir, hooks, rt_cfg if isinstance(rt_cfg, Mapping) else None)
@@ -5247,6 +5317,20 @@ def _run_freeze_cmd(
     ):
         return 2
     frz_refusal = v4_freeze_refusal(campaign_dir, args.campaign)
+    if frz_refusal is None and is_v4_campaign(args.campaign):
+        rt_map_frz = rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None
+        try:
+            frz_cfg, _ = _resolve_campaign_toml_and_config(
+                campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_map_frz
+            )
+        except (ValueError, OSError):
+            frz_cfg = None
+        if (
+            frz_cfg is not None
+            and frz_cfg.resolved_contract_mode.value == "FINAL"
+            and any(str(c.stage) == "E5" for c in frz_cfg.cells)
+        ):
+            frz_refusal = v4_dev_7b_copy_refusal(campaign_dir, runtime_hooks, rt_map_frz)
     if frz_refusal is not None:
         print(frz_refusal, file=sys.stderr)
         return 2

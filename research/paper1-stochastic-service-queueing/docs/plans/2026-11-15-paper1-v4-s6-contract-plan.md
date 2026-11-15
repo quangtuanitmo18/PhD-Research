@@ -240,6 +240,25 @@ Decisions taken in chat after the reading report
 | 6 GPU name gate | `f509363` | done |
 | 5b gates wired into estimate / freeze / collect | this commit | done |
 
+Added after the review of step 5b (chat, 2026-11-15):
+
+- The default 7B bundle location `manifest/frozen-models-main7b/` inside the campaign is
+  accepted; only the cross-campaign fallback had to go.
+- **7B copy check.** The scenario freeze of `nvidia-campaign-v4-dev-3b` carries a copy of the 7B
+  calibration (the freeze command has no 3B-only mode). The FINAL freeze of a v4 campaign with
+  E5 cells now requires the two DEV scenario freezes, copied into the FINAL campaign directory
+  and named by `dev_scenario_freeze_path` and `dev3b_scenario_freeze_path`; each is verified
+  against its own digest and their 7B parts (capacity, capacity evidence digest, deadline grid,
+  deadline source digest, quantile labels) must be identical. The 7B values of the FINAL freeze
+  itself come from the FINAL directory's calibration files, because DR-4 R4.12 allows a
+  re-calibration on a new host (researcher's choice, 2026-11-15). The check holds only if the
+  3B calibration campaign reuses the 7B calibration files unchanged, which is the intent.
+- **G-code criterion** restated by the researcher: no new failures relative to the baseline in
+  the same environment. The 15 Mac/MLX test files, run in the worktree with copy-on-write
+  copies of `.venv-mlx` and `data/interim/`: 706 passed, 15 failed at `d8064c5` and at the v14
+  baseline `719f723`, with identical failure sets (13 `directory is absent or is a symlink`,
+  1 `runtime_version_attestation_failed`, 1 `AssertionError`).
+
 ### Pending before G-code (not done; they need the v4 asset builder of S7)
 
 1. `collect` end to end with a real v4 FINAL config and built v4 assets, without the test hook
