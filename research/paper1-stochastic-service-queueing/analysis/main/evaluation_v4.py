@@ -125,6 +125,18 @@ def cell_errors(
             "reference_mean_s": reference}
 
 
+def p99_completion_floor(cell_key: str, policy: UncertaintyPolicy | None = None) -> int:
+    """Per-run completion floor below which p99 is ``INSUFFICIENT_COMPLETIONS``.
+
+    Taken from the frozen uncertainty policy: ``tail.min_completions_per_run`` (10 000) for its
+    tail cells (``E3:0.75``, ``E3:0.92``), ``ordinary_min_completions`` (2 000) elsewhere.
+    """
+    pol = policy or UncertaintyPolicy.default()
+    if cell_key in tuple(pol.tail["tail_cells"]):
+        return int(pol.tail["min_completions_per_run"])
+    return int(pol.ordinary_min_completions)
+
+
 def evaluate_metric(
     measured: Mapping[str, Mapping[str, Any]],
     predicted: Mapping[str, Mapping[str, Any]],
@@ -135,8 +147,26 @@ def evaluate_metric(
     p99_min_completions: int | None = None,
     sensitivity: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """Verdict of one (cell, model, metric): per-run errors, t interval, D6-A2 classification."""
+    """Verdict of one (cell, model, metric): per-run errors, t interval, D6-A2 classification.
+
+    ``final_cell=True`` (the default) is the FINAL mode and fails closed: ``p99_min_completions``
+    is required for p99 and ``sensitivity`` is required for every metric. ``final_cell=False``
+    is for rehearsal and for descriptive cells that carry no verdict of record.
+    """
     pol = policy or UncertaintyPolicy.default()
+    if final_cell:
+        # No silent defaults for a FINAL verdict (DR-5 sections 4-5): the tail floor must be
+        # stated and the bootstrap sensitivity analysis must accompany every verdict.
+        if metric == "p99" and p99_min_completions is None:
+            raise ValueError(
+                "a FINAL p99 verdict needs p99_min_completions (use p99_completion_floor); "
+                "without it INSUFFICIENT_COMPLETIONS could not be raised"
+            )
+        if sensitivity is None:
+            raise ValueError(
+                f"a FINAL verdict ({metric}) needs the bootstrap sensitivity block "
+                "(DR-5 section 5: reported for every FINAL verdict)"
+            )
     err = cell_errors(measured, predicted, metric)
     errors: dict[str, float] = err["errors_by_run"]  # type: ignore[assignment]
     summary = per_seed_t_interval(errors, policy=pol, final_cell=final_cell)
@@ -177,7 +207,9 @@ def evaluate_metric(
         "mc_se_mean_error": mc_se_mean_error,
         "verdict": verdict,
         "flags": list(all_flags),
-        "sensitivity": dict(sensitivity) if sensitivity is not None else {"status": "NOT_COMPUTED"},
+        "sensitivity": (
+            dict(sensitivity) if sensitivity is not None else {"status": "NOT_COMPUTED_NON_FINAL"}
+        ),
     }
 
 
@@ -207,6 +239,81 @@ def evaluate_cell(
             "adequate": set(metrics) == set(METRICS) and all(r["verdict"] == "PASS" for r in rows.values()),
         }
     return out
+
+
+H3_BOUND: Final = 0.1
+H3_HOLDS: Final = "HOLDS"
+H3_REJECTED: Final = "REJECTED"
+H3_UNDECIDED: Final = "UNDECIDED"
+
+
+def _average_ranks(values: Sequence[float]) -> list[float]:
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    ranks = [0.0] * len(values)
+    pos = 0
+    while pos < len(order):
+        end = pos
+        while end + 1 < len(order) and values[order[end + 1]] == values[order[pos]]:
+            end += 1
+        rank = 0.5 * (pos + end) + 1.0
+        for idx in order[pos:end + 1]:
+            ranks[idx] = rank
+        pos = end + 1
+    return ranks
+
+
+def spearman_rho(x: Sequence[float], y: Sequence[float]) -> float:
+    """Spearman rank correlation with average ranks for ties (Pearson correlation of ranks)."""
+    if len(x) != len(y) or len(x) < 3:
+        raise ValueError("Spearman correlation needs two aligned series of at least 3 values")
+    rx, ry = _average_ranks([float(v) for v in x]), _average_ranks([float(v) for v in y])
+    mx, my = math.fsum(rx) / len(rx), math.fsum(ry) / len(ry)
+    sxx = math.fsum((a - mx) ** 2 for a in rx)
+    syy = math.fsum((b - my) ** 2 for b in ry)
+    if sxx == 0.0 or syy == 0.0:
+        raise ValueError("Spearman correlation is undefined for a constant series")
+    return math.fsum((a - mx) * (b - my) for a, b in zip(rx, ry, strict=True)) / math.sqrt(sxx * syy)
+
+
+def h3_admission_independence(
+    by_seed: Mapping[str, tuple[Sequence[float], Sequence[float]]],
+    *,
+    policy: UncertaintyPolicy | None = None,
+) -> dict[str, object]:
+    """H3 (DR-1 section 3, DR-5 R5.7): on SELECTION, is the residual of ln S under the M3 oracle
+    kernel uncorrelated with A_i, the number of requests admitted while request i is in service?
+
+    ``by_seed`` maps each SELECTION seed (47, 61, 79) to (residuals, A). One Spearman
+    correlation per seed; the interval is the per-seed t interval (2 degrees of freedom with
+    three seeds). HOLDS: the interval lies inside (-0.1, 0.1). REJECTED: it lies entirely outside
+    [-0.1, 0.1]. Otherwise UNDECIDED. A rejection is reported as a failed assumption; it never
+    changes the FINAL evaluation.
+    """
+    if len(by_seed) < 3:
+        raise ValueError(f"H3 needs at least three SELECTION seeds, got {len(by_seed)}")
+    rho = {str(seed): spearman_rho(res, adm) for seed, (res, adm) in sorted(by_seed.items())}
+    summary = per_seed_t_interval(rho, policy=policy, final_cell=False)
+    if summary.lower is None or summary.upper is None:
+        status = H3_UNDECIDED
+    elif -H3_BOUND < summary.lower and summary.upper < H3_BOUND:
+        status = H3_HOLDS
+    elif summary.lower > H3_BOUND or summary.upper < -H3_BOUND:
+        status = H3_REJECTED
+    else:
+        status = H3_UNDECIDED
+    return {
+        "hypothesis": "H3",
+        "split": "SELECTION",
+        "spearman_by_seed": rho,
+        "n_by_seed": {str(seed): len(res) for seed, (res, _) in sorted(by_seed.items())},
+        "mean_spearman": summary.point,
+        "ci95": None if summary.lower is None else [summary.lower, summary.upper],
+        "degrees_of_freedom": summary.n_clusters - 1,
+        "bound": H3_BOUND,
+        "status": status,
+        "flags": list(summary.flags),
+        "used_to_change_final": False,
+    }
 
 
 def sign_flip_p_value(differences: Sequence[float]) -> float:
