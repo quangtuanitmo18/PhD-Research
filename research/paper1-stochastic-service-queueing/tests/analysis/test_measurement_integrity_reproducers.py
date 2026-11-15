@@ -1721,3 +1721,25 @@ class TestRehearsalDefects:
     def test_dr3_figure_r2_inputs_in_report(self, _rehearsal_chain) -> None:
         _chain, checks = _rehearsal_chain
         assert checks["figure_r2_inputs_in_report"]["status"] == "PASS"
+
+
+# =============================================================================================
+# PART V: v4 S3 follow-up (strict xfail until spec v4 S6 stores the labels in the scenario freeze)
+# =============================================================================================
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=(
+        "spec v4 S3/S6: the labelled DEADLINE-CAL quantiles (deadline_quantiles_ms, DR-5 R5.6) are "
+        "not yet stored in the scenario freeze; until then d0 cannot be selected by label from a "
+        "v4 freeze. Remove this marker in the S6 commit that adds the field."
+    ),
+)
+def test_v4_scenario_freeze_carries_deadline_quantile_labels() -> None:
+    from dataclasses import fields
+
+    from paper1.nvidia_calibration import ScenarioFreeze
+
+    assert "deadline_quantiles_ms" in {f.name for f in fields(ScenarioFreeze)}
