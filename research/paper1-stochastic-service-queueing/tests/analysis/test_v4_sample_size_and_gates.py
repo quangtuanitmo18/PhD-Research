@@ -39,8 +39,61 @@ def test_iact_on_ar1_within_ten_percent(phi: float) -> None:
     n = 1_000_000
     true_tau = 0.5 * (1.0 + phi) / (1.0 - phi)
     got = ss.iact_batch_means(_ar1(n, phi, 7))
-    assert got["tau"] == pytest.approx(true_tau, rel=0.10)
+    assert (got["batch_length_short"], got["batch_length_long"]) == (1000, 10000)
+    assert got["tau_short_batch"] == pytest.approx(true_tau, rel=0.10)
+    assert got["tau"] == max(got["tau_short_batch"], got["tau_long_batch"])
+    assert got["tau"] == pytest.approx(true_tau, rel=0.25)  # 100 long batches: noisier, never below short
+    assert got["flags"] == []
     assert got["n_eff"] == pytest.approx(n / (2.0 * got["tau"]), rel=1e-12)
+
+
+def test_batch_lengths_are_exact_integer_roots() -> None:
+    assert ss.batch_lengths(5000) == (70, 292)  # 292^3 = 24 897 088 <= 25 000 000 < 293^3
+    assert ss.batch_lengths(1_000_000) == (1000, 10000)
+    assert ss.batch_lengths(999_999) == (999, 9999)
+    assert ss.batch_lengths(125) == (11, 25)
+
+
+def test_short_batch_underestimates_a_long_correlation_time_and_the_run_is_flagged() -> None:
+    phi = 0.99  # true tau = 99.5; a batch of 70 is shorter than the correlation time
+    got = ss.iact_batch_means(_ar1(5000, phi, 11))
+    assert got["tau_short_batch"] < 0.5 * 99.5
+    assert got["tau_long_batch"] > 1.5 * got["tau_short_batch"]
+    assert got["tau"] == got["tau_long_batch"]
+    assert got["flags"] == ["TAU_UNSTABLE"]
+    assert got["ratio_long_to_short"] == pytest.approx(got["tau_long_batch"] / got["tau_short_batch"])
+    hand = [1.0, 2.0, 3.0, 4.0] * 25  # period 4: every batch of 10 or 21 has nearly the same mean
+    flat = ss.iact_batch_means(hand)
+    assert flat["tau"] == 0.5 and flat["flags"] == []
+
+
+def test_signed_batch_note_pin(tmp_path: Path) -> None:
+    assert ss.check_batch_note(ROOT / ss.BATCH_NOTE) == ss.BATCH_NOTE_SHA256
+    other = tmp_path / "note.md"
+    other.write_text("edited", encoding="utf-8")
+    with pytest.raises(ValueError, match="is not the signed R4.6 note"):
+        ss.check_batch_note(other)
+
+
+def test_unstable_tau_at_the_top_load_sends_the_remainder_there() -> None:
+    chosen = {0.20: 2000, 0.40: 2000, 0.60: 2000, 0.75: 10000, 0.85: 2000, 0.92: 10000}
+    res = ss.apply_cap(chosen, tau_unstable_at_top=True)
+    assert res["n_by_load"][0.92] == (220000 - 6 * 18000) // 6 == 18666
+    assert res["n_by_load"][0.75] == 10000 and res["total_completions"] <= 220000
+    assert res["flags"] == ["TAU_UNSTABLE_AT_TOP_LOAD", "R4_9A_APPLIED_P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE"]
+    rng = random.Random(9)
+    pilots = {0.75: [math.exp(0.4 * rng.gauss(0, 1)) for _ in range(5000)],
+              0.92: [math.exp(0.2 * v) for v in _ar1(5000, 0.99, 11)]}
+    body = ss.compute(pilots, draws=50)
+    assert body["iact"]["0.92"]["flags"] == ["TAU_UNSTABLE"] and body["iact"]["0.75"]["flags"] == []
+    assert "TAU_UNSTABLE_AT_TOP_LOAD" in body["cap"]["flags"]
+    # 0.85 borrows the unstable tau of the 0.92 pilot run (R4.7), so its own n can absorb the
+    # budget before 0.92 gets the remainder; the tool reports that instead of hiding it.
+    others = sum(6 * n for load, n in body["cap"]["n_by_load"].items() if load != 0.92)
+    assert body["cap"]["n_by_load"][0.92] == (220000 - others) // 6
+    assert body["cap"]["total_completions"] <= 220000
+    assert body["per_load"]["0.85"]["tau_flags"] == ["TAU_UNSTABLE"]
+    assert body["batch_note_sha256"] == ss.BATCH_NOTE_SHA256
 
 
 def test_projection_shrinks_with_n_and_grows_with_correlation() -> None:
@@ -80,7 +133,7 @@ def test_seed_option_by_hand() -> None:
     assert rows[(6, 10000)] == pytest.approx(2.5705818356363146 * 0.085 / math.sqrt(6), rel=1e-9)
     assert rows[(8, 10000)] == pytest.approx(2.3646242510102993 * 0.085 / math.sqrt(8), rel=1e-9)
     # 6 x 10000 (0.0892) meets 10 % with 60 000; 8 x 5000 (0.1003) does not
-    best = opt["smallest_total_meeting_target"]
+    best = opt["r4_8b_rule_choice"]
     assert (best["seeds"], best["n"], best["total"]) == (6.0, 10000.0, 60000.0)
 
 
@@ -91,7 +144,8 @@ def test_cap_option_a() -> None:
     assert over["n_by_load"][0.92] == (220000 - 6 * 29000) // 6
     assert over["n_by_load"][0.85] == 10000
     assert over["total_completions"] <= 220000
-    assert over["flags"] == ["R4_9A_APPLIED_P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE"]
+    # (220000 - 6 * 29000) // 6 = 7666 is below the 10 000 tail floor: flagged, not repaired
+    assert over["flags"] == ["TOP_LOAD_BELOW_TAIL_FLOOR", "R4_9A_APPLIED_P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE"]
 
 
 def test_compute_end_to_end_small() -> None:
@@ -103,8 +157,8 @@ def test_compute_end_to_end_small() -> None:
     assert set(body["per_load"]) == {"0.2", "0.4", "0.6", "0.75", "0.85", "0.92"}
     for key, floor in (("0.75", 10000), ("0.92", 10000), ("0.2", 2000)):
         assert body["per_load"][key]["choice"]["n"] >= floor
-    assert body["per_load"]["0.6"]["r4_8b_seed_option"] is None
-    assert body["per_load"]["0.85"]["r4_8b_seed_option"] is not None
+    assert body["per_load"]["0.6"]["r4_8b"] is None
+    assert body["per_load"]["0.85"]["r4_8b"] is not None
     assert body["cap"]["total_completions"] <= ss.E3_TOTAL_CAP
 
 
