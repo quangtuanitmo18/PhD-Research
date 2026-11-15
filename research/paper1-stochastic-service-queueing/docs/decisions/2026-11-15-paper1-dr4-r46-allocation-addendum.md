@@ -53,6 +53,17 @@ and does not produce a wrong conclusion.
    TOP_LOAD_BELOW_TAIL_FLOOR outcome. Reason: H1 (p99 at 0.92) and H2 (p99 at 0.85 and 0.92) are
    the only hypotheses that use p99; under the cap, completions go to those loads first.
 
+7. Ở 0,85 và 0,92, khi quy tắc R4.8b chọn được một cặp (số seed, n) thì cặp đó thay cho n của
+   R4.8. Tổng dưới trần tính bằng số seed thật của từng mức. Nếu tổng vượt 220 000 thì áp quy
+   tắc 6; khi quy tắc 6 phải chia phần còn lại thì cả hai mức quay về 6 seed.
+   Clarification signed with it: the fit test in rule 6(iii) counts the actual seed counts.
+
+   In English (implementer's translation of rule 7, for readers of the code): at 0.85 and 0.92,
+   when the R4.8b rule selects a pair (number of seeds, n), that pair replaces the n of R4.8.
+   The total under the cap is computed with the actual number of seeds at each load. If the
+   total exceeds 220 000, rule 6 applies; when rule 6 has to split the remainder, both loads
+   return to 6 seeds.
+
 Rule 6 replaces DR-4 R4.9 option (a) in every case, flagged or not. Why (researcher, 2026-11-15):
 under option (a) the lower loads keep their n and 0.92 takes what is left, with nothing keeping
 that above 10 000. An ordinary unflagged example: 0.20/0.40/0.60 = 5 000, 0.75 = 10 000,
@@ -71,6 +82,12 @@ accepted by the researcher on 2026-11-15 and are signed with the addendum)
 - Rule 3 lowers the three loads 0.20–0.60 together, then 0.75, and stops as soon as R ≥ 12 000.
 - With every other load at its floor, R = (220 000 − 6 · 16 000) / 6 = 20 666 and each of 0.85
   and 0.92 gets 10 333 per run.
+- Rule 7: the R4.8b pair is the one the tool reports as `r4_8b_rule_choice` (smallest total
+  seeds × n whose projected per-seed t half-width is at most 10 %, n at or above the floor,
+  ties to fewer seeds); when the rule selects no pair, R4.8 with six seeds stands. A flagged
+  pilot 0.92 (rule 2) always splits, so rule 7 does not apply there. Reason given by the
+  researcher: under the cap, completions go first to the loads of the hypotheses, so eight
+  seeds at 0.85 / 0.92 are kept in preference to the loads 0.20–0.75.
 - Rule 6 (not yet reviewed by the researcher): steps (i) and (ii) are applied in full, not
   partially — after (i) every one of 0.20–0.60 is at 2 000 even if a smaller reduction would
   fit; the total is re-checked after each step and the procedure stops as soon as it fits.
@@ -87,6 +104,14 @@ accepted by the researcher on 2026-11-15 and are signed with the addendum)
 | both flagged | 2 000 | 10 000 | 10 333 | 10 333 |
 | no flag, total within the cap | R4.8 | R4.8 | R4.8 (R4.8b applies) | R4.8 (R4.8b applies) |
 | no flag, total over the cap | 2 000 | R4.8, or 10 000 | R4.8 if it fits, else split | R4.8 if it fits, else split |
+
+Under rule 7, "R4.8" at 0.85 and 0.92 reads "the R4.8b pair when the rule selects one", the
+total counts the actual seeds, and a split means six seeds at both loads.
+
+Worked example of rule 7: 5 000 / 5 000 / 5 000 / 10 000 with six seeds, and the pairs
+(8 seeds, 5 000) at 0.85 and (8 seeds, 10 000) at 0.92: 6 · 25 000 + 8 · 15 000 = 270 000.
+Step (i) of rule 6 lowers 0.20–0.60 to 2 000: 6 · 16 000 + 8 · 15 000 = 216 000, which fits, so
+both loads keep eight seeds.
 
 Worked examples of rule 6 (R4.8 values → result):
 
@@ -107,7 +132,11 @@ those loads (H1: E[T] at ρ ≤ 0.75 and p99 at 0.92; H2: p99 at 0.85 and 0.92).
 |---|---|---|---|
 | Researcher — §2 rules 1–4 | Thanh (quangtuanitmo18) | 2026-11-15 | "Không ký phụ lục như đề xuất. Ký phụ lục R4.6 (2026-11-15) với nội dung sau: …" followed by rules 1–4 of §2 and the reason in §1 (chat) |
 | Researcher — §3 first three items; §2 rule 6 | Thanh (quangtuanitmo18) | 2026-11-15 | "Hai diễn giải ở mục 3 của phụ lục … — chấp nhận, ký cùng phụ lục." and "Ký thêm mục 6 của phụ lục R4.6 (2026-11-15), thay R4.9(a) cho mọi trường hợp vượt trần, có cờ hay không: …" followed by rule 6 (chat) |
+| Researcher — §2 rule 7 and its clarification | Thanh (quangtuanitmo18) | 2026-11-15 | "Ký mục 7 của phụ lục R4.6 (2026-11-15), câu chữ của bạn: …" followed by rule 7, and "Clarification: the fit test in rule 6(iii) counts the actual seed counts." (chat) |
 
+- Rule 7 was signed in a third message of the same day (text prepared in the review session);
+  its wording was proposed by the implementer. This file was first committed (`d19164a`) without
+  rule 7; rules 1–4 and 6 are unchanged.
 - Signed in chat on 2026-11-15 in two messages, before any pilot v4 or campaign v4 run. Both
   signing messages were sent by the researcher as text prepared in the review session (Claude
   Science). The file was first committed after the second message; no earlier version of it was

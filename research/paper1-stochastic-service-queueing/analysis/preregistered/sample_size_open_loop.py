@@ -11,6 +11,8 @@ Rule source: ``docs/decisions/2026-11-14-paper1-dr4-campaign-v4.md`` (pinned by
   a long pilot run uses the nearest pilot load at or above it.
 - R4.8: per load, n = the smallest candidate with half-width <= 10 %, never below the floor
   (10 000 in the tail cells 0.75 and 0.92, 2 000 elsewhere).
+- Rule 7 of the addendum: at 0.85 and 0.92 the pair selected by R4.8b replaces the R4.8 value,
+  the total counts the actual seeds, and a split under the cap returns both loads to six seeds.
 - R4.8b: at 0.85 and 0.92, the projected per-seed t half-width t_{0.975; s-1} SE_run / sqrt(s) for
   s in {6, 8}, SE_run being the bootstrap standard deviation of the p99 over the pilot p99.
 - Cap: total E3 <= 220 000. DR-4 R4.9 option (a) is replaced by rule 6 of the signed addendum
@@ -51,7 +53,7 @@ SIGNED_RECORD_SHA256: Final = "4f9d61c9b15cbd3d592804924cbd22443fc5c7f0881d6d6a1
 BATCH_NOTE: Final = "docs/decisions/2026-11-15-paper1-dr4-r46-batch-length-note.md"
 BATCH_NOTE_SHA256: Final = "b98fdca529b5b2d3b87c1eeb2d3d9eb4781fea94082a84357110d1fc267f0d64"
 ALLOCATION_ADDENDUM: Final = "docs/decisions/2026-11-15-paper1-dr4-r46-allocation-addendum.md"
-ALLOCATION_ADDENDUM_SHA256: Final = "e7c4cb9c5fe49ae8f6f2a0cd3c9d4d587c3e7eda32f1f1cacda36fafc4bf8a1e"
+ALLOCATION_ADDENDUM_SHA256: Final = "51ee68d9d4ed3806a0474fec8f96d36189abe85ab62acdeb8121da8c2aa5ecbc"
 HELD_AT_FLOOR: Final = "HELD_AT_FLOOR_TAU_UNSTABLE"
 TAU_UNSTABLE_RATIO: Final = 1.5
 TAU_UNSTABLE: Final = "TAU_UNSTABLE"
@@ -224,8 +226,14 @@ def allocate(
     unstable_pilot_loads: Sequence[float] = (),
     pilot_loads: Sequence[float] = (0.75, 0.92),
     seeds: int = FINAL_SEEDS,
+    seed_choices: Mapping[float, tuple[int, int]] | None = None,
 ) -> dict[str, object]:
-    """Final n per load under the cap (signed R4.6 addendum; replaces DR-4 R4.9 option a).
+    """Final n and number of seeds per load under the cap (signed R4.6 addendum; replaces DR-4
+    R4.9 option a).
+
+    ``seed_choices`` maps 0.85 / 0.92 to the pair (seeds, n) selected by the R4.8b rule; such a
+    pair replaces the R4.8 value and the total counts the actual seeds (rule 7). When the
+    remainder has to be split, both loads return to six seeds.
 
     In this order:
     1. a load of 0.20-0.75 whose tau source is ``TAU_UNSTABLE`` is held at its floor (rule 1);
@@ -249,13 +257,21 @@ def allocate(
     held = [load for load in lower if source_load(load, pilot_loads) in unstable]
     for load in held:
         out[load] = floor_for(load)
+    seeds_by_load = dict.fromkeys(out, seeds)
+    for load, (n_seeds, n_runs) in (seed_choices or {}).items():
+        if load not in pair or load not in RESERVE_SEED_LOADS:
+            raise ValueError(f"an R4.8b pair is allowed only at {RESERVE_SEED_LOADS}, got load {load}")
+        if n_seeds not in SEED_OPTIONS or n_runs < floor_for(load):
+            raise ValueError(f"invalid R4.8b pair at load {load}: seeds={n_seeds}, n={n_runs}")
+        out[load] = int(n_runs)
+        seeds_by_load[load] = int(n_seeds)
     need = sum(floor_for(load) for load in pair)
 
     def remainder() -> int:
         return (E3_TOTAL_CAP - seeds * sum(out[load] for load in lower)) // seeds
 
     def total() -> int:
-        return seeds * sum(out.values())
+        return sum(seeds_by_load[load] * out[load] for load in out)
 
     def lower_until(done: Callable[[], bool]) -> None:
         for group, flag in ((low_group, "LOW_LOADS_LOWERED_TO_FLOOR"),
@@ -275,6 +291,8 @@ def allocate(
         for load in partners:
             out[load] = rest // len(partners)
         out[top] = n_top
+        for load in pair:
+            seeds_by_load[load] = seeds  # rule 7: a split returns both loads to six seeds
         flags.append("REMAINDER_SPLIT_BETWEEN_0_85_AND_0_92")
         flags.append("P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE")
 
@@ -292,6 +310,7 @@ def allocate(
             split_done = True
     return {
         "n_by_load": out,
+        "seeds_by_load": seeds_by_load,
         "total_completions": total(),
         "cap": E3_TOTAL_CAP,
         "held_at_floor_tau_unstable": held,
@@ -320,14 +339,21 @@ def compute(pilot_runs: Mapping[float, Sequence[float]], *, draws: int = K_DRAWS
             "choice": choice,
             "r4_8b": seed_option(load, projection) if load in RESERVE_SEED_LOADS else None,
         }
+    seed_choices: dict[float, tuple[int, int]] = {}
+    for load in RESERVE_SEED_LOADS:
+        pick = per_load[f"{load:g}"]["r4_8b"]["r4_8b_rule_choice"]  # type: ignore[index]
+        if pick is not None:
+            seed_choices[load] = (int(pick["seeds"]), int(pick["n"]))
     allocation = allocate(
         chosen,
         unstable_pilot_loads=[load for load, v in iact.items() if TAU_UNSTABLE in v["flags"]],  # type: ignore[operator]
         pilot_loads=list(pilot_runs),
+        seed_choices=seed_choices,
     )
     for load in E3_LOADS:
         entry: dict[str, object] = per_load[f"{load:g}"]  # type: ignore[assignment]
         entry["n_final"] = allocation["n_by_load"][load]  # type: ignore[index]
+        entry["seeds_final"] = allocation["seeds_by_load"][load]  # type: ignore[index]
         entry["allocation_flags"] = (
             [HELD_AT_FLOOR] if load in allocation["held_at_floor_tau_unstable"] else []  # type: ignore[operator]
         )
@@ -340,4 +366,37 @@ def compute(pilot_runs: Mapping[float, Sequence[float]], *, draws: int = K_DRAWS
         "allocation_addendum": ALLOCATION_ADDENDUM,
         "allocation_addendum_sha256": ALLOCATION_ADDENDUM_SHA256,
         "cap": allocation,
+        "final_e3_sizes": final_e3_sizes_record(allocation),
     }
+
+
+E3_FINAL_SIZES_SCHEMA: Final = "p1-e3-final-sizes-v1"
+
+
+def cell_id_for(load: float) -> str:
+    """E3 cell id of a nominal load in the campaign v4 contract (0.85 -> ``RHO085``)."""
+    return f"RHO{round(load * 100):03d}"
+
+
+def final_e3_sizes_record(allocation: Mapping[str, object]) -> dict[str, object]:
+    """The machine-readable record that the v4 contract binds by SHA-256 (S6 decision Q2):
+    completions per run and number of seeds for every E3 cell. ``collect`` refuses a FINAL
+    config whose E3 cells differ from it."""
+    n_by_load: Mapping[float, int] = allocation["n_by_load"]  # type: ignore[assignment]
+    seeds_by_load: Mapping[float, int] = allocation["seeds_by_load"]  # type: ignore[assignment]
+    return {
+        "schema": E3_FINAL_SIZES_SCHEMA,
+        "n_by_cell": {cell_id_for(load): int(n) for load, n in sorted(n_by_load.items())},
+        "seeds_by_cell": {cell_id_for(load): int(s) for load, s in sorted(seeds_by_load.items())},
+        "total_completions": int(allocation["total_completions"]),  # type: ignore[call-overload]
+        "cap": E3_TOTAL_CAP,
+    }
+
+
+def write_final_e3_sizes_record(body: Mapping[str, object], path: Path) -> str:
+    """Write the record as canonical JSON (sorted keys, one trailing newline); returns its SHA-256."""
+    import json
+
+    data = (json.dumps(body["final_e3_sizes"], sort_keys=True, indent=2) + "\n").encode("utf-8")
+    path.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()

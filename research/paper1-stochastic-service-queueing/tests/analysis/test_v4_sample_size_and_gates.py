@@ -310,3 +310,72 @@ def test_mu_precision_gate_names_the_nearest_cl_level() -> None:
     assert gate["failing"] == [3, 6, 10, 14]
     # 3 is between 2 and 4 (tie -> 4); 6 between 4 and 8 (tie -> 8); 10 between 8 and 12 (tie -> 12)
     assert gate["top_up_cl_mix1_k"] == {3: 4, 6: 8, 10: 12, 14: 16}
+
+
+def test_rule_7_eight_seeds_fit_only_after_rule_6_lowers_the_low_loads() -> None:
+    chosen = {0.20: 5000, 0.40: 5000, 0.60: 5000, 0.75: 10000, 0.85: 20000, 0.92: 20000}
+    pairs = {0.85: (8, 5000), 0.92: (8, 10000)}
+    # before rule 6: 6 * 25 000 + 8 * 15 000 = 270 000 > 220 000; after step (i): 216 000
+    res = ss.allocate(chosen, seed_choices=pairs)
+    assert res["n_by_load"] == {0.20: 2000, 0.40: 2000, 0.60: 2000, 0.75: 10000, 0.85: 5000, 0.92: 10000}
+    assert res["seeds_by_load"] == {0.20: 6, 0.40: 6, 0.60: 6, 0.75: 6, 0.85: 8, 0.92: 8}
+    assert res["total_completions"] == 6 * 16000 + 8 * 15000 == 216000
+    assert res["flags"] == ["CAP_RULE_6_APPLIED", "LOW_LOADS_LOWERED_TO_FLOOR"]
+    assert res["r4_8b_applicable_at"] == [0.85, 0.92]
+    # the seed count decides: low loads at 3 000 fit with six seeds (6 * 34 000 = 204 000) but not
+    # with eight (6 * 19 000 + 8 * 15 000 = 234 000), where rule 6 lowers them and eight seeds stay
+    mild = {0.20: 3000, 0.40: 3000, 0.60: 3000, 0.75: 10000, 0.85: 20000, 0.92: 20000}
+    six = ss.allocate(mild, seed_choices={0.85: (6, 5000), 0.92: (6, 10000)})
+    assert six["flags"] == [] and six["n_by_load"][0.20] == 3000 and six["total_completions"] == 204000
+    eight = ss.allocate(mild, seed_choices=pairs)
+    assert eight["flags"] == ["CAP_RULE_6_APPLIED", "LOW_LOADS_LOWERED_TO_FLOOR"]
+    assert eight["n_by_load"][0.20] == 2000 and eight["seeds_by_load"][0.92] == 8
+    assert eight["total_completions"] == 216000
+
+
+def test_rule_7_pairs_replace_r4_8_and_count_actual_seeds_without_the_cap() -> None:
+    chosen = {**FLOORS, 0.85: 10000, 0.92: 20000}
+    res = ss.allocate(chosen, seed_choices={0.85: (8, 2000), 0.92: (6, 10000)})
+    assert res["n_by_load"] == {**FLOORS, 0.85: 2000, 0.92: 10000}
+    assert res["seeds_by_load"][0.85] == 8 and res["seeds_by_load"][0.92] == 6
+    assert res["total_completions"] == 6 * 16000 + 8 * 2000 + 6 * 10000 == 172000
+    assert res["flags"] == []
+
+
+def test_rule_7_a_split_returns_both_loads_to_six_seeds() -> None:
+    chosen = dict.fromkeys(ss.E3_LOADS, 20000)
+    res = ss.allocate(chosen, seed_choices={0.85: (8, 20000), 0.92: (8, 20000)})
+    assert res["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    assert res["seeds_by_load"] == dict.fromkeys(ss.E3_LOADS, 6)
+    assert res["total_completions"] <= 220000 and res["r4_8b_applicable_at"] == []
+    # a flagged pilot 0.92 always splits: the pair is not used
+    flagged = ss.allocate({**FLOORS, 0.85: 20000, 0.92: 20000}, unstable_pilot_loads=[0.92],
+                          seed_choices={0.85: (8, 5000), 0.92: (8, 10000)})
+    assert flagged["n_by_load"] == {**FLOORS, 0.85: 10333, 0.92: 10333}
+    assert flagged["seeds_by_load"] == dict.fromkeys(ss.E3_LOADS, 6)
+    for bad in ({0.75: (8, 10000)}, {0.85: (7, 5000)}, {0.92: (8, 5000)}):
+        with pytest.raises(ValueError, match="R4.8b pair"):
+            ss.allocate(dict(FLOORS), seed_choices=bad)
+
+
+def test_machine_readable_e3_record_matches_the_contract_schema(tmp_path: Path) -> None:
+    import hashlib
+    import json
+
+    from paper1 import nvidia_contract as nc
+
+    res = ss.allocate({0.20: 5000, 0.40: 5000, 0.60: 5000, 0.75: 10000, 0.85: 20000, 0.92: 20000},
+                      seed_choices={0.85: (8, 5000), 0.92: (8, 10000)})
+    record = ss.final_e3_sizes_record(res)
+    assert ss.E3_FINAL_SIZES_SCHEMA == nc.E3_FINAL_SIZES_SCHEMA == record["schema"]
+    assert set(record["n_by_cell"]) == set(record["seeds_by_cell"]) == set(nc.V4_E3_FLOORS)
+    assert record["n_by_cell"] == {"RHO020": 2000, "RHO040": 2000, "RHO060": 2000, "RHO075": 10000,
+                                   "RHO085": 5000, "RHO092": 10000}
+    assert record["seeds_by_cell"] == {"RHO020": 6, "RHO040": 6, "RHO060": 6, "RHO075": 6, "RHO085": 8, "RHO092": 8}
+    assert all(record["n_by_cell"][c] >= nc.V4_E3_FLOORS[c] for c in nc.V4_E3_FLOORS)
+    path = tmp_path / "e3-final-sizes.json"
+    digest = ss.write_final_e3_sizes_record({"final_e3_sizes": record}, path)
+    assert digest == hashlib.sha256(path.read_bytes()).hexdigest()
+    n_by_cell, seeds_by_cell = nc.load_signed_e3_sizes(path, digest)  # the contract reads it back
+    assert (n_by_cell, seeds_by_cell) == (record["n_by_cell"], record["seeds_by_cell"])
+    assert json.loads(path.read_text(encoding="utf-8"))["cap"] == 220000
