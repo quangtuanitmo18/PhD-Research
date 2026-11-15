@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "2093d37263aa94b05624a6efcb9ff977002da439053a7fed2a845be5d6e27f75",
+  "build_code_sha256": "473ab9dbc7718802903dbee787bcb53d4eeec5f3ce2aa8f7af7a521cd8a434b9",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -27,7 +27,7 @@
     "analysis/main/length_model.py": "a58ab7c35f240c467abeeee0b5d713b21e19217d7ed4fecc83096a1e795998d1",
     "analysis/main/probability_scores.py": "e9075ea036f6da3e0a578cd2f749f3d49b7e145dfa2c6f490918f9f24eed0497",
     "analysis/main/queue_models.py": "e46f422e5061d5d34a9dd358553731c181a2440fabb617e2e331097cfd605810",
-    "analysis/main/service_model.py": "07cf37d256c83f14ac1caf3f9739ce83e02da9bb50b6c426ec2def71ad41def0",
+    "analysis/main/service_model.py": "c3d85c57ad64bd59c5e89ff4a7b4fe5924dc96f2200eaddd1892cdb01b64a14d",
     "analysis/main/uncertainty.py": "ded83e6a2abc3aea9553b73b14a3bfc3266612ab09d6f077e2c6a59500f9d244",
     "configs/nvidia-campaign-v1.toml": "8c19724fdb20e79bb1918b65eb383486ce46af3ff303bba6bea2075577c62a21",
     "configs/nvidia-campaign-v2-dev.toml": "7ce9bc43cbfdafc9e3c76beb738aaa5c25cc80ae7899e9c782f8633f94925dc6",
@@ -82,7 +82,7 @@
     "src/paper1/json_evidence.py": "ca081dcf8a2d644c69e425682deaee2a9cd96d494c5b5f2a528b6f2e588948b4",
     "src/paper1/latency.py": "7f4ef08489a0cda6c255a9c8aa50f6059ca81d2ee903bc66b860414f881b4fe0",
     "src/paper1/mlx_instrumented_timing_export.py": "797b0399d15bef26f03439d667d3e5a400e26ba017bbb462e85021a75a2d6175",
-    "src/paper1/nvidia_calibration.py": "56223bc25ea5fe8a7aed19d6f16cd7191f110899e8c634ccccd148b54d1c362d",
+    "src/paper1/nvidia_calibration.py": "97825d96c242b0a601c7cc60ed623bc728c6db307497987d8067b6131c80fe61",
     "src/paper1/nvidia_campaign.py": "7b153e829efcf4235afd51747cfb5d6b7a714b4f9879d9164a910b0b317cecce",
     "src/paper1/nvidia_commands.py": "cdcb701dc167b823ee28629c9c9e5661f70f4f5efd408948b85709587c39df1b",
     "src/paper1/nvidia_contract.py": "74023d4949ad22582d2522d4c618aaed5221740684c648c356e91af68a9b216b",

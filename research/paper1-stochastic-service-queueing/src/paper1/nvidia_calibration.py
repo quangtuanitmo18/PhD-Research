@@ -330,6 +330,31 @@ def _compute_deadline_grid(dl_run: DeadlineCalibrationRun) -> tuple[float, ...]:
     return grid
 
 
+DEADLINE_QUANTILE_LABELS: tuple[str, ...] = ("q0.50", "q0.90", "q0.95", "2xq0.95")
+PRIMARY_DEADLINE_LABEL = "q0.90"
+
+
+def compute_deadline_quantiles_ms(dl_run: DeadlineCalibrationRun) -> dict[str, float]:
+    """Labelled DEADLINE-CAL quantiles in ms (DR-5 R5.6): which grid value is which quantile.
+
+    The values are rounded exactly as in ``_compute_deadline_grid``, so every labelled value is
+    a member of the grid; the grid itself (the sorted set) is unchanged. The primary deadline
+    d0 is the value labelled ``q0.90``, selected by this label and never by grid position.
+    """
+    grid = _compute_deadline_grid(dl_run)  # same validation as the grid
+    vals = sorted(float(x) for x in dl_run.engine_total_ms)
+    q95 = _quantile(vals, 0.95)
+    labelled = {
+        "q0.50": round(_quantile(vals, 0.50), 6),
+        "q0.90": round(_quantile(vals, 0.90), 6),
+        "q0.95": round(q95, 6),
+        "2xq0.95": round(2.0 * q95, 6),
+    }
+    if any(value not in grid for value in labelled.values()):
+        raise ValueError("labelled deadline quantiles must be members of the deadline grid")
+    return labelled
+
+
 def freeze_rates_and_deadlines(
     capacities: Mapping[str, CapacityReport],
     deadline_calibrations: Mapping[str, DeadlineCalibrationRun],

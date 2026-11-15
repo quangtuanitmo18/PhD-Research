@@ -3201,11 +3201,13 @@ def _deadline_source_payload(
     """Validate and canonicalise the recorded deadline source (model, grid in ms, scenario freeze)."""
     if deadline_source is None:
         return None
-    if not isinstance(deadline_source, Mapping) or set(deadline_source) != {
-        "model_id", "deadline_grid_ms", "scenario_freeze_sha256"
-    }:
+    required_keys = {"model_id", "deadline_grid_ms", "scenario_freeze_sha256"}
+    if not isinstance(deadline_source, Mapping) or set(deadline_source) - {
+        DEADLINE_QUANTILES_KEY
+    } != required_keys:
         raise ManifestIntegrityError(
             "deadline_source must have exactly model_id, deadline_grid_ms, scenario_freeze_sha256"
+            f" (and, for v4 policies, {DEADLINE_QUANTILES_KEY})"
         )
     model_id = str(deadline_source["model_id"])
     grid = [float(v) for v in deadline_source["deadline_grid_ms"]]  # type: ignore[union-attr]
@@ -3213,7 +3215,64 @@ def _deadline_source_payload(
     require_deadlines_match_calibration_grid(
         deadlines_s=deadlines_s, deadline_grids_ms={model_id: grid}, model_id=model_id
     )
-    return {"model_id": model_id, "deadline_grid_ms": grid, "scenario_freeze_sha256": sha}
+    payload: dict[str, object] = {
+        "model_id": model_id, "deadline_grid_ms": grid, "scenario_freeze_sha256": sha
+    }
+    if DEADLINE_QUANTILES_KEY in deadline_source:
+        # v4 (DR-5 R5.6): labelled quantiles next to the grid; a policy without them keeps the
+        # earlier payload and digest.
+        payload[DEADLINE_QUANTILES_KEY] = _deadline_quantiles_payload(
+            deadline_source[DEADLINE_QUANTILES_KEY], grid
+        )
+    return payload
+
+
+DEADLINE_QUANTILES_KEY = "deadline_quantiles_ms"
+DEADLINE_QUANTILE_LABELS: tuple[str, ...] = ("q0.50", "q0.90", "q0.95", "2xq0.95")
+PRIMARY_DEADLINE_LABEL = "q0.90"
+PRIMARY_DEADLINE_DEFINITION = "DEADLINE_CAL_Q0_90"
+
+
+def _deadline_quantiles_payload(raw: object, grid_ms: Sequence[float]) -> dict[str, float]:
+    if not isinstance(raw, Mapping) or set(raw) != set(DEADLINE_QUANTILE_LABELS):
+        raise ManifestIntegrityError(
+            f"{DEADLINE_QUANTILES_KEY} must have exactly the labels {list(DEADLINE_QUANTILE_LABELS)}"
+        )
+    out: dict[str, float] = {}
+    for label in DEADLINE_QUANTILE_LABELS:
+        value = _require_strict_float(raw[label], f"{DEADLINE_QUANTILES_KEY}[{label!r}]")
+        if value not in grid_ms:
+            raise ManifestIntegrityError(
+                f"{DEADLINE_QUANTILES_KEY}[{label!r}]={value} ms is not in the deadline grid "
+                f"{list(grid_ms)}"
+            )
+        out[label] = value
+    if not out["q0.50"] <= out["q0.90"] <= out["q0.95"] <= out["2xq0.95"]:
+        raise ManifestIntegrityError(f"{DEADLINE_QUANTILES_KEY} must be non-decreasing by label")
+    return out
+
+
+def primary_deadline_s(evaluation_policy: Mapping[str, object]) -> float:
+    """The primary deadline d0 in seconds: the DEADLINE-CAL q0.90 value, selected by its label.
+
+    A policy without labelled quantiles (any v3 policy) is refused: there is no fallback to a
+    grid position. The value is converted from ms exactly once and must be one of the policy's
+    ``deadlines_s``.
+    """
+    source = evaluation_policy.get("deadline_source")
+    if not isinstance(source, Mapping) or DEADLINE_QUANTILES_KEY not in source:
+        raise ManifestIntegrityError(
+            "the primary deadline d0 needs evaluation_policy.deadline_source."
+            f"{DEADLINE_QUANTILES_KEY} (v4 policy); a policy without labelled quantiles is "
+            "refused, d0 is never taken by grid position"
+        )
+    deadlines = tuple(float(d) for d in evaluation_policy["deadlines_s"])  # type: ignore[union-attr]
+    clean = _deadline_source_payload(source, deadlines)
+    assert clean is not None
+    d0 = clean[DEADLINE_QUANTILES_KEY][PRIMARY_DEADLINE_LABEL] / 1000.0  # type: ignore[index]
+    if d0 not in deadlines:
+        raise ManifestIntegrityError(f"d0={d0} s is not one of deadlines_s {deadlines}")
+    return d0
 
 
 def build_t9_evaluation_policy(
