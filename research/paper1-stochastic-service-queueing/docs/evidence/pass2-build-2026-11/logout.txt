@@ -1,0 +1,1 @@
+Removing login credentials for https://index.docker.io/v1/
