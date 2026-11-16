@@ -817,7 +817,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
-    assert len(file_digests) == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
+    assert len(file_digests) == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
     assert len(file_digests) >= 56
     for rel_path, expected_sha in sorted(file_digests.items()):
         full_path = ROOT / rel_path
@@ -854,7 +854,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
         report.build_code_sha256
         == "2772a22c69a681a4b982d6ce0b570d61cdd82e7bb4d8991e32c42e7faa7a5b01"
     )
-    assert report.verified_file_count == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
+    assert report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
     assert report.missing_files == ()
     assert report.mismatched_files == ()
     assert report.errors == ()
@@ -891,7 +891,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     )
     assert staged_report.descriptor_verified is True
     assert staged_report.build_code_sha256 == report.build_code_sha256
-    assert staged_report.verified_file_count == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
+    assert staged_report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
     assert staged_report.missing_files == ()
     assert staged_report.mismatched_files == ()
     assert staged_report.errors == ()

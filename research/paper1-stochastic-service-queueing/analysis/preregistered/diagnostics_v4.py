@@ -38,6 +38,7 @@ from analysis.main.service_rate import (
     estimate_mu,
     occupancy_counts,
 )
+from analysis.main.uncertainty import student_t_quantile
 from analysis.preregistered import measurement_report_v4 as report_mod
 from analysis.preregistered import sample_size_open_loop as sizes
 from analysis.preregistered.campaign_rows import MeasurementRow, load_rows
@@ -57,7 +58,6 @@ PILOT_LABEL: Final = (
     "never used for DEV or FINAL"
 )
 _TERMINAL: Final = frozenset({"COMPLETED", "CANCELLED", "FAILED"})
-_Z95: Final = 1.959963984540054
 
 
 def _base_stage(stage: str) -> str:
@@ -137,7 +137,7 @@ def mu_hat_section(campaign_dir: Path, runs: Mapping[str, Mapping[str, Any]],
 
 def batching_gain_section(campaign_dir: Path, runs: Mapping[str, Mapping[str, Any]],
                           rows_by_run: Mapping[str, Sequence[MeasurementRow]]) -> dict[str, Any]:
-    """G = lambda_cap_hat * E[S0] per model (R5.1-R5.2), with the interval of the per-mark means."""
+    """G = lambda_cap_hat * E[S0] per model (R5.1-R5.2 with the erratum of 2026-11-16)."""
     by_model: dict[str, list[str]] = {}
     for run_id, meta in sorted(runs.items()):
         if (meta["split"] == "TRAIN" and _base_stage(str(meta["stage"])) == G_STAGE
@@ -173,18 +173,25 @@ def batching_gain_section(campaign_dir: Path, runs: Mapping[str, Mapping[str, An
             models[model_id] = _not_computed(str(capacity_problem), **body)
             continue
         gain = capacity * e_s0
+        # Welch-Satterthwaite degrees of freedom of the equal-weight mean of the four mark means
+        terms = [variances[m] / len(per_mark[m]) for m in MIX1_MARKS]
+        denominator = math.fsum(term**2 / (len(per_mark[m]) - 1) for term, m in zip(terms, MIX1_MARKS, strict=True))
+        df = max(1, math.floor(math.fsum(terms) ** 2 / denominator)) if denominator > 0 else None
+        half = None if df is None else student_t_quantile(0.975, df) * capacity * se_s0
         models[model_id] = {
             "status": COMPUTED,
             "reason": f"G = {gain:.4g} from {sum(len(v) for v in per_mark.values())} sequential requests",
             **body,
             "g": gain,
-            # delta method over the per-mark means; the capacity enters as a number
-            "g_interval_95": [gain - _Z95 * capacity * se_s0, gain + _Z95 * capacity * se_s0],
+            # Two separate components (erratum to DR-2 R5.2, signed 2026-11-16); no standard
+            # error is attributed to lambda_cap_hat, which is the lower end of a bisection bracket.
+            "g_interval_95_s0_variability": None if half is None else [gain - half, gain + half],
+            "s0_interval_degrees_of_freedom": df,
             "g_at_capacity_bracket": None if bracket is None else [b * e_s0 for b in bracket],
             "interval_note": (
-                "the capacity report gives lambda_cap_hat as the lower end of a bracket, without a "
-                "standard error; the interval covers the per-mark means only and the bracket is "
-                "shown next to it"
+                "two components, not one confidence interval: the t interval of the per-mark "
+                "means (delta method; variability of S0) and G at the two ends of the CAP-CAL "
+                "bracket (resolution of CAP-CAL). lambda_cap_hat has no standard error."
             ),
             "mg1_stationary_below_rho_nom": 1.0 / gain if gain > 0 else None,
         }

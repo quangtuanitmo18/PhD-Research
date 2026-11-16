@@ -10,6 +10,7 @@ import math
 
 import pytest
 
+from analysis.main.uncertainty import student_t_quantile
 from analysis.preregistered import diagnostics_v4 as diag
 from analysis.preregistered.campaign_rows import load_rows
 from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
@@ -97,11 +98,18 @@ def test_batching_gain_is_capacity_times_the_equal_weight_mean_over_the_marks(tr
     e_s0 = sum(sum(v) / len(v) for v in per_mark.values()) / 4.0
     assert model["e_s0_s"] == pytest.approx(e_s0, rel=1e-12)
     assert model["g"] == pytest.approx(10.0 * e_s0, rel=1e-12)
-    low, high = model["g_interval_95"]
-    assert low < model["g"] < high
+    # two separate components, no standard error invented for lambda_cap (erratum to DR-2 R5.2)
+    low, high = model["g_interval_95_s0_variability"]
+    assert low < model["g"] < high and model["s0_interval_degrees_of_freedom"] >= 1
+    means = {m: sum(v) / len(v) for m, v in per_mark.items()}
+    terms = [sum((x - means[m]) ** 2 for x in v) / (len(v) - 1) / len(v) for m, v in per_mark.items()]
+    se = math.sqrt(sum(terms)) / 4.0
+    half = student_t_quantile(0.975, model["s0_interval_degrees_of_freedom"]) * 10.0 * se
+    assert high - model["g"] == pytest.approx(half, rel=1e-9)
+    bracket = json.loads((tree.campaign_dir / "qualification" / "capacity-main7b.json").read_text("utf-8"))["bracket_rps"]
+    assert model["g_at_capacity_bracket"] == pytest.approx([b * e_s0 for b in bracket], rel=1e-12)
+    assert "g_interval_95" not in model and "no standard error" in model["interval_note"]
     assert model["requests_per_mark"] == {str(m): len(per_mark[m]) for m in (64, 256, 1024, 4096)}
-    assert model["g_at_capacity_bracket"] is None or len(model["g_at_capacity_bracket"]) == 2
-    assert "without a standard error" in model["interval_note"]
 
 
 def test_tau_hat_is_computed_for_each_long_run_from_its_completion_ordered_series(tree, report) -> None:

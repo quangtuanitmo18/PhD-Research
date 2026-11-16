@@ -100,3 +100,21 @@ def test_attempt_counts_follow_the_generation_of_the_shipped_tree(v4_tree: Path)
     placeholder = rel.expected_workload_assets_v2_block(ROOT, ROOT / rel.WORKLOAD_ASSETS_V2_MANIFEST)
     if placeholder["status"] == "AWAITING_SLICE":
         assert sorted(placeholder["attempt_counts"]) == sorted(i for _p, i in rel.V3_PHASE_CAMPAIGNS)
+
+
+def test_the_release_tracks_92_files_and_the_five_added_ones_are_the_v4_configs() -> None:
+    """87 -> 92 (signed 2026-11-16, precedent R18). The count is asserted together with the
+    files that were added, so that the number cannot change without naming the files."""
+    added = [
+        "configs/nvidia-campaign-v4-dev-3b.toml",
+        "configs/nvidia-campaign-v4-dev.toml",
+        "configs/nvidia-campaign-v4-final.toml",
+        "configs/nvidia-campaign-v4-main.toml",
+        "configs/nvidia-campaign-v4-pilot.toml",
+    ]
+    tracked = json.loads(RELEASE_JSON.read_bytes())["file_digests"]
+    assert len(tracked) == len(rel.REQUIRED_RELEASE_SOURCE_FILES) == 92
+    assert sorted(set(tracked)) == sorted(rel.REQUIRED_RELEASE_SOURCE_FILES)
+    assert sorted(p for p in tracked if "campaign-v4" in p) == added
+    before = [p for p in rel.REQUIRED_RELEASE_SOURCE_FILES if p not in added]
+    assert len(before) == 87 and not any("v4" in p for p in before)

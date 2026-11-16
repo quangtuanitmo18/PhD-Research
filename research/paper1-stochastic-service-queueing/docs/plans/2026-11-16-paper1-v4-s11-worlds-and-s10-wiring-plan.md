@@ -128,3 +128,15 @@ Two points for the researcher:
   terminal event. The segment starts at the drained origin, so no running time precedes its
   first event and the counts D_c, τ_c for c ≥ 1 do not depend on where exactly the origin is
   placed before that event.
+
+## 8. Near-threshold rule for the verdict comparison (researcher, chat, 2026-11-16; fixed before any world is run)
+
+- A reference cell is **near-threshold** if |interval endpoint − tolerance| < 2 MC SE in
+  `verdicts.json`.
+- For a near-threshold cell the test accepts {reference verdict, `INCONCLUSIVE`}; every other
+  cell must equal the reference verdict exactly.
+- **Key cells must match exactly, with no exception:** H1 — L1, p99 at 0.92, in W1, W2 and W3;
+  H4 — E[T] at the four loads at or below 0.75. If a key cell turns out to be near-threshold,
+  that is reported to the researcher before anything else is done.
+- The interval of G follows the erratum to DR-2 R5.2
+  (`docs/decisions/2026-11-16-paper1-dr2-r52-g-interval-erratum.md`).
