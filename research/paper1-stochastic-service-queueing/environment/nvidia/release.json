@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "8e30793bc55d2e02d5bc66dcfb066976c96b6e44ba8c4f2a3c89064d744a1b65",
+  "build_code_sha256": "81e846ed050d958809a4c56f35886dbe82381ab8d87b71d5a6b0f13c75c2b32d",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -42,7 +42,7 @@
     "environment/nvidia/OPERATOR_HANDOFF.md": "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
     "environment/nvidia/build-release.sh": "79958ff0e084f66e40fa1dce85b222cf2922217aa3fd0346faba74e24a828554",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
-    "environment/nvidia/prepare-operator-inputs.py": "d4cdac64ebf8d2164524c9d14374c7106bdb522e1a038018f4ea1db3bdffbc15",
+    "environment/nvidia/prepare-operator-inputs.py": "c21dbc4b502cf7e06aea20bc1130f7a9740902105e6a5b04e49a97fd154cc0c7",
     "environment/nvidia/release-assets-v2/manifest.json": "9a8dcc58d6eb70432b90386a795eaf587e6c8e90241039d8df36900bd52c8cea",
     "environment/nvidia/session.env": "9876cf0a74007c646315a11d4b0ecaf62da26d9f1ec49246c0a74a7c4b6aa7db",
     "experiments/patches/vllm-0.25.0-admission.patch": "88152fe8a48b5c27300f7856d7dc7a74324adfbeb508dff67cb74aabd2f0434e",
