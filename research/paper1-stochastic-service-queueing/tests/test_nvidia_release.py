@@ -648,12 +648,38 @@ def test_p1_2_malformed_and_mismatched_receipts_fail_closed(tmp_path):
 
     # 2. Layer-2 build receipt malformed root types ([], {}, null) and missing/mismatched fields
     build_rec_path = tmp_path / "build-receipt.json"
+    # Expectations follow the state of the shipped release-assets-v2 tree (R27; decision of
+    # 2026-11-16). Placeholder: a build receipt alone makes the release ready. Built tree: the
+    # same receipt is NOT ready until it also binds the tokenizer recount run in the built image.
+    tree_built = (
+        release_module.workload_assets_v2_status(ROOT / release_module.WORKLOAD_ASSETS_V2_MANIFEST)
+        == release_module.WORKLOAD_ASSETS_V2_BUILT
+    )
     valid_build_rec = release_module.write_build_delivery_receipt(
         release_json_path=prod_release_json,
         receipt_path=build_rec_path,
         repo_root=ROOT,
         built_image_digest="sha256:" + "b" * 64,
     )
+    if tree_built:
+        without_recount = release_module.verify_release_and_receipt(
+            prod_release_json,
+            repo_root=ROOT,
+            receipt_path=build_rec_path,
+        )
+        assert without_recount.release_ready is False
+        assert "RECEIPT_MISSING_TOKENIZER_RECOUNT" in without_recount.errors
+        assert "G2_TOKENIZER_RECOUNT" in without_recount.pending_gates
+        build_rec_path = tmp_path / "build-receipt-with-recount.json"
+        valid_build_rec = release_module.write_build_delivery_receipt(
+            release_json_path=prod_release_json,
+            receipt_path=build_rec_path,
+            repo_root=ROOT,
+            built_image_digest="sha256:" + "b" * 64,
+            built_image_id="sha256:" + "b" * 64,
+            recount_manifest_sha256="c" * 64,
+            recount_image_id="sha256:" + "b" * 64,
+        )
     assert (
         release_module.verify_release_and_receipt(
             prod_release_json,

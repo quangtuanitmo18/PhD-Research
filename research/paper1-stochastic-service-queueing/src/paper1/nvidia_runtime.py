@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from paper1.nvidia_contract import RunPlan
 from paper1 import nvidia_raw_evidence as _raw_evidence
+from paper1.backends.base import SEND_GATE, SendGate
 from paper1.nvidia_evidence import (
     is_sha256_hex,
     load_consumed_authorizations,
@@ -1065,6 +1066,24 @@ class BudgetWatchdog:
                 self._load_persisted_elapsed_seconds(recover_uncheckpointed=True),
             )
 
+    def _read_ledger_once_per_version(self) -> Any:
+        """The parsed campaign ledger, re-read only when the file changed.
+
+        ``persist`` runs for every request (dispatch and completion). The ledger holds the
+        authorised manifest with every frozen schedule (hundreds of kilobytes and more), and
+        parsing it holds the interpreter lock, which delays the requests that wait for their
+        scheduled send time. The ledger is replaced atomically at run boundaries, so (inode,
+        size, mtime) identifies its version; the parsed value is only read by the caller.
+        """
+        st = os.stat(self.ledger_path)
+        version = (st.st_ino, st.st_size, st.st_mtime_ns)
+        cached = getattr(self, "_ledger_cache", None)
+        if cached is not None and cached[0] == version:
+            return cached[1]
+        ledger = json.loads(self.ledger_path.read_text(encoding="utf-8"))
+        self._ledger_cache = (version, ledger)
+        return ledger
+
     def _load_persisted_elapsed_seconds(self, *, recover_uncheckpointed: bool = False) -> float:
         usage_elapsed: float | None = None
         usage_last_clock: float | None = None
@@ -1147,7 +1166,7 @@ class BudgetWatchdog:
             if self.ledger_path.is_symlink() or not self.ledger_path.is_file():
                 raise ValueError(f"corrupted or non-regular campaign-ledger.json at {self.ledger_path}")
             try:
-                ledger = json.loads(self.ledger_path.read_text(encoding="utf-8"))
+                ledger = self._read_ledger_once_per_version()
             except (OSError, UnicodeDecodeError, ValueError) as exc:
                 raise ValueError(f"corrupted campaign-ledger.json at {self.ledger_path}: {exc}") from exc
             if type(ledger) is not dict:
@@ -4032,6 +4051,47 @@ def verify_drain_evidence(result: Mapping[str, Any]) -> dict[str, object]:
     return dict(result)
 
 
+# Open-loop pacing of campaign v4 (decision of 2026-11-16, generator latency): a request is
+# handed to its worker SEND_LEAD_S before its scheduled time; the worker prepares it and waits at
+# the send gate: coarse sleeps that halve the distance to SEND_COARSE_MARGIN_S before the time
+# (a long sleep may overshoot by milliseconds), then sleeps of SEND_STEP_S, then a yielding spin
+# for the last SEND_SPIN_S.
+SEND_LEAD_S = 0.25
+SEND_COARSE_MARGIN_S = 0.020
+SEND_STEP_S = 0.0005
+SEND_SPIN_S = 0.001
+SEND_PACING_LEAD_GATE = "LEAD_GATE"
+SEND_PACING_DISPATCH_AT_TARGET = "DISPATCH_AT_TARGET"
+
+
+class SendAbortedError(RuntimeError):
+    """The run was aborted while a prepared request waited for its scheduled send time."""
+
+
+def wait_until_send_time(
+    clock: Callable[[], float], target: float, abort_event: threading.Event
+) -> None:
+    """Block until ``clock()`` reaches ``target``: coarse sleep, short sleeps, yielding spin."""
+    while True:
+        remaining = target - clock()
+        if remaining <= 0.0:
+            return
+        if abort_event.is_set():
+            raise SendAbortedError("run aborted before the request's scheduled send time")
+        if remaining > SEND_COARSE_MARGIN_S:
+            # half of what is left above the margin: a long sleep can overshoot by tens of
+            # milliseconds, a short one cannot, so the approach to the margin is geometric
+            time.sleep(max(SEND_STEP_S, 0.5 * (remaining - SEND_COARSE_MARGIN_S)))
+        elif remaining > SEND_SPIN_S:
+            time.sleep(SEND_STEP_S)
+        else:
+            time.sleep(0)  # releases the GIL; other requests' streams keep being read
+
+
+class MeasurementScheduleMissingError(RuntimeError):
+    """An open-loop run of campaign v4 has no frozen measurement schedule for all its attempts."""
+
+
 def _extract_api_durations(
     obs_or_metrics: Mapping[str, Any],
     *,
@@ -4728,6 +4788,8 @@ class NvidiaRuntime:
         self._telemetry_lock = threading.Lock()
         self._fingerprint_probe = fingerprint_probe
         self._admission_collector = admission_collector
+        # (run id, request index) -> gate of a request prepared ahead of its send time
+        self._send_gates: dict[tuple[str, int], SendGate] = {}
         self._client_clock_domain_probe = client_clock_domain_probe
         if type(max_outstanding_requests) is not int or max_outstanding_requests <= 0:
             raise ValueError("max_outstanding_requests must be a positive integer")
@@ -6826,7 +6888,23 @@ class NvidiaRuntime:
                     temperature=0.0,
                     deadline_ms=float(timeout_s) * 1000.0,
                 )
-                b_res = asyncio.run(backend.generate(spec))
+                gate = self._send_gates.pop((str(run_plan.run_id), int(req_idx)), None)
+                if gate is None and getattr(backend, "honours_send_gate", False) and (
+                    _raw_evidence.is_v4_campaign_id(self.campaign_id)
+                ):
+                    gate = SendGate()  # no wait: only the stamp position, as for gated sends
+                if gate is None:
+                    b_res = asyncio.run(backend.generate(spec))
+                else:
+                    gate_token = SEND_GATE.set(gate)
+                    try:
+                        b_res = asyncio.run(backend.generate(spec))
+                    finally:
+                        SEND_GATE.reset(gate_token)
+                    if gate.stamp_ns is None and b_res.request_status is RequestStatus.COMPLETED:
+                        raise RuntimeError(
+                            f"{req_id}: the backend completed a request without passing its send gate"
+                        )
                 send_ns = int(b_res.client_send_ns)
                 first_ns = (
                     int(b_res.client_first_token_ns)
@@ -7112,7 +7190,7 @@ class NvidiaRuntime:
         }
         regime_label = (
             "finite-window empty-start"
-            if arrival_val in {"POISSON_RHO", "PERIODIC_POISSON", "POISSON", "NHPP_SINUSOIDAL"}
+            if arrival_val in {"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL", "POISSON", "NHPP_SINUSOIDAL"}
             else "controlled"
         )
         schedule_obj = self._concrete_schedules.get(run_plan.run_id)
@@ -7138,6 +7216,48 @@ class NvidiaRuntime:
                     float(getattr(p, "scheduled_offset_s", None) or 0.0)
                     for p in bundle_obj.prompts  # type: ignore[union-attr]
                 )
+
+        # Campaign v4 (decisions D1 / D2 of 2026-11-16): an open-loop run is paced by its frozen
+        # measurement schedule or not at all, and the bundle records the origin and the schedule
+        # that was used. Earlier campaigns keep their behaviour and their bundle fields.
+        is_v4_open_loop = is_open_loop and _raw_evidence.is_v4_campaign_id(self.campaign_id)
+        measurement_schedule_source = (
+            "CONCRETE_SCHEDULE"
+            if schedule_obj is not None and scheduled_offsets_s
+            else ("WORKLOAD_BUNDLE" if scheduled_offsets_s else "NONE")
+        )
+        if is_v4_open_loop and (
+            measurement_schedule_source != "CONCRETE_SCHEDULE"
+            or len(scheduled_offsets_s) < total_planned
+        ):
+            raise MeasurementScheduleMissingError(
+                f"open-loop run {run_plan.run_id} has no frozen measurement schedule covering its "
+                f"{total_planned} attempts (source {measurement_schedule_source}, "
+                f"{len(scheduled_offsets_s)} offsets); refusing the 10 ms fallback spacing"
+            )
+        measurement_origin_ns: int | None = None
+        # What the gates saw: requests that reached their gate after their scheduled send time
+        # (prepared too late: sent late, never dropped) and the smallest slack at a gate.
+        gate_stats: dict[str, Any] = {"late_at_gate": 0, "min_gate_slack_s": None}
+        gate_stats_lock = threading.Lock()
+
+        def _wait_at_gate(send_at_raw_s: float) -> None:
+            slack_s = send_at_raw_s - float(self._clock())
+            with gate_stats_lock:
+                if slack_s <= 0.0:
+                    gate_stats["late_at_gate"] += 1
+                if gate_stats["min_gate_slack_s"] is None or slack_s < gate_stats["min_gate_slack_s"]:
+                    gate_stats["min_gate_slack_s"] = slack_s
+            wait_until_send_time(self._clock, send_at_raw_s, abort_event)
+
+        # Lead-and-gate pacing needs a real clock and a backend that waits at the gate itself;
+        # a hook dispatcher or a fake clock keeps dispatch-at-target (the gate would not be passed).
+        lead_gate_pacing = (
+            is_v4_open_loop
+            and not hasattr(self._clock, "advance")
+            and self._request_dispatcher is None
+            and bool(getattr(self._stream_backend, "honours_send_gate", False))
+        )
 
         e4_phase_zero_verified = adapter_kind == "open_loop_periodic" or (
             is_open_loop and getattr(run_plan, "stage", "") == "E4"
@@ -7810,6 +7930,16 @@ class NvidiaRuntime:
                         fut.result()
             elif is_open_loop and total_planned > 0:
                 run_origin_s = self.watchdog.sync_clock()
+                # The origin on the clock that stamps client_send_ns (decision D1): one read,
+                # before the first send; pacing below still uses run_origin_s only.
+                measurement_origin_ns = time.perf_counter_ns()
+                run_origin_raw_s = float(self._clock())
+                if lead_gate_pacing:
+                    # The origin is placed SEND_LEAD_S ahead, so that the first requests are
+                    # prepared before their send times like every later one. Hand-over times
+                    # stay "send time minus the lead": run_origin_s + offset, as before.
+                    measurement_origin_ns += round(SEND_LEAD_S * 1_000_000_000)
+                    run_origin_raw_s += SEND_LEAD_S
                 max_pool_workers = max(4, min(total_planned, self.max_outstanding_requests + 4))
                 open_futures: list[concurrent.futures.Future[None]] = []
                 with concurrent.futures.ThreadPoolExecutor(max_workers=max_pool_workers) as pool:
@@ -7822,6 +7952,12 @@ class NvidiaRuntime:
                             else float(req_idx) * 0.01
                         )
                         target_s = run_origin_s + max(0.0, float(sched_offset_s))
+                        if lead_gate_pacing:
+                            send_at_raw_s = run_origin_raw_s + max(0.0, float(sched_offset_s))
+                            self._send_gates[(str(run_plan.run_id), req_idx)] = SendGate(
+                                lambda _t=send_at_raw_s: _wait_at_gate(_t)
+                            )
+                            # target_s is now the hand-over time: the send time minus the lead
                         if is_fake_clock:
                             with state_lock:
                                 now_s = self.watchdog.sync_clock()
@@ -7897,6 +8033,24 @@ class NvidiaRuntime:
             "observations": observations,
             "budget_usage": self.watchdog.snapshot(),
         }
+        if is_v4_open_loop:
+            result_dict["measurement_origin_ns"] = measurement_origin_ns
+            result_dict["measurement_schedule"] = _raw_evidence.measurement_schedule_evidence(
+                scheduled_offsets_s[:total_planned], source=measurement_schedule_source
+            )
+            result_dict["send_pacing"] = (
+                {
+                    "mode": SEND_PACING_LEAD_GATE,
+                    "lead_s": SEND_LEAD_S,
+                    "coarse_margin_s": SEND_COARSE_MARGIN_S,
+                    "step_s": SEND_STEP_S,
+                    "spin_s": SEND_SPIN_S,
+                    "late_at_gate": int(gate_stats["late_at_gate"]),
+                    "min_gate_slack_s": gate_stats["min_gate_slack_s"],
+                }
+                if lead_gate_pacing
+                else {"mode": SEND_PACING_DISPATCH_AT_TARGET}
+            )
         if run_telemetry:
             tel_path = self._write_run_artifact(
                 run_plan,

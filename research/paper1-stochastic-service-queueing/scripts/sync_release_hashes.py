@@ -126,6 +126,17 @@ def sync_release_hashes() -> dict[str, str]:
     # phase_campaigns_v3 sibling block are re-derived on every run.
     rel_data["workload_assets_v2"] = fresh_payload["workload_assets_v2"]
     rel_data["phase_campaigns_v3"] = fresh_payload["phase_campaigns_v3"]
+    rel_data["phase_campaigns_v4"] = fresh_payload["phase_campaigns_v4"]
+    # The pinned upstream identity (vLLM commits, base-image digests, admission patch SHA-256)
+    # is re-derived too, so a change of a pinned value in nvidia_release.py or of the patch file
+    # reaches the descriptor. The build-status fields of container_image are kept.
+    rel_data["upstream_vllm"] = fresh_payload["upstream_vllm"]
+    fresh_image = fresh_payload["container_image"]
+    kept_image = dict(rel_data.get("container_image") or {})
+    for key, value in fresh_image.items():
+        if key not in ("built_image_digest", "built_image_digest_status", "qualification_status"):
+            kept_image[key] = value
+    rel_data["container_image"] = kept_image
 
     # 2. Recompute canonical build_code_sha256
     new_build_code_sha = compute_build_code_sha256(new_digests)
@@ -148,7 +159,7 @@ def sync_release_hashes() -> dict[str, str]:
         )
         # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
         acc_text = re.sub(
-            r"(\|\s*\*\*Release Build Code Digest \(`(?:77|81|82|87)` tracked files\)\*\*\s*\|\s*`environment/nvidia/release\.json\[\"build_code_sha256\"\]`\s*\|\s*`)[0-9a-f]{64}(`\s*\|)",
+            r"(\|\s*\*\*Release Build Code Digest \(`(?:77|81|82|87|92)` tracked files\)\*\*\s*\|\s*`environment/nvidia/release\.json\[\"build_code_sha256\"\]`\s*\|\s*`)[0-9a-f]{64}(`\s*\|)",
             rf"\g<1>{new_build_code_sha}\g<2>",
             acc_text,
         )

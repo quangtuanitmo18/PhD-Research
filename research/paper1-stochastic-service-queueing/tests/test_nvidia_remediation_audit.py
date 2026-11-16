@@ -561,8 +561,8 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_nvidia_evidence.py": "3516cae8617fbe8924050f2813051e769c9b998eaf034846230152b9c64180f1",
     "tests/test_nvidia_operator_workflow.py": "aa9ddf540cf5d2f6eb94e0a039cf382ae5b3ec48ead19adac6c2ee1e66a2bca1",
     "tests/test_nvidia_qualification.py": "74be9b56cb33c1d9c00c84a5bdcce4e9e272cbe77c72f305986356e320ae5efc",
-    "tests/test_nvidia_release.py": "5aa06e7a3c5ee65559e79ff55959302c7644dd93d5abffa7dcfb85482380e5d6",
-    "tests/test_nvidia_release_integration.py": "dbacfbc798d439bd07af695c7f5367afb3d8faaa4ac9b06bf5d35ebc2e110400",
+    "tests/test_nvidia_release.py": "db27d44038a8ca0f3d5b9047662221ff0cbde0a097dbb9e6a0f900f2802b7c5c",  # 2026-11-16: expectations follow the shipped-tree state (signed)
+    "tests/test_nvidia_release_integration.py": "426ac57dd30d751e7f9bb0f2a946b2c8a551d82855fa5dc0fe083ca79c274014",  # 2026-11-16: expectations follow the shipped-tree state (signed)
     "tests/test_nvidia_runtime.py": "ed22ee80bbad675a8d2eac8149756bb50eea9348c3255c4006ee632f1b800423",
     "tests/test_nvidia_workload.py": "ec4091244f217a603acb51fb72678e580de0706312db2240a2ba7640fa399ee7",
     "tests/test_package.py": "5a9658c1b22af13bd65a4b6f0ff6bdf8849392a59f380948ad2d689738e5475c",
@@ -813,11 +813,11 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "a684b9eb26e0fe78bb300c68546459e5999e9e3f8c64c40dcbbcd8959c276c4c"
+        == "075ba152c5aefc5be36b2b4e5de28aa0b3c3f305e25358257e50bb9cb65b5e42"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
-    assert len(file_digests) == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
+    assert len(file_digests) == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
     assert len(file_digests) >= 56
     for rel_path, expected_sha in sorted(file_digests.items()):
         full_path = ROOT / rel_path
@@ -852,9 +852,9 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "af0aa0dc80cda2f509af81815fdc114170c1858d8c77ac955f4f1ae29f65280a"
+        == "88ed1f5274725fbad2a12c093b44bd6795782d83c68aa3960aa16f4be5f67163"
     )
-    assert report.verified_file_count == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
+    assert report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
     assert report.missing_files == ()
     assert report.mismatched_files == ()
     assert report.errors == ()
@@ -891,7 +891,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     )
     assert staged_report.descriptor_verified is True
     assert staged_report.build_code_sha256 == report.build_code_sha256
-    assert staged_report.verified_file_count == 87  # R18: 87 release-tracked files after the v3 configs and release-assets-v2 manifest
+    assert staged_report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
     assert staged_report.missing_files == ()
     assert staged_report.mismatched_files == ()
     assert staged_report.errors == ()
@@ -1018,9 +1018,9 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "a684b9eb26e0fe78bb300c68546459e5999e9e3f8c64c40dcbbcd8959c276c4c",
-        "af0aa0dc80cda2f509af81815fdc114170c1858d8c77ac955f4f1ae29f65280a",
-        "3540fdda7bbf25f41557b21d90e35bae8dbbed377dbee7f83fd1ed0536da6cda",
+        "075ba152c5aefc5be36b2b4e5de28aa0b3c3f305e25358257e50bb9cb65b5e42",
+        "88ed1f5274725fbad2a12c093b44bd6795782d83c68aa3960aa16f4be5f67163",
+        "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
         *PROTECTED_HISTORICAL_CHECKPOINTS.values(),

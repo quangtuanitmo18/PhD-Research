@@ -9,8 +9,8 @@
 - **Workload Asset Bundle (distinct from model weights):** `environment/nvidia/release-assets-v1` (`ae468d4dee39dae357166091bbae0f31d7f909d031c5148b896866ab7c640d1b`)
 - **Model Weights Root (distinct from workload assets):** `/workspace/models/qwen2.5-v1` (verified via `/workspace/models/qwen2.5-v1/prepared-assets-receipt.json`)
 - **Upstream vLLM Base Image:** `vllm/vllm-openai:v0.25.0`
-  - **Multi-Arch Index Digest:** `sha256:8c645a3335a6c75c5553fb44daed9d282555da10ce5bf9b5c0fa1bb091b34dc9`
-  - **Linux/amd64 Platform Digest (`Dockerfile FROM`):** `sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1`
+  - **Multi-Arch Index Digest:** `sha256:fc56161ee42a011aeee78b65d0a81b6683c7d04402fd40503d14d4d6c98f07cb`
+  - **Linux/amd64 Platform Digest (`Dockerfile FROM`):** `sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97`
   - **Pinned vLLM Git Commit:** `702f4814fe54fabff350d43cb753ae3e47c0c276`
 - **Built Harness Serving Image:** `paper1-nvidia-harness:0.1.0`
   - **Offline Status:** `PENDING_DOCKER_DAEMON_BUILD` / `PENDING_GPU_QUALIFICATION` (never substitute the upstream base image digest as the built harness image digest)
@@ -288,7 +288,7 @@ verified transfer bundle, not an asset directory from a bare clone.
      --out-dir /workspace/nvidia-build \
      --receipt-out /workspace/release-build-receipt.json
    ```
-   This script builds `paper1-nvidia-harness:0.1.0` from `environment/nvidia/Dockerfile` on top of upstream `vllm/vllm-openai:v0.25.0` (pinned platform digest `sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1`), isolates harness tooling in `/opt/paper1-harness-venv`, locks patched vLLM in `/usr/bin/python3`, captures the Git commit and built image ID, and writes `release-build-receipt.json`.
+   This script builds `paper1-nvidia-harness:0.1.0` from `environment/nvidia/Dockerfile` on top of upstream `vllm/vllm-openai:v0.25.0` (pinned platform digest `sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97`), isolates harness tooling in `/opt/paper1-harness-venv`, locks patched vLLM in `/usr/bin/python3`, captures the Git commit and built image ID, and writes `release-build-receipt.json`.
 
 3. **Deploying Built Image and Receipt to RunPod:**
    - Push `paper1-nvidia-harness:0.1.0` to a secure private container registry, or save the image archive (`docker save`) and load it onto the RunPod instance runtime.
@@ -872,3 +872,11 @@ if globals().get("run_post_final_evaluation", True):
 | `O10` (`collect`) stops early (`PARTIAL` or `FAILED`, `exit 2`) | Run `O11` (`stop-owned` + `export`) and `O12` (`verify-copy`); `verify --measurement-only` exits `2` | Audit partial ledger/bundle integrity; do not promote `PARTIAL` to `CAPTURE_COMPLETE` or `G5` | Stop pod billing manually (`O13`) after `COPY_VERIFIED`; never delete raw/sealed data |
 | `DEVELOPMENT` `O10`–`O13` complete (`CAPTURE_COMPLETE` + `COPY_VERIFIED` + manual billing stop, pre-`FINAL`) | Confirm `"state": "COPY_VERIFIED"` and `"provider_termination_performed": false` | Run Step 1 (`run_post_final_evaluation = False`): verify `DEVELOPMENT` `main-manifest.json` (`extract_development_manifest_provenance`), fit on `TRAIN`, select & verify adequacy on `SELECTION`, run `freeze_models` + `write_frozen_model_bundle` + `verify_final_model_freeze_bundle` to unlock `FINAL` | Provider pod stopped manually by human operator before CPU model freeze; retain persistent backup and raw archive |
 | `FINAL` `O10`–`O13` complete (`CAPTURE_COMPLETE` + `COPY_VERIFIED` + manual billing stop) | Confirm `"state": "COPY_VERIFIED"` and `"provider_termination_performed": false` | Run Steps 2–4: `evaluate_final_from_files` $\to$ `generate_reproducible_tables_and_figures` $\to$ `reproduce_package_from_files(..., reproduction_mode="STRICT_VERIFIED_V3")` | Provider pod stopped manually by human operator; retain persistent backup and raw archive |
+
+## Build-environment rules added on 2026-11-16 (after the first real build attempt)
+
+These rules exist because three defects stayed hidden until an image was actually built: a pinned base-image digest that is not on the registry, a patch hunk that only BSD `patch` on macOS accepts, and a build-time check that needs a GPU driver library.
+
+- **Every step of the Dockerfile is validated inside the image or on Linux, never on macOS.** In particular, a patch dry-run counts only when run with GNU `patch` and `-F 0` inside the base image (`docker run --rm --network none --entrypoint /bin/bash <base image by digest> …`). `tests/test_vllm_patch_and_image_identity.py` keeps the structural cause (unequal leading and trailing context in a hunk) from returning, but it does not replace the in-image dry-run.
+- **An external tag or digest is pinned only after a real pull of it succeeded.** `build-release.sh` pulls the base image and the `uv` image by their pinned digests before the build and stops with exit `6` if either pull fails; the build receipt records both pulls under `digest_pulls`, and `release-check` reports `G2_BASE_IMAGES_PULLED_BY_DIGEST` as pending for a receipt without a complete record.
+- **The image identity is checked by value before the patch is applied.** Step 1 of the Dockerfile requires `vllm._version.__commit_id__ == "gdd10e03f9"` (the published `v0.25.0` image holds a wheel built from the parent of the tag commit `702f4814…`; the difference is one docs commit touching a docstring and a type annotation in two files that the release does not ship) and requires the 24 shipped `vllm/` files to be byte-identical to `inputs/upstream/vllm-0.25.0-702f4814-source`. Either mismatch stops the build.

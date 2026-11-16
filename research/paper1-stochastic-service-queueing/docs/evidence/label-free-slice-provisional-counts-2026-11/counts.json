@@ -1,0 +1,362 @@
+{
+  "counts": {
+    "1024": {
+      "FINAL": 1179,
+      "SELECTION": 1239,
+      "TRAIN": 1086,
+      "WARMUP": 320
+    },
+    "128": {
+      "FINAL": 3456,
+      "SELECTION": 3135,
+      "TRAIN": 3196,
+      "WARMUP": 1045
+    },
+    "2048": {
+      "FINAL": 836,
+      "SELECTION": 776,
+      "TRAIN": 683,
+      "WARMUP": 289
+    },
+    "256": {
+      "FINAL": 2233,
+      "SELECTION": 2256,
+      "TRAIN": 2158,
+      "WARMUP": 684
+    },
+    "32": {
+      "FINAL": 6454,
+      "SELECTION": 6255,
+      "TRAIN": 6128,
+      "WARMUP": 2133
+    },
+    "4096": {
+      "FINAL": 292,
+      "SELECTION": 283,
+      "TRAIN": 258,
+      "WARMUP": 133
+    },
+    "64": {
+      "FINAL": 6915,
+      "SELECTION": 6901,
+      "TRAIN": 7309,
+      "WARMUP": 2442
+    }
+  },
+  "effective_n": {
+    "1024|FINAL": {
+      "distinct_units": 428,
+      "largest_unit_share": 0.156913,
+      "prefix_distinct_units": 44,
+      "prefix_largest_unit_share": 0.234375,
+      "prefix_prompts": 64,
+      "prompts": 1179
+    },
+    "1024|SELECTION": {
+      "distinct_units": 416,
+      "largest_unit_share": 0.151735,
+      "prefix_distinct_units": 48,
+      "prefix_largest_unit_share": 0.125,
+      "prefix_prompts": 64,
+      "prompts": 1239
+    },
+    "1024|TRAIN": {
+      "distinct_units": 427,
+      "largest_unit_share": 0.08011,
+      "prefix_distinct_units": 52,
+      "prefix_largest_unit_share": 0.0625,
+      "prefix_prompts": 64,
+      "prompts": 1086
+    },
+    "1024|WARMUP": {
+      "distinct_units": 131,
+      "largest_unit_share": 0.1625,
+      "prefix_distinct_units": 34,
+      "prefix_largest_unit_share": 0.28125,
+      "prefix_prompts": 64,
+      "prompts": 320
+    },
+    "128|FINAL": {
+      "distinct_units": 1308,
+      "largest_unit_share": 0.105903,
+      "prefix_distinct_units": 47,
+      "prefix_largest_unit_share": 0.09375,
+      "prefix_prompts": 64,
+      "prompts": 3456
+    },
+    "128|SELECTION": {
+      "distinct_units": 1302,
+      "largest_unit_share": 0.028708,
+      "prefix_distinct_units": 54,
+      "prefix_largest_unit_share": 0.078125,
+      "prefix_prompts": 64,
+      "prompts": 3135
+    },
+    "128|TRAIN": {
+      "distinct_units": 1332,
+      "largest_unit_share": 0.029412,
+      "prefix_distinct_units": 61,
+      "prefix_largest_unit_share": 0.046875,
+      "prefix_prompts": 64,
+      "prompts": 3196
+    },
+    "128|WARMUP": {
+      "distinct_units": 419,
+      "largest_unit_share": 0.102392,
+      "prefix_distinct_units": 50,
+      "prefix_largest_unit_share": 0.09375,
+      "prefix_prompts": 64,
+      "prompts": 1045
+    },
+    "2048|FINAL": {
+      "distinct_units": 256,
+      "largest_unit_share": 0.150718,
+      "prefix_distinct_units": 35,
+      "prefix_largest_unit_share": 0.171875,
+      "prefix_prompts": 64,
+      "prompts": 836
+    },
+    "2048|SELECTION": {
+      "distinct_units": 249,
+      "largest_unit_share": 0.059278,
+      "prefix_distinct_units": 44,
+      "prefix_largest_unit_share": 0.078125,
+      "prefix_prompts": 64,
+      "prompts": 776
+    },
+    "2048|TRAIN": {
+      "distinct_units": 249,
+      "largest_unit_share": 0.090776,
+      "prefix_distinct_units": 46,
+      "prefix_largest_unit_share": 0.078125,
+      "prefix_prompts": 64,
+      "prompts": 683
+    },
+    "2048|WARMUP": {
+      "distinct_units": 90,
+      "largest_unit_share": 0.418685,
+      "prefix_distinct_units": 21,
+      "prefix_largest_unit_share": 0.5,
+      "prefix_prompts": 64,
+      "prompts": 289
+    },
+    "256|FINAL": {
+      "distinct_units": 838,
+      "largest_unit_share": 0.117331,
+      "prefix_distinct_units": 51,
+      "prefix_largest_unit_share": 0.109375,
+      "prefix_prompts": 64,
+      "prompts": 2233
+    },
+    "256|SELECTION": {
+      "distinct_units": 843,
+      "largest_unit_share": 0.054965,
+      "prefix_distinct_units": 55,
+      "prefix_largest_unit_share": 0.0625,
+      "prefix_prompts": 64,
+      "prompts": 2256
+    },
+    "256|TRAIN": {
+      "distinct_units": 867,
+      "largest_unit_share": 0.044949,
+      "prefix_distinct_units": 53,
+      "prefix_largest_unit_share": 0.046875,
+      "prefix_prompts": 64,
+      "prompts": 2158
+    },
+    "256|WARMUP": {
+      "distinct_units": 288,
+      "largest_unit_share": 0.182749,
+      "prefix_distinct_units": 45,
+      "prefix_largest_unit_share": 0.203125,
+      "prefix_prompts": 64,
+      "prompts": 684
+    },
+    "32|FINAL": {
+      "distinct_units": 3177,
+      "largest_unit_share": 0.035792,
+      "prefix_distinct_units": 61,
+      "prefix_largest_unit_share": 0.046875,
+      "prefix_prompts": 64,
+      "prompts": 6454
+    },
+    "32|SELECTION": {
+      "distinct_units": 3220,
+      "largest_unit_share": 0.036291,
+      "prefix_distinct_units": 55,
+      "prefix_largest_unit_share": 0.0625,
+      "prefix_prompts": 64,
+      "prompts": 6255
+    },
+    "32|TRAIN": {
+      "distinct_units": 3166,
+      "largest_unit_share": 0.014687,
+      "prefix_distinct_units": 58,
+      "prefix_largest_unit_share": 0.046875,
+      "prefix_prompts": 64,
+      "prompts": 6128
+    },
+    "32|WARMUP": {
+      "distinct_units": 1061,
+      "largest_unit_share": 0.021566,
+      "prefix_distinct_units": 59,
+      "prefix_largest_unit_share": 0.046875,
+      "prefix_prompts": 64,
+      "prompts": 2133
+    },
+    "4096|FINAL": {
+      "distinct_units": 123,
+      "largest_unit_share": 0.071918,
+      "prefix_distinct_units": 45,
+      "prefix_largest_unit_share": 0.09375,
+      "prefix_prompts": 64,
+      "prompts": 292
+    },
+    "4096|SELECTION": {
+      "distinct_units": 123,
+      "largest_unit_share": 0.127208,
+      "prefix_distinct_units": 42,
+      "prefix_largest_unit_share": 0.09375,
+      "prefix_prompts": 64,
+      "prompts": 283
+    },
+    "4096|TRAIN": {
+      "distinct_units": 114,
+      "largest_unit_share": 0.085271,
+      "prefix_distinct_units": 41,
+      "prefix_largest_unit_share": 0.15625,
+      "prefix_prompts": 64,
+      "prompts": 258
+    },
+    "4096|WARMUP": {
+      "distinct_units": 49,
+      "largest_unit_share": 0.210526,
+      "prefix_distinct_units": 28,
+      "prefix_largest_unit_share": 0.21875,
+      "prefix_prompts": 64,
+      "prompts": 133
+    },
+    "64|FINAL": {
+      "distinct_units": 2785,
+      "largest_unit_share": 0.021547,
+      "prefix_distinct_units": 61,
+      "prefix_largest_unit_share": 0.03125,
+      "prefix_prompts": 64,
+      "prompts": 6915
+    },
+    "64|SELECTION": {
+      "distinct_units": 2786,
+      "largest_unit_share": 0.027822,
+      "prefix_distinct_units": 57,
+      "prefix_largest_unit_share": 0.046875,
+      "prefix_prompts": 64,
+      "prompts": 6901
+    },
+    "64|TRAIN": {
+      "distinct_units": 2747,
+      "largest_unit_share": 0.05719,
+      "prefix_distinct_units": 61,
+      "prefix_largest_unit_share": 0.046875,
+      "prefix_prompts": 64,
+      "prompts": 7309
+    },
+    "64|WARMUP": {
+      "distinct_units": 931,
+      "largest_unit_share": 0.067568,
+      "prefix_distinct_units": 48,
+      "prefix_largest_unit_share": 0.140625,
+      "prefix_prompts": 64,
+      "prompts": 2442
+    }
+  },
+  "effective_n_trigger": {
+    "cells_over": [],
+    "threshold": 0.25
+  },
+  "eligible_prompts": 70074,
+  "empty_bins": [],
+  "excluded": {
+    "l_tokens_none": 0,
+    "out_of_bin": 21986
+  },
+  "gates": {
+    "r3_12_train_prompts_per_mark": {
+      "action": null,
+      "distinct_train_prompts": {
+        "1024": 1086,
+        "256": 2158,
+        "4096": 258,
+        "64": 7309
+      },
+      "failing": [],
+      "passed": true,
+      "threshold": 200
+    },
+    "r3_3_cell_floor": {
+      "action": null,
+      "below_floor_other_bins": [],
+      "failing": [],
+      "mix1_bins": [
+        64,
+        256,
+        1024,
+        4096
+      ],
+      "passed": true,
+      "splits": [
+        "TRAIN",
+        "SELECTION",
+        "FINAL"
+      ],
+      "threshold": 64
+    }
+  },
+  "inputs": {
+    "clusters_sha256": "751af7d482f4d5ec39e1ac00bfa625fa160a0fb084ef68b4b93144ff88666e18",
+    "clusters_sha256_in_manifest": "751af7d482f4d5ec39e1ac00bfa625fa160a0fb084ef68b4b93144ff88666e18",
+    "p1a_sha256": "a80926f74de3e0da6bb68489055362e8ee37f09af5e95cf725928eddf6302f1a",
+    "pool_manifest_sha256": "6734830e15ff671fdf00bcbe9e4b84a7df36d42f768acf415e323a6da477d804",
+    "pool_sha256": "ff42b791345051b332b85697c10b840bc315430919d5be717d9cd32f18169f05",
+    "pool_sha256_in_manifest": "ff42b791345051b332b85697c10b840bc315430919d5be717d9cd32f18169f05"
+  },
+  "p1a_prompts": 92060,
+  "partition_units": 25694,
+  "provisional": "lengths are the pool's l_tokens (Mac-side), not the engine recount of DR-3 R3.2",
+  "realized_split_shares": {
+    "FINAL": 0.300532,
+    "SELECTION": 0.299424,
+    "TRAIN": 0.299435,
+    "WARMUP": 0.100608
+  },
+  "repeat_subset_sizes": {
+    "1024|FINAL": 100,
+    "1024|SELECTION": 100,
+    "1024|TRAIN": 100,
+    "1024|WARMUP": 32,
+    "128|FINAL": 100,
+    "128|SELECTION": 100,
+    "128|TRAIN": 100,
+    "128|WARMUP": 100,
+    "2048|FINAL": 84,
+    "2048|SELECTION": 78,
+    "2048|TRAIN": 69,
+    "2048|WARMUP": 29,
+    "256|FINAL": 100,
+    "256|SELECTION": 100,
+    "256|TRAIN": 100,
+    "256|WARMUP": 69,
+    "32|FINAL": 100,
+    "32|SELECTION": 100,
+    "32|TRAIN": 100,
+    "32|WARMUP": 100,
+    "4096|FINAL": 30,
+    "4096|SELECTION": 29,
+    "4096|TRAIN": 26,
+    "4096|WARMUP": 14,
+    "64|FINAL": 100,
+    "64|SELECTION": 100,
+    "64|TRAIN": 100,
+    "64|WARMUP": 100
+  },
+  "schema": "p1-label-free-slice-provisional-counts-v1"
+}

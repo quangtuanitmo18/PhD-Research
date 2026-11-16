@@ -825,6 +825,77 @@ def _require_v3_reproduction(
         )
 
 
+# Campaign v4 (label-free tree, manifest 2.2.0): keys every pod build must reproduce (P6).
+_V4_REPRODUCED_KEYS = (
+    "prompt_bank_v2_sha256",
+    "slice_bindings",
+    "slice_mode",
+    "empty_bins",
+    "dropped_prompt_ids",
+    "dropped_prompt_ids_final",
+    "dropped_prompts",
+    "tokenizer_equivalent",
+)
+_V4_ID_PREFIX = "nvidia-campaign-v4"
+_V4_SCHEMA = "1.3.0"
+_V4_SHIPPED_MANIFEST_SCHEMA = "2.2.0"
+
+
+def _require_v4_reproduction(
+    cid: str, workload_dir: Path, shipped: Mapping[str, Any], *, same_campaign: bool
+) -> None:
+    """The pod-built v4 workload must reproduce the gated label-free release-assets-v2 tree.
+
+    Campaign-independent keys always; the four inventory digests (and the request-sequence
+    sources) only when the pod campaign is the one the shipped tree was built from.
+    """
+    rebuilt = _load_strict_json_object(workload_dir / "manifest.json", label="rebuilt manifest")
+    differing = [key for key in _V4_REPRODUCED_KEYS if rebuilt.get(key) != shipped.get(key)]
+    if same_campaign:
+        if rebuilt.get("request_sequence_sources") != shipped.get("request_sequence_sources"):
+            differing.append("request_sequence_sources")
+        rebuilt_files = rebuilt.get("files") if isinstance(rebuilt.get("files"), Mapping) else {}
+        shipped_files = shipped.get("files") if isinstance(shipped.get("files"), Mapping) else {}
+        differing.extend(
+            rel for rel in _V3_INVENTORY_FILES if rebuilt_files.get(rel) != shipped_files.get(rel)
+        )
+    if differing:
+        shutil.rmtree(workload_dir, ignore_errors=True)
+        raise ValueError(
+            f"refusing v4 campaign {cid}: the pod build does not reproduce the shipped "
+            f"release-assets-v2 manifest; differing: {differing}"
+        )
+
+
+def _v4_campaign_refusal(cid: str, loaded_cfg: Any | None) -> str | None:
+    """Why ``cid`` cannot be initialised as a campaign v4, or None (P6, mandatory refusal).
+
+    A campaign whose id or whose config says v4 is never handed to the copy branch: it is a
+    known v4 campaign with a schema 1.3.0 config of the same id, or it is refused.
+    """
+    from paper1.nvidia_contract import V4_CAMPAIGNS, V4_PILOT_CAMPAIGN_ID
+
+    by_id = cid.startswith(_V4_ID_PREFIX)
+    by_schema = getattr(loaded_cfg, "schema_version", None) == _V4_SCHEMA
+    if not by_id and not by_schema:
+        return None
+    known = {*V4_CAMPAIGNS, V4_PILOT_CAMPAIGN_ID}
+    if cid not in known:
+        return (
+            f"refusing campaign {cid}: it is not a campaign v4 of the contract "
+            f"({sorted(known)}); a schema 1.3.0 campaign is never initialised from a copied workload"
+        )
+    if loaded_cfg is None:
+        return f"refusing v4 campaign {cid}: no campaign config configs/{cid}.toml was found"
+    if not by_schema or getattr(loaded_cfg, "campaign_id", None) != cid:
+        return (
+            f"refusing v4 campaign {cid}: its config has schema "
+            f"{getattr(loaded_cfg, 'schema_version', None)!r} and campaign_id "
+            f"{getattr(loaded_cfg, 'campaign_id', None)!r} (expected {_V4_SCHEMA!r}, {cid!r})"
+        )
+    return None
+
+
 def init_campaign(
     campaign_id: str,
     root: Path,
@@ -899,10 +970,14 @@ def init_campaign(
         "nvidia-campaign-v2-final",
         "nvidia-campaign-v2-main",
     }
+    v4_refusal = _v4_campaign_refusal(cid, loaded_phase_cfg)
+    if v4_refusal is not None:
+        raise ValueError(v4_refusal)
+    is_v4_phase = cid.startswith(_V4_ID_PREFIX)
     v3_slice_dir: Path | None = None
     v3_shipped: dict[str, Any] | None = None
     v3_shipped_cid: str | None = None
-    if is_v3_phase:
+    if is_v3_phase or is_v4_phase:
         # v3 campaigns serve the Paper A slice shipped in release-assets-v2 (Task 12). R21: the tree
         # is built locally by build_assets (v3 main config + slice dir) once Tasks 9-11 replace the
         # placeholder; until then the AWAITING_SLICE placeholder blocks every v3 pod run.
@@ -913,20 +988,30 @@ def init_campaign(
             workload_assets_v2_status,
         )
 
+        generation = "v4" if is_v4_phase else "v3"
         v2_manifest = bundle_root / WORKLOAD_ASSETS_V2_MANIFEST
         if not v2_manifest.is_file() or v2_manifest.is_symlink():
             raise ValueError(
-                f"v3 campaign {cid} requires {WORKLOAD_ASSETS_V2_MANIFEST} in the bundle"
+                f"{generation} campaign {cid} requires {WORKLOAD_ASSETS_V2_MANIFEST} in the bundle"
             )
         v2_status = workload_assets_v2_status(v2_manifest)
         if v2_status != WORKLOAD_ASSETS_V2_BUILT:
             raise ValueError(
-                f"refusing v3 campaign {cid}: {WORKLOAD_ASSETS_V2_MANIFEST} status is "
-                f"{v2_status} (the AWAITING_SLICE placeholder blocks every v3 run)"
+                f"refusing {generation} campaign {cid}: {WORKLOAD_ASSETS_V2_MANIFEST} status is "
+                f"{v2_status} (the AWAITING_SLICE placeholder blocks every {generation} run)"
             )
         v3_slice_dir = bundle_root / WORKLOAD_ASSETS_V2_DIR / "slice"
         # R23: the pod build is a reproduction check of the shipped (gated) tree.
         v3_shipped = _load_strict_json_object(v2_manifest, label="release-assets-v2 manifest")
+        # One shipped tree (P4): a label-free tree (manifest 2.2.0) serves campaign v4 only, a
+        # labelled tree (2.1.0) campaign v3 only. Each refuses the other with its reason.
+        shipped_is_v4 = v3_shipped.get("schema_version") == _V4_SHIPPED_MANIFEST_SCHEMA
+        if is_v4_phase != shipped_is_v4:
+            raise ValueError(
+                f"refusing {generation} campaign {cid}: the shipped {WORKLOAD_ASSETS_V2_MANIFEST} "
+                f"has schema {v3_shipped.get('schema_version')!r}, the tree of campaign "
+                f"{'v4' if shipped_is_v4 else 'v3'}; this release serves that generation only"
+            )
         try:
             v3_shipped_cid = json.loads(
                 (bundle_root / WORKLOAD_ASSETS_V2_DIR / "workloads" / "campaign.json").read_text(
@@ -953,7 +1038,7 @@ def init_campaign(
             "use a verified asset bundle or an absent path for explicit phase materialization"
         )
     # R23: a v3 campaign is always rebuilt from the shipped slice and checked against the gate.
-    need_materialize_phase_wl = is_v3_phase or is_v2_phase and (
+    need_materialize_phase_wl = is_v3_phase or is_v4_phase or is_v2_phase and (
         not wl_root.exists() or (wl_camp_id is not None and wl_camp_id != cid)
     )
     if need_materialize_phase_wl:
@@ -990,7 +1075,7 @@ def init_campaign(
         if v3_slice_dir is not None:
             if not v3_slice_dir.is_dir() or v3_slice_dir.is_symlink():
                 raise FileNotFoundError(f"v3 slice directory missing: {v3_slice_dir}")
-            if not (v3_slice_dir / "mix1-weights.json").is_file():
+            if not is_v4_phase and not (v3_slice_dir / "mix1-weights.json").is_file():
                 raise FileNotFoundError(
                     f"v3 slice directory has no mix1-weights.json: {v3_slice_dir}"
                 )
@@ -1005,7 +1090,7 @@ def init_campaign(
             ).hexdigest()
             if served_sha != bound_sha:
                 raise ValueError(
-                    f"refusing v3 campaign {cid}: release-assets-v2/slice/slice-manifest.json "
+                    f"refusing campaign {cid}: release-assets-v2/slice/slice-manifest.json "
                     f"sha256 {served_sha} != the gated slice_bindings.slice_manifest_sha256 "
                     f"{bound_sha}"
                 )
@@ -1072,7 +1157,7 @@ def init_campaign(
             ),
         )
         if v3_shipped is not None:
-            _require_v3_reproduction(
+            (_require_v4_reproduction if is_v4_phase else _require_v3_reproduction)(
                 cid, workload_dir, v3_shipped, same_campaign=v3_shipped_cid == cid
             )
     else:

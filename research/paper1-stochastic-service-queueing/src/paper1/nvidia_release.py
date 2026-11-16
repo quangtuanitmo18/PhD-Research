@@ -178,12 +178,30 @@ PINNED_VLLM_MANIFEST_SHA256 = (
     "e3277fa307b2155c6925624b763783957b0003a807a2d07b8e360026d2339d4d"
 )
 PINNED_BASE_IMAGE_INDEX_DIGEST = (
-    "sha256:8c645a3335a6c75c5553fb44daed9d282555da10ce5bf9b5c0fa1bb091b34dc9"
+    "sha256:fc56161ee42a011aeee78b65d0a81b6683c7d04402fd40503d14d4d6c98f07cb"
 )
 PINNED_BASE_IMAGE_DIGEST = (
-    "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1"
+    "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97"
 )
 PINNED_BASE_IMAGE_LINUX_AMD64_DIGEST = PINNED_BASE_IMAGE_DIGEST
+# The published vllm/vllm-openai:v0.25.0 image holds a wheel built from the PARENT of the tag
+# commit (verified in the image on 2026-11-16: vllm/_version.py __commit_id__ "gdd10e03f9").
+# The tag commit PINNED_VLLM_COMMIT differs from it by one docs commit (#48008): a docstring in
+# vllm/model_executor/layers/fused_moe/layer.py and a type annotation in
+# vllm/v1/kv_offload/tiering/p2p/manager.py; the 24 vllm/ files shipped in
+# inputs/upstream/vllm-0.25.0-702f4814-source are byte-identical in both. The Dockerfile
+# asserts both facts before patching; either mismatch stops the build.
+PINNED_VLLM_IMAGE_BUILD_COMMIT = "dd10e03f95f94edbea1975c67ace3a35ec9a8a40"
+PINNED_VLLM_IMAGE_COMMIT_ID = "gdd10e03f9"
+PINNED_VLLM_SHIPPED_PACKAGE_FILES = 24
+# The uv binary is copied from this image; pinned by its index digest like the vLLM base, so
+# that two builds of the same sources cannot pick up different uv binaries (decision of
+# 2026-11-16). linux/amd64 manifest of that index:
+# sha256:155de41fe986842f4e792877d4ad8016a6def259cc53312c2b29b9be044c668a
+PINNED_UV_IMAGE_REF = "ghcr.io/astral-sh/uv:0.6.6"
+PINNED_UV_IMAGE_INDEX_DIGEST = (
+    "sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d"
+)
 PINNED_BASE_IMAGE_REF = f"vllm/vllm-openai:v0.25.0@{PINNED_BASE_IMAGE_DIGEST}"
 
 PINNED_PATCH_RELPATH = "experiments/patches/vllm-0.25.0-admission.patch"
@@ -210,6 +228,70 @@ REQUIRED_VLLM_CLI_FLAGS: tuple[str, ...] = (
     "--no-enable-prefix-caching",
     "--enable-per-request-metrics",
 )
+
+# SHA-256 of the two vllm files after the admission patch is applied to the shipped source
+# (GNU patch in the image and BSD patch on the host give these same bytes; checked 2026-11-16),
+# and their upstream SHA-256. Preflight hashes the installed package on the host against
+# pinned_installed_vllm_files() (the 22 unpatched shipped files at their manifest digest,
+# the two patched files at the digests below); tests re-derive both from the repository files.
+PINNED_VLLM_PATCHED_FILE_SHA256: dict[str, str] = {
+    "vllm/v1/core/sched/scheduler.py": (
+        "cdd78890a4942b3d40e23381ac38bdd1b2d63e310bcc59b865016d0a342cc3aa"
+    ),
+    "vllm/v1/request.py": "60c1572383d54b465ed9685d8c1398dbc902e91b0230ed2545bd85f33e7f9c7e",
+}
+PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES: dict[str, str] = {
+    "vllm/v1/core/sched/scheduler.py": (
+        "e25d4c9a95abdbe8e516714ed02574d929ca0d5e8c11c4cc73b84d3a3b905443"
+    ),
+    "vllm/v1/request.py": "06b1c6ad3cc0223c2036b4a2e317868fa4988391b4b024bc5e5f54672b7d2c80",
+}
+
+
+RELEASE_ROOT_ENV = "PAPER1_RELEASE_ROOT"
+
+
+class VllmSourceManifestMissingError(ValueError):
+    """The pinned vLLM source manifest cannot be read from the release root."""
+
+
+def release_root() -> Path:
+    """The root of the release tree: ``PAPER1_RELEASE_ROOT`` when set (the image sets it to
+    ``/opt/paper1``; the package itself is installed elsewhere), the repository root otherwise.
+    One variable, never a guess from where the installed module happens to be."""
+    configured = os.environ.get(RELEASE_ROOT_ENV, "").strip()
+    return Path(configured) if configured else Path(__file__).resolve().parents[2]
+
+
+def pinned_installed_vllm_files() -> dict[str, str]:
+    """Expected SHA-256 of the 24 installed vllm files: the 22 unpatched shipped files at their
+    manifest digest and the two patched files at their pinned digest.
+
+    Read when called (never at import: the installed package must import anywhere), from the
+    source manifest under :func:`release_root`. A manifest that cannot be read raises
+    :class:`VllmSourceManifestMissingError` naming the path and the variable.
+    """
+    manifest_path = release_root() / PINNED_UPSTREAM_VLLM_RELPATH / "manifest.json"
+    try:
+        files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
+        digests = {f["path"]: f["sha256"] for f in files if f["path"].startswith("vllm/")}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise VllmSourceManifestMissingError(
+            f"vLLM source manifest not readable at {manifest_path} "
+            f"({RELEASE_ROOT_ENV}={os.environ.get(RELEASE_ROOT_ENV)!r}): {type(exc).__name__}"
+        ) from exc
+    digests.update(PINNED_VLLM_PATCHED_FILE_SHA256)
+    return digests
+
+# Files of the installed vllm package that define the five serving flags, with their SHA-256 in
+# the pinned image (read in the image on 2026-11-16). They are not among the 24 shipped files;
+# the build pins them by digest and checks that the definitions are present.
+PINNED_VLLM_FLAG_DEFINITION_FILES: dict[str, str] = {
+    "vllm/engine/arg_utils.py": "3b3ffa6b403d34188c6d2fe7a2dc36debcee7402a17fc6a6145e885130f3dacd",
+    "vllm/entrypoints/openai/cli_args.py": (
+        "c0deeb051627e1eb54d0b4bb00cf0f751d55729c3ff41377cef58d9c48d9d129"
+    ),
+}
 
 REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "pyproject.toml",
@@ -291,6 +373,12 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "configs/nvidia-campaign-v3-final.toml",
     "configs/nvidia-campaign-v3-main.toml",
     "configs/nvidia-campaign-v3-pilot.toml",
+    # Campaign v4 (schema 1.3.0), P5 of the release / pod reading: tracked and shipped.
+    "configs/nvidia-campaign-v4-dev-3b.toml",
+    "configs/nvidia-campaign-v4-dev.toml",
+    "configs/nvidia-campaign-v4-final.toml",
+    "configs/nvidia-campaign-v4-main.toml",
+    "configs/nvidia-campaign-v4-pilot.toml",
     "experiments/patches/vllm-0.25.0-admission.patch",
     "environment/nvidia/Dockerfile",
     "environment/nvidia/OPERATOR_HANDOFF.md",
@@ -341,6 +429,16 @@ V3_PHASE_CAMPAIGNS: tuple[tuple[str, str], ...] = (
     ("FINAL", "nvidia-campaign-v3-final"),
     ("FULL_STUDY", "nvidia-campaign-v3-main"),
 )
+# Campaign v4: the ``phase_campaigns_v4`` sibling block is keyed by campaign id (v4 has two
+# DEVELOPMENT campaigns, so the phase-keyed shape of v3 does not fit).
+V4_RELEASE_CAMPAIGNS: tuple[str, ...] = (
+    "nvidia-campaign-v4-dev",
+    "nvidia-campaign-v4-dev-3b",
+    "nvidia-campaign-v4-final",
+    "nvidia-campaign-v4-main",
+    "nvidia-campaign-v4-pilot",
+)
+WORKLOAD_ASSETS_V4_MANIFEST_SCHEMA = "2.2.0"
 _IMAGE_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(sk-[A-Za-z0-9_\-]{12,})"),
@@ -568,6 +666,9 @@ class ReleaseCheckReport:
     # ASSETS_BUILT and whose build receipt binds the tokenizer recount (recount_manifest_sha256
     # and recount_image_id equal to built_image_id). Plain release_ready is unchanged for v2 use.
     v3_release_ready: bool = False
+    # The build receipt records successful by-digest pulls of the base image and the uv image
+    # for the digests this release pins (G2, 2026-11-16); required by v3_release_ready.
+    digest_pulls_recorded: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -2114,6 +2215,20 @@ def verify_dockerfile_contract(
         errors.append("DOCKERFILE_MISSING_HARNESS_VENV_PATH")
     if "vllm-0.25.0-admission.patch" not in text:
         errors.append("DOCKERFILE_MISSING_ADMISSION_PATCH")
+    # The image identity is checked by value before the patch is applied (decision of
+    # 2026-11-16): the wheel's build commit, and the shipped vllm files byte for byte.
+    if f'assert commit_id == "{PINNED_VLLM_IMAGE_COMMIT_ID}", commit_id' not in text:
+        errors.append("DOCKERFILE_MISSING_VLLM_IMAGE_COMMIT_CHECK")
+    if (
+        f"assert len(files) == {PINNED_VLLM_SHIPPED_PACKAGE_FILES}, len(files)" not in text
+        or "assert not bad, bad" not in text
+        or f"{PINNED_UPSTREAM_VLLM_RELPATH}/manifest.json" not in text
+    ):
+        errors.append("DOCKERFILE_MISSING_VLLM_SOURCE_IDENTITY_CHECK")
+    identity_at = text.find("assert commit_id ==")
+    patch_at = text.find("patch -d ")
+    if identity_at != -1 and patch_at != -1 and identity_at > patch_at:
+        errors.append("DOCKERFILE_VLLM_IDENTITY_CHECK_AFTER_PATCH")
 
     # Ensure vLLM locate/patch uses explicit PAPER1_UPSTREAM_PYTHON, never bare python3
     if re.search(r"(?<![/\w\"\{\$])python3\s+-c\s+['\"][^'\"]*import\s+[^'\"]*vllm", text):
@@ -2124,6 +2239,8 @@ def verify_dockerfile_contract(
     # Ensure locked dependency installation via uv.lock (--frozen) and no unconstrained pip install or --no-deps
     if "COPY --from=ghcr.io/astral-sh/uv:" not in text:
         errors.append("DOCKERFILE_MISSING_UV_BINARY_INSTALL")
+    elif f"COPY --from={PINNED_UV_IMAGE_REF}@{PINNED_UV_IMAGE_INDEX_DIGEST} " not in text:
+        errors.append("DOCKERFILE_UV_IMAGE_NOT_PINNED_BY_DIGEST")
     if "uv sync --frozen" not in text:
         errors.append("DOCKERFILE_MISSING_LOCKED_UV_SYNC")
     if "--no-deps" in text:
@@ -2131,6 +2248,32 @@ def verify_dockerfile_contract(
     if re.search(r"\bpip\s+install\b", text):
         errors.append("DOCKERFILE_USES_UNLOCKED_PIP_INSTALL")
 
+    # `set -o pipefail` is a bash option; under the image's /bin/sh (dash) the RUN step fails.
+    pipefail_at = text.find("pipefail")
+    while pipefail_at != -1 and text.rfind("\n", 0, pipefail_at) != -1 and text[
+        text.rfind("\n", 0, pipefail_at) + 1 :
+    ].lstrip().startswith("#"):
+        pipefail_at = text.find("pipefail", pipefail_at + 1)
+    bash_shell_at = text.find('SHELL ["/bin/bash", "-c"]')
+    if pipefail_at != -1 and (bash_shell_at == -1 or bash_shell_at > pipefail_at):
+        errors.append("DOCKERFILE_PIPEFAIL_WITHOUT_BASH_SHELL")
+    # The flags are checked statically at build time (a GPU-less build cannot run the CLI);
+    # the Dockerfile must not try to run `serve --help`, and must pin the definition files.
+    # The installed package must run the preflight check of the installed vLLM source in the
+    # image itself (decision of 2026-11-16: a check that only works in the repository layout
+    # was found by the pass-2 build, for the second time).
+    if (
+        "check_installed_vllm_source(_probe_installed_vllm_source(" not in text
+        or '"${PAPER1_HARNESS_VENV}/bin/python" -c \'import os; from paper1.nvidia_qualification' not in text
+    ):
+        errors.append("DOCKERFILE_MISSING_INSTALLED_VLLM_SOURCE_CHECK")
+    if "PAPER1_RELEASE_ROOT=/opt/paper1" not in text:
+        errors.append("DOCKERFILE_MISSING_RELEASE_ROOT_ENV")
+    if "serve --help=all)" in text or 'help_out="$(' in text:
+        errors.append("DOCKERFILE_RUNS_VLLM_CLI_HELP_AT_BUILD_TIME")
+    for rel_path, digest in PINNED_VLLM_FLAG_DEFINITION_FILES.items():
+        if f'"{rel_path}": "{digest}"' not in text:
+            errors.append(f"DOCKERFILE_MISSING_PINNED_FLAG_DEFINITION_FILE:{rel_path}")
     for req_flag in REQUIRED_VLLM_CLI_FLAGS:
         if req_flag not in text:
             errors.append(f"DOCKERFILE_MISSING_CLI_FLAG_CHECK:{req_flag}")
@@ -2161,6 +2304,8 @@ def verify_dockerfile_contract(
                 errors.append("UPSTREAM_VLLM_VERSION_MISMATCH")
             if upstream_vllm.get("commit") != PINNED_VLLM_COMMIT:
                 errors.append("UPSTREAM_VLLM_COMMIT_MISMATCH")
+            if upstream_vllm.get("image_build_commit") != PINNED_VLLM_IMAGE_BUILD_COMMIT:
+                errors.append("UPSTREAM_VLLM_IMAGE_BUILD_COMMIT_MISMATCH")
             if upstream_vllm.get("source_manifest_sha256") != PINNED_VLLM_MANIFEST_SHA256:
                 errors.append("UPSTREAM_VLLM_MANIFEST_SHA256_MISMATCH")
             if upstream_vllm.get("docker_index_digest") != PINNED_BASE_IMAGE_INDEX_DIGEST:
@@ -2199,6 +2344,11 @@ def workload_assets_v2_status(manifest_path: Path) -> str:
         from paper1.nvidia_workload import _MANIFEST_FIELDS_V2
 
         return WORKLOAD_ASSETS_V2_BUILT if set(raw) == _MANIFEST_FIELDS_V2 else "INVALID"
+    if schema == "2.2.0":
+        # Campaign v4 tree built from a label-free slice (schema 1.3.0 config).
+        from paper1.nvidia_workload import _MANIFEST_FIELDS_V4
+
+        return WORKLOAD_ASSETS_V2_BUILT if set(raw) == _MANIFEST_FIELDS_V4 else "INVALID"
     return "INVALID"
 
 
@@ -2210,13 +2360,20 @@ def expected_workload_assets_v2_block(repo_root: Path, manifest_path: Path) -> d
     """
     status = workload_assets_v2_status(manifest_path)
     validation = WORKLOAD_ASSETS_V2_AWAITING
+    raw: Mapping[str, Any] = {}
     if status == WORKLOAD_ASSETS_V2_BUILT:
         raw = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         validation = str(raw["tokenizer_validation"])
     return {
         "asset_dir": WORKLOAD_ASSETS_V2_DIR,
         "asset_root": WORKLOAD_ASSETS_V2_DIR,
-        "attempt_counts": compute_v3_attempt_counts(repo_root),
+        # the campaigns the shipped tree serves: v4 for a label-free tree (manifest 2.2.0)
+        "attempt_counts": (
+            compute_attempt_counts(repo_root, V4_RELEASE_CAMPAIGNS)
+            if status == WORKLOAD_ASSETS_V2_BUILT
+            and raw.get("schema_version") == WORKLOAD_ASSETS_V4_MANIFEST_SCHEMA
+            else compute_v3_attempt_counts(repo_root)
+        ),
         "manifest_path": WORKLOAD_ASSETS_V2_MANIFEST,
         "manifest_sha256": _sha256_file(Path(manifest_path)),
         "slice_dir": f"{WORKLOAD_ASSETS_V2_DIR}/slice",
@@ -2266,11 +2423,16 @@ def _verify_built_assets_v2_tree(asset_root: Path) -> list[str]:
 
 def compute_v3_attempt_counts(repo_root: Path) -> dict[str, dict[str, int]]:
     """Measurement and warm-up attempt totals of each v3 campaign config, from ``expand_runs``."""
+    return compute_attempt_counts(repo_root, [campaign_id for _phase, campaign_id in V3_PHASE_CAMPAIGNS])
+
+
+def compute_attempt_counts(repo_root: Path, campaign_ids: Sequence[str]) -> dict[str, dict[str, int]]:
+    """Measurement and warm-up attempt totals of the named campaign configs, from ``expand_runs``."""
     from paper1.nvidia_contract import expand_runs, load_campaign
     from paper1.nvidia_workload import _OPEN_MODES
 
     counts: dict[str, dict[str, int]] = {}
-    for _phase, campaign_id in V3_PHASE_CAMPAIGNS:
+    for campaign_id in campaign_ids:
         runs = expand_runs(load_campaign(Path(repo_root) / "configs" / f"{campaign_id}.toml"))
         closed = [run for run in runs if run.arrival_mode not in _OPEN_MODES]
         opened = [run for run in runs if run.arrival_mode in _OPEN_MODES]
@@ -2698,6 +2860,33 @@ def verify_release_descriptor(
                         mismatched_files.append(v3_path)
                     errors.append(f"PHASE_CAMPAIGN_V3_SHA256_MISMATCH:{v3_phase}")
 
+    # Campaign v4: required as soon as the descriptor tracks a v4 config; verified when present.
+    phase_campaigns_v4 = payload.get("phase_campaigns_v4")
+    tracks_v4 = any(f"configs/{v4_id}.toml" in str_digests for v4_id in V4_RELEASE_CAMPAIGNS)
+    if "phase_campaigns_v4" in payload or tracks_v4:
+        if not isinstance(phase_campaigns_v4, Mapping):
+            errors.append("MISSING_PHASE_CAMPAIGNS_V4")
+        else:
+            for key in sorted(str(k) for k in phase_campaigns_v4 if k not in V4_RELEASE_CAMPAIGNS):
+                errors.append(f"UNEXPECTED_PHASE_CAMPAIGN_V4:{key}")
+            for v4_id in V4_RELEASE_CAMPAIGNS:
+                v4_entry = phase_campaigns_v4.get(v4_id)
+                if not isinstance(v4_entry, Mapping):
+                    errors.append(f"MISSING_PHASE_CAMPAIGN_V4:{v4_id}")
+                    continue
+                if v4_entry.get("campaign_id") != v4_id or v4_entry.get("schema_version") != "1.3.0":
+                    errors.append(f"PHASE_CAMPAIGN_V4_ID_MISMATCH:{v4_id}")
+                v4_path = str(v4_entry.get("contract_path") or "")
+                v4_sha = str(v4_entry.get("contract_sha256") or "")
+                if (
+                    v4_path != f"configs/{v4_id}.toml"
+                    or not _HEX64_RE.match(v4_sha)
+                    or str_digests.get(v4_path) != v4_sha
+                ):
+                    if v4_path and v4_path not in mismatched_files:
+                        mismatched_files.append(v4_path)
+                    errors.append(f"PHASE_CAMPAIGN_V4_SHA256_MISMATCH:{v4_id}")
+
     container_img = payload.get("container_image")
     built_status = (
         str(container_img.get("built_image_digest_status", "UNSPECIFIED"))
@@ -2736,6 +2925,28 @@ _REQUIRED_BUILD_RECEIPT_FIELDS: tuple[str, ...] = (
     "built_image_digest_status",
     "qualification_status",
 )
+
+
+def expected_digest_pull_refs() -> dict[str, str]:
+    """The two external images of the build, as by-digest references (G2; decision of
+    2026-11-16: an external digest is pinned only after a real pull of it succeeded)."""
+    return {
+        "base": f"vllm/vllm-openai@{PINNED_BASE_IMAGE_LINUX_AMD64_DIGEST}",
+        "uv": f"{PINNED_UV_IMAGE_REF.split(':', 1)[0]}@{PINNED_UV_IMAGE_INDEX_DIGEST}",
+    }
+
+
+def _receipt_records_digest_pulls(rec: Mapping[str, Any]) -> bool:
+    """The receipt records a successful by-digest pull of the base image and of the uv image,
+    for exactly the digests this release pins."""
+    pulls = rec.get("digest_pulls")
+    if not isinstance(pulls, Mapping):
+        return False
+    for name, ref in expected_digest_pull_refs().items():
+        entry = pulls.get(name)
+        if not isinstance(entry, Mapping) or entry.get("ref") != ref or entry.get("pulled") is not True:
+            return False
+    return True
 
 
 def _receipt_binds_tokenizer_recount(rec: Mapping[str, Any]) -> bool:
@@ -2792,6 +3003,7 @@ def verify_release_and_receipt(
     qual_status = base_report.qualification_status
     assets_v2_built = base_report.workload_assets_v2_status == WORKLOAD_ASSETS_V2_BUILT
     recount_bound = False
+    pulls_recorded = False
 
     if receipt_path is not None:
         receipt_path = Path(receipt_path)
@@ -2866,6 +3078,15 @@ def verify_release_and_receipt(
                         and "G2_DOCKER_IMAGE_BUILD" not in pending_gates
                     ):
                         pending_gates.append("G2_DOCKER_IMAGE_BUILD")
+                    # G2 (2026-11-16): both external images were pulled by the pinned digests
+                    # when this image was built. A record that is present but incomplete or
+                    # for other digests is an error; a receipt without any record (written
+                    # before this rule) stays valid for the v1/v2 campaigns but never makes
+                    # the release ready for v3 / v4 campaigns (v3_release_ready below).
+                    pulls_recorded = _receipt_records_digest_pulls(rec)
+                    if rec.get("digest_pulls") is not None and not pulls_recorded:
+                        pending_gates.append("G2_BASE_IMAGES_PULLED_BY_DIGEST")
+                        errors.append("RECEIPT_INVALID_DIGEST_PULLS")
                     if assets_v2_built:
                         # Final review I3: a built release-assets-v2 tree ships only behind the
                         # tokenizer recount run in the shipped image (rulings R22/R24).
@@ -2907,7 +3128,8 @@ def verify_release_and_receipt(
     return ReleaseCheckReport(
         descriptor_verified=True,
         release_ready=release_ready,
-        v3_release_ready=release_ready and assets_v2_built and recount_bound,
+        v3_release_ready=release_ready and assets_v2_built and recount_bound and pulls_recorded,
+        digest_pulls_recorded=pulls_recorded,
         schema_version=base_report.schema_version,
         release_descriptor_sha256=base_report.release_descriptor_sha256,
         build_code_sha256=base_report.build_code_sha256,
@@ -2935,8 +3157,13 @@ def write_build_delivery_receipt(
     asset_root: Path | None = None,
     recount_manifest_sha256: str | None = None,
     recount_image_id: str | None = None,
+    digest_pulls: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write the build receipt; ``recount_manifest_sha256`` binds the R0-R2 recount manifest.
+
+    ``digest_pulls`` is the record written by ``build-release.sh`` of the by-digest pulls of
+    the base image and the uv image (``{"base": {"ref", "pulled", "pulled_at_utc"}, "uv":
+    {...}}``); ``release-check`` treats a receipt without a complete record as not ready.
 
     ``recount_image_id`` is the id of the image the recount ran in (the ``--load`` build); it is
     required with a recount manifest and must equal the built image id (ruling R24).
@@ -3027,6 +3254,9 @@ def write_build_delivery_receipt(
         "release_descriptor_sha256": desc_report.release_descriptor_sha256,
         "build_code_sha256": desc_report.build_code_sha256,
         "base_image_digest": base_image_digest,
+        # The Dockerfile contract (checked with the descriptor above) requires this digest.
+        "uv_image_ref": PINNED_UV_IMAGE_REF,
+        "uv_image_digest": PINNED_UV_IMAGE_INDEX_DIGEST,
         "built_image_digest": built_image_digest,
         "built_image_id": eff_image_id,
         "oci_manifest_digest": built_image_digest,
@@ -3037,6 +3267,9 @@ def write_build_delivery_receipt(
         "asset_root": str(asset_root.resolve()) if asset_root else None,
         "recount_manifest_sha256": recount_manifest_sha256,
         "recount_image_id": recount_image_id,
+        "digest_pulls": (
+            {str(k): dict(v) for k, v in digest_pulls.items()} if digest_pulls is not None else None
+        ),
     }
     _atomic_write_no_replace(
         receipt_path,
@@ -3353,6 +3586,21 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             "shared_calibration_config_sha256": compute_shared_calibration_config_sha256(v3_cfg),
         }
 
+    from paper1.nvidia_contract import expand_runs
+
+    v4_campaign_entries: dict[str, Any] = {}
+    for v4_id in V4_RELEASE_CAMPAIGNS:
+        v4_rel = f"configs/{v4_id}.toml"
+        v4_cfg = load_campaign(repo_root / v4_rel)
+        v4_campaign_entries[v4_id] = {
+            "campaign_id": v4_id,
+            "contract_path": v4_rel,
+            "contract_sha256": file_digests[v4_rel],
+            "contract_mode": v4_cfg.resolved_contract_mode.value,
+            "schema_version": v4_cfg.schema_version,
+            "runs": len(expand_runs(v4_cfg)),
+        }
+
     models_payload: dict[str, Any] = {}
     for key, desc in PINNED_MODEL_ASSET_DESCRIPTORS.items():
         models_payload[key] = {
@@ -3421,6 +3669,7 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             },
         },
         "phase_campaigns_v3": v3_phase_entries,
+        "phase_campaigns_v4": v4_campaign_entries,
         "build_code_sha256": build_code_sha,
         "container_image": {
             "upstream_image": "vllm/vllm-openai:v0.25.0",
@@ -3442,6 +3691,14 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             "version": PINNED_VLLM_VERSION,
             "commit": PINNED_VLLM_COMMIT,
             "git_commit": PINNED_VLLM_COMMIT,
+            # The image's wheel is built from the parent of the tag commit; see the note at
+            # PINNED_VLLM_IMAGE_BUILD_COMMIT.
+            "image_build_commit": PINNED_VLLM_IMAGE_BUILD_COMMIT,
+            "image_build_commit_id": PINNED_VLLM_IMAGE_COMMIT_ID,
+            "image_build_commit_difference": [
+                "vllm/model_executor/layers/fused_moe/layer.py (docstring)",
+                "vllm/v1/kv_offload/tiering/p2p/manager.py (type annotation)",
+            ],
             "source_manifest_sha256": PINNED_VLLM_MANIFEST_SHA256,
             "base_image": f"vllm/vllm-openai:v0.25.0@{PINNED_BASE_IMAGE_LINUX_AMD64_DIGEST}",
             "docker_index_digest": PINNED_BASE_IMAGE_INDEX_DIGEST,
@@ -4094,6 +4351,7 @@ def estimate_budget(
         is_open = plan.arrival_mode in {
             ArrivalMode.POISSON_RHO,
             ArrivalMode.PERIODIC_POISSON,
+            ArrivalMode.GAMMA_RENEWAL,
         }
         if is_open:
             if not _nonnegative(probe.last_scheduled_arrival_offset_s):

@@ -1721,3 +1721,17 @@ class TestRehearsalDefects:
     def test_dr3_figure_r2_inputs_in_report(self, _rehearsal_chain) -> None:
         _chain, checks = _rehearsal_chain
         assert checks["figure_r2_inputs_in_report"]["status"] == "PASS"
+
+
+# =============================================================================================
+# PART V: v4 S3 follow-up. Strict xfail until spec v4 S6 stored the labels in the scenario freeze;
+# the marker was removed in the S6 commit that added the field.
+# =============================================================================================
+
+
+def test_v4_scenario_freeze_carries_deadline_quantile_labels() -> None:
+    from dataclasses import fields
+
+    from paper1.nvidia_calibration import ScenarioFreeze
+
+    assert "deadline_quantiles_ms" in {f.name for f in fields(ScenarioFreeze)}

@@ -365,6 +365,33 @@ def test_tokenizer_only_assets_blocked_across_all_execution_commands(
         assert rc == 2, f"Expected exit code 2 without receipt for {cmd_args[0]}, got {rc}"
 
 
+def _assets_v2_built() -> bool:
+    from paper1.nvidia_release import (
+        WORKLOAD_ASSETS_V2_BUILT,
+        WORKLOAD_ASSETS_V2_MANIFEST,
+        workload_assets_v2_status,
+    )
+
+    return workload_assets_v2_status(ROOT / WORKLOAD_ASSETS_V2_MANIFEST) == WORKLOAD_ASSETS_V2_BUILT
+
+
+def _copy_built_assets_v2(repo_copy: Path) -> None:
+    """Follow the state of the shipped tree (decision of 2026-11-16): with release-assets-v2
+    built, the descriptor verifies the whole tree, so an isolated repo copy must carry it (the
+    subfolders are gitignored and are not in REQUIRED_RELEASE_SOURCE_FILES). Placeholder: no-op."""
+    from paper1.nvidia_release import WORKLOAD_ASSETS_V2_DIR
+
+    if _assets_v2_built():
+        shutil.copytree(ROOT / WORKLOAD_ASSETS_V2_DIR, repo_copy / WORKLOAD_ASSETS_V2_DIR, dirs_exist_ok=True)
+
+
+def _recount_receipt_fields(image_digest: str) -> dict[str, str]:
+    """Receipt fields that bind the tokenizer recount, required once the tree is built."""
+    if not _assets_v2_built():
+        return {}
+    return {"built_image_id": image_digest, "recount_manifest_sha256": "c" * 64, "recount_image_id": image_digest}
+
+
 def test_release_check_complete_inventory_and_one_byte_mutation_detection(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -461,6 +488,7 @@ def test_release_check_complete_inventory_and_one_byte_mutation_detection(
         ROOT / PINNED_UPSTREAM_VLLM_RELPATH,
         repo_copy / PINNED_UPSTREAM_VLLM_RELPATH,
     )
+    _copy_built_assets_v2(repo_copy)
     rel_copy = repo_copy / "environment" / "nvidia" / "release.json"
     shutil.copy2(RELEASE_JSON, rel_copy)
 
@@ -470,6 +498,7 @@ def test_release_check_complete_inventory_and_one_byte_mutation_detection(
         receipt_path=build_receipt_path,
         repo_root=repo_copy,
         built_image_digest="sha256:" + "d" * 64,
+        **_recount_receipt_fields("sha256:" + "d" * 64),
     )
     assert (
         campaign_main(
@@ -593,6 +622,7 @@ def test_build_release_staging_and_transfer_bundle_exclusions(tmp_path: Path) ->
         ROOT / PINNED_UPSTREAM_VLLM_RELPATH,
         repo_copy / PINNED_UPSTREAM_VLLM_RELPATH,
     )
+    _copy_built_assets_v2(repo_copy)
     shutil.copy2(RELEASE_JSON, repo_copy / "environment" / "nvidia" / "release.json")
 
     # Add forbidden files in the repo working tree

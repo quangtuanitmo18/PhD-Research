@@ -230,6 +230,104 @@ _ENGINE_EVENT_KINDS = ("QUEUED", "FIRST_SCHEDULED", "TERMINAL")
 _RUN_PLAN_FIELD_NAMES = frozenset({"run_id", "generation_mode", "output_max_tokens"})
 
 
+# ---------------------------------------------------------------------------
+# Campaign v4 open-loop runs: measurement origin and the schedule that was used
+# (decisions D1 / D2, signed 2026-11-16)
+# ---------------------------------------------------------------------------
+
+V4_CAMPAIGN_ID_PREFIX = "nvidia-campaign-v4"
+MEASUREMENT_SCHEDULE_EVIDENCE_SCHEMA = "paper1-measurement-schedule-v1"
+MEASUREMENT_SCHEDULE_SOURCE = "CONCRETE_SCHEDULE"
+_OPEN_LOOP_ADAPTER_PREFIX = "open_loop"
+
+
+def is_v4_campaign_id(campaign_id: object) -> bool:
+    return str(campaign_id).startswith(V4_CAMPAIGN_ID_PREFIX)
+
+
+def measurement_schedule_sha256(offsets_s: Sequence[float]) -> str:
+    """SHA-256 of planned send offsets, as the JSON list of their shortest float forms."""
+    body = json.dumps([float(x) for x in offsets_s], separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(body.encode("ascii")).hexdigest()
+
+
+def measurement_schedule_evidence(offsets_s: Sequence[float], *, source: str) -> dict[str, object]:
+    """What an open-loop run of campaign v4 records about the schedule it was paced by."""
+    return {
+        "schema_version": MEASUREMENT_SCHEDULE_EVIDENCE_SCHEMA,
+        "source": source,
+        "offsets": len(offsets_s),
+        "sha256": measurement_schedule_sha256(offsets_s),
+    }
+
+
+def _frozen_measurement_offsets(bundle_dir: Path, run_id: str) -> list[float] | None:
+    """The run's frozen measurement offsets from ``<campaign>/manifest/main-manifest.json``."""
+    data = _read_regular_in(Path(bundle_dir).parent.parent, "manifest", "main-manifest.json")
+    if data is None:
+        return None
+    try:
+        manifest = json.loads(data)
+        offsets = manifest["scenario_freeze"]["schedules"][run_id]["arrival_offsets_s"]
+        return [float(x) for x in offsets]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def v4_open_loop_errors(bundle_dir: Path, payload: Mapping[str, Any]) -> list[str]:
+    """Mandatory fields of a campaign v4 open-loop bundle; empty for every other bundle.
+
+    The measurement origin must be present and not later than any send; the schedule evidence
+    must be present, name the frozen schedule as its source and equal the digest of the frozen
+    schedule of the campaign's main manifest; every observation's planned offset must be the
+    frozen one. A run paced by anything else (the 10 ms fallback spacing) fails here.
+    """
+    outcome = payload.get("outcome")
+    if not is_v4_campaign_id(payload.get("campaign_id")) or not isinstance(outcome, Mapping):
+        return []
+    if not str(outcome.get("adapter_kind") or "").startswith(_OPEN_LOOP_ADAPTER_PREFIX):
+        return []
+    errors: list[str] = []
+    observations = [o for o in (outcome.get("observations") or []) if isinstance(o, Mapping)]
+    origin = outcome.get("measurement_origin_ns")
+    if type(origin) is not int or origin <= 0:
+        errors.append("MEASUREMENT_ORIGIN_MISSING")
+    elif any(type(o.get("client_send_ns")) is int and o["client_send_ns"] < origin for o in observations):
+        errors.append("MEASUREMENT_ORIGIN_AFTER_SEND")
+    evidence = outcome.get("measurement_schedule")
+    if (
+        not isinstance(evidence, Mapping)
+        or evidence.get("schema_version") != MEASUREMENT_SCHEDULE_EVIDENCE_SCHEMA
+        or type(evidence.get("offsets")) is not int
+        or type(evidence.get("sha256")) is not str
+    ):
+        errors.append("MEASUREMENT_SCHEDULE_EVIDENCE_MISSING")
+        return errors
+    if evidence.get("source") != MEASUREMENT_SCHEDULE_SOURCE:
+        errors.append("MEASUREMENT_SCHEDULE_NOT_FROZEN")
+    frozen = _frozen_measurement_offsets(bundle_dir, str(payload.get("run_id")))
+    if frozen is None:
+        errors.append("FROZEN_MEASUREMENT_SCHEDULE_UNAVAILABLE")
+        return errors
+    used = int(evidence["offsets"])
+    if used <= 0 or used > len(frozen):
+        errors.append("MEASUREMENT_SCHEDULE_LENGTH_MISMATCH")
+        return errors
+    if measurement_schedule_sha256(frozen[:used]) != evidence["sha256"]:
+        errors.append("MEASUREMENT_SCHEDULE_DIGEST_MISMATCH")
+    for obs in observations:
+        index, planned = obs.get("request_index"), obs.get("scheduled_offset_s")
+        if (
+            type(index) is not int
+            or not 0 <= index < used
+            or type(planned) not in (int, float)
+            or float(planned) != round(frozen[index], 6)
+        ):
+            errors.append("MEASUREMENT_SCHEDULE_OFFSET_MISMATCH")
+            break
+    return errors
+
+
 def canonical_json(obj: object) -> str:
     """Spec AC3 ``canon``: sorted keys, compact separators, NaN/Infinity rejected."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -795,6 +893,7 @@ def _verify_bundle(
         errors.append(rebuild_error)
     ot_errors, ot_records = _output_text_errors(outcome, raw, blobs)
     errors.extend(ot_errors)
+    errors.extend(v4_open_loop_errors(Path(bundle_dir), payload))
     report = EvidenceReport(ok=not errors, errors=tuple(errors), completed_count=len(completed))
     return report, ot_records
 

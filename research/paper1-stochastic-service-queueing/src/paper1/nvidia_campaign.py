@@ -266,7 +266,7 @@ def adapter_kind_for_run(run_plan: RunPlan) -> str:
         return "sequential"
     if mode == "CLOSED_LOOP":
         return "closed_loop"
-    if mode in {"POISSON_RHO", "PERIODIC_POISSON"}:
+    if mode in {"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL"}:
         return "open_loop_precomputed"
     raise ValueError(f"unsupported arrival_mode for adapter dispatch: {mode!r}")
 
@@ -308,7 +308,9 @@ def plan_cell_warmup(run_plan: RunPlan, *, lambda_cap: float) -> dict[str, Any]:
             "reset_e4_phase_zero": True,
             "window_label": "finite-window empty-start",
         }
-    if mode == "POISSON_RHO":
+    if mode in {"POISSON_RHO", "GAMMA_RENEWAL"}:
+        # A GAMMA_RENEWAL run warms up with Poisson arrivals at its nominal load; only its
+        # measurement window uses the Gamma inter-arrival law.
         rho = float(run_plan.rho_nominal or 0.4)
         rho_rate = round(rho * lambda_cap, 6)
         return {
@@ -1278,6 +1280,17 @@ class CampaignRunner:
                 run_status = RunStatus(str(outcome.get("status", "COMPLETE")))
                 reason = str(outcome.get("reason", "OK"))
                 completed_count = int(outcome.get("completed_count", 0))
+                if run_status is RunStatus.COMPLETE and _raw_evidence.is_v4_campaign_id(self.campaign_id):
+                    # Campaign v4 (signed 2026-11-16): the bundle is verified right after the
+                    # run, while the host is still rented; a bundle that does not verify fails
+                    # the run and stops the campaign before the next run (DR-4 section 8).
+                    target_root = "sealed-final" if run.split == "FINAL" else "raw"
+                    evidence = _raw_evidence.verify_run_evidence(
+                        self.root_dir / target_root / run.run_id
+                    )
+                    if not evidence.ok:
+                        run_status = RunStatus.FAILED
+                        reason = "RAW_EVIDENCE_INVALID:" + ",".join(evidence.errors[:8])
                 if run_status is RunStatus.COMPLETE and completed_count < int(run.completion_target):
                     run_status = RunStatus.PARTIAL
                     reason = "INSUFFICIENT_COMPLETIONS"

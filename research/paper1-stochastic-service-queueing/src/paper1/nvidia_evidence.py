@@ -694,7 +694,20 @@ def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
             "schedule_sha256": str(sched.schedule_sha256),
         }
     raw_inv = validate_raw_file_inventory(getattr(freeze, "raw_file_inventory", {}) or {})
+    quantiles = getattr(freeze, "deadline_quantiles_ms", None)
+    labelled: dict[str, Any] = {}
+    if quantiles is not None:
+        # Campaign v4 (DR-5 R5.6). Absent for earlier campaigns: their payload is unchanged.
+        labelled["deadline_quantiles_ms"] = {
+            str(model): {str(label): float(value) for label, value in sorted(labels.items())}
+            for model, labels in sorted(quantiles.items())
+        }
+        for model, labels in labelled["deadline_quantiles_ms"].items():
+            grid = [float(x) for x in freeze.deadline_grids.get(model, ())]
+            if any(value not in grid for value in labels.values()):
+                raise ValueError(f"deadline_quantiles_ms[{model!r}] has a value outside the deadline grid")
     return {
+        **labelled,
         "schema_version": "paper1-nvidia-scenario-freeze-v2",
         "capacities_rps": {str(k): float(v) for k, v in sorted(freeze.capacities.items())},
         "capacity_evidence_sha256": dict(
@@ -938,8 +951,16 @@ _OPTIONAL_FROZEN_MODEL_MANIFEST_KEYS = frozenset({"baseline_service_model"})
 def resolve_final_model_freeze_paths(
     campaign_dir: Path,
     hooks: Mapping[str, Any] | None = None,
+    *,
+    allow_sibling_fallback: bool = True,
 ) -> tuple[Path, Path]:
-    """Resolve (manifest.json, freeze-receipt.json) paths for a FINAL campaign."""
+    """Resolve (manifest.json, freeze-receipt.json) paths for a FINAL campaign.
+
+    ``allow_sibling_fallback=False`` (campaign v4) removes the lookup in a sibling
+    ``nvidia-campaign-v2-dev`` directory: a v4 campaign must carry its 7B freeze bundle in its
+    own directory or name it explicitly, so that a bundle of an older campaign is never picked
+    up silently.
+    """
     c_dir = Path(campaign_dir)
     if isinstance(hooks, Mapping):
         if hooks.get("frozen_model_bundle_dir"):
@@ -961,8 +982,14 @@ def resolve_final_model_freeze_paths(
     candidate_dirs = (
         c_dir / "manifest" / "frozen-models-main7b",
         c_dir / "frozen-models-main7b",
-        c_dir.parent / "nvidia-campaign-v2-dev" / "manifest" / "frozen-models-main7b",
-        c_dir.parent / "nvidia-campaign-v2-dev" / "frozen-models-main7b",
+        *(
+            (
+                c_dir.parent / "nvidia-campaign-v2-dev" / "manifest" / "frozen-models-main7b",
+                c_dir.parent / "nvidia-campaign-v2-dev" / "frozen-models-main7b",
+            )
+            if allow_sibling_fallback
+            else ()
+        ),
     )
     for b_dir in candidate_dirs:
         m_cand = b_dir / "manifest.json"
@@ -1584,6 +1611,13 @@ def verify_manifest_integrity(
             or manifest.get("model_freeze_evidence") is not None
         ):
             raise ValueError("PILOT_ONLY manifest must not carry a model_freeze_receipt_sha256")
+        if manifest.get("model_freeze_receipt_sha256_external3b") is not None:
+            if contract_mode != "FINAL":
+                raise ValueError("model_freeze_receipt_sha256_external3b belongs to a FINAL manifest only")
+            require_sha256_hex(
+                manifest.get("model_freeze_receipt_sha256_external3b"),
+                field_name="manifest.model_freeze_receipt_sha256_external3b",
+            )
         shared_cal_cfg_sha: set[str] = set()
         shared_cal_hex: str | None = None
         if manifest.get("shared_calibration_config_sha256") is not None:
@@ -1785,8 +1819,14 @@ def build_main_manifest(
     model_freeze_receipt_sha256: str | None = None,
     model_freeze_evidence: Mapping[str, object] | None = None,
     calibration_reuse_verdict: Mapping[str, object] | None = None,
+    model_freeze_receipt_sha256_external3b: str | None = None,
 ) -> dict[str, object]:
-    """Recompute all upstream evidence digests, enforce cross-report provenance, and build v2 main manifest."""
+    """Recompute all upstream evidence digests, enforce cross-report provenance, and build v2 main manifest.
+
+    ``model_freeze_receipt_sha256_external3b`` (campaign v4, FINAL only) seals the digest of the
+    3B model-freeze receipt, so that E5 runs can be refused at collect unless that exact receipt
+    is present. The key is absent from every manifest that does not pass it.
+    """
     cid = validate_campaign_id(campaign_id)
     qual_sha = verify_qualification_report(qualification_report)
     if contract_mode is not None and contract_mode not in {
@@ -1951,6 +1991,13 @@ def build_main_manifest(
         body["model_freeze_receipt_sha256"] = model_freeze_receipt_sha256
     if clean_freeze_ev is not None:
         body["model_freeze_evidence"] = clean_freeze_ev
+    if model_freeze_receipt_sha256_external3b is not None:
+        if contract_mode != "FINAL":
+            raise ValueError("model_freeze_receipt_sha256_external3b belongs to a FINAL manifest only")
+        body["model_freeze_receipt_sha256_external3b"] = require_sha256_hex(
+            model_freeze_receipt_sha256_external3b,
+            field_name="model_freeze_receipt_sha256_external3b",
+        )
     manifest_sha = canonical_sha256(body)
     return {
         **body,

@@ -24,6 +24,7 @@ from typing import Literal
 
 from paper1.nvidia_contract import (
     V3_SCHEMA_VERSION,
+    V4_SCHEMA_VERSION,
     ArrivalMode,
     CampaignConfig,
     GenerationMode,
@@ -51,7 +52,38 @@ _SPLITS = ("TRAIN", "SELECTION", "FINAL", "WARMUP")
 _MIX_MARKS = ((64, 32), (256, 128), (1024, 256), (4096, 512))
 _VARIANTS_PER_CLASS = 8
 _MAX_CONTENT_REPETITIONS = 8192
-_OPEN_MODES = frozenset({ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON})
+_OPEN_MODES = frozenset(
+    {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON, ArrivalMode.GAMMA_RENEWAL}
+)
+UNIT_EXPONENTIAL_STREAM = "unit-exponential"
+UNIT_GAMMA_STREAM = "unit-gamma"
+
+
+def unit_increments(
+    run_id: str,
+    phase: str,
+    arrival_mode: ArrivalMode,
+    interarrival_shape: float | None = None,
+) -> Iterator[float]:
+    """Unit-mean inter-arrival increments of one open-loop run and phase.
+
+    Poisson cells (and every warm-up) draw Exp(1) from the stream ``(run_id, phase,
+    "unit-exponential")``, exactly as before schema 1.3.0. The MEASUREMENT phase of a
+    ``GAMMA_RENEWAL`` run (DR-4 R4.9b) draws Gamma(shape alpha, scale 1 / alpha) from the separate
+    stream ``(run_id, phase, "unit-gamma")``: mean 1 and squared coefficient of variation
+    1 / alpha, so after the mapping offset = integrated / (rho * lambda_cap) the mean
+    inter-arrival time is 1 / lambda. alpha = 1 is the exponential law.
+    """
+    if arrival_mode is ArrivalMode.GAMMA_RENEWAL and phase == "MEASUREMENT":
+        if interarrival_shape is None or not interarrival_shape > 0.0:
+            raise ValueError(f"{run_id}: GAMMA_RENEWAL needs a positive interarrival_shape")
+        rng = random.Random(_seed(run_id, phase, UNIT_GAMMA_STREAM))
+        alpha = float(interarrival_shape)
+        while True:
+            yield rng.gammavariate(alpha, 1.0 / alpha)
+    rng = random.Random(_seed(run_id, phase, UNIT_EXPONENTIAL_STREAM))
+    while True:
+        yield rng.expovariate(1.0)
 _MODEL_WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".gguf")
 _IDENTITIES = {
     "TRAIN": ("amber", "cloud", "coal", "delta", "ember", "gold", "hill", "iron"),
@@ -913,6 +945,12 @@ def build_assets(
         return _build_assets_v3(
             config, snapshot_paths, destination, dropped_prompt_ids=dropped_prompt_ids
         )
+    if getattr(config, "campaign", None) is not None and (
+        getattr(config.campaign, "schema_version", None) == V4_SCHEMA_VERSION
+    ):
+        return _build_assets_v4(
+            config, snapshot_paths, destination, dropped_prompt_ids=dropped_prompt_ids
+        )
     if getattr(config, "slice_dir", None) is not None or dropped_prompt_ids:
         raise ValueError("slice_dir and dropped_prompt_ids apply to schema 1.2.0 campaigns only")
     tokenizers, snapshot_inputs = _validate_inputs(config, snapshot_paths, destination)
@@ -1167,6 +1205,11 @@ class _V3Context:
     non_empty: Mapping[int, tuple[str, ...]]
     fixed_active: Mapping[tuple[int, str], tuple[str, ...]]
     mix_weights: Mapping[str, Mapping[str, Mapping[str, float]]]
+    # Schema 1.3.0 only (defaults leave the v3 rows unchanged): label-free cells are keyed
+    # (_LABEL_FREE_KEY, L, split), rows carry no family, and a run named here takes its request
+    # sequence from another run of the same campaign (E6 note of 2026-11-15).
+    label_free: bool = False
+    sequence_source: Mapping[str, RunPlan] = MappingProxyType({})
 
 
 def _exact_fit_active_v2(
@@ -1297,8 +1340,22 @@ def _iter_attempt_rows_v2(
             continue
         attempts = run.attempt_budget if phase == "MEASUREMENT" else run.warmup_attempt_ceiling
         split = run.split.value if phase == "MEASUREMENT" else "WARMUP"
-        selector = _selector_v2(run, ctx, phase=phase, split=split)
-        schedule_rng = random.Random(_seed(run.run_id, phase, "unit-exponential"))
+        source = ctx.sequence_source.get(run.run_id, run)
+        make_selector = _selector_v4 if ctx.label_free else _selector_v2
+        selector = make_selector(source, ctx, phase=phase, split=split)
+        # A run that reuses another run's requests also reuses its warm-up arrivals. Its
+        # MEASUREMENT arrivals are the source's too when both runs have the same arrival mode
+        # and nominal load (the sampler-off run of pilot v4: the two runs then differ in nothing
+        # that is sent or when); otherwise they stay on its own stream (E6: "unit-gamma").
+        arrivals_of = (
+            source
+            if source is not run and (phase == "WARMUP" or reuses_arrival_schedule(run, source))
+            else run
+        )
+        increments = unit_increments(
+            arrivals_of.run_id, phase, arrivals_of.arrival_mode, arrivals_of.interarrival_shape
+        )
+        gamma_measurement = run.arrival_mode is ArrivalMode.GAMMA_RENEWAL and phase == "MEASUREMENT"
         cumulative = 0.0
         for index in range(attempts):
             prompt_id, output_max = next(selector)
@@ -1318,11 +1375,27 @@ def _iter_attempt_rows_v2(
                 "prompt_id": prompt_id,
                 "prompt_source": prompt["prompt_source"],
                 "arrival_mode": run.arrival_mode.value,
+            } if not ctx.label_free else {
+                "phase": phase,
+                "run_id": run.run_id,
+                "attempt_index": index,
+                "request_id": f"{run.run_id}-{phase.lower()}-{index:05d}",
+                "split": split,
+                "input_tokens": prompt["input_tokens"],
+                "l_bin": prompt["l_bin"],
+                "output_tokens_max": output_max,
+                "prompt_id": prompt_id,
+                "prompt_source": prompt["prompt_source"],
+                "arrival_mode": run.arrival_mode.value,
             }
             if open_loop:
-                increment = schedule_rng.expovariate(1.0)
+                increment = next(increments)
                 cumulative += increment
-                row["unit_rate_exponential_increment"] = increment
+                if gamma_measurement:
+                    row["unit_rate_gamma_increment"] = increment
+                    row["interarrival_shape"] = run.interarrival_shape
+                else:
+                    row["unit_rate_exponential_increment"] = increment
                 row["integrated_intensity_draw"] = cumulative
                 if run.arrival_mode is ArrivalMode.PERIODIC_POISSON:
                     row["schedule_mapping"] = (
@@ -2116,6 +2189,9 @@ def verify_assets(
         raw = _read_json(manifest.root / "manifest.json")
         if isinstance(raw, dict) and raw.get("schema_version") == _MANIFEST_SCHEMA_V2:
             _verify_assets_v2(manifest.root, raw, synthetic_tokenizers, errors)
+            return VerificationReport(not errors, tuple(errors))
+        if isinstance(raw, dict) and raw.get("schema_version") == _MANIFEST_SCHEMA_V4:
+            _verify_assets_v4(manifest.root, raw, synthetic_tokenizers, errors)
             return VerificationReport(not errors, tuple(errors))
         if set(raw) != _MANIFEST_FIELDS or raw.get("schema_version") != "2.0.0":
             errors.append("manifest schema mismatch")
@@ -3151,6 +3227,16 @@ def _campaign_from_json(value: object) -> CampaignConfig:
     normalized = dict(value)
     if normalized.get("contract_mode") is None:
         normalized.pop("contract_mode", None)
+    # Schema 1.3.0 root fields: an empty reserve list and a missing sample-size table are absent
+    # in TOML; the sample-size table drops its None members.
+    if not normalized.get("reserve_seeds"):
+        normalized.pop("reserve_seeds", None)
+    if normalized.get("final_sample_size") is None:
+        normalized.pop("final_sample_size", None)
+    elif isinstance(normalized["final_sample_size"], dict):
+        normalized["final_sample_size"] = {
+            key: item for key, item in normalized["final_sample_size"].items() if item is not None
+        }
     normalized_cells = []
     for cell in value["cells"]:
         if not isinstance(cell, dict):
@@ -3264,3 +3350,830 @@ def _finite_nonnegative(value: object) -> bool:
 
 def _finite_positive(value: object) -> bool:
     return type(value) in {int, float} and math.isfinite(value) and value > 0
+
+
+# ---------------------------------------------------------------------------------------------
+# v4 assets (campaign schema 1.3.0): label-free slice (signed DR-3 R3.1-R3.4), E6 request reuse
+# (signed note of 2026-11-15). The v3 path above is not used and not changed by these functions.
+# ---------------------------------------------------------------------------------------------
+
+_SLICE_SCHEMA_V2 = "p1a-slice-v2"
+_COVERAGE_SCHEMA_V2 = "p1a-coverage-v2"
+_SLICE_MODE_LABEL_FREE = "LABEL_FREE"
+_SLICE_BINDING_KEYS_V4 = (
+    "p1a_sha256",
+    "pool_manifest_sha256",
+    "clusters_sha256",
+    # Engine lengths that decide L-bin membership and the manifest of their recount (R3.2).
+    "engine_lengths_sha256",
+    "recount_manifest_sha256",
+)
+_SLICE_MANIFEST_KEYS_V4 = _SLICE_MANIFEST_KEYS | frozenset(
+    {"mode", "lengths_source", "repeat_subset", "repeat_rule"}
+)
+_POOL_TEXT_KEYS_V4 = frozenset({"unit_id", "text", "l_tokens"})
+_SLICE_COPY_NAMES_V4 = (
+    _P1A_NAME,
+    _COVERAGE_REPORT_NAME,
+    _FIXED_LENGTH_NAME,
+    _POOL_TEXTS_NAME,
+    _SLICE_MANIFEST_NAME,
+)
+# In-memory key of a label-free cell in ``_V3Context.cells``; never written to any file.
+_LABEL_FREE_KEY = "*"
+_MANIFEST_SCHEMA_V4 = "2.2.0"
+_MANIFEST_FIELDS_V4 = (
+    _MANIFEST_FIELDS_V2
+    - frozenset(
+        {"mix1_weights_sha256", "mix2_weights_sha256", "mix2_status", "mix2_blocked_run_ids", "empty_cells"}
+    )
+) | frozenset({"slice_mode", "empty_bins", "request_sequence_sources"})
+_PROMPT_BANK_V4_KEYS = _PROMPT_BANK_V2_KEYS - frozenset({"family"})
+_PROMPT_BANK_POLICY_V4 = {
+    "version": "nvidia-prompt-bank-v4-label-free",
+    "selection": "seeded_order_per_bin_split_cycling",
+    "mix1": "MARK_UNIFORM_NO_FAMILY",
+}
+_KNOWN_LIMITATIONS_V4 = [
+    (
+        "Prompts repeat within a run when its attempts exceed an (L bin, split) slice cell; they "
+        "cycle in the stored seeded order and never cross splits."
+    ),
+    "EMPTY L bins are never served; see empty_bins.",
+    (
+        "Prompts dropped by the tokenizer-gate R3 recount are absent from the bank and never "
+        "served; see dropped_prompt_ids and dropped_prompts."
+    ),
+    (
+        "Exact-fit FIXED_LENGTH prompts cycle over the first `needed` non-dropped entries of "
+        "each (target, split) block."
+    ),
+    (
+        "A run listed in request_sequence_sources sends the request sequence (and the warm-up "
+        "arrivals) of its source run; only its measurement arrivals are its own."
+    ),
+    "Tokenizer-input validation is not model-weight, inference, GPU, or rental qualification.",
+]
+_V4_OUTPUT_MAX_BY_L = _V3_OUTPUT_MAX_BY_L
+
+
+@dataclass(frozen=True, slots=True)
+class SliceAssetsV4:
+    """The files of a label-free slice (P1A.json is checked, not kept)."""
+
+    manifest: dict
+    coverage: dict
+    fixed_length: dict
+    texts: dict[str, dict]
+
+    def cells(self) -> dict[tuple[int, str], tuple[str, ...]]:
+        """Ordered prompt ids per (L, split), parsed from the manifest's ``cells``."""
+        return {_parse_cell_key_v4(key): tuple(ids) for key, ids in self.manifest["cells"].items()}
+
+
+def _parse_cell_key_v4(key: object) -> tuple[int, str]:
+    parts = key.split("|") if type(key) is str else []
+    if len(parts) != 2 or parts[1] not in _SPLITS:
+        raise ValueError(f"slice-manifest cell key {key!r} is not 'L|split'")
+    if not parts[0].isdigit() or int(parts[0]) not in _SLICE_L_BINS:
+        raise ValueError(f"slice-manifest cell key {key!r} names an unknown L bin")
+    return int(parts[0]), parts[1]
+
+
+def _load_slice_manifest_v4(path: Path) -> dict:
+    body = _require_dict(_read_json(path), _SLICE_MANIFEST_NAME)
+    _require_schema(body, _SLICE_SCHEMA_V2, _SLICE_MANIFEST_NAME)
+    missing = sorted(_SLICE_MANIFEST_KEYS_V4 - body.keys())
+    if missing:
+        raise ValueError(f"{_SLICE_MANIFEST_NAME}: missing keys {missing}")
+    if body["mode"] != _SLICE_MODE_LABEL_FREE:
+        raise ValueError(f"{_SLICE_MANIFEST_NAME}: mode must be {_SLICE_MODE_LABEL_FREE}")
+    if body["lengths_source"] != "ENGINE":
+        raise ValueError(
+            f"{_SLICE_MANIFEST_NAME}: lengths_source must be ENGINE (L-bin membership follows "
+            "the lengths counted in the image, DR-3 R3.2)"
+        )
+    _reject_vault(body, _SLICE_MANIFEST_NAME)
+    bindings = _require_dict(body["bindings"], f"{_SLICE_MANIFEST_NAME} bindings")
+    if set(bindings) != set(_SLICE_BINDING_KEYS_V4) or not all(
+        _valid_sha256(bindings[key]) for key in _SLICE_BINDING_KEYS_V4
+    ):
+        raise ValueError(
+            f"{_SLICE_MANIFEST_NAME}: bindings must be exactly {list(_SLICE_BINDING_KEYS_V4)} "
+            "as lower-case SHA-256 hex (a label-free slice binds no labels file)"
+        )
+    if body["l_bins"] != {str(t): list(b) for t, b in _SLICE_L_BINS.items()}:
+        raise ValueError(f"{_SLICE_MANIFEST_NAME}: l_bins differ from the p1a bins")
+    split_of_unit = _require_dict(body["split_of_unit"], f"{_SLICE_MANIFEST_NAME} split_of_unit")
+    for unit, split in split_of_unit.items():
+        if split not in _SPLITS:
+            raise ValueError(f"{_SLICE_MANIFEST_NAME}: partition unit {unit!r} has split {split!r}")
+    cells = _require_dict(body["cells"], f"{_SLICE_MANIFEST_NAME} cells")
+    seen: dict[str, str] = {}
+    for key, ids in cells.items():
+        _parse_cell_key_v4(key)
+        if not isinstance(ids, list) or not all(type(i) is str and i for i in ids):
+            raise ValueError(f"{_SLICE_MANIFEST_NAME}: cell {key!r} must list prompt id strings")
+        for unit_id in ids:
+            if unit_id in seen:
+                raise ValueError(
+                    f"{_SLICE_MANIFEST_NAME}: prompt {unit_id!r} listed in cells "
+                    f"{seen[unit_id]!r} and {key!r}"
+                )
+            seen[unit_id] = key
+    repeat = _require_dict(body["repeat_subset"], f"{_SLICE_MANIFEST_NAME} repeat_subset")
+    if set(repeat) != set(cells):
+        raise ValueError(f"{_SLICE_MANIFEST_NAME}: repeat_subset must cover exactly the cells")
+    for key, ids in repeat.items():
+        if not isinstance(ids, list) or ids != cells[key][: len(ids)]:
+            raise ValueError(
+                f"{_SLICE_MANIFEST_NAME}: repeat_subset of {key!r} is not a prefix of the cell"
+            )
+    return body
+
+
+def _load_coverage_v4(path: Path, cells: Mapping[tuple[int, str], tuple[str, ...]]) -> dict:
+    body = _require_dict(_read_json(path), _COVERAGE_REPORT_NAME)
+    _require_schema(body, _COVERAGE_SCHEMA_V2, _COVERAGE_REPORT_NAME)
+    _reject_vault(body, _COVERAGE_REPORT_NAME)
+    empty_raw = body.get("empty_bins")
+    if not isinstance(empty_raw, list) or not all(
+        _strict_int(item) and item in _SLICE_L_BINS for item in empty_raw
+    ):
+        raise ValueError(f"{_COVERAGE_REPORT_NAME}: 'empty_bins' must be a list of L bins")
+    present: dict[int, set[str]] = {}
+    for target, split in cells:
+        present.setdefault(target, set()).add(split)
+    for target in _SLICE_L_BINS:
+        splits = present.get(target, set())
+        if target in empty_raw:
+            if splits:
+                raise ValueError(f"slice bin {target} is declared EMPTY but has prompts")
+        elif splits != set(_SPLITS):
+            raise ValueError(
+                f"slice bin {target} is not EMPTY but lacks splits {sorted(set(_SPLITS) - splits)}"
+            )
+    return body
+
+
+def _load_pool_texts_v4(path: Path, cell_of: Mapping[str, tuple[int, str]]) -> dict[str, dict]:
+    raw = _read_regular_bytes(path).decode("utf-8")
+    lines = raw.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    texts: dict[str, dict] = {}
+    for number, line in enumerate(lines, start=1):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{_POOL_TEXTS_NAME} line {number}: not JSON") from exc
+        if not isinstance(row, dict) or set(row) != _POOL_TEXT_KEYS_V4:
+            raise ValueError(
+                f"{_POOL_TEXTS_NAME} line {number}: keys must be exactly {sorted(_POOL_TEXT_KEYS_V4)}"
+            )
+        _reject_vault(row, _POOL_TEXTS_NAME, text_key="text")
+        unit_id = row["unit_id"]
+        if type(unit_id) is not str or not unit_id:
+            raise ValueError(f"{_POOL_TEXTS_NAME} line {number}: unit_id must be a string")
+        if unit_id in texts:
+            raise ValueError(f"{_POOL_TEXTS_NAME}: duplicate row for {unit_id!r}")
+        if unit_id not in cell_of:
+            raise ValueError(f"{_POOL_TEXTS_NAME}: {unit_id!r} is in no slice cell")
+        target, _split = cell_of[unit_id]
+        if type(row["text"]) is not str or not row["text"]:
+            raise ValueError(f"{_POOL_TEXTS_NAME}: {unit_id!r} has an empty text")
+        lo, hi = _SLICE_L_BINS[target]
+        if not _strict_int(row["l_tokens"]) or not lo <= row["l_tokens"] <= hi:
+            raise ValueError(
+                f"{_POOL_TEXTS_NAME}: {unit_id!r} l_tokens {row['l_tokens']!r} outside the bin "
+                f"[{lo}, {hi}] of L = {target}"
+            )
+        texts[unit_id] = row
+    missing = sorted(set(cell_of) - texts.keys())
+    if missing:
+        raise ValueError(f"{_POOL_TEXTS_NAME}: no text row for cell prompts {missing[:5]}")
+    return texts
+
+
+def load_slice_assets_v4(slice_dir: Path) -> SliceAssetsV4:
+    """Read and cross-check the five files of a label-free slice (no labels, no family weights).
+
+    Same refusals as ``load_slice_assets`` where they apply: schemas, the P1A binding, cell
+    prompts outside P1A, a prompt in two cells, missing or stray text rows, lengths outside the
+    bin, EMPTY bins inconsistent with the cells, malformed exact-fit blocks. In addition a
+    ``mix1-weights.json`` or a ``family`` column in the directory is refused: a label-free slice
+    carries neither.
+    """
+    slice_dir = Path(slice_dir)
+    if os.path.lexists(slice_dir / _MIX1_WEIGHTS_NAME):
+        raise ValueError(f"a label-free slice holds no {_MIX1_WEIGHTS_NAME}")
+    manifest = _load_slice_manifest_v4(slice_dir / _SLICE_MANIFEST_NAME)
+    cells = {_parse_cell_key_v4(k): tuple(v) for k, v in manifest["cells"].items()}
+    cell_of = {unit_id: key for key, ids in cells.items() for unit_id in ids}
+    p1a_ids = _load_p1a_ids(slice_dir / _P1A_NAME, manifest)
+    outside = sorted(set(cell_of) - p1a_ids)
+    if outside:
+        raise ValueError(f"{_SLICE_MANIFEST_NAME}: cell prompts not in P1A: {outside[:5]}")
+    coverage = _load_coverage_v4(slice_dir / _COVERAGE_REPORT_NAME, cells)
+    fixed_length = _load_fixed_length_v2(
+        slice_dir / _FIXED_LENGTH_NAME,
+        {unit_id: (_LABEL_FREE_KEY, target, split) for unit_id, (target, split) in cell_of.items()},
+        p1a_ids,
+    )
+    texts = _load_pool_texts_v4(slice_dir / _POOL_TEXTS_NAME, cell_of)
+    return SliceAssetsV4(manifest=manifest, coverage=coverage, fixed_length=fixed_length, texts=texts)
+
+
+def build_prompt_bank_v4(assets: SliceAssetsV4, *, output_max_by_l: Mapping[int, int]) -> list[dict]:
+    """Prompt bank rows of a label-free build: the v2 row without the ``family`` key."""
+    rows: list[dict] = []
+    for (target, split), ids in assets.cells().items():
+        if target not in output_max_by_l:
+            raise ValueError(f"output_max_by_l has no entry for L = {target}")
+        for unit_id in ids:
+            text_row = assets.texts[unit_id]
+            text = text_row["text"]
+            rows.append(
+                {
+                    "prompt_id": unit_id,
+                    "prompt_text": text,
+                    "input_tokens": text_row["l_tokens"],
+                    "l_bin": target,
+                    "split": split,
+                    "prompt_source": PROMPT_SOURCE_SLICE,
+                    "output_tokens_max": output_max_by_l[target],
+                    "target_l": None,
+                    "source_unit_ids": None,
+                    "prompt_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                }
+            )
+    for l_key, by_split in assets.fixed_length["targets"].items():
+        target = int(l_key)
+        if target not in output_max_by_l:
+            raise ValueError(f"output_max_by_l has no entry for L = {target}")
+        for split, block in by_split.items():
+            for index, entry in enumerate(block["entries"]):
+                text = entry["prompt"]
+                rows.append(
+                    {
+                        "prompt_id": _exact_fit_prompt_id(target, split, index),
+                        "prompt_text": text,
+                        "input_tokens": target,
+                        "l_bin": target,
+                        "split": split,
+                        "prompt_source": PROMPT_SOURCE_EXACT_FIT,
+                        "output_tokens_max": output_max_by_l[target],
+                        "target_l": target,
+                        "source_unit_ids": list(entry["source_unit_ids"]),
+                        "prompt_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                    }
+                )
+    rows.sort(key=lambda row: row["prompt_id"])
+    for previous, current in itertools.pairwise(rows):
+        if previous["prompt_id"] == current["prompt_id"]:
+            raise ValueError(f"duplicate prompt_id {current['prompt_id']!r} in the prompt bank")
+    return rows
+
+
+def _select_mix_label_free(
+    run: RunPlan, ctx: _V3Context, *, phase: str, split: str
+) -> Iterator[tuple[str, int]]:
+    """DR-3 R3.4: mark uniform over the four MIX1 marks; within a mark the prompts of the
+    (L bin, split) cell in their seeded order, cycling. No family is drawn or read."""
+    mark_rng = random.Random(_seed(run.run_id, phase, "mix-marks"))
+    pointers: dict[int, int] = {}
+    while True:
+        target, output = _mark_for(run, mark_rng)
+        ids = _cell_ids_v2(ctx, _LABEL_FREE_KEY, target, split, run)
+        position = pointers.get(target, 0)
+        pointers[target] = position + 1
+        yield ids[position % len(ids)], output
+
+
+def _selector_v4(
+    run: RunPlan, ctx: _V3Context, *, phase: str, split: str
+) -> Iterator[tuple[str, int]]:
+    if run.input_tokens is not None:
+        if run.output_max_tokens is None or run.generation_mode is not GenerationMode.FIXED_LENGTH:
+            raise ValueError(f"{run.run_id}: campaign v4 has no isolated NATURAL_EOS cell")
+        return _select_fixed_length_v2(run, ctx, split=split)
+    if run.workload_id == "MIX1" and run.generation_mode is GenerationMode.NATURAL_EOS:
+        return _select_mix_label_free(run, ctx, phase=phase, split=split)
+    raise ValueError(f"{run.run_id}: no v4 prompt rule for this cell")
+
+
+def reuses_arrival_schedule(run: RunPlan, source: RunPlan) -> bool:
+    """A reusing run takes the measurement arrival schedule of its source exactly when both
+    have the same arrival mode, nominal load and inter-arrival shape."""
+    return (
+        run.arrival_mode is source.arrival_mode
+        and run.rho_nominal == source.rho_nominal
+        and run.interarrival_shape == source.interarrival_shape
+    )
+
+
+def request_sequence_sources(runs: Sequence[RunPlan]) -> dict[str, RunPlan]:
+    """Map each run with ``request_sequence_from`` to its source run (same campaign, model,
+    generation mode and seed). Refuses an unknown or ambiguous source, a chain, a source of
+    another split, and a source with fewer measurement or warm-up attempts than the run."""
+    by_key: dict[tuple[str, str, str, str, int], RunPlan] = {}
+    for run in runs:
+        by_key[(run.stage, run.cell_id, run.model_id, run.generation_mode.value, run.replicate_seed)] = run
+    sources: dict[str, RunPlan] = {}
+    for run in runs:
+        if run.request_sequence_from is None:
+            continue
+        parts = run.request_sequence_from.split("/")
+        if len(parts) != 2 or not all(parts):
+            raise ValueError(f"{run.run_id}: request_sequence_from must be 'STAGE/CELL'")
+        source = by_key.get(
+            (parts[0], parts[1], run.model_id, run.generation_mode.value, run.replicate_seed)
+        )
+        if source is None:
+            raise ValueError(
+                f"{run.run_id}: no run {run.request_sequence_from} with the same model, "
+                "generation mode and seed in this campaign"
+            )
+        if source.request_sequence_from is not None:
+            raise ValueError(f"{run.run_id}: its source {source.run_id} reuses another run")
+        if source.split is not run.split:
+            raise ValueError(f"{run.run_id}: source {source.run_id} is of another split")
+        if run.arrival_mode is source.arrival_mode and not reuses_arrival_schedule(run, source):
+            # Same arrival process at another load would be neither "same schedule" nor a
+            # different process; no signed rule covers it.
+            raise ValueError(
+                f"{run.run_id}: source {source.run_id} has the same arrival mode but another "
+                "load or shape"
+            )
+        if (
+            source.attempt_budget < run.attempt_budget
+            or source.warmup_attempt_ceiling < run.warmup_attempt_ceiling
+            or source.input_tokens is not None
+            or source.workload_id != run.workload_id
+        ):
+            raise ValueError(
+                f"{run.run_id}: source {source.run_id} is shorter than the run or serves another workload"
+            )
+        sources[run.run_id] = source
+    return sources
+
+
+def _drop_bin_prompts_v4(
+    cells: Mapping[tuple[int, str], tuple[str, ...]],
+    dropped: frozenset[str],
+    served_splits: frozenset[str],
+) -> tuple[dict[tuple[str, int, str], tuple[str, ...]], dict[str, int]]:
+    """R3 drops for label-free cells; counts are keyed ``"L|split"``.
+
+    The R4(c) floor is decided on the four MIX1 bins of a served split, as the signed coverage
+    gate of the label-free slice is (DR-3 R3.3); campaign v4 serves no other bin from the cells.
+    """
+    mix_bins = {target for target, _output in _MIX_MARKS}
+    kept: dict[tuple[str, int, str], tuple[str, ...]] = {}
+    counts: dict[str, int] = {}
+    for (target, split), ids in sorted(cells.items()):
+        remaining = tuple(i for i in ids if i not in dropped)
+        key = f"{target}|{split}"
+        if len(remaining) != len(ids):
+            counts[key] = len(ids) - len(remaining)
+        if split in served_splits and target in mix_bins:
+            floor = 1 if split == "WARMUP" else _MIN_PROMPTS
+            if len(remaining) < floor:
+                raise ValueError(
+                    f"slice cell {key} keeps {len(remaining)} prompts after R3 drops, "
+                    f"fewer than {floor}: the floor applies to every MIX1 bin of a served "
+                    f"split, and split {split} is served"
+                )
+        kept[(_LABEL_FREE_KEY, target, split)] = remaining
+    return kept, counts
+
+
+def _context_v4(
+    campaign: CampaignConfig,
+    assets: SliceAssetsV4,
+    runs: Sequence[RunPlan],
+    dropped_prompt_ids: frozenset[str],
+) -> tuple[_V3Context, list[dict], list[dict], dict[str, int], list[dict[str, str | None]]]:
+    """(context, full bank rows, served bank rows, dropped per cell, exact-fit replacements)."""
+    full_rows = build_prompt_bank_v4(assets, output_max_by_l=_V4_OUTPUT_MAX_BY_L)
+    for row in full_rows:
+        if row["input_tokens"] + row["output_tokens_max"] > campaign.serving.max_model_len:
+            raise ValueError(f"prompt {row['prompt_id']} exceeds max_model_len with its output")
+    dropped_exact, dropped_bin = _partition_dropped_v2(
+        dropped_prompt_ids, {row["prompt_id"]: row for row in full_rows}
+    )
+    prompt_rows = [row for row in full_rows if row["prompt_id"] not in dropped_prompt_ids]
+    served = _served_splits_v2(runs)
+    fixed_active, replacements = _exact_fit_active_v2(assets.fixed_length, dropped_exact, served)
+    cells, dropped_per_cell = _drop_bin_prompts_v4(assets.cells(), dropped_bin, served)
+    ctx = _V3Context(
+        bank={row["prompt_id"]: row for row in prompt_rows},
+        cells=cells,
+        non_empty={},
+        fixed_active=fixed_active,
+        mix_weights={},
+        label_free=True,
+        sequence_source=request_sequence_sources(runs),
+    )
+    return ctx, full_rows, prompt_rows, dropped_per_cell, replacements
+
+
+def _build_assets_v4(
+    config: AssetBuildConfig,
+    snapshot_paths: Mapping[str, SnapshotPath],
+    destination: Path,
+    *,
+    dropped_prompt_ids: frozenset[str],
+) -> AssetManifest:
+    """Schema 1.3.0: prompt bank and the four inventories from a label-free slice.
+
+    Everything that can refuse is checked before the staging directory is created, as in the
+    v3 build. Rows carry no ``family``; MIX1 runs draw a mark uniformly and take the prompts of
+    the (L bin, split) cell in order; a run with ``request_sequence_from`` sends its source
+    run's request sequence.
+    """
+    if type(config) is not AssetBuildConfig or config.slice_dir is None:
+        raise ValueError("schema 1.3.0 campaigns require AssetBuildConfig.slice_dir")
+    if type(dropped_prompt_ids) is not frozenset or not all(
+        type(item) is str for item in dropped_prompt_ids
+    ):
+        raise ValueError("dropped_prompt_ids must be a frozenset of prompt ids")
+    slice_dir = Path(config.slice_dir)
+    runs = expand_runs(config.campaign)
+    if any(run.weights_required for run in runs):
+        raise ValueError("campaign v4 has no weighted workload (MIX2 is not part of it)")
+    tokenizers, snapshot_inputs = _validate_inputs(config, snapshot_paths, destination)
+    del tokenizers
+    tokenizer_equivalent = _tokenizer_equivalent_v2(snapshot_inputs)
+    assets = load_slice_assets_v4(slice_dir)
+    ctx, full_rows, prompt_rows, dropped_per_cell, replacements = _context_v4(
+        config.campaign, assets, runs, dropped_prompt_ids
+    )
+    full_split = {row["prompt_id"]: row["split"] for row in full_rows}
+    for phase in ("MEASUREMENT", "WARMUP"):
+        for open_loop in (False, True):
+            for _row in _iter_attempt_rows_v2(runs, ctx, phase=phase, open_loop=open_loop):
+                pass
+    slice_bytes = {name: _read_regular_bytes(slice_dir / name) for name in _SLICE_COPY_NAMES_V4}
+
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    parent_fd = _open_directory(destination.parent)
+    staging: Path | None = None
+    try:
+        staging = Path(
+            tempfile.mkdtemp(prefix=f".{destination.name}.staging-", dir=destination.parent)
+        )
+        staging_identity = staging.lstat()
+        workloads = staging / "workloads"
+        _write_json(workloads / "campaign.json", json.loads(config.campaign.to_json_bytes()))
+        bank_path = workloads / _PROMPT_BANK_V2_NAME
+        with bank_path.open("xb") as handle:
+            for row in prompt_rows:
+                handle.write(canonical_json_bytes(row))
+        (workloads / "slice").mkdir()
+        for name, contents in slice_bytes.items():
+            with (workloads / "slice" / name).open("xb") as handle:
+                handle.write(contents)
+        for model_id, snapshot in sorted(snapshot_paths.items()):
+            _retain_snapshot_files(snapshot, staging / "snapshots" / model_id)
+            snapshot_inputs[model_id]["retained_root"] = (Path("snapshots") / model_id).as_posix()
+        snapshot_inventory_digest = _snapshot_inventory_digest(snapshot_inputs)
+        tokenizer_receipt_path = workloads / "tokenizer-input-receipt.json"
+        _write_json(
+            tokenizer_receipt_path,
+            {
+                "schema_version": "nvidia-tokenizer-input-receipt-v1",
+                "label": config.tokenizer_label,
+                "snapshot_inventory_sha256": snapshot_inventory_digest,
+                "snapshot_inputs": snapshot_inputs,
+            },
+        )
+        source_inventory = package_release_sources(
+            config.source_root, config.source_allowlist, staging / "source"
+        )
+        counts: dict[str, int] = {}
+        run_hashes: dict[str, dict[str, str]] = {"MEASUREMENT": {}, "WARMUP": {}}
+        for name, filename, phase, open_loop in _INVENTORY_SPECS_V2:
+            count, hashes = _write_attempts_v2(
+                workloads / filename, runs, ctx, phase=phase, open_loop=open_loop
+            )
+            counts[name] = count
+            run_hashes[phase].update(hashes)
+        expected_measurement = sum(run.attempt_budget for run in runs)
+        expected_warmup = sum(run.warmup_attempt_ceiling for run in runs)
+        if counts["MEASUREMENT_CLOSED"] + counts["MEASUREMENT_OPEN"] != expected_measurement:
+            raise ValueError(f"measurement inventory does not retain {expected_measurement} attempts")
+        if counts["WARMUP_CLOSED"] + counts["WARMUP_OPEN"] != expected_warmup:
+            raise ValueError(f"warmup inventory does not retain {expected_warmup} potential attempts")
+        provenance_kinds = {item["provenance_kind"] for item in snapshot_inputs.values()}
+        if len(provenance_kinds) != 1:
+            raise ValueError("mixed synthetic and local tokenizer snapshots are unsupported")
+        synthetic = provenance_kinds == {"SYNTHETIC_FIXTURE"}
+        manifest = {
+            "schema_version": _MANIFEST_SCHEMA_V4,
+            "campaign_sha256": hashlib.sha256(config.campaign.to_json_bytes()).hexdigest(),
+            "tokenizer_validation": (
+                "SYNTHETIC_FIXTURE_ONLY" if synthetic else "LOCAL_TOKENIZER_INPUTS_CHECKED"
+            ),
+            "tokenizer_label": config.tokenizer_label,
+            "full_weights_verified": False,
+            "production_main_assets": False,
+            "repeated_prompts_within_split": True,
+            "tokenizer_input_receipt": {
+                "path": tokenizer_receipt_path.relative_to(staging).as_posix(),
+                "sha256": _sha256_regular(tokenizer_receipt_path),
+                "label": config.tokenizer_label,
+                "snapshot_inventory_sha256": snapshot_inventory_digest,
+            },
+            "prompt_bank_policy": _PROMPT_BANK_POLICY_V4,
+            "prompt_bank_v2_sha256": prompt_bank_v2_sha256(prompt_rows),
+            "slice_mode": _SLICE_MODE_LABEL_FREE,
+            "slice_bindings": dict(assets.manifest["bindings"])
+            | {"slice_manifest_sha256": _sha256_regular(slice_dir / _SLICE_MANIFEST_NAME)},
+            "empty_bins": list(assets.coverage["empty_bins"]),
+            "request_sequence_sources": {
+                run_id: source.run_id for run_id, source in sorted(ctx.sequence_source.items())
+            },
+            "tokenizer_equivalent": tokenizer_equivalent,
+            "dropped_prompt_ids": sorted(d for d in dropped_prompt_ids if full_split[d] != "FINAL"),
+            "dropped_prompt_ids_final": sorted(
+                d for d in dropped_prompt_ids if full_split[d] == "FINAL"
+            ),
+            "dropped_prompts": dropped_per_cell,
+            "exact_fit_replacements": replacements,
+            "attempt_counts": counts
+            | {"MEASUREMENT": expected_measurement, "WARMUP_POTENTIAL": expected_warmup},
+            "run_inventory_sha256": run_hashes,
+            "snapshot_inputs": snapshot_inputs,
+            "source_inventory": [asdict(item) for item in source_inventory.files],
+            "source_inventory_digest": source_inventory.build_code_sha256,
+            "lock_inventory": list(source_inventory.lock_files),
+            "known_limitations": _KNOWN_LIMITATIONS_V4,
+            "files": _inventory_hashes(staging),
+        }
+        _write_json(staging / "manifest.json", manifest)
+        _publish_staging(staging, destination, parent_fd, staging_identity)
+        staging = None
+    except Exception:
+        if staging is not None and staging.exists() and not staging.is_symlink():
+            shutil.rmtree(staging)
+        raise
+    finally:
+        os.close(parent_fd)
+    return _load_manifest(destination)
+
+
+def _check_manifest_header_v4(raw: Mapping[str, object], errors: list[str]) -> None:
+    missing = sorted(_MANIFEST_FIELDS_V4 - set(raw))
+    unexpected = sorted(set(raw) - _MANIFEST_FIELDS_V4)
+    if missing or unexpected:
+        errors.append(f"v4 manifest field set mismatch: missing {missing}, unexpected {unexpected}")
+    if raw.get("full_weights_verified") is not False:
+        errors.append("Task2 must never claim full model weights verified")
+    if raw.get("production_main_assets") is not False:
+        errors.append("Task2 assets must remain non-production until later gates")
+    if raw.get("repeated_prompts_within_split") is not True:
+        errors.append("repeated prompt policy must remain true")
+    if raw.get("prompt_bank_policy") != _PROMPT_BANK_POLICY_V4:
+        errors.append("prompt bank policy is not the v4 label-free policy")
+    if raw.get("known_limitations") != _KNOWN_LIMITATIONS_V4:
+        errors.append("known limitations metadata mismatch")
+    if raw.get("slice_mode") != _SLICE_MODE_LABEL_FREE:
+        errors.append(f"slice_mode must be {_SLICE_MODE_LABEL_FREE}")
+    for key in ("dropped_prompt_ids", "dropped_prompt_ids_final"):
+        dropped = raw.get(key)
+        if (
+            not isinstance(dropped, list)
+            or not all(type(item) is str for item in dropped)
+            or dropped != sorted(set(dropped))
+        ):
+            errors.append(f"{key} must be a sorted list of unique prompt ids")
+
+
+def _load_campaign_v4(root: Path, raw: Mapping[str, object], errors: list[str]) -> CampaignConfig:
+    campaign_bytes = _read_regular_bytes(root / "workloads" / "campaign.json")
+    campaign = _campaign_from_json(json.loads(campaign_bytes))
+    if campaign_bytes != campaign.to_json_bytes():
+        errors.append("campaign is not canonical")
+    if hashlib.sha256(campaign_bytes).hexdigest() != raw.get("campaign_sha256"):
+        errors.append("campaign checksum provenance mismatch")
+    if campaign.schema_version != V4_SCHEMA_VERSION:
+        errors.append(
+            f"v4 assets require a schema {V4_SCHEMA_VERSION} campaign, found {campaign.schema_version}"
+        )
+    return campaign
+
+
+def _read_bank_v4(root: Path, raw: Mapping[str, object], errors: list[str]) -> list[dict]:
+    data = _read_regular_bytes(root / "workloads" / _PROMPT_BANK_V2_NAME)
+    if hashlib.sha256(data).hexdigest() != raw.get("prompt_bank_v2_sha256"):
+        errors.append(f"prompt_bank_v2_sha256 does not match workloads/{_PROMPT_BANK_V2_NAME}")
+    rows: list[dict] = []
+    # Lines end with "\n" only; str.splitlines() would also split inside a prompt text that
+    # holds U+2028, U+0085 or similar characters (the bank is not ASCII-escaped).
+    lines = [part + "\n" for part in data.decode("utf-8").split("\n")]
+    if lines and lines[-1] == "\n":
+        lines.pop()
+    for number, line in enumerate(lines, start=1):
+        row = json.loads(line)
+        if not isinstance(row, dict) or set(row) != _PROMPT_BANK_V4_KEYS:
+            raise ValueError(
+                f"{_PROMPT_BANK_V2_NAME} line {number}: bank row schema mismatch (a label-free "
+                "bank row has no family key)"
+            )
+        if line.encode("utf-8") != canonical_json_bytes(row):
+            errors.append(f"{_PROMPT_BANK_V2_NAME} line {number}: not canonical JSON")
+        rows.append(row)
+    ids = [row["prompt_id"] for row in rows]
+    if ids != sorted(set(ids)):
+        errors.append(f"{_PROMPT_BANK_V2_NAME}: prompt ids are not sorted and unique")
+    return rows
+
+
+def _check_bank_rows_v4(
+    rows: Sequence[Mapping[str, object]], campaign: CampaignConfig | None, errors: list[str]
+) -> None:
+    for row in rows:
+        prompt_id = row["prompt_id"]
+        tokens, l_bin = row["input_tokens"], row["l_bin"]
+        if type(prompt_id) is not str or "VAULT" in prompt_id:
+            errors.append(f"VAULT or malformed prompt id {prompt_id!r} in the prompt bank")
+            continue
+        if row["split"] not in _SPLITS:
+            errors.append(f"prompt {prompt_id}: unknown split {row['split']!r}")
+        if not _strict_int(tokens) or not _strict_int(l_bin) or l_bin not in _SLICE_L_BINS:
+            errors.append(f"prompt {prompt_id}: input_tokens/l_bin are not a slice L bin count")
+            continue
+        text = row["prompt_text"]
+        if type(text) is not str or row["prompt_sha256"] != hashlib.sha256(
+            text.encode("utf-8")
+        ).hexdigest():
+            errors.append(f"prompt {prompt_id}: prompt_sha256 does not match prompt_text")
+        if row["prompt_source"] == PROMPT_SOURCE_SLICE:
+            lo, hi = _SLICE_L_BINS[l_bin]
+            if not lo <= tokens <= hi:
+                errors.append(
+                    f"prompt {prompt_id}: input_tokens {tokens} outside the bin [{lo}, {hi}] "
+                    f"of L = {l_bin}"
+                )
+            if row["target_l"] is not None:
+                errors.append(f"prompt {prompt_id}: slice row target_l malformed")
+        elif row["prompt_source"] == PROMPT_SOURCE_EXACT_FIT:
+            if tokens != row["target_l"] or l_bin != row["target_l"]:
+                errors.append(
+                    f"prompt {prompt_id}: exact-fit input_tokens {tokens} (l_bin {l_bin}) "
+                    f"!= target_l {row['target_l']}"
+                )
+        else:
+            errors.append(f"prompt {prompt_id}: unknown prompt_source {row['prompt_source']!r}")
+        if row["output_tokens_max"] != _V4_OUTPUT_MAX_BY_L[l_bin]:
+            errors.append(f"prompt {prompt_id}: output_tokens_max is not the R12 value")
+        if campaign is not None and (
+            _strict_int(row["output_tokens_max"])
+            and tokens + row["output_tokens_max"] > campaign.serving.max_model_len
+        ):
+            errors.append(f"prompt {prompt_id}: exceeds max_model_len with its output")
+
+
+def _check_slice_bindings_v4(root: Path, raw: Mapping[str, object], errors: list[str]) -> None:
+    slice_dir = root / "workloads" / "slice"
+    present = {path.name for path in _walk_regular_files(slice_dir)}
+    if present != set(_SLICE_COPY_NAMES_V4):
+        errors.append(f"workloads/slice holds {sorted(present)}, expected {sorted(_SLICE_COPY_NAMES_V4)}")
+    bindings = raw.get("slice_bindings")
+    if not isinstance(bindings, dict) or set(bindings) != {
+        *_SLICE_BINDING_KEYS_V4,
+        "slice_manifest_sha256",
+    }:
+        errors.append("slice_bindings schema mismatch")
+        bindings = {}
+    manifest_path = slice_dir / _SLICE_MANIFEST_NAME
+    if bindings.get("slice_manifest_sha256") != _sha256_regular(manifest_path):
+        errors.append(
+            f"slice_bindings.slice_manifest_sha256 does not match workloads/slice/{_SLICE_MANIFEST_NAME}"
+        )
+    if bindings.get("p1a_sha256") != _sha256_regular(slice_dir / _P1A_NAME):
+        errors.append(f"slice_bindings.p1a_sha256 does not match workloads/slice/{_P1A_NAME}")
+    copied = _read_json(manifest_path)
+    copied_bindings = copied.get("bindings") if isinstance(copied, dict) else None
+    if not isinstance(copied_bindings, dict) or any(
+        bindings.get(key) != copied_bindings.get(key) for key in _SLICE_BINDING_KEYS_V4
+    ):
+        errors.append(
+            f"slice_bindings differ from the bindings of workloads/slice/{_SLICE_MANIFEST_NAME}"
+        )
+
+
+def _rebuild_context_v4(
+    root: Path,
+    raw: Mapping[str, object],
+    campaign: CampaignConfig,
+    bank_rows: Sequence[Mapping[str, object]] | None,
+    errors: list[str],
+    runs: Sequence[RunPlan],
+) -> _V3Context:
+    assets = load_slice_assets_v4(root / "workloads" / "slice")
+    if raw.get("empty_bins") != list(assets.coverage["empty_bins"]):
+        errors.append("empty_bins differ from the copied coverage report")
+    dropped_raw = raw.get("dropped_prompt_ids")
+    dropped_final_raw = raw.get("dropped_prompt_ids_final")
+    non_final = frozenset(dropped_raw) if isinstance(dropped_raw, list) else frozenset()
+    final = frozenset(dropped_final_raw) if isinstance(dropped_final_raw, list) else frozenset()
+    dropped = non_final | final
+    ctx, full_rows, rebuilt, dropped_per_cell, replacements = _context_v4(
+        campaign, assets, runs, dropped
+    )
+    full_bank = {row["prompt_id"]: row for row in full_rows}
+    misfiled = sorted(
+        [d for d in non_final if full_bank[d]["split"] == "FINAL"]
+        + [d for d in final if full_bank[d]["split"] != "FINAL"]
+    )
+    if misfiled:
+        errors.append(
+            "dropped_prompt_ids_final must hold exactly the FINAL drops (ruling R25): "
+            f"{len(misfiled)} misfiled ids"
+        )
+    if bank_rows is not None:
+        on_disk = {row["prompt_id"] for row in bank_rows}
+        leaked = sorted(dropped & on_disk)
+        if leaked:
+            errors.append(f"dropped prompt ids present in the prompt bank: {leaked[:5]}")
+        differing = sorted(
+            {row["prompt_id"] for row in rebuilt}.symmetric_difference(on_disk)
+            | {row["prompt_id"] for row, disk in zip(rebuilt, bank_rows, strict=False) if row != disk}
+        )
+        if len(rebuilt) != len(bank_rows) or differing:
+            errors.append(
+                f"prompt bank differs from the bank rebuilt from the copied slice files: {differing[:5]}"
+            )
+    if raw.get("exact_fit_replacements") != replacements:
+        errors.append("exact_fit_replacements are not re-derived from dropped_prompt_ids")
+    if raw.get("dropped_prompts") != dropped_per_cell:
+        errors.append("dropped_prompts are not re-derived from dropped_prompt_ids")
+    expected_sources = {run_id: src.run_id for run_id, src in sorted(ctx.sequence_source.items())}
+    if raw.get("request_sequence_sources") != expected_sources:
+        errors.append("request_sequence_sources are not re-derived from the campaign")
+    if bank_rows is None:
+        return ctx
+    return _V3Context(
+        bank={row["prompt_id"]: row for row in bank_rows},
+        cells=ctx.cells,
+        non_empty={},
+        fixed_active=ctx.fixed_active,
+        mix_weights={},
+        label_free=True,
+        sequence_source=ctx.sequence_source,
+    )
+
+
+def _verify_assets_v4(
+    root: Path,
+    raw: Mapping[str, object],
+    synthetic_tokenizers: Mapping[str, ChatTokenizer] | None,
+    errors: list[str],
+) -> None:
+    """Manifest schema 2.2.0 (v4, label-free): every check runs and every failure is collected."""
+    _check_manifest_header_v4(raw, errors)
+    _v2_step(errors, "file inventory", _verify_file_inventory, root, raw.get("files"), errors)
+    campaign = _v2_step(errors, "campaign", _load_campaign_v4, root, raw, errors)
+    bank_rows = _v2_step(errors, "prompt bank", _read_bank_v4, root, raw, errors)
+    if bank_rows is not None:
+        _check_bank_rows_v4(bank_rows, campaign, errors)
+    _v2_step(errors, "slice bindings", _check_slice_bindings_v4, root, raw, errors)
+    ctx = None
+    runs: tuple[RunPlan, ...] | None = None
+    if campaign is not None:
+        runs = _v2_step(errors, "run expansion", expand_runs, campaign)
+    if campaign is not None and runs is not None:
+        ctx = _v2_step(
+            errors, "slice rebuild", _rebuild_context_v4, root, raw, campaign, bank_rows, errors, runs
+        )
+        tokenizers = _v2_step(
+            errors,
+            "retained snapshots",
+            _validate_retained_snapshots,
+            root,
+            raw,
+            campaign,
+            synthetic_tokenizers,
+        )
+        if tokenizers is not None and bank_rows is not None:
+            _v2_step(errors, "token recount", _recount_bank_v2, bank_rows, tokenizers, errors)
+    equivalent = _v2_step(
+        errors, "tokenizer equivalence", _tokenizer_equivalent_v2, raw.get("snapshot_inputs")
+    )
+    if raw.get("tokenizer_equivalent") is not equivalent:
+        errors.append("tokenizer_equivalent is not re-derived from the retained snapshot digests")
+    _v2_step(errors, "tokenizer input receipt", _verify_tokenizer_receipt, root, raw)
+    _v2_step(errors, "source inventory", _verify_source_inventory, root, raw, errors)
+    if campaign is not None and runs is not None:
+        bank = (
+            {row["prompt_id"]: row for row in bank_rows}
+            if bank_rows is not None
+            else (dict(ctx.bank) if ctx is not None else {})
+        )
+        if bank:
+            _v2_step(errors, "inventory scan", _scan_inventories_v2, root, runs, bank, errors)
+        if ctx is not None:
+            _replay_inventories_v2(root, raw, runs, ctx, errors)

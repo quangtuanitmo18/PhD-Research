@@ -48,9 +48,16 @@ def normalize_task_class(task_class: str) -> str:
     return _TASK_CLASS_ALIASES.get(task_class, task_class)
 
 
+ANALYSIS_CONTRACT_V1 = "paper1-analysis-contract-v1"
+# v4 feature sets (DR-3 R3.5-R3.7, DR-2 R4.3-R4.4): hazard on [ln(1+n), ln(1+L)], service kernel
+# without task-class indicators, optional ln rho_nom column. A v2 contract has no task classes.
+ANALYSIS_CONTRACT_V2 = "paper1-analysis-contract-v2"
+ANALYSIS_CONTRACT_VERSIONS: frozenset[str] = frozenset({ANALYSIS_CONTRACT_V1, ANALYSIS_CONTRACT_V2})
+
+
 @dataclass(frozen=True, slots=True)
 class AnalysisContract:
-    schema_version: str = "paper1-analysis-contract-v1"
+    schema_version: str = ANALYSIS_CONTRACT_V1
     l2_penalty: float = 1e-3
     max_iter: int = 80
     learning_rate: float = 0.15
@@ -62,6 +69,38 @@ class AnalysisContract:
     )
     min_dispersion: float = 1e-3
     max_dispersion: float = 10.0
+
+
+def v4_contract() -> AnalysisContract:
+    """The analysis contract of the v4 design: schema v2, no task classes."""
+    return AnalysisContract(schema_version=ANALYSIS_CONTRACT_V2, task_classes=())
+
+
+def contract_is_v4(contract: AnalysisContract) -> bool:
+    """True for a v2 contract; a v2 contract that lists task classes is refused."""
+    if contract.schema_version != ANALYSIS_CONTRACT_V2:
+        return False
+    if contract.task_classes:
+        raise ValueError(
+            f"{ANALYSIS_CONTRACT_V2} has no task-class features; got task_classes="
+            f"{contract.task_classes!r}"
+        )
+    return True
+
+
+def require_v4_contract(contract: AnalysisContract, *, caller: str) -> None:
+    """Refuse a model or policy built under the v3 feature sets (contract schema v1)."""
+    if not contract_is_v4(contract):
+        raise ValueError(
+            f"{caller} requires an analysis contract {ANALYSIS_CONTRACT_V2!r} (v4 feature sets); "
+            f"got {contract.schema_version!r}. Models frozen under the v3 feature sets cannot be "
+            "used for v4 reports; refit on TRAIN with v4_contract()."
+        )
+
+
+def default_task_class(task_classes: Sequence[str]) -> str:
+    """Fallback task-class label for rows without one; empty under a v2 contract."""
+    return task_classes[0] if task_classes else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,13 +169,18 @@ def _raw_hazard_features(
     c_adm: int,
     task_class: str,
     task_classes: tuple[str, ...],
+    *,
+    v4: bool = False,
 ) -> list[float]:
     """Hazard features at step n >= 1 (Gap 1, Option 1-A): the cap M is not a feature.
 
     With greedy decoding the engine never sees ``max_tokens``, so the latent length N* cannot
     depend on it; M enters the model only as the truncation point in :func:`pmf`
-    (decision record 2026-11-09 §1.2).
+    (decision record 2026-11-09 §1.2). Under a v2 contract (``v4=True``, DR-3 R3.5-R3.6) the
+    features are [ln(1+n), ln(1+L)] only: no ln C_adm and no task-class indicators.
     """
+    if v4:
+        return [math.log1p(max(1, step_n)), math.log1p(max(1, input_tokens))]
     canon = normalize_task_class(task_class)
     feats = [
         math.log1p(max(1, step_n)),
@@ -146,6 +190,11 @@ def _raw_hazard_features(
     for tc in task_classes:
         feats.append(1.0 if canon == normalize_task_class(tc) else 0.0)
     return feats
+
+
+def hazard_feature_count(contract: AnalysisContract) -> int:
+    """Number of non-intercept hazard features under ``contract``."""
+    return 2 if contract_is_v4(contract) else 3 + len(contract.task_classes)
 
 
 def fit_length(
@@ -164,6 +213,7 @@ def fit_length(
     if not train:
         raise ValueError("train records must not be empty")
     require_split(train, "TRAIN", caller="fit_length")
+    is_v4 = contract_is_v4(cfg)
 
     hazard_X: list[list[float]] = []
     hazard_y: list[float] = []
@@ -180,16 +230,16 @@ def fit_length(
                 f"output_max_tokens, got output_tokens={obs_n}, output_max_tokens={cap_m} "
                 f"(request_id={row.get('request_id')!r})"
             )
-        c_adm = int(row["c_adm"])
-        task_class = str(row.get("task_class", cfg.task_classes[0]))
+        c_adm = 1 if is_v4 else int(row["c_adm"])
+        task_class = str(row.get("task_class", default_task_class(cfg.task_classes)))
         last_step = obs_n if obs_n < cap_m else cap_m - 1
         for step_n in range(1, last_step + 1):
             hazard_X.append(
-                _raw_hazard_features(step_n, lin, c_adm, task_class, cfg.task_classes)
+                _raw_hazard_features(step_n, lin, c_adm, task_class, cfg.task_classes, v4=is_v4)
             )
             hazard_y.append(1.0 if (obs_n < cap_m and step_n == obs_n) else 0.0)
 
-    dim_non_intercept = 3 + len(cfg.task_classes)
+    dim_non_intercept = hazard_feature_count(cfg)
     if not hazard_X:
         return LengthModel(
             weights=(0.0,) * (1 + dim_non_intercept),
@@ -351,12 +401,16 @@ def pmf(
         return [0.0] * M + [1.0]
 
     lin = int(x["input_tokens"])
-    c_adm = int(z["c_adm"])
-    task_class = str(x.get("task_class", model.task_classes[0]))
+    is_v4 = contract_is_v4(model.contract)
+    # v4 (DR-3 R3.5): the length law does not depend on the admission state; z is not read.
+    c_adm = 1 if is_v4 else int(z["c_adm"])
+    task_class = str(x.get("task_class", default_task_class(model.task_classes)))
     probs = [0.0] * (M + 1)
     survival = 1.0
     for step_n in range(1, M):
-        raw = _raw_hazard_features(step_n, lin, c_adm, task_class, model.task_classes)
+        raw = _raw_hazard_features(
+            step_n, lin, c_adm, task_class, model.task_classes, v4=is_v4
+        )
         normed = [
             1.0,
             *[
@@ -370,3 +424,214 @@ def pmf(
         survival *= 1.0 - hazard
     probs[M] = max(0.0, survival)
     return probs
+
+
+# ---------------------------------------------------------------------------------------------
+# v4 S5 side check (DR-3 R3.7): does the hazard depend on the cap M or on C_adm?
+# Reported only; never used by ``freeze_models``.
+# ---------------------------------------------------------------------------------------------
+
+AUGMENTED_HAZARD_FEATURES: tuple[str, ...] = (
+    "log1p_step_n",
+    "log1p_input_tokens",
+    "log1p_output_max_tokens",
+    "log_c_adm",
+)
+_WALD_Z_975 = 1.959963984540054
+
+
+@dataclass(frozen=True, slots=True)
+class AugmentedHazardFit:
+    """Hazard with ln(1+M) and ln C_adm added to the v4 features, fitted on TRAIN (R3.7)."""
+
+    feature_names: tuple[str, ...]
+    weights: tuple[float, ...]  # intercept first, standardised scale
+    feature_means: tuple[float, ...]
+    feature_stds: tuple[float, ...]
+    coefficients: dict[str, float]  # per unit of the raw feature
+    standard_errors: dict[str, float | None]
+    wald_ci95: dict[str, tuple[float, float] | None]
+    n_hazard_rows: int
+    converged: bool
+    iterations: int
+
+
+def _augmented_features(step_n: int, input_tokens: int, cap_m: int, c_adm: int) -> list[float]:
+    return [
+        math.log1p(max(1, step_n)),
+        math.log1p(max(1, input_tokens)),
+        math.log1p(max(1, cap_m)),
+        math.log(max(1, c_adm)),
+    ]
+
+
+def _hazard_rows(
+    rows: Sequence[Mapping[str, Any]], *, caller: str
+) -> tuple[list[tuple[int, int, int, int]], list[list[float]], list[float]]:
+    marks: list[tuple[int, int, int, int]] = []
+    feats: list[list[float]] = []
+    ys: list[float] = []
+    for row in rows:
+        if str(row.get("generation_mode", "NATURAL_EOS")) == "FIXED_LENGTH":
+            continue
+        lin = int(row["input_tokens"])
+        cap_m = int(row["output_max_tokens"])
+        obs_n = int(row["output_tokens"])
+        if cap_m < 1 or obs_n < 1 or obs_n > cap_m:
+            raise ValueError(
+                f"{caller}: completed NATURAL_EOS row must satisfy 1 <= output_tokens <= "
+                f"output_max_tokens, got output_tokens={obs_n}, output_max_tokens={cap_m}"
+            )
+        c_adm = int(row["c_adm"])
+        marks.append((lin, cap_m, obs_n, c_adm))
+        last_step = obs_n if obs_n < cap_m else cap_m - 1
+        for step_n in range(1, last_step + 1):
+            feats.append(_augmented_features(step_n, lin, cap_m, c_adm))
+            ys.append(1.0 if (obs_n < cap_m and step_n == obs_n) else 0.0)
+    return marks, feats, ys
+
+
+def fit_length_augmented(
+    train: Sequence[Mapping[str, Any]],
+    contract: AnalysisContract | None = None,
+) -> AugmentedHazardFit:
+    """Fit the augmented hazard on TRAIN with the same estimator as :func:`fit_length`.
+
+    Coefficients and Wald 95 % intervals are per unit of the raw feature. The standard errors
+    come from the inverse of the penalised observed information at the optimum; a feature that
+    is constant on TRAIN (for example a single cap M) is unidentified and reports ``None``.
+    """
+    cfg = contract or v4_contract()
+    if not train:
+        raise ValueError("train records must not be empty")
+    require_split(train, "TRAIN", caller="fit_length_augmented")
+    _, feats, ys = _hazard_rows(train, caller="fit_length_augmented")
+    if not feats:
+        raise ValueError("fit_length_augmented: no NATURAL_EOS hazard rows in TRAIN")
+    dim = len(AUGMENTED_HAZARD_FEATURES)
+    n_rows = len(feats)
+    means: list[float] = []
+    stds: list[float] = []
+    constant: list[bool] = []
+    for j in range(dim):
+        col_mean = math.fsum(r[j] for r in feats) / n_rows
+        col_var = math.fsum((r[j] - col_mean) ** 2 for r in feats) / n_rows
+        is_const = col_var <= 1e-12
+        means.append(col_mean)
+        stds.append(1.0 if is_const else math.sqrt(col_var))
+        constant.append(is_const)
+    design = [[1.0, *[(r[j] - means[j]) / stds[j] for j in range(dim)]] for r in feats]
+    weights, converged, iters = _newton_logistic(design, ys, cfg)
+
+    active = [0, *[j + 1 for j in range(dim) if not constant[j]]]
+    info = [[0.0] * len(active) for _ in active]
+    for row in design:
+        p = _sigmoid(sum(a * b for a, b in zip(weights, row, strict=True)))
+        wt = p * (1.0 - p)
+        xa = [row[j] for j in active]
+        for a in range(len(active)):
+            for b in range(a, len(active)):
+                info[a][b] += wt * xa[a] * xa[b]
+    for a in range(len(active)):
+        for b in range(a):
+            info[a][b] = info[b][a]
+        if active[a] != 0:
+            info[a][a] += n_rows * float(cfg.l2_penalty)
+    variances: dict[int, float | None] = {}
+    for a, j in enumerate(active):
+        unit = [1.0 if b == a else 0.0 for b in range(len(active))]
+        col = _solve_spd([list(r) for r in info], unit)
+        variances[j] = None if col is None or col[a] <= 0.0 else col[a]
+
+    coefficients: dict[str, float] = {}
+    errors: dict[str, float | None] = {}
+    intervals: dict[str, tuple[float, float] | None] = {}
+    for j, name in enumerate(AUGMENTED_HAZARD_FEATURES):
+        coef = weights[j + 1] / stds[j]
+        coefficients[name] = coef
+        var = variances.get(j + 1)
+        if constant[j] or var is None:
+            errors[name] = None
+            intervals[name] = None
+            continue
+        se = math.sqrt(var) / stds[j]
+        errors[name] = se
+        intervals[name] = (coef - _WALD_Z_975 * se, coef + _WALD_Z_975 * se)
+    return AugmentedHazardFit(
+        feature_names=AUGMENTED_HAZARD_FEATURES,
+        weights=tuple(weights),
+        feature_means=tuple(means),
+        feature_stds=tuple(stds),
+        coefficients=coefficients,
+        standard_errors=errors,
+        wald_ci95=intervals,
+        n_hazard_rows=n_rows,
+        converged=converged,
+        iterations=iters,
+    )
+
+
+def _augmented_log_prob(fit: AugmentedHazardFit, lin: int, cap_m: int, obs_n: int, c_adm: int) -> float:
+    log_p = 0.0
+    last_step = obs_n if obs_n < cap_m else cap_m - 1
+    for step_n in range(1, last_step + 1):
+        raw = _augmented_features(step_n, lin, cap_m, c_adm)
+        normed = [1.0, *[(raw[j] - fit.feature_means[j]) / fit.feature_stds[j] for j in range(len(raw))]]
+        hazard = _sigmoid(sum(w * f for w, f in zip(fit.weights, normed, strict=True)))
+        is_stop = obs_n < cap_m and step_n == obs_n
+        log_p += math.log(max(hazard if is_stop else 1.0 - hazard, 1e-300))
+    return log_p
+
+
+def score_hazard_on_selection(
+    base_model: LengthModel,
+    augmented: AugmentedHazardFit,
+    selection: Sequence[Mapping[str, Any]],
+) -> dict[str, object]:
+    """Compare the augmented hazard with the frozen-candidate hazard on SELECTION (R3.7).
+
+    Returns the coefficients and Wald intervals of ``augmented`` and the per-row log-score
+    difference ln p_aug(N) - ln p_base(N) (positive favours the augmented hazard), with its mean
+    per run and the mean over runs. Descriptive: the v4 hazard stays [ln(1+n), ln(1+L)].
+    """
+    if not selection:
+        raise ValueError("selection records must not be empty")
+    require_split(selection, "SELECTION", caller="score_hazard_on_selection")
+    require_v4_contract(base_model.contract, caller="score_hazard_on_selection")
+    per_run: dict[str, list[float]] = {}
+    cache: dict[tuple[int, int, int, int], float] = {}
+    for row in selection:
+        if str(row.get("generation_mode", "NATURAL_EOS")) == "FIXED_LENGTH":
+            continue
+        lin = int(row["input_tokens"])
+        cap_m = int(row["output_max_tokens"])
+        obs_n = int(row["output_tokens"])
+        if cap_m < 1 or obs_n < 1 or obs_n > cap_m:
+            raise ValueError(
+                "score_hazard_on_selection: row must satisfy 1 <= output_tokens <= output_max_tokens"
+            )
+        c_adm = int(row["c_adm"])
+        key = (lin, cap_m, obs_n, c_adm)
+        diff = cache.get(key)
+        if diff is None:
+            base_p = pmf(base_model, {"input_tokens": lin}, {}, cap_m)[obs_n]
+            diff = _augmented_log_prob(augmented, lin, cap_m, obs_n, c_adm) - math.log(
+                max(base_p, 1e-300)
+            )
+            cache[key] = diff
+        per_run.setdefault(str(row.get("run_id", "default")), []).append(diff)
+    if not per_run:
+        raise ValueError("score_hazard_on_selection: no NATURAL_EOS rows in SELECTION")
+    run_means = {run: math.fsum(v) / len(v) for run, v in sorted(per_run.items())}
+    return {
+        "schema_version": "paper1-hazard-side-check-v1",
+        "used_for_freeze": False,
+        "feature_names": list(augmented.feature_names),
+        "coefficients": dict(augmented.coefficients),
+        "standard_errors": dict(augmented.standard_errors),
+        "wald_ci95": {k: (None if v is None else list(v)) for k, v in augmented.wald_ci95.items()},
+        "n_rows_by_run": {run: len(v) for run, v in sorted(per_run.items())},
+        "mean_log_score_diff_by_run": run_means,
+        "mean_log_score_diff": math.fsum(run_means.values()) / len(run_means),
+        "per_row_log_score_diff_by_run": {run: list(v) for run, v in sorted(per_run.items())},
+    }

@@ -27,6 +27,11 @@ DEFAULT_ORDINARY_MIN_COMPLETIONS = 2000
 DEFAULT_MC_ERROR_FRACTION = 0.10
 DEFAULT_BLOCK_SENSITIVITY_RULE = "DOWNGRADE_PASS_IF_ANY_SENSITIVITY_DIFFERS"
 DEFAULT_DEADLINE_CENSORING_RULE = "evaluate_lower_and_upper_bounds"
+# DR-5 section 3 (signed 2026-11-14): the primary FINAL interval is the per-seed t interval
+# of the mean per-run error; the hierarchical bootstrap is a sensitivity analysis.
+PRIMARY_INTERVAL_PER_SEED_T = "PER_SEED_T"
+DEFAULT_PRIMARY_INTERVAL = PRIMARY_INTERVAL_PER_SEED_T
+FINAL_RUNS_PER_CELL = 6
 
 FROZEN_THRESHOLDS: dict[str, float] = {
     "mean": 0.10,
@@ -162,8 +167,13 @@ class UncertaintyPolicy:
     block_sensitivity_rule: str = DEFAULT_BLOCK_SENSITIVITY_RULE
     residual_rule: Mapping[str, Any] = field(default_factory=lambda: dict(DEFAULT_RESIDUAL_RULE))
     model_b: Mapping[str, Any] = field(default_factory=lambda: dict(DEFAULT_MODEL_B_POLICY))
+    primary_interval: str = DEFAULT_PRIMARY_INTERVAL
 
     def __post_init__(self) -> None:
+        if self.primary_interval != PRIMARY_INTERVAL_PER_SEED_T:
+            raise ValueError(
+                f"primary_interval must equal {PRIMARY_INTERVAL_PER_SEED_T!r}, got {self.primary_interval!r}"
+            )
         if self.schema_version != UNCERTAINTY_POLICY_SCHEMA_VERSION:
             raise ValueError(
                 f"Invalid schema_version {self.schema_version!r}; expected {UNCERTAINTY_POLICY_SCHEMA_VERSION!r}"
@@ -489,6 +499,7 @@ class UncertaintyPolicy:
                 "axes": list(self.residual_rule["axes"]),
             },
             "model_b": dict(self.model_b),
+            "primary_interval": self.primary_interval,
         }
 
     @classmethod
@@ -514,7 +525,14 @@ class UncertaintyPolicy:
             "block_sensitivity_rule",
             "residual_rule",
             "model_b",
+            "primary_interval",
         }
+        if isinstance(payload, Mapping) and "primary_interval" not in payload:
+            raise ValueError(
+                "uncertainty_policy has no primary_interval: it was frozen before the per-seed t "
+                "interval became the primary FINAL interval (DR-5 section 3) and is refused; "
+                "no default is assumed"
+            )
         _require_exact_keys(payload, expected_root_keys, "uncertainty_policy")
         return cls(
             schema_version=payload["schema_version"],
@@ -539,6 +557,7 @@ class UncertaintyPolicy:
             block_sensitivity_rule=payload["block_sensitivity_rule"],
             residual_rule=payload["residual_rule"],
             model_b=payload["model_b"],
+            primary_interval=payload["primary_interval"],
         )
 
 
@@ -952,6 +971,153 @@ def classify_interval(
         return "INCONCLUSIVE", tuple(dict.fromkeys([*merged_flags, geo_reason]))
 
     return geo_label, tuple(dict.fromkeys([*merged_flags, geo_reason]))
+
+
+def _beta_continued_fraction(a: float, b: float, x: float) -> float:
+    """Continued fraction of the incomplete beta function (modified Lentz algorithm)."""
+    tiny = 1e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < tiny:
+        d = tiny
+    d = 1.0 / d
+    h = d
+    for m in range(1, 1001):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 3e-16:
+            return h
+    raise ArithmeticError("incomplete beta continued fraction did not converge")
+
+
+def _regularized_incomplete_beta(a: float, b: float, x: float, one_minus_x: float) -> float:
+    """I_x(a, b); ``one_minus_x`` is passed separately so that it is not lost to cancellation."""
+    if x <= 0.0:
+        return 0.0
+    if one_minus_x <= 0.0:
+        return 1.0
+    log_front = (
+        a * math.log(x)
+        + b * math.log(one_minus_x)
+        - (math.lgamma(a) + math.lgamma(b) - math.lgamma(a + b))
+    )
+    if x < (a + 1.0) / (a + b + 2.0):
+        return math.exp(log_front) * _beta_continued_fraction(a, b, x) / a
+    return 1.0 - math.exp(log_front) * _beta_continued_fraction(b, a, one_minus_x) / b
+
+
+def _student_t_upper_tail(t: float, df: int) -> float:
+    """P(T_df > t) for t >= 0."""
+    denom = df + t * t
+    return 0.5 * _regularized_incomplete_beta(0.5 * df, 0.5, df / denom, t * t / denom)
+
+
+def student_t_quantile(p: float, df: int) -> float:
+    """Quantile of Student's t with ``df`` degrees of freedom, in pure Python.
+
+    The analysis lock has no SciPy. The upper tail is computed with the regularized incomplete
+    beta function and inverted by bisection on the tail probability.
+    """
+    _require_strict_float(p, "p", min_value=0.0, max_value=1.0, strict_bounds=True)
+    _require_strict_int(df, "df", min_value=1)
+    if p == 0.5:
+        return 0.0
+    if p < 0.5:
+        return -student_t_quantile(1.0 - p, df)
+    target_tail = 1.0 - p
+    lo, hi = 0.0, 1.0
+    while _student_t_upper_tail(hi, df) > target_tail:
+        lo, hi = hi, hi * 2.0
+        if hi > 1e300:
+            raise ArithmeticError("student_t_quantile bracket did not close")
+    for _ in range(400):
+        mid = 0.5 * (lo + hi)
+        if mid in (lo, hi):
+            break
+        if _student_t_upper_tail(mid, df) > target_tail:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def per_seed_t_interval(
+    errors_by_run: Mapping[str, float],
+    *,
+    policy: UncertaintyPolicy | None = None,
+    final_cell: bool = False,
+) -> IntervalSummary:
+    """Primary FINAL interval (DR-5 R5.3-R5.4): mean per-run error +- t * s / sqrt(q).
+
+    ``errors_by_run`` maps each usable run to its error e_r (DR-5 R5.1-R5.2). With q runs the
+    interval is e_bar +- t_{(1 + level) / 2; q - 1} * s / sqrt(q), s being the sample standard
+    deviation. q below ``min_clusters_for_decision`` gives ``INSUFFICIENT_CLUSTERS`` and no bounds.
+    For a FINAL cell, q < 6 adds the non-blocking flag ``FEWER_THAN_SIX_RUNS``. A zero standard
+    deviation is reported as ``DEGENERATE_UNCERTAINTY`` and handled by ``classify_interval``.
+    """
+    pol = policy or UncertaintyPolicy.default()
+    if not isinstance(errors_by_run, Mapping):
+        raise ValueError("errors_by_run must be a mapping of run_id to error")  # noqa: TRY004
+    errors: list[float] = []
+    for run_id in sorted(errors_by_run):
+        if not isinstance(run_id, str) or not run_id:
+            raise ValueError(f"run ids must be non-empty strings, got {run_id!r}")
+        errors.append(_require_strict_float(errors_by_run[run_id], f"error[{run_id}]"))
+    q = len(errors)
+    point = math.fsum(errors) / q if q else None
+    flags: list[str] = []
+    if final_cell and q < FINAL_RUNS_PER_CELL:
+        flags.append("FEWER_THAN_SIX_RUNS")
+    if q < pol.min_clusters_for_decision:
+        return IntervalSummary(
+            point=point,
+            lower=None,
+            upper=None,
+            level=pol.interval_level,
+            n_clusters=q,
+            n_requested=q,
+            n_usable=0,
+            degenerate=False,
+            flags=("INSUFFICIENT_CLUSTERS", *flags),
+        )
+    assert point is not None
+    variance = math.fsum((e - point) ** 2 for e in errors) / (q - 1)
+    half_width = (
+        student_t_quantile(0.5 + 0.5 * pol.interval_level, q - 1) * math.sqrt(variance / q)
+    )
+    degenerate = half_width <= 1e-15
+    if degenerate:
+        flags.append("DEGENERATE_UNCERTAINTY")
+    return IntervalSummary(
+        point=point,
+        lower=point - half_width,
+        upper=point + half_width,
+        level=pol.interval_level,
+        n_clusters=q,
+        n_requested=q,
+        n_usable=q,
+        degenerate=degenerate,
+        flags=tuple(flags),
+    )
 
 
 def reblock_runs(

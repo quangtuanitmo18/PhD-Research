@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 import time
@@ -213,6 +214,24 @@ def _build_parser() -> argparse.ArgumentParser:
     p_rc.add_argument("--out", type=Path, required=True)
     p_rc.add_argument("--slice-manifest-sha", type=str, default=None)
     p_rc.add_argument("--image-id", type=str, default=None)
+
+    p_kv = sub.add_parser(
+        "kv-sample",
+        help="out-of-band sampler: scrape the server's /metrics at most once per second",
+    )
+    p_kv.add_argument("--url", type=str, required=True)
+    p_kv.add_argument("--out", type=Path, required=True)
+    p_kv.add_argument("--interval", type=float, default=1.0)
+    p_kv.add_argument("--max-seconds", type=float, default=None)
+
+    p_rp = sub.add_parser(
+        "recount-pool",
+        help="count P1A pool prompts with the in-image tokenizer (same function as recount-slice)",
+    )
+    p_rp.add_argument("--input", type=Path, required=True, help="JSONL of {unit_id, text}")
+    p_rp.add_argument("--snapshot", type=Path, required=True)
+    p_rp.add_argument("--out-dir", type=Path, required=True)
+    p_rp.add_argument("--image-id", type=str, default=None)
 
     p_ba = sub.add_parser(
         "build-assets-v3",
@@ -943,7 +962,9 @@ def _resolve_admission_log_path(
         if (campaign_dir / "logs" / "admission" / "admission.jsonl").is_file():
             return campaign_dir / "logs" / "admission" / "admission.jsonl"
 
-    raise ValueError(
+    from paper1.vllm_admission import AdmissionTraceMissingError
+
+    raise AdmissionTraceMissingError(
         "missing Condition C admission JSONL trace path in runtime config or campaign logs directory"
     )
 
@@ -1267,7 +1288,9 @@ def _read_admission_capture(
     except OSError as exc:
         raise ValueError(f"Symlink rejected for admission trace: {exc}") from exc
     if not trace_path.is_file():
-        raise ValueError(f"Admission trace file does not exist: {trace_path}")
+        from paper1.vllm_admission import AdmissionTraceMissingError
+
+        raise AdmissionTraceMissingError(f"Admission trace file does not exist: {trace_path}")
     if has_final_receipt:
         disk_receipt = verify_collector_trace(trace_path)
         if not disk_receipt.success:
@@ -1481,6 +1504,34 @@ def _load_workload_bundles_and_dir_from_cfg(
         "missing prepared workload_bundles in runtime config or campaign workload directory; "
         "refusing to fabricate synthetic prompts"
     )
+
+
+def _load_bank_split(root: Path) -> dict[str, str] | None:
+    """Prompt id -> split from ``<workloads dir>/prompt-bank-v2.jsonl`` (None when absent).
+
+    Used by the campaign v4 CAP-CAL pool to cross-check the split label of each inventory row
+    against the prompt bank (signed CAP-CAL decision C6).
+    """
+    root = Path(root)
+    workloads_dir = root / "workloads"
+    if not workloads_dir.is_dir():
+        if (root / "workload" / "workloads").is_dir():
+            workloads_dir = root / "workload" / "workloads"
+        elif (root / "workload").is_dir():
+            workloads_dir = root / "workload"
+        else:
+            workloads_dir = root
+    bank = workloads_dir / "prompt-bank-v2.jsonl"
+    if not bank.is_file() or bank.is_symlink():
+        return None
+    result: dict[str, str] = {}
+    # Split on "\n" only: prompt texts are written raw (not ASCII-escaped) and may contain
+    # U+2028, U+0085 and other characters that str.splitlines() treats as line ends.
+    for line in bank.read_text(encoding="utf-8").split("\n"):
+        if line.strip():
+            row = json.loads(line)
+            result[str(row["prompt_id"])] = str(row["split"])
+    return result
 
 
 def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
@@ -2281,12 +2332,17 @@ class _LiveCapProbe:
         runtime_cfg: Mapping[str, Any] | None = None,
         campaign_dir: Path | None = None,
         tokenizer_equivalent: Any = None,
+        label_free_campaign_id: str | None = None,
     ) -> None:
         self._model = model_name
         self._base_url = base_url
         self._runtime_cfg = dict(runtime_cfg) if runtime_cfg is not None else {}
         self._campaign_dir = campaign_dir
         self._tokenizer_equivalent = tokenizer_equivalent
+        # Campaign v4 (schema 1.3.0): the label-free pool rule of the signed CAP-CAL decisions.
+        self._label_free_campaign_id = label_free_campaign_id
+        # Realised mark counts of every replayed segment (R0, each probe, DEADLINE-CAL); C3.
+        self.replayed_segments: list[dict[str, Any]] = []
         self._measured_r0: float | None = None
         self._prompt_pool: tuple[dict[str, Any], ...] | None = None
         self.workload_fingerprint: dict[str, Any] | None = None
@@ -2301,8 +2357,23 @@ class _LiveCapProbe:
 
     def prompt_pool(self) -> tuple[dict[str, Any], ...]:
         """Resolve (once) the CAP-CAL prompt pool and record its workload fingerprint."""
-        from paper1.nvidia_calibration import select_cap_cal_prompt_pool
+        from paper1.nvidia_calibration import (
+            select_cap_cal_prompt_pool,
+            select_cap_cal_prompt_pool_label_free,
+        )
 
+        if self._prompt_pool is None and self._label_free_campaign_id is not None:
+            bundles, root = _load_workload_bundles_and_dir_from_cfg(
+                self._runtime_cfg, self._campaign_dir
+            )
+            pool, fingerprint = select_cap_cal_prompt_pool_label_free(
+                bundles,
+                self._model,
+                campaign_id=self._label_free_campaign_id,
+                bank_split=_load_bank_split(root) if root is not None else None,
+            )
+            self._prompt_pool = pool
+            self.workload_fingerprint = fingerprint
         if self._prompt_pool is None:
             bundles, root = _load_workload_bundles_and_dir_from_cfg(
                 self._runtime_cfg, self._campaign_dir
@@ -2316,6 +2387,21 @@ class _LiveCapProbe:
             self._prompt_pool = pool
             self.workload_fingerprint = fingerprint
         return self._prompt_pool
+
+    def record_replayed_segment(self, kind: str, requests: int, **extra: Any) -> None:
+        """Record the mark counts of the first ``requests`` rows of the pool (label-free only)."""
+        from paper1.nvidia_calibration import replayed_mark_counts
+
+        if self._label_free_campaign_id is None:
+            return
+        self.replayed_segments.append(
+            {
+                "kind": kind,
+                "requests": int(requests),
+                "mark_counts": replayed_mark_counts(self.prompt_pool(), int(requests)),
+                **extra,
+            }
+        )
 
     def _request_spec(self, request_id: str, idx: int) -> Any:
         from paper1.nvidia_calibration import resolve_calibration_request_timeout_s
@@ -2416,6 +2502,7 @@ class _LiveCapProbe:
             "truncated_by_max_requests": thr.truncated_by_max_requests,
             "r0_rps": thr.throughput_rps,
         }
+        self.record_replayed_segment("R0", int(thr.issued_requests))
         self._measured_r0 = float(thr.throughput_rps)
         return self._measured_r0
 
@@ -2478,6 +2565,7 @@ class _LiveCapProbe:
         self.last_scheduled_offsets_s = tuple(scheduled_offsets_s)
         if scheduled_offsets_s:
             self.prompt_pool()
+        self.record_replayed_segment("PROBE", len(scheduled_offsets_s), rate_rps=float(rate_rps))
         backend = self._backend(seed=probe_seed)
         specs_and_sched = [
             (self._request_spec(f"cap-{self._model}-{rate_rps:.3f}-{idx}", idx), sched_s)
@@ -2672,6 +2760,9 @@ class _LiveDeadlineProbe:
         active_b_url = _resolve_model_base_url(runtime_cfg, target_model_id) or probe._base_url
         probe.set_base_url(active_b_url)
         probe.prompt_pool()
+        probe.record_replayed_segment(
+            "DEADLINE_CAL", int(attempted_requests), rate_rps=float(rate_rps)
+        )
         backend = probe._backend(seed=int(seed))
         specs = [
             probe._request_spec(f"dlcal-{target_model_id}-{idx}", idx)
@@ -2824,6 +2915,9 @@ def _load_cap_cal_tokenizer_receipt(
 def _build_production_estimate_probes(
     runtime_cfg: Mapping[str, Any],
     campaign_dir: Path | None = None,
+    *,
+    models: Sequence[str] = ("main7b", "external3b"),
+    label_free_campaign_id: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     from paper1.nvidia_calibration import tokenizers_equivalent_by_receipt
 
@@ -2841,7 +2935,7 @@ def _build_production_estimate_probes(
         runtime_cfg.get(k) is not None
         for k in ("condition_switch_hook", "server_switcher", "lifecycle_manager")
     )
-    for m_id in ("main7b", "external3b"):
+    for m_id in models:
         if has_switcher:
             b_url = (
                 _resolve_model_base_url(runtime_cfg)
@@ -2861,6 +2955,7 @@ def _build_production_estimate_probes(
             runtime_cfg=runtime_cfg,
             campaign_dir=campaign_dir,
             tokenizer_equivalent=_tokenizer_equivalent,
+            label_free_campaign_id=label_free_campaign_id,
         )
         cap_runners[m_id] = cap_probe
         dl_probes[m_id] = _LiveDeadlineProbe(cap_probe)
@@ -2957,6 +3052,7 @@ def _run_qualify_cmd(
         run_runtime_qualification,
     )
     from paper1.nvidia_runtime import BudgetExceededError, BudgetWatchdog
+    from paper1.vllm_admission import AdmissionTraceMissingError
 
     campaign_dir = resolve_campaign_dir(args.root, args.campaign)
     rt_cfg_qual = _load_production_runtime_config(campaign_dir)
@@ -2965,6 +3061,7 @@ def _run_qualify_cmd(
         runtime_hooks,
         rt_cfg_qual if isinstance(rt_cfg_qual, Mapping) else None,
     ):
+        _write_qualification_failure(campaign_dir, ("QUALIFY_ASSETS_NOT_READY",), invalidate=False)
         return 2
     auth = _require_valid_manifest_authorization(
         args.authorization,
@@ -2973,12 +3070,21 @@ def _run_qualify_cmd(
         stage_scope="qualify",
     )
     if auth is None:
+        _write_qualification_failure(
+            campaign_dir, ("QUALIFY_AUTHORIZATION_INVALID",), invalidate=False
+        )
         return 2
     preflight_path = campaign_dir / "qualification" / "preflight-report.json"
     if not preflight_path.is_file():
         preflight_path = campaign_dir / "preflight.json"
     if not preflight_path.is_file():
+        _write_qualification_failure(
+            campaign_dir, ("QUALIFY_PREFLIGHT_REPORT_MISSING",), invalidate=False
+        )
         return 2
+    # Set once a probe stage starts: only a failed *attempt* invalidates an earlier QUALIFIED
+    # report; a refusal before any probe ran says nothing about the machine.
+    attempt_started = False
     try:
         watchdog = BudgetWatchdog(
             campaign_id=args.campaign,
@@ -2994,6 +3100,9 @@ def _run_qualify_cmd(
         pre_dict = json.loads(preflight_path.read_text(encoding="utf-8"))
         pre_rep = preflight_report_from_dict(pre_dict)
         if not pre_rep.preflight_ok:
+            _write_qualification_failure(
+                campaign_dir, ("QUALIFY_PREFLIGHT_NOT_OK",), invalidate=False
+            )
             return 2
         stage_manifest_path = campaign_dir / "manifest" / "stage-manifest.json"
         stage_meta: dict[str, Any] = {}
@@ -3046,6 +3155,7 @@ def _run_qualify_cmd(
                 built_probes = _build_production_qualify_probes(rt_cfg_qual, campaign_dir)
                 if built_probes is not None:
                     live_probe_runner, e0_probe_runner, state_probe_runner = built_probes
+        attempt_started = True
         if callable(qual_backend):
             q_rep = run_qualification(
                 {
@@ -3076,6 +3186,9 @@ def _run_qualify_cmd(
                 raw_file_inventory=dict(raw_inv),
             )
         else:
+            _write_qualification_failure(
+                campaign_dir, ("QUALIFY_NO_PROBE_RUNNER",), invalidate=False
+            )
             return 2
 
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
@@ -3085,15 +3198,111 @@ def _run_qualify_cmd(
         watchdog.persist()
 
         if q_rep.status != "QUALIFIED" or not q_rep.main_allowed:
+            _write_qualification_failure(campaign_dir, q_rep.reasons, status=str(q_rep.status))
             return 2
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
+        stale_failure = qual_dir / QUALIFICATION_FAILURE_NAME
+        if stale_failure.is_file():
+            # this attempt qualified: the failure record of an earlier attempt is history
+            stale_failure.replace(_superseded_name(stale_failure))
         serialized = json.dumps(qualification_report_to_dict(q_rep), indent=2, sort_keys=True) + "\n"
         (qual_dir / "qualification-report.json").write_text(serialized, encoding="utf-8")
         (campaign_dir / "qualification.json").write_text(serialized, encoding="utf-8")
-    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError):
+    except AdmissionTraceMissingError as exc:
+        # No admission trace: the patch is absent or the collector is off. Fail closed with a
+        # record, never with a bare exit code.
+        _write_qualification_failure(
+            campaign_dir, ("TRACE_MISSING",), detail=str(exc), invalidate=attempt_started
+        )
+        return 2
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError) as exc:
+        # Every failure of qualify leaves a record with a reason (decision of 2026-11-16): the
+        # exception type is the reason, its message the detail.
+        _write_qualification_failure(
+            campaign_dir,
+            (f"QUALIFY_EXCEPTION_{type(exc).__name__}",),
+            detail=str(exc)[:2000],
+            invalidate=attempt_started,
+        )
         return 2
     return 0
+
+
+QUALIFICATION_FAILURE_NAME = "qualification-failure.json"
+_QUALIFIED_REPORT_NAMES = ("qualification/qualification-report.json", "qualification.json")
+
+
+def _superseded_name(path: Path) -> Path:
+    """A free sibling name ``<stem>.superseded-<k><suffix>`` (nothing is ever overwritten)."""
+    index = 1
+    while True:
+        candidate = path.with_name(f"{path.stem}.superseded-{index}{path.suffix}")
+        if not os.path.lexists(candidate):
+            return candidate
+        index += 1
+
+
+def _invalidate_earlier_qualified_reports(campaign_dir: Path) -> list[str]:
+    """Rename the QUALIFIED reports of an earlier attempt after a failed one.
+
+    Later commands read ``qualification-report.json`` (or ``qualification.json``) and proceed
+    when it says QUALIFIED; after a failed ``qualify`` in the same directory that file would
+    describe a machine state that no longer holds. The files are renamed, not deleted.
+    """
+    renamed: list[str] = []
+    for relative in _QUALIFIED_REPORT_NAMES:
+        path = campaign_dir / relative
+        if path.is_file() and not path.is_symlink():
+            target = _superseded_name(path)
+            path.replace(target)
+            renamed.append(f"{relative} -> {target.name}")
+    return renamed
+
+
+def _write_qualification_failure(
+    campaign_dir: Path,
+    reasons: Sequence[str],
+    *,
+    status: str = "FAILED",
+    detail: str | None = None,
+    invalidate: bool = True,
+) -> None:
+    """Record why ``qualify`` did not qualify the campaign (status FAILED, main not allowed).
+
+    With ``invalidate`` (a failed attempt: probes ran, or an error occurred while they ran) the
+    QUALIFIED reports of an earlier attempt in the same directory are renamed, so that no later
+    command reads the machine as qualified. A refusal before any probe ran passes
+    ``invalidate=False``: it leaves earlier reports alone.
+
+    Written to ``qualification/qualification-failure.json`` and echoed on stderr. It never
+    replaces ``qualification-report.json``: only a QUALIFIED report is written there, and
+    every later command requires that file with status QUALIFIED.
+    """
+    superseded: list[str] = []
+    if invalidate:
+        try:
+            superseded = _invalidate_earlier_qualified_reports(campaign_dir)
+        except OSError:
+            superseded = ["RENAME_FAILED"]
+    body = {
+        "schema_version": "paper1-nvidia-qualification-failure-v1",
+        "status": "FAILED",
+        "reported_status": status,
+        "main_allowed": False,
+        "reasons": [str(reason) for reason in reasons],
+        "detail": detail,
+        "superseded_reports": superseded,
+    }
+    try:
+        qual_dir = campaign_dir / "qualification"
+        qual_dir.mkdir(parents=True, exist_ok=True)
+        (qual_dir / QUALIFICATION_FAILURE_NAME).write_text(
+            json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    except OSError:
+        pass
+    sys.stderr.write("qualify failed: " + ", ".join(body["reasons"] or ["UNKNOWN"]) + "\n")
 
 
 def _load_open_loop_skeletons_from_workload(
@@ -3208,6 +3417,12 @@ def _load_open_loop_skeletons_from_workload(
         elif rid in row_meta:
             m_id, stg, rho_nom = row_meta[rid]
         else:
+            if "nvidia-campaign-v4" in rid:
+                # Campaign v4 has stages (OPEN-DEV-3B, E6) that the name-based guess below would
+                # resolve to the wrong stage or load; refuse instead of guessing.
+                raise ValueError(
+                    f"{rid}: stage and nominal load of a campaign v4 run must come from campaign.json"
+                )
             m_id = "external3b" if "external3b" in rid else "main7b"
             if "OPEN-DEV" in rid:
                 stg = "OPEN-DEV"
@@ -3334,6 +3549,10 @@ def _run_estimate_cmd(
         rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None,
     ):
         return 2
+    est_refusal = v4_estimate_refusal(campaign_dir, args.campaign)
+    if est_refusal is not None:
+        print(est_refusal, file=sys.stderr)
+        return 2
     auth = _require_valid_manifest_authorization(
         args.authorization,
         expected_scope=args.campaign,
@@ -3370,6 +3589,20 @@ def _run_estimate_cmd(
         capacity_runners = runtime_hooks.get("capacity_runners") or runtime_hooks.get(
             "capacity_probes"
         )
+        # Campaign v4 (signed CAP-CAL decision C4): only the models that have runs in this
+        # campaign are calibrated; a campaign with FINAL runs is never calibrated.
+        v4_cfg, _ = _resolve_campaign_toml_and_config(
+            campaign_dir,
+            args.campaign,
+            hooks=runtime_hooks,
+            rt_cfg=rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None,
+        )
+        v4_models: tuple[str, ...] | None = None
+        if is_v4_campaign(args.campaign, v4_cfg):
+            v4_refusal, v4_models = v4_estimate_models(args.campaign, v4_cfg)
+            if v4_refusal is not None:
+                print(v4_refusal, file=sys.stderr)
+                return 2
         deadline_probes = runtime_hooks.get("deadline_probes")
         deadline_runner = runtime_hooks.get("deadline_runner")
         deadline_runs = runtime_hooks.get("deadline_calibrations")
@@ -3390,7 +3623,15 @@ def _run_estimate_cmd(
             if camp_limits is not None:
                 rt_cfg.setdefault("request_timeout_s", float(camp_limits.request_timeout_s))
                 rt_cfg.setdefault("outstanding_cap", int(camp_limits.outstanding_cap))
-            built_est = _build_production_estimate_probes(rt_cfg, campaign_dir)
+            if v4_models is not None:
+                built_est = _build_production_estimate_probes(
+                    rt_cfg,
+                    campaign_dir,
+                    models=v4_models,
+                    label_free_campaign_id=args.campaign,
+                )
+            else:
+                built_est = _build_production_estimate_probes(rt_cfg, campaign_dir)
             if built_est is not None:
                 capacity_runners, deadline_probes = built_est
         if not isinstance(capacity_runners, Mapping):
@@ -3425,8 +3666,22 @@ def _run_estimate_cmd(
             else {"main7b", "external3b"}
         )
 
+        estimate_models = v4_models if v4_models is not None else ("main7b", "external3b")
+        # Signed CAP-CAL decision C5: resolve and validate every prompt pool before a model
+        # server is started, and say why when the workload is refused.
+        from paper1.nvidia_calibration import CapCalWorkloadError
+
+        for model_id in estimate_models:
+            pool_resolver = getattr(capacity_runners.get(model_id), "prompt_pool", None)
+            if callable(pool_resolver):
+                try:
+                    pool_resolver()
+                except CapCalWorkloadError as exc:
+                    print(f"estimate refused: {exc}", file=sys.stderr)
+                    return 2
+
         resolved_probe_rates: dict[str, float] = {}
-        for model_id in ("main7b", "external3b"):
+        for model_id in estimate_models:
             watchdog.check_and_advance("stage_boundary")
             runner = capacity_runners.get(model_id)
             if runner is None:
@@ -3515,6 +3770,12 @@ def _run_estimate_cmd(
                     "deadline_cal_rho": DEADLINE_CAL_RHO,
                     "deadline_cal_rate_rps": getattr(dl_probe_obj, "last_rate_rps", None),
                 }
+                if v4_models is not None:
+                    # C3: realised mark counts of R0, of every probe and of DEADLINE-CAL.
+                    cap_cal_evidence["schema_version"] = "paper1-cap-cal-evidence-v2"
+                    cap_cal_evidence["replayed_segments"] = list(
+                        getattr(runner, "replayed_segments", ())
+                    )
                 (qual_dir / f"capacity-workload-{model_id}.json").write_text(
                     json.dumps(cap_cal_evidence, indent=2, sort_keys=True) + "\n",
                     encoding="utf-8",
@@ -3605,7 +3866,9 @@ def _run_estimate_cmd(
                 for r in expand_runs(camp_obj_eta):
                     if r.model_id not in probe_rates_rps:
                         continue
-                    if r.arrival_mode not in {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON}:
+                    if r.arrival_mode not in {
+                        ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON, ArrivalMode.GAMMA_RENEWAL
+                    }:
                         closed_budgets[r.model_id] = (
                             closed_budgets.get(r.model_id, 0) + int(r.attempt_budget)
                         )
@@ -3872,6 +4135,13 @@ def _load_verified_asset_manifest(
             raise ValueError(
                 "workload asset manifest schema 2.1.0 must carry exactly the v2 field set"
             )
+    if raw.get("schema_version") == "2.2.0":
+        from paper1.nvidia_workload import _MANIFEST_FIELDS_V4
+
+        if set(raw) != _MANIFEST_FIELDS_V4:
+            raise ValueError(
+                "workload asset manifest schema 2.2.0 must carry exactly the v4 field set"
+            )
     _verify_tokenizer_receipt(asset_root, raw)
     inv_errors: list[str] = []
     _verify_file_inventory(asset_root, dict(manifest.file_hashes), inv_errors)
@@ -3880,6 +4150,377 @@ def _load_verified_asset_manifest(
             f"workload asset file inventory verification failed: {'; '.join(inv_errors)}"
         )
     return manifest
+
+
+# ---------------------------------------------------------------------------------------------
+# Campaign v4 execution gates (spec v4 S6; decisions of 2026-11-15). They only refuse: nothing
+# on the request path changes. Order of work they enforce: every calibration and both model
+# freezes precede the one FINAL scenario freeze, which precedes every FINAL run.
+# ---------------------------------------------------------------------------------------------
+
+V4_CAMPAIGN_ID_PREFIX = "nvidia-campaign-v4"
+EXTERNAL3B_RECEIPT_PATH_KEY = "model_freeze_receipt_path_external3b"
+EXTERNAL3B_RECEIPT_SHA256_KEY = "model_freeze_receipt_sha256_external3b"
+
+
+def is_v4_campaign(campaign_id: object, cfg: Any | None = None) -> bool:
+    """True for a campaign v4 directory: by its id, or by the schema of its resolved config."""
+    return str(campaign_id).startswith(V4_CAMPAIGN_ID_PREFIX) or (
+        getattr(cfg, "schema_version", None) == "1.3.0"
+    )
+
+
+def external3b_receipt_path(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any] | None,
+    rt_cfg: Mapping[str, Any] | None,
+) -> Path | None:
+    """Campaign-confined path of the 3B model-freeze receipt named by the runtime config."""
+    merged = {
+        **(dict(rt_cfg) if isinstance(rt_cfg, Mapping) else {}),
+        **(dict(runtime_hooks) if isinstance(runtime_hooks, Mapping) else {}),
+    }
+    raw = merged.get(EXTERNAL3B_RECEIPT_PATH_KEY)
+    if not raw:
+        return None
+    path, _rel = _resolve_campaign_confined_path(campaign_dir, raw, label=EXTERNAL3B_RECEIPT_PATH_KEY)
+    return path
+
+
+def v4_estimate_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = None) -> str | None:
+    """estimate may not rewrite calibration files once the scenario freeze exists."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    frozen = campaign_dir / "qualification" / "scenario-freeze.json"
+    if os.path.lexists(frozen):
+        return (
+            "estimate refused: qualification/scenario-freeze.json exists; calibration files of a "
+            "frozen campaign v4 directory are not rewritten (use a new campaign directory)"
+        )
+    return None
+
+
+def v4_estimate_models(
+    campaign_id: str, cfg: Any | None
+) -> tuple[str | None, tuple[str, ...] | None]:
+    """(refusal, models) for ``estimate`` in a campaign v4 directory (CAP-CAL decision C4).
+
+    ``nvidia-campaign-v4-dev`` calibrates 7B, ``nvidia-campaign-v4-dev-3b`` calibrates 3B (the
+    7B files there are verbatim copies and are not touched). A campaign with FINAL runs
+    (``-final``, ``-main``) is refused: FINAL uses the DEV calibration unchanged. Without a
+    resolved config nothing can be decided, so estimate is refused.
+    """
+    from paper1.nvidia_contract import Split, expand_runs
+
+    if cfg is None:
+        reason = (
+            f"estimate refused: the config of campaign v4 {campaign_id!r} cannot be resolved; "
+            "the models to calibrate are taken from it"
+        )
+        return reason, None
+    runs = expand_runs(cfg)
+    if any(run.split is Split.FINAL for run in runs):
+        reason = (
+            f"estimate refused: {campaign_id!r} has FINAL runs; FINAL uses the DEV calibration "
+            "(verbatim copies of the DEV files), it is never calibrated itself"
+        )
+        return reason, None
+    models = tuple(m for m in ("main7b", "external3b") if any(r.model_id == m for r in runs))
+    if not models:
+        return f"estimate refused: {campaign_id!r} has no runs", None
+    return None, models
+
+
+CAPACITY_WORKLOAD_INVENTORY_KEY = "qualification/capacity-workload-{model_id}.json"
+
+
+def v4_capacity_workload_inventory(qual_dir: Path, model_ids: Sequence[str]) -> dict[str, str]:
+    """SHA-256 of ``capacity-workload-<model>.json`` per frozen model (CAP-CAL decision C7).
+
+    The file states on which workload lambda_cap was measured (source run, mark counts of every
+    replayed segment). The scenario freeze of a campaign v4 binds it; a missing file refuses.
+    """
+    import hashlib
+
+    inventory: dict[str, str] = {}
+    for model_id in model_ids:
+        path = qual_dir / f"capacity-workload-{model_id}.json"
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(
+                f"freeze refused: qualification/capacity-workload-{model_id}.json is missing; a "
+                "campaign v4 scenario freeze binds the CAP-CAL workload evidence of every model"
+            )
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        inventory[CAPACITY_WORKLOAD_INVENTORY_KEY.format(model_id=model_id)] = digest
+    return inventory
+
+
+def v4_freeze_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = None) -> str | None:
+    """freeze may not run once any FINAL run artifact exists in the campaign directory."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    sealed = campaign_dir / "sealed-final"
+    if sealed.is_symlink():
+        return "freeze refused: sealed-final is a symlink"
+    if sealed.is_dir():
+        for entry in sealed.rglob("*"):
+            if entry.is_symlink() or not entry.is_dir():
+                return (
+                    "freeze refused: FINAL run artifacts exist under sealed-final/ "
+                    f"({entry.relative_to(campaign_dir).as_posix()}); the scenario freeze precedes "
+                    "every FINAL run"
+                )
+    return None
+
+
+DEV_SCENARIO_FREEZE_PATH_KEY = "dev_scenario_freeze_path"
+DEV3B_SCENARIO_FREEZE_PATH_KEY = "dev3b_scenario_freeze_path"
+_PER_MODEL_FREEZE_KEYS = (
+    "capacities_rps",
+    "capacity_evidence_sha256",
+    "deadline_grids_ms",
+    "deadline_source_sha256",
+    "deadline_quantiles_ms",
+)
+
+
+def _model_freeze_part(payload: Mapping[str, Any], model_id: str) -> dict[str, object] | str:
+    """The entries of one model in a scenario freeze payload; the name of a missing block otherwise."""
+    part: dict[str, object] = {}
+    for name in _PER_MODEL_FREEZE_KEYS:
+        block = payload.get(name)
+        if name == "deadline_quantiles_ms" and block is None:
+            continue
+        if not isinstance(block, Mapping) or model_id not in block:
+            return name
+        part[name] = block[model_id]
+    inventory = payload.get("raw_file_inventory")
+    workload_key = CAPACITY_WORKLOAD_INVENTORY_KEY.format(model_id=model_id)
+    if isinstance(inventory, Mapping) and workload_key in inventory:
+        part["capacity_workload_sha256"] = inventory[workload_key]
+    return part
+
+
+def v4_final_freeze_equals_dev_refusal(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any] | None,
+    rt_cfg: Mapping[str, Any] | None,
+    final_payload: Mapping[str, Any],
+) -> str | None:
+    """The FINAL scenario freeze of a campaign v4 must carry the DEV calibration unchanged.
+
+    lambda_cap (which defines rho_nom and every arrival schedule) and the deadline grid with d0
+    are DEV quantities, frozen with the models that were fitted against them. The 7B entries of
+    the FINAL freeze must therefore be identical to those of the 7B DEV freeze, and the 3B
+    entries to those of the 3B calibration freeze (capacity, capacity evidence digest, deadline
+    grid, deadline source digest, quantile labels). The calibration files in the FINAL directory
+    may only be verbatim copies of the DEV ones. A CAP-CAL run on a new host (DR-4 R4.12) is
+    separate qualification evidence (:func:`paper1.nvidia_calibration.host_identity_evidence`)
+    and never enters a freeze.
+    """
+    from paper1.nvidia_evidence import canonical_sha256
+
+    merged = {
+        **(dict(rt_cfg) if isinstance(rt_cfg, Mapping) else {}),
+        **(dict(runtime_hooks) if isinstance(runtime_hooks, Mapping) else {}),
+    }
+    for key, model_id in (
+        (DEV_SCENARIO_FREEZE_PATH_KEY, "main7b"),
+        (DEV3B_SCENARIO_FREEZE_PATH_KEY, "external3b"),
+    ):
+        try:
+            path, _rel = _resolve_campaign_confined_path(campaign_dir, merged.get(key), label=key)
+            dev_payload = json.loads(path.read_text(encoding="utf-8"))
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            return f"freeze refused: {key} cannot be read ({exc})"
+        dev_part = _model_freeze_part(dev_payload, model_id)
+        final_part = _model_freeze_part(final_payload, model_id)
+        if isinstance(dev_part, str) or isinstance(final_part, str):
+            return f"freeze refused: no {model_id} entry to compare with {key}"
+        if canonical_sha256(dev_part) != canonical_sha256(final_part):
+            differing = sorted(
+                name for name in set(dev_part) | set(final_part) if dev_part.get(name) != final_part.get(name)
+            )
+            return (
+                f"freeze refused: the {model_id} calibration of the FINAL freeze differs from the DEV "
+                f"freeze named by {key} ({', '.join(differing)}); calibration files in the FINAL "
+                "directory may only be verbatim copies of the DEV ones"
+            )
+    return None
+
+
+def v4_dev_7b_copy_refusal(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any] | None,
+    rt_cfg: Mapping[str, Any] | None,
+) -> str | None:
+    """The 7B values copied into the 3B calibration freeze must equal the 7B DEV freeze exactly.
+
+    The freeze command has no 3B-only mode, so the scenario freeze of ``nvidia-campaign-v4-dev-3b``
+    carries a copy of the 7B capacity and deadline calibration. Before the FINAL scenario freeze
+    of a campaign v4 the operator copies both DEV scenario freezes into the FINAL campaign
+    directory and names them in the runtime config; each file is verified against its own
+    ``freeze_sha256`` and the 7B part of the two must be byte-identical in canonical JSON.
+    The FINAL freeze itself is compared with both DEV freezes by
+    :func:`v4_final_freeze_equals_dev_refusal`.
+    """
+    from paper1.nvidia_calibration import scenario_freeze_from_dict
+    from paper1.nvidia_evidence import canonical_sha256
+
+    merged = {
+        **(dict(rt_cfg) if isinstance(rt_cfg, Mapping) else {}),
+        **(dict(runtime_hooks) if isinstance(runtime_hooks, Mapping) else {}),
+    }
+    parts: dict[str, dict[str, object]] = {}
+    for key in (DEV_SCENARIO_FREEZE_PATH_KEY, DEV3B_SCENARIO_FREEZE_PATH_KEY):
+        raw = merged.get(key)
+        if not raw:
+            return f"freeze refused: campaign v4 FINAL freeze needs {key} (copy of the DEV scenario freeze)"
+        try:
+            path, _rel = _resolve_campaign_confined_path(campaign_dir, raw, label=key)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            scenario_freeze_from_dict(payload)  # recomputes and checks freeze_sha256
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            return f"freeze refused: {key} is not a verified scenario freeze ({exc})"
+        seven_b = _model_freeze_part(payload, "main7b")
+        if isinstance(seven_b, str):
+            return f"freeze refused: {key} has no main7b entry in {seven_b}"
+        parts[key] = seven_b
+    dev, dev3b = parts[DEV_SCENARIO_FREEZE_PATH_KEY], parts[DEV3B_SCENARIO_FREEZE_PATH_KEY]
+    if canonical_sha256(dev) != canonical_sha256(dev3b):
+        differing = sorted(
+            name for name in set(dev) | set(dev3b) if dev.get(name) != dev3b.get(name)
+        )
+        return (
+            "freeze refused: the 7B values copied into the 3B calibration freeze differ from the 7B "
+            f"DEV freeze ({', '.join(differing)})"
+        )
+    return None
+
+
+def v4_final_config_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None) -> str | None:
+    """Gate (i): a PROVISIONAL final config, or one that differs from the signed record, is refused."""
+    if cfg is None or not is_v4_campaign(campaign_id, cfg):
+        return None
+    from paper1.nvidia_contract import require_final_executable
+
+    try:
+        require_final_executable(cfg, campaign_dir)
+    except (ValueError, OSError) as exc:
+        return f"collect refused: {exc}"
+    return None
+
+
+def v4_e5_receipt_refusal(
+    campaign_dir: Path,
+    campaign_id: str,
+    cfg: Any | None,
+    runs: Sequence[Any],
+    runtime_hooks: Mapping[str, Any],
+    rt_cfg: Mapping[str, Any],
+    main_manifest: Mapping[str, Any],
+) -> str | None:
+    """Gate (ii): E5 runs need the 3B model-freeze receipt whose digest the main manifest seals."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    e5_runs = [r for r in runs if str(getattr(r, "stage", "")) == "E5"]
+    if not e5_runs:
+        return None
+    from paper1.nvidia_contract import require_3b_freeze_receipt
+
+    listed = ", ".join(sorted(str(r.run_id) for r in e5_runs))
+    sealed = main_manifest.get(EXTERNAL3B_RECEIPT_SHA256_KEY)
+    if not sealed:
+        return (
+            f"collect refused: the main manifest does not seal {EXTERNAL3B_RECEIPT_SHA256_KEY}; "
+            f"E5 runs need the 3B model freeze before the scenario freeze (runs: {listed})"
+        )
+    try:
+        path = external3b_receipt_path(campaign_dir, runtime_hooks, rt_cfg)
+        require_3b_freeze_receipt(e5_runs[0], path, str(sealed))
+    except (ValueError, OSError) as exc:
+        return f"collect refused: {exc} (runs: {listed})"
+    return None
+
+
+def v4_measurement_schedule_refusal(
+    campaign_id: str,
+    cfg: Any | None,
+    open_loop_runs: Sequence[Any],
+    scenario_freeze: Mapping[str, Any],
+) -> str | None:
+    """Decision D2 (2026-11-16): every open-loop run of a campaign v4 has a frozen measurement
+    schedule that covers its attempt budget. Without it the runtime would space the requests
+    10 ms apart; such a run is refused before anything is sent."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    schedules = scenario_freeze.get("schedules") if isinstance(scenario_freeze, Mapping) else None
+    schedules = schedules if isinstance(schedules, Mapping) else {}
+    problems: list[str] = []
+    for run in open_loop_runs:
+        entry = schedules.get(str(run.run_id))
+        offsets = entry.get("arrival_offsets_s") if isinstance(entry, Mapping) else None
+        budget = int(run.attempt_budget)
+        if not isinstance(offsets, list) or not offsets:
+            problems.append(f"{run.run_id}: no schedule")
+        elif len(offsets) < budget:
+            problems.append(f"{run.run_id}: {len(offsets)} offsets for {budget} attempts")
+    if not problems:
+        return None
+    shown = "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "")
+    return (
+        "collect refused: open-loop runs without a frozen measurement schedule covering their "
+        f"attempt budget ({shown}). The scenario freeze was built from skeletons that are not "
+        "those of this campaign's asset tree; run estimate and freeze again"
+    )
+
+
+def v4_freeze_schedule_agreement_refusal(
+    campaign_dir: Path,
+    campaign_id: str,
+    cfg: Any | None,
+    schedule_inventory: Mapping[str, str],
+    scenario_schedules: Mapping[str, Any],
+) -> str | None:
+    """Decision D2 (2026-11-16): the measurement schedules of the scenario freeze (built from
+    ``skeletons.json``) must be the MEASUREMENT rows of the frozen-schedule directory (built
+    from the asset tree), run for run and offset for offset. Nothing is compared when the
+    campaign has no frozen-schedule directory (no asset tree)."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    suffix = "/concrete-open-loop-schedules.jsonl"
+    rels = [str(k) for k in schedule_inventory if str(k).endswith(suffix)]
+    if not rels:
+        return None
+    frozen: dict[str, dict[int, float]] = {}
+    with (Path(campaign_dir) / rels[0]).open("rb") as handle:
+        for raw_line in handle:
+            if not raw_line.strip():
+                continue
+            row = json.loads(raw_line)
+            if row.get("phase") == "MEASUREMENT":
+                frozen.setdefault(str(row["run_id"]), {})[int(row["attempt_index"])] = float(
+                    row["scheduled_offset_s"]
+                )
+    problems: list[str] = []
+    for run_id in sorted(frozen):
+        entry = scenario_schedules.get(run_id)
+        offsets = entry.get("arrival_offsets_s") if isinstance(entry, Mapping) else None
+        expected = [frozen[run_id][i] for i in sorted(frozen[run_id])]
+        if not isinstance(offsets, list):
+            problems.append(f"{run_id}: not in the scenario freeze")
+        elif [float(x) for x in offsets] != expected:
+            problems.append(f"{run_id}: offsets differ")
+    extra = sorted(set(map(str, scenario_schedules)) - set(frozen))
+    problems.extend(f"{run_id}: not in the frozen-schedule directory" for run_id in extra)
+    if not problems:
+        return None
+    shown = "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "")
+    return (
+        "freeze refused: the measurement schedules of the scenario freeze disagree with "
+        f"{rels[0]} ({shown}). skeletons.json is not the one of this campaign's asset tree; "
+        "run estimate again"
+    )
 
 
 def mix2_blocked_collect_refusal(
@@ -4915,6 +5556,12 @@ def prepare_candidate_main_manifest(
                         raise ValueError(f"conflicting raw_file_inventory digest for {ks!r}")
                     merged_inv[ks] = vs
 
+        if phase_cfg is not None and phase_cfg.schema_version == "1.3.0":
+            for k, v in v4_capacity_workload_inventory(qual_dir, sorted(caps_map)).items():
+                if k in merged_inv and merged_inv[k] != v:
+                    raise ValueError(f"conflicting raw_file_inventory digest for {k!r}")
+                merged_inv[k] = v
+
         sched_inv, created_sched_dir = _freeze_or_verify_campaign_schedules(
             campaign_dir,
             caps=caps_map,
@@ -5029,7 +5676,9 @@ def prepare_candidate_main_manifest(
         if contract_mode == "FINAL":
             combined_hooks = {**dict(rt_cfg), **dict(hooks)}
             m_path, r_path = resolve_final_model_freeze_paths(
-                campaign_dir, hooks=combined_hooks
+                campaign_dir,
+                hooks=combined_hooks,
+                allow_sibling_fallback=not is_v4_campaign(campaign_id, phase_cfg),
             )
             model_freeze_evidence = verify_final_model_freeze_bundle(
                 manifest_path=m_path,
@@ -5056,8 +5705,56 @@ def prepare_candidate_main_manifest(
             config_sha256=target_config_sha256,
             runtime_sha256=q_rep.runtime_sha256,
             raw_file_inventory=merged_inv,
+            # Campaign v4: carry the quantile labels so that d0 is selected by definition.
+            include_deadline_quantiles=(
+                phase_cfg is not None and phase_cfg.schema_version == "1.3.0"
+            ),
         )
+        agreement_refusal = v4_freeze_schedule_agreement_refusal(
+            campaign_dir,
+            campaign_id,
+            phase_cfg,
+            sched_inv,
+            {
+                str(run_id): {"arrival_offsets_s": [float(x) for x in s.arrival_offsets_s]}
+                for run_id, s in freeze.concrete_schedules.items()
+            },
+        )
+        if agreement_refusal is not None:
+            raise ValueError(agreement_refusal)
+        if contract_mode == "FINAL" and is_v4_campaign(campaign_id, phase_cfg):
+            from paper1.nvidia_evidence import scenario_freeze_payload
+
+            equality_refusal = v4_final_freeze_equals_dev_refusal(
+                campaign_dir,
+                hooks,
+                rt_cfg if isinstance(rt_cfg, Mapping) else None,
+                scenario_freeze_payload(freeze),
+            )
+            if equality_refusal is not None:
+                raise ValueError(equality_refusal)
+        external3b_receipt_sha256: str | None = None
+        if (
+            contract_mode == "FINAL"
+            and phase_cfg is not None
+            and is_v4_campaign(campaign_id, phase_cfg)
+            and any(str(c.stage) == "E5" for c in phase_cfg.cells)
+        ):
+            copy_refusal = v4_dev_7b_copy_refusal(
+                campaign_dir, hooks, rt_cfg if isinstance(rt_cfg, Mapping) else None
+            )
+            if copy_refusal is not None:
+                raise ValueError(copy_refusal)
+            # Order of work for campaign v4: the 3B model freeze exists before the one FINAL
+            # scenario freeze; its receipt digest is sealed here and re-checked at collect.
+            r3_path = external3b_receipt_path(campaign_dir, hooks, rt_cfg if isinstance(rt_cfg, Mapping) else None)
+            if r3_path is None or not r3_path.is_file():
+                raise ValueError(
+                    f"campaign v4 FINAL freeze needs {EXTERNAL3B_RECEIPT_PATH_KEY} (3B model-freeze receipt)"
+                )
+            external3b_receipt_sha256 = hashlib.sha256(r3_path.read_bytes()).hexdigest()
         main_manifest = build_main_manifest(
+            model_freeze_receipt_sha256_external3b=external3b_receipt_sha256,
             campaign_id=campaign_id,
             qualification_report=q_rep,
             capacity_reports=cap_reports_map,
@@ -5100,6 +5797,24 @@ def _run_freeze_cmd(
         runtime_hooks,
         rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None,
     ):
+        return 2
+    frz_refusal = v4_freeze_refusal(campaign_dir, args.campaign)
+    if frz_refusal is None and is_v4_campaign(args.campaign):
+        rt_map_frz = rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None
+        try:
+            frz_cfg, _ = _resolve_campaign_toml_and_config(
+                campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_map_frz
+            )
+        except (ValueError, OSError):
+            frz_cfg = None
+        if (
+            frz_cfg is not None
+            and frz_cfg.resolved_contract_mode.value == "FINAL"
+            and any(str(c.stage) == "E5" for c in frz_cfg.cells)
+        ):
+            frz_refusal = v4_dev_7b_copy_refusal(campaign_dir, runtime_hooks, rt_map_frz)
+    if frz_refusal is not None:
+        print(frz_refusal, file=sys.stderr)
         return 2
     qual_dir = campaign_dir / "qualification"
     manifest_dir = campaign_dir / "manifest"
@@ -5191,7 +5906,9 @@ def _run_freeze_cmd(
             if not target_p.exists():
                 target_p.write_text(expected_text, encoding="utf-8")
         freeze_succeeded = True
-    except (KeyError, TypeError, ValueError, OSError):
+    except (KeyError, TypeError, ValueError, OSError) as freeze_exc:
+        if str(freeze_exc).startswith("freeze refused:"):
+            print(str(freeze_exc), file=sys.stderr)
         return 2
     finally:
         if not freeze_succeeded and created_sched_dir is not None and not created_sched_dir.is_symlink():
@@ -5382,7 +6099,9 @@ def _run_collect_cmd(
                 )
             if manifest_contract_mode == "FINAL":
                 m_freeze_p, r_freeze_p = resolve_final_model_freeze_paths(
-                    campaign_dir, hooks={**dict(rt_cfg), **dict(runtime_hooks)}
+                    campaign_dir,
+                    hooks={**dict(rt_cfg), **dict(runtime_hooks)},
+                    allow_sibling_fallback=not is_v4_campaign(args.campaign),
                 )
                 # O2 (deadline-grid binding, signed 2026-11-13): the frozen evaluation deadlines
                 # must equal this campaign's main7b DEADLINE-CAL grid in seconds, before any FINAL
@@ -5411,6 +6130,7 @@ def _run_collect_cmd(
         )
 
         runs = runtime_hooks.get("runs")
+        cfg = None
         if runs is None:
             cfg, _ = _resolve_campaign_toml_and_config(
                 campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg
@@ -5422,6 +6142,10 @@ def _run_collect_cmd(
                         cfg = load_campaign(v1_toml)
                         break
             if cfg is None:
+                return 2
+            cfg_refusal = v4_final_config_refusal(campaign_dir, args.campaign, cfg)
+            if cfg_refusal is not None:
+                print(cfg_refusal, file=sys.stderr)
                 return 2
             all_ordered = build_macroblock_schedule(expand_runs(cfg), lambda_cap_by_model=caps)
             if isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
@@ -5449,15 +6173,27 @@ def _run_collect_cmd(
         if mix2_refusal is not None:
             print(mix2_refusal, file=sys.stderr)
             return 2
+        e5_refusal = v4_e5_receipt_refusal(
+            campaign_dir, args.campaign, cfg, runs, runtime_hooks, rt_cfg, main_manifest
+        )
+        if e5_refusal is not None:
+            print(e5_refusal, file=sys.stderr)
+            return 2
 
         open_loop_runs = [
             r
             for r in runs
             if getattr(r, "arrival_mode", None)
-            in {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON}
+            in {ArrivalMode.POISSON_RHO, ArrivalMode.PERIODIC_POISSON, ArrivalMode.GAMMA_RENEWAL}
             or str(getattr(getattr(r, "arrival_mode", None), "value", getattr(r, "arrival_mode", "")))
-            in {"POISSON_RHO", "PERIODIC_POISSON"}
+            in {"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL"}
         ]
+        schedule_refusal = v4_measurement_schedule_refusal(
+            args.campaign, cfg, open_loop_runs, scen if isinstance(scen, Mapping) else {}
+        )
+        if schedule_refusal is not None:
+            print(schedule_refusal, file=sys.stderr)
+            return 2
         warmup_sched_descriptor = _resolve_and_verify_collect_warmup_schedule(
             campaign_dir,
             main_manifest=main_manifest,
@@ -5477,6 +6213,7 @@ def _run_collect_cmd(
 
         backend = runtime_hooks.get("backend")
         b_url_to_check: str | None = None
+        kv_sampler_url: str | None = runtime_hooks.get("kv_sampler_url")
         if backend is None:
             dispatcher = runtime_hooks.get("request_dispatcher")
             stream_backend = runtime_hooks.get("stream_backend")
@@ -5504,7 +6241,10 @@ def _run_collect_cmd(
                         "run_id": run_id,
                         **_fetch_prometheus_metrics(_u),
                     }
-                if telemetry_sampler is None:
+                kv_sampler_url = b_url
+                if telemetry_sampler is None and not is_v4_campaign(args.campaign):
+                    # Campaign v4 samples out of band (a separate process, see below); the
+                    # in-process telemetry thread stays for the older schemas only.
                     telemetry_sampler = lambda _u=b_url: _fetch_prometheus_metrics(_u)
                 if workload_bundles is None:
                     workload_bundles = _load_workload_bundles_from_cfg(
@@ -5603,6 +6343,14 @@ def _run_collect_cmd(
                 client_clock_domain_probe=client_clock_probe,
             )
 
+        if is_v4_campaign(args.campaign) and kv_sampler_url:
+            backend = KvSampledBackend(
+                backend,
+                url=str(kv_sampler_url),
+                out_dir=campaign_dir / "logs" / KV_SAMPLER_DIRNAME,
+                launcher=runtime_hooks.get("kv_sampler_launcher"),
+            )
+
         if (
             open_loop_runs
             and getattr(backend, "_warmup_runner", None) is None
@@ -5655,6 +6403,23 @@ def _run_collect_cmd(
     except Exception:  # noqa: BLE001
         return 2
     return 0 if final_state is CampaignState.CAPTURE_COMPLETE else 2
+
+
+_IMAGE_ID_RE = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
+
+
+def require_image_id_format(image_id: str | None) -> None:
+    """Refuse an image id that is not a digest (64 hex, with or without ``sha256:``).
+
+    The id comes from a shell command of the caller; an error text of that command must never be
+    written into a recount manifest as if it were an id. ``None`` (no id given) stays allowed:
+    such a manifest records no image and is refused where an image is required.
+    """
+    if image_id is not None and not (isinstance(image_id, str) and _IMAGE_ID_RE.fullmatch(image_id)):
+        raise ValueError(
+            "image id is not a digest (64 hex characters, optionally prefixed with sha256:); "
+            f"got {str(image_id)[:80]!r}"
+        )
 
 
 _RECOUNT_LOOP_HELP = """\
@@ -5763,7 +6528,7 @@ def build_release_assets_v3(
     R3 loop), a previously built tree (replaced); anything else refuses. The tree is staged next to
     ``out_dir`` and swapped in only after the build succeeds.
     """
-    from paper1.nvidia_contract import V3_SCHEMA_VERSION, load_campaign
+    from paper1.nvidia_contract import V3_SCHEMA_VERSION, V4_SCHEMA_VERSION, load_campaign
     from paper1.nvidia_release import (
         WORKLOAD_ASSETS_V2_AWAITING,
         WORKLOAD_ASSETS_V2_BUILT,
@@ -5776,8 +6541,11 @@ def build_release_assets_v3(
     slice_dir = Path(slice_dir)
     out_dir = Path(out_dir)
     campaign = load_campaign(config_path)
-    if campaign.schema_version != V3_SCHEMA_VERSION:
-        raise ValueError(f"build-assets-v3 needs a schema {V3_SCHEMA_VERSION} config")
+    # Schema 1.3.0 (campaign v4) builds from a label-free slice; ``build_assets`` dispatches.
+    if campaign.schema_version not in (V3_SCHEMA_VERSION, V4_SCHEMA_VERSION):
+        raise ValueError(
+            f"build-assets-v3 needs a schema {V3_SCHEMA_VERSION} or {V4_SCHEMA_VERSION} config"
+        )
     if out_dir.exists():
         status = workload_assets_v2_status(out_dir / "manifest.json")
         placeholder_only = status == WORKLOAD_ASSETS_V2_AWAITING and [
@@ -5951,9 +6719,10 @@ def _recount_inputs(
     manifest_path = assets_dir / "manifest.json"
     manifest_bytes = manifest_path.read_bytes()
     raw = json.loads(manifest_bytes)
-    if not isinstance(raw, dict) or raw.get("schema_version") != "2.1.0":
+    if not isinstance(raw, dict) or raw.get("schema_version") not in ("2.1.0", "2.2.0"):
         raise ValueError(
-            "recount-slice needs a built release-assets-v2 tree (asset manifest schema 2.1.0), "
+            "recount-slice needs a built release-assets-v2 tree (asset manifest schema 2.1.0, "
+            "or 2.2.0 for a label-free campaign v4 tree), "
             f"found {raw.get('schema_version') if isinstance(raw, dict) else type(raw).__name__!r}"
         )
     bindings = raw.get("slice_bindings")
@@ -5981,6 +6750,16 @@ def _recount_inputs(
     if not isinstance(fixed, dict) or not isinstance(fixed.get("targets"), dict):
         raise ValueError("workloads/slice/fixed-length.json has no targets mapping")  # noqa: TRY004
     return raw, hashlib.sha256(manifest_bytes).hexdigest(), rows, bank_sha, fixed
+
+
+_RECOUNT_MIX1_BINS = frozenset({64, 256, 1024, 4096})
+
+
+def _recount_cell_key(row: Mapping[str, Any]) -> str:
+    """``family|L|split`` for a labelled bank row, ``L|split`` for a label-free one."""
+    if "family" in row:
+        return f"{row['family']}|{row['l_bin']}|{row['split']}"
+    return f"{row['l_bin']}|{row['split']}"
 
 
 def _recount_rows(tokenizer: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -6011,7 +6790,7 @@ def _recount_rows(tokenizer: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str
             lo, hi = _SLICE_L_BINS[target]
             leaves = not lo <= served <= hi
             if leaves:
-                leaves_bin[f"{row['family']}|{target}|{row['split']}"] += 1
+                leaves_bin[_recount_cell_key(row)] += 1
                 into = [t for t, (a, b) in sorted(_SLICE_L_BINS.items()) if a <= served <= b]
                 if into:
                     # R3 asymmetry: such prompts are dropped, never added to the bin they enter
@@ -6020,8 +6799,15 @@ def _recount_rows(tokenizer: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str
             # R25: FINAL ids are a rebuild input only; summaries report FINAL as counts
             (dropped_final if row["split"] == "FINAL" else dropped).append(str(row["prompt_id"]))
     total = len(rows)
+    exact_fit_rows = sum(1 for row in rows if row.get("prompt_source") == "exact-fit")
     return {
         "total": total,
+        # counted from the bank itself: slice prompts + exact-fit prompts = every prompt served
+        "prompt_counts": {
+            "slice_prompts": total - exact_fit_rows,
+            "exact_fit_prompts": exact_fit_rows,
+            "total": total,
+        },
         "exact_match": exact,
         "exact_match_rate": exact / total if total else 0.0,
         "delta_histogram": {str(k): histogram[k] for k in sorted(histogram)},
@@ -6047,7 +6833,11 @@ def _recount_floor_checks(
     for row in rows:
         if row["prompt_source"] == "exact-fit":
             continue
-        key = f"{row['family']}|{row['l_bin']}|{row['split']}"
+        if "family" not in row and int(row["l_bin"]) not in _RECOUNT_MIX1_BINS:
+            # Label-free tree (campaign v4): the floor is decided on the four MIX1 bins, the
+            # only ones served from the cells (DR-3 R3.3; decision of 2026-11-15).
+            continue
+        key = _recount_cell_key(row)
         sizes[key] += 1
         kept[key] += row["prompt_id"] not in drop
     cells = [
@@ -6097,6 +6887,7 @@ def recount_slice(
     """
     from paper1.nvidia_release import _atomic_write_no_replace
 
+    require_image_id_format(image_id)
     out_path = Path(out_path)
     if os.path.lexists(out_path):
         raise FileExistsError(f"refusing to overwrite recount manifest: {out_path}")
@@ -6154,6 +6945,267 @@ def recount_slice(
     }
     _atomic_write_no_replace(
         out_path, (json.dumps(body, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    )
+    return exit_code, body
+
+
+# ---- out-of-band KV-cache sampler for campaign v4 (DR-4 M3; S8 Q5, signed 2026-11-16) ----
+# The sampler is a separate OS process, at most 1 Hz, started around each run's measurement
+# and never inside the load generator's process. It only reads the server's /metrics.
+
+KV_SAMPLER_DIRNAME = "kv-sampler"
+KV_SAMPLER_MIN_INTERVAL_S = 1.0
+KV_SAMPLER_SCHEMA = "paper1-kv-sample-v1"
+
+
+def run_kv_sampler(
+    url: str,
+    out_path: Path,
+    *,
+    interval_s: float = KV_SAMPLER_MIN_INTERVAL_S,
+    max_seconds: float | None = None,
+    fetch: Callable[[str], Mapping[str, Any]] | None = None,
+    sleep: Callable[[float], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> int:
+    """Append one JSON line per sample to ``out_path`` until stopped; return the sample count.
+
+    Each line: ``{"schema", "t_unix_ns", "kv_cache_usage_perc", "running", "waiting"}`` or, when
+    the scrape fails, ``{"schema", "t_unix_ns", "error"}`` (the failure is recorded, sampling
+    goes on). ``interval_s`` below one second is refused (the signed rule is at most 1 Hz);
+    ``out_path`` must not exist. The loop ends on SIGTERM / SIGINT (the launcher's stop), on
+    ``should_stop()`` or after ``max_seconds``.
+    """
+    import signal
+    import time
+
+    if not interval_s >= KV_SAMPLER_MIN_INTERVAL_S:
+        raise ValueError(f"kv-sample interval must be at least {KV_SAMPLER_MIN_INTERVAL_S} s (1 Hz)")
+    out_path = Path(out_path)
+    if os.path.lexists(out_path):
+        raise FileExistsError(f"refusing to overwrite KV sample file: {out_path}")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fetch = fetch or _fetch_prometheus_metrics
+    sleep = sleep or time.sleep
+    stopped = {"flag": False}
+
+    def _stop(*_args: object) -> None:
+        stopped["flag"] = True
+
+    previous = {}
+    if should_stop is None:
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            try:
+                previous[signum] = signal.signal(signum, _stop)
+            except ValueError:  # not the main thread
+                pass
+    started = time.monotonic()
+    count = 0
+    try:
+        with out_path.open("x", encoding="utf-8") as handle:
+            while not stopped["flag"] and not (should_stop is not None and should_stop()):
+                row: dict[str, Any] = {"schema": KV_SAMPLER_SCHEMA, "t_unix_ns": time.time_ns()}
+                try:
+                    metrics = fetch(url)
+                    kv = metrics.get("vllm:gpu_cache_usage_perc", metrics.get("kv_cache_usage_perc"))
+                    row["kv_cache_usage_perc"] = None if kv is None else float(kv)
+                    row["running"] = float(metrics.get("running", 0.0))
+                    row["waiting"] = float(metrics.get("waiting", 0.0))
+                except Exception as exc:  # noqa: BLE001 - a failed scrape is a recorded sample
+                    row["error"] = type(exc).__name__
+                handle.write(json.dumps(row, sort_keys=True) + "\n")
+                handle.flush()
+                count += 1
+                if max_seconds is not None and time.monotonic() - started >= max_seconds:
+                    break
+                sleep(interval_s)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+    return count
+
+
+class KvSampledBackend:
+    """Wrap the collect backend: one sampler process around every run's ``execute_run``.
+
+    Runs of a stage in ``V4_KV_SAMPLER_OFF_STAGES`` are executed without a sampler (the
+    "sampler off" member of the pilot's pair). Every other attribute is the wrapped backend's.
+    The sampler writes ``<out_dir>/<run_id>.jsonl``; a second attempt of the same run writes
+    ``<run_id>.attempt<k>.jsonl``. Stopping the sampler never changes the run's outcome.
+    """
+
+    def __init__(
+        self,
+        inner: Any,
+        *,
+        url: str,
+        out_dir: Path,
+        launcher: Callable[[Sequence[str]], Any] | None = None,
+    ) -> None:
+        object.__setattr__(self, "_kv_inner", inner)
+        object.__setattr__(self, "_kv_url", url)
+        object.__setattr__(self, "_kv_out_dir", Path(out_dir))
+        object.__setattr__(self, "_kv_launcher", launcher)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(object.__getattribute__(self, "_kv_inner"), name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(object.__getattribute__(self, "_kv_inner"), name, value)
+
+    def _sample_path(self, run_id: str) -> Path:
+        out_dir: Path = object.__getattribute__(self, "_kv_out_dir")
+        path = out_dir / f"{run_id}.jsonl"
+        attempt = 2
+        while os.path.lexists(path):
+            path = out_dir / f"{run_id}.attempt{attempt}.jsonl"
+            attempt += 1
+        return path
+
+    def execute_run(self, run: Any, *args: Any, **kwargs: Any) -> Any:
+        import subprocess
+
+        from paper1.nvidia_contract import V4_KV_SAMPLER_OFF_STAGES
+
+        inner = object.__getattribute__(self, "_kv_inner")
+        if str(getattr(run, "stage", "")) in V4_KV_SAMPLER_OFF_STAGES:
+            return inner.execute_run(run, *args, **kwargs)
+        path = self._sample_path(str(run.run_id))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        argv = [
+            sys.executable, "-m", "paper1.nvidia_commands", "kv-sample",
+            "--url", str(object.__getattribute__(self, "_kv_url")),
+            "--out", str(path), "--interval", str(KV_SAMPLER_MIN_INTERVAL_S),
+        ]
+        launcher = object.__getattribute__(self, "_kv_launcher")
+        process = None
+        try:
+            process = launcher(argv) if launcher is not None else subprocess.Popen(argv)
+        except OSError:
+            process = None  # the run is measured anyway; M3 reports the missing samples
+        try:
+            return inner.execute_run(run, *args, **kwargs)
+        finally:
+            if process is not None:
+                try:
+                    process.terminate()
+                    process.wait(timeout=5.0)
+                except Exception:  # noqa: BLE001
+                    try:
+                        process.kill()
+                    except Exception:  # noqa: BLE001, S110
+                        pass
+
+
+# ---- recount-pool: engine lengths of the P1A pool for the label-free slice (DR-3 R3.2) ----
+
+_RECOUNT_POOL_SCHEMA = "paper1-recount-pool-v1"
+RECOUNT_POOL_LENGTHS_NAME = "engine-lengths.jsonl"
+RECOUNT_POOL_MANIFEST_NAME = "recount-pool-manifest.json"
+
+
+def recount_pool(
+    *,
+    input_path: Path,
+    snapshot_dir: Path,
+    out_dir: Path,
+    tokenizer: Any | None = None,
+    probe_expectations: Mapping[str, Any] | None = None,
+    image_id: str | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Count every prompt of ``input_path`` with the tokenizer of ``snapshot_dir``; write-once.
+
+    ``input_path`` is a JSONL of ``{"unit_id", "text"}`` rows (the P1A prompts exported on the
+    host; it holds FINAL texts and is handled like the pool). The count is
+    ``count_chat_input_tokens`` on the tokenizer loaded by ``_load_recount_tokenizer``, i.e. the
+    function, chat-template handling and R1 probe of ``recount-slice`` (tokenizer gate R0-R4),
+    so the gate of a later image build reproduces these lengths.
+
+    Writes into ``out_dir`` (created; neither target may exist): ``recount-pool-manifest.json``
+    always, and ``engine-lengths.jsonl`` (``{"unit_id", "l_tokens"}``, sorted by ``unit_id``)
+    only when the R1 probe passes. Returns ``(exit_code, manifest)``: 0 ``PASS``, 2 ``STOP_R1``
+    (probe failed, no lengths written). Malformed input raises before anything is written.
+    Nothing here prints or records a unit id or a text; refusals carry counts only.
+    """
+    from paper1.nvidia_release import _atomic_write_no_replace
+    from paper1.tokenization import count_chat_input_tokens
+
+    require_image_id_format(image_id)
+    input_path, snapshot_dir, out_dir = Path(input_path), Path(snapshot_dir), Path(out_dir)
+    lengths_path = out_dir / RECOUNT_POOL_LENGTHS_NAME
+    manifest_path = out_dir / RECOUNT_POOL_MANIFEST_NAME
+    for target in (lengths_path, manifest_path):
+        if os.path.lexists(target):
+            raise FileExistsError(f"refusing to overwrite {target.name} in the output directory")
+    if input_path.is_symlink() or not input_path.is_file():
+        raise ValueError("recount-pool input is not a regular file")
+    raw = input_path.read_bytes()
+    rows: list[tuple[str, str]] = []
+    malformed = 0
+    # "\n" only: a text may contain characters that str.splitlines() treats as line ends.
+    for line in raw.decode("utf-8").split("\n"):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            malformed += 1
+            continue
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"unit_id", "text"}
+            or type(row["unit_id"]) is not str
+            or not row["unit_id"]
+            or type(row["text"]) is not str
+            or not row["text"]
+        ):
+            malformed += 1
+            continue
+        rows.append((row["unit_id"], row["text"]))
+    if malformed:
+        raise ValueError(f"recount-pool input has {malformed} malformed row(s)")
+    if not rows:
+        raise ValueError("recount-pool input has no rows")
+    duplicates = len(rows) - len({unit_id for unit_id, _text in rows})
+    if duplicates:
+        raise ValueError(f"recount-pool input has {duplicates} duplicate unit id(s)")
+    expectations = (
+        dict(probe_expectations) if probe_expectations is not None else _default_probe_expectations()
+    )
+    if tokenizer is None:
+        tokenizer = _load_recount_tokenizer(snapshot_dir)
+    probe, provenance = _recount_probe(tokenizer, snapshot_dir, expectations)
+    verdict = "PASS" if probe["passed"] else "STOP_R1"
+    exit_code = 0 if probe["passed"] else 2
+    lengths_sha: str | None = None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if probe["passed"]:
+        counted = sorted(
+            (unit_id, int(count_chat_input_tokens(tokenizer, text))) for unit_id, text in rows
+        )
+        lengths_bytes = b"".join(
+            (json.dumps({"l_tokens": n, "unit_id": u}, sort_keys=True, separators=(",", ":")) + "\n")
+            .encode("utf-8")
+            for u, n in counted
+        )
+        _atomic_write_no_replace(lengths_path, lengths_bytes)
+        lengths_sha = hashlib.sha256(lengths_bytes).hexdigest()
+    body: dict[str, Any] = {
+        "schema_version": _RECOUNT_POOL_SCHEMA,
+        "gate_record": _RECOUNT_GATE_RECORD,
+        "counting_function": "paper1.tokenization.count_chat_input_tokens",
+        "input_sha256": hashlib.sha256(raw).hexdigest(),
+        "input_rows": len(rows),
+        "engine_lengths_sha256": lengths_sha,
+        "image_id": image_id,
+        "tokenizer": provenance,
+        "library_versions": _recount_library_versions(),
+        "probe": probe,
+        "verdict": verdict,
+        "exit_code": exit_code,
+    }
+    _atomic_write_no_replace(
+        manifest_path, (json.dumps(body, indent=2, sort_keys=True) + "\n").encode("utf-8")
     )
     return exit_code, body
 
@@ -6434,6 +7486,46 @@ def campaign_main(
             + "\n"
         )
         return 0
+
+    if cmd == "kv-sample":
+        try:
+            run_kv_sampler(
+                args.url, args.out, interval_s=float(args.interval), max_seconds=args.max_seconds
+            )
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"kv-sample refused: {exc}\n")
+            return 4
+        return 0
+
+    if cmd == "recount-pool":
+        try:
+            rp_code, rp_body = recount_pool(
+                input_path=args.input,
+                snapshot_dir=args.snapshot,
+                out_dir=args.out_dir,
+                image_id=args.image_id,
+            )
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+            sys.stderr.write(f"recount-pool refused: {exc}\n")
+            return 4
+        sys.stdout.write(
+            json.dumps(
+                {
+                    "verdict": rp_body["verdict"],
+                    "exit_code": rp_code,
+                    "input_rows": rp_body["input_rows"],
+                    "input_sha256": rp_body["input_sha256"],
+                    "engine_lengths_sha256": rp_body["engine_lengths_sha256"],
+                    "recount_pool_manifest_sha256": hashlib.sha256(
+                        (args.out_dir / RECOUNT_POOL_MANIFEST_NAME).read_bytes()
+                    ).hexdigest(),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        )
+        return rp_code
 
     if cmd == "recount-slice":
         try:

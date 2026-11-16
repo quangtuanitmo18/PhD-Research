@@ -79,6 +79,24 @@ fi
 
 mkdir -p "${OUT_DIR}"
 
+# G2 (decision of 2026-11-16): both external images are pulled by their pinned digests before
+# the build (which runs with --pull=false); a failed pull stops here with exit 6. The record
+# goes into the build receipt.
+DIGEST_PULLS_JSON="${OUT_DIR}/digest-pulls.json"
+: > "${OUT_DIR}/digest-pulls.tsv"
+while IFS=$'\t' read -r pull_name pull_ref; do
+  if ! docker pull --platform linux/amd64 "${pull_ref}"; then
+    echo "ERROR: by-digest pull of ${pull_name} failed: ${pull_ref}" >&2
+    exit 6
+  fi
+  printf '%s\t%s\t%s\n' "${pull_name}" "${pull_ref}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${OUT_DIR}/digest-pulls.tsv"
+done < <("${PYTHON_BIN}" -c 'from paper1.nvidia_release import expected_digest_pull_refs
+for name, ref in expected_digest_pull_refs().items():
+    print(name, ref, sep="\t")')
+"${PYTHON_BIN}" -c 'import json, sys
+rows = [line.rstrip("\n").split("\t") for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+json.dump({n: {"ref": r, "pulled": True, "pulled_at_utc": t} for n, r, t in rows}, open(sys.argv[2], "w", encoding="utf-8"), indent=2, sort_keys=True)' "${OUT_DIR}/digest-pulls.tsv" "${DIGEST_PULLS_JSON}"
+
 docker buildx build \
   --platform linux/amd64 \
   --pull=false \
@@ -108,17 +126,33 @@ if [[ "${ASSETS_V2_STATUS}" != "AWAITING_SLICE" ]]; then
     --iidfile "${OUT_DIR}/image-loaded.iid" \
     --load \
     "${STAGE_DIR}"
-  RECOUNT_IMAGE_ID="$(cat "${OUT_DIR}/image-loaded.iid")"
-  if [[ "${RECOUNT_IMAGE_ID}" != "$(cat "${OUT_DIR}/image.iid")" ]]; then
-    echo "ERROR: loaded image ${RECOUNT_IMAGE_ID} differs from the exported image $(cat "${OUT_DIR}/image.iid")" >&2
+  # R24, like for like (fixed 2026-11-16): the two --iidfile values are not comparable. The
+  # exported build writes the config digest; a --load build under the containerd image store
+  # writes an index digest that includes a fresh attestation manifest and changes on every
+  # load. The loaded image is identified by `docker image inspect` for linux/amd64, which is
+  # the config digest under the classic image store and the manifest digest under the
+  # containerd store; it must equal the exported build's config digest or manifest digest
+  # (build-metadata.json). Either equality means the same image. The recount then runs in the
+  # image just loaded (addressed by its id), and the receipt records the exported config digest.
+  EXPORTED_CONFIG_DIGEST="$(cat "${OUT_DIR}/image.iid")"
+  EXPORTED_MANIFEST_DIGEST="$("${PYTHON_BIN}" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("containerimage.digest", ""))' "${OUT_DIR}/build-metadata.json")"
+  # Inspect by the id that the --load build wrote, not by the short tag: under Docker Desktop
+  # `docker image inspect <short tag>` was seen to answer "No such image" for an image that
+  # `docker image ls` listed and `docker run` started (2026-11-16).
+  LOADED_REF="$(cat "${OUT_DIR}/image-loaded.iid")"
+  LOADED_IMAGE_ID="$(docker image inspect --platform linux/amd64 --format '{{.Id}}' "${LOADED_REF}" 2>/dev/null || docker image inspect --format '{{.Id}}' "${LOADED_REF}" 2>/dev/null || true)"
+  printf '%s\n' "${LOADED_IMAGE_ID}" > "${OUT_DIR}/image-loaded.inspect-id"
+  if [[ -z "${LOADED_IMAGE_ID}" || ( "${LOADED_IMAGE_ID}" != "${EXPORTED_CONFIG_DIGEST}" && "${LOADED_IMAGE_ID}" != "${EXPORTED_MANIFEST_DIGEST}" ) ]]; then
+    echo "ERROR: loaded image ${LOADED_IMAGE_ID} is neither the exported config ${EXPORTED_CONFIG_DIGEST} nor the exported manifest ${EXPORTED_MANIFEST_DIGEST}" >&2
     exit 5  # review M1: distinct from 2 (STOP_R5); no recount ran
   fi
+  RECOUNT_IMAGE_ID="${EXPORTED_CONFIG_DIGEST}"
   # PAPER1_UPSTREAM_PYTHON is expanded inside the container (single quotes), never on the host.
   RECOUNT_RC=0
   docker run --rm --network none \
     -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1 \
     -v "${OUT_DIR}:/out" \
-    "${RECOUNT_IMAGE_ID}" \
+    "${LOADED_REF}" \
     sh -c '"${PAPER1_UPSTREAM_PYTHON}" -m paper1.nvidia_commands recount-slice --assets /opt/paper1/environment/nvidia/release-assets-v2 --snapshot /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer --out /out/recount-manifest.json --image-id "$1"' \
     sh "${RECOUNT_IMAGE_ID}" || RECOUNT_RC=$?
   if [[ "${RECOUNT_RC}" -ne 0 ]]; then
@@ -158,5 +192,6 @@ write_build_delivery_receipt(
     oci_archive_path=oci_archive,
     recount_manifest_sha256=sys.argv[7] or None,
     recount_image_id=sys.argv[8] or None,
+    digest_pulls=json.loads(pathlib.Path(sys.argv[9]).read_text(encoding="utf-8")),
 )
-' "${REPO_ROOT}" "${RELEASE_JSON}" "${OUT_DIR}/image.iid" "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" "${RECEIPT_OUT}" "${OUT_DIR}/build-metadata.json" "${RECOUNT_SHA256}" "${RECOUNT_IMAGE_ID}"
+' "${REPO_ROOT}" "${RELEASE_JSON}" "${OUT_DIR}/image.iid" "${OUT_DIR}/paper1-nvidia-harness-oci.tar.zst" "${RECEIPT_OUT}" "${OUT_DIR}/build-metadata.json" "${RECOUNT_SHA256}" "${RECOUNT_IMAGE_ID}" "${DIGEST_PULLS_JSON}"

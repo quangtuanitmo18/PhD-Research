@@ -141,7 +141,8 @@
  
          return [(r.request_id, r.client_index) for r in valid_requests]
  
-@@ -2340,5 +2429,18 @@
+@@ -2339,6 +2428,19 @@
+
          if self.ec_connector is not None:
              self.ec_connector.shutdown()
 +        if getattr(self, "_paper1_admission_collector", None) is not None:
@@ -162,7 +163,7 @@
  
 --- a/vllm/v1/request.py
 +++ b/vllm/v1/request.py
-@@ -77,7 +77,10 @@
+@@ -77,8 +77,11 @@
          reasoning_ended: bool | None = None,
          reasoning_parser_kwargs: dict[str, Any] | None = None,
          abort_immediately: bool = False,
@@ -173,6 +174,7 @@
 +        self._paper1_first_admitted = False
          self.client_index = client_index
          self.priority = priority
+         self.sampling_params = sampling_params
 @@ -219,6 +222,7 @@
              reasoning_ended=request.reasoning_ended,
              reasoning_parser_kwargs=request.reasoning_parser_kwargs,
