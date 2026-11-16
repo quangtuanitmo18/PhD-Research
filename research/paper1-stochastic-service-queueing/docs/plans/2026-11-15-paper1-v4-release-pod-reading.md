@@ -380,3 +380,120 @@ Dockerfile step 1 complete (this section).
 A build receipt without the by-digest pull record remains a valid receipt for the v1/v2
 campaigns (`release_ready`), which will never run. It can never make the release ready for a
 v3 or v4 campaign (`v3_release_ready`, required by `release-check --require-v3`).
+
+## 13. Pass 1 run (2026-11-16): image built, P1A pool recounted in the image, real label-free slice drawn
+
+Scope as approved: build with the `AWAITING_SLICE` placeholder, load, `recount-pool`
+(`--network none`, read-only input), draw the slice, `audit_slice`, gates, length and bin
+changes, the ±3-point mark check. No push, no pass 2. Sources at `975f6b3` (build) and
+`8023fd3` (slice tooling; the build context does not differ in the files the image runs for
+the recount). Evidence without ids or texts: `docs/evidence/label-free-slice-pass1-2026-11/`.
+Artifacts outside the repository: `/Users/quangtuan/paper1-builds/pass1-2026-11-16/` (OCI
+archive, receipt, recount output, the slice with FINAL texts).
+
+### 13.1 Two more build defects found by running it
+
+| # | Defect | What happened | State |
+|---|---|---|---|
+| 4 | `RUN set -euo pipefail` under `/bin/sh` | First build attempt stopped at step 14/15: `set: Illegal option -o pipefail` (dash). My in-image rehearsal of step 1 had been run under bash and did not show it. | Fixed (`SHELL ["/bin/bash", "-c"]` before the first such step, contract check, test), commit `975f6b3`; the second attempt built. Done without a separate decision; say so if it should have waited. |
+| 5 | R24 comparison of `--iidfile` values | The exported build writes the **config** digest (`sha256:ba730760…22e9`); the `--load` build under Docker Desktop's containerd image store writes the **index** digest (`sha256:28e35144…4cf0`, an index with an attestation manifest). The two strings differ although the image is the same: both builds report manifest `sha256:20876db2…f6a` and config `sha256:ba730760…22e9`. | **Not fixed.** With a built asset tree (pass 2) `build-release.sh` would exit 5 at its own R24 check on this host. Proposal: compare the config digests (`docker image inspect`/build metadata) instead of the iid files, or load with `--provenance=false`. For pass 1 the equality was established by the manifest and config digests in the two build logs. |
+
+### 13.2 Build
+
+- By-digest pulls recorded by the script: base `vllm/vllm-openai@sha256:e1c1ff1a…3f97` and
+  `ghcr.io/astral-sh/uv@sha256:031ddbc7…8e2d`, both `pulled: true` (2026-11-16T08:57Z).
+- Dockerfile step 1 (version, build commit, 24 files, static flags, patch) and step 2
+  (`uv sync --frozen`, imports, `paper1ctl --help`) passed in the real build.
+- Image: manifest `sha256:20876db2194f1f568f2756c03d2c8f5024b29664dfad816a8985c009e420ef6a`,
+  config/id `sha256:ba73076048c84363cc809a378d50206c2ac5af8676bbe7199810c4e4a5a222e9`, 9.02 GB.
+  Receipt `paper1-nvidia-build-receipt-v2` with `digest_pulls`, `uv_image_digest`,
+  `recount_manifest_sha256: null` (placeholder). Not pushed.
+
+### 13.3 Recount of the P1A pool in the image
+
+| Quantity | Value |
+|---|---|
+| Prompts exported and counted | 92 060 (all P1A ids) |
+| Export SHA-256 = manifest `input_sha256` | `169ee880…4363` (checked; the export was deleted after the recount) |
+| Verdict / R1 probe | PASS / all four probe items pass |
+| In-image libraries | transformers 5.13.0, tokenizers 0.22.2, jinja2 3.1.6 (host: transformers 5.17.0) |
+| Engine length equal to the pool (host-side) length | **92 060 of 92 060** |
+| Length changed / L bin changed | **0 / 0** |
+
+### 13.4 The real slice (`lengths_source = ENGINE`)
+
+Prompts per (L bin, split); all seven bins are non-EMPTY; 21 986 P1A prompts lie outside every
+bin and are excluded; 70 074 are in the slice.
+
+| L bin | TRAIN | SELECTION | FINAL | WARMUP |
+|---|---|---|---|---|
+| 32 | 6 128 | 6 255 | 6 454 | 2 133 |
+| 64 | 7 309 | 6 901 | 6 915 | 2 442 |
+| 128 | 3 196 | 3 135 | 3 456 | 1 045 |
+| 256 | 2 158 | 2 256 | 2 233 | 684 |
+| 1024 | 1 086 | 1 239 | 1 179 | 320 |
+| 2048 | 683 | 776 | 836 | 289 |
+| 4096 | 258 | 283 | 292 | 133 |
+
+- **R3.3** (at least 64 prompts per MIX1 bin and measured split): passes; no bin of any kind
+  is below the floor.
+- **R3.12** (at least 200 TRAIN prompts per MIX1 mark): passes: 7 309 / 2 158 / 1 086 / 258.
+  Mark 4096 passes with 258, i.e. 58 above the threshold.
+- Because no length changed, these are exactly the provisional counts of the earlier evidence
+  bundle, and the table of distinct FINAL prompts per mark in the S7 report (§8.1) stands
+  as computed.
+- Mark 4096 is thin in units as well as in prompts: its 292 FINAL prompts come from 123
+  partition units (largest unit 7.2 % of the cell); TRAIN 258 prompts from 114 units. No cell
+  is over the effective-n trigger (report only).
+- Exact-fit blocks: 71 entries per measured split and target (64 needed), 13 for WARMUP (8
+  needed); made with the host tokenizer and to be recounted by the tokenizer gate in pass 2.
+
+### 13.5 Audit (`audit/report.json`)
+
+Eleven of twelve checks pass: cardinality with both gates and the repeat subsets, distinct
+prompts, no cross-split exact or near duplicate (cluster, partition unit, user), partition
+membership (70 074 slice prompts, none outside P1A, none in a vault or OPEN), sealed inputs,
+token recount (70 074 recounted with the host tokenizer: 0 differ from the engine, 0 out of
+bin), context limit, the five bindings, re-derivation.
+
+`fixed_length` is reported as **failed, and that is a limitation of the audit, not a finding
+about the slice**: the check reads the older single-list layout of `fixed-length.json`
+(`entries` at top level, one `source_split`) and finds 0 entries in the `p1a-fixed-length-v2`
+layout (`targets` → split → block). So the exact-fit prompts are not audited by this tool.
+They are validated structurally by `load_slice_assets_v4` and will be recounted by the
+tokenizer gate. Open: teach `audit_slice` the v2 layout. Two standing open items of the
+audit: no second (transformers) recount counter was given, and the pool-manifest anchor was
+not supplied.
+
+### 13.6 The ±3-point mark check on rows built from the real slice
+
+Asset trees for `nvidia-campaign-v4-dev` and `nvidia-campaign-v4-dev-3b` were built from the
+real slice with the host Qwen tokenizer (validation `LOCAL_TOKENIZER_INPUTS_CHECKED`), read
+back, and the CAP-CAL pool selected with the bank-split cross-check. Both models use the named
+source with **seed 11**; nothing was rejected.
+
+| Model | First 1 100 requests (64 / 256 / 1024 / 4096) | Whole pool (2 200) |
+|---|---|---|
+| 7B | 270 / 262 / 267 / 301 | 543 / 555 / 541 / 561 |
+| 3B | 260 / 282 / 282 / 276 | 526 / 551 / 571 / 552 |
+
+Largest deviation: 7B, mark 4096 in the DEADLINE-CAL segment, 27.4 % (limit 28 %). Identical
+to the offline prediction, as expected: the mark sequence depends on the run id only. The
+trees were deleted after the check.
+
+### 13.7 A defect of my own code found on the real data
+
+Real prompt texts contain U+2028, U+0085 and similar characters. Three readers split JSONL
+with `str.splitlines()`, which also splits on those: `_load_bank_split`, the v4 bank reader
+of `verify_assets`, and `recount-pool` (the last one did not fail on this export, by luck of
+the export's escaping). Fixed to split on `"\n"` only, with tests (`8023fd3`). The v3 bank
+reader `_read_bank_v2` has the same pattern and was **not** changed (v3 code, outside the
+task); the test helper `_slice_counts` too.
+
+### 13.8 Not done / not verified
+
+- Pass 2 (asset tree in the release, tokenizer gate in the image), P4–P6, defect 5 above.
+- `import vllm` and the CLI flags on a GPU host; nothing ran on a GPU.
+- The full test suite after today's changes (the last full run is `780a8d8`); the affected
+  suites were run after each change.
+- The recount manifest is not bound into the pass-1 build receipt (by design of pass 1).

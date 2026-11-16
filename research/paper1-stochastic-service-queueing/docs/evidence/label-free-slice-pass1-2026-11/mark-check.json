@@ -1,0 +1,94 @@
+{
+  "nvidia-campaign-v4-dev": {
+    "asset_manifest": {
+      "attempt_counts": {
+        "MEASUREMENT": 66000,
+        "MEASUREMENT_CLOSED": 33000,
+        "MEASUREMENT_OPEN": 33000,
+        "WARMUP_CLOSED": 12320,
+        "WARMUP_OPEN": 6600,
+        "WARMUP_POTENTIAL": 18920
+      },
+      "empty_bins": [],
+      "prompt_bank_v2_sha256": "a0cb9cb01fb7c2d1ec6bbfbd615899b2efce7f8a20de7419274f8af19a829d84",
+      "schema_version": "2.2.0",
+      "slice_bindings": {
+        "clusters_sha256": "751af7d482f4d5ec39e1ac00bfa625fa160a0fb084ef68b4b93144ff88666e18",
+        "engine_lengths_sha256": "a6d940d349ffb3c1f8bab0d9916b5e29ec9e4222be69c7a95261fb9062dc0e0c",
+        "p1a_sha256": "a80926f74de3e0da6bb68489055362e8ee37f09af5e95cf725928eddf6302f1a",
+        "pool_manifest_sha256": "6734830e15ff671fdf00bcbe9e4b84a7df36d42f768acf415e323a6da477d804",
+        "recount_manifest_sha256": "759268f25fb653eacf1a727fcc5e02e97b9bb56a5420c8eb93e89ebd5ac15eec",
+        "slice_manifest_sha256": "1a37ae164af51b7fb27b8fcb7118cdd3d6372dd961f72180d8171e3f80bffe0d"
+      },
+      "slice_mode": "LABEL_FREE",
+      "tokenizer_validation": "LOCAL_TOKENIZER_INPUTS_CHECKED"
+    },
+    "bank_rows": 71656,
+    "mark_share_check": {
+      "deadline_cal_segment_mark_counts": {
+        "1024x256": 267,
+        "256x128": 262,
+        "4096x512": 301,
+        "64x32": 270
+      },
+      "deadline_cal_segment_requests": 1100,
+      "pool_mark_counts": {
+        "1024x256": 541,
+        "256x128": 555,
+        "4096x512": 561,
+        "64x32": 543
+      },
+      "tolerance": 0.03
+    },
+    "model": "main7b",
+    "prompt_pool_sha256": "13fdf41d20d0ff35cbf4e6bcc79732dff452336d37efe15c77918aa8c7b2476d",
+    "rejected_sources": [],
+    "source_ref": "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11"
+  },
+  "nvidia-campaign-v4-dev-3b": {
+    "asset_manifest": {
+      "attempt_counts": {
+        "MEASUREMENT": 15400,
+        "MEASUREMENT_CLOSED": 11000,
+        "MEASUREMENT_OPEN": 4400,
+        "WARMUP_CLOSED": 4400,
+        "WARMUP_OPEN": 880,
+        "WARMUP_POTENTIAL": 5280
+      },
+      "empty_bins": [],
+      "prompt_bank_v2_sha256": "a0cb9cb01fb7c2d1ec6bbfbd615899b2efce7f8a20de7419274f8af19a829d84",
+      "schema_version": "2.2.0",
+      "slice_bindings": {
+        "clusters_sha256": "751af7d482f4d5ec39e1ac00bfa625fa160a0fb084ef68b4b93144ff88666e18",
+        "engine_lengths_sha256": "a6d940d349ffb3c1f8bab0d9916b5e29ec9e4222be69c7a95261fb9062dc0e0c",
+        "p1a_sha256": "a80926f74de3e0da6bb68489055362e8ee37f09af5e95cf725928eddf6302f1a",
+        "pool_manifest_sha256": "6734830e15ff671fdf00bcbe9e4b84a7df36d42f768acf415e323a6da477d804",
+        "recount_manifest_sha256": "759268f25fb653eacf1a727fcc5e02e97b9bb56a5420c8eb93e89ebd5ac15eec",
+        "slice_manifest_sha256": "1a37ae164af51b7fb27b8fcb7118cdd3d6372dd961f72180d8171e3f80bffe0d"
+      },
+      "slice_mode": "LABEL_FREE",
+      "tokenizer_validation": "LOCAL_TOKENIZER_INPUTS_CHECKED"
+    },
+    "bank_rows": 71656,
+    "mark_share_check": {
+      "deadline_cal_segment_mark_counts": {
+        "1024x256": 282,
+        "256x128": 282,
+        "4096x512": 276,
+        "64x32": 260
+      },
+      "deadline_cal_segment_requests": 1100,
+      "pool_mark_counts": {
+        "1024x256": 571,
+        "256x128": 551,
+        "4096x512": 552,
+        "64x32": 526
+      },
+      "tolerance": 0.03
+    },
+    "model": "external3b",
+    "prompt_pool_sha256": "aa48e75e3e9268d2d80aeb2db5a2f1f174b1e491263b0357a42f64c412a398d2",
+    "rejected_sources": [],
+    "source_ref": "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11"
+  }
+}

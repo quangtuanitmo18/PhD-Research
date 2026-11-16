@@ -1,0 +1,60 @@
+{
+  "counting_function": "paper1.tokenization.count_chat_input_tokens",
+  "engine_lengths_sha256": "a6d940d349ffb3c1f8bab0d9916b5e29ec9e4222be69c7a95261fb9062dc0e0c",
+  "exit_code": 0,
+  "gate_record": "docs/decisions/2026-11-11-paper1-tokenizer-gate-before-slice.md",
+  "image_id": "sha256:ba73076048c84363cc809a378d50206c2ac5af8676bbe7199810c4e4a5a222e9",
+  "input_rows": 92060,
+  "input_sha256": "169ee880d577e03e4cf60036fad9b283bcfae3652ef9daa2b9e204a394f94363",
+  "library_versions": {
+    "jinja2": "3.1.6",
+    "tokenizers": "0.22.2",
+    "transformers": "5.13.0"
+  },
+  "probe": {
+    "chat_template_sha256": {
+      "expected": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+      "observed": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+      "passed": true
+    },
+    "empty_content_tokens": {
+      "expected": 29,
+      "observed": 29,
+      "passed": true
+    },
+    "passed": true,
+    "pinned_sentence": "The quick brown fox jumps over the lazy dog.",
+    "pinned_sentence_tokens": {
+      "expected": 39,
+      "observed": 39,
+      "passed": true
+    },
+    "tokenizer_file_sha256": {
+      "expected": {
+        "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+        "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+        "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      "observed": {
+        "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+        "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+        "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      "passed": true
+    }
+  },
+  "schema_version": "paper1-recount-pool-v1",
+  "tokenizer": {
+    "chat_template_sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+    "file_sha256": {
+      "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+      "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+    },
+    "snapshot_dir": "/opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer"
+  },
+  "verdict": "PASS"
+}
