@@ -126,17 +126,29 @@ if [[ "${ASSETS_V2_STATUS}" != "AWAITING_SLICE" ]]; then
     --iidfile "${OUT_DIR}/image-loaded.iid" \
     --load \
     "${STAGE_DIR}"
-  RECOUNT_IMAGE_ID="$(cat "${OUT_DIR}/image-loaded.iid")"
-  if [[ "${RECOUNT_IMAGE_ID}" != "$(cat "${OUT_DIR}/image.iid")" ]]; then
-    echo "ERROR: loaded image ${RECOUNT_IMAGE_ID} differs from the exported image $(cat "${OUT_DIR}/image.iid")" >&2
+  # R24, like for like (fixed 2026-11-16): the two --iidfile values are not comparable. The
+  # exported build writes the config digest; a --load build under the containerd image store
+  # writes an index digest that includes a fresh attestation manifest and changes on every
+  # load. The loaded image is identified by `docker image inspect` for linux/amd64, which is
+  # the config digest under the classic image store and the manifest digest under the
+  # containerd store; it must equal the exported build's config digest or manifest digest
+  # (build-metadata.json). Either equality means the same image. The recount then runs in the
+  # image just tagged, and the receipt records the exported config digest.
+  EXPORTED_CONFIG_DIGEST="$(cat "${OUT_DIR}/image.iid")"
+  EXPORTED_MANIFEST_DIGEST="$("${PYTHON_BIN}" -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("containerimage.digest", ""))' "${OUT_DIR}/build-metadata.json")"
+  LOADED_IMAGE_ID="$(docker image inspect --platform linux/amd64 --format '{{.Id}}' "${IMAGE_TAG}" 2>/dev/null || docker image inspect --format '{{.Id}}' "${IMAGE_TAG}")"
+  printf '%s\n' "${LOADED_IMAGE_ID}" > "${OUT_DIR}/image-loaded.inspect-id"
+  if [[ -z "${LOADED_IMAGE_ID}" || ( "${LOADED_IMAGE_ID}" != "${EXPORTED_CONFIG_DIGEST}" && "${LOADED_IMAGE_ID}" != "${EXPORTED_MANIFEST_DIGEST}" ) ]]; then
+    echo "ERROR: loaded image ${LOADED_IMAGE_ID} is neither the exported config ${EXPORTED_CONFIG_DIGEST} nor the exported manifest ${EXPORTED_MANIFEST_DIGEST}" >&2
     exit 5  # review M1: distinct from 2 (STOP_R5); no recount ran
   fi
+  RECOUNT_IMAGE_ID="${EXPORTED_CONFIG_DIGEST}"
   # PAPER1_UPSTREAM_PYTHON is expanded inside the container (single quotes), never on the host.
   RECOUNT_RC=0
   docker run --rm --network none \
     -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1 \
     -v "${OUT_DIR}:/out" \
-    "${RECOUNT_IMAGE_ID}" \
+    "${IMAGE_TAG}" \
     sh -c '"${PAPER1_UPSTREAM_PYTHON}" -m paper1.nvidia_commands recount-slice --assets /opt/paper1/environment/nvidia/release-assets-v2 --snapshot /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer --out /out/recount-manifest.json --image-id "$1"' \
     sh "${RECOUNT_IMAGE_ID}" || RECOUNT_RC=$?
   if [[ "${RECOUNT_RC}" -ne 0 ]]; then

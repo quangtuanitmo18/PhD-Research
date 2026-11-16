@@ -520,6 +520,14 @@ def fixed_length_source_ids(doc: Mapping[str, Any] | None) -> set[str]:
     """Every ``source_unit_ids`` member of the EXACT_FIT entries of a fixed-length document."""
     if doc is None:
         return set()
+    if doc.get("schema_version") == FIXED_LENGTH_V2_SCHEMA:
+        return {
+            uid
+            for _target, _split, block in _fixed_blocks_v2(doc)
+            for entry in block.get("entries") or []
+            if isinstance(entry, Mapping) and entry.get("status") == "EXACT_FIT"
+            for uid in entry.get("source_unit_ids") or []
+        }
     return {
         uid
         for entry in (doc.get("entries") or {}).values()
@@ -528,13 +536,140 @@ def fixed_length_source_ids(doc: Mapping[str, Any] | None) -> set[str]:
     }
 
 
+FIXED_LENGTH_V2_SCHEMA: Final = "p1a-fixed-length-v2"
+
+
+def _fixed_blocks_v2(doc: Mapping[str, Any]) -> list[tuple[str, str, Mapping[str, Any]]]:
+    """(target key, split, block) of a ``p1a-fixed-length-v2`` document, sorted."""
+    targets = doc.get("targets")
+    if not isinstance(targets, Mapping):
+        return []
+    blocks = []
+    for target_key, by_split in sorted(targets.items(), key=lambda kv: str(kv[0])):
+        if isinstance(by_split, Mapping):
+            for split, block in sorted(by_split.items()):
+                if isinstance(block, Mapping):
+                    blocks.append((str(target_key), str(split), block))
+    return blocks
+
+
+def check_fixed_length_v2(
+    doc: Mapping[str, Any],
+    count_tokens: Callable[[str], int],
+    p1a: frozenset[str],
+    source_texts: Mapping[str, str],
+    split_of_source: Mapping[str, str],
+) -> dict[str, Any]:
+    """Audit a ``p1a-fixed-length-v2`` document (``targets`` -> split -> block of entries).
+
+    Per block: the target is an L bin and the split a slice split; ``source_split`` equals the
+    block's split; there are at least ``needed`` entries; every entry is ``EXACT_FIT`` for the
+    block's target, recounts to exactly the target with ``count_tokens``, records that length,
+    is a word-boundary prefix of its joined P1A sources, and **every source prompt belongs to
+    the block's split** (``split_of_source``, from the slice's ``split_of_unit``); no prompt
+    text occurs twice in a block. Counts only; nothing echoes a prompt or an id.
+    """
+    blocks = _fixed_blocks_v2(doc)
+    status_counts = dict.fromkeys(EXACT_FIT_STATUSES, 0)
+    for failure in doc.get("failures") or []:
+        status = failure.get("status") if isinstance(failure, Mapping) else None
+        if status in status_counts:
+            status_counts[status] += 1
+    entries_total = unknown_status = key_mismatch = recount_bad = l_tokens_bad = prefix_bad = 0
+    bad_blocks = split_label_bad = blocks_short = duplicate_prompts = split_violations = 0
+    source_ids: set[str] = set()
+    per_block: dict[str, int] = {}
+    for target_key, split, block in blocks:
+        entries = block.get("entries")
+        needed = block.get("needed")
+        if (
+            not target_key.isdigit()
+            or int(target_key) not in L_BINS
+            or split not in SPLITS
+            or not isinstance(entries, list)
+            or type(needed) is not int
+        ):
+            bad_blocks += 1
+            continue
+        target = int(target_key)
+        per_block[f"{target}|{split}"] = len(entries)
+        if block.get("source_split") != split:
+            split_label_bad += 1
+        if len(entries) < needed:
+            blocks_short += 1
+        seen_prompts: set[str] = set()
+        for entry in entries:
+            entries_total += 1
+            status = entry.get("status") if isinstance(entry, Mapping) else None
+            if status not in status_counts:
+                unknown_status += 1
+                continue
+            status_counts[status] += 1
+            if status != "EXACT_FIT" or entry.get("target") != target:
+                key_mismatch += 1
+                continue
+            prompt = entry.get("prompt")
+            if not isinstance(prompt, str) or count_tokens(prompt) != target:
+                recount_bad += 1
+            if entry.get("l_tokens") != target:
+                l_tokens_bad += 1
+            if isinstance(prompt, str):
+                duplicate_prompts += prompt in seen_prompts
+                seen_prompts.add(prompt)
+            ids = list(entry.get("source_unit_ids") or [])
+            source_ids.update(ids)
+            readable = bool(ids) and all(uid in p1a and uid in source_texts for uid in ids)
+            joined = SOURCE_SEPARATOR.join(source_texts[uid] for uid in ids) if readable else ""
+            if not (readable and isinstance(prompt, str) and _is_word_boundary_prefix(prompt, joined)):
+                prefix_bad += 1
+            if any(split_of_source.get(uid) != split for uid in ids):
+                split_violations += 1
+    not_in_p1a = len(source_ids - p1a)
+    passed = bool(blocks) and not (
+        bad_blocks
+        or split_label_bad
+        or blocks_short
+        or unknown_status
+        or key_mismatch
+        or recount_bad
+        or l_tokens_bad
+        or prefix_bad
+        or duplicate_prompts
+        or split_violations
+        or not_in_p1a
+    )
+    return {
+        "passed": passed,
+        "status": "PRESENT",
+        "layout": FIXED_LENGTH_V2_SCHEMA,
+        "blocks": len(blocks),
+        "entries": entries_total,
+        "entries_per_block": per_block,
+        "source_split": "PER_BLOCK",
+        "source_split_valid": not split_label_bad,
+        "status_counts": status_counts,
+        "unknown_status": unknown_status,
+        "malformed_blocks": bad_blocks,
+        "blocks_below_needed": blocks_short,
+        "target_key_mismatches": key_mismatch,
+        "recount_mismatches": recount_bad,
+        "l_tokens_mismatches": l_tokens_bad,
+        "prefix_violations": prefix_bad,
+        "duplicate_prompts_in_block": duplicate_prompts,
+        "source_split_violations": split_violations,
+        "source_not_in_p1a": not_in_p1a,
+    }
+
+
 def check_fixed_length(
     doc: Mapping[str, Any] | None,
     count_tokens: Callable[[str], int],
     p1a: frozenset[str],
     source_texts: Mapping[str, str] | None = None,
+    split_of_source: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Audit ``fixed-length.json``.
+    """Audit ``fixed-length.json`` (either layout; ``p1a-fixed-length-v2`` is delegated to
+    :func:`check_fixed_length_v2`, which also needs ``split_of_source``).
 
     ``source_texts`` maps slice-side (P1A) source ids to their pool text; ids outside P1A are never
     read. For every EXACT_FIT entry the prompt must be a word-boundary prefix of
@@ -544,6 +679,8 @@ def check_fixed_length(
     if doc is None:
         return {"passed": True, "status": "ABSENT"}
     source_texts = source_texts or {}
+    if doc.get("schema_version") == FIXED_LENGTH_V2_SCHEMA:
+        return check_fixed_length_v2(doc, count_tokens, p1a, source_texts, split_of_source or {})
     entries: Mapping[str, Any] = doc.get("entries") or {}
     status_counts = dict.fromkeys(EXACT_FIT_STATUSES, 0)
     unknown_status = key_mismatch = recount_bad = l_tokens_bad = prefix_bad = 0
@@ -708,6 +845,11 @@ _KEY_FIELDS: Final = {
     "rederivation": ("status", "cells_match", "split_of_unit_match", "coverage_match", "differing_cell_keys"),
     "fixed_length": (
         "status",
+        "blocks",
+        "entries",
+        "blocks_below_needed",
+        "source_split_violations",
+        "duplicate_prompts_in_block",
         "source_split",
         "status_counts",
         "recount_mismatches",
@@ -889,6 +1031,16 @@ def audit_slice(
     fixed_sources = frozenset(fixed_length_source_ids(fixed_doc) & p1a)
     fixed_rows = _read_slice_columns(pool_path, fixed_sources, ["unit_id", "text"]) if fixed_sources else None
     fixed_texts = dict(zip(fixed_rows["unit_id"], fixed_rows["text"], strict=True)) if fixed_rows else {}
+    # Split of every exact-fit source prompt, through its partition unit (a source need not be
+    # a cell prompt: it may lie outside every L bin).
+    fixed_split_of_source: dict[str, str] = {}
+    if fixed_sources:
+        fixed_units = _read_slice_columns(clusters_path, fixed_sources, ["unit_id", "partition_unit_id"])
+        unit_split = manifest.get("split_of_unit")
+        unit_split = unit_split if isinstance(unit_split, Mapping) else {}
+        for unit_id, pu in zip(fixed_units["unit_id"], fixed_units["partition_unit_id"], strict=True):
+            if pu in unit_split:
+                fixed_split_of_source[unit_id] = unit_split[pu]
 
     # Re-derivation inputs: every P1A pool record, the labels and the P1A partition units.
     labels: dict[str, str] = {}
@@ -949,7 +1101,9 @@ def audit_slice(
             cells, texts, l_tokens, transformers_count_tokens, p1a
         ),
         "context_limit": check_context_limit(),
-        "fixed_length": check_fixed_length(fixed_doc, count_tokens, p1a, fixed_texts),
+        "fixed_length": check_fixed_length(
+            fixed_doc, count_tokens, p1a, fixed_texts, fixed_split_of_source
+        ),
         "bindings": (
             check_bindings(manifest, actual_bindings, BINDING_KEYS_V2)
             if label_free
