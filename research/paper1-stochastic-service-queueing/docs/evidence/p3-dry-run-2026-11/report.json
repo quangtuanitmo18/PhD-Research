@@ -1,0 +1,954 @@
+{
+  "campaigns": {
+    "nvidia-campaign-v4-dev": {
+      "attempts": 66000,
+      "completions": 60000,
+      "contract_mode": "DEVELOPMENT",
+      "inventory_sha256": {
+        "measurement-closed-inventory.jsonl": "f1fbefd424d0adb5007ec3eebe606da8b7dfe578e21fbf115bb96104e47df222",
+        "measurement-open-skeleton.jsonl": "5e1af42de2051de70c3507eff150ba8ce57bc92514643dc35e8c8fedeaa02b1d",
+        "warmup-closed-inventory.jsonl": "ddadf93037c86346ca59848fa1534af4efe1f24222c0bf4c5b70c5750326c5ed",
+        "warmup-open-skeleton.jsonl": "2d30aaf818147968e046904b0453d9b5b66b0eeb11f35586e5aa9e936cd58980"
+      },
+      "open_loop_runs": 15,
+      "prefix_cache": false,
+      "rebuilt_attempt_counts": {
+        "MEASUREMENT": 66000,
+        "MEASUREMENT_CLOSED": 33000,
+        "MEASUREMENT_OPEN": 33000,
+        "WARMUP_CLOSED": 12320,
+        "WARMUP_OPEN": 6600,
+        "WARMUP_POTENTIAL": 18920
+      },
+      "rebuilt_manifest_sha256": "ff9113b0b7dccacdd9b7e048228fe842d14aab82aca4b6cf925ad96abe2115b7",
+      "request_sequence_reuse_runs": 0,
+      "runs": 43,
+      "runs_by_split": {
+        "Split.SELECTION": 21,
+        "Split.TRAIN": 22
+      },
+      "runs_by_stage": {
+        "CL-MIX1": 24,
+        "E1": 4,
+        "OPEN-DEV": 15
+      },
+      "schema_version": "1.3.0"
+    },
+    "nvidia-campaign-v4-dev-3b": {
+      "attempts": 15400,
+      "completions": 14000,
+      "contract_mode": "DEVELOPMENT",
+      "inventory_sha256": {
+        "measurement-closed-inventory.jsonl": "434af87dd80040fd8221a7b52b28c57c8c45c7e560af82eebe3a3325f1c9d1a5",
+        "measurement-open-skeleton.jsonl": "c6ce3b3413cb04f35e5ce3e5667c116afbdbb47b4289d6ed95a06087ff76f775",
+        "warmup-closed-inventory.jsonl": "17d0fd90dc50f025febd4c2d1bcea5ff3767eec9be93c28ed0e69bd985b4fa84",
+        "warmup-open-skeleton.jsonl": "cad443c6594c29a2233176da97eb3c651144631e313cf5d18bc445e693a99f27"
+      },
+      "open_loop_runs": 2,
+      "prefix_cache": false,
+      "rebuilt_attempt_counts": {
+        "MEASUREMENT": 15400,
+        "MEASUREMENT_CLOSED": 11000,
+        "MEASUREMENT_OPEN": 4400,
+        "WARMUP_CLOSED": 4400,
+        "WARMUP_OPEN": 880,
+        "WARMUP_POTENTIAL": 5280
+      },
+      "rebuilt_manifest_sha256": "c43c42399d4cfc18a2864fd2c6be9443ab14f6573bc5638b8b0671efc970db58",
+      "request_sequence_reuse_runs": 0,
+      "runs": 12,
+      "runs_by_split": {
+        "Split.TRAIN": 12
+      },
+      "runs_by_stage": {
+        "CL-MIX1-3B": 10,
+        "OPEN-DEV-3B": 2
+      },
+      "schema_version": "1.3.0"
+    },
+    "nvidia-campaign-v4-final": {
+      "attempts": 224400,
+      "completions": 204000,
+      "contract_mode": "FINAL",
+      "gamma_runs": {
+        "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.0027214267926244373,
+          "mean": 1.0008793564193548,
+          "mean_within_1pct": true,
+          "scv": 1.9691381836975783,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.0017994677247128998,
+          "mean": 1.0023870850180525,
+          "mean_within_1pct": true,
+          "scv": 2.0113787385228923,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.003964329263210775,
+          "mean": 0.9924829506944911,
+          "mean_within_1pct": true,
+          "scv": 2.0161091698511386,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.0022692273598846763,
+          "mean": 0.9999657279450801,
+          "mean_within_1pct": true,
+          "scv": 2.0024832744279104,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.0015995900902229243,
+          "mean": 0.9993400114020174,
+          "mean_within_1pct": true,
+          "scv": 2.0081029137288606,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.0024710846943682974,
+          "mean": 0.999313239031045,
+          "mean_within_1pct": true,
+          "scv": 2.0103206313131077,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        }
+      },
+      "inventory_sha256": {
+        "measurement-closed-inventory.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "measurement-open-skeleton.jsonl": "ea04da491b33660ab9955991e94c090c1bee3e428da39bef62cc60d6bcf4359a",
+        "warmup-closed-inventory.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "warmup-open-skeleton.jsonl": "9eed29ccf580edd0c605786c9c047a662caef4a478537883a741aecb52e19747"
+      },
+      "open_loop_runs": 54,
+      "prefix_cache": false,
+      "rebuilt_attempt_counts": {
+        "MEASUREMENT": 224400,
+        "MEASUREMENT_CLOSED": 0,
+        "MEASUREMENT_OPEN": 224400,
+        "WARMUP_CLOSED": 0,
+        "WARMUP_OPEN": 23760,
+        "WARMUP_POTENTIAL": 23760
+      },
+      "rebuilt_manifest_sha256": "002e6f0bf5c09cde22bdb098758fdec15507a4f9f03b52b99eb885b746079d38",
+      "request_sequence_reuse_runs": 6,
+      "runs": 54,
+      "runs_by_split": {
+        "Split.FINAL": 54
+      },
+      "runs_by_stage": {
+        "E3": 36,
+        "E5": 12,
+        "E6": 6
+      },
+      "schema_version": "1.3.0"
+    },
+    "nvidia-campaign-v4-main": {
+      "attempts": 305800,
+      "completions": 278000,
+      "contract_mode": "FULL_STUDY",
+      "gamma_runs": {
+        "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed11": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.003397216150302279,
+          "mean": 1.004332499900375,
+          "mean_within_1pct": true,
+          "scv": 2.0230003689429266,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed29": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.0024248072884364147,
+          "mean": 1.0043468933969728,
+          "mean_within_1pct": true,
+          "scv": 2.040973673722359,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed47": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.0020048923666468044,
+          "mean": 0.9959062186410518,
+          "mean_within_1pct": true,
+          "scv": 1.9919674244744126,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed83": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.00280974520318511,
+          "mean": 0.9953403836259751,
+          "mean_within_1pct": true,
+          "scv": 1.9769861238885564,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed89": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.002272002555707947,
+          "mean": 1.0051360782166252,
+          "mean_within_1pct": true,
+          "scv": 1.9869272869856143,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        },
+        "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed97": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.0032865826619633,
+          "mean": 0.9979427753989591,
+          "mean_within_1pct": true,
+          "scv": 2.019895418099475,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        }
+      },
+      "inventory_sha256": {
+        "measurement-closed-inventory.jsonl": "b4ee9ffe553d407ddce9497b7735f03297b7cd7c89af374370831ba308b354ff",
+        "measurement-open-skeleton.jsonl": "82f3ae64b276374ea6315dcf0c01e646483aebb13f08f56ee61baf05046e6356",
+        "warmup-closed-inventory.jsonl": "97c599969d56d663cbba49fbeabaf04af048351a06632393e4986d7bd026ad3f",
+        "warmup-open-skeleton.jsonl": "3075ab3164286402322a64e35946cf4f467164aac8cb6f0754d14d8268155cef"
+      },
+      "open_loop_runs": 71,
+      "prefix_cache": false,
+      "rebuilt_attempt_counts": {
+        "MEASUREMENT": 305800,
+        "MEASUREMENT_CLOSED": 44000,
+        "MEASUREMENT_OPEN": 261800,
+        "WARMUP_CLOSED": 16720,
+        "WARMUP_OPEN": 31240,
+        "WARMUP_POTENTIAL": 47960
+      },
+      "rebuilt_manifest_sha256": "52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33",
+      "request_sequence_reuse_runs": 6,
+      "runs": 109,
+      "runs_by_split": {
+        "Split.FINAL": 54,
+        "Split.SELECTION": 21,
+        "Split.TRAIN": 34
+      },
+      "runs_by_stage": {
+        "CL-MIX1": 24,
+        "CL-MIX1-3B": 10,
+        "E1": 4,
+        "E3": 36,
+        "E5": 12,
+        "E6": 6,
+        "OPEN-DEV": 15,
+        "OPEN-DEV-3B": 2
+      },
+      "schema_version": "1.3.0"
+    },
+    "nvidia-campaign-v4-pilot": {
+      "attempts": 19250,
+      "completions": 17500,
+      "contract_mode": "PILOT_ONLY",
+      "gamma_runs": {
+        "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": {
+          "draws": 100000,
+          "ks_critical_1pct": 0.00514818803075412,
+          "ks_critical_5pct": 0.0042943730625086595,
+          "ks_pass_1pct": true,
+          "ks_statistic": 0.002996310243186362,
+          "mean": 1.0013894264795058,
+          "mean_within_1pct": true,
+          "scv": 2.022985341661962,
+          "scv_within_3pct": true,
+          "shape": 0.5,
+          "tree_rows_are_the_stream_prefix": true
+        }
+      },
+      "inventory_sha256": {
+        "measurement-closed-inventory.jsonl": "4b8e2a35a9d28e08423d219fa6411935f7263fcda1440e9b85f632dbd702e092",
+        "measurement-open-skeleton.jsonl": "8f5f27590ff92dea0663926f09b091db5093846a7ae266be567731d25a81ca35",
+        "warmup-closed-inventory.jsonl": "63b9dcbec0ab321f1618b2fc27b5940122c9a639c57bc3291ba8eff8c986f216",
+        "warmup-open-skeleton.jsonl": "9e6713fb04227a2d6901f5fe275697aa76896815f4861904805c463f9693ec2e"
+      },
+      "open_loop_runs": 11,
+      "prefix_cache": false,
+      "rebuilt_attempt_counts": {
+        "MEASUREMENT": 19250,
+        "MEASUREMENT_CLOSED": 3300,
+        "MEASUREMENT_OPEN": 15950,
+        "WARMUP_CLOSED": 3300,
+        "WARMUP_OPEN": 2420,
+        "WARMUP_POTENTIAL": 5720
+      },
+      "rebuilt_manifest_sha256": "e36216f7cc2b1b9ebff6b9e792bc9cdf9a049c19a9c4b6a28853d6d52b6e5b73",
+      "request_sequence_reuse_runs": 2,
+      "runs": 26,
+      "runs_by_split": {
+        "Split.SELECTION": 12,
+        "Split.TRAIN": 14
+      },
+      "runs_by_stage": {
+        "CL-MIX1": 6,
+        "CL-MIX1-3B": 1,
+        "E1": 8,
+        "OPEN-DEV": 6,
+        "OPEN-DEV-3B": 1,
+        "OPEN-DEV-LONG": 2,
+        "OPEN-DEV-NOSAMPLER": 1,
+        "PILOT-E6": 1
+      },
+      "schema_version": "1.3.0"
+    }
+  },
+  "cap_cal_sources": {
+    "nvidia-campaign-v4-dev-3b|external3b": {
+      "mark_share_check": {
+        "deadline_cal_segment_mark_counts": {
+          "1024x256": 282,
+          "256x128": 282,
+          "4096x512": 276,
+          "64x32": 260
+        },
+        "deadline_cal_segment_requests": 1100,
+        "pool_mark_counts": {
+          "1024x256": 571,
+          "256x128": 551,
+          "4096x512": 552,
+          "64x32": 526
+        },
+        "tolerance": 0.03
+      },
+      "prompt_pool_sha256": "aa48e75e3e9268d2d80aeb2db5a2f1f174b1e491263b0357a42f64c412a398d2",
+      "rejected_sources": 0,
+      "source_ref": "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11"
+    },
+    "nvidia-campaign-v4-dev|main7b": {
+      "mark_share_check": {
+        "deadline_cal_segment_mark_counts": {
+          "1024x256": 267,
+          "256x128": 262,
+          "4096x512": 301,
+          "64x32": 270
+        },
+        "deadline_cal_segment_requests": 1100,
+        "pool_mark_counts": {
+          "1024x256": 541,
+          "256x128": 555,
+          "4096x512": 561,
+          "64x32": 543
+        },
+        "tolerance": 0.03
+      },
+      "prompt_pool_sha256": "13fdf41d20d0ff35cbf4e6bcc79732dff452336d37efe15c77918aa8c7b2476d",
+      "rejected_sources": 0,
+      "source_ref": "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11"
+    },
+    "nvidia-campaign-v4-pilot|external3b": {
+      "mark_share_check": {
+        "deadline_cal_segment_mark_counts": {
+          "1024x256": 268,
+          "256x128": 293,
+          "4096x512": 273,
+          "64x32": 266
+        },
+        "deadline_cal_segment_requests": 1100,
+        "pool_mark_counts": {
+          "1024x256": 268,
+          "256x128": 293,
+          "4096x512": 273,
+          "64x32": 266
+        },
+        "tolerance": 0.03
+      },
+      "prompt_pool_sha256": "16d759137c92ee18c1033483822eec869a992d0c3f4541bf45d26593514a1193",
+      "rejected_sources": 0,
+      "source_ref": "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11"
+    },
+    "nvidia-campaign-v4-pilot|main7b": {
+      "mark_share_check": {
+        "deadline_cal_segment_mark_counts": {
+          "1024x256": 276,
+          "256x128": 265,
+          "4096x512": 276,
+          "64x32": 283
+        },
+        "deadline_cal_segment_requests": 1100,
+        "pool_mark_counts": {
+          "1024x256": 1327,
+          "256x128": 1428,
+          "4096x512": 1348,
+          "64x32": 1397
+        },
+        "tolerance": 0.03
+      },
+      "prompt_pool_sha256": "45a031ed33169a668e5bca00ae952eacad7d3e9ee2ac3c129c07498371b61f5d",
+      "rejected_sources": 0,
+      "source_ref": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11"
+    }
+  },
+  "checks": [
+    {
+      "check": "nvidia-campaign-v4-pilot: schema 1.3.0",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot: prefix_cache = false",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot: 26 runs and 17500 completions",
+      "completions": 17500,
+      "passed": true,
+      "runs": 26
+    },
+    {
+      "cells": 17,
+      "check": "nvidia-campaign-v4-pilot: runs are the signed cell table (cells x seeds)",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot: pod rebuild reproduces the shipped label-free keys",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot: every run has attempt_budget measurement rows",
+      "passed": true,
+      "runs_short": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot: every open-loop run has a unit-rate arrival schedule",
+      "passed": true,
+      "runs": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.002996310243186362,
+      "mean": 1.0013894264795058,
+      "passed": true,
+      "scv": 2.022985341661962
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11: tree rows are the first rows of its Gamma stream",
+      "compared": 1100,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 1100,
+      "same_split": true,
+      "source_rows": 5500
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47: measurement arrivals equal its source's",
+      "passed": true,
+      "stage": "OPEN-DEV-NOSAMPLER"
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 1100,
+      "same_split": true,
+      "source_rows": 5500
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "PILOT-E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-dev: schema 1.3.0",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-dev: prefix_cache = false",
+      "passed": true
+    },
+    {
+      "cells": 13,
+      "check": "nvidia-campaign-v4-dev: runs are the signed cell table (cells x seeds)",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-dev: pod rebuild reproduces the shipped label-free keys",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-dev: every run has attempt_budget measurement rows",
+      "passed": true,
+      "runs_short": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-dev: every open-loop run has a unit-rate arrival schedule",
+      "passed": true,
+      "runs": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-dev-3b: schema 1.3.0",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-dev-3b: prefix_cache = false",
+      "passed": true
+    },
+    {
+      "cells": 6,
+      "check": "nvidia-campaign-v4-dev-3b: runs are the signed cell table (cells x seeds)",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-dev-3b: pod rebuild reproduces the shipped label-free keys",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-dev-3b: every run has attempt_budget measurement rows",
+      "passed": true,
+      "runs_short": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-dev-3b: every open-loop run has a unit-rate arrival schedule",
+      "passed": true,
+      "runs": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-final: schema 1.3.0",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final: prefix_cache = false",
+      "passed": true
+    },
+    {
+      "cells": 9,
+      "check": "nvidia-campaign-v4-final: runs are the signed cell table (cells x seeds)",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final: pod rebuild reproduces the shipped label-free keys",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final: every run has attempt_budget measurement rows",
+      "passed": true,
+      "runs_short": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-final: every open-loop run has a unit-rate arrival schedule",
+      "passed": true,
+      "runs": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.0027214267926244373,
+      "mean": 1.0008793564193548,
+      "passed": true,
+      "scv": 1.9691381836975783
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.0017994677247128998,
+      "mean": 1.0023870850180525,
+      "passed": true,
+      "scv": 2.0113787385228923
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.003964329263210775,
+      "mean": 0.9924829506944911,
+      "passed": true,
+      "scv": 2.0161091698511386
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.0022692273598846763,
+      "mean": 0.9999657279450801,
+      "passed": true,
+      "scv": 2.0024832744279104
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.0015995900902229243,
+      "mean": 0.9993400114020174,
+      "passed": true,
+      "scv": 2.0081029137288606
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.0024710846943682974,
+      "mean": 0.999313239031045,
+      "passed": true,
+      "scv": 2.0103206313131077
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-main: schema 1.3.0",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main: prefix_cache = false",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main: 109 runs and 278000 completions",
+      "completions": 278000,
+      "passed": true,
+      "runs": 109
+    },
+    {
+      "cells": 28,
+      "check": "nvidia-campaign-v4-main: runs are the signed cell table (cells x seeds)",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main: pod rebuild reproduces the shipped label-free keys",
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main: every run has attempt_budget measurement rows",
+      "passed": true,
+      "runs_short": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-main: every open-loop run has a unit-rate arrival schedule",
+      "passed": true,
+      "runs": 0
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed11: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.003397216150302279,
+      "mean": 1.004332499900375,
+      "passed": true,
+      "scv": 2.0230003689429266
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed11: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed29: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.0024248072884364147,
+      "mean": 1.0043468933969728,
+      "passed": true,
+      "scv": 2.040973673722359
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed29: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed47: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.0020048923666468044,
+      "mean": 0.9959062186410518,
+      "passed": true,
+      "scv": 1.9919674244744126
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed47: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed83: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.00280974520318511,
+      "mean": 0.9953403836259751,
+      "passed": true,
+      "scv": 1.9769861238885564
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed83: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed89: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.002272002555707947,
+      "mean": 1.0051360782166252,
+      "passed": true,
+      "scv": 1.9869272869856143
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed89: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed97: Gamma mean within 1 %, SCV within 3 % of 1/alpha, KS at the 1 % level",
+      "ks": 0.0032865826619633,
+      "mean": 0.9979427753989591,
+      "passed": true,
+      "scv": 2.019895418099475
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed97: tree rows are the first rows of its Gamma stream",
+      "compared": 2200,
+      "passed": true
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed11: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed11: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed29: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed29: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed47: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed47: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed83: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed83: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed89: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed89: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed97: requests and warm-up are those of its source",
+      "passed": true,
+      "rows": 2200,
+      "same_split": true,
+      "source_rows": 11000
+    },
+    {
+      "check": "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed97: measurement arrivals differ from its source's",
+      "passed": true,
+      "stage": "E6"
+    },
+    {
+      "check": "dev + dev-3b + final are exactly the runs of main, without overlap",
+      "passed": true,
+      "sum": 109,
+      "union": 109
+    },
+    {
+      "check": "nvidia-campaign-v4-dev main7b: CAP-CAL source passes the +/-3 point mark check with its first seed",
+      "passed": true,
+      "source": "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11"
+    },
+    {
+      "check": "nvidia-campaign-v4-dev-3b external3b: CAP-CAL source passes the +/-3 point mark check with its first seed",
+      "passed": true,
+      "source": "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11"
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot main7b: CAP-CAL source passes the +/-3 point mark check with its first seed",
+      "passed": true,
+      "source": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11"
+    },
+    {
+      "check": "nvidia-campaign-v4-pilot external3b: CAP-CAL source passes the +/-3 point mark check with its first seed",
+      "passed": true,
+      "source": "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11"
+    },
+    {
+      "check": "E3 prefix property: halving the attempt budget leaves the first rows and the warm-up unchanged",
+      "e3_runs": 36,
+      "passed": true,
+      "runs_that_differ": 0
+    }
+  ],
+  "failures": [],
+  "passed": true,
+  "schema_version": "paper1-p3-dry-run-v1",
+  "shipped_manifest_schema": "2.2.0",
+  "shipped_manifest_sha256": "52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33",
+  "slice_mode": "LABEL_FREE"
+}
