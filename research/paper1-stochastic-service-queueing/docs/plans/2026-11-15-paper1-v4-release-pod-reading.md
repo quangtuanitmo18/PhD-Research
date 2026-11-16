@@ -497,3 +497,106 @@ task); the test helper `_slice_counts` too.
 - The full test suite after today's changes (the last full run is `780a8d8`); the affected
   suites were run after each change.
 - The recount manifest is not bound into the pass-1 build receipt (by design of pass 1).
+
+## 14. After the review of pass 1 (2026-11-16)
+
+Decisions (researcher, chat, 2026-11-16): pass 1 accepted. (1) The Dockerfile `SHELL` fix
+without asking is accepted; rule from now on: fix without asking only when the error is
+deterministic, has a single standard fix, touches no measurement path and changes no pinned
+source; otherwise ask. (2) Fix the R24 comparison before pass 2. (3) Static flag check on the
+two definition files accepted. (4) Patch effectiveness is proven by admission evidence at
+qualification; confirm it is a behavioural test and say where. (5) `audit_slice` must read the
+exact-fit v2 layout and pass 12/12 before pass 2. Record the thinness of mark 4096 in units;
+note the v3 bank reader. Disk: keep the base and pass-1 images; the OCI directory may go after
+pass 2 builds, the receipt stays. Next: S8, then P4–P6, then pass 2.
+
+### 14.1 R24 comparison (defect 5): fixed, differently from the wording of the decision
+
+The decision says to compare the config digest on both sides using
+`docker image inspect --format '{{.Id}}'` of the loaded image. On this host (Docker 29,
+containerd image store) that command returns the **index** digest of the loaded image, and
+with `--platform linux/amd64` the **manifest** digest — never the config digest; the `--load`
+build's metadata file has no config digest either, and its index digest changes on every load
+(a fresh attestation manifest). So `build-release.sh` now takes
+`docker image inspect --platform linux/amd64 --format '{{.Id}}'` of the tagged image and
+requires it to equal the exported build's **config digest or manifest digest**
+(`build-metadata.json`): the first holds under the classic image store, the second under the
+containerd store; either identifies the same image (a manifest digest fixes the config and
+every layer). The recount then runs in the tagged image and the receipt records the exported
+config digest. Exercised on the pass-1 artifacts: loaded id = exported manifest digest
+`sha256:20876db2…f6a` → same image. Also checked: the image's entrypoint passes a command
+through, as the script's `docker run … sh -c` assumes. Not exercised: the script's own
+non-placeholder branch end to end (first run will be pass 2).
+
+### 14.2 `audit_slice` and exact-fit v2: implemented; the real slice now shows 11/12 with a real finding
+
+`check_fixed_length_v2` audits every block (target → split): target and split valid,
+`source_split` label, at least `needed` entries, every entry `EXACT_FIT` for the block's
+target, recount equal to the target, recorded length, word-boundary prefix of its joined P1A
+sources, **every source prompt in the block's split** (through `split_of_unit`), and no prompt
+text twice in a block. Tests: `tests/analysis/workload/test_audit_fixed_length_v2.py`.
+
+Second audit of the real slice (`audit-2/` in the evidence bundle): 28 blocks, **1 582
+entries, all recount to their target, 0 prefix violations, 0 sources outside P1A, 0 sources of
+another split, no block below `needed`** — and **4 duplicate prompt texts**, so the check and
+the audit report `fixed_length` as failed:
+
+| Block | Duplicate pairs (positions) | Distinct prompts among the first 64 |
+|---|---|---|
+| 32 \| FINAL | (14, 47), (25, 40) | 62 |
+| 32 \| SELECTION | (15, 28) | 63 |
+| 64 \| FINAL | (34, 52) | 63 |
+
+Each pair comes from two different source prompts whose first 32 or 64 tokens are identical
+(short prompts sharing an opening). **Campaign v4 serves exact-fit prompts only in E1, TRAIN,
+at 64 / 256 / 1024 / 4096; none of the three blocks is served by any v4 run.** The
+"no duplicate text in a block" rule is mine, not a signed one, and whether it is a failure or
+a report is a choice, so nothing was changed:
+
+| Option | Effect |
+|---|---|
+| D-a | Keep the rule as a failure and make the exact-fit builder skip a candidate whose prompt already occurs in the block. Changes which exact-fit prompts exist (`fixed-length.json` is rebuilt, new slice digests); the cells and the gates do not change. Needs a signed line (it changes what could be sent). |
+| D-b | Report duplicates per block and fail only for blocks a given campaign serves (the audit takes the campaign config). With the present slice v4 passes 12/12. |
+| D-c | Report only. |
+
+Proposal: D-a before pass 2 (one more local slice build, no image needed since no length
+changed), because 64 distinct prompts per block is what `needed = 64` is for, and D-b leaves a
+slice that a later campaign could not use as it is.
+
+### 14.3 Is there a behavioural test of the admission patch at qualification?
+
+Read from code by a delegated pass, with the key lines re-read by the author
+(`nvidia_qualification.py:3570-3599`, `nvidia_commands.py:1259-1297`, `:2172-2177`,
+`nvidia_runtime.py:3219-3222`). Nothing was run.
+
+- **Not in E0 itself.** The E0 probe only requires each request to complete and the server to
+  drain (`nvidia_commands.py:2137-2190`); its validator has no admission condition.
+- **Yes in the state probe and in the overhead condition C of the same `qualify` command.**
+  The state probe sends requests to a server started with `PAPER1_ADMISSION_ENABLED=1` and a
+  fresh log path, reads the admission events for exactly its request ids, and qualification
+  fails (`STATE_QUALIFICATION_FAILED_<model>`, `main_allowed = False`) unless the trace is
+  valid (`validate_admission_trace`), every request row joins to an admission event
+  (`join_state`; `MISSING_ADMISSION_JOIN` otherwise) and every row is `state_qualified`. An
+  empty or missing trace — what an unpatched or inactive patch gives — is a failure: empty
+  events give `STATE_…_INVALID_PROBE_TYPES`; a missing trace file raises and the command exits
+  2. The overhead condition C blocks fail with `BLOCK_EVENT_INTEGRITY_FAILED_*` on missing
+  events.
+- **Gaps.** (i) A missing trace file ends `qualify` with exit 2 and no report or reason code.
+  (ii) `PATCHED_SOURCE_EQUALS_UPSTREAM` compares declared hashes, not the installed package;
+  the behavioural proof is that events exist and join. (iii) Injected hooks can skip the state
+  probe, but only when `campaign_main` is called programmatically, not from the CLI.
+  (iv) Whether the join is partly self-confirming where engine ids are copied from events into
+  rows was not checked.
+
+So the statement for the record is: patch effectiveness is tested behaviourally by the
+**state probe and condition C of `qualify`**, not by E0 and not by the CLI help.
+
+### 14.4 Notes
+
+- Mark 4096 in units: `docs/evidence/label-free-slice-pass1-2026-11/units-per-mark.md` (FINAL
+  292 prompts from 123 partition units, TRAIN 258 from 114, SELECTION 283 from 123).
+- The v3 bank reader `_read_bank_v2` and the test helper `_slice_counts` still split with
+  `str.splitlines()`; a v3 tree with a raw U+2028 or U+0085 in a prompt would fail to verify.
+  Out of scope, not fixed.
+- S8: plan with eight questions in `docs/plans/2026-11-16-paper1-v4-s8-pilot-checks-plan.md`;
+  nothing of S8 is implemented.
