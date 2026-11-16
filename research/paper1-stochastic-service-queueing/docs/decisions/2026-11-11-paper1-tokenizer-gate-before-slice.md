@@ -235,3 +235,7 @@ Rationale for 99.0 %:
 | Option (A1 before Task 9, or B with R0–R7) | **B**, SIGNED by the researcher in chat on 2026-11-11 ("Ký B") |
 | If B: R3 drop rule, the 99.0 % threshold, and the reserve of at least 10 % (minimum 5) | SIGNED by the same message ("Ký B") |
 | Supervisor | See §4 of `2026-11-10-paper1-real-prompt-workload-amendment.md`. As reported by the researcher on 2026-11-11, the supervisor delegated the decision to the researcher. |
+
+## Erratum, 2026-11-16 (appended; the text above is unchanged)
+
+Step A1 names the linux/amd64 digest `sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1` for `vllm/vllm-openai:v0.25.0`. On 2026-11-16 that digest (and the index digest `sha256:8c645a33…4dc9` pinned with it) was not found on Docker Hub; no pull or run of it is recorded anywhere. The image used from that date is `vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97` (index `sha256:fc56161ee42a011aeee78b65d0a81b6683c7d04402fd40503d14d4d6c98f07cb`), verified in the image: vLLM 0.25.0, wheel built from `dd10e03f9` (the parent of the tag commit `702f4814…`, docs-only difference), the 24 shipped files byte-identical. The gate rules R0–R7 are not affected. Evidence and decisions: `docs/plans/2026-11-15-paper1-v4-release-pod-reading.md`, sections 9–12. Recorded by the implementer on the researcher's decision of 2026-11-16 (chat).

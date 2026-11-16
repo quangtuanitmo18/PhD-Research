@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM vllm/vllm-openai:v0.25.0@sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1
+FROM vllm/vllm-openai:v0.25.0@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
 
 COPY --from=ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d /uv /usr/local/bin/uv
 
@@ -55,10 +55,11 @@ RUN set -euo pipefail \
     && patch -d "${vllm_site_dir}" -p1 --dry-run -f -F 0 < "${PAPER1_RELEASE_ROOT}/experiments/patches/vllm-0.25.0-admission.patch" \
     && patch -d "${vllm_site_dir}" -p1 -f -F 0 < "${PAPER1_RELEASE_ROOT}/experiments/patches/vllm-0.25.0-admission.patch" \
     && "${PAPER1_UPSTREAM_PYTHON}" -c 'import paper1.vllm_admission, vllm; assert vllm.__version__ == "0.25.0"' \
-    && help_out="$("${PAPER1_UPSTREAM_PYTHON}" -m vllm.entrypoints.cli.main serve --help=all)" \
-    && for flag in --scheduling-policy --no-async-scheduling --enable-chunked-prefill --no-enable-prefix-caching --enable-per-request-metrics; do \
-         printf '%s' "${help_out}" | grep -q -- "${flag}"; \
-       done
+    && "${PAPER1_UPSTREAM_PYTHON}" -c 'import hashlib, pathlib, sys; site = pathlib.Path(sys.argv[1]); spec = {"--scheduling-policy": ("vllm/engine/arg_utils.py", "\"--scheduling-policy\", **scheduler_kwargs["), "--no-async-scheduling": ("vllm/engine/arg_utils.py", "\"--async-scheduling\", **scheduler_kwargs["), "--enable-chunked-prefill": ("vllm/engine/arg_utils.py", "\"--enable-chunked-prefill\","), "--no-enable-prefix-caching": ("vllm/engine/arg_utils.py", "\"--enable-prefix-caching\","), "--enable-per-request-metrics": ("vllm/entrypoints/openai/cli_args.py", "enable_per_request_metrics: bool = False")}; pinned = {"vllm/engine/arg_utils.py": "3b3ffa6b403d34188c6d2fe7a2dc36debcee7402a17fc6a6145e885130f3dacd", "vllm/entrypoints/openai/cli_args.py": "c0deeb051627e1eb54d0b4bb00cf0f751d55729c3ff41377cef58d9c48d9d129"}; texts = {}; [texts.__setitem__(rel, (site / rel).read_bytes()) for rel in pinned]; wrong = [rel for rel, digest in pinned.items() if hashlib.sha256(texts[rel]).hexdigest() != digest]; assert not wrong, wrong; missing = [flag for flag, (rel, token) in spec.items() if token.encode() not in texts[rel]]; assert not missing, missing; assert b"argparse.BooleanOptionalAction" in texts["vllm/engine/arg_utils.py"]' "${vllm_site_dir}"
+# The five serving flags are checked statically above: the two files that define them are
+# pinned by SHA-256 and must contain the definitions. `vllm serve --help` cannot run in a build
+# (the CUDA platform needs libcuda.so.1, which only a GPU driver provides at run time); the CLI
+# itself is checked by `preflight` on the GPU host, where a missing flag refuses the campaign.
 
 # Step 2: Populate PAPER1_HARNESS_VENV strictly from locked uv.lock (--frozen --no-dev --no-editable).
 RUN set -euo pipefail \

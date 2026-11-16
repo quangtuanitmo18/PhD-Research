@@ -215,3 +215,7 @@ rm -rf /workspace/label ~/.cache/huggingface && unset HF_TOKEN && (hf auth logou
 Then **Terminate** the pod in the console (not Stop), delete the volume, revoke the HF token on
 huggingface.co/settings/tokens, and `rm /tmp/paper1-label-code.tgz` on the Mac. The pool (vault
 texts included) must not remain on rented storage.
+
+## Erratum, 2026-11-16 (appended; the text above is unchanged)
+
+The digest `sha256:9c210e2d…72c2a1` named above for `vllm/vllm-openai:v0.25.0` was not found on Docker Hub on 2026-11-16. The release now pins `vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97`; see `docs/plans/2026-11-15-paper1-v4-release-pod-reading.md`, sections 9–12.

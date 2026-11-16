@@ -56,7 +56,7 @@ from paper1.vllm_admission import (
 )
 
 PINNED_BASE_IMAGE_DIGEST = (
-    "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1"
+    "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97"
 )
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _IMAGE_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -1769,6 +1769,19 @@ def capture_runtime(
             gpu_temp = None
 
     help_text = (eff_runner("vllm --help=all") or eff_runner("vllm_help")).strip()
+    if probe_runner is None and runner is None:
+        # Real host inspection (the pod): the CLI itself must list the five serving flags the
+        # campaign uses. The image build can only check their definitions statically, because
+        # `vllm serve --help` needs the GPU driver. A missing flag is a probe error, which
+        # check_runtime turns into a failed preflight (the campaign is refused).
+        from paper1.nvidia_release import REQUIRED_VLLM_CLI_FLAGS
+
+        missing_flags = [flag for flag in REQUIRED_VLLM_CLI_FLAGS if flag not in help_text]
+        if missing_flags:
+            probe_status["vllm_cli_flags"] = "error"
+            record_probe_error("VLLM_CLI_REQUIRED_FLAGS_MISSING:" + ",".join(missing_flags))
+        else:
+            probe_status["vllm_cli_flags"] = "ok"
     cfg_text = (eff_runner("serving-config") or eff_runner("serving_config")).strip()
     cfg_src_raw = (
         eff_runner("serving-config-source") or eff_runner("serving_config_source")

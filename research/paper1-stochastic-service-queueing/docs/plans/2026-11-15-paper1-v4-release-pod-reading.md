@@ -334,3 +334,49 @@ changed.
   `FROM`, `nvidia_release.py`, `nvidia_qualification.py`, `session.env` and the handoff; with
   them the build stops at the by-digest pull (exit 6), which is the intended behaviour.
 - **Pass 1 is not run**: with the digests replaced it would stop at the flag check of step 1.
+
+## 12. V5-c and V3 implemented (2026-11-16)
+
+Decisions (researcher, chat, 2026-11-16): Rosetta is on (Apple Virtualization framework with
+Rosetta checked, confirmed from a screenshot of the settings). V5-c: static check at build
+time, CLI check at preflight on the GPU host, blocking. V4 narrowed to `v3_release_ready`:
+accepted; the v1/v2 campaigns will never run; the audit-pinned test file is not touched. The
+three runbook principles: accepted. Then V3 and the pass-1 procedure.
+
+### 12.1 Two statements of the decision that the code could not follow literally
+
+1. *"Static check … on the 24 identity-checked files."* The five flags are not defined in any
+   of those 24 files. They are defined in `vllm/engine/arg_utils.py` (`--scheduling-policy`,
+   `--async-scheduling` with `BooleanOptionalAction`, `--enable-chunked-prefill`,
+   `--enable-prefix-caching`) and in `vllm/entrypoints/openai/cli_args.py`
+   (`enable_per_request_metrics: bool = False`, a field of the frontend arguments). The 24
+   shipped files only *use* four of the five settings. Implemented instead: the build pins
+   these two definition files by SHA-256 (read in the image) and requires the five definitions
+   to be present in them. This extends the identity check to 26 files; it does not weaken it.
+2. *"`--enable-per-request-metrics` comes from the admission patch, so the pod check proves the
+   patch is live."* It does not: it is an upstream vLLM 0.25.0 flag. The admission patch
+   touches only `vllm/v1/core/sched/scheduler.py` and `vllm/v1/request.py` and adds no CLI
+   argument (asserted by `tests/test_vllm_serving_flags_checks.py`). What shows the patch is in
+   the image is build step 1 (it applies the patch with GNU patch and fuzz 0 and imports
+   `paper1.vllm_admission`); what shows it is live at run time is the admission evidence
+   written by the collector during qualification, not the help text. No new claim about the
+   latter is made here.
+
+### 12.2 Implemented
+
+| Item | Change | Evidence |
+|---|---|---|
+| V5 build time | Dockerfile step 1 no longer runs `vllm serve --help`. It checks the SHA-256 of the two definition files and the presence of the five definitions. `verify_dockerfile_contract` refuses a Dockerfile that runs the CLI help at build time or lacks a pinned definition file. | **The whole of step 1 was extracted from the Dockerfile and run in the base image** (`--network none`): version, build commit, 24 files, static flag check, patch dry-run and application with GNU patch `-F 0`, `import paper1.vllm_admission` — all passed |
+| V5 pod time | `capture_runtime`, when it inspects the real host (no injected probe runner), requires the five flags in the CLI help; a missing flag (or no help at all) is the probe error `VLLM_CLI_REQUIRED_FLAGS_MISSING:<flags>`, which `check_runtime` turns into a failed preflight. Unit tests that inject a runner are unaffected. | `tests/test_vllm_serving_flags_checks.py`; not exercised on a GPU host |
+| V3 digests | linux/amd64 `sha256:9c210e2d…72c2a1` → `sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97`; index `sha256:8c645a33…4dc9` → `sha256:fc56161ee42a011aeee78b65d0a81b6683c7d04402fd40503d14d4d6c98f07cb`, in the Dockerfile `FROM`, `nvidia_release.py`, `nvidia_qualification.py`, `session.env`, `OPERATOR_HANDOFF.md`, and through the sync script in `release.json`. Errata appended (no edit) to the signed tokenizer-gate record and to the labelling-pod runbook. `environment/nvidia/release-assets-v1/source/` not touched. | the descriptor and the Dockerfile contract verify |
+
+Proofs for the new digest (dated 2026-11-16, all in the image, `--network none`): version
+0.25.0 (§10); build commit `gdd10e03f9`, the parent of the tag commit, docs-only difference
+(§10); the 24 shipped files byte-identical (§10); `import vllm` in 8 s on `x86_64` (§11.1);
+Dockerfile step 1 complete (this section).
+
+### 12.3 Limit of V4, as accepted
+
+A build receipt without the by-digest pull record remains a valid receipt for the v1/v2
+campaigns (`release_ready`), which will never run. It can never make the release ready for a
+v3 or v4 campaign (`v3_release_ready`, required by `release-check --require-v3`).

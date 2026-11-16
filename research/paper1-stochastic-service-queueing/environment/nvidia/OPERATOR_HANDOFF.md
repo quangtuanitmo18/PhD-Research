@@ -9,8 +9,8 @@
 - **Workload Asset Bundle (distinct from model weights):** `environment/nvidia/release-assets-v1` (`ae468d4dee39dae357166091bbae0f31d7f909d031c5148b896866ab7c640d1b`)
 - **Model Weights Root (distinct from workload assets):** `/workspace/models/qwen2.5-v1` (verified via `/workspace/models/qwen2.5-v1/prepared-assets-receipt.json`)
 - **Upstream vLLM Base Image:** `vllm/vllm-openai:v0.25.0`
-  - **Multi-Arch Index Digest:** `sha256:8c645a3335a6c75c5553fb44daed9d282555da10ce5bf9b5c0fa1bb091b34dc9`
-  - **Linux/amd64 Platform Digest (`Dockerfile FROM`):** `sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1`
+  - **Multi-Arch Index Digest:** `sha256:fc56161ee42a011aeee78b65d0a81b6683c7d04402fd40503d14d4d6c98f07cb`
+  - **Linux/amd64 Platform Digest (`Dockerfile FROM`):** `sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97`
   - **Pinned vLLM Git Commit:** `702f4814fe54fabff350d43cb753ae3e47c0c276`
 - **Built Harness Serving Image:** `paper1-nvidia-harness:0.1.0`
   - **Offline Status:** `PENDING_DOCKER_DAEMON_BUILD` / `PENDING_GPU_QUALIFICATION` (never substitute the upstream base image digest as the built harness image digest)
@@ -288,7 +288,7 @@ verified transfer bundle, not an asset directory from a bare clone.
      --out-dir /workspace/nvidia-build \
      --receipt-out /workspace/release-build-receipt.json
    ```
-   This script builds `paper1-nvidia-harness:0.1.0` from `environment/nvidia/Dockerfile` on top of upstream `vllm/vllm-openai:v0.25.0` (pinned platform digest `sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1`), isolates harness tooling in `/opt/paper1-harness-venv`, locks patched vLLM in `/usr/bin/python3`, captures the Git commit and built image ID, and writes `release-build-receipt.json`.
+   This script builds `paper1-nvidia-harness:0.1.0` from `environment/nvidia/Dockerfile` on top of upstream `vllm/vllm-openai:v0.25.0` (pinned platform digest `sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97`), isolates harness tooling in `/opt/paper1-harness-venv`, locks patched vLLM in `/usr/bin/python3`, captures the Git commit and built image ID, and writes `release-build-receipt.json`.
 
 3. **Deploying Built Image and Receipt to RunPod:**
    - Push `paper1-nvidia-harness:0.1.0` to a secure private container registry, or save the image archive (`docker save`) and load it onto the RunPod instance runtime.

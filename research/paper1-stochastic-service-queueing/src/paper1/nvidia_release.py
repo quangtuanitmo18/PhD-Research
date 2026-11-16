@@ -178,10 +178,10 @@ PINNED_VLLM_MANIFEST_SHA256 = (
     "e3277fa307b2155c6925624b763783957b0003a807a2d07b8e360026d2339d4d"
 )
 PINNED_BASE_IMAGE_INDEX_DIGEST = (
-    "sha256:8c645a3335a6c75c5553fb44daed9d282555da10ce5bf9b5c0fa1bb091b34dc9"
+    "sha256:fc56161ee42a011aeee78b65d0a81b6683c7d04402fd40503d14d4d6c98f07cb"
 )
 PINNED_BASE_IMAGE_DIGEST = (
-    "sha256:9c210e2d6574c04514e0a3c19b1e39d222481f1a3c9e95a3d7b048d94d72c2a1"
+    "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97"
 )
 PINNED_BASE_IMAGE_LINUX_AMD64_DIGEST = PINNED_BASE_IMAGE_DIGEST
 # The published vllm/vllm-openai:v0.25.0 image holds a wheel built from the PARENT of the tag
@@ -228,6 +228,16 @@ REQUIRED_VLLM_CLI_FLAGS: tuple[str, ...] = (
     "--no-enable-prefix-caching",
     "--enable-per-request-metrics",
 )
+
+# Files of the installed vllm package that define the five serving flags, with their SHA-256 in
+# the pinned image (read in the image on 2026-11-16). They are not among the 24 shipped files;
+# the build pins them by digest and checks that the definitions are present.
+PINNED_VLLM_FLAG_DEFINITION_FILES: dict[str, str] = {
+    "vllm/engine/arg_utils.py": "3b3ffa6b403d34188c6d2fe7a2dc36debcee7402a17fc6a6145e885130f3dacd",
+    "vllm/entrypoints/openai/cli_args.py": (
+        "c0deeb051627e1eb54d0b4bb00cf0f751d55729c3ff41377cef58d9c48d9d129"
+    ),
+}
 
 REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "pyproject.toml",
@@ -2168,6 +2178,13 @@ def verify_dockerfile_contract(
     if re.search(r"\bpip\s+install\b", text):
         errors.append("DOCKERFILE_USES_UNLOCKED_PIP_INSTALL")
 
+    # The flags are checked statically at build time (a GPU-less build cannot run the CLI);
+    # the Dockerfile must not try to run `serve --help`, and must pin the definition files.
+    if "serve --help=all)" in text or 'help_out="$(' in text:
+        errors.append("DOCKERFILE_RUNS_VLLM_CLI_HELP_AT_BUILD_TIME")
+    for rel_path, digest in PINNED_VLLM_FLAG_DEFINITION_FILES.items():
+        if f'"{rel_path}": "{digest}"' not in text:
+            errors.append(f"DOCKERFILE_MISSING_PINNED_FLAG_DEFINITION_FILE:{rel_path}")
     for req_flag in REQUIRED_VLLM_CLI_FLAGS:
         if req_flag not in text:
             errors.append(f"DOCKERFILE_MISSING_CLI_FLAG_CHECK:{req_flag}")
