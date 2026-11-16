@@ -600,3 +600,75 @@ So the statement for the record is: patch effectiveness is tested behaviourally 
   Out of scope, not fixed.
 - S8: plan with eight questions in `docs/plans/2026-11-16-paper1-v4-s8-pilot-checks-plan.md`;
   nothing of S8 is implemented.
+
+## 15. After the second review (2026-11-16): duplicates removed, two patch-evidence gaps closed
+
+Decisions (researcher, chat, 2026-11-16): D-a, signed as a rule of the exact-fit builder
+(`docs/decisions/2026-11-16-paper1-exact-fit-no-duplicate-rule.md`), with the slice rebuilt on
+the Mac, the audit at 12/12 and proof that everything except `fixed-length.json` is
+byte-identical to the pass-1 slice. R24 accepted as implemented. The patch evidence lives in
+the `qualify` state probe and condition C; two gaps to close before the pilot, fail-closed:
+(a) a missing trace file gives a written failure with the reason `TRACE_MISSING`; (b) preflight
+hashes the installed package on the pod against the declared digests. S8: run table and
+questions to be sent (S8 plan §2a).
+
+### 15.1 Slice rebuilt under R-XF1
+
+`slice_pack_label_free refit` copies `slice-manifest.json`, `coverage-report.json`,
+`pool-texts.jsonl` and `P1A.json` byte for byte and rebuilds only `fixed-length.json`.
+Result (`/Users/quangtuan/paper1-builds/pass1-2026-11-16/slice-v4-label-free-r2/`, digests in
+`docs/evidence/label-free-slice-pass1-2026-11/slice-files-r2.sha256`):
+
+| File | Pass-1 slice | Rebuilt slice |
+|---|---|---|
+| `slice-manifest.json` | `1a37ae16…ffe0d` | identical |
+| `coverage-report.json` | `100ea296…1571` | identical |
+| `pool-texts.jsonl` | `15e8cafe…40ed` | identical |
+| `P1A.json` | `a80926f7…2f1a` | identical |
+| `fixed-length.json` | `60400afe…286a` | `db71abc4…83c1` |
+
+- Dropped duplicates: 32|FINAL 2, 32|SELECTION 1, 64|FINAL 1 (the four found by `audit-2`).
+- 25 of the 28 exact-fit blocks are identical to pass 1, among them every TRAIN block, i.e.
+  every block campaign v4 serves. The three changed blocks still hold 71 entries, now all
+  distinct; entries after a dropped one moved up by one position.
+- **Audit `audit-3/`: 12 of 12 checks pass.** `fixed_length`: 28 blocks, 1 582 entries, 0
+  recount mismatches, 0 prefix violations, 0 sources of another split, 0 duplicate texts.
+- The engine lengths, the recount manifest and every binding of the slice manifest are
+  unchanged (the manifest file itself is unchanged).
+
+The slice to use from now on is `slice-v4-label-free-r2`; the pass-1 directory is kept as
+evidence.
+
+### 15.2 Gap (a): missing admission trace
+
+- `AdmissionTraceMissingError` (a `ValueError`, reason `TRACE_MISSING`) is raised where the
+  trace file does not exist and where no trace path can be resolved at all.
+- The state probe of `run_live_qualification_probes` turns it into
+  `STATE_QUALIFICATION_FAILED_<model>` and `STATE_<model>_TRACE_MISSING`; the report is FAILED.
+- `qualify` now writes `qualification/qualification-failure.json` (status FAILED,
+  `main_allowed` false, reasons, detail) and prints `qualify failed: …` for **every** failed
+  qualification — before this, the reasons of any failed report were discarded with exit 2 —
+  and for a missing trace met anywhere else in the command (condition C).
+  `qualification-report.json` is still written only for a QUALIFIED result, so no later
+  command can read a failure as a pass.
+- Not changed: other exceptions in `qualify` still end with exit 2 and no record; a stale
+  QUALIFIED report from an earlier attempt in the same directory is not removed by a later
+  failure.
+
+### 15.3 Gap (b): the installed package is hashed at preflight
+
+- `PINNED_VLLM_INSTALLED_FILE_SHA256`: the 22 unpatched shipped files at their manifest
+  digest, `scheduler.py` and `request.py` at the digest of the patch applied to the shipped
+  source (`cdd78890…cc3aa`, `60c15723…9c7e`; a test re-derives both by applying the patch in
+  pure Python; GNU patch in the image gave the same bytes, §11–12).
+- On the real host (no injected probe runner) preflight runs a small script in the upstream
+  Python that hashes those 24 files of the installed package **without importing vllm**, and
+  compares: `VLLM_PATCH_NOT_APPLIED` if a patched file still has its upstream content,
+  `VLLM_INSTALLED_SOURCE_MISMATCH:<n>` for any other difference,
+  `VLLM_INSTALLED_SOURCE_UNVERIFIABLE` if the probe gives nothing. Each is a probe error, so
+  preflight fails and the campaign is refused — the same place as the CLI flag check.
+- This check is new and stands beside `PATCHED_SOURCE_EQUALS_UPSTREAM`, which still compares
+  the declared tree digests of the admission config; that comparison was not rewritten.
+- Not exercised on a pod. The probe script was run against a fake package directory; whether
+  it finds the package in the real image the same way was shown only for the build-time
+  variant of the same lookup (§12).

@@ -55,6 +55,49 @@
 | Q7 | M8 (N repeatability) with the label-free slice. | The repeat set of a cell is its first K positions (signed Q6 of S7). M8 compares, per prompt of the repeat set, the output length N across the runs of the same split that served it (NATURAL_EOS, temperature 0): share of prompts with identical N, and the distribution of the range of N. Reported, no gate. | Which statistic is reported is not fixed by R3.11. |
 | Q8 | What does "done" mean for S8 before the GPU? | Config + contract + tests; the scraper process tested against a local fake `/metrics` endpoint; every check with a passing and a failing synthetic run (the spec's acceptance); the pilot config counted. The checks' behaviour on real evidence is first seen in the pilot. | States the limit of pre-GPU evidence. |
 
+## 2a. Review of 2026-11-16 and the run table for signature
+
+Decisions (researcher, chat, 2026-11-16; text prepared in the review session):
+
+- The conversion of the pilot is acceptable in principle (the pilot is diagnostic). Conditions:
+  keep the two long runs (about 5 000 at ρ 0.75 and 0.92, seeds 11 / 47) for τ̂, CL-MIX1 runs
+  for G, one E6 run for generator lag, and at least one run of every v4 cell type (E1-min
+  FIXED, OPEN-DEV, CL, E6, 3B) so that the full analysis chain is exercised. The signed line
+  amending the counts of DR-4 §7 follows after the run table has been seen.
+- Telemetry: replace the in-process thread by a separate 1 Hz process for v4 and measure its
+  effect in the pilot — one run with the sampler on, one with it off, same cell. Criterion
+  stated in advance: the p99 generator lag increases by at most 1 ms with the sampler on.
+
+**Run table proposed for signature** (schema 1.3.0, `PILOT_ONLY`, seeds 11 → TRAIN and
+47 → SELECTION; attempts = completions × 1.1):
+
+| # | Stage / cell | Model | Mode, arrivals | Seeds | Completions per run | Runs | Completions | What it is for |
+|---|---|---|---|---|---|---|---|---|
+| 1 | E1 / P02–P05 (64/32, 256/128, 1024/256, 4096/512) | 7B | FIXED_LENGTH, sequential | 11, 47 | 200 | 8 | 1 600 | E1-min cell type; exact-fit prompts; S₀ path |
+| 2 | CL-MIX1 / K01, K04, K16 | 7B | NATURAL_EOS, sequential (K01) / closed loop | 11, 47 | 200 | 6 | 1 200 | G and μ̂(c) path; C_adm levels 1, 4, 16 |
+| 3 | OPEN-DEV / RHO040, RHO075, RHO092 | 7B | NATURAL_EOS, Poisson | 11, 47 | 200 (RHO092 seed 47: 500) | 6 | 1 500 | OPEN-DEV cell type at three loads |
+| 4 | OPEN-DEV-LONG / RHO075 | 7B | NATURAL_EOS, Poisson | 11 | 5 000 | 1 | 5 000 | τ̂ (R4.6); source of the E6 run; CAP-CAL source of the pilot (7B) |
+| 5 | OPEN-DEV-LONG / RHO092 | 7B | NATURAL_EOS, Poisson | 47 | 5 000 | 1 | 5 000 | τ̂; M4 at ρ 0.92; sampler **on** member of the pair |
+| 6 | OPEN-DEV-NOSAMPLER / RHO092 | 7B | NATURAL_EOS, Poisson, **KV sampler off** | 47 | 1 000 | 1 | 1 000 | sampler **off** member of the pair |
+| 7 | E6 / BURST075 (Gamma α = 0.5), requests of row 4 | 7B | NATURAL_EOS, Gamma renewal | 11 | 1 000 | 1 | 1 000 | E6 cell type; M4 under bursts; the reuse rule end to end |
+| 8 | CL-MIX1-3B / K04 | 3B | NATURAL_EOS, closed loop | 11 | 200 | 1 | 200 | 3B cell type (closed loop) |
+| 9 | OPEN-DEV-3B / RHO075 | 3B | NATURAL_EOS, Poisson | 11 | 1 000 | 1 | 1 000 | 3B cell type (open loop); CAP-CAL source of the pilot (3B) |
+| | **Total** | | | | | **26** | **17 500** | |
+
+Against the conditions: two long runs — rows 4, 5; CL-MIX1 for G — row 2; one E6 run — row 7;
+every cell type — E1-min FIXED (1), OPEN-DEV (3), CL (2, 8), E6 (7), 3B (8, 9). E3 and E5 are
+FINAL stages and are not run in a pilot; rows 4–5 and 9 exercise their code path (Poisson MIX1,
+7B and 3B).
+
+Points that follow from this table and need a yes or a change:
+
+| # | Point | Proposal |
+|---|---|---|
+| Q9 | **The sampler pair cannot share a schedule.** Two runs with the same run id cannot exist, and a second run of the same cell and seed gets the same arrivals only through a new reuse rule. The pair therefore has different Poisson draws at the same rate. | Compare the p99 generator lag of row 6 (1 100 attempts, sampler off) with that of the **first 1 100 attempts** of row 5 (sampler on), both at ρ 0.92, seed 47. Report the difference with a bootstrap interval over requests; verdict `PASS` if the upper bound is at most 1 ms, `FAIL` if the lower bound is above 1 ms, otherwise `INCONCLUSIVE` (reported, the sampler stays on). Alternative: a reuse rule that also copies the measurement arrivals — an identical schedule, at the price of a second kind of reuse on the measurement path. |
+| Q10 | **3B in the pilot means the pilot calibrates 3B too** (`estimate` calibrates every model that has runs in the campaign): one more CAP-CAL and DEADLINE-CAL, and a model switch. | Accept; it is also the first test of the 3B path before DEV-3B. If the pilot budget is tight, row 8 can go and row 9 alone keeps the 3B type. |
+| Q11 | **CAP-CAL source in the pilot.** C2 names OPEN-DEV ρ 0.75 seed 11. In the pilot that run has 220 rows, fewer than the 1 100-request DEADLINE-CAL segment (the pool would be cycled five times). | For `nvidia-campaign-v4-pilot` only: 7B takes `OPEN-DEV-LONG/RHO075` seed 11 (5 500 rows), 3B takes `OPEN-DEV-3B/RHO075` seed 11 (1 100 rows); no seed-29 fallback exists in a pilot (seeds 11 and 47 only), so a failed ±3-point check refuses and is reported. Computed already from the run ids the table implies (the mark stream depends on the run id only; the method reproduces the known DEV result 270 / 262 / 267 / 301): 7B `…-pilot-main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11` first 1 100 requests 283 / 265 / 276 / 276, whole pool (5 500) 1 397 / 1 428 / 1 327 / 1 348 — **passes** (largest deviation 0.9 points); 3B `…-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11` 266 / 293 / 268 / 273 on its 1 100 rows — **passes** (1.6 points). These hold only if the stage and cell names of the table are kept. |
+| Q12 | **Totals.** | 26 runs and 17 500 completions replace "about 40 runs and 18 700" in DR-4 §7. |
+
 ## 3. Steps (after decisions; one commit each; new tests in new files)
 
 1. Contract: the pilot cell table of Q1–Q4 (`V4_CAMPAIGNS["nvidia-campaign-v4-pilot"]`),

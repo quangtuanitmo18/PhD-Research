@@ -229,6 +229,37 @@ REQUIRED_VLLM_CLI_FLAGS: tuple[str, ...] = (
     "--enable-per-request-metrics",
 )
 
+# SHA-256 of the two vllm files after the admission patch is applied to the shipped source
+# (GNU patch in the image and BSD patch on the host give these same bytes; checked 2026-11-16),
+# and their upstream SHA-256. Preflight hashes the installed package on the host against
+# PINNED_VLLM_INSTALLED_FILE_SHA256 (the 22 unpatched shipped files at their manifest digest,
+# the two patched files at the digests below); tests re-derive both from the repository files.
+PINNED_VLLM_PATCHED_FILE_SHA256: dict[str, str] = {
+    "vllm/v1/core/sched/scheduler.py": (
+        "cdd78890a4942b3d40e23381ac38bdd1b2d63e310bcc59b865016d0a342cc3aa"
+    ),
+    "vllm/v1/request.py": "60c1572383d54b465ed9685d8c1398dbc902e91b0230ed2545bd85f33e7f9c7e",
+}
+PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES: dict[str, str] = {
+    "vllm/v1/core/sched/scheduler.py": (
+        "e25d4c9a95abdbe8e516714ed02574d929ca0d5e8c11c4cc73b84d3a3b905443"
+    ),
+    "vllm/v1/request.py": "06b1c6ad3cc0223c2036b4a2e317868fa4988391b4b024bc5e5f54672b7d2c80",
+}
+
+
+def _pinned_installed_vllm_files() -> dict[str, str]:
+    manifest_path = (
+        Path(__file__).resolve().parents[2] / PINNED_UPSTREAM_VLLM_RELPATH / "manifest.json"
+    )
+    files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
+    digests = {f["path"]: f["sha256"] for f in files if f["path"].startswith("vllm/")}
+    digests.update(PINNED_VLLM_PATCHED_FILE_SHA256)
+    return digests
+
+
+PINNED_VLLM_INSTALLED_FILE_SHA256: dict[str, str] = _pinned_installed_vllm_files()
+
 # Files of the installed vllm package that define the five serving flags, with their SHA-256 in
 # the pinned image (read in the image on 2026-11-16). They are not among the 24 shipped files;
 # the build pins them by digest and checks that the definitions are present.

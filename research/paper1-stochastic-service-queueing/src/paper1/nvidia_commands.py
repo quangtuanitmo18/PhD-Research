@@ -952,7 +952,9 @@ def _resolve_admission_log_path(
         if (campaign_dir / "logs" / "admission" / "admission.jsonl").is_file():
             return campaign_dir / "logs" / "admission" / "admission.jsonl"
 
-    raise ValueError(
+    from paper1.vllm_admission import AdmissionTraceMissingError
+
+    raise AdmissionTraceMissingError(
         "missing Condition C admission JSONL trace path in runtime config or campaign logs directory"
     )
 
@@ -1276,7 +1278,9 @@ def _read_admission_capture(
     except OSError as exc:
         raise ValueError(f"Symlink rejected for admission trace: {exc}") from exc
     if not trace_path.is_file():
-        raise ValueError(f"Admission trace file does not exist: {trace_path}")
+        from paper1.vllm_admission import AdmissionTraceMissingError
+
+        raise AdmissionTraceMissingError(f"Admission trace file does not exist: {trace_path}")
     if has_final_receipt:
         disk_receipt = verify_collector_trace(trace_path)
         if not disk_receipt.success:
@@ -3038,6 +3042,7 @@ def _run_qualify_cmd(
         run_runtime_qualification,
     )
     from paper1.nvidia_runtime import BudgetExceededError, BudgetWatchdog
+    from paper1.vllm_admission import AdmissionTraceMissingError
 
     campaign_dir = resolve_campaign_dir(args.root, args.campaign)
     rt_cfg_qual = _load_production_runtime_config(campaign_dir)
@@ -3166,15 +3171,56 @@ def _run_qualify_cmd(
         watchdog.persist()
 
         if q_rep.status != "QUALIFIED" or not q_rep.main_allowed:
+            _write_qualification_failure(campaign_dir, q_rep.reasons, status=str(q_rep.status))
             return 2
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
         serialized = json.dumps(qualification_report_to_dict(q_rep), indent=2, sort_keys=True) + "\n"
         (qual_dir / "qualification-report.json").write_text(serialized, encoding="utf-8")
         (campaign_dir / "qualification.json").write_text(serialized, encoding="utf-8")
+    except AdmissionTraceMissingError as exc:
+        # No admission trace: the patch is absent or the collector is off. Fail closed with a
+        # record, never with a bare exit code.
+        _write_qualification_failure(campaign_dir, ("TRACE_MISSING",), detail=str(exc))
+        return 2
     except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError):
         return 2
     return 0
+
+
+QUALIFICATION_FAILURE_NAME = "qualification-failure.json"
+
+
+def _write_qualification_failure(
+    campaign_dir: Path,
+    reasons: Sequence[str],
+    *,
+    status: str = "FAILED",
+    detail: str | None = None,
+) -> None:
+    """Record why ``qualify`` did not qualify the campaign (status FAILED, main not allowed).
+
+    Written to ``qualification/qualification-failure.json`` and echoed on stderr. It never
+    replaces ``qualification-report.json``: only a QUALIFIED report is written there, and
+    every later command requires that file with status QUALIFIED.
+    """
+    body = {
+        "schema_version": "paper1-nvidia-qualification-failure-v1",
+        "status": "FAILED",
+        "reported_status": status,
+        "main_allowed": False,
+        "reasons": [str(reason) for reason in reasons],
+        "detail": detail,
+    }
+    try:
+        qual_dir = campaign_dir / "qualification"
+        qual_dir.mkdir(parents=True, exist_ok=True)
+        (qual_dir / QUALIFICATION_FAILURE_NAME).write_text(
+            json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    except OSError:
+        pass
+    sys.stderr.write("qualify failed: " + ", ".join(body["reasons"] or ["UNKNOWN"]) + "\n")
 
 
 def _load_open_loop_skeletons_from_workload(

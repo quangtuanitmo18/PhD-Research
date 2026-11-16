@@ -170,6 +170,17 @@ def _rename_no_replace(src: Path, dst: Path) -> None:
     os.replace(src, dst)
 
 
+class AdmissionTraceMissingError(ValueError):
+    """The admission trace file of a probe does not exist.
+
+    This is what an unpatched vLLM, or a patched one with the collector off, produces. It is a
+    ``ValueError`` so every existing fail-closed handler still applies; ``qualify`` turns it
+    into a written failure report with the reason ``TRACE_MISSING`` (decision of 2026-11-16).
+    """
+
+    reason_code = "TRACE_MISSING"
+
+
 class CollectorHealthError(RuntimeError):
     """Raised when the admission collector encounters overflow, write failure, or incomplete state."""
 

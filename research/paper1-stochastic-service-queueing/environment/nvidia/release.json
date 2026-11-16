@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "6fd30866c37d88442f7c5b340912b7dd2862dbb01fbc4b1c5a7ce899c47e1953",
+  "build_code_sha256": "9d20828950d2f2c8eca3e7f9a0d3848bfa8cd2b872c8d1931b52381980e626c1",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -84,12 +84,12 @@
     "src/paper1/mlx_instrumented_timing_export.py": "797b0399d15bef26f03439d667d3e5a400e26ba017bbb462e85021a75a2d6175",
     "src/paper1/nvidia_calibration.py": "07c79b3ccadc372dbdef225790478334779af0a883e2b241fc9dfeea4aeeb497",
     "src/paper1/nvidia_campaign.py": "340122c750abe03630a8f9b078262e68b40c1c8f9e8994a7c552cafeda301bb7",
-    "src/paper1/nvidia_commands.py": "4bedcc220628350148c5784d34fd2fc5b3e09a3fe815ce720306503f9f1574d1",
+    "src/paper1/nvidia_commands.py": "f5a5ea5b0d9ce7befd43275e9a87d02fc2551ea4fd6abe53614670a54f0dee1e",
     "src/paper1/nvidia_contract.py": "2300275494c2c447e54ef30bb3a88fb04f2f26ee0aa4a3c44855709b40f3b6e9",
     "src/paper1/nvidia_evidence.py": "ba18bb7e8588efaf60a0720c7bc1446c7bae595d987ec4668db9ca650c53d38b",
-    "src/paper1/nvidia_qualification.py": "955f5a0982955a7608b059ae3fe7a1e173b40ad7aec54422531066bfc9b64312",
+    "src/paper1/nvidia_qualification.py": "fbc1b47d188bc4cc208f638afebf7af10b492b06dc5202900540a21329a3043e",
     "src/paper1/nvidia_raw_evidence.py": "134f854426aad327c3054472f2af9ce69dc4be25d0ce344bf19099785f167e60",
-    "src/paper1/nvidia_release.py": "36855ba6ae92d6ae9d4e8676ad69c76208af78f2f8067413c21454556e955919",
+    "src/paper1/nvidia_release.py": "70f2a4cf29fa8db12d06f4546952b5af691cd7a658b82430b47f886b35920fa7",
     "src/paper1/nvidia_runtime.py": "d5cc4f1d402caf8af64b16e7a0fc1af46b76cf332347ae55ff0394a4264ab04f",
     "src/paper1/nvidia_workload.py": "85d192dda5ee057dda4503a4e5858eafb842b93881453496398e54e3abab3ebd",
     "src/paper1/pilot.py": "49714b7a1c7b67cde8eacfd2e5ed5fc839358c39d9c5ad29663b6a3d399dc6f9",
@@ -104,7 +104,7 @@
     "src/paper1/storage.py": "8cbdceaf10535f262ce282c4ddc44f992300287496c465e96fefbfe35467ed4a",
     "src/paper1/telemetry.py": "2d3b25e8bf0f29cec43c85038f1824f862abcc405327316a459411a363f526d5",
     "src/paper1/tokenization.py": "3fbe4f2feef5beb04de26f9e7a871bb41949a7d775e106696df265eeb5adf549",
-    "src/paper1/vllm_admission.py": "bcca5aaa7e1ddc16dfdaa7faac56c722d331f52773d7a166aeccb440e23fbdca",
+    "src/paper1/vllm_admission.py": "24556540ec11da7c407b9b3f1089b0e656ef0e64a9345f29e3a177da71323cfb",
     "src/paper1/workload.py": "e7ffcbfcc725df325839e797a02642d5086ccd2fca96016a4a709ea509bf7b08",
     "uv.lock": "10ccc9f9f9b5a096326ece5b1a7f3228817049f5b174ff4452b4f5e735f30feb"
   },

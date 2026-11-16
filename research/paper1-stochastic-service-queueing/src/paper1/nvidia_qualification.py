@@ -53,6 +53,7 @@ from paper1.vllm_admission import (
     PINNED_VLLM_COMMIT,
     PINNED_VLLM_MANIFEST_SHA256,
     PINNED_VLLM_VERSION,
+    AdmissionTraceMissingError,
 )
 
 PINNED_BASE_IMAGE_DIGEST = (
@@ -770,6 +771,89 @@ def _probe_cuda_runtime_version(upstream_python: str) -> str:
     return ""
 
 
+_INSTALLED_VLLM_SOURCE_SCRIPT = (
+    "import hashlib, importlib.util, json, pathlib, sys\n"
+    "spec = importlib.util.find_spec('vllm')\n"
+    "site = pathlib.Path(spec.origin).resolve().parent.parent\n"
+    "out = {}\n"
+    "for rel in json.loads(sys.argv[1]):\n"
+    "    p = site / rel\n"
+    "    out[rel] = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None\n"
+    "print(json.dumps(out, sort_keys=True))\n"
+)
+
+
+def _probe_installed_vllm_source(upstream_python: str) -> str:
+    """SHA-256 of the installed vllm files the release ships or patches, as a JSON object.
+
+    Runs in the upstream Python without importing vllm (``importlib.util.find_spec``). Returns
+    an empty string when the probe cannot run.
+    """
+    from paper1.nvidia_release import PINNED_VLLM_INSTALLED_FILE_SHA256
+
+    if not upstream_python:
+        return ""
+    try:
+        proc = subprocess.run(
+            [
+                upstream_python,
+                "-c",
+                _INSTALLED_VLLM_SOURCE_SCRIPT,
+                json.dumps(sorted(PINNED_VLLM_INSTALLED_FILE_SHA256)),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60.0,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def check_installed_vllm_source(
+    probe_output: str, release_root: Path | str | None = None
+) -> list[str]:
+    """Probe errors for the installed vllm package (empty when it is the declared one).
+
+    ``VLLM_INSTALLED_SOURCE_UNVERIFIABLE`` when the probe gave nothing parseable;
+    ``VLLM_PATCH_NOT_APPLIED`` when a patched file still has its upstream content;
+    ``VLLM_INSTALLED_SOURCE_MISMATCH:<n>`` for ``n`` files that are neither.
+    ``release_root`` is accepted for symmetry with the other probes; the expected digests are
+    the pinned constants of the release, not a file on the host.
+    """
+    from paper1.nvidia_release import (
+        PINNED_VLLM_INSTALLED_FILE_SHA256,
+        PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES,
+    )
+
+    del release_root
+    try:
+        observed = json.loads(probe_output) if probe_output else None
+    except ValueError:
+        observed = None
+    if not isinstance(observed, dict) or set(observed) != set(PINNED_VLLM_INSTALLED_FILE_SHA256):
+        return ["VLLM_INSTALLED_SOURCE_UNVERIFIABLE"]
+    errors: list[str] = []
+    unpatched = [
+        rel
+        for rel, upstream in PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES.items()
+        if observed.get(rel) == upstream
+    ]
+    if unpatched:
+        errors.append("VLLM_PATCH_NOT_APPLIED")
+    mismatched = [
+        rel
+        for rel, expected in PINNED_VLLM_INSTALLED_FILE_SHA256.items()
+        if observed.get(rel) != expected and rel not in unpatched
+    ]
+    if mismatched:
+        errors.append(f"VLLM_INSTALLED_SOURCE_MISMATCH:{len(mismatched)}")
+    return errors
+
+
 def _probe_vllm_cli_help(upstream_python: str) -> str:
     """Collect CLI help text from vLLM entrypoint."""
     if not upstream_python:
@@ -1482,6 +1566,8 @@ def make_system_probe_runner(
             return _probe_cuda_runtime_version(upstream_py)
         if cmd in {"vllm --help=all", "vllm_help", "vllm-help"}:
             return _probe_vllm_cli_help(upstream_py)
+        if cmd == "vllm-installed-source":
+            return _probe_installed_vllm_source(upstream_py)
         if cmd in {"serving-config", "serving_config"}:
             return _probe_effective_serving_config(campaign_dir=campaign_dir, runtime_cfg=runtime_cfg)
         if cmd in {"serving-config-source", "serving_config_source"}:
@@ -1770,6 +1856,15 @@ def capture_runtime(
 
     help_text = (eff_runner("vllm --help=all") or eff_runner("vllm_help")).strip()
     if probe_runner is None and runner is None:
+        # The installed vllm package is hashed on the host and compared with what the release
+        # declares: the shipped files unchanged, the two patched files equal to the patch's
+        # result. Declared hashes alone prove nothing about the image that is running.
+        source_errors = check_installed_vllm_source(
+            eff_runner("vllm-installed-source"), container_release_root
+        )
+        for source_error in source_errors:
+            record_probe_error(source_error)
+        probe_status["vllm_installed_source"] = "error" if source_errors else "ok"
         # Real host inspection (the pod): the CLI itself must list the five serving flags the
         # campaign uses. The image build can only check their definitions statically, because
         # `vllm serve --help` needs the GPU driver. A missing flag is a probe error, which
@@ -3567,7 +3662,14 @@ def run_live_qualification_probes(
         extra_reasons.append("STATE_PROBE_RUNNER_MISSING")
     else:
         for model_id in models:
-            events, req_rows, adm_cfg = state_probe_runner(model_id)
+            try:
+                events, req_rows, adm_cfg = state_probe_runner(model_id)
+            except AdmissionTraceMissingError:
+                # No trace file at all (unpatched vLLM or collector off): a reasoned failure of
+                # this model's state qualification, not an unexplained exception.
+                extra_reasons.append(f"STATE_QUALIFICATION_FAILED_{model_id}")
+                extra_reasons.append(f"STATE_{model_id}_TRACE_MISSING")
+                continue
             events_tuple = tuple(events)
             rows_tuple = tuple(req_rows)
             if (
