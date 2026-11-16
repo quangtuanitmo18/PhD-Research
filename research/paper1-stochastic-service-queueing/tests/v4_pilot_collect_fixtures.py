@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from paper1 import nvidia_commands as cmds
-from paper1.backends.base import BackendResult
+from paper1.backends.base import BackendResult, stamp_send
 from paper1.nvidia_contract import expand_runs, load_campaign
 from paper1.nvidia_runtime import default_converged_warmup_windows
 from paper1.records import GenerationMode, RequestStatus
@@ -42,6 +42,8 @@ class FakeEngine:
     in trace time (as the existing dry-run server does), so that the production parser accepts
     it.
     """
+
+    honours_send_gate = True
 
     def __init__(self, trace_path: Path) -> None:
         self.trace_path = Path(trace_path)
@@ -60,7 +62,8 @@ class FakeEngine:
         request_id = str(spec.request_id)
         max_tokens = int(spec.output_tokens_max)
         ignore_eos = spec.generation_mode is GenerationMode.FIXED_LENGTH
-        send_ns = time.perf_counter_ns()
+        # as the production backend: wait at the send gate (if any) and stamp, last before "sending"
+        send_ns = stamp_send() or time.perf_counter_ns()
         out_tokens = max_tokens if ignore_eos else min(8, max_tokens)
         finish = "length" if out_tokens >= max_tokens else "stop"
         w_ms, ttft_ms, dec_ms = 1.0, 1.0, 2.0

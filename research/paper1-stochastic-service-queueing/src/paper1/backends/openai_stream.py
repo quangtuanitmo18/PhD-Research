@@ -23,7 +23,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpe
 from paper1.records import GenerationMode, MetricQualification, RequestStatus
 from paper1.workload import RequestSpec
 
-from .base import BackendResult
+from .base import BackendResult, sent_ns, stamp_send
 
 _LOCAL_DUMMY_API_KEY = "local-unauthenticated"
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -109,6 +109,10 @@ def _parse_sse_chunk_dict(payload: Mapping[str, Any]) -> Any:
 
 class OpenAIStreamingBackend:
     """Normalize a single OpenAI-compatible chat completion stream."""
+
+    # The backend passes ``paper1.backends.base.SEND_GATE`` right before the transport call, so
+    # the load generator may prepare a request ahead of its scheduled send time.
+    honours_send_gate = True
 
     def __init__(
         self,
@@ -231,6 +235,7 @@ class OpenAIStreamingBackend:
 
         try:
             stream = await self._create_stream(spec)
+            client_send_ns = sent_ns(client_send_ns)
             async for chunk in stream:
                 last_chunk = chunk
                 chunk_id = getattr(chunk, "id", None)
@@ -270,7 +275,7 @@ class OpenAIStreamingBackend:
                 exc=exc,
                 status=RequestStatus.CANCELLED,
                 content_parts=content_parts,
-                client_send_ns=client_send_ns,
+                client_send_ns=sent_ns(client_send_ns),
                 client_first_token_ns=client_first_token_ns,
                 client_received_ns=client_received_ns,
                 finish_reason=finish_reason,
@@ -288,7 +293,7 @@ class OpenAIStreamingBackend:
                 exc=exc,
                 status=self._classify_exception(exc),
                 content_parts=content_parts,
-                client_send_ns=client_send_ns,
+                client_send_ns=sent_ns(client_send_ns),
                 client_first_token_ns=client_first_token_ns,
                 client_received_ns=client_received_ns,
                 finish_reason=finish_reason,
@@ -382,6 +387,9 @@ class OpenAIStreamingBackend:
         req = urllib.request.Request(url, data=encoded, headers=headers, method="POST")
         eff_timeout = self.timeout_s if self.timeout_s is not None and self.timeout_s > 0 else 300.0
         try:
+            # Last statement before the transport: wait at the send gate (if the generator set
+            # one) and stamp the send. urlopen then connects and writes.
+            stamp_send()
             resp = _open_urllib_sse_stream(req, eff_timeout)
         except urllib.error.HTTPError as exc:
             fake_req = SimpleNamespace(method="POST", url=url)
@@ -461,7 +469,9 @@ class OpenAIStreamingBackend:
             payload["extra_headers"] = {header_name: spec.request_id}
         if self._stream_factory is not None:
             return await self._stream_factory(**payload)
-        return await self._get_client().chat.completions.create(**payload)
+        client = self._get_client()
+        stamp_send()
+        return await client.chat.completions.create(**payload)
 
     def _observe_response_id(
         self,

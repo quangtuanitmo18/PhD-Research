@@ -1280,6 +1280,17 @@ class CampaignRunner:
                 run_status = RunStatus(str(outcome.get("status", "COMPLETE")))
                 reason = str(outcome.get("reason", "OK"))
                 completed_count = int(outcome.get("completed_count", 0))
+                if run_status is RunStatus.COMPLETE and _raw_evidence.is_v4_campaign_id(self.campaign_id):
+                    # Campaign v4 (signed 2026-11-16): the bundle is verified right after the
+                    # run, while the host is still rented; a bundle that does not verify fails
+                    # the run and stops the campaign before the next run (DR-4 section 8).
+                    target_root = "sealed-final" if run.split == "FINAL" else "raw"
+                    evidence = _raw_evidence.verify_run_evidence(
+                        self.root_dir / target_root / run.run_id
+                    )
+                    if not evidence.ok:
+                        run_status = RunStatus.FAILED
+                        reason = "RAW_EVIDENCE_INVALID:" + ",".join(evidence.errors[:8])
                 if run_status is RunStatus.COMPLETE and completed_count < int(run.completion_target):
                     run_status = RunStatus.PARTIAL
                     reason = "INSUFFICIENT_COMPLETIONS"

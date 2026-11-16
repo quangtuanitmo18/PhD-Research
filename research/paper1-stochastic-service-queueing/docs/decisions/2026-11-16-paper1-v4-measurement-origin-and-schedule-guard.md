@@ -70,6 +70,60 @@ starts it. Later entries are appended here (this record is not pinned by any dig
 |---|---|---|
 | 2026-11-16 | D1 | Field added (`outcome.measurement_origin_ns`), send behaviour unchanged. Evidence: `tests/test_nvidia_v4_origin_and_schedule_guard.py::test_recording_the_origin_does_not_change_the_send_times` (fake clock; the send times of a v4 run with the field equal those of a run on the earlier path without it, and equal the planned offsets) |
 | 2026-11-16 | D2 | A v4 open-loop run is no longer executed without its frozen measurement schedule (refused at freeze, at collect and in the runtime). Field added (`outcome.measurement_schedule`). For a run that has its schedule, send behaviour is unchanged (same test). Before D2 such a run was spaced 10 ms apart and reported `COMPLETE / OK`; no campaign v4 run was ever collected on a GPU in that state |
+| 2026-11-16 | Generator latency | Open-loop requests of campaign v4 are prepared 0.25 s ahead and wait at a send gate; the ledger is parsed once per version; `client_send_ns` is stamped at the gate position (before the transport call). Which requests are sent and their planned offsets are unchanged; **the time at which a request is actually sent changes: it is now within microseconds of its planned time (before: 3–43 ms late on the Mac)**. Field added (`outcome.send_pacing`). The origin is 0.25 s later after the drain. Evidence: `docs/plans/2026-11-16-paper1-v4-generator-latency-reading.md` |
+| 2026-11-16 | collect | Every v4 bundle is verified right after its run; a bundle that does not verify fails the run (`RAW_EVIDENCE_INVALID:<codes>`) and stops the campaign before the next run |
+
+## 6. Generator latency (signed 2026-11-16, second message)
+
+**Signed text.** "Generator fixed latency: investigate and fix BEFORE S11 (short reading first,
+then the fix; it touches the measurement path). Target design: sleep until shortly before the
+scheduled send, then a short spin for the last few hundred microseconds (no 10 ms step); event
+loop and worker created before the measurement window, never at send time; client_send_ns
+stamped immediately before the socket write. Acceptance on the Mac with the fake engine: p99
+lag < 2 ms and minimum lag < 0.5 ms per run; the 'send sequence unchanged' fake-clock test
+stays green. Record the before/after numbers in the decision record. Mac numbers remain
+engineering evidence only; M4 on the pod is the measurement."
+
+**Implemented, and the numbers.** Reading, causes, the fix and the full table:
+`docs/plans/2026-11-16-paper1-v4-generator-latency-reading.md`.
+
+| Mac, fake engine | Before (`b6d509b`) | After |
+|---|---|---|
+| minimum lag per run | 3.1–9.7 ms | about 0.001 ms |
+| median lag (300 requests) | 10.7 ms | 0.003–0.004 ms |
+| p99 lag per run | 12.6–43.2 ms (12 requests); 26.3 ms (300 requests) | 0.030–0.333 ms (15 runs of 300 requests) |
+| maximum | 50 ms | below 1.4 ms in 10 runs; one request of 300 late by 7–30 ms in 5 runs |
+
+Acceptance (p99 below 2 ms, minimum below 0.5 ms per run): met. Departures from the signed
+target design, both stated in the reading:
+
+1. The spin is 1 ms, preceded by 0.5 ms sleeps, not "a few hundred microseconds": the short
+   sleeps of this machine overshoot by up to 0.3 ms.
+2. The stamp is taken before the transport call (`urlopen`), which then connects and writes;
+   it is not immediately before the socket write (reading §4.1, question Q1).
+3. A cause outside the target design was fixed because the acceptance could not be met
+   without it: the campaign ledger was parsed for every request (reading §2, cause C). The
+   change is in the budget watchdog; the values it uses are unchanged.
+
+## 7. Sampler pair: INCONCLUSIVE does not block (signed 2026-11-16, second message)
+
+**Signed text.** "Sampler pair: INCONCLUSIVE does not block (the signed consequence 'report;
+sampler kept' prevails). Change the mapping for the sampler pair only; other checks keep the
+conservative mapping." This resolves the contradiction recorded in §3. Implemented: the row of
+an inconclusive pair keeps the outcome `FAIL` (conservative mapping of outcomes, unchanged),
+with `blocking = false`, `details.status = INCONCLUSIVE` and the reason "inconclusive:
+reported, the sampler stays on; not blocking". A pair whose status is `FAIL` blocks.
+
+## 8. collect verifies each v4 bundle after its run (signed 2026-11-16, second message)
+
+**Signed text.** "collect runs verify_run_evidence after each v4 run and stops before the next
+run on failure (so a broken bundle is caught while the host is still rented and the run can be
+repeated with the same seed, DR-4 §8). The un-hooked HTTP path stays unexercised until pilot;
+note it." Implemented in `CampaignRunner` (`src/paper1/nvidia_campaign.py`): after the bundle
+of a `COMPLETE` run of campaign v4 is written, it is verified; if it does not verify, the run
+is recorded `FAILED` with reason `RAW_EVIDENCE_INVALID:<codes>` and the campaign stops before
+the next run. Noted as asked: the path of `collect` without hooks (real HTTP transport) has not
+been run with any change of this record; the pilot is its first run.
 
 ## 5. Not covered
 

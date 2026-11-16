@@ -18,7 +18,8 @@ module only feeds them and maps their statuses to the three outcomes:
 
 ``blocking`` says whether a ``FAIL`` stops something (signed consequences): M1 and M5 make
 the run unusable; M4 must be fixed before DEV, and its 5 ms criterion binds at rho 0.92 and
-above and for every Gamma (E6) run; the sampler pair decides whether the sampler is kept. An
+above and for every Gamma (E6) run; the sampler pair decides whether the sampler is kept (its
+``INCONCLUSIVE`` is the one exception: ``FAIL`` under the conservative mapping, not blocking). An
 open-loop bundle without the mandatory measurement origin is invalid (M4 ``FAIL``, blocking,
 run not usable). Every other ``FAIL`` is a report to read.
 
@@ -313,10 +314,18 @@ def _sampler_pair(loaded: CampaignRows, raws: Mapping[str, RunRawFields],
                             details={**details, "requests": n}))
             continue
         result = mc.sampler_pair(lags_on[:n], lags_off, seed_label=f"{on_id}|{off_id}")
-        # blocking (signed 2026-11-16): this result decides whether the sampler is kept
-        row = _from_check(result, f"p99 lag with the sampler minus without: {result['difference_ms']:.3f} ms, "
-                                  f"95 % interval {result['interval_95_ms']} ms, limit 1 ms over {n} paired requests",
-                          blocking=True)
+        # Blocking when it FAILs (signed 2026-11-16): the result decides whether the sampler is
+        # kept. INCONCLUSIVE does not block: its signed consequence, "reported; the sampler
+        # stays on", prevails for this check (resolution signed 2026-11-16); the row stays FAIL
+        # under the conservative mapping, with the status in details.
+        inconclusive = result["status"] == mc.INCONCLUSIVE
+        row = _from_check(
+            result,
+            f"p99 lag with the sampler minus without: {result['difference_ms']:.3f} ms, "
+            f"95 % interval {result['interval_95_ms']} ms, limit 1 ms over {n} paired requests"
+            + (" (inconclusive: reported, the sampler stays on; not blocking)" if inconclusive else ""),
+            blocking=not inconclusive,
+        )
         row["details"].update(details)
         out.append(row)
     return out

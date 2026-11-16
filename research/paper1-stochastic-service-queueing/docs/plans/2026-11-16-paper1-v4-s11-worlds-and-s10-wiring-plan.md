@@ -1,0 +1,81 @@
+# Paper 1 — spec v4: S11 (worlds W1–W3 end to end) and the wiring of S10 — plan with questions
+
+- **Date:** 2026-11-16. Branch `feature/paper1-v4-model-layer`. **Status: plan only, no code.**
+- **Spec:** `docs/plans/2026-11-14-paper1-v4-model-layer-spec.md` §S10, §S11; DR-2 §8 (D-G1,
+  D-G2); A-1 (display items); signature record §4 (S10 and S11 may change `analysis/main/` and
+  its tests).
+- **Acceptance of S11 (spec):** W1: μ̂(c) within 3 SE (3 % at the CL levels) and L1 `PASS`; W2:
+  M3 `PASS`; W3: L1 `PASS` on the mean and `FAIL` on p99 at 0.92; every D-G2 check within 2 MC
+  SE; outputs match the reference fixtures where defined; the full chain runs through the
+  adapter and produces Tables 3–4 and Figs. 2–6 with units and labels.
+
+## 1. What exists (read in the code; nothing run for this plan)
+
+| Piece | State |
+|---|---|
+| Models: `analysis/main/queue_models.py` (`lps_stationary`, `lps_sojourn_cdf`, `simulate_scenario_lps` for L1 / L1-const, `simulate_scenario_state` for M3, `run_metrics`) | present, tested against the reference fixtures (stationary curves, μ of the worlds) |
+| μ̂(c): `analysis/main/service_rate.py` (`occupancy_counts`, `estimate_mu`, reconstruction gate) | present; tested against `mu_hat.json` of the reference |
+| Evaluation layer: `analysis/main/evaluation_v4.py` (`cell_errors`, `evaluate_cell`, per-seed t verdicts, H3, paired differences, E6 contrast, `lambda_max`, `build_report`) | present and unit-tested, **imported by nothing but its tests** |
+| Gates and sample size: `analysis/preregistered/coverage_gates_v4.py`, `sample_size_open_loop.py` | present |
+| Rehearsal: `analysis/rehearsal/` (`truth.py`, `pipeline.py`, `v3_tree.py`, `via_adapter.py`, `headline.py`, `run.py`) | **the v3 chain**: one FIFO server, families F1–F5, `evaluate_final` of v3, Table R and Figures R1–R2, v3 campaign ids, no admission event log in the tree |
+| Adapter: `analysis/adapter/` (625 lines) | reads v3 trees; no branch for campaign v4, label-free rows or event trajectories |
+| Reference: `tests/analysis/fixtures/v4_reference/` (μ̂, per-run errors 2 016 rows, verdicts 336 rows, curves) and the pinned archive (`paper1_reference_numerics.zip`, SHA-256 `bb716a1f…`, on this host under `Claude outputs/paper1-2026-11-14/05_reference_numerics/`) | the archive holds the world generators (`queueref/worlds.py`, `sim.py`) and its own end-to-end pipeline (`queueref/pipeline.py`); it uses numpy, pandas and scipy |
+
+So S11 is not a test added on top of an existing v4 chain. **The v4 chain itself does not
+exist**: nothing takes a campaign v4 tree to a v4 report. "Wiring S10" is that chain, and S11
+is the three worlds that exercise it.
+
+## 2. Proposed shape (three commits, each reviewable)
+
+**Step A — worlds that write campaign v4 trees.** `analysis/rehearsal/worlds_v4.py`: W1
+(birth–death LPS, exponential work, known μ(c)), W2 (K slots, service drawn at admission from
+the known kernel), W3 (LPS with the capped lognormal N), with the central scenario of the
+reference (τ(c), κ, MIX1 marks, N law). `analysis/rehearsal/v4_tree.py`: writes what the
+runtime writes — ledger, bundles with request rows and observations, the admission-trace
+sidecar of each run, the scenario freeze with the schedules, and since today the measurement
+origin and the schedule evidence — so that `verify_run_evidence`, the reconstruction gate and
+the measurement report of S8 run on a world tree as they will on the pilot tree.
+
+**Step B — the v4 chain (the wiring of S10).** One entry point (proposed:
+`analysis/main/pipeline_v4.py`, with a thin adapter branch for v4 trees): TRAIN rows and event
+trajectories → length model (L-only hazard), service family and M3 kernel, μ̂(c), λ̂_cap →
+frozen model bundle → FINAL gate → per run `run_metrics` on the measured side and the
+finite-window predictions of L1-const, L1, M3-online and M3-oracle on the predicted side →
+`evaluation_v4` (cell errors, per-seed t, verdicts, paired differences for H2 / H4, RQ3) →
+report `paper1-final-evaluation-report-v4`. FINAL isolation as today: no FINAL row before the
+freeze receipt verifies (the existing spy tests extended to the new entry point).
+
+**Step C — display items and the verification suite.** Table 3, Table 4, Figs. 2–6 from the
+v4 report (extension of `analysis/rehearsal/headline.py`), and one test per world with the
+acceptance above, plus the D-G2 checks that are not yet tests of the production simulators.
+
+## 3. Questions
+
+| # | Question | Proposal | Why it is yours |
+|---|---|---|---|
+| Q1 | **Order against the pilot.** DR-2 §8 is titled "Verification before any GPU run". The pilot is a GPU run. Does S11 block the pilot, or only DEV? | S11 step A and the world checks on μ̂ and the models (already in the unit tests) do not block the pilot; steps B–C block DEV, not the pilot. The pilot needs P4–P6, pass 2 and the generator fix of today; nothing it measures is fitted. | Changes what is done first: S11 in full is several days; the pilot path is P4–P6 and pass 2. |
+| Q2 | **Worlds: port the reference generators or write them again?** The archive has them, with numpy / scipy. | Re-implement in the style of `analysis/rehearsal` (the definitions are short and are in the archive's docstring), with their own seeded streams, and compare with the reference fixtures **statistically** (μ̂ within 3 SE of the true μ(c); per-cell verdicts equal to `verdicts.json`; mean errors within 2 MC SE of `runs_errors.json` aggregates), not bit for bit. | Bit-for-bit needs the reference's numpy streams and its simulator inside the repo, i.e. the oracle would be testing a copy of itself. A statistical match keeps the oracle independent, at the price of tolerance bands. |
+| Q3 | **Dependencies.** May `analysis/rehearsal` use numpy (the event simulation of 6 loads × 6 seeds × 2 000 requests × 3 worlds, plus R replications per model, is slow in pure Python)? | Yes for `analysis/rehearsal` and its tests only, if numpy is already in `analysis/main/requirements.lock`; otherwise pure Python and the tests marked slow. To be checked before step A; no new dependency without your word. | A dependency of the analysis code is part of the frozen source digests. |
+| Q4 | **Which stages does a world tree hold?** The reference has CL (k = 1, 2, 4, 8, 12, 16 × 2 seeds), OPEN-DEV (3 loads × 2 seeds), DEADLINE-CAL and FINAL E3 (6 loads × 6 seeds). Campaign v4 also has E1, E6 and E5 (3B). | Tree = the run ids of `nvidia-campaign-v4-dev` and the E3 runs of `nvidia-campaign-v4-main`, at reduced n (as the pilot rehearsal does through the attempt override). E6: one cell, to exercise the E6 contrast. Table 4 (3B): the same world with a second parameter set (τ scaled), recalibrated and zero-shot; W1 only. E1: generated because the length and S0 fits need it. | Decides how much of the campaign the rehearsal covers, and how long it runs. |
+| Q5 | **n per run and replications.** Reference: 2 000 requests per FINAL run, 200 replications. | Tests: the reference sizes for W1 (the acceptance is stated at them), smaller for W2 / W3 if the verdicts are stable there; replications as the frozen queue policy (to be read). Slow tests marked as the repo marks them. Expected run time stated in the step-A report before step B. | Trade-off between run time of the suite and the tightness of "within 2 MC SE". |
+| Q6 | **W3 expected to FAIL on p99 at 0.92.** The test asserts a `FAIL`. | Assert exactly the reference verdict per (world, model, load, metric), and name the H1 cell explicitly. | A test that asserts FAIL must be read as "the method detects the planted misfit", and I want that on record. |
+| Q7 | **Adapter.** Its changes are not named in the signature record (S10 / S11 list `analysis/main/` and tests). | Treat the v4 branch of the adapter as part of S11 (it is analysis code and has no measurement path); v3 behaviour pinned by its existing tests. | Scope of the authorisation. |
+| Q8 | **Figures.** Existing figures are hand-written SVG (no plotting library). A-1 wants Figs. 2–6 with Russian and English captions in the manuscript. | Rehearsal figures as SVG, English labels with units, marked "synthetic rehearsal"; captions and Russian text are manuscript work, not S11. | Editing the manuscript is not authorised; the figure code will be reused for it later. |
+| Q9 | **M3-oracle and Fig. 5.** RQ3 needs M3 with the realised N (oracle) next to M3-online. | Both through the existing `simulate_scenario_state`, as v3 does; Fig. 5a (CRPS of S: B0 / online / oracle) from the existing probability scores. | Confirms that no new model code is expected in S11. |
+| Q10 | **Old rehearsal.** `analysis/rehearsal` v3 files and `tests/analysis/test_rehearsal.py`. | Kept and untouched; v4 files are added next to them. | The v3 rehearsal is evidence of record for bundle v13. |
+
+## 4. What I would do first, if Q1 is answered as proposed
+
+P4–P6 of the release / pod reading and the pass-2 build (needs approval in chat), then the
+pilot gates; S11 step A in parallel only in the sense of "next on this branch", then B and C
+before DEV.
+
+## 5. Risks
+
+- Step B is where a quiet error would cost most: it decides which rows feed which fit. The
+  FINAL spy tests and the split refusals of the estimators are the guard; they are extended
+  first, before any chain code.
+- "Match the reference" can be satisfied loosely. The tolerance bands of Q2 are written into
+  the tests before the worlds are run, not after.
+- Run time. If the three world tests take more than a few minutes each, they are marked slow
+  and the default suite keeps one reduced world.
