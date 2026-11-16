@@ -418,6 +418,7 @@ _CONTRACT_MODE_BY_CAMPAIGN: Mapping[tuple[str, str], ContractMode] = {
     ("1.2.0", "nvidia-campaign-v3-dev"): ContractMode.DEVELOPMENT,
     ("1.2.0", "nvidia-campaign-v3-final"): ContractMode.FINAL,
     ("1.2.0", "nvidia-campaign-v3-main"): ContractMode.FULL_STUDY,
+    ("1.3.0", "nvidia-campaign-v4-pilot"): ContractMode.PILOT_ONLY,
     ("1.3.0", "nvidia-campaign-v4-dev"): ContractMode.DEVELOPMENT,
     ("1.3.0", "nvidia-campaign-v4-dev-3b"): ContractMode.DEVELOPMENT,
     ("1.3.0", "nvidia-campaign-v4-final"): ContractMode.FINAL,
@@ -955,8 +956,24 @@ V4_MAIN_RUNS = 109
 V4_MAIN_COMPLETIONS = 278_000
 E3_FINAL_SIZES_SCHEMA = "p1-e3-final-sizes-v1"
 
+# Pilot v4 (signed 2026-11-16, docs/decisions/2026-11-16-paper1-dr4-pilot-v4-run-table.md):
+# 26 runs, 17 500 completions, seeds 11 (TRAIN) and 47 (SELECTION). Diagnostic only.
+V4_PILOT_CAMPAIGN_ID = "nvidia-campaign-v4-pilot"
+V4_PILOT_RUNS = 26
+V4_PILOT_COMPLETIONS = 17_500
+V4_PILOT_LONG_STAGE = "OPEN-DEV-LONG"
+V4_PILOT_E6_STAGE = "PILOT-E6"
+# Runs of these stages are collected with the out-of-band KV sampler switched off; the stage
+# exists only as the "sampler off" member of the pilot's sampler pair.
+V4_KV_SAMPLER_OFF_STAGES: frozenset[str] = frozenset({"OPEN-DEV-NOSAMPLER"})
+V4_PILOT_STAGES: tuple[str, ...] = (
+    "E1", "CL-MIX1", "OPEN-DEV", V4_PILOT_LONG_STAGE, "OPEN-DEV-NOSAMPLER", V4_PILOT_E6_STAGE,
+    "CL-MIX1-3B", "OPEN-DEV-3B",
+)
+
 # campaign id -> (seeds, stages)
 V4_CAMPAIGNS: Mapping[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
+    V4_PILOT_CAMPAIGN_ID: ((11, 47), V4_PILOT_STAGES),
     "nvidia-campaign-v4-dev": ((11, 29, 47, 61, 79), ("E1", "CL-MIX1", "OPEN-DEV")),
     "nvidia-campaign-v4-dev-3b": ((11, 29), ("CL-MIX1-3B", "OPEN-DEV-3B")),
     "nvidia-campaign-v4-final": (V4_FINAL_SEEDS, ("E3", "E5", "E6")),
@@ -1033,13 +1050,85 @@ def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
     return {(c.stage, c.cell_id): c for c in cells}
 
 
+def v4_pilot_cell_table() -> dict[tuple[str, str], CellConfig]:
+    """The 26 runs of pilot v4 (signed run table of 2026-11-16).
+
+    Seed 11 is TRAIN and seed 47 SELECTION. ``OPEN-DEV/RHO092`` has 200 completions at seed 11
+    and 500 at seed 47; a cell has one target, so the seed-47 run is the cell ``RHO092-S``.
+    ``OPEN-DEV-NOSAMPLER/RHO092`` and ``PILOT-E6/BURST075`` take their request sequence from the
+    long runs; the first also takes the arrival schedule (same arrival mode and load as its
+    source), the second keeps its own Gamma arrivals.
+    """
+    train, selection = Split.TRAIN, Split.SELECTION
+    both = _v4_splits(((11, train), (47, selection)))
+    s11 = _v4_splits(((11, train),))
+    s47 = _v4_splits(((47, selection),))
+    natural, fixed = GenerationMode.NATURAL_EOS, GenerationMode.FIXED_LENGTH
+
+    def cell(stage: str, cell_id: str, model: str, mode: ArrivalMode, gen: GenerationMode,
+             splits: tuple[SeedSplit, ...], target: int, **extra: Any) -> CellConfig:
+        return CellConfig(
+            stage=stage, cell_id=cell_id, model_id=model,
+            input_tokens=extra.get("input_tokens"), output_max_tokens=extra.get("output_max_tokens"),
+            client_concurrency=extra.get("client_concurrency"), workload_id=extra.get("workload_id"),
+            rho_nominal=extra.get("rho_nominal"), generation_modes=(gen,), arrival_mode=mode,
+            sampling_class=SamplingClass.ORDINARY, seed_splits=splits,
+            phase_period_s=None, phase_low_seconds=None, phase_low_rho=None, phase_high_rho=None,
+            completion_target=target, attempt_budget=attempt_budget_for(target),
+            interarrival_shape=extra.get("interarrival_shape"),
+            request_sequence_from=extra.get("request_sequence_from"),
+        )
+
+    cells: list[CellConfig] = []
+    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, PILOT_MIX1_REQUIRED_MARKS, strict=True):
+        cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed, both, 200,
+                          input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
+    for k in (1, 4, 16):
+        cells.append(cell("CL-MIX1", f"K{k:02d}", "main7b",
+                          ArrivalMode.SEQUENTIAL if k == 1 else ArrivalMode.CLOSED_LOOP,
+                          natural, both, 200, client_concurrency=k, workload_id="MIX1"))
+    poisson = ArrivalMode.POISSON_RHO
+    for rho in (0.40, 0.75):
+        cells.append(cell("OPEN-DEV", f"RHO{round(rho * 100):03d}", "main7b", poisson, natural,
+                          both, 200, workload_id="MIX1", rho_nominal=rho))
+    cells.append(cell("OPEN-DEV", "RHO092", "main7b", poisson, natural, s11, 200,
+                      workload_id="MIX1", rho_nominal=0.92))
+    cells.append(cell("OPEN-DEV", "RHO092-S", "main7b", poisson, natural, s47, 500,
+                      workload_id="MIX1", rho_nominal=0.92))
+    cells.append(cell(V4_PILOT_LONG_STAGE, "RHO075", "main7b", poisson, natural, s11, 5_000,
+                      workload_id="MIX1", rho_nominal=0.75))
+    cells.append(cell(V4_PILOT_LONG_STAGE, "RHO092", "main7b", poisson, natural, s47, 5_000,
+                      workload_id="MIX1", rho_nominal=0.92))
+    cells.append(cell("OPEN-DEV-NOSAMPLER", "RHO092", "main7b", poisson, natural, s47, 1_000,
+                      workload_id="MIX1", rho_nominal=0.92,
+                      request_sequence_from=f"{V4_PILOT_LONG_STAGE}/RHO092"))
+    cells.append(cell(V4_PILOT_E6_STAGE, "BURST075", "main7b", ArrivalMode.GAMMA_RENEWAL, natural,
+                      s11, 1_000, workload_id="MIX1", rho_nominal=0.75,
+                      interarrival_shape=V4_E6_SHAPE,
+                      request_sequence_from=f"{V4_PILOT_LONG_STAGE}/RHO075"))
+    cells.append(cell("CL-MIX1-3B", "K04", "external3b", ArrivalMode.CLOSED_LOOP, natural, s11,
+                      200, client_concurrency=4, workload_id="MIX1"))
+    cells.append(cell("OPEN-DEV-3B", "RHO075", "external3b", poisson, natural, s11, 1_000,
+                      workload_id="MIX1", rho_nominal=0.75))
+    return {(c.stage, c.cell_id): c for c in cells}
+
+
+def v4_table_for(campaign_id: str) -> dict[tuple[str, str], CellConfig]:
+    """The signed cell table of one campaign v4: the pilot's own table, or the stages of the
+    study table that the campaign runs."""
+    if campaign_id == V4_PILOT_CAMPAIGN_ID:
+        return v4_pilot_cell_table()
+    _seeds, stages = V4_CAMPAIGNS[campaign_id]
+    return {key: cell for key, cell in v4_cell_table().items() if key[0] in stages}
+
+
 def _is_hex64(value: object) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
 
 
 def _validate_v4(config: CampaignConfig, runs: tuple[RunPlan, ...]) -> None:
     _seeds, stages = V4_CAMPAIGNS[config.campaign_id]
-    table = {key: cell for key, cell in v4_cell_table().items() if key[0] in stages}
+    table = v4_table_for(config.campaign_id)
     actual = {(cell.stage, cell.cell_id): cell for cell in config.cells}
     if set(actual) != set(table):
         extra = sorted(set(actual) - set(table))
@@ -1097,6 +1186,12 @@ def _validate_v4(config: CampaignConfig, runs: tuple[RunPlan, ...]) -> None:
         run.split is not Split.TRAIN for run in runs if run.model_id == "external3b" and run.stage != "E5"
     ):
         raise ValueError("3B calibration runs use TRAIN prompts only")
+    if config.campaign_id == V4_PILOT_CAMPAIGN_ID and (
+        len(runs) != V4_PILOT_RUNS
+        or sum(run.completion_target for run in runs) != V4_PILOT_COMPLETIONS
+        or any(run.split is Split.FINAL for run in runs)
+    ):
+        raise ValueError("pilot v4 does not match 26 runs / 17 500 completions without FINAL")
     if (
         config.campaign_id == "nvidia-campaign-v4-main"
         and not signed

@@ -143,7 +143,7 @@ def test_old_schemas_refuse_v4_fields_and_keep_their_bytes() -> None:
         ("dev", lambda r: r["cells"].append({**_cell(r, "OPEN-DEV", "RHO040"), "stage": "E4", "cell_id": "X"}), "final-stage split integrity"),
         ("dev", lambda r: r["cells"].append({**_cell(r, "OPEN-DEV", "RHO040"), "stage": "E2", "cell_id": "Q01"}), "cell set mismatch"),
         ("dev", lambda r: r["cells"].pop(), "cell set mismatch"),
-        ("main", lambda r: r.__setitem__("campaign_id", "nvidia-campaign-v4-pilot"), "schema_version and campaign_id are locked"),
+        ("main", lambda r: r.__setitem__("campaign_id", "nvidia-campaign-v4-unknown"), "schema_version and campaign_id are locked"),
     ],
 )
 def test_v4_refusals(name: str, mutate, message: str) -> None:

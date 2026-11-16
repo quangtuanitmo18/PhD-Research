@@ -214,6 +214,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_rc.add_argument("--slice-manifest-sha", type=str, default=None)
     p_rc.add_argument("--image-id", type=str, default=None)
 
+    p_kv = sub.add_parser(
+        "kv-sample",
+        help="out-of-band sampler: scrape the server's /metrics at most once per second",
+    )
+    p_kv.add_argument("--url", type=str, required=True)
+    p_kv.add_argument("--out", type=Path, required=True)
+    p_kv.add_argument("--interval", type=float, default=1.0)
+    p_kv.add_argument("--max-seconds", type=float, default=None)
+
     p_rp = sub.add_parser(
         "recount-pool",
         help="count P1A pool prompts with the in-image tokenizer (same function as recount-slice)",
@@ -3051,6 +3060,7 @@ def _run_qualify_cmd(
         runtime_hooks,
         rt_cfg_qual if isinstance(rt_cfg_qual, Mapping) else None,
     ):
+        _write_qualification_failure(campaign_dir, ("QUALIFY_ASSETS_NOT_READY",), invalidate=False)
         return 2
     auth = _require_valid_manifest_authorization(
         args.authorization,
@@ -3059,12 +3069,21 @@ def _run_qualify_cmd(
         stage_scope="qualify",
     )
     if auth is None:
+        _write_qualification_failure(
+            campaign_dir, ("QUALIFY_AUTHORIZATION_INVALID",), invalidate=False
+        )
         return 2
     preflight_path = campaign_dir / "qualification" / "preflight-report.json"
     if not preflight_path.is_file():
         preflight_path = campaign_dir / "preflight.json"
     if not preflight_path.is_file():
+        _write_qualification_failure(
+            campaign_dir, ("QUALIFY_PREFLIGHT_REPORT_MISSING",), invalidate=False
+        )
         return 2
+    # Set once a probe stage starts: only a failed *attempt* invalidates an earlier QUALIFIED
+    # report; a refusal before any probe ran says nothing about the machine.
+    attempt_started = False
     try:
         watchdog = BudgetWatchdog(
             campaign_id=args.campaign,
@@ -3080,6 +3099,9 @@ def _run_qualify_cmd(
         pre_dict = json.loads(preflight_path.read_text(encoding="utf-8"))
         pre_rep = preflight_report_from_dict(pre_dict)
         if not pre_rep.preflight_ok:
+            _write_qualification_failure(
+                campaign_dir, ("QUALIFY_PREFLIGHT_NOT_OK",), invalidate=False
+            )
             return 2
         stage_manifest_path = campaign_dir / "manifest" / "stage-manifest.json"
         stage_meta: dict[str, Any] = {}
@@ -3132,6 +3154,7 @@ def _run_qualify_cmd(
                 built_probes = _build_production_qualify_probes(rt_cfg_qual, campaign_dir)
                 if built_probes is not None:
                     live_probe_runner, e0_probe_runner, state_probe_runner = built_probes
+        attempt_started = True
         if callable(qual_backend):
             q_rep = run_qualification(
                 {
@@ -3162,6 +3185,9 @@ def _run_qualify_cmd(
                 raw_file_inventory=dict(raw_inv),
             )
         else:
+            _write_qualification_failure(
+                campaign_dir, ("QUALIFY_NO_PROBE_RUNNER",), invalidate=False
+            )
             return 2
 
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
@@ -3175,20 +3201,62 @@ def _run_qualify_cmd(
             return 2
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
+        stale_failure = qual_dir / QUALIFICATION_FAILURE_NAME
+        if stale_failure.is_file():
+            # this attempt qualified: the failure record of an earlier attempt is history
+            stale_failure.replace(_superseded_name(stale_failure))
         serialized = json.dumps(qualification_report_to_dict(q_rep), indent=2, sort_keys=True) + "\n"
         (qual_dir / "qualification-report.json").write_text(serialized, encoding="utf-8")
         (campaign_dir / "qualification.json").write_text(serialized, encoding="utf-8")
     except AdmissionTraceMissingError as exc:
         # No admission trace: the patch is absent or the collector is off. Fail closed with a
         # record, never with a bare exit code.
-        _write_qualification_failure(campaign_dir, ("TRACE_MISSING",), detail=str(exc))
+        _write_qualification_failure(
+            campaign_dir, ("TRACE_MISSING",), detail=str(exc), invalidate=attempt_started
+        )
         return 2
-    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError):
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError) as exc:
+        # Every failure of qualify leaves a record with a reason (decision of 2026-11-16): the
+        # exception type is the reason, its message the detail.
+        _write_qualification_failure(
+            campaign_dir,
+            (f"QUALIFY_EXCEPTION_{type(exc).__name__}",),
+            detail=str(exc)[:2000],
+            invalidate=attempt_started,
+        )
         return 2
     return 0
 
 
 QUALIFICATION_FAILURE_NAME = "qualification-failure.json"
+_QUALIFIED_REPORT_NAMES = ("qualification/qualification-report.json", "qualification.json")
+
+
+def _superseded_name(path: Path) -> Path:
+    """A free sibling name ``<stem>.superseded-<k><suffix>`` (nothing is ever overwritten)."""
+    index = 1
+    while True:
+        candidate = path.with_name(f"{path.stem}.superseded-{index}{path.suffix}")
+        if not os.path.lexists(candidate):
+            return candidate
+        index += 1
+
+
+def _invalidate_earlier_qualified_reports(campaign_dir: Path) -> list[str]:
+    """Rename the QUALIFIED reports of an earlier attempt after a failed one.
+
+    Later commands read ``qualification-report.json`` (or ``qualification.json``) and proceed
+    when it says QUALIFIED; after a failed ``qualify`` in the same directory that file would
+    describe a machine state that no longer holds. The files are renamed, not deleted.
+    """
+    renamed: list[str] = []
+    for relative in _QUALIFIED_REPORT_NAMES:
+        path = campaign_dir / relative
+        if path.is_file() and not path.is_symlink():
+            target = _superseded_name(path)
+            path.replace(target)
+            renamed.append(f"{relative} -> {target.name}")
+    return renamed
 
 
 def _write_qualification_failure(
@@ -3197,13 +3265,25 @@ def _write_qualification_failure(
     *,
     status: str = "FAILED",
     detail: str | None = None,
+    invalidate: bool = True,
 ) -> None:
     """Record why ``qualify`` did not qualify the campaign (status FAILED, main not allowed).
+
+    With ``invalidate`` (a failed attempt: probes ran, or an error occurred while they ran) the
+    QUALIFIED reports of an earlier attempt in the same directory are renamed, so that no later
+    command reads the machine as qualified. A refusal before any probe ran passes
+    ``invalidate=False``: it leaves earlier reports alone.
 
     Written to ``qualification/qualification-failure.json`` and echoed on stderr. It never
     replaces ``qualification-report.json``: only a QUALIFIED report is written there, and
     every later command requires that file with status QUALIFIED.
     """
+    superseded: list[str] = []
+    if invalidate:
+        try:
+            superseded = _invalidate_earlier_qualified_reports(campaign_dir)
+        except OSError:
+            superseded = ["RENAME_FAILED"]
     body = {
         "schema_version": "paper1-nvidia-qualification-failure-v1",
         "status": "FAILED",
@@ -3211,6 +3291,7 @@ def _write_qualification_failure(
         "main_allowed": False,
         "reasons": [str(reason) for reason in reasons],
         "detail": detail,
+        "superseded_reports": superseded,
     }
     try:
         qual_dir = campaign_dir / "qualification"
@@ -6031,6 +6112,7 @@ def _run_collect_cmd(
 
         backend = runtime_hooks.get("backend")
         b_url_to_check: str | None = None
+        kv_sampler_url: str | None = runtime_hooks.get("kv_sampler_url")
         if backend is None:
             dispatcher = runtime_hooks.get("request_dispatcher")
             stream_backend = runtime_hooks.get("stream_backend")
@@ -6058,7 +6140,10 @@ def _run_collect_cmd(
                         "run_id": run_id,
                         **_fetch_prometheus_metrics(_u),
                     }
-                if telemetry_sampler is None:
+                kv_sampler_url = b_url
+                if telemetry_sampler is None and not is_v4_campaign(args.campaign):
+                    # Campaign v4 samples out of band (a separate process, see below); the
+                    # in-process telemetry thread stays for the older schemas only.
                     telemetry_sampler = lambda _u=b_url: _fetch_prometheus_metrics(_u)
                 if workload_bundles is None:
                     workload_bundles = _load_workload_bundles_from_cfg(
@@ -6155,6 +6240,14 @@ def _run_collect_cmd(
                 fingerprint_probe=runtime_hooks.get("fingerprint_probe"),
                 admission_collector=admission_collector,
                 client_clock_domain_probe=client_clock_probe,
+            )
+
+        if is_v4_campaign(args.campaign) and kv_sampler_url:
+            backend = KvSampledBackend(
+                backend,
+                url=str(kv_sampler_url),
+                out_dir=campaign_dir / "logs" / KV_SAMPLER_DIRNAME,
+                launcher=runtime_hooks.get("kv_sampler_launcher"),
             )
 
         if (
@@ -6730,6 +6823,154 @@ def recount_slice(
     return exit_code, body
 
 
+# ---- out-of-band KV-cache sampler for campaign v4 (DR-4 M3; S8 Q5, signed 2026-11-16) ----
+# The sampler is a separate OS process, at most 1 Hz, started around each run's measurement
+# and never inside the load generator's process. It only reads the server's /metrics.
+
+KV_SAMPLER_DIRNAME = "kv-sampler"
+KV_SAMPLER_MIN_INTERVAL_S = 1.0
+KV_SAMPLER_SCHEMA = "paper1-kv-sample-v1"
+
+
+def run_kv_sampler(
+    url: str,
+    out_path: Path,
+    *,
+    interval_s: float = KV_SAMPLER_MIN_INTERVAL_S,
+    max_seconds: float | None = None,
+    fetch: Callable[[str], Mapping[str, Any]] | None = None,
+    sleep: Callable[[float], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> int:
+    """Append one JSON line per sample to ``out_path`` until stopped; return the sample count.
+
+    Each line: ``{"schema", "t_unix_ns", "kv_cache_usage_perc", "running", "waiting"}`` or, when
+    the scrape fails, ``{"schema", "t_unix_ns", "error"}`` (the failure is recorded, sampling
+    goes on). ``interval_s`` below one second is refused (the signed rule is at most 1 Hz);
+    ``out_path`` must not exist. The loop ends on SIGTERM / SIGINT (the launcher's stop), on
+    ``should_stop()`` or after ``max_seconds``.
+    """
+    import signal
+    import time
+
+    if not interval_s >= KV_SAMPLER_MIN_INTERVAL_S:
+        raise ValueError(f"kv-sample interval must be at least {KV_SAMPLER_MIN_INTERVAL_S} s (1 Hz)")
+    out_path = Path(out_path)
+    if os.path.lexists(out_path):
+        raise FileExistsError(f"refusing to overwrite KV sample file: {out_path}")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fetch = fetch or _fetch_prometheus_metrics
+    sleep = sleep or time.sleep
+    stopped = {"flag": False}
+
+    def _stop(*_args: object) -> None:
+        stopped["flag"] = True
+
+    previous = {}
+    if should_stop is None:
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            try:
+                previous[signum] = signal.signal(signum, _stop)
+            except ValueError:  # not the main thread
+                pass
+    started = time.monotonic()
+    count = 0
+    try:
+        with out_path.open("x", encoding="utf-8") as handle:
+            while not stopped["flag"] and not (should_stop is not None and should_stop()):
+                row: dict[str, Any] = {"schema": KV_SAMPLER_SCHEMA, "t_unix_ns": time.time_ns()}
+                try:
+                    metrics = fetch(url)
+                    kv = metrics.get("vllm:gpu_cache_usage_perc", metrics.get("kv_cache_usage_perc"))
+                    row["kv_cache_usage_perc"] = None if kv is None else float(kv)
+                    row["running"] = float(metrics.get("running", 0.0))
+                    row["waiting"] = float(metrics.get("waiting", 0.0))
+                except Exception as exc:  # noqa: BLE001 - a failed scrape is a recorded sample
+                    row["error"] = type(exc).__name__
+                handle.write(json.dumps(row, sort_keys=True) + "\n")
+                handle.flush()
+                count += 1
+                if max_seconds is not None and time.monotonic() - started >= max_seconds:
+                    break
+                sleep(interval_s)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+    return count
+
+
+class KvSampledBackend:
+    """Wrap the collect backend: one sampler process around every run's ``execute_run``.
+
+    Runs of a stage in ``V4_KV_SAMPLER_OFF_STAGES`` are executed without a sampler (the
+    "sampler off" member of the pilot's pair). Every other attribute is the wrapped backend's.
+    The sampler writes ``<out_dir>/<run_id>.jsonl``; a second attempt of the same run writes
+    ``<run_id>.attempt<k>.jsonl``. Stopping the sampler never changes the run's outcome.
+    """
+
+    def __init__(
+        self,
+        inner: Any,
+        *,
+        url: str,
+        out_dir: Path,
+        launcher: Callable[[Sequence[str]], Any] | None = None,
+    ) -> None:
+        object.__setattr__(self, "_kv_inner", inner)
+        object.__setattr__(self, "_kv_url", url)
+        object.__setattr__(self, "_kv_out_dir", Path(out_dir))
+        object.__setattr__(self, "_kv_launcher", launcher)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(object.__getattribute__(self, "_kv_inner"), name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(object.__getattribute__(self, "_kv_inner"), name, value)
+
+    def _sample_path(self, run_id: str) -> Path:
+        out_dir: Path = object.__getattribute__(self, "_kv_out_dir")
+        path = out_dir / f"{run_id}.jsonl"
+        attempt = 2
+        while os.path.lexists(path):
+            path = out_dir / f"{run_id}.attempt{attempt}.jsonl"
+            attempt += 1
+        return path
+
+    def execute_run(self, run: Any, *args: Any, **kwargs: Any) -> Any:
+        import subprocess
+
+        from paper1.nvidia_contract import V4_KV_SAMPLER_OFF_STAGES
+
+        inner = object.__getattribute__(self, "_kv_inner")
+        if str(getattr(run, "stage", "")) in V4_KV_SAMPLER_OFF_STAGES:
+            return inner.execute_run(run, *args, **kwargs)
+        path = self._sample_path(str(run.run_id))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        argv = [
+            sys.executable, "-m", "paper1.nvidia_commands", "kv-sample",
+            "--url", str(object.__getattribute__(self, "_kv_url")),
+            "--out", str(path), "--interval", str(KV_SAMPLER_MIN_INTERVAL_S),
+        ]
+        launcher = object.__getattribute__(self, "_kv_launcher")
+        process = None
+        try:
+            process = launcher(argv) if launcher is not None else subprocess.Popen(argv)
+        except OSError:
+            process = None  # the run is measured anyway; M3 reports the missing samples
+        try:
+            return inner.execute_run(run, *args, **kwargs)
+        finally:
+            if process is not None:
+                try:
+                    process.terminate()
+                    process.wait(timeout=5.0)
+                except Exception:  # noqa: BLE001
+                    try:
+                        process.kill()
+                    except Exception:  # noqa: BLE001, S110
+                        pass
+
+
 # ---- recount-pool: engine lengths of the P1A pool for the label-free slice (DR-3 R3.2) ----
 
 _RECOUNT_POOL_SCHEMA = "paper1-recount-pool-v1"
@@ -7117,6 +7358,16 @@ def campaign_main(
             )
             + "\n"
         )
+        return 0
+
+    if cmd == "kv-sample":
+        try:
+            run_kv_sampler(
+                args.url, args.out, interval_s=float(args.interval), max_seconds=args.max_seconds
+            )
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"kv-sample refused: {exc}\n")
+            return 4
         return 0
 
     if cmd == "recount-pool":

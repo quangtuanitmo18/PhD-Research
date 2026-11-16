@@ -191,3 +191,70 @@ def test_failure_record_is_written_and_never_replaces_the_report(tmp_path: Path,
     assert body["reasons"] == ["TRACE_MISSING"] and body["detail"] == "trace x missing"
     assert not (campaign / "qualification" / "qualification-report.json").exists()
     assert "qualify failed: TRACE_MISSING" in capsys.readouterr().err
+
+
+# ---- qualify: no bare exit; a failed attempt invalidates an earlier QUALIFIED report ----------
+
+
+def _qualify(seeded, campaign_id: str, toml: Path, hooks: dict, *, with_auth: bool = True) -> int:
+    from paper1.nvidia_evidence import build_stage_manifest
+
+    auth = seeded.tmp / f"qualify-authorisation-{campaign_id}-{len(list(seeded.tmp.iterdir()))}.json"
+    if with_auth:
+        stage = build_stage_manifest(
+            campaign_id=campaign_id, stage_scope="qualify", source_sha256=seeded.fix.source_sha256,
+            config_sha256=seeded.fix.config_sha256, runtime_sha256=seeded.fix.runtime_sha256,
+            max_seconds=3600.0, max_usd=15.0,
+        )
+        auth.write_text(json.dumps({**stage, "run_scope": campaign_id}), encoding="utf-8")
+    return cmds.campaign_main(
+        ["qualify", "--campaign", campaign_id, "--root", str(seeded.root), "--authorization", str(auth)],
+        runtime_hooks={"campaign_config_path": str(toml), **hooks},
+    )
+
+
+def test_qualify_never_ends_with_a_bare_exit_and_invalidates_stale_reports(tmp_path: Path, capsys) -> None:
+    from paper1.nvidia_qualification import make_overhead_fixture
+    from tests.test_nvidia_v4_freeze_estimate_e2e import DEV, _Seeded
+
+    seeded = _Seeded(tmp_path)
+    campaign_dir, toml = seeded.seat(DEV)
+    qual = campaign_dir / "qualification"
+    report, legacy = qual / "qualification-report.json", campaign_dir / "qualification.json"
+    assert json.loads(report.read_text())["status"] == "QUALIFIED" and legacy.is_file()
+    failure = qual / "qualification-failure.json"
+
+    # 1. refused before any probe ran (no authorisation): a reason is recorded, earlier
+    #    QUALIFIED reports are left alone
+    assert _qualify(seeded, DEV, toml, {}, with_auth=False) == 2
+    body = json.loads(failure.read_text())
+    assert body["reasons"] == ["QUALIFY_AUTHORIZATION_INVALID"] and body["superseded_reports"] == []
+    assert report.is_file() and legacy.is_file()
+    assert "qualify failed: QUALIFY_AUTHORIZATION_INVALID" in capsys.readouterr().err
+
+    # 2. the attempt itself fails with an exception: recorded with its type and message, and
+    #    the earlier QUALIFIED reports are renamed
+    def broken_backend():
+        raise ValueError("probe exploded")
+
+    assert _qualify(seeded, DEV, toml, {"qualify_backend": broken_backend}) == 2
+    body = json.loads(failure.read_text())
+    assert body["reasons"] == ["QUALIFY_EXCEPTION_ValueError"] and body["detail"] == "probe exploded"
+    assert body["status"] == "FAILED" and body["main_allowed"] is False
+    assert len(body["superseded_reports"]) == 2
+    assert not report.exists() and not legacy.exists()
+    assert (qual / "qualification-report.superseded-1.json").is_file()
+    assert (campaign_dir / "qualification.superseded-1.json").is_file()
+
+    # 3. a failed report (not an exception) is recorded with its reasons
+    fixture = make_overhead_fixture(cb_ratio=1.50, ba_ratio=1.00)
+    assert _qualify(seeded, DEV, toml, {"qualify_backend": fixture.backend}) == 2
+    body = json.loads(failure.read_text())
+    assert body["reasons"] and all(isinstance(reason, str) for reason in body["reasons"])
+    assert not report.exists()
+
+    # 4. a later attempt that qualifies writes the report and retires the failure record
+    good = make_overhead_fixture(cb_ratio=1.01, ba_ratio=1.00)
+    assert _qualify(seeded, DEV, toml, {"qualify_backend": good.backend}) == 0
+    assert json.loads(report.read_text())["status"] == "QUALIFIED"
+    assert not failure.exists() and (qual / "qualification-failure.superseded-1.json").is_file()

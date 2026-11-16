@@ -444,7 +444,7 @@ def test_request_sequence_source_refusals():
         ([r for r in others if r is not source] + [e6], "same model, generation mode and seed"),
         (swap(dataclasses.replace(source, attempt_budget=e6.attempt_budget - 1)), "shorter than"),
         (swap(dataclasses.replace(source, model_id="external3b")), "same model"),
-        (swap(dataclasses.replace(source, request_sequence_from="E3/RHO092")), "reuses another run"),
+        (swap(dataclasses.replace(source, request_sequence_from="E3/RHO092")), "same arrival mode but another load"),
     ]
     for plan, match in cases:
         with pytest.raises(ValueError, match=match):

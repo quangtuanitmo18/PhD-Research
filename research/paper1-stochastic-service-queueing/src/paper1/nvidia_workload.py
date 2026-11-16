@@ -1343,9 +1343,15 @@ def _iter_attempt_rows_v2(
         source = ctx.sequence_source.get(run.run_id, run)
         make_selector = _selector_v4 if ctx.label_free else _selector_v2
         selector = make_selector(source, ctx, phase=phase, split=split)
-        # A run that reuses another run's requests also reuses its warm-up arrivals; its
-        # MEASUREMENT arrivals stay on its own stream (GAMMA_RENEWAL: "unit-gamma").
-        arrivals_of = source if (source is not run and phase == "WARMUP") else run
+        # A run that reuses another run's requests also reuses its warm-up arrivals. Its
+        # MEASUREMENT arrivals are the source's too when both runs have the same arrival mode
+        # and nominal load (the sampler-off run of pilot v4: the two runs then differ in nothing
+        # that is sent or when); otherwise they stay on its own stream (E6: "unit-gamma").
+        arrivals_of = (
+            source
+            if source is not run and (phase == "WARMUP" or reuses_arrival_schedule(run, source))
+            else run
+        )
         increments = unit_increments(
             arrivals_of.run_id, phase, arrivals_of.arrival_mode, arrivals_of.interarrival_shape
         )
@@ -3656,6 +3662,16 @@ def _selector_v4(
     raise ValueError(f"{run.run_id}: no v4 prompt rule for this cell")
 
 
+def reuses_arrival_schedule(run: RunPlan, source: RunPlan) -> bool:
+    """A reusing run takes the measurement arrival schedule of its source exactly when both
+    have the same arrival mode, nominal load and inter-arrival shape."""
+    return (
+        run.arrival_mode is source.arrival_mode
+        and run.rho_nominal == source.rho_nominal
+        and run.interarrival_shape == source.interarrival_shape
+    )
+
+
 def request_sequence_sources(runs: Sequence[RunPlan]) -> dict[str, RunPlan]:
     """Map each run with ``request_sequence_from`` to its source run (same campaign, model,
     generation mode and seed). Refuses an unknown or ambiguous source, a chain, a source of
@@ -3682,6 +3698,13 @@ def request_sequence_sources(runs: Sequence[RunPlan]) -> dict[str, RunPlan]:
             raise ValueError(f"{run.run_id}: its source {source.run_id} reuses another run")
         if source.split is not run.split:
             raise ValueError(f"{run.run_id}: source {source.run_id} is of another split")
+        if run.arrival_mode is source.arrival_mode and not reuses_arrival_schedule(run, source):
+            # Same arrival process at another load would be neither "same schedule" nor a
+            # different process; no signed rule covers it.
+            raise ValueError(
+                f"{run.run_id}: source {source.run_id} has the same arrival mode but another "
+                "load or shape"
+            )
         if (
             source.attempt_budget < run.attempt_budget
             or source.warmup_attempt_ceiling < run.warmup_attempt_ceiling

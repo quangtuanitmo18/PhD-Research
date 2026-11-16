@@ -1762,11 +1762,35 @@ CAP_CAL_MARK_SHARE_TOLERANCE = 0.03
 DEADLINE_CAL_SEGMENT_ROWS = 1100
 
 
+# Pilot v4 only (signed 2026-11-16, S8 Q11): the pilot's OPEN-DEV rho 0.75 run has 220 rows,
+# fewer than the DEADLINE-CAL segment, so the pilot names its long run (7B) and its 1 100-row
+# 3B run. The pilot has seeds 11 and 47 only: there is no fallback seed. CAP-CAL replays the
+# pre-generated rows of the source, never its measurements. The pilot's lambda_cap is a pilot
+# number and is never used for DEV or FINAL.
+CAP_CAL_PILOT_CAMPAIGN_ID = "nvidia-campaign-v4-pilot"
+CAP_CAL_PILOT_SOURCE_CELL = {
+    "main7b": ("OPEN-DEV-LONG", "RHO075"),
+    "external3b": ("OPEN-DEV-3B", "RHO075"),
+}
+CAP_CAL_PILOT_SOURCE_SEEDS = (11,)
+
+
+def cap_cal_source_cells(campaign_id: str) -> Mapping[str, tuple[str, str]]:
+    """Named CAP-CAL source cell per model for ``campaign_id``."""
+    return CAP_CAL_PILOT_SOURCE_CELL if campaign_id == CAP_CAL_PILOT_CAMPAIGN_ID else CAP_CAL_SOURCE_CELL
+
+
+def cap_cal_source_seeds(campaign_id: str) -> tuple[int, ...]:
+    """Seeds tried in order for the named source (the pilot has no fallback seed)."""
+    return CAP_CAL_PILOT_SOURCE_SEEDS if campaign_id == CAP_CAL_PILOT_CAMPAIGN_ID else CAP_CAL_SOURCE_SEEDS
+
+
 def cap_cal_source_run_id(campaign_id: str, model_id: str, seed: int) -> str:
     """Run id of the named CAP-CAL source of ``model_id`` in a campaign v4."""
-    if model_id not in CAP_CAL_SOURCE_CELL:
+    cells = cap_cal_source_cells(campaign_id)
+    if model_id not in cells:
         raise CapCalWorkloadError(f"no named CAP-CAL source for model {model_id!r}")
-    stage, cell = CAP_CAL_SOURCE_CELL[model_id]
+    stage, cell = cells[model_id]
     return f"{campaign_id}-{model_id}-{stage}-{cell}-{CAP_CAL_GENERATION_MODE}-seed{int(seed)}"
 
 
@@ -1912,8 +1936,8 @@ def select_cap_cal_prompt_pool_label_free(
             "source_ref": source_ref,
             "source_split": CAP_CAL_SOURCE_SPLIT,
             "source_rule": {
-                "cell": list(CAP_CAL_SOURCE_CELL.get(model_id, ())),
-                "seeds_in_order": list(CAP_CAL_SOURCE_SEEDS),
+                "cell": list(cap_cal_source_cells(campaign_id).get(model_id, ())),
+                "seeds_in_order": list(cap_cal_source_seeds(campaign_id)),
             },
             "prompt_count": len(pool),
             "mark_counts": dict(counts),
@@ -1930,7 +1954,7 @@ def select_cap_cal_prompt_pool_label_free(
                 "source run is the only source of the calibration pool"
             )
 
-    for seed in CAP_CAL_SOURCE_SEEDS:
+    for seed in cap_cal_source_seeds(campaign_id):
         run_id = cap_cal_source_run_id(campaign_id, model_id, seed)
         bundle = bundles.get(run_id)
         if bundle is None:
@@ -1961,7 +1985,7 @@ def select_cap_cal_prompt_pool_label_free(
             )
         attempts.append({"source_ref": run_id, "mark_share_check": check, "failures": failures})
     raise CapCalWorkloadError(
-        f"no CAP-CAL prompt pool for {model_id!r}: the named source and its fallback both fail "
+        f"no CAP-CAL prompt pool for {model_id!r}: every named source fails "
         "the MIX1 mark-share check: "
         + " | ".join(f"{a['source_ref']}: {'; '.join(a['failures'])}" for a in attempts)
     )
