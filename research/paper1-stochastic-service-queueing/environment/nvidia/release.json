@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "918eb4d64e817e918db92aa7dc124ab638615a8025c84dbd1ae039b4d9ed694d",
+  "build_code_sha256": "4530a7c24de2cb2b48b7445decabecff227fdda3c3f757ff708d3f4bac13e7c5",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -48,7 +48,7 @@
     "environment/nvidia/build-release.sh": "79958ff0e084f66e40fa1dce85b222cf2922217aa3fd0346faba74e24a828554",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
     "environment/nvidia/prepare-operator-inputs.py": "c21dbc4b502cf7e06aea20bc1130f7a9740902105e6a5b04e49a97fd154cc0c7",
-    "environment/nvidia/release-assets-v2/manifest.json": "9a8dcc58d6eb70432b90386a795eaf587e6c8e90241039d8df36900bd52c8cea",
+    "environment/nvidia/release-assets-v2/manifest.json": "52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33",
     "environment/nvidia/session.env": "9876cf0a74007c646315a11d4b0ecaf62da26d9f1ec49246c0a74a7c4b6aa7db",
     "experiments/patches/vllm-0.25.0-admission.patch": "88152fe8a48b5c27300f7856d7dc7a74324adfbeb508dff67cb74aabd2f0434e",
     "pyproject.toml": "bb3e63ade78dc3f77c269a190a741acee99a783c3134b5d6d75b0dc8db7744da",
@@ -382,43 +382,51 @@
     "asset_dir": "environment/nvidia/release-assets-v2",
     "asset_root": "environment/nvidia/release-assets-v2",
     "attempt_counts": {
-      "nvidia-campaign-v3-dev": {
-        "MEASUREMENT": 371800,
-        "MEASUREMENT_CLOSED": 264000,
-        "MEASUREMENT_OPEN": 107800,
-        "WARMUP_CLOSED": 52800,
-        "WARMUP_OPEN": 11000,
-        "WARMUP_POTENTIAL": 63800
+      "nvidia-campaign-v4-dev": {
+        "MEASUREMENT": 66000,
+        "MEASUREMENT_CLOSED": 33000,
+        "MEASUREMENT_OPEN": 33000,
+        "WARMUP_CLOSED": 12320,
+        "WARMUP_OPEN": 6600,
+        "WARMUP_POTENTIAL": 18920
       },
-      "nvidia-campaign-v3-final": {
-        "MEASUREMENT": 231000,
-        "MEASUREMENT_CLOSED": 52800,
-        "MEASUREMENT_OPEN": 178200,
-        "WARMUP_CLOSED": 10560,
-        "WARMUP_OPEN": 14520,
-        "WARMUP_POTENTIAL": 25080
+      "nvidia-campaign-v4-dev-3b": {
+        "MEASUREMENT": 15400,
+        "MEASUREMENT_CLOSED": 11000,
+        "MEASUREMENT_OPEN": 4400,
+        "WARMUP_CLOSED": 4400,
+        "WARMUP_OPEN": 880,
+        "WARMUP_POTENTIAL": 5280
       },
-      "nvidia-campaign-v3-main": {
-        "MEASUREMENT": 602800,
-        "MEASUREMENT_CLOSED": 316800,
-        "MEASUREMENT_OPEN": 286000,
-        "WARMUP_CLOSED": 63360,
-        "WARMUP_OPEN": 25520,
-        "WARMUP_POTENTIAL": 88880
+      "nvidia-campaign-v4-final": {
+        "MEASUREMENT": 224400,
+        "MEASUREMENT_CLOSED": 0,
+        "MEASUREMENT_OPEN": 224400,
+        "WARMUP_CLOSED": 0,
+        "WARMUP_OPEN": 23760,
+        "WARMUP_POTENTIAL": 23760
       },
-      "nvidia-campaign-v3-pilot": {
-        "MEASUREMENT": 7150,
-        "MEASUREMENT_CLOSED": 5500,
-        "MEASUREMENT_OPEN": 1650,
-        "WARMUP_CLOSED": 5500,
-        "WARMUP_OPEN": 1320,
-        "WARMUP_POTENTIAL": 6820
+      "nvidia-campaign-v4-main": {
+        "MEASUREMENT": 305800,
+        "MEASUREMENT_CLOSED": 44000,
+        "MEASUREMENT_OPEN": 261800,
+        "WARMUP_CLOSED": 16720,
+        "WARMUP_OPEN": 31240,
+        "WARMUP_POTENTIAL": 47960
+      },
+      "nvidia-campaign-v4-pilot": {
+        "MEASUREMENT": 19250,
+        "MEASUREMENT_CLOSED": 3300,
+        "MEASUREMENT_OPEN": 15950,
+        "WARMUP_CLOSED": 3300,
+        "WARMUP_OPEN": 2420,
+        "WARMUP_POTENTIAL": 5720
       }
     },
     "manifest_path": "environment/nvidia/release-assets-v2/manifest.json",
-    "manifest_sha256": "9a8dcc58d6eb70432b90386a795eaf587e6c8e90241039d8df36900bd52c8cea",
+    "manifest_sha256": "52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33",
     "slice_dir": "environment/nvidia/release-assets-v2/slice",
-    "status": "AWAITING_SLICE",
-    "tokenizer_validation": "AWAITING_SLICE"
+    "status": "ASSETS_BUILT",
+    "tokenizer_validation": "LOCAL_TOKENIZER_INPUTS_CHECKED"
   }
 }
