@@ -144,4 +144,3 @@ row 6 reusing row 5's rows **and** schedule; Q1–Q12).
   DR-4 defines and is not implemented.
 - The sampler has run against a local fake `/metrics` endpoint only, never against vLLM.
 - `collect` end to end with the pilot config (S7 step 8) is not run.
-
