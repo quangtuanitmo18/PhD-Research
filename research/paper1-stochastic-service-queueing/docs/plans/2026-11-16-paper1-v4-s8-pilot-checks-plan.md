@@ -144,3 +144,13 @@ row 6 reusing row 5's rows **and** schedule; Q1–Q12).
   DR-4 defines and is not implemented.
 - The sampler has run against a local fake `/metrics` endpoint only, never against vLLM.
 - `collect` end to end with the pilot config (S7 step 8) is not run.
+
+## 6. Follow-up of 2026-11-16: collect end to end, reader, report
+
+Done after the review of `36bc154`; see
+`docs/plans/2026-11-16-paper1-v4-s7-step8-s8-report.md`. Collect runs end to end with the pilot
+config on fake boundaries; the reader gives the M2 and M7 fields; the report has one row per
+check and run with PASS / FAIL / NOT_COMPUTED and a reason. **M4 and the sampler pair are
+NOT_COMPUTED on every tree the runtime writes today: the measurement origin is not recorded**
+(finding F1 and decision D1 of that report). The two "not done" items of §5 above about the
+reader and about collect are closed; the one about the origin is confirmed and open.
