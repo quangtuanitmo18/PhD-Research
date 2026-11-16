@@ -251,6 +251,90 @@ def _run(
     return 0
 
 
+def refit_exact_fit(
+    old_slice: Path,
+    out_dir: Path,
+    *,
+    pool_path: Path,
+    clusters_path: Path,
+    count_tokens: Callable[[str], int],
+    count_tokens_id: str,
+    code_state: Mapping[str, Any],
+    fixed_length_options: Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Rebuild only ``fixed-length.json`` of an existing label-free slice.
+
+    The four other files are copied **byte for byte** into ``out_dir`` (which must not exist);
+    the exact-fit candidates are rebuilt from the copied manifest with the current builder;
+    ``load_slice_assets_v4(out_dir)`` must succeed. Used when a rule of the exact-fit builder
+    changes and nothing else does (the draw, the lengths and the cells are those of the old
+    slice). Returns per file: old SHA-256, new SHA-256 and whether they are identical.
+    """
+    from paper1.nvidia_workload import load_slice_assets_v4
+
+    old_slice, out_dir = Path(old_slice).resolve(), Path(out_dir).resolve()
+    if os.path.lexists(out_dir):
+        raise FileExistsError(f"refusing to write into an existing slice directory: {out_dir}")
+    load_slice_assets_v4(old_slice)
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir()
+    try:
+        for name in (SLICE_MANIFEST_NAME, COVERAGE_REPORT_NAME, POOL_TEXTS_NAME, P1A_NAME):
+            _labelled._copy_once(old_slice / name, out_dir / name)
+        run_fixed_length(
+            out_dir / SLICE_MANIFEST_NAME,
+            pool_path,
+            clusters_path,
+            out_dir / FIXED_LENGTH_NAME,
+            count_tokens=count_tokens,
+            extra={"code_state": dict(code_state), "count_tokens_id": count_tokens_id},
+            **dict(fixed_length_options or {}),
+        )
+        load_slice_assets_v4(out_dir)
+    except BaseException:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        raise
+    result: dict[str, dict[str, Any]] = {}
+    for name in SLICE_FILES:
+        old_sha, new_sha = sha256_file(old_slice / name), sha256_file(out_dir / name)
+        result[name] = {"old": old_sha, "new": new_sha, "identical": old_sha == new_sha}
+    return result
+
+
+def _refit(
+    args: argparse.Namespace,
+    count_tokens: Callable[[str], int] | None,
+    fixed_length_options: Mapping[str, Any] | None,
+) -> int:
+    state = _labelled._refuse_dirty(Path(args.repo_root), args.allow_dirty)
+    if count_tokens is None:
+        if args.count_tokens_snapshot is None:
+            raise ValueError("--count-tokens-snapshot is required (the Qwen tokenizer snapshot)")
+        from analysis.workload.pool_build import qwen_count_tokens
+
+        count_tokens = qwen_count_tokens(Path(args.count_tokens_snapshot))
+        count_tokens_id = f"qwen-chat-template:{args.count_tokens_snapshot}"
+    else:
+        count_tokens_id = "injected"
+    result = refit_exact_fit(
+        Path(args.slice_dir),
+        Path(args.out_dir),
+        pool_path=Path(args.pool),
+        clusters_path=Path(args.clusters),
+        count_tokens=count_tokens,
+        count_tokens_id=count_tokens_id,
+        code_state=state,
+        fixed_length_options=fixed_length_options,
+    )
+    for name, row in result.items():
+        print(f"{row['new']}  {name}  {'IDENTICAL' if row['identical'] else 'CHANGED'}")
+    changed = [name for name, row in result.items() if not row["identical"]]
+    if changed != [FIXED_LENGTH_NAME] and changed:
+        print(f"unexpected changed files: {changed}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -275,7 +359,19 @@ def main(
     run.add_argument("--repo-root", default=".")
     run.add_argument("--allow-dirty", action="store_true")
     run.add_argument("--count-tokens-snapshot", default=None)
+    refit = sub.add_parser(
+        "refit", help="rebuild only fixed-length.json of an existing label-free slice"
+    )
+    refit.add_argument("--slice-dir", required=True, help="existing label-free slice directory")
+    refit.add_argument("--pool", required=True)
+    refit.add_argument("--clusters", required=True)
+    refit.add_argument("--out-dir", required=True, help="new slice directory; must not exist")
+    refit.add_argument("--repo-root", default=".")
+    refit.add_argument("--allow-dirty", action="store_true")
+    refit.add_argument("--count-tokens-snapshot", default=None)
     args = parser.parse_args(argv)
+    if args.command == "refit":
+        return _refit(args, count_tokens, fixed_length_options)
     return _run(args, count_tokens, fixed_length_options)
 
 

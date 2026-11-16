@@ -57,8 +57,14 @@ def build_candidates(
     needed: Mapping[str, int] = NEEDED,
     window: int = WINDOW,
     max_candidates: int = DEFAULT_MAX_CANDIDATES,
+    duplicates_dropped: dict[Block, int] | None = None,
 ) -> tuple[dict[Block, list[FixedLengthEntry]], dict[Block, list[FixedLengthEntry]]]:
     """Walk each split's ordered ``(unit_id, text)`` list in disjoint windows per target L.
+
+    Rule R-XF1 (signed 2026-11-16, docs/decisions/2026-11-16-paper1-exact-fit-no-duplicate-rule.md):
+    an EXACT_FIT candidate whose prompt text equals the prompt of an entry already kept in the
+    same block is dropped; it does not count towards ``needed + reserve`` and the walk goes on.
+    ``duplicates_dropped``, when given, receives the number of dropped candidates per block.
 
     Returns ``(candidates, failures)`` keyed by ``(L, split)`` for every L in ``targets`` and every
     split in ``needed``: EXACT_FIT entries in walk order (at most ``needed + reserve``; fewer only
@@ -83,11 +89,20 @@ def build_candidates(
             sources = list(split_texts.get(split, ()))
             kept: list[FixedLengthEntry] = []
             failed: list[FixedLengthEntry] = []
+            kept_texts: set[str | None] = set()
+            dropped = 0
             for start in range(0, len(sources), window):
                 if len(kept) >= want:
                     break
                 entry = fit_entry(target, sources[start : start + window], count_tokens, max_candidates)
+                if entry.status == "EXACT_FIT" and entry.prompt in kept_texts:
+                    dropped += 1  # R-XF1: same text as an earlier entry of this block
+                    continue
+                if entry.status == "EXACT_FIT":
+                    kept_texts.add(entry.prompt)
                 (kept if entry.status == "EXACT_FIT" else failed).append(entry)
+            if duplicates_dropped is not None:
+                duplicates_dropped[(target, split)] = dropped
             candidates[(target, split)] = kept
             failures[(target, split)] = failed
     return candidates, failures
@@ -172,6 +187,7 @@ def run_fixed_length(
         "window": window,
         "fixed_targets": list(targets),
         "needed": {s: needed[s] for s in sorted(needed, key=SPLITS.index)},
+        "duplicate_texts_dropped": {},
     }
     extra = dict(extra or {})
     clash = sorted(own_extra.keys() & extra.keys())
@@ -185,9 +201,19 @@ def run_fixed_length(
     ordered = seeded_sources(by_split, FIXED_SEED)
     texts = load_texts(Path(pool_path), [u for ids in ordered.values() for u in ids])
     split_texts = {s: [(u, texts[u]) for u in ids] for s, ids in ordered.items()}
+    dropped: dict[Block, int] = {}
     candidates, failures = build_candidates(
-        targets, split_texts, count_tokens, needed=needed, window=window, max_candidates=max_candidates
+        targets,
+        split_texts,
+        count_tokens,
+        needed=needed,
+        window=window,
+        max_candidates=max_candidates,
+        duplicates_dropped=dropped,
     )
+    own_extra["duplicate_texts_dropped"] = {
+        f"{target}|{split}": count for (target, split), count in sorted(dropped.items()) if count
+    }
     short = []
     for (target, split), kept in candidates.items():
         need = needed[split] + fixed_length_reserve(needed[split])
