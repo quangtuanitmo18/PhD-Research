@@ -4442,6 +4442,86 @@ def v4_e5_receipt_refusal(
     return None
 
 
+def v4_measurement_schedule_refusal(
+    campaign_id: str,
+    cfg: Any | None,
+    open_loop_runs: Sequence[Any],
+    scenario_freeze: Mapping[str, Any],
+) -> str | None:
+    """Decision D2 (2026-11-16): every open-loop run of a campaign v4 has a frozen measurement
+    schedule that covers its attempt budget. Without it the runtime would space the requests
+    10 ms apart; such a run is refused before anything is sent."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    schedules = scenario_freeze.get("schedules") if isinstance(scenario_freeze, Mapping) else None
+    schedules = schedules if isinstance(schedules, Mapping) else {}
+    problems: list[str] = []
+    for run in open_loop_runs:
+        entry = schedules.get(str(run.run_id))
+        offsets = entry.get("arrival_offsets_s") if isinstance(entry, Mapping) else None
+        budget = int(run.attempt_budget)
+        if not isinstance(offsets, list) or not offsets:
+            problems.append(f"{run.run_id}: no schedule")
+        elif len(offsets) < budget:
+            problems.append(f"{run.run_id}: {len(offsets)} offsets for {budget} attempts")
+    if not problems:
+        return None
+    shown = "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "")
+    return (
+        "collect refused: open-loop runs without a frozen measurement schedule covering their "
+        f"attempt budget ({shown}). The scenario freeze was built from skeletons that are not "
+        "those of this campaign's asset tree; run estimate and freeze again"
+    )
+
+
+def v4_freeze_schedule_agreement_refusal(
+    campaign_dir: Path,
+    campaign_id: str,
+    cfg: Any | None,
+    schedule_inventory: Mapping[str, str],
+    scenario_schedules: Mapping[str, Any],
+) -> str | None:
+    """Decision D2 (2026-11-16): the measurement schedules of the scenario freeze (built from
+    ``skeletons.json``) must be the MEASUREMENT rows of the frozen-schedule directory (built
+    from the asset tree), run for run and offset for offset. Nothing is compared when the
+    campaign has no frozen-schedule directory (no asset tree)."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return None
+    suffix = "/concrete-open-loop-schedules.jsonl"
+    rels = [str(k) for k in schedule_inventory if str(k).endswith(suffix)]
+    if not rels:
+        return None
+    frozen: dict[str, dict[int, float]] = {}
+    with (Path(campaign_dir) / rels[0]).open("rb") as handle:
+        for raw_line in handle:
+            if not raw_line.strip():
+                continue
+            row = json.loads(raw_line)
+            if row.get("phase") == "MEASUREMENT":
+                frozen.setdefault(str(row["run_id"]), {})[int(row["attempt_index"])] = float(
+                    row["scheduled_offset_s"]
+                )
+    problems: list[str] = []
+    for run_id in sorted(frozen):
+        entry = scenario_schedules.get(run_id)
+        offsets = entry.get("arrival_offsets_s") if isinstance(entry, Mapping) else None
+        expected = [frozen[run_id][i] for i in sorted(frozen[run_id])]
+        if not isinstance(offsets, list):
+            problems.append(f"{run_id}: not in the scenario freeze")
+        elif [float(x) for x in offsets] != expected:
+            problems.append(f"{run_id}: offsets differ")
+    extra = sorted(set(map(str, scenario_schedules)) - set(frozen))
+    problems.extend(f"{run_id}: not in the frozen-schedule directory" for run_id in extra)
+    if not problems:
+        return None
+    shown = "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "")
+    return (
+        "freeze refused: the measurement schedules of the scenario freeze disagree with "
+        f"{rels[0]} ({shown}). skeletons.json is not the one of this campaign's asset tree; "
+        "run estimate again"
+    )
+
+
 def mix2_blocked_collect_refusal(
     campaign_dir: Path,
     runs: Sequence[Any],
@@ -5629,6 +5709,18 @@ def prepare_candidate_main_manifest(
                 phase_cfg is not None and phase_cfg.schema_version == "1.3.0"
             ),
         )
+        agreement_refusal = v4_freeze_schedule_agreement_refusal(
+            campaign_dir,
+            campaign_id,
+            phase_cfg,
+            sched_inv,
+            {
+                str(run_id): {"arrival_offsets_s": [float(x) for x in s.arrival_offsets_s]}
+                for run_id, s in freeze.concrete_schedules.items()
+            },
+        )
+        if agreement_refusal is not None:
+            raise ValueError(agreement_refusal)
         if contract_mode == "FINAL" and is_v4_campaign(campaign_id, phase_cfg):
             from paper1.nvidia_evidence import scenario_freeze_payload
 
@@ -5813,7 +5905,9 @@ def _run_freeze_cmd(
             if not target_p.exists():
                 target_p.write_text(expected_text, encoding="utf-8")
         freeze_succeeded = True
-    except (KeyError, TypeError, ValueError, OSError):
+    except (KeyError, TypeError, ValueError, OSError) as freeze_exc:
+        if str(freeze_exc).startswith("freeze refused:"):
+            print(str(freeze_exc), file=sys.stderr)
         return 2
     finally:
         if not freeze_succeeded and created_sched_dir is not None and not created_sched_dir.is_symlink():
@@ -6093,6 +6187,12 @@ def _run_collect_cmd(
             or str(getattr(getattr(r, "arrival_mode", None), "value", getattr(r, "arrival_mode", "")))
             in {"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL"}
         ]
+        schedule_refusal = v4_measurement_schedule_refusal(
+            args.campaign, cfg, open_loop_runs, scen if isinstance(scen, Mapping) else {}
+        )
+        if schedule_refusal is not None:
+            print(schedule_refusal, file=sys.stderr)
+            return 2
         warmup_sched_descriptor = _resolve_and_verify_collect_warmup_schedule(
             campaign_dir,
             main_manifest=main_manifest,

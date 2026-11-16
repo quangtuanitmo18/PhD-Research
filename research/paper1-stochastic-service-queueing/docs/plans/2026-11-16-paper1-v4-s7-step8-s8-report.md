@@ -182,3 +182,38 @@ Python 3.12 (main `.venv`), `PYTHONPATH=src`, in the worktree, 2026-11-16:
   changed nothing (no tracked release source was edited).
 
 Not run: the full suite (last full run `780a8d8`).
+
+## 7. After the signature of D1 and D2 (2026-11-16)
+
+Signed record with the implementation tables and the deviation log:
+`docs/decisions/2026-11-16-paper1-v4-measurement-origin-and-schedule-guard.md`. The four
+choices of §3.3 are accepted; the sampler pair joined the blocking set. §3.2 and F1 above
+describe the tree before D1 and are kept as written.
+
+Rehearsal re-run with D1 and D2 in place (verified by running, Mac, fake engine):
+
+| | Before (4b5026e) | Now |
+|---|---|---|
+| Collect | 26 / 26 `COMPLETE / OK` | same; every bundle passes `verify_run_evidence`, the eleven open-loop ones with origin and schedule evidence |
+| M4 | not computed, 26 runs | computed on the 11 open-loop runs; not computed on 15 (not open-loop) |
+| Sampler pair | not computed | computed |
+| Report rows | 159 PASS, 0 FAIL, 53 NOT_COMPUTED | 160 PASS, 11 FAIL, 41 NOT_COMPUTED (M3: 26, no sampler file; M4: 15) |
+| F2 state (stale `skeletons.json`) | 11 runs `COMPLETE / OK` at 10 ms spacing | `freeze` refuses; with the freeze check switched off, `collect` refuses before any request; the runtime refuses too |
+
+**The 11 FAIL rows are M4 on this Mac, and they are the point of having M4, not a result.**
+p99 generator lag between 12.6 and 43.2 ms per run (12 requests each, limit 5 ms); the
+*smallest* lag of a run is between 3.1 and 9.7 ms, so part of it is a fixed delay between the
+planned time and the stamp of `client_send_ns` (the wait loop wakes in steps of up to 10 ms,
+then the request is handed to a worker thread, an event loop is started, and only then the
+backend stamps the send). This is engineering evidence from macOS with a fake engine; it says
+nothing about the pod. It does say that M4 can fail for a reason that sits in the generator
+and not in the engine, and that the pilot's M4 has to be read before DEV, as DR-4 requires.
+The sampler pair came out PASS here (difference −1.1 ms over 12 pairs), which with 12
+requests and a fake sampler means only that the computation runs.
+
+Tests (Python 3.12, `PYTHONPATH=src`, worktree): `tests/test_nvidia_v4_pilot_collect_e2e.py`
+25 passed; `tests/test_nvidia_v4_origin_and_schedule_guard.py` 7 passed; **full suite: 3 660
+passed, 15 failed in 50 min — the 15 are the baseline set of this worktree** (13 in
+`test_engine_overhead_child_environment.py`, 1 in `test_engine_event_launcher.py`, 1 in
+`test_engine_overhead_prepare.py`; `pyarrow` is not installed in the main `.venv`), no new
+failure. Release hashes synced (three sources under `src/paper1/` changed).

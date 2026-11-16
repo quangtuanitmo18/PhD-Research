@@ -18,7 +18,9 @@ module only feeds them and maps their statuses to the three outcomes:
 
 ``blocking`` says whether a ``FAIL`` stops something (signed consequences): M1 and M5 make
 the run unusable; M4 must be fixed before DEV, and its 5 ms criterion binds at rho 0.92 and
-above and for every Gamma (E6) run. Every other ``FAIL`` is a report to read.
+above and for every Gamma (E6) run; the sampler pair decides whether the sampler is kept. An
+open-loop bundle without the mandatory measurement origin is invalid (M4 ``FAIL``, blocking,
+run not usable). Every other ``FAIL`` is a report to read.
 
 Split isolation: rows are read through ``campaign_rows.load_rows`` with TRAIN and SELECTION
 only. A FINAL run is listed with every check ``NOT_COMPUTED`` ("FINAL run, not opened");
@@ -56,8 +58,8 @@ _OUTCOME_OF_STATUS: Final = {
     "INCOMPLETE": FAIL, mc.INCONCLUSIVE: FAIL, "OFF": NOT_COMPUTED, "MISSING": NOT_COMPUTED,
 }
 _NO_ORIGIN: Final = (
-    f"the bundle has no measurement origin (outcome.{ORIGIN_FIELD}): the runtime does not "
-    "record it, so send time minus planned send time from the run origin cannot be formed"
+    f"invalid bundle: an open-loop run without the mandatory measurement origin "
+    f"(outcome.{ORIGIN_FIELD}, decision D1 of 2026-11-16); the generator lag cannot be formed"
 )
 
 
@@ -164,6 +166,9 @@ def _lags(raw: RunRawFields) -> tuple[list[float] | None, str]:
 
 def _m4(raw: RunRawFields, *, binding: bool) -> dict[str, Any]:
     lags, why = _lags(raw)
+    if lags is None and raw.is_open_loop:
+        # an open-loop bundle that cannot give the lag is invalid, whatever the load
+        return _row("M4", FAIL, why, blocking=True, details={"criterion_binds": binding, "invalid_bundle": True})
     if lags is None:
         return _row("M4", NOT_COMPUTED, why, details={"criterion_binds": binding})
     result = {**mc.m4_generator_lag(lags), "criterion_binds": binding}
@@ -304,11 +309,14 @@ def _sampler_pair(loaded: CampaignRows, raws: Mapping[str, RunRawFields],
         lags_on, why_on = _lags(raws[on_id])
         lags_off, why_off = _lags(raws[off_id])
         if lags_on is None or lags_off is None:
-            out.append(_row("SAMPLER_PAIR", NOT_COMPUTED, why_on or why_off, details={**details, "requests": n}))
+            out.append(_row("SAMPLER_PAIR", FAIL, why_on or why_off, blocking=True,
+                            details={**details, "requests": n}))
             continue
         result = mc.sampler_pair(lags_on[:n], lags_off, seed_label=f"{on_id}|{off_id}")
+        # blocking (signed 2026-11-16): this result decides whether the sampler is kept
         row = _from_check(result, f"p99 lag with the sampler minus without: {result['difference_ms']:.3f} ms, "
-                                  f"95 % interval {result['interval_95_ms']} ms, limit 1 ms over {n} paired requests")
+                                  f"95 % interval {result['interval_95_ms']} ms, limit 1 ms over {n} paired requests",
+                          blocking=True)
         row["details"].update(details)
         out.append(row)
     return out
@@ -350,7 +358,10 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
             raise RuntimeError(f"{run_id}: report rows {names} are not the checks {list(RUN_CHECKS)}")
         runs[run_id] = {
             **header,
-            "usable": not any(c["blocking"] for c in checks if c["check"] in ("M1", "M5")) and run_id in raws,
+            "usable": run_id in raws and not any(
+                c["blocking"] and (c["check"] in ("M1", "M5") or c["details"].get("invalid_bundle"))
+                for c in checks
+            ),
             "checks": checks,
         }
     campaign_rows = [*_m8(loaded, by_run, asset_root), *_sampler_pair(loaded, raws, ledger_runs)]
@@ -372,7 +383,8 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
             "rows": len(every),
             "outcomes": {name: sum(1 for c in every if c["outcome"] == name) for name in (PASS, FAIL, NOT_COMPUTED)},
             "blocking_failures": sorted(
-                f"{run_id}:{c['check']}" for run_id, body in runs.items() for c in body["checks"] if c["blocking"]
+                [f"{run_id}:{c['check']}" for run_id, body in runs.items() for c in body["checks"] if c["blocking"]]
+                + [f"campaign:{c['check']}" for c in campaign_rows if c["blocking"]]
             ),
             "not_computed_by_check": {
                 name: sum(1 for c in every if c["check"] == name and c["outcome"] == NOT_COMPUTED)

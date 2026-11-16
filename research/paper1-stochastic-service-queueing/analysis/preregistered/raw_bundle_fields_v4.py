@@ -13,11 +13,12 @@ the raw bundle itself:
 The reader also returns the run's admission-trace segment (for M6, the reconstruction gate of
 the service-rate estimator) and the run's duration (for M3).
 
-**Measurement origin.** The runtime takes the origin of an open-loop run with its own clock
-(``run_origin_s`` in ``NvidiaRuntime.execute_run``) and does not write it into the bundle. This
-reader returns the origin from ``outcome["measurement_origin_ns"]`` when a bundle carries it
-and ``None`` otherwise; with ``None`` the generator lag cannot be computed by its definition and
-no substitute (for example a lag relative to the first request) is computed here.
+**Measurement origin.** Since decision D1 (2026-11-16) the runtime reads
+``time.perf_counter_ns()`` (the clock that stamps ``client_send_ns``) once at the origin of an
+open-loop run of campaign v4 and writes it as ``outcome["measurement_origin_ns"]``; the field is
+mandatory for those runs. This reader returns it, or ``None`` when a bundle lacks it; with
+``None`` the generator lag cannot be computed by its definition and no substitute (for example
+a lag relative to the first request) is computed here.
 
 Only runs that ``load_rows`` selected are opened, always under ``raw/``: the reader inherits
 the split gate of ``load_rows`` and never opens ``sealed-final/``.

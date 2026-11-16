@@ -174,7 +174,8 @@ def _drain_runner(run_id: str, _timeout: float) -> dict[str, Any]:
     return {"run_id": run_id, "active_after_drain": 0, "waiting_after_drain": 0, "drained": True}
 
 
-def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS):
+def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons: bool = False,
+                    expect_freeze_rc: int = 0):
     """Seat the pilot campaign, build its assets, write the runtime config and run ``freeze``.
 
     Returns ``(seeded, campaign_dir, toml, runs, hooks, trace_path)``.
@@ -204,15 +205,23 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS):
     # ``estimate`` (not run here) is the command that copies the open-loop skeletons of the
     # asset tree into qualification/skeletons.json; the seeded fixture left a toy file there.
     # The freeze therefore gets the asset tree's own skeletons, as it would after ``estimate``.
-    hooks["skeletons"] = cmds.load_open_loop_skeletons_from_workload(campaign_dir, as_records=True)
-    candidate, _freeze, _ = cmds.prepare_candidate_main_manifest(
-        campaign_dir, campaign_id=PILOT, max_seconds=3600.0, max_usd=25.0,
-        runtime_hooks=hooks, persist_schedules=False,
-    )
+    # ``stale_skeletons`` keeps the toy file instead: the state that finding F2 came from.
+    if not stale_skeletons:
+        hooks["skeletons"] = cmds.load_open_loop_skeletons_from_workload(campaign_dir, as_records=True)
+    try:
+        candidate, _freeze, _ = cmds.prepare_candidate_main_manifest(
+            campaign_dir, campaign_id=PILOT, max_seconds=3600.0, max_usd=25.0,
+            runtime_hooks=hooks, persist_schedules=False,
+        )
+        candidate_sha = str(candidate["manifest_sha256"])
+    except ValueError:
+        if expect_freeze_rc == 0:
+            raise
+        candidate_sha = "0" * 64  # the freeze command is still run, to show its own refusal
     approvals = tmp_path / "approvals.json"
     approvals.write_text(json.dumps({
         "schema_version": "paper1-nvidia-approvals-v2", "campaign_id": PILOT,
-        "manifest_sha256": candidate["manifest_sha256"], "operator_cost_approved": True,
+        "manifest_sha256": candidate_sha, "operator_cost_approved": True,
         "researcher_approval": "sig-r", "supervisor_approval": "sig-s",
         "max_seconds": 3600.0, "max_usd": 25.0,
     }), encoding="utf-8")
@@ -220,8 +229,8 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS):
         ["freeze", "--campaign", PILOT, "--root", str(seeded.root), "--approvals", str(approvals)],
         runtime_hooks=hooks,
     )
-    if rc != 0:
-        raise RuntimeError(f"rehearsal freeze rc={rc}")
+    if rc != expect_freeze_rc:
+        raise RuntimeError(f"rehearsal freeze rc={rc}, expected {expect_freeze_rc}")
     return seeded, campaign_dir, toml, runs, hooks, trace_path
 
 
@@ -249,11 +258,14 @@ def collect_hooks(seeded: Any, campaign_dir: Path, runs: Any, hooks: dict[str, A
     }
 
 
-def run_pilot_rehearsal(tmp_path: Path, *, attempts: int = ATTEMPTS) -> PilotRehearsal:
+def run_pilot_rehearsal(tmp_path: Path, *, attempts: int = ATTEMPTS,
+                        stale_skeletons: bool = False) -> PilotRehearsal:
     """Freeze and collect the 26 pilot runs; returns the campaign tree and the fakes' logs."""
     from paper1.nvidia_runtime import NvidiaRuntime
 
-    seeded, campaign_dir, toml, runs, hooks, trace_path = seat_and_freeze(tmp_path, attempts=attempts)
+    seeded, campaign_dir, toml, runs, hooks, trace_path = seat_and_freeze(
+        tmp_path, attempts=attempts, stale_skeletons=stale_skeletons
+    )
     engine = FakeEngine(trace_path)
     sampler = SamplerLog()
     all_hooks = collect_hooks(seeded, campaign_dir, runs, hooks, engine, sampler)

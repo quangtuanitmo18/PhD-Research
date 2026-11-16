@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "f10f58302aa32d36db40f5c26a7225d709899dcf1a28642c9c0a078ab608f1c1",
+  "build_code_sha256": "f80f3d79eb364ca2d91596ae4ccccc7b64330d8214dfffa4d6178769c3bc3c8b",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -84,13 +84,13 @@
     "src/paper1/mlx_instrumented_timing_export.py": "797b0399d15bef26f03439d667d3e5a400e26ba017bbb462e85021a75a2d6175",
     "src/paper1/nvidia_calibration.py": "c93920b4ba9bda1a4a58e97d816f79f800c4cb73b551723f8b2f131f12891987",
     "src/paper1/nvidia_campaign.py": "340122c750abe03630a8f9b078262e68b40c1c8f9e8994a7c552cafeda301bb7",
-    "src/paper1/nvidia_commands.py": "fc093aa8b007b9cd76afc53a0f5cdf9316a4766ecc3fb44a82681fa0941300cd",
+    "src/paper1/nvidia_commands.py": "e2b092a755c8ea019ac9319928ce8227dba20a242f0d8bd05b2cbb720496af88",
     "src/paper1/nvidia_contract.py": "d839a7b148f5d7e1a00b9dbde506354c679e5d8aa6a64cd3d7422d7d8e2ccb46",
     "src/paper1/nvidia_evidence.py": "ba18bb7e8588efaf60a0720c7bc1446c7bae595d987ec4668db9ca650c53d38b",
     "src/paper1/nvidia_qualification.py": "fbc1b47d188bc4cc208f638afebf7af10b492b06dc5202900540a21329a3043e",
-    "src/paper1/nvidia_raw_evidence.py": "134f854426aad327c3054472f2af9ce69dc4be25d0ce344bf19099785f167e60",
+    "src/paper1/nvidia_raw_evidence.py": "8aa1e49dd7871ec5369afb5ceeb2ab1fc389671834035e2eedc03aa442551280",
     "src/paper1/nvidia_release.py": "70f2a4cf29fa8db12d06f4546952b5af691cd7a658b82430b47f886b35920fa7",
-    "src/paper1/nvidia_runtime.py": "d5cc4f1d402caf8af64b16e7a0fc1af46b76cf332347ae55ff0394a4264ab04f",
+    "src/paper1/nvidia_runtime.py": "05b1deb1ccb43cf0240385dd466116838538a7d17fb817d7432bfa94a3b7d751",
     "src/paper1/nvidia_workload.py": "920322d6c490ffc1b4c82bbe5405d279e370a663fb51ee7bdeb171ea3095c052",
     "src/paper1/pilot.py": "49714b7a1c7b67cde8eacfd2e5ed5fc839358c39d9c5ad29663b6a3d399dc6f9",
     "src/paper1/pilot_config.py": "190a4a027d0d102e42e8b5f9e5c18c851916b006489d5df04e73aeff5f5e9885",

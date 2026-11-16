@@ -20,6 +20,7 @@ from analysis.preregistered import measurement_report_v4 as report_mod
 from analysis.preregistered.campaign_rows import load_rows
 from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
 from paper1.nvidia_contract import ArrivalMode
+from paper1.nvidia_raw_evidence import measurement_schedule_evidence, verify_run_evidence
 from tests.v4_pilot_collect_fixtures import ATTEMPTS, PILOT, PilotRehearsal, run_pilot_rehearsal
 
 P = f"{PILOT}-main7b-"
@@ -181,8 +182,13 @@ def test_reader_gives_the_fields_for_m2_m4_m7_from_the_collected_bundles(rehears
         assert raw.preemption_count == 0 and raw.rows_without_preemption_count == 0
         assert raw.cap_fallback_count == 0
         assert len(raw.sends) == ATTEMPTS and all(send is not None for _r, _o, send in raw.sends)
-        assert raw.measurement_origin_ns is None  # the runtime does not record the origin
-        assert raw.send_offsets_s() is None
+        if raw.is_open_loop:  # decision D1: the origin is recorded, on the clock of the sends
+            assert raw.measurement_origin_ns is not None
+            assert raw.measurement_origin_ns <= min(send for _r, _o, send in raw.sends)
+            planned, sent = raw.send_offsets_s()
+            assert len(planned) == len(sent) == ATTEMPTS
+        else:
+            assert raw.measurement_origin_ns is None and raw.send_offsets_s() is None
         assert raw.trace_events is not None and len(raw.trace_events) == 3 * ATTEMPTS
         assert raw.run_seconds is not None and raw.run_seconds > 0
     assert raws[E6].is_open_loop and raws[E6].rho_nominal == 0.75
@@ -211,31 +217,46 @@ def test_reader_refuses_a_bundle_or_ledger_that_changed(rehearsal, tmp_path) -> 
 # ---- measurement-checks report on the tree ------------------------------------------------
 
 
+def _timing(check: dict) -> bool:
+    """M4 and the sampler pair depend on the real send timing of this machine."""
+    return check["check"] in ("M4", "SAMPLER_PAIR")
+
+
 def test_report_has_every_check_for_every_run_and_says_why_one_is_not_computed(rehearsal) -> None:
     report = report_mod.build_report(rehearsal.campaign_dir, rehearsal.asset_root)
     assert report["schema_version"] == "paper1-measurement-report-v4"
     assert len(report["runs"]) == 26
+    kinds = dict(rehearsal.executed)
     for run_id, body in report["runs"].items():
         assert [c["check"] for c in body["checks"]] == list(report_mod.RUN_CHECKS), run_id
         for check in body["checks"]:
             assert check["outcome"] in ("PASS", "FAIL", "NOT_COMPUTED") and check["reason"]
+            if not _timing(check):
+                assert check["outcome"] != "FAIL", (run_id, check)
         assert body["usable"] is True
+        # M4 is computed for every open-loop run (decision D1) and for no other run
+        m4 = _checks(report, run_id)["M4"]
+        if kinds[run_id] == "open_loop_precomputed":
+            assert m4["outcome"] in ("PASS", "FAIL") and m4["details"]["requests"] == ATTEMPTS, run_id
+            assert m4["details"].get("invalid_bundle") is None
+        else:
+            assert m4["outcome"] == "NOT_COMPUTED" and "not an open-loop run" in m4["reason"]
     assert {c["check"] for c in report["campaign_checks"]} == {"M8", "SAMPLER_PAIR"}
     summary = report["summary"]
     assert summary["rows"] == 26 * len(report_mod.RUN_CHECKS) + len(report["campaign_checks"])
-    assert summary["outcomes"]["FAIL"] == 0 and summary["blocking_failures"] == []
-    # computed on the rehearsal tree: the identity, preemptions, drain, trajectory, cap fallback, unresolved
-    for name in ("M1", "M2", "M5", "M6", "M7", "M9", "M8"):
+    for name in ("M1", "M2", "M5", "M6", "M7", "M9", "M8", "SAMPLER_PAIR"):
         assert summary["not_computed_by_check"][name] == 0, name
+    assert summary["not_computed_by_check"]["M4"] == 15
+    assert all(name.endswith((":M4", ":SAMPLER_PAIR")) for name in summary["blocking_failures"])
     e6 = _checks(report, E6)
     assert e6["M6"]["details"]["events"] == 3 * ATTEMPTS
-    # not computed, each with its cause
-    assert "no measurement origin" in e6["M4"]["reason"] and e6["M4"]["details"]["criterion_binds"] is True
-    assert "not an open-loop run" in _checks(report, CLOSED)["M4"]["reason"]
+    assert e6["M4"]["details"]["criterion_binds"] is True
+    assert _checks(report, RHO040)["M4"]["details"]["criterion_binds"] is False
     assert "no sampler file" in e6["M3"]["reason"]  # the fake sampler process writes nothing
     assert "sampler off by design" in _checks(report, NOSAMPLER)["M3"]["reason"]
     pair = [c for c in report["campaign_checks"] if c["check"] == "SAMPLER_PAIR"]
-    assert len(pair) == 1 and pair[0]["outcome"] == "NOT_COMPUTED" and "no measurement origin" in pair[0]["reason"]
+    assert len(pair) == 1 and pair[0]["outcome"] in ("PASS", "FAIL") and pair[0]["details"]["requests"] == ATTEMPTS
+    assert pair[0]["details"]["status"] in ("PASS", "FAIL", "INCONCLUSIVE")
     assert pair[0]["details"]["sampler_off_run"] == NOSAMPLER and pair[0]["details"]["sampler_on_runs"] == [LONG_092]
     m8 = {(c["details"]["model_id"], c["details"]["split"]): c for c in report["campaign_checks"] if c["check"] == "M8"}
     assert set(m8) == {("main7b", "TRAIN"), ("main7b", "SELECTION"), ("external3b", "TRAIN")}
@@ -245,47 +266,138 @@ def test_report_has_every_check_for_every_run_and_says_why_one_is_not_computed(r
 def test_report_command_writes_the_file_and_never_overwrites(rehearsal, tmp_path, capsys) -> None:
     out = tmp_path / "report.json"
     argv = ["--campaign-dir", str(rehearsal.campaign_dir), "--asset-root", str(rehearsal.asset_root), "--out", str(out)]
-    assert report_mod.main(argv) == 0
+    code = report_mod.main(argv)
     printed = json.loads(capsys.readouterr().out)
-    assert printed["FAIL"] == 0 and printed["blocking_failures"] == 0
+    assert code == (1 if printed["blocking_failures"] else 0)  # M4 here is this machine's timing
     assert json.loads(out.read_text("utf-8"))["summary"]["runs"] == 26
     assert report_mod.main(argv) == 2 and "refusing to overwrite" in capsys.readouterr().err
 
 
-def test_m4_and_the_sampler_pair_are_computed_once_a_bundle_carries_the_origin(rehearsal, tmp_path) -> None:
-    def with_origin(delay_ns: int):
-        def mutate(_run_id: str, bundle: dict) -> None:
-            outcome = bundle["outcome"]
-            if not str(outcome["adapter_kind"]).startswith("open_loop"):
-                return
-            first = min(outcome["observations"], key=lambda o: o["request_index"])
-            origin = first["client_send_ns"] - round(first["scheduled_offset_s"] * 1e9) - delay_ns
-            outcome["measurement_origin_ns"] = int(origin)
+def test_m4_is_the_send_time_minus_the_planned_time_from_the_recorded_origin(rehearsal, tmp_path) -> None:
+    report = report_mod.build_report(rehearsal.campaign_dir, rehearsal.asset_root)
+    outcome = _bundle(rehearsal.campaign_dir, E6)["outcome"]
+    origin = outcome["measurement_origin_ns"]
+    lags = sorted((o["client_send_ns"] - origin) / 1e6 - 1000.0 * o["scheduled_offset_s"] for o in outcome["observations"])
+    details = _checks(report, E6)["M4"]["details"]
+    assert details["max_lag_ms"] == pytest.approx(lags[-1], abs=1e-6)
+    assert details["min_lag_ms"] == pytest.approx(lags[0], abs=1e-6)
+    assert lags[0] >= 0.0  # no request is sent before its planned time
 
-        return mutate
+    def one_second_earlier(_run_id: str, bundle: dict):
+        if "measurement_origin_ns" not in bundle["outcome"]:
+            return False
+        bundle["outcome"]["measurement_origin_ns"] -= 1_000_000_000
+        return None
 
-    # every send one second late against the origin: the criterion fails where it binds
-    late = report_mod.build_report(_mutated(rehearsal, tmp_path / "late", with_origin(1_000_000_000)), rehearsal.asset_root)
+    # every send one second late against the origin: the criterion fails, and blocks where it binds
+    late = report_mod.build_report(_mutated(rehearsal, tmp_path, one_second_earlier), rehearsal.asset_root)
     for run_id, binds in ((E6, True), (LONG_092, True), (NOSAMPLER, True), (RHO040, False), (LONG_075, False)):
         m4 = _checks(late, run_id)["M4"]
-        assert m4["outcome"] == "FAIL" and m4["details"]["requests"] == ATTEMPTS, run_id
-        assert m4["details"]["p99_lag_ms"] >= 1000.0 and m4["details"]["criterion_binds"] is binds
-        assert m4["blocking"] is binds
-    assert _checks(late, CLOSED)["M4"]["outcome"] == "NOT_COMPUTED"
+        assert m4["outcome"] == "FAIL" and m4["details"]["p99_lag_ms"] >= 1000.0, run_id
+        assert m4["details"]["criterion_binds"] is binds and m4["blocking"] is binds
     assert f"{E6}:M4" in late["summary"]["blocking_failures"]
     assert f"{RHO040}:M4" not in late["summary"]["blocking_failures"]
     assert late["runs"][E6]["usable"] is True  # M4 is "fix before DEV", not "run unusable"
-    pair = next(c for c in late["campaign_checks"] if c["check"] == "SAMPLER_PAIR")
-    assert pair["outcome"] in ("PASS", "FAIL") and pair["details"]["requests"] == ATTEMPTS
-    assert pair["details"]["status"] in ("PASS", "FAIL", "INCONCLUSIVE")
-    # the definition: lag_i = (send_i - origin) - planned_i
-    aligned = report_mod.build_report(_mutated(rehearsal, tmp_path / "aligned", with_origin(0)), rehearsal.asset_root)
-    observations = sorted(_observations(rehearsal.campaign_dir, E6), key=lambda o: o["request_index"])
-    origin = observations[0]["client_send_ns"] - round(observations[0]["scheduled_offset_s"] * 1e9)
-    lags = sorted((o["client_send_ns"] - origin) / 1e6 - 1000.0 * o["scheduled_offset_s"] for o in observations)
-    details = _checks(aligned, E6)["M4"]["details"]
-    assert details["max_lag_ms"] == pytest.approx(lags[-1], abs=1e-6)
-    assert details["min_lag_ms"] == pytest.approx(lags[0], abs=1e-6)
+
+
+def test_an_open_loop_bundle_without_the_origin_is_invalid(rehearsal, tmp_path) -> None:
+    def drop(run_id: str, bundle: dict):
+        if run_id not in (E6, NOSAMPLER):
+            return False
+        del bundle["outcome"]["measurement_origin_ns"]
+        return None
+
+    tree = _mutated(rehearsal, tmp_path, drop)
+    report = report_mod.build_report(tree, rehearsal.asset_root)
+    m4 = _checks(report, E6)["M4"]
+    assert m4["outcome"] == "FAIL" and m4["blocking"] is True and "invalid bundle" in m4["reason"]
+    assert report["runs"][E6]["usable"] is False
+    pair = next(c for c in report["campaign_checks"] if c["check"] == "SAMPLER_PAIR")
+    assert pair["outcome"] == "FAIL" and pair["blocking"] is True
+    assert "campaign:SAMPLER_PAIR" in report["summary"]["blocking_failures"]
+    assert verify_run_evidence(tree / "raw" / E6).errors == ("MEASUREMENT_ORIGIN_MISSING",)
+
+
+def test_the_sampler_pair_blocks_when_it_fails(rehearsal, tmp_path) -> None:
+    def slow_with_sampler(run_id: str, bundle: dict):
+        if run_id != LONG_092:
+            return False
+        for obs in bundle["outcome"]["observations"]:
+            obs["client_send_ns"] += 50_000_000  # 50 ms later with the sampler on
+        return None
+
+    report = report_mod.build_report(_mutated(rehearsal, tmp_path, slow_with_sampler), rehearsal.asset_root)
+    pair = next(c for c in report["campaign_checks"] if c["check"] == "SAMPLER_PAIR")
+    assert pair["details"]["difference_ms"] > 1.0
+    if pair["details"]["status"] == "FAIL":  # the interval is this machine's timing
+        assert pair["blocking"] is True and "campaign:SAMPLER_PAIR" in report["summary"]["blocking_failures"]
+    assert pair["outcome"] == "FAIL"
+
+
+# ---- raw-evidence verification of the origin and of the schedule that was used (D1, D2) ----
+
+
+def test_every_collected_bundle_verifies_and_open_loop_ones_carry_origin_and_schedule(rehearsal) -> None:
+    schedules = _frozen(rehearsal.campaign_dir)
+    kinds = dict(rehearsal.executed)
+    for run in rehearsal.runs:
+        report = verify_run_evidence(rehearsal.campaign_dir / "raw" / run.run_id)
+        assert report.ok, (run.run_id, report.errors)
+        outcome = _bundle(rehearsal.campaign_dir, run.run_id)["outcome"]
+        if kinds[run.run_id] != "open_loop_precomputed":
+            assert "measurement_origin_ns" not in outcome and "measurement_schedule" not in outcome
+            continue
+        assert type(outcome["measurement_origin_ns"]) is int
+        assert outcome["measurement_schedule"] == measurement_schedule_evidence(
+            schedules[run.run_id]["arrival_offsets_s"][:ATTEMPTS], source="CONCRETE_SCHEDULE"
+        )
+
+
+@pytest.mark.parametrize(
+    ("name", "error"),
+    [
+        ("origin_after_send", "MEASUREMENT_ORIGIN_AFTER_SEND"),
+        ("no_evidence", "MEASUREMENT_SCHEDULE_EVIDENCE_MISSING"),
+        ("other_source", "MEASUREMENT_SCHEDULE_NOT_FROZEN"),
+        ("other_digest", "MEASUREMENT_SCHEDULE_DIGEST_MISMATCH"),
+        ("ten_ms_spacing", "MEASUREMENT_SCHEDULE_OFFSET_MISMATCH"),
+        ("too_long", "MEASUREMENT_SCHEDULE_LENGTH_MISMATCH"),
+    ],
+)
+def test_verification_catches_a_run_paced_by_something_else_than_its_frozen_schedule(
+    rehearsal, tmp_path, name, error
+) -> None:
+    def mutate(run_id: str, bundle: dict):
+        if run_id != E6:
+            return False
+        outcome = bundle["outcome"]
+        if name == "origin_after_send":
+            outcome["measurement_origin_ns"] = max(o["client_send_ns"] for o in outcome["observations"])
+        elif name == "no_evidence":
+            del outcome["measurement_schedule"]
+        elif name == "other_source":
+            outcome["measurement_schedule"]["source"] = "NONE"
+        elif name == "other_digest":
+            outcome["measurement_schedule"]["sha256"] = measurement_schedule_evidence(
+                [0.01 * i for i in range(ATTEMPTS)], source="CONCRETE_SCHEDULE"
+            )["sha256"]
+        elif name == "ten_ms_spacing":  # what finding F2 looked like in the observations
+            for obs in outcome["observations"]:
+                obs["scheduled_offset_s"] = round(0.01 * obs["request_index"], 6)
+        elif name == "too_long":
+            outcome["measurement_schedule"]["offsets"] = 10**6
+        return None
+
+    tree = _mutated(rehearsal, tmp_path, mutate)
+    assert error in verify_run_evidence(tree / "raw" / E6).errors
+
+
+def test_verification_needs_the_frozen_schedule_of_the_campaign(rehearsal, tmp_path) -> None:
+    tree = tmp_path / "tree"
+    shutil.copytree(rehearsal.campaign_dir, tree)
+    (tree / "manifest" / "main-manifest.json").unlink()
+    assert "FROZEN_MEASUREMENT_SCHEDULE_UNAVAILABLE" in verify_run_evidence(tree / "raw" / E6).errors
+    assert verify_run_evidence(tree / "raw" / CLOSED).ok  # a closed-loop run has no schedule to bind
 
 
 def test_m3_is_computed_from_the_sampler_file_of_the_last_attempt(rehearsal, tmp_path) -> None:
@@ -345,7 +457,8 @@ def test_preemptions_cap_fallback_identity_and_drain_failures_reach_the_report(r
     assert report["runs"][RHO040]["usable"] is False
     m2 = _checks(report, CLOSED)["M2"]
     assert m2["outcome"] == "NOT_COMPUTED" and "no preemption_count" in m2["reason"]
-    assert set(report["summary"]["blocking_failures"]) == {f"{LONG_075}:M1", f"{RHO040}:M5"}
+    not_timing = {b for b in report["summary"]["blocking_failures"] if not b.endswith((":M4", ":SAMPLER_PAIR"))}
+    assert not_timing == {f"{LONG_075}:M1", f"{RHO040}:M5"}
 
 
 def test_a_run_that_cannot_be_read_keeps_all_its_rows_as_not_computed(rehearsal, tmp_path) -> None:

@@ -4032,6 +4032,10 @@ def verify_drain_evidence(result: Mapping[str, Any]) -> dict[str, object]:
     return dict(result)
 
 
+class MeasurementScheduleMissingError(RuntimeError):
+    """An open-loop run of campaign v4 has no frozen measurement schedule for all its attempts."""
+
+
 def _extract_api_durations(
     obs_or_metrics: Mapping[str, Any],
     *,
@@ -7139,6 +7143,26 @@ class NvidiaRuntime:
                     for p in bundle_obj.prompts  # type: ignore[union-attr]
                 )
 
+        # Campaign v4 (decisions D1 / D2 of 2026-11-16): an open-loop run is paced by its frozen
+        # measurement schedule or not at all, and the bundle records the origin and the schedule
+        # that was used. Earlier campaigns keep their behaviour and their bundle fields.
+        is_v4_open_loop = is_open_loop and _raw_evidence.is_v4_campaign_id(self.campaign_id)
+        measurement_schedule_source = (
+            "CONCRETE_SCHEDULE"
+            if schedule_obj is not None and scheduled_offsets_s
+            else ("WORKLOAD_BUNDLE" if scheduled_offsets_s else "NONE")
+        )
+        if is_v4_open_loop and (
+            measurement_schedule_source != "CONCRETE_SCHEDULE"
+            or len(scheduled_offsets_s) < total_planned
+        ):
+            raise MeasurementScheduleMissingError(
+                f"open-loop run {run_plan.run_id} has no frozen measurement schedule covering its "
+                f"{total_planned} attempts (source {measurement_schedule_source}, "
+                f"{len(scheduled_offsets_s)} offsets); refusing the 10 ms fallback spacing"
+            )
+        measurement_origin_ns: int | None = None
+
         e4_phase_zero_verified = adapter_kind == "open_loop_periodic" or (
             is_open_loop and getattr(run_plan, "stage", "") == "E4"
         )
@@ -7810,6 +7834,9 @@ class NvidiaRuntime:
                         fut.result()
             elif is_open_loop and total_planned > 0:
                 run_origin_s = self.watchdog.sync_clock()
+                # The origin on the clock that stamps client_send_ns (decision D1): one read,
+                # before the first send; pacing below still uses run_origin_s only.
+                measurement_origin_ns = time.perf_counter_ns()
                 max_pool_workers = max(4, min(total_planned, self.max_outstanding_requests + 4))
                 open_futures: list[concurrent.futures.Future[None]] = []
                 with concurrent.futures.ThreadPoolExecutor(max_workers=max_pool_workers) as pool:
@@ -7897,6 +7924,11 @@ class NvidiaRuntime:
             "observations": observations,
             "budget_usage": self.watchdog.snapshot(),
         }
+        if is_v4_open_loop:
+            result_dict["measurement_origin_ns"] = measurement_origin_ns
+            result_dict["measurement_schedule"] = _raw_evidence.measurement_schedule_evidence(
+                scheduled_offsets_s[:total_planned], source=measurement_schedule_source
+            )
         if run_telemetry:
             tel_path = self._write_run_artifact(
                 run_plan,
