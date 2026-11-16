@@ -125,6 +125,36 @@ is recorded `FAILED` with reason `RAW_EVIDENCE_INVALID:<codes>` and the campaign
 the next run. Noted as asked: the path of `collect` without hooks (real HTTP transport) has not
 been run with any change of this record; the pilot is its first run.
 
+## 9. Review of the generator fix (signed 2026-11-16, third message)
+
+**Signed text.** "Generator latency (84a92bb): accepted. Three departures accepted: (1) send
+stamp before urlopen; measure the gap at pilot qualification (client_send_ns vs engine QUEUED)
+and decide then; (2) 1 ms spin with GIL release; (3) ledger cache, add a test that cached
+watchdog values equal a fresh parse. Lead 0.25 s accepted; record in the decision record that
+the request timeout now starts up to 0.25 s before the scheduled send (0.08 % of 300 s); add a
+late_at_gate counter to the bundle. M4 criterion unchanged (p99 < 5 ms); the isolated 7-30 ms
+outliers are for the pilot to answer. Sampler pair mapping and per-run verify in collect:
+accepted."
+
+Recorded as asked:
+
+- **Request timeout.** For an open-loop request of campaign v4 the request timeout (300 s in
+  the v4 configs) starts when the request is handed to its worker, up to 0.25 s before its
+  scheduled send. After the send the request therefore has at least 299.75 s (0.08 % less).
+  The observation's `elapsed_s` includes that wait as well; W, S and T are not affected.
+- **`late_at_gate`.** `outcome.send_pacing` now also holds `late_at_gate` (requests that
+  reached their gate after their scheduled send time: prepared too late, sent late, not
+  dropped) and `min_gate_slack_s` (the smallest time left at a gate). In the rehearsal:
+  0 late, slack between 0 and 0.25 s; with the lead set to zero in a test, every request is
+  counted late and is still sent.
+- **Ledger cache.** Test added: throughout a collect, the value the watchdog computes with the
+  cache equals the value computed after a forced fresh parse, and the cached ledger equals the
+  file, across the run boundaries at which the ledger changes.
+- **Open for the pilot.** (a) The time between the send stamp and the engine's QUEUED event,
+  at qualification, on the shared clock: it decides whether the transport is changed so that
+  the stamp sits at the socket write. (b) Whether isolated late sends of some milliseconds
+  occur on the pod. M4 stays p99 below 5 ms.
+
 ## 5. Not covered
 
 - Nothing was run against vLLM or on a GPU. M4 values of the rehearsal are those of a Mac and

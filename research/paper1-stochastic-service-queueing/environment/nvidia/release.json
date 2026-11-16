@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "6ee1f17eb08b573c9726f0811fb4e0c602a068ee4fcfbe4005c3280748e09408",
+  "build_code_sha256": "8e30793bc55d2e02d5bc66dcfb066976c96b6e44ba8c4f2a3c89064d744a1b65",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -90,7 +90,7 @@
     "src/paper1/nvidia_qualification.py": "fbc1b47d188bc4cc208f638afebf7af10b492b06dc5202900540a21329a3043e",
     "src/paper1/nvidia_raw_evidence.py": "8aa1e49dd7871ec5369afb5ceeb2ab1fc389671834035e2eedc03aa442551280",
     "src/paper1/nvidia_release.py": "70f2a4cf29fa8db12d06f4546952b5af691cd7a658b82430b47f886b35920fa7",
-    "src/paper1/nvidia_runtime.py": "558cb5b2ac654c22218e43e2768bfc7ab73e0b53f0af9ba326935e71334382b8",
+    "src/paper1/nvidia_runtime.py": "2997c55506f6978d4699265302678b33eb741c0e6019fe2afb7d42426c6ceaf3",
     "src/paper1/nvidia_workload.py": "920322d6c490ffc1b4c82bbe5405d279e370a663fb51ee7bdeb171ea3095c052",
     "src/paper1/pilot.py": "49714b7a1c7b67cde8eacfd2e5ed5fc839358c39d9c5ad29663b6a3d399dc6f9",
     "src/paper1/pilot_config.py": "190a4a027d0d102e42e8b5f9e5c18c851916b006489d5df04e73aeff5f5e9885",

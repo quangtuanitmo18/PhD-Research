@@ -1,6 +1,12 @@
 # Paper 1 — spec v4: S11 (worlds W1–W3 end to end) and the wiring of S10 — plan with questions
 
 - **Date:** 2026-11-16. Branch `feature/paper1-v4-model-layer`. **Status: plan only, no code.**
+- **Q1 answered (researcher, chat, 2026-11-16):** S11 and the wiring of S10 gate DEV (G-lock),
+  not the pilot, because the pilot fits no model. Condition: before the pilot the v4 analysis
+  chain must exist for the diagnostic part — reading the v4 tree → μ̂(c), G, τ̂ and M1–M9 — so
+  that G-pilot is met for it; model scoring and verdicts follow before DEV. Order: P4–P6 of the
+  release / pod reading → diagnostic chain → pass 2 → pilot rental; S11 and S10 in parallel with
+  the pilot analysis. Q2–Q10 are open.
 - **Spec:** `docs/plans/2026-11-14-paper1-v4-model-layer-spec.md` §S10, §S11; DR-2 §8 (D-G1,
   D-G2); A-1 (display items); signature record §4 (S10 and S11 may change `analysis/main/` and
   its tests).

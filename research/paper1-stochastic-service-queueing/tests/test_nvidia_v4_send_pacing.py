@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from analysis.preregistered import measurement_report_v4 as report_mod
+from analysis.preregistered.measurement_checks_v4 import quantile_higher
 from paper1 import nvidia_commands as cmds
 from paper1 import nvidia_raw_evidence as raw_evidence
 from paper1 import nvidia_runtime as runtime_mod
@@ -203,19 +204,26 @@ def test_collect_stops_at_the_first_v4_bundle_that_does_not_verify(tmp_path: Pat
 
 def test_open_loop_runs_are_paced_by_the_gate_and_sent_on_time(tmp_path: Path) -> None:
     """Acceptance of the fix on this machine with the fake engine. Timing test: the limits are
-    the signed ones (p99 below 2 ms, minimum below 0.5 ms per run) on 60 requests per run."""
-    campaign_dir, chosen, _engine, collect = _collect_three_runs(tmp_path, attempts=60)
+    the signed ones (p99 below 2 ms, minimum below 0.5 ms per run), on 110 requests per run so
+    that the p99 (the 109th smallest lag) is not the maximum: one isolated late send in a run,
+    which this machine shows in about one run of three (decision record section 9), does not
+    decide the test, exactly as it does not decide M4."""
+    campaign_dir, chosen, _engine, collect = _collect_three_runs(tmp_path, attempts=110)
     assert collect() == 0
     for run_id in chosen:
         outcome = json.loads((campaign_dir / "raw" / run_id / "bundle.json").read_text("utf-8"))["outcome"]
-        assert outcome["send_pacing"]["mode"] == "LEAD_GATE"
+        pacing = outcome["send_pacing"]
+        assert pacing["mode"] == "LEAD_GATE" and pacing["lead_s"] == 0.25
+        # every request was prepared before its send time, with slack to spare
+        assert pacing["late_at_gate"] == 0 and 0.0 < pacing["min_gate_slack_s"] <= 0.25
         origin = outcome["measurement_origin_ns"]
         lags = sorted((o["client_send_ns"] - origin) / 1e6 - 1000.0 * o["scheduled_offset_s"]
                       for o in outcome["observations"])
         assert lags[0] >= 0.0, run_id  # never before the scheduled time
         assert lags[0] < 0.5, (run_id, lags[0])
         assert lags[len(lags) // 2] < 0.5, (run_id, lags[len(lags) // 2])
-        assert lags[-1] < 2.0, (run_id, lags[-5:])  # with 60 requests the p99 is the maximum
+        assert quantile_higher(lags, 0.99) < 2.0, (run_id, lags[-5:])
+        assert quantile_higher(lags, 0.99) == lags[108] and len(lags) == 110
 
 
 def test_an_inconclusive_sampler_pair_is_reported_and_does_not_block(tmp_path: Path, monkeypatch) -> None:
@@ -242,3 +250,48 @@ def test_an_inconclusive_sampler_pair_is_reported_and_does_not_block(tmp_path: P
     pair = next(c for c in failed["campaign_checks"] if c["check"] == "SAMPLER_PAIR")
     assert pair["outcome"] == "FAIL" and pair["blocking"] is True
     assert "campaign:SAMPLER_PAIR" in failed["summary"]["blocking_failures"]
+
+
+def test_requests_that_reach_the_gate_late_are_counted_and_still_sent(tmp_path: Path, monkeypatch) -> None:
+    # No lead: every request is handed over at its send time, so it reaches its gate late.
+    monkeypatch.setattr(runtime_mod, "SEND_LEAD_S", 0.0)
+    campaign_dir, chosen, engine, collect = _collect_three_runs(tmp_path, attempts=6)
+    assert collect() == 0
+    for run_id in chosen:
+        outcome = json.loads((campaign_dir / "raw" / run_id / "bundle.json").read_text("utf-8"))["outcome"]
+        pacing = outcome["send_pacing"]
+        assert pacing["late_at_gate"] == 6 and pacing["min_gate_slack_s"] <= 0.0
+        assert outcome["completed_count"] == 6  # late, not dropped
+        origin = outcome["measurement_origin_ns"]
+        assert all(o["client_send_ns"] - origin > o["scheduled_offset_s"] * 1e9 for o in outcome["observations"])
+    assert len(engine.requests) == 18
+
+
+def test_values_from_the_cached_ledger_equal_a_fresh_parse_throughout_a_collect(tmp_path: Path, monkeypatch) -> None:
+    watchdog_cls = next(c for c in vars(runtime_mod).values()
+                        if isinstance(c, type) and hasattr(c, "_read_ledger_once_per_version"))
+    real_cached = watchdog_cls._read_ledger_once_per_version
+    real_load = watchdog_cls._load_persisted_elapsed_seconds
+    seen = {"reads": 0, "versions": set(), "loads": 0}
+
+    def checked_read(self):
+        ledger = real_cached(self)
+        fresh = json.loads(self.ledger_path.read_text(encoding="utf-8"))
+        assert ledger == fresh  # the cache never serves an older ledger
+        seen["reads"] += 1
+        seen["versions"].add(json.dumps(fresh.get("runs"), sort_keys=True))
+        return ledger
+
+    def checked_load(self, *, recover_uncheckpointed: bool = False):
+        cached_value = real_load(self, recover_uncheckpointed=recover_uncheckpointed)
+        self._ledger_cache = None  # force the parse the old code did on every call
+        assert real_load(self, recover_uncheckpointed=recover_uncheckpointed) == cached_value
+        seen["loads"] += 1
+        return cached_value
+
+    monkeypatch.setattr(watchdog_cls, "_read_ledger_once_per_version", checked_read)
+    monkeypatch.setattr(watchdog_cls, "_load_persisted_elapsed_seconds", checked_load)
+    _campaign_dir, _chosen, _engine, collect = _collect_three_runs(tmp_path)
+    assert collect() == 0
+    assert seen["loads"] > 20 and seen["reads"] > 20  # every request persists twice
+    assert len(seen["versions"]) >= 3  # the ledger changed at the run boundaries in between

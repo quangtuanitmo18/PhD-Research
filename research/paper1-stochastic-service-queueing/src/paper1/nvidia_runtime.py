@@ -7236,6 +7236,20 @@ class NvidiaRuntime:
                 f"{len(scheduled_offsets_s)} offsets); refusing the 10 ms fallback spacing"
             )
         measurement_origin_ns: int | None = None
+        # What the gates saw: requests that reached their gate after their scheduled send time
+        # (prepared too late: sent late, never dropped) and the smallest slack at a gate.
+        gate_stats: dict[str, Any] = {"late_at_gate": 0, "min_gate_slack_s": None}
+        gate_stats_lock = threading.Lock()
+
+        def _wait_at_gate(send_at_raw_s: float) -> None:
+            slack_s = send_at_raw_s - float(self._clock())
+            with gate_stats_lock:
+                if slack_s <= 0.0:
+                    gate_stats["late_at_gate"] += 1
+                if gate_stats["min_gate_slack_s"] is None or slack_s < gate_stats["min_gate_slack_s"]:
+                    gate_stats["min_gate_slack_s"] = slack_s
+            wait_until_send_time(self._clock, send_at_raw_s, abort_event)
+
         # Lead-and-gate pacing needs a real clock and a backend that waits at the gate itself;
         # a hook dispatcher or a fake clock keeps dispatch-at-target (the gate would not be passed).
         lead_gate_pacing = (
@@ -7941,9 +7955,7 @@ class NvidiaRuntime:
                         if lead_gate_pacing:
                             send_at_raw_s = run_origin_raw_s + max(0.0, float(sched_offset_s))
                             self._send_gates[(str(run_plan.run_id), req_idx)] = SendGate(
-                                lambda _t=send_at_raw_s: wait_until_send_time(
-                                    self._clock, _t, abort_event
-                                )
+                                lambda _t=send_at_raw_s: _wait_at_gate(_t)
                             )
                             # target_s is now the hand-over time: the send time minus the lead
                         if is_fake_clock:
@@ -8033,6 +8045,8 @@ class NvidiaRuntime:
                     "coarse_margin_s": SEND_COARSE_MARGIN_S,
                     "step_s": SEND_STEP_S,
                     "spin_s": SEND_SPIN_S,
+                    "late_at_gate": int(gate_stats["late_at_gate"]),
+                    "min_gate_slack_s": gate_stats["min_gate_slack_s"],
                 }
                 if lead_gate_pacing
                 else {"mode": SEND_PACING_DISPATCH_AT_TARGET}
