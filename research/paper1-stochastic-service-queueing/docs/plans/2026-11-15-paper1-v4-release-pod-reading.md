@@ -696,3 +696,25 @@ are in place: the slice (86 MB, five files) and both tokenizer snapshot director
 
 Not verified: `init-campaign` for v4 with the real slice and the real tokenizers (the tests use
 the synthetic label-free slice and a counting tokenizer); `init-campaign` on a pod.
+
+## 17. Before the pass-2 build: what was checked, and the request (2026-11-16)
+
+Sources at `39994d9` (not pushed). Nothing below is a pass-2 result; pass 2 needs approval in
+chat and has not been run.
+
+| # | Item | Result | How |
+|---|---|---|---|
+| 1 | Full suite after 87 → 92 | **3 707 passed, 15 failed: the baseline set, no new failure** (54 min, nothing else running on the machine). The run before it, at `c497a1d`, had one more failure, `test_warmup_clock_contract.py::test_e2_refills_first_available_slot`, a real-time test with 2–90 ms sleeps on a non-v4 campaign; it passed 7 of 7 times alone and in the three earlier full runs. During that run Docker (an emulated amd64 container) and the asset build were running on the same machine; that this was the cause is an inference | verified by running |
+| 2 | P4 tree | Built outside the repository (`~/paper1-builds/pass2-2026-11-16/stage/environment/nvidia/release-assets-v2`, 454 MB) from `nvidia-campaign-v4-main` and slice r2 with the real tokenizers: manifest 2.2.0, `LABEL_FREE`, `tokenizer_validation = LOCAL_TOKENIZER_INPUTS_CHECKED`, no dropped prompt, no empty bin; manifest SHA-256 `52741e4b…6fdb33`. `init-campaign` dry run on that tree for the five v4 campaigns: each is rebuilt from the shipped slice and reproduces the label-free keys; the inventories equal the shipped ones for `v4-main` only, as intended; `nvidia-campaign-v4-extra` is refused | verified by running (host, transformers 5.17.0) |
+| 3 | Tokenizer gate R0–R4, pre-check | In the pass-1 image, `--network none`, on the staged tree with the staged sources: verdict `PASS`, 71 656 of 71 656 prompts with the same count, no pending drop, R1 probe passed (29 and 39 tokens, chat-template and tokenizer-file digests as pinned), transformers 5.13.0. **Not a receipt:** its `image_id` field holds the error text of a failed `docker image inspect` (my command; since `39994d9` the recount refuses such a value). The binding gate is the one `build-release.sh` runs in the pass-2 image | verified by running |
+| 4 | Release source list | 87 → 92: exactly the five v4 configs added, none removed (`release.json` at `f3725f9` against `39994d9`) | verified by running |
+
+Pass-2 procedure, on approval:
+
+1. Copy the staged tree into `environment/nvidia/release-assets-v2/` (replacing the placeholder;
+   only `manifest.json` is tracked), sync the release hashes, commit.
+2. `build-release.sh`: by-digest pulls of the two base images, build, export, load, R24, and
+   the tokenizer gate in the built image. The gate must give 71 656 of 71 656 with the three
+   prompt counts (slice, exact-fit, total) in its manifest; anything else stops the build.
+3. Suites that depend on the state of the shipped tree are run again with the tree built.
+4. Report: image digests, receipt, gate manifest. No push without a separate approval.
