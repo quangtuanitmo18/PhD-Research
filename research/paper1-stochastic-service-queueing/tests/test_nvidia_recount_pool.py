@@ -222,3 +222,18 @@ def test_split_membership_does_not_depend_on_the_engine_lengths(tmp_path, clean)
     )
     assert by_pool.split_of_unit == by_engine.split_of_unit
     assert by_pool.counts != by_engine.counts
+
+
+def test_recount_pool_reads_a_text_with_unicode_line_separators(tmp_path):
+    source = tmp_path / "in.jsonl"
+    text = "alpha\u2028beta\u0085gamma delta"
+    source.write_text(json.dumps({"unit_id": "a", "text": text}, ensure_ascii=False) + "\n", encoding="utf-8")
+    snap = _snapshot_dir(tmp_path)
+    code, body = recount_pool(
+        input_path=source, snapshot_dir=snap, out_dir=tmp_path / "o", tokenizer=WordTokenizer(),
+        probe_expectations=_probe(snap),
+    )
+    assert code == 0 and body["input_rows"] == 1
+    row = json.loads((tmp_path / "o" / "engine-lengths.jsonl").read_text())
+    assert row == {"l_tokens": OVERHEAD + len(text.split()), "unit_id": "a"}
+

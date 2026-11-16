@@ -131,7 +131,9 @@ def _edit_json(path: Path, mutate) -> None:
     path.write_bytes(canonical_json_bytes(body))
 
 
-def build_v4(tmp_path: Path, name: str, *, campaign=None, slice_dir=None, dropped=None):
+def build_v4(
+    tmp_path: Path, name: str, *, campaign=None, slice_dir=None, dropped=None, counts=None
+):
     """Build (manifest, tokenizers) for a v4 campaign with a slice-count synthetic tokenizer."""
     from tests.test_nvidia_workload import _synthetic_snapshot
 
@@ -144,7 +146,7 @@ def build_v4(tmp_path: Path, name: str, *, campaign=None, slice_dir=None, droppe
     if slice_dir is None:
         slice_dir = label_free_slice(work)
     campaign = campaign if campaign is not None else _campaign(name)
-    tokenizer = SliceCountTokenizer(_slice_counts(slice_dir))
+    tokenizer = SliceCountTokenizer(counts if counts is not None else _slice_counts(slice_dir))
     models = sorted(model.model_id for model in campaign.models)
     snapshots = {
         m: dataclasses.replace(_synthetic_snapshot(work / "snapshots", m), tokenizer=tokenizer)
@@ -518,3 +520,35 @@ def test_v4_campaign_requires_a_slice_dir_and_is_deterministic(tmp_path):
             {m: _synthetic_snapshot(tmp_path / "s", m) for m in ("main7b", "external3b")},
             tmp_path / "out",
         )
+
+
+def test_prompt_texts_with_unicode_line_separators_survive_build_verify_and_bank_split(tmp_path):
+    """Real prompts contain U+2028 / U+0085 / form feeds; the bank is written raw (not
+    ASCII-escaped), so every reader must split lines on "\\n" only (found on the real slice)."""
+    from paper1.nvidia_commands import _load_bank_split
+
+    slice_dir = label_free_slice(Path(os.path.realpath(tmp_path)) / "src")
+    path = slice_dir / "pool-texts.jsonl"
+    rows = _rows(path)
+    odd = "line one\u2028line two\u0085line three\x0cend"
+    rows[0]["text"] = odd
+    path.write_bytes(b"".join(canonical_json_bytes(r) for r in rows))
+    assert "\u2028".encode("utf-8") in path.read_bytes()
+    # the v2 test helper _slice_counts splits with str.splitlines(); count here on "\n" only
+    counts = {row["text"]: row["l_tokens"] for row in _rows_newline(path)}
+    fixed = json.loads((slice_dir / "fixed-length.json").read_bytes())
+    for by_split in fixed["targets"].values():
+        for block in by_split.values():
+            counts.update({entry["prompt"]: entry["target"] for entry in block["entries"]})
+    manifest, tokenizers, _ = build_v4(tmp_path, "dev-3b", slice_dir=slice_dir, counts=counts)
+    report = verify_assets(manifest, synthetic_tokenizers=tokenizers)
+    assert report.ok, report.errors
+    bank = _rows_newline(manifest.root / "workloads" / "prompt-bank-v2.jsonl")
+    assert sum(1 for row in bank if row["prompt_text"] == odd) == 1
+    split = _load_bank_split(manifest.root)
+    assert len(split) == len(bank) and set(split.values()) == set(SPLITS)
+
+
+def _rows_newline(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line]
+

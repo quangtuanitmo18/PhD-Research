@@ -3947,7 +3947,12 @@ def _read_bank_v4(root: Path, raw: Mapping[str, object], errors: list[str]) -> l
     if hashlib.sha256(data).hexdigest() != raw.get("prompt_bank_v2_sha256"):
         errors.append(f"prompt_bank_v2_sha256 does not match workloads/{_PROMPT_BANK_V2_NAME}")
     rows: list[dict] = []
-    for number, line in enumerate(data.decode("utf-8").splitlines(keepends=True), start=1):
+    # Lines end with "\n" only; str.splitlines() would also split inside a prompt text that
+    # holds U+2028, U+0085 or similar characters (the bank is not ASCII-escaped).
+    lines = [part + "\n" for part in data.decode("utf-8").split("\n")]
+    if lines and lines[-1] == "\n":
+        lines.pop()
+    for number, line in enumerate(lines, start=1):
         row = json.loads(line)
         if not isinstance(row, dict) or set(row) != _PROMPT_BANK_V4_KEYS:
             raise ValueError(

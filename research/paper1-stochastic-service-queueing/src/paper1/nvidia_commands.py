@@ -1511,7 +1511,9 @@ def _load_bank_split(root: Path) -> dict[str, str] | None:
     if not bank.is_file() or bank.is_symlink():
         return None
     result: dict[str, str] = {}
-    for line in bank.read_text(encoding="utf-8").splitlines():
+    # Split on "\n" only: prompt texts are written raw (not ASCII-escaped) and may contain
+    # U+2028, U+0085 and other characters that str.splitlines() treats as line ends.
+    for line in bank.read_text(encoding="utf-8").split("\n"):
         if line.strip():
             row = json.loads(line)
             result[str(row["prompt_id"])] = str(row["split"])
@@ -6726,7 +6728,8 @@ def recount_pool(
     raw = input_path.read_bytes()
     rows: list[tuple[str, str]] = []
     malformed = 0
-    for line in raw.decode("utf-8").splitlines():
+    # "\n" only: a text may contain characters that str.splitlines() treats as line ends.
+    for line in raw.decode("utf-8").split("\n"):
         if not line.strip():
             continue
         try:
