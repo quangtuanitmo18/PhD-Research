@@ -1,0 +1,133 @@
+# Paper 1 — pilot v4, rental 1: request for approval (DRAFT)
+
+- **Date:** 2026-11-17. Sources on `main` at `1b77c73`; this draft on
+  `feature/paper1-pilot-rental1`.
+- **Status: DRAFT. Not ready to approve.** Writing it turned up one blocker (§1). Nothing is
+  rented, nothing is downloaded.
+- Runbook: `docs/specs/2026-10-13-paper1-nvidia-rental-runbook.md` §12–§14; operator steps
+  O01–O13 of `environment/nvidia/OPERATOR_HANDOFF.md`; run table
+  `docs/decisions/2026-11-16-paper1-dr4-pilot-v4-run-table.md` (26 runs, 17 500 completions).
+
+## 1. Blocker found while drafting: the model weight digests are not pinned
+
+`environment/nvidia/release.json` has `weight_file_digests: {}` for both models
+(`full_weights_status: PENDING_GPU_HOST_TRANSFER`). The pod steps O04 / O05
+(`prepare-assets`, `release-check --require-full-weights`) verify every weight shard against a
+pinned SHA-256 and report `MISSING_PINNED_WEIGHT_DIGEST:<model>:<shard>` when there is none
+(`src/paper1/nvidia_release.py:1163-1167`). Read in the code, not run: **with the pass-2 image
+the pilot stops at O04**, before any GPU work, but after the pod is rented.
+
+The operator handoff foresees this as pre-pilot task PP-2: `prepare-operator-inputs.py
+lock-weights --download` computes the digests of the eight safetensors shards (7B: 4, 3B: 2,
+plus the two index files) and writes them into `release.json` **before the image is built**,
+because the image carries `release.json`. It was not done before pass 1 or pass 2, and neither
+the plans of the last days nor I listed it. `release.json` therefore changes once more, and
+with it the release descriptor and the image digest.
+
+| Option | What | Cost | Note |
+|---|---|---|---|
+| **W-a** | Run `lock-weights --download` on the Mac: download both models at their pinned revisions from Hugging Face (about 15 GB + 6 GB), hash, write the digests; sync; rebuild the image (cached, about 12 min), tokenizer gate again, push; new image digest | a 21 GB download (needs approval: model download), 21 GB of disk, an hour | the tool as written; the digests are computed from bytes this machine has seen |
+| **W-b** | Take the SHA-256 of each shard from the Hugging Face file metadata of the pinned revision (the LFS object id is the SHA-256 of the file), write them; rebuild, gate, push | a few API calls, no weights on the Mac; a small change of `lock-weights` | the pod still hashes the downloaded bytes against these values at O04, so a wrong value cannot pass; the digests are then "as published at the pinned revision", not "as hashed here" |
+
+Either way: one more image build and push (a new digest; the run table, the tree and the
+tokenizer gate do not change), and the full suite once more. My preference is W-b for the
+pilot's schedule and W-a if a locally hashed copy is wanted for the record; it is the
+researcher's decision because it sets pinned digests of the release.
+
+## 2. What is in place (verified by running)
+
+| Item | Evidence |
+|---|---|
+| Image, private registry | `tuanquang1811/paper1-nvidia-harness@sha256:9189ced0…98fa` (`docs/evidence/pass2-build-2026-11/`); **to be replaced after §1** |
+| Tokenizer gate in the image | 71 656 of 71 656 |
+| Shipped workload tree | label-free, manifest `52741e4b…`; `init-campaign` reproduces it for the five v4 campaigns (host run) |
+| P3 dry run | 92 checks passed (`docs/evidence/p3-dry-run-2026-11/`) |
+| Rehearsal of `collect` for the 26 pilot runs | fake engine; measurement report and diagnostics run on the tree |
+| Full suite | 3 715 passed, 15 failed (baseline set) |
+
+## 3. Never run on a pod, or never run at all
+
+1. `prepare-assets` / weight download and hashing on the pod (§1).
+2. `init-campaign` **inside the image** (run on the host only; the image layout is the one that
+   broke the first pass-2 build).
+3. `preflight` (GPU, driver, cgroup limits, ports, serving flags of the real CLI, installed
+   vLLM source check).
+4. `qualify`: engine start with the admission patch, the state probe, condition C, overhead
+   gate.
+5. `estimate`: CAP-CAL and DEADLINE-CAL on both models, the label-free CAP-CAL source rule on
+   real runs.
+6. `collect` over real HTTP (the un-hooked path): lead-and-gate pacing through the real
+   transport, the admission trace of a real engine, the KV sampler against a real `/metrics`.
+7. `export` / `verify-copy` of a v4 campaign; the measurement report and diagnostics on real
+   bundles.
+8. SSH access to the pod with this image's entrypoint.
+
+Items 2 and 8, and the image pull with the registry credentials, can be tried on a small CPU
+pod before the A100 is rented (the researcher's own step 5). Proposed additions to that try,
+cheap and decisive: `paper1ctl release-check --descriptor-only --offline`, then `init-campaign`
+for `nvidia-campaign-v4-pilot`; both run without a GPU.
+
+## 4. The rental
+
+| | |
+|---|---|
+| Machine | one NVIDIA A100 SXM 80 GB, on demand, at least 16 vCPU and 64 GB RAM (campaign contract) |
+| Disk | container 80 GB; network volume 200 GB mounted at `/workspace` (weights and campaign data on the volume) |
+| Image | by digest, from the private repository; no `latest`, no template image |
+| Network | TCP 22 only (SSH, key only); no public port 8000, no Jupyter |
+| Downloads on the pod | the two models at their pinned revisions (`Qwen/Qwen2.5-7B-Instruct` `a09a3545…`, `Qwen/Qwen2.5-3B-Instruct` `aa8e7253…`), about 21 GB, onto the volume: **needs approval** |
+
+Order on the pod (operator = the researcher; I prepare each command and read the output that
+is pasted back; I have no access to the pod):
+
+| Step | Command | Stops when |
+|---|---|---|
+| O03 | `release-check --descriptor-only --offline` | descriptor does not verify |
+| O04 | `prepare-assets` (download, hash) | any digest mismatch |
+| O05 | `release-check --receipt … --require-full-weights` | not ready |
+| O06 | `init-campaign nvidia-campaign-v4-pilot`; `preflight` | any probe error |
+| O07 | authorisation for `qualify`, then `qualify` | not `QUALIFIED` (a failure report is written) |
+| O08 | authorisation for `estimate`, then `estimate` | no λ̂_cap for a model, mark check fails |
+| O09 | candidate manifest, approvals, `freeze` | schedules disagree, digest changed |
+| O10 | authorisation for main, `collect`, `status`, `verify --measurement-only` | a bundle does not verify (the run fails, the campaign stops before the next run) |
+| O11–O12 | `stop-owned`, `export`, copy to the Mac, `verify-copy` | copy not verified |
+| O13 | the researcher terminates the pod in the console | — |
+
+Nothing outside the 26 runs is run "to be sure". The pilot's numbers are diagnostic: never
+used to fit or select a model; the pilot's λ̂_cap is never used for DEV or FINAL.
+
+## 5. Time and money (planning figures, not measured)
+
+The decision document's planning model gives 7 / 12 / 21 GPU-h for the pilot (fast / central /
+slow); it was made for about 40 runs and 18 700 completions, the signed pilot has 26 runs and
+17 500. Added to it: weights download and hashing, qualification, and calibration of two
+models. The code's default rate is 1.99 USD per hour; the real price is the one on the
+console on the day.
+
+Ceilings **proposed**, for the researcher to set:
+
+| Scope | Time | Money |
+|---|---|---|
+| qualify | 2 h | 5 USD |
+| estimate | 4 h | 10 USD |
+| main (collect) | 24 h | 50 USD |
+| whole rental, with the volume | 30 h | 70 USD |
+
+If the run reaches a ceiling the watchdog stops the collection; the pod keeps billing until it
+is terminated in the console.
+
+## 6. What comes back and what is decided from it
+
+The campaign archive and its checksum file, verified on the Mac, then:
+`measurement_report_v4` (M1–M9, sampler pair) and `diagnostics_v4` (μ̂(c), G, τ̂). Read before
+DEV: M4 (generator lag on Linux, 5 ms criterion), the sampler pair, the gap between the send
+stamp and the engine's QUEUED event (decides whether the transport changes), isolated late
+sends, preemptions, the KV peak, N repeatability, the cap-fallback count, and τ̂ for the
+sample-size record that makes the FINAL config `SIGNED`.
+
+## 7. Before this request can be approved
+
+1. §1 decided and done (digests pinned, image rebuilt, gate, push, suite).
+2. The researcher's RunPod steps, with the small-pod try extended as in §3.
+3. The ceilings of §5 set.
+4. This draft re-issued with the new image digest.
