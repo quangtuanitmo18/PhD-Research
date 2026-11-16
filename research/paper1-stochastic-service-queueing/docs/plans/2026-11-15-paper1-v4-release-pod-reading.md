@@ -672,3 +672,27 @@ evidence.
 - Not exercised on a pod. The probe script was run against a fake package directory; whether
   it finds the package in the real image the same way was shown only for the build-time
   variant of the same lookup (§12).
+
+## 16. P5 and P6 implemented; P4 is the first step of pass 2 (2026-11-16)
+
+Order given by the researcher (chat, 2026-11-16): P4–P6 → diagnostic part of the v4 analysis
+chain → pass 2 → push → pilot rental.
+
+| Item | Implemented | Tests |
+|---|---|---|
+| **P6** `init-campaign` for v4 | `environment/nvidia/prepare-operator-inputs.py`: a v4 campaign requires the shipped tree `ASSETS_BUILT` with manifest 2.2.0, is rebuilt from the shipped `slice/` with the shipped drop lists, and must reproduce `prompt_bank_v2_sha256`, `slice_bindings`, `slice_mode`, `empty_bins`, the drop lists, `dropped_prompts`, `tokenizer_equivalent`; the four inventory digests and `request_sequence_sources` are compared for the campaign the tree was built from. A mismatch removes the built workload and refuses. **Mandatory refusal:** a campaign whose id starts with `nvidia-campaign-v4` or whose config has schema 1.3.0 must be one of the five v4 campaigns of the contract with its own 1.3.0 config; otherwise it is refused before any workload is copied. The `workload_root` argument is not used for a v4 campaign | `tests/test_nvidia_init_campaign_v4.py` (8) |
+| **P4, the refusal part** | One shipped tree serves one generation: a v3 campaign on a 2.2.0 tree and a v4 campaign on a 2.1.0 tree are refused with that reason | same file |
+| **P5** release blocks | `src/paper1/nvidia_release.py`: the five v4 configs (dev, dev-3b, final, main, pilot) are release sources (the descriptor goes from 87 to 92 files; they are staged into the image context); `phase_campaigns_v4`, keyed by campaign id, binds each config's path, SHA-256, contract mode, schema and run count, is required as soon as a v4 config is tracked and is verified key by key; `workload_assets_v2.attempt_counts` come from the v4 configs when the shipped manifest is 2.2.0 (today's placeholder keeps the v3 counts); `scripts/sync_release_hashes.py` re-derives the block | `tests/test_nvidia_release_v4_campaigns.py` (6) |
+
+This supersedes the S6 answer Q6 ("the v4 configs do not enter `release.json` in S6").
+
+**P4, the tree itself, is not done here.** Replacing the placeholder means building
+`environment/nvidia/release-assets-v2/` from `nvidia-campaign-v4-main` and the real slice
+(`slice-v4-label-free-r2`, outside the repository) with the real tokenizers. It is local and
+not billable, but it changes the tracked manifest and with it the state of the release
+(`ASSETS_BUILT`, which then requires the recount of the tokenizer gate in the image before the
+release is ready). It is step 1 of pass 2 and is done with pass 2, on approval in chat. Inputs
+are in place: the slice (86 MB, five files) and both tokenizer snapshot directories.
+
+Not verified: `init-campaign` for v4 with the real slice and the real tokenizers (the tests use
+the synthetic label-free slice and a counting tokenizer); `init-campaign` on a pod.

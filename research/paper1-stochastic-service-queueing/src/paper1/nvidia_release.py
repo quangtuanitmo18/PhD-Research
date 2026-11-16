@@ -350,6 +350,12 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "configs/nvidia-campaign-v3-final.toml",
     "configs/nvidia-campaign-v3-main.toml",
     "configs/nvidia-campaign-v3-pilot.toml",
+    # Campaign v4 (schema 1.3.0), P5 of the release / pod reading: tracked and shipped.
+    "configs/nvidia-campaign-v4-dev-3b.toml",
+    "configs/nvidia-campaign-v4-dev.toml",
+    "configs/nvidia-campaign-v4-final.toml",
+    "configs/nvidia-campaign-v4-main.toml",
+    "configs/nvidia-campaign-v4-pilot.toml",
     "experiments/patches/vllm-0.25.0-admission.patch",
     "environment/nvidia/Dockerfile",
     "environment/nvidia/OPERATOR_HANDOFF.md",
@@ -400,6 +406,16 @@ V3_PHASE_CAMPAIGNS: tuple[tuple[str, str], ...] = (
     ("FINAL", "nvidia-campaign-v3-final"),
     ("FULL_STUDY", "nvidia-campaign-v3-main"),
 )
+# Campaign v4: the ``phase_campaigns_v4`` sibling block is keyed by campaign id (v4 has two
+# DEVELOPMENT campaigns, so the phase-keyed shape of v3 does not fit).
+V4_RELEASE_CAMPAIGNS: tuple[str, ...] = (
+    "nvidia-campaign-v4-dev",
+    "nvidia-campaign-v4-dev-3b",
+    "nvidia-campaign-v4-final",
+    "nvidia-campaign-v4-main",
+    "nvidia-campaign-v4-pilot",
+)
+WORKLOAD_ASSETS_V4_MANIFEST_SCHEMA = "2.2.0"
 _IMAGE_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(sk-[A-Za-z0-9_\-]{12,})"),
@@ -2311,13 +2327,20 @@ def expected_workload_assets_v2_block(repo_root: Path, manifest_path: Path) -> d
     """
     status = workload_assets_v2_status(manifest_path)
     validation = WORKLOAD_ASSETS_V2_AWAITING
+    raw: Mapping[str, Any] = {}
     if status == WORKLOAD_ASSETS_V2_BUILT:
         raw = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         validation = str(raw["tokenizer_validation"])
     return {
         "asset_dir": WORKLOAD_ASSETS_V2_DIR,
         "asset_root": WORKLOAD_ASSETS_V2_DIR,
-        "attempt_counts": compute_v3_attempt_counts(repo_root),
+        # the campaigns the shipped tree serves: v4 for a label-free tree (manifest 2.2.0)
+        "attempt_counts": (
+            compute_attempt_counts(repo_root, V4_RELEASE_CAMPAIGNS)
+            if status == WORKLOAD_ASSETS_V2_BUILT
+            and raw.get("schema_version") == WORKLOAD_ASSETS_V4_MANIFEST_SCHEMA
+            else compute_v3_attempt_counts(repo_root)
+        ),
         "manifest_path": WORKLOAD_ASSETS_V2_MANIFEST,
         "manifest_sha256": _sha256_file(Path(manifest_path)),
         "slice_dir": f"{WORKLOAD_ASSETS_V2_DIR}/slice",
@@ -2367,11 +2390,16 @@ def _verify_built_assets_v2_tree(asset_root: Path) -> list[str]:
 
 def compute_v3_attempt_counts(repo_root: Path) -> dict[str, dict[str, int]]:
     """Measurement and warm-up attempt totals of each v3 campaign config, from ``expand_runs``."""
+    return compute_attempt_counts(repo_root, [campaign_id for _phase, campaign_id in V3_PHASE_CAMPAIGNS])
+
+
+def compute_attempt_counts(repo_root: Path, campaign_ids: Sequence[str]) -> dict[str, dict[str, int]]:
+    """Measurement and warm-up attempt totals of the named campaign configs, from ``expand_runs``."""
     from paper1.nvidia_contract import expand_runs, load_campaign
     from paper1.nvidia_workload import _OPEN_MODES
 
     counts: dict[str, dict[str, int]] = {}
-    for _phase, campaign_id in V3_PHASE_CAMPAIGNS:
+    for campaign_id in campaign_ids:
         runs = expand_runs(load_campaign(Path(repo_root) / "configs" / f"{campaign_id}.toml"))
         closed = [run for run in runs if run.arrival_mode not in _OPEN_MODES]
         opened = [run for run in runs if run.arrival_mode in _OPEN_MODES]
@@ -2798,6 +2826,33 @@ def verify_release_descriptor(
                     if v3_path and v3_path not in mismatched_files:
                         mismatched_files.append(v3_path)
                     errors.append(f"PHASE_CAMPAIGN_V3_SHA256_MISMATCH:{v3_phase}")
+
+    # Campaign v4: required as soon as the descriptor tracks a v4 config; verified when present.
+    phase_campaigns_v4 = payload.get("phase_campaigns_v4")
+    tracks_v4 = any(f"configs/{v4_id}.toml" in str_digests for v4_id in V4_RELEASE_CAMPAIGNS)
+    if "phase_campaigns_v4" in payload or tracks_v4:
+        if not isinstance(phase_campaigns_v4, Mapping):
+            errors.append("MISSING_PHASE_CAMPAIGNS_V4")
+        else:
+            for key in sorted(str(k) for k in phase_campaigns_v4 if k not in V4_RELEASE_CAMPAIGNS):
+                errors.append(f"UNEXPECTED_PHASE_CAMPAIGN_V4:{key}")
+            for v4_id in V4_RELEASE_CAMPAIGNS:
+                v4_entry = phase_campaigns_v4.get(v4_id)
+                if not isinstance(v4_entry, Mapping):
+                    errors.append(f"MISSING_PHASE_CAMPAIGN_V4:{v4_id}")
+                    continue
+                if v4_entry.get("campaign_id") != v4_id or v4_entry.get("schema_version") != "1.3.0":
+                    errors.append(f"PHASE_CAMPAIGN_V4_ID_MISMATCH:{v4_id}")
+                v4_path = str(v4_entry.get("contract_path") or "")
+                v4_sha = str(v4_entry.get("contract_sha256") or "")
+                if (
+                    v4_path != f"configs/{v4_id}.toml"
+                    or not _HEX64_RE.match(v4_sha)
+                    or str_digests.get(v4_path) != v4_sha
+                ):
+                    if v4_path and v4_path not in mismatched_files:
+                        mismatched_files.append(v4_path)
+                    errors.append(f"PHASE_CAMPAIGN_V4_SHA256_MISMATCH:{v4_id}")
 
     container_img = payload.get("container_image")
     built_status = (
@@ -3498,6 +3553,21 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             "shared_calibration_config_sha256": compute_shared_calibration_config_sha256(v3_cfg),
         }
 
+    from paper1.nvidia_contract import expand_runs
+
+    v4_campaign_entries: dict[str, Any] = {}
+    for v4_id in V4_RELEASE_CAMPAIGNS:
+        v4_rel = f"configs/{v4_id}.toml"
+        v4_cfg = load_campaign(repo_root / v4_rel)
+        v4_campaign_entries[v4_id] = {
+            "campaign_id": v4_id,
+            "contract_path": v4_rel,
+            "contract_sha256": file_digests[v4_rel],
+            "contract_mode": v4_cfg.resolved_contract_mode.value,
+            "schema_version": v4_cfg.schema_version,
+            "runs": len(expand_runs(v4_cfg)),
+        }
+
     models_payload: dict[str, Any] = {}
     for key, desc in PINNED_MODEL_ASSET_DESCRIPTORS.items():
         models_payload[key] = {
@@ -3566,6 +3636,7 @@ def build_release_descriptor_payload(repo_root: Path) -> dict[str, Any]:
             },
         },
         "phase_campaigns_v3": v3_phase_entries,
+        "phase_campaigns_v4": v4_campaign_entries,
         "build_code_sha256": build_code_sha,
         "container_image": {
             "upstream_image": "vllm/vllm-openai:v0.25.0",

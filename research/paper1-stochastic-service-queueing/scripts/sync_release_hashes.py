@@ -126,6 +126,7 @@ def sync_release_hashes() -> dict[str, str]:
     # phase_campaigns_v3 sibling block are re-derived on every run.
     rel_data["workload_assets_v2"] = fresh_payload["workload_assets_v2"]
     rel_data["phase_campaigns_v3"] = fresh_payload["phase_campaigns_v3"]
+    rel_data["phase_campaigns_v4"] = fresh_payload["phase_campaigns_v4"]
     # The pinned upstream identity (vLLM commits, base-image digests, admission patch SHA-256)
     # is re-derived too, so a change of a pinned value in nvidia_release.py or of the patch file
     # reaches the descriptor. The build-status fields of container_image are kept.
