@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 import time
@@ -6404,6 +6405,23 @@ def _run_collect_cmd(
     return 0 if final_state is CampaignState.CAPTURE_COMPLETE else 2
 
 
+_IMAGE_ID_RE = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
+
+
+def require_image_id_format(image_id: str | None) -> None:
+    """Refuse an image id that is not a digest (64 hex, with or without ``sha256:``).
+
+    The id comes from a shell command of the caller; an error text of that command must never be
+    written into a recount manifest as if it were an id. ``None`` (no id given) stays allowed:
+    such a manifest records no image and is refused where an image is required.
+    """
+    if image_id is not None and not (isinstance(image_id, str) and _IMAGE_ID_RE.fullmatch(image_id)):
+        raise ValueError(
+            "image id is not a digest (64 hex characters, optionally prefixed with sha256:); "
+            f"got {str(image_id)[:80]!r}"
+        )
+
+
 _RECOUNT_LOOP_HELP = """\
 Tokenizer gate R3 loop (rulings R21/R22), run locally before shipping:
   1. paper1ctl build-assets-v3 --config configs/nvidia-campaign-v3-main.toml \\
@@ -6781,8 +6799,15 @@ def _recount_rows(tokenizer: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str
             # R25: FINAL ids are a rebuild input only; summaries report FINAL as counts
             (dropped_final if row["split"] == "FINAL" else dropped).append(str(row["prompt_id"]))
     total = len(rows)
+    exact_fit_rows = sum(1 for row in rows if row.get("prompt_source") == "exact-fit")
     return {
         "total": total,
+        # counted from the bank itself: slice prompts + exact-fit prompts = every prompt served
+        "prompt_counts": {
+            "slice_prompts": total - exact_fit_rows,
+            "exact_fit_prompts": exact_fit_rows,
+            "total": total,
+        },
         "exact_match": exact,
         "exact_match_rate": exact / total if total else 0.0,
         "delta_histogram": {str(k): histogram[k] for k in sorted(histogram)},
@@ -6862,6 +6887,7 @@ def recount_slice(
     """
     from paper1.nvidia_release import _atomic_write_no_replace
 
+    require_image_id_format(image_id)
     out_path = Path(out_path)
     if os.path.lexists(out_path):
         raise FileExistsError(f"refusing to overwrite recount manifest: {out_path}")
@@ -7104,6 +7130,7 @@ def recount_pool(
     from paper1.nvidia_release import _atomic_write_no_replace
     from paper1.tokenization import count_chat_input_tokens
 
+    require_image_id_format(image_id)
     input_path, snapshot_dir, out_dir = Path(input_path), Path(snapshot_dir), Path(out_dir)
     lengths_path = out_dir / RECOUNT_POOL_LENGTHS_NAME
     manifest_path = out_dir / RECOUNT_POOL_MANIFEST_NAME
