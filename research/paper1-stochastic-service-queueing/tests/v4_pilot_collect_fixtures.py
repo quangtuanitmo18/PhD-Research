@@ -66,9 +66,10 @@ class FakeEngine:
         send_ns = stamp_send() or time.perf_counter_ns()
         out_tokens = max_tokens if ignore_eos else min(8, max_tokens)
         finish = "length" if out_tokens >= max_tokens else "stop"
-        w_ms, ttft_ms, dec_ms = 1.0, 1.0, 2.0
         with self._lock:
             self._count += 1
+            # decode time varies from request to request (a constant series has no IACT)
+            w_ms, ttft_ms, dec_ms = 1.0, 1.0, 2.0 + 0.25 * ((self._count * 7) % 11)
             eng_id = f"eng-rehearsal-{self._count:07d}"
             resp_id = f"chatcmpl-rehearsal-{self._count:07d}"
             q_ns = max(send_ns + 100_000, self._next_ns)
@@ -307,4 +308,26 @@ def run_pilot_rehearsal(tmp_path: Path, *, attempts: int = ATTEMPTS,
         campaign_dir=campaign_dir, root=seeded.root, asset_root=campaign_dir / "workload",
         toml=toml, runs=runs, engine=engine, sampler=sampler, collect_rc=rc,
         executed=executed, hooks=all_hooks, gate_results=gate_results,
+    )
+
+
+def collect_selected(tmp_path: Path, select: Any, *, attempts: int) -> PilotRehearsal:
+    """Freeze the pilot campaign and collect only the runs for which ``select(run)`` is true."""
+    seeded, campaign_dir, toml, runs, hooks, trace_path = seat_and_freeze(tmp_path, attempts=attempts)
+    chosen = [r.run_id for r in runs if select(r)]
+    config_path = campaign_dir / "manifest" / "runtime-config.json"
+    config = json.loads(config_path.read_text("utf-8"))
+    config["run_ids"] = chosen
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    engine, sampler = FakeEngine(trace_path), SamplerLog()
+    all_hooks = collect_hooks(seeded, campaign_dir, runs, hooks, engine, sampler)
+    rc = cmds.campaign_main(
+        ["collect", "--campaign", PILOT, "--root", str(seeded.root),
+         "--manifest", str(campaign_dir / "main.json")],
+        runtime_hooks=all_hooks,
+    )
+    return PilotRehearsal(
+        campaign_dir=campaign_dir, root=seeded.root, asset_root=campaign_dir / "workload",
+        toml=toml, runs=tuple(r for r in runs if r.run_id in chosen), engine=engine, sampler=sampler,
+        collect_rc=rc, executed=[], hooks=all_hooks, gate_results={},
     )

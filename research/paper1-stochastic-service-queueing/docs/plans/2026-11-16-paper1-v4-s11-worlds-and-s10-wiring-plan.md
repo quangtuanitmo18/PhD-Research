@@ -85,3 +85,46 @@ before DEV.
   the tests before the worlds are run, not after.
 - Run time. If the three world tests take more than a few minutes each, they are marked slow
   and the default suite keeps one reduced world.
+
+## 6. Answers to Q2–Q10 (researcher, chat, 2026-11-16)
+
+| # | Answer |
+|---|---|
+| Q2 | Re-implement; statistical comparison. μ̂ within 3 SE of the true μ(c); mean errors within 2 MC SE of the aggregates of `runs_errors.json`; **per-cell verdicts equal `verdicts.json` exactly, no band**. |
+| Q3 | numpy only if already in `analysis/main/requirements.lock`. **It is not** (the lock file states pure Python standard library, read 2026-11-16), so the worlds are pure Python and their tests are marked slow. No new dependency. |
+| Q4 | Accepted, plus: every stage of the real v4 campaigns appears in the rehearsal tree with at least one run, so that the reader never meets a stage for the first time on real data. |
+| Q5 | Accepted: W1 at the reference sizes; W2 / W3 smaller only if the verdicts are stable; replications per the frozen queue policy; expected run time in the step-A report, before step B. |
+| Q6 | Accepted: the exact reference verdict per (world, model, load, metric) is asserted, the H1 cell is named, and **W1 L1 p99 at 0.92 = PASS is asserted too** (the method must not reject a correct model). |
+| Q7 | Accepted: the v4 branch of the adapter is S11 scope (analysis code, no measurement path); clarifying line added to the signature record. |
+| Q8 | Accepted; the figure code takes the label texts as parameters, so that the Russian manuscript version reuses it. |
+| Q9, Q10 | Accepted. |
+
+A consequence of Q2 and Q3 together, stated before any code: the reference fixtures were
+produced at 2 000 requests per FINAL run and 200 replications with a numpy simulator. A pure
+Python event simulation of three worlds at those sizes is slow, and "verdicts equal exactly"
+leaves no slack for a cell whose reference interval ends near its tolerance: a re-implemented
+world with other random streams can land on the other side by chance. The step-A report will
+list, from `verdicts.json`, the cells whose interval end is within 2 MC SE of the tolerance,
+before the worlds are run; if there are any, they are reported to the researcher rather than
+tuned.
+
+## 7. Diagnostic part of the chain, done before the pilot (2026-11-16)
+
+`analysis/preregistered/diagnostics_v4.py`: campaign v4 tree → μ̂(c) (DR-2 R2.1–R2.9, TRAIN
+runs of CL-MIX1 and OPEN-DEV, per model), G (R5.1–R5.2), τ̂ of each long open-loop run (DR-4
+R4.6) with the sample-size projection when both pilot loads are present, and the measurement
+checks M1–M9. Each section is `COMPUTED` or `NOT_COMPUTED` with a reason. No model is fitted
+or scored. Tests: `tests/analysis/test_v4_diagnostics.py` (8) on a rehearsal of five pilot
+runs at 120 requests.
+
+Two points for the researcher:
+
+- **Interval of G.** R5.2 asks for the delta method "over the CAP-CAL estimate and the
+  per-mark means". The capacity report gives λ̂_cap as the lower end of a bracket and no
+  standard error, so the interval here covers the per-mark means only, and G at both ends of
+  the bracket is printed next to it. If a standard error of λ̂_cap is wanted, its definition is
+  a decision.
+- **Window of R2.3.** Taken from the first event of the run's trace segment to its last
+  terminal event. The segment starts at the drained origin, so no running time precedes its
+  first event and the counts D_c, τ_c for c ≥ 1 do not depend on where exactly the origin is
+  placed before that event.

@@ -39,3 +39,10 @@ Where a signed v4 record conflicts with a record named in its *Amends* line, the
 - Any GPU action, rental, model download (7B or 3B) or image push. Each is authorised separately, at the gates of the execution plan (`paper1_ke_hoach_thuc_thi_v4.md`).
 - Any edit of `manuscript/paper1_ru.tex`.
 - Any edit of a previously signed record.
+
+## 6. Clarification of scope added on 2026-11-16 (appended; nothing above is changed)
+
+Researcher, chat, 2026-11-16 (answer to question Q7 of
+`docs/plans/2026-11-16-paper1-v4-s11-worlds-and-s10-wiring-plan.md`): the campaign v4 branch of
+the analysis adapter (`analysis/adapter/`) is within the scope of S11. It is analysis code and
+has no measurement path; the v3 behaviour of the adapter stays pinned by its existing tests.

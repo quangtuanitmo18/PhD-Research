@@ -1,0 +1,148 @@
+"""Diagnostic part of the campaign v4 analysis chain on a rehearsal tree: mu_hat(c), G, tau_hat
+and the measurement checks, each COMPUTED or NOT_COMPUTED with a reason. Fake engine: the
+numbers show that the chain runs, not anything about a model."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import math
+
+import pytest
+
+from analysis.preregistered import diagnostics_v4 as diag
+from analysis.preregistered.campaign_rows import load_rows
+from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
+from tests.v4_pilot_collect_fixtures import PILOT, collect_selected
+
+P = f"{PILOT}-main7b-"
+CL1 = f"{P}CL-MIX1-K01-NATURAL_EOS-seed11"
+RHO040 = f"{P}OPEN-DEV-RHO040-NATURAL_EOS-seed11"
+LONG_075 = f"{P}OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11"  # TRAIN
+LONG_092 = f"{P}OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47"  # SELECTION
+CL1_SELECTION = f"{P}CL-MIX1-K01-NATURAL_EOS-seed47"
+CHOSEN = (CL1, CL1_SELECTION, RHO040, LONG_075, LONG_092)
+ATTEMPTS = 120
+
+
+@pytest.fixture(scope="module")
+def tree(tmp_path_factory):
+    rehearsal = collect_selected(tmp_path_factory.mktemp("v4-diag"), lambda r: r.run_id in CHOSEN, attempts=ATTEMPTS)
+    assert rehearsal.collect_rc == 0
+    return rehearsal
+
+
+@pytest.fixture(scope="module")
+def report(tree):
+    return diag.build_diagnostics(tree.campaign_dir, tree.asset_root)
+
+
+def _bundle(tree, run_id: str) -> dict:
+    return json.loads((tree.campaign_dir / "raw" / run_id / "bundle.json").read_text("utf-8"))
+
+
+def test_every_section_is_present_with_a_status_and_a_reason(report) -> None:
+    assert report["schema_version"] == "paper1-diagnostics-v4"
+    assert report["label"].startswith("PILOT: diagnostic only")
+    assert sorted(report["sections"]) == ["batching_gain", "measurement_checks", "mu_hat", "tau_hat"]
+    for name, body in report["summary"].items():
+        assert body["status"] in ("COMPUTED", "NOT_COMPUTED") and body["reason"], name
+    assert sorted(report["runs_used"]) == sorted(CHOSEN)
+    assert report["runs_excluded"] == []  # the ledger of this rehearsal holds the five runs only
+
+
+def test_mu_hat_pools_the_train_runs_of_cl_mix1_and_open_dev_only(tree, report) -> None:
+    section = report["sections"]["mu_hat"]
+    assert section["status"] == "COMPUTED" and section["stages"] == ["CL-MIX1", "OPEN-DEV"]
+    model = section["models"]["main7b"]
+    # TRAIN only (the SELECTION runs are not used), and not the long run (another stage)
+    assert model["runs"] == [CL1, RHO040] and model["rejected_runs"] == []
+    levels = model["estimate"]["levels"]
+    assert len(levels) == 16
+    # the fake engine runs one request at a time: every completion is at c = 1
+    assert levels[0]["completions"] == 2 * ATTEMPTS and sum(lv["completions"] for lv in levels[1:]) == 0
+    service = [r["S_ms"] / 1000.0 for run_id in (CL1, RHO040) for r in _bundle(tree, run_id)["outcome"]["request_rows"]]
+    assert levels[0]["raw"] == pytest.approx(2 * ATTEMPTS / math.fsum(service), rel=1e-9)  # D_1 / tau_1
+    # with 240 completions at one level nothing is qualified, and the report says why
+    assert model["estimate"]["status"] == "NOT_QUALIFIED" and "c=K=16" in model["reason"]
+    assert model["lambda_cap_hat_rps"] == 10.0
+
+
+def test_a_run_that_fails_the_reconstruction_gate_is_listed_and_contributes_nothing(tree) -> None:
+    loaded = load_rows(tree.campaign_dir, tree.asset_root, splits=("TRAIN", "SELECTION"))
+    raws = dict(read_raw_fields(tree.campaign_dir, loaded))
+    events = [dict(e) for e in raws[RHO040].trace_events]
+    events[1]["running_ids"] = []  # the snapshot no longer matches the replay
+    raws[RHO040] = dataclasses.replace(raws[RHO040], trace_events=tuple(events))
+    runs = {r: {"split": "TRAIN", "stage": loaded.run_meta[r]["stage"], "cell_id": loaded.run_meta[r]["cell_id"],
+                "model_id": "main7b"} for r in (CL1, RHO040)}
+    section = diag.mu_hat_section(tree.campaign_dir, runs, raws)
+    model = section["models"]["main7b"]
+    assert model["runs"] == [CL1]
+    assert [r["run_id"] for r in model["rejected_runs"]] == [RHO040]
+    assert "reconstruction gate" in model["rejected_runs"][0]["reason"]
+    assert model["estimate"]["levels"][0]["completions"] == ATTEMPTS
+
+
+def test_batching_gain_is_capacity_times_the_equal_weight_mean_over_the_marks(tree, report) -> None:
+    section = report["sections"]["batching_gain"]
+    model = section["models"]["main7b"]
+    assert model["status"] == "COMPUTED" and model["runs"] == [CL1]  # k = 1, TRAIN
+    loaded = load_rows(tree.campaign_dir, tree.asset_root, splits=("TRAIN",))
+    per_mark: dict[int, list[float]] = {}
+    for row in loaded.rows:
+        if row.run_id == CL1:
+            per_mark.setdefault(row.l_bin, []).append(row.s_ms / 1000.0)
+    assert sorted(per_mark) == [64, 256, 1024, 4096]
+    e_s0 = sum(sum(v) / len(v) for v in per_mark.values()) / 4.0
+    assert model["e_s0_s"] == pytest.approx(e_s0, rel=1e-12)
+    assert model["g"] == pytest.approx(10.0 * e_s0, rel=1e-12)
+    low, high = model["g_interval_95"]
+    assert low < model["g"] < high
+    assert model["requests_per_mark"] == {str(m): len(per_mark[m]) for m in (64, 256, 1024, 4096)}
+    assert model["g_at_capacity_bracket"] is None or len(model["g_at_capacity_bracket"]) == 2
+    assert "without a standard error" in model["interval_note"]
+
+
+def test_tau_hat_is_computed_for_each_long_run_from_its_completion_ordered_series(tree, report) -> None:
+    section = report["sections"]["tau_hat"]
+    assert section["status"] == "COMPUTED"
+    for run_id, split, load in ((LONG_075, "TRAIN", 0.75), (LONG_092, "SELECTION", 0.92)):
+        body = section["runs"][run_id]
+        assert body["status"] == "COMPUTED" and body["n"] == ATTEMPTS and body["tau"] > 0
+        assert body["split"] == split and body["rho_nominal"] == load
+        assert body["n_eff"] == pytest.approx(ATTEMPTS / (2.0 * body["tau"]))
+    projection = section["sample_size_projection"]
+    assert projection["status"] in ("COMPUTED", "NOT_COMPUTED") and projection["reason"]
+
+
+def test_sections_without_their_runs_say_so(tree, tmp_path) -> None:
+    loaded = load_rows(tree.campaign_dir, tree.asset_root, splits=("TRAIN", "SELECTION"))
+    raws = read_raw_fields(tree.campaign_dir, loaded)
+    selection_only = {LONG_092: {"split": "SELECTION", "stage": "OPEN-DEV-LONG", "cell_id": "RHO092", "model_id": "main7b"}}
+    assert "no usable TRAIN run" in diag.mu_hat_section(tree.campaign_dir, selection_only, raws)["reason"]
+    assert "no usable TRAIN run of CL-MIX1/K01" in diag.batching_gain_section(tree.campaign_dir, selection_only, {})["reason"]
+    assert "has no OPEN-DEV-LONG run" in diag.tau_hat_section({}, {}, raws)["reason"]
+    short = {LONG_092: [r for r in loaded.rows if r.run_id == LONG_092][:20]}
+    section = diag.tau_hat_section(selection_only, short, raws)
+    assert section["status"] == "NOT_COMPUTED" and "at least 100 observations" in section["runs"][LONG_092]["reason"]
+
+
+def test_the_measurement_checks_are_part_of_the_diagnostics(report) -> None:
+    checks = report["sections"]["measurement_checks"]
+    assert checks["status"] == "COMPUTED" and checks["report"]["schema_version"] == "paper1-measurement-report-v4"
+    assert sorted(checks["report"]["runs"]) == sorted(CHOSEN)
+    assert checks["summary"]["rows"] >= len(CHOSEN) * 8
+
+
+def test_command_writes_the_report_and_never_overwrites(tree, tmp_path, capsys, monkeypatch) -> None:
+    # the sample-size bootstrap ran once for the ``report`` fixture (about two minutes) and has
+    # its own suite; here it is replaced so that the command test stays short
+    monkeypatch.setattr(diag.sizes, "compute", lambda series: {"loads": sorted(series)})
+    out = tmp_path / "diagnostics.json"
+    argv = ["--campaign-dir", str(tree.campaign_dir), "--asset-root", str(tree.asset_root), "--out", str(out)]
+    assert diag.main(argv) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["mu_hat"] == "COMPUTED" and printed["batching_gain"] == "COMPUTED" and printed["tau_hat"] == "COMPUTED"
+    assert json.loads(out.read_text("utf-8"))["campaign_id"] == PILOT
+    assert diag.main(argv) == 2 and "refusing to overwrite" in capsys.readouterr().err
