@@ -2178,6 +2178,15 @@ def verify_dockerfile_contract(
     if re.search(r"\bpip\s+install\b", text):
         errors.append("DOCKERFILE_USES_UNLOCKED_PIP_INSTALL")
 
+    # `set -o pipefail` is a bash option; under the image's /bin/sh (dash) the RUN step fails.
+    pipefail_at = text.find("pipefail")
+    while pipefail_at != -1 and text.rfind("\n", 0, pipefail_at) != -1 and text[
+        text.rfind("\n", 0, pipefail_at) + 1 :
+    ].lstrip().startswith("#"):
+        pipefail_at = text.find("pipefail", pipefail_at + 1)
+    bash_shell_at = text.find('SHELL ["/bin/bash", "-c"]')
+    if pipefail_at != -1 and (bash_shell_at == -1 or bash_shell_at > pipefail_at):
+        errors.append("DOCKERFILE_PIPEFAIL_WITHOUT_BASH_SHELL")
     # The flags are checked statically at build time (a GPU-less build cannot run the CLI);
     # the Dockerfile must not try to run `serve --help`, and must pin the definition files.
     if "serve --help=all)" in text or 'help_out="$(' in text:

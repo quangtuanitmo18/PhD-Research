@@ -108,3 +108,17 @@ def test_dockerfile_checks_the_image_commit_and_the_shipped_files_before_patchin
         altered.write_text(body, encoding="utf-8")
         ok, errors = verify_dockerfile_contract(altered)
         assert not ok and expected in errors, expected
+
+
+def test_pipefail_steps_run_under_bash(tmp_path) -> None:
+    """The first real build stopped at `RUN set -euo pipefail` under /bin/sh (dash)."""
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    shell = 'SHELL ["/bin/bash", "-c"]'
+    assert text.index(shell) < text.index("RUN set -euo pipefail")
+    ok, errors = verify_dockerfile_contract(DOCKERFILE)
+    assert ok, errors
+    altered = tmp_path / "Dockerfile"
+    altered.write_text(text.replace(shell, ""), encoding="utf-8")
+    ok, errors = verify_dockerfile_contract(altered)
+    assert not ok and "DOCKERFILE_PIPEFAIL_WITHOUT_BASH_SHELL" in errors
+

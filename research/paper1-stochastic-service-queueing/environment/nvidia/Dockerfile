@@ -45,6 +45,10 @@ COPY inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer /opt/paper1/inputs/u
 COPY inputs/upstream/qwen2.5-3b-instruct-aa8e7253-tokenizer /opt/paper1/inputs/upstream/qwen2.5-3b-instruct-aa8e7253-tokenizer
 COPY inputs/upstream/vllm-0.25.0-702f4814-source /opt/paper1/inputs/upstream/vllm-0.25.0-702f4814-source
 
+# The RUN steps below use `set -o pipefail`, which /bin/sh (dash) in this image rejects
+# ("Illegal option -o pipefail"); they run under bash.
+SHELL ["/bin/bash", "-c"]
+
 # Step 1: Locate and patch vLLM in the upstream system Python BEFORE creating the harness venv.
 # Never rely on bare `python3` on PATH when PAPER1_HARNESS_VENV is configured.
 RUN set -euo pipefail \
