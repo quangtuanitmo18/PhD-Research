@@ -66,10 +66,13 @@ RUN set -euo pipefail \
 # itself is checked by `preflight` on the GPU host, where a missing flag refuses the campaign.
 
 # Step 2: Populate PAPER1_HARNESS_VENV strictly from locked uv.lock (--frozen --no-dev --no-editable).
+# The installed package then runs the preflight check of the installed vLLM source itself, in
+# the image layout (package in the venv, release tree under PAPER1_RELEASE_ROOT).
 RUN set -euo pipefail \
     && test -x /usr/local/bin/uv \
     && UV_PROJECT_ENVIRONMENT="${PAPER1_HARNESS_VENV}" /usr/local/bin/uv sync --frozen --no-dev --no-editable --python "${PAPER1_UPSTREAM_PYTHON}" \
     && "${PAPER1_HARNESS_VENV}/bin/python" -c 'import paper1, paper1.nvidia_release, paper1.nvidia_commands, paper1.vllm_admission' \
+    && "${PAPER1_HARNESS_VENV}/bin/python" -c 'import os; from paper1.nvidia_qualification import _probe_installed_vllm_source, check_installed_vllm_source; errors = check_installed_vllm_source(_probe_installed_vllm_source(os.environ["PAPER1_UPSTREAM_PYTHON"])); assert not errors, errors' \
     && "${PAPER1_HARNESS_VENV}/bin/paper1ctl" --help >/dev/null \
     && "${PAPER1_HARNESS_VENV}/bin/paper1" --help >/dev/null \
     && chmod 0755 /opt/paper1/environment/nvidia/entrypoint.sh

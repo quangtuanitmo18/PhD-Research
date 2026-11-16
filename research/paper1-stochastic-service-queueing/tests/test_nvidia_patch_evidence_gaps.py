@@ -26,9 +26,9 @@ from paper1.nvidia_qualification import (
 from paper1.nvidia_release import (
     PINNED_PATCH_RELPATH,
     PINNED_UPSTREAM_VLLM_RELPATH,
-    PINNED_VLLM_INSTALLED_FILE_SHA256,
     PINNED_VLLM_PATCHED_FILE_SHA256,
     PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES,
+    pinned_installed_vllm_files,
 )
 from paper1.vllm_admission import AdmissionTraceMissingError
 from tests.test_nvidia_qualification import release_fixture
@@ -84,13 +84,13 @@ def test_pinned_patched_digests_are_the_patch_applied_to_the_shipped_source() ->
     for rel, digest in PINNED_VLLM_PATCHED_FILE_SHA256.items():
         assert hashlib.sha256(_apply_patch(rel)).hexdigest() == digest, rel
         assert PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES[rel] == upstream[rel] != digest
-    assert len(PINNED_VLLM_INSTALLED_FILE_SHA256) == 24
-    for rel, digest in PINNED_VLLM_INSTALLED_FILE_SHA256.items():
+    assert len(pinned_installed_vllm_files()) == 24
+    for rel, digest in pinned_installed_vllm_files().items():
         assert digest == PINNED_VLLM_PATCHED_FILE_SHA256.get(rel, upstream[rel])
 
 
 def test_check_installed_vllm_source_verdicts() -> None:
-    good = dict(PINNED_VLLM_INSTALLED_FILE_SHA256)
+    good = dict(pinned_installed_vllm_files())
     assert check_installed_vllm_source(json.dumps(good)) == []
     unpatched = {**good, **PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES}
     assert check_installed_vllm_source(json.dumps(unpatched)) == ["VLLM_PATCH_NOT_APPLIED"]
@@ -111,10 +111,10 @@ def _system_capture(monkeypatch, source_output: str):
 
 
 def test_preflight_on_the_host_fails_when_the_installed_package_is_not_the_declared_one(monkeypatch) -> None:
-    good = _system_capture(monkeypatch, json.dumps(PINNED_VLLM_INSTALLED_FILE_SHA256))
+    good = _system_capture(monkeypatch, json.dumps(pinned_installed_vllm_files()))
     assert good.probe_status["vllm_installed_source"] == "ok"
     assert not [e for e in good.probe_errors if e.startswith("VLLM_")]
-    unpatched = {**PINNED_VLLM_INSTALLED_FILE_SHA256, **PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES}
+    unpatched = {**pinned_installed_vllm_files(), **PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES}
     for output, code in (
         (json.dumps(unpatched), "VLLM_PATCH_NOT_APPLIED"),
         ("", "VLLM_INSTALLED_SOURCE_UNVERIFIABLE"),
@@ -131,18 +131,18 @@ def test_the_host_probe_hashes_files_without_importing_vllm(tmp_path: Path) -> N
     import sys
 
     site = tmp_path / "site"
-    for rel in PINNED_VLLM_INSTALLED_FILE_SHA256:
+    for rel in pinned_installed_vllm_files():
         path = site / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"# {rel}\n", encoding="utf-8")
     (site / "vllm" / "__init__.py").write_text("raise RuntimeError('vllm must not be imported')\n")
     proc = subprocess.run(
         [sys.executable, "-c", qual._INSTALLED_VLLM_SOURCE_SCRIPT,
-         json.dumps(sorted(PINNED_VLLM_INSTALLED_FILE_SHA256))],
+         json.dumps(sorted(pinned_installed_vllm_files()))],
         capture_output=True, text=True, check=True, env={"PYTHONPATH": str(site)},
     )
     observed = json.loads(proc.stdout)
-    assert set(observed) == set(PINNED_VLLM_INSTALLED_FILE_SHA256)
+    assert set(observed) == set(pinned_installed_vllm_files())
     rel = "vllm/v1/request.py"
     assert observed[rel] == hashlib.sha256(f"# {rel}\n".encode()).hexdigest()
     assert check_installed_vllm_source(proc.stdout)[0].startswith("VLLM_INSTALLED_SOURCE_MISMATCH:")

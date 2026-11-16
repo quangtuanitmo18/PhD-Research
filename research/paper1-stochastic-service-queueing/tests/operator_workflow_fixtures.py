@@ -1082,12 +1082,32 @@ class OperatorWorkflowFixture:
         assert prepared_assets_receipt.is_file()
 
         build_receipt_path = remote_dir / "release-verification-receipt.json"
+        # Follows the state of the shipped release-assets-v2 tree (decision of 2026-11-16): with
+        # the tree built, a receipt is ready only if it binds the tokenizer recount run in the
+        # built image; with the placeholder it carries no recount (as before).
+        from paper1.nvidia_release import (
+            WORKLOAD_ASSETS_V2_BUILT,
+            WORKLOAD_ASSETS_V2_MANIFEST,
+            workload_assets_v2_status,
+        )
+
+        receipt_fields: dict[str, str] = {"built_image_digest": PINNED_BASE_IMAGE_DIGEST}
+        if workload_assets_v2_status(remote_release_root / WORKLOAD_ASSETS_V2_MANIFEST) == WORKLOAD_ASSETS_V2_BUILT:
+            # a receipt that names the image the recount ran in must name a built image, which
+            # cannot be the base image
+            rehearsal_image = "sha256:" + "e" * 64
+            receipt_fields = {
+                "built_image_digest": rehearsal_image,
+                "built_image_id": rehearsal_image,
+                "recount_manifest_sha256": "c" * 64,
+                "recount_image_id": rehearsal_image,
+            }
         write_build_delivery_receipt(
             release_json_path=fixture_release_json,
             receipt_path=build_receipt_path,
             repo_root=remote_release_root,
-            built_image_digest=PINNED_BASE_IMAGE_DIGEST,
             asset_root=model_asset_root,
+            **receipt_fields,
         )
         _record_subprocess(
             "O05",

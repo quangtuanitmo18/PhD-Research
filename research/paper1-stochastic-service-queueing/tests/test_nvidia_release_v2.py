@@ -47,7 +47,8 @@ PLACEHOLDER = {
         "built manifest"
     ),
 }
-OPEN_MODES = {"POISSON_RHO", "PERIODIC_POISSON"}
+# GAMMA_RENEWAL is an open-loop mode too (campaign v4, E6); no v3 config has such a run
+OPEN_MODES = {"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL"}
 
 
 def _sha(path: Path) -> str:
@@ -82,7 +83,8 @@ def test_descriptor_has_workload_assets_v2_block():
         expected_validation = "AWAITING_SLICE"
     else:
         assert status == "ASSETS_BUILT"
-        assert raw["schema_version"] == "2.1.0"
+        # a built tree is the labelled v3 tree (2.1.0) or the label-free v4 tree (2.2.0)
+        assert raw["schema_version"] in ("2.1.0", "2.2.0")
         expected_validation = raw["tokenizer_validation"]
     for campaign_id in V3_IDS:
         assert f"configs/{campaign_id}.toml" in REQUIRED_RELEASE_SOURCE_FILES
@@ -96,7 +98,11 @@ def test_descriptor_has_workload_assets_v2_block():
     assert block["status"] == status  # R27: state-derived
     assert block["tokenizer_validation"] == expected_validation  # R27: state-derived
     assert block["slice_dir"] == "environment/nvidia/release-assets-v2/slice"
-    assert block["attempt_counts"] == {cid: _expected_counts(cid) for cid in V3_IDS}
+    # the counts are those of the campaigns the shipped tree serves (P5): v4 for a 2.2.0 tree
+    from paper1.nvidia_release import V4_RELEASE_CAMPAIGNS
+
+    served_ids = V4_RELEASE_CAMPAIGNS if raw.get("schema_version") == "2.2.0" else V3_IDS
+    assert block["attempt_counts"] == {cid: _expected_counts(cid) for cid in served_ids}
     # the v1 block and the v2 phase entries are unchanged; v3 phase entries are added
     assert payload["workload_assets"]["manifest_path"] == (
         "environment/nvidia/release-assets-v1/manifest.json"
@@ -1003,7 +1009,12 @@ def test_recount_pending_drops_require_a_rebuild_then_pass(tmp_path):
 
 def test_verify_release_descriptor_checks_every_v2_block_field(tmp_path):
     def wrong_validation(p):
-        p["workload_assets_v2"]["tokenizer_validation"] = "LOCAL_TOKENIZER_INPUTS_CHECKED"
+        # a value that is wrong in the current tree state (it was hard-coded to the value a
+        # built tree really has)
+        current = p["workload_assets_v2"]["tokenizer_validation"]
+        p["workload_assets_v2"]["tokenizer_validation"] = (
+            "AWAITING_SLICE" if current == "LOCAL_TOKENIZER_INPUTS_CHECKED" else "LOCAL_TOKENIZER_INPUTS_CHECKED"
+        )
 
     bad = verify_release_descriptor(_tampered_release(tmp_path / "a", wrong_validation), repo_root=ROOT)
     assert "WORKLOAD_ASSETS_V2_FIELD_MISMATCH:tokenizer_validation" in bad.errors

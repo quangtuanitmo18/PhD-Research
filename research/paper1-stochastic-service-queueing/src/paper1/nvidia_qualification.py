@@ -789,17 +789,21 @@ def _probe_installed_vllm_source(upstream_python: str) -> str:
     Runs in the upstream Python without importing vllm (``importlib.util.find_spec``). Returns
     an empty string when the probe cannot run.
     """
-    from paper1.nvidia_release import PINNED_VLLM_INSTALLED_FILE_SHA256
+    from paper1.nvidia_release import VllmSourceManifestMissingError, pinned_installed_vllm_files
 
     if not upstream_python:
         return ""
+    try:
+        expected_files = sorted(pinned_installed_vllm_files())
+    except VllmSourceManifestMissingError:
+        return ""  # check_installed_vllm_source reports the missing manifest
     try:
         proc = subprocess.run(
             [
                 upstream_python,
                 "-c",
                 _INSTALLED_VLLM_SOURCE_SCRIPT,
-                json.dumps(sorted(PINNED_VLLM_INSTALLED_FILE_SHA256)),
+                json.dumps(expected_files),
             ],
             capture_output=True,
             text=True,
@@ -818,23 +822,30 @@ def check_installed_vllm_source(
 ) -> list[str]:
     """Probe errors for the installed vllm package (empty when it is the declared one).
 
+    ``VLLM_SOURCE_MANIFEST_MISSING:<reason>`` when the release's own source manifest cannot be
+    read (the expected digests come from it, under ``PAPER1_RELEASE_ROOT``);
     ``VLLM_INSTALLED_SOURCE_UNVERIFIABLE`` when the probe gave nothing parseable;
     ``VLLM_PATCH_NOT_APPLIED`` when a patched file still has its upstream content;
     ``VLLM_INSTALLED_SOURCE_MISMATCH:<n>`` for ``n`` files that are neither.
     ``release_root`` is accepted for symmetry with the other probes; the expected digests are
-    the pinned constants of the release, not a file on the host.
+    those of the release (its source manifest and the two pinned patched-file digests).
     """
     from paper1.nvidia_release import (
-        PINNED_VLLM_INSTALLED_FILE_SHA256,
         PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES,
+        VllmSourceManifestMissingError,
+        pinned_installed_vllm_files,
     )
 
     del release_root
     try:
+        pinned = pinned_installed_vllm_files()
+    except VllmSourceManifestMissingError as exc:
+        return [f"VLLM_SOURCE_MANIFEST_MISSING:{exc}"]
+    try:
         observed = json.loads(probe_output) if probe_output else None
     except ValueError:
         observed = None
-    if not isinstance(observed, dict) or set(observed) != set(PINNED_VLLM_INSTALLED_FILE_SHA256):
+    if not isinstance(observed, dict) or set(observed) != set(pinned):
         return ["VLLM_INSTALLED_SOURCE_UNVERIFIABLE"]
     errors: list[str] = []
     unpatched = [
@@ -846,7 +857,7 @@ def check_installed_vllm_source(
         errors.append("VLLM_PATCH_NOT_APPLIED")
     mismatched = [
         rel
-        for rel, expected in PINNED_VLLM_INSTALLED_FILE_SHA256.items()
+        for rel, expected in pinned.items()
         if observed.get(rel) != expected and rel not in unpatched
     ]
     if mismatched:

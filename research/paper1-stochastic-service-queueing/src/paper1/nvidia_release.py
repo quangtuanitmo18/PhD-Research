@@ -232,7 +232,7 @@ REQUIRED_VLLM_CLI_FLAGS: tuple[str, ...] = (
 # SHA-256 of the two vllm files after the admission patch is applied to the shipped source
 # (GNU patch in the image and BSD patch on the host give these same bytes; checked 2026-11-16),
 # and their upstream SHA-256. Preflight hashes the installed package on the host against
-# PINNED_VLLM_INSTALLED_FILE_SHA256 (the 22 unpatched shipped files at their manifest digest,
+# pinned_installed_vllm_files() (the 22 unpatched shipped files at their manifest digest,
 # the two patched files at the digests below); tests re-derive both from the repository files.
 PINNED_VLLM_PATCHED_FILE_SHA256: dict[str, str] = {
     "vllm/v1/core/sched/scheduler.py": (
@@ -248,17 +248,40 @@ PINNED_VLLM_UPSTREAM_SHA256_OF_PATCHED_FILES: dict[str, str] = {
 }
 
 
-def _pinned_installed_vllm_files() -> dict[str, str]:
-    manifest_path = (
-        Path(__file__).resolve().parents[2] / PINNED_UPSTREAM_VLLM_RELPATH / "manifest.json"
-    )
-    files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
-    digests = {f["path"]: f["sha256"] for f in files if f["path"].startswith("vllm/")}
+RELEASE_ROOT_ENV = "PAPER1_RELEASE_ROOT"
+
+
+class VllmSourceManifestMissingError(ValueError):
+    """The pinned vLLM source manifest cannot be read from the release root."""
+
+
+def release_root() -> Path:
+    """The root of the release tree: ``PAPER1_RELEASE_ROOT`` when set (the image sets it to
+    ``/opt/paper1``; the package itself is installed elsewhere), the repository root otherwise.
+    One variable, never a guess from where the installed module happens to be."""
+    configured = os.environ.get(RELEASE_ROOT_ENV, "").strip()
+    return Path(configured) if configured else Path(__file__).resolve().parents[2]
+
+
+def pinned_installed_vllm_files() -> dict[str, str]:
+    """Expected SHA-256 of the 24 installed vllm files: the 22 unpatched shipped files at their
+    manifest digest and the two patched files at their pinned digest.
+
+    Read when called (never at import: the installed package must import anywhere), from the
+    source manifest under :func:`release_root`. A manifest that cannot be read raises
+    :class:`VllmSourceManifestMissingError` naming the path and the variable.
+    """
+    manifest_path = release_root() / PINNED_UPSTREAM_VLLM_RELPATH / "manifest.json"
+    try:
+        files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
+        digests = {f["path"]: f["sha256"] for f in files if f["path"].startswith("vllm/")}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise VllmSourceManifestMissingError(
+            f"vLLM source manifest not readable at {manifest_path} "
+            f"({RELEASE_ROOT_ENV}={os.environ.get(RELEASE_ROOT_ENV)!r}): {type(exc).__name__}"
+        ) from exc
     digests.update(PINNED_VLLM_PATCHED_FILE_SHA256)
     return digests
-
-
-PINNED_VLLM_INSTALLED_FILE_SHA256: dict[str, str] = _pinned_installed_vllm_files()
 
 # Files of the installed vllm package that define the five serving flags, with their SHA-256 in
 # the pinned image (read in the image on 2026-11-16). They are not among the 24 shipped files;
@@ -2236,6 +2259,16 @@ def verify_dockerfile_contract(
         errors.append("DOCKERFILE_PIPEFAIL_WITHOUT_BASH_SHELL")
     # The flags are checked statically at build time (a GPU-less build cannot run the CLI);
     # the Dockerfile must not try to run `serve --help`, and must pin the definition files.
+    # The installed package must run the preflight check of the installed vLLM source in the
+    # image itself (decision of 2026-11-16: a check that only works in the repository layout
+    # was found by the pass-2 build, for the second time).
+    if (
+        "check_installed_vllm_source(_probe_installed_vllm_source(" not in text
+        or '"${PAPER1_HARNESS_VENV}/bin/python" -c \'import os; from paper1.nvidia_qualification' not in text
+    ):
+        errors.append("DOCKERFILE_MISSING_INSTALLED_VLLM_SOURCE_CHECK")
+    if "PAPER1_RELEASE_ROOT=/opt/paper1" not in text:
+        errors.append("DOCKERFILE_MISSING_RELEASE_ROOT_ENV")
     if "serve --help=all)" in text or 'help_out="$(' in text:
         errors.append("DOCKERFILE_RUNS_VLLM_CLI_HELP_AT_BUILD_TIME")
     for rel_path, digest in PINNED_VLLM_FLAG_DEFINITION_FILES.items():
