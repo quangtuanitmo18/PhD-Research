@@ -117,3 +117,31 @@ Points that follow from this table and need a yes or a change:
 
 P4–P6 of the release/pod reading (the pilot entry of the release block is created there),
 S11, wiring S10, S7 step 8, pass 2.
+
+## 5. Status (2026-11-16, after signature)
+
+Signed: `docs/decisions/2026-11-16-paper1-dr4-pilot-v4-run-table.md` (run table of §2a with
+row 6 reusing row 5's rows **and** schedule; Q1–Q12).
+
+| Step | State |
+|---|---|
+| 1. Contract and config | done: `v4_pilot_cell_table`, `configs/nvidia-campaign-v4-pilot.toml`, 26 runs / 17 500; stage names `OPEN-DEV-LONG`, `OPEN-DEV-NOSAMPLER`, `PILOT-E6`; cell `RHO092-S` for the 500-completion run |
+| 2. Assets, reuse, CAP-CAL sources | done: schedule reuse rule (`reuses_arrival_schedule`), pilot CAP-CAL sources without a fallback seed; build and verify on the synthetic slice |
+| 3. Out-of-band KV sampler | done: `paper1ctl kv-sample` (separate process, 1 Hz floor), `KvSampledBackend` around every run of a v4 campaign, off for `OPEN-DEV-NOSAMPLER`; the in-process thread is no longer created for v4 |
+| 4. Offline checks | done as pure functions with a passing and a failing synthetic run each: `analysis/preregistered/measurement_checks_v4.py` (M1, M2, M3, M4, M5, M7, M8 per mark, M9, the sampler pair) |
+| 5. Qualify | done: a reason is recorded for every exit; a failed attempt renames earlier QUALIFIED reports |
+
+**Not done in S8, stated so that it is not assumed:**
+
+- The checks are not yet fed from real evidence. `load_rows` gives what M1, M5, M8 and M9
+  need (`w_ms`, `s_ms`, `t_ms`, status, drain evidence, prompt and N). M2 (preemption count),
+  M4 (send time against the run origin) and M7 (cap-fallback count) need fields of the raw run
+  bundle that the row reader does not expose; the reader of those fields and the per-campaign
+  report writer are still to be written, and "each check produces a JSON report on the
+  rehearsal tree" (the spec's acceptance) is therefore **not met yet**.
+- M4 needs the send time relative to the measurement origin. Until the origin is read from the
+  bundle, only a lag relative to the best-aligned request could be computed; that is not what
+  DR-4 defines and is not implemented.
+- The sampler has run against a local fake `/metrics` endpoint only, never against vLLM.
+- `collect` end to end with the pilot config (S7 step 8) is not run.
+
