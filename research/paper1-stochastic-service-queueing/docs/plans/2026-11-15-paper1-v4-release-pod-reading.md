@@ -718,3 +718,36 @@ Pass-2 procedure, on approval:
    prompt counts (slice, exact-fit, total) in its manifest; anything else stops the build.
 3. Suites that depend on the state of the shipped tree are run again with the tree built.
 4. Report: image digests, receipt, gate manifest. No push without a separate approval.
+
+## 18. Pass 2 done (2026-11-16): image built, gate passed in the image, not pushed
+
+Evidence: `docs/evidence/pass2-build-2026-11/` (README with the digests, receipt, gate manifest,
+pull record, image ids). Sources at `4f6bfad`.
+
+| Item | Result |
+|---|---|
+| Image | manifest `sha256:9189ced0…98fa`, config `sha256:c762def4…a256`; OCI archive 8.9 GB (`77c0c893…b6b8`) |
+| By-digest pulls | both recorded in the receipt |
+| R24 | loaded image (by the id of `image-loaded.iid`) = exported manifest digest |
+| Tokenizer gate in the pass-2 image | `PASS`, 71 656 of 71 656, identical to the pre-check in the pass-1 image; 70 074 slice prompts + 1 582 exact-fit prompts = 71 656, counted from the bank; valid `image_id` |
+| Installed vLLM source check in the image | passed at build (new Dockerfile step) |
+| `verify_release_and_receipt` | `release_ready` and `v3_release_ready` true, no pending gate |
+| Full suite with the tree built | **3 715 passed, 15 failed: the baseline set, no new failure** (56 min, Docker idle) |
+
+What pass 2 found, in order:
+
+1. **The harness package could not be imported when installed** (first attempt, stopped after
+   36 s): a manifest read at import time from a repository-relative path, added after pass 1.
+   Option A (signed): read at call time from `PAPER1_RELEASE_ROOT`; the image runs the check.
+2. **Seven tests assumed the placeholder tree** (one of them a v3 2.1.0 tree). Option 1
+   (signed): they follow the tree state; no check dropped. Two of the edited files are
+   digest-pinned by the audit (`test_nvidia_release.py`, `test_nvidia_release_integration.py`;
+   the second accepted by the researcher on 2026-11-16 under the same condition); both digests
+   were updated.
+3. **`docker image inspect <short tag>` is unreliable under Docker Desktop**: R24 and the gate
+   now address the loaded image by id.
+
+Open before the pilot: push (separate approval; the repository must exist and be private
+before the push, because the image holds the workload tree with the prompt texts, FINAL
+included); rental (RunPod account not created yet); `init-campaign`, preflight and
+qualification have never run on a pod; the HTTP path of `collect` without hooks has never run.
