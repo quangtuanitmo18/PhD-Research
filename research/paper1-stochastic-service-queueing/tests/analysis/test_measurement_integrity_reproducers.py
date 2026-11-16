@@ -377,6 +377,7 @@ def gap8_campaign_poisson_rho_fixture() -> tuple[dict[str, Any], QueuePolicy, Qu
         "stage": "E3",
         "split": "FINAL",
         "arrival_mode": "POISSON_RHO",
+        "workload_id": "MIX1",
         "generation_mode": "FIXED_LENGTH",
         "rho_target": 0.5,
         "planned_rate_rps": 1.0,
@@ -767,6 +768,7 @@ def _selection_rows_and_bundles(
                 "model_id": "main7b",
                 "stage": "E3",
                 "arrival_mode": "POISSON_RHO",
+                "workload_id": "MIX1",
                 "rho_target": 0.5,
                 "planned_rate_rps": 1.0,
                 "schedule_sha256": sha,
@@ -1570,8 +1572,8 @@ def _assert_rejected_as_manifest_integrity_error(fn: Any, **kwargs: Any) -> None
 class TestDeadlineGridBinding:
     """Reproducers for docs/decisions/2026-11-13-paper1-deadline-grid-binding-amendment.md.
 
-    Signed 2026-11-13, option O2, to be implemented with the v14 source batch. Written
-    RED before the implementation; no production code was changed with these tests.
+    Signed 2026-11-13, option O2, implemented with the v14 source batch (markers removed in
+    the implementing commit). Written RED before the implementation.
 
     The calibration yields ``deadline_grids_ms[model_id]`` (milliseconds); the evaluation
     reads ``evaluation_policy.deadlines_s`` (seconds). Nothing binds the two, and the policy
@@ -1589,11 +1591,6 @@ class TestDeadlineGridBinding:
     wiring of the check into freeze verification (record §3, O2) needs its own tests.
     """
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="Deadline binding O2 (Category B, signed 2026-11-13): policy builders still default deadlines_s to (0.5, 1.0, 2.0)",
-    )
     def test_deadline_binding_policy_builders_must_not_default_deadlines(self) -> None:
         from analysis.main import service_model as sm
 
@@ -1606,11 +1603,6 @@ class TestDeadlineGridBinding:
                 f"{builder.__name__}() silently returned deadlines_s={policy['deadlines_s']!r}"
             )
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="Deadline binding O2 (Category B, signed 2026-11-13): no conversion from the calibration grid in ms to deadlines_s",
-    )
     def test_deadline_binding_conversion_is_exact_division_by_1000(self) -> None:
         convert = _deadline_binding_api("deadlines_s_from_calibration_grid_ms")
 
@@ -1623,11 +1615,6 @@ class TestDeadlineGridBinding:
         for bad_grid in ((), (1500.0, 1500.0), (4200.0, 1500.0), (0.0, 1500.0), (-1.0, 2.0)):
             _assert_rejected_as_manifest_integrity_error(convert, grid_ms=bad_grid)
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="Deadline binding O2 (Category B, signed 2026-11-13): default or unrelated deadlines are not checked against the calibration grid",
-    )
     def test_deadline_binding_accepts_only_the_converted_grid_of_the_same_model(self) -> None:
         require = _deadline_binding_api("require_deadlines_match_calibration_grid")
         grid_s = tuple(x / 1000.0 for x in _DEADLINE_BINDING_GRIDS_MS["main7b"])
@@ -1668,11 +1655,6 @@ class TestDeadlineGridBinding:
             model_id="not-a-calibrated-model",
         )
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="Deadline binding O2 (Category B, signed 2026-11-13): a grid left in milliseconds passes as deadlines_s",
-    )
     def test_deadline_binding_rejects_grid_left_in_milliseconds(self) -> None:
         require = _deadline_binding_api("require_deadlines_match_calibration_grid")
 
@@ -1684,11 +1666,6 @@ class TestDeadlineGridBinding:
             model_id="main7b",
         )
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="Deadline binding O2 (Category B, signed 2026-11-13): the other model's grid passes as deadlines_s",
-    )
     def test_deadline_binding_rejects_grid_of_the_other_model(self) -> None:
         require = _deadline_binding_api("require_deadlines_match_calibration_grid")
 
@@ -1733,29 +1710,14 @@ def _rehearsal_chain():
 
 @pytest.mark.usefixtures("_rehearsal_chain")
 class TestRehearsalDefects:
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="D-R1 (Category B, signed 2026-11-13): fit_length gradient descent (lr 0.15, max_iter 80) does not converge for long outputs",
-    )
     def test_dr1_length_model_converges(self, _rehearsal_chain) -> None:
         chain, _checks = _rehearsal_chain
         assert chain.length_model.converged is True
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="D-R2 (Category B, signed 2026-11-13): the v3 stratum key has no workload, MIX1 and MIX2 at one load are pooled",
-    )
     def test_dr2_mix1_and_mix2_have_separate_strata(self, _rehearsal_chain) -> None:
         _chain, checks = _rehearsal_chain
         assert checks["each_table_r_row_has_its_own_stratum"]["status"] == "PASS"
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="D-R3 (Category B, signed 2026-11-13): report v3 lacks B0 CRPS and the oracle-kernel queue prediction of Figure R2",
-    )
     def test_dr3_figure_r2_inputs_in_report(self, _rehearsal_chain) -> None:
         _chain, checks = _rehearsal_chain
         assert checks["figure_r2_inputs_in_report"]["status"] == "PASS"

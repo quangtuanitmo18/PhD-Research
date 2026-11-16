@@ -14,12 +14,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from analysis.main.length_model import normalize_task_class, pmf
+from analysis.main.probability_scores import (
+    crps_parallel_enabled,
+    crps_subsample_block,
+    crps_subsample_mean,
+    crps_subsample_request_ids,
+)
 from analysis.main.queue_models import (
     PlannedAttempt,
     Q0Result,
     QueuePrediction,
     QueueScenario,
     UnsupportedStateError,
+    _prepare_scenario_attempts,
     initial_condition_support,
     q0_mg1,
     simulate_scenario_serial,
@@ -45,6 +52,7 @@ from analysis.main.service_model import (
     s0_models_from_identity_payload,
     sample_distribution,
     sample_online_service,
+    sample_service,
     score_service_observation,
     service_distribution_spec,
     service_median,
@@ -1103,6 +1111,159 @@ def _evaluate_deadline_metric(
     return out
 
 
+def _q1_serial_oracle_kernel_prediction(
+    scenarios: Sequence[QueueScenario],
+    bundles: Sequence[Mapping[str, Any]],
+    *,
+    service_model: ServiceModel,
+    length_model: LengthModel,
+    queue_policy: QueuePolicy,
+    deadlines_s: Sequence[float],
+) -> dict[str, Any]:
+    """D-R3: Q1-serial with the oracle kernel, S ~ P(S | x, z, N) at the realised N of each attempt.
+
+    The kernel is the same S0 service model the online Q1-serial uses, at z = {c_adm: 1,
+    q_adm: 0}, so the online/oracle difference isolates output-length uncertainty (display record
+    §2.3, P1-A01: the oracle's only extra feature is the realised N). An attempt
+    without a realised N (no completed record with its request_id, e.g. warm-up or unresolved)
+    draws N from the frozen length model as the online sampler does; these are counted per run
+    in ``oracle_kernel_fallback_attempts``. Reported only: no label or verdict reads it.
+    """
+    preds: list[dict[str, Any]] = []
+    fallback_by_run: dict[str, int] = {}
+    for sc, bundle in zip(scenarios, bundles, strict=True):
+        realised_n: dict[str, int] = {}
+        for rec in bundle.get("records", ()):
+            if not rec.get("completed", True):
+                continue
+            rid = rec.get("request_id")
+            if rid is None or rec.get("output_tokens") is None:
+                continue
+            realised_n[str(rid)] = validate_output_token_count(rec["output_tokens"])
+
+        warm_atts, meas_atts = _prepare_scenario_attempts(sc, queue_policy)
+        fallback_by_run[sc.run_id] = sum(
+            1 for att in (*warm_atts, *meas_atts) if att.request_id not in realised_n
+        )
+
+        def _oracle_sampler(
+            att: PlannedAttempt,
+            rng_inst: random.Random,
+            _svc: ServiceModel = service_model,
+            _len: LengthModel = length_model,
+            _n_by_req: Mapping[str, int] = realised_n,
+        ) -> float:
+            x_a = {
+                "input_tokens": att.input_tokens,
+                "task_class": att.task_class,
+                "generation_mode": att.generation_mode,
+            }
+            z_a = {"c_adm": 1, "q_adm": 0}
+            n_real = _n_by_req.get(att.request_id)
+            if n_real is None:
+                _n_draw, s_draw = sample_online_service(
+                    _svc, _len, x_a, z_a, att.output_max_tokens, rng_inst
+                )
+                return float(s_draw)
+            return float(sample_service(_svc, x_a, z_a, n_real, rng_inst))
+
+        pred = dict(
+            simulate_scenario_serial(
+                sc,
+                _oracle_sampler,
+                policy=queue_policy,
+                deadlines_s=deadlines_s,
+                queue_model_name="Q1-serial-oracle",
+            ).to_payload()
+        )
+        pred["oracle_kernel_fallback_attempts"] = fallback_by_run[sc.run_id]
+        preds.append(pred)
+
+    out = _average_queue_predictions(preds, [sc.run_id for sc in scenarios])
+    out["oracle_kernel_fallback_attempts"] = int(sum(fallback_by_run.values()))
+    out["oracle_kernel_fallback_attempts_by_run"] = dict(fallback_by_run)
+    out["kernel"] = "ORACLE_REALISED_N_S0_SERVICE_MODEL"
+    out["reported_only"] = True
+    if out.get("status") == "SIMULATED":
+        for qf in (
+            "p50_wait_s",
+            "p95_wait_s",
+            "p99_wait_s",
+            "p50_total_s",
+            "p95_total_s",
+            "p99_total_s",
+        ):
+            out[f"equal_run_mean_{qf}"] = out.get(qf)
+    return out
+
+
+def _online_crps_keep(bundle: Mapping[str, Any]) -> frozenset[str] | None:
+    """D-R5 b3: request ids of the completed records of one FINAL run whose online CRPS is scored
+    (at most 500, hash-ranked); None when every completed record is scored."""
+    run_id = str(bundle.get("run_id", "default"))
+    ids = [
+        rec.get("request_id")
+        for rec in bundle.get("records", ()) or ()
+        if isinstance(rec, Mapping) and rec.get("completed", True)
+    ]
+    return crps_subsample_request_ids(run_id, ids)
+
+
+def _prefill_online_crps(
+    final_bundles: Sequence[Mapping[str, Any]],
+    model: ServiceModel,
+    length_model: LengthModel,
+    policy: Any,
+    cache: dict[tuple[Any, ...], float],
+) -> None:
+    """D-R5 b1: fill an online-CRPS cache with the keys the FINAL loops use, in parallel or from the
+    resume store. Values equal score_service_observation(..., length_model=...).value_s exactly;
+    records the loops would reject are left to them."""
+    from analysis.main.probability_scores import crps_mixture_many
+
+    keys: list[tuple[Any, ...]] = []
+    seen: set[tuple[Any, ...]] = set()
+    tasks: list[tuple[Any, Any, float]] = []
+    mix_cache: dict[tuple[Any, ...], tuple[Any, Any]] = {}
+    for bundle in final_bundles:
+        if not isinstance(bundle, Mapping):
+            continue
+        keep = _online_crps_keep(bundle)
+        for rec in bundle.get("records", ()) or ():
+            if not isinstance(rec, Mapping) or not rec.get("completed", True):
+                continue
+            if keep is not None and rec.get("request_id") not in keep:
+                continue
+            try:
+                s_obs = float(rec["service_s"])
+                lin = int(rec["input_tokens"])
+                cadm = int(rec["c_adm"])
+                qadm = int(rec.get("q_adm", 0))
+                cap_m = validate_output_token_count(rec["output_max_tokens"], cap=True)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not (s_obs > 0.0 and math.isfinite(s_obs)):
+                continue
+            tc = str(rec.get("task_class", "SYNTHETIC_RETRIEVAL"))
+            gmode = str(rec.get("generation_mode", "NATURAL_EOS"))
+            key = (lin, normalize_task_class(tc), gmode, cadm, qadm, cap_m, s_obs)
+            if key in cache or key in seen:
+                continue
+            mk = (lin, normalize_task_class(tc), gmode, cadm, qadm, cap_m)
+            if mk not in mix_cache:
+                mix_cache[mk] = online_mixture_components(
+                    model, length_model,
+                    {"input_tokens": lin, "task_class": tc, "generation_mode": gmode},
+                    {"c_adm": cadm, "q_adm": qadm}, cap_m,
+                )
+            specs, probs = mix_cache[mk]
+            seen.add(key)
+            keys.append(key)
+            tasks.append((tuple(specs), tuple(probs), s_obs))
+    for key, res in zip(keys, crps_mixture_many(tasks, policy=policy, for_selection=False), strict=True):
+        cache[key] = res.value_s
+
+
 def evaluate_final(
     frozen_manifest: ModelManifest,
     final_bundles: Sequence[Mapping[str, Any]],
@@ -1177,6 +1338,9 @@ def evaluate_final(
     all_totals: list[float] = []
     oracle_crps_vals: list[float] = []
     online_crps_vals: list[float] = []
+    g_onl_by_run: dict[str, list[float]] = {}
+    g_elig_by_run: dict[str, int] = {}
+    g_any_subsampled = False
     block_means_t: list[float] = []
     total_attempts = 0
     completed_attempts = 0
@@ -1189,6 +1353,18 @@ def evaluate_final(
     ora_crps_cache: dict[tuple[Any, ...], float] = {}
     onl_crps_cache: dict[tuple[Any, ...], float] = {}
     s0_mom_cache: dict[tuple[Any, ...], tuple[float, float]] = {}
+    # D-R3 (decision record 2026-11-13, signed option (a)): baseline B0 scored on FINAL beside the
+    # winner. Reported quantities only (Figure R2 panel (a)); v3 reports only, so the pre-T10 v2
+    # report stays byte-identical.
+    b0_model = frozen_manifest.baseline_service_model if is_t10_uncertainty_frozen else None
+    b0_ora_crps_cache: dict[tuple[Any, ...], float] = {}
+    b0_onl_crps_cache: dict[tuple[Any, ...], float] = {}
+    if crps_parallel_enabled():
+        _prefill_online_crps(final_bundles, frozen_manifest.service_model,
+                             frozen_manifest.length_model, crps_policy, onl_crps_cache)
+        if b0_model is not None:
+            _prefill_online_crps(final_bundles, b0_model, frozen_manifest.length_model,
+                                 crps_policy, b0_onl_crps_cache)
 
     stratum_groups: dict[tuple[Any, ...], list[tuple[Mapping[str, Any], QueueScenario, str, bool, bool]]] = {}
     seen_final_run_ids: set[str] = set()
@@ -1261,6 +1437,24 @@ def evaluate_final(
             else:
                 effective_tm = str(raw_tm).strip() if raw_tm is not None else "NOT_APPLICABLE"
 
+        # D-R2 (decision record 2026-11-13, signed): the workload is part of the stratum, so MIX1
+        # and MIX2 runs at the same nominal load are never pooled. Required for open-loop E3/E4
+        # bundles under the T10 policy; ignored by the pre-T10 v2 report (ids unchanged there).
+        raw_wl = bundle.get("workload_id")
+        workload_id = (
+            str(raw_wl).strip()
+            if is_t10_uncertainty_frozen and raw_wl is not None and str(raw_wl).strip()
+            else None
+        )
+        if (
+            is_t10_uncertainty_frozen
+            and scenario.stage in ("E3", "E4")
+            and scenario.arrival_mode in ("POISSON_RHO", "PERIODIC_POISSON")
+            and workload_id is None
+        ):
+            raise ManifestIntegrityError(
+                f"open-loop FINAL bundle run_id={scenario.run_id!r} has no workload_id (D-R2)"
+            )
         s_key: tuple[Any, ...] = (
             (
                 scenario.model_id,
@@ -1269,6 +1463,7 @@ def evaluate_final(
                 scenario.generation_mode,
                 scenario.rho_target,
                 effective_tm,
+                workload_id,
             )
             if is_t10_uncertainty_frozen
             else (
@@ -1277,6 +1472,7 @@ def evaluate_final(
                 scenario.arrival_mode,
                 scenario.generation_mode,
                 scenario.rho_target,
+                workload_id,
             )
         )
         stratum_groups.setdefault(s_key, []).append(
@@ -1284,11 +1480,15 @@ def evaluate_final(
         )
 
         b_totals: list[float] = []
+        g_keep = _online_crps_keep(bundle)
+        g_any_subsampled = g_any_subsampled or g_keep is not None
+        g_onl_run = g_onl_by_run.setdefault(scenario.run_id, [])
         for rec in bundle.get("records", ()):
             total_attempts += 1
             if not rec.get("completed", True):
                 continue
             completed_attempts += 1
+            g_elig_by_run[scenario.run_id] = g_elig_by_run.get(scenario.run_id, 0) + 1
             s_obs = float(rec["service_s"])
             w_obs = float(rec["wait_s"])
             t_obs = float(rec.get("total_s", w_obs + s_obs))
@@ -1326,15 +1526,17 @@ def evaluate_final(
                 ).value_s
             oracle_crps_vals.append(ora_crps_cache[ora_c_key])
 
-            onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_obs)
-            if onl_c_key not in onl_crps_cache:
-                onl_crps_cache[onl_c_key] = score_service_observation(
-                    frozen_manifest.service_model,
-                    row_for_scoring,
-                    length_model=frozen_manifest.length_model,
-                    policy=crps_policy,
-                ).value_s
-            online_crps_vals.append(onl_crps_cache[onl_c_key])
+            if g_keep is None or rec.get("request_id") in g_keep:
+                onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_obs)
+                if onl_c_key not in onl_crps_cache:
+                    onl_crps_cache[onl_c_key] = score_service_observation(
+                        frozen_manifest.service_model,
+                        row_for_scoring,
+                        length_model=frozen_manifest.length_model,
+                        policy=crps_policy,
+                    ).value_s
+                online_crps_vals.append(onl_crps_cache[onl_c_key])
+                g_onl_run.append(onl_crps_cache[onl_c_key])
 
         for start in range(0, len(b_totals), 100):
             blk = b_totals[start : start + 100]
@@ -1350,15 +1552,17 @@ def evaluate_final(
 
     for s_key, group_items in stratum_groups.items():
         if is_t10_uncertainty_frozen:
-            model_id, stage, arrival_mode, generation_mode, rho_target, effective_tm = s_key
+            model_id, stage, arrival_mode, generation_mode, rho_target, effective_tm, workload_id = s_key
         else:
-            model_id, stage, arrival_mode, generation_mode, rho_target = s_key
+            model_id, stage, arrival_mode, generation_mode, rho_target, workload_id = s_key
             effective_tm = "NOT_APPLICABLE"
         rho_str = f"rho{rho_target:.2f}" if rho_target is not None else "norho"
         if is_t10_uncertainty_frozen and stage == "E5" and effective_tm == "CALIBRATED":
             stratum_id = f"{model_id}:{stage}:{arrival_mode}:{generation_mode}:{rho_str}:CALIBRATED"
         else:
             stratum_id = f"{model_id}:{stage}:{arrival_mode}:{generation_mode}:{rho_str}"
+        if workload_id is not None:
+            stratum_id = f"{stratum_id}:{workload_id}"
 
         all_model_id_explicit = all(bool(item[3]) for item in group_items)
         all_transfer_mode_explicit = all(bool(item[4]) for item in group_items)
@@ -1374,6 +1578,12 @@ def evaluate_final(
         onl_med_list: list[float] = []
         ora_crps_list: list[float] = []
         onl_crps_list: list[float] = []
+        b0_ora_crps_list: list[float] = []
+        b0_onl_crps_list: list[float] = []
+        s_onl_by_run: dict[str, list[float]] = {}
+        s_b0_onl_by_run: dict[str, list[float]] = {}
+        s_elig_by_run: dict[str, int] = {}
+        s_any_subsampled = False
         s_total_attempts = 0
         s_completed_attempts = 0
         s_limitations: list[str] = []
@@ -1392,6 +1602,10 @@ def evaluate_final(
                 s_limitations.append("GENERATOR_LIMITED_ARRIVALS")
 
             r_id = _scen.run_id
+            s_keep = _online_crps_keep(bundle)
+            s_any_subsampled = s_any_subsampled or s_keep is not None
+            s_onl_run = s_onl_by_run.setdefault(r_id, [])
+            s_b0_onl_run = s_b0_onl_by_run.setdefault(r_id, [])
             r_comp_flags: list[bool] = []
             r_s_obs: list[float] = []
             r_onl_mean: list[float] = []
@@ -1457,6 +1671,8 @@ def evaluate_final(
                     continue
 
                 s_completed_attempts += 1
+                s_elig_by_run[r_id] = s_elig_by_run.get(r_id, 0) + 1
+                s_onl_scored = s_keep is None or rec.get("request_id") in s_keep
                 s_val = float(rec["service_s"])
                 w_val = float(rec["wait_s"])
                 t_val = float(rec.get("total_s", w_val + s_val))
@@ -1496,14 +1712,36 @@ def evaluate_final(
                 ora_crps_list.append(ora_crps_cache[ora_c_key])
 
                 onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_val)
-                if onl_c_key not in onl_crps_cache:
-                    onl_crps_cache[onl_c_key] = score_service_observation(
-                        frozen_manifest.service_model,
-                        row_for_scoring,
-                        length_model=frozen_manifest.length_model,
-                        policy=crps_policy,
-                    ).value_s
-                onl_crps_list.append(onl_crps_cache[onl_c_key])
+                if s_onl_scored:
+                    if onl_c_key not in onl_crps_cache:
+                        onl_crps_cache[onl_c_key] = score_service_observation(
+                            frozen_manifest.service_model,
+                            row_for_scoring,
+                            length_model=frozen_manifest.length_model,
+                            policy=crps_policy,
+                        ).value_s
+                    onl_crps_list.append(onl_crps_cache[onl_c_key])
+                    s_onl_run.append(onl_crps_cache[onl_c_key])
+
+                if b0_model is not None:
+                    if ora_c_key not in b0_ora_crps_cache:
+                        b0_ora_crps_cache[ora_c_key] = score_service_observation(
+                            b0_model,
+                            row_for_scoring,
+                            length_model=None,
+                            policy=crps_policy,
+                        ).value_s
+                    b0_ora_crps_list.append(b0_ora_crps_cache[ora_c_key])
+                    if s_onl_scored:
+                        if onl_c_key not in b0_onl_crps_cache:
+                            b0_onl_crps_cache[onl_c_key] = score_service_observation(
+                                b0_model,
+                                row_for_scoring,
+                                length_model=frozen_manifest.length_model,
+                                policy=crps_policy,
+                            ).value_s
+                        b0_onl_crps_list.append(b0_onl_crps_cache[onl_c_key])
+                        s_b0_onl_run.append(b0_onl_crps_cache[onl_c_key])
 
                 ora_key = (lin, norm_tc, gmode, cadm, qadm, n_tok)
                 if ora_key not in oracle_mom_cache:
@@ -1674,6 +1912,12 @@ def evaluate_final(
         onl_pred_med_s = math.fsum(onl_med_list) / max(1, len(onl_med_list))
         mean_ora_crps = math.fsum(ora_crps_list) / max(1, len(ora_crps_list))
         mean_onl_crps = math.fsum(onl_crps_list) / max(1, len(onl_crps_list))
+        if s_any_subsampled:
+            # D-R5 b3: weight each run by its completed records, so the value estimates the same
+            # pooled mean as the unsubsampled formula above.
+            s_onl_by_run = {r: v for r, v in s_onl_by_run.items() if v}
+            s_b0_onl_by_run = {r: v for r, v in s_b0_onl_by_run.items() if v}
+            mean_onl_crps = crps_subsample_mean(s_onl_by_run, s_elig_by_run)
 
         service_eval_entry: dict[str, Any] = {
             "diagnostic_scope": "ADMISSION_CONDITIONED_DIAGNOSTIC",
@@ -1696,6 +1940,31 @@ def evaluate_final(
             "point_error_online_mean_s": _point_error(onl_pred_mean_s, obs_mean_s),
             "point_error_oracle_mean_s": _point_error(ora_pred_mean_s, obs_mean_s),
         }
+        if is_t10_uncertainty_frozen:
+            # D-R3: B0 CRPS on the same completed records, same CrpsPolicy; reported only.
+            service_eval_entry["b0_status"] = "FROZEN" if b0_model is not None else "NOT_FROZEN"
+            service_eval_entry["mean_b0_oracle_crps_s"] = (
+                math.fsum(b0_ora_crps_list) / len(b0_ora_crps_list)
+                if b0_model is not None and b0_ora_crps_list
+                else None
+            )
+            service_eval_entry["mean_b0_online_crps_s"] = (
+                math.fsum(b0_onl_crps_list) / len(b0_onl_crps_list)
+                if b0_model is not None and b0_onl_crps_list
+                else None
+            )
+            if s_any_subsampled and b0_model is not None and b0_onl_crps_list:
+                service_eval_entry["mean_b0_online_crps_s"] = crps_subsample_mean(
+                    s_b0_onl_by_run, s_elig_by_run
+                )
+                service_eval_entry["b0_online_crps_subsample"] = crps_subsample_block(
+                    s_b0_onl_by_run, s_elig_by_run, s_elig_by_run, label="final|b0"
+                )
+        if s_any_subsampled:
+            # Present only when a run of this stratum was subsampled; earlier reports are unchanged.
+            service_eval_entry["online_crps_subsample"] = crps_subsample_block(
+                s_onl_by_run, s_elig_by_run, s_elig_by_run, label="final|winner"
+            )
 
         s_unresolved = s_total_attempts - s_completed_attempts
         dl_bounds: dict[str, dict[str, float]] = {}
@@ -1753,6 +2022,7 @@ def evaluate_final(
 
         q0_by_run: dict[str, dict[str, Any]] = {}
         q1_ser_by_run: dict[str, dict[str, Any]] = {}
+        q1_ser_oracle_dict: dict[str, Any] | None = None
         q1_st_by_run: dict[str, dict[str, Any]] = {}
 
         # Queue ladder: strictly driven by QueueScenario (planned schedule + S0 / service+length models), NEVER by FINAL outcomes
@@ -1963,6 +2233,15 @@ def evaluate_final(
                 q1_ser_dict = _average_queue_predictions(
                     q1_ser_runs, [sc.run_id for sc in scenarios]
                 )
+                if is_t10_uncertainty_frozen:
+                    q1_ser_oracle_dict = _q1_serial_oracle_kernel_prediction(
+                        scenarios,
+                        [item[0] for item in group_items],
+                        service_model=s0_model,
+                        length_model=frozen_manifest.length_model,
+                        queue_policy=queue_policy,
+                        deadlines_s=effective_deadlines,
+                    )
                 if is_t10_uncertainty_frozen and q1_ser_dict.get("status") == "SIMULATED":
                     for qf in (
                         "p50_wait_s",
@@ -2084,6 +2363,16 @@ def evaluate_final(
             "Q1-state": q1_st_dict,
             "Q2": q2_dict,
         }
+        if is_t10_uncertainty_frozen:
+            # D-R3: Q1-serial with the oracle kernel (Figure R2 panel (b)); reported only. Where
+            # Q1-serial is not simulated, the oracle variant carries the same status and reason.
+            if q1_ser_oracle_dict is None:
+                q1_ser_oracle_dict = _unsupported_queue_ladder_entry(
+                    "Q1-serial-oracle",
+                    str(q1_ser_dict.get("status")),
+                    str(q1_ser_dict.get("reason") or "Q1-serial was not simulated"),
+                )
+            queue_ladder["Q1-serial-oracle"] = q1_ser_oracle_dict
 
         stratum_key_dict: dict[str, Any] = {
             "model_id": model_id,
@@ -2092,6 +2381,8 @@ def evaluate_final(
             "generation_mode": generation_mode,
             "rho_target": rho_target,
         }
+        if workload_id is not None:
+            stratum_key_dict["workload_id"] = workload_id
         if is_t10_uncertainty_frozen:
             stratum_key_dict["transfer_mode"] = effective_tm
             stratum_key_dict["model_id_explicit"] = all_model_id_explicit
@@ -2169,7 +2460,7 @@ def evaluate_final(
 
         if is_t10_uncertainty_frozen:
             t10_stratum_state[stratum_id] = {
-                "s_key": (model_id, stage, arrival_mode, generation_mode, rho_target),
+                "s_key": (model_id, stage, arrival_mode, generation_mode, rho_target, workload_id),
                 "run_t10_by_id": run_t10_by_id,
                 "run_blocks_by_id": run_blocks_by_id,
                 "run_svc_bias_pairs": run_svc_bias_pairs,
@@ -2182,11 +2473,12 @@ def evaluate_final(
     if is_t10_uncertainty_frozen and uncertainty_policy is not None:
         ref_cutoff_s = float(uncertainty_policy.near_zero["reference_cutoff_s"])
         # Evaluate D9 residual pattern rule across adjacent rho strata per queue model (Q0, Q1-serial, Q1-state)
-        rho_groups: dict[tuple[str, str, str, str], list[tuple[float, str]]] = {}
+        rho_groups: dict[tuple[Any, ...], list[tuple[float, str]]] = {}
         for sid, st_data in t10_stratum_state.items():
-            m_id, stg, arr_m, gen_m, rho_t = st_data["s_key"]
+            m_id, stg, arr_m, gen_m, rho_t, wl_id = st_data["s_key"]
             if rho_t is not None:
-                rho_groups.setdefault((m_id, stg, arr_m, gen_m), []).append((float(rho_t), sid))
+                # adjacency along rho only within one workload (D-R2)
+                rho_groups.setdefault((m_id, stg, arr_m, gen_m, wl_id), []).append((float(rho_t), sid))
 
         queue_model_specs: tuple[tuple[str, str, str], ...] = (
             ("Q0", "q0_by_run", "STATIONARY_MEAN"),
@@ -2271,7 +2563,7 @@ def evaluate_final(
         tail_cell_set = set(uncertainty_policy.tail["tail_cells"])
         for sid, st_entry in strata_dict.items():
             st_state = t10_stratum_state[sid]
-            m_id, stg, arr_m, gen_m, rho_t = st_state["s_key"]
+            m_id, stg, arr_m, gen_m, rho_t, _wl_id = st_state["s_key"]
             run_t10_map: dict[str, _RunT10Data] = st_state["run_t10_by_id"]
             run_blocks_map: dict[str, RunBlocks] = st_state["run_blocks_by_id"]
             sorted_run_blocks = tuple(run_blocks_map[rid] for rid in sorted(run_blocks_map.keys()))
@@ -2858,7 +3150,12 @@ def evaluate_final(
         "observed_pooled_descriptive_p95_total_s": p95_t,
         "observed_pooled_descriptive_p99_total_s": p99_t,
         "mean_oracle_crps": math.fsum(oracle_crps_vals) / max(1, len(oracle_crps_vals)),
-        "mean_online_crps": math.fsum(online_crps_vals) / max(1, len(online_crps_vals)),
+        # D-R5 b3: with a subsampled run the pooled mean weights each run by its completed records.
+        "mean_online_crps": (
+            crps_subsample_mean({r: v for r, v in g_onl_by_run.items() if v}, g_elig_by_run)
+            if g_any_subsampled
+            else math.fsum(online_crps_vals) / max(1, len(online_crps_vals))
+        ),
         "deadline_d1_prob_lower": deadline_prob_lower,
         "deadline_d1_prob_upper": deadline_prob_upper,
         "total_attempts": float(total_attempts),

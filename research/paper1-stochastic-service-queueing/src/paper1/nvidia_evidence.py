@@ -7,12 +7,13 @@ content integrity bindings across artifacts; they are not cryptographic digital 
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import os
 import re
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -929,6 +930,9 @@ _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS = frozenset(
         "manifest_sha256",
     }
 )
+# D-R3 (decision record 2026-11-13-paper1-analysis-chain-defects, signed; src/paper1 edit
+# authorised in chat 2026-11-13): the B0 baseline frozen beside the winner is optional.
+_OPTIONAL_FROZEN_MODEL_MANIFEST_KEYS = frozenset({"baseline_service_model"})
 
 
 def resolve_final_model_freeze_paths(
@@ -1121,14 +1125,72 @@ def extract_development_manifest_provenance(
     }
 
 
+def deadlines_s_from_grid_ms(grid_ms: Sequence[float]) -> tuple[float, ...]:
+    """O2 rounding rule (deadline-grid binding record, section 3): ``ms / 1000.0``, exact."""
+    vals = tuple(float(v) for v in grid_ms)
+    if not vals or any(not math.isfinite(v) or v <= 0.0 for v in vals) or any(
+        b <= a for a, b in itertools.pairwise(vals)
+    ):
+        raise ValueError(f"deadline grid must be non-empty, positive and strictly increasing, got {vals}")
+    return tuple(v / 1000.0 for v in vals)
+
+
+def _verify_frozen_deadlines(
+    freeze_ctx: Mapping[str, object],
+    *,
+    expected_deadline_grids_ms: Mapping[str, Sequence[float]],
+    deadline_model_id: str,
+) -> None:
+    """O2: the frozen deadlines equal the campaign's calibration grid of the model, in seconds.
+
+    A recorded ``deadline_source`` must name the same model and the same grid. Its
+    ``scenario_freeze_sha256`` is provenance only (the DEVELOPMENT freeze the grid was read from at
+    model freeze); it is not compared with the FINAL campaign's freeze, which is a different file.
+    """
+    policy = freeze_ctx.get("evaluation_policy")
+    if not isinstance(policy, Mapping):
+        raise ValueError("manifest.freeze_context.evaluation_policy must be a mapping")  # noqa: TRY004
+    if deadline_model_id not in expected_deadline_grids_ms:
+        raise ValueError(f"no calibration deadline grid for model {deadline_model_id!r}")
+    expected = deadlines_s_from_grid_ms(expected_deadline_grids_ms[deadline_model_id])
+    actual = tuple(float(d) for d in policy.get("deadlines_s") or ())
+    if actual != expected:
+        raise ValueError(
+            f"frozen evaluation deadlines_s {actual} != calibration grid of {deadline_model_id!r} "
+            f"converted to seconds {expected} (deadline-grid binding O2)"
+        )
+    source = policy.get("deadline_source")
+    if isinstance(source, Mapping):
+        if str(source.get("model_id")) != deadline_model_id:
+            raise ValueError("frozen deadline_source model_id differs from the evaluated model")
+        src_grid = source.get("deadline_grid_ms")
+        if not isinstance(src_grid, Sequence) or isinstance(src_grid, (str, bytes)):
+            raise ValueError("frozen deadline_source deadline_grid_ms must be a list")  # noqa: TRY004
+        if tuple(float(v) for v in src_grid) != tuple(
+            float(v) for v in expected_deadline_grids_ms[deadline_model_id]
+        ):
+            raise ValueError(
+                f"frozen deadline_source deadline_grid_ms differs from this campaign's {deadline_model_id!r} "
+                "calibration grid (deadline-grid binding O2)"
+            )
+
+
 def verify_final_model_freeze_bundle(
     *,
     manifest_path: Path,
     receipt_path: Path,
     expected_shared_calibration_config_sha256: str | None = None,
     expected_receipt_sha256: str | None = None,
+    expected_deadline_grids_ms: Mapping[str, Sequence[float]] | None = None,
+    deadline_model_id: str | None = None,
 ) -> dict[str, object]:
-    """Load and cryptographically verify a frozen DEVELOPMENT model bundle for FINAL."""
+    """Load and cryptographically verify a frozen DEVELOPMENT model bundle for FINAL.
+
+    With ``expected_deadline_grids_ms`` and ``deadline_model_id`` (O2, deadline-grid binding), the
+    frozen ``evaluation_policy.deadlines_s`` must equal that model's grid divided by 1000 exactly.
+    """
+    if (expected_deadline_grids_ms is None) != (deadline_model_id is None):
+        raise ValueError("expected_deadline_grids_ms and deadline_model_id go together")
     m_path = Path(manifest_path)
     r_path = Path(receipt_path)
     if not r_path.is_file() or r_path.is_symlink():
@@ -1196,10 +1258,18 @@ def verify_final_model_freeze_bundle(
         raise ValueError(f"manifest.json is not valid JSON: {exc}") from exc
     if not isinstance(manifest_obj, Mapping):
         raise ValueError("manifest.json must be a JSON object")  # noqa: TRY004
-    if set(manifest_obj.keys()) != _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS:
+    extra_keys = set(manifest_obj.keys()) - _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS
+    if (
+        not _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS <= set(manifest_obj.keys())
+        or not extra_keys <= _OPTIONAL_FROZEN_MODEL_MANIFEST_KEYS
+    ):
         raise ValueError(
             f"manifest.json keys mismatch: {sorted(manifest_obj.keys())}"
         )
+    if "baseline_service_model" in manifest_obj:
+        baseline = manifest_obj["baseline_service_model"]
+        if not isinstance(baseline, Mapping) or baseline.get("family") != "token_linear":
+            raise ValueError("manifest.json baseline_service_model must be a token_linear service model")
     if manifest_obj.get("schema_version") != "paper1-frozen-model-manifest-v2":
         raise ValueError(
             f"unsupported frozen model manifest schema_version: {manifest_obj.get('schema_version')!r}"
@@ -1248,6 +1318,12 @@ def verify_final_model_freeze_bundle(
         freeze_ctx.get("selection_provenance"),
         label="manifest.freeze_context.selection_provenance",
     )
+    if expected_deadline_grids_ms is not None and deadline_model_id is not None:
+        _verify_frozen_deadlines(
+            freeze_ctx,
+            expected_deadline_grids_ms=expected_deadline_grids_ms,
+            deadline_model_id=deadline_model_id,
+        )
     sel_prov_sha = _freeze_receipt_payload_sha256(sel_prov)
     if sel_prov_sha != require_sha256_hex(
         receipt_obj.get("selection_provenance_sha256"),

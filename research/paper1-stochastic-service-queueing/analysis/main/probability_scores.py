@@ -1078,3 +1078,303 @@ def crps_from_cdf(
             f"crps_from_cdf error {total_err:.3e} exceeds target tolerance {eps_target:.3e}"
         )
     return float(interior_val)
+
+
+# ---------------------------------------------------------------------------------------------
+# D-R5 option b1 (decision record 2026-11-13-paper1-crps-runtime, signed): the same per-row
+# crps_mixture over worker processes, results reassembled in input order, optionally persisted
+# per row so an interrupted run resumes. Bit-identical to the serial loop: every row is computed by
+# the unchanged function on the same inputs. Configured at run time only (never part of a frozen
+# manifest): PAPER1_CRPS_WORKERS (default 1, serial) and PAPER1_CRPS_CACHE_DIR (default off).
+# ---------------------------------------------------------------------------------------------
+
+CRPS_WORKERS_ENV = "PAPER1_CRPS_WORKERS"
+CRPS_CACHE_DIR_ENV = "PAPER1_CRPS_CACHE_DIR"
+_CRPS_STORE_NAME = "crps-results.jsonl"
+_CRPS_TASK_SCHEMA = "paper1-crps-task-v1"
+
+
+def crps_parallel_settings() -> tuple[int, str | None]:
+    """(workers >= 1, cache directory or None) from the environment."""
+    import os
+
+    raw = os.environ.get(CRPS_WORKERS_ENV, "1").strip() or "1"
+    workers = int(raw)
+    if workers < 1:
+        raise ValueError(f"{CRPS_WORKERS_ENV} must be >= 1, got {raw!r}")
+    cache = os.environ.get(CRPS_CACHE_DIR_ENV, "").strip() or None
+    return workers, cache
+
+
+def crps_parallel_enabled() -> bool:
+    workers, cache = crps_parallel_settings()
+    return workers > 1 or cache is not None
+
+
+def _crps_task_key(
+    components: Sequence[DistributionSpec], probabilities: Sequence[float], y_obs: float,
+    policy: CrpsPolicy, for_selection: bool,
+) -> str:
+    import hashlib
+    import json
+    from dataclasses import asdict
+
+    payload = {
+        "schema": _CRPS_TASK_SCHEMA,
+        "components": [asdict(c) for c in components],
+        "probabilities": [float(p) for p in probabilities],
+        "y_obs": float(y_obs),
+        "policy": asdict(policy),
+        "for_selection": bool(for_selection),
+    }
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _crps_chunk(args: tuple[list[tuple[int, tuple, tuple, float]], CrpsPolicy, bool]) -> list[tuple[int, object]]:
+    """Worker: compute a chunk; returns (index, CrpsResult or the raised exception)."""
+    chunk, policy, for_selection = args
+    out: list[tuple[int, object]] = []
+    for idx, comps, probs, y in chunk:
+        try:
+            out.append((idx, crps_mixture(comps, probs, y, policy=policy, for_selection=for_selection)))
+        except Exception as exc:  # noqa: BLE001 - re-raised in the parent, in input order
+            out.append((idx, exc))
+    return out
+
+
+class _CrpsStore:
+    """Append-only JSONL of per-row results keyed by the task SHA-256 (resume after interruption)."""
+
+    def __init__(self, directory: str) -> None:
+        import json
+        from pathlib import Path
+
+        self.path = Path(directory) / _CRPS_STORE_NAME
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.results: dict[str, CrpsResult] = {}
+        if self.path.is_file():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                    self.results[str(rec["key"])] = CrpsResult(**rec["result"])
+                except (ValueError, KeyError, TypeError):
+                    continue  # a line cut by an interruption is recomputed
+        self._fh = self.path.open("a", encoding="utf-8")
+
+    def put(self, key: str, result: CrpsResult) -> None:
+        import json
+        import os
+        from dataclasses import asdict
+
+        self._fh.write(json.dumps({"key": key, "result": asdict(result)}, sort_keys=True, allow_nan=False) + "\n")
+        self._fh.flush()
+        os.fsync(self._fh.fileno())
+        self.results[key] = result
+
+    def close(self) -> None:
+        self._fh.close()
+
+
+def crps_mixture_many(
+    tasks: Sequence[tuple[Sequence[DistributionSpec], Sequence[float], float]],
+    *,
+    policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+    for_selection: bool = False,
+    workers: int | None = None,
+    cache_dir: str | None = None,
+) -> list[CrpsResult]:
+    """``[crps_mixture(c, p, y, policy=policy, for_selection=for_selection) for c, p, y in tasks]``.
+
+    Same results in the same order; the first failing task (by input order) re-raises its error.
+    ``workers`` / ``cache_dir`` default to :func:`crps_parallel_settings`.
+    """
+    env_workers, env_cache = crps_parallel_settings()
+    workers = env_workers if workers is None else int(workers)
+    cache_dir = env_cache if cache_dir is None else cache_dir
+    n = len(tasks)
+    results: list[object] = [None] * n
+    store = _CrpsStore(cache_dir) if cache_dir else None
+    keys: list[str] = []
+    try:
+        if store is not None:
+            keys = [_crps_task_key(c, p, y, policy, for_selection) for c, p, y in tasks]
+            for i, k in enumerate(keys):
+                if k in store.results:
+                    results[i] = store.results[k]
+        todo = [i for i in range(n) if results[i] is None]
+
+        def _record(idx: int, value: object) -> None:
+            results[idx] = value
+            if store is not None and isinstance(value, CrpsResult):
+                store.put(keys[idx], value)
+
+        if workers <= 1 or len(todo) < 2:
+            for i in todo:
+                c, p, y = tasks[i]
+                try:
+                    _record(i, crps_mixture(c, p, y, policy=policy, for_selection=for_selection))
+                except Exception as exc:  # noqa: BLE001 - re-raised below, as the serial loop would
+                    results[i] = exc
+                    break  # serial order: nothing after the first failure is computed
+        else:
+            import multiprocessing as mp
+            from concurrent.futures import ProcessPoolExecutor, as_completed
+
+            size = max(1, min(64, len(todo) // (workers * 4) or 1))
+            chunks = [
+                [(i, tuple(tasks[i][0]), tuple(tasks[i][1]), float(tasks[i][2])) for i in todo[j:j + size]]
+                for j in range(0, len(todo), size)
+            ]
+            with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
+                futures = [pool.submit(_crps_chunk, (chunk, policy, for_selection)) for chunk in chunks]
+                for fut in as_completed(futures):
+                    for idx, value in fut.result():
+                        _record(idx, value)
+    finally:
+        if store is not None:
+            store.close()
+    for value in results:
+        if isinstance(value, BaseException):
+            raise value
+    return results  # type: ignore[return-value]
+
+
+# D-R5 b3 (decision record 2026-11-13-paper1-crps-runtime.md, section 5, signed 2026-11-14):
+# the online CRPS is scored on at most CRPS_SUBSAMPLE_MAX_ROWS_PER_RUN rows of each run. The rows
+# are chosen by a hash of (tag, run_id, request_id); no random-number generator, no dependence on
+# row order or on data values. Oracle CRPS and every queue, tail and deadline prediction use all rows.
+CRPS_SUBSAMPLE_TAG = "paper1-dr5-crps-subsample-v1"
+CRPS_SUBSAMPLE_MAX_ROWS_PER_RUN = 500
+CRPS_SUBSAMPLE_BOOTSTRAP_REPLICATES = 2000
+CRPS_SUBSAMPLE_INTERVAL_LEVEL = 0.95
+
+
+def crps_subsample_rank(run_id: str, request_id: str) -> str:
+    """Hex SHA-256 of 'tag|run_id|request_id' (UTF-8); rows with the smallest digests are kept."""
+    import hashlib
+
+    return hashlib.sha256(f"{CRPS_SUBSAMPLE_TAG}|{run_id}|{request_id}".encode()).hexdigest()
+
+
+def crps_subsample_request_ids(
+    run_id: str,
+    request_ids: Sequence[object],
+    *,
+    max_rows: int | None = None,
+) -> frozenset[str] | None:
+    """Request ids of one run whose online CRPS is scored.
+
+    Returns None when the run has at most max_rows eligible rows (all rows are scored, ids are not
+    needed). Otherwise every eligible row needs a unique non-empty string request_id, and the
+    max_rows ids with the smallest crps_subsample_rank are returned.
+    """
+    if max_rows is None:
+        max_rows = CRPS_SUBSAMPLE_MAX_ROWS_PER_RUN
+    if max_rows < 1:
+        raise ValueError(f"max_rows must be >= 1, got {max_rows}")
+    if len(request_ids) <= max_rows:
+        return None
+    ids: list[str] = []
+    for rid in request_ids:
+        if not isinstance(rid, str) or not rid:
+            raise ValueError(
+                f"run {run_id!r} has {len(request_ids)} rows eligible for online CRPS (> {max_rows}); "
+                "the subsample needs a non-empty string request_id on every such row"
+            )
+        ids.append(rid)
+    if len(set(ids)) != len(ids):
+        raise ValueError(
+            f"run {run_id!r}: request_id values are not unique among rows eligible for online CRPS; "
+            "the subsample cannot be defined"
+        )
+    ranked = sorted(ids, key=lambda rid: (crps_subsample_rank(run_id, rid), rid))
+    return frozenset(ranked[:max_rows])
+
+
+def crps_subsample_mean(
+    values_by_run: Mapping[str, Sequence[float]], weight_by_run: Mapping[str, float]
+) -> float:
+    """Weighted mean of per-run means: sum_r w_r * mean_r / sum_r w_r."""
+    num: list[float] = []
+    den: list[float] = []
+    for run_id in sorted(values_by_run):
+        vals = values_by_run[run_id]
+        if not vals:
+            raise ValueError(f"run {run_id!r} has no online CRPS values")
+        w = float(weight_by_run[run_id])
+        if not (w > 0.0 and math.isfinite(w)):
+            raise ValueError(f"run {run_id!r} has invalid weight {w!r}")
+        num.append(w * (math.fsum(vals) / len(vals)))
+        den.append(w)
+    if not den:
+        raise ValueError("no runs to average")
+    return math.fsum(num) / math.fsum(den)
+
+
+def crps_subsample_interval(
+    values_by_run: Mapping[str, Sequence[float]],
+    weight_by_run: Mapping[str, float],
+    *,
+    label: str,
+    replicates: int = CRPS_SUBSAMPLE_BOOTSTRAP_REPLICATES,
+    level: float = CRPS_SUBSAMPLE_INTERVAL_LEVEL,
+) -> dict[str, object]:
+    """Resampling interval of crps_subsample_mean: rows are resampled with replacement inside each
+    run (the run is the stratum; the weights stay fixed). Percentile interval over the sorted
+    replicate means b_(1) <= ... <= b_(R): lower = b_(floor(R*(1-level)/2)+1), upper =
+    b_(ceil(R*(1+level)/2)). The seed is the first 16 hex digits of
+    SHA-256('tag|bootstrap|label|run ids in sorted order'), so it depends on no data value."""
+    import hashlib
+    import random
+
+    if replicates < 2:
+        raise ValueError(f"replicates must be >= 2, got {replicates}")
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"level must be in (0, 1), got {level}")
+    run_ids = sorted(values_by_run)
+    seed_text = "|".join((CRPS_SUBSAMPLE_TAG, "bootstrap", label, *run_ids))
+    seed_hex = hashlib.sha256(seed_text.encode()).hexdigest()[:16]
+    rng = random.Random(int(seed_hex, 16))
+    weights = [float(weight_by_run[r]) for r in run_ids]
+    w_total = math.fsum(weights)
+    point = crps_subsample_mean(values_by_run, weight_by_run)
+    reps: list[float] = []
+    for _ in range(replicates):
+        parts: list[float] = []
+        for r, w in zip(run_ids, weights, strict=True):
+            vals = values_by_run[r]
+            draw = rng.choices(vals, k=len(vals))
+            parts.append(w * (math.fsum(draw) / len(draw)))
+        reps.append(math.fsum(parts) / w_total)
+    reps.sort()
+    lo_idx = math.floor(replicates * (1.0 - level) / 2.0)
+    hi_idx = math.ceil(replicates * (1.0 + level) / 2.0) - 1
+    return {
+        "method": "WITHIN_RUN_ROW_BOOTSTRAP_PERCENTILE",
+        "level": level,
+        "replicates": replicates,
+        "seed_hex": seed_hex,
+        "point_s": point,
+        "lower_s": reps[lo_idx],
+        "upper_s": reps[min(hi_idx, replicates - 1)],
+    }
+
+
+def crps_subsample_block(
+    values_by_run: Mapping[str, Sequence[float]],
+    eligible_by_run: Mapping[str, int],
+    weight_by_run: Mapping[str, float],
+    *,
+    label: str,
+) -> dict[str, object]:
+    """Report block for one mean online CRPS scored on the b3 subsample."""
+    return {
+        "rule": CRPS_SUBSAMPLE_TAG,
+        "max_rows_per_run": CRPS_SUBSAMPLE_MAX_ROWS_PER_RUN,
+        "rows_scored_by_run": {r: len(values_by_run[r]) for r in sorted(values_by_run)},
+        "rows_eligible_by_run": {r: int(eligible_by_run[r]) for r in sorted(values_by_run)},
+        "interval": crps_subsample_interval(values_by_run, weight_by_run, label=label),
+    }

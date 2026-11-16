@@ -523,11 +523,17 @@ def simulate_scenario_serial(
     *,
     policy: QueuePolicy,
     deadlines_s: Sequence[float] = (),
+    queue_model_name: str = "Q1-serial",
 ) -> QueuePrediction:
-    """Run Q1-serial FCFS single-server simulation over a QueueScenario drawing service once per request."""
+    """Run Q1-serial FCFS single-server simulation over a QueueScenario drawing service once per request.
+
+    ``queue_model_name`` labels the prediction and enters the replication seed derivation; a
+    variant of the same abstraction with another kernel (D-R3 "Q1-serial-oracle") passes its own
+    name so its random streams differ. The default keeps Q1-serial unchanged.
+    """
     if scenario.arrival_mode in ("SEQUENTIAL", "CONCURRENCY_CAP", "CLOSED_LOOP"):
         return QueuePrediction(
-            queue_model="Q1-serial",
+            queue_model=queue_model_name,
             status="NOT_APPLICABLE",
             regime_label=scenario.initial_condition,
             arrival_source=scenario.arrival_source,
@@ -568,7 +574,7 @@ def simulate_scenario_serial(
             policy.base_seed,
             scenario.run_id,
             scenario.model_id,
-            "Q1-serial",
+            queue_model_name,
             rep_idx,
         )
         rng = random.Random(rep_seed)
@@ -623,7 +629,7 @@ def simulate_scenario_serial(
 
     n_rep = policy.mc_replications
     return QueuePrediction(
-        queue_model="Q1-serial",
+        queue_model=queue_model_name,
         status="SIMULATED",
         regime_label=scenario.initial_condition,
         arrival_source=scenario.arrival_source,

@@ -571,7 +571,12 @@ Offline statistical modeling (`T8`), queue propagation (`T9`), two-stage hierarc
 > 2. **Phase 2 (`DEVELOPMENT`, `nvidia-campaign-v2-dev`):** Runs `O06`–`O13` (`135` `TRAIN`/`SELECTION` runs on `main7b`; `qualify`/`estimate` calibrate both `{main7b, external3b}`).
 > 3. **Inter-Phase CPU Fit, Selection & Freeze Gate (Between `DEVELOPMENT` `O13` and `FINAL` `O06`–`O13` — Step 1 below with `run_post_final_evaluation = False`):** Immediately after `DEVELOPMENT` `O12`–`O13` complete and before initializing `FINAL`, unpack the `DEVELOPMENT` archive on CPU, extract and verify `source_phase = "DEVELOPMENT"`, `source_campaign_id`, and `shared_calibration_config_sha256` from the verified `DEVELOPMENT` `manifest/main-manifest.json` via `extract_development_manifest_provenance(campaign_main_manifest)`, fit on `TRAIN`, select and verify adequacy on `SELECTION`, and run `freeze_models` + `write_frozen_model_bundle` + `verify_final_model_freeze_bundle` to produce `frozen-models-main7b/{manifest.json,freeze-receipt.json}`.
 > 4. **Phase 3 (`FINAL`, `nvidia-campaign-v2-final`):** Initialize `nvidia-campaign-v2-final` with `--frozen-model-bundle-dir` pointing to `frozen-models-main7b` (and `--reuse-calibration-from` pointing to the `DEVELOPMENT` campaign directory when reusing calibration on an identical hardware/software fingerprint), then execute `O09` (`candidate-main` $\to$ human approvals $\to$ `freeze`), `O10` (`collect` `51` `FINAL` runs), `O11` (`export`), `O12` (`verify-copy`), and `O13` (manual billing stop).
-> 5. **Post-`FINAL` CPU Evaluation & Reproduction (After `FINAL` `O13` — Steps 2–4 below):** Once `FINAL` `O12`–`O13` complete and `sealed-final/{e3-final.json,e4-final.json,e5-final.json}` are unpacked on CPU, run Steps 2–4 (`evaluate_final_from_files` $\to$ `generate_reproducible_tables_and_figures` $\to$ `reproduce_package_from_files`).
+> 5. **Post-`FINAL` CPU Evaluation & Reproduction (After `FINAL` `O13` — Steps 2–4 below):** Once `FINAL` `O12`–`O13` complete and the archive is unpacked and verified on CPU (`verify-copy` receipt), build the evaluator inputs with the v3 adapter (below, "v3 adapter"), then run Steps 2–4 (`evaluate_final_from_files` $\to$ `generate_reproducible_tables_and_figures` $\to$ `reproduce_package_from_files`).
+
+**v3 adapter (2026-11-13, `analysis/adapter/`, spec `docs/plans/2026-11-13-paper1-v3-analysis-adapter-spec.md`).** Collected v3 runs are not in the evaluator's format; nothing else converts them. All commands write once into a new `--out` directory and check `--expected-asset-manifest-sha256` (the asset manifest of the release used for the campaign) before reading any run.
+- Before the freeze (Step 1): `python -m analysis.adapter schedule-hashes --splits FINAL` on the FINAL campaign tree (its `qualification/scenario-freeze.json` exists before FINAL collection) and `--splits SELECTION` on the DEVELOPMENT tree; merge both maps into `QueuePolicy.final_schedule_sha256_by_run`.
+- After DEVELOPMENT: `python -m analysis.adapter model-rows --splits TRAIN SELECTION --receipt <dev verify-copy receipt>` gives the rows for `fit_length`, `select_service_family`, `fit_s0` and `split_sha256` for the freeze provenance. Freeze the baseline B0 (`token_linear`) beside the winner (`models={"length", "service", "baseline"}`, D-R3); FINAL initialisation (`verify_final_model_freeze_bundle`) accepts the optional `baseline_service_model` key.
+- After FINAL: `python -m analysis.adapter final-bundles --receipt <final verify-copy receipt> --frozen-manifest <manifest.json> --freeze-receipt <freeze-receipt.json> --expected-freeze-receipt-sha256 <sha>`; it refuses before reading `sealed-final/` unless the frozen schedule hashes equal this campaign's design, and refuses excluded FINAL runs unless `--allow-excluded-runs` is given. Its `final/{e1,e3,e4,e5}-final.json` are the `final_paths` of Step 2 (place them where Step 2 reads them; for v3 add `e1-final.json`, the E1 H01/H02 FINAL runs).
 
 1. **Inter-Phase Development-Only Analysis Model Fit, Selection, Adequacy Generation/Verification & Freeze (`T8`–`T10`, Executed Between `DEVELOPMENT` `O13` and `FINAL` `O06`–`O13`):**
    - Fit the capped discrete-time hazard length model (`fit_length` on `TRAIN`), all parametric request-level `Model A` candidate service-time families (`token_linear`, `lognormal`, `gamma`, `weibull`, `lognormal_q`, `gamma_q`, `weibull_q` via `fit_service` / `select_service_family` on `TRAIN` and `SELECTION` splits only), and isolated $S_0$ (`fit_s0` on `SEQUENTIAL` `TRAIN` rows with $C_{\text{adm}} = 1, Q_{\text{adm}} = 0$).
@@ -607,7 +612,9 @@ from analysis.main.service_model import (
     build_default_feature_policy,
     build_t10_evaluation_policy,
     compute_analysis_source_digests,
+    deadlines_s_from_calibration_grid_ms,
     fit_s0,
+    fit_service,
     freeze_models,
     s0_identity_payload,
     select_service_family,
@@ -674,10 +681,14 @@ campaign_main_manifest = json.loads(
 dev_manifest_provenance = extract_development_manifest_provenance(
     campaign_main_manifest
 )
-frozen_deadlines_s = tuple(
-    float(ms) / 1000.0
-    for ms in campaign_main_manifest["scenario_freeze"]["deadline_grids_ms"]["main7b"]
-)
+# O2 (deadline-grid binding, signed 2026-11-13): main7b calibration grid, ms / 1000.0 exactly
+main7b_grid_ms = campaign_main_manifest["scenario_freeze"]["deadline_grids_ms"]["main7b"]
+frozen_deadlines_s = deadlines_s_from_calibration_grid_ms(main7b_grid_ms)
+deadline_source = {
+    "model_id": "main7b",
+    "deadline_grid_ms": [float(v) for v in main7b_grid_ms],
+    "scenario_freeze_sha256": str(campaign_main_manifest["scenario_freeze_sha256"]),
+}
 uncertainty_policy = UncertaintyPolicy()
 expected_selection_run_ids = sorted({str(r["run_id"]) for r in selection_records})
 selection_adequacy_path = Path("results/nvidia-campaign-v1/selection-adequacy-main7b.json")
@@ -791,12 +802,18 @@ freeze_context = FreezeContext(
         deadlines_s=frozen_deadlines_s,
         queue_policy=queue_policy,
         uncertainty_policy=uncertainty_policy,
+        deadline_source=deadline_source,
     ),
     s0_identity=s0_identity_payload(s0_fit),
     crps_policy=selection_report.crps_policy,
 )
 frozen_manifest = freeze_models(
-    {"length": length_model, "service": selection_report.winning_model},
+    # D-R3: the B0 baseline (token_linear on the same TRAIN rows) is frozen beside the winner
+    {
+        "length": length_model,
+        "service": selection_report.winning_model,
+        "baseline": fit_service(train_records, "token_linear"),
+    },
     selection_report,
     freeze_context=freeze_context,
 )
@@ -821,6 +838,7 @@ if globals().get("run_post_final_evaluation", True):
         Path("results/nvidia-campaign-v1/frozen-models-main7b/manifest.json"),
         Path("results/nvidia-campaign-v1/frozen-models-main7b/freeze-receipt.json"),
         [
+            # the adapter's final/{e3,e4,e5}-final.json placed here (v3: add final/e1-final.json, H01/H02)
             Path("results/nvidia-campaign-v1/unpacked/sealed-final/e3-final.json"),
             Path("results/nvidia-campaign-v1/unpacked/sealed-final/e4-final.json"),
             Path("results/nvidia-campaign-v1/unpacked/sealed-final/e5-final.json"),

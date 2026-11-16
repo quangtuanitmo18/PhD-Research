@@ -5384,7 +5384,14 @@ def _run_collect_cmd(
                 m_freeze_p, r_freeze_p = resolve_final_model_freeze_paths(
                     campaign_dir, hooks={**dict(rt_cfg), **dict(runtime_hooks)}
                 )
+                # O2 (deadline-grid binding, signed 2026-11-13): the frozen evaluation deadlines
+                # must equal this campaign's main7b DEADLINE-CAL grid in seconds, before any FINAL
+                # run is collected.
+                scen_freeze_path = qual_dir_col / "scenario-freeze.json"
+                scen_freeze_obj = json.loads(scen_freeze_path.read_text(encoding="utf-8"))
                 verify_final_model_freeze_bundle(
+                    expected_deadline_grids_ms=scen_freeze_obj.get("deadline_grids_ms") or {},
+                    deadline_model_id="main7b",
                     manifest_path=m_freeze_p,
                     receipt_path=r_freeze_p,
                     expected_shared_calibration_config_sha256=(

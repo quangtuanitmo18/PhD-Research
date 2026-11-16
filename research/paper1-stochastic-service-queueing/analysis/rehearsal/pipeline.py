@@ -177,11 +177,8 @@ def final_bundle(cfg: Config, workload: str, rho: float, seed: int, deadlines_s)
 # ------------------------------------------------------------------------------- deadlines
 
 
-def deadline_grid_s(cfg: Config) -> tuple[tuple[float, ...], float]:
-    """Production deadline grid from a simulated DEADLINE-CAL run (MIX1, rho 0.60), in seconds.
-
-    Returns (grid in seconds, the 0.90-quantile entry = the primary deadline of Table R).
-    """
+def _deadline_cal(cfg: Config) -> tuple[tuple[float, ...], float]:
+    """(production grid in ms, 0.90-quantile in ms) of a simulated DEADLINE-CAL run (MIX1, rho 0.60)."""
     from paper1.nvidia_calibration import DeadlineCalibrationRun, _compute_deadline_grid, _quantile
 
     truth = cfg.truth
@@ -199,13 +196,36 @@ def deadline_grid_s(cfg: Config) -> tuple[tuple[float, ...], float]:
         completed_requests=1100, engine_total_ms=ms,
         source_sha256=hashlib.sha256(repr(ms).encode()).hexdigest(),
     )
-    grid_ms = _compute_deadline_grid(run)
-    q90_ms = round(_quantile(sorted(ms), 0.90), 6)
-    grid_s = tuple(round(v / 1000.0, 6) for v in grid_ms)
-    return grid_s, round(q90_ms / 1000.0, 6)
+    return _compute_deadline_grid(run), round(_quantile(sorted(ms), 0.90), 6)
+
+
+def deadline_grid_ms(cfg: Config) -> tuple[float, ...]:
+    return _deadline_cal(cfg)[0]
+
+
+def deadline_grid_s(cfg: Config) -> tuple[tuple[float, ...], float]:
+    """Deadline grid in seconds (O2: ms / 1000.0 exactly) and its 0.90-quantile entry (Table R)."""
+    from analysis.main.service_model import deadlines_s_from_calibration_grid_ms
+
+    grid_ms, q90_ms = _deadline_cal(cfg)
+    if q90_ms not in grid_ms:
+        raise ValueError("the 0.90-quantile entry is not in the deadline grid")
+    grid_s = deadlines_s_from_calibration_grid_ms(grid_ms)
+    return grid_s, grid_s[grid_ms.index(q90_ms)]
 
 
 # ------------------------------------------------------------------------------- chain
+
+
+def frozen_models(train, contract, length_model, sel) -> dict[str, Any]:
+    """Models to freeze: length, winning service model and the B0 baseline (D-R3, token_linear on TRAIN)."""
+    import analysis.main.service_model as sm
+
+    return {
+        "length": length_model,
+        "service": sel.winning_model,
+        "baseline": sm.fit_service(train, "token_linear", contract),
+    }
 
 
 @dataclass
@@ -268,7 +288,7 @@ def run_chain(cfg: Config) -> ChainResult:
         s0_identity=sm.s0_identity_payload(s0_fit),
         crps_policy=sel.crps_policy,
     )
-    manifest = sm.freeze_models({"length": length_model, "service": sel.winning_model}, sel, freeze_context=ctx)
+    manifest = sm.freeze_models(frozen_models(train, contract, length_model, sel), sel, freeze_context=ctx)
     report = evaluate_final(manifest, bundles, expected_manifest_sha256=str(manifest.manifest_sha256))
     return ChainResult(train, selection, length_model, sel, s0_fit, manifest, bundles, report,
                        deadlines_s, primary)

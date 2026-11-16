@@ -134,20 +134,31 @@ def structural_checks(records: Sequence[dict[str, Any]], report) -> list[dict[st
     pooled = [f"{r['workload']} {r['rho']:.2f}" for r in records if r.get("pooled")]
     se_keys: set[str] = set()
     ladder_keys: set[str] = set()
+    b0_values: list[Any] = []
+    oracle_simulated: list[str] = []
     for s in report.strata.values():
-        se_keys |= set((s.get("service_evaluation") or {}).keys())
-        for entry in (s.get("queue_ladder") or {}).values():
+        se = s.get("service_evaluation") or {}
+        se_keys |= set(se.keys())
+        # D-R3: a key whose value is None (b0_status NOT_FROZEN) is not a B0 input.
+        b0_values += [v for k, v in se.items()
+                      if ("b0" in k.lower() or "baseline" in k.lower()) and "crps" in k.lower()]
+        ladder = s.get("queue_ladder") or {}
+        ladder_keys |= set(ladder.keys())
+        for name, entry in ladder.items():
             if isinstance(entry, dict):
                 ladder_keys |= set(entry.keys())
-    has_b0 = any("b0" in k.lower() or "baseline" in k.lower() for k in se_keys)
-    has_oracle_queue = any("oracle" in k.lower() for k in ladder_keys)
+                # an oracle entry counts only if it was actually simulated (review v14 round 1)
+                if "oracle" in name.lower() and entry.get("status") == "SIMULATED":
+                    oracle_simulated.append(name)
+    has_b0 = any(v is not None for v in b0_values)
+    has_oracle_queue = bool(oracle_simulated)
     return [
         _check("each_table_r_row_has_its_own_stratum", not pooled, pooled_rows=pooled,
-               note="v3 stratum key = (model, stage, arrival, generation mode, rho[, transfer]); no workload"),
+               note="the v3 stratum key must carry the workload (D-R2)"),
         _check("figure_r2_inputs_in_report", has_b0 and has_oracle_queue,
                b0_crps_present=has_b0, oracle_kernel_queue_present=has_oracle_queue,
                crps_keys=sorted(k for k in se_keys if "crps" in k),
-               note="searched service_evaluation keys for b0/baseline and queue_ladder keys for oracle"),
+               note="non-null B0 CRPS in service_evaluation and a SIMULATED oracle-kernel queue_ladder entry (D-R3)"),
     ]
 
 

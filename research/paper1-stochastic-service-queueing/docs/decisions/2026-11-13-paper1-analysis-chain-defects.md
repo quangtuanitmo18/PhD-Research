@@ -132,3 +132,13 @@ Marking: **[run]** verified by running; **[read]** inferred from reading code.
 | D-R4: write the adapter spec now | ☑ yes | same |
 | D-R5 (a): bit-identical caching and runtime measurement | ☑ yes | same |
 | Authorisation to edit `analysis/main/` for the accepted items, in the v14 source batch | ☑ | same |
+
+## Addendum (2026-11-13, implementation of D-R3)
+
+Freezing B0 beside the winner required one change outside `analysis/main/`:
+`src/paper1/nvidia_evidence.verify_final_model_freeze_bundle` (used at FINAL initialisation)
+accepted only the exact manifest key set and would have refused a bundle with
+`baseline_service_model`. The researcher authorised this `src/paper1/` edit in chat on
+2026-11-13 ("Cho phép sửa"). The verifier now accepts `baseline_service_model` as the only
+optional key and requires it to be a `token_linear` model; the payload hash already covered it.
+Tests: `tests/analysis/test_dr3_baseline.py::test_dr3_final_init_verifier_*`.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -36,6 +37,10 @@ from analysis.main.probability_scores import (
     crps_distribution,
     crps_from_cdf,
     crps_mixture,
+    crps_mixture_many,
+    crps_parallel_enabled,
+    crps_subsample_block,
+    crps_subsample_request_ids,
     distribution_cdf,
     regularized_gamma_pq,
 )
@@ -544,6 +549,13 @@ class ModelManifest:
     manifest_sha256: str
     selection_report: SelectionReport | None = None
     freeze_context: FreezeContext | None = None
+    # D-R3 (decision record 2026-11-13, signed option (a)): baseline B0 (token_linear, design
+    # §8.1), fitted on the same TRAIN rows and frozen beside the winner. Reported only on FINAL.
+    # None keeps the canonical payload of a manifest without B0 byte-identical to before.
+    baseline_service_model: ServiceModel | None = None
+
+
+_BASELINE_B0_FAMILY = "token_linear"
 
 
 def _is_hex64(value: object) -> bool:
@@ -1602,6 +1614,7 @@ def _score_fitted_family_on_selection(
     policy: CrpsPolicy,
 ) -> tuple[dict[str, float], float, dict[str, object]]:
     run_scores: dict[str, float] = {}
+    run_row_vals: dict[str, list[float]] = {}
     max_error_est = 0.0
     max_tail_bound = 0.0
     total_evals = 0
@@ -1611,11 +1624,64 @@ def _score_fitted_family_on_selection(
     oracle_cache: dict[tuple[object, ...], DistributionSpec] = {}
     crps_obs_cache: dict[tuple[tuple[object, ...], float], Any] = {}
 
+    # D-R5 b3: online scoring uses at most 500 hash-ranked rows per run; None = every row.
+    keep_by_run: dict[str, frozenset[str] | None] = {}
+    if length_model is not None:
+        for run_id_k, rows_k in by_run.items():
+            keep_by_run[run_id_k] = crps_subsample_request_ids(
+                run_id_k, [row.get("request_id") for row in rows_k]
+            )
+
+    if length_model is not None and crps_parallel_enabled():
+        # D-R5 b1: fill the online CRPS cache with the same keys in parallel / from the resume
+        # store; the loop below then reads it. Rows the loop would reject are left to the loop.
+        pre_keys: list[tuple[tuple[object, ...], float]] = []
+        pre_seen: set[tuple[tuple[object, ...], float]] = set()
+        pre_tasks: list[tuple[tuple[DistributionSpec, ...], tuple[float, ...], float]] = []
+        for run_id_p, rows in by_run.items():
+            keep_p = keep_by_run[run_id_p]
+            for row in rows:
+                if keep_p is not None and row.get("request_id") not in keep_p:
+                    continue
+                try:
+                    s_pre = _require_strict_float(row.get("service_s"), "service_s")
+                except (TypeError, ValueError):
+                    continue
+                if s_pre <= 0.0:
+                    continue
+                lin_p = int(row["input_tokens"])
+                tc_p = str(row.get("task_class", model.task_classes[0]))
+                gm_p = str(row.get("generation_mode", "NATURAL_EOS"))
+                ca_p = int(row["c_adm"])
+                qa_p = int(row.get("q_adm", 0))
+                m_p = validate_output_token_count(row["output_max_tokens"], cap=True)
+                ck = (lin_p, tc_p, gm_p, ca_p, qa_p, m_p)
+                ok = (ck, s_pre)
+                if ok in crps_obs_cache or ok in pre_seen:
+                    continue
+                if ck not in online_cache:
+                    online_cache[ck] = online_mixture_components(
+                        model, length_model,
+                        {"input_tokens": lin_p, "task_class": tc_p, "generation_mode": gm_p},
+                        {"c_adm": ca_p, "q_adm": qa_p}, m_p,
+                    )
+                specs_p, probs_p = online_cache[ck]
+                pre_seen.add(ok)
+                pre_keys.append(ok)
+                pre_tasks.append((tuple(specs_p), tuple(probs_p), s_pre))
+        for ok, res_p in zip(
+            pre_keys, crps_mixture_many(pre_tasks, policy=policy, for_selection=True), strict=True
+        ):
+            crps_obs_cache[ok] = res_p
+
     for run_id, rows in by_run.items():
         if not rows:
             raise ValueError(f"selection run {run_id!r} has no rows")
         row_vals: list[float] = []
+        keep = keep_by_run.get(run_id)
         for row in rows:
+            if keep is not None and row.get("request_id") not in keep:
+                continue
             s_obs = _require_strict_float(row.get("service_s"), "service_s")
             if s_obs <= 0.0:
                 raise ValueError(f"selection row service_s must be > 0, got {s_obs}")
@@ -1662,6 +1728,7 @@ def _score_fitted_family_on_selection(
             total_evals += res.evaluations
             methods_seen.add(res.method)
         run_scores[run_id] = math.fsum(row_vals) / len(row_vals)
+        run_row_vals[run_id] = row_vals
 
     mean_score = math.fsum(run_scores.values()) / len(run_scores)
     diag = {
@@ -1672,6 +1739,14 @@ def _score_fitted_family_on_selection(
         "converged": True,
         "policy_version": policy.schema_version,
     }
+    if any(k is not None for k in keep_by_run.values()):
+        # Present only when at least one run was subsampled, so earlier reports are unchanged.
+        diag["online_crps_subsample"] = crps_subsample_block(
+            run_row_vals,
+            {r: len(rows_e) for r, rows_e in by_run.items()},
+            {r: 1.0 for r in by_run},
+            label=f"selection|{model.family}",
+        )
     return run_scores, mean_score, diag
 
 
@@ -2763,9 +2838,68 @@ def is_s0_mark_supported(
     return (str(generation_mode), int(input_tokens), int(output_max_tokens)) in support_set
 
 
+def deadlines_s_from_calibration_grid_ms(grid_ms: Sequence[float]) -> tuple[float, ...]:
+    """O2 (deadline-grid binding, signed 2026-11-13): calibration grid in ms -> deadlines in s.
+
+    Rounding rule of the record (section 3): ``grid_ms[i] / 1000.0`` in double precision, same
+    length and order, compared exactly elsewhere. The grid must be non-empty, finite, strictly
+    positive and strictly increasing.
+    """
+    if isinstance(grid_ms, (str, bytes)) or not hasattr(grid_ms, "__iter__"):
+        raise ManifestIntegrityError("deadline grid must be a sequence of milliseconds")
+    vals = tuple(_require_strict_float(v, "deadline_grid_ms") for v in grid_ms)
+    if not vals:
+        raise ManifestIntegrityError("deadline grid must not be empty")
+    if any(not math.isfinite(v) or v <= 0.0 for v in vals):
+        raise ManifestIntegrityError(f"deadline grid must be finite and > 0 ms, got {vals}")
+    if any(b <= a for a, b in itertools.pairwise(vals)):
+        raise ManifestIntegrityError(f"deadline grid must be strictly increasing, got {vals}")
+    return tuple(v / 1000.0 for v in vals)
+
+
+def require_deadlines_match_calibration_grid(
+    *,
+    deadlines_s: Sequence[float],
+    deadline_grids_ms: Mapping[str, Sequence[float]],
+    model_id: str,
+) -> None:
+    """O2: ``deadlines_s`` must equal the converted calibration grid of ``model_id`` exactly."""
+    if not isinstance(deadline_grids_ms, Mapping) or model_id not in deadline_grids_ms:
+        raise ManifestIntegrityError(f"no calibration deadline grid for model {model_id!r}")
+    expected = deadlines_s_from_calibration_grid_ms(deadline_grids_ms[model_id])
+    if isinstance(deadlines_s, (str, bytes)) or not hasattr(deadlines_s, "__iter__"):
+        raise ManifestIntegrityError("deadlines_s must be a sequence of seconds")
+    actual = tuple(_require_strict_float(d, "deadlines_s") for d in deadlines_s)
+    if actual != expected:
+        raise ManifestIntegrityError(
+            f"deadlines_s {actual} != calibration grid of {model_id!r} converted to seconds {expected}"
+        )
+
+
+def _deadline_source_payload(
+    deadline_source: Mapping[str, object] | None, deadlines_s: Sequence[float]
+) -> dict[str, object] | None:
+    """Validate and canonicalise the recorded deadline source (model, grid in ms, scenario freeze)."""
+    if deadline_source is None:
+        return None
+    if not isinstance(deadline_source, Mapping) or set(deadline_source) != {
+        "model_id", "deadline_grid_ms", "scenario_freeze_sha256"
+    }:
+        raise ManifestIntegrityError(
+            "deadline_source must have exactly model_id, deadline_grid_ms, scenario_freeze_sha256"
+        )
+    model_id = str(deadline_source["model_id"])
+    grid = [float(v) for v in deadline_source["deadline_grid_ms"]]  # type: ignore[union-attr]
+    sha = _require_hex64(deadline_source["scenario_freeze_sha256"], "deadline_source.scenario_freeze_sha256")
+    require_deadlines_match_calibration_grid(
+        deadlines_s=deadlines_s, deadline_grids_ms={model_id: grid}, model_id=model_id
+    )
+    return {"model_id": model_id, "deadline_grid_ms": grid, "scenario_freeze_sha256": sha}
+
+
 def build_t9_evaluation_policy(
     *,
-    deadlines_s: Sequence[float] = (0.5, 1.0, 2.0),
+    deadlines_s: Sequence[float],
     queue_policy: QueuePolicy | None = None,
 ) -> dict[str, object]:
     """Build a canonical T9 evaluation_policy dictionary with frozen queue_policy."""
@@ -2784,18 +2918,24 @@ def build_t9_evaluation_policy(
 
 def build_t10_evaluation_policy(
     *,
-    deadlines_s: Sequence[float] = (0.5, 1.0, 2.0),
+    deadlines_s: Sequence[float],
     queue_policy: QueuePolicy | None = None,
     uncertainty_policy: UncertaintyPolicy | None = None,
+    deadline_source: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """Build a canonical T10 evaluation_policy dictionary with frozen queue_policy and uncertainty_policy."""
+    """Build a canonical T10 evaluation_policy dictionary with frozen queue_policy and uncertainty_policy.
+
+    ``deadlines_s`` is required (O2: no default). ``deadline_source`` (model_id, its calibration
+    grid in ms, the scenario-freeze SHA-256) records where the deadlines came from; when given,
+    ``deadlines_s`` must equal the converted grid exactly and the source is stored in the policy.
+    """
     qp = queue_policy or QueuePolicy()
     if not isinstance(qp, QueuePolicy):
         raise TypeError("queue_policy must be a QueuePolicy")
     up = uncertainty_policy or UncertaintyPolicy()
     if not isinstance(up, UncertaintyPolicy):
         raise TypeError("uncertainty_policy must be an UncertaintyPolicy")
-    return {
+    policy: dict[str, object] = {
         "units": "seconds",
         "deadlines_s": [float(d) for d in deadlines_s],
         "queue_validation_status": "QUEUE_POLICY_FROZEN_T9",
@@ -2804,6 +2944,10 @@ def build_t10_evaluation_policy(
         "queue_policy": qp.to_payload(),
         "uncertainty_policy": up.to_payload(),
     }
+    source = _deadline_source_payload(deadline_source, deadlines_s)
+    if source is not None:
+        policy["deadline_source"] = source
+    return policy
 
 
 def _validate_freeze_context(
@@ -2942,6 +3086,9 @@ def _validate_freeze_context(
         raise ManifestIntegrityError(
             f"evaluation_policy.uncertainty_validation_status must be 'PENDING_T10' or 'HIERARCHICAL_BOOTSTRAP_T10', got {u_val_status!r}"
         )
+    # O2: a recorded deadline source must match the frozen deadlines exactly.
+    if "deadline_source" in ctx.evaluation_policy:
+        _deadline_source_payload(ctx.evaluation_policy["deadline_source"], deadlines_clean)  # type: ignore[arg-type]
     if ctx.evaluation_policy["scientific_acceptance"] is not False:
         raise ManifestIntegrityError("evaluation_policy.scientific_acceptance must be False")
     if u_val_status == "HIERARCHICAL_BOOTSTRAP_T10":
@@ -3137,7 +3284,7 @@ def model_manifest_payload(manifest: ModelManifest) -> dict[str, object]:
         selection_report=manifest.selection_report,
     )
 
-    return {
+    payload: dict[str, object] = {
         "schema_version": manifest.schema_version,
         "frozen": True,
         "winning_family": manifest.winning_family,
@@ -3147,6 +3294,36 @@ def model_manifest_payload(manifest: ModelManifest) -> dict[str, object]:
         "selection_report": selection_payload,
         "freeze_context": freeze_ctx_payload,
     }
+    if manifest.baseline_service_model is not None:
+        payload["baseline_service_model"] = _baseline_service_model_to_payload(
+            manifest.baseline_service_model,
+            service_model=manifest.service_model,
+            length_model=manifest.length_model,
+        )
+    return payload
+
+
+def _baseline_service_model_to_payload(
+    baseline: object,
+    *,
+    service_model: ServiceModel,
+    length_model: LengthModel,
+) -> dict[str, object]:
+    """Validate and serialise the D-R3 baseline B0 (token_linear, same contract as the winner)."""
+    if not isinstance(baseline, ServiceModel):
+        raise ManifestIntegrityError("baseline_service_model must be a ServiceModel")
+    if baseline.family != _BASELINE_B0_FAMILY:
+        raise ManifestIntegrityError(
+            f"baseline_service_model.family must be {_BASELINE_B0_FAMILY!r} (B0, design §8.1), got {baseline.family!r}"
+        )
+    _validate_contracts_compatible(baseline.contract, length_model.contract)
+    if _contract_to_payload(baseline.contract, "baseline_service_model.contract") != _contract_to_payload(
+        service_model.contract, "service_model.contract"
+    ):
+        raise ManifestIntegrityError(
+            "baseline_service_model.contract must equal service_model.contract (same information boundary)"
+        )
+    return _service_model_to_payload(baseline, "baseline_service_model")
 
 
 def _verify_live_source_inventory(ctx: FreezeContext, project_root: Path = _PROJECT_ROOT) -> None:
@@ -3193,8 +3370,13 @@ def freeze_models(
     """Freeze fitted length and winning service models into an immutable, content-verified v2 ModelManifest."""
     if freeze_context is None or not isinstance(freeze_context, FreezeContext):
         raise ManifestIntegrityError("freeze_models requires an explicit FreezeContext")
-    if not isinstance(models, Mapping) or set(models.keys()) != {"length", "service"}:
-        raise ManifestIntegrityError("models must be a mapping with exact keys {'length', 'service'}")
+    if not isinstance(models, Mapping) or set(models.keys()) not in (
+        {"length", "service"},
+        {"length", "service", "baseline"},
+    ):
+        raise ManifestIntegrityError(
+            "models must be a mapping with exact keys {'length', 'service'} or {'length', 'service', 'baseline'}"
+        )
 
     length_model = models["length"]
     service_model = models["service"]
@@ -3204,6 +3386,11 @@ def freeze_models(
         )
     if not isinstance(selection_report, SelectionReport):
         raise ManifestIntegrityError("selection_report must be a SelectionReport")
+    # D-R1 (decision record 2026-11-13, signed): an unconverged length model is never frozen.
+    if length_model.converged is not True:
+        raise ManifestIntegrityError(
+            f"length model did not converge ({length_model.iterations} iterations); refusing to freeze"
+        )
 
     frozen_ctx = _freeze_context_from_payload(
         _validate_freeze_context(
@@ -3224,6 +3411,14 @@ def freeze_models(
     frozen_selection = _selection_report_from_payload(
         _selection_report_to_payload(selection_report)
     )
+    frozen_baseline: ServiceModel | None = None
+    if "baseline" in models:
+        frozen_baseline = _service_model_from_payload(
+            _baseline_service_model_to_payload(
+                models["baseline"], service_model=frozen_service, length_model=frozen_length
+            ),
+            "baseline_service_model",
+        )
 
     provisional = ModelManifest(
         schema_version=FROZEN_MANIFEST_SCHEMA_V2,
@@ -3235,6 +3430,7 @@ def freeze_models(
         manifest_sha256="0" * 64,
         selection_report=frozen_selection,
         freeze_context=frozen_ctx,
+        baseline_service_model=frozen_baseline,
     )
     payload = model_manifest_payload(provisional)
     digest = _canonical_payload_sha256(payload)
@@ -3248,6 +3444,7 @@ def freeze_models(
         manifest_sha256=digest,
         selection_report=frozen_selection,
         freeze_context=frozen_ctx,
+        baseline_service_model=frozen_baseline,
     )
     verify_model_manifest(final_manifest, digest)
     return final_manifest
@@ -3435,7 +3632,10 @@ def load_frozen_model_bundle(
         "freeze_context",
         "manifest_sha256",
     }
-    if set(manifest_obj.keys()) != expected_manifest_keys:
+    if set(manifest_obj.keys()) not in (
+        expected_manifest_keys,
+        expected_manifest_keys | {"baseline_service_model"},
+    ):
         raise ManifestIntegrityError(
             f"manifest.json keys mismatch: {sorted(manifest_obj.keys())}"
         )
@@ -3458,6 +3658,14 @@ def load_frozen_model_bundle(
         manifest_sha256=_require_hex64(manifest_obj["manifest_sha256"], "manifest.manifest_sha256"),
         selection_report=_selection_report_from_payload(manifest_obj["selection_report"]),  # type: ignore[arg-type]
         freeze_context=_freeze_context_from_payload(manifest_obj["freeze_context"]),  # type: ignore[arg-type]
+        baseline_service_model=(
+            _service_model_from_payload(
+                manifest_obj["baseline_service_model"],  # type: ignore[arg-type]
+                "baseline_service_model",
+            )
+            if "baseline_service_model" in manifest_obj
+            else None
+        ),
     )
 
     expected_payload_sha = _require_hex64(

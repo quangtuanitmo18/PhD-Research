@@ -166,3 +166,26 @@ def test_cli_refuses_existing_out(tmp_path):
 def test_configs_registered():
     assert set(rr.CONFIGS) == {"tiny", "fast", "full"}
     assert Path(rr.__file__).name == "run.py"
+
+
+# ---------------------------------------------------------------- the chain from the runner's format
+
+
+def test_rehearsal_through_the_adapter(tmp_path):
+    """Simulated runs written as v3 trees, read back only through analysis.adapter (spec §4)."""
+    from analysis.rehearsal import via_adapter as va
+
+    # MIX2 exists at 0.75 and 0.92 only in the FINAL config
+    cfg = dataclasses.replace(pl.TINY, rows=(("MIX1", 0.75), ("MIX2", 0.75)), final_records=40,
+                              final_marks=((64, 32),))
+    chain = va.run_chain(cfg, tmp_path)
+    assert chain.model_reports["TRAIN"]["rows_returned"] > 0
+    assert not chain.model_reports["TRAIN"]["rows_dropped"]
+    assert len(chain.bundles) == 6 and not chain.final_report["runs_excluded"]
+    assert chain.length_model.converged is True  # D-R1
+    workloads = {s["stratum_key"].get("workload_id") for s in chain.report.strata.values()}
+    assert workloads == {"MIX1", "MIX2"}  # D-R2: two strata at the same load
+    for s in chain.report.strata.values():
+        assert s["service_evaluation"]["b0_status"] == "FROZEN"  # D-R3
+        assert "Q1-serial-oracle" in s["queue_ladder"]
+    assert len(chain.deadlines_s) == 4 and chain.primary_deadline_s == chain.deadlines_s[1]

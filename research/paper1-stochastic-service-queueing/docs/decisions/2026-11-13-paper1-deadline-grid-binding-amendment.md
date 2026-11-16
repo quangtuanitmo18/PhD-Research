@@ -105,4 +105,13 @@ existing test.
   contract (no default, exact conversion, same-model match, unit mix-up, model mix-up);
   the wiring into freeze verification still needs its own tests. The two helper names they
   use are a proposal and may be renamed by the implementing commit.
-- Implementation commit: to be named here when it exists.
+- Implementation commit: `1f58ba9` on `feature/paper1-v14-analysis-fixes` (2026-11-13), with the v14 source batch; the five TestDeadlineGridBinding reproducers pass without markers; new tests in `tests/analysis/test_o2_deadline_binding.py`.
+- Implementation correction (2026-11-14, researcher chose option A in chat: "Check the grid (A)"):
+  `1f58ba9` also required `deadline_source.scenario_freeze_sha256` to equal the FINAL campaign's
+  scenario-freeze digest. That goes beyond this record ("digest recorded") and is wrong across
+  phases: the model freeze (handoff Step 1) reads the DEVELOPMENT campaign's freeze, and FINAL has
+  its own freeze file with other schedules, so the digests never match. It broke
+  `test_t11_three_phase_campaign_end_to_end_pipeline_audit` (bisected: passes at `4bfea9e`, fails
+  at `1f58ba9`; the `1f58ba9` message wrongly blamed missing gitignored data). Now the FINAL check
+  requires the recorded `deadline_grid_ms` (and model) to equal the FINAL campaign's grid; the
+  digest stays as provenance only. No change to estimators, deadlines, or the rounding rule.
