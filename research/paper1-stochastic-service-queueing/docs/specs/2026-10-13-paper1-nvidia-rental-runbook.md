@@ -329,6 +329,12 @@ Các lệnh `paper1ctl` dưới đây là **contract của bộ công cụ sẽ 
 
 Nếu bước2–5 chưa xong thì chưa có bộ “chỉ việc chạy”. Không lấy JSON/artifact Mac để đánh dấu các ô này.
 
+> **Bổ sung 2026-11-17 (trần chi phí).** Hai biến `PAPER1_MAX_RENTAL_USD` và
+> `PAPER1_MAX_RENTAL_SECONDS` trong `session.env` **không được đoạn code nào đọc**. Trần có hiệu
+> lực là `--max-seconds` / `--max-usd` của từng bước: manifest giai đoạn `qualify` (O07) và
+> `estimate` (O08), và bản chấp thuận chi phí của `candidate-main` cho `collect` (O09/O10). Trần
+> của cả đợt thuê không có code nào canh: người vận hành tự theo dõi trên console.
+
 ## 13. Thao tác trên Runpod sau khi READY_TO_RENT
 
 1. Tạo tài khoản/thanh toán, kiểm tra quyền truy cập hợp lệ; tải **public** SSH key. Không gửi private key/password vào chat.

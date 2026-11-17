@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "ac6a1925abc7addd235be410480aab7eaaa7709512b24e9d422f4c772955d79b",
+  "build_code_sha256": "d99cc97432ffa05a1f16fee6fccfc985b2d922ef642c1bac0081ead03d02ed83",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -8,7 +8,7 @@
     "built_image_tag": "paper1-nvidia-harness:0.1.0",
     "dockerfile_from_digest": "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97",
     "dockerfile_path": "environment/nvidia/Dockerfile",
-    "dockerfile_sha256": "b0730947ac04d61f1c8844c582c25203b617a152811d0ef0472fbf2ea094ca0b",
+    "dockerfile_sha256": "b4f43f4b648bf2d4ef7e24d22c6c84e36134ea24299f56a58966801910b4a8a5",
     "linux_amd64_digest": "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97",
     "platform_digests": {
       "linux/amd64": "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97"
@@ -43,7 +43,7 @@
     "configs/nvidia-campaign-v4-final.toml": "4e743be096ef1af0eb90fee51b8cfe2777db36ea86de9a48933cb650471fe096",
     "configs/nvidia-campaign-v4-main.toml": "2ab4118ac4d7d0025e64e4a87a98ec3c8d45554a3f12b39f2f1b582d7046af8a",
     "configs/nvidia-campaign-v4-pilot.toml": "f8adb40703cc8077431a056a63c30da8b078eda4b652e5cf9abfbfa1c95f0c93",
-    "environment/nvidia/Dockerfile": "b0730947ac04d61f1c8844c582c25203b617a152811d0ef0472fbf2ea094ca0b",
+    "environment/nvidia/Dockerfile": "b4f43f4b648bf2d4ef7e24d22c6c84e36134ea24299f56a58966801910b4a8a5",
     "environment/nvidia/OPERATOR_HANDOFF.md": "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
     "environment/nvidia/build-release.sh": "08bed0812c2172e3c42b1bcff0665e8fb54d049294f1dcb6b06790a00a111888",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
@@ -51,7 +51,7 @@
     "environment/nvidia/release-assets-v2/manifest.json": "52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33",
     "environment/nvidia/session.env": "9876cf0a74007c646315a11d4b0ecaf62da26d9f1ec49246c0a74a7c4b6aa7db",
     "experiments/patches/vllm-0.25.0-admission.patch": "88152fe8a48b5c27300f7856d7dc7a74324adfbeb508dff67cb74aabd2f0434e",
-    "pyproject.toml": "bb3e63ade78dc3f77c269a190a741acee99a783c3134b5d6d75b0dc8db7744da",
+    "pyproject.toml": "dc9507541a025f251d5e17bdbd53b1c42a3fbb49544acc4acaeb29ce818b5141",
     "src/paper1/__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
     "src/paper1/arrow_schemas.py": "87c7d0d209ba597b23e4315142f09d7e160564c1bdf9b13b98bb6a2179edaafb",
     "src/paper1/artifacts.py": "bbd2ce57ba0c21c9ef7cbd3fe928a1d9e6f3d3d46714dd7227b15b6c3f0168ba",
@@ -111,7 +111,7 @@
     "src/paper1/tokenization.py": "3fbe4f2feef5beb04de26f9e7a871bb41949a7d775e106696df265eeb5adf549",
     "src/paper1/vllm_admission.py": "24556540ec11da7c407b9b3f1089b0e656ef0e64a9345f29e3a177da71323cfb",
     "src/paper1/workload.py": "e7ffcbfcc725df325839e797a02642d5086ccd2fca96016a4a709ea509bf7b08",
-    "uv.lock": "10ccc9f9f9b5a096326ece5b1a7f3228817049f5b174ff4452b4f5e735f30feb"
+    "uv.lock": "5f60a945c688aff1e1964428185a2ed62efa9b144aebbe19bf287d2f33fdc5f0"
   },
   "models": {
     "external3b": {

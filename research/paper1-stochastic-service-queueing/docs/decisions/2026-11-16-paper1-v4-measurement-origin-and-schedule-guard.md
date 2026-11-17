@@ -163,3 +163,21 @@ Recorded as asked:
   `execute_run`, `_run_collect_cmd` and the freeze with the path that was run.
 - `collect` does not itself run `verify_run_evidence` on each bundle after a run; the checks
   of §1 and §2 act when the evidence is verified (offline, before analysis).
+
+## 10. Schedule digests are those of the platform that built them (signed 2026-11-17, chat)
+
+Found in the stage-0 report (`docs/plans/2026-11-17-paper1-pilot-v4-stage0-in-image-report.md`,
+F2): the pilot's open-loop skeletons built on the Mac (arm64) and in the harness image
+(x86-64, emulated) differ in 19 of 15 950 measurement rows by one unit in the last place
+(about 3e-17) of `unit_rate_exponential_increment` / `unit_rate_gamma_increment`; every other
+field and the closed-loop inventories are identical.
+
+Decision of the researcher:
+
+- The schedule digests in `docs/evidence/p3-dry-run-2026-11/` (built on the Mac) are
+  **reference values, not pod expectations**. The binding digest of a run is the one of the
+  schedule generated and frozen on the pod (D2, §2); bundles are verified against it.
+- **No code change.** The difference is below any clock resolution by many orders of magnitude.
+- After the pilot: compare the schedule digests from the x86-64 pod with the Mac ones and the
+  emulated-image ones, and record the result here (whether a real x86-64 host equals the
+  emulated one is not verified).

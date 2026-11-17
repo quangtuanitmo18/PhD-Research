@@ -7,6 +7,12 @@ dependencies = [
     "pydantic>=2.7",
     "pyarrow>=17",
     "openai>=1.40",
+    # Tokenizer runtime of the harness venv: v4 init-campaign, verify_assets and freeze recount
+    # prompts with the retained tokenizer snapshots. Pinned to exactly the versions of the vLLM
+    # base image's Python (which runs the tokenizer gate); the Dockerfile asserts they agree.
+    "transformers==5.13.0",
+    "tokenizers==0.22.2",
+    "jinja2==3.1.6",
 ]
 
 [project.scripts]
