@@ -1,0 +1,217 @@
+# Paper 1 — pilot v4, stage C: command sheet for the A100 day (DRAFT for review)
+
+- **Date:** 2026-11-17. Image `…@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f`
+  (pass 2c). Precondition: gate B passed
+  (`docs/plans/2026-11-17-paper1-pilot-v4-stage-b-command-sheet-plan.md`): models, weights
+  receipt and build receipt are on the volume.
+- **Status: DRAFT.** Not approved; no rental. Two points need the researcher's decision (§0).
+- Operator: the researcher. Commands are the blocks of `environment/nvidia/OPERATOR_HANDOFF.md`
+  (O06–O12) with the pilot's values. Signed ceilings: qualify 2 h / 5 USD, estimate 4 h /
+  10 USD, collect 24 h / 50 USD; whole rental 36 h / 85 USD, watched on the console.
+
+What is verified, and how: every command below started inside this image without an import or
+path failure; `freeze`, `collect`, `verify`, `stop-owned`, `export`, `verify-copy` ran to exit 0
+there with the fake engine (`docs/evidence/pass2c-build-2026-11/`). The signed-file formats are
+those the workflow fixture feeds to the production commands in the test suite. The signing
+helpers were run on sample requests on the Mac. **Nothing below has run on a GPU.**
+
+## 0. Decisions needed before this sheet is used
+
+1. **`supervisor_approval`.** `freeze` requires a non-empty `researcher_approval` and a
+   non-empty `supervisor_approval` in the approvals file; it checks nothing else about them.
+   What is written there is a statement in the campaign's evidence. Either the supervisor
+   approves the pilot's main manifest and the text says so, or the text states the actual
+   situation in the researcher's own words. I will not propose wording that presents an
+   approval the supervisor did not give. The delegation on record (2026-11-11) concerns the
+   workload design, not this approval.
+2. **Signing helpers.** `docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh`
+   (SHA-256 `fa7f1a60…f248`) is copied to the pod; it is not in the image and not a release
+   source. It only turns a request written by the harness into the signed file: it copies every
+   field, sets the schema to the target one, records who authorised, and refuses to overwrite.
+   Alternative: write the files by hand from the fields listed in §3.
+
+## 1. Pod and session
+
+A100 SXM 80 GB, on demand, Secure Cloud, the template with the digest above, volume
+`paper1-ws` at `/workspace`. Note the start time and the hourly price shown.
+
+Every SSH session starts with:
+
+```bash
+export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+cd /opt/paper1 && source environment/nvidia/session.env
+export PAPER1_CAMPAIGN_DIR="${PAPER1_REMOTE_CAMPAIGN_ROOT}/${PAPER1_CAMPAIGN_ID}"
+source /workspace/p1-sign-helpers.sh
+```
+
+On the Mac, once (from the repository):
+
+```bash
+scp -P <port> -i ~/.ssh/id_ed25519 docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh root@<ip>:/workspace/p1-sign-helpers.sh
+```
+
+Host facts, paste the output:
+
+```bash
+nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv; nproc; free -g | head -2; df -h /workspace | tail -1
+```
+
+Stop and terminate the pod if the GPU name does not contain `A100-SXM4-80GB`, the driver major
+is below 550, there are fewer than 16 vCPU, less than 64 GB RAM or less than 100 GB free on
+`/workspace`. These are the preflight thresholds; preflight would refuse anyway.
+
+Run long commands (`qualify`, `estimate`, `collect`) inside `tmux` so that a dropped SSH
+connection does not end them.
+
+## 2. O05 again, then O06
+
+```bash
+paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" \
+  --receipt /workspace/release-build-receipt.json --require-full-weights \
+  --asset-root "${PAPER1_MODEL_ASSET_ROOT}" --offline
+```
+
+Pass: exit 0, `"release_ready": true`.
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" \
+  --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" \
+  --release "${PAPER1_RELEASE_MANIFEST}"
+paper1ctl preflight --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --release "${PAPER1_RELEASE_MANIFEST}"; echo "preflight rc=$?"
+cat "${PAPER1_CAMPAIGN_DIR}/preflight.json"
+```
+
+Pass: both exit 0. `preflight` prints nothing on failure; the report file holds the errors.
+Stop on any error; do not go to `qualify`.
+
+## 3. O07 — qualify (2 h / 5 USD)
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" \
+  --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" \
+  --max-seconds 7200 --max-usd 5.0 --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify"
+python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="qualify", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-qualify" / "stage-manifest.json")'
+cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json"
+```
+
+Review the request (campaign, `stage_scope` `qualify`, `max_seconds` 7200, `max_usd` 5), then
+sign it and run:
+
+```bash
+p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" \
+  "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "<your name>"
+paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json"; echo "qualify rc=$?"
+```
+
+A signed authorisation is the request with `schema_version`
+`paper1-nvidia-authorization-v1`, without `target_schema_version`, and with `authorized_by`;
+`manifest_sha256`, the scope and both ceilings are copied unchanged.
+
+Stop if not exit 0: go to §7 (`stop-owned`, `export`) to keep the failure evidence; no
+`estimate`.
+
+## 4. O08 — estimate (4 h / 10 USD)
+
+Same three steps with `--scope estimate --max-seconds 14400 --max-usd 10.0`, the directory
+`prepared-estimate`, `stage_scope="estimate"` in the install line, the signed file
+`estimate-authorization.json`, then:
+
+```bash
+paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json"; echo "estimate rc=$?"
+```
+
+Stop if not exit 0, or if a model has no capacity estimate: §7, no `freeze`. Paste the
+calibration outputs before going on; they are read here before the main manifest is approved.
+
+## 5. O09 — cost approval, candidate, approvals, freeze
+
+```bash
+python3 - <<'P'
+import json, os
+path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
+payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
+           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "<your name>"}
+with open(path, "x", encoding="utf-8") as fh:
+    fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+print(path)
+P
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign "${PAPER1_CAMPAIGN_ID}" \
+  --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --cost-approval "${PAPER1_CAMPAIGN_DIR}/manifest/operator-cost-approval.json" \
+  --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main"
+cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/approvals.request.json"
+```
+
+Replace `<your name>` before running. Review `candidate-main.json` (26 runs, the schedules),
+then sign both files and freeze:
+
+```bash
+p1_sign_approvals "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/approvals.request.json" \
+  "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json" "<researcher statement>" "<supervisor statement, see §0>"
+p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/main-authorization.request.json" \
+  "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" "<your name>"
+paper1ctl freeze --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --approvals "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json"; echo "freeze rc=$?"
+```
+
+`freeze` prints `freeze refused: …` and exits 2 if a v4 open-loop run has no frozen
+measurement schedule or the schedules disagree (D2). Stop there; nothing is repaired by hand.
+Any change of the calibration inputs after the approvals changes the manifest digest and needs
+new approvals.
+
+## 6. O10 — collect (24 h / 50 USD)
+
+```bash
+paper1ctl collect --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --manifest "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" \
+  --release "${PAPER1_RELEASE_MANIFEST}"; echo "collect rc=$?"
+```
+
+In a second session, to follow it:
+
+```bash
+paper1ctl status --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+ls "${PAPER1_CAMPAIGN_DIR}/raw" | wc -l
+```
+
+`collect` verifies each v4 bundle after its run; a bundle that does not verify marks the run
+`FAILED` (`RAW_EVIDENCE_INVALID:<codes>`) and the campaign stops before the next run. Do not
+restart it on the pod; go to §7 and report. When it ends:
+
+```bash
+paper1ctl verify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --measurement-only; echo "verify rc=$?"
+```
+
+`PARTIAL` is not complete; it is exported as it is.
+
+## 7. O11–O13 — stop, export, copy, verify, terminate
+
+```bash
+paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl export --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
+  --destination "/workspace/exports/${PAPER1_CAMPAIGN_ID}-export-001"
+```
+
+If the destination exists, `export` refuses; use `-export-002`. On the Mac, from the
+repository (the main checkout, which has `.venv`):
+
+```bash
+mkdir -p results/nvidia-campaign-v4-pilot/exports/export-001 results/nvidia-campaign-v4-pilot/receipts
+rsync -avP -e "ssh -p <port> -i ~/.ssh/id_ed25519" "root@<ip>:/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.tar" "root@<ip>:/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.SHA256SUMS" results/nvidia-campaign-v4-pilot/exports/export-001/
+.venv/bin/paper1ctl verify-copy --archive results/nvidia-campaign-v4-pilot/exports/export-001/nvidia-campaign-v4-pilot.tar --sums results/nvidia-campaign-v4-pilot/exports/export-001/nvidia-campaign-v4-pilot.SHA256SUMS --receipt-out results/nvidia-campaign-v4-pilot/receipts/copy-receipt-001.json
+```
+
+Only after `"state": "COPY_VERIFIED"`: terminate the pod in the console, keep the volume, note
+the end time and the total charged. `verify-copy` on the Mac must run from a checkout at the
+commit of this image's sources; which checkout that is on the day is to be confirmed before
+the rental, because other sessions move the main checkout between branches.
+
+## 8. Not covered by any run so far
+
+`preflight` probes, `qualify`, `estimate`, `freeze` on real calibration outputs, `collect`
+over HTTP against a real engine, the KV sampler against a real `/metrics`, `tmux` in the
+image (installed by the Dockerfile, not started by me), the real hourly price.
