@@ -25,3 +25,11 @@ Registry commands run for this push, all approved: one push, two `imagetools ins
 digest. The machine is logged out of Docker Hub since then.
 
 Not done: any pull of this image on a pod; rental.
+
+## Superseded (added 2026-11-17)
+
+This image (`sha256:9ed0453e…184c`) is superseded by the pass-2c image
+`sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f`
+(`docs/evidence/pass2c-build-2026-11/PUSH.md`): it has no Python with both `pyarrow` and
+`transformers`, so v4 `init-campaign` and `freeze` cannot run in it. Tag `0.1.0` was
+overwritten on 2026-11-17. Do not use it.

@@ -166,3 +166,14 @@ sample-size record that makes the FINAL config `SIGNED`.
   by the digest above) and the small-pod try (`release-check --descriptor-only --offline`,
   then `init-campaign` for `nvidia-campaign-v4-pilot`). **Status: DRAFT until that try is
   reported; no rental without the researcher's approval in chat.**
+
+## 10. Image replaced again (2026-11-17, pass 2c)
+
+The image of §9 (`9ed0453e…`) could not run v4 `init-campaign` or `freeze`
+(`docs/plans/2026-11-17-paper1-pilot-v4-stage0-in-image-report.md`). Image for rental 1:
+`tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f`
+(evidence `docs/evidence/pass2c-build-2026-11/`; release descriptor `a05eadc3…d4d6`). The
+commands of the O03–O12 table were exercised inside it. The small-pod try is now stage B and
+includes the model download, O04 and O05
+(`docs/plans/2026-11-17-paper1-pilot-v4-stage-b-command-sheet-plan.md`); the pilot day starts
+at O06. Status unchanged: **DRAFT** until gate B is reported; no rental without approval.
