@@ -149,3 +149,20 @@ sample-size record that makes the FINAL config `SIGNED`.
   (`docs/specs/2026-10-13-paper1-nvidia-rental-runbook.md` §12).
 - The image is rebuilt (pass 2b) with the pinned digests; the reference in §2 and the request
   are re-issued with the new digest after the push is approved.
+
+## 9. Re-issue after the push of the pass-2b image (2026-11-17)
+
+- **§1 is closed.** Image for rental 1, by digest only:
+  `tuanquang1811/paper1-nvidia-harness@sha256:9ed0453e6cb1d6724255fb552609dd252a9393f9bb0ca3b69ad871fe2b7c184c`
+  (private; evidence `docs/evidence/pass2b-build-2026-11/`). It replaces the reference in
+  §2; `9189ced0…` is superseded and must not be used. Tokenizer gate in this image: 71 656
+  of 71 656. Release descriptor `d19a4fa5…4e86`, weight digests pinned.
+- Tests after the pinning: the six touched test files, 97 passed; full suite before the last
+  test edit 3 722 passed, 16 failed (15 baseline and the edited test). No full run since.
+- §3 is unchanged: nothing in that list has run on a pod.
+- Caps: as in §8.
+- **Still open before approval (§7 items 2 and 4):** the researcher's RunPod steps (account,
+  payment, read-only registry credential, 200 GB volume at `/workspace`, SSH key, template
+  by the digest above) and the small-pod try (`release-check --descriptor-only --offline`,
+  then `init-campaign` for `nvidia-campaign-v4-pilot`). **Status: DRAFT until that try is
+  reported; no rental without the researcher's approval in chat.**

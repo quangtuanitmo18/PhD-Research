@@ -20,3 +20,10 @@ Registry commands run for the push, all approved: one push, two `imagetools insp
 digest. The machine is logged out of Docker Hub since then.
 
 Not done: any pull of this image on a GPU host; rental.
+
+## Superseded (added 2026-11-17)
+
+This image (`sha256:9189ced0…98fa`) is superseded by the pass-2b image
+`sha256:9ed0453e6cb1d6724255fb552609dd252a9393f9bb0ca3b69ad871fe2b7c184c`
+(`docs/evidence/pass2b-build-2026-11/PUSH.md`): its `release.json` has no pinned weight
+digests. Tag `0.1.0` was overwritten on 2026-11-17 and no longer points to it. Do not use it.
