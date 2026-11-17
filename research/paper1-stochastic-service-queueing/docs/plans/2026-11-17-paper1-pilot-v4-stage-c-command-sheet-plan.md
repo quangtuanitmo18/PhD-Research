@@ -24,6 +24,9 @@ helpers were run on sample requests on the Mac. **Nothing below has run on a GPU
    situation in the researcher's own words. I will not propose wording that presents an
    approval the supervisor did not give. The delegation on record (2026-11-11) concerns the
    workload design, not this approval.
+   **Decided 2026-11-17 (researcher, chat): the researcher writes this field himself, stating
+   the actual situation.** The text is his; it is typed on the pod at O09 and is not drafted
+   here. It must not say that the supervisor approved the manifest unless he did.
 2. **Signing helpers.** `docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh`
    (SHA-256 `fa7f1a60…f248`) is copied to the pod; it is not in the image and not a release
    source. It only turns a request written by the harness into the signed file: it copies every
