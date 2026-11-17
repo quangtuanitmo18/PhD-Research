@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "88ed1f5274725fbad2a12c093b44bd6795782d83c68aa3960aa16f4be5f67163",
+  "build_code_sha256": "ac6a1925abc7addd235be410480aab7eaaa7709512b24e9d422f4c772955d79b",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -47,7 +47,7 @@
     "environment/nvidia/OPERATOR_HANDOFF.md": "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
     "environment/nvidia/build-release.sh": "08bed0812c2172e3c42b1bcff0665e8fb54d049294f1dcb6b06790a00a111888",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
-    "environment/nvidia/prepare-operator-inputs.py": "c21dbc4b502cf7e06aea20bc1130f7a9740902105e6a5b04e49a97fd154cc0c7",
+    "environment/nvidia/prepare-operator-inputs.py": "fd114a45ebbb5ca605bf024dca357519aebb518b2d869482bdce0a343a549d55",
     "environment/nvidia/release-assets-v2/manifest.json": "52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33",
     "environment/nvidia/session.env": "9876cf0a74007c646315a11d4b0ecaf62da26d9f1ec49246c0a74a7c4b6aa7db",
     "experiments/patches/vllm-0.25.0-admission.patch": "88152fe8a48b5c27300f7856d7dc7a74324adfbeb508dff67cb74aabd2f0434e",
@@ -170,7 +170,28 @@
       ],
       "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
       "role": "secondary",
-      "weight_file_digests": {}
+      "weight_digest_source": {
+        "index_file": "model.safetensors.index.json: downloaded (35581 bytes) and hashed here",
+        "index_total_size_tensor_bytes": 6171877376,
+        "kind": "HF_LFS_SHA256_METADATA",
+        "listing_url": "https://huggingface.co/api/models/Qwen/Qwen2.5-3B-Instruct/tree/aa8e72537993ba99e69dfaafa59ed015b17504d1",
+        "repo_id": "Qwen/Qwen2.5-3B-Instruct",
+        "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+        "shard_bytes_total": 6171926992,
+        "shards": 2,
+        "statement": "HF LFS sha256 metadata, verified byte-for-byte on the pod at O04",
+        "tensors_in_index": 434
+      },
+      "weight_file_digests": {
+        "model-00001-of-00002.safetensors": "67347b23fb4165b652eb6611f5e1f2a06dfcddba8e909df1b2b0b1857bee06c2",
+        "model-00002-of-00002.safetensors": "a40d941d0e7e0b966ad8b62bb6d6b7c88cce1299197b599d9d0a4ce59aabfc1d",
+        "model.safetensors.index.json": "bc8aaa0c87d4335177e01c765f1de0db81661c67c1a72fbfb0d521b09f5ddc56"
+      },
+      "weight_file_sizes": {
+        "model-00001-of-00002.safetensors": 3968658944,
+        "model-00002-of-00002.safetensors": 2203268048,
+        "model.safetensors.index.json": 35581
+      }
     },
     "main7b": {
       "full_weights_status": "PENDING_GPU_HOST_TRANSFER",
@@ -230,7 +251,32 @@
       ],
       "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
       "role": "primary",
-      "weight_file_digests": {}
+      "weight_digest_source": {
+        "index_file": "model.safetensors.index.json: downloaded (27752 bytes) and hashed here",
+        "index_total_size_tensor_bytes": 15231233024,
+        "kind": "HF_LFS_SHA256_METADATA",
+        "listing_url": "https://huggingface.co/api/models/Qwen/Qwen2.5-7B-Instruct/tree/a09a35458c702b33eeacc393d103063234e8bc28",
+        "repo_id": "Qwen/Qwen2.5-7B-Instruct",
+        "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+        "shard_bytes_total": 15231271888,
+        "shards": 4,
+        "statement": "HF LFS sha256 metadata, verified byte-for-byte on the pod at O04",
+        "tensors_in_index": 339
+      },
+      "weight_file_digests": {
+        "model-00001-of-00004.safetensors": "a1333e6293854747c481288ea83b348226af178dd565c49b6f9495ba1966aba7",
+        "model-00002-of-00004.safetensors": "f5d25a2772cb825164a2a2c0fb6d51a87e282abf21e4dd75bc5cfb3cd0ea6185",
+        "model-00003-of-00004.safetensors": "8efdec4c1bc12317ae1a38dc42b595ce777738a64deea3fcb8a0a91381bcdfd5",
+        "model-00004-of-00004.safetensors": "1a72d403cdf0c1ec3cb7f289f17b394a01e64394c2e9b3c0f94dbce3faf879bd",
+        "model.safetensors.index.json": "624bf7c47cd12468fdc16e38a47cf4f19e0415b859a223ba3c027eed2f0e1028"
+      },
+      "weight_file_sizes": {
+        "model-00001-of-00004.safetensors": 3945441440,
+        "model-00002-of-00004.safetensors": 3864726352,
+        "model-00003-of-00004.safetensors": 3864726424,
+        "model-00004-of-00004.safetensors": 3556377672,
+        "model.safetensors.index.json": 27752
+      }
     }
   },
   "phase_campaigns": {

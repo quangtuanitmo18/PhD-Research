@@ -561,8 +561,8 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_nvidia_evidence.py": "3516cae8617fbe8924050f2813051e769c9b998eaf034846230152b9c64180f1",
     "tests/test_nvidia_operator_workflow.py": "aa9ddf540cf5d2f6eb94e0a039cf382ae5b3ec48ead19adac6c2ee1e66a2bca1",
     "tests/test_nvidia_qualification.py": "74be9b56cb33c1d9c00c84a5bdcce4e9e272cbe77c72f305986356e320ae5efc",
-    "tests/test_nvidia_release.py": "db27d44038a8ca0f3d5b9047662221ff0cbde0a097dbb9e6a0f900f2802b7c5c",  # 2026-11-16: expectations follow the shipped-tree state (signed)
-    "tests/test_nvidia_release_integration.py": "426ac57dd30d751e7f9bb0f2a946b2c8a551d82855fa5dc0fe083ca79c274014",  # 2026-11-16: expectations follow the shipped-tree state (signed)
+    "tests/test_nvidia_release.py": "3b38df76facdc6210a053c3b085588c5bd054b7dcef81c1ccb328da5a9fe75ff",  # 2026-11-17: expectations follow the tree and weights-pinned states (signed)
+    "tests/test_nvidia_release_integration.py": "d506373c55683fe5ec71defc0767033e5ca30a5c61b56a03e50d93124764cbbf",  # 2026-11-17: expectations follow the tree and weights-pinned states (signed)
     "tests/test_nvidia_runtime.py": "ed22ee80bbad675a8d2eac8149756bb50eea9348c3255c4006ee632f1b800423",
     "tests/test_nvidia_workload.py": "ec4091244f217a603acb51fb72678e580de0706312db2240a2ba7640fa399ee7",
     "tests/test_package.py": "5a9658c1b22af13bd65a4b6f0ff6bdf8849392a59f380948ad2d689738e5475c",
@@ -813,7 +813,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "075ba152c5aefc5be36b2b4e5de28aa0b3c3f305e25358257e50bb9cb65b5e42"
+        == "d19a4fa527812511b045c30bc8fc97000e3b3c46b83ca1faed5b3fda50854e86"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -852,7 +852,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "88ed1f5274725fbad2a12c093b44bd6795782d83c68aa3960aa16f4be5f67163"
+        == "ac6a1925abc7addd235be410480aab7eaaa7709512b24e9d422f4c772955d79b"
     )
     assert report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
     assert report.missing_files == ()
@@ -929,8 +929,16 @@ def test_t12_gate_boundaries_g1_offline_verified_and_g2_to_g5_pending(
         release_payload["container_image"]["built_image_digest"]
         == "PENDING_DOCKER_DAEMON_BUILD"
     )
-    assert release_payload["models"]["main7b"]["weight_file_digests"] == {}
-    assert release_payload["models"]["external3b"]["weight_file_digests"] == {}
+    # The weight digests are either not pinned yet or pinned for exactly the required files
+    # (PP-2, lock-weights, done on 2026-11-17). Pinning does not clear a gate: the weights
+    # themselves are verified on the host, so every G2 assertion below holds in both states.
+    for model_key in ("main7b", "external3b"):
+        model_entry = release_payload["models"][model_key]
+        pinned_digests = model_entry["weight_file_digests"]
+        assert pinned_digests == {} or (
+            set(pinned_digests) == set(model_entry["required_weight_files"])
+            and all(len(v) == 64 and set(v) <= set("0123456789abcdef") for v in pinned_digests.values())
+        )
 
     desc_only = verify_release_and_receipt(
         release_json_path, repo_root=ROOT, descriptor_only=True
@@ -1018,8 +1026,8 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "075ba152c5aefc5be36b2b4e5de28aa0b3c3f305e25358257e50bb9cb65b5e42",
-        "88ed1f5274725fbad2a12c093b44bd6795782d83c68aa3960aa16f4be5f67163",
+        "d19a4fa527812511b045c30bc8fc97000e3b3c46b83ca1faed5b3fda50854e86",
+        "ac6a1925abc7addd235be410480aab7eaaa7709512b24e9d422f4c772955d79b",
         "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",

@@ -307,6 +307,17 @@ Các lệnh `paper1ctl` dưới đây là **contract của bộ công cụ sẽ 
 
 ## 12. Thao tác trước khi thuê — người triển khai hoàn tất
 
+> **Bổ sung 2026-11-17 (PP-2, bắt buộc, trước MỌI lần build image).** Digest SHA-256 của từng
+> shard trọng số phải được ghim vào `environment/nvidia/release.json` bằng
+> `prepare-operator-inputs.py lock-weights` **trước khi build**, vì image mang theo
+> `release.json` và bước O04/O05 trên pod so từng shard với giá trị đã ghim
+> (`MISSING_PINNED_WEIGHT_DIGEST` nếu thiếu). Thứ tự bắt buộc: `lock-weights` → đồng bộ hash →
+> dựng cây workload (P4) → build → cổng tokenizer → push. Lượt build 1 và 2 (2026-11-16) đã bỏ
+> sót bước này; lỗi được phát hiện khi soạn yêu cầu thuê đợt 1, trước khi thuê máy. Cách ghim đã
+> ký cho pilot: `lock-weights --from-hf-metadata` (digest LFS do Hugging Face công bố tại đúng
+> commit đã ghim, kiểm chéo với `model.safetensors.index.json`; pod băm lại từng byte ở O04).
+> Kiểm trước khi build: `weight_file_digests` của cả hai mô hình có đủ 5 và 3 mục.
+
 1. Build release từ worktree hiện tại, reviewed file allowlist; chạy unit/property/end-to-end fake tests.
 2. Tạo Linux image gồm runtime vLLM, harness venv, collector, tools, entrypoint. Image metadata xác định Python3.12 cho harness; SSH key-only, không password login. Entrypoint giữ supervisor sống, không tự bắt đầu inference khi provider restart.
 3. Test image pull/start bằng CPU Linux/CI: không cần GPU để test verifier, schema, workload generator, CLI và SSH/SCP. GPU test không giả lập thành passed.

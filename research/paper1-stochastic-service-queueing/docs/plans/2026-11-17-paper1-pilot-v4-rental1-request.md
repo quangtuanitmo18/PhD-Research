@@ -131,3 +131,21 @@ sample-size record that makes the FINAL config `SIGNED`.
 2. The researcher's RunPod steps, with the small-pod try extended as in §3.
 3. The ceilings of §5 set.
 4. This draft re-issued with the new image digest.
+
+## 8. Decisions of 2026-11-17 (researcher, chat) and what follows
+
+- **§1: option W-b**, by commit, API metadata calls only (approved). Done: `lock-weights
+  --from-hf-metadata` pinned 8 files. 7B (`a09a3545…`): 4 shards, 15 231 271 888 bytes, 339
+  tensors in the index, 38 864 bytes of headers over the index's tensor total. 3B
+  (`aa8e7253…`): 2 shards, 6 171 926 992 bytes, 434 tensors, 49 616 bytes of headers. Source
+  recorded in `release.json` per model: "HF LFS sha256 metadata, verified byte-for-byte on the
+  pod at O04". The tool refuses a partial set, a revision that is not a commit id, an index
+  that names other shards, and sizes that do not add up.
+- **Caps (§5), as set by the researcher:** qualify 2 h / 5 USD; estimate 4 h / 10 USD; collect
+  24 h / 50 USD; **whole rental 36 h / 85 USD**. Caps are stop-and-report thresholds, not
+  targets.
+- **Weight download to the pod volume (about 21.4 GB) is pre-approved** as part of rental 1.
+- PP-2 (lock-weights before any image build) is now in the runbook's order
+  (`docs/specs/2026-10-13-paper1-nvidia-rental-runbook.md` §12).
+- The image is rebuilt (pass 2b) with the pinned digests; the reference in §2 and the request
+  are re-issued with the new digest after the push is approved.

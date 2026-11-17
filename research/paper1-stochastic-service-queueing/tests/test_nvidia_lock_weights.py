@@ -114,7 +114,13 @@ def test_lock_weights_synthetic_assets_locks_all_8_files(tmp_path: Path) -> None
     rel_copy = tmp_path / "release-staging.json"
     rel_copy.write_bytes(orig_rel.read_bytes())
 
-    # Precondition: weight_file_digests are empty
+    # Precondition: weight_file_digests are empty. The committed descriptor may already have
+    # them pinned (PP-2, done on 2026-11-17), so the unpinned state is built on the copy; the
+    # tool is then checked as before (signed 2026-11-17).
+    initial_data = json.loads(rel_copy.read_text(encoding="utf-8"))
+    for model_key in ("external3b", "main7b"):
+        initial_data["models"][model_key]["weight_file_digests"] = {}
+    rel_copy.write_text(json.dumps(initial_data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     initial_data = json.loads(rel_copy.read_text(encoding="utf-8"))
     assert initial_data["models"]["external3b"]["weight_file_digests"] == {}
     assert initial_data["models"]["main7b"]["weight_file_digests"] == {}

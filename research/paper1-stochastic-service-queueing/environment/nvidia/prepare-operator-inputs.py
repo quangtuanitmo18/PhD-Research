@@ -17,7 +17,7 @@ import shutil
 import stat
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -1402,6 +1402,105 @@ def _run_init_campaign_mode(args: argparse.Namespace) -> dict[str, Any]:
 _HEX64_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
+HF_WEIGHT_DIGEST_SOURCE = "HF_LFS_SHA256_METADATA"
+HF_WEIGHT_INDEX_FILE = "model.safetensors.index.json"
+# The index gives the total tensor bytes; each shard file adds its own safetensors header.
+HF_MAX_HEADER_BYTES_PER_SHARD = 4 * 1024 * 1024
+_HEX40_PATTERN = re.compile(r"[0-9a-f]{40}")
+
+
+def _hf_fetch(url: str) -> bytes:
+    """One GET of a Hugging Face metadata URL (file listing or the small index JSON)."""
+    import urllib.request
+
+    request = urllib.request.Request(url, headers={"User-Agent": "weights-metadata-client"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+def hf_weight_metadata(
+    repo_id: str,
+    revision: str,
+    required_weight_files: Sequence[str],
+    *,
+    fetch: Callable[[str], bytes] = _hf_fetch,
+) -> dict[str, Any]:
+    """Digests and sizes of a model's weight files from Hugging Face metadata, without the weights.
+
+    Signed 2026-11-17 (option W-b). The revision must be a commit id, never a branch or a tag.
+    Each safetensors shard takes its SHA-256 and size from the LFS entry of the repository
+    listing at that commit (the LFS object id is the SHA-256 of the file). The index file is
+    small and not an LFS object: it is downloaded and hashed. Cross-checks, each of which
+    refuses: every required file is listed; the shards named in the index's ``weight_map`` are
+    exactly the required shards; the shard sizes sum to the index's ``total_size`` plus a
+    header allowance per shard. The pod hashes the downloaded bytes against these values at
+    O04, so a wrong value cannot pass there.
+    """
+    if not _HEX40_PATTERN.fullmatch(str(revision)):
+        raise ValueError(f"{repo_id}: revision must be a 40-hex commit id, got {revision!r}")
+    if HF_WEIGHT_INDEX_FILE not in required_weight_files:
+        raise ValueError(f"{repo_id}: {HF_WEIGHT_INDEX_FILE} is not among the required weight files")
+    tree_url = f"https://huggingface.co/api/models/{repo_id}/tree/{revision}"
+    listing = json.loads(fetch(tree_url))
+    if not isinstance(listing, list):
+        raise ValueError(f"{repo_id}@{revision}: the file listing is not a list")  # noqa: TRY004
+    by_path = {str(e.get("path")): e for e in listing if isinstance(e, dict)}
+    missing = sorted(w for w in required_weight_files if w not in by_path)
+    if missing:
+        raise ValueError(f"{repo_id}@{revision}: required weight files not in the listing: {missing}")
+    digests: dict[str, str] = {}
+    sizes: dict[str, int] = {}
+    shards = [w for w in required_weight_files if w != HF_WEIGHT_INDEX_FILE]
+    for name in shards:
+        lfs = by_path[name].get("lfs")
+        oid = lfs.get("oid") if isinstance(lfs, dict) else None
+        size = lfs.get("size") if isinstance(lfs, dict) else None
+        if not isinstance(oid, str) or not _HEX64_PATTERN.match(oid) or type(size) is not int or size <= 0:
+            raise ValueError(f"{repo_id}@{revision}: {name} has no usable LFS sha256 / size in the listing")
+        if by_path[name].get("size") not in (None, size):
+            raise ValueError(f"{repo_id}@{revision}: {name} lists two different sizes")
+        digests[name], sizes[name] = oid.lower(), size
+    index_url = f"https://huggingface.co/{repo_id}/resolve/{revision}/{HF_WEIGHT_INDEX_FILE}"
+    index_bytes = fetch(index_url)
+    listed_index_size = by_path[HF_WEIGHT_INDEX_FILE].get("size")
+    if type(listed_index_size) is int and listed_index_size != len(index_bytes):
+        raise ValueError(f"{repo_id}@{revision}: {HF_WEIGHT_INDEX_FILE} has {len(index_bytes)} bytes, listed {listed_index_size}")
+    index = json.loads(index_bytes)
+    weight_map = index.get("weight_map") if isinstance(index, dict) else None
+    total_size = (index.get("metadata") or {}).get("total_size") if isinstance(index, dict) else None
+    if not isinstance(weight_map, dict) or not weight_map or type(total_size) is not int:
+        raise ValueError(f"{repo_id}@{revision}: {HF_WEIGHT_INDEX_FILE} has no weight_map / metadata.total_size")
+    if set(weight_map.values()) != set(shards):
+        raise ValueError(
+            f"{repo_id}@{revision}: the index names {len(set(weight_map.values()))} shards, "
+            f"the release requires {len(shards)}; the two sets differ"
+        )
+    overhead = sum(sizes.values()) - total_size
+    if not 0 < overhead <= HF_MAX_HEADER_BYTES_PER_SHARD * len(shards):
+        raise ValueError(
+            f"{repo_id}@{revision}: shard sizes sum to {sum(sizes.values())} bytes, the index says "
+            f"{total_size} tensor bytes; the difference {overhead} is not a header allowance"
+        )
+    digests[HF_WEIGHT_INDEX_FILE] = hashlib.sha256(index_bytes).hexdigest()
+    sizes[HF_WEIGHT_INDEX_FILE] = len(index_bytes)
+    return {
+        "weight_file_digests": {w: digests[w] for w in required_weight_files},
+        "weight_file_sizes": {w: sizes[w] for w in required_weight_files},
+        "weight_digest_source": {
+            "kind": HF_WEIGHT_DIGEST_SOURCE,
+            "statement": "HF LFS sha256 metadata, verified byte-for-byte on the pod at O04",
+            "repo_id": repo_id,
+            "revision": revision,
+            "listing_url": tree_url,
+            "index_file": f"{HF_WEIGHT_INDEX_FILE}: downloaded ({len(index_bytes)} bytes) and hashed here",
+            "shards": len(shards),
+            "shard_bytes_total": sum(sizes[s] for s in shards),
+            "index_total_size_tensor_bytes": total_size,
+            "tensors_in_index": len(weight_map),
+        },
+    }
+
+
 def lock_weights(
     *,
     release_path: Path,
@@ -1409,11 +1508,51 @@ def lock_weights(
     hf_cache: Path | None = None,
     output_path: Path | None = None,
     download: bool = False,
+    from_hf_metadata: bool = False,
+    hf_fetch: Callable[[str], bytes] = _hf_fetch,
 ) -> dict[str, Any]:
-    """Inspect model weight shards, compute SHA-256 digests, and populate release descriptor."""
+    """Inspect model weight shards, compute SHA-256 digests, and populate release descriptor.
+
+    ``from_hf_metadata`` (option W-b, signed 2026-11-17) pins the digests from Hugging Face
+    metadata at the pinned commits instead of hashing local files; see
+    :func:`hf_weight_metadata`. Nothing is written unless every file of every model is pinned.
+    """
     release_path = Path(release_path)
     if not release_path.is_file():
         raise FileNotFoundError(f"Release descriptor not found: {release_path}")
+
+    if from_hf_metadata:
+        payload = json.loads(release_path.read_text(encoding="utf-8"))
+        models_dict = payload.get("models")
+        if not isinstance(models_dict, dict):
+            raise TypeError("Release payload missing 'models' dictionary")
+        target_models = [m for m in ("external3b", "main7b") if m in models_dict]
+        if target_models != ["external3b", "main7b"]:
+            raise ValueError(f"lock-weights needs both models in the release, found {target_models}")
+        pinned: dict[str, dict[str, Any]] = {}
+        for model_key in target_models:  # every model first; a failure leaves the file untouched
+            info = models_dict[model_key]
+            pinned[model_key] = hf_weight_metadata(
+                str(info.get("repo_id", "")), str(info.get("revision", "")),
+                list(info.get("required_weight_files") or []), fetch=hf_fetch,
+            )
+        for model_key, values in pinned.items():
+            models_dict[model_key].update(values)
+        dest_path = Path(output_path) if output_path is not None else release_path
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = dest_path.with_name(f".{dest_path.name}.lock-weights.tmp")
+        temp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(temp_path, dest_path)
+        return {
+            "schema_version": "paper1-nvidia-locked-weights-v1",
+            "release_path": str(dest_path.resolve()),
+            "target_models": target_models,
+            "total_locked_files": sum(len(v["weight_file_digests"]) for v in pinned.values()),
+            "model_digests": {k: v["weight_file_digests"] for k, v in pinned.items()},
+            "model_sizes": {k: v["weight_file_sizes"] for k, v in pinned.items()},
+            "digest_source": {k: v["weight_digest_source"] for k, v in pinned.items()},
+            "status": "LOCKED",
+        }
 
     if assets_root is None and hf_cache is None:
         raise ValueError("Either --assets-root or --hf-cache must be specified for lock-weights")
@@ -1565,6 +1704,7 @@ def _run_lock_weights_mode(args: argparse.Namespace) -> dict[str, Any]:
         hf_cache=getattr(args, "hf_cache", None),
         output_path=getattr(args, "output", None),
         download=getattr(args, "download", False),
+        from_hf_metadata=getattr(args, "from_hf_metadata", False),
     )
 
 
@@ -1632,6 +1772,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Download snapshots from HuggingFace Hub if missing locally",
+    )
+    p_lock.add_argument(
+        "--from-hf-metadata",
+        action="store_true",
+        default=False,
+        help=(
+            "Pin digests and sizes from Hugging Face metadata at the pinned commits (LFS sha256); "
+            "no weight is downloaded"
+        ),
     )
 
     return parser
