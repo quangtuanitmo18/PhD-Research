@@ -4,7 +4,8 @@
   (pass 2c). Precondition: gate B passed
   (`docs/plans/2026-11-17-paper1-pilot-v4-stage-b-command-sheet-plan.md`): models, weights
   receipt and build receipt are on the volume.
-- **Status: DRAFT.** Not approved; no rental. Two points need the researcher's decision (§0).
+- **Status: accepted by the researcher on 2026-11-17 with three additions (§1 helper digest and
+  signer string, §7 checkout), all applied here. No rental is approved by this sheet.**
 - Operator: the researcher. Commands are the blocks of `environment/nvidia/OPERATOR_HANDOFF.md`
   (O06–O12) with the pilot's values. Signed ceilings: qualify 2 h / 5 USD, estimate 4 h /
   10 USD, collect 24 h / 50 USD; whole rental 36 h / 85 USD, watched on the console.
@@ -26,12 +27,15 @@ helpers were run on sample requests on the Mac. **Nothing below has run on a GPU
    workload design, not this approval.
    **Decided 2026-11-17 (researcher, chat): the researcher writes this field himself, stating
    the actual situation.** The text is his; it is typed on the pod at O09 and is not drafted
-   here. It must not say that the supervisor approved the manifest unless he did.
+   here. It must not say that the supervisor approved the manifest unless he did. The
+   researcher is asking the supervisor by email before the rental day.
 2. **Signing helpers.** `docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh`
    (SHA-256 `fa7f1a60…f248`) is copied to the pod; it is not in the image and not a release
    source. It only turns a request written by the harness into the signed file: it copies every
    field, sets the schema to the target one, records who authorised, and refuses to overwrite.
    Alternative: write the files by hand from the fields listed in §3.
+   **Decided 2026-11-17 (researcher, chat): the helper is used**; its SHA-256 is checked on the
+   pod before it is sourced (§1) and recorded in the pilot evidence.
 
 ## 1. Pod and session
 
@@ -44,8 +48,17 @@ Every SSH session starts with:
 export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
 cd /opt/paper1 && source environment/nvidia/session.env
 export PAPER1_CAMPAIGN_DIR="${PAPER1_REMOTE_CAMPAIGN_ROOT}/${PAPER1_CAMPAIGN_ID}"
+sha256sum /workspace/p1-sign-helpers.sh
 source /workspace/p1-sign-helpers.sh
 ```
+
+The `sha256sum` line must print
+`fa7f1a60d9cd2364cbbfe26d3b478500227ea7ff2e78d315de1f8bc33be4f248`; if it prints anything
+else, do not `source` the file. Paste the line once; it goes into the pilot evidence as the
+proof that the signing helper was the reviewed one.
+
+**One signer string in every authorisation, cost-approval and approvals file:**
+`Tran Quang Tuan (quangtuanitmo18)` (signed 2026-11-17). It is already filled in below.
 
 On the Mac, once (from the repository):
 
@@ -103,7 +116,7 @@ sign it and run:
 
 ```bash
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" \
-  "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "<your name>"
+  "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
 paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
   --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json"; echo "qualify rc=$?"
 ```
@@ -136,7 +149,7 @@ python3 - <<'P'
 import json, os
 path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
 payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
-           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "<your name>"}
+           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "Tran Quang Tuan (quangtuanitmo18)"}
 with open(path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 print(path)
@@ -148,14 +161,14 @@ python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign "${PAPER1_CA
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/approvals.request.json"
 ```
 
-Replace `<your name>` before running. Review `candidate-main.json` (26 runs, the schedules),
+Review `candidate-main.json` (26 runs, the schedules),
 then sign both files and freeze:
 
 ```bash
 p1_sign_approvals "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/approvals.request.json" \
   "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json" "<researcher statement>" "<supervisor statement, see §0>"
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/main-authorization.request.json" \
-  "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" "<your name>"
+  "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
 paper1ctl freeze --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
   --approvals "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json"; echo "freeze rc=$?"
 ```
@@ -199,19 +212,38 @@ paper1ctl export --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMP
   --destination "/workspace/exports/${PAPER1_CAMPAIGN_ID}-export-001"
 ```
 
-If the destination exists, `export` refuses; use `-export-002`. On the Mac, from the
-repository (the main checkout, which has `.venv`):
+If the destination exists, `export` refuses; use `-export-002`.
+
+On the Mac, `verify-copy` runs **from the worktree `paper1-v14-b3`, never from the main
+checkout** (other sessions move that one between branches). The worktree has no `.venv`; the
+interpreter is the main checkout's, with the worktree's sources on the path. The data goes
+outside every checkout, so that removing a worktree cannot remove it.
 
 ```bash
-mkdir -p results/nvidia-campaign-v4-pilot/exports/export-001 results/nvidia-campaign-v4-pilot/receipts
-rsync -avP -e "ssh -p <port> -i ~/.ssh/id_ed25519" "root@<ip>:/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.tar" "root@<ip>:/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.SHA256SUMS" results/nvidia-campaign-v4-pilot/exports/export-001/
-.venv/bin/paper1ctl verify-copy --archive results/nvidia-campaign-v4-pilot/exports/export-001/nvidia-campaign-v4-pilot.tar --sums results/nvidia-campaign-v4-pilot/exports/export-001/nvidia-campaign-v4-pilot.SHA256SUMS --receipt-out results/nvidia-campaign-v4-pilot/receipts/copy-receipt-001.json
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing
+git rev-parse HEAD
+shasum -a 256 environment/nvidia/release.json
+PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
+```
+
+Required before going on: the `shasum` line prints
+`a05eadc3e6561adcfe0dda39d76ec309488b91500f5f7a9af842b9fb4e47d4d6` and `release-check` exits 0
+with `"descriptor_verified": true` and 92 files. That is the proof that the sources here are
+those of the image: the descriptor pins every source file of the image by SHA-256. The commit
+printed by `git rev-parse` is recorded, not compared: the image sources entered the branch in
+`f25afab`; later commits on the branch (`2ca23a7`, this sheet) change documents only, so the
+head moves while the sources stay. If either check fails, stop: make a fresh worktree at
+`2ca23a7` and run from there.
+
+```bash
+D=~/paper1-results/nvidia-campaign-v4-pilot-rental1
+mkdir -p "$D/export-001" "$D/receipts"
+rsync -avP -e "ssh -p <port> -i ~/.ssh/id_ed25519" "root@<ip>:/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.tar" "root@<ip>:/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.SHA256SUMS" "$D/export-001/"
+PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands verify-copy --archive "$D/export-001/nvidia-campaign-v4-pilot.tar" --sums "$D/export-001/nvidia-campaign-v4-pilot.SHA256SUMS" --receipt-out "$D/receipts/copy-receipt-001.json"
 ```
 
 Only after `"state": "COPY_VERIFIED"`: terminate the pod in the console, keep the volume, note
-the end time and the total charged. `verify-copy` on the Mac must run from a checkout at the
-commit of this image's sources; which checkout that is on the day is to be confirmed before
-the rental, because other sessions move the main checkout between branches.
+the end time and the total charged.
 
 ## 8. Not covered by any run so far
 
