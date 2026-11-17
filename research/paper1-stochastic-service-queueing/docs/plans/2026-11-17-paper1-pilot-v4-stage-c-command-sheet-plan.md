@@ -242,8 +242,20 @@ rsync -avP -e "ssh -p <port> -i ~/.ssh/id_ed25519" "root@<ip>:/workspace/exports
 PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands verify-copy --archive "$D/export-001/nvidia-campaign-v4-pilot.tar" --sums "$D/export-001/nvidia-campaign-v4-pilot.SHA256SUMS" --receipt-out "$D/receipts/copy-receipt-001.json"
 ```
 
-Only after `"state": "COPY_VERIFIED"`: terminate the pod in the console, keep the volume, note
-the end time and the total charged.
+Immediately after `"state": "COPY_VERIFIED"`, and before the pod is terminated, make a second
+copy of `~/paper1-results/nvidia-campaign-v4-pilot-rental1/` to a backup location named by the
+researcher (Time Machine, an external disk or a private cloud copy), and check it:
+
+```bash
+shasum -a 256 "$D/export-001/nvidia-campaign-v4-pilot.tar" "<backup>/export-001/nvidia-campaign-v4-pilot.tar"
+```
+
+The two digests must be equal and equal to the `archive_sha256` printed by `export`. Both paths
+(the working copy and the backup) and the digest are recorded in the pilot evidence. The
+backup location is the researcher's choice; nothing is uploaded anywhere by this sheet.
+
+Only then: terminate the pod in the console, keep the volume, note the end time and the total
+charged.
 
 ## 8. Not covered by any run so far
 
