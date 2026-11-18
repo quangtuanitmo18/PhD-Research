@@ -1,0 +1,339 @@
+# Paper 1 — pilot v4, rental 1: hướng dẫn thao tác chặng A, B, C (Runpod)
+
+- **Ngày:** 2026-11-18. Một tài liệu duy nhất để mở cạnh console Runpod.
+- **Thay thế** phần thao tác của `2026-11-17-paper1-pilot-v4-stage-b-command-sheet-plan.md` và
+  `2026-11-17-paper1-pilot-v4-stage-c-command-sheet-plan.md` cho đợt thuê này. Hai bảng đó vẫn
+  là nguồn của các quyết định đã ký (tên người ký, hàm ký, trần, nơi lưu dữ liệu, sao lưu).
+- **Khác hai bảng cũ:** không có network volume (A100 SXM hôm nay chỉ có ở datacenter không hỗ
+  trợ volume); dùng ổ riêng 200 GB của pod; ngày A100 làm cả phần tải model; khóa SSH là
+  `~/.ssh/id_rsa`; có chép `raw/` về Mac định kỳ trong lúc `collect` chạy.
+- Yêu cầu máy: `2026-11-18-paper1-pilot-v4-server-requirements-plan.md`.
+
+Quy ước: **[Console]** = trên trang Runpod. **[Mac]** = Terminal trên Mac. **[Pod]** = trong
+phiên SSH vào pod (đừng bấm nút Run của app cho lệnh [Pod], nó chạy trên Mac). Khối nào không
+đạt thì **dừng và dán output**; không sửa gì trên pod.
+
+---
+
+# Chặng A — chuẩn bị (không tốn tiền GPU)
+
+**A1 [Console] Tiền.** Billing → nạp khoảng 100 USD → **tắt auto-pay** → bật Low balance alert ở
+20 USD.
+
+**A2 [Console] Registry credential.** `console.runpod.io/user/credentials` → tab **Container
+Registry Auth**. Đã có một mục tên `claude`. Nếu anh chắc nó chứa token **Read-only** của
+`tuanquang1811` thì dùng nó. Nếu không: hub.docker.com → Account settings → Personal access
+tokens → token mới quyền **Read-only** → về Runpod → **Add Credential**: name `dockerhub-ro`,
+username `tuanquang1811`, password = token. Không dán token vào chat.
+
+**A3 SSH key.** Đã có trên tài khoản, khớp `~/.ssh/id_rsa.pub` trên Mac. Không làm gì thêm.
+
+**A4 [Console] Template.** `console.runpod.io/user/templates` → **New Template**:
+
+| Ô | Giá trị |
+|---|---|
+| Name | `paper1-harness-2c` |
+| Visibility / Compute type | Private / NVIDIA GPU |
+| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` |
+| Registry credentials | mục ở A2 |
+| Container start command | để trống |
+| Container disk | 80 GB |
+| Volume disk | **200 GB** |
+| Volume mount path | `/workspace` |
+| TCP ports | `22` |
+| HTTP ports, Environment variables | không có |
+
+Nếu ô image không nhận `@sha256:` → dừng, báo. Lưu xong → nhắn để kiểm template bằng lệnh đọc.
+
+---
+
+# Chặng B — thử trên GPU rẻ (khoảng 1–1,5 giờ, dưới 1 USD)
+
+Mục đích: kiểm registry, SSH, tải model, O04, O05, `init-campaign` trên máy x86 thật, trước
+khi trả tiền A100.
+
+**B0 [Console] Tạo pod.** Pods → **Deploy** → Filter **Secure** → GPU rẻ còn hàng (ví dụ RTX
+A4000 hoặc RTX A5000, khoảng 0,25 USD/giờ) → template `paper1-harness-2c` → **On-Demand** →
+**Deploy On-Demand**. Đợi **Running** (lần đầu kéo image mất vài phút). Pod khởi động lại liên
+tục, hoặc log có `unauthorized` / `manifest unknown` → Terminate, dán log.
+
+**B0' [Mac] Vào pod.** Tab **Connect** → dòng **SSH over exposed TCP** → chép `<ip>` và `<port>`:
+
+```bash
+ssh root@<ip> -p <port> -i ~/.ssh/id_rsa
+```
+
+Vào được thì gõ ngay `tmux` (mất kết nối: SSH lại rồi `tmux attach`).
+
+**B1 [Pod] Mở phiên:**
+
+```bash
+export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+cd /opt/paper1 && source environment/nvidia/session.env
+echo "${PAPER1_CAMPAIGN_ID} ${PAPER1_RELEASE_MANIFEST} ${PAPER1_MODEL_ASSET_ROOT}"
+```
+
+Đạt: `nvidia-campaign-v4-pilot /opt/paper1/environment/nvidia/release.json /workspace/models/qwen2.5-v1`.
+
+**B2 [Pod] Thông tin máy:**
+
+```bash
+nproc; free -g | head -2; df -h /workspace | tail -1; which paper1ctl hf
+```
+
+Đạt: `/workspace` khoảng 200 GB; tìm thấy `paper1ctl` và `hf`.
+
+**B3 [Pod] O03:**
+
+```bash
+paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --descriptor-only --offline
+```
+
+Đạt: `"descriptor_verified": true`, `"verified_file_count": 92`, `"errors": []`.
+
+**B4 [Pod] Tải model (khoảng 21,4 GB, 10–30 phút):**
+
+```bash
+HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 hf download Qwen/Qwen2.5-7B-Instruct --revision a09a35458c702b33eeacc393d103063234e8bc28 --cache-dir "${PAPER1_REMOTE_HF_HOME}"
+HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 hf download Qwen/Qwen2.5-3B-Instruct --revision aa8e72537993ba99e69dfaafa59ed015b17504d1 --cache-dir "${PAPER1_REMOTE_HF_HOME}"
+du -sh "${PAPER1_REMOTE_HF_HOME}"; ls "${PAPER1_REMOTE_HF_HOME}"
+```
+
+Đạt: khoảng 21 GB, có `models--Qwen--Qwen2.5-7B-Instruct` và `models--Qwen--Qwen2.5-3B-Instruct`.
+Không cần token Hugging Face. `hf` báo lỗi cờ → dừng, dán.
+
+**B5 [Pod] O04 — băm so với digest đã ghim (vài phút):**
+
+```bash
+paper1ctl prepare-assets --release "${PAPER1_RELEASE_MANIFEST}" --asset-root "${PAPER1_MODEL_ASSET_ROOT}" --hf-cache "${PAPER1_REMOTE_HF_HOME}" --require-full-weights
+```
+
+Đạt: `"verified": true`, `"full_weights_ready": true`, không lỗi. Dừng nếu thấy
+`WEIGHT_SHA256_MISMATCH`, `MISSING_PINNED_WEIGHT_DIGEST`, `DESTINATION_ALREADY_EXISTS`.
+
+**B6 [Mac] Chép biên nhận build và hàm ký lên pod:**
+
+```bash
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing
+scp -P <port> -i ~/.ssh/id_rsa docs/evidence/pass2c-build-2026-11/release-build-receipt.json root@<ip>:/workspace/release-build-receipt.json
+scp -P <port> -i ~/.ssh/id_rsa docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh root@<ip>:/workspace/p1-sign-helpers.sh
+```
+
+**B7 [Pod] O05 và kiểm hàm ký:**
+
+```bash
+paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --receipt /workspace/release-build-receipt.json --require-full-weights --asset-root "${PAPER1_MODEL_ASSET_ROOT}" --offline
+sha256sum /workspace/p1-sign-helpers.sh
+```
+
+Đạt: `"release_ready": true`, `"errors": []`, `"pending_gates": []`; dòng `sha256sum` bắt đầu
+bằng `fa7f1a60d9cd2364cbbfe26d3b478500227ea7ff2e78d315de1f8bc33be4f248`.
+
+**B8 [Pod] Thử `init-campaign` (ghi vào `/tmp`):**
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root /tmp/try-campaigns --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}"
+sha256sum /tmp/try-campaigns/${PAPER1_CAMPAIGN_ID}/workload/workloads/*open-skeleton.jsonl
+```
+
+Đạt: thoát mã 0, JSON có `"schema_version": "paper1-nvidia-initialized-campaign-v1"`. Hai digest
+chỉ để ghi lại (bản giả lập trên Mac: `669e597140e9…`, `395160b7aaf1…`).
+
+**B9 [Console] Terminate pod.** Ổ của pod mất cùng pod; ở chặng này không sao.
+
+**Cổng B:** B3, B5, B7, B8 đạt. Chưa đạt thì chưa thuê A100.
+
+---
+
+# Chặng C — ngày pilot trên A100 SXM (khoảng 10–27 giờ, khoảng 22–59 USD)
+
+Bắt đầu vào **buổi sáng**. Cần ngồi liên tục từ C1 đến hết C9 (khoảng 3–5 giờ: có ba lần đọc và
+ký). Trong `collect` chỉ cần kiểm vài giờ một lần.
+
+**C0 Trước khi thuê.**
+- Nhắn để kiểm tồn kho A100 SXM (lệnh đọc), hoặc tự xem `console.runpod.io/deploy?gpu=A100+SXM` với Filter Secure.
+- Số dư ít nhất khoảng 90 USD. Email cho thầy đã gửi (ô `supervisor_approval` ở C8).
+- Trên Mac, kiểm nguồn khớp image:
+
+```bash
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json
+```
+
+Đạt: dòng thứ hai bắt đầu bằng `a05eadc3e6561adcfe0dda39d76ec309488b91500f5f7a9af842b9fb4e47d4d6`.
+
+**C1 [Console] Tạo pod.** Deploy → Filter **Secure** → **A100 SXM** (không phải A100 PCIe) →
+template `paper1-harness-2c` → **On-Demand** → Deploy. Không gắn network volume. **Ghi giờ bắt
+đầu và giá/giờ.**
+
+**C2 [Mac] Vào pod** như B0', gõ `tmux`.
+
+**C3 [Pod] Kiểm máy:**
+
+```bash
+nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv; nproc; free -g | head -2; df -h /workspace | tail -1
+```
+
+Đạt: tên chứa `A100-SXM4-80GB`, driver từ 550, ít nhất 16 vCPU, ít nhất 64 GB RAM, `/workspace`
+khoảng 200 GB. Không đạt → **Terminate ngay**, tạo pod khác.
+
+**C4 Chuẩn bị.** Chạy lại **B1, B4, B5, B6, B7** trên pod này (tải model, O04, chép biên nhận và
+hàm ký, O05; khoảng 40 phút). Rồi nạp hàm ký và đặt biến campaign — **mọi phiên SSH từ đây trở
+đi** đều mở bằng:
+
+```bash
+export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+cd /opt/paper1 && source environment/nvidia/session.env
+export PAPER1_CAMPAIGN_DIR="${PAPER1_REMOTE_CAMPAIGN_ROOT}/${PAPER1_CAMPAIGN_ID}"
+sha256sum /workspace/p1-sign-helpers.sh
+source /workspace/p1-sign-helpers.sh
+```
+
+(`sha256sum` phải ra `fa7f1a60…f248`; khác thì không `source`.)
+
+**C5 [Pod] O06 — khởi tạo và preflight:**
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}"
+paper1ctl preflight --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}"; echo "preflight rc=$?"
+cat "${PAPER1_CAMPAIGN_DIR}/preflight.json"
+```
+
+Đạt: cả hai thoát mã 0. Dán `preflight.json`. Có lỗi → dừng, sang C11.
+
+**C6 [Pod] O07 — qualify (trần 2 giờ / 5 USD):**
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 7200 --max-usd 5.0 --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify"
+python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="qualify", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-qualify" / "stage-manifest.json")'
+cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json"
+```
+
+Đọc: `stage_scope` là `qualify`, `max_seconds` 7200, `max_usd` 5. Rồi ký và chạy:
+
+```bash
+p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
+paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json"; echo "qualify rc=$?"
+```
+
+Đạt: thoát mã 0. Không đạt → C11 (giữ bằng chứng lỗi), không sang estimate.
+
+**C7 [Pod] O08 — estimate (trần 4 giờ / 10 USD):**
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 14400 --max-usd 10.0 --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate"
+python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="estimate", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-estimate" / "stage-manifest.json")'
+cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json"
+p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
+paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json"; echo "estimate rc=$?"
+```
+
+Đạt: thoát mã 0, có capacity cho cả hai model. **Dán toàn bộ output**, nhất là ETA của
+`collect`. ETA trên 24 giờ → dừng, không freeze.
+
+**C8 [Pod] O09 — chấp thuận chi phí, duyệt, freeze:**
+
+```bash
+python3 - <<'P'
+import json, os
+path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
+payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
+           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "Tran Quang Tuan (quangtuanitmo18)"}
+with open(path, "x", encoding="utf-8") as fh:
+    fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+print(path)
+P
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --cost-approval "${PAPER1_CAMPAIGN_DIR}/manifest/operator-cost-approval.json" --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main"
+cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/approvals.request.json"
+```
+
+Đọc `candidate-main.json` (26 run). Rồi ký hai tệp (thay hai câu trong ngoặc kép bằng lời của
+anh; câu về thầy phải đúng sự thật, xem email) và freeze:
+
+```bash
+p1_sign_approvals "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/approvals.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json" "<câu duyệt của anh>" "<câu về thầy, đúng sự thật>"
+p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/main-authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
+paper1ctl freeze --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --approvals "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json"; echo "freeze rc=$?"
+```
+
+Đạt: thoát mã 0. `freeze refused: …` → dừng, dán; không sửa tay.
+
+**C9 [Pod] O10 — collect (trần 24 giờ / 50 USD), trong `tmux`:**
+
+```bash
+paper1ctl collect --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"; echo "collect rc=$?"
+```
+
+Theo dõi ở một phiên SSH thứ hai (mở bằng các dòng của C4):
+
+```bash
+paper1ctl status --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"; ls "${PAPER1_CAMPAIGN_DIR}/raw" | wc -l
+```
+
+**[Mac] Chép dự phòng định kỳ** (vài giờ một lần; phòng khi máy hỏng giữa chừng, không thay
+export chính thức):
+
+```bash
+mkdir -p ~/paper1-results/nvidia-campaign-v4-pilot-rental1/running-copy && rsync -aP -e "ssh -p <port> -i ~/.ssh/id_rsa" root@<ip>:/workspace/campaigns/nvidia-campaign-v4-pilot/ ~/paper1-results/nvidia-campaign-v4-pilot-rental1/running-copy/
+```
+
+Một bundle không qua kiểm → run đó `FAILED`, campaign tự dừng → không chạy lại, sang C11.
+Khi `collect` xong:
+
+```bash
+paper1ctl verify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --measurement-only; echo "verify rc=$?"
+```
+
+**C10 [Pod] O11 — dừng và export:**
+
+```bash
+paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl export --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --destination "/workspace/exports/${PAPER1_CAMPAIGN_ID}-export-001"
+```
+
+Ghi lại `archive_sha256` in ra. Thư mục đích đã có → dùng `-export-002`.
+
+**C11 Nhánh lỗi.** Bước nào hỏng từ C5 trở đi: chạy C10 (giữ bằng chứng lỗi), rồi C12, rồi C13.
+Không thử lại trên pod.
+
+**C12 [Mac] O12 — chép về, kiểm, sao lưu:**
+
+```bash
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json && PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
+```
+
+Đạt: `release.json` bắt đầu bằng `a05eadc3…`, `release-check` qua với 92 tệp. Rồi:
+
+```bash
+D=~/paper1-results/nvidia-campaign-v4-pilot-rental1; mkdir -p "$D/export-001" "$D/receipts"
+rsync -avP -e "ssh -p <port> -i ~/.ssh/id_rsa" "root@<ip>:/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.tar" "root@<ip>:/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.SHA256SUMS" "$D/export-001/"
+PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands verify-copy --archive "$D/export-001/nvidia-campaign-v4-pilot.tar" --sums "$D/export-001/nvidia-campaign-v4-pilot.SHA256SUMS" --receipt-out "$D/receipts/copy-receipt-001.json"
+```
+
+Đạt: `"state": "COPY_VERIFIED"`. Rồi chép cả thư mục `$D` sang nơi sao lưu anh chọn (ổ ngoài hoặc
+Time Machine; nếu là cloud thì phải là thư mục riêng tư) và kiểm:
+
+```bash
+shasum -a 256 "$D/export-001/nvidia-campaign-v4-pilot.tar" "<nơi sao lưu>/export-001/nvidia-campaign-v4-pilot.tar"
+```
+
+Hai digest phải bằng nhau và bằng `archive_sha256` ở C10.
+
+**C13 [Console] O13 — Terminate pod.** Chỉ sau C12 đạt. Mọi thứ trên pod mất khi Terminate.
+Ghi giờ kết thúc và tổng tiền.
+
+---
+
+## Dán gì cho Claude Code
+
+Output nguyên văn của từng khối B1–B8 và C3–C12. Không dán token Docker Hub, không dán khóa SSH
+riêng (`id_rsa`), không dán nội dung prompt.
+
+## Thời gian dự kiến (số lập kế hoạch, chưa đo)
+
+| Bước | Thời gian |
+|---|---|
+| C1–C4 (tạo pod, tải model, O04, O05) | 45–60 phút |
+| C5–C8 (preflight, qualify, estimate, freeze) | 2–5 giờ |
+| C9 collect | 6,5 / 11 / 20 giờ (nhanh / giữa / chậm) |
+| C10–C12 | 15–60 phút |
+| **Tổng** | **khoảng 10 / 16 / 27 giờ, khoảng 22 / 35 / 59 USD** |
