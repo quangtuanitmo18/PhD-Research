@@ -181,3 +181,10 @@ Decision of the researcher:
 - After the pilot: compare the schedule digests from the x86-64 pod with the Mac ones and the
   emulated-image ones, and record the result here (whether a real x86-64 host equals the
   emulated one is not verified).
+
+### 10.1 Result (2026-11-20)
+
+On a real x86-64 pod (Runpod, stage B) the pilot's open-loop skeletons and workload manifest
+have exactly the digests of the emulated image on the Mac (`669e5971…`, `395160b7…`,
+`bc037f72…`); only the Mac (arm64) build differs in the last bit. Evidence:
+`docs/evidence/stage-b-2026-11/README.md`.

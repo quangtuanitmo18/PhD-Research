@@ -8,6 +8,7 @@
   trợ volume); dùng ổ riêng 200 GB của pod; ngày A100 làm cả phần tải model; khóa SSH là
   `~/.ssh/id_rsa`; có chép `raw/` về Mac định kỳ trong lúc `collect` chạy.
 - Yêu cầu máy: `2026-11-18-paper1-pilot-v4-server-requirements-plan.md`.
+- Chặng B đã đạt ngày 2026-11-20 (`docs/evidence/stage-b-2026-11/`). Lệnh chạy qua SSH không tương tác phải `source /etc/profile.d/paper1-env.sh` trước, nếu không sẽ không tìm thấy `paper1ctl`.
 
 Quy ước: **[Console]** = trên trang Runpod. **[Mac]** = Terminal trên Mac. **[Pod]** = trong
 phiên SSH vào pod (đừng bấm nút Run của app cho lệnh [Pod], nó chạy trên Mac). Khối nào không
@@ -102,6 +103,17 @@ du -sh "${PAPER1_REMOTE_HF_HOME}"; ls "${PAPER1_REMOTE_HF_HOME}"
 Đạt: khoảng 21 GB, có `models--Qwen--Qwen2.5-7B-Instruct` và `models--Qwen--Qwen2.5-3B-Instruct`.
 Không cần token Hugging Face. `hf` báo lỗi cờ → dừng, dán.
 
+**B4b [Pod] Ghi file `REVISION` (bắt buộc, bước tay đã duyệt 2026-11-20).** Cache Hugging Face
+không có file này, và `prepare-assets` chưa tự tạo nó (sẽ sửa trước DEV):
+
+```bash
+printf '%s\n' a09a35458c702b33eeacc393d103063234e8bc28 > "${PAPER1_REMOTE_HF_HOME}/models--Qwen--Qwen2.5-7B-Instruct/snapshots/a09a35458c702b33eeacc393d103063234e8bc28/REVISION"
+printf '%s\n' aa8e72537993ba99e69dfaafa59ed015b17504d1 > "${PAPER1_REMOTE_HF_HOME}/models--Qwen--Qwen2.5-3B-Instruct/snapshots/aa8e72537993ba99e69dfaafa59ed015b17504d1/REVISION"
+sha256sum "${PAPER1_REMOTE_HF_HOME}"/models--Qwen--Qwen2.5-*/snapshots/*/REVISION
+```
+
+Đạt: hai digest bắt đầu bằng `0ea063dd…` (7B) và `702c40b8…` (3B).
+
 **B5 [Pod] O04 — băm so với digest đã ghim (vài phút):**
 
 ```bash
@@ -177,7 +189,7 @@ nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv; nproc; fre
 khoảng 200 GB. Không đạt → **Terminate ngay**, tạo pod khác.
 
 **C4 Chuẩn bị.** Chạy lại **B1, B4, B5, B6, B7** trên pod này (tải model, O04, chép biên nhận và
-hàm ký, O05; khoảng 40 phút). Rồi nạp hàm ký và đặt biến campaign — **mọi phiên SSH từ đây trở
+hàm ký, O05; khoảng 40 phút), **kèm B4b (file `REVISION`) trước B5**. Rồi nạp hàm ký và đặt biến campaign — **mọi phiên SSH từ đây trở
 đi** đều mở bằng:
 
 ```bash
