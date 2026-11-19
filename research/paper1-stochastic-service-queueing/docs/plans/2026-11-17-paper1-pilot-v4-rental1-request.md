@@ -177,3 +177,21 @@ commands of the O03–O12 table were exercised inside it. The small-pod try is n
 includes the model download, O04 and O05
 (`docs/plans/2026-11-17-paper1-pilot-v4-stage-b-command-sheet-plan.md`); the pilot day starts
 at O06. Status unchanged: **DRAFT** until gate B is reported; no rental without approval.
+
+## 11. Gate B passed; request for approval of the A100 rental (2026-11-20)
+
+- Stage B ran on a Runpod RTX 4000 Ada pod with the pass-2c image and the template
+  `paper1-harness-2c`: private pull by digest, SSH with the account key, model download, O04
+  (all 8 weight files equal to the pinned digests), O05 `release_ready`, trial `init-campaign`
+  (`docs/evidence/stage-b-2026-11/`). The pod was terminated by the researcher.
+- One manual step was added (file `REVISION` per model before O04, approved in chat); it is step
+  B4b of the operator guide and is repeated on the A100 day.
+- Storage: no network volume; the pod's 200 GB volume disk at `/workspace`
+  (`docs/plans/2026-11-18-paper1-pilot-v4-server-requirements-plan.md`).
+- Operator guide for the A100 day: `docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md`
+  (stage C, C0–C13). Ceilings as signed: qualify 2 h / 5 USD, estimate 4 h / 10 USD, collect
+  24 h / 50 USD, whole rental 36 h / 85 USD. Planning estimate (not measured): about 10 / 16 / 27
+  hours, about 22 / 35 / 59 USD at 2.19 USD/h.
+- Still open before the rental day: the supervisor's reply to the researcher's email (for the
+  `supervisor_approval` text at O09); A100 SXM Secure stock on the day.
+- **Status: ready for the researcher's approval of rental 1.** No A100 is rented by this text.
