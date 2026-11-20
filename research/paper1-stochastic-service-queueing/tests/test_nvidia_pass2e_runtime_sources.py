@@ -220,7 +220,12 @@ def test_a_run_started_under_another_boot_fails_at_resume_and_is_never_rerun(tmp
     stays the old PARTIAL rule; completed runs record both boot ids."""
     import paper1.nvidia_runtime as runtime
     from paper1 import nvidia_rehearsal as rh
-    from tests.v4_pilot_collect_fixtures import FakeEngine, SamplerLog, collect_hooks, seat_and_freeze
+    from tests.v4_pilot_collect_fixtures import (
+        FakeEngine,
+        SamplerLog,
+        collect_hooks,
+        seat_and_freeze,
+    )
 
     seeded, pilot_dir, _toml, runs, hooks, trace_path = seat_and_freeze(tmp_path / "pilot")
     reh_root = tmp_path / "rehearsal"
@@ -252,3 +257,111 @@ def test_a_run_started_under_another_boot_fails_at_resume_and_is_never_rerun(tmp
     assert (after[same_boot]["status"], after[same_boot]["reason"]) == ("PARTIAL", "previously_started_unclean_exit")
     done = [e for e in after.values() if e["status"] == "COMPLETE"]
     assert done and all(e["boot_id_start"] == e["boot_id_end"] == "boot-B" for e in done)
+
+
+# ---- D3 (T5): serving-config hash of every started server equals preflight's -------------------
+
+
+def _v4_init_cfg() -> dict:
+    return {"schema_version": "paper1-nvidia-runtime-config-v1", "campaign_id": "nvidia-campaign-v4-pilot"}
+
+
+def test_a_v4_lifecycle_without_the_preflight_report_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="SERVING_HASH_PREFLIGHT_REPORT_MISSING"):
+        cmds._attach_preflight_serving_evidence(_v4_init_cfg(), tmp_path)
+    (tmp_path / "qualification").mkdir()
+    (tmp_path / "qualification" / "preflight-report.json").write_text(json.dumps({"evidence": {}}))
+    with pytest.raises(ValueError, match="SERVING_HASH_PREFLIGHT_EVIDENCE_MISSING"):
+        cmds._attach_preflight_serving_evidence(_v4_init_cfg(), tmp_path)
+
+
+def test_the_preflight_report_is_attached_and_fixture_configs_are_untouched(tmp_path: Path) -> None:
+    (tmp_path / "qualification").mkdir()
+    report = {"evidence": {"effective_serving_config_sha256": "a" * 64}}
+    (tmp_path / "qualification" / "preflight-report.json").write_text(json.dumps(report))
+    cfg = _v4_init_cfg()
+    cmds._attach_preflight_serving_evidence(cfg, tmp_path)
+    assert cfg["preflight_report"] == report
+    fixture_cfg: dict = {}
+    cmds._attach_preflight_serving_evidence(fixture_cfg, tmp_path)
+    assert fixture_cfg == {}
+
+
+def test_started_server_hash_is_checked_against_preflight_and_the_clock_label_does_not_change_it(tmp_path: Path) -> None:
+    """D3 with D1: the canonical serving config covers the command only (not the environment), so
+    exporting PAPER1_CLOCK_DOMAIN_ID leaves it equal to preflight's; a different hash is refused."""
+    import hashlib
+
+    from paper1.nvidia_runtime import (
+        SingleGpuServerLifecycleManager,
+        canonicalize_serving_config_from_command,
+    )
+
+    base = {"main7b_model_path": str(tmp_path), "external3b_model_path": str(tmp_path)}
+    plain = SingleGpuServerLifecycleManager(campaign_dir=tmp_path, runtime_cfg=dict(base))
+    with_clock = SingleGpuServerLifecycleManager(
+        campaign_dir=tmp_path, runtime_cfg={**base, "clock_domain_id": "paper1-host-monotonic"}
+    )
+    cmd_plain, _ = plain._build_server_command("main7b", "C")
+    cmd_clock, env_clock = with_clock._build_server_command("main7b", "C")
+    cmd_3b, _ = with_clock._build_server_command("external3b", "C")
+    assert env_clock["PAPER1_CLOCK_DOMAIN_ID"] == "paper1-host-monotonic"
+    sha = {hashlib.sha256(canonicalize_serving_config_from_command(c).encode()).hexdigest()
+           for c in (cmd_plain, cmd_clock, cmd_3b)}
+    assert len(sha) == 1  # same serving contract for 7B, 3B, with or without the clock label
+    expected = sha.pop()
+
+    ok = SingleGpuServerLifecycleManager(
+        campaign_dir=tmp_path,
+        runtime_cfg={**base, "preflight_report": {"evidence": {"effective_serving_config_sha256": expected}}},
+    )
+    ok._record_and_verify_launched_serving_config(cmd_clock)
+    bad = SingleGpuServerLifecycleManager(
+        campaign_dir=tmp_path,
+        runtime_cfg={**base, "preflight_report": {"evidence": {"effective_serving_config_sha256": "b" * 64}}},
+    )
+    with pytest.raises(ValueError, match="serving config hash mismatch"):
+        bad._record_and_verify_launched_serving_config(cmd_clock)
+
+
+# ---- D4 (T6): the hourly rate is declared at stage and signed; no planning default in v4 -------
+
+
+def test_a_v4_authorization_without_a_rate_is_refused() -> None:
+    with pytest.raises(ValueError, match="AUTHORIZATION_HOURLY_RATE_MISSING"):
+        cmds.authorized_hourly_rate({}, "nvidia-campaign-v4-pilot")
+    with pytest.raises(ValueError, match="AUTHORIZATION_HOURLY_RATE_INVALID"):
+        cmds.authorized_hourly_rate({"hourly_rate_usd": 0}, "nvidia-campaign-v4-pilot")
+    assert cmds.authorized_hourly_rate({"hourly_rate_usd": 2.19}, "nvidia-campaign-v4-pilot") == 2.19
+    assert cmds.authorized_hourly_rate({}, "nvidia-campaign-v3-pilot") == 1.99  # older campaigns unchanged
+
+
+def test_stage_for_v4_requires_the_rate_and_writes_it_into_the_request(tmp_path: Path) -> None:
+    import argparse
+
+    from tests.test_nvidia_init_campaign_v4 import _helper
+
+    prep = _helper()
+    args = argparse.Namespace(
+        campaign="nvidia-campaign-v4-pilot", root=tmp_path / "campaigns", release=tmp_path / "release.json",
+        output_dir=tmp_path / "out", max_seconds=7200.0, max_usd=5.0, scope="qualify", hourly_rate_usd=None,
+    )
+    with pytest.raises(ValueError, match="--hourly-rate-usd is required for campaign v4"):
+        prep._run_stage_mode(args)
+    src = Path(prep.__file__).read_text(encoding="utf-8")
+    assert 'auth_request["hourly_rate_usd"] = float(hourly_rate)' in src
+    assert 'main_auth_request["hourly_rate_usd"] = float(cost_hourly_rate)' in src
+
+
+def test_the_rate_is_sealed_into_the_main_manifest_hash() -> None:
+    from paper1.nvidia_evidence import canonical_sha256
+
+    body = {"campaign_id": "nvidia-campaign-v4-pilot", "max_usd": 55.0}
+    assert canonical_sha256({**body, "hourly_rate_usd": 2.19}) != canonical_sha256(body)
+    import inspect
+
+    from paper1 import nvidia_evidence
+
+    src = inspect.getsource(nvidia_evidence.build_main_manifest)
+    assert 'body["hourly_rate_usd"] = require_positive_finite_number(hourly_rate_usd' in src
+    assert src.index('body["hourly_rate_usd"]') < src.index("manifest_sha = canonical_sha256(body)")

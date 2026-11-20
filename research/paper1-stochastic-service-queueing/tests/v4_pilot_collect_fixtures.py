@@ -218,7 +218,7 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
     try:
         candidate, _freeze, _ = cmds.prepare_candidate_main_manifest(
             campaign_dir, campaign_id=PILOT, max_seconds=3600.0, max_usd=25.0,
-            runtime_hooks=hooks, persist_schedules=False,
+            runtime_hooks=hooks, persist_schedules=False, hourly_rate_usd=1.99,  # note D4
         )
         candidate_sha = str(candidate["manifest_sha256"])
     except ValueError:
@@ -231,6 +231,7 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
         "manifest_sha256": candidate_sha, "operator_cost_approved": True,
         "researcher_approval": "sig-r", "supervisor_approval": "sig-s",
         "max_seconds": 3600.0, "max_usd": 25.0,
+        "hourly_rate_usd": 1.99,  # fixture: the rate the code used to assume (note D4 needs a declared one)
     }), encoding="utf-8")
     rc = cmds.campaign_main(
         ["freeze", "--campaign", PILOT, "--root", str(seeded.root), "--approvals", str(approvals)],

@@ -206,7 +206,9 @@ def _qualify(seeded, campaign_id: str, toml: Path, hooks: dict, *, with_auth: bo
             config_sha256=seeded.fix.config_sha256, runtime_sha256=seeded.fix.runtime_sha256,
             max_seconds=3600.0, max_usd=15.0,
         )
-        auth.write_text(json.dumps({**stage, "run_scope": campaign_id}), encoding="utf-8")
+        from tests.v4_installed_vllm_fixture import write_stage_authorization
+
+        write_stage_authorization(seeded.root / campaign_id, stage, auth)
     return cmds.campaign_main(
         ["qualify", "--campaign", campaign_id, "--root", str(seeded.root), "--authorization", str(auth)],
         runtime_hooks={"campaign_config_path": str(toml), **hooks},

@@ -1821,6 +1821,7 @@ def build_main_manifest(
     model_freeze_evidence: Mapping[str, object] | None = None,
     calibration_reuse_verdict: Mapping[str, object] | None = None,
     model_freeze_receipt_sha256_external3b: str | None = None,
+    hourly_rate_usd: float | None = None,
 ) -> dict[str, object]:
     """Recompute all upstream evidence digests, enforce cross-report provenance, and build v2 main manifest.
 
@@ -1999,6 +2000,9 @@ def build_main_manifest(
             model_freeze_receipt_sha256_external3b,
             field_name="model_freeze_receipt_sha256_external3b",
         )
+    if hourly_rate_usd is not None:
+        # Note D4 (signed 2026-11-20): the pod's listed price, sealed into the signed manifest.
+        body["hourly_rate_usd"] = require_positive_finite_number(hourly_rate_usd, field_name="hourly_rate_usd")
     manifest_sha = canonical_sha256(body)
     return {
         **body,

@@ -460,6 +460,13 @@ def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
         raise FileExistsError(f"output_dir already exists: {args.output_dir}")
     max_sec = require_positive_finite_number(args.max_seconds, field_name="max_seconds")
     max_usd = require_positive_finite_number(args.max_usd, field_name="max_usd")
+    hourly_rate = getattr(args, "hourly_rate_usd", None)
+    if hourly_rate is not None:
+        hourly_rate = require_positive_finite_number(hourly_rate, field_name="hourly_rate_usd")
+    elif cid.startswith("nvidia-campaign-v4"):
+        # Note D4 (signed 2026-11-20): the pod's listed price at creation, from the RunPod
+        # API or console, recorded in the rental log.
+        raise ValueError("--hourly-rate-usd is required for campaign v4 (note D4)")
     campaign_dir = resolve_campaign_dir(args.root, cid)
     if _has_symlink_in_path(campaign_dir):
         raise ValueError(f"symlink campaign_dir rejected: {campaign_dir}")
@@ -509,6 +516,8 @@ def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
         "max_seconds": float(stage_manifest["max_seconds"]),
         "max_usd": float(stage_manifest["max_usd"]),
     }
+    if hourly_rate is not None:
+        auth_request["hourly_rate_usd"] = float(hourly_rate)
 
     _publish_output_directory(
         args.output_dir,
@@ -559,6 +568,13 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         cost_payload.get("max_usd"),
         field_name="cost_approval.max_usd",
     )
+    cost_hourly_rate = cost_payload.get("hourly_rate_usd")
+    if cost_hourly_rate is not None:
+        cost_hourly_rate = require_positive_finite_number(
+            cost_hourly_rate, field_name="cost_approval.hourly_rate_usd"
+        )
+    elif cid.startswith("nvidia-campaign-v4"):
+        raise ValueError("cost_approval requires hourly_rate_usd for campaign v4 (note D4)")
 
     pre_rep = _load_verified_preflight(campaign_dir)
     qual_rep = _load_verified_qualification(campaign_dir)
@@ -594,6 +610,7 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         operator_cost_approved=True,
         runtime_hooks=None,
         persist_schedules=False,
+        hourly_rate_usd=cost_hourly_rate,
     )
     manifest_sha = str(main_manifest["manifest_sha256"])
 
@@ -608,6 +625,8 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         "operator_cost_approved": True,
         "cost_approved_by": approved_by.strip(),
     }
+    if cost_hourly_rate is not None:
+        approvals_request["hourly_rate_usd"] = float(cost_hourly_rate)
     main_auth_request: dict[str, Any] = {
         "schema_version": "paper1-nvidia-authorization-request-v1",
         "target_schema_version": "paper1-nvidia-authorization-v1",
@@ -620,6 +639,8 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         "max_usd": max_usd,
         "operator_cost_approved": True,
     }
+    if cost_hourly_rate is not None:
+        main_auth_request["hourly_rate_usd"] = float(cost_hourly_rate)
 
     _publish_output_directory(
         args.output_dir,
@@ -1778,6 +1799,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stage.add_argument("--release", type=Path, required=True)
     p_stage.add_argument("--max-seconds", type=float, required=True)
     p_stage.add_argument("--max-usd", type=float, required=True)
+    p_stage.add_argument("--hourly-rate-usd", type=float, default=None)
     p_stage.add_argument("--output-dir", type=Path, required=True)
 
     p_cand = sub.add_parser("candidate-main")

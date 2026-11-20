@@ -687,6 +687,7 @@ def _ensure_cli_lifecycle_manager(
     if "base_url" in runtime_cfg and not runtime_cfg.get("single_gpu_lifecycle", False):
         return None
 
+    _attach_preflight_serving_evidence(runtime_cfg, campaign_dir)
     mgr = SingleGpuServerLifecycleManager(
         campaign_dir=campaign_dir,
         runtime_cfg=runtime_cfg,
@@ -699,6 +700,46 @@ def _ensure_cli_lifecycle_manager(
     if owned_out is not None:
         owned_out.append(mgr)
     return mgr
+
+
+def _attach_preflight_serving_evidence(runtime_cfg: dict[str, Any], campaign_dir: Path) -> None:
+    """Note D3 (signed 2026-11-20): every server a v4 command starts must have the serving
+    configuration preflight saw. The lifecycle compares the started command's canonical hash with
+    ``preflight_report.evidence.effective_serving_config_sha256``; this loads that report for an
+    init-written v4 runtime-config and fails closed when it is missing or carries no hash."""
+    if runtime_cfg.get("schema_version") != "paper1-nvidia-runtime-config-v1":
+        return
+    if not str(runtime_cfg.get("campaign_id", "")).startswith("nvidia-campaign-v4"):
+        return
+    if isinstance(runtime_cfg.get("preflight_report"), Mapping) or runtime_cfg.get("expected_serving_config_sha256"):
+        return
+    for candidate in (campaign_dir / "qualification" / "preflight-report.json", campaign_dir / "preflight.json"):
+        if candidate.is_file() and not candidate.is_symlink():
+            report = json.loads(candidate.read_text(encoding="utf-8"))
+            break
+    else:
+        raise ValueError("SERVING_HASH_PREFLIGHT_REPORT_MISSING: no qualification/preflight-report.json")
+    evidence = report.get("evidence") if isinstance(report, Mapping) else None
+    expected = evidence.get("effective_serving_config_sha256") if isinstance(evidence, Mapping) else None
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError("SERVING_HASH_PREFLIGHT_EVIDENCE_MISSING: no effective_serving_config_sha256")
+    runtime_cfg["preflight_report"] = report
+
+
+def authorized_hourly_rate(auth: Mapping[str, Any], campaign_id: str) -> float:
+    """Note D4 (signed 2026-11-20): the hourly rate is the pod's listed price at creation, declared
+    at ``stage`` and signed with the authorization. A v4 authorization without it is refused; older
+    campaigns keep the historical planning default."""
+    import math
+
+    raw = auth.get("hourly_rate_usd")
+    if raw is None:
+        if str(campaign_id).startswith("nvidia-campaign-v4"):
+            raise ValueError("AUTHORIZATION_HOURLY_RATE_MISSING: declare --hourly-rate-usd at stage (note D4)")
+        return 1.99
+    if type(raw) not in {int, float} or not math.isfinite(float(raw)) or float(raw) <= 0.0:
+        raise ValueError(f"AUTHORIZATION_HOURLY_RATE_INVALID: {raw!r}")
+    return float(raw)
 
 
 def _stop_owned_cli_servers(owned: list[Any]) -> None:
@@ -3252,7 +3293,7 @@ def _run_qualify_cmd(
             authorization_sha256=str(auth["authorization_sha256"]),
             max_seconds=float(auth["max_seconds"]),
             max_usd=float(auth["max_usd"]),
-            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+            hourly_rate_usd=authorized_hourly_rate(auth, args.campaign),
             clock=runtime_hooks.get("watchdog_clock") or time.monotonic,
         )
         watchdog.check_and_advance("stage_boundary")
@@ -3742,7 +3783,7 @@ def _run_estimate_cmd(
             authorization_sha256=str(auth["authorization_sha256"]),
             max_seconds=float(auth["max_seconds"]),
             max_usd=float(auth["max_usd"]),
-            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+            hourly_rate_usd=authorized_hourly_rate(auth, args.campaign),
             clock=runtime_hooks.get("watchdog_clock") or time.monotonic,
         )
         watchdog.check_and_advance("stage_boundary")
@@ -4068,7 +4109,7 @@ def _run_estimate_cmd(
             open_loop_last_offsets_s=eta_open_loop_offsets,
             max_seconds=float(auth["max_seconds"]),
             max_usd=float(auth["max_usd"]),
-            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+            hourly_rate_usd=authorized_hourly_rate(auth, args.campaign),
         )
         estimate_summary["eta_estimate"] = eta_estimate
         if runtime_hooks.get("enforce_eta_budget") is True and not eta_estimate.get("within_budget", False):
@@ -5593,6 +5634,7 @@ def prepare_candidate_main_manifest(
     operator_cost_approved: bool = True,
     runtime_hooks: Mapping[str, Any] | None = None,
     persist_schedules: bool = False,
+    hourly_rate_usd: float | None = None,
 ) -> tuple[dict[str, object], Any, Path | None]:
     import shutil
 
@@ -5941,6 +5983,7 @@ def prepare_candidate_main_manifest(
             model_freeze_receipt_sha256=model_freeze_receipt_sha256,
             model_freeze_evidence=model_freeze_evidence,
             calibration_reuse_verdict=calibration_reuse_verdict,
+            hourly_rate_usd=hourly_rate_usd,
         )
         keep_sched_dir = bool(persist_schedules)
         return main_manifest, freeze, created_sched_dir if keep_sched_dir else None
@@ -6038,6 +6081,11 @@ def _run_freeze_cmd(
             operator_cost_approved=op_approved,
             runtime_hooks=effective_hooks,
             persist_schedules=True,
+            hourly_rate_usd=(
+                float(approvals_raw["hourly_rate_usd"])
+                if approvals_raw.get("hourly_rate_usd") is not None
+                else None
+            ),
         )
         manifest_sha = str(main_manifest["manifest_sha256"])
 

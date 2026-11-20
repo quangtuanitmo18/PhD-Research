@@ -141,12 +141,12 @@ def test_adversarial_release_check_clean_baseline() -> None:
     # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
     assert (
         payload.get("build_code_sha256")
-        == "eebdc5c76aa8f3799b3dc3addd03728fb39b52a7b39be4d236e22f6d4b9100f0"
+        == "0668fa1c59b8f065814cc070cb8853ec5291c328f70f0dc9d3eead14ce2a9658"
     )
     # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
     assert (
         payload.get("release_descriptor_sha256")
-        == "21d4c0afbe4ea308b36192b922643f8106744312e3ab2611cbbe6e65cfb286ee"
+        == "69aa53cc0d9a984d29210657aeab936d4811895ffc230cf002d7dce205731d03"
     )
 
 
@@ -352,7 +352,7 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
     # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
-    pinned_release_sha = "21d4c0afbe4ea308b36192b922643f8106744312e3ab2611cbbe6e65cfb286ee"
+    pinned_release_sha = "69aa53cc0d9a984d29210657aeab936d4811895ffc230cf002d7dce205731d03"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -366,7 +366,7 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
     # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
-    pinned_build_sha = "eebdc5c76aa8f3799b3dc3addd03728fb39b52a7b39be4d236e22f6d4b9100f0"
+    pinned_build_sha = "0668fa1c59b8f065814cc070cb8853ec5291c328f70f0dc9d3eead14ce2a9658"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

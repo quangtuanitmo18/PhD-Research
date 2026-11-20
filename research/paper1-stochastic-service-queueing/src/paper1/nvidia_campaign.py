@@ -603,6 +603,13 @@ class CampaignRunner:
             auth_max_s = min(auth_max_s, REHEARSAL_MAX_SECONDS)
             auth_max_usd = min(auth_max_usd, REHEARSAL_MAX_USD)
 
+        if (
+            _raw_evidence.is_v4_campaign_id(self.campaign_id)
+            and "hourly_rate_usd" not in self.authorized_ceiling
+            and "hourly_rate_usd" not in self.verified_manifest
+        ):
+            # Note D4 (signed 2026-11-20): no planning default for a v4 rental.
+            raise ValueError("AUTHORIZATION_HOURLY_RATE_MISSING: the main authorization declares no hourly rate")
         manifest_hourly = float(
             _require_finite_number(
                 self.verified_manifest.get("hourly_rate_usd", 1.99),

@@ -27,3 +27,28 @@ def install_pinned_vllm_probe(monkeypatch: Any) -> None:
 @pytest.fixture
 def pinned_installed_vllm(monkeypatch: Any) -> None:
     install_pinned_vllm_probe(monkeypatch)
+
+
+FIXTURE_HOURLY_RATE_USD = 1.99  # the rate the code assumed before note D4; keeps fixture costs unchanged
+
+
+def write_stage_authorization(campaign_dir: Any, stage: dict, auth_path: Any) -> None:
+    """A stage authorization in the form the pod uses (note D4): the stage manifest installed in
+    ``manifest/stage-manifest.json`` and a separate signed authorization declaring the hourly rate."""
+    from pathlib import Path
+
+    manifest = Path(campaign_dir) / "manifest" / "stage-manifest.json"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(json.dumps(stage, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    Path(auth_path).write_text(json.dumps({
+        "schema_version": "paper1-nvidia-authorization-v1",
+        "request_status": "HUMAN_APPROVED",
+        "authorized_by": "fixture",
+        "campaign_id": stage["campaign_id"],
+        "run_scope": stage["campaign_id"],
+        "stage_scope": stage["stage_scope"],
+        "manifest_sha256": stage["manifest_sha256"],
+        "max_seconds": stage["max_seconds"],
+        "max_usd": stage["max_usd"],
+        "hourly_rate_usd": FIXTURE_HOURLY_RATE_USD,
+    }, indent=2, sort_keys=True) + "\n", encoding="utf-8")

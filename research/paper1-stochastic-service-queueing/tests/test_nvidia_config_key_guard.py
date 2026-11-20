@@ -66,8 +66,8 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     "poisson_drain_timeout_s": (HOOK, "D2: refused in a v4 runtime-config; falls back to drain_timeout_s"),
     "deadline_cal_drain_timeout_s": (HOOK, "D2: refused in a v4 runtime-config; falls back to drain_timeout_s"),
     # pending the signed note
-    "expected_serving_config_sha256": (PENDING_NOTE, "D3: post-launch hash check skipped when absent"),
-    "preflight_report": (PENDING_NOTE, "D3: post-launch hash check skipped when absent"),
+    "expected_serving_config_sha256": (HOOK, "D3: tests pin the hash directly; production loads the preflight report"),
+    "preflight_report": (FROM_FILES, "D3: qualification/preflight-report.json, loaded by the CLI lifecycle; missing = refused"),
     # intended defaults (equal to the signed TOML, or harmless)
     "generation_contract": (INTENDED_DEFAULT, "{} gives top_p 1, top_k -1, penalties 0 = [generation]"),
     "gpu_memory_utilization": (INTENDED_DEFAULT, "0.90 = [serving]; any other value is refused"),
@@ -157,8 +157,8 @@ def test_every_runtime_config_key_read_is_classified_and_no_entry_is_stale() -> 
 
 
 # Pinned 2026-11-20: the keys whose source the signed runtime-config note changes (D1, D2, D3).
-# Shrunk 2026-11-20 by T1 (D1, D2 implemented); D3 (T5) remains.
-EXPECTED_PENDING_RUNTIME_KEYS = frozenset({"expected_serving_config_sha256", "preflight_report"})
+# Emptied 2026-11-20: T1 (D1, D2) and T5 (D3) implemented the signed note.
+EXPECTED_PENDING_RUNTIME_KEYS: frozenset[str] = frozenset()
 
 
 def test_the_keys_pending_the_note_are_exactly_the_pinned_set() -> None:
