@@ -1,0 +1,23 @@
+  foreign_gpu_pids: error
+  image_digest: ok
+  listening_ports: ok
+  listening_sockets: ok
+  ram_gb: ok
+  serving_config: planned_launcher
+  vcpu: ok
+  vllm_cli_flags: error
+  vllm_installed_source: ok
+  workspace_free_disk_gb: ok
+probe_errors: ['GPU_PROCESS_PROBE_FAILED', 'VLLM_CLI_REQUIRED_FLAGS_MISSING:--scheduling-policy,--no-async-scheduling,--enable-chunked-prefill,--no-enable-prefix-caching,--enable-per-request-metrics']
+image identity source: verified_receipt_and_baked_release | built: sha256:33814d2155de | base: sha256:e1c1ff1af9a1
+check_runtime errors:
+   MISSING_EVIDENCE_HASH
+   GPU_PROCESS_PROBE_FAILED
+   FOREIGN_GPU_PROCESS_DETECTED
+   VLLM_CLI_REQUIRED_FLAGS_MISSING:--scheduling-policy,--no-async-scheduling,--enable-chunked-prefill,--no-enable-prefix-caching,--enable-per-request-metrics
+   MISSING_OR_INVALID_GPU
+   MIG_OR_SHARED_GPU_FORBIDDEN
+   UNSUPPORTED_DRIVER_VERSION
+   MODEL_REVISION_MISMATCH
+   INSUFFICIENT_FREE_DISK
+   INSUFFICIENT_HOST_CPU_OR_RAM

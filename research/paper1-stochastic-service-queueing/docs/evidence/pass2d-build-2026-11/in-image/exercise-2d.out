@@ -1,0 +1,44 @@
+== env: python Python 3.12.13; /workspace: UNKNOWN (0x6a656a63) mount=yes
+== O06 init-campaign
+rc=0
+{'schema_version': 'paper1-nvidia-initialized-campaign-v1', 'campaign_id': 'nvidia-campaign-v4-pilot'}
+runtime-config timeouts: 600.0 600.0 rehearsal flag: None
+== O06 preflight (no weights here: must refuse at the assets step and write the failure report)
+preflight refused: PREFLIGHT_ASSETS_NOT_READY
+rc=2
+{'schema_version': 'paper1-nvidia-preflight-failure-v1', 'status': 'FAILED', 'reasons': ['PREFLIGHT_ASSETS_NOT_READY']}
+== every preflight probe for real (the runner preflight uses), assets step skipped
+system runner marked: True
+probe_status:
+  foreign_gpu_pids: error
+  image_digest: error
+  listening_ports: ok
+  listening_sockets: ok
+  ram_gb: ok
+  serving_config: planned_launcher
+  vcpu: ok
+  vllm_cli_flags: error
+  vllm_installed_source: ok
+  workspace_free_disk_gb: ok
+probe_errors: ['GPU_PROCESS_PROBE_FAILED', 'VLLM_CLI_REQUIRED_FLAGS_MISSING:--scheduling-policy,--no-async-scheduling,--enable-chunked-prefill,--no-enable-prefix-caching,--enable-per-request-metrics']
+vcpu: 10 ram_gb: 7.75 workspace_free_gb: 35.36
+listening_ports: ()
+  socket: {'address': '127.0.0.11', 'port': 37677, 'owner_known': True, 'exempt': True, 'exempt_reason': 'DOCKER_EMBEDDED_DNS_NO_CONTAINER_OWNER'} owners: []
+check_runtime errors: ['IMAGE_DIGEST_MISMATCH', 'MISSING_EVIDENCE_HASH', 'GPU_PROCESS_PROBE_FAILED', 'FOREIGN_GPU_PROCESS_DETECTED', 'VLLM_CLI_REQUIRED_FLAGS_MISSING:--scheduling-policy,--no-async-scheduling,--enable-chunked-prefill,--no-enable-prefix-caching,--enable-per-request-metrics', 'MISSING_OR_INVALID_GPU', 'MIG_OR_SHARED_GPU_FORBIDDEN', 'UNSUPPORTED_DRIVER_VERSION', 'MODEL_REVISION_MISMATCH', 'INSUFFICIENT_FREE_DISK', 'INSUFFICIENT_HOST_CPU_OR_RAM']
+== audit 3: the KV gauge of the pinned vLLM 0.25.0 and request logging defaults (in-image source)
+"vllm:kv_cache_usage_perc" present: True | "vllm:gpu_cache_usage_perc" present: False
+enable_log_requests default False: True
+enable_log_outputs default False: True
+sampler reads: vllm:kv_cache_usage_perc | request-logging flags forbidden: True
+== cpu-accounting (cgroup of this container)
+{"cgroup_version": 2, "quota_raw": "max 100000", "quota_cpus": null, "error": null} stat keys: ['burst_usec', 'nice_usec', 'nr_bursts', 'nr_periods', 'nr_throttled', 'system_usec']
+== rehearsal: init-campaign --rehearsal --from-frozen on a campaign that is not frozen
+{"error": "REHEARSAL_SOURCE_NOT_FROZEN: manifest/main-manifest.json missing (freeze first)", "mode": "init-campaign", "schema_version": "paper1-nvidia-operator-input-error-v1", "status": "FAILED"}
+rc=2
+== rehearsal flag without --from-frozen
+{"error": "--rehearsal and --from-frozen go together", "mode": "init-campaign", "schema_version": "paper1-nvidia-operator-input-error-v1", "status": "FAILED"}
+rc=2
+== a real v4 campaign with a target override is refused (collect)
+collect refused: TARGET_OVERRIDE_IN_REAL_CAMPAIGN: completion_target_override (allowed only in a rehearsal)
+rc=2
+== done
