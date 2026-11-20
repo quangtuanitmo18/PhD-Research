@@ -1,0 +1,58 @@
+# Pass 2e: runtime-config completeness and an end-to-end CLI chain test. Plan
+
+Branch `feature/paper1-pilot-rental1` (draft PR #17). The plan was triggered by stage C attempt 3
+(`docs/evidence/stage-c-attempt3-2026-11/`).
+
+Measurement-relevant changes wait for the signed note
+`docs/decisions/2026-11-20-paper1-v4-runtime-config-sources-note.md`.
+
+No GPU, rental, image build or push happens before the researcher approves each one.
+
+## 1. Root cause (why three rentals failed one gap at a time)
+
+Each rental found the next gap because the checks before it were piecewise:
+
+- unit tests on hand-built runtime-configs;
+- in-image probes;
+- single commands.
+
+The production chain `init-campaign → preflight → stage → qualify → estimate → freeze → collect`
+was never run through the real CLI, with each command reading only what the previous one wrote.
+
+## 2. Inventory (2026-11-20, code reading; spot-checked)
+
+The harness reads 85 distinct runtime-config keys, at 123 read sites in `src/paper1/nvidia_*.py`.
+`init-campaign` writes 13–17 of them. On the production path, with no test hooks, the rest fall into
+the classes below:
+
+| Class | Keys | Action |
+|---|---|---|
+| **Crash** | source manifests, `clock_domain_id` (qualify, collect) | note D5, D1 |
+| **Silent default ≠ signed TOML** | `request_timeout_s` (qualify 15, collect 30 vs 300), drain timeouts (30 / 10 vs 300), `AdmissionConfig.max_num_seqs` (256 vs 16) | note D2 |
+| **Silent check skipped** | `client_clock_domain_id`, `expected_serving_config_sha256` / `preflight_report` | note D1, D3 |
+| **Cost** | `hourly_rate_usd` (1.99, not in the authorization) | note D4 |
+| **Intended default, equal to the TOML or harmless** | `generation_contract`, `gpu_memory_utilization`, `host`, `port`, `base_url`, `condition_urls`, `parity_tolerance_ms`, `e0_requests`, `state_probe_requests`, `overhead_*`, `r0_*` window and concurrency, `poisson_*` window and seed, `deadline_cal_time_scale`, `seed`/`server_seed` (none), `default_model`, `upstream_python`/`python_bin` (env set in the image) | document in code; covered by the guard test (§3 T2) |
+| **Read from other files** | `skeletons`, `workload_bundles`, `config_sha256`, `raw_file_inventory`, `shared_calibration_config_sha256`, `attempt_budgets`, `limits`/`outstanding_cap` | none; T3 asserts the files exist (an empty `skeletons.json` fails) |
+| **Not reached in PILOT** | `model_freeze_receipt_sha256`, `source_calibration_fingerprint`, `hardware_*`, `require_observed_serving_config` | none |
+| **Test or code hooks** | `lifecycle_manager`, `server_switcher`, `condition_switch_hook`, `server_spawn_hook`, `server_starter`, `run_ids`, `*_override`, `proc_root`, `verify_proc_cmdline`, `require_spawn`, `rehearsal` | none |
+
+## 3. Tasks
+
+| # | Task | Waits for |
+|---|---|---|
+| T1 | `init-campaign` writes every production key per the note: clock ids, the A/B/C source manifests derived in the image, and timeouts and `max_num_seqs` from the TOML. The harness refuses a runtime-config value that differs from the TOML | note D1, D2, D5 |
+| T2 | **Guard test:** a static list maps each runtime-config key read in `src/paper1/nvidia_*.py` to one class in §2. The test fails on any key with no class, so a new read without a source cannot land unnoticed | none |
+| T3 | **End-to-end CLI chain test on the Mac.** Run `init-campaign → preflight → stage → qualify → estimate → freeze → collect` (pilot subset) through `main()` / `paper1ctl` entry points, each on the files the previous step wrote, with no hand-built runtime-config. Replace only the GPU, `nvidia-smi` and vLLM with a fake OpenAI server that writes admission events with the exported `PAPER1_CLOCK_DOMAIN_ID`. Then repeat the chain in the built image | T1 |
+| T4 | qualify, estimate and collect stop every server they started on **any** exit (`finally`). Attempt 3 left vLLM running twice (`nvidia_commands.py:3266` runs only on success). Includes a test | none (Category A) |
+| T5 | Serving-config hash check from the preflight report | note D3 |
+| T6 | `stage --hourly-rate-usd`, carried into the signed authorization; refuse without it | note D4 |
+| T7 | Operator guide: C5 (init after T1; no hand step), B6 (`ssh 'cat > f' < f`, no SFTP), pre-C9 check at the real rate; mark the attempt-3 hand step superseded | T1, T6 |
+| T8 | Full suite (sequential, main `.venv`, `PYTHONPATH=src:tests:.`); result compared with `tests/baseline-failures.txt` | T1–T7 |
+| T9 | Build pass-2e image; in-image chain (T3); push; template update | approvals in chat, one each |
+
+T2 and T4 do not wait for the note and can start now.
+
+## 4. Not covered by T3 (stays a pod risk)
+
+Real CUDA and vLLM behaviour: start-up time, real admission timing, KV metrics, throughput, and the
+cgroup quota. These are what the A100 rehearsal (C8R) is for. A fake server cannot show them.
