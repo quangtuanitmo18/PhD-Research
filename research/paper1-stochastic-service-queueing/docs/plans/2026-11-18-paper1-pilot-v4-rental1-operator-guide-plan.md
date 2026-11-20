@@ -33,9 +33,9 @@ username `tuanquang1811`, password = token. Không dán token vào chat.
 
 | Ô | Giá trị |
 |---|---|
-| Name | `paper1-harness-2c` |
+| Name | `paper1-harness-2d` (id `iqohd78gsq`; renamed from `paper1-harness-2c` on 2026-11-20 when the image became pass 2d) |
 | Visibility / Compute type | Private / NVIDIA GPU |
-| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` |
+| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) |
 | Registry credentials | mục ở A2 |
 | Container start command | để trống |
 | Container disk | 80 GB |
@@ -54,7 +54,7 @@ Mục đích: kiểm registry, SSH, tải model, O04, O05, `init-campaign` trên
 khi trả tiền A100.
 
 **B0 [Console] Tạo pod.** Pods → **Deploy** → Filter **Secure** → GPU rẻ còn hàng (ví dụ RTX
-A4000 hoặc RTX A5000, khoảng 0,25 USD/giờ) → template `paper1-harness-2c` → **On-Demand** →
+A4000 hoặc RTX A5000, khoảng 0,25 USD/giờ) → template `paper1-harness-2d` → **On-Demand** →
 **Deploy On-Demand**. Đợi **Running** (lần đầu kéo image mất vài phút). Pod khởi động lại liên
 tục, hoặc log có `unauthorized` / `manifest unknown` → Terminate, dán log.
 
@@ -177,7 +177,7 @@ cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/p
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
 0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
 `gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
-chat**: `templateId` `iqohd78gsq` (`paper1-harness-2c`, image `ef3fcd7f…2d9f`), `cloud` SECURE,
+chat**: `templateId` `iqohd78gsq` (`paper1-harness-2c`, image `ef3fcd7f…2d9f`), `cloud` SECURE, — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`)
 `gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
 có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
 giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.

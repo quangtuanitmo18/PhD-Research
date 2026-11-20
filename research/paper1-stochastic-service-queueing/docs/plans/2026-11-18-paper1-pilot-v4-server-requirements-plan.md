@@ -18,7 +18,7 @@
 | Container disk | 80 GB | contract |
 | Storage at `/workspace` | **200 GB** (contract `persistent_volume_gb`) | contract |
 | Cloud | **Secure Cloud** (datacenter), **On-Demand**; never Spot / Interruptible / Community | rule of the study |
-| Image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` (by digest, private registry, read-only credential) | O05 / preflight |
+| Image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` (by digest, private registry, read-only credential) | O05 / preflight — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) |
 | Network | TCP 22 only (SSH over exposed TCP, key `~/.ssh/id_rsa`); no HTTP port, no Jupyter | rule of the study |
 | Start command | empty (the image's ENTRYPOINT starts sshd) | image |
 
@@ -39,7 +39,7 @@ volumes on the day, a 200 GB network volume there is preferred.
 
 | Field | Value |
 |---|---|
-| Name | `paper1-harness-2c` |
+| Name | `paper1-harness-2d` (id `iqohd78gsq`; renamed from `paper1-harness-2c` on 2026-11-20 when the image became pass 2d) |
 | Visibility / compute type | Private / NVIDIA GPU |
 | Container image | the digest above |
 | Registry credentials | Docker Hub read-only credential |
