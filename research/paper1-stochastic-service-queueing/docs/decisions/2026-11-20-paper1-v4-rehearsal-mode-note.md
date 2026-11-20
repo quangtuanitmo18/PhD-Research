@@ -161,3 +161,10 @@ time is cumulative in the ledger); a `PARTIAL` run is not retried; with room lef
 not-started runs do complete. On the pod the rehearsal cap is fixed, so a capped rehearsal is not
 rerun: it ends INCONCLUSIVE and the researcher decides; if the 3B run was cut, the 3B switch is first
 exercised in the real pilot (with the pilot's own caps). No src defect was found.
+
+## Erratum 2026-11-20: signer name (appended; the text above is not edited)
+
+The signer recorded above as `Tran Quang Tuan (quangtuanitmo18)` is the researcher **Nguyễn Quang Tuấn**
+(GitHub `quangtuanitmo18`); the name was written wrongly by Claude Code. The sign-offs were given by the
+researcher in chat and stand. From 2026-11-20 every signed file uses the signer string
+`Nguyen Quang Tuan (quangtuanitmo18)` (chosen by the researcher).

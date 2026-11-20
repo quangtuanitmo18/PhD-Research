@@ -58,7 +58,7 @@ else, do not `source` the file. Paste the line once; it goes into the pilot evid
 proof that the signing helper was the reviewed one.
 
 **One signer string in every authorisation, cost-approval and approvals file:**
-`Tran Quang Tuan (quangtuanitmo18)` (signed 2026-11-17). It is already filled in below.
+`Nguyen Quang Tuan (quangtuanitmo18)` (signed 2026-11-17). It is already filled in below.
 
 On the Mac, once (from the repository):
 
@@ -116,7 +116,7 @@ sign it and run:
 
 ```bash
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" \
-  "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
+  "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
 paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
   --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json"; echo "qualify rc=$?"
 ```
@@ -149,7 +149,7 @@ python3 - <<'P'
 import json, os
 path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
 payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
-           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "Tran Quang Tuan (quangtuanitmo18)"}
+           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
 with open(path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 print(path)
@@ -168,7 +168,7 @@ then sign both files and freeze:
 p1_sign_approvals "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/approvals.request.json" \
   "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json" "<researcher statement>" "<supervisor statement, see §0>"
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/main-authorization.request.json" \
-  "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
+  "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
 paper1ctl freeze --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" \
   --approvals "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json"; echo "freeze rc=$?"
 ```
@@ -262,3 +262,5 @@ charged.
 `preflight` probes, `qualify`, `estimate`, `freeze` on real calibration outputs, `collect`
 over HTTP against a real engine, the KV sampler against a real `/metrics`, `tmux` in the
 image (installed by the Dockerfile, not started by me), the real hourly price.
+
+> Correction 2026-11-20: the researcher's name is Nguyễn Quang Tuấn; the signer string in every signed file is `Nguyen Quang Tuan (quangtuanitmo18)` (chosen by the researcher). Earlier text said `Tran Quang Tuan (quangtuanitmo18)` by mistake.

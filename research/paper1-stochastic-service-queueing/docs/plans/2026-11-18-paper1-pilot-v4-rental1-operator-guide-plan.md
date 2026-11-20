@@ -230,7 +230,7 @@ cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json
 Đọc: `stage_scope` là `qualify`, `max_seconds` 7200, `max_usd` 5. Rồi ký và chạy:
 
 ```bash
-p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
+p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
 paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json"; echo "qualify rc=$?"
 ```
 
@@ -242,7 +242,7 @@ paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAM
 python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 14400 --max-usd 10.0 --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate"
 python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="estimate", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-estimate" / "stage-manifest.json")'
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json"
-p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
+p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
 paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json"; echo "estimate rc=$?"
 ```
 
@@ -256,7 +256,7 @@ python3 - <<'P'
 import json, os
 path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
 payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
-           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "Tran Quang Tuan (quangtuanitmo18)"}
+           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
 with open(path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 print(path)
@@ -270,7 +270,7 @@ anh; câu về thầy phải đúng sự thật, xem email) và freeze:
 
 ```bash
 p1_sign_approvals "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/approvals.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json" "<câu duyệt của anh>" "<câu về thầy, đúng sự thật>"
-p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/main-authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" "Tran Quang Tuan (quangtuanitmo18)"
+p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-main/main-authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
 paper1ctl freeze --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --approvals "${PAPER1_CAMPAIGN_DIR}/manifest/human-approvals.json"; echo "freeze rc=$?"
 ```
 
@@ -479,3 +479,5 @@ riêng (`id_rsa`), không dán nội dung prompt.
 | C9 collect | 6,5 / 11 / 20 giờ (nhanh / giữa / chậm) |
 | C10–C12 | 15–60 phút |
 | **Tổng** | **khoảng 10 / 16 / 27 giờ, khoảng 22 / 35 / 59 USD** |
+
+> Correction 2026-11-20: the researcher's name is Nguyễn Quang Tuấn; the signer string in every signed file is `Nguyen Quang Tuan (quangtuanitmo18)` (chosen by the researcher). Earlier text said `Tran Quang Tuan (quangtuanitmo18)` by mistake.

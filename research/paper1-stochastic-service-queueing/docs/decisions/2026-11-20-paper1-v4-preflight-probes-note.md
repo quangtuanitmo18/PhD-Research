@@ -102,3 +102,10 @@ opens a port on `127.0.0.11` is refused like any other listener.
 - The researcher asked for a short but sufficient rehearsal on a cheap GPU before the A100
   ("diễn tập ít thôi mà đủ"); its rules are in a separate note
   (`docs/decisions/2026-11-20-paper1-v4-rehearsal-mode-note.md`).
+
+## Erratum 2026-11-20: signer name (appended; the text above is not edited)
+
+The signer recorded above as `Tran Quang Tuan (quangtuanitmo18)` is the researcher **Nguyễn Quang Tuấn**
+(GitHub `quangtuanitmo18`); the name was written wrongly by Claude Code. The sign-offs were given by the
+researcher in chat and stand. From 2026-11-20 every signed file uses the signer string
+`Nguyen Quang Tuan (quangtuanitmo18)` (chosen by the researcher).
