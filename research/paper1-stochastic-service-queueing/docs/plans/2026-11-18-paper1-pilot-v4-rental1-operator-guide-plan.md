@@ -171,13 +171,13 @@ ký). Trong `collect` chỉ cần kiểm vài giờ một lần.
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json
 ```
 
-Đạt: dòng thứ hai bắt đầu bằng `a05eadc3e6561adcfe0dda39d76ec309488b91500f5f7a9af842b9fb4e47d4d6`.
+Đạt: dòng thứ hai bắt đầu bằng `d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937` (pass 2d, 93 tệp; bản cũ `a05eadc3…` của pass 2c đã thay).
 
 **C1 [Claude Code qua MCP] Tạo pod** (quyết định 2026-11-20, bằng chứng
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
 0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
 `gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
-chat**: `templateId` `iqohd78gsq` (`paper1-harness-2c`, image `ef3fcd7f…2d9f`), `cloud` SECURE, — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`)
+chat**: `templateId` `iqohd78gsq` (`paper1-harness-2d`, image `33814d21…595b`, pass 2d; image pass 2c `ef3fcd7f…2d9f` SUPERSEDED 2026-11-20), `cloud` SECURE,
 `gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
 có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
 giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.
@@ -276,7 +276,105 @@ paper1ctl freeze --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMP
 
 Đạt: thoát mã 0. `freeze refused: …` → dừng, dán; không sửa tay.
 
-**C9 [Pod] O10 — collect (trần 24 giờ / 50 USD), trong `tmux`:**
+**C8R Diễn tập collect (hướng A; `docs/decisions/2026-11-20-paper1-v4-rehearsal-mode-note.md` §9).**
+Chạy ngay sau C8 (freeze đạt), trên cùng pod. Thời gian diễn tập tính vào **trần cả lần thuê 36 giờ /
+85 USD** mà anh tự theo dõi. Số liệu diễn tập **không bao giờ được trích dẫn hay dùng cho quyết định
+nào**, trừ "code chạy được hay không".
+
+**C8R1 [Pod] Chụp hash thư mục pilot trước diễn tập:**
+
+```bash
+(cd "${PAPER1_CAMPAIGN_DIR}" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > /workspace/pilot-hash-before.txt; wc -l < /workspace/pilot-hash-before.txt
+```
+
+**C8R2 [Pod] Tạo campaign diễn tập từ pilot đã freeze (chỉ đọc pilot):**
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root /workspace/rehearsal --rehearsal --from-frozen "${PAPER1_CAMPAIGN_DIR}"
+export REH="/workspace/rehearsal/${PAPER1_CAMPAIGN_ID}"; ls "${REH}/REHEARSAL_NOT_EVIDENCE"
+```
+
+Đạt: JSON có `"rehearsal": true`; tệp `REHEARSAL_NOT_EVIDENCE` có.
+
+**C8R3 [Pod] Collect diễn tập: 4 run, mục tiêu thu nhỏ, trần 2700 s / 2 USD (code tự ép), trong `tmux`:**
+
+```bash
+paper1ctl collect --campaign "${PAPER1_CAMPAIGN_ID}" --root /workspace/rehearsal --manifest "${REH}/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"; echo "rehearsal collect rc=$?"
+paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root /workspace/rehearsal; echo "stop rc=$?"
+```
+
+4 run theo thứ tự lịch: OPEN-DEV RHO092, OPEN-DEV-NOSAMPLER RHO092, PILOT-E6 BURST075, CL-MIX1-3B K04 (run
+3B có lần khởi động lại vLLM). `stop-owned` giải phóng GPU trước pilot thật.
+
+**C8R4 [Pod] Export diễn tập:**
+
+```bash
+paper1ctl verify --campaign "${PAPER1_CAMPAIGN_ID}" --root /workspace/rehearsal --measurement-only; echo "verify rc=$?"
+paper1ctl export --campaign "${PAPER1_CAMPAIGN_ID}" --root /workspace/rehearsal --destination /workspace/rehearsal/exports/rehearsal-001
+```
+
+Đạt: tệp `nvidia-campaign-v4-pilot-REHEARSAL.tar` và `.SHA256SUMS` trong `/workspace/rehearsal/exports/rehearsal-001/`.
+
+**C8R5 [Pod] Hash lại thư mục pilot, phải y hệt:**
+
+```bash
+(cd "${PAPER1_CAMPAIGN_DIR}" && find . -type f -print0 | sort -z | xargs -0 sha256sum) | diff /workspace/pilot-hash-before.txt - && echo PILOT-UNCHANGED
+```
+
+Đạt: in `PILOT-UNCHANGED`. Khác → no-go (diễn tập đã chạm pilot).
+
+**C8R6 [Mac] Chép về và kiểm (đích bắt buộc dưới `~/paper1-results/rehearsal/`):**
+
+```bash
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing
+R=~/paper1-results/rehearsal; mkdir -p "$R/rehearsal-001" "$R/receipts"
+rsync -avP -e "ssh -p <port> -i ~/.ssh/id_rsa" "root@<ip>:/workspace/rehearsal/exports/rehearsal-001/" "$R/rehearsal-001/"
+PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands verify-copy --archive "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" --sums "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.SHA256SUMS" --receipt-out "$R/receipts/copy-receipt-rehearsal-001.json"
+```
+
+Đạt: dòng `REHEARSAL archive: …`, rồi `"state": "COPY_VERIFIED"`, `"rehearsal": true`.
+
+**C8R7 [Mac] Report và diagnostics (chỉ với `--rehearsal`), và chứng minh chúng từ chối khi thiếu cờ:**
+
+```bash
+mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" -C "$R/extract"
+PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
+PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report-noflag.json"; echo "no-flag rc=$? (must be 2)"
+PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report.json" --rehearsal; echo "report rc=$?"
+PYTHONPATH=src:. $PY -m analysis.preregistered.diagnostics_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/diagnostics.json" --rehearsal; echo "diagnostics rc=$?"
+```
+
+**C8R8 [Mac] Đọc go/no-go: tệp → giá trị phải có.** Claude Code đọc và báo từng dòng; anh kiểm.
+
+| Tệp (trong `$R/extract` trừ khi ghi khác) | Phải thấy |
+|---|---|
+| `logs/vllm/startup-events.jsonl` | mỗi lần khởi động (7B, và 3B ở run cuối): `"healthy": true`, `startup_s` < 600 |
+| `logs/vllm/*.log` | có tệp; mỗi tệp ≤ 20 MiB; không có dòng request/prompt (lệnh vLLM không có `--enable-log-requests`/`--enable-log-outputs`) |
+| `logs/kv-sampler/<run OPEN-DEV RHO092>.jsonl` | có; `kv_metric_name` = `vllm:kv_cache_usage_perc`; `kv_cache_usage_perc` không null ở phần lớn mẫu |
+| `logs/kv-sampler/` cho run NOSAMPLER | **không** có tệp |
+| `raw/*/bundle.json` (4 tệp) | mỗi tệp `"rehearsal": true`; run vòng hở có `outcome.measurement_origin_ns` (D1); `outcome.measurement_schedule.source` = `CONCRETE_SCHEDULE` (D2, không fallback) |
+| `$R/report.json` | `rc` 0 hoặc chỉ blocking ghi rõ; M1 PASS mọi run; M3 PASS cho run có sampler, NOT_COMPUTED "sampler off" cho NOSAMPLER; M4 (p99 độ trễ bộ sinh tải < 5 ms) đọc cho RHO092 và E6; không run nào NOT_COMPUTED vì đọc không được |
+| run PILOT-E6 trong `$R/report.json` | có hàng và các check đọc được (bộ sinh Gamma, dùng lại request đi qua mà không lỗi) |
+| `raw/*/cpu-accounting.json` | có ở mỗi run; `start.cgroup_version` 1 hoặc 2; `delta.nr_throttled` ghi lại (chỉ chẩn đoán) |
+| `$R/report-noflag.json` | **không** được tạo; `no-flag rc` = 2 (`REHEARSAL_DATA_WITHOUT_FLAG`) |
+| tên tệp export / verify-copy | `…-REHEARSAL.tar`; verify-copy in `REHEARSAL` |
+| Pod: `qualification/preflight-failure.json` | không có (preflight của pilot đã qua ở C5); không lỗi `NVIDIA_SMI_TIMEOUT` ở đâu |
+| Pod: `PILOT-UNCHANGED` (C8R5) | có |
+
+**Luật đọc:** collect diễn tập dừng vì chạm trần (`BUDGET_CEILING_EXCEEDED`) là **chưa kết luận**, không
+phải no-go: đọc những gì đã chạy. Nếu run 3B (chạy cuối) bị cắt thì chạy lại **đúng lệnh collect của
+C8R3 trên cùng campaign diễn tập**: runner chạy tiếp các run chưa xong (resume), các run đã xong giữ
+nguyên (§9.5). Đường resume sau khi chạm trần **chưa được thử**; nếu lệnh từ chối thì kết luận vẫn là
+INCONCLUSIVE và anh quyết đi tiếp hay dừng. Không dùng `init-campaign --rehearsal` lần hai (thư mục đã có
+→ `REHEARSAL_TARGET_EXISTS`). **No-go chỉ khi đường code lỗi**:
+lệnh bị từ chối, chương trình văng, một dòng trong bảng trên sai, hoặc C8R5 không in `PILOT-UNCHANGED`.
+
+**C8R9 [Mac] Ghi chú go/no-go, commit trước khi collect pilot thật.** Claude Code viết
+`docs/evidence/stage-c-rehearsal-<ngày>/README.md`: ai quyết, giờ quyết, từng dòng của bảng C8R8 với giá
+trị đọc được, kết luận GO / NO-GO / INCONCLUSIVE. Commit và push, rồi mới chạy C9. NO-GO → nhánh no-go
+ở C11.
+
+**C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 50 USD), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt và ghi chú go/no-go đã commit:**
 
 ```bash
 paper1ctl collect --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"; echo "collect rc=$?"
@@ -312,6 +410,11 @@ paper1ctl export --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMP
 Ghi lại `archive_sha256` in ra. Thư mục đích đã có → dùng `-export-002`.
 
 **C11 Nhánh lỗi.** Bước nào hỏng từ C5 trở đi: chạy C10 (giữ bằng chứng lỗi), rồi C12, rồi C13.
+**No-go ở C8R9:** trước khi Terminate, export và `verify-copy` **campaign pilot đã freeze** (C10 với
+`--destination /workspace/exports/${PAPER1_CAMPAIGN_ID}-frozen-001`, rồi C12 vào
+`~/paper1-results/nvidia-campaign-v4-pilot-rental1/frozen-001/`), để không mất 2–5 giờ hiệu chỉnh.
+Có dùng lại được ở pod khác hay không (đổi máy → kiểm CAP-CAL theo R4.12) quyết sau. Không xóa tay gì
+trên pod.
 Không thử lại trên pod.
 
 **C12 [Mac] O12 — chép về, kiểm, sao lưu:**
@@ -320,7 +423,7 @@ Không thử lại trên pod.
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json && PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
 ```
 
-Đạt: `release.json` bắt đầu bằng `a05eadc3…`, `release-check` qua với 92 tệp. Rồi:
+Đạt: `release.json` bắt đầu bằng `d69024cd…`, `release-check` qua với 93 tệp. Rồi:
 
 ```bash
 D=~/paper1-results/nvidia-campaign-v4-pilot-rental1; mkdir -p "$D/export-001" "$D/receipts"
@@ -353,6 +456,7 @@ riêng (`id_rsa`), không dán nội dung prompt.
 |---|---|
 | C1–C4 (tạo pod, tải model, O04, O05) | 45–60 phút |
 | C5–C8 (preflight, qualify, estimate, freeze) | 2–5 giờ |
+| C8R diễn tập (collect 4 run, trần 45 phút) + export, verify-copy, report, đọc go/no-go | khoảng 1–1,5 giờ (2–3 USD), tính vào trần cả lần thuê |
 | C9 collect | 6,5 / 11 / 20 giờ (nhanh / giữa / chậm) |
 | C10–C12 | 15–60 phút |
 | **Tổng** | **khoảng 10 / 16 / 27 giờ, khoảng 22 / 35 / 59 USD** |
