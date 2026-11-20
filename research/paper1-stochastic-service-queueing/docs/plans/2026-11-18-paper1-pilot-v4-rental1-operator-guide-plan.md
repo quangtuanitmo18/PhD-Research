@@ -247,7 +247,7 @@ paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CA
 ```
 
 Đạt: thoát mã 0, có capacity cho cả hai model. **Dán toàn bộ output**, nhất là ETA của
-`collect`. ETA trên 24 giờ → dừng, không freeze.
+`collect`. ETA trên 24 giờ → dừng, không freeze. Ghi lại ETA và chi phí dự kiến cho bước kiểm trước C9.
 
 **C8 [Pod] O09 — chấp thuận chi phí, duyệt, freeze:**
 
@@ -387,7 +387,13 @@ lệnh bị từ chối, chương trình văng, một dòng trong bảng trên s
 trị đọc được, kết luận GO / NO-GO / INCONCLUSIVE. Commit và push, rồi mới chạy C9. NO-GO → nhánh no-go
 ở C11.
 
-**C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 50 USD), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt và ghi chú go/no-go đã commit:**
+**Kiểm trước C9 (đề xuất của người rà, 2026-11-20).** Một run bị trần cắt giữa chừng thành `PARTIAL` và
+**không bao giờ được chạy lại** (test `test_rehearsal_resume_after_the_cap`). Vì vậy, từ output của O08
+(C7), đọc ETA và chi phí dự kiến của collect pilot. Chỉ chạy C9 khi cả hai **≤ khoảng 70 %** của trần collect
+86 400 s / 50 USD, tức ETA ≤ 60 480 s (16,8 giờ) **và** chi phí ≤ 35 USD; ở 2,23 USD/giờ, giới hạn tiền chặt
+hơn: ETA ≤ khoảng 15,5 giờ. Không đạt → **dừng, hỏi anh**, không chạy C9.
+
+**C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 50 USD), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt, ghi chú go/no-go đã commit, và bước kiểm trước C9 đạt:**
 
 ```bash
 paper1ctl collect --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"; echo "collect rc=$?"
