@@ -567,6 +567,18 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
         raise ValueError(f"RUNTIME_CONFIG_DRAIN_OVERRIDE_REFUSED: {overrides}")
 
 
+def _refuse(command: str, code: str, detail: object = "") -> int:
+    """Print why a CLI command refuses (one line on stderr) and return exit code 2.
+
+    Pass 2e, T11 (Category A, 2026-11-21): no refusal of a paper1ctl command is silent. Stage C
+    attempt 2 lost a round to a preflight rc 2 with no reason, and a dry-run flake of the same
+    kind went through the silent branches of estimate and collect.
+    """
+    text = " ".join(str(detail).split())[:500]
+    print(f"{command} refused: {code}" + (f": {text}" if text else ""), file=sys.stderr)
+    return 2
+
+
 def _load_production_runtime_config(campaign_dir: Path | None = None) -> dict[str, Any] | None:
     import os
 
@@ -3752,7 +3764,7 @@ def _run_estimate_cmd(
         runtime_hooks,
         rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None,
     ):
-        return 2
+        return _refuse('estimate', 'NOT_VERIFY_EXECUTION_ASSETS_READY_CAMPAIGN_DIR_RUNTIME_HOOKS', 'condition: not _verify_execution_assets_ready( campaign_dir, runtime_hooks, rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None, )')
     est_refusal = v4_estimate_refusal(campaign_dir, args.campaign)
     if est_refusal is not None:
         print(est_refusal, file=sys.stderr)
@@ -3764,7 +3776,7 @@ def _run_estimate_cmd(
         stage_scope="estimate",
     )
     if auth is None:
-        return 2
+        return _refuse('estimate', 'AUTH_IS_NONE', 'condition: auth is None')
     qual_dir = campaign_dir / "qualification"
     pre_path = qual_dir / "preflight-report.json"
     if not pre_path.is_file():
@@ -3773,7 +3785,7 @@ def _run_estimate_cmd(
     if not qual_path.is_file():
         qual_path = campaign_dir / "qualification.json"
     if not pre_path.is_file() or not qual_path.is_file():
-        return 2
+        return _refuse('estimate', 'NOT_PRE_PATH_IS_FILE_OR_NOT_QUAL_PATH_IS_FILE', 'condition: not pre_path.is_file() or not qual_path.is_file()')
     owned_servers: list[Any] = []
     try:
         validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
@@ -3791,7 +3803,7 @@ def _run_estimate_cmd(
         pre_rep = preflight_report_from_dict(json.loads(pre_path.read_text(encoding="utf-8")))
         q_rep = qualification_report_from_dict(json.loads(qual_path.read_text(encoding="utf-8")))
         if not pre_rep.preflight_ok or not q_rep.main_allowed or q_rep.status != "QUALIFIED":
-            return 2
+            return _refuse('estimate', 'NOT_PRE_REP_PREFLIGHT_OK_OR_NOT_Q_REP_MAIN_ALLOWED_OR_Q_REP', 'condition: not pre_rep.preflight_ok or not q_rep.main_allowed or q_rep.status != "QUALIFIED"')
         capacity_runners = runtime_hooks.get("capacity_runners") or runtime_hooks.get(
             "capacity_probes"
         )
@@ -3843,7 +3855,7 @@ def _run_estimate_cmd(
             if built_est is not None:
                 capacity_runners, deadline_probes = built_est
         if not isinstance(capacity_runners, Mapping):
-            return 2
+            return _refuse('estimate', 'NOT_ISINSTANCE_CAPACITY_RUNNERS_MAPPING', 'condition: not isinstance(capacity_runners, Mapping)')
         src_sha = q_rep.source_sha256
         cfg_sha = q_rep.config_sha256
         rt_sha = q_rep.runtime_sha256
@@ -3895,7 +3907,7 @@ def _run_estimate_cmd(
             if runner is None:
                 if model_id not in active_est_models:
                     continue
-                return 2
+                return _refuse('estimate', 'RUNNER_IS_NONE', 'condition: runner is None')
 
             switcher = (
                 rt_cfg.get("server_switcher")
@@ -3913,7 +3925,7 @@ def _run_estimate_cmd(
                 b_url = _resolve_model_base_url(rt_cfg, model_id)
 
             if b_url and not _check_http_health(b_url):
-                return 2
+                return _refuse('estimate', 'B_URL_AND_NOT_CHECK_HTTP_HEALTH_B_URL', 'condition: b_url and not _check_http_health(b_url)')
             if b_url and hasattr(runner, "set_base_url"):
                 runner.set_base_url(b_url)
             model_inv = dict(raw_inv)
@@ -3928,7 +3940,7 @@ def _run_estimate_cmd(
             )
             cap_rep = capacity_search(runner, cap_cfg)
             if cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None:
-                return 2
+                return _refuse('estimate', 'CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE', 'condition: cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None')
             resolved_probe_rates[model_id] = float(cap_rep.lambda_cap_hat)
             cap_dict = capacity_report_to_dict(cap_rep)
             (qual_dir / f"capacity-{model_id}.json").write_text(
@@ -3958,7 +3970,7 @@ def _run_estimate_cmd(
                     source_sha256=src_sha,
                 )
             else:
-                return 2
+                return _refuse('estimate', 'NOT_CALLABLE_DEADLINE_RUNNER', 'else of: callable(deadline_runner)')
             dl_dict = deadline_calibration_to_dict(dl_run)
             (qual_dir / f"deadline-cal-{model_id}.json").write_text(
                 json.dumps(dl_dict, indent=2, sort_keys=True) + "\n",
@@ -4039,7 +4051,7 @@ def _run_estimate_cmd(
             )
 
         if skeletons_source is None:
-            return 2
+            return _refuse('estimate', 'SKELETONS_SOURCE_IS_NONE', 'condition: skeletons_source is None')
 
         skel_list = [
             dict(s)
@@ -4113,7 +4125,7 @@ def _run_estimate_cmd(
         )
         estimate_summary["eta_estimate"] = eta_estimate
         if runtime_hooks.get("enforce_eta_budget") is True and not eta_estimate.get("within_budget", False):
-            return 2
+            return _refuse('estimate', 'RUNTIME_HOOKS_GET_ENFORCE_ETA_BUDGET_IS_TRUE_AND_NOT_ETA_EST', 'condition: runtime_hooks.get("enforce_eta_budget") is True and not eta_estimate.get("within_budget", False)')
 
         qual_dir.mkdir(parents=True, exist_ok=True)
         (qual_dir / "skeletons.json").write_text(
@@ -6002,7 +6014,7 @@ def _run_freeze_cmd(
     from paper1.nvidia_evidence import is_sha256_hex, validate_approvals
 
     if not args.approvals.is_file() or args.approvals.is_symlink():
-        return 2
+        return _refuse('freeze', 'NOT_ARGS_APPROVALS_IS_FILE_OR_ARGS_APPROVALS_IS_SYMLINK', 'condition: not args.approvals.is_file() or args.approvals.is_symlink()')
     campaign_dir = resolve_campaign_dir(args.root, args.campaign)
     rt_cfg_frz = _load_production_runtime_config(campaign_dir)
     if not _verify_execution_assets_ready(
@@ -6010,7 +6022,7 @@ def _run_freeze_cmd(
         runtime_hooks,
         rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None,
     ):
-        return 2
+        return _refuse('freeze', 'NOT_VERIFY_EXECUTION_ASSETS_READY_CAMPAIGN_DIR_RUNTIME_HOOKS', 'condition: not _verify_execution_assets_ready( campaign_dir, runtime_hooks, rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None, )')
     frz_refusal = v4_freeze_refusal(campaign_dir, args.campaign)
     if frz_refusal is None and is_v4_campaign(args.campaign):
         rt_map_frz = rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None
@@ -6036,12 +6048,12 @@ def _run_freeze_cmd(
     try:
         approvals_raw = json.loads(args.approvals.read_text(encoding="utf-8"))
         if not isinstance(approvals_raw, dict):
-            return 2
+            return _refuse('freeze', 'NOT_ISINSTANCE_APPROVALS_RAW_DICT', 'condition: not isinstance(approvals_raw, dict)')
         op_approved = approvals_raw.get("operator_cost_approved") is True
         if not op_approved:
-            return 2
+            return _refuse('freeze', 'NOT_OP_APPROVED', 'condition: not op_approved')
         if not is_sha256_hex(approvals_raw.get("manifest_sha256")):
-            return 2
+            return _refuse('freeze', 'NOT_IS_SHA256_HEX_APPROVALS_RAW_GET_MANIFEST_SHA256', 'condition: not is_sha256_hex(approvals_raw.get("manifest_sha256"))')
 
         existing_scen_path = qual_dir / "scenario-freeze.json"
         existing_main_path = manifest_dir / "main-manifest.json"
@@ -6049,7 +6061,7 @@ def _run_freeze_cmd(
         existing_app_path = manifest_dir / "approvals.json"
         for p in (existing_scen_path, existing_main_path, existing_root_main_path, existing_app_path):
             if p.is_symlink():
-                return 2
+                return _refuse('freeze', 'P_IS_SYMLINK', 'condition: p.is_symlink()')
 
         if "max_seconds" in runtime_hooks and runtime_hooks["max_seconds"] is not None:
             max_seconds = float(runtime_hooks["max_seconds"])
@@ -6112,7 +6124,7 @@ def _run_freeze_cmd(
             if existing_p.exists() and (
                 not existing_p.is_file() or existing_p.read_text(encoding="utf-8") != expected_text
             ):
-                return 2
+                return _refuse('freeze', 'EXISTING_P_EXISTS_AND_NOT_EXISTING_P_IS_FILE_OR_EXISTING_P_R', 'condition: existing_p.exists() and ( not existing_p.is_file() or existing_p.read_text(encoding="utf-8") != expected_text )')
 
         manifest_dir.mkdir(parents=True, exist_ok=True)
         for target_p, expected_text in (
@@ -6127,7 +6139,7 @@ def _run_freeze_cmd(
     except (KeyError, TypeError, ValueError, OSError) as freeze_exc:
         if str(freeze_exc).startswith("freeze refused:"):
             print(str(freeze_exc), file=sys.stderr)
-        return 2
+        return _refuse('freeze', 'EXCEPTION_KEYERROR_TYPEERROR_VALUEERROR_OSERROR', f"{type(freeze_exc).__name__}: {freeze_exc}")
     finally:
         if not freeze_succeeded and created_sched_dir is not None and not created_sched_dir.is_symlink():
             shutil.rmtree(created_sched_dir, ignore_errors=True)
@@ -6165,7 +6177,7 @@ def _run_collect_cmd(
         rt_cfg_col if isinstance(rt_cfg_col, Mapping) else None,
         release_path=getattr(args, "release", None),
     ):
-        return 2
+        return _refuse('collect', 'NOT_VERIFY_EXECUTION_ASSETS_READY_CAMPAIGN_DIR_RUNTIME_HOOKS', 'condition: not _verify_execution_assets_ready( campaign_dir, runtime_hooks, rt_cfg_col if isinstance(rt_cfg_col, Mapping) else None, release_path=getattr(args, "release", None), )')
     auth = _require_valid_manifest_authorization(
         args.manifest,
         expected_scope=args.campaign,
@@ -6173,20 +6185,20 @@ def _run_collect_cmd(
         stage_scope="main",
     )
     if auth is None:
-        return 2
+        return _refuse('collect', 'AUTH_IS_NONE', 'condition: auth is None')
     owned_servers: list[Any] = []
     try:
         validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         main_manifest_path = campaign_dir / "manifest" / "main-manifest.json"
         if main_manifest_path.is_symlink():
-            return 2
+            return _refuse('collect', 'MAIN_MANIFEST_PATH_IS_SYMLINK', 'condition: main_manifest_path.is_symlink()')
         if main_manifest_path.is_file():
             main_manifest = json.loads(main_manifest_path.read_text(encoding="utf-8"))
         else:
             main_manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         approvals_path = campaign_dir / "manifest" / "approvals.json"
         if approvals_path.is_symlink():
-            return 2
+            return _refuse('collect', 'APPROVALS_PATH_IS_SYMLINK', 'condition: approvals_path.is_symlink()')
         approvals = json.loads(approvals_path.read_text(encoding="utf-8"))
         expected_manifest_sha = verify_manifest_integrity(
             main_manifest,
@@ -6219,7 +6231,7 @@ def _run_collect_cmd(
         resolved_gpu_uuid = pre_dict.get("gpu_uuid") or runtime_hooks.get("gpu_uuid")
         resolved_image_digest = pre_dict.get("image_digest") or runtime_hooks.get("image_digest")
         if not runtime_hooks and (not resolved_gpu_uuid or not resolved_image_digest):
-            return 2
+            return _refuse('collect', 'NOT_RUNTIME_HOOKS_AND_NOT_RESOLVED_GPU_UUID_OR_NOT_RESOLVED', 'condition: not runtime_hooks and (not resolved_gpu_uuid or not resolved_image_digest)')
         hw_fp: dict[str, Any] = {
             "gpu_uuid": str(resolved_gpu_uuid or "GPU-1111"),
             "image_digest": str(resolved_image_digest or ("sha256:" + "a" * 64)),
@@ -6362,7 +6374,7 @@ def _run_collect_cmd(
                         cfg = load_campaign(v1_toml)
                         break
             if cfg is None:
-                return 2
+                return _refuse('collect', 'CFG_IS_NONE', 'condition: cfg is None')
             cfg_refusal = v4_final_config_refusal(campaign_dir, args.campaign, cfg)
             if cfg_refusal is not None:
                 print(cfg_refusal, file=sys.stderr)
@@ -6393,7 +6405,7 @@ def _run_collect_cmd(
             else:
                 runs = all_ordered
         if not runs:
-            return 2
+            return _refuse('collect', 'NOT_RUNS', 'condition: not runs')
         mix2_refusal = mix2_blocked_collect_refusal(campaign_dir, runs, runtime_hooks, rt_cfg)
         if mix2_refusal is not None:
             print(mix2_refusal, file=sys.stderr)
@@ -6452,7 +6464,7 @@ def _run_collect_cmd(
             if dispatcher is None and stream_backend is None and isinstance(rt_cfg, Mapping):
                 b_url = _resolve_model_base_url(rt_cfg)
                 if not b_url:
-                    return 2
+                    return _refuse('collect', 'NOT_B_URL', 'condition: not b_url')
                 b_url_to_check = b_url
                 stream_backend = OpenAIStreamingBackend.from_generation_contract(
                     base_url=b_url,
@@ -6507,16 +6519,16 @@ def _run_collect_cmd(
                 isinstance(release_arg, Mapping)
                 or (isinstance(release_arg, Path) and release_arg.is_file())
             ):
-                return 2
+                return _refuse('collect', 'DISPATCHER_IS_NONE_AND_STREAM_BACKEND_IS_NONE_OR_NOT_ISINSTA', 'condition: (dispatcher is None and stream_backend is None) or not ( isinstance(release_arg, Mapping) or (isinstance(release_arg, Path) and release_arg.is_file()) )')
             if isinstance(release_arg, Path) and release_arg.is_file():
                 rel_loaded = json.loads(release_arg.read_text(encoding="utf-8"))
                 if not isinstance(rel_loaded, dict):
-                    return 2
+                    return _refuse('collect', 'NOT_ISINSTANCE_REL_LOADED_DICT', 'condition: not isinstance(rel_loaded, dict)')
                 if rel_loaded.get("schema_version") == "paper1-nvidia-release-v2":
                     if not _verify_release_digests(
                         release_arg, rel_loaded, allow_repo_fallback=True
                     ):
-                        return 2
+                        return _refuse('collect', 'NOT_VERIFY_RELEASE_DIGESTS_RELEASE_ARG_REL_LOADED_ALLOW_REPO', 'condition: not _verify_release_digests( release_arg, rel_loaded, allow_repo_fallback=True )')
                     release_arg = {
                         **rel_loaded,
                         "schema_version": "paper1-nvidia-release-v1",
@@ -6533,7 +6545,7 @@ def _run_collect_cmd(
                 if not rel_check_path.is_file() or not _verify_release_digests(
                     rel_check_path, dict(release_arg), allow_repo_fallback=True
                 ):
-                    return 2
+                    return _refuse('collect', 'NOT_REL_CHECK_PATH_IS_FILE_OR_NOT_VERIFY_RELEASE_DIGESTS_REL', 'condition: not rel_check_path.is_file() or not _verify_release_digests( rel_check_path, dict(release_arg), allow_repo_fallback=True )')
                 release_arg = {
                     **dict(release_arg),
                     "schema_version": "paper1-nvidia-release-v1",
@@ -6609,7 +6621,7 @@ def _run_collect_cmd(
                         f"open-loop run {ol_run.run_id} did not resolve to FROZEN_WARMUP_SCHEDULE"
                     )
         if b_url_to_check is not None and getattr(backend, "_server_starter", None) is None and not _check_http_health(b_url_to_check):
-            return 2
+            return _refuse('collect', 'B_URL_TO_CHECK_IS_NOT_NONE_AND_GETATTR_BACKEND_SERVER_STARTE', 'condition: b_url_to_check is not None and getattr(backend, "_server_starter", None) is None and not _check_http_health(b_url_to_check)')
 
         runner = CampaignRunner(
             campaign_id=args.campaign,
@@ -6631,7 +6643,9 @@ def _run_collect_cmd(
         return 2
     finally:
         _stop_owned_cli_servers(owned_servers)
-    return 0 if final_state is CampaignState.CAPTURE_COMPLETE else 2
+    if final_state is not CampaignState.CAPTURE_COMPLETE:
+        return _refuse("collect", "CAMPAIGN_NOT_COMPLETE", f"final campaign state {getattr(final_state, 'value', final_state)}")
+    return 0
 
 
 _IMAGE_ID_RE = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
@@ -7505,7 +7519,7 @@ def campaign_main(
         try:
             validate_campaign_id(args.campaign)
         except ValueError:
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_VALUEERROR', 'caught ValueError')
 
     rehearsal_refusal = _rehearsal_guard(cmd, args, hooks)
     if rehearsal_refusal is not None:
@@ -7516,13 +7530,13 @@ def campaign_main(
         from paper1.nvidia_release import _has_symlink_in_path, verify_release_and_receipt
 
         if _has_symlink_in_path(args.release) or not args.release.is_file():
-            return 2
+            return _refuse('paper1ctl', 'HAS_SYMLINK_IN_PATH_ARGS_RELEASE_OR_NOT_ARGS_RELEASE_IS_FILE', 'condition: _has_symlink_in_path(args.release) or not args.release.is_file()')
         try:
             payload = json.loads(args.release.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
         if not isinstance(payload, dict):
-            return 2
+            return _refuse('paper1ctl', 'NOT_ISINSTANCE_PAYLOAD_DICT', 'condition: not isinstance(payload, dict)')
         base_root = args.release.resolve().parent
         if (
             base_root.name == "nvidia"
@@ -7544,39 +7558,47 @@ def campaign_main(
         )
         sys.stdout.write(json.dumps(rel_report.to_dict(), indent=2, sort_keys=True) + "\n")
         if not digests_ok:
-            return 2
+            return _refuse('paper1ctl', 'NOT_DIGESTS_OK', 'condition: not digests_ok')
         if getattr(args, "require_v3", False) and not rel_report.v3_release_ready:
-            return 2
+            return _refuse('paper1ctl', 'GETATTR_ARGS_REQUIRE_V3_FALSE_AND_NOT_REL_REPORT_V3_RELEASE', 'condition: getattr(args, "require_v3", False) and not rel_report.v3_release_ready')
         if getattr(args, "descriptor_only", False) and not getattr(args, "require_full_weights", False):
-            return 0 if rel_report.descriptor_verified else 2
-        return 0 if (rel_report.descriptor_verified and rel_report.release_ready) else 2
+            return 0 if rel_report.descriptor_verified else _refuse(
+                "release-check", "DESCRIPTOR_NOT_VERIFIED", "; ".join(rel_report.errors)
+            )
+        if not (rel_report.descriptor_verified and rel_report.release_ready):
+            return _refuse(
+                "release-check",
+                "DESCRIPTOR_NOT_VERIFIED" if not rel_report.descriptor_verified else "RELEASE_NOT_READY",
+                "; ".join(rel_report.errors),
+            )
+        return 0
 
     if cmd == "prepare-assets":
         from paper1.nvidia_release import _has_symlink_in_path, prepare_release_assets
 
         if _has_symlink_in_path(args.release) or not args.release.is_file():
-            return 2
+            return _refuse('paper1ctl', 'HAS_SYMLINK_IN_PATH_ARGS_RELEASE_OR_NOT_ARGS_RELEASE_IS_FILE', 'condition: _has_symlink_in_path(args.release) or not args.release.is_file()')
         try:
             payload = json.loads(args.release.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
         if not isinstance(payload, dict) or not _verify_release_digests(
             args.release,
             payload,
             allow_repo_fallback=True,
         ):
-            return 2
+            return _refuse('paper1ctl', 'NOT_ISINSTANCE_PAYLOAD_DICT_OR_NOT_VERIFY_RELEASE_DIGESTS_AR', 'condition: not isinstance(payload, dict) or not _verify_release_digests( args.release, payload, allow_repo_fallback=True, )')
         auth_payload: dict[str, Any] | None = None
         auth_path = getattr(args, "authorization", None)
         if auth_path is not None:
             if _has_symlink_in_path(auth_path) or not auth_path.is_file():
-                return 2
+                return _refuse('paper1ctl', 'HAS_SYMLINK_IN_PATH_AUTH_PATH_OR_NOT_AUTH_PATH_IS_FILE', 'condition: _has_symlink_in_path(auth_path) or not auth_path.is_file()')
             try:
                 loaded_auth = json.loads(auth_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                return 2
+                return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
             if type(loaded_auth) is not dict:
-                return 2
+                return _refuse('paper1ctl', 'TYPE_LOADED_AUTH_IS_NOT_DICT', 'condition: type(loaded_auth) is not dict')
             auth_payload = loaded_auth
         elif isinstance(hooks.get("authorization"), Mapping):
             auth_payload = dict(hooks["authorization"])
@@ -7596,7 +7618,7 @@ def campaign_main(
             snapshot_downloader=hooks.get("snapshot_downloader"),
         )
         sys.stdout.write(json.dumps(prep_res.to_dict(), indent=2, sort_keys=True) + "\n")
-        return 0 if prep_res.verified else 2
+        return 0 if prep_res.verified else _refuse("prepare-assets", "ASSETS_NOT_VERIFIED", getattr(prep_res, "errors", ""))
 
     if cmd == "preflight":
         return _run_preflight_cmd(args, hooks)
@@ -7623,9 +7645,9 @@ def campaign_main(
             try:
                 ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                return 2
+                return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
             if not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign:
-                return 2
+                return _refuse('paper1ctl', 'NOT_ISINSTANCE_LEDGER_DICT_OR_LEDGER_GET_CAMPAIGN_ID_ARGS_CA', 'condition: not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign')
             state = str(ledger.get("state", state))
         status_report = {
             "campaign_id": args.campaign,
@@ -7638,28 +7660,28 @@ def campaign_main(
 
     if cmd == "verify":
         if not args.measurement_only:
-            return 2
+            return _refuse('paper1ctl', 'NOT_ARGS_MEASUREMENT_ONLY', 'condition: not args.measurement_only')
         campaign_dir = resolve_campaign_dir(args.root, args.campaign)
         ledger_path = campaign_dir / "manifest" / "campaign-ledger.json"
         if not ledger_path.is_file():
-            return 2
+            return _refuse('paper1ctl', 'NOT_LEDGER_PATH_IS_FILE', 'condition: not ledger_path.is_file()')
         try:
             ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
         if not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign:
-            return 2
+            return _refuse('paper1ctl', 'NOT_ISINSTANCE_LEDGER_DICT_OR_LEDGER_GET_CAMPAIGN_ID_ARGS_CA', 'condition: not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign')
         for run_id, entry in ledger.get("runs", {}).items():
             if entry.get("status") == "COMPLETE":
                 split = entry.get("split")
                 if split not in {"TRAIN", "SELECT", "SELECTION", "FINAL"}:
-                    return 2  # never default an unlabelled run to TRAIN
+                    return _refuse('paper1ctl', 'SPLIT_NOT_IN_TRAIN_SELECT_SELECTION_FINAL', 'condition: split not in {"TRAIN", "SELECT", "SELECTION", "FINAL"}')  # never default an unlabelled run to TRAIN
                 prefix = "sealed-final" if split == "FINAL" else "raw"
                 b_path = campaign_dir / prefix / run_id / "bundle.json"
                 if not b_path.is_file():
-                    return 2
+                    return _refuse('paper1ctl', 'NOT_B_PATH_IS_FILE', 'condition: not b_path.is_file()')
                 if hashlib.sha256(b_path.read_bytes()).hexdigest() != entry.get("bundle_sha256"):
-                    return 2
+                    return _refuse('paper1ctl', 'HASHLIB_SHA256_B_PATH_READ_BYTES_HEXDIGEST_ENTRY_GET_BUNDLE', 'condition: hashlib.sha256(b_path.read_bytes()).hexdigest() != entry.get("bundle_sha256")')
         return 0
 
     if cmd == "export":
@@ -7706,7 +7728,7 @@ def campaign_main(
                 "error": str(exc),
             }
             sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_COMPETINGLAUNCHERERROR_FILENOTFOUNDERROR_FILEEXIST', f"{type(exc).__name__}: {exc}")
 
     if cmd == "verify-copy":
         import tarfile
@@ -7740,7 +7762,7 @@ def campaign_main(
                 "error": str(exc),
             }
             sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_FILENOTFOUNDERROR_FILEEXISTSERROR_VALUEERROR_OSERR', f"{type(exc).__name__}: {exc}")
 
     if cmd == "stop-owned":
         from paper1.nvidia_runtime import (
@@ -7753,7 +7775,7 @@ def campaign_main(
         try:
             stop_owned_campaign(campaign_dir, campaign_id=args.campaign)
         except (OwnershipError, ProcessStopError, ValueError, OSError):
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_OWNERSHIPERROR_PROCESSSTOPERROR_VALUEERROR_OSERROR', 'caught (OwnershipError, ProcessStopError, ValueError, OSError)')
         return 0
 
     if cmd == "build-assets-v3":
@@ -7907,7 +7929,7 @@ def campaign_main(
             sys.stderr.write(f"Error packaging transfer bundle: {exc}\n")
             return 2
 
-    return 2
+    return _refuse("paper1ctl", "UNKNOWN_SUBCOMMAND", cmd)
 
 
 
