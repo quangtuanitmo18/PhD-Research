@@ -1,0 +1,4 @@
+{"condition": "C", "health_timeout_s": 600.0, "healthy": true, "model_id": "main7b", "proc_alive": true, "server": "main7b-C", "startup_s": 77.689, "utc": "2026-11-20T13:46:30Z"}
+{"condition": "C", "health_timeout_s": 600.0, "healthy": true, "model_id": "main7b", "proc_alive": true, "server": "main7b-C", "startup_s": 35.888, "utc": "2026-11-20T13:52:34Z"}
+{"condition": "C", "health_timeout_s": 600.0, "healthy": true, "model_id": "external3b", "proc_alive": true, "server": "external3b-C", "startup_s": 57.351, "utc": "2026-11-20T13:53:35Z"}
+{"condition": "C", "health_timeout_s": 600.0, "healthy": true, "model_id": "main7b", "proc_alive": true, "server": "main7b-C", "startup_s": 36.957, "utc": "2026-11-20T13:54:15Z"}

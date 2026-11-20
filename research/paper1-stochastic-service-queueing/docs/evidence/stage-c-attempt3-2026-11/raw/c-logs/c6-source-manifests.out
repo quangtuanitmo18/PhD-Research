@@ -1,0 +1,11 @@
+{
+ "upstream_manifest_sha256": "e3277fa307b2155c6925624b763783957b0003a807a2d07b8e360026d2339d4d",
+ "site_packages": "/usr/local/lib/python3.12/dist-packages",
+ "paths": 24,
+ "patched_paths": [
+  "vllm/v1/core/sched/scheduler.py",
+  "vllm/v1/request.py"
+ ],
+ "out": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/source-manifests.json",
+ "out_sha256": "356284afcf3e636b8e14df594bc4080d4357033b242d2e734de4f799fcb56cc9"
+}

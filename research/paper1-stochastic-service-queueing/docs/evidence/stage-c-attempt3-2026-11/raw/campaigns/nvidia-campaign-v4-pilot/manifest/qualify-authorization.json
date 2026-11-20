@@ -1,0 +1,11 @@
+{
+  "authorized_by": "Nguyen Quang Tuan (quangtuanitmo18)",
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "manifest_sha256": "5f402a65b2c1565e445dd049dd803b2564da0123faae4795964391b2ee2c8f2d",
+  "max_seconds": 7200.0,
+  "max_usd": 5.0,
+  "request_status": "HUMAN_APPROVED",
+  "run_scope": "nvidia-campaign-v4-pilot",
+  "schema_version": "paper1-nvidia-authorization-v1",
+  "stage_scope": "qualify"
+}

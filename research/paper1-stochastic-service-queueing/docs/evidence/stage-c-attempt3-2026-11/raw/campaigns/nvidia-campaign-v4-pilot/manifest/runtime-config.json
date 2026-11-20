@@ -1,0 +1,15 @@
+{
+  "admission_log_dir": "/workspace/campaigns/nvidia-campaign-v4-pilot/logs/admission",
+  "campaign_config_path": "manifest/nvidia-campaign-v4-pilot.toml",
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "contract_mode": "PILOT_ONLY",
+  "health_timeout_s": 600.0,
+  "prepared_assets_receipt": "/workspace/models/qwen2.5-v1/prepared-assets-receipt.json",
+  "schema_version": "paper1-nvidia-runtime-config-v1",
+  "single_gpu_lifecycle": true,
+  "skeletons_path": "manifest/skeletons.json",
+  "source_manifests_path": "manifest/source-manifests.json",
+  "startup_timeout_s": 600.0,
+  "warmup_schedule_dir": "/workspace/campaigns/nvidia-campaign-v4-pilot/workload",
+  "workload_dir": "/workspace/campaigns/nvidia-campaign-v4-pilot/workload"
+}
