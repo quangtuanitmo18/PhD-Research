@@ -1,0 +1,11 @@
+head run 1: 104 passed in 331.86s (0:05:31)
+old run 1: 104 passed in 329.82s (0:05:29)
+head run 2: 104 passed in 325.02s (0:05:25)
+old run 2: 104 passed in 326.78s (0:05:26)
+head run 3: 104 passed in 328.41s (0:05:28)
+old run 3: 1 failed, 103 passed in 327.37s (0:05:27)
+head run 4: 104 passed in 324.20s (0:05:24)
+old run 4: 104 passed in 321.62s (0:05:21)
+head run 5: 104 passed in 327.52s (0:05:27)
+old run 5: 104 passed in 327.18s (0:05:27)
+DONE
