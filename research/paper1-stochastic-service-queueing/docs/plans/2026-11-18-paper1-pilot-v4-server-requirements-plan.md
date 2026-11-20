@@ -11,7 +11,7 @@
 | Item | Value | Checked by |
 |---|---|---|
 | GPU | **1 × NVIDIA A100 SXM4 80 GB** (`nvidia-smi` name contains `A100-SXM4-80GB`). Not A100 PCIe, not A100 40 GB, not H100 | preflight |
-| vCPU (cgroup) | **≥ 16** | preflight |
+| vCPU (cgroup) | **≥ 16** effective (cgroup quota, floored). The console figure is not it: the quota is about 0.85 × the allocated vCPU (US-MD-1 gave 13.6 for "16 vCPU"; US-WA-1 gave 27.2 for 32). Create through the API with `minVcpuCountPerGpu` 20 (`docs/evidence/stage-c-cpu-quota-2026-11/`) | preflight |
 | RAM | **≥ 64 GB** | preflight |
 | NVIDIA driver | **major ≥ 550** | preflight |
 | Free space on `/workspace` | **≥ 100 GB** | preflight |

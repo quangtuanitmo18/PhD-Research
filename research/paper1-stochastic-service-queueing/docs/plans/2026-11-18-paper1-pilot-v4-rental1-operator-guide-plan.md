@@ -173,20 +173,27 @@ cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/p
 
 Đạt: dòng thứ hai bắt đầu bằng `a05eadc3e6561adcfe0dda39d76ec309488b91500f5f7a9af842b9fb4e47d4d6`.
 
-**C1 [Console] Tạo pod.** Deploy → Filter **Secure** → **A100 SXM** (không phải A100 PCIe) →
-template `paper1-harness-2c` → **On-Demand** → Deploy. Không gắn network volume. **Ghi giờ bắt
-đầu và giá/giờ.**
+**C1 [Claude Code qua MCP] Tạo pod** (quyết định 2026-11-20, bằng chứng
+`docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
+0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
+`gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
+chat**: `templateId` `iqohd78gsq` (`paper1-harness-2c`, image `ef3fcd7f…2d9f`), `cloud` SECURE,
+`gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
+có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
+giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.
 
 **C2 [Mac] Vào pod** như B0', gõ `tmux`.
 
 **C3 [Pod] Kiểm máy:**
 
 ```bash
-nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv; nproc; free -g | head -2; df -h /workspace | tail -1
+nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv; free -g | head -2; df -h /workspace | tail -1
+/opt/paper1-harness-venv/bin/python -c 'from paper1 import nvidia_qualification as q; print("probe_vcpu", q._probe_linux_vcpu(), "ram_gb", q._probe_linux_ram_gb())'
 ```
 
-Đạt: tên chứa `A100-SXM4-80GB`, driver từ 550, ít nhất 16 vCPU, ít nhất 64 GB RAM, `/workspace`
-khoảng 200 GB. Không đạt → **Terminate ngay**, tạo pod khác.
+Đạt: tên chứa `A100-SXM4-80GB`, driver từ 550, **`probe_vcpu` ít nhất 16** (không dùng `nproc`: nó
+báo số CPU của cả máy chủ), `ram_gb` ít nhất 64, `/workspace` khoảng 200 GB. Không đạt →
+**Terminate ngay**, tạo pod khác.
 
 **C4 Chuẩn bị.** Chạy lại **B1, B4, B5, B6, B7** trên pod này (tải model, O04, chép biên nhận và
 hàm ký, O05; khoảng 40 phút), **kèm B4b (file `REVISION`) trước B5**. Rồi nạp hàm ký và đặt biến campaign — **mọi phiên SSH từ đây trở
