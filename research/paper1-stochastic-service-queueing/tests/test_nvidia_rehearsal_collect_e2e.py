@@ -145,3 +145,36 @@ def test_rehearsal_export_name_and_verify_copy_destination(rehearsal_run, tmp_pa
     )
     assert ok == 0
     assert json.loads((receipts / "receipt.json").read_text())["rehearsal"] is True
+
+
+def test_rehearsal_resume_after_the_cap(tmp_path: Path, monkeypatch) -> None:
+    """Observed 2026-11-20 (tests only, no src change): after BUDGET_CEILING_EXCEEDED, a second
+    collect with the same cap makes no progress (the used time is cumulative in the ledger); only
+    with room left under a larger cap do the not-started runs complete, and a PARTIAL run is not
+    retried. On the pod the rehearsal cap is fixed, so a capped rehearsal ends INCONCLUSIVE."""
+    seeded, pilot_dir, _toml, runs, hooks, trace_path = seat_and_freeze(tmp_path / "pilot")
+    reh_root = tmp_path / "rehearsal"
+    reh = rh.init_rehearsal_from_frozen(pilot_dir, rehearsal_root=reh_root)
+
+    def collect(cap: float):
+        monkeypatch.setattr(rh, "REHEARSAL_MAX_SECONDS", cap)
+        engine, sampler = FakeEngine(trace_path), SamplerLog()
+        h = {**collect_hooks(seeded, reh, runs, hooks, engine, sampler), "rehearsal_root": reh_root}
+        rc = cmds.campaign_main(["collect", "--campaign", PILOT, "--root", str(reh_root),
+                                 "--manifest", str(reh / "main.json")], runtime_hooks=h)
+        ledger = json.loads((reh / "manifest" / "campaign-ledger.json").read_text())
+        return rc, ledger, {rid: e.get("status") for rid, e in ledger["runs"].items()}
+
+    rc1, led1, st1 = collect(0.05)
+    assert rc1 == 2 and led1["stop_reason"] == "BUDGET_CEILING_EXCEEDED"
+    assert "COMPLETE" not in st1.values()
+    cut = {rid for rid, s in st1.items() if s == "PARTIAL"}
+    assert len(cut) == 1
+
+    rc2, _led2, st2 = collect(0.05)
+    assert rc2 == 2 and st2 == st1  # same cap: no progress
+
+    rc3, _led3, st3 = collect(2700.0)
+    assert all(st3[rid] == "COMPLETE" for rid, s in st1.items() if s == "PLANNED_NOT_STARTED")
+    assert all(st3[rid] == "PARTIAL" for rid in cut)  # a PARTIAL run is not retried
+    assert rc3 == 2

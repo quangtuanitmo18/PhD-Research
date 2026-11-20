@@ -334,17 +334,29 @@ PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochas
 
 Đạt: dòng `REHEARSAL archive: …`, rồi `"state": "COPY_VERIFIED"`, `"rehearsal": true`.
 
-**C8R7 [Mac] Report và diagnostics (chỉ với `--rehearsal`), và chứng minh chúng từ chối khi thiếu cờ:**
+**C8R7 [Mac] Report và diagnostics (chỉ với `--rehearsal`), và chứng minh chúng từ chối khi thiếu cờ.**
+Trước hết ràng assets của repo vào nội dung đã ký (giống stage C §7: ràng vào nội dung, không vào git
+HEAD): `release.json` phải là `d69024cd…`, `release-check` qua (nó kiểm cả manifest của
+`release-assets-v2`, digest `52741e4b…`), và mọi tệp trong `release-assets-v2` khớp hash trong manifest
+đó, kể cả bản sao `slice/` (`_verify_built_assets_v2_tree`; đã chạy thử trên Mac 2026-11-20: không lỗi).
+Phải thấy `RELEASE-OK`, hai dòng `true`/`93`, và `ASSETS-OK`. Khác → **không chạy report**.
+(Không dùng `verify_assets` ở đây: hàm đó dành cho cây `workload` do `init-campaign` sinh trên pod.)
 
 ```bash
 mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" -C "$R/extract"
 PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
+shasum -a 256 environment/nvidia/release.json | grep -q '^d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937 ' && echo RELEASE-OK
+PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 93'
+PYTHONPATH=src $PY -c 'import pathlib; from paper1.nvidia_release import _verify_built_assets_v2_tree as v; e = v(pathlib.Path("environment/nvidia/release-assets-v2")); assert not e, e[:5]; print("ASSETS-OK")'
 PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report-noflag.json"; echo "no-flag rc=$? (must be 2)"
 PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report.json" --rehearsal; echo "report rc=$?"
 PYTHONPATH=src:. $PY -m analysis.preregistered.diagnostics_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/diagnostics.json" --rehearsal; echo "diagnostics rc=$?"
 ```
 
 **C8R8 [Mac] Đọc go/no-go: tệp → giá trị phải có.** Claude Code đọc và báo từng dòng; anh kiểm.
+**Luật đọc report diễn tập:** M1, M3, M4 (và mọi check khác) chỉ được xét **"tính được"**: kết quả khác
+`NOT_COMPUTED` vì lỗi đọc, và không crash. **Không so giá trị số nào của diễn tập với ngưỡng nào**
+(kể cả 5 ms của M4); số diễn tập không được trích dẫn.
 
 | Tệp (trong `$R/extract` trừ khi ghi khác) | Phải thấy |
 |---|---|
@@ -353,7 +365,7 @@ PYTHONPATH=src:. $PY -m analysis.preregistered.diagnostics_v4 --campaign-dir "$R
 | `logs/kv-sampler/<run OPEN-DEV RHO092>.jsonl` | có; `kv_metric_name` = `vllm:kv_cache_usage_perc`; `kv_cache_usage_perc` không null ở phần lớn mẫu |
 | `logs/kv-sampler/` cho run NOSAMPLER | **không** có tệp |
 | `raw/*/bundle.json` (4 tệp) | mỗi tệp `"rehearsal": true`; run vòng hở có `outcome.measurement_origin_ns` (D1); `outcome.measurement_schedule.source` = `CONCRETE_SCHEDULE` (D2, không fallback) |
-| `$R/report.json` | `rc` 0 hoặc chỉ blocking ghi rõ; M1 PASS mọi run; M3 PASS cho run có sampler, NOT_COMPUTED "sampler off" cho NOSAMPLER; M4 (p99 độ trễ bộ sinh tải < 5 ms) đọc cho RHO092 và E6; không run nào NOT_COMPUTED vì đọc không được |
+| `$R/report.json` | report chạy xong (không crash); M1 tính được cho mọi run; M3 tính được cho run có sampler và `NOT_COMPUTED` với lý do "sampler off" cho NOSAMPLER; M4 tính được cho RHO092 và E6; không check nào `NOT_COMPUTED` vì không đọc được. Không xét giá trị (luật đọc ở trên) |
 | run PILOT-E6 trong `$R/report.json` | có hàng và các check đọc được (bộ sinh Gamma, dùng lại request đi qua mà không lỗi) |
 | `raw/*/cpu-accounting.json` | có ở mỗi run; `start.cgroup_version` 1 hoặc 2; `delta.nr_throttled` ghi lại (chỉ chẩn đoán) |
 | `$R/report-noflag.json` | **không** được tạo; `no-flag rc` = 2 (`REHEARSAL_DATA_WITHOUT_FLAG`) |
@@ -362,11 +374,12 @@ PYTHONPATH=src:. $PY -m analysis.preregistered.diagnostics_v4 --campaign-dir "$R
 | Pod: `PILOT-UNCHANGED` (C8R5) | có |
 
 **Luật đọc:** collect diễn tập dừng vì chạm trần (`BUDGET_CEILING_EXCEEDED`) là **chưa kết luận**, không
-phải no-go: đọc những gì đã chạy. Nếu run 3B (chạy cuối) bị cắt thì chạy lại **đúng lệnh collect của
-C8R3 trên cùng campaign diễn tập**: runner chạy tiếp các run chưa xong (resume), các run đã xong giữ
-nguyên (§9.5). Đường resume sau khi chạm trần **chưa được thử**; nếu lệnh từ chối thì kết luận vẫn là
-INCONCLUSIVE và anh quyết đi tiếp hay dừng. Không dùng `init-campaign --rehearsal` lần hai (thư mục đã có
-→ `REHEARSAL_TARGET_EXISTS`). **No-go chỉ khi đường code lỗi**:
+phải no-go: đọc những gì đã chạy. **Không chạy lại collect diễn tập**: thời gian đã dùng được cộng dồn
+trong ledger, nên một lần collect nữa với cùng trần 2700 s không chạy thêm được run nào (đã thử bằng test
+`test_rehearsal_resume_after_the_cap`, 2026-11-20; một run `PARTIAL` cũng không được chạy lại). Diễn tập
+khi đó kết thúc **INCONCLUSIVE** và anh quyết sang pilot hay dừng. Nếu run 3B bị cắt, lần đổi model sang 3B
+sẽ chạy lần đầu trong pilot thật, có trần riêng của pilot. Không dùng `init-campaign --rehearsal` lần hai
+(thư mục đã có → `REHEARSAL_TARGET_EXISTS`). **No-go chỉ khi đường code lỗi**:
 lệnh bị từ chối, chương trình văng, một dòng trong bảng trên sai, hoặc C8R5 không in `PILOT-UNCHANGED`.
 
 **C8R9 [Mac] Ghi chú go/no-go, commit trước khi collect pilot thật.** Claude Code viết

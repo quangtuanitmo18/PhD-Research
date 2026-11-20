@@ -154,3 +154,10 @@ early. Reading rule at the go/no-go gate: a rehearsal stopped by the cap
 gate then reads what did run (the vLLM startup events, the completed runs) and the researcher
 decides whether to go to the pilot collect or to rerun the missing rehearsal runs. Only an error in
 the code path (a refused command, a crash, a failed check) is a no-go.
+
+Observed behaviour (test `test_rehearsal_resume_after_the_cap`, tests only, no src change, 2026-11-20):
+after `BUDGET_CEILING_EXCEEDED` a second rehearsal collect with the same cap makes no progress (the used
+time is cumulative in the ledger); a `PARTIAL` run is not retried; with room left under a larger cap the
+not-started runs do complete. On the pod the rehearsal cap is fixed, so a capped rehearsal is not
+rerun: it ends INCONCLUSIVE and the researcher decides; if the 3B run was cut, the 3B switch is first
+exercised in the real pilot (with the pilot's own caps). No src defect was found.
