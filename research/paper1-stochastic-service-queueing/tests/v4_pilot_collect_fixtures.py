@@ -205,6 +205,9 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
     hooks: dict[str, Any] = {
         "campaign_config_path": str(toml), "synthetic_tokenizers": tokenizers,
         "assets_verified": True,
+        # The fixture shrinks the 26 pilot runs with target overrides; a real v4 campaign refuses
+        # them (decision 2026-11-20, §9.3), so the in-process test hook allows them here only.
+        "test_allow_target_overrides": True,
     }
     # ``estimate`` (not run here) is the command that copies the open-loop skeletons of the
     # asset tree into qualification/skeletons.json; the seeded fixture left a toy file there.

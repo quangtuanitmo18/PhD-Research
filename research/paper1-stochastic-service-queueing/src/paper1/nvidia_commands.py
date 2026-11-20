@@ -6220,7 +6220,12 @@ def _run_collect_cmd(
                 print(cfg_refusal, file=sys.stderr)
                 return 2
             all_ordered = build_macroblock_schedule(expand_runs(cfg), lambda_cap_by_model=caps)
-            if isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
+            if getattr(args, "_paper1_rehearsal", False):
+                from paper1.nvidia_rehearsal import select_rehearsal_runs
+
+                # Four runs at reduced targets (decision 2026-11-20, §9.4); run_ids and overrides unused.
+                runs = select_rehearsal_runs(all_ordered)
+            elif isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
                 rt_cfg.get("run_ids"), (str, bytes)
             ):
                 allowed_ids = {str(rid) for rid in rt_cfg["run_ids"]}
@@ -6468,6 +6473,7 @@ def _run_collect_cmd(
             lambda_cap_by_model=caps,
             verified_manifest=main_manifest,
             verified_approvals=approvals,
+            rehearsal=bool(getattr(args, "_paper1_rehearsal", False)),
         )
         final_state = runner.resume_collection()
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
@@ -7290,6 +7296,49 @@ def recount_pool(
     return exit_code, body
 
 
+_REHEARSAL_GUARDED_COMMANDS = frozenset(
+    {"preflight", "qualify", "estimate", "freeze", "collect", "verify", "export", "status", "stop-owned"}
+)
+# Option A (decision 2026-11-20, §9.2): a rehearsal campaign only collects (then verify/export).
+_REHEARSAL_REFUSED_COMMANDS = frozenset({"preflight", "qualify", "estimate", "freeze"})
+
+
+def _rehearsal_root(hooks: Mapping[str, Any]) -> Path:
+    from paper1.nvidia_rehearsal import REHEARSAL_ROOT
+
+    return Path(hooks.get("rehearsal_root") or REHEARSAL_ROOT)
+
+
+def _rehearsal_guard(cmd: str, args: argparse.Namespace, hooks: Mapping[str, Any]) -> str | None:
+    """Rehearsal isolation for every campaign command; returns a refusal reason or None."""
+    if cmd not in _REHEARSAL_GUARDED_COMMANDS or not hasattr(args, "campaign") or not hasattr(args, "root"):
+        return None
+    from paper1.nvidia_rehearsal import RehearsalError, rehearsal_state, require_real_campaign
+
+    try:
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        return f"CAMPAIGN_DIR_UNRESOLVED:{type(exc).__name__}"
+    if not campaign_dir.is_dir():
+        return None
+    rt_cfg = _load_production_runtime_config(campaign_dir)
+    try:
+        is_rehearsal = rehearsal_state(
+            campaign_dir,
+            rt_cfg if isinstance(rt_cfg, Mapping) else None,
+            rehearsal_root=_rehearsal_root(hooks),
+            allow_test_overrides=bool(hooks.get("test_allow_target_overrides")),
+        )
+        if is_rehearsal and cmd in _REHEARSAL_REFUSED_COMMANDS:
+            return "REHEARSAL_STAGE_REFUSED: a rehearsal campaign only runs collect, verify and export"
+        if not is_rehearsal and cmd in {"collect", "verify", "export"}:
+            require_real_campaign(campaign_dir, rt_cfg if isinstance(rt_cfg, Mapping) else None)
+    except RehearsalError as exc:
+        return str(exc)
+    args._paper1_rehearsal = is_rehearsal  # read by collect/export below
+    return None
+
+
 def campaign_main(
     argv: Sequence[str] | None = None,
     *,
@@ -7306,6 +7355,11 @@ def campaign_main(
             validate_campaign_id(args.campaign)
         except ValueError:
             return 2
+
+    rehearsal_refusal = _rehearsal_guard(cmd, args, hooks)
+    if rehearsal_refusal is not None:
+        sys.stderr.write(f"{cmd} refused: {rehearsal_refusal}\n")
+        return 2
 
     if cmd == "release-check":
         from paper1.nvidia_release import _has_symlink_in_path, verify_release_and_receipt
@@ -7463,8 +7517,19 @@ def campaign_main(
         from paper1.nvidia_campaign import CompetingLauncherError
 
         campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        is_rehearsal_export = bool(getattr(args, "_paper1_rehearsal", False))
+        if is_rehearsal_export:
+            from paper1.nvidia_rehearsal import _under
+
+            exports_root = _rehearsal_root(hooks) / "exports"
+            if not _under(Path(args.destination), exports_root):
+                sys.stderr.write(f"export refused: a rehearsal exports only under {exports_root}\n")
+                return 2
+            Path(args.destination).parent.mkdir(parents=True, exist_ok=True)
         try:
-            archive_path, sums_path = export_campaign_archive(campaign_dir, args.destination)
+            archive_path, sums_path = export_campaign_archive(
+                campaign_dir, args.destination, rehearsal=is_rehearsal_export
+            )
             archive_sha = sums_path.read_text(encoding="utf-8").strip().split()[0]
             result_payload = {
                 "schema_version": "paper1-nvidia-export-result-v1",
@@ -7504,7 +7569,10 @@ def campaign_main(
                 args.archive,
                 sums_path=args.sums,
                 receipt_out=args.receipt_out,
+                results_home=hooks.get("results_home"),
             )
+            if receipt.get("rehearsal") is True:
+                sys.stdout.write("REHEARSAL archive: not evidence; never cited or used for any decision\n")
             sys.stdout.write(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
             return 0
         except (

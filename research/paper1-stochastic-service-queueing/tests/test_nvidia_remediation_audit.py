@@ -813,11 +813,11 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     assert (
         _sha256_file(release_json_path)
-        == "fad5c5170214e790256085a51d297ff3f3cdbfd7e89564fad257c06c28df8890"
+        == "d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
-    assert len(file_digests) == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
+    assert len(file_digests) == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert len(file_digests) >= 56
     for rel_path, expected_sha in sorted(file_digests.items()):
         full_path = ROOT / rel_path
@@ -852,9 +852,9 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     assert report.descriptor_verified is True
     assert (
         report.build_code_sha256
-        == "8688674bd9bb93098779bdc095ee832954ab6daa5bec84f306f5f0e8734ecb41"
+        == "3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc"
     )
-    assert report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
+    assert report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert report.missing_files == ()
     assert report.mismatched_files == ()
     assert report.errors == ()
@@ -891,7 +891,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     )
     assert staged_report.descriptor_verified is True
     assert staged_report.build_code_sha256 == report.build_code_sha256
-    assert staged_report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
+    assert staged_report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert staged_report.missing_files == ()
     assert staged_report.mismatched_files == ()
     assert staged_report.errors == ()
@@ -1026,8 +1026,8 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
     for required_digest in (
-        "fad5c5170214e790256085a51d297ff3f3cdbfd7e89564fad257c06c28df8890",
-        "8688674bd9bb93098779bdc095ee832954ab6daa5bec84f306f5f0e8734ecb41",
+        "d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937",
+        "3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc",
         "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",

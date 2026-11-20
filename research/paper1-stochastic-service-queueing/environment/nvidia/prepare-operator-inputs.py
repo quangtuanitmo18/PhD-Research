@@ -453,6 +453,7 @@ def install_active_stage_manifest(
 
 def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
     cid = validate_campaign_id(args.campaign)
+    _refuse_rehearsal_campaign(args.root, cid)
     if _has_symlink_in_path(args.root) or _has_symlink_in_path(args.release) or _has_symlink_in_path(args.output_dir):
         raise ValueError("symlink path rejected")
     if os.path.lexists(args.output_dir):
@@ -529,6 +530,7 @@ def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
 
 def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
     cid = validate_campaign_id(args.campaign)
+    _refuse_rehearsal_campaign(args.root, cid)
     if (
         _has_symlink_in_path(args.root)
         or _has_symlink_in_path(args.cost_approval)
@@ -1387,7 +1389,33 @@ def init_campaign(
     }
 
 
+def _refuse_rehearsal_campaign(root: Path, campaign_id: str) -> None:
+    """stage/candidate-main never run in a rehearsal (option A, decision 2026-11-20, §9.2)."""
+    from paper1.nvidia_rehearsal import REHEARSAL_MARKER
+
+    if (resolve_campaign_dir(root, campaign_id) / REHEARSAL_MARKER).exists():
+        raise ValueError("REHEARSAL_STAGE_REFUSED: a rehearsal campaign only runs collect, verify and export")
+
+
 def _run_init_campaign_mode(args: argparse.Namespace) -> dict[str, Any]:
+    if getattr(args, "rehearsal", False) or getattr(args, "from_frozen", None) is not None:
+        from paper1.nvidia_rehearsal import init_rehearsal_from_frozen
+
+        if not args.rehearsal or args.from_frozen is None:
+            raise ValueError("--rehearsal and --from-frozen go together")
+        validate_campaign_id(args.campaign)
+        if Path(args.from_frozen).name != args.campaign:
+            raise ValueError("--from-frozen must be the frozen campaign directory of --campaign")
+        target = init_rehearsal_from_frozen(Path(args.from_frozen), rehearsal_root=Path(args.root))
+        return {
+            "schema_version": "paper1-nvidia-rehearsal-init-v1",
+            "campaign_id": args.campaign,
+            "rehearsal": True,
+            "campaign_dir": str(target),
+            "source_campaign_dir": str(Path(args.from_frozen).resolve()),
+        }
+    if args.workload_root is None:
+        raise ValueError("--workload-root is required")
     return init_campaign(
         campaign_id=args.campaign,
         root=args.root,
@@ -1739,7 +1767,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init = sub.add_parser("init-campaign")
     p_init.add_argument("--campaign", type=str, required=True)
     p_init.add_argument("--root", type=Path, required=True)
-    p_init.add_argument("--workload-root", type=Path, required=True)
+    p_init.add_argument("--workload-root", type=Path, default=None)
     p_init.add_argument("--receipt", type=Path, default=None)
     p_init.add_argument("--receipt-dir", type=Path, default=None)
     p_init.add_argument("--source-manifests", type=Path, default=None)
@@ -1750,6 +1778,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--campaign-config", type=Path, default=None)
     p_init.add_argument("--reuse-calibration-from", type=Path, default=None)
     p_init.add_argument("--frozen-model-bundle", type=Path, default=None)
+    p_init.add_argument(
+        "--rehearsal",
+        action="store_true",
+        help="create a rehearsal copy of a frozen pilot (decision 2026-11-20, §9); needs --from-frozen",
+    )
+    p_init.add_argument("--from-frozen", type=Path, default=None)
 
     p_lock = sub.add_parser("lock-weights")
     p_lock.add_argument("--release", type=Path, required=True, help="Path to release descriptor JSON")

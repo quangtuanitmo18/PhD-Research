@@ -440,6 +440,7 @@ class CampaignRunner:
         verified_approvals: Mapping[str, Any] | None = None,
         now_epoch_s: float | None = None,
         clock: Callable[[], float] | None = None,
+        rehearsal: bool = False,
     ) -> None:
         import secrets
         import time
@@ -460,6 +461,7 @@ class CampaignRunner:
 
         self.campaign_id = validate_campaign_id(campaign_id)
         self.root_dir = resolve_campaign_dir(Path(root_dir), self.campaign_id)
+        self.rehearsal = bool(rehearsal)
         self.runs = tuple(runs)
         self.backend = backend
         self.hardware_fingerprint = dict(hardware_fingerprint)
@@ -593,6 +595,13 @@ class CampaignRunner:
             raise ValueError(
                 f"authorized_ceiling max_usd ({auth_max_usd}) exceeds verified manifest ceiling ({manifest_max_usd})"
             )
+
+        if getattr(self, "rehearsal", False):
+            # Rehearsal caps (decision 2026-11-20, §9.4), applied after the signed ceiling is validated.
+            from paper1.nvidia_rehearsal import REHEARSAL_MAX_SECONDS, REHEARSAL_MAX_USD
+
+            auth_max_s = min(auth_max_s, REHEARSAL_MAX_SECONDS)
+            auth_max_usd = min(auth_max_usd, REHEARSAL_MAX_USD)
 
         manifest_hourly = float(
             _require_finite_number(
@@ -1373,6 +1382,8 @@ class CampaignRunner:
             "drain_evidence": dict(drain_evidence),
             "outcome": outcome_dict,
         }
+        if getattr(self, "rehearsal", False):
+            payload["rehearsal"] = True  # the run manifest carries the flag (decision 2026-11-20, §9.1)
         encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
         _raw_evidence.write_once(bundle_path, encoded)
         obs_payload = {
@@ -1831,7 +1842,9 @@ def _enumerate_and_snapshot_export_sources(
     return files_to_pack, snapshots
 
 
-def export_campaign_archive(campaign_root: Path, export_dir: Path) -> tuple[Path, Path]:
+def export_campaign_archive(
+    campaign_root: Path, export_dir: Path, *, rehearsal: bool = False
+) -> tuple[Path, Path]:
     """Package campaign evidence into an immutable tar + SHA256SUMS in a new absent leaf directory."""
     import io
     import shutil
@@ -1890,6 +1903,9 @@ def export_campaign_archive(campaign_root: Path, export_dir: Path) -> tuple[Path
             for rel, meta in sorted(initial_snapshots.items())
         },
     }
+    if rehearsal:
+        inventory_payload["rehearsal"] = True
+    archive_stem = f"{campaign_id}-REHEARSAL" if rehearsal else campaign_id
     inventory_bytes = (json.dumps(inventory_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
     stage_dir = Path(
@@ -1899,8 +1915,8 @@ def export_campaign_archive(campaign_root: Path, export_dir: Path) -> tuple[Path
         )
     )
     try:
-        staged_archive = stage_dir / f"{campaign_id}.tar"
-        staged_sums = stage_dir / f"{campaign_id}.SHA256SUMS"
+        staged_archive = stage_dir / f"{archive_stem}.tar"
+        staged_sums = stage_dir / f"{archive_stem}.SHA256SUMS"
         with tarfile.open(staged_archive, "w") as tf:
             for rel, file_path in files_to_pack:
                 tf.add(file_path, arcname=rel, recursive=False)
@@ -1935,7 +1951,7 @@ def export_campaign_archive(campaign_root: Path, export_dir: Path) -> tuple[Path
         if stage_dir is not None and os.path.lexists(stage_dir):
             shutil.rmtree(stage_dir, ignore_errors=True)
 
-    return export_dir / f"{campaign_id}.tar", export_dir / f"{campaign_id}.SHA256SUMS"
+    return export_dir / f"{archive_stem}.tar", export_dir / f"{archive_stem}.SHA256SUMS"
 
 
 
@@ -1944,6 +1960,7 @@ def verify_campaign_copy(
     *,
     sums_path: Path | None,
     receipt_out: Path,
+    results_home: Path | None = None,
 ) -> dict[str, Any]:
     """Verify archive safety, external SHA256SUMS, and internal inventory/bundle digests without extraction."""
     from paper1.nvidia_release import _atomic_write_no_replace, _has_symlink_in_path
@@ -2128,11 +2145,28 @@ def verify_campaign_copy(
         raise ValueError(
             "export inventory source_campaign_state does not match campaign ledger state"
         )
-    if archive_path.name != f"{campaign_id}.tar":
+    expected_stem = (
+        f"{campaign_id}-REHEARSAL" if inventory_payload.get("rehearsal") is True else campaign_id
+    )
+    if archive_path.name != f"{expected_stem}.tar":
         raise ValueError(
             f"archive filename {archive_path.name!r} does not match campaign_id {campaign_id!r}"
         )
 
+    # Rehearsal archives (decision 2026-11-20, §9.1): name, inventory flag and destination must agree.
+    from paper1.nvidia_rehearsal import REHEARSAL_EXPORT_SUFFIX, results_destination_ok
+
+    is_rehearsal = inventory_payload.get("rehearsal") is True
+    named_rehearsal = Path(archive_path).name.endswith(f"{REHEARSAL_EXPORT_SUFFIX}.tar")
+    if is_rehearsal != named_rehearsal:
+        raise ValueError(
+            f"rehearsal archive name/inventory disagree: inventory rehearsal={is_rehearsal}, name={archive_path.name}"
+        )
+    if is_rehearsal and not (
+        results_destination_ok(Path(archive_path), home=results_home)
+        and results_destination_ok(receipt_out, home=results_home)
+    ):
+        raise ValueError("REHEARSAL archive: archive and receipt must be under ~/paper1-results/rehearsal/")
     receipt = {
         "schema_version": "paper1-nvidia-copy-receipt-v2",
         "campaign_id": campaign_id,
@@ -2148,6 +2182,9 @@ def verify_campaign_copy(
         "missing_runs": missing_runs,
         "provider_termination_performed": False,
     }
+    if is_rehearsal:
+        receipt["rehearsal"] = True
+        receipt["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE"
     encoded_receipt = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _atomic_write_no_replace(receipt_out, encoded_receipt)
     return receipt

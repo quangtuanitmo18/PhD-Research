@@ -22,7 +22,9 @@ REHEARSAL_EXPORT_SUFFIX = "-REHEARSAL"
 REHEARSAL_RESULTS_DIRNAME = "rehearsal"  # ~/paper1-results/rehearsal/
 REHEARSAL_MAX_SECONDS = 2700.0  # 45 min (amendment §9.4 of 2026-11-20)
 REHEARSAL_MAX_USD = 2.0
-# Runtime-config keys that change the signed sample size; allowed only in a rehearsal campaign.
+V4_CAMPAIGN_PREFIX = "nvidia-campaign-v4"
+# Runtime-config keys that change the signed sample size; forbidden in every real v4 campaign,
+# allowed only in a rehearsal campaign (decision 2026-11-20, §9.3).
 TARGET_OVERRIDE_KEYS: tuple[str, ...] = ("completion_target_override", "attempt_budget_override")
 # The four collect cells of the rehearsal (§9.4; CL-MIX1 K04 on 7B dropped: CL-MIX1-3B K04 already
 # covers the closed loop and the model switch): (stage, cell_id).
@@ -63,6 +65,7 @@ def rehearsal_state(
     rt_cfg: Mapping[str, Any] | None,
     *,
     rehearsal_root: Path = REHEARSAL_ROOT,
+    allow_test_overrides: bool = False,
 ) -> bool:
     """True for a valid rehearsal campaign, False for a real one; raises on any inconsistency.
 
@@ -79,7 +82,9 @@ def rehearsal_state(
         if not _under(Path(campaign_dir), rehearsal_root):
             raise RehearsalError(f"REHEARSAL_OUTSIDE_ROOT: {campaign_dir} is not under {rehearsal_root}")
         return True
-    if isinstance(rt_cfg, Mapping):
+    # ``allow_test_overrides`` comes only from in-process test hooks; the CLI never passes it.
+    is_v4 = Path(campaign_dir).name.startswith(V4_CAMPAIGN_PREFIX)
+    if is_v4 and isinstance(rt_cfg, Mapping) and not allow_test_overrides:
         present = [k for k in TARGET_OVERRIDE_KEYS if k in rt_cfg]
         if present:
             raise RehearsalError(
@@ -88,8 +93,8 @@ def rehearsal_state(
     return False
 
 
-def flagged_rehearsal_documents(campaign_dir: Path, names: Iterable[str] = ("run-manifest.json",)) -> list[Path]:
-    """Run manifests (and other key documents) under ``campaign_dir`` that carry ``"rehearsal": true``."""
+def flagged_rehearsal_documents(campaign_dir: Path, names: Iterable[str] = ("bundle.json",)) -> list[Path]:
+    """Run manifests (each run's ``bundle.json``) and other key documents under ``campaign_dir`` that carry ``"rehearsal": true``."""
     hits: list[Path] = []
     wanted = set(names)
     for dirpath, _dirs, files in os.walk(campaign_dir):
@@ -200,3 +205,20 @@ def results_destination_ok(dest: Path, *, home: Path | None = None) -> bool:
 def rehearsal_export_name(name: str) -> str:
     stem, dot, ext = name.partition(".")
     return f"{stem}{REHEARSAL_EXPORT_SUFFIX}{dot}{ext}" if dot else f"{name}{REHEARSAL_EXPORT_SUFFIX}"
+
+
+def is_rehearsal_data(campaign_dir: Path) -> bool:
+    """A campaign directory (on the pod or extracted on the Mac) that holds rehearsal data."""
+    return (Path(campaign_dir) / REHEARSAL_MARKER).exists() or bool(flagged_rehearsal_documents(Path(campaign_dir)))
+
+
+def analysis_guard(campaign_dir: Path, *, rehearsal_flag: bool, out: Path, home: Path | None = None) -> None:
+    """Report/diagnostics: ``--rehearsal`` exactly when the data is a rehearsal; output only under
+    ``~/paper1-results/rehearsal/`` for a rehearsal."""
+    data = is_rehearsal_data(campaign_dir)
+    if data and not rehearsal_flag:
+        raise RehearsalError("REHEARSAL_DATA_WITHOUT_FLAG: this campaign is a rehearsal; pass --rehearsal")
+    if rehearsal_flag and not data:
+        raise RehearsalError("REHEARSAL_FLAG_ON_REAL_DATA: --rehearsal given for a real campaign")
+    if rehearsal_flag and not results_destination_ok(out, home=home):
+        raise RehearsalError(f"REHEARSAL_OUTPUT_OUTSIDE_RESULTS: {out} is not under ~/paper1-results/rehearsal/")

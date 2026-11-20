@@ -110,8 +110,8 @@ All release-tracked files (`87` files in `environment/nvidia/release.json["file_
 
 | Artifact / Checkpoint | Relative Path | Verified SHA-256 Digest |
 | --- | --- | --- |
-| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `fad5c5170214e790256085a51d297ff3f3cdbfd7e89564fad257c06c28df8890` |
-| **Release Build Code Digest (`87` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `8688674bd9bb93098779bdc095ee832954ab6daa5bec84f306f5f0e8734ecb41` |
+| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937` |
+| **Release Build Code Digest (`87` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc` |
 | **Operator Handoff (`O01`–`O13` + Post-`O13` CPU Boundary)** | `environment/nvidia/OPERATOR_HANDOFF.md` | `9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346` |
 | **Russian Manuscript LaTeX Source** | `manuscript/paper1_ru.tex` | `430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349` |
 | **Russian Manuscript Compiled PDF (`10` pages)** | `manuscript/paper1_ru.pdf` | `ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839` |
@@ -173,3 +173,12 @@ sources by P5 of `docs/plans/2026-11-15-paper1-v4-release-pod-reading.md` (signe
 release-assets-v2 manifest were added). Where the text above says `87` tracked files, the
 current count is `92`; the digests in the table are kept current by
 `scripts/sync_release_hashes.py` as before.
+
+## Erratum of 2026-11-20 (appended; the text above is not edited)
+
+2026-11-20: 92 -> 93 release-tracked files. `src/paper1/nvidia_rehearsal.py` (the rehearsal
+campaign module of `docs/decisions/2026-11-20-paper1-v4-rehearsal-mode-note.md`, §9) was added to
+the release sources, signed in chat 2026-11-20 by the researcher with the same procedure as P5: it is
+imported by the tracked `nvidia_campaign.py` and `nvidia_commands.py`, so its content must be
+attested by the release. Where the text above says `87` or `92` tracked files, the current count is
+`93`; the digests in the table are kept current by `scripts/sync_release_hashes.py` as before.

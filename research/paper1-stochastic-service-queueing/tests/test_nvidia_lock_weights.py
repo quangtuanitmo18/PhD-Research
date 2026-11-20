@@ -315,7 +315,7 @@ def test_release_descriptor_read_only_verification() -> None:
     rel_path = REPO_ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_path, repo_root=REPO_ROOT)
     assert report.descriptor_verified is True
-    assert report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
+    assert report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert len(report.errors) == 0
     assert len(report.missing_files) == 0
     assert len(report.mismatched_files) == 0

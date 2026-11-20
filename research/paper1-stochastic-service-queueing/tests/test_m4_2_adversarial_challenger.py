@@ -134,17 +134,17 @@ def test_adversarial_release_check_clean_baseline() -> None:
     rc, payload = _run_release_check_cli(rel_json)
     assert rc == 0
     assert payload.get("descriptor_verified") is True
-    assert payload.get("verified_file_count") == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
+    assert payload.get("verified_file_count") == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert payload.get("mismatched_files") == []
     assert payload.get("missing_files") == []
     assert payload.get("errors") == []
     assert (
         payload.get("build_code_sha256")
-        == "8688674bd9bb93098779bdc095ee832954ab6daa5bec84f306f5f0e8734ecb41"
+        == "3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc"
     )
     assert (
         payload.get("release_descriptor_sha256")
-        == "fad5c5170214e790256085a51d297ff3f3cdbfd7e89564fad257c06c28df8890"
+        == "d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937"
     )
 
 
@@ -349,7 +349,7 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    pinned_release_sha = "fad5c5170214e790256085a51d297ff3f3cdbfd7e89564fad257c06c28df8890"
+    pinned_release_sha = "d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -362,7 +362,7 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    pinned_build_sha = "8688674bd9bb93098779bdc095ee832954ab6daa5bec84f306f5f0e8734ecb41"
+    pinned_build_sha = "3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

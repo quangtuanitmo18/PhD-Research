@@ -90,9 +90,13 @@ def test_state_mismatch_and_outside_root_are_refused(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("key", rh.TARGET_OVERRIDE_KEYS)
-def test_target_overrides_are_refused_in_a_real_campaign(tmp_path: Path, key: str) -> None:
+def test_target_overrides_are_refused_in_a_real_v4_campaign(tmp_path: Path, key: str) -> None:
+    real = tmp_path / "nvidia-campaign-v4-pilot"
+    real.mkdir()
     with pytest.raises(rh.RehearsalError, match="TARGET_OVERRIDE_IN_REAL_CAMPAIGN"):
-        rh.rehearsal_state(tmp_path, {key: 20}, rehearsal_root=tmp_path / "rehearsal")
+        rh.rehearsal_state(real, {key: 20}, rehearsal_root=tmp_path / "rehearsal")
+    # in-process test hooks only (the CLI never passes this)
+    assert rh.rehearsal_state(real, {key: 20}, rehearsal_root=tmp_path / "rehearsal", allow_test_overrides=True) is False
 
 
 def test_target_overrides_are_allowed_in_a_rehearsal(tmp_path: Path) -> None:
@@ -106,7 +110,7 @@ def test_target_overrides_are_allowed_in_a_rehearsal(tmp_path: Path) -> None:
 def test_a_rehearsal_bundle_in_a_real_campaign_is_refused(tmp_path: Path) -> None:
     real = tmp_path / "campaigns" / "c"
     (real / "raw" / "run-9").mkdir(parents=True)
-    (real / "raw" / "run-9" / "run-manifest.json").write_text(json.dumps({"rehearsal": True}))
+    (real / "raw" / "run-9" / "bundle.json").write_text(json.dumps({"rehearsal": True}))
     with pytest.raises(rh.RehearsalError, match="REHEARSAL_DOCUMENT_IN_REAL_CAMPAIGN"):
         rh.require_real_campaign(real, {})
 
@@ -142,3 +146,59 @@ def test_results_destination_and_export_name(tmp_path: Path) -> None:
     assert rh.results_destination_ok(tmp_path / "paper1-results" / "rehearsal" / "x", home=tmp_path)
     assert not rh.results_destination_ok(tmp_path / "paper1-results" / "nvidia-campaign-v4-pilot", home=tmp_path)
     assert rh.rehearsal_export_name("nvidia-campaign-v4-pilot.tar.zst") == "nvidia-campaign-v4-pilot-REHEARSAL.tar.zst"
+
+
+def _prep_module():
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "environment" / "nvidia" / "prepare-operator-inputs.py"
+    spec = importlib.util.spec_from_file_location("prep_for_rehearsal_tests", path)
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_cli_init_campaign_rehearsal_from_frozen(tmp_path: Path, capsys) -> None:
+    prep = _prep_module()
+    pilot = _frozen_pilot(tmp_path)
+    before = _tree_hashes(pilot)
+    rc = prep.main(["init-campaign", "--campaign", "nvidia-campaign-v4-pilot", "--root", str(tmp_path / "rehearsal"),
+                    "--rehearsal", "--from-frozen", str(pilot)])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["rehearsal"] is True
+    assert (tmp_path / "rehearsal" / "nvidia-campaign-v4-pilot" / rh.REHEARSAL_MARKER).is_file()
+    assert _tree_hashes(pilot) == before
+
+
+def test_cli_rehearsal_flag_needs_from_frozen_and_stage_refuses_a_rehearsal(tmp_path: Path, capsys) -> None:
+    prep = _prep_module()
+    assert prep.main(["init-campaign", "--campaign", "nvidia-campaign-v4-pilot", "--root", str(tmp_path),
+                      "--rehearsal"]) == 2
+    pilot = _frozen_pilot(tmp_path)
+    assert prep.main(["init-campaign", "--campaign", "nvidia-campaign-v4-pilot", "--root", str(tmp_path / "rehearsal"),
+                      "--rehearsal", "--from-frozen", str(pilot)]) == 0
+    capsys.readouterr()
+    rc = prep.main(["stage", "--campaign", "nvidia-campaign-v4-pilot", "--root", str(tmp_path / "rehearsal"),
+                    "--scope", "qualify", "--release", str(tmp_path / "release.json"),
+                    "--max-seconds", "60", "--max-usd", "1", "--output-dir", str(tmp_path / "out")])
+    assert rc == 2
+    assert "REHEARSAL_STAGE_REFUSED" in capsys.readouterr().out
+
+
+def test_override_ban_is_decided_by_the_marker_and_flag_for_the_same_pilot_id(tmp_path: Path) -> None:
+    """The rehearsal keeps the pilot id, so the exemption cannot depend on the id: same id, same
+    overrides; the rehearsal copy (marker + flag) is allowed, the real pilot is refused."""
+    cfg = {"completion_target_override": 20, "attempt_budget_override": 22}
+    real = tmp_path / "campaigns" / "nvidia-campaign-v4-pilot"
+    real.mkdir(parents=True)
+    with pytest.raises(rh.RehearsalError, match="TARGET_OVERRIDE_IN_REAL_CAMPAIGN"):
+        rh.rehearsal_state(real, cfg, rehearsal_root=tmp_path / "rehearsal")
+    reh = tmp_path / "rehearsal" / "nvidia-campaign-v4-pilot"
+    reh.mkdir(parents=True)
+    (reh / rh.REHEARSAL_MARKER).write_text("x")
+    assert rh.rehearsal_state(reh, {**cfg, "rehearsal": True}, rehearsal_root=tmp_path / "rehearsal") is True
+    # a marker without the flag (or the flag without the marker) is not a rehearsal: refused
+    with pytest.raises(rh.RehearsalError, match="STATE_MISMATCH"):
+        rh.rehearsal_state(reh, cfg, rehearsal_root=tmp_path / "rehearsal")

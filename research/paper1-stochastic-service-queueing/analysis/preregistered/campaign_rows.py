@@ -27,9 +27,11 @@ its raw evidence is CAPTURED; every other run is returned in ``excluded`` with t
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -195,6 +197,33 @@ def _load_inventory(
     return out
 
 
+# Rehearsal data (decision 2026-11-20-paper1-v4-rehearsal-mode-note.md, §5.4/§9.1) is refused by every
+# reader of bundles unless the caller opened ``allow_rehearsal_data()`` (only the measurement report
+# and diagnostics, with an explicit ``--rehearsal``). Fitting, evaluation and sample-size paths never do.
+_ALLOW_REHEARSAL: contextvars.ContextVar[bool] = contextvars.ContextVar("allow_rehearsal", default=False)
+
+
+class RehearsalDataError(ValueError):
+    """A rehearsal bundle reached a path that does not accept rehearsal data."""
+
+
+@contextmanager
+def allow_rehearsal_data():
+    token = _ALLOW_REHEARSAL.set(True)
+    try:
+        yield
+    finally:
+        _ALLOW_REHEARSAL.reset(token)
+
+
+def refuse_rehearsal_bundle(bundle: Mapping[str, Any], run_id: str) -> None:
+    if bundle.get("rehearsal") is True and not _ALLOW_REHEARSAL.get():
+        raise RehearsalDataError(
+            f"{run_id}: rehearsal bundle refused (REHEARSAL_NOT_EVIDENCE); only the measurement report "
+            "and diagnostics read it, with --rehearsal"
+        )
+
+
 def load_rows(
     campaign_dir: Path,
     asset_root: Path,
@@ -244,6 +273,7 @@ def load_rows(
         if _sha256(bundle_path) != expected_sha:
             raise ValueError(f"{run_id}: bundle.json SHA-256 does not match the ledger")
         bundle = _read_json(bundle_path)
+        refuse_rehearsal_bundle(bundle, run_id)
         if _split(bundle.get("split")) != split or bundle.get("run_id") != run_id:
             raise ValueError(f"{run_id}: bundle split/run id disagree with the ledger")
         if bundle.get("replicate_seed") != entry.get("replicate_seed") or bundle.get("stage") != entry.get("stage"):
