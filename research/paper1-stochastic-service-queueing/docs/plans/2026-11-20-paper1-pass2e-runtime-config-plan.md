@@ -41,8 +41,8 @@ the classes below:
 | # | Task | Waits for |
 |---|---|---|
 | T1 | `init-campaign` writes every production key per the note: clock ids, the A/B/C source manifests derived in the image, and timeouts and `max_num_seqs` from the TOML. The harness refuses a runtime-config value that differs from the TOML | note D1, D2, D5 |
-| T2 | **Guard test:** a static list maps each runtime-config key read in `src/paper1/nvidia_*.py` to one class in §2. The test fails on any key with no class, so a new read without a source cannot land unnoticed | none |
-| T3 | **End-to-end CLI chain test on the Mac.** Run `init-campaign → preflight → stage → qualify → estimate → freeze → collect` (pilot subset) through `main()` / `paper1ctl` entry points, each on the files the previous step wrote, with no hand-built runtime-config. Replace only the GPU, `nvidia-smi` and vLLM with a fake OpenAI server that writes admission events with the exported `PAPER1_CLOCK_DOMAIN_ID`. Then repeat the chain in the built image | T1 |
+| T2 | **Two-way guard test.** (a) A static list maps each runtime-config key read in `src/paper1/nvidia_*.py` to one class in §2; any key with no class fails the test. (b) Every key of the signed v4 TOMLs (`configs/nvidia-campaign-v4-*.toml`) is either read by the harness (the contract loader or the runtime) or listed as documentation-only with a reason; anything else fails. Part (b) would have caught R3 and R4 (`drain_timeout_s` is in the TOML but the drain waits do not read it) | none |
+| T3 | **End-to-end CLI chain test of the whole rental day.** Run, through `main()` / `paper1ctl`, each step on the files the previous step wrote, with no hand-built runtime-config: init-campaign → preflight → stage → qualify → estimate → freeze → `init-campaign --rehearsal --from-frozen` → rehearsal collect → export → verify-copy → report and diagnostics on the Mac (`--rehearsal`), plus a reduced pilot collect. Replace only the GPU, `nvidia-smi` and vLLM with a fake OpenAI server that writes admission events stamped with the exported `PAPER1_CLOCK_DOMAIN_ID`. In the test, runtime-config is wrapped in a **recording reader** that logs every lookup that falls back to a code default; the test fails if any default is used outside the "intended default" class of T2. Run on the Mac, then again **in the built image before any rental** | T1 |
 | T4 | qualify, estimate and collect stop every server they started on **any** exit (`finally`). Attempt 3 left vLLM running twice (`nvidia_commands.py:3266` runs only on success). Includes a test | none (Category A) |
 | T5 | Serving-config hash check from the preflight report | note D3 |
 | T6 | `stage --hourly-rate-usd`, carried into the signed authorization; refuse without it | note D4 |
@@ -50,7 +50,9 @@ the classes below:
 | T8 | Full suite (sequential, main `.venv`, `PYTHONPATH=src:tests:.`); result compared with `tests/baseline-failures.txt` | T1–T7 |
 | T9 | Build pass-2e image; in-image chain (T3); push; template update | approvals in chat, one each |
 
-T2 and T4 do not wait for the note and can start now.
+T2 and T4 do not wait for the note and started on 2026-11-20. T1, T3, T5 and T6 start after the note is signed.
+
+Review additions of 2026-11-20 (relayed by the researcher): T2 runs both ways; T3 covers the whole rental-day chain with a recording reader and passes in the image before rental 4; `rent_ready` / `image_pull_verified_by_provider` gates nothing (information only, see the note); the attempt-3 hand-made source manifest and qualification outputs are not evidence, and rental 4 starts a fresh campaign.
 
 ## 4. Not covered by T3 (stays a pod risk)
 
