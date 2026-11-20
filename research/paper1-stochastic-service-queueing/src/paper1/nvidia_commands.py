@@ -599,8 +599,13 @@ def _ensure_cli_lifecycle_manager(
     *,
     watchdog: Any = None,
     runtime: Any = None,
+    owned_out: list[Any] | None = None,
 ) -> Any | None:
-    """Instantiate and wire SingleGpuServerLifecycleManager in CLI production paths when not already injected."""
+    """Instantiate and wire SingleGpuServerLifecycleManager in CLI production paths when not already injected.
+
+    A manager created here (not an injected one) is appended to ``owned_out``: the command that
+    created it stops its servers on every exit (``_stop_owned_cli_servers``).
+    """
     from paper1.nvidia_runtime import SingleGpuServerLifecycleManager
 
     for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
@@ -634,7 +639,31 @@ def _ensure_cli_lifecycle_manager(
     runtime_cfg["lifecycle_manager"] = mgr
     runtime_cfg["server_switcher"] = mgr
     runtime_cfg["condition_switch_hook"] = mgr
+    if owned_out is not None:
+        owned_out.append(mgr)
     return mgr
+
+
+def _stop_owned_cli_servers(owned: list[Any]) -> None:
+    """Stop every server of the lifecycle managers this command created, on any exit.
+
+    Stage C attempt 3 (2026-11-20): qualify failed with an exception and left vLLM running and
+    holding the GPU, because the stop ran only on the success path. ``drain_and_stop`` is a no-op
+    when nothing runs, so a second call after a successful stop is harmless. A failure to stop is
+    reported on stderr and never replaces the command's own result.
+    """
+    while owned:
+        mgr = owned.pop()
+        stop = getattr(mgr, "drain_and_stop", None)
+        if not callable(stop):
+            continue
+        try:
+            stop()
+        except Exception as exc:  # noqa: BLE001
+            print(
+                f"server stop on exit failed: {type(exc).__name__}: {str(exc)[:500]}",
+                file=sys.stderr,
+            )
 
 
 def _resolve_explicit_client_clock_domain_id(runtime_cfg: Mapping[str, Any]) -> str | None:
@@ -3157,6 +3186,7 @@ def _run_qualify_cmd(
     # Set once a probe stage starts: only a failed *attempt* invalidates an earlier QUALIFIED
     # report; a refusal before any probe ran says nothing about the machine.
     attempt_started = False
+    owned_servers: list[Any] = []
     try:
         watchdog = BudgetWatchdog(
             campaign_id=args.campaign,
@@ -3223,6 +3253,7 @@ def _run_qualify_cmd(
                     rt_cfg_qual,
                     campaign_dir,
                     watchdog=watchdog,
+                    owned_out=owned_servers,
                 )
                 built_probes = _build_production_qualify_probes(rt_cfg_qual, campaign_dir)
                 if built_probes is not None:
@@ -3298,6 +3329,8 @@ def _run_qualify_cmd(
             invalidate=attempt_started,
         )
         return 2
+    finally:
+        _stop_owned_cli_servers(owned_servers)
     return 0
 
 
@@ -3642,6 +3675,7 @@ def _run_estimate_cmd(
         qual_path = campaign_dir / "qualification.json"
     if not pre_path.is_file() or not qual_path.is_file():
         return 2
+    owned_servers: list[Any] = []
     try:
         watchdog = BudgetWatchdog(
             campaign_id=args.campaign,
@@ -3686,7 +3720,9 @@ def _run_estimate_cmd(
             if sw_key in runtime_hooks and sw_key not in rt_cfg:
                 rt_cfg[sw_key] = runtime_hooks[sw_key]
         if not isinstance(capacity_runners, Mapping) and rt_cfg:
-            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, watchdog=watchdog)
+            _ensure_cli_lifecycle_manager(
+                rt_cfg, campaign_dir, watchdog=watchdog, owned_out=owned_servers
+            )
             # Calibration traffic obeys the campaign [limits] (request timeout, outstanding cap).
             camp_limits_cfg, _ = _resolve_campaign_toml_and_config(
                 campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg
@@ -4003,6 +4039,8 @@ def _run_estimate_cmd(
         )
     except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError):
         return 2
+    finally:
+        _stop_owned_cli_servers(owned_servers)
     return 0
 
 
@@ -6028,6 +6066,7 @@ def _run_collect_cmd(
     )
     if auth is None:
         return 2
+    owned_servers: list[Any] = []
     try:
         main_manifest_path = campaign_dir / "manifest" / "main-manifest.json"
         if main_manifest_path.is_symlink():
@@ -6196,7 +6235,7 @@ def _run_collect_cmd(
                 )
 
         cli_lifecycle = (
-            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir)
+            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, owned_out=owned_servers)
             if rt_cfg and runtime_hooks.get("backend") is None and runtime_hooks.get("request_dispatcher") is None
             else None
         )
@@ -6480,6 +6519,8 @@ def _run_collect_cmd(
             cli_lifecycle.drain_and_stop()
     except Exception:  # noqa: BLE001
         return 2
+    finally:
+        _stop_owned_cli_servers(owned_servers)
     return 0 if final_state is CampaignState.CAPTURE_COMPLETE else 2
 
 

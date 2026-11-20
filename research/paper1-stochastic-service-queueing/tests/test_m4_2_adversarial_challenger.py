@@ -140,11 +140,13 @@ def test_adversarial_release_check_clean_baseline() -> None:
     assert payload.get("errors") == []
     assert (
         payload.get("build_code_sha256")
-        == "3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc"
+        # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T4 changed nvidia_commands.py (approved in chat; parent 0585f32; was d69024cd/3e2fc001, pass 2d 3de5ceb)
+        == "83befc3823d21e6543c6d273773068dffa8696dcb9f3020bb671f64fcb9d0e62"
     )
     assert (
         payload.get("release_descriptor_sha256")
-        == "d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937"
+        # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T4 changed nvidia_commands.py (approved in chat; parent 0585f32; was d69024cd/3e2fc001, pass 2d 3de5ceb)
+        == "de921a99b0c22f7f4036c6485a5e7b5e6c48c6141d52add74a6da150e5d32549"
     )
 
 
@@ -349,7 +351,8 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    pinned_release_sha = "d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937"
+    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T4 changed nvidia_commands.py (approved in chat; parent 0585f32; was d69024cd/3e2fc001, pass 2d 3de5ceb)
+    pinned_release_sha = "de921a99b0c22f7f4036c6485a5e7b5e6c48c6141d52add74a6da150e5d32549"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -362,7 +365,8 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    pinned_build_sha = "3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc"
+    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T4 changed nvidia_commands.py (approved in chat; parent 0585f32; was d69024cd/3e2fc001, pass 2d 3de5ceb)
+    pinned_build_sha = "83befc3823d21e6543c6d273773068dffa8696dcb9f3020bb671f64fcb9d0e62"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

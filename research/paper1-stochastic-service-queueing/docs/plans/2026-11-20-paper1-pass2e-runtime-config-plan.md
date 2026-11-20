@@ -49,6 +49,7 @@ the classes below:
 | T7 | Operator guide: C5 (init after T1; no hand step), B6 (`ssh 'cat > f' < f`, no SFTP), pre-C9 check at the real rate; mark the attempt-3 hand step superseded | T1, T6 |
 | T8 | Full suite (sequential, main `.venv`, `PYTHONPATH=src:tests:.`); result compared with `tests/baseline-failures.txt` | T1–T7 |
 | T9 | Build pass-2e image; in-image chain (T3); push; template update | approvals in chat, one each |
+| T10 | **Release hash sync only through the tool** (Category A). Finding of 2026-11-20: `scripts/sync_release_hashes.py` already exists and keeps the pinned weight digests (it starts from the current `release.json` and rewrites only the file digests, `build_code_sha256` and the derived blocks; it also updates the acceptance table and the test pins). Only the bare `build_release_descriptor_payload` drops them. The hand edit of the T2+T4 sync was undone and redone with the tool: same file, `de921a99…`, and a second run changes nothing. Task: a test that the tool is idempotent on a synced tree and keeps every `weight_file_digests` / `weight_digest_source` entry; the guide and the pass checklist name the tool as the only way to sync. No hand edits from T1 on | none |
 
 T2 and T4 do not wait for the note and started on 2026-11-20. T1, T3, T5 and T6 start after the note is signed.
 
@@ -58,3 +59,5 @@ Review additions of 2026-11-20 (relayed by the researcher): T2 runs both ways; T
 
 Real CUDA and vLLM behaviour: start-up time, real admission timing, KV metrics, throughput, and the
 cgroup quota. These are what the A100 rehearsal (C8R) is for. A fake server cannot show them.
+
+Conditions added on 2026-11-20 (second review): T3 also covers T4 behaviourally (an exception injected mid-estimate and mid-collect; no fake-server process may survive); T1 settles the class of `workload.assets` and `workload.prompt_bank` (marked "to confirm in T1" in the T2 table); each re-pin of a hash records its reason, date and parent commit next to the pin.
