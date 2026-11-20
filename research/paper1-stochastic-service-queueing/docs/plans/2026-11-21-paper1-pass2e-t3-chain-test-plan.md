@@ -114,3 +114,70 @@ Changes:
   BOOT_ID_CHANGED is a separate test outside the chain (it needs a faked boot id).
 - **C6 image layout.** In the image, run under the pod layout: a temp dir bound to `/workspace`.
 - **C7 run time.** About 10 minutes or less, so that T3 stays in the full suite and runs at every T8.
+
+## 7. Do the three validator rules hold for the real patched vLLM? (code reading, 2026-11-21)
+
+Sources:
+- the pinned upstream subset `inputs/upstream/vllm-0.25.0-702f4814-source/vllm/` (below: `U/`);
+- the patch `experiments/patches/vllm-0.25.0-admission.patch`;
+- three files **outside the subset**, read from the local pass-2d image (`ce3c0bb4…`, `docker run
+  --network none … cat`, read only): `vllm/entrypoints/generate/base/serving.py`,
+  `vllm/entrypoints/openai/engine/protocol.py`, `vllm/v1/engine/__init__.py`;
+- the real A100 trace of attempt 3
+  (`docs/evidence/stage-c-attempt3-2026-11/raw/…/admission-main7b-c-2.jsonl`).
+
+**Common ground: one thread, one order.**
+- All scheduler calls run on the engine-core busy loop, one after another (`U/v1/engine/core.py:1259-1267`):
+  - `_process_input_queue()` calls `scheduler.add_request()`, which emits the QUEUED hook;
+  - then `step()` (`core.py:479-517`) calls `schedule()` (SCHEDULED hook), `_process_aborts_queue()`
+    (external-finish hook) and `update_from_output()` (completion hook), in that order.
+- `step()` runs, and `step_with_batch_queue` does not, because the batch queue exists only when
+  `max_concurrent_batches > 1` (`core.py:196-202, 221-222`). PP is 1 and async scheduling is off
+  (`--no-async-scheduling`), both signed.
+- The fake server got this order wrong because it had an HTTP thread and a scheduler thread.
+
+| Rule | Holds in the real engine because | Lines |
+|---|---|---|
+| 1. QUEUED is in order with the recorded decisions | `add_request` records the native QUEUED event (`record_event(QUEUED)`, `time.monotonic()`) and calls the hook straight after it, on the busy-loop thread, between steps; no decision can be recorded in between | `U/v1/core/sched/scheduler.py:2033-2034`; patch hunk `@@ -2032` (hook right after `record_event`); `U/v1/engine/core.py:1269-1297` |
+| 2. Schedule stamp after the previous completions | `scheduled_timestamp = time.monotonic()` is taken at the **start** of `schedule()` (`scheduler.py:430`), which begins only after the previous step's `update_from_output()` returned, completion hook included. Within one `schedule()`, preemptions use the same stamp (`:574`) and the decision hook runs at its end (patch `@@ -1031`) | `scheduler.py:430, 574, 971-972`; `core.py:490-505` |
+| 3. Metrics parity with the envelope (≤ 1 µs) | see the paragraph below | — |
+
+**Rule 3 in detail.** The metrics are built from the same timestamps the trace records:
+- `queue_time_ms` = SCHEDULED − QUEUED event stamps;
+- `time_to_first_token_ms` + `generation_time_ms` = `last_token_ts` − `scheduled_ts`
+  (`build_per_request_timing_metrics`, image file `entrypoints/generate/base/serving.py:63-81`).
+- `scheduled_ts` is the first SCHEDULED event (`U/v1/metrics/stats.py:418-422`). That is the same
+  float as the trace's `native_scheduled_ns` (`scheduler.py:971-972`, passed as
+  `scheduled_timestamp` to the hook).
+- `last_token_ts` is `engine_core_timestamp` (`stats.py:402`), which is `outputs.timestamp`
+  (`U/v1/engine/async_llm.py:676`). That is the `EngineCoreOutputs.timestamp` set in `__post_init__`
+  at construction inside `update_from_output` (image `v1/engine/__init__.py:244-246`;
+  `scheduler.py:1821`). The completion hook reads exactly this object (`engine_core_outputs`,
+  patch `@@ -1821`).
+- The real A100 trace agrees: the envelope is 4.9–8.7 µs before the collector's stamp, and
+  all 12 events are in order.
+
+**Verdict: rules 1–3 hold by construction for the real patched vLLM. No patch change.**
+
+**But a harness defect was found while checking rule 3 (verified by running).**
+- vLLM 0.25.0 reports per-request metrics as `queue_time_ms`, `time_to_first_token_ms`,
+  `generation_time_ms`, `mean_itl_ms` and `tokens_per_second` (image
+  `entrypoints/openai/engine/protocol.py:118-123`). They ride on a **separate final usage chunk
+  with `choices: []`** (`U/vllm/entrypoints/openai/chat_completion/serving.py:765-790`).
+- `nvidia_runtime._extract_api_durations` (`:4248-4295`) looks only for `api_queue_ms` / `queue_ms`,
+  `api_ttft_after_schedule_ms` / `ttft_after_schedule_ms`, `api_decode_ms` / `decode_ms`, and some
+  second-valued names. Fed the real fields it returns `(None, None, None, None)`; fed the dry-run
+  names it returns the values (run 2026-11-21).
+- With the real engine, every condition-C row would therefore have no API durations.
+  `validate_admission_trace` adds `API_DURATION_MISSING` (`vllm_admission.py:3942`), so admission
+  validation fails: the qualify state probe, and every collect run as `ADMISSION_TRACE_INVALID`.
+- It was never seen because the dry-run harness, the tests and the T3 stage-1 fake all emitted the
+  invented `api_*` names. The A100 attempts stopped before any validation of real rows.
+  (`paper1.telemetry.parse_vllm_metrics` knows the real names but is not on the v4 path.)
+- Engine ids are not affected: the admission join fills a missing row `engine_request_id` from the
+  trace (`nvidia_runtime.py:4822-4853`).
+
+**Consequence for T3:** the fake server must emit the real format, i.e. the real field names on a
+final usage chunk with `choices: []`, and no invented `api_*` or `engine_request_id` fields.
+Otherwise T3 would certify the wrong contract. The harness fix changes where W, S and their parts
+are read from, which is measurement origin (Category B); it needs a signed note first.
