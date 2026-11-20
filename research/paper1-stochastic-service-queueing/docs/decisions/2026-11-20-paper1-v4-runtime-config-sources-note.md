@@ -1,7 +1,6 @@
 # Paper 1, campaign v4: where runtime values come from (pass 2e). Note for signing
 
-Status: **DRAFT, not signed.** The draft was amended on 2026-11-20 after the review relayed by the researcher. Nothing in
-this note is implemented before the researcher signs it.
+Status: **SIGNED 2026-11-20** — "Ký D1, D2, D3, D4, D4b, D5 — Nguyen Quang Tuan (quangtuanitmo18), 2026-11-20" (researcher, in chat). Signed text = this file at the commit that records the signature; its SHA-256 is pinned in that commit message and in `docs/plans/2026-11-20-paper1-pass2e-runtime-config-plan.md`. Drafted and amended twice on 2026-11-20 after reviews relayed by the researcher. Implementation: pass 2e (T1, T5, T6; T3 checks it). Any later change is an appended amendment, never an edit of this text.
 Evidence: `docs/evidence/stage-c-attempt3-2026-11/` (qualify failed twice on the A100; pod terminated).
 Inventory: `docs/plans/2026-11-20-paper1-pass2e-runtime-config-plan.md` §2.
 
@@ -66,6 +65,11 @@ Both layers end the attempt with the same status `TIMED_OUT`.
     start and at run end and recorded in the bundle. If the two differ, the run fails closed (status
     FAILED, reason `BOOT_ID_CHANGED`). Client and engine timestamps are thus compared only within one
     boot. A pod restart loses only the run in progress; the rest of the campaign is not blocked.
+  - **On resume after a pod restart** the harness process that would run the end check is gone, so
+    the check moves to resume: a run whose recorded start `boot_id` differs from the current
+    `boot_id` is marked FAILED (`BOOT_ID_CHANGED`) and is not resumed. It is **never re-run**
+    (the runner rule that PARTIAL and FAILED runs are not rerun). The measurement report lists it
+    as a gap in the data.
   - D1-B (a boot-scoped label for the whole campaign) is **not** adopted.
 - **D2 (R3, R4, R5).** Values from the signed TOML only:
   - the total per-attempt deadline stays `[limits] request_timeout_s` (300 s) in qualify and collect;
@@ -76,14 +80,22 @@ Both layers end the attempt with the same status `TIMED_OUT`.
   - a runtime-config value for these keys is refused unless it equals the TOML value;
   - the code defaults (15, 30, 10, 256) are removed from the production path;
   - **Report:** the pilot measurement report counts `TIMED_OUT` attempts per cell and says which layer
-    fired. The expected count is 0. Any timed-out attempt is reported as censored at the deadline,
-    never dropped.
+    fired. The expected count is 0 (`output_max_tokens` is at most 512). Any timed-out attempt is
+    reported as censored at the deadline, never dropped.
+  - **If any pilot cell has `TIMED_OUT` > 0**, the signed analysis has no path for censored
+    service times yet: their treatment in the analysis is decided in writing **before the
+    sample-size record is signed**. There is no automatic handling in code.
 - **D3 (R6).** qualify and collect load `qualification/preflight-report.json` and require each
   started server's observed serving-config hash to equal the preflight evidence. The run fails
   closed on a mismatch or on a missing report.
+  - Interaction with D1: if the serving-config hash covers environment variables, exporting
+    `PAPER1_CLOCK_DOMAIN_ID` could make the started server's hash differ from preflight's.
+    T3 checks that the two hashes are identical with the variable exported.
 - **D4 (R7).** `stage` requires `--hourly-rate-usd`. The value goes into the authorization request
-  that the researcher signs, and the harness refuses an authorization without it. For rental 1 the
-  value is the pod's price, 2.19.
+  that the researcher signs, and the harness refuses an authorization without it. The value is the
+  pod's **listed price at creation**, read from the RunPod API or console. It is recorded in the
+  rental log and declared at `stage`. Prices can change between rentals, so no rate is written
+  into code or into this note.
 - **D4b (new; changes a signed cap in `docs/plans/2026-11-17-paper1-pilot-v4-rental1-request.md`).**
   - The problem: at 2.19 USD/h, the collect cap of 50 USD binds after about 22.8 h, before the
     86 400 s time cap. The pre-C9 rule (projected time ≤ 70 % of the cap) then allows about 16 h,
@@ -92,6 +104,11 @@ Both layers end the attempt with the same status `TIMED_OUT`.
     (24 h × 2.19 ≈ 52.6 USD).
   - The whole-rental cap of 36 h / 85 USD is unchanged (36 h × 2.19 ≈ 78.8 USD).
   - The pre-C9 check uses `min(max_seconds, max_usd / hourly_rate_usd)` as the effective cap.
+  - Implemented as an **amendment line appended** to
+    `docs/plans/2026-11-17-paper1-pilot-v4-rental1-request.md`; its old text is not edited.
+  - Check of the stage caps: qualify 5 + estimate 10 + collect 55 + rehearsal 2 = 72 USD, under the
+    85 USD whole-rental cap. The margin is thin (70 % of 24 h = 16.8 h against about 15 h
+    projected); the rule "over the limit → stop and ask" covers it.
 - **D5 (R8).** `init-campaign` derives the A/B/C source manifests itself:
   - A = the 24 `vllm/` files of the pinned upstream subset in the image, each checked against
     manifest `e3277fa3…`;
@@ -105,7 +122,8 @@ Both layers end the attempt with the same status `TIMED_OUT`.
 
 ## Sign-off
 
-- [ ] D1 (fixed label + per-run boot check)   - [ ] D2 (incl. timeout semantics and report)   - [ ] D3
-- [ ] D4   - [ ] D4b (collect cap 55 USD)   - [ ] D5 (exact diff set)
+- [x] D1 (fixed label + per-run boot check, incl. the resume rule)   - [x] D2 (incl. timeout semantics, report and the TIMED_OUT rule)   - [x] D3
+- [x] D4 (listed price at creation)   - [x] D4b (collect cap 55 USD)   - [x] D5 (exact diff set)
 
-Signed by: ____________________ Date: __________
+Signed by: Nguyen Quang Tuan (quangtuanitmo18) Date: 2026-11-20 (in chat: "Ký D1, D2, D3, D4, D4b, D5 —
+Nguyen Quang Tuan (quangtuanitmo18), 2026-11-20").

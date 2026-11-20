@@ -61,3 +61,5 @@ Real CUDA and vLLM behaviour: start-up time, real admission timing, KV metrics, 
 cgroup quota. These are what the A100 rehearsal (C8R) is for. A fake server cannot show them.
 
 Conditions added on 2026-11-20 (second review): T3 also covers T4 behaviourally (an exception injected mid-estimate and mid-collect; no fake-server process may survive); T1 settles the class of `workload.assets` and `workload.prompt_bank` (marked "to confirm in T1" in the T2 table); each re-pin of a hash records its reason, date and parent commit next to the pin.
+
+Signed note pinned 2026-11-20: `docs/decisions/2026-11-20-paper1-v4-runtime-config-sources-note.md` SHA-256 `24dd5610bd73ebfde03e74ead42535dd11f2509bcf2ec6a64230906f8128aa08` (signed by Nguyen Quang Tuan (quangtuanitmo18); D1, D2, D3, D4, D4b, D5). T3 also checks that the D3 serving-config hash is identical between preflight and the started server with `PAPER1_CLOCK_DOMAIN_ID` exported (D1).

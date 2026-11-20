@@ -195,3 +195,14 @@ at O06. Status unchanged: **DRAFT** until gate B is reported; no rental without 
 - Still open before the rental day: the supervisor's reply to the researcher's email (for the
   `supervisor_approval` text at O09); A100 SXM Secure stock on the day.
 - **Status: ready for the researcher's approval of rental 1.** No A100 is rented by this text.
+
+## Amendment of 2026-11-20 (appended; the text above is not edited)
+
+- **D4b** of `docs/decisions/2026-11-20-paper1-v4-runtime-config-sources-note.md` (signed 2026-11-20 by
+  Nguyen Quang Tuan (quangtuanitmo18)): the **collect (main) ceiling is 24 h / 55 USD** (was 50 USD), so
+  the time cap binds before the money cap at the A100 SXM price. The whole rental stays 36 h / 85 USD.
+  Stage ceilings: qualify 5 + estimate 10 + collect 55 + rehearsal 2 = 72 USD. The pre-C9 check uses
+  `min(max_seconds, max_usd / hourly_rate_usd)` as the effective cap, with the hourly rate being the pod's
+  listed price at creation (note D4), not a fixed number.
+- Rental 1 (attempts 1–3) ended without measured data (`docs/evidence/stage-c-attempt3-2026-11/`). The
+  next rental is rental 4 and starts a fresh campaign.
