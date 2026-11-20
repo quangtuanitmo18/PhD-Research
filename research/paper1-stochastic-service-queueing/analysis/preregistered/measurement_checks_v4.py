@@ -117,6 +117,18 @@ def m3_kv_peak(
         return {"check": "M3", "status": "MISSING", "samples": 0, "peak_kv_cache_usage_perc": None}
     valid = [float(s["kv_cache_usage_perc"]) for s in samples if s.get("kv_cache_usage_perc") is not None]
     failed = sum(1 for s in samples if "error" in s)
+    reasons = sorted({str(s["kv_missing_reason"]) for s in samples if s.get("kv_missing_reason")})
+    if samples and not valid and reasons:
+        # The gauge was never read (absent from /metrics): not computed, never a silent zero.
+        return {
+            "check": "M3",
+            "status": "NOT_COMPUTED",
+            "reason": ";".join(reasons),
+            "samples": 0,
+            "failed_scrapes": failed,
+            "run_seconds": float(run_seconds),
+            "peak_kv_cache_usage_perc": None,
+        }
     expected = max(1.0, float(run_seconds))
     complete = len(valid) >= M3_MIN_SAMPLE_SHARE * expected
     return {

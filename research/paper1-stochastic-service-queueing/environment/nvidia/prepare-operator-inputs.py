@@ -106,6 +106,9 @@ from paper1.nvidia_release import (
     verify_release_descriptor,
 )
 
+# Seconds to wait for a vLLM server to become healthy (decision 2026-11-20, audit item 1).
+VLLM_STARTUP_TIMEOUT_S = 600.0
+
 
 def _load_strict_json_object(path: Path, *, label: str) -> dict[str, Any]:
     path = Path(path)
@@ -1356,6 +1359,9 @@ def init_campaign(
         "source_manifests_path": "manifest/source-manifests.json",
         "admission_log_dir": str(admission_logs_dir),
         "single_gpu_lifecycle": True,
+        # vLLM cold start (weights + CUDA graphs) on the A100 takes minutes (2026-11-20, audit item 1).
+        "startup_timeout_s": VLLM_STARTUP_TIMEOUT_S,
+        "health_timeout_s": VLLM_STARTUP_TIMEOUT_S,
     }
     if resolved_cfg_toml is not None and (manifest_dir / f"{cid}.toml").is_file():
         runtime_cfg["campaign_config_path"] = f"manifest/{cid}.toml"

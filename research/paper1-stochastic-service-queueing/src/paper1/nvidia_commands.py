@@ -6,9 +6,11 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -2601,12 +2603,8 @@ class _LiveCapProbe:
                 t_s = (s_idx + 0.5) * (window_s / float(sample_count))
                 q_val = float(m_snap.get("waiting", 0.0))
                 r_val = float(m_snap.get("running", 0.0))
-                kv_val = float(
-                    m_snap.get(
-                        "vllm:gpu_cache_usage_perc",
-                        m_snap.get("kv_cache_usage_perc", 0.0),
-                    )
-                )
+                kv_raw = m_snap.get(VLLM_KV_CACHE_USAGE_METRIC)
+                kv_val = None if kv_raw is None else float(kv_raw)
                 telemetry_samples.append(
                     {
                         "elapsed_s": t_s,
@@ -2963,6 +2961,69 @@ def _build_production_estimate_probes(
     return cap_runners, dl_probes
 
 
+PREFLIGHT_FAILURE_NAME = "preflight-failure.json"
+
+
+def _write_preflight_failure(
+    campaign_dir: Path | None,
+    reasons: Sequence[str],
+    *,
+    report: Any = None,
+) -> None:
+    """Record why ``preflight`` refused (decision 2026-11-20-paper1-v4-preflight-probes-note.md, §7).
+
+    Earlier ``preflight.json`` / ``qualification/preflight-report.json`` files are renamed so that no
+    later command reads an old OK report as current. When probes ran, the full report (with
+    ``preflight_ok`` false and every probe status) is written to ``preflight.json`` as well.
+    The reasons and probe statuses are echoed on stderr.
+    """
+    from datetime import UTC, datetime
+
+    from paper1.nvidia_qualification import preflight_report_to_dict
+
+    report_dict: dict[str, Any] | None = None
+    if report is not None and getattr(report, "evidence", None) is not None:
+        with suppress(ValueError, TypeError):
+            report_dict = preflight_report_to_dict(report)
+    superseded: list[str] = []
+    if campaign_dir is not None and campaign_dir.is_dir():
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        for old in (campaign_dir / "preflight.json", campaign_dir / "qualification" / "preflight-report.json"):
+            if old.exists():
+                try:
+                    target = old.with_name(f"{old.name}.superseded-{stamp}")
+                    old.rename(target)
+                    superseded.append(str(target.relative_to(campaign_dir)))
+                except OSError:
+                    superseded.append("RENAME_FAILED:" + old.name)
+        body = {
+            "schema_version": "paper1-nvidia-preflight-failure-v1",
+            "status": "FAILED",
+            "reasons": [str(r) for r in reasons],
+            "superseded_reports": superseded,
+            "preflight_report": report_dict,
+        }
+        try:
+            qual_dir = campaign_dir / "qualification"
+            qual_dir.mkdir(parents=True, exist_ok=True)
+            (qual_dir / PREFLIGHT_FAILURE_NAME).write_text(
+                json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            if report_dict is not None:
+                (campaign_dir / "preflight.json").write_text(
+                    json.dumps(report_dict, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
+        except OSError:
+            pass
+    sys.stderr.write("preflight refused: " + ", ".join([str(r) for r in reasons] or ["UNKNOWN"]) + "\n")
+    if report_dict is not None:
+        ev = report_dict.get("evidence") or {}
+        for name, state in sorted((ev.get("probe_status") or {}).items()):
+            sys.stderr.write(f"  probe {name}: {state}\n")
+        for code in ev.get("probe_errors") or []:
+            sys.stderr.write(f"  probe error: {code}\n")
+
+
 def _run_preflight_cmd(
     args: argparse.Namespace,
     runtime_hooks: Mapping[str, Any],
@@ -2974,26 +3035,35 @@ def _run_preflight_cmd(
         release_expectation_from_dict,
     )
 
-    if not args.release.is_file():
+    campaign_dir: Path | None = None
+    with suppress(KeyError, TypeError, ValueError, OSError):
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+
+    def refuse(*reasons: str, report: Any = None) -> int:
+        _write_preflight_failure(campaign_dir, reasons, report=report)
         return 2
+
+    if not args.release.is_file():
+        return refuse("PREFLIGHT_RELEASE_MISSING")
     try:
         rel_payload = json.loads(args.release.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return 2
+        return refuse("PREFLIGHT_RELEASE_UNREADABLE")
     if not isinstance(rel_payload, dict) or not _verify_release_digests(args.release, rel_payload):
-        return 2
+        return refuse("PREFLIGHT_RELEASE_DIGEST_MISMATCH")
     try:
-        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        if campaign_dir is None:
+            campaign_dir = resolve_campaign_dir(args.root, args.campaign)
         rt_cfg = _load_production_runtime_config(campaign_dir)
         if _contains_forbidden_probe_overrides(rt_cfg):
-            return 2
+            return refuse("PREFLIGHT_FORBIDDEN_PROBE_OVERRIDES")
         if not _verify_execution_assets_ready(
             campaign_dir,
             runtime_hooks,
             rt_cfg if isinstance(rt_cfg, Mapping) else None,
             release_path=args.release,
         ):
-            return 2
+            return refuse("PREFLIGHT_ASSETS_NOT_READY")
         rel_file_sha = hashlib.sha256(args.release.read_bytes()).hexdigest()
         expectation = release_expectation_from_dict(
             rel_payload,
@@ -3003,7 +3073,7 @@ def _run_preflight_cmd(
         if probe_runner is None and isinstance(rt_cfg, Mapping):
             b_url = _resolve_model_base_url(rt_cfg)
             if b_url is not None and not _check_http_health(b_url):
-                return 2
+                return refuse("PREFLIGHT_MODEL_ENDPOINT_UNHEALTHY")
         if probe_runner is None:
             from paper1.nvidia_qualification import make_system_probe_runner
 
@@ -3020,12 +3090,14 @@ def _run_preflight_cmd(
         )
         report = check_runtime(expectation, evidence, runtime_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None)
         if not report.preflight_ok:
-            return 2
+            return refuse(*(report.errors or ("PREFLIGHT_NOT_OK",)), report=report)
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
         serialized = json.dumps(preflight_report_to_dict(report), indent=2, sort_keys=True) + "\n"
         (qual_dir / "preflight-report.json").write_text(serialized, encoding="utf-8")
         (campaign_dir / "preflight.json").write_text(serialized, encoding="utf-8")
+        with suppress(OSError):
+            (qual_dir / PREFLIGHT_FAILURE_NAME).unlink(missing_ok=True)
         rel_copy = campaign_dir / "manifest" / "release.json"
         rel_copy.parent.mkdir(parents=True, exist_ok=True)
         if not rel_copy.exists():
@@ -3033,8 +3105,8 @@ def _run_preflight_cmd(
                 json.dumps(rel_payload, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8",
             )
-    except (KeyError, TypeError, ValueError, OSError):
-        return 2
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        return refuse(f"PREFLIGHT_EXCEPTION:{type(exc).__name__}")
     return 0
 
 
@@ -6958,6 +7030,11 @@ KV_SAMPLER_MIN_INTERVAL_S = 1.0
 KV_SAMPLER_SCHEMA = "paper1-kv-sample-v1"
 
 
+# The KV-cache gauge of the pinned vLLM 0.25.0 (v1/metrics/loggers.py in the image source,
+# read 2026-11-20). vLLM 0.25.0 does not expose "vllm:gpu_cache_usage_perc"; no other name is read.
+VLLM_KV_CACHE_USAGE_METRIC = "vllm:kv_cache_usage_perc"
+
+
 def run_kv_sampler(
     url: str,
     out_path: Path,
@@ -7007,8 +7084,11 @@ def run_kv_sampler(
                 row: dict[str, Any] = {"schema": KV_SAMPLER_SCHEMA, "t_unix_ns": time.time_ns()}
                 try:
                     metrics = fetch(url)
-                    kv = metrics.get("vllm:gpu_cache_usage_perc", metrics.get("kv_cache_usage_perc"))
+                    kv = metrics.get(VLLM_KV_CACHE_USAGE_METRIC)
+                    row["kv_metric_name"] = VLLM_KV_CACHE_USAGE_METRIC
                     row["kv_cache_usage_perc"] = None if kv is None else float(kv)
+                    if kv is None:
+                        row["kv_missing_reason"] = f"METRIC_ABSENT:{VLLM_KV_CACHE_USAGE_METRIC}"
                     row["running"] = float(metrics.get("running", 0.0))
                     row["waiting"] = float(metrics.get("waiting", 0.0))
                 except Exception as exc:  # noqa: BLE001 - a failed scrape is a recorded sample

@@ -57,6 +57,7 @@ NATURAL_EOS: Final = "NATURAL_EOS"
 _OUTCOME_OF_STATUS: Final = {
     mc.PASS: PASS, mc.REPORTED: PASS, mc.FAIL: FAIL, mc.FLAGGED: FAIL,
     "INCOMPLETE": FAIL, mc.INCONCLUSIVE: FAIL, "OFF": NOT_COMPUTED, "MISSING": NOT_COMPUTED,
+    "NOT_COMPUTED": NOT_COMPUTED,
 }
 _NO_ORIGIN: Final = (
     f"invalid bundle: an open-loop run without the mandatory measurement origin "
@@ -145,7 +146,9 @@ def _m3(campaign_dir: Path, run_id: str, stage: str, raw: RunRawFields) -> dict[
         if line.strip():
             samples.append(json.loads(line))
     result = mc.m3_kv_peak(samples, raw.run_seconds)
-    if result["status"] == mc.REPORTED:
+    if result["status"] == "NOT_COMPUTED":
+        reason = f"KV gauge never read: {result['reason']} (the run is kept)"
+    elif result["status"] == mc.REPORTED:
         reason = (f"peak kv_cache_usage_perc {result['peak_kv_cache_usage_perc']} from "
                   f"{result['samples']} samples over {raw.run_seconds:.1f} s (reported, no gate)")
     else:

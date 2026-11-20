@@ -536,6 +536,7 @@ def preflight_report_payload(report: Any) -> dict[str, object]:
         "ram_total_gb": float(evidence.ram_total_gb),
         "workspace_free_disk_gb": float(evidence.workspace_free_disk_gb),
         "listening_ports": list(evidence.listening_ports),
+        "listening_sockets": [dict(x) for x in getattr(evidence, "listening_sockets", ())],
         "foreign_gpu_pids": list(evidence.foreign_gpu_pids),
         "observed_model_revisions": dict(evidence.observed_model_revisions),
         "gpu_temperature_c": evidence.gpu_temperature_c,

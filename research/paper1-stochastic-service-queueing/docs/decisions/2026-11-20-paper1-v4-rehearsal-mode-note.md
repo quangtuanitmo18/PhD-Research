@@ -93,3 +93,55 @@ A100 time, about 5–7 USD.
   2026-11-20 (relayed in chat; it replaces the draft with GPU-name/VRAM relaxation and four
   changes: five collect runs, `--rehearsal` analysis reading, flag only at `init-campaign` with
   tests both ways, no expected preflight failures).
+
+## 9. Amendments (signed 2026-11-20, Tran Quang Tuan (quangtuanitmo18), relayed in chat)
+
+### 9.1 Same campaign id, flags on key documents (adjustments 1 and 2)
+
+- The rehearsal keeps the campaign id (`nvidia-campaign-v4-pilot`); isolation rests on the directory
+  (`/workspace/rehearsal/`), the marker `REHEARSAL_NOT_EVIDENCE` and the runtime-config flag, which
+  must agree. §5.1's id suffix is dropped.
+- `export` of a rehearsal campaign writes under `/workspace/rehearsal/exports/`; the archive file
+  name carries the suffix `-REHEARSAL`; the archive manifest carries `"rehearsal": true`.
+  `verify-copy` prints `REHEARSAL` and accepts only a destination under `~/paper1-results/rehearsal/`.
+- `"rehearsal": true` is written on key documents only (stage manifests, signing requests, frozen
+  manifest, every bundle's run manifest, report and diagnostics outputs), not on every JSON. Test:
+  a rehearsal bundle copied into a real campaign directory without the marker is refused by
+  `verify`, `collect` and the analysis entry points, based on the run-manifest flag.
+
+### 9.2 Option A replaces the full O06–O12 rehearsal
+
+Qualify, estimate and freeze do not shrink with cell targets (calibration windows, 2–5 h in the
+plan); rehearsing them would double that time or require shrinking signed calibration windows
+(option C, **rejected**). Sequence on one A100 pod:
+
+1. Real pilot O06–O09 (preflight, qualify, estimate, freeze) under `/workspace/campaigns/`.
+2. `init-campaign --rehearsal --from-frozen <pilot campaign dir>` creates the rehearsal campaign under
+   `/workspace/rehearsal/`, copying the pilot's frozen outputs **read-only**; the rehearsal writes
+   nothing under the pilot directory (test: hashes of every file in the pilot directory identical
+   before and after a rehearsal).
+3. Five collect runs at the §3 reduced targets (§1 O10 list), export, `verify-copy`, measurement
+   report and diagnostics with `--rehearsal`.
+4. Go/no-go gate (Claude Code reads every output; the researcher reviews).
+5. Real pilot collect O10–O13 with the pilot caps (36 h / 85 USD; per-step caps as signed).
+
+Rehearsal caps: **1.5 h / 4 USD**. §1 rows O06–O09 and §4's qualify/estimate caps no longer apply to
+the rehearsal (those steps run once, as the pilot).
+
+### 9.3 Target overrides
+
+`completion_target_override` and `attempt_budget_override` in a runtime-config are **forbidden in
+every real v4 campaign** and allowed only in a rehearsal campaign; tests both ways. Without this the
+signed sample size could be changed through runtime-config unnoticed.
+
+The researcher asked to keep the rehearsal moderate ("diễn tập vừa thôi"): five runs, reduced
+targets, one pass.
+
+### 9.4 About 30 minutes: four runs, cap 45 min / 2 USD
+
+The researcher asked for a rehearsal of about 30 minutes ("diễn tập tầm 30p thôi đc ko", agreed
+"OKE", 2026-11-20). The 7B closed-loop run CL-MIX1 K04 is dropped: CL-MIX1-3B K04 already covers the
+closed loop and the model switch. The four rehearsal runs: OPEN-DEV RHO092 (with sampler),
+OPEN-DEV-NOSAMPLER RHO092, PILOT-E6 BURST075 (Gamma generator and request reuse), CL-MIX1-3B K04.
+Warm-up keeps the configured minimum (100 completions; signed config, not reduced). Expected
+25–35 min (inferred, not measured). Rehearsal cap: **45 min / 2 USD** (replaces 1.5 h / 4 USD of §9.2).

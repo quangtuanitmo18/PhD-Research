@@ -137,6 +137,7 @@ class RuntimeEvidence:
     container_image_identity_source: str = "unverified"
     probe_status: Mapping[str, str] = field(default_factory=dict)
     probe_errors: tuple[str, ...] = ()
+    listening_sockets: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -417,6 +418,9 @@ _EPHEMERAL_ROOT_FSTYPES: frozenset[str] = frozenset(
     {"rootfs", "tmpfs", "ramfs", "devtmpfs"}
 )
 
+# Default mount table on Linux (decision 2026-11-20-paper1-v4-preflight-probes-note.md, Part A).
+_DEFAULT_PROC_MOUNTS_PATH = Path("/proc/self/mounts")
+
 
 def _verify_persistent_workspace_mount(
     workspace_dir: Path,
@@ -429,7 +433,9 @@ def _verify_persistent_workspace_mount(
     if proc_mounts_path is not None:
         mounts_file = Path(proc_mounts_path)
     elif platform.system() == "Linux":
-        mounts_file = Path("/proc/mounts")
+        # /proc/mounts is the symlink "self/mounts" on every Linux host; read its target, which is a
+        # regular file. An explicit proc_mounts_path that is a symlink is still refused below.
+        mounts_file = _DEFAULT_PROC_MOUNTS_PATH
 
     ws_norm = os.path.abspath(workspace_dir)
     if mounts_file is not None:
@@ -619,6 +625,140 @@ def _probe_listening_ports(
             ports.add(int(p_str))
 
     return " ".join(str(p) for p in sorted(ports))
+
+
+# Signed rule B1 (docs/decisions/2026-11-20-paper1-v4-preflight-probes-note.md, §6): a listener bound
+# to exactly Docker's embedded DNS address and held by no process in the container is exempt.
+_DOCKER_EMBEDDED_DNS_ADDRESS = "127.0.0.11"
+_DOCKER_DNS_EXEMPT_REASON = "DOCKER_EMBEDDED_DNS_NO_CONTAINER_OWNER"
+
+
+def _decode_proc_net_address(hex_addr: str) -> str:
+    """Decode a /proc/net/tcp{,6} local address (host byte order, 32-bit words) to text."""
+    import ipaddress
+
+    raw = bytes.fromhex(hex_addr)
+    if len(raw) == 4:
+        return str(ipaddress.IPv4Address(raw[::-1]))
+    if len(raw) == 16:
+        swapped = b"".join(raw[i : i + 4][::-1] for i in range(0, 16, 4))
+        return str(ipaddress.IPv6Address(swapped))
+    raise ValueError(hex_addr)
+
+
+def _read_listening_rows(path: Path) -> list[tuple[str, int, int]] | None:
+    """Return (address, port, inode) of LISTEN rows, [] if the table is absent, None if malformed."""
+    if not (path.exists() or path.is_symlink()):
+        return []
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not lines or "local_address" not in lines[0]:
+        return None
+    rows: list[tuple[str, int, int]] = []
+    for line in lines[1:]:
+        toks = line.split()
+        if not toks:
+            continue
+        if len(toks) < 10 or ":" not in toks[1]:
+            return None
+        if toks[3].upper() != "0A":
+            continue
+        addr_hex, port_hex = toks[1].rsplit(":", 1)
+        try:
+            rows.append((_decode_proc_net_address(addr_hex), int(port_hex, 16), int(toks[9])))
+        except ValueError:
+            return None
+    return rows
+
+
+def _socket_owners(
+    inodes: set[int], proc_root: Path
+) -> tuple[dict[int, list[dict[str, Any]]], bool]:
+    """Map socket inodes to the processes that hold them; the flag is False if any fd table was unreadable."""
+    owners: dict[int, list[dict[str, Any]]] = {i: [] for i in inodes}
+    complete = True
+    try:
+        pids = [name for name in os.listdir(proc_root) if name.isdigit()]
+    except OSError:
+        return owners, False
+    for pid in pids:
+        fd_dir = proc_root / pid / "fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except (FileNotFoundError, ProcessLookupError):
+            continue  # the process exited during the scan
+        except OSError:
+            complete = False
+            continue
+        for fd in fds:
+            try:
+                target = os.readlink(fd_dir / fd)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                complete = False
+                continue
+            if target.startswith("socket:[") and target.endswith("]"):
+                try:
+                    inode = int(target[len("socket:[") : -1])
+                except ValueError:
+                    continue
+                if inode in owners:
+                    try:
+                        cmd = (proc_root / pid / "cmdline").read_bytes().replace(b"\0", b" ").strip()
+                        cmd_txt = cmd.decode("utf-8", "replace")[:120]
+                    except OSError:
+                        cmd_txt = ""
+                    owners[inode].append({"pid": int(pid), "cmd": cmd_txt})
+    return owners, complete
+
+
+def _probe_listening_sockets(
+    tcp_path: Path | str | None = None,
+    tcp6_path: Path | str | None = None,
+    proc_root: Path | str | None = None,
+) -> str:
+    """List listening TCP sockets with address, port, inode and owning processes (JSON).
+
+    A socket is exempt only if bound to exactly 127.0.0.11 and held by no process of the container,
+    with every fd table readable. Returns ``ERROR:LISTENING_SOCKETS_PROBE_FAILED`` on malformed tables.
+    """
+    rows: list[tuple[str, int, int]] = []
+    for p in (Path(tcp_path or "/proc/net/tcp"), Path(tcp6_path or "/proc/net/tcp6")):
+        got = _read_listening_rows(p)
+        if got is None:
+            return "ERROR:LISTENING_SOCKETS_PROBE_FAILED"
+        rows.extend(got)
+    owners, complete = _socket_owners({inode for _, _, inode in rows}, Path(proc_root or "/proc"))
+    out: list[dict[str, Any]] = []
+    for address, port, inode in sorted(rows, key=lambda r: (r[1], r[0], r[2])):
+        held = owners.get(inode, [])
+        exempt = address == _DOCKER_EMBEDDED_DNS_ADDRESS and complete and not held
+        out.append(
+            {
+                "address": address,
+                "port": port,
+                "inode": inode,
+                "owners": held,
+                "owner_known": complete,
+                "exempt": exempt,
+                "exempt_reason": _DOCKER_DNS_EXEMPT_REASON if exempt else None,
+            }
+        )
+    return json.dumps(out, sort_keys=True)
+
+
+def _socket_exemption_valid(sock: Mapping[str, Any]) -> bool:
+    return (
+        sock.get("address") == _DOCKER_EMBEDDED_DNS_ADDRESS
+        and sock.get("owner_known") is True
+        and not sock.get("owners")
+        and sock.get("exempt_reason") == _DOCKER_DNS_EXEMPT_REASON
+    )
 
 
 def _probe_foreign_gpu_pids(harness_pids: Iterable[int] | None = None) -> str:
@@ -1567,6 +1707,8 @@ def make_system_probe_runner(
             )
         if cmd in {"ports", "listening_ports"}:
             return _probe_listening_ports()
+        if cmd == "listening_sockets":
+            return _probe_listening_sockets()
         if cmd in {"foreign_gpu_pids", "foreign-gpu-pids"}:
             return _probe_foreign_gpu_pids()
         if cmd in {"vllm", "vllm-version"}:
@@ -1636,7 +1778,7 @@ def make_system_probe_runner(
                     )
                     if proc.returncode == 0 and proc.stdout.strip():
                         return proc.stdout.strip().splitlines()[0].strip()
-                except OSError:
+                except (OSError, subprocess.SubprocessError):
                     pass
             return ""
         if cmd in {"logs", "log-excerpt"}:
@@ -1677,10 +1819,13 @@ def make_system_probe_runner(
                         f"mig_mode={first[5]}\n"
                         f"temperature_c={first[6]}\n"
                     )
-            except OSError:
+            except subprocess.TimeoutExpired:
+                return "ERROR:NVIDIA_SMI_TIMEOUT"
+            except (OSError, subprocess.SubprocessError):
                 return ""
         return ""
 
+    _runner.paper1_system_probe_runner = True  # type: ignore[attr-defined]
     return _runner
 
 
@@ -1725,6 +1870,9 @@ def capture_runtime(
             probe_errors.append(code)
 
     smi_out = eff_runner("nvidia-smi").strip()
+    if smi_out.startswith("ERROR:"):
+        record_probe_error(smi_out.removeprefix("ERROR:").strip() or "NVIDIA_SMI_PROBE_FAILED")
+        smi_out = ""
     kv_fields: dict[str, str] = {}
     for line in smi_out.splitlines():
         if "=" in line:
@@ -1748,6 +1896,33 @@ def capture_runtime(
     else:
         probe_status["listening_ports"] = "ok"
         ports = tuple(int(tok) for tok in ports_raw.split() if tok.isdigit())
+
+    # Signed rule B1: record every listening socket; drop a port only if every socket on it is a
+    # valid Docker-DNS exemption. Without a usable socket probe the port rule applies unchanged.
+    listening_sockets: tuple[Mapping[str, Any], ...] = ()
+    sockets_raw = eff_runner("listening_sockets").strip()
+    if sockets_raw.startswith("ERROR:"):
+        probe_status["listening_sockets"] = "error"
+    elif sockets_raw:
+        try:
+            parsed_socks = json.loads(sockets_raw)
+        except ValueError:
+            parsed_socks = None
+        if isinstance(parsed_socks, list) and all(isinstance(x, Mapping) for x in parsed_socks):
+            probe_status["listening_sockets"] = "ok"
+            listening_sockets = tuple(dict(x) for x in parsed_socks)
+            by_port: dict[int, list[Mapping[str, Any]]] = {}
+            for sock in listening_sockets:
+                with suppress(TypeError, ValueError):
+                    by_port.setdefault(int(sock.get("port")), []).append(sock)
+            exempt_ports = {
+                port
+                for port, socks in by_port.items()
+                if socks and all(bool(x.get("exempt")) and _socket_exemption_valid(x) for x in socks)
+            }
+            ports = tuple(p for p in ports if p not in exempt_ports)
+        else:
+            probe_status["listening_sockets"] = "error"
 
     vcpu_raw = eff_runner("vcpu").strip()
     if vcpu_raw.startswith("ERROR:") or not vcpu_raw or not vcpu_raw.isdigit() or int(vcpu_raw) <= 0:
@@ -1866,7 +2041,13 @@ def capture_runtime(
             gpu_temp = None
 
     help_text = (eff_runner("vllm --help=all") or eff_runner("vllm_help")).strip()
-    if probe_runner is None and runner is None:
+    # Real host inspection: no runner given, or the system runner of make_system_probe_runner (the
+    # path `paper1ctl preflight` takes). Before 2026-11-20 the second case skipped both checks,
+    # against the decisions V5-c and gap (b) of 2026-11-16/17 (audit item 5).
+    real_host = (probe_runner is None and runner is None) or bool(
+        getattr(eff_runner, "paper1_system_probe_runner", False)
+    )
+    if real_host:
         # The installed vllm package is hashed on the host and compared with what the release
         # declares: the shipped files unchanged, the two patched files equal to the patch's
         # result. Declared hashes alone prove nothing about the image that is running.
@@ -2011,6 +2192,7 @@ def capture_runtime(
         ram_total_gb=ram_val,
         workspace_free_disk_gb=disk_val,
         listening_ports=ports,
+        listening_sockets=listening_sockets,
         foreign_gpu_pids=foreign_gpu_pids,
         observed_model_revisions=observed_revs,
         gpu_temperature_c=gpu_temp,
@@ -2308,6 +2490,12 @@ def check_runtime(
 
     if any(port != 22 for port in evidence.listening_ports):
         add_error("FOREIGN_LISTENER_DETECTED")
+    for sock in getattr(evidence, "listening_sockets", ()) or ():
+        claims_exempt = bool(sock.get("exempt"))
+        exempt_ok = claims_exempt and _socket_exemption_valid(sock)
+        # Refuse a broken exemption claim, and any non-exempt socket other than SSH.
+        if (claims_exempt and not exempt_ok) or (not claims_exempt and sock.get("port") != 22):
+            add_error("FOREIGN_LISTENER_DETECTED")
 
     if evidence.foreign_gpu_pids:
         add_error("FOREIGN_GPU_PROCESS_DETECTED")
@@ -2337,6 +2525,7 @@ def check_runtime(
                 "ram_total_gb": evidence.ram_total_gb,
                 "workspace_free_disk_gb": evidence.workspace_free_disk_gb,
                 "listening_ports": list(evidence.listening_ports),
+                "listening_sockets": [dict(x) for x in evidence.listening_sockets],
                 "foreign_gpu_pids": list(evidence.foreign_gpu_pids),
                 "observed_model_revisions": dict(evidence.observed_model_revisions),
                 "gpu_temperature_c": evidence.gpu_temperature_c,
@@ -2987,6 +3176,7 @@ def preflight_report_to_dict(report: PreflightReport) -> dict[str, Any]:
             "ram_total_gb": float(ev.ram_total_gb),
             "workspace_free_disk_gb": float(ev.workspace_free_disk_gb),
             "listening_ports": list(ev.listening_ports),
+            "listening_sockets": [dict(x) for x in ev.listening_sockets],
             "nvidia_smi_sha256": ev.nvidia_smi_sha256,
             "vllm_cli_help_sha256": ev.vllm_cli_help_sha256,
             "effective_serving_config_sha256": ev.effective_serving_config_sha256,
@@ -3041,6 +3231,9 @@ def preflight_report_from_dict(payload: Mapping[str, Any]) -> PreflightReport:
         ram_total_gb=float(ev_raw["ram_total_gb"]),
         workspace_free_disk_gb=float(ev_raw["workspace_free_disk_gb"]),
         listening_ports=tuple(int(p) for p in ev_raw.get("listening_ports", ())),
+        listening_sockets=tuple(
+            dict(x) for x in ev_raw.get("listening_sockets", ()) if isinstance(x, Mapping)
+        ),
         nvidia_smi_sha256=str(ev_raw["nvidia_smi_sha256"]),
         vllm_cli_help_sha256=str(ev_raw["vllm_cli_help_sha256"]),
         effective_serving_config_sha256=str(ev_raw["effective_serving_config_sha256"]),

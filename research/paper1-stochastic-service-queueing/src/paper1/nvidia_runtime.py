@@ -1772,6 +1772,105 @@ def _acquire_ownership_flock(manifest_dir: Path) -> Iterator[None]:
             os.close(fd)
 
 
+CPU_ACCOUNTING_SCHEMA = "paper1-nvidia-cpu-accounting-v1"
+
+
+def _read_int_fields(path: Path) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("-").isdigit():
+            out[parts[0]] = int(parts[1])
+    return out
+
+
+def _read_cgroup_cpu_accounting(cgroup_root: Path | str = "/sys/fs/cgroup") -> dict[str, Any]:
+    """Read the container's CPU quota and cgroup ``cpu.stat`` (v2 or v1). Never raises.
+
+    Diagnostic only (decision 2026-11-20-paper1-v4-preflight-probes-note.md, §7): no rule reads it.
+    """
+    root = Path(cgroup_root)
+    res: dict[str, Any] = {
+        "schema_version": CPU_ACCOUNTING_SCHEMA,
+        "cgroup_version": None,
+        "quota_raw": None,
+        "quota_cpus": None,
+        "stat": {},
+        "error": None,
+        "monotonic_ns": time.monotonic_ns(),
+    }
+    try:
+        if (root / "cpu.max").is_file():
+            raw = (root / "cpu.max").read_text(encoding="utf-8").strip()
+            res["cgroup_version"] = 2
+            res["quota_raw"] = raw
+            quota, _, period = raw.partition(" ")
+            if quota != "max" and period.strip().isdigit() and int(period) > 0:
+                res["quota_cpus"] = int(quota) / int(period)
+            if (root / "cpu.stat").is_file():
+                res["stat"] = _read_int_fields(root / "cpu.stat")
+        elif (root / "cpu" / "cpu.cfs_quota_us").is_file():
+            v1 = root / "cpu"
+            quota_s = (v1 / "cpu.cfs_quota_us").read_text(encoding="utf-8").strip()
+            period_s = (v1 / "cpu.cfs_period_us").read_text(encoding="utf-8").strip()
+            res["cgroup_version"] = 1
+            res["quota_raw"] = f"{quota_s} {period_s}"
+            if quota_s.isdigit() and period_s.isdigit() and int(period_s) > 0:
+                res["quota_cpus"] = int(quota_s) / int(period_s)
+            if (v1 / "cpu.stat").is_file():
+                res["stat"] = _read_int_fields(v1 / "cpu.stat")
+            usage = root / "cpuacct" / "cpuacct.usage"
+            if usage.is_file():
+                res["stat"]["cpuacct_usage_ns"] = int(usage.read_text(encoding="utf-8").strip())
+        else:
+            res["error"] = "CGROUP_CPU_FILES_NOT_FOUND"
+    except (OSError, ValueError) as exc:
+        res["error"] = f"CGROUP_CPU_READ_FAILED:{type(exc).__name__}"
+    return res
+
+
+def _cpu_accounting_delta(start: Mapping[str, Any], end: Mapping[str, Any]) -> dict[str, int]:
+    s = start.get("stat") or {}
+    e = end.get("stat") or {}
+    return {k: int(e[k]) - int(s[k]) for k in sorted(set(s) & set(e)) if isinstance(s[k], int) and isinstance(e[k], int)}
+
+
+# vLLM server output (2026-11-20, audit item 2): written under <campaign>/logs/vllm/, capped.
+# Request and output logging stay off (FORBIDDEN_SERVING_FLAGS), so no prompt text is written.
+VLLM_LOG_CAP_BYTES = 20 * 1024 * 1024
+
+
+def _pump_capped_log(stream: Any, log_path: Path, cap_bytes: int) -> None:
+    """Copy ``stream`` into ``log_path`` up to ``cap_bytes``; keep draining after the cap."""
+    written = 0
+    truncated = False
+    try:
+        with log_path.open("ab") as fh:
+            while True:
+                chunk = stream.readline()
+                if not chunk:
+                    break
+                if isinstance(chunk, str):
+                    chunk = chunk.encode("utf-8", "replace")
+                if written + len(chunk) <= cap_bytes:
+                    fh.write(chunk)
+                    fh.flush()
+                    written += len(chunk)
+                elif not truncated:
+                    fh.write(f"\n[paper1: vLLM log truncated at {cap_bytes} bytes]\n".encode())
+                    fh.flush()
+                    truncated = True
+    except (OSError, ValueError):
+        return
+
+
+def _append_startup_event(log_dir: Path, event: Mapping[str, Any]) -> None:
+    with suppress(OSError):
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with (log_dir / "startup-events.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(dict(event), sort_keys=True) + "\n")
+
+
 def _write_exclusive_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     encoded = (json.dumps(dict(payload), indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -2586,6 +2685,9 @@ FORBIDDEN_SERVING_FLAGS: frozenset[str] = frozenset(
         "--no-enable-per-request-metrics",
         "--disable-per-request-metrics",
         "--disable-log-stats",
+        # Request/output logging would write prompt text into the vLLM log (2026-11-20, audit item 2).
+        "--enable-log-requests",
+        "--enable-log-outputs",
         "--enforce-eager",
         "-tp",
         "-pp",
@@ -3120,13 +3222,27 @@ class SingleGpuServerLifecycleManager:
             spawned_start_id = handle.start_identity
             health_timeout = eff_timeout
         elif bool(self.runtime_cfg.get("require_spawn", True)):
+            vllm_log_dir = self.campaign_dir / "logs" / "vllm"
+            vllm_log_path: Path | None = None
+            with suppress(OSError):
+                vllm_log_dir.mkdir(parents=True, exist_ok=True)
+                stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+                vllm_log_path = vllm_log_dir / f"{server_tag}-{stamp}-{secrets.token_hex(3)}.log"
             proc = subprocess.Popen(
                 cmd,
                 env=env,
                 start_new_session=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=subprocess.PIPE if vllm_log_path is not None else subprocess.DEVNULL,
+                stderr=subprocess.STDOUT if vllm_log_path is not None else subprocess.DEVNULL,
             )
+            out_stream = getattr(proc, "stdout", None)
+            if vllm_log_path is not None and out_stream is not None and hasattr(out_stream, "readline"):
+                threading.Thread(
+                    target=_pump_capped_log,
+                    args=(out_stream, vllm_log_path, VLLM_LOG_CAP_BYTES),
+                    name=f"vllm-log-{server_tag}",
+                    daemon=True,
+                ).start()
             spawned_proc = proc
             if proc.pid is not None:
                 spawned_pid = int(proc.pid)
@@ -3150,6 +3266,7 @@ class SingleGpuServerLifecycleManager:
             self._verify_spawned_process_cmdline(spawned_pid)
             self._unhealthy_startup_retained = True
 
+        startup_t0 = time.monotonic()
         try:
             healthy = self.wait_healthy(timeout_s=health_timeout)
         except BaseException:
@@ -3173,6 +3290,19 @@ class SingleGpuServerLifecycleManager:
         ):
             proc_alive = False
 
+        _append_startup_event(
+            self.campaign_dir / "logs" / "vllm",
+            {
+                "server": server_tag,
+                "model_id": model_id,
+                "condition": condition,
+                "healthy": bool(healthy),
+                "proc_alive": bool(proc_alive),
+                "startup_s": round(time.monotonic() - startup_t0, 3),
+                "health_timeout_s": float(health_timeout),
+                "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            },
+        )
         if not healthy or not proc_alive:
             if spawned_proc is not None or spawned_pid is not None:
                 self._unhealthy_startup_retained = True
@@ -7173,6 +7303,8 @@ class NvidiaRuntime:
             self.watchdog._last_clock = float(self.watchdog._clock())
         self.watchdog.check_and_advance("stage_boundary")
         self.started_run_ids.append(str(run_plan.run_id))
+        # Diagnostic only: cgroup CPU quota and cpu.stat at run start (decision 2026-11-20 §7).
+        cpu_accounting_start = _read_cgroup_cpu_accounting()
 
         total_planned = int(run_plan.attempt_budget)
         nominal_req_timeout = float(getattr(run_plan, "timeout_s", NOMINAL_REQUEST_TIMEOUT_S))
@@ -8050,6 +8182,21 @@ class NvidiaRuntime:
                 }
                 if lead_gate_pacing
                 else {"mode": SEND_PACING_DISPATCH_AT_TARGET}
+            )
+        with suppress(Exception):
+            cpu_accounting_end = _read_cgroup_cpu_accounting()
+            self._write_run_artifact(
+                run_plan,
+                "cpu-accounting.json",
+                {
+                    "schema_version": CPU_ACCOUNTING_SCHEMA,
+                    "campaign_id": self.campaign_id,
+                    "run_id": run_plan.run_id,
+                    "diagnostic_only": True,
+                    "start": cpu_accounting_start,
+                    "end": cpu_accounting_end,
+                    "delta": _cpu_accounting_delta(cpu_accounting_start, cpu_accounting_end),
+                },
             )
         if run_telemetry:
             tel_path = self._write_run_artifact(
