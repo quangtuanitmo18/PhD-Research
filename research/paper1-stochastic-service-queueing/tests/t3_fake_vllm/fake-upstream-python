@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# T3 wrapper set as PAPER1_UPSTREAM_PYTHON in the test environment only (never in the image).
+# - `-m vllm.entrypoints.openai.api_server ...` (the lifecycle's launch): the fake server package
+#   goes first on PYTHONPATH  -> branch "fake_server".
+# - anything else (e.g. `-c <script>` that hashes the installed vllm for D5 and preflight):
+#   the real Python, unchanged -> branch "real_python"; on the Mac only, where no vllm is installed,
+#   the fake *installed* tree (24 pinned files) is put on PYTHONPATH -> branch "fake_installed".
+# Every call is logged with its branch to $FAKE_VLLM_WRAPPER_LOG.
+set -u
+REAL_PY="${FAKE_VLLM_REAL_PYTHON:?FAKE_VLLM_REAL_PYTHON not set}"
+LOG="${FAKE_VLLM_WRAPPER_LOG:-/dev/null}"
+if [ "${1:-}" = "-m" ] && [ "${2:-}" = "vllm.entrypoints.openai.api_server" ]; then
+  branch=fake_server
+  export PYTHONPATH="${FAKE_VLLM_SERVER_PKG:?}${PYTHONPATH:+:$PYTHONPATH}"
+elif [ -n "${FAKE_VLLM_INSTALLED_TREE:-}" ]; then
+  branch=fake_installed
+  export PYTHONPATH="${FAKE_VLLM_INSTALLED_TREE}${PYTHONPATH:+:$PYTHONPATH}"
+else
+  branch=real_python
+fi
+[ "$LOG" != /dev/null ] && mkdir -p "$(dirname "$LOG")"
+printf '{"pid": %d, "branch": "%s", "arg1": "%s", "arg2": "%s"}\n' "$$" "$branch" "${1:-}" "${2:0:60}" >> "$LOG"
+exec "$REAL_PY" "$@"
