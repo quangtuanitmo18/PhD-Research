@@ -811,10 +811,10 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
         )
 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
+    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
     assert (
         _sha256_file(release_json_path)
-        # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T4 changed nvidia_commands.py (approved in chat; parent 0585f32; was d69024cd/3e2fc001, pass 2d 3de5ceb)
-        == "de921a99b0c22f7f4036c6485a5e7b5e6c48c6141d52add74a6da150e5d32549"
+        == "21d4c0afbe4ea308b36192b922643f8106744312e3ab2611cbbe6e65cfb286ee"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -851,10 +851,10 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(release_json_path, repo_root=ROOT)
     assert report.descriptor_verified is True
+    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
     assert (
         report.build_code_sha256
-        # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T4 changed nvidia_commands.py (approved in chat; parent 0585f32; was d69024cd/3e2fc001, pass 2d 3de5ceb)
-        == "83befc3823d21e6543c6d273773068dffa8696dcb9f3020bb671f64fcb9d0e62"
+        == "eebdc5c76aa8f3799b3dc3addd03728fb39b52a7b39be4d236e22f6d4b9100f0"
     )
     assert report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert report.missing_files == ()
@@ -1027,11 +1027,10 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
         assert reviewer_label in acceptance_text, (
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
+    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
     for required_digest in (
-        # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T4 changed nvidia_commands.py (approved in chat; parent 0585f32; was d69024cd/3e2fc001, pass 2d 3de5ceb)
-        "de921a99b0c22f7f4036c6485a5e7b5e6c48c6141d52add74a6da150e5d32549",
-        # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T4 changed nvidia_commands.py (approved in chat; parent 0585f32; was d69024cd/3e2fc001, pass 2d 3de5ceb)
-        "83befc3823d21e6543c6d273773068dffa8696dcb9f3020bb671f64fcb9d0e62",
+        "21d4c0afbe4ea308b36192b922643f8106744312e3ab2611cbbe6e65cfb286ee",
+        "eebdc5c76aa8f3799b3dc3addd03728fb39b52a7b39be4d236e22f6d4b9100f0",
         "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",

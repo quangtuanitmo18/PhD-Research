@@ -1296,6 +1296,9 @@ def init_campaign(
         resolved_receipt = Path("/workspace/models/qwen2.5-v1/prepared-assets-receipt.json")
 
     # 4. Write <campaign>/manifest/source-manifests.json ONLY from verified source inputs (never fabricate hardcoded hashes)
+    from paper1.nvidia_qualification import check_source_manifest_diff, derive_v4_source_manifests
+
+    is_v4_init = loaded_phase_cfg is not None and str(cid).startswith("nvidia-campaign-v4")
     sm_file = manifest_dir / "source-manifests.json"
     sm_written = False
     if source_manifests_path is not None:
@@ -1307,6 +1310,10 @@ def init_campaign(
             val = sm_content.get(req_key)
             if not isinstance(val, Mapping) or not val:
                 raise ValueError(f"source-manifests file missing non-empty {req_key}")
+        if is_v4_init:
+            check_source_manifest_diff(
+                sm_content["a_source_manifest"], sm_content["b_source_manifest"], sm_content["c_source_manifest"]
+            )
         sm_file.write_text(json.dumps(sm_content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         sm_written = True
     elif (
@@ -1324,6 +1331,15 @@ def init_campaign(
             "b_source_manifest": _compute_source_manifest(condition_b_source, label="condition-b"),
             "c_source_manifest": _compute_source_manifest(condition_c_source, label="condition-c"),
         }
+        if is_v4_init:
+            check_source_manifest_diff(
+                sm_content["a_source_manifest"], sm_content["b_source_manifest"], sm_content["c_source_manifest"]
+            )
+        sm_file.write_text(json.dumps(sm_content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        sm_written = True
+    elif is_v4_init:
+        # Note D5 (signed 2026-11-20): campaign v4 derives A/B/C itself in the image.
+        sm_content = derive_v4_source_manifests(os.environ.get("PAPER1_UPSTREAM_PYTHON", "").strip())
         sm_file.write_text(json.dumps(sm_content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         sm_written = True
     else:
@@ -1369,6 +1385,12 @@ def init_campaign(
         runtime_cfg["campaign_config_path"] = f"manifest/{cid}.toml"
     if loaded_phase_cfg is not None and loaded_phase_cfg.schema_version != "1.0.0":
         runtime_cfg["contract_mode"] = str(loaded_phase_cfg.resolved_contract_mode.value)
+    if is_v4_init:
+        # Note D1/D2 (signed 2026-11-20): clock-domain label, request and drain timeouts and
+        # max_num_seqs come from the signed TOML; the harness refuses any other value.
+        from paper1.nvidia_commands import signed_runtime_values
+
+        runtime_cfg.update(signed_runtime_values(loaded_phase_cfg))
     if condition_a_source is not None and Path(condition_a_source).exists():
         runtime_cfg["condition_a_source_dir"] = str(Path(condition_a_source).resolve())
     if condition_b_source is not None and Path(condition_b_source).exists():

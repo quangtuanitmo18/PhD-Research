@@ -15,6 +15,15 @@ import pytest
 from tests.test_nvidia_release_v2 import PLACEHOLDER, TOKENIZER_DIRS, _v3_bundle
 from tests.test_nvidia_workload_v4 import SliceCountTokenizer, _slice_counts, label_free_slice
 
+
+# pass 2e T1: init-campaign v4 derives source manifests (note D5)
+@pytest.fixture(autouse=True)
+def _pinned_installed_vllm(monkeypatch):
+    from tests.v4_installed_vllm_fixture import install_pinned_vllm_probe
+
+    install_pinned_vllm_probe(monkeypatch)
+
+
 ROOT = Path(__file__).resolve().parents[1]
 MAIN, PILOT, DEV = "nvidia-campaign-v4-main", "nvidia-campaign-v4-pilot", "nvidia-campaign-v4-dev"
 ASSETS = "environment/nvidia/release-assets-v2"

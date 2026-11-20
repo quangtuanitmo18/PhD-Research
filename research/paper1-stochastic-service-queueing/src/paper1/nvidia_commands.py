@@ -510,6 +510,63 @@ def _contains_forbidden_probe_overrides(rt_cfg: Mapping[str, Any] | None) -> boo
     return any(key in rt_cfg for key in _FORBIDDEN_PRODUCTION_PROBE_KEYS)
 
 
+# Note docs/decisions/2026-11-20-paper1-v4-runtime-config-sources-note.md (signed 2026-11-20).
+# D1: one fixed clock-domain label, written by init-campaign for the client side and exported to
+# every vLLM the lifecycle starts (PAPER1_CLOCK_DOMAIN_ID), so engine events carry the same id.
+V4_CLOCK_DOMAIN_ID = "paper1-host-monotonic"
+# D2: drain waits use [limits] drain_timeout_s; a per-stage override is refused in v4.
+_V4_REFUSED_DRAIN_OVERRIDES = ("r0_drain_timeout_s", "poisson_drain_timeout_s", "deadline_cal_drain_timeout_s")
+
+
+def signed_runtime_values(cfg: Any) -> dict[str, Any]:
+    """Runtime-config values a v4 campaign takes from its signed TOML (note D1, D2)."""
+    return {
+        "clock_domain_id": V4_CLOCK_DOMAIN_ID,
+        "client_clock_domain_id": V4_CLOCK_DOMAIN_ID,
+        "request_timeout_s": float(cfg.limits.request_timeout_s),
+        "drain_timeout_s": float(cfg.limits.drain_timeout_s),
+        "max_num_seqs": int(cfg.serving.max_num_seqs),
+    }
+
+
+def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_dir: Path) -> None:
+    """Refuse a production v4 runtime-config whose signed values are missing or differ (note D2).
+
+    Applies to a runtime-config written by ``init-campaign`` (schema
+    ``paper1-nvidia-runtime-config-v1``) for a campaign v4 id; fixtures that inject their own
+    configuration are not affected. Raises ``ValueError`` with a reason code.
+    """
+    from paper1.nvidia_contract import load_campaign
+
+    if not isinstance(runtime_cfg, Mapping):
+        return
+    if runtime_cfg.get("schema_version") != "paper1-nvidia-runtime-config-v1":
+        return
+    if not str(runtime_cfg.get("campaign_id", "")).startswith("nvidia-campaign-v4"):
+        return
+    cfg_raw = runtime_cfg.get("campaign_config_path")
+    if not cfg_raw:
+        raise ValueError("RUNTIME_CONFIG_NO_SIGNED_TOML: campaign_config_path missing")
+    cfg_path = Path(str(cfg_raw))
+    if not cfg_path.is_absolute():
+        cfg_path = campaign_dir / cfg_path
+    if not cfg_path.is_file() or cfg_path.is_symlink():
+        raise ValueError(f"RUNTIME_CONFIG_NO_SIGNED_TOML: {cfg_path}")
+    expected = signed_runtime_values(load_campaign(cfg_path))
+    missing = sorted(k for k in expected if k not in runtime_cfg)
+    if missing:
+        raise ValueError(f"RUNTIME_CONFIG_KEY_MISSING: {missing}")
+    differs = sorted(k for k, v in expected.items() if runtime_cfg[k] != v)
+    if differs:
+        raise ValueError(
+            "RUNTIME_CONFIG_DIVERGES_FROM_SIGNED: "
+            + ", ".join(f"{k}={runtime_cfg[k]!r} (signed {expected[k]!r})" for k in differs)
+        )
+    overrides = sorted(k for k in _V4_REFUSED_DRAIN_OVERRIDES if k in runtime_cfg)
+    if overrides:
+        raise ValueError(f"RUNTIME_CONFIG_DRAIN_OVERRIDE_REFUSED: {overrides}")
+
+
 def _load_production_runtime_config(campaign_dir: Path | None = None) -> dict[str, Any] | None:
     import os
 
@@ -2508,7 +2565,7 @@ class _LiveCapProbe:
         )
 
         drained = False
-        drain_timeout_s = float(runtime_cfg.get("r0_drain_timeout_s", 10.0))
+        drain_timeout_s = float(runtime_cfg.get("r0_drain_timeout_s", runtime_cfg.get("drain_timeout_s", 10.0)))
         max_drain_attempts = max(1, math.ceil(drain_timeout_s / 0.5))
         for attempt in range(max_drain_attempts):
             prom = _fetch_prometheus_metrics(self._base_url)
@@ -2659,7 +2716,7 @@ class _LiveCapProbe:
         self.last_peak_in_flight = outcome.peak_in_flight
 
         drained = False
-        drain_timeout_s = float(runtime_cfg.get("poisson_drain_timeout_s", 10.0))
+        drain_timeout_s = float(runtime_cfg.get("poisson_drain_timeout_s", runtime_cfg.get("drain_timeout_s", 10.0)))
         max_drain_attempts = max(1, math.ceil(drain_timeout_s / 0.5))
         for attempt in range(max_drain_attempts):
             prom = _fetch_prometheus_metrics(self._base_url)
@@ -2810,7 +2867,7 @@ class _LiveDeadlineProbe:
         self.last_peak_in_flight = outcome.peak_in_flight
 
         drained = False
-        drain_timeout_s = float(runtime_cfg.get("deadline_cal_drain_timeout_s", 10.0))
+        drain_timeout_s = float(runtime_cfg.get("deadline_cal_drain_timeout_s", runtime_cfg.get("drain_timeout_s", 10.0)))
         for attempt in range(max(1, math.ceil(drain_timeout_s / 0.5))):
             prom = _fetch_prometheus_metrics(active_b_url)
             if prom.get("drained", False):
@@ -3188,6 +3245,7 @@ def _run_qualify_cmd(
     attempt_started = False
     owned_servers: list[Any] = []
     try:
+        validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         watchdog = BudgetWatchdog(
             campaign_id=args.campaign,
             campaign_dir=campaign_dir,
@@ -3677,6 +3735,7 @@ def _run_estimate_cmd(
         return 2
     owned_servers: list[Any] = []
     try:
+        validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         watchdog = BudgetWatchdog(
             campaign_id=args.campaign,
             campaign_dir=campaign_dir,
@@ -4037,7 +4096,8 @@ def _run_estimate_cmd(
             json.dumps(estimate_summary, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError):
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError) as exc:
+        print(f"estimate failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 2
     finally:
         _stop_owned_cli_servers(owned_servers)
@@ -6068,6 +6128,7 @@ def _run_collect_cmd(
         return 2
     owned_servers: list[Any] = []
     try:
+        validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         main_manifest_path = campaign_dir / "manifest" / "main-manifest.json"
         if main_manifest_path.is_symlink():
             return 2
@@ -6517,7 +6578,8 @@ def _run_collect_cmd(
         final_state = runner.resume_collection()
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        print(f"collect failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 2
     finally:
         _stop_owned_cli_servers(owned_servers)

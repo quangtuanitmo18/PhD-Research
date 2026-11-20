@@ -919,6 +919,7 @@ class CampaignRunner:
         *,
         reason: str | None = None,
         bundle_sha256: str | None = None,
+        extra: Mapping[str, Any] | None = None,
     ) -> None:
         ledger = self._read_ledger()
         entry = ledger["runs"][run_id]
@@ -926,7 +927,13 @@ class CampaignRunner:
         entry["reason"] = reason
         if bundle_sha256 is not None:
             entry["bundle_sha256"] = bundle_sha256
+        if extra:
+            entry.update(dict(extra))
         self._write_ledger(ledger)
+
+    def _run_boot_id_start(self, run_id: str) -> str | None:
+        value = self._read_ledger()["runs"][run_id].get("boot_id_start")
+        return value if isinstance(value, str) and value else None
 
     def get_run_status(self, run_id: str) -> RunStatus:
         ledger = self._read_ledger()
@@ -978,6 +985,7 @@ class CampaignRunner:
             UnconfirmedStopError,
             WarmupConvergenceError,
             _has_active_unconfirmed_workers,
+            read_boot_id,
             verify_drain_evidence,
             verify_warmup_result,
         )
@@ -1050,10 +1058,15 @@ class CampaignRunner:
                 status = self.get_run_status(run.run_id)
                 if status is not RunStatus.PLANNED_NOT_STARTED:
                     if status is RunStatus.STARTED:
+                        # Note D1 (signed 2026-11-20): a run started under another boot is FAILED
+                        # (BOOT_ID_CHANGED); like every interrupted run it is never re-run.
+                        start_boot, now_boot = self._run_boot_id_start(run.run_id), read_boot_id()
+                        boot_changed = bool(start_boot and now_boot and start_boot != now_boot)
                         self.record_terminal_or_started_state(
                             run.run_id,
-                            RunStatus.PARTIAL,
-                            reason="previously_started_unclean_exit",
+                            RunStatus.FAILED if boot_changed else RunStatus.PARTIAL,
+                            reason="BOOT_ID_CHANGED" if boot_changed else "previously_started_unclean_exit",
+                            extra={"boot_id_at_resume": now_boot} if boot_changed else None,
                         )
                     continue
 
@@ -1108,6 +1121,7 @@ class CampaignRunner:
                     run.run_id,
                     RunStatus.STARTED,
                     reason="in_progress",
+                    extra={"boot_id_start": read_boot_id()},
                 )
                 warmup_plan = plan_cell_warmup(
                     run,
@@ -1303,11 +1317,15 @@ class CampaignRunner:
                 if run_status is RunStatus.COMPLETE and completed_count < int(run.completion_target):
                     run_status = RunStatus.PARTIAL
                     reason = "INSUFFICIENT_COMPLETIONS"
+                start_boot, end_boot = self._run_boot_id_start(run.run_id), read_boot_id()
+                if start_boot and end_boot and start_boot != end_boot:
+                    run_status, reason = RunStatus.FAILED, "BOOT_ID_CHANGED"  # note D1
                 self.record_terminal_or_started_state(
                     run.run_id,
                     run_status,
                     reason=reason,
                     bundle_sha256=bundle_sha,
+                    extra={"boot_id_end": end_boot},
                 )
                 if (
                     run_status is RunStatus.FAILED

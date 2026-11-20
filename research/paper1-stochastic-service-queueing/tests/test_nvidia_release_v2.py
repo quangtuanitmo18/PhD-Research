@@ -24,6 +24,15 @@ from tests.test_nvidia_workload_v2 import (
     _v3_verified_build,
 )
 
+
+# pass 2e T1: init-campaign v4 derives source manifests (note D5)
+@pytest.fixture(autouse=True)
+def _pinned_installed_vllm(monkeypatch):
+    from tests.v4_installed_vllm_fixture import install_pinned_vllm_probe
+
+    install_pinned_vllm_probe(monkeypatch)
+
+
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_JSON = ROOT / "environment" / "nvidia" / "release.json"
 V2_MANIFEST_REL = "environment/nvidia/release-assets-v2/manifest.json"

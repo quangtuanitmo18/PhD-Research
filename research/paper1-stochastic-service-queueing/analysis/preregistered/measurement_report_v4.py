@@ -334,6 +334,48 @@ def _sampler_pair(loaded: CampaignRows, raws: Mapping[str, RunRawFields],
     return out
 
 
+TIMED_OUT: Final = "TIMED_OUT"
+TIMEOUT_LAYER: Final = (
+    "TOTAL_DEADLINE: the stream inactivity limit equals [limits] request_timeout_s and the total "
+    "deadline is the remaining part of it, so the inactivity limit never fires first (note D2)"
+)
+GAP_STATUSES: Final = ("FAILED", "PARTIAL", "STARTED", "PLANNED_NOT_STARTED")
+
+
+def _timeouts(loaded: CampaignRows) -> dict[str, Any]:
+    """Note D2 (signed 2026-11-20): TIMED_OUT attempts per cell; expected 0, never dropped."""
+    per_cell: dict[str, dict[str, Any]] = {}
+    for row in loaded.rows:
+        key = f"{row.stage}/{row.cell_id}"
+        cell = per_cell.setdefault(key, {"attempts": 0, "timed_out": 0, "runs_with_timeouts": []})
+        cell["attempts"] += 1
+        if row.request_status == TIMED_OUT:
+            cell["timed_out"] += 1
+            if row.run_id not in cell["runs_with_timeouts"]:
+                cell["runs_with_timeouts"].append(row.run_id)
+    total = sum(c["timed_out"] for c in per_cell.values())
+    return {
+        "per_cell": dict(sorted(per_cell.items())),
+        "timed_out_total": total,
+        "layer": TIMEOUT_LAYER,
+        "treatment": (
+            "none: no attempt timed out" if total == 0 else
+            "censored at the deadline, kept in the data; their treatment in the analysis needs a "
+            "written decision before the sample-size record is signed (note D2)"
+        ),
+    }
+
+
+def _gaps(ledger_runs: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Runs that left a hole in the data (note D1: a BOOT_ID_CHANGED run is never re-run)."""
+    return [
+        {"run_id": run_id, "stage": entry.get("stage"), "split": entry.get("split"),
+         "status": entry.get("status"), "reason": entry.get("reason")}
+        for run_id, entry in sorted(ledger_runs.items())
+        if str(entry.get("status")) in GAP_STATUSES
+    ]
+
+
 def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
     """The measurement-checks report of the TRAIN and SELECTION runs of a campaign tree."""
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
@@ -390,6 +432,8 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         "campaign_check_names": list(CAMPAIGN_CHECKS),
         "runs": runs,
         "campaign_checks": campaign_rows,
+        "timeouts": _timeouts(loaded),
+        "gaps": _gaps(ledger_runs),
         "summary": {
             "runs": len(runs),
             "rows": len(every),

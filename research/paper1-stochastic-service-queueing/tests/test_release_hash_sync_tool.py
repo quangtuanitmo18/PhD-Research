@@ -70,3 +70,28 @@ def test_sync_tool_is_idempotent_and_keeps_the_pinned_weight_digests(monkeypatch
     ]
     assert not changed, f"release hashes are out of sync; run scripts/sync_release_hashes.py: {changed}"
     assert _weight_digests(json.loads(written["environment/nvidia/release.json"])) == weights_before
+
+
+def test_every_pinned_release_hash_is_the_current_one() -> None:
+    """A pin the tool's patterns cannot reach (2026-11-20: a comment placed inside an ``assert (``
+    block hid four pins from the tool) stays stale while the tool reports success; this catches it."""
+    import hashlib
+    import re
+
+    release = ROOT / "environment/nvidia/release.json"
+    current = {
+        hashlib.sha256(release.read_bytes()).hexdigest(),
+        json.loads(release.read_text(encoding="utf-8"))["build_code_sha256"],
+    }
+    pinned_release_or_build = re.compile(
+        r'(?:_sha256_file\(release_json_path\)|report\.build_code_sha256|payload\.get\("build_code_sha256"\)'
+        r'|payload\.get\("release_descriptor_sha256"\))\s*==\s*"([0-9a-f]{64})"'
+        r'|pinned_(?:release|build)_sha\s*=\s*"([0-9a-f]{64})"'
+    )
+    found = []
+    for name in ("tests/test_nvidia_remediation_audit.py", "tests/test_m4_2_adversarial_challenger.py"):
+        for match in pinned_release_or_build.finditer((ROOT / name).read_text(encoding="utf-8")):
+            found.append((name, match.group(1) or match.group(2)))
+    assert len(found) >= 6, found  # 2 in the audit test, 4 in the challenger
+    stale = [(name, digest[:12]) for name, digest in found if digest not in current]
+    assert not stale, f"stale release pins (run scripts/sync_release_hashes.py): {stale}"

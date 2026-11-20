@@ -13,6 +13,15 @@ import pytest
 from paper1 import nvidia_rehearsal as rh
 
 
+# pass 2e T1: init-campaign v4 derives source manifests (note D5)
+@pytest.fixture(autouse=True)
+def _pinned_installed_vllm(monkeypatch):
+    from tests.v4_installed_vllm_fixture import install_pinned_vllm_probe
+
+    install_pinned_vllm_probe(monkeypatch)
+
+
+
 def _tree_hashes(root: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     for dirpath, _d, files in os.walk(root):

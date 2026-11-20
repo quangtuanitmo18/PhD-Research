@@ -957,6 +957,71 @@ def _probe_installed_vllm_source(upstream_python: str) -> str:
     return ""
 
 
+SOURCE_MANIFESTS_SCHEMA = "paper1-nvidia-source-manifests-v1"
+
+
+def check_source_manifest_diff(a: Mapping[str, str], b: Mapping[str, str], c: Mapping[str, str]) -> None:
+    """Note D5 (signed 2026-11-20): B = C, and A and B differ in exactly the two patched files.
+
+    Raises ``ValueError`` with a reason code; any other difference set (more, fewer or different
+    paths) is refused, also for manifests given by flags.
+    """
+    from paper1.nvidia_release import PINNED_VLLM_PATCHED_FILE_SHA256
+
+    if not a or not b or not c:
+        raise ValueError("SOURCE_MANIFESTS_MISSING: a, b and c must be non-empty")
+    if dict(b) != dict(c):
+        raise ValueError("SOURCE_MANIFESTS_B_NOT_EQUAL_C")
+    diff = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+    expected = sorted(PINNED_VLLM_PATCHED_FILE_SHA256)
+    if diff != expected:
+        raise ValueError(f"SOURCE_MANIFESTS_DIFF_SET: {diff} != {expected}")
+
+
+def derive_v4_source_manifests(upstream_python: str, root: Path | None = None) -> dict[str, Any]:
+    """The A/B/C source manifests of campaign v4, derived in the image (note D5).
+
+    A = the 24 ``vllm/`` files of the pinned upstream subset under the release root, each checked
+    against its manifest digest; B = C = the same paths in the installed (patched) vLLM of the
+    upstream Python. Raises ``ValueError`` when either side cannot be read or the difference set is
+    not exactly the two patched files.
+    """
+    from paper1.nvidia_release import PINNED_UPSTREAM_VLLM_RELPATH, release_root
+
+    base = (Path(root) if root is not None else release_root()) / PINNED_UPSTREAM_VLLM_RELPATH
+    try:
+        files = json.loads((base / "manifest.json").read_text(encoding="utf-8"))["files"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"SOURCE_MANIFESTS_UPSTREAM_UNREADABLE: {base}: {type(exc).__name__}") from exc
+    a: dict[str, str] = {}
+    for entry in files:
+        rel = str(entry["path"])
+        if not rel.startswith("vllm/"):
+            continue
+        path = base / rel
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"SOURCE_MANIFESTS_UPSTREAM_FILE_MISSING: {rel}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest != entry["sha256"]:
+            raise ValueError(f"SOURCE_MANIFESTS_UPSTREAM_FILE_DIFFERS: {rel}")
+        a[rel] = digest
+    probe = _probe_installed_vllm_source(upstream_python)
+    if not probe:
+        raise ValueError("SOURCE_MANIFESTS_INSTALLED_VLLM_UNREADABLE: the upstream Python found no vllm")
+    installed = json.loads(probe)
+    if not isinstance(installed, dict) or set(installed) != set(a) or any(v is None for v in installed.values()):
+        raise ValueError("SOURCE_MANIFESTS_INSTALLED_VLLM_INCOMPLETE")
+    b = {str(k): str(v) for k, v in installed.items()}
+    check_source_manifest_diff(a, b, dict(b))
+    return {
+        "schema_version": SOURCE_MANIFESTS_SCHEMA,
+        "derivation": "D5: A = pinned upstream vllm/ subset; B = C = installed patched vllm (same paths)",
+        "a_source_manifest": a,
+        "b_source_manifest": b,
+        "c_source_manifest": dict(b),
+    }
+
+
 def check_installed_vllm_source(
     probe_output: str, release_root: Path | str | None = None
 ) -> list[str]:

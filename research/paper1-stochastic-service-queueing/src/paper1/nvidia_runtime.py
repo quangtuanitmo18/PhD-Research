@@ -1829,6 +1829,22 @@ def _read_cgroup_cpu_accounting(cgroup_root: Path | str = "/sys/fs/cgroup") -> d
     return res
 
 
+BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+
+
+def read_boot_id(path: Path | None = None) -> str | None:
+    """The kernel boot id (Linux), or ``None`` where the file does not exist (the Mac).
+
+    Note D1 (signed 2026-11-20): read at run start and run end; client and engine timestamps
+    are compared only within one boot.
+    """
+    try:
+        value = (path or BOOT_ID_PATH).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return value or None
+
+
 def _cpu_accounting_delta(start: Mapping[str, Any], end: Mapping[str, Any]) -> dict[str, int]:
     s = start.get("stat") or {}
     e = end.get("stat") or {}
@@ -3379,6 +3395,13 @@ class SingleGpuServerLifecycleManager:
                 )
                 adm_path = str(condition_c_admission_log_path_for_start(log_dir, model_id))
             env["PAPER1_ADMISSION_LOG_PATH"] = adm_path
+
+        # Note D1 (signed 2026-11-20): the engine stamps admission events with the campaign's
+        # clock-domain label (vllm_admission.from_env reads PAPER1_CLOCK_DOMAIN_ID), the same
+        # value the client side records, instead of the collector's built-in default.
+        clock_domain = self.runtime_cfg.get("clock_domain_id")
+        if isinstance(clock_domain, str) and clock_domain.strip():
+            env["PAPER1_CLOCK_DOMAIN_ID"] = clock_domain.strip()
 
         cond_py_map = self.runtime_cfg.get("condition_pythonpath")
         if isinstance(cond_py_map, Mapping) and condition in cond_py_map:
@@ -7305,6 +7328,7 @@ class NvidiaRuntime:
         self.started_run_ids.append(str(run_plan.run_id))
         # Diagnostic only: cgroup CPU quota and cpu.stat at run start (decision 2026-11-20 §7).
         cpu_accounting_start = _read_cgroup_cpu_accounting()
+        boot_id_start = read_boot_id()  # note D1
 
         total_planned = int(run_plan.attempt_budget)
         nominal_req_timeout = float(getattr(run_plan, "timeout_s", NOMINAL_REQUEST_TIMEOUT_S))
@@ -8182,6 +8206,20 @@ class NvidiaRuntime:
                 }
                 if lead_gate_pacing
                 else {"mode": SEND_PACING_DISPATCH_AT_TARGET}
+            )
+        with suppress(Exception):
+            boot_id_end = read_boot_id()
+            self._write_run_artifact(
+                run_plan,
+                "boot-id.json",
+                {
+                    "schema_version": "paper1-nvidia-boot-id-v1",
+                    "campaign_id": self.campaign_id,
+                    "run_id": run_plan.run_id,
+                    "boot_id_start": boot_id_start,
+                    "boot_id_end": boot_id_end,
+                    "same_boot": boot_id_start is not None and boot_id_start == boot_id_end,
+                },
             )
         with suppress(Exception):
             cpu_accounting_end = _read_cgroup_cpu_accounting()

@@ -52,15 +52,20 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     "skeletons_path": (INIT_WRITTEN, ""),
     "source_manifests_path": (INIT_WRITTEN, "the file itself is written only with flags today: note D5"),
     "startup_timeout_s": (INIT_WRITTEN, "600 s, audit item 1"),
-    # pending the signed note (R1-R6)
-    "clock_domain_id": (PENDING_NOTE, "D1: crash when absent"),
-    "client_clock_domain_id": (PENDING_NOTE, "D1: same-clock check skipped when absent"),
-    "request_timeout_s": (PENDING_NOTE, "D2: qualify 15 s, collect inactivity 30 s vs TOML 300"),
-    "drain_timeout_s": (PENDING_NOTE, "D2: lifecycle 30 s vs TOML 300"),
-    "r0_drain_timeout_s": (PENDING_NOTE, "D2: 10 s vs TOML 300"),
-    "poisson_drain_timeout_s": (PENDING_NOTE, "D2: 10 s vs TOML 300"),
-    "deadline_cal_drain_timeout_s": (PENDING_NOTE, "D2: 10 s vs TOML 300"),
-    "max_num_seqs": (PENDING_NOTE, "D2: AdmissionConfig 256 vs TOML 16"),
+    "campaign_config_path": (INIT_WRITTEN, "the signed TOML copied into manifest/"),
+    "campaign_id": (INIT_WRITTEN, ""),
+    "schema_version": (INIT_WRITTEN, "paper1-nvidia-runtime-config-v1 marks an init-written config"),
+    # note D1/D2 (signed 2026-11-20), T1: written by init from the signed TOML, validated at
+    # qualify/estimate/collect (validate_v4_runtime_config)
+    "clock_domain_id": (INIT_WRITTEN, "D1: V4_CLOCK_DOMAIN_ID, also exported to vLLM"),
+    "client_clock_domain_id": (INIT_WRITTEN, "D1: same label; the same-clock check runs"),
+    "request_timeout_s": (INIT_WRITTEN, "D2: [limits] request_timeout_s"),
+    "drain_timeout_s": (INIT_WRITTEN, "D2: [limits] drain_timeout_s"),
+    "max_num_seqs": (INIT_WRITTEN, "D2: [serving] max_num_seqs"),
+    "r0_drain_timeout_s": (HOOK, "D2: refused in a v4 runtime-config; falls back to drain_timeout_s"),
+    "poisson_drain_timeout_s": (HOOK, "D2: refused in a v4 runtime-config; falls back to drain_timeout_s"),
+    "deadline_cal_drain_timeout_s": (HOOK, "D2: refused in a v4 runtime-config; falls back to drain_timeout_s"),
+    # pending the signed note
     "expected_serving_config_sha256": (PENDING_NOTE, "D3: post-launch hash check skipped when absent"),
     "preflight_report": (PENDING_NOTE, "D3: post-launch hash check skipped when absent"),
     # intended defaults (equal to the signed TOML, or harmless)
@@ -152,11 +157,8 @@ def test_every_runtime_config_key_read_is_classified_and_no_entry_is_stale() -> 
 
 
 # Pinned 2026-11-20: the keys whose source the signed runtime-config note changes (D1, D2, D3).
-EXPECTED_PENDING_RUNTIME_KEYS = frozenset({
-    "clock_domain_id", "client_clock_domain_id", "request_timeout_s", "drain_timeout_s",
-    "r0_drain_timeout_s", "poisson_drain_timeout_s", "deadline_cal_drain_timeout_s", "max_num_seqs",
-    "expected_serving_config_sha256", "preflight_report",
-})
+# Shrunk 2026-11-20 by T1 (D1, D2 implemented); D3 (T5) remains.
+EXPECTED_PENDING_RUNTIME_KEYS = frozenset({"expected_serving_config_sha256", "preflight_report"})
 
 
 def test_the_keys_pending_the_note_are_exactly_the_pinned_set() -> None:
@@ -183,9 +185,9 @@ TOML_KEYS: dict[str, tuple[str, str]] = {
     "seeds": (CONSUMED, r"config\.seeds"),
     "reserve_seeds": (FINAL_ONLY, "reserve seeds for the FINAL campaign"),
     "final_sample_size.status": (FINAL_ONLY, "FINAL sample size record"),
-    "workload.assets": (DOC_ONLY, "v4 workload comes from the release asset root (session.env); to confirm in T1"),
-    "workload.prompt_bank": (DOC_ONLY, "as workload.assets; to confirm in T1"),
-    "workload.slice_dir": (CONSUMED, r"config\.slice_dir"),
+    "workload.assets": (DOC_ONLY, "validated as a non-empty string only (nvidia_contract.py, is_v3 branch); the v4 workload comes from the release asset root, bound by the assets manifest SHA-256; settled in T1, 2026-11-20"),
+    "workload.prompt_bank": (DOC_ONLY, "validated as a non-empty string only (nvidia_contract.py, is_v3 branch); the v4 workload comes from the release asset root, bound by the assets manifest SHA-256; settled in T1, 2026-11-20"),
+    "workload.slice_dir": (DOC_ONLY, "validated as a non-empty string only (nvidia_contract.py, is_v3 branch); the v4 workload comes from the release asset root, bound by the assets manifest SHA-256; settled in T1, 2026-11-20"),
     "hardware.gpu": (LOCKED_HARDCODED, "preflight GPU probe (A100 SXM 80GB)"),
     "hardware.gpu_count": (LOCKED_HARDCODED, "preflight GPU probe (1)"),
     "hardware.min_vcpu": (CONSUMED, r"min_vcpu"),
@@ -217,7 +219,7 @@ TOML_KEYS: dict[str, tuple[str, str]] = {
     "generation.n": (LOCKED_HARDCODED, "the backend never sends n (API default 1)"),
     "generation.request_seed_enabled": (LOCKED_HARDCODED, "per-request seed from the run seed"),
     "limits.request_timeout_s": (CONSUMED, r"config\.limits\.request_timeout_s"),
-    "limits.drain_timeout_s": (KNOWN_DEFECT, "drain waits use 30 s / 10 s defaults (note D2)"),
+    "limits.drain_timeout_s": (CONSUMED, r"limits\.drain_timeout_s"),
     "limits.warmup_min_completions": (CONSUMED, r"config\.limits\.warmup_min_completions"),
     "limits.warmup_max_completions": (CONSUMED, r"config\.limits\.warmup_max_completions"),
     "limits.warmup_attempt_ceiling": (CONSUMED, r"config\.limits\.warmup_attempt_ceiling"),
@@ -288,7 +290,7 @@ def test_a_consumed_toml_key_has_a_use_in_code(key: str) -> None:
 
 
 # Pinned 2026-11-20: TOML keys not honoured where they apply (note D2). T1 empties this set.
-EXPECTED_KNOWN_DEFECTS = frozenset({"limits.drain_timeout_s"})
+EXPECTED_KNOWN_DEFECTS: frozenset[str] = frozenset()  # emptied 2026-11-20 by T1 (D2)
 
 
 def test_the_toml_keys_not_honoured_are_exactly_the_pinned_set() -> None:
