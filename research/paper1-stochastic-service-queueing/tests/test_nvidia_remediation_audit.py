@@ -815,10 +815,10 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
         )
 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: qualify failure record carries the overhead bounds (Category A, decided 2026-11-21); earlier: pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         _sha256_file(release_json_path)
-        == "4aae401d22b3609e6d7edcfffd804b7d0833c561300a2cea82ed61f8883ce9f1"
+        == "946e34cc0dbb08a089b0b122d34c34f19857c6637a132aade30d9159908c38a5"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -855,10 +855,10 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(release_json_path, repo_root=ROOT)
     assert report.descriptor_verified is True
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: qualify failure record carries the overhead bounds (Category A, decided 2026-11-21); earlier: pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         report.build_code_sha256
-        == "d3aa438e0ad1e5d0aa632d6c1c437db10b3f00a7891d4ba2c61bcb2f516557d2"
+        == "148a88794abc313031a24e2beab63d200160b6036bb463fcb25b23fb91795199"
     )
     assert report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert report.missing_files == ()
@@ -1031,10 +1031,10 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
         assert reviewer_label in acceptance_text, (
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: qualify failure record carries the overhead bounds (Category A, decided 2026-11-21); earlier: pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     for required_digest in (
-        "4aae401d22b3609e6d7edcfffd804b7d0833c561300a2cea82ed61f8883ce9f1",
-        "d3aa438e0ad1e5d0aa632d6c1c437db10b3f00a7891d4ba2c61bcb2f516557d2",
+        "946e34cc0dbb08a089b0b122d34c34f19857c6637a132aade30d9159908c38a5",
+        "148a88794abc313031a24e2beab63d200160b6036bb463fcb25b23fb91795199",
         "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",

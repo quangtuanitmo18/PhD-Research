@@ -3403,7 +3403,7 @@ def _run_qualify_cmd(
         watchdog.persist()
 
         if q_rep.status != "QUALIFIED" or not q_rep.main_allowed:
-            _write_qualification_failure(campaign_dir, q_rep.reasons, status=str(q_rep.status))
+            _write_qualification_failure(campaign_dir, q_rep.reasons, status=str(q_rep.status), report=q_rep)
             return 2
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
@@ -3474,8 +3474,14 @@ def _write_qualification_failure(
     status: str = "FAILED",
     detail: str | None = None,
     invalidate: bool = True,
+    report: Any | None = None,
 ) -> None:
     """Record why ``qualify`` did not qualify the campaign (status FAILED, main not allowed).
+
+    With the evaluated ``report`` (the overhead gate ran), the record also carries the gate's
+    numbers: ``overhead_bounds`` (C/B and B/A interval ends and point ratios per model and regime,
+    the signed thresholds beside them) and the measured ``measurements`` rows. Diagnostic only
+    (decision of 2026-11-21): the verdict and the reasons are unchanged.
 
     With ``invalidate`` (a failed attempt: probes ran, or an error occurred while they ran) the
     QUALIFIED reports of an earlier attempt in the same directory are renamed, so that no later
@@ -3501,6 +3507,33 @@ def _write_qualification_failure(
         "detail": detail,
         "superseded_reports": superseded,
     }
+    bounds_lines: list[str] = []
+    measurements = getattr(report, "measurements", None) if report is not None else None
+    if measurements:
+        from paper1.nvidia_qualification import (
+            measurement_rows_for_record,
+            overhead_bounds_diagnostics,
+        )
+
+        bounds = overhead_bounds_diagnostics(measurements)
+        body["overhead_thresholds"] = {"cb_upper_below": 1.05, "ba_lower_at_least": 0.95, "ba_upper_at_most": 1.05}
+        body["overhead_bounds"] = bounds
+        body["measurements"] = measurement_rows_for_record(measurements)
+        for entry in bounds:
+            if not entry.get("complete"):
+                bounds_lines.append(f"  {entry['model_id']}/{entry['regime_id']}: incomplete blocks")
+                continue
+
+            def _fmt(x: Any) -> str:
+                return "nan" if x is None else f"{x:.4f}"
+
+            cb_l, cb_m = entry["cb_latency"], entry["cb_makespan"]
+            ba_l, ba_m = entry["ba_latency"], entry["ba_makespan"]
+            bounds_lines.append(
+                f"  {entry['model_id']}/{entry['regime_id']}: C/B upper latency {_fmt(cb_l['upper'])} "
+                f"makespan {_fmt(cb_m['upper'])}; B/A latency [{_fmt(ba_l['lower'])}, {_fmt(ba_l['upper'])}] "
+                f"makespan [{_fmt(ba_m['lower'])}, {_fmt(ba_m['upper'])}]"
+            )
     try:
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
@@ -3510,6 +3543,9 @@ def _write_qualification_failure(
     except OSError:
         pass
     sys.stderr.write("qualify failed: " + ", ".join(body["reasons"] or ["UNKNOWN"]) + "\n")
+    if bounds_lines:
+        sys.stderr.write("qualify overhead bounds (gate: C/B upper < 1.05; B/A in [0.95, 1.05]):\n")
+        sys.stderr.write("\n".join(bounds_lines) + "\n")
 
 
 def _load_open_loop_skeletons_from_workload(

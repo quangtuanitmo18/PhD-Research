@@ -138,15 +138,15 @@ def test_adversarial_release_check_clean_baseline() -> None:
     assert payload.get("mismatched_files") == []
     assert payload.get("missing_files") == []
     assert payload.get("errors") == []
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: qualify failure record carries the overhead bounds (Category A, decided 2026-11-21); earlier: pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("build_code_sha256")
-        == "d3aa438e0ad1e5d0aa632d6c1c437db10b3f00a7891d4ba2c61bcb2f516557d2"
+        == "148a88794abc313031a24e2beab63d200160b6036bb463fcb25b23fb91795199"
     )
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: qualify failure record carries the overhead bounds (Category A, decided 2026-11-21); earlier: pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("release_descriptor_sha256")
-        == "4aae401d22b3609e6d7edcfffd804b7d0833c561300a2cea82ed61f8883ce9f1"
+        == "946e34cc0dbb08a089b0b122d34c34f19857c6637a132aade30d9159908c38a5"
     )
 
 
@@ -351,8 +351,8 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
-    pinned_release_sha = "4aae401d22b3609e6d7edcfffd804b7d0833c561300a2cea82ed61f8883ce9f1"
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: qualify failure record carries the overhead bounds (Category A, decided 2026-11-21); earlier: pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_release_sha = "946e34cc0dbb08a089b0b122d34c34f19857c6637a132aade30d9159908c38a5"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -365,8 +365,8 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
-    pinned_build_sha = "d3aa438e0ad1e5d0aa632d6c1c437db10b3f00a7891d4ba2c61bcb2f516557d2"
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: qualify failure record carries the overhead bounds (Category A, decided 2026-11-21); earlier: pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_build_sha = "148a88794abc313031a24e2beab63d200160b6036bb463fcb25b23fb91795199"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

@@ -4,7 +4,9 @@ init -> preflight -> stage (hourly rate) -> install -> sign -> ``paper1ctl quali
 process of the T3 harness venv; vLLM is the fake server (a real subprocess per condition). No
 ``qualify_backend`` or other hook: the only seam is preflight's system-probe runner on the Mac
 (``tests/t3_fake_vllm/mac_probes.py``, every faked probe listed). Skips, with the reason, when the
-harness venv or the real-weights assets receipt is missing; at T8/T9 this test must be ``passed``.
+harness venv or the real-weights assets receipt is missing, except under ``--gate`` (T8, T9, before an
+image build), where it fails instead: gate evidence must show it ``passed``. Marked ``slow``
+(``tests/conftest.py``): deselected in routine runs.
 """
 
 from __future__ import annotations
@@ -16,15 +18,20 @@ from pathlib import Path
 import pytest
 
 from paper1.nvidia_runtime import canonicalize_serving_config_from_command
+from tests.conftest import gate_mode
 from tests.t3_fake_vllm import chain
 
 PROJECT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.slow
 def test_production_qualify_on_the_fake_engine(tmp_path: Path) -> None:
     missing = chain.missing_prerequisites()
     if missing:
-        pytest.skip("T3 chain prerequisites missing: " + "; ".join(missing))
+        message = "T3 chain prerequisites missing: " + "; ".join(missing)
+        if gate_mode():
+            pytest.fail(message + " (a gate run may not skip T3)")
+        pytest.skip(message)
 
     scratch = tmp_path / "t3"
     root = chain.prepare_scratch(scratch)

@@ -2835,6 +2835,70 @@ def _paired_log_ratio_bounds(
     return math.exp(mean_log - half_width), math.exp(mean_log + half_width)
 
 
+def _finite_or_none(value: float) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else None
+
+
+def overhead_bounds_diagnostics(
+    measurements: Sequence[ConditionBlockMeasurement],
+) -> list[dict[str, Any]]:
+    """The overhead gate's numbers, for the failure record (diagnostic only; decision of 2026-11-21).
+
+    Recomputes, from the measured rows, the same paired log-ratio intervals ``run_qualification``
+    compares with the signed thresholds (C/B upper < 1.05; B/A within [0.95, 1.05]): per model and
+    regime, for latency and makespan, the interval ends and the point ratio (geometric mean of the six
+    block ratios). It decides nothing: the qualify verdict comes from ``run_qualification`` alone.
+    A group without six complete A/B/C blocks is listed with ``complete`` false and no bounds.
+    """
+    groups: dict[tuple[str, str], dict[tuple[int, str], ConditionBlockMeasurement]] = {}
+    for m in measurements:
+        groups.setdefault((str(m.model_id), str(m.regime_id)), {})[(m.block_index, str(m.condition))] = m
+    out: list[dict[str, Any]] = []
+    for (model_id, regime_id), cells in sorted(groups.items()):
+        entry: dict[str, Any] = {"model_id": model_id, "regime_id": regime_id}
+        series: dict[str, list[float]] = {}
+        complete = True
+        for cond in ("A", "B", "C"):
+            lat, mk = [], []
+            for blk in range(6):
+                row = cells.get((blk, cond))
+                if row is None:
+                    complete = False
+                    break
+                lat.append(float(row.mean_client_latency_ms))
+                mk.append(float(row.measured_makespan_ms))
+            series[f"{cond}_lat"], series[f"{cond}_mk"] = lat, mk
+        entry["complete"] = complete
+        if complete:
+            for name, num, den in (
+                ("cb_latency", "C_lat", "B_lat"), ("cb_makespan", "C_mk", "B_mk"),
+                ("ba_latency", "B_lat", "A_lat"), ("ba_makespan", "B_mk", "A_mk"),
+            ):
+                lower, upper = _paired_log_ratio_bounds(series[num], series[den])
+                pairs = list(zip(series[num], series[den], strict=True))
+                point = (
+                    math.exp(sum(math.log(n / d) for n, d in pairs) / 6.0)
+                    if all(math.isfinite(v) and v > 0 for pair in pairs for v in pair) else float("nan")
+                )
+                entry[name] = {"lower": _finite_or_none(lower), "point": _finite_or_none(point),
+                               "upper": _finite_or_none(upper)}
+        out.append(entry)
+    return out
+
+
+def measurement_rows_for_record(
+    measurements: Sequence[ConditionBlockMeasurement],
+) -> list[dict[str, Any]]:
+    """The measured rows as JSON values (a non-finite float becomes null, so the file stays JSON)."""
+    import dataclasses
+
+    rows = []
+    for m in measurements:
+        row = dataclasses.asdict(m)
+        rows.append({k: (_finite_or_none(v) if isinstance(v, float) else v) for k, v in row.items()})
+    return rows
+
+
 def run_qualification(
     config: Mapping[str, Any] | Callable[[], Sequence[ConditionBlockMeasurement]],
     backend: Callable[[], Sequence[ConditionBlockMeasurement]] | None = None,

@@ -197,3 +197,35 @@ failed in the pass-2d Docker-on-Mac preflight. Every other probe is real.
 - Justification: the build checks the serving flags statically on `arg_utils.py` / `cli_args.py` (V5-c),
   and the A100 preflight runs the real `--help=all`.
 - The image-run evidence must list both faked probes.
+
+## 8. Stage 2 accepted; decisions of 2026-11-21 (review)
+
+Stage 2 accepted at `80af219`. It passed with:
+- 5/5 QUALIFIED, C/B upper ≤ 1.0286;
+- the serving hash equal to preflight's for all 70 starts;
+- no orphan servers;
+- fake-server fixes in test code only.
+
+Evidence: `docs/evidence/t3-stage2-qualify-2026-11/`. The 5 runs need not be repeated after the hang fix:
+a hung request would have made qualify fail, and all 5 runs qualified.
+
+1. **Failure record carries the overhead numbers** (Category A, diagnostic only; the decision logic is
+   unchanged). When qualify fails after the overhead gate ran, `qualification/qualification-failure.json`
+   carries:
+   - `overhead_thresholds`;
+   - `overhead_bounds`: C/B and B/A per model × regime, for latency and makespan, with lower, point and
+     upper;
+   - `measurements`, the 72 rows.
+
+   stderr lists the bounds under the reasons. Test: `tests/test_qualify_failure_records_bounds.py`.
+2. **T3 chain tests are `slow`** (`tests/conftest.py`).
+   - They are deselected in routine runs (a bare `pytest` / `pytest tests`) and run when named.
+   - `--gate` is mandatory at T8, T9 and before every image build. Under `--gate` they run, and a
+     missing prerequisite fails them instead of skipping them. Gate evidence must show them `passed`.
+   - The fake service time (20 ms + 1 ms/token) is the measured margin and is not shortened to save time.
+   - Test: `tests/test_slow_test_policy.py`.
+3. **`FAKED_ON_MAC` is Mac only.** It includes the `/workspace` free-disk probe and the vLLM version. In
+   the image run, only `nvidia-smi` and `vllm_cli_flags` are faked (§7). The `/workspace` mount and the
+   vLLM version probes run for real there.
+4. **Harness venv on the Mac:** uv 0.12.17 instead of 0.6.6 in the image is accepted, because
+   `--frozen` installs the lockfile's pinned versions.
