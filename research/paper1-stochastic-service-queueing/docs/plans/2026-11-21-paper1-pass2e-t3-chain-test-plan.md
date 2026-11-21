@@ -181,3 +181,5 @@ Sources:
 final usage chunk with `choices: []`, and no invented `api_*` or `engine_request_id` fields.
 Otherwise T3 would certify the wrong contract. The harness fix changes where W, S and their parts
 are read from, which is measurement origin (Category B); it needs a signed note first.
+
+Signed metric-names note pinned 2026-11-21: `docs/decisions/2026-11-21-paper1-v4-vllm-metric-names-note.md` SHA-256 `5d8a0d1d33e60fa857d23d598869617c50419b65b3c3eb2300f40e85a281422c`.

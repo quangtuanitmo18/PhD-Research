@@ -1,6 +1,9 @@
 # Paper 1, campaign v4: read vLLM 0.25.0's real per-request metric names (pass 2e). Note for signing
 
-Status: **DRAFT, not signed.** Nothing is implemented before the researcher signs it.
+Status: **SIGNED 2026-11-21** — "Ký M1, M2, M3, M4, M5 — Nguyen Quang Tuan (quangtuanitmo18), 2026-11-21"
+(researcher, in chat; M4 wording amended at his request before recording). The signed text is this file
+at the commit that records the signature; its SHA-256 is pinned in that commit message and in the T3
+plan. Any later change is an appended amendment.
 Found: 2026-11-21 while checking the three admission-trace rules for T3
 (`docs/plans/2026-11-21-paper1-pass2e-t3-chain-test-plan.md` §7). The harness↔vLLM contract
 inventory (T12) is a separate table; this note covers only the timing metrics.
@@ -75,7 +78,10 @@ the patch's completion hook stamps into the trace (patch hunk `@@ -1821`).
   The tolerance is 10⁻³ ms, about 800 times larger, so it is **kept**. No spurious
   `NATIVE_PARITY_MISMATCH` is expected from rounding.
 - The attempt-3 evidence holds no raw usage chunks (the E0 responses were not persisted), so no
-  numeric check on real chunks was possible. T3 in the image checks it on the real format.
+  numeric check on real chunks was possible. T3, on the Mac and in the image, has no GPU and still
+  uses the fake server, so it checks the **format** only, not real numbers. Real-data parity is first
+  exercised by the **state probe of the first qualify on the pod**. A mismatch there fails early, with
+  a T11 reason line, after a few minutes of rental.
 
 ## Decisions (to sign or change)
 
@@ -96,12 +102,14 @@ the patch's completion hook stamps into the trace (patch hunk `@@ -1821`).
   names on a final usage chunk with `choices: []`, and no invented fields. The fake server also stops
   calling `register_client_mapping`, so its events carry `request_id: None` as on the pod. In the image, T3
   validates the fake's chunks with vLLM 0.25.0's own pydantic models.
-- **M4.** `parity_tolerance_ms` stays 10⁻³ ms (arithmetic above).
+- **M4.** `parity_tolerance_ms` stays 10⁻³ ms (arithmetic above). Real-data parity is first
+  exercised by the state probe of the first qualify on the pod; T3 checks the format only.
 - **M5.** A guard test pins the three names to the vLLM 0.25.0 field set. If the pinned vLLM changes,
   the test fails until this mapping is reviewed.
 
 ## Sign-off
 
-- [ ] M1   - [ ] M2   - [ ] M3   - [ ] M4   - [ ] M5
+- [x] M1   - [x] M2   - [x] M3   - [x] M4 (wording amended)   - [x] M5
 
-Signed by: ____________________ Date: __________
+Signed by: Nguyen Quang Tuan (quangtuanitmo18) Date: 2026-11-21 (in chat: "Ký M1, M2, M3, M4, M5 —
+Nguyen Quang Tuan (quangtuanitmo18), 2026-11-21").
