@@ -101,6 +101,28 @@ class _WatchdogCancelledError(BaseException):
 
 
 _WATCHDOG_TLS = threading.local()
+# The lifecycle manager's vLLM port when the runtime-config sets none (one number, one source:
+# nvidia_commands.second_source_values() and resolve-unconfirmed-stop use this constant and function).
+LIFECYCLE_DEFAULT_PORT = 8000
+
+
+def resolve_lifecycle_port(runtime_cfg: Mapping[str, Any] | None, port: int | None = None) -> int:
+    """The port the lifecycle manager serves vLLM on: explicit argument, runtime-config ``port``,
+    the port of ``base_url``, else ``LIFECYCLE_DEFAULT_PORT``."""
+    import urllib.parse
+
+    rcfg = runtime_cfg if isinstance(runtime_cfg, Mapping) else {}
+    if port is not None:
+        return int(port)
+    if rcfg.get("port") is not None:
+        return int(rcfg["port"])
+    base_url = rcfg.get("base_url")
+    if base_url:
+        parsed_port = urllib.parse.urlparse(str(base_url)).port
+        return int(parsed_port) if parsed_port else LIFECYCLE_DEFAULT_PORT
+    return LIFECYCLE_DEFAULT_PORT
+
+
 _UNCONFIRMED_WORKERS_LOCK = threading.Lock()
 _ACTIVE_UNCONFIRMED_WORKERS: dict[str, list[threading.Thread]] = {}
 
@@ -1028,6 +1050,17 @@ class BudgetWatchdog:
                         loaded["unconfirmed_stop_reason"] = None
                     _write_atomic_json(self.lock_path, loaded)
 
+    def accept_unconfirmed_stop_resolution(self) -> None:
+        """U7 of the signed unconfirmed-stop note: the caller has verified a resolution record (no process
+        references the campaign, no GPU compute process, the vLLM port closed), so the earlier stop is
+        confirmed from here on. The record itself keeps the original reason."""
+        with self._lock:
+            self.stop_confirmed = True
+            self.engine_quiescence_confirmed = True
+            self.unsafe_unconfirmed_stop = False
+            self.unconfirmed_stop_reason = None
+        self.persist()
+
     def require_stop_confirmed(self, phase: str) -> None:
         """Fail closed if a previous timeout/stop was never confirmed stopped."""
         with self._lock:
@@ -1221,6 +1254,15 @@ class BudgetWatchdog:
                 raise ValueError(
                     f"missing budget_usage in campaign-ledger.json at {self.ledger_path} after campaign runs started"
                 )
+            if ledger_unconfirmed:
+                # Signed note 2026-11-21 (U4, U7): the ledger keeps the flag as history; a valid
+                # resolution record proves the stop, so it no longer quarantines this watchdog.
+                from paper1.nvidia_campaign import valid_unconfirmed_stop_resolution
+
+                if type(ledger) is dict and valid_unconfirmed_stop_resolution(
+                    self.campaign_dir, self.campaign_id, ledger
+                ):
+                    ledger_unconfirmed = False
             if ledger_unconfirmed:
                 if usage_unconfirmed is False:
                     raise ValueError(
@@ -2914,25 +2956,12 @@ class SingleGpuServerLifecycleManager:
         port: int | None = None,
         runtime: Any = None,
     ) -> None:
-        import urllib.parse
-
         self.campaign_dir = Path(campaign_dir)
         self.runtime_cfg = dict(runtime_cfg) if runtime_cfg is not None else {}
         self.watchdog = watchdog
         self.runtime = runtime
 
-        cfg_port = self.runtime_cfg.get("port")
-        if port is not None:
-            self.port = int(port)
-        elif cfg_port is not None:
-            self.port = int(cfg_port)
-        else:
-            base_url = self.runtime_cfg.get("base_url")
-            if base_url:
-                parsed_port = urllib.parse.urlparse(str(base_url)).port
-                self.port = int(parsed_port) if parsed_port else 8000
-            else:
-                self.port = 8000
+        self.port = resolve_lifecycle_port(self.runtime_cfg, port)
 
         self.active_condition: str | None = None
         self.active_model: str | None = None

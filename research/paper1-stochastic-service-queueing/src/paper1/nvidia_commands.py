@@ -201,6 +201,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_stop.add_argument("--campaign", type=str, required=True)
     p_stop.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
 
+    # Signed note 2026-11-21 (unconfirmed-stop resolution, U1-U7): after stop-owned, prove no writer is
+    # left and record it, so that export and resume accept a campaign cut by a cap or a watchdog timeout.
+    p_rus = sub.add_parser("resolve-unconfirmed-stop")
+    p_rus.add_argument("--campaign", type=str, required=True)
+    p_rus.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+    p_rus.add_argument("--operator", type=str, required=True)
+
     p_bun = sub.add_parser("release-bundle")
     p_bun.add_argument("--output", type=Path, required=True)
     p_bun.add_argument("--release", type=Path, default=None)
@@ -610,9 +617,10 @@ V4_DEFAULT_ONLY_KEYS: dict[str, Any] = {
 }
 
 
-# Lifecycle manager default (nvidia_runtime.py, ServerLifecycleManager port) and the probes' fallback URL.
-_LIFECYCLE_DEFAULT_PORT = 8000
-_LIFECYCLE_DEFAULT_BASE_URL = "http://127.0.0.1:8000/v1"
+# Lifecycle manager default (nvidia_runtime.LIFECYCLE_DEFAULT_PORT, one constant) and the probes' fallback URL.
+from paper1.nvidia_runtime import LIFECYCLE_DEFAULT_PORT as _LIFECYCLE_DEFAULT_PORT
+
+_LIFECYCLE_DEFAULT_BASE_URL = f"http://127.0.0.1:{_LIFECYCLE_DEFAULT_PORT}/v1"
 
 
 def second_source_values() -> dict[str, Any]:
@@ -7989,6 +7997,36 @@ def campaign_main(
             }
             sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
             return _refuse('paper1ctl', 'EXCEPTION_FILENOTFOUNDERROR_FILEEXISTSERROR_VALUEERROR_OSERR', f"{type(exc).__name__}: {exc}")
+
+    if cmd == "resolve-unconfirmed-stop":
+        from paper1 import nvidia_qualification as _q
+        from paper1.nvidia_campaign import (
+            UnconfirmedStopResolutionRefused,
+            resolve_unconfirmed_stop,
+        )
+        from paper1.nvidia_runtime import read_boot_id
+
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        rt_cfg = _load_production_runtime_config(campaign_dir)
+        try:
+            record = resolve_unconfirmed_stop(
+                campaign_dir,
+                args.campaign,
+                operator=args.operator,
+                gpu_probe=lambda: _q._probe_foreign_gpu_pids(),
+                ports_probe=lambda: _q._probe_listening_ports(),
+                runtime_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None,
+                boot_id=read_boot_id(),
+            )
+        except UnconfirmedStopResolutionRefused as exc:
+            return _refuse("resolve-unconfirmed-stop", exc.code, exc.detail)
+        except (OSError, ValueError) as exc:
+            return _refuse("resolve-unconfirmed-stop", f"EXCEPTION_{type(exc).__name__}", str(exc))
+        print(json.dumps({"campaign_id": args.campaign, "resolved": True,
+                          "record": "manifest/unconfirmed-stop-resolution.json",
+                          "original_unconfirmed_stop_reason": record.get("original_unconfirmed_stop_reason")},
+                         indent=2, sort_keys=True))
+        return 0
 
     if cmd == "stop-owned":
         from paper1.nvidia_runtime import (

@@ -138,15 +138,15 @@ def test_adversarial_release_check_clean_baseline() -> None:
     assert payload.get("mismatched_files") == []
     assert payload.get("missing_files") == []
     assert payload.get("errors") == []
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: r0 window keys refused in v4 (decided 2026-11-21); earlier: default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: resolve-unconfirmed-stop (signed note U1-U7); earlier: r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("build_code_sha256")
-        == "83035d7c4f7055771f4e177d3d8328eae0a3d9ce95f3d0c4b56084311af4c0b9"
+        == "d3e5ed14bb60f650d1cfb1e01a37e75ffd3c5c16cc5f5f187d44b8a1451258a2"
     )
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: r0 window keys refused in v4 (decided 2026-11-21); earlier: default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: resolve-unconfirmed-stop (signed note U1-U7); earlier: r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("release_descriptor_sha256")
-        == "57b5e4c056633c98b67db9a0a5b08f5e5cb8df3f1bbf210507a6cde5301de506"
+        == "dd44037e8c3158a3aaedecf63b05e94359130f2a06a8babc078cb91150a3b553"
     )
 
 
@@ -351,8 +351,8 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: r0 window keys refused in v4 (decided 2026-11-21); earlier: default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
-    pinned_release_sha = "57b5e4c056633c98b67db9a0a5b08f5e5cb8df3f1bbf210507a6cde5301de506"
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: resolve-unconfirmed-stop (signed note U1-U7); earlier: r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_release_sha = "dd44037e8c3158a3aaedecf63b05e94359130f2a06a8babc078cb91150a3b553"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -365,8 +365,8 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: r0 window keys refused in v4 (decided 2026-11-21); earlier: default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
-    pinned_build_sha = "83035d7c4f7055771f4e177d3d8328eae0a3d9ce95f3d0c4b56084311af4c0b9"
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: resolve-unconfirmed-stop (signed note U1-U7); earlier: r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_build_sha = "d3e5ed14bb60f650d1cfb1e01a37e75ffd3c5c16cc5f5f187d44b8a1451258a2"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

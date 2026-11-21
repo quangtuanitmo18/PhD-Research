@@ -997,6 +997,14 @@ class CampaignRunner:
             verify_warmup_result,
         )
 
+        if self.ledger_path.is_file() and not self.ledger_path.is_symlink():
+            ledger_now = self._read_ledger()
+            # The watchdog reloads the unconfirmed state from budget-usage.json, while the ledger may
+            # already have been rewritten: the resolution record alone decides.
+            if valid_unconfirmed_stop_resolution(self.root_dir, self.campaign_id, ledger_now):
+                # U7: a valid resolution proves no writer is left; resume may continue the not-started
+                # runs. The record and the ledger's unconfirmed_stop_resolved key stay as the history.
+                self.watchdog.accept_unconfirmed_stop_resolution()
         self.watchdog.require_stop_confirmed("resume_collection")
         if _has_active_unconfirmed_workers(self.campaign_id):
             raise UnconfirmedStopError(
@@ -1017,7 +1025,7 @@ class CampaignRunner:
         self.initialize_ledger()
         self.verify_no_configuration_drift()
         ledger_pre = self._read_ledger()
-        if (
+        if not valid_unconfirmed_stop_resolution(self.root_dir, self.campaign_id, ledger_pre) and (
             bool(ledger_pre.get("unsafe_unconfirmed_stop", False))
             or ledger_pre.get("stop_confirmed") is False
             or (
@@ -1627,6 +1635,173 @@ def _validate_relative_member_name(name: str) -> None:
         raise ValueError(f"forbidden weight or secret file in archive: {name!r}")
 
 
+# ---- Unconfirmed-stop resolution (signed note 2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md,
+# U1-U7). The flag stays recorded; a resolution record proves no writer is left, and then export (U5)
+# and resume (U7) accept the campaign. Nothing here changes a measurement.
+
+UNCONFIRMED_STOP_RESOLUTION_RELPATH = "manifest/unconfirmed-stop-resolution.json"
+UNCONFIRMED_STOP_RESOLUTION_SCHEMA = "paper1-nvidia-unconfirmed-stop-resolution-v1"
+UNCONFIRMED_STOP_RESOLUTION_CHECKS = ("lock_released", "no_process_references_campaign", "no_gpu_compute_process",
+                                      "vllm_port_closed")
+
+
+class UnconfirmedStopResolutionRefused(ValueError):
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+def ledger_records_unconfirmed_stop(ledger: Mapping[str, Any]) -> bool:
+    budget = ledger.get("budget_usage")
+    return bool(
+        bool(ledger.get("unsafe_unconfirmed_stop", False))
+        or ledger.get("stop_confirmed") is False
+        or (type(budget) is dict and (bool(budget.get("unsafe_unconfirmed_stop", False))
+                                      or budget.get("stop_confirmed") is False))
+    )
+
+
+def valid_unconfirmed_stop_resolution(campaign_root: Path, campaign_id: str, ledger: Mapping[str, Any]) -> bool:
+    """True when the ledger points to a resolution record that exists, matches its SHA-256, belongs to
+    this campaign and has every check passed (U5, U7). Anything else: False (fail closed)."""
+    ref = ledger.get("unconfirmed_stop_resolved")
+    if type(ref) is not dict or ref.get("path") != UNCONFIRMED_STOP_RESOLUTION_RELPATH:
+        return False
+    path = Path(campaign_root) / UNCONFIRMED_STOP_RESOLUTION_RELPATH
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        raw = path.read_bytes()
+        record = json.loads(raw)
+    except (OSError, ValueError):
+        return False
+    if hashlib.sha256(raw).hexdigest() != ref.get("sha256"):
+        return False
+    if type(record) is not dict or record.get("schema_version") != UNCONFIRMED_STOP_RESOLUTION_SCHEMA:
+        return False
+    if record.get("campaign_id") != campaign_id:
+        return False
+    checks = record.get("checks")
+    return type(checks) is dict and all(
+        type(checks.get(name)) is dict and checks[name].get("passed") is True
+        for name in UNCONFIRMED_STOP_RESOLUTION_CHECKS
+    )
+
+
+def _process_references_campaign(cmdline: list[str], campaign_root: Path, campaign_id: str) -> bool:
+    joined = "\0".join(cmdline)
+    root_s = str(campaign_root)
+    try:
+        root_r = str(Path(campaign_root).resolve())
+    except OSError:
+        root_r = root_s
+    if root_s in joined or root_r in joined:
+        return True
+    # paper1ctl / prepare-operator-inputs name the campaign by id and its parent root.
+    parent_s, parent_r = str(Path(campaign_root).parent), str(Path(root_r).parent)
+    return campaign_id in cmdline and (parent_s in cmdline or parent_r in cmdline)
+
+
+def scan_processes_referencing_campaign(campaign_root: Path, campaign_id: str, *,
+                                        proc_root: Path = Path("/proc")) -> dict[str, Any]:
+    """U2 check 2: live processes whose command line references the campaign (this command excluded)."""
+    if not proc_root.is_dir():
+        return {"passed": False, "error": "PROC_UNAVAILABLE", "proc_root": str(proc_root)}
+    own = {os.getpid(), os.getppid()}
+    hits: list[dict[str, Any]] = []
+    scanned = 0
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit() or int(entry.name) in own:
+            continue
+        try:
+            raw = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue  # the process ended, or it is not readable
+        scanned += 1
+        args = [a for a in raw.decode("utf-8", errors="replace").split("\0") if a]
+        if args and _process_references_campaign(args, Path(campaign_root), campaign_id):
+            hits.append({"pid": int(entry.name), "cmdline": " ".join(args)[:300]})
+    return {"passed": not hits, "processes_scanned": scanned, "live_references": hits}
+
+
+def resolve_unconfirmed_stop(
+    campaign_root: Path,
+    campaign_id: str,
+    *,
+    operator: str,
+    gpu_probe: Any,
+    ports_probe: Any,
+    runtime_cfg: Mapping[str, Any] | None,
+    proc_root: Path = Path("/proc"),
+    boot_id: str | None = None,
+) -> dict[str, Any]:
+    """U1-U4: check that no writer is left, write the record (never overwritten), append the ledger key.
+
+    ``gpu_probe`` and ``ports_probe`` are the system probes (``foreign_gpu_pids``, ``listening_ports``);
+    a probe error fails closed. Raises ``UnconfirmedStopResolutionRefused`` with a reason code.
+    """
+    import datetime
+
+    from paper1.nvidia_runtime import resolve_lifecycle_port
+
+    root = Path(campaign_root)
+    if not str(operator or "").strip():
+        raise UnconfirmedStopResolutionRefused("OPERATOR_MISSING", "--operator is required")
+    ledger_path = root / "manifest" / "campaign-ledger.json"
+    if ledger_path.is_symlink() or not ledger_path.is_file():
+        raise UnconfirmedStopResolutionRefused("LEDGER_MISSING", str(ledger_path))
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    record_path = root / UNCONFIRMED_STOP_RESOLUTION_RELPATH
+    if os.path.lexists(record_path) or ledger.get("unconfirmed_stop_resolved") is not None:
+        raise UnconfirmedStopResolutionRefused("ALREADY_RESOLVED", str(record_path))
+    if not ledger_records_unconfirmed_stop(ledger):
+        raise UnconfirmedStopResolutionRefused("NOTHING_TO_RESOLVE", "the ledger records no unconfirmed stop")
+
+    manifest_dir = root / "manifest"
+    locks = [p for p in (manifest_dir / "launcher.lock.json", manifest_dir / "stop-in-progress.json",
+                         root.parent / "manifest" / "launcher.lock.json") if os.path.lexists(p)]
+    checks: dict[str, Any] = {"lock_released": {"passed": not locks, "present": [str(p) for p in locks]}}
+    checks["no_process_references_campaign"] = scan_processes_referencing_campaign(root, campaign_id,
+                                                                                  proc_root=proc_root)
+    gpu_raw = str(gpu_probe()).strip()
+    checks["no_gpu_compute_process"] = {"passed": gpu_raw == "", "probe_output": gpu_raw[:500]}
+    port = resolve_lifecycle_port(runtime_cfg)
+    ports_raw = str(ports_probe()).strip()
+    listening = None if ports_raw.startswith("ERROR") else {int(x) for x in ports_raw.split() if x.isdigit()}
+    checks["vllm_port_closed"] = {"passed": listening is not None and port not in listening, "port": port,
+                                  "probe_output": ports_raw[:500]}
+    order = ("lock_released", "no_process_references_campaign", "no_gpu_compute_process", "vllm_port_closed")
+    codes = {"lock_released": "LAUNCHER_LOCK_PRESENT", "no_process_references_campaign": "LIVE_PROCESS_REFERENCES_CAMPAIGN",
+             "no_gpu_compute_process": "GPU_COMPUTE_PROCESS_OR_PROBE_FAILED", "vllm_port_closed": "VLLM_PORT_OPEN_OR_PROBE_FAILED"}
+    if checks["no_process_references_campaign"].get("error") == "PROC_UNAVAILABLE":
+        codes["no_process_references_campaign"] = "PROC_SCAN_UNAVAILABLE"
+    for name in order:
+        if checks[name].get("passed") is not True:
+            raise UnconfirmedStopResolutionRefused(codes[name], json.dumps(checks[name], sort_keys=True)[:400])
+
+    record = {
+        "schema_version": UNCONFIRMED_STOP_RESOLUTION_SCHEMA,
+        "campaign_id": campaign_id,
+        "original_unconfirmed_stop_reason": ledger.get("unconfirmed_stop_reason")
+        or (ledger.get("budget_usage") or {}).get("unconfirmed_stop_reason"),
+        "checks": checks,
+        "resolved_utc": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+        "boot_id": boot_id,
+        "operator": str(operator).strip(),
+    }
+    raw = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    with open(record_path, "xb") as fh:
+        fh.write(raw)
+    # U4: append only. The ledger keeps unsafe_unconfirmed_stop; the new key points to the record.
+    ledger["unconfirmed_stop_resolved"] = {"path": UNCONFIRMED_STOP_RESOLUTION_RELPATH,
+                                           "sha256": hashlib.sha256(raw).hexdigest()}
+    tmp = ledger_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(ledger_path)
+    return record
+
+
 def _verify_campaign_quiescent_for_export(campaign_root: Path, campaign_id: str, ledger: Mapping[str, Any]) -> None:
     from paper1.nvidia_runtime import (
         OwnershipError,
@@ -1639,12 +1814,13 @@ def _verify_campaign_quiescent_for_export(campaign_root: Path, campaign_id: str,
     state_str = str(ledger.get("state", ""))
     if state_str == CampaignState.COLLECTING.value:
         raise CompetingLauncherError(f"cannot export active COLLECTING campaign {campaign_id!r}")
-    if bool(ledger.get("unsafe_unconfirmed_stop", False)) or ledger.get("stop_confirmed") is False:
+    resolved = valid_unconfirmed_stop_resolution(campaign_root, campaign_id, ledger)  # U5
+    if not resolved and (bool(ledger.get("unsafe_unconfirmed_stop", False)) or ledger.get("stop_confirmed") is False):
         raise CompetingLauncherError(
             f"cannot export campaign {campaign_id!r} with unconfirmed stop in ledger"
         )
     budget_usage = ledger.get("budget_usage")
-    if type(budget_usage) is dict and (
+    if not resolved and type(budget_usage) is dict and (
         bool(budget_usage.get("unsafe_unconfirmed_stop", False))
         or budget_usage.get("stop_confirmed") is False
     ):

@@ -366,14 +366,27 @@ def _timeouts(loaded: CampaignRows) -> dict[str, Any]:
     }
 
 
-def _gaps(ledger_runs: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Runs that left a hole in the data (note D1: a BOOT_ID_CHANGED run is never re-run)."""
-    return [
+def _gaps(ledger_runs: Mapping[str, Mapping[str, Any]], ledger: Mapping[str, Any] | None = None,
+          campaign_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Runs that left a hole in the data (note D1: a BOOT_ID_CHANGED run is never re-run), and an
+    unconfirmed stop that was resolved (signed note 2026-11-21, U5): listed, never hidden."""
+    gaps = [
         {"run_id": run_id, "stage": entry.get("stage"), "split": entry.get("split"),
          "status": entry.get("status"), "reason": entry.get("reason")}
         for run_id, entry in sorted(ledger_runs.items())
         if str(entry.get("status")) in GAP_STATUSES
     ]
+    ref = (ledger or {}).get("unconfirmed_stop_resolved")
+    if isinstance(ref, Mapping):
+        record: dict[str, Any] = {}
+        if campaign_dir is not None:
+            path = Path(campaign_dir) / str(ref.get("path", ""))
+            if path.is_file() and not path.is_symlink():
+                record = json.loads(path.read_text(encoding="utf-8"))
+        gaps.append({"run_id": None, "stage": None, "split": None, "status": "UNCONFIRMED_STOP_RESOLVED",
+                     "reason": record.get("original_unconfirmed_stop_reason"), "record": ref.get("path"),
+                     "record_sha256": ref.get("sha256")})
+    return gaps
 
 
 def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
@@ -433,7 +446,7 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         "runs": runs,
         "campaign_checks": campaign_rows,
         "timeouts": _timeouts(loaded),
-        "gaps": _gaps(ledger_runs),
+        "gaps": _gaps(ledger_runs, ledger, campaign_dir),
         "summary": {
             "runs": len(runs),
             "rows": len(every),

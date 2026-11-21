@@ -333,6 +333,23 @@ paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root /workspace/rehear
 4 run theo thứ tự lịch: OPEN-DEV RHO092, OPEN-DEV-NOSAMPLER RHO092, PILOT-E6 BURST075, CL-MIX1-3B K04 (run
 3B có lần khởi động lại vLLM). `stop-owned` giải phóng GPU trước pilot thật.
 
+**C8R3b [Pod] Chỉ khi collect diễn tập bị trần cắt và stop "không xác nhận"** (note
+`docs/decisions/2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md`, U1–U7, đã ký). Dấu hiệu: export
+ở C8R4 in `export refused … unconfirmed stop`, hoặc ledger có `"unsafe_unconfirmed_stop": true`. Sau khi
+`stop-owned` (C8R3) đã chạy:
+
+```bash
+paper1ctl resolve-unconfirmed-stop --campaign "${PAPER1_CAMPAIGN_ID}" --root /workspace/rehearsal --operator "Nguyen Quang Tuan (quangtuanitmo18)"; echo "resolve rc=$?"
+```
+
+Đạt: thoát mã 0, có `manifest/unconfirmed-stop-resolution.json`. `resolve-unconfirmed-stop refused: <MÃ>`:
+- `LAUNCHER_LOCK_PRESENT`: chạy lại `stop-owned`;
+- `LIVE_PROCESS_REFERENCES_CAMPAIGN`, `GPU_COMPUTE_PROCESS_OR_PROBE_FAILED`, `VLLM_PORT_OPEN_OR_PROBE_FAILED`:
+  còn tiến trình, GPU hoặc cổng đang dùng; dán dòng lỗi, không xóa tay gì;
+- `NOTHING_TO_RESOLVE`: không có gì phải làm, sang C8R4.
+
+Run bị cắt vẫn là `PARTIAL`; report liệt kê việc này trong `gaps`. Rồi sang C8R4.
+
 **C8R4 [Pod] Export diễn tập:**
 
 ```bash
@@ -457,6 +474,11 @@ paper1ctl export --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMP
 Ghi lại `archive_sha256` in ra. Thư mục đích đã có → dùng `-export-002`.
 
 **C11 Nhánh lỗi.** Bước nào hỏng từ C5 trở đi: chạy C10 (giữ bằng chứng lỗi), rồi C12, rồi C13.
+**Nếu export ở C10 bị từ chối vì "unconfirmed stop"** (collect pilot bị trần hoặc watchdog cắt giữa một
+run): sau `stop-owned`, chạy `paper1ctl resolve-unconfirmed-stop --campaign "${PAPER1_CAMPAIGN_ID}" --root
+"${PAPER1_REMOTE_CAMPAIGN_ROOT}" --operator "Nguyen Quang Tuan (quangtuanitmo18)"`, đọc mã lỗi như C8R3b, rồi
+export lại. Theo U7, sau khi resolve, `collect` cũng được resume: chỉ các run chưa bắt đầu chạy tiếp; run bị
+cắt vẫn `PARTIAL`; trần ngân sách cộng dồn như cũ. Resume là quyết định của anh, không tự động.
 **No-go ở C8R9:** trước khi Terminate, export và `verify-copy` **campaign pilot đã freeze** (C10 với
 `--destination /workspace/exports/${PAPER1_CAMPAIGN_ID}-frozen-001`, rồi C12 vào
 `~/paper1-results/nvidia-campaign-v4-pilot-rental1/frozen-001/`), để không mất 2–5 giờ hiệu chỉnh.
@@ -533,5 +555,8 @@ riêng (`id_rsa`), không dán nội dung prompt.
 - **Hash release** chỉ đổi qua `scripts/sync_release_hashes.py`, không sửa tay.
 - **Theo build 2e** (điền từ `docs/evidence/pass2e-build-2026-11/` khi có): digest `release.json` ở C0,
   template và image ở C1, đường dẫn biên nhận ở B6.
+- **Stop "không xác nhận"** (note `2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md`, U1–U7, ký
+  2026-11-21): bước mới C8R3b (diễn tập) và đoạn mới ở C11 (pilot), lệnh `resolve-unconfirmed-stop` trước
+  export; resume sau resolve là quyết định của anh.
 - Trước lần thuê A100: T3 chạy đủ chuỗi trên pod CPU theo
   `docs/plans/2026-11-21-paper1-pass2e-t3-cpu-pod-sheet-plan.md`, và mọi test T3 phải `passed`.
