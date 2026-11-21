@@ -1,10 +1,18 @@
-"""T3 stage 2: the rental-day chain on the Mac (init -> preflight -> stage -> sign -> qualify).
+"""T3: the rental-day chain (init -> preflight -> qualify -> estimate -> freeze -> rehearsal -> pilot).
 
-Every step runs the production command as an operator would, in its own process, with the
-T3 harness venv (``~/paper1-builds/t3-harness-venv``, ``paper1`` installed editable from this
-worktree). vLLM is the fake server (``PAPER1_UPSTREAM_PYTHON`` wrapper). The only seam is preflight's
-system-probe runner on the Mac (``mac_probes``); qualify runs ``paper1ctl qualify`` with no hook.
-The signature is a test signature, not the researcher's.
+Every step runs the production command as an operator would, in its own process. vLLM is the fake
+server (``PAPER1_UPSTREAM_PYTHON`` wrapper). The signatures are test signatures, not the researcher's.
+
+- On the Mac (decision of 2026-11-21) the chain stops after qualify. It uses the T3 harness venv
+  (``~/paper1-builds/t3-harness-venv``, ``paper1`` editable from this worktree) and the fake installed
+  vLLM tree.
+- On Linux (the CPU pod, inside the pass-2e image; sheet
+  ``docs/plans/2026-11-21-paper1-pass2e-t3-cpu-pod-sheet-plan.md``) the whole chain runs. It uses the
+  image's harness venv ``/opt/paper1-harness-venv``, its code under ``/opt/paper1`` (``T3_PROJECT_ROOT``),
+  and its real patched vLLM on the upstream Python.
+
+The only seams are preflight's probe runner (``preflight_seam``) and the reduced pilot collect's
+target-override hook (``reduced_collect``; T3 plan §6 Q2(a)).
 """
 
 from __future__ import annotations
@@ -12,26 +20,39 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import subprocess
 import sys
 from pathlib import Path
 
 from tests.t3_fake_vllm import SERVER_PKG, WRAPPER
 
+ON_LINUX = platform.system() == "Linux"
 CAMPAIGN_ID = "nvidia-campaign-v4-pilot"
-HARNESS_VENV = Path(os.environ.get("T3_HARNESS_VENV", str(Path.home() / "paper1-builds" / "t3-harness-venv")))
-PROJECT = Path(__file__).resolve().parents[2]
+# The tree holding tests/ (and the sign helpers): this worktree, or the tarball extracted on the pod.
+TESTS_ROOT = Path(__file__).resolve().parents[2]
+# The code under test: the worktree on the Mac, the image's /opt/paper1 on the pod.
+PROJECT = Path(os.environ.get("T3_PROJECT_ROOT", str(TESTS_ROOT)))
+_IMAGE_VENV = Path("/opt/paper1-harness-venv")
+_DEFAULT_VENV = _IMAGE_VENV if ON_LINUX and _IMAGE_VENV.is_dir() else Path.home() / "paper1-builds" / "t3-harness-venv"
+HARNESS_VENV = Path(os.environ.get("T3_HARNESS_VENV", str(_DEFAULT_VENV)))
+# The Python that has vLLM: the image's upstream Python on Linux; on the Mac, the harness venv's
+# Python with the fake installed tree on its path.
+UPSTREAM_PYTHON = (
+    os.environ.get("PAPER1_UPSTREAM_PYTHON", "/usr/bin/python3") if ON_LINUX else str(HARNESS_VENV / "bin" / "python")
+)
 PREPARE = PROJECT / "environment" / "nvidia" / "prepare-operator-inputs.py"
 RELEASE = PROJECT / "environment" / "nvidia" / "release.json"
-HF_CACHE = Path.home() / "paper1-builds" / "hf-weights"
+_BUILDS = Path("/workspace") if ON_LINUX else Path.home() / "paper1-builds"
+HF_CACHE = Path(os.environ.get("T3_HF_CACHE", str(_BUILDS / "hf-weights")))
 # The prepared-assets receipt binds the release descriptor's digest, so every release change needs a
-# fresh real prepare-assets (about 30 s on the Mac). One asset root per release digest.
+# fresh real prepare-assets (about 30 s). One asset root per release digest.
 _RELEASE_SHA8 = hashlib.sha256(RELEASE.read_bytes()).hexdigest()[:8]
-ASSET_ROOT = Path(os.environ.get("T3_ASSET_ROOT", str(Path.home() / "paper1-builds" / f"assets-{_RELEASE_SHA8}")))
+ASSET_ROOT = Path(os.environ.get("T3_ASSET_ROOT", str(_BUILDS / f"assets-{_RELEASE_SHA8}")))
 ASSETS_RECEIPT = ASSET_ROOT / "prepared-assets-receipt.json"
 WORKLOAD_ROOT = PROJECT / "environment" / "nvidia" / "release-assets-v2"
 HOURLY_RATE_USD = 2.19
-SIGN_HELPERS = PROJECT / "docs" / "plans" / "2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh"
+SIGN_HELPERS = TESTS_ROOT / "docs" / "plans" / "2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh"
 TEST_SIGNER = "T3 chain test (not a researcher signature)"
 TEST_SUPERVISOR_STATEMENT = "T3 chain test (no supervisor approval exists for this test campaign)"
 
@@ -65,13 +86,14 @@ def chain_env(scratch: Path, extra: dict[str, str] | None = None, installed_tree
     env.update({
         "PYTHONDONTWRITEBYTECODE": "1",
         "PAPER1_UPSTREAM_PYTHON": str(WRAPPER),
-        "FAKE_VLLM_REAL_PYTHON": str(HARNESS_VENV / "bin" / "python"),
-        "FAKE_VLLM_INSTALLED_TREE": str(installed_tree or scratch / "installed-vllm"),
+        "FAKE_VLLM_REAL_PYTHON": UPSTREAM_PYTHON,
         "FAKE_VLLM_SERVER_PKG": str(SERVER_PKG),
         "FAKE_VLLM_RECORD_DIR": str(scratch / "record"),
         "FAKE_VLLM_WRAPPER_LOG": str(scratch / "record" / "wrapper-calls.jsonl"),
         **SERVICE_TIME_ENV,
     })
+    if not ON_LINUX:  # the Mac has no vLLM: D5 hashes the fake installed tree (24 pinned files)
+        env["FAKE_VLLM_INSTALLED_TREE"] = str(installed_tree or scratch / "installed-vllm")
     env.update(extra or {})
     return env
 
@@ -83,7 +105,7 @@ def _run(argv: list[str], env: dict[str, str], log: Path, timeout: float) -> sub
     return proc
 
 
-def prepare_scratch(scratch: Path, *, build_tree: bool = True) -> Path:
+def prepare_scratch(scratch: Path, *, build_tree: bool = not ON_LINUX) -> Path:
     (scratch / "record").mkdir(parents=True, exist_ok=True)
     (scratch / "logs").mkdir(parents=True, exist_ok=True)
     if build_tree:  # needs pytest importable (the patch helper lives in a test module)
@@ -104,29 +126,11 @@ def run_init(root: Path, env: dict[str, str], logs: Path) -> subprocess.Complete
 
 def run_preflight(root: Path, env: dict[str, str], logs: Path) -> subprocess.CompletedProcess:
     py = str(HARNESS_VENV / "bin" / "python")
-    return _run([py, "-m", "tests.t3_fake_vllm.mac_preflight", str(root), str(RELEASE)],
-                {**env, "PYTHONPATH": str(PROJECT)}, logs / "preflight.log", 600)
+    return _run([py, "-m", "tests.t3_fake_vllm.preflight_seam", str(root), str(RELEASE)],
+                {**env, "PYTHONPATH": str(TESTS_ROOT)}, logs / "preflight.log", 600)
 
-
-# C1 overlay: the only runtime-config changes of the chain, a shorter R0 for estimate. Every key is in
-# the T2 table's INTENDED_DEFAULT class; none is signed or has a second source. The Poisson window
-# stays 120 s (decision of 2026-11-21: its number also lives in CalibrationConfig). Applied after init.
-OVERLAY: dict[str, float] = {
-    "r0_warmup_s": 5.0,
-    "r0_window_s": 20.0,
-}
 
 STAGE_LIMITS = {"qualify": ("7200", "5.0"), "estimate": ("14400", "10.0")}
-
-
-def apply_overlay(root: Path, logs: Path) -> dict:
-    path = root / CAMPAIGN_ID / "manifest" / "runtime-config.json"
-    cfg = json.loads(path.read_text(encoding="utf-8"))
-    before = dict(cfg)
-    cfg.update(OVERLAY)
-    path.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    (logs / "overlay.json").write_text(json.dumps(OVERLAY, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return before
 
 
 def stage_install_sign(root: Path, env: dict[str, str], logs: Path, scope: str = "qualify") -> Path:
@@ -203,6 +207,106 @@ def candidate_main_and_freeze(root: Path, env: dict[str, str], logs: Path) -> su
               logs / "sign-main.log")
     return _run([str(HARNESS_VENV / "bin" / "paper1ctl"), "freeze", "--campaign", CAMPAIGN_ID, "--root", str(root),
                  "--approvals", str(approvals)], env, logs / "freeze.log", 600)
+
+
+# ---- stages 4 and 5 (Linux only: collect dispatches with sleep and has the lag gate) ------------
+
+REHEARSAL_ROOT = Path("/workspace/rehearsal")  # nvidia_rehearsal.REHEARSAL_ROOT (code-fixed)
+# Reduced pilot (T3 plan §6 Q2(a)): OPEN-DEV with the KV sampler, CL-MIX1 on 7B, and a 3B run (the model
+# switch). The target override is the only deviation from production.
+PILOT_RUN_SUFFIXES = (
+    "main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11",
+    "main7b-CL-MIX1-K04-NATURAL_EOS-seed11",
+    "external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11",
+)
+PILOT_COMPLETION_TARGET = 20
+PILOT_ATTEMPT_BUDGET = 22
+# C2: one request's first token is delayed 35 s; it must complete (TIMED_OUT 0). The old 30 s
+# inactivity limit would have cut it.
+TTFT_DELAY_ENV = {"FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH": "OPEN-DEV-RHO040", "FAKE_VLLM_DELAY_FIRST_TOKEN_S": "35"}
+
+
+def paper1ctl(args: list[str], env: dict[str, str], log: Path, timeout: float = 7200,
+              extra: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    return _run([str(HARNESS_VENV / "bin" / "paper1ctl"), *args], {**env, **(extra or {})}, log, timeout)
+
+
+def tree_digest(directory: Path) -> dict[str, str]:
+    """Every file under ``directory`` with its SHA-256 (guide C8R1/C8R5: the pilot must not change)."""
+    return {
+        str(p.relative_to(directory)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(directory.rglob("*")) if p.is_file()
+    }
+
+
+def rehearsal(pilot_root: Path, env: dict[str, str], logs: Path, results: Path) -> dict:
+    """Guide C8R1–C8R7 on the frozen pilot: init --rehearsal, collect, stop-owned, verify, export, the
+    pilot unchanged, then verify-copy and the report/diagnostics with --rehearsal (and refused without)."""
+    py = str(HARNESS_VENV / "bin" / "python")
+    pilot = pilot_root / CAMPAIGN_ID
+    before = tree_digest(pilot)
+    out: dict = {}
+    reh = REHEARSAL_ROOT / CAMPAIGN_ID
+    if reh.exists():
+        raise AssertionError(f"{reh} exists: T3 never deletes a rehearsal tree (use a fresh pod)")
+    init = _run([py, str(PREPARE), "init-campaign", "--campaign", CAMPAIGN_ID, "--root", str(REHEARSAL_ROOT),
+                 "--rehearsal", "--from-frozen", str(pilot)], env, logs / "rehearsal-init.log", 600)
+    out["init_rc"] = init.returncode
+    if init.returncode != 0:
+        return out
+    collect = paper1ctl(["collect", "--campaign", CAMPAIGN_ID, "--root", str(REHEARSAL_ROOT), "--manifest",
+                         str(reh / "manifest" / "main-authorization.json"), "--release", str(RELEASE)],
+                        env, logs / "rehearsal-collect.log", 4000, SERVICE_TIME_ESTIMATE_ENV)
+    out["collect_rc"] = collect.returncode
+    out["stop_rc"] = paper1ctl(["stop-owned", "--campaign", CAMPAIGN_ID, "--root", str(REHEARSAL_ROOT)],
+                               env, logs / "rehearsal-stop.log", 600).returncode
+    out["verify_rc"] = paper1ctl(["verify", "--campaign", CAMPAIGN_ID, "--root", str(REHEARSAL_ROOT),
+                                  "--measurement-only"], env, logs / "rehearsal-verify.log", 1200).returncode
+    dest = REHEARSAL_ROOT / "exports" / "rehearsal-001"
+    out["export_rc"] = paper1ctl(["export", "--campaign", CAMPAIGN_ID, "--root", str(REHEARSAL_ROOT),
+                                  "--destination", str(dest)], env, logs / "rehearsal-export.log", 1200).returncode
+    out["pilot_unchanged"] = tree_digest(pilot) == before
+    tar = dest / f"{CAMPAIGN_ID}-REHEARSAL.tar"
+    sums = dest / f"{CAMPAIGN_ID}-REHEARSAL.SHA256SUMS"
+    results.mkdir(parents=True, exist_ok=True)
+    vc = _run([py, "-m", "paper1.nvidia_commands", "verify-copy", "--archive", str(tar), "--sums", str(sums),
+               "--receipt-out", str(results / "copy-receipt.json")], env, logs / "rehearsal-verify-copy.log", 1200)
+    out["verify_copy_rc"] = vc.returncode
+    out["verify_copy_stdout"] = vc.stdout[-2000:]
+    extract = results / "extract"
+    extract.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "-xf", str(tar), "-C", str(extract)], check=True)
+    report_env = {**env, "PYTHONPATH": os.pathsep.join([str(PROJECT / "src"), str(PROJECT)])}
+    common = ["--campaign-dir", str(extract), "--asset-root", str(WORKLOAD_ROOT)]
+    out["report_noflag_rc"] = _run([py, "-m", "analysis.preregistered.measurement_report_v4", *common, "--out",
+                                    str(results / "report-noflag.json")], report_env,
+                                   logs / "report-noflag.log", 1800).returncode
+    out["report_rc"] = _run([py, "-m", "analysis.preregistered.measurement_report_v4", *common, "--out",
+                             str(results / "report.json"), "--rehearsal"], report_env,
+                            logs / "report.log", 1800).returncode
+    out["diagnostics_rc"] = _run([py, "-m", "analysis.preregistered.diagnostics_v4", *common, "--out",
+                                  str(results / "diagnostics.json"), "--rehearsal"], report_env,
+                                 logs / "diagnostics.log", 1800).returncode
+    return out
+
+
+def pilot_run_ids() -> list[str]:
+    return [f"{CAMPAIGN_ID}-{suffix}" for suffix in PILOT_RUN_SUFFIXES]
+
+
+def reduced_pilot_collect_argv(root: Path) -> list[str]:
+    camp = root / CAMPAIGN_ID
+    return [str(HARNESS_VENV / "bin" / "python"), "-m", "tests.t3_fake_vllm.reduced_collect", str(root),
+            str(camp / "manifest" / "main-authorization.json"), str(RELEASE), ",".join(pilot_run_ids()),
+            str(PILOT_ATTEMPT_BUDGET), str(PILOT_COMPLETION_TARGET)]
+
+
+def reduced_pilot_env(env: dict[str, str]) -> dict[str, str]:
+    return {**env, **SERVICE_TIME_ESTIMATE_ENV, **TTFT_DELAY_ENV, "PYTHONPATH": str(TESTS_ROOT)}
+
+
+def ledger(root: Path) -> dict:
+    return json.loads((root / CAMPAIGN_ID / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
 
 
 def venv_paper1_file(env: dict[str, str]) -> str:

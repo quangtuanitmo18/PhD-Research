@@ -7,6 +7,7 @@ skip into a failure, so gate evidence can only show them passed.
 from __future__ import annotations
 
 import os
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -36,12 +37,16 @@ def test_routine_collection_deselects_slow_tests_and_gate_keeps_them(tmp_path: P
 
 def test_naming_the_file_runs_it(tmp_path: Path) -> None:
     named = _pytest("--collect-only", "-q", CHAIN, tmp=tmp_path / "c")
-    assert named.returncode == 0 and "1 test collected" in named.stdout, named.stdout[-2000:]
+    assert named.returncode == 0 and "2 tests collected" in named.stdout, named.stdout[-2000:]
 
 
 def test_a_gate_run_may_not_skip_t3(tmp_path: Path) -> None:
     missing = {"T3_HARNESS_VENV": str(tmp_path / "no-venv")}
     routine = _pytest("-q", "-rs", CHAIN, tmp=tmp_path / "d", extra_env=missing)
     gate = _pytest("-q", "-rf", "--gate", CHAIN, tmp=tmp_path / "e", extra_env=missing)
-    assert routine.returncode == 0 and "1 skipped" in routine.stdout, routine.stdout[-2000:]
-    assert gate.returncode == 1 and "1 failed" in gate.stdout and "may not skip T3" in gate.stdout, gate.stdout[-2000:]
+    assert routine.returncode == 0 and "2 skipped" in routine.stdout, routine.stdout[-2000:]
+    assert gate.returncode == 1 and "may not skip T3" in gate.stdout, gate.stdout[-2000:]
+    if platform.system() == "Darwin":  # the full chain's Linux-only skip is the one allowed skip
+        assert "1 failed, 1 skipped" in gate.stdout, gate.stdout[-2000:]
+    else:
+        assert "2 failed" in gate.stdout, gate.stdout[-2000:]

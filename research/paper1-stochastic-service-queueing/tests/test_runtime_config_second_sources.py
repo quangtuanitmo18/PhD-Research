@@ -66,6 +66,8 @@ def test_fixture_configs_are_not_judged(tmp_path: Path) -> None:
 # ---- measurement-affecting keys with no second source (decision of 2026-11-21) ------------------
 
 NOT_DEFAULT = {
+    "r0_warmup_s": 5.0,
+    "r0_window_s": 20.0,
     "deadline_cal_time_scale": 0.1,
     "allow_compressed_calibration_time": True,
     "r0_max_requests": 50,
@@ -98,8 +100,16 @@ def test_presence_or_type_tricks_are_refused(tmp_path: Path, change: dict) -> No
 
 def test_defaults_written_explicitly_pass(tmp_path: Path) -> None:
     cmds.validate_v4_runtime_config(
-        _v4_runtime_config(tmp_path, deadline_cal_time_scale=1, allow_compressed_calibration_time=False,
+        _v4_runtime_config(tmp_path, r0_warmup_s=30, r0_window_s=120.0,
+                           deadline_cal_time_scale=1, allow_compressed_calibration_time=False,
                            r0_max_requests=None, seed=None, server_seed=None, e0_requests=4.0,
                            state_probe_requests=2),
         tmp_path,
     )
+
+
+def test_the_r0_defaults_are_the_calibration_constants() -> None:
+    from paper1.nvidia_calibration import R0_WARMUP_SECONDS, R0_WINDOW_SECONDS
+
+    assert (cmds.V4_DEFAULT_ONLY_KEYS["r0_warmup_s"], cmds.V4_DEFAULT_ONLY_KEYS["r0_window_s"]) == (
+        R0_WARMUP_SECONDS, R0_WINDOW_SECONDS)

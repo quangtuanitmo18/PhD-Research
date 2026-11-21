@@ -583,6 +583,8 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
 #   poisson_probe_requests: the probe's arrivals are built from the workload
 #   seed / server_seed: no --seed (greedy decoding at temperature 0)
 #   e0_requests / state_probe_requests: qualify's E0 and state probes at their default counts
+#   r0_warmup_s / r0_window_s: R0 closed loop at R0_WARMUP_SECONDS / R0_WINDOW_SECONDS (the T3
+#     overlay that shortened them was dropped, decision of 2026-11-21; no shortened key remains)
 _MUST_BE_ABSENT = object()  # the code tests presence (``key in runtime_cfg``), so any value changes it
 
 
@@ -595,6 +597,8 @@ def _equals_default(value: Any, want: Any) -> bool:
 
 
 V4_DEFAULT_ONLY_KEYS: dict[str, Any] = {
+    "r0_warmup_s": 30.0,
+    "r0_window_s": 120.0,
     "deadline_cal_time_scale": 1.0,
     "allow_compressed_calibration_time": False,
     "r0_max_requests": None,

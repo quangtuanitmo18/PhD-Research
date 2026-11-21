@@ -186,6 +186,7 @@ class Scheduler:
                     delay = 0.0
                     if self.delay_match and self.delay_match in r.external_req_id and not self.delay_used:
                         delay, self.delay_used = self.delay_s, True
+                        _record_delay(r.external_req_id, delay)
                     r.first_token_at = now + delay + self.base_s
                     r.done_at = r.first_token_at + r.out_tokens * self.per_token_s
                     self.running.append(r)
@@ -218,6 +219,15 @@ def _token_table() -> dict[str, int]:
     if path and Path(path).is_file():
         return {str(k): int(v) for k, v in json.loads(Path(path).read_text(encoding="utf-8")).items()}
     return {}
+
+
+def _record_delay(request_id: str, delay_s: float) -> None:
+    """T3 C2: which request got the delayed first token (the test checks it completed)."""
+    record_dir = os.environ.get("FAKE_VLLM_RECORD_DIR", "")
+    if record_dir:
+        Path(record_dir).mkdir(parents=True, exist_ok=True)
+        (Path(record_dir) / f"ttft-delay-{os.getpid()}.json").write_text(
+            json.dumps({"request_id": request_id, "delay_s": delay_s}) + "\n", encoding="utf-8")
 
 
 def _record_launch(argv: list[str]) -> None:
