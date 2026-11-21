@@ -147,7 +147,7 @@ def test_rehearsal_export_name_and_verify_copy_destination(rehearsal_run, tmp_pa
     assert json.loads((receipts / "receipt.json").read_text())["rehearsal"] is True
 
 
-def test_rehearsal_resume_after_the_cap(tmp_path: Path, monkeypatch) -> None:
+def test_rehearsal_resume_after_the_cap(tmp_path: Path, monkeypatch, capsys) -> None:
     """Observed 2026-11-20 (tests only, no src change): after BUDGET_CEILING_EXCEEDED, a second
     collect with the same cap makes no progress (the used time is cumulative in the ledger); only
     with room left under a larger cap do the not-started runs complete, and a PARTIAL run is not
@@ -165,13 +165,26 @@ def test_rehearsal_resume_after_the_cap(tmp_path: Path, monkeypatch) -> None:
         ledger = json.loads((reh / "manifest" / "campaign-ledger.json").read_text())
         return rc, ledger, {rid: e.get("status") for rid, e in ledger["runs"].items()}
 
-    rc1, led1, st1 = collect(0.05)
-    assert rc1 == 2 and led1["stop_reason"] == "BUDGET_CEILING_EXCEEDED"
-    assert "COMPLETE" not in st1.values()
-    cut = {rid for rid, s in st1.items() if s == "PARTIAL"}
-    assert len(cut) == 1
+    # Deterministic (decision of 2026-11-21, the boot-id test's pattern): a 1e-9 s cap is already past at
+    # the first budget check, so no worker starts. One run is then marked PARTIAL in the ledger, as a cap
+    # cut leaves it. The old 0.05 s cap raced start-up (about 2/9 runs had no PARTIAL run; T8 gate).
+    # "A cap cuts a running run -> PARTIAL" is covered by test_nvidia_remediation_audit.py.
+    cap = 1e-9
+    rc1, led1, st1 = collect(cap)
+    # At this cap the stop comes at the first stage-boundary budget check, before the run loop (so the
+    # ledger has no stop_reason): the command reports the budget error.
+    assert rc1 == 2 and "collect failed: BudgetExceededError" in capsys.readouterr().err
+    assert led1["budget_usage"]["max_seconds"] == cap
+    assert set(st1.values()) == {"PLANNED_NOT_STARTED"}  # no worker started
+    ledger_path = reh / "manifest" / "campaign-ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    cut_id = min(ledger["runs"])
+    ledger["runs"][cut_id].update({"status": "PARTIAL", "reason": "BUDGET_CEILING_EXCEEDED"})
+    ledger_path.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    st1 = {**st1, cut_id: "PARTIAL"}
+    cut = {cut_id}
 
-    rc2, _led2, st2 = collect(0.05)
+    rc2, _led2, st2 = collect(cap)
     assert rc2 == 2 and st2 == st1  # same cap: no progress
 
     rc3, _led3, st3 = collect(2700.0)
