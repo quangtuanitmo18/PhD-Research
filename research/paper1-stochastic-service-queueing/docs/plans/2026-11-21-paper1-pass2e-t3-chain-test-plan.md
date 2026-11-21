@@ -190,3 +190,10 @@ Signed metric-names note pinned 2026-11-21: `docs/decisions/2026-11-21-paper1-v4
 hooked step), and from the dry-run helper, to
 `tests/test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine` (stage 2).
 **Until stage 2 is green, production qualify has no test. No pass-2e image build before then.**
+
+**Image run: faked probes (decided 2026-11-21, review).** In the image T3, exactly two probes are faked:
+`nvidia-smi` and `vllm_cli_flags`. The second runs `vllm serve --help=all`, which needs libcuda; it already
+failed in the pass-2d Docker-on-Mac preflight. Every other probe is real.
+- Justification: the build checks the serving flags statically on `arg_utils.py` / `cli_args.py` (V5-c),
+  and the A100 preflight runs the real `--help=all`.
+- The image-run evidence must list both faked probes.

@@ -103,6 +103,20 @@ du -sh "${PAPER1_REMOTE_HF_HOME}"; ls "${PAPER1_REMOTE_HF_HOME}"
 Đạt: khoảng 21 GB, có `models--Qwen--Qwen2.5-7B-Instruct` và `models--Qwen--Qwen2.5-3B-Instruct`.
 Không cần token Hugging Face. `hf` báo lỗi cờ → dừng, dán.
 
+**Khi `hf download` đứng yên** (thêm ngày 2026-11-21): nếu khoảng 3 phút trôi qua mà tiến trình `hf` ở
+0% CPU và các file `*.incomplete` trong `${PAPER1_REMOTE_HF_HOME}` không lớn lên, thì dừng lệnh (Ctrl-C),
+xóa các file `*.incomplete` rồi tải lại qua HTTPS thường:
+
+```bash
+find "${PAPER1_REMOTE_HF_HOME}" -name '*.incomplete' -delete
+HF_HUB_DISABLE_XET=1 HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 hf download Qwen/Qwen2.5-7B-Instruct --revision a09a35458c702b33eeacc393d103063234e8bc28 --cache-dir "${PAPER1_REMOTE_HF_HOME}"
+HF_HUB_DISABLE_XET=1 HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 hf download Qwen/Qwen2.5-3B-Instruct --revision aa8e72537993ba99e69dfaafa59ed015b17504d1 --cache-dir "${PAPER1_REMOTE_HF_HOME}"
+```
+
+Lý do: trên Mac ngày 2026-11-21, kênh Xet của `hf` 1.14 bị treo 18 phút, còn HTTPS thường thì tải được
+(`docs/evidence/t3-weights-mac-2026-11/`). Cách tải không ảnh hưởng bằng chứng, vì `prepare-assets` (B5)
+luôn băm và kiểm 8 digest.
+
 **B4b [Pod] Ghi file `REVISION` (bắt buộc, bước tay đã duyệt 2026-11-20).** Cache Hugging Face
 không có file này, và `prepare-assets` chưa tự tạo nó (sẽ sửa trước DEV):
 
