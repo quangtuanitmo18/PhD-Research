@@ -1,7 +1,7 @@
 """Offline dry-run harness for NVIDIA raw-evidence tests (fake local HTTP backend only).
 
 The server, admission-trace writer and CLI sequence are copied from
-``tests/test_nvidia_campaign.py::test_t5_remediation_production_runtime_hooks_none_with_local_http_server``
+``tests/test_nvidia_campaign.py::test_t5_remediation_local_http_server_production_except_qualify``
 (that file is digest-pinned and must not be edited or imported-from).
 """
 
@@ -62,6 +62,10 @@ def run_dryrun_campaign(
     stream_cut: Callable[[str], int | None] | None = None,
 ) -> DryRun:
     """Run preflight/qualify/estimate/freeze/collect against a local fake vLLM server.
+
+    Limit (2026-11-21): qualify uses the ``qualify_backend`` hook with a qualifying overhead fixture;
+    every other step runs the production path. The fake server speaks vLLM 0.25.0's real stream
+    format (final usage chunk with ``choices: []``, real PerRequestTimingMetrics names only).
 
     The first ``runs`` runs of the v1 campaign expansion are collected.  All runs append to
     one trace file (``shared_trace``) or, if False, to per-run files in ``c_admission_log_dir``.
@@ -515,7 +519,7 @@ def _run(
             w_ms = 10.0
             ttft_ms = 10.0
             dec_ms = 50.0
-            e2e_ms = 80.0
+            _e2e_ms = 80.0
 
             if req_id.startswith("qual-"):
                 b_idx = 0
@@ -526,14 +530,14 @@ def _run(
                 base_ms = 100.0 + b_idx * 0.1
                 cond_lat_ms = base_ms * (1.01 if "-C-b" in req_id else 1.00)
                 dec_ms = cond_lat_ms - 30.0
-                e2e_ms = cond_lat_ms
+                _e2e_ms = cond_lat_ms
             elif req_id.startswith("dlcal-"):
                 tail = req_id.rsplit("-", 1)[-1]
                 dl_idx = int(tail) if tail.isdigit() else seq_num
                 base_lat = 100.0 if "main7b" in req_id else 50.0
                 ttft_ms = 15.0
                 dec_ms = base_lat + float(dl_idx % 400)
-                e2e_ms = w_ms + ttft_ms + dec_ms
+                _e2e_ms = w_ms + ttft_ms + dec_ms
             elif req_id.startswith("r0-"):
                 # Emulate a one-slot engine so the closed-loop C16 R0 measures wall-clock
                 # capacity (~10 rps main7b, ~20 rps external3b) like the metrics model below.
@@ -543,10 +547,10 @@ def _run(
                 ttft_ms = 10.0
                 if "external3b" in req_id:
                     dec_ms = 47.5
-                    e2e_ms = 62.5
+                    _e2e_ms = 62.5
                 else:
                     dec_ms = 110.0
-                    e2e_ms = 125.0
+                    _e2e_ms = 125.0
 
             is_qual_pair = req_id.startswith("qual-") and req_id.endswith(("-m0", "-m1"))
             is_state_pair = req_id.startswith("state-req-") and req_id.endswith(("-0", "-1"))
@@ -614,19 +618,23 @@ def _run(
                         "finish_reason": fin_reason,
                     }
                 ],
+            }
+            # vLLM 0.25.0 shape (signed metric-names note M3): a separate final usage chunk with
+            # choices [] carries usage and PerRequestTimingMetrics under the real names only.
+            usage_chunk = {
+                "id": resp_id,
+                "object": "chat.completion.chunk",
+                "model": req_json.get("model", "main7b"),
+                "choices": [],
                 "usage": {
                     "prompt_tokens": 64,
                     "completion_tokens": out_toks,
                     "total_tokens": 64 + out_toks,
                 },
                 "metrics": {
-                    "engine_request_id": eng_id,
-                    "response_id": resp_id,
-                    "api_queue_ms": w_ms,
-                    "api_ttft_after_schedule_ms": ttft_ms,
-                    "api_decode_ms": dec_ms,
-                    "e2e_latency_ms": e2e_ms,
-                    "clock_domain_id": clock_domain_id,
+                    "queue_time_ms": w_ms,
+                    "time_to_first_token_ms": ttft_ms,
+                    "generation_time_ms": dec_ms,
                 },
             }
             deltas: tuple[str, ...] | None = None
@@ -637,7 +645,7 @@ def _run(
                     meas_idx = run_positions[owner] * REQUESTS_PER_RUN + int(req_suffix)
                     variant = mean_itl_variants[meas_idx % len(mean_itl_variants)]
                     if variant is not ABSENT:
-                        chunk2["metrics"]["mean_itl_ms"] = variant
+                        usage_chunk["metrics"]["mean_itl_ms"] = variant
                     if content_script is not None:
                         scripted = content_script(req_id)
                         deltas = tuple(scripted) if scripted is not None else None
@@ -647,11 +655,12 @@ def _run(
                         raise ValueError(f"stream_cut for {req_id} needs scripted deltas")
                     if cut is None:  # metrics/usage are only "sent" with the final chunk
                         with count_lock:
-                            sent_metrics[req_id] = copy.deepcopy(chunk2["metrics"])
-                            sent_usage[req_id] = copy.deepcopy(chunk2["usage"])
+                            sent_metrics[req_id] = copy.deepcopy(usage_chunk["metrics"])
+                            sent_usage[req_id] = copy.deepcopy(usage_chunk["usage"])
             if deltas is None:
                 sse_payload = (
-                    f"data: {json.dumps(chunk1)}\n\ndata: {json.dumps(chunk2)}\n\ndata: [DONE]\n\n"
+                    f"data: {json.dumps(chunk1)}\n\ndata: {json.dumps(chunk2)}\n\n"
+                    f"data: {json.dumps(usage_chunk)}\n\ndata: [DONE]\n\n"
                 ).encode()
                 return 200, sse_payload
             sent = deltas if cut is None else deltas[:cut]
@@ -671,6 +680,7 @@ def _run(
             if cut is None:
                 chunk2["choices"][0]["delta"] = {"content": ""}
                 frames.append(chunk2)
+                frames.append(usage_chunk)
             body = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
             if cut is None:
                 body += "data: [DONE]\n\n"
@@ -914,12 +924,40 @@ def _run(
                 return path
 
             qual_auth = _auth("qualify", "qual-auth-live.json", 1800.0, 10.0)
-            rc = _cli(
-                "qualify", "--campaign", campaign_id, "--root", str(campaigns_root),
-                "--authorization", str(qual_auth),
+            # The ONLY non-production step of this dry-run (review 2026-11-21, option 1): qualify's
+            # overhead measurements come from a qualifying fixture via the qualify_backend hook. Real
+            # vLLM sends no end-to-end time, so qualify measures client timestamps; an in-process fake
+            # is too noisy for the signed 5 % A/B/C gates. Production qualify is covered by the T3
+            # chain test (separate-process fake server with a real queue), where no hook is allowed.
+            from paper1.nvidia_qualification import make_overhead_fixture
+
+            rc = campaign_main(
+                ["qualify", "--campaign", campaign_id, "--root", str(campaigns_root),
+                 "--authorization", str(qual_auth)],
+                runtime_hooks={"qualify_backend": make_overhead_fixture(cb_ratio=1.01, ba_ratio=1.00).backend},
             )  # fmt: skip
             if rc != 0:
                 raise RuntimeError(f"dry-run qualify rc={rc}")
+            # Production qualify leaves its condition-C and state-probe events on the shared trace
+            # before collect; the hooked qualify does not. Send two real state-probe requests so the
+            # trace keeps that shape (runs' segments start after earlier events).
+            # The fake serves a state pair (-0/-1) as two overlapping requests that meet at a barrier,
+            # so the two are sent concurrently, as the production state probe does.
+            def _pre_state_request(pre_idx: int) -> None:
+                pre_req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/v1/chat/completions",
+                    data=json.dumps({"model": "main7b", "messages": [{"role": "user", "content": "state"}],
+                                     "max_tokens": 16, "stream": True, "ignore_eos": True}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-Request-Id": f"state-req-prequal-{pre_idx}"},
+                )
+                with urllib.request.urlopen(pre_req, timeout=30) as pre_resp:
+                    pre_resp.read()
+
+            pre_threads = [threading.Thread(target=_pre_state_request, args=(i,)) for i in range(2)]
+            for th in pre_threads:
+                th.start()
+            for th in pre_threads:
+                th.join(timeout=30)
             est_auth = _auth("estimate", "est-auth-live.json", 3600.0, 15.0)
             rc = _cli(
                 "estimate", "--campaign", campaign_id, "--root", str(campaigns_root),

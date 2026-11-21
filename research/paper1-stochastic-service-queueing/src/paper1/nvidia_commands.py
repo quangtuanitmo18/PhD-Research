@@ -2167,7 +2167,6 @@ def _build_production_qualify_probes(
             measured_results.extend(f.result() for f in wave_futs)
 
         measured_reqs: list[dict[str, Any]] = []
-        explicit_latencies: list[float] = []
         for i, ((spec, p_item, sched_off), b_res) in enumerate(
             zip(measured_specs_and_meta, measured_results, strict=True)
         ):
@@ -2184,13 +2183,11 @@ def _build_production_qualify_probes(
                 client_send_ns=send_ns,
                 client_received_ns=recv_ns,
             )
-            if "e2e_latency_ms" in raw_m or "frontend_e2e_wall_ms" in raw_m:
-                explicit_latencies.append(float(e2e_ms or 0.0))
-            resp_id = (
-                backend.get_observed_response_id(spec.request_id)
-                or str(raw_m.get("response_id") or f"chatcmpl-{spec.request_id}")
-            )
-            eng_id = str(raw_m.get("engine_request_id") or f"eng-{spec.request_id}")
+            # vLLM 0.25.0 metrics carry no end-to-end time and no ids (T12, note M2): the response id is
+            # the observed chunk id, the engine id a placeholder the admission join replaces, and the
+            # makespan comes from client timestamps (nvidia_qualification live-probe evaluation).
+            resp_id = backend.get_observed_response_id(spec.request_id) or f"chatcmpl-{spec.request_id}"
+            eng_id = f"eng-{spec.request_id}"
             measured_reqs.append(
                 {
                     "request_id": spec.request_id,
@@ -2231,10 +2228,7 @@ def _build_production_qualify_probes(
         if not prom["drained"]:
             raise ValueError(f"server not drained after qualification probe {model_id} {regime_id}")
 
-        if len(explicit_latencies) == len(measured_reqs):
-            makespan_ms: float | None = float(sum(explicit_latencies) / max(1, _reg_conc))
-        else:
-            makespan_ms = None
+        makespan_ms: float | None = None  # from client timestamps downstream (note M2)
 
         target_ids = {str(r["request_id"]) for r in measured_reqs}
         if condition == "C":
@@ -2413,11 +2407,8 @@ def _build_production_qualify_probes(
                 client_send_ns=send_ns,
                 client_received_ns=recv_ns,
             )
-            resp_id = (
-                backend.get_observed_response_id(spec.request_id)
-                or str(raw_m.get("response_id") or f"state-chatcmpl-{spec.request_id}")
-            )
-            eng_id = str(raw_m.get("engine_request_id") or f"eng-{spec.request_id}")
+            resp_id = backend.get_observed_response_id(spec.request_id) or f"state-chatcmpl-{spec.request_id}"
+            eng_id = f"eng-{spec.request_id}"  # replaced from the trace by the admission join (note M2)
             built_rows.append(
                 RequestRow(
                     request_id=spec.request_id,

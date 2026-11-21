@@ -101,11 +101,13 @@ R01_TO_R21_REGRESSION_MAP: dict[str, tuple[tuple[str, str], ...]] = {
             "tests/test_nvidia_campaign.py",
             "test_t5_cli_preflight_qualify_estimate_freeze_collect_and_local_mock_canary",
         ),
+        # renamed 2026-11-21 (review, approved in chat): qualify is the one hooked step; production
+        # qualify moved to tests/test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine
         (
             "tests/test_nvidia_campaign.py",
-            "test_t5_remediation_production_runtime_hooks_none_with_local_http_server",
+            "test_t5_remediation_local_http_server_production_except_qualify",
         ),
-        ("tests/test_nvidia_campaign.py", "test_t5_cli_end_to_end_without_runtime_hooks"),
+        ("tests/test_nvidia_campaign.py", "test_t5_cli_end_to_end_production_except_qualify"),
         (
             "tests/test_nvidia_operator_workflow.py",
             "test_complete_rehearsal_and_three_layer_transcript_separation",
@@ -556,7 +558,7 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_latency.py": "d84e8b3b45603549af8122e4de6f6f29e79855f9a0c6c21a25de78534a57602b",
     "tests/test_mlx_instrumented_timing_export.py": "fee6cdd4a9987f87e5cd26cb610f8c2ff273df26a6abfe64b774633a022c6958",
     "tests/test_nvidia_calibration.py": "948beb5e5b0b974808be371d1083cc6e58ea92d1f0d3e405685d36f52b7bb3f6",
-    "tests/test_nvidia_campaign.py": "72b4d4d8217e21d5a7d5c5e7365635f9e39062435eb958cd152ef9218fa1eb42",
+    "tests/test_nvidia_campaign.py": "528c771c8c572ea6fecd32fe57a778d438f85139bbd03b497151c8f6c1e30a16",
     "tests/test_nvidia_contract.py": "f1f4f64fdb45df2572a0f4bb4f90b70d94fc68f3899dd81cf27014b19ecb594e",
     "tests/test_nvidia_evidence.py": "3516cae8617fbe8924050f2813051e769c9b998eaf034846230152b9c64180f1",
     "tests/test_nvidia_operator_workflow.py": "aa9ddf540cf5d2f6eb94e0a039cf382ae5b3ec48ead19adac6c2ee1e66a2bca1",
@@ -580,7 +582,9 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_tokenization.py": "382c6a8748d99ef4a8a20c036ca65022a6f2823fb2b8833f9fe1641db53701a2",
     "tests/test_tokenizer_preflight.py": "b664372af27a86356e7e78f6b7fc40b088435c4485c4c4d0cc0fc6fe4ba85dc6",
     "tests/test_vllm_admission.py": "baa9d876a6d9194f2dac7e6151026db512a7f6c354233b4ff9c6b3ff5fdafff4",
-    "tests/test_warmup_clock_contract.py": "5fbbc4f7074c4ec54b643d80b7ca1a50f53a66724f12f822b69f7ddc4a4d26d6",
+    # re-pinned 2026-11-21 (approved in chat): metric-names note M3 - the three fake servers in this file
+    # emit vLLM 0.25.0 metric names; no assertion or expected value changed; parent 3ad15c6; was 5fbbc4f7...
+    "tests/test_warmup_clock_contract.py": "f58c1dd8042be13f9688a55c7ee1661ce9dd0694145372e8b3b0a60148c9ea36",
     "tests/test_workload.py": "dc8dc7f3efa445e86e1d82d98b78b83b5d90988ddfe60b76d2781422af8b1196",
 }
 
@@ -811,10 +815,10 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
         )
 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
-    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         _sha256_file(release_json_path)
-        == "b528c635fbc421448f67c66d156a6de63946aefe2fa13287052bb2e5f6411897"
+        == "4aae401d22b3609e6d7edcfffd804b7d0833c561300a2cea82ed61f8883ce9f1"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -851,10 +855,10 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(release_json_path, repo_root=ROOT)
     assert report.descriptor_verified is True
-    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         report.build_code_sha256
-        == "25de791efe85a8d75d23ca88918e2844d79409006de76420d6c7426bed2033c6"
+        == "d3aa438e0ad1e5d0aa632d6c1c437db10b3f00a7891d4ba2c61bcb2f516557d2"
     )
     assert report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert report.missing_files == ()
@@ -1027,10 +1031,10 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
         assert reviewer_label in acceptance_text, (
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
-    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     for required_digest in (
-        "b528c635fbc421448f67c66d156a6de63946aefe2fa13287052bb2e5f6411897",
-        "25de791efe85a8d75d23ca88918e2844d79409006de76420d6c7426bed2033c6",
+        "4aae401d22b3609e6d7edcfffd804b7d0833c561300a2cea82ed61f8883ce9f1",
+        "d3aa438e0ad1e5d0aa632d6c1c437db10b3f00a7891d4ba2c61bcb2f516557d2",
         "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",

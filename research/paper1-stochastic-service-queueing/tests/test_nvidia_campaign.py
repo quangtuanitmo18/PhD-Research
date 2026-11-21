@@ -1859,10 +1859,14 @@ def test_t5_cli_preflight_qualify_estimate_freeze_collect_and_local_mock_canary(
     )
 
 
-def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
+def test_t5_remediation_local_http_server_production_except_qualify(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Preflight, estimate, freeze and collect on the production path (no runtime hooks) against a
+    local HTTP server; qualify's successful run is the one hooked step (qualify_backend fixture).
+    Production qualify is covered by tests/test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine
+    (renamed 2026-11-21; see the acceptance erratum)."""
     import io
     import shutil
     import threading
@@ -2264,7 +2268,7 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
             w_ms = 10.0
             ttft_ms = 10.0
             dec_ms = 50.0
-            e2e_ms = 80.0
+            _e2e_ms = 80.0
 
             if req_id.startswith("qual-"):
                 b_idx = 0
@@ -2275,14 +2279,14 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
                 base_ms = 100.0 + b_idx * 0.1
                 cond_lat_ms = base_ms * (1.01 if "-C-b" in req_id else 1.00)
                 dec_ms = cond_lat_ms - 30.0
-                e2e_ms = cond_lat_ms
+                _e2e_ms = cond_lat_ms
             elif req_id.startswith("dlcal-"):
                 tail = req_id.rsplit("-", 1)[-1]
                 dl_idx = int(tail) if tail.isdigit() else seq_num
                 base_lat = 100.0 if "main7b" in req_id else 50.0
                 ttft_ms = 15.0
                 dec_ms = base_lat + float(dl_idx % 400)
-                e2e_ms = w_ms + ttft_ms + dec_ms
+                _e2e_ms = w_ms + ttft_ms + dec_ms
             elif req_id.startswith("r0-"):
                 # Emulate a one-slot engine so the closed-loop C16 R0 measures wall-clock
                 # capacity (~10 rps main7b, ~20 rps external3b) like the metrics model below.
@@ -2292,10 +2296,10 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
                 ttft_ms = 10.0
                 if "external3b" in req_id:
                     dec_ms = 47.5
-                    e2e_ms = 62.5
+                    _e2e_ms = 62.5
                 else:
                     dec_ms = 110.0
-                    e2e_ms = 125.0
+                    _e2e_ms = 125.0
 
             is_qual_pair = req_id.startswith("qual-") and req_id.endswith(("-m0", "-m1"))
             is_state_pair = req_id.startswith("state-req-") and req_id.endswith(("-0", "-1"))
@@ -2368,14 +2372,10 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
                     "completion_tokens": out_toks,
                     "total_tokens": 64 + out_toks,
                 },
-                "metrics": {
-                    "engine_request_id": eng_id,
-                    "response_id": resp_id,
-                    "api_queue_ms": w_ms,
-                    "api_ttft_after_schedule_ms": ttft_ms,
-                    "api_decode_ms": dec_ms,
-                    "e2e_latency_ms": e2e_ms,
-                    "clock_domain_id": clock_domain_id,
+                "metrics": {  # vLLM 0.25.0 PerRequestTimingMetrics names (metric-names note M3)
+                    "queue_time_ms": w_ms,
+                    "time_to_first_token_ms": ttft_ms,
+                    "generation_time_ms": dec_ms,
                 },
             }
             sse_payload = (
@@ -2758,7 +2758,12 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
         trace_state["dec"] = 0
         trace_state["next_ns"] = 0
 
-        # 2c. Clean Condition B log and verify qualify succeeds with runtime_hooks=None
+        # 2c. Clean Condition B log; qualify succeeds. The ONE hooked step (review 2026-11-21): real
+        # vLLM sends no end-to-end time, so production qualify measures client timestamps, and this
+        # in-process server is too noisy for the signed 5 % A/B/C gates. Production qualify is
+        # covered by tests/test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine. 2a and 2b above still run qualify's production path (both refused).
+        from paper1.nvidia_qualification import make_overhead_fixture
+
         rc_qual = campaign_main(
             [
                 "qualify",
@@ -2768,7 +2773,8 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
                 str(campaigns_root),
                 "--authorization",
                 str(qual_auth_path),
-            ]
+            ],
+            runtime_hooks={"qualify_backend": make_overhead_fixture(cb_ratio=1.01, ba_ratio=1.00).backend},
         )
         assert rc_qual == 0
         qual_json = json.loads((campaign_dir / "qualification.json").read_text(encoding="utf-8"))
@@ -2912,9 +2918,13 @@ def test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
             httpd.server_close()
 
 
-def test_t5_cli_end_to_end_without_runtime_hooks(
+def test_t5_cli_end_to_end_production_except_qualify(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Preflight, estimate, freeze and collect on the production path (no runtime hooks) against a
+    local HTTP server; qualify's successful run is the one hooked step (qualify_backend fixture).
+    Production qualify is covered by tests/test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine
+    (renamed 2026-11-21; see the acceptance erratum)."""
     from paper1.nvidia_commands import (
         _read_admission_events_from_disk,
         _resolve_explicit_client_clock_domain_id,
@@ -2997,7 +3007,7 @@ def test_t5_cli_end_to_end_without_runtime_hooks(
             run_id="E1-run-01",
         )
 
-    test_t5_remediation_production_runtime_hooks_none_with_local_http_server(
+    test_t5_remediation_local_http_server_production_except_qualify(
         tmp_path / "live_e2e", monkeypatch
     )
 

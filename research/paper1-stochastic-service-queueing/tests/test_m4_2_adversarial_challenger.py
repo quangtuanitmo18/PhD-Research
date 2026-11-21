@@ -138,15 +138,15 @@ def test_adversarial_release_check_clean_baseline() -> None:
     assert payload.get("mismatched_files") == []
     assert payload.get("missing_files") == []
     assert payload.get("errors") == []
-    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("build_code_sha256")
-        == "25de791efe85a8d75d23ca88918e2844d79409006de76420d6c7426bed2033c6"
+        == "d3aa438e0ad1e5d0aa632d6c1c437db10b3f00a7891d4ba2c61bcb2f516557d2"
     )
-    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("release_descriptor_sha256")
-        == "b528c635fbc421448f67c66d156a6de63946aefe2fa13287052bb2e5f6411897"
+        == "4aae401d22b3609e6d7edcfffd804b7d0833c561300a2cea82ed61f8883ce9f1"
     )
 
 
@@ -351,8 +351,8 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
-    pinned_release_sha = "b528c635fbc421448f67c66d156a6de63946aefe2fa13287052bb2e5f6411897"
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_release_sha = "4aae401d22b3609e6d7edcfffd804b7d0833c561300a2cea82ed61f8883ce9f1"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -365,8 +365,8 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    # re-pinned 2026-11-20 by scripts/sync_release_hashes.py: pass 2e T1 (signed runtime-config note D1/D2/D5; re-pin after T1 approved in chat); was de921a99/83befc38 (T4, 8487619), before that d69024cd/3e2fc001 (pass 2d)
-    pinned_build_sha = "25de791efe85a8d75d23ca88918e2844d79409006de76420d6c7426bed2033c6"
+    # re-pinned 2026-11-21 by scripts/sync_release_hashes.py: pass 2e T5/T6/T11 and the signed metric-names note (M1/M2); earlier: T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_build_sha = "d3aa438e0ad1e5d0aa632d6c1c437db10b3f00a7891d4ba2c61bcb2f516557d2"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

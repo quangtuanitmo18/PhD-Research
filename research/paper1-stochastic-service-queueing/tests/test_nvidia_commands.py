@@ -561,10 +561,9 @@ def test_estimate_cmd_instantiates_production_lifecycle_manager_from_json_config
                     self.raw_metrics = {
                         "client_send_ns": now_ns,
                         "client_received_ns": now_ns + 100_000_000,
-                        "api_queue_ms": 1.0,
-                        "api_ttft_after_schedule_ms": 40.0,
-                        "api_decode_ms": 60.0,
-                        "frontend_e2e_wall_ms": 100.0,
+                        "queue_time_ms": 1.0,  # vLLM 0.25.0 names (metric-names note M3)
+                        "time_to_first_token_ms": 40.0,
+                        "generation_time_ms": 60.0,
                     }
                     self.client_send_ns = now_ns
                     self.client_received_ns = now_ns + 100_000_000

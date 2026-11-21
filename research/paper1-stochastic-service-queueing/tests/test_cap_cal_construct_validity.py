@@ -289,10 +289,9 @@ class _FakeResult:
         now_ns = time.time_ns()
         self.request_status = RequestStatus.COMPLETED
         self.raw_metrics = {
-            "api_queue_ms": 1.0,
-            "api_ttft_after_schedule_ms": 5.0,
-            "api_decode_ms": 40.0,
-            "frontend_e2e_wall_ms": 46.0,
+            "queue_time_ms": 1.0,  # vLLM 0.25.0 names (metric-names note M3)
+            "time_to_first_token_ms": 5.0,
+            "generation_time_ms": 40.0,
         }
         self.client_send_ns = now_ns
         self.client_received_ns = now_ns + 46_000_000

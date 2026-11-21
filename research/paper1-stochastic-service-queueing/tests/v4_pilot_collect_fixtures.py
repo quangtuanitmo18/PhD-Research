@@ -56,6 +56,12 @@ class FakeEngine:
         self._dec = 0
         self._next_ns = 0
         self._count = 0
+        self._observed_response_ids: dict[str, str] = {}
+
+    def get_observed_response_id(self, request_id: str) -> str | None:
+        """As the real stream backend: the response id seen on the chunks (vLLM puts no id in metrics)."""
+        with self._lock:
+            return self._observed_response_ids.get(request_id)
 
     async def generate(self, spec: Any) -> BackendResult:
         """Same interface as the production streaming backend (``RequestSpec`` in, record out)."""
@@ -72,6 +78,7 @@ class FakeEngine:
             w_ms, ttft_ms, dec_ms = 1.0, 1.0, 2.0 + 0.25 * ((self._count * 7) % 11)
             eng_id = f"eng-rehearsal-{self._count:07d}"
             resp_id = f"chatcmpl-rehearsal-{self._count:07d}"
+            self._observed_response_ids[request_id] = resp_id
             q_ns = max(send_ns + 100_000, self._next_ns)
             sch_ns = q_ns + round(w_ms * 1e6)
             cmp_ns = sch_ns + round((ttft_ms + dec_ms) * 1e6)
@@ -109,10 +116,9 @@ class FakeEngine:
         done_ns = time.perf_counter_ns()
         return BackendResult(
             request_id=request_id, content="tok!", input_tokens=48, output_tokens_actual=out_tokens,
-            raw_metrics={"engine_request_id": eng_id, "response_id": resp_id,
-                         "api_queue_ms": w_ms, "api_ttft_after_schedule_ms": ttft_ms,
-                         "api_decode_ms": dec_ms, "e2e_latency_ms": w_ms + ttft_ms + dec_ms,
-                         "clock_domain_id": CLOCK_DOMAIN},
+            # vLLM 0.25.0 PerRequestTimingMetrics names only (signed metric-names note M3)
+            raw_metrics={"queue_time_ms": w_ms, "time_to_first_token_ms": ttft_ms,
+                         "generation_time_ms": dec_ms},
             client_send_ns=send_ns, client_first_token_ns=done_ns, client_received_ns=done_ns,
             finish_reason=finish, request_status=RequestStatus.COMPLETED,
             raw_usage={"prompt_tokens": 48, "completion_tokens": out_tokens,

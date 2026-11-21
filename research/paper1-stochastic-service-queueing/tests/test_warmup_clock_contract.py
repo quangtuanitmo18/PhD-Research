@@ -1129,11 +1129,10 @@ def test_local_http_sse_warmup_end_to_end(
                 "completion_tokens": max_tok,
                 "total_tokens": 64 + max_tok,
             },
-            "metrics": {
-                "queue_time": 0.001,
-                "prefill_time": 0.001,
-                "decode_time": 0.003,
-                "waiting": 0.0,
+            "metrics": {  # vLLM 0.25.0 PerRequestTimingMetrics names (metric-names note M3)
+                "queue_time_ms": 1.0,
+                "time_to_first_token_ms": 1.0,
+                "generation_time_ms": 3.0,
             },
         }
         payload = (
@@ -1445,11 +1444,10 @@ def test_in_memory_sse_warmup_transport_and_tcp_gate_skip_when_socket_blocked(
                 "completion_tokens": max_tok,
                 "total_tokens": 64 + max_tok,
             },
-            "metrics": {
-                "queue_time": 0.001,
-                "prefill_time": 0.001,
-                "decode_time": 0.003,
-                "waiting": 0.0,
+            "metrics": {  # vLLM 0.25.0 PerRequestTimingMetrics names (metric-names note M3)
+                "queue_time_ms": 1.0,
+                "time_to_first_token_ms": 1.0,
+                "generation_time_ms": 3.0,
             },
         }
         payload = (
@@ -2767,18 +2765,10 @@ def test_cli_freeze_and_collect_open_loop_warmup_schedule_end_to_end(
                     "completion_tokens": out_toks,
                     "total_tokens": 64 + out_toks,
                 },
-                "metrics": {
-                    "engine_request_id": eng_id,
-                    "response_id": resp_id,
-                    "queue_time": 0.001,
-                    "prefill_time": 0.001,
-                    "decode_time": 0.003,
-                    "waiting": 0.0,
-                    "api_queue_ms": 2.0,
-                    "api_ttft_after_schedule_ms": 2.0,
-                    "api_decode_ms": 4.0,
-                    "e2e_latency_ms": 8.0,
-                    "clock_domain_id": clock_domain_id,
+                "metrics": {  # vLLM 0.25.0 PerRequestTimingMetrics names (metric-names note M3)
+                    "queue_time_ms": 2.0,
+                    "time_to_first_token_ms": 2.0,
+                    "generation_time_ms": 4.0,
                 },
             }
             sse_payload = (

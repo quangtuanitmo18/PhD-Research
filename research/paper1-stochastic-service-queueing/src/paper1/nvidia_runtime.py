@@ -4245,12 +4245,30 @@ class MeasurementScheduleMissingError(RuntimeError):
     """An open-loop run of campaign v4 has no frozen measurement schedule for all its attempts."""
 
 
+# Note docs/decisions/2026-11-21-paper1-v4-vllm-metric-names-note.md (signed 2026-11-21), M1/M2:
+# vLLM 0.25.0 reports per-request timing as PerRequestTimingMetrics on the final usage chunk.
+# Production reads ONLY these names; a missing or non-finite field gives None (fail closed
+# downstream: API_DURATION_MISSING, missing_engine_telemetry). No fallback chain.
+VLLM_TIMING_FIELD_OF: dict[str, str] = {
+    "api_queue_ms": "queue_time_ms",  # scheduled_ts - queued_ts (first schedule)
+    "api_ttft_after_schedule_ms": "time_to_first_token_ms",  # first_token_ts - scheduled_ts
+    "api_decode_ms": "generation_time_ms",  # last_token_ts - first_token_ts
+}
+
+
 def _extract_api_durations(
     obs_or_metrics: Mapping[str, Any],
     *,
     client_send_ns: int | None = None,
     client_received_ns: int | None = None,
 ) -> tuple[float | None, float | None, float | None, float | None]:
+    """``(api_queue_ms, api_ttft_after_schedule_ms, api_decode_ms, e2e_ms)`` of one request.
+
+    A harness-internal observation may already carry the three ``api_*`` values (written by this
+    function on an earlier pass); otherwise they come from the vLLM ``metrics`` object under the
+    real 0.25.0 names only (``VLLM_TIMING_FIELD_OF``). ``e2e_ms`` is the harness's own
+    ``frontend_e2e_wall_ms`` or the client wall time; vLLM sends no end-to-end field.
+    """
     raw_metrics = (
         obs_or_metrics.get("raw_metrics")
         if isinstance(obs_or_metrics.get("raw_metrics"), Mapping)
@@ -4261,39 +4279,21 @@ def _extract_api_durations(
         )
     )
 
-    def _pick_ms(direct_keys: tuple[str, ...], sec_keys: tuple[str, ...] = ()) -> float | None:
-        for k in direct_keys:
-            val = obs_or_metrics.get(k, raw_metrics.get(k))
-            if type(val) in (int, float) and math.isfinite(float(val)):
-                return float(val)
-        for k in sec_keys:
-            val = obs_or_metrics.get(k, raw_metrics.get(k))
-            if type(val) in (int, float) and math.isfinite(float(val)):
-                return float(val) * 1000.0
+    def _finite(val: Any) -> float | None:
+        if type(val) in (int, float) and math.isfinite(float(val)):
+            return float(val)
         return None
 
-    api_q = _pick_ms(("api_queue_ms", "queue_ms"), ("queue_time", "model_queue_time"))
-    api_ttft = _pick_ms(
-        ("api_ttft_after_schedule_ms", "ttft_after_schedule_ms"),
-        ("ttft_after_schedule_s", "prefill_time", "model_ttft"),
-    )
-    api_dec = _pick_ms(
-        ("api_decode_ms", "decode_ms"),
-        ("decode_time", "model_decode_time"),
-    )
-    if api_dec is None:
-        inf_s = obs_or_metrics.get("inference_time", raw_metrics.get("inference_time"))
-        pref_s = obs_or_metrics.get("prefill_time", raw_metrics.get("prefill_time"))
-        if (
-            type(inf_s) in (int, float)
-            and type(pref_s) in (int, float)
-            and math.isfinite(float(inf_s))
-            and math.isfinite(float(pref_s))
-            and float(inf_s) >= float(pref_s)
-        ):
-            api_dec = (float(inf_s) - float(pref_s)) * 1000.0
+    def _pick(internal: str) -> float | None:
+        own = _finite(obs_or_metrics.get(internal))
+        if own is not None:
+            return own
+        return _finite(raw_metrics.get(VLLM_TIMING_FIELD_OF[internal]))
 
-    e2e_ms = _pick_ms(("frontend_e2e_wall_ms", "e2e_latency_ms"), ("e2e_latency_s",))
+    api_q = _pick("api_queue_ms")
+    api_ttft = _pick("api_ttft_after_schedule_ms")
+    api_dec = _pick("api_decode_ms")
+    e2e_ms = _finite(obs_or_metrics.get("frontend_e2e_wall_ms"))
     if (
         e2e_ms is None
         and type(client_send_ns) is int
@@ -4622,9 +4622,8 @@ def build_request_rows_from_observations(
             client_send_ns=client_send_ns,
             client_received_ns=completion_ns,
         )
-        raw_metrics = obs.get("raw_metrics") if isinstance(obs.get("raw_metrics"), Mapping) else {}
-        resp_id_val = obs.get("response_id", raw_metrics.get("response_id"))
-        eng_id_val = obs.get("engine_request_id", raw_metrics.get("engine_request_id"))
+        resp_id_val = obs.get("response_id")  # harness-internal; vLLM metrics carry no ids (note M2)
+        eng_id_val = obs.get("engine_request_id")
 
         rows.append(
             RequestRow(
@@ -6458,8 +6457,7 @@ class NvidiaRuntime:
                         return attempt_idx, "FAILED", 0.0, 0.0, err_t
                     dur_ms = max(0.001, (recv_ns - send_ns) / 1_000_000.0)
                     if isinstance(b_res.raw_metrics, Mapping):
-                        if "waiting" in b_res.raw_metrics:
-                            q_depth = float(b_res.raw_metrics["waiting"])  # type: ignore[arg-type]
+                        # vLLM 0.25.0 sends no "waiting" key in metrics (T12); q_depth keeps its default.
                         api_q, api_ttft, api_dec, _ = _extract_api_durations(
                             {"raw_metrics": b_res.raw_metrics},
                             client_send_ns=send_ns,
@@ -7082,16 +7080,10 @@ class NvidiaRuntime:
                     if hasattr(backend, "get_observed_response_id")
                     else None
                 )
-                response_id = observed_resp_id or (
-                    str(raw_metrics["response_id"])
-                    if raw_metrics.get("response_id") is not None
-                    else None
-                )
-                engine_request_id = (
-                    str(raw_metrics["engine_request_id"])
-                    if raw_metrics.get("engine_request_id") is not None
-                    else None
-                )
+                # vLLM 0.25.0 metrics carry no response or engine id (T12, note M2): the response id is
+                # the chunk id the backend observed; the engine id is filled by the admission join.
+                response_id = observed_resp_id
+                engine_request_id = None
                 api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
                     {"raw_metrics": raw_metrics},
                     client_send_ns=send_ns,

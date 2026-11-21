@@ -183,3 +183,10 @@ Otherwise T3 would certify the wrong contract. The harness fix changes where W, 
 are read from, which is measurement origin (Category B); it needs a signed note first.
 
 Signed metric-names note pinned 2026-11-21: `docs/decisions/2026-11-21-paper1-v4-vllm-metric-names-note.md` SHA-256 `5d8a0d1d33e60fa857d23d598869617c50419b65b3c3eb2300f40e85a281422c`.
+
+**Coverage move (2026-11-21).** Production-qualify coverage moved from
+`tests/test_nvidia_campaign.py::test_t5_remediation_local_http_server_production_except_qualify` and
+`::test_t5_cli_end_to_end_production_except_qualify` (renamed; their successful qualify is now the one
+hooked step), and from the dry-run helper, to
+`tests/test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine` (stage 2).
+**Until stage 2 is green, production qualify has no test. No pass-2e image build before then.**

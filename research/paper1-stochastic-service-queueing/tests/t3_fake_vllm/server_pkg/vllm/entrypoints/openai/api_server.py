@@ -18,7 +18,8 @@ Numbers from this server mean nothing; it exists so that every code path of the 
 Environment (all optional): FAKE_VLLM_RECORD_DIR, FAKE_VLLM_BASE_MS (5), FAKE_VLLM_PER_TOKEN_MS (0.2),
 FAKE_VLLM_STARTUP_S (0.2), FAKE_VLLM_TOKEN_TABLE (JSON {sha256(prompt): tokens}),
 FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH (substring of the X-Request-Id) with
-FAKE_VLLM_DELAY_FIRST_TOKEN_S, FAKE_VLLM_METRICS_ERROR (1: /metrics answers 500).
+FAKE_VLLM_DELAY_FIRST_TOKEN_S, FAKE_VLLM_METRICS_ERROR (1: /metrics answers 500),
+FAKE_VLLM_STALL_MID_STREAM_MATCH with FAKE_VLLM_STALL_MID_STREAM_S (stop sending after the first chunk).
 """
 
 from __future__ import annotations
@@ -246,7 +247,6 @@ def main(argv: list[str]) -> int:
     scheduler = Scheduler(collector)
     tokens = _token_table()
     served = flags["--served-model-name"]
-    clock_domain = os.environ.get("PAPER1_CLOCK_DOMAIN_ID", "mono-node-01")
     ready_at = time.monotonic() + float(os.environ.get("FAKE_VLLM_STARTUP_S", "0.2"))
     metrics_error = os.environ.get("FAKE_VLLM_METRICS_ERROR") == "1"
 
@@ -299,8 +299,8 @@ def main(argv: list[str]) -> int:
                 out_tokens = max(1, min(max_tokens, 1 + int(hashlib.sha256(prompt.encode()).hexdigest()[:4], 16) % max_tokens))
                 finish = "length" if out_tokens >= max_tokens else "stop"
             req = Request(ext, prompt_tokens, out_tokens, finish)
-            if collector is not None:  # as the patched serving layer does (vllm/v1/request.py hunk)
-                collector.register_client_mapping(request_id=client_id, external_request_id=ext)
+            # No register_client_mapping: on the pod the engine runs in its own process, so the
+            # frontend's mapping never reaches the collector and events carry request_id None (T12).
             scheduler.submit(req)
             req.first_token.wait()
             self.send_response(200)
@@ -311,23 +311,37 @@ def main(argv: list[str]) -> int:
                      "choices": [{"index": 0, "delta": {"role": "assistant", "content": "t"}, "finish_reason": None}]}
             self.wfile.write(f"data: {json.dumps(first)}\n\n".encode())
             self.wfile.flush()
+            stall_match = os.environ.get("FAKE_VLLM_STALL_MID_STREAM_MATCH", "")
+            if stall_match and stall_match in client_id:
+                # fault for the D2 timeout case: stop sending chunks mid-stream, then hang up
+                time.sleep(float(os.environ.get("FAKE_VLLM_STALL_MID_STREAM_S", "5")))
+                req.done.wait()
+                self.close_connection = True
+                return
             req.done.wait()
             queue_ms = ((req.scheduled_at or req.arrival) - req.arrival) * 1000.0
             ttft_ms = ((req.first_token_at or 0.0) - (req.scheduled_at or 0.0)) * 1000.0
             decode_ms = ((req.envelope_at or 0.0) - (req.first_token_at or 0.0)) * 1000.0
-            last = {
-                "id": ext, "object": "chat.completion.chunk", "model": served,
-                "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": finish}],
+            # vLLM 0.25.0 shape: a last content chunk carries finish_reason; then a separate final
+            # usage chunk with choices [] carries usage and PerRequestTimingMetrics (real names only,
+            # None fields left out: chat_completion/serving.py:748-790, engine/protocol.py:118-123).
+            last_content = {"id": ext, "object": "chat.completion.chunk", "model": served,
+                            "choices": [{"index": 0, "delta": {"content": "!"}, "finish_reason": finish}]}
+            metrics = {"time_to_first_token_ms": ttft_ms, "generation_time_ms": decode_ms,
+                       "queue_time_ms": queue_ms}
+            if out_tokens > 1:
+                metrics["mean_itl_ms"] = decode_ms / (out_tokens - 1)
+            if ttft_ms + decode_ms > 0:
+                metrics["tokens_per_second"] = out_tokens / (ttft_ms + decode_ms) * 1000.0
+            usage_chunk = {
+                "id": ext, "object": "chat.completion.chunk", "model": served, "choices": [],
                 "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": out_tokens,
                           "total_tokens": prompt_tokens + out_tokens},
-                "metrics": {
-                    "engine_request_id": req.request_id, "response_id": ext, "api_queue_ms": queue_ms,
-                    "api_ttft_after_schedule_ms": ttft_ms, "api_decode_ms": decode_ms,
-                    "e2e_latency_ms": queue_ms + ttft_ms + decode_ms, "clock_domain_id": clock_domain,
-                    "mean_itl_ms": decode_ms / max(1, out_tokens - 1),
-                },
+                "metrics": metrics,
             }
-            self.wfile.write(f"data: {json.dumps(last)}\n\ndata: [DONE]\n\n".encode())
+            self.wfile.write(
+                f"data: {json.dumps(last_content)}\n\ndata: {json.dumps(usage_chunk)}\n\ndata: [DONE]\n\n".encode()
+            )
             self.wfile.flush()
             self.close_connection = True
 
