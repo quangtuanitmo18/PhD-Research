@@ -1,6 +1,6 @@
 # Pass 2e, T3 on a RunPod x86 CPU pod (stages 3–5 and the T9 gate) — sheet for review
 
-Status: DRAFT for review (2026-11-21). Decided on 2026-11-21: on the Mac, T3 stops after qualify,
+Status: ACCEPTED WITH THREE FIXES (review relayed 2026-11-21; fixes applied in §1, §3 and §4 below). Decided on 2026-11-21: on the Mac, T3 stops after qualify,
 because macOS `sleep` overshoots by about 10 ms at p99 and the amd64 image under Rosetta by 6.1 ms
 (T3 plan §10). Stages 3–5 (estimate → freeze → rehearsal → export → verify-copy → report → reduced
 pilot) run on native amd64 Linux, in the pushed pass-2e image, on a CPU pod. Nothing here runs before
@@ -11,13 +11,26 @@ command from the researcher in chat.
 
 | Item | Value | Why |
 |---|---|---|
-| Type | RunPod CPU pod `cpu3g`, 16 vCPU, 64 GB RAM, Secure Cloud | x86 Linux, a real kernel timer; RAM for 2 fake servers plus the harness |
-| Price | 0.04 USD per vCPU-hour → **0.64 USD/h** (catalog read 2026-11-21, availability HIGH in EU-RO-1, US-MD-1 and others) | |
+| Type | RunPod CPU pod, `cpu3g` (4 GB RAM per vCPU), Secure Cloud | x86 Linux, a real kernel timer |
+| Size | **Recommended 32 vCPU / 128 GB (1.28 USD/h)**. The reviewer's 16 vCPU / 64 GB (0.64 USD/h) sits exactly at the thresholds; see "Hardware probes" below | the hardware probes must pass for real, never faked |
+| Price | 0.04 USD per vCPU-hour (catalog read 2026-11-21, availability HIGH in EU-RO-1, US-MD-1 and others), plus the volume (negligible) | |
 | Image | `tuanquang1811/paper1-nvidia-harness@sha256:<2e digest>` (private), template with the registry auth | the image the A100 will run |
-| Disk | container disk ≥ 120 GB (image about 30 GB; weights 20 GB; prepared assets 20 GB; campaigns and logs) | checked against the CPU-pod limit at creation |
+| Disk | **The A100 template layout:** container disk 80 GB plus a 200 GB pod volume mounted at `/workspace` (signed pilot TOML `container_disk_gb = 80`, `persistent_volume_gb = 200`, `configs/nvidia-campaign-v4-pilot.toml:21-22`) | the real preflight disk probe |
 | Ports | 22/tcp only, `startSsh` | |
-| Cap | **4 h / 3 USD**; stop at the cap whatever the state | expected run: about 1.5–2 h for T3 plus about 15 min of setup |
+| Cap | **4 h**; 5.2 USD at 32 vCPU (2.6 USD at 16 vCPU). Stop at the cap whatever the state | expected: about 1.5–2 h for T3 plus about 15 min of setup |
 
+**Thresholds the real preflight checks** (none of these probes is faked):
+
+| Probe | Threshold | Where | How it is measured |
+|---|---|---|---|
+| `free_disk_gb` | ≥ `min_free_disk_gb` = **100 GB** free, on `/workspace` as its own persistent mount (no rootfs fallback) | `src/paper1/nvidia_qualification.py:96` (default; release.json does not override); compared at `:2548-2551`; probe `_probe_free_disk_gb` at `:485` | a 200 GB volume minus the weights (20 GB) and the assets (20 GB) leaves about 160 GB |
+| `vcpu` | ≥ `min_vcpu` = **16** | `:97`; compared at `:2553` (`INSUFFICIENT_HOST_CPU_OR_RAM`) | `_probe_linux_vcpu` (`:298`): CPU affinity, then **capped by the cgroup quota/period** (`cpu.max`) |
+| `ram_gb` | ≥ `min_ram_gb` = **64.0**, in **GiB** | `:98`; compared at `:2553` | `_probe_linux_ram_gb` (`:191`): MemTotal capped by the cgroup memory limit, divided by 1024³ |
+
+**Hardware probes: why 32 vCPU is recommended.**
+- On the A100 pods of stage C, the cgroup quota was about 0.85 × the allocated vCPU (US-MD-1 gave 13.6 for 16; US-WA-1 gave 27.2 for 32). A 16-vCPU CPU pod with the same ratio would read 13.6 and fail `vcpu` for real.
+- A "64 GB" limit set in decimal GB is 59.6 GiB and would fail `ram_gb`.
+- 32 vCPU / 128 GB clears both with margin. If 16 vCPU is kept, P2b below decides.
 ## 2. What runs, and what is faked
 
 - The full T3 chain, from `init-campaign` to the reduced pilot, through the image's own entry points:
@@ -43,9 +56,14 @@ command from the researcher in chat.
 ## 3. Rules
 
 1. **Nothing is installed into `/opt/paper1-harness-venv`.** pytest goes into `/workspace/t3-venv`:
-   - created with `uv venv --python /opt/paper1-harness-venv/bin/python`;
+   - created with `uv venv --python /opt/paper1-harness-venv/bin/python /workspace/t3-venv`. The final
+     image has `uv` 0.6.6 at `/usr/local/bin/uv`, checked in image 2d `ce3c0bb43e47`; recheck in 2e.
    - one `.pth` file pointing at the harness venv's site-packages, so `paper1` is the image's own;
-   - `uv pip install pytest==<lockfile version>`. This is the only download besides the weights.
+   - `uv pip install --python /workspace/t3-venv/bin/python pytest==9.1.1` (the `uv.lock` version).
+     This is the only download besides the weights.
+   - Fallback if 2e has no `uv`: `/opt/paper1-harness-venv/bin/python -m venv /workspace/t3-venv` (the
+     harness venv has no pip, but `ensurepip` is present, so the new venv gets pip), then
+     `/workspace/t3-venv/bin/pip install pytest==9.1.1`, then the same `.pth` file.
 2. **`tests/` comes from the exact build commit:**
    - on the Mac, `git archive <build commit> tests docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh | gzip > t3-tests.tgz`,
      with its SHA-256 recorded. The sign helpers are the guide's own; the image does not carry `docs/`.
@@ -72,7 +90,8 @@ command from the researcher in chat.
 | Step | Who | Command / check |
 |---|---|---|
 | P1 | researcher in chat | approve: create the pod (type, price, cap above) |
-| P2 | Claude | create the pod with the 2e template; read back `RUNNING`, ssh up |
+| P2 | Claude | create the pod with the 2e template (80 GB container disk, 200 GB volume at `/workspace`); read back `RUNNING`, ssh up |
+| P2b | Claude | **before anything else**, read `nproc`, `cat /sys/fs/cgroup/cpu.max`, `grep MemTotal /proc/meminfo`, `cat /sys/fs/cgroup/memory.max`, `df -h /workspace`, `findmnt /workspace`; compute effective vCPU (quota/period) and RAM in GiB. If vCPU < 16, RAM < 64 GiB or `/workspace` is not its own mount: stop, report, and ask to delete the pod and take the next size up. Never fake the probe |
 | P3 | Claude | copy `t3-tests.tgz` (SHA check), `lag_probe.py`; make `/workspace/t3-venv` |
 | P4 | Claude | weights download + `prepare-assets`; record the time |
 | P5 | Claude | `lag_probe.py`, `cpu.max`, `cpu.stat` (before) |
@@ -84,7 +103,13 @@ command from the researcher in chat.
 **Go for rental 4** only if P6 is `passed` for every T3 test (not skipped), the evidence is on the Mac,
 and the measured lag is recorded.
 
-**Red:** fix, rebuild with a new tag, and a new approval round from the build step.
+**Red:**
+- **The defect is in test code** (`tests/`, the chain, the fake server): fix it on the Mac, commit,
+  make a new `t3-tests.tgz` from that commit (SHA recorded), copy it, and rerun on **the same pod**
+  within what is left of the 4 h cap. No rebuild. Stages 3–5 have never run, so this is the likely case
+  on the first run.
+- **The defect is in `src/`** (or anything else baked into the image): stop the pod run, fix, rebuild
+  with a new tag, and go through a new approval round from the build step.
 
 ## 5. Gate semantics (proposal)
 
