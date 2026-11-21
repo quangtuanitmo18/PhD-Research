@@ -64,3 +64,10 @@ A100 PCIe 80 GB, A100 SXM 40 GB, H100 or any other GPU (a change of hardware is 
 decision, not a console choice); Community Cloud; Spot / Interruptible; a pod with fewer than
 16 vCPU or 64 GB RAM; another provider (Vast.ai was reviewed on 2026-11-18 and is only a
 fallback that needs its own signed record).
+
+---
+
+**Amendment 2026-11-21 (D4b).** The collect cap is **24 h / 55 USD**, not 50 USD (D4b of
+`docs/decisions/2026-11-20-paper1-v4-runtime-config-sources-note.md`, signed 2026-11-20). The text
+above is kept as written. The operator guide
+(`docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md`) carries the corrected values.

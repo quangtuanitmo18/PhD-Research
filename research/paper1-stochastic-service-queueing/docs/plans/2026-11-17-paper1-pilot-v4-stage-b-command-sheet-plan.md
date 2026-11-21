@@ -148,3 +148,10 @@ whole-rental cap (36 h / 85 USD) is watched by the researcher on the console; no
 `PAPER1_MAX_RENTAL_*`. The sheet for stage C, with the content of each file the researcher
 signs (authorisations, cost approval, approvals), is issued separately and checked in the image
 before the A100 is rented.
+
+---
+
+**Amendment 2026-11-21 (D4b).** The collect cap is **24 h / 55 USD**, not 50 USD (D4b of
+`docs/decisions/2026-11-20-paper1-v4-runtime-config-sources-note.md`, signed 2026-11-20). The text
+above is kept as written. The operator guide
+(`docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md`) carries the corrected values.

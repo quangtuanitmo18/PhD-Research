@@ -283,7 +283,7 @@ python3 - <<'P'
 import json, os
 path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
 payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
-           "max_seconds": 86400.0, "max_usd": 50.0, "hourly_rate_usd": <giá>, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
+           "max_seconds": 86400.0, "max_usd": 55.0, "hourly_rate_usd": <giá>, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
 with open(path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 print(path)
@@ -417,11 +417,11 @@ trị đọc được, kết luận GO / NO-GO / INCONCLUSIVE. Commit và push, 
 **Kiểm trước C9 (đề xuất của người rà, 2026-11-20).** Một run bị trần cắt giữa chừng thành `PARTIAL` và
 **không bao giờ được chạy lại** (test `test_rehearsal_resume_after_the_cap`). Vì vậy, từ output của O08
 (C7), đọc ETA và chi phí dự kiến của collect pilot. Chỉ chạy C9 khi cả hai **≤ khoảng 70 %** của trần collect
-86 400 s / 50 USD, tức ETA ≤ **min(60 480 s, 35 USD ÷ `<giá>` × 3 600 s)**: giới hạn thời gian 16,8 giờ
-và giới hạn tiền 35 USD tính theo đúng giá/giờ đã ký (ở 2,19 USD/giờ: 35 ÷ 2,19 ≈ 16,0 giờ, nên giới
-hạn tiền chặt hơn). Không đạt → **dừng, hỏi anh**, không chạy C9.
+86 400 s / 55 USD (D4b đã ký), tức ETA ≤ **min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s)**: giới hạn thời
+gian 16,8 giờ và giới hạn tiền 38,5 USD (0,7 × 55) tính theo đúng giá/giờ đã ký. Ở 2,19 USD/giờ:
+38,5 ÷ 2,19 ≈ 17,6 giờ, nên **giới hạn thời gian 16,8 giờ chạm trước**, đúng mục đích của D4b. Không đạt → **dừng, hỏi anh**, không chạy C9.
 
-**C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 50 USD), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt, ghi chú go/no-go đã commit, và bước kiểm trước C9 đạt:**
+**C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 55 USD, D4b), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt, ghi chú go/no-go đã commit, và bước kiểm trước C9 đạt:**
 
 ```bash
 paper1ctl collect --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_CAMPAIGN_DIR}/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"; echo "collect rc=$?"
@@ -522,7 +522,11 @@ riêng (`id_rsa`), không dán nội dung prompt.
 - **Giá/giờ (note D4):**
   - mỗi `stage` khai `--hourly-rate-usd <giá>`;
   - chấp thuận chi phí (C8) có `"hourly_rate_usd"`;
-  - kiểm trước C9 dùng `min(60 480 s, 35 USD ÷ <giá> × 3 600 s)`.
+  - kiểm trước C9 dùng `min(60 480 s, 38,5 USD ÷ <giá> × 3 600 s)`.
+- **Trần collect 55 USD theo D4b** (note `2026-11-20-paper1-v4-runtime-config-sources-note.md`, ký
+  2026-11-20; dòng amendment trong `2026-11-17-paper1-pilot-v4-rental1-request.md`). Đã sửa: chấp thuận
+  chi phí ở C8 (`"max_usd": 55.0`), tiêu đề C9, kiểm trước C9 (38,5 USD = 0,7 × 55). Bản T7 đầu tiên còn
+  50 USD / 35 USD; lỗi do người rà bắt được 2026-11-21. Code không ghi cứng con số này.
 - **Khi lỗi:**
   - qualify không đạt → dán `qualification-failure.json` (có các cận và hàng đo);
   - estimate không đạt → dán `estimate-failure.json` và `cpu.stat`.
