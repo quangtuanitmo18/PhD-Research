@@ -31,3 +31,10 @@ reason printed on every refusal path; that is left open and is not part of pass 
 Also seen once, not verified at 3de5ceb and so **not** listed as known-flaky:
 `tests/test_nvidia_qualification.py::test_t5_qualification_rejects_duplicates_bad_parity_and_serializes_roundtrip`.
 Its peak burst concurrency was 31 against 32 in the T1 full suite. It passed 3/3 alone.
+
+## Loaded rerun after T11 (2026-11-21, HEAD 4122679)
+
+4 whole-file runs of `tests/test_nvidia_raw_evidence.py`, each with `tests/test_nvidia_remediation_audit.py`
+running in parallel as load: **4/4 passed** (104 each). The only refusal lines printed were the expected
+`collect refused: CAMPAIGN_NOT_COMPLETE` of tests that fail a campaign on purpose. The flaky rc=2 did not
+reappear, so its reason is still not captured. With T11, any recurrence will now print its reason.
