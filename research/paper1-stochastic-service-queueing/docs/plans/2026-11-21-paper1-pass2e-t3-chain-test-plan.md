@@ -346,3 +346,5 @@ decision.
    - A new assertion proves it: after that collect, every run is `PLANNED_NOT_STARTED`.
    - Before: 3/6 failures with HEAD's src. After: 0/22, eight of those runs under CPU load.
    - No expected value changed.
+
+Signed unconfirmed-stop resolution note pinned 2026-11-21: `docs/decisions/2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md` SHA-256 `2eefff8062bcd974793853ad7ac64eb953c19cfdd160610703a935c74de4e735` (U1–U7).

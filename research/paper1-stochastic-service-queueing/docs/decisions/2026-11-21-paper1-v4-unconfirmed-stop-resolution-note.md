@@ -1,7 +1,10 @@
 # Paper 1, campaign v4: a recovery path for an unconfirmed stop (pass 2e). Note for signing
 
-Status: **DRAFT, not signed** (2026-11-21; amended the same day after review: U2 port source, new U7,
-U4/U6 adjusted). Nothing is implemented before the researcher signs U1–U7.
+Status: **SIGNED 2026-11-21** — "Ký U1–U7" (researcher, in chat, 2026-11-21, answering the request for
+the sentence "Ký U1–U7 — Nguyen Quang Tuan (quangtuanitmo18), 2026-11-21"). Signer: Nguyen Quang Tuan
+(quangtuanitmo18). Amended the same day before signing (U2 port source, new U7, U4/U6 adjusted). The
+signed text is this file at the commit that records the signature; its SHA-256 is pinned in that commit
+message and in the T3 plan. Any later change is an appended amendment.
 Found: 2026-11-21, while answering the review's code-reading question after the T8 gate. The answer
 is inferred from reading the code, not from a run.
 
@@ -126,6 +129,6 @@ ledger key.
 
 ## Signature
 
-- [ ] U1   - [ ] U2   - [ ] U3   - [ ] U4   - [ ] U5   - [ ] U6   - [ ] U7
+- [x] U1   - [x] U2   - [x] U3   - [x] U4   - [x] U5   - [x] U6   - [x] U7
 
-Signed by: ______________________ Date: __________
+Signed by: Nguyen Quang Tuan (quangtuanitmo18) Date: 2026-11-21 (in chat: "Ký U1–U7")
