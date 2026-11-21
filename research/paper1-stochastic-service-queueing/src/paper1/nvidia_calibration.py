@@ -621,28 +621,32 @@ def capacity_report_from_dict(payload: Mapping[str, Any]) -> CapacityReport:
     probes_raw = payload.get("probes")
     if not isinstance(probes_raw, Sequence):
         raise ValueError("capacity report missing 'probes' sequence")  # noqa: TRY004
+    def _f(value: Any) -> float:
+        # null is a non-finite value recorded by capacity_report_payload (listed in nonfinite_fields)
+        return float("nan") if value is None else float(value)
+
     probes: list[ProbeEvaluation] = []
     for p in probes_raw:
         obs_raw = p["observation"]
-        wq = tuple(float(q) for q in obs_raw["window_mean_q"])
+        wq = tuple(_f(q) for q in obs_raw["window_mean_q"])
         if len(wq) != 4:
             raise ValueError("window_mean_q must have 4 elements")
         obs = ProbeObservation(
-            rate_rps=float(obs_raw["rate_rps"]),
+            rate_rps=_f(obs_raw["rate_rps"]),
             attempted_requests=int(obs_raw["attempted_requests"]),
             completed_requests=int(obs_raw["completed_requests"]),
             model_or_server_errors=int(obs_raw["model_or_server_errors"]),
             safety_cap_reached=bool(obs_raw["safety_cap_reached"]),
-            dispatch_lag_p99_s=float(obs_raw["dispatch_lag_p99_s"]),
+            dispatch_lag_p99_s=_f(obs_raw["dispatch_lag_p99_s"]),
             window_mean_q=(wq[0], wq[1], wq[2], wq[3]),
             resource_samples_count=int(obs_raw["resource_samples_count"]),
         )
         probes.append(
             ProbeEvaluation(
-                rate_rps=float(p["rate_rps"]),
+                rate_rps=_f(p["rate_rps"]),
                 passed=bool(p["passed"]),
-                completion_ratio=float(p["completion_ratio"]),
-                queue_slope_per_s=float(p["queue_slope_per_s"]),
+                completion_ratio=_f(p["completion_ratio"]),
+                queue_slope_per_s=_f(p["queue_slope_per_s"]),
                 reasons=tuple(str(r) for r in p.get("reasons", ())),
                 observation=obs,
             )

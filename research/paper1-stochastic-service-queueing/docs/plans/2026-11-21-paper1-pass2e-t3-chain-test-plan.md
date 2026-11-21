@@ -299,3 +299,50 @@ what is measured if they are set in a v4 runtime-config:
 
 init never writes any of them. Refusing them in v4, as the drain overrides already are, is a separate
 decision.
+
+## 10. Decisions of 2026-11-21 (third review) and what was done
+
+1. **On the Mac, T3 stops after qualify.** Estimate → freeze → rehearsal → pilot run only on Linux:
+   collect dispatches with `sleep` and has the same lag gate.
+
+   The researcher's condition was measured first, in the amd64 image `ce3c0bb43e47` (Rosetta in the
+   Docker VM, kernel 6.12.76-linuxkit). Script: no server; `run_one` sleeps 1.3 s.
+
+   | Where | sleep overshoot p99 | dispatch lag p99 at 6 rps | at 12 rps |
+   |---|---|---|---|
+   | Mac host (.venv) | 5.0–9.4 ms | 5.2 ms | 5.3 ms |
+   | amd64 image | 6.1 ms | 6.4 ms | 6.4 ms |
+
+   The image is above the ≲3 ms condition. The fallback is a native arm64 Linux container with the
+   lockfile venv for the stages after qualify. It needs an arm64 Python base image pulled, which is a
+   download and waits for approval. The VM's own timer has not been measured natively yet.
+2. **Measurement-affecting keys without a second source are refused in a real v4 campaign**
+   (`V4_DEFAULT_ONLY_KEYS`, `RUNTIME_CONFIG_MEASUREMENT_KEY_NOT_DEFAULT`):
+   - `deadline_cal_time_scale` (1.0) and `allow_compressed_calibration_time` (False);
+   - `r0_max_requests` (None);
+   - `poisson_probe_requests` (must be absent: the code tests presence);
+   - `seed`, `server_seed` (None);
+   - `e0_requests` (4), `state_probe_requests` (2).
+
+   T2 classifies exactly these keys `MUST_EQUAL_DEFAULT`.
+
+   **Proposal for `r0_warmup_s` / `r0_window_s`** (the T3 overlay), for review: refuse them too, with
+   defaults 30 / 120, and drop the overlay. Estimate now runs only in Linux at full length, and full R0
+   costs about 2 min more per model (about 4 min per chain). No test-only path and no seal are then
+   needed.
+
+   The alternative, if the overlay must stay: init-campaign records every non-default
+   measurement key in `runtime-config.json` under `non_standard_keys`; freeze copies that list into the
+   freeze record and the main manifest (inside their digests); the measurement report prints
+   "NON-STANDARD CAMPAIGN" with the list. More code, more places to keep in step. Recommended: drop the
+   overlay.
+3. **NaN digest crash fixed.** `capacity_report_payload` records non-finite probe values as null and
+   lists them in `nonfinite_fields`. That key is present only when such a value exists, so finite
+   reports keep their digest. `capacity_report_from_dict` maps null back to NaN, so the digest verifies
+   on the round trip. Test: a RESOLVED search whose failing probes carry NaN completes, with reason
+   `NONFINITE_METRIC`.
+4. **`test_a_run_started_under_another_boot…` made deterministic.** The first collect uses a 1e-9 s
+   cap: the first budget check is already past it, so no worker starts. This replaces the 0.05 s race.
+   - A new assertion proves it: after that collect, every run is `PLANNED_NOT_STARTED`.
+   - Before: 3/6 failures with HEAD's src. After: 0/22, eight of those runs under CPU load.
+   - No expected value changed.

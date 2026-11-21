@@ -240,8 +240,11 @@ def test_a_run_started_under_another_boot_fails_at_resume_and_is_never_rerun(tmp
         return cmds.campaign_main(["collect", "--campaign", "nvidia-campaign-v4-pilot", "--root", str(reh_root),
                                    "--manifest", str(reh / "main.json")], runtime_hooks=h)
 
-    collect(0.05)  # stops at the cap before any run completes
+    # The first budget check is already past a 1e-9 s cap, so collect stops before any worker starts.
+    # A 0.05 s cap raced worker start-up and sometimes left an unconfirmed stop (3/6 runs, 2026-11-21).
+    collect(1e-9)
     ledger = json.loads(ledger_path.read_text())
+    assert {e["status"] for e in ledger["runs"].values()} == {"PLANNED_NOT_STARTED"}  # no worker started
     planned = sorted(rid for rid, e in ledger["runs"].items() if e["status"] == "PLANNED_NOT_STARTED")
     assert len(planned) >= 2
     other_boot, same_boot = planned[0], planned[1]

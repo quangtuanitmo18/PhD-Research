@@ -61,3 +61,45 @@ def test_absent_or_equal_values_pass(tmp_path: Path) -> None:
 
 def test_fixture_configs_are_not_judged(tmp_path: Path) -> None:
     cmds.validate_v4_runtime_config(dict(DIFFERENT), tmp_path)  # no init-written schema: not a v4 production config
+
+
+# ---- measurement-affecting keys with no second source (decision of 2026-11-21) ------------------
+
+NOT_DEFAULT = {
+    "deadline_cal_time_scale": 0.1,
+    "allow_compressed_calibration_time": True,
+    "r0_max_requests": 50,
+    "poisson_probe_requests": 100,
+    "seed": 7,
+    "server_seed": 7,
+    "e0_requests": 2,
+    "state_probe_requests": 4,
+}
+
+
+def test_the_default_only_keys_are_the_expected_set() -> None:
+    assert set(cmds.V4_DEFAULT_ONLY_KEYS) == set(NOT_DEFAULT)
+
+
+@pytest.mark.parametrize("key", sorted(NOT_DEFAULT))
+def test_a_measurement_key_that_is_not_its_default_is_refused(tmp_path: Path, key: str) -> None:
+    with pytest.raises(ValueError, match=f"RUNTIME_CONFIG_MEASUREMENT_KEY_NOT_DEFAULT: {key}="):
+        cmds.validate_v4_runtime_config(_v4_runtime_config(tmp_path, **{key: NOT_DEFAULT[key]}), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"poisson_probe_requests": None}, {"deadline_cal_time_scale": True}, {"e0_requests": "4"}, {"seed": 0}],
+)
+def test_presence_or_type_tricks_are_refused(tmp_path: Path, change: dict) -> None:
+    with pytest.raises(ValueError, match="RUNTIME_CONFIG_MEASUREMENT_KEY_NOT_DEFAULT"):
+        cmds.validate_v4_runtime_config(_v4_runtime_config(tmp_path, **change), tmp_path)
+
+
+def test_defaults_written_explicitly_pass(tmp_path: Path) -> None:
+    cmds.validate_v4_runtime_config(
+        _v4_runtime_config(tmp_path, deadline_cal_time_scale=1, allow_compressed_calibration_time=False,
+                           r0_max_requests=None, seed=None, server_seed=None, e0_requests=4.0,
+                           state_probe_requests=2),
+        tmp_path,
+    )

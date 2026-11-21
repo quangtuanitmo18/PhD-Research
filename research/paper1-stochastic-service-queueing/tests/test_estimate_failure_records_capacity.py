@@ -123,3 +123,34 @@ def test_an_exception_during_estimate_is_recorded_with_its_reason(tmp_path: Path
     assert body["reason"] == "ESTIMATE_EXCEPTION_ValueError" and body["detail"] == "probe server vanished"
     assert body["completed_models"] == {"capacities": {}, "deadline_calibrations": {}}
     assert "estimate failed: ValueError" in capsys.readouterr().err
+
+
+class _NaNOnFailRunner(_Runner):
+    """Resolves; every failing probe carries a non-finite queue value (as a probe with 0 completions can)."""
+
+    def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
+        if rate_rps <= 12.5:
+            return _obs(rate_rps, ok=True)
+        return _obs(rate_rps, ok=False, last_q=float("nan"))
+
+
+def test_a_resolved_search_with_a_nonfinite_failing_probe_does_not_crash(tmp_path: Path) -> None:
+    """Decision of 2026-11-21: the digest used to refuse NaN, so a RESOLVED search whose failing probe
+    had a non-finite value crashed estimate. Now the value is null and listed in nonfinite_fields."""
+    from paper1.nvidia_calibration import capacity_report_from_dict
+    from paper1.nvidia_evidence import canonical_sha256, capacity_report_payload
+
+    fix = OperatorWorkflowFixture(tmp_path)
+    rc = _estimate(fix, {"main7b": _NaNOnFailRunner(resolves=True), "external3b": _Runner(resolves=True)}, "n")
+    assert rc == 0
+    assert not (fix.campaign / "qualification" / ESTIMATE_FAILURE_NAME).exists()
+    raw = (fix.campaign / "qualification" / "capacity-main7b.json").read_text(encoding="utf-8")
+    payload = _strict(raw)
+    assert payload["status"] == "RESOLVED" and payload["nonfinite_fields"]
+    failing = [p for p in payload["probes"] if not p["passed"]]
+    assert failing and all("NONFINITE_METRIC" in p["reasons"] for p in failing)
+    assert all(p["queue_slope_per_s"] is None and p["observation"]["window_mean_q"][3] is None for p in failing)
+    report = capacity_report_from_dict(payload)  # verifies the digest on the round trip
+    assert canonical_sha256(capacity_report_payload(report)) == payload["evidence_sha256"]
+    # a report with only finite values has no nonfinite_fields key (its digest is unchanged)
+    assert "nonfinite_fields" not in _strict((fix.campaign / "qualification" / "capacity-external3b.json").read_text())

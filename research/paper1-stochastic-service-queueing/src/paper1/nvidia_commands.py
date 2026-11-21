@@ -568,6 +568,42 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
     second_source = _second_source_mismatches(runtime_cfg)
     if second_source:
         raise ValueError("RUNTIME_CONFIG_SECOND_SOURCE_DIVERGES: " + ", ".join(second_source))
+    non_default = sorted(
+        f"{k}={runtime_cfg[k]!r}" for k, want in V4_DEFAULT_ONLY_KEYS.items()
+        if k in runtime_cfg and not _equals_default(runtime_cfg[k], want)
+    )
+    if non_default:
+        raise ValueError("RUNTIME_CONFIG_MEASUREMENT_KEY_NOT_DEFAULT: " + ", ".join(non_default))
+
+
+# Measurement-affecting keys with no second source (decision of 2026-11-21): in a real v4 campaign
+# each must be absent or equal to the code default, else refused. init writes none of them.
+#   deadline_cal_time_scale / allow_compressed_calibration_time: DEADLINE-CAL paced in real time
+#   r0_max_requests: no truncation of the R0 window
+#   poisson_probe_requests: the probe's arrivals are built from the workload
+#   seed / server_seed: no --seed (greedy decoding at temperature 0)
+#   e0_requests / state_probe_requests: qualify's E0 and state probes at their default counts
+_MUST_BE_ABSENT = object()  # the code tests presence (``key in runtime_cfg``), so any value changes it
+
+
+def _equals_default(value: Any, want: Any) -> bool:
+    if want is _MUST_BE_ABSENT:
+        return False
+    if want is None or isinstance(want, bool):
+        return value is want
+    return type(value) in {int, float} and float(value) == float(want)
+
+
+V4_DEFAULT_ONLY_KEYS: dict[str, Any] = {
+    "deadline_cal_time_scale": 1.0,
+    "allow_compressed_calibration_time": False,
+    "r0_max_requests": None,
+    "poisson_probe_requests": _MUST_BE_ABSENT,
+    "seed": None,
+    "server_seed": None,
+    "e0_requests": 4,
+    "state_probe_requests": 2,
+}
 
 
 # Lifecycle manager default (nvidia_runtime.py, ServerLifecycleManager port) and the probes' fallback URL.

@@ -643,9 +643,29 @@ def capacity_report_payload(report: Any) -> dict[str, object]:
         }
         for p in getattr(report, "probes", ())
     ]
+    # A failing probe can carry non-finite values (NONFINITE_METRIC, e.g. a probe with 0 completions):
+    # they are recorded as null and listed in ``nonfinite_fields`` (decision of 2026-11-21). Before,
+    # the canonical digest refused them and a RESOLVED search crashed estimate. A report with only
+    # finite values has no ``nonfinite_fields`` key, so its payload and digest are unchanged.
+    nonfinite: list[str] = []
+    for i, probe in enumerate(probes_list):
+        for key in ("rate_rps", "completion_ratio", "queue_slope_per_s"):
+            if not math.isfinite(probe[key]):  # type: ignore[arg-type]
+                probe[key] = None
+                nonfinite.append(f"probes[{i}].{key}")
+        obs = probe["observation"]
+        for key in ("rate_rps", "dispatch_lag_p99_s"):
+            if not math.isfinite(obs[key]):  # type: ignore[index]
+                obs[key] = None  # type: ignore[index]
+                nonfinite.append(f"probes[{i}].observation.{key}")
+        wq = obs["window_mean_q"]  # type: ignore[index]
+        for j, q in enumerate(wq):
+            if not math.isfinite(q):
+                wq[j] = None
+                nonfinite.append(f"probes[{i}].observation.window_mean_q[{j}]")
     bracket = getattr(report, "bracket", None)
     raw_inv = validate_raw_file_inventory(getattr(report, "raw_file_inventory", {}) or {})
-    return {
+    payload: dict[str, object] = {
         "schema_version": "paper1-nvidia-capacity-v2",
         "model_id": str(report.model_id),
         "status": str(report.status),
@@ -661,6 +681,9 @@ def capacity_report_payload(report: Any) -> dict[str, object]:
         "raw_file_inventory": raw_inv,
         "probes": probes_list,
     }
+    if nonfinite:
+        payload["nonfinite_fields"] = nonfinite
+    return payload
 
 
 def verify_capacity_report(report: Any) -> str:

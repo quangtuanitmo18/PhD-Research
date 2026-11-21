@@ -41,6 +41,10 @@ INTENDED_DEFAULT = "intended default on the production path"
 FROM_FILES = "read from other campaign files or computed, not from runtime-config"
 NOT_IN_PILOT = "not reached on the PILOT production path"
 HOOK = "test or code hook; set in-process, never in the production runtime-config"
+MUST_EQUAL_DEFAULT = (
+    "affects the measurement, no second source: in a real v4 campaign it must be absent or equal to "
+    "the code default; validate_v4_runtime_config refuses any other value (V4_DEFAULT_ONLY_KEYS, 2026-11-21)"
+)
 MUST_EQUAL_SECOND_SOURCE = (
     "the same number lives in a second source (constant, dataclass, TOML); validate_v4_runtime_config "
     "refuses any other value (nvidia_commands.second_source_values; decisions of 2026-11-21)"
@@ -83,28 +87,28 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     "condition_urls": (INTENDED_DEFAULT, "absent -> the single-GPU switcher"),
     "parity_tolerance_ms": (MUST_EQUAL_SECOND_SOURCE, "1e-3 ms = AdmissionConfig default = signed note"),
     "admission_config": (INTENDED_DEFAULT, "{} -> AdmissionConfig built from the keys above"),
-    "e0_requests": (INTENDED_DEFAULT, "4"),
-    "state_probe_requests": (INTENDED_DEFAULT, "2"),
+    "e0_requests": (MUST_EQUAL_DEFAULT, "4"),
+    "state_probe_requests": (MUST_EQUAL_DEFAULT, "2"),
     "overhead_setup_attempts": (MUST_EQUAL_SECOND_SOURCE, "qualification module constant"),
     "overhead_measured_attempts": (MUST_EQUAL_SECOND_SOURCE, "qualification module constant"),
     "r0_concurrency": (MUST_EQUAL_SECOND_SOURCE, "R0_CLOSED_LOOP_CONCURRENCY"),
     "r0_warmup_s": (INTENDED_DEFAULT, "R0_WARMUP_SECONDS"),
     "r0_window_s": (INTENDED_DEFAULT, "R0_WINDOW_SECONDS"),
-    "r0_max_requests": (INTENDED_DEFAULT, "None"),
+    "r0_max_requests": (MUST_EQUAL_DEFAULT, "None"),
     "poisson_window_duration_s": (MUST_EQUAL_SECOND_SOURCE, "120 s = CalibrationConfig.window_seconds; read first"),
     "poisson_window_seconds": (MUST_EQUAL_SECOND_SOURCE, "120 s = CalibrationConfig.window_seconds"),
     "poisson_subwindow_seconds": (MUST_EQUAL_SECOND_SOURCE, "30 s = CalibrationConfig.subwindow_seconds"),
     "poisson_probe_seed": (INTENDED_DEFAULT, "101"),
     "poisson_dispatch_duration_s": (MUST_EQUAL_SECOND_SOURCE, "= window"),
     "poisson_telemetry_samples": (MUST_EQUAL_SECOND_SOURCE, "= window"),
-    "poisson_probe_requests": (INTENDED_DEFAULT, "built from the workload when absent"),
-    "deadline_cal_time_scale": (INTENDED_DEFAULT, "1.0 (real time)"),
-    "allow_compressed_calibration_time": (INTENDED_DEFAULT, "needed only when the scale is not 1"),
+    "poisson_probe_requests": (MUST_EQUAL_DEFAULT, "built from the workload when absent"),
+    "deadline_cal_time_scale": (MUST_EQUAL_DEFAULT, "1.0 (real time)"),
+    "allow_compressed_calibration_time": (MUST_EQUAL_DEFAULT, "needed only when the scale is not 1"),
     "default_model": (INTENDED_DEFAULT, "main7b; each run sets its model"),
     "upstream_python": (INTENDED_DEFAULT, "env PAPER1_UPSTREAM_PYTHON, set in the image"),
     "python_bin": (INTENDED_DEFAULT, "env PAPER1_UPSTREAM_PYTHON, set in the image"),
-    "seed": (INTENDED_DEFAULT, "no --seed: greedy decoding at temperature 0 (note: not changed)"),
-    "server_seed": (INTENDED_DEFAULT, "as seed"),
+    "seed": (MUST_EQUAL_DEFAULT, "no --seed: greedy decoding at temperature 0 (note: not changed)"),
+    "server_seed": (MUST_EQUAL_DEFAULT, "as seed"),
     "kill_timeout_s": (INTENDED_DEFAULT, "process stop, not a measurement limit"),
     "term_timeout_s": (INTENDED_DEFAULT, "process stop, not a measurement limit"),
     "port_release_timeout_s": (INTENDED_DEFAULT, "process stop, not a measurement limit"),
@@ -314,3 +318,10 @@ def test_the_second_source_class_is_exactly_the_refused_set() -> None:
 
     classified = {k for k, (cls, _) in RUNTIME_CONFIG_KEYS.items() if cls == MUST_EQUAL_SECOND_SOURCE}
     assert classified == set(second_source_values())
+
+
+def test_the_default_only_class_is_exactly_the_refused_set() -> None:
+    from paper1.nvidia_commands import V4_DEFAULT_ONLY_KEYS
+
+    classified = {k for k, (cls, _) in RUNTIME_CONFIG_KEYS.items() if cls == MUST_EQUAL_DEFAULT}
+    assert classified == set(V4_DEFAULT_ONLY_KEYS)
