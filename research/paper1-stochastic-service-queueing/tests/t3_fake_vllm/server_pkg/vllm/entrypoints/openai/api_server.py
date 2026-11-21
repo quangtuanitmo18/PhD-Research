@@ -160,6 +160,10 @@ class Scheduler:
                 finished = [r for r in self.running if r.done_at is not None and r.done_at <= now]
                 for r in finished:
                     self.running.remove(r)
+                    # A loop that wakes after done_at (oversleep longer than the decode window,
+                    # e.g. 8 tokens x 0.2 ms) must still release the handler waiting for the first
+                    # token; before 2026-11-21 such a request hung forever (found by T3 stage 2).
+                    r.first_token.set()
                     r.envelope_at = now  # the output envelope timestamp the trace records
                     r.status = Status.FINISHED_LENGTH_CAPPED if r.finish == "length" else Status.FINISHED_STOPPED
                 if finished and self.collector is not None:
