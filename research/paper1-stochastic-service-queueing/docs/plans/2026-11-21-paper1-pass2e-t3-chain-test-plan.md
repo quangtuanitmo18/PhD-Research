@@ -229,3 +229,73 @@ a hung request would have made qualify fail, and all 5 runs qualified.
    vLLM version probes run for real there.
 4. **Harness venv on the Mac:** uv 0.12.17 instead of 0.6.6 in the image is accepted, because
    `--frozen` installs the lockfile's pinned versions.
+
+## 9. Stage 3 decisions (2026-11-21) and the INTENDED_DEFAULT audit (replaces the recorder)
+
+**Decisions.**
+- (a) The Poisson window stays 120 s in T3; there is no overlay for it. In production, a v4 runtime-config
+  whose window keys differ from `CalibrationConfig` is refused (fail closed; no measured value changes).
+- (b) The fake engine is slower for estimate and collect (about 200 ms + 10 ms/token). Qualify keeps
+  20 ms + 1 ms/token. The signed lag limit is untouched. The measured T3 wall time is reported; above
+  about 2 h the work stops for review.
+- (c) A failed estimate writes `qualification/estimate-failure.json`. It holds:
+  - the unresolved capacity report, with R0 and every probe evaluation;
+  - the R0 evidence;
+  - the models that had already resolved.
+
+  A later successful estimate renames the file. Test: `tests/test_estimate_failure_records_capacity.py`.
+
+**The recorder of section 3 is replaced by this audit** (deviation accepted 2026-11-21). A dynamic
+recorder would need about 123 read sites wrapped, and it would not catch a key in the wrong class
+anyway. The audit checks every INTENDED_DEFAULT key of the T2 table
+(`tests/test_nvidia_config_key_guard.py`) for a second source of the same number.
+
+The audit found one gap in the T2 guard itself: its regex missed a key read on a continued line,
+`poisson_window_duration_s` (read first, before `poisson_window_seconds`). The regex now allows
+whitespace there, and the key is classified.
+
+| Key | Default | Second source of the same number | Read at | Treatment |
+|---|---|---|---|---|
+| poisson_window_duration_s | 120 s | `CalibrationConfig.window_seconds` (the pass rule) | nvidia_commands.py:2727 | refused if it differs |
+| poisson_window_seconds | 120 s | `CalibrationConfig.window_seconds` | nvidia_commands.py:2728 | refused if it differs |
+| poisson_subwindow_seconds | 30 s | `CalibrationConfig.subwindow_seconds` | nvidia_commands.py:2732 | refused if it differs |
+| poisson_dispatch_duration_s | = window (120 s) | `CalibrationConfig.window_seconds` | nvidia_commands.py:2741, 2752 | refused if it differs |
+| poisson_telemetry_samples | int(window) = 120 | pass rule requires `int(window_seconds)` samples, nvidia_calibration.py:179 | nvidia_commands.py:2784 | refused if it differs |
+| overhead_setup_attempts | 20 | `SETUP_REQUESTS_PER_CONDITION`, required by `run_qualification` | nvidia_commands.py:2090 | refused if it differs |
+| overhead_measured_attempts | 64 | `MEASURED_REQUESTS_PER_CONDITION`, required by `run_qualification` | nvidia_commands.py:2093 | refused if it differs |
+| parity_tolerance_ms | 1e-3 ms | `AdmissionConfig.parity_tolerance_ms`; signed metric-names note | nvidia_commands.py:1091 | refused if it differs |
+| r0_concurrency | 16 | `R0_CLOSED_LOOP_CONCURRENCY` = signed `[serving] max_num_seqs` | nvidia_commands.py:2651 | refused if it differs |
+| port | 8000 | lifecycle default (nvidia_runtime.py:2935); qualify probes fall back to `:8000` (nvidia_commands.py ~3138) | nvidia_runtime.py:2924 | refused if it differs |
+| base_url | absent → `http://127.0.0.1:8000/v1` | the same fallback URL | nvidia_commands.py:670, 721 | refused if it differs |
+| generation_contract | `{}` | signed TOML `[generation]` (the backend defaults equal it) | nvidia_commands.py:2104, 2364 | refused unless `{}` |
+| host | 127.0.0.1 | none (any other value is already refused) | nvidia_runtime.py:3491 | unchanged |
+| gpu_memory_utilization | 0.90 | `[serving]`; any other value is already refused | nvidia_runtime.py:3498 | unchanged |
+| condition_urls | absent | none (single-GPU switcher) | nvidia_commands.py:698 | unchanged |
+| admission_config | `{}` | built from the keys above; `max_num_seqs` handled by D2 | nvidia_commands.py:1080 | unchanged |
+| e0_requests | 4 | none | nvidia_commands.py:2360 | unchanged (see below) |
+| state_probe_requests | 2 | none | nvidia_commands.py:2420 | unchanged (see below) |
+| r0_warmup_s / r0_window_s | 30 s / 120 s | none (`R0_*` constants are the default only) | nvidia_commands.py:2652–2653 | unchanged; the T3 overlay uses them |
+| r0_max_requests | None | none | nvidia_commands.py:2657 | unchanged (see below) |
+| poisson_probe_seed | 101 | none (DEADLINE-CAL's 101 at nvidia_calibration.py:1152 is a separate seed) | nvidia_commands.py:2733 | unchanged |
+| poisson_probe_requests | built from the workload | none | nvidia_commands.py:2738 | unchanged (see below) |
+| deadline_cal_time_scale / allow_compressed_calibration_time | 1.0 / absent | none | nvidia_commands.py:2967–2968 | unchanged (see below) |
+| seed / server_seed | absent (no `--seed`) | none | nvidia_runtime.py:3581–3583 | unchanged (see below) |
+| default_model | main7b | none (each run sets its model) | nvidia_commands.py:6657 | unchanged |
+| upstream_python / python_bin | env `PAPER1_UPSTREAM_PYTHON` | none | nvidia_runtime.py:3410 | unchanged |
+| kill / term / port_release timeouts | process stop | none (not a measurement) | nvidia_runtime.py:3067–3139 | unchanged |
+| model_asset_root(s) | env first | none | nvidia_runtime.py:3443, 3480 | unchanged |
+
+`nvidia_commands.second_source_values()` is the single list of the refused keys, and T2 classifies
+exactly these keys `MUST_EQUAL_SECOND_SOURCE`. Tests: `tests/test_runtime_config_second_sources.py`
+and the T2 guard.
+
+**Open for review (not changed):** "see below" marks keys with no second source that can still change
+what is measured if they are set in a v4 runtime-config:
+- `deadline_cal_time_scale` together with `allow_compressed_calibration_time`, which compress DEADLINE-CAL time;
+- `r0_max_requests`, which truncates R0;
+- `poisson_probe_requests`, which overrides the offered probe arrivals;
+- `seed` / `server_seed`, which add `--seed`;
+- `e0_requests` / `state_probe_requests`.
+
+init never writes any of them. Refusing them in v4, as the drain overrides already are, is a separate
+decision.

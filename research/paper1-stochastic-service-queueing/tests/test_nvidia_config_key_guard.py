@@ -29,7 +29,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "paper1"
-_READ = re.compile(r'(?:runtime_cfg|rt_cfg|runtime_config|rcfg)(?:\.get\(|\[)"([a-z0-9_]+)"')
+# Whitespace (a newline) is allowed between ``.get(`` / ``[`` and the key: the single-line form
+# missed poisson_window_duration_s (found by T3 stage 3, 2026-11-21).
+_READ = re.compile(r'(?:runtime_cfg|rt_cfg|runtime_config|rcfg)(?:\.get\(\s*|\[\s*)"([a-z0-9_]+)"')
 
 # ---- (a) runtime-config keys ------------------------------------------------------------------
 
@@ -39,6 +41,10 @@ INTENDED_DEFAULT = "intended default on the production path"
 FROM_FILES = "read from other campaign files or computed, not from runtime-config"
 NOT_IN_PILOT = "not reached on the PILOT production path"
 HOOK = "test or code hook; set in-process, never in the production runtime-config"
+MUST_EQUAL_SECOND_SOURCE = (
+    "the same number lives in a second source (constant, dataclass, TOML); validate_v4_runtime_config "
+    "refuses any other value (nvidia_commands.second_source_values; decisions of 2026-11-21)"
+)
 ALTERNATIVE = "alternative input; production uses the init-written equivalent"
 
 RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
@@ -69,27 +75,28 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     "expected_serving_config_sha256": (HOOK, "D3: tests pin the hash directly; production loads the preflight report"),
     "preflight_report": (FROM_FILES, "D3: qualification/preflight-report.json, loaded by the CLI lifecycle; missing = refused"),
     # intended defaults (equal to the signed TOML, or harmless)
-    "generation_contract": (INTENDED_DEFAULT, "{} gives top_p 1, top_k -1, penalties 0 = [generation]"),
+    "generation_contract": (MUST_EQUAL_SECOND_SOURCE, "{} gives top_p 1, top_k -1, penalties 0 = [generation]"),
     "gpu_memory_utilization": (INTENDED_DEFAULT, "0.90 = [serving]; any other value is refused"),
     "host": (INTENDED_DEFAULT, "127.0.0.1; anything else is refused"),
-    "port": (INTENDED_DEFAULT, "8000"),
-    "base_url": (INTENDED_DEFAULT, "absent -> the lifecycle manager serves http://127.0.0.1:8000/v1"),
+    "port": (MUST_EQUAL_SECOND_SOURCE, "8000 = lifecycle default; qualify probes fall back to :8000"),
+    "base_url": (MUST_EQUAL_SECOND_SOURCE, "absent -> the lifecycle manager serves http://127.0.0.1:8000/v1"),
     "condition_urls": (INTENDED_DEFAULT, "absent -> the single-GPU switcher"),
-    "parity_tolerance_ms": (INTENDED_DEFAULT, "1e-3 ms"),
+    "parity_tolerance_ms": (MUST_EQUAL_SECOND_SOURCE, "1e-3 ms = AdmissionConfig default = signed note"),
     "admission_config": (INTENDED_DEFAULT, "{} -> AdmissionConfig built from the keys above"),
     "e0_requests": (INTENDED_DEFAULT, "4"),
     "state_probe_requests": (INTENDED_DEFAULT, "2"),
-    "overhead_setup_attempts": (INTENDED_DEFAULT, "qualification module constant"),
-    "overhead_measured_attempts": (INTENDED_DEFAULT, "qualification module constant"),
-    "r0_concurrency": (INTENDED_DEFAULT, "R0_CLOSED_LOOP_CONCURRENCY"),
+    "overhead_setup_attempts": (MUST_EQUAL_SECOND_SOURCE, "qualification module constant"),
+    "overhead_measured_attempts": (MUST_EQUAL_SECOND_SOURCE, "qualification module constant"),
+    "r0_concurrency": (MUST_EQUAL_SECOND_SOURCE, "R0_CLOSED_LOOP_CONCURRENCY"),
     "r0_warmup_s": (INTENDED_DEFAULT, "R0_WARMUP_SECONDS"),
     "r0_window_s": (INTENDED_DEFAULT, "R0_WINDOW_SECONDS"),
     "r0_max_requests": (INTENDED_DEFAULT, "None"),
-    "poisson_window_seconds": (INTENDED_DEFAULT, "120 s"),
-    "poisson_subwindow_seconds": (INTENDED_DEFAULT, "30 s"),
+    "poisson_window_duration_s": (MUST_EQUAL_SECOND_SOURCE, "120 s = CalibrationConfig.window_seconds; read first"),
+    "poisson_window_seconds": (MUST_EQUAL_SECOND_SOURCE, "120 s = CalibrationConfig.window_seconds"),
+    "poisson_subwindow_seconds": (MUST_EQUAL_SECOND_SOURCE, "30 s = CalibrationConfig.subwindow_seconds"),
     "poisson_probe_seed": (INTENDED_DEFAULT, "101"),
-    "poisson_dispatch_duration_s": (INTENDED_DEFAULT, "= window"),
-    "poisson_telemetry_samples": (INTENDED_DEFAULT, "= window"),
+    "poisson_dispatch_duration_s": (MUST_EQUAL_SECOND_SOURCE, "= window"),
+    "poisson_telemetry_samples": (MUST_EQUAL_SECOND_SOURCE, "= window"),
     "poisson_probe_requests": (INTENDED_DEFAULT, "built from the workload when absent"),
     "deadline_cal_time_scale": (INTENDED_DEFAULT, "1.0 (real time)"),
     "allow_compressed_calibration_time": (INTENDED_DEFAULT, "needed only when the scale is not 1"),
@@ -299,3 +306,11 @@ def test_the_toml_keys_not_honoured_are_exactly_the_pinned_set() -> None:
         "known-defect set changed: reclassify and shrink the pin: "
         f"added {sorted(defects - EXPECTED_KNOWN_DEFECTS)}, removed {sorted(EXPECTED_KNOWN_DEFECTS - defects)}"
     )
+
+
+def test_the_second_source_class_is_exactly_the_refused_set() -> None:
+    """Every key classified MUST_EQUAL_SECOND_SOURCE is refused when it differs, and no other key is."""
+    from paper1.nvidia_commands import second_source_values
+
+    classified = {k for k, (cls, _) in RUNTIME_CONFIG_KEYS.items() if cls == MUST_EQUAL_SECOND_SOURCE}
+    assert classified == set(second_source_values())

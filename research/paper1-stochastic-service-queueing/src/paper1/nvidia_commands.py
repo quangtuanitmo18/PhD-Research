@@ -565,6 +565,74 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
     overrides = sorted(k for k in _V4_REFUSED_DRAIN_OVERRIDES if k in runtime_cfg)
     if overrides:
         raise ValueError(f"RUNTIME_CONFIG_DRAIN_OVERRIDE_REFUSED: {overrides}")
+    second_source = _second_source_mismatches(runtime_cfg)
+    if second_source:
+        raise ValueError("RUNTIME_CONFIG_SECOND_SOURCE_DIVERGES: " + ", ".join(second_source))
+
+
+# Lifecycle manager default (nvidia_runtime.py, ServerLifecycleManager port) and the probes' fallback URL.
+_LIFECYCLE_DEFAULT_PORT = 8000
+_LIFECYCLE_DEFAULT_BASE_URL = "http://127.0.0.1:8000/v1"
+
+
+def second_source_values() -> dict[str, Any]:
+    """Runtime-config keys whose number also lives in a second source, with that source's value.
+
+    One number, one source (decisions of 2026-11-21, T3 stage 3 and the INTENDED_DEFAULT audit in
+    ``docs/plans/2026-11-21-paper1-pass2e-t3-chain-test-plan.md`` section 9). Each key is read by one
+    piece of code while another piece uses the second source, so a runtime-config value that differs
+    would make them disagree; ``validate_v4_runtime_config`` refuses it. Absent keys, or keys equal
+    to the second source, pass; no measured value changes.
+    """
+    import dataclasses
+
+    from paper1.nvidia_calibration import R0_CLOSED_LOOP_CONCURRENCY, CalibrationConfig
+    from paper1.nvidia_qualification import (
+        MEASURED_REQUESTS_PER_CONDITION,
+        SETUP_REQUESTS_PER_CONDITION,
+    )
+    from paper1.vllm_admission import AdmissionConfig
+
+    cal = {f.name: f.default for f in dataclasses.fields(CalibrationConfig)}
+    adm = {f.name: f.default for f in dataclasses.fields(AdmissionConfig) if f.default is not dataclasses.MISSING}
+    window = float(cal["window_seconds"])
+    return {
+        # the probe reads these; evaluate_probe_pass is called with CalibrationConfig's window
+        "poisson_window_duration_s": window,
+        "poisson_window_seconds": window,
+        "poisson_subwindow_seconds": float(cal["subwindow_seconds"]),
+        "poisson_dispatch_duration_s": window,
+        "poisson_telemetry_samples": int(window),  # the pass rule needs int(window_seconds) samples
+        # qualify sends these; run_qualification requires exactly the module constants
+        "overhead_setup_attempts": SETUP_REQUESTS_PER_CONDITION,
+        "overhead_measured_attempts": MEASURED_REQUESTS_PER_CONDITION,
+        # AdmissionConfig default = the signed metric-names note (parity tolerance 1e-3 ms)
+        "parity_tolerance_ms": float(adm["parity_tolerance_ms"]),
+        # R0 closed loop at the signed max_num_seqs (16), the module constant
+        "r0_concurrency": R0_CLOSED_LOOP_CONCURRENCY,
+        # the lifecycle serves this port; qualify's probes fall back to this URL
+        "port": _LIFECYCLE_DEFAULT_PORT,
+        "base_url": _LIFECYCLE_DEFAULT_BASE_URL,
+        # the signed [generation] section is the source; the backend's defaults equal it
+        "generation_contract": {},
+    }
+
+
+def _second_source_mismatches(runtime_cfg: Mapping[str, Any]) -> list[str]:
+    out = []
+    for key, want in second_source_values().items():
+        if key not in runtime_cfg:
+            continue
+        raw = runtime_cfg[key]
+        if isinstance(want, (int, float)) and not isinstance(want, bool):
+            ok = type(raw) in {int, float} and float(raw) == float(want)
+            if isinstance(want, int) and ok:
+                ok = float(raw).is_integer()
+        else:
+            ok = raw == want
+        if not ok:
+            out.append(f"{key}={raw!r} (second source {want!r})")
+    return out
 
 
 def _refuse(command: str, code: str, detail: object = "") -> int:
@@ -3967,6 +4035,10 @@ def _run_estimate_cmd(
             )
             cap_rep = capacity_search(runner, cap_cfg)
             if cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None:
+                _write_estimate_failure(
+                    campaign_dir, "CAPACITY_UNRESOLVED", model_id=model_id, capacity_report=cap_rep,
+                    r0_evidence=getattr(runner, "last_r0_evidence", None), estimate_summary=estimate_summary,
+                )
                 return _refuse('estimate', 'CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE', 'condition: cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None')
             resolved_probe_rates[model_id] = float(cap_rep.lambda_cap_hat)
             cap_dict = capacity_report_to_dict(cap_rep)
@@ -4176,12 +4248,99 @@ def _run_estimate_cmd(
             json.dumps(estimate_summary, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        stale_failure = qual_dir / ESTIMATE_FAILURE_NAME
+        if stale_failure.is_file():
+            # this attempt succeeded: the failure record of an earlier attempt is history
+            stale_failure.replace(_superseded_name(stale_failure))
     except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError) as exc:
+        partial = locals().get("estimate_summary")
+        _write_estimate_failure(
+            campaign_dir, f"ESTIMATE_EXCEPTION_{type(exc).__name__}", detail=str(exc)[:2000],
+            estimate_summary=partial if isinstance(partial, Mapping) else None,
+        )
         print(f"estimate failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 2
     finally:
         _stop_owned_cli_servers(owned_servers)
     return 0
+
+
+ESTIMATE_FAILURE_NAME = "estimate-failure.json"
+
+
+def _json_safe(value: Any) -> Any:
+    """A JSON value with every non-finite float as null (the record stays strict JSON)."""
+    import math
+
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, Mapping):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+def _write_estimate_failure(
+    campaign_dir: Path,
+    reason: str,
+    *,
+    model_id: str | None = None,
+    capacity_report: Any | None = None,
+    r0_evidence: Any | None = None,
+    estimate_summary: Mapping[str, Any] | None = None,
+    detail: str | None = None,
+) -> None:
+    """Record why ``estimate`` failed, with the numbers (Category A, decision of 2026-11-21).
+
+    Diagnostic only: the verdict is unchanged. With a capacity search that did not resolve, the record
+    carries its report (R0 and every probe evaluation with its observation and reasons) and the
+    R0 evidence. Models that resolved before the failure keep their capacity and DEADLINE-CAL
+    dictionaries. Written to ``qualification/estimate-failure.json``; a later successful estimate
+    renames it. Each probe is summarised on stderr.
+    """
+    from paper1.nvidia_calibration import capacity_report_to_dict
+
+    body: dict[str, Any] = {
+        "schema_version": "paper1-nvidia-estimate-failure-v1",
+        "status": "FAILED",
+        "reason": reason,
+        "detail": detail,
+        "model_id": model_id,
+    }
+    lines: list[str] = []
+    if capacity_report is not None:
+        cap = _json_safe(capacity_report_to_dict(capacity_report))  # no digest: NaN allowed, then nulled
+        body["capacity_report"] = cap
+        lines.append(
+            f"  {model_id}: capacity {cap.get('status')}, r0 {cap.get('initial_r0_rps', cap.get('initial_r0'))} rps, "
+            f"{cap.get('probe_count')} probe(s)"
+        )
+        for probe in cap.get("probes") or []:
+            obs = probe.get("observation") or {}
+            lines.append(
+                f"    rate {probe.get('rate_rps')} rps: passed {probe.get('passed')}, reasons {probe.get('reasons')}, "
+                f"completed {obs.get('completed_requests')}/{obs.get('attempted_requests')}, "
+                f"lag p99 {obs.get('dispatch_lag_p99_s')} s, samples {obs.get('resource_samples_count')}, "
+                f"queue {obs.get('window_mean_q')}"
+            )
+    if r0_evidence is not None:
+        body["r0_evidence"] = _json_safe(r0_evidence)
+    if estimate_summary is not None:
+        body["completed_models"] = {
+            "capacities": _json_safe(dict(estimate_summary.get("capacities") or {})),
+            "deadline_calibrations": _json_safe(dict(estimate_summary.get("deadline_calibrations") or {})),
+        }
+    try:
+        qual_dir = campaign_dir / "qualification"
+        qual_dir.mkdir(parents=True, exist_ok=True)
+        (qual_dir / ESTIMATE_FAILURE_NAME).write_text(
+            json.dumps(body, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"
+        )
+    except (OSError, TypeError, ValueError):
+        pass
+    if lines:
+        sys.stderr.write("estimate capacity search:\n" + "\n".join(lines) + "\n")
 
 
 def _resolve_campaign_confined_path(
