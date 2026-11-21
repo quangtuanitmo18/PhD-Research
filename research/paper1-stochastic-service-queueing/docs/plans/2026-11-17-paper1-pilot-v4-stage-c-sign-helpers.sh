@@ -15,7 +15,7 @@ signed["request_status"] = "HUMAN_APPROVED"
 signed["authorized_by"] = who.strip()
 with open(out_path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(signed, indent=2, sort_keys=True) + "\n")
-print(json.dumps({k: signed[k] for k in ("campaign_id", "stage_scope", "manifest_sha256", "max_seconds", "max_usd", "authorized_by")}, indent=2))
+print(json.dumps({k: signed[k] for k in ("campaign_id", "stage_scope", "manifest_sha256", "max_seconds", "max_usd", "hourly_rate_usd", "authorized_by") if k in signed}, indent=2))
 P
 }
 p1_sign_approvals() {  # p1_sign_approvals <approvals.request.json> <signed.json> "<researcher>" "<supervisor>"
@@ -34,6 +34,6 @@ signed["researcher_approval"] = researcher.strip()
 signed["supervisor_approval"] = supervisor.strip()
 with open(out_path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(signed, indent=2, sort_keys=True) + "\n")
-print(json.dumps({k: signed[k] for k in ("campaign_id", "manifest_sha256", "max_seconds", "max_usd", "researcher_approval", "supervisor_approval")}, indent=2))
+print(json.dumps({k: signed[k] for k in ("campaign_id", "manifest_sha256", "max_seconds", "max_usd", "hourly_rate_usd", "researcher_approval", "supervisor_approval") if k in signed}, indent=2))
 P
 }

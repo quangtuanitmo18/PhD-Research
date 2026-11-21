@@ -141,8 +141,8 @@ paper1ctl prepare-assets --release "${PAPER1_RELEASE_MANIFEST}" --asset-root "${
 
 ```bash
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing
-scp -P <port> -i ~/.ssh/id_rsa docs/evidence/pass2c-build-2026-11/release-build-receipt.json root@<ip>:/workspace/release-build-receipt.json
-scp -P <port> -i ~/.ssh/id_rsa docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh root@<ip>:/workspace/p1-sign-helpers.sh
+ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2e-build-2026-11/release-build-receipt.json
+ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/p1-sign-helpers.sh' < docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh
 ```
 
 **B7 [Pod] O05 và kiểm hàm ký:**
@@ -153,7 +153,8 @@ sha256sum /workspace/p1-sign-helpers.sh
 ```
 
 Đạt: `"release_ready": true`, `"errors": []`, `"pending_gates": []`; dòng `sha256sum` bắt đầu
-bằng `fa7f1a60d9cd2364cbbfe26d3b478500227ea7ff2e78d315de1f8bc33be4f248`.
+bằng `a25058f17846fc6c751aaf284c67b0998c36a548a191f9c943b700e6d82b12f2` (bản 2026-11-21: in thêm
+`hourly_rate_usd`; bản cũ `fa7f1a60…` đã thay).
 
 **B8 [Pod] Thử `init-campaign` (ghi vào `/tmp`):**
 
@@ -185,7 +186,8 @@ ký). Trong `collect` chỉ cần kiểm vài giờ một lần.
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json
 ```
 
-Đạt: dòng thứ hai bắt đầu bằng `d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937` (pass 2d, 93 tệp; bản cũ `a05eadc3…` của pass 2c đã thay).
+Đạt: dòng thứ hai bằng digest `release.json` ghi trong `docs/evidence/pass2e-build-2026-11/` (pass 2e;
+**điền sau khi build 2e**). Bản `d69024cd…` của pass 2d đã thay.
 
 **C1 [Claude Code qua MCP] Tạo pod** (quyết định 2026-11-20, bằng chứng
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
@@ -221,45 +223,56 @@ sha256sum /workspace/p1-sign-helpers.sh
 source /workspace/p1-sign-helpers.sh
 ```
 
-(`sha256sum` phải ra `fa7f1a60…f248`; khác thì không `source`.)
+(`sha256sum` phải ra `a25058f1…12f2`; khác thì không `source`.)
 
 **C5 [Pod] O06 — khởi tạo và preflight:**
 
 ```bash
-python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_MODEL_ASSET_ROOT}/prepared-assets-receipt.json"
 paper1ctl preflight --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}"; echo "preflight rc=$?"
 cat "${PAPER1_CAMPAIGN_DIR}/preflight.json"
 ```
 
-Đạt: cả hai thoát mã 0. Dán `preflight.json`. Có lỗi → dừng, sang C11.
+Đạt: cả hai thoát mã 0; JSON của init có các giá trị đã ký (note D1–D5: `clock_domain_id`
+`paper1-host-monotonic`, timeout 300/300, `max_num_seqs` 16) và `source-manifests.json` được tạo (D5).
+Dán `preflight.json`. Có lỗi → dừng, sang C11.
+
+**Giá/giờ.** Từ đây, `<giá>` là giá/giờ của pod ghi ở C1 (ví dụ `2.19`). Nó được khai ở mỗi `stage`
+(`--hourly-rate-usd`) và trong chấp thuận chi phí (C8), được ký cùng, và sổ ngân sách dùng đúng số này
+(note D4). Không có giá → `stage` và `collect` từ chối.
 
 **C6 [Pod] O07 — qualify (trần 2 giờ / 5 USD):**
 
 ```bash
-python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 7200 --max-usd 5.0 --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 7200 --max-usd 5.0 --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify"
 python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="qualify", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-qualify" / "stage-manifest.json")'
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json"
 ```
 
-Đọc: `stage_scope` là `qualify`, `max_seconds` 7200, `max_usd` 5. Rồi ký và chạy:
+Đọc: `stage_scope` là `qualify`, `max_seconds` 7200, `max_usd` 5, `hourly_rate_usd` đúng `<giá>`. Rồi ký và chạy:
 
 ```bash
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
 paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json"; echo "qualify rc=$?"
 ```
 
-Đạt: thoát mã 0. Không đạt → C11 (giữ bằng chứng lỗi), không sang estimate.
+Đạt: thoát mã 0. Không đạt → **dán `${PAPER1_CAMPAIGN_DIR}/qualification/qualification-failure.json`**
+(từ 2026-11-21 nó ghi đủ các cận C/B, B/A theo model × burst và 72 hàng đo: biết trượt bao xa), rồi C11
+(giữ bằng chứng lỗi), không sang estimate.
 
 **C7 [Pod] O08 — estimate (trần 4 giờ / 10 USD):**
 
 ```bash
-python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 14400 --max-usd 10.0 --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 14400 --max-usd 10.0 --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate"
 python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="estimate", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-estimate" / "stage-manifest.json")'
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json"
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
 paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json"; echo "estimate rc=$?"
 ```
 
+Không đạt → **dán `${PAPER1_CAMPAIGN_DIR}/qualification/estimate-failure.json`** (capacity report, mọi
+probe với lý do, lag p99, hàng đợi) và `cat /sys/fs/cgroup/cpu.stat` (`nr_throttled`: trượt vì throttle
+hay vì harness), rồi C11.
 Đạt: thoát mã 0, có capacity cho cả hai model. **Dán toàn bộ output**, nhất là ETA của
 `collect`. ETA trên 24 giờ → dừng, không freeze. Ghi lại ETA và chi phí dự kiến cho bước kiểm trước C9.
 
@@ -270,7 +283,7 @@ python3 - <<'P'
 import json, os
 path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
 payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
-           "max_seconds": 86400.0, "max_usd": 50.0, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
+           "max_seconds": 86400.0, "max_usd": 50.0, "hourly_rate_usd": <giá>, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
 with open(path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 print(path)
@@ -404,8 +417,9 @@ trị đọc được, kết luận GO / NO-GO / INCONCLUSIVE. Commit và push, 
 **Kiểm trước C9 (đề xuất của người rà, 2026-11-20).** Một run bị trần cắt giữa chừng thành `PARTIAL` và
 **không bao giờ được chạy lại** (test `test_rehearsal_resume_after_the_cap`). Vì vậy, từ output của O08
 (C7), đọc ETA và chi phí dự kiến của collect pilot. Chỉ chạy C9 khi cả hai **≤ khoảng 70 %** của trần collect
-86 400 s / 50 USD, tức ETA ≤ 60 480 s (16,8 giờ) **và** chi phí ≤ 35 USD; ở 2,23 USD/giờ, giới hạn tiền chặt
-hơn: ETA ≤ khoảng 15,5 giờ. Không đạt → **dừng, hỏi anh**, không chạy C9.
+86 400 s / 50 USD, tức ETA ≤ **min(60 480 s, 35 USD ÷ `<giá>` × 3 600 s)**: giới hạn thời gian 16,8 giờ
+và giới hạn tiền 35 USD tính theo đúng giá/giờ đã ký (ở 2,19 USD/giờ: 35 ÷ 2,19 ≈ 16,0 giờ, nên giới
+hạn tiền chặt hơn). Không đạt → **dừng, hỏi anh**, không chạy C9.
 
 **C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 50 USD), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt, ghi chú go/no-go đã commit, và bước kiểm trước C9 đạt:**
 
@@ -495,3 +509,25 @@ riêng (`id_rsa`), không dán nội dung prompt.
 | **Tổng** | **khoảng 10 / 16 / 27 giờ, khoảng 22 / 35 / 59 USD** |
 
 > Correction 2026-11-20: the researcher's name is Nguyễn Quang Tuấn; the signer string in every signed file is `Nguyen Quang Tuan (quangtuanitmo18)` (chosen by the researcher). Earlier text said `Tran Quang Tuan (quangtuanitmo18)` by mistake.
+
+---
+
+## Thay đổi 2026-11-21 (pass 2e, T7)
+
+- **B6:** chép bằng `ssh … 'cat > f' < f` thay cho `scp` (`scp` hỏng trên pod ở stage C). Biên nhận lấy
+  từ build 2e.
+- **Hàm ký** (`2026-11-17-…-sign-helpers.sh`) in thêm `hourly_rate_usd`. SHA mới là `a25058f1…12f2`
+  (B7, C4). Sheet stage C cũ và bằng chứng giữ nguyên SHA cũ: đó là lịch sử.
+- **C5:** `init-campaign` ghi rõ `--receipt`. Đạt khi có các giá trị đã ký D1–D5 và `source-manifests.json`.
+- **Giá/giờ (note D4):**
+  - mỗi `stage` khai `--hourly-rate-usd <giá>`;
+  - chấp thuận chi phí (C8) có `"hourly_rate_usd"`;
+  - kiểm trước C9 dùng `min(60 480 s, 35 USD ÷ <giá> × 3 600 s)`.
+- **Khi lỗi:**
+  - qualify không đạt → dán `qualification-failure.json` (có các cận và hàng đo);
+  - estimate không đạt → dán `estimate-failure.json` và `cpu.stat`.
+- **Hash release** chỉ đổi qua `scripts/sync_release_hashes.py`, không sửa tay.
+- **Theo build 2e** (điền từ `docs/evidence/pass2e-build-2026-11/` khi có): digest `release.json` ở C0,
+  template và image ở C1, đường dẫn biên nhận ở B6.
+- Trước lần thuê A100: T3 chạy đủ chuỗi trên pod CPU theo
+  `docs/plans/2026-11-21-paper1-pass2e-t3-cpu-pod-sheet-plan.md`, và mọi test T3 phải `passed`.
