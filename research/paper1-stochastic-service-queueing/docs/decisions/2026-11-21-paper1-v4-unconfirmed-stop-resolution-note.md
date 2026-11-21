@@ -1,6 +1,7 @@
 # Paper 1, campaign v4: a recovery path for an unconfirmed stop (pass 2e). Note for signing
 
-Status: **DRAFT, not signed** (2026-11-21). Nothing is implemented before the researcher signs U1–U6.
+Status: **DRAFT, not signed** (2026-11-21; amended the same day after review: U2 port source, new U7,
+U4/U6 adjusted). Nothing is implemented before the researcher signs U1–U7.
 Found: 2026-11-21, while answering the review's code-reading question after the T8 gate. The answer
 is inferred from reading the code, not from a run.
 
@@ -52,8 +53,17 @@ with no recovery path turns an incident into data loss.
   3. No GPU compute process. This uses the existing probe (`_probe_foreign_gpu_pids` through
      `make_system_probe_runner`, so T3's seam fakes only `nvidia-smi`, as in preflight). It fails
      closed on a probe error.
-  4. The lifecycle's vLLM port (8000, `second_source_values()["port"]`) is not listening. This uses
-     the existing listening-sockets probe.
+  4. The campaign's vLLM port is not listening. This uses the existing listening-sockets probe.
+     **The port has one source** (amended after review). The signed pilot TOML has no port key, so
+     the command resolves the port exactly as the lifecycle manager does:
+     - the campaign runtime-config's `port` if present (already refused unless it equals the second
+       source);
+     - otherwise the lifecycle default.
+
+     Today the default is two literals, `nvidia_runtime.py:2935` (lifecycle) and
+     `nvidia_commands.py:614` (`_LIFECYCLE_DEFAULT_PORT`, used by `second_source_values()`). The
+     implementation makes them one constant in `nvidia_runtime.py`, imported by `nvidia_commands.py`,
+     and the resolve command calls the same port function the lifecycle uses.
   5. The ledger actually carries `unsafe_unconfirmed_stop`. Otherwise the command refuses with
      `NOTHING_TO_RESOLVE`.
 - **U3. The record.** The command writes `manifest/unconfirmed-stop-resolution.json`:
@@ -65,9 +75,7 @@ with no recovery path turns an incident into data loss.
   The file is never overwritten; a second resolution refuses.
 - **U4. The ledger is appended to, never rewritten.** `unsafe_unconfirmed_stop` stays `true` (in the
   ledger and in `budget_usage`). A new key `unconfirmed_stop_resolved` is added, holding the record's
-  relative path and SHA-256.
-  - Collect and resume keep refusing a resolved campaign. A resolution only allows export: it proves
-    nothing about the measurement state of the cut run.
+  relative path and SHA-256. What a resolution allows is set by U5 (export) and U7 (resume).
 - **U5. Export accepts a resolved campaign.** `_verify_campaign_quiescent_for_export` accepts the flag
   only when `unconfirmed_stop_resolved` points to a record whose SHA-256 matches and whose checks all
   passed. All other quiescence checks are unchanged (lock, fence, COLLECTING state, in-process
@@ -80,8 +88,11 @@ with no recovery path turns an incident into data loss.
   - Tests: export refused before resolve; resolve refused with a live process that references the
     campaign, with the lock present, with a GPU process, with the port open, and with nothing to
     resolve; export accepted after resolve, with the record in the archive and in verify-copy's
-    output; a second resolve refused; collect still refused after resolve; both a rehearsal and a real
+    output; a second resolve refused; both a rehearsal and a real
     v4 campaign.
+  - Resume tests, which replace "collect still refused after resolve" (U7): resume refused before
+    resolve; after resolve, only not-started runs run, the PARTIAL run is untouched, and a stale or
+    tampered record (SHA mismatch) is refused.
   - Guide: a new step after C8R3, for a rehearsal cut by its cap (`stop-owned`, then
     `resolve-unconfirmed-stop`, then C8R4), and the same step in the pilot incident path (C9–C11)
     before C10 export.
@@ -89,17 +100,32 @@ with no recovery path turns an incident into data loss.
 
 ## Not changed
 
-The grace and every stop path; the watchdog; the cap values; collect's and resume's refusals; any
-estimator, threshold or data. The new command reads the machine state and appends one file and one
+The grace and every stop path; the watchdog; the cap values; collect's and resume's refusals when there
+is no valid resolution; any estimator, threshold or data. The new command reads the machine state and appends one file and one
 ledger key.
 
-## Open question for the researcher (default in brackets)
-
-May a resolved real campaign also resume collect after a watchdog timeout, not after the budget cap,
-to run its remaining not-started runs? [No: export only. Resume would need its own note.]
+- **U7. Resume is allowed after a valid resolution** (added after review, 2026-11-21). This applies
+  to real and rehearsal campaigns.
+  - **Why resume was refused:** a writer may still be live. The resolution's evidence (U2: no process
+    references the campaign, no GPU compute process, the port closed) removes that reason. Keeping the
+    refusal would then protect nothing and cost a lot: a watchdog cut at hour 5 of a 15 h pilot
+    collect would force a new campaign, with qualify, estimate and freeze again (hours of A100), and
+    far more on the FINAL rental.
+  - **The condition:** the collect/resume quarantine checks (`nvidia_campaign.py:1001-1033`, the
+    watchdog's `require_stop_confirmed`, the lock checks) accept the flag only when
+    `unconfirmed_stop_resolved` points to a record that exists, whose SHA-256 matches and whose
+    checks all passed. Without that, everything refuses as today.
+  - **Existing rules still apply unchanged:**
+    - only not-started runs run;
+    - the cut run stays `PARTIAL` and is listed in the report's `gaps`;
+    - the D1 boot-id rule at resume;
+    - the cumulative ledger budget. A run stopped by the cap resumes nothing without a new
+      authorization, as today; a new authorization is a new signature.
+  - The in-process worker check (`_has_active_unconfirmed_workers`) is not relaxed. It is empty in a
+    new process anyway.
 
 ## Signature
 
-- [ ] U1   - [ ] U2   - [ ] U3   - [ ] U4   - [ ] U5   - [ ] U6   - [ ] open question answered
+- [ ] U1   - [ ] U2   - [ ] U3   - [ ] U4   - [ ] U5   - [ ] U6   - [ ] U7
 
 Signed by: ______________________ Date: __________
