@@ -1,0 +1,11 @@
+E       AssertionError: (", in _close_self_pipe
+E             self._remove_reader(self._ssock.fileno())
+E                                 ^^^^^^^^^^^
+E         Attribute...": "ESTIMATE_EXCEPTION_OSError",
+E           "schema_version": "paper1-nvidia-estimate-failure-v1",
+E           "status": "FAILED"
+E         }
+E         ')
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/paper1ctl', 'estimate', '--campaign', 'nvidia-campaign-v4-pilot',...n                        ^^^^^^^^^^^\nAttributeError: \'_UnixSelectorEventLoop\' object has no attribute \'_ssock\'\n').returncode
+1 failed, 1 passed in 2229.34s (0:37:09)

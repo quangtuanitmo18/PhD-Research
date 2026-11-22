@@ -1922,6 +1922,17 @@ def _pump_capped_log(stream: Any, log_path: Path, cap_bytes: int) -> None:
         return
 
 
+def _open_file_limits() -> tuple[int | None, int | None]:
+    """RLIMIT_NOFILE (soft, hard) of this process, which a started server inherits (T9, 2026-11-22)."""
+    try:
+        import resource
+
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    except (ImportError, OSError, ValueError):  # pragma: no cover - not on POSIX
+        return None, None
+    return int(soft), int(hard)
+
+
 def _append_startup_event(log_dir: Path, event: Mapping[str, Any]) -> None:
     with suppress(OSError):
         log_dir.mkdir(parents=True, exist_ok=True)
@@ -3345,6 +3356,8 @@ class SingleGpuServerLifecycleManager:
                 "proc_alive": bool(proc_alive),
                 "startup_s": round(time.monotonic() - startup_t0, 3),
                 "health_timeout_s": float(health_timeout),
+                "open_files_soft": _open_file_limits()[0],
+                "open_files_hard": _open_file_limits()[1],
                 "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             },
         )

@@ -1,0 +1,12 @@
+E       AssertionError: preflight refused: IMAGE_DIGEST_MISMATCH, WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK, VLLM_SOURCE_MANIFEST_MISSING:vLLM source manifest not readable at /opt/paper1-harness-venv/lib/python3.12/inputs/upstream/vllm-0.25.0-702f4814-source/manifest.json (PAPER1_RELEASE_ROOT=None): FileNotFoundError
+E           probe foreign_gpu_pids: ok
+E           probe image_digest: error
+E           probe listening_ports: ok
+E           probe listening_sockets: ok
+E           probe ram_gb: ok
+E           probe serving_config: planned_launcher
+E           probe vcpu: ok
+E           probe vllm_cli_flags: ok
+E           probe vllm_installed_source: error
+E           probe workspace_free_disk_gb: error
+E           probe error: WORKSPACE_DISK_PROBE_FAILED

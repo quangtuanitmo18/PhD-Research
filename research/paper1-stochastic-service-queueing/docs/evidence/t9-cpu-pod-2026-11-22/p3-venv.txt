@@ -1,0 +1,9 @@
+Creating virtual environment at: t3-venv
+Activate with: source t3-venv/bin/activate
+ + pluggy==1.7.0
+ + pygments==2.21.0
+ + pytest==9.1.1
+pytest 9.1.1 paper1 /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+-rwxrwxr-x 1 root root 1560 Nov 21 21:34 /workspace/t3/tests/t3_fake_vllm/fake-upstream-python
+harness venv untouched:
+pytest in harness venv: False

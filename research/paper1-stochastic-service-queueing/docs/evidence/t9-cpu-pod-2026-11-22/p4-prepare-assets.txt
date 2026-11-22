@@ -1,0 +1,4 @@
+release=dd44037e
+rc=0
+{'release_descriptor_sha256': 'dd44037e8c3158a3aaedecf63b05e94359130f2a06a8babc078cb91150a3b553', 'verified': True, 'full_weights_ready': True, 'execution_ready': True, 'errors': [], 'mismatched_files': []}
+seconds=52

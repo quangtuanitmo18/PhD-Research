@@ -1,0 +1,11 @@
+E       AssertionError: qualify rc=2 reasons=['QUALIFY_EXCEPTION_RuntimeError']
+E         qualify failed: QUALIFY_EXCEPTION_RuntimeError
+E
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/paper1ctl', 'qualify', '--campaign', 'nvidia-campaign-v4-pilot', ...ifest/qualify-authorization.json'], returncode=2, stdout='', stderr='qualify failed: QUALIFY_EXCEPTION_RuntimeError\n').returncode
+E       AssertionError: qualify rc=2 reasons=['QUALIFY_EXCEPTION_RuntimeError']
+E         qualify failed: QUALIFY_EXCEPTION_RuntimeError
+E
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/paper1ctl', 'qualify', '--campaign', 'nvidia-campaign-v4-pilot', ...ifest/qualify-authorization.json'], returncode=2, stdout='', stderr='qualify failed: QUALIFY_EXCEPTION_RuntimeError\n').returncode
+2 failed in 89.11s (0:01:29)

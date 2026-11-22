@@ -1,0 +1,96 @@
+{
+  "errors": [],
+  "evidence": {
+    "base_image_digest": "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97",
+    "built_image_digest": "sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19",
+    "captured_on_gpu_host": true,
+    "container_image_identity_source": "verified_receipt_and_baked_release",
+    "cuda_runtime_version": "13.0",
+    "driver_version": "595.112.07",
+    "effective_serving_config_sha256": "9f8544095b41a01fca24347bbb15f729c23decb20372d110374a93799d86e1fc",
+    "foreign_gpu_pids": [],
+    "gpu_count": 1,
+    "gpu_health_checked": true,
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "gpu_temperature_c": 33.0,
+    "gpu_total_memory_mib": 81920,
+    "gpu_uuid": "GPU-t3-fake-a100",
+    "harness_python_version": "3.12.13",
+    "image_digest": "sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19",
+    "listening_ports": [
+      22
+    ],
+    "listening_sockets": [
+      {
+        "address": "0.0.0.0",
+        "exempt": false,
+        "exempt_reason": null,
+        "inode": 246692406,
+        "owner_known": true,
+        "owners": [
+          {
+            "cmd": "sshd: /usr/sbin/sshd -D -e [listener] 0 of 10-100 startups",
+            "pid": 1
+          }
+        ],
+        "port": 22
+      },
+      {
+        "address": "::",
+        "exempt": false,
+        "exempt_reason": null,
+        "inode": 246692407,
+        "owner_known": true,
+        "owners": [
+          {
+            "cmd": "sshd: /usr/sbin/sshd -D -e [listener] 0 of 10-100 startups",
+            "pid": 1
+          }
+        ],
+        "port": 22
+      },
+      {
+        "address": "127.0.0.11",
+        "exempt": true,
+        "exempt_reason": "DOCKER_EMBEDDED_DNS_NO_CONTAINER_OWNER",
+        "inode": 246386307,
+        "owner_known": true,
+        "owners": [],
+        "port": 41735
+      }
+    ],
+    "mig_mode": "Disabled",
+    "nvidia_smi_sha256": "ba5172fb4d4e44690d42f8e3077928c991e1ea1de63a3c6552b8391b4d97a36b",
+    "observed_model_revisions": {
+      "external3b": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+      "main7b": "a09a35458c702b33eeacc393d103063234e8bc28"
+    },
+    "probe_errors": [],
+    "probe_status": {
+      "foreign_gpu_pids": "ok",
+      "image_digest": "ok",
+      "listening_ports": "ok",
+      "listening_sockets": "ok",
+      "ram_gb": "ok",
+      "serving_config": "planned_launcher",
+      "vcpu": "ok",
+      "vllm_cli_flags": "ok",
+      "vllm_installed_source": "ok",
+      "workspace_free_disk_gb": "ok"
+    },
+    "ram_total_gb": 119.21,
+    "sanitized_log_excerpt": "",
+    "serving_config_source": "planned_launcher",
+    "torch_version": "2.11.0+cu130",
+    "vcpu_count": 32,
+    "vllm_cli_help_sha256": "a82f21e5d02c5846588ec1e305b5a285ffaf84a7ba4da7a47e08d98fe7abc8db",
+    "vllm_version": "0.25.0",
+    "workspace_free_disk_gb": 165487.26
+  },
+  "evidence_sha256": "087a1401bd8234c43e1fa6042f917af22e8828cc7762ab687442dc6adde13ace",
+  "preflight_ok": true,
+  "release_id": "paper1-nvidia-release-v2-20261023",
+  "rent_ready": false,
+  "schema_version": "paper1-nvidia-preflight-v2",
+  "warnings": []
+}

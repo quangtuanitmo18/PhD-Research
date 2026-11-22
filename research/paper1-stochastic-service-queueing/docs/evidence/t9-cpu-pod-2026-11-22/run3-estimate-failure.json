@@ -1,0 +1,11 @@
+{
+  "completed_models": {
+    "capacities": {},
+    "deadline_calibrations": {}
+  },
+  "detail": "[Errno 24] Too many open files",
+  "model_id": null,
+  "reason": "ESTIMATE_EXCEPTION_OSError",
+  "schema_version": "paper1-nvidia-estimate-failure-v1",
+  "status": "FAILED"
+}

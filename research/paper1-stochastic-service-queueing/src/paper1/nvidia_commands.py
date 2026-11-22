@@ -7738,6 +7738,100 @@ def _rehearsal_guard(cmd: str, args: argparse.Namespace, hooks: Mapping[str, Any
     return None
 
 
+# Each in-flight request holds about 4 descriptors (an asyncio loop: epoll and a socketpair; the HTTP
+# socket). T9 on the CPU pod (2026-11-22) hit EMFILE at the container's soft limit of 1024 during an
+# overloaded capacity probe, and estimate crashed instead of recording a failed probe. The soft limit
+# is raised within the hard limit; nothing is measured differently (Category A, approved 2026-11-22).
+# If the limit after raising is still below what the signed outstanding cap needs, qualify, estimate
+# and collect refuse with OPEN_FILE_LIMIT_TOO_LOW before any server starts: no silent pass. The
+# (soft, hard) in effect is recorded in every server start event (nvidia_runtime._open_file_limits).
+OPEN_FILE_SOFT_LIMIT_TARGET = 65536
+OPEN_FILE_DESCRIPTORS_PER_REQUEST = 4
+OPEN_FILE_MARGIN = 256
+OPEN_FILE_GATED_COMMANDS = frozenset({"qualify", "estimate", "collect"})
+
+
+def raise_open_file_limit(target: int = OPEN_FILE_SOFT_LIMIT_TARGET) -> tuple[int, int] | None:
+    """Raise RLIMIT_NOFILE's soft limit to ``min(target, hard)``. Returns (soft, hard) after the
+    attempt, or None where the resource module is unavailable. Never lowers a limit. A failed
+    setrlimit is not an error here: the caller compares the returned soft limit with what it needs."""
+    try:
+        import resource
+    except ImportError:  # pragma: no cover - not on POSIX
+        return None
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    want = target if hard == resource.RLIM_INFINITY else min(target, hard)
+    # macOS refuses values above kern.maxfilesperproc even with an infinite hard limit: step down.
+    while soft != resource.RLIM_INFINITY and soft < want:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+            break
+        except (ValueError, OSError):
+            want //= 2
+    return resource.getrlimit(resource.RLIMIT_NOFILE)
+
+
+def required_open_files(outstanding_cap: int) -> int:
+    return int(outstanding_cap) * OPEN_FILE_DESCRIPTORS_PER_REQUEST + OPEN_FILE_MARGIN
+
+
+def _signed_outstanding_cap(args: argparse.Namespace, hooks: Mapping[str, Any]) -> tuple[int, str]:
+    """The outstanding cap the command will use: the campaign TOML's [limits] (the signed config) and
+    any runtime-config value; the larger one wins, so the check can only be stricter."""
+    from paper1.nvidia_calibration import DEFAULT_CALIBRATION_OUTSTANDING_CAP as _default_cap
+
+    try:
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    except (OSError, ValueError):  # the command refuses this itself, with its own reason
+        return int(_default_cap), "calibration_default"
+    rt_loaded = _load_production_runtime_config(campaign_dir)
+    rt_cfg: dict[str, Any] = dict(rt_loaded) if isinstance(rt_loaded, Mapping) else {}
+    if isinstance(hooks.get("runtime_config"), Mapping):
+        rt_cfg.update(hooks["runtime_config"])
+    caps: list[tuple[int, str]] = []
+    try:
+        cfg, _sha = _resolve_campaign_toml_and_config(campaign_dir, args.campaign, hooks=hooks, rt_cfg=rt_cfg)
+    except Exception:  # noqa: BLE001 - an unreadable TOML is refused by the command itself
+        cfg = None
+    limits = getattr(cfg, "limits", None)
+    if limits is not None:
+        caps.append((int(limits.outstanding_cap), "campaign_toml_limits"))
+    for key in ("outstanding_cap", "max_outstanding_requests"):
+        raw = rt_cfg.get(key)
+        if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+            caps.append((raw, f"runtime_config.{key}"))
+    if not caps:
+        caps.append((int(_default_cap), "calibration_default"))
+    return max(caps)
+
+
+def _open_file_limit_gate(cmd: str, args: argparse.Namespace, hooks: Mapping[str, Any]) -> int | None:
+    """Pass 2e, T9 follow-up: refuse qualify/estimate/collect when the open-file soft limit, after
+    raising it, cannot hold the signed outstanding cap. It writes nothing into the campaign (a refused
+    command leaves the campaign unchanged); the numbers go to stderr on refusal, and every server
+    start records the (soft, hard) in effect in logs/vllm/startup-events.jsonl. Returns an exit code
+    to return, or None to continue."""
+    if cmd not in OPEN_FILE_GATED_COMMANDS or not hasattr(args, "campaign"):
+        return None
+    limits = hooks.get("open_file_limit_probe", raise_open_file_limit)()
+    if limits is None:  # pragma: no cover - not on POSIX
+        return _refuse(cmd, "OPEN_FILE_LIMIT_TOO_LOW", "RLIMIT_NOFILE is not available on this platform")
+    soft, hard = int(limits[0]), int(limits[1])
+    cap, cap_source = _signed_outstanding_cap(args, hooks)
+    required = required_open_files(cap)
+    import resource
+
+    if soft == resource.RLIM_INFINITY or soft >= required:
+        return None
+    return _refuse(
+        cmd,
+        "OPEN_FILE_LIMIT_TOO_LOW",
+        f"soft={soft} hard={hard} required={required} (outstanding_cap {cap} from {cap_source} "
+        f"x {OPEN_FILE_DESCRIPTORS_PER_REQUEST} + {OPEN_FILE_MARGIN}); raise the hard limit "
+        "(e.g. ulimit -Hn) before the command",
+    )
+
+
 def campaign_main(
     argv: Sequence[str] | None = None,
     *,
@@ -7748,6 +7842,7 @@ def campaign_main(
     args = parser.parse_args(list(argv) if argv is not None else None)
     cmd = str(args.subcommand)
     hooks: Mapping[str, Any] = runtime_hooks or {}
+    raise_open_file_limit()
 
     if hasattr(args, "campaign"):
         try:
@@ -7759,6 +7854,10 @@ def campaign_main(
     if rehearsal_refusal is not None:
         sys.stderr.write(f"{cmd} refused: {rehearsal_refusal}\n")
         return 2
+
+    fd_refusal = _open_file_limit_gate(cmd, args, hooks)
+    if fd_refusal is not None:
+        return fd_refusal
 
     if cmd == "release-check":
         from paper1.nvidia_release import _has_symlink_in_path, verify_release_and_receipt
