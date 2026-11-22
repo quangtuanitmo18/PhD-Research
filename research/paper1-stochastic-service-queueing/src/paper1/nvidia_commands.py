@@ -7930,6 +7930,38 @@ def _open_file_limit_gate(cmd: str, args: argparse.Namespace, hooks: Mapping[str
     )
 
 
+def _cli_v4_schema_gate(cmd: str, args: argparse.Namespace) -> int | None:
+    """Review of 30ed031 (2026-11-22, Category A): on the real CLI path, a v4 campaign (directory or
+    id prefix) whose runtime-config lacks schema v1 is refused, so deleting ``schema_version`` cannot
+    switch the v4 checks off. In-process callers (test fixtures) pass ``runtime_hooks`` and are not
+    judged here, the same pattern as ``allow_test_overrides``; migrating those fixtures to a
+    production-like runtime-config is an open item (T3 plan, section 11.6)."""
+    if not hasattr(args, "campaign") or not hasattr(args, "root"):
+        return None
+    try:
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    except (OSError, ValueError):
+        return None  # the command refuses this itself
+    path = campaign_dir / "manifest" / "runtime-config.json"
+    if not path.is_file():
+        return None  # not initialized: the command refuses with its own reason
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None  # unreadable: the command refuses with its own reason
+    is_v4 = campaign_dir.name.startswith(V4_CAMPAIGN_ID_PREFIX) or (
+        isinstance(cfg, Mapping) and str(cfg.get("campaign_id", "")).startswith(V4_CAMPAIGN_ID_PREFIX)
+    )
+    schema = cfg.get("schema_version") if isinstance(cfg, Mapping) else None
+    if is_v4 and schema != "paper1-nvidia-runtime-config-v1":
+        return _refuse(
+            cmd,
+            "RUNTIME_CONFIG_V4_SCHEMA_MISSING",
+            f"{path} has schema_version {schema!r}; init-campaign writes paper1-nvidia-runtime-config-v1",
+        )
+    return None
+
+
 def campaign_main(
     argv: Sequence[str] | None = None,
     *,
@@ -7952,6 +7984,11 @@ def campaign_main(
     if rehearsal_refusal is not None:
         sys.stderr.write(f"{cmd} refused: {rehearsal_refusal}\n")
         return 2
+
+    if runtime_hooks is None:  # the real CLI never passes hooks; in-process fixtures do
+        schema_refusal = _cli_v4_schema_gate(cmd, args)
+        if schema_refusal is not None:
+            return schema_refusal
 
     fd_refusal = _open_file_limit_gate(cmd, args, hooks)
     if fd_refusal is not None:

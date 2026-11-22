@@ -152,3 +152,44 @@ def test_the_ok_preflight_report_carries_the_environment() -> None:
 
     src = inspect.getsource(cmds._run_preflight_cmd)
     assert '"paper1_environment": paper1_environment()' in src
+
+
+# Review of 30ed031 (2026-11-22): on the real CLI path a v4 runtime-config without schema v1 is
+# refused; in-process callers (fixtures, with runtime_hooks) are not judged by this gate.
+@pytest.mark.parametrize("cmd", ["preflight", "qualify", "estimate", "collect", "status", "export"])
+def test_the_real_cli_refuses_a_v4_runtime_config_without_schema(initialized, tmp_path, cmd) -> None:
+    import shutil
+    import subprocess
+    import sys
+
+    camp, cfg = initialized
+    root = tmp_path / "campaigns"
+    shutil.copytree(camp, root / PILOT)
+    (root / PILOT / "manifest" / "runtime-config.json").write_text(
+        json.dumps({k: v for k, v in cfg.items() if k != "schema_version"}), encoding="utf-8")
+    argv = {
+        "preflight": ["--release", "x.json"], "qualify": ["--authorization", "a.json"],
+        "estimate": ["--authorization", "a.json"], "collect": ["--manifest", "m.json"],
+        "status": [], "export": ["--destination", str(tmp_path / "out")],
+    }[cmd]
+    code = (
+        "import sys; from paper1 import nvidia_commands as c; "
+        f"sys.exit(c.campaign_main({[cmd, '--campaign', PILOT, '--root', str(root), *argv]!r}))"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 2, proc.stderr[-2000:]
+    assert f"{cmd} refused: RUNTIME_CONFIG_V4_SCHEMA_MISSING" in proc.stderr, proc.stderr[-2000:]
+
+
+def test_in_process_callers_with_hooks_are_not_judged_by_the_schema_gate(initialized, tmp_path) -> None:
+    import shutil
+
+    camp, cfg = initialized
+    root = tmp_path / "campaigns"
+    shutil.copytree(camp, root / PILOT)
+    (root / PILOT / "manifest" / "runtime-config.json").write_text(
+        json.dumps({k: v for k, v in cfg.items() if k != "schema_version"}), encoding="utf-8")
+    assert cmds._cli_v4_schema_gate("status", __import__("argparse").Namespace(campaign=PILOT, root=root)) == 2
+    import inspect
+
+    assert "if runtime_hooks is None:" in inspect.getsource(cmds.campaign_main)

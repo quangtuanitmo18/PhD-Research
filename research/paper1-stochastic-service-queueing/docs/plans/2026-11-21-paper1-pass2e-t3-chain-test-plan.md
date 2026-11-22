@@ -461,3 +461,31 @@ keys (the regex guard sees 91, read under other names); 11 static keys only the 
 - **Found on the way:** `run_ids` in a runtime-config restricts which runs collect executes
   (`nvidia_commands.py`, collect). In a v4 production runtime-config it is now refused by the
   allowlist.
+
+### 11.6 Review of 30ed031 (2026-11-22): item 1 on the CLI path; the fixture migration is open
+
+- **Done (Category A).** When `campaign_main` runs without `runtime_hooks`, which is the real CLI, a
+  v4 campaign whose runtime-config lacks schema v1 is refused with
+  `RUNTIME_CONFIG_V4_SCHEMA_MISSING` (`_cli_v4_schema_gate`).
+  - v4 is recognised by directory name or campaign id. Deleting `schema_version` on the pod no
+    longer switches the v4 checks off.
+  - In-process callers pass hooks and are not judged by this gate, the same pattern as
+    `allow_test_overrides`.
+  - T3 runs the real CLI, so it exercises the gate.
+  - Tests in `tests/test_v4_runtime_config_allowlist.py`: a real CLI subprocess per command
+    (preflight, qualify, estimate, collect, status, export) is refused.
+- **Open item (after the pilot, before pass 3).** Migrate the v4 fixtures (`seat_and_freeze`,
+  `collect_selected`, `_Seeded`, `_collect_three_runs`; 49 tests in 12 files) to a production-like
+  runtime-config:
+  - schema v1, the signed keys and the TOML path;
+  - a real `source-manifests.json` and admission-log dir;
+  - the test-only keys (`run_ids`, target overrides, injected manifests, trace path) moved to
+    `runtime_hooks["runtime_config"]`.
+
+  Then the e2e tests run with v4 validation on before the FINAL rental.
+- **Coverage until then.** The in-process e2e fixtures carry no schema, so the allowlist and the
+  signed-value / second-source / default-only checks do not run in the e2e tests. Two things cover
+  them:
+  - T3, which runs the real CLI on the file init writes;
+  - the dedicated tests: `test_v4_runtime_config_allowlist.py`, `test_runtime_config_second_sources.py`
+    and `test_nvidia_pass2e_runtime_sources.py`.
