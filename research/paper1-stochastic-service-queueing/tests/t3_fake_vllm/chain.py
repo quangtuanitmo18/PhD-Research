@@ -71,6 +71,9 @@ def missing_prerequisites() -> list[str]:
     missing = []
     if not (HARNESS_VENV / "bin" / "paper1ctl").is_file():
         missing.append(f"T3 harness venv with paper1ctl at {HARNESS_VENV}")
+    if ON_LINUX and not POD_BUILD_RECEIPT.is_file():
+        missing.append(f"build receipt at {POD_BUILD_RECEIPT} (guide B6: copy "
+                       "docs/evidence/pass2e-build-2026-11/release-build-receipt.json)")
     if not ASSETS_RECEIPT.is_file():
         missing.append(
             f"prepared assets receipt for release {_RELEASE_SHA8} at {ASSETS_RECEIPT}; run: HF_HUB_OFFLINE=1 "
@@ -80,8 +83,23 @@ def missing_prerequisites() -> list[str]:
     return missing
 
 
+# Guide B6: the build receipt the image-identity probe reads on the pod.
+POD_BUILD_RECEIPT = Path("/workspace/release-build-receipt.json")
+
+
+def _session_env() -> dict[str, str]:
+    """The PAPER1_* variables of the image's session.env, as the operator sources it (guide C4)."""
+    script = PROJECT / "environment" / "nvidia" / "session.env"
+    proc = subprocess.run(["bash", "-c", 'source "$0" >/dev/null 2>&1; env -0', str(script)], cwd=PROJECT,
+                          capture_output=True, check=True)
+    pairs = (item.split("=", 1) for item in proc.stdout.decode().split("\0") if "=" in item)
+    return {k: v for k, v in pairs if k.startswith("PAPER1_") and k != "PAPER1_UPSTREAM_PYTHON"}
+
+
 def chain_env(scratch: Path, extra: dict[str, str] | None = None, installed_tree: Path | None = None) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FAKE_VLLM_", "PAPER1_"))}
+    if ON_LINUX:  # in the image, every operator shell has sourced session.env (guide C4)
+        env.update(_session_env())
     env.pop("PYTHONPATH", None)  # paper1 comes from the venv's editable install, nothing else
     env.update({
         "PYTHONDONTWRITEBYTECODE": "1",
