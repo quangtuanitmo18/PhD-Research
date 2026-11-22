@@ -815,10 +815,10 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
         )
 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
-    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: outstanding_cap one source (signed TOML); earlier: open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: v4 runtime-config allowlist (config-read sweep); earlier: outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         _sha256_file(release_json_path)
-        == "2003fd6cbc9d0b35bd4fa35b4f62e8f34638ffb5c7b6f72d4c426015ce962879"
+        == "27398112e34a7d47117a4d52a0382321b8de7b9a47973dcd958ab81a1a92173e"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -855,10 +855,10 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(release_json_path, repo_root=ROOT)
     assert report.descriptor_verified is True
-    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: outstanding_cap one source (signed TOML); earlier: open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: v4 runtime-config allowlist (config-read sweep); earlier: outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         report.build_code_sha256
-        == "6b0d110e119971ab630aa80cb4a7fee1c348e1d8453d7091782150060fff481b"
+        == "97e41681778545616d495d7780825c3ad086a51dae5e3b01c6ea3cca1912a81b"
     )
     assert report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert report.missing_files == ()
@@ -1031,10 +1031,10 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
         assert reviewer_label in acceptance_text, (
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
-    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: outstanding_cap one source (signed TOML); earlier: open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: v4 runtime-config allowlist (config-read sweep); earlier: outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     for required_digest in (
-        "2003fd6cbc9d0b35bd4fa35b4f62e8f34638ffb5c7b6f72d4c426015ce962879",
-        "6b0d110e119971ab630aa80cb4a7fee1c348e1d8453d7091782150060fff481b",
+        "27398112e34a7d47117a4d52a0382321b8de7b9a47973dcd958ab81a1a92173e",
+        "97e41681778545616d495d7780825c3ad086a51dae5e3b01c6ea3cca1912a81b",
         "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",

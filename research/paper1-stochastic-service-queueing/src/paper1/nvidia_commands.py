@@ -536,6 +536,27 @@ def signed_runtime_values(cfg: Any) -> dict[str, Any]:
     }
 
 
+# The keys a v4 production runtime-config may carry (sweep of 2026-11-22, after the T2 regex guard
+# missed a read pattern for the third time: a continued line, then ``_cfg_lookup``, and the sweep
+# found more, such as the nested ``admission_config`` and ``hardware_overrides`` mappings and
+# alternative path keys). init-campaign writes the first set (prepare-operator-inputs.py, step 6,
+# without the optional condition source dirs);
+# init --rehearsal adds the second. Every other key must be one of the classified optional keys
+# (second source, default only, signed TOML) and pass their own checks; anything else is refused,
+# whatever pattern the code uses to read it.
+V4_INIT_WRITTEN_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_version", "campaign_id", "prepared_assets_receipt", "workload_dir", "warmup_schedule_dir",
+        "skeletons_path", "source_manifests_path", "admission_log_dir", "single_gpu_lifecycle",
+        "startup_timeout_s", "health_timeout_s", "campaign_config_path", "contract_mode",
+    }
+)
+# Not allowed in v4 although init can write them (only with --condition-*-source): they take
+# precedence over the init-derived source-manifests.json in _resolve_source_manifests_from_cfg,
+# so D5 would hash a directory instead of the installed vLLM. The rental guide passes none.
+V4_REHEARSAL_INIT_KEYS: frozenset[str] = frozenset({"rehearsal", "rehearsal_source_campaign_dir"})
+
+
 # Optional runtime-config keys whose signed value is the campaign TOML (T9 follow-up, 2026-11-22).
 # init does not write them; nvidia_calibration.resolve_calibration_outstanding_cap reads them first
 # (top level, then a nested ``limits`` mapping) and would otherwise override the signed [limits]
@@ -611,6 +632,14 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
     )
     if non_default:
         raise ValueError("RUNTIME_CONFIG_MEASUREMENT_KEY_NOT_DEFAULT: " + ", ".join(non_default))
+    # Last, so that the specific reason codes above keep precedence.
+    allowed = (
+        V4_INIT_WRITTEN_KEYS | V4_REHEARSAL_INIT_KEYS | set(expected) | set(second_source_values())
+        | set(V4_DEFAULT_ONLY_KEYS) | set(V4_SIGNED_OPTIONAL_KEYS)
+    )
+    not_allowed = sorted(k for k in runtime_cfg if k not in allowed)
+    if not_allowed:
+        raise ValueError(f"RUNTIME_CONFIG_KEY_NOT_ALLOWED: {not_allowed}")
 
 
 # Measurement-affecting keys with no second source (decision of 2026-11-21): in a real v4 campaign
@@ -3333,6 +3362,13 @@ def _run_preflight_cmd(
         rt_cfg = _load_production_runtime_config(campaign_dir)
         if _contains_forbidden_probe_overrides(rt_cfg):
             return refuse("PREFLIGHT_FORBIDDEN_PROBE_OVERRIDES")
+        # Sweep of 2026-11-22: preflight reads hardware_expectations / hardware_overrides from the
+        # runtime-config, so the v4 key and value checks run here too, not only from qualify on.
+        try:
+            validate_v4_runtime_config(rt_cfg, campaign_dir)
+        except ValueError as exc:
+            print(f"preflight refused: {exc}", file=sys.stderr)
+            return refuse("PREFLIGHT_RUNTIME_CONFIG_REFUSED")
         if not _verify_execution_assets_ready(
             campaign_dir,
             runtime_hooks,

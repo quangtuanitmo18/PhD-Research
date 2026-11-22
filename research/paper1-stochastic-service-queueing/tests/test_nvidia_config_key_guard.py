@@ -95,7 +95,7 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     "base_url": (MUST_EQUAL_SECOND_SOURCE, "absent -> the lifecycle manager serves http://127.0.0.1:8000/v1"),
     "condition_urls": (INTENDED_DEFAULT, "absent -> the single-GPU switcher"),
     "parity_tolerance_ms": (MUST_EQUAL_SECOND_SOURCE, "1e-3 ms = AdmissionConfig default = signed note"),
-    "admission_config": (INTENDED_DEFAULT, "{} -> AdmissionConfig built from the keys above"),
+    "admission_config": (INTENDED_DEFAULT, "absent -> AdmissionConfig from the keys above; refused in v4 by the allowlist (its nested keys escaped the guard, sweep 2026-11-22)"),
     "e0_requests": (MUST_EQUAL_DEFAULT, "4"),
     "state_probe_requests": (MUST_EQUAL_DEFAULT, "2"),
     "overhead_setup_attempts": (MUST_EQUAL_SECOND_SOURCE, "qualification module constant"),
@@ -141,8 +141,10 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     # not reached in PILOT
     "model_freeze_receipt_sha256": (NOT_IN_PILOT, "FINAL only"),
     "source_calibration_fingerprint": (NOT_IN_PILOT, "calibration reuse branch"),
-    "hardware_expectations": (NOT_IN_PILOT, "preflight check_runtime only"),
-    "hardware_overrides": (NOT_IN_PILOT, "preflight check_runtime only"),
+    # Corrected 2026-11-22 (sweep): preflight IS on the pilot path and reads both; a v4
+    # runtime-config carrying either is refused (V4 allowlist, also run by preflight).
+    "hardware_expectations": (NOT_IN_PILOT, "refused in v4 by the allowlist (sweep 2026-11-22)"),
+    "hardware_overrides": (NOT_IN_PILOT, "refused in v4 by the allowlist (sweep 2026-11-22)"),
     "require_observed_serving_config": (NOT_IN_PILOT, "preflight check_runtime only"),
     "server_pid": (NOT_IN_PILOT, "preflight evidence only"),
     "server_pid_by_model": (NOT_IN_PILOT, "preflight evidence only"),

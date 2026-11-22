@@ -348,3 +348,86 @@ decision.
    - No expected value changed.
 
 Signed unconfirmed-stop resolution note pinned 2026-11-21: `docs/decisions/2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md` SHA-256 `2eefff8062bcd974793853ad7ac64eb953c19cfdd160610703a935c74de4e735` (U1–U7).
+
+## 11. Sweep of every config-key read (2026-11-22, review of 772cef2)
+
+The T2 guard (`tests/test_nvidia_config_key_guard.py`) missed a read pattern three times: a key
+continued onto the next line, then `_cfg_lookup`. The review asked for one complete sweep:
+- every helper that reads keys from a runtime-config or config mapping;
+- every dynamic key read.
+
+Method: an AST pass over `src/paper1/nvidia_*.py`, not a regex. It records:
+- subscript, `.get` / `.setdefault` / `.pop` and `in` on any name that looks like a config mapping
+  (`runtime_cfg*`, `rt_cfg*`, `rcfg`, `rc`, `cfg`, `*_cfg`, `limits`, …);
+- helper calls that receive such a name plus string literals.
+
+The tool and its output are in `docs/evidence/config-read-sweep-2026-11-22/`. Raw counts: 81 static
+keys (the regex guard sees 91, read under other names); 11 static keys only the AST pass sees;
+102 dynamic reads, 36 unique sites.
+
+**Verdict: not clean.** Keys escaped. The fix is structural: an allowlist, described after the tables.
+
+### 11.1 Helpers and aliases that read config keys
+
+| Helper / alias | Keys | Seen by the regex guard? | Status after the fix |
+|---|---|---|---|
+| `nvidia_calibration._cfg_lookup(runtime_cfg, *keys)`, which also reads a nested `limits` mapping | `request_timeout_s`, `outstanding_cap`, `max_outstanding_requests` | since 772cef2 (`_LOOKUP`) | top level: signed / signed-optional checks; `limits`: refused (allowlist) |
+| `_build_admission_config_from_cfg`: `raw_cfg = runtime_cfg["admission_config"]` | nested `clock_domain_id`, `max_num_seqs`, `parity_tolerance_ms`, `upstream_tree_sha256`, `patched_b_tree_sha256`, `patched_c_tree_sha256`, `require_bc_source_identity` | **no**: the nested keys bypassed the signed and second-source checks (`max_num_seqs` 256, `require_bc_source_identity` false) | `admission_config` refused (allowlist) |
+| `check_runtime` (preflight): `cfg_hw = runtime_cfg["hardware_expectations"]`, `cfg_ovr = runtime_cfg["hardware_overrides"]` | nested `allow_h100`, `allow_driver_535`, `min_driver_major`, `allowed_gpu_name_substrings` | outer keys yes, but classified NOT_IN_PILOT, which was **wrong**: preflight is on the pilot path, and preflight ran no v4 validation | refused (allowlist); `validate_v4_runtime_config` now also runs in preflight (`PREFLIGHT_RUNTIME_CONFIG_REFUSED`) |
+| `_resolve_campaign_toml_and_config`, `_discover_config_dirs`, `_verify_cli_shared_calibration_reuse`: alias `rc` | `campaign_config_path`, `release_path`, `calibration_amendment_receipt`, `hardware_fingerprint`, `target_calibration_fingerprint` | **no** (`rc` was not in the regex) | `campaign_config_path` init-written; the rest refused (allowlist) |
+| `_load_open_loop_skeletons_from_workload`: alias `cfg = rt_cfg` | `workload_dir` | **no** | init-written, allowed |
+| `nvidia_qualification` `cfg = dict(config)` | `models`, `source_sha256` | not a runtime-config read: the in-process qualification config built by the command | n/a |
+| `nvidia_contract._parse_config`: `limits[name]` | TOML `[limits]` fields | TOML parsing (T2 part b) | n/a |
+
+### 11.2 Dynamic key reads (variable or loop key)
+
+| Site | Possible keys | Class before | After the fix |
+|---|---|---|---|
+| `_resolve_model_base_url`, `_ensure_cli_lifecycle_manager`, `_active_lifecycle_admission_log_path`, the qualify / estimate / collect hook copy | `condition_switch_hook`, `server_switcher`, `lifecycle_manager` | HOOK | refused in a file (allowlist); still accepted as in-process hooks |
+| `_resolve_model_base_url`, `_ensure_cli_lifecycle_manager` | `model_base_urls`, `base_urls`, `condition_urls` | `condition_urls` INTENDED_DEFAULT; **two unclassified** | refused (allowlist) |
+| `_resolve_source_manifests_from_cfg._load_one` | `a/b/c_source_manifest`, `a/b/c_source_manifest_path`, `condition_a/b/c_source_dir` | ALTERNATIVE / **unclassified**. A runtime-config manifest took precedence over the init-written `source_manifests_path`: a D5 bypass | all refused, `condition_*_source_dir` included. init writes those only with `--condition-*-source`, which the rental guide never passes, but they would replace the D5 manifests with a directory hash |
+| `_resolve_admission_log_path`, `_read_condition_b_events_from_disk` | `c_admission_log_dir`, `admission_log_dir`, `b_admission_log_dir`, `c_admission_log_path`, `admission_log_path`, `state_admission_log_path`, `*_by_model` | only `admission_log_dir` init-written; **six unclassified** | all but `admission_log_dir` refused (allowlist) |
+| `_load_workload_bundles_and_dir_from_cfg`, `_load_cap_cal_tokenizer_receipt`, `_extract_asset_manifest_config` | `workload_bundles`, `workload_bundles_path`, `workload_dir`, `asset_root` | **three unclassified** | `workload_dir` allowed (init); the rest refused |
+| `_verify_cli_shared_calibration_reuse` | `hardware_fingerprint`, `target_calibration_fingerprint` | **unclassified**; they override the target calibration fingerprint | refused (allowlist) |
+| preflight probes (`_probe_free_disk_gb`, `capture_runtime`, `check_runtime`, `_probe_running_image_identity`) | `workspace_path`, `proc_mounts_path`, `require_persistent_mount`, `build_receipt_path`, `running_container_image_digest`, `container_release_root`, `require_container_runtime_identity` | unclassified, but already refused at preflight (`_FORBIDDEN_PRODUCTION_PROBE_KEYS`) | refused twice |
+| `rehearsal_state` | `completion_target_override`, `attempt_budget_override` | HOOK (v4 refused since §9.3) | unchanged, and refused by the allowlist |
+| `validate_v4_runtime_config`, `_second_source_mismatches`, `_signed_optional_mismatches`, `_signed_outstanding_cap`, `_contains_forbidden_probe_overrides` | the classified sets themselves | — | — |
+| `_open_file_limit_gate` (`limits[0]`, `limits[1]`) | a (soft, hard) tuple, not a mapping | false positive | — |
+
+### 11.3 The fix: a v4 allowlist (Category A: it refuses configs, it changes no measurement)
+
+- **The rule.** `validate_v4_runtime_config` refuses with `RUNTIME_CONFIG_KEY_NOT_ALLOWED` any key
+  outside the union of:
+  - `V4_INIT_WRITTEN_KEYS`: exactly what `init-campaign` writes, from prepare-operator-inputs.py
+    step 6, without the optional condition source dirs;
+  - `V4_REHEARSAL_INIT_KEYS`;
+  - the signed keys, `second_source_values()`, `V4_DEFAULT_ONLY_KEYS` and `V4_SIGNED_OPTIONAL_KEYS`,
+    each still checked for its value.
+- **Order.** The check runs last, so the specific reason codes keep precedence.
+- **Why an allowlist.** It makes the regex guard's misses harmless for v4: a key read through any
+  pattern, today's or a future one, cannot come from the production runtime-config unless it is on
+  the list.
+- **Preflight** now runs the same validation.
+- **Tests:** `tests/test_v4_runtime_config_allowlist.py`.
+  - What init writes passes and lies inside the list; the rehearsal keys pass.
+  - Each of the 25 escaped keys above is refused, and so is an unknown key.
+  - The specific codes keep precedence.
+  - Preflight refuses a config with `hardware_overrides`.
+- **T2 guard:** the classification notes for `hardware_*` and `admission_config` are corrected. The
+  regex guard stays as documentation of what the code reads.
+
+### 11.4 Not fixed here; for the researcher
+
+1. **Removing `schema_version` disables every v4 check.** `validate_v4_runtime_config` returns
+   early unless the file has `schema_version` `paper1-nvidia-runtime-config-v1` and a v4 campaign id.
+   This keeps fixtures that write their own config working. A runtime-config without `schema_version`
+   in a real v4 campaign directory is therefore not validated. Init always writes it, so this needs a
+   deliberate edit, not an accident.
+   - Possible fix: in a `nvidia-campaign-v4*` directory, require the schema unless an in-process
+     test hook allows its absence.
+   - Cost: every fixture that seats a v4 campaign without the schema must set the hook.
+2. **Hardware override environment variables.** `PAPER1_ALLOW_H100`, `PAPER1_ALLOW_DRIVER_535`,
+   `PAPER1_MIN_DRIVER_MAJOR` and `PAPER1_ALLOWED_GPUS` relax preflight's GPU and driver check.
+   - Nothing in the image, `session.env` or the guide sets them.
+   - They are not recorded in the preflight report.
+   - Possible fix: refuse them for a v4 campaign, or record them in the report.
