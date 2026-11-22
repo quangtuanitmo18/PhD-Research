@@ -110,7 +110,13 @@ def chain_env(scratch: Path, extra: dict[str, str] | None = None, installed_tree
         "FAKE_VLLM_WRAPPER_LOG": str(scratch / "record" / "wrapper-calls.jsonl"),
         **SERVICE_TIME_ENV,
     })
-    if not ON_LINUX:  # the Mac has no vLLM: D5 hashes the fake installed tree (24 pinned files)
+    if ON_LINUX:
+        # No wrapper (a script shows two tokens in /proc/<pid>/cmdline until it execs): the real upstream
+        # Python, with tests/t3_fake_vllm/site on PYTHONPATH (sitecustomize loads the fake server only
+        # for the lifecycle's launch).
+        env["PAPER1_UPSTREAM_PYTHON"] = UPSTREAM_PYTHON
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parent / "site")
+    else:  # the Mac has no vLLM: D5 hashes the fake installed tree (24 pinned files)
         env["FAKE_VLLM_INSTALLED_TREE"] = str(installed_tree or scratch / "installed-vllm")
     env.update(extra or {})
     return env
@@ -320,7 +326,9 @@ def reduced_pilot_collect_argv(root: Path) -> list[str]:
 
 
 def reduced_pilot_env(env: dict[str, str]) -> dict[str, str]:
-    return {**env, **SERVICE_TIME_ESTIMATE_ENV, **TTFT_DELAY_ENV, "PYTHONPATH": str(TESTS_ROOT)}
+    # Keep the Linux site directory (fake-server loader) after the tests root.
+    paths = [str(TESTS_ROOT), *[p for p in [env.get("PYTHONPATH", "")] if p]]
+    return {**env, **SERVICE_TIME_ESTIMATE_ENV, **TTFT_DELAY_ENV, "PYTHONPATH": os.pathsep.join(paths)}
 
 
 def ledger(root: Path) -> dict:
