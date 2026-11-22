@@ -1,0 +1,31 @@
+{
+  "asset_root": null,
+  "base_image_digest": "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97",
+  "build_code_sha256": "82a1793c963bbfe414a9ba1979ce96fd113122ad56cec696b4c3eaa067ebba52",
+  "built_image_digest": "sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60",
+  "built_image_digest_status": "IMAGE_BUILT",
+  "built_image_id": "sha256:c6097fdb5cd4b91db534a6ae2fbd48fb10d79a3b9cd749c72ad7c598b1a149b3",
+  "digest_pulls": {
+    "base": {
+      "pulled": true,
+      "pulled_at_utc": "2026-11-22T19:27:56Z",
+      "ref": "vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97"
+    },
+    "uv": {
+      "pulled": true,
+      "pulled_at_utc": "2026-11-22T19:27:57Z",
+      "ref": "ghcr.io/astral-sh/uv@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d"
+    }
+  },
+  "oci_archive_path": "/Users/quangtuan/paper1-builds/pass2f-2026-11-22/out-build/paper1-nvidia-harness-oci.tar.zst",
+  "oci_archive_sha256": "2d3f9733520e0ddc5c3451a64761ccd9dbf7e3704ef0af684b2083b19179a85d",
+  "oci_manifest_digest": "sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60",
+  "qualification_status": "PENDING_GPU_QUALIFICATION",
+  "recount_image_id": "sha256:c6097fdb5cd4b91db534a6ae2fbd48fb10d79a3b9cd749c72ad7c598b1a149b3",
+  "recount_manifest_sha256": "c46d6936695898df698e42331540a83f674238404a270d8d1f07eca58a289965",
+  "release_descriptor_path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing/environment/nvidia/release.json",
+  "release_descriptor_sha256": "93aa54ac6cde8d1b4dc155956a076c963747f8f46705bf169f0c04f2c955b3a1",
+  "schema_version": "paper1-nvidia-build-receipt-v2",
+  "uv_image_digest": "sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d",
+  "uv_image_ref": "ghcr.io/astral-sh/uv:0.6.6"
+}
