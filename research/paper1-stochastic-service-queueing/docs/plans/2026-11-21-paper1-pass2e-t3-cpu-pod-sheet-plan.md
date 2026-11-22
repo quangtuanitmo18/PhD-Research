@@ -134,3 +134,21 @@ and the measured lag is recorded.
 - The next image build uses `scripts/build_with_prepull.sh`. It pulls both base digests first, with a
   time limit per attempt and retries, then runs `build-release.sh` unchanged (that script is
   release-tracked, so it is not edited).
+
+## 7. Disk layout on a CPU pod (found 2026-11-22 while preparing the create command)
+
+RunPod's create-pod schema says that a host-local **persistent mount is "Disallowed on CPU pods"**, and
+that CPU pods ignore a template's mount. The A100 layout (80 GB container disk plus a 200 GB local
+volume at `/workspace`) therefore cannot be built on a CPU pod.
+
+The closest layout is **an 80 GB container disk plus a 200 GB network volume (STANDARD) mounted at
+`/workspace`**, in the pod's data center:
+- The real preflight disk probe accepts it: `/workspace` must be its own mount, not the root, and not
+  `rootfs`, `tmpfs`, `ramfs` or `devtmpfs` (`nvidia_qualification.py:417-470`). It needs at least
+  100 GB free, and about 160 GB stays free after the weights and assets. Nothing is faked.
+- The difference from the A100 is recorded in the T9 evidence: the filesystem type of `/workspace`
+  (network, not local) and slower I/O, for example for `prepare-assets`.
+- Data center: one with both cpu3g at 32 vCPU (availability HIGH) and network volumes, read
+  2026-11-22: EU-RO-1 (proposed), EU-NL-1, EU-CZ-1, EUR-IS-1, US-NE-1.
+- The volume is a second billable resource. It bills until it is deleted, so it is deleted together
+  with the pod at P9, on the researcher's command.
