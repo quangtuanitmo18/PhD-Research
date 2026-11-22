@@ -32,6 +32,9 @@ SRC = ROOT / "src" / "paper1"
 # Whitespace (a newline) is allowed between ``.get(`` / ``[`` and the key: the single-line form
 # missed poisson_window_duration_s (found by T3 stage 3, 2026-11-21).
 _READ = re.compile(r'(?:runtime_cfg|rt_cfg|runtime_config|rcfg)(?:\.get\(\s*|\[\s*)"([a-z0-9_]+)"')
+# ``_cfg_lookup(runtime_cfg, "a", "b")`` reads every key it names; the first regex missed
+# outstanding_cap and max_outstanding_requests (T9 follow-up, 2026-11-22).
+_LOOKUP = re.compile(r'_cfg_lookup\(\s*\w+\s*,((?:\s*"[a-z0-9_]+"\s*,?)+)\)')
 
 # ---- (a) runtime-config keys ------------------------------------------------------------------
 
@@ -50,6 +53,10 @@ MUST_EQUAL_SECOND_SOURCE = (
     "refuses any other value (nvidia_commands.second_source_values; decisions of 2026-11-21)"
 )
 ALTERNATIVE = "alternative input; production uses the init-written equivalent"
+MUST_EQUAL_SIGNED_TOML = (
+    "optional; its signed value is the campaign TOML: in a real v4 campaign it must be absent or equal "
+    "to it; validate_v4_runtime_config refuses any other value (V4_SIGNED_OPTIONAL_KEYS, 2026-11-22)"
+)
 
 RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     # init-written
@@ -82,6 +89,8 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     "generation_contract": (MUST_EQUAL_SECOND_SOURCE, "{} gives top_p 1, top_k -1, penalties 0 = [generation]"),
     "gpu_memory_utilization": (INTENDED_DEFAULT, "0.90 = [serving]; any other value is refused"),
     "host": (INTENDED_DEFAULT, "127.0.0.1; anything else is refused"),
+    "outstanding_cap": (MUST_EQUAL_SIGNED_TOML, "[limits] outstanding_cap; read by resolve_calibration_outstanding_cap"),
+    "max_outstanding_requests": (MUST_EQUAL_SIGNED_TOML, "alias of outstanding_cap in resolve_calibration_outstanding_cap"),
     "port": (MUST_EQUAL_SECOND_SOURCE, "8000 = lifecycle default; qualify probes fall back to :8000"),
     "base_url": (MUST_EQUAL_SECOND_SOURCE, "absent -> the lifecycle manager serves http://127.0.0.1:8000/v1"),
     "condition_urls": (INTENDED_DEFAULT, "absent -> the single-GPU switcher"),
@@ -155,7 +164,10 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
 def _runtime_config_keys_read() -> set[str]:
     keys: set[str] = set()
     for path in sorted(SRC.glob("nvidia_*.py")):
-        keys.update(_READ.findall(path.read_text(encoding="utf-8")))
+        text = path.read_text(encoding="utf-8")
+        keys.update(_READ.findall(text))
+        for group in _LOOKUP.findall(text):
+            keys.update(re.findall(r'"([a-z0-9_]+)"', group))
     return keys
 
 
@@ -325,3 +337,10 @@ def test_the_default_only_class_is_exactly_the_refused_set() -> None:
 
     classified = {k for k, (cls, _) in RUNTIME_CONFIG_KEYS.items() if cls == MUST_EQUAL_DEFAULT}
     assert classified == set(V4_DEFAULT_ONLY_KEYS)
+
+
+def test_the_signed_toml_class_is_exactly_the_refused_set() -> None:
+    from paper1.nvidia_commands import V4_SIGNED_OPTIONAL_KEYS
+
+    classified = {k for k, (cls, _) in RUNTIME_CONFIG_KEYS.items() if cls == MUST_EQUAL_SIGNED_TOML}
+    assert classified == set(V4_SIGNED_OPTIONAL_KEYS)

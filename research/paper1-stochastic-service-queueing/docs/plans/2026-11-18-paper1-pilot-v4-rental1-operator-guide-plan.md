@@ -205,11 +205,18 @@ giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và
 ```bash
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv; free -g | head -2; df -h /workspace | tail -1
 /opt/paper1-harness-venv/bin/python -c 'from paper1 import nvidia_qualification as q; print("probe_vcpu", q._probe_linux_vcpu(), "ram_gb", q._probe_linux_ram_gb())'
+echo "nofile soft $(ulimit -Sn) hard $(ulimit -Hn)"
 ```
 
 Đạt: tên chứa `A100-SXM4-80GB`, driver từ 550, **`probe_vcpu` ít nhất 16** (không dùng `nproc`: nó
-báo số CPU của cả máy chủ), `ram_gb` ít nhất 64, `/workspace` khoảng 200 GB. Không đạt →
-**Terminate ngay**, tạo pod khác.
+báo số CPU của cả máy chủ), `ram_gb` ít nhất 64, `/workspace` khoảng 200 GB, **`hard` ít nhất 2304**
+(hoặc `unlimited`). Không đạt →
+**Terminate ngay**, tạo pod khác. Ghi cả `soft` và `hard` vào nhật ký.
+
+(Giới hạn file mở, thêm 2026-11-22 sau T9: harness tự nâng `soft` lên tới `hard`, nhưng qualify,
+estimate và collect cần `outstanding_cap` 512 × 4 + 256 = 2304 descriptor và từ chối với
+`OPEN_FILE_LIMIT_TOO_LOW` nếu không đủ. Kiểm ở đây để dừng trước khi tốn tiền tải model và hiệu
+chỉnh. Không tự nâng `hard` bằng `ulimit -Hn`: nếu `hard` thấp hơn 2304, đó là pod khác cấu hình.)
 
 **C4 Chuẩn bị.** Chạy lại **B1, B4, B5, B6, B7** trên pod này (tải model, O04, chép biên nhận và
 hàm ký, O05; khoảng 40 phút), **kèm B4b (file `REVISION`) trước B5**. Rồi nạp hàm ký và đặt biến campaign — **mọi phiên SSH từ đây trở

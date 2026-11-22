@@ -113,3 +113,19 @@ def test_the_r0_defaults_are_the_calibration_constants() -> None:
 
     assert (cmds.V4_DEFAULT_ONLY_KEYS["r0_warmup_s"], cmds.V4_DEFAULT_ONLY_KEYS["r0_window_s"]) == (
         R0_WARMUP_SECONDS, R0_WINDOW_SECONDS)
+
+
+# T9 follow-up (2026-11-22): the outstanding cap has one source, the signed TOML [limits].
+@pytest.mark.parametrize(
+    "overlay",
+    [{"outstanding_cap": 1024}, {"max_outstanding_requests": 256}, {"outstanding_cap": 512.0},
+     {"limits": {"outstanding_cap": 1024}}],
+)
+def test_an_outstanding_cap_that_differs_from_the_signed_toml_is_refused(tmp_path: Path, overlay: dict) -> None:
+    with pytest.raises(ValueError, match="RUNTIME_CONFIG_DIVERGES_FROM_SIGNED"):
+        cmds.validate_v4_runtime_config(_v4_runtime_config(tmp_path, **overlay), tmp_path)
+
+
+def test_an_outstanding_cap_equal_to_the_signed_toml_passes(tmp_path: Path) -> None:
+    cmds.validate_v4_runtime_config(
+        _v4_runtime_config(tmp_path, outstanding_cap=512, max_outstanding_requests=512), tmp_path)

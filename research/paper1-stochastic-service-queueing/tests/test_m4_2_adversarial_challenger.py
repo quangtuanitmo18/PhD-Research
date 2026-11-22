@@ -138,15 +138,15 @@ def test_adversarial_release_check_clean_baseline() -> None:
     assert payload.get("mismatched_files") == []
     assert payload.get("missing_files") == []
     assert payload.get("errors") == []
-    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: open-file limit fail-closed gate (T9 EMFILE, Category A); earlier: resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: outstanding_cap one source (signed TOML); earlier: open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("build_code_sha256")
-        == "c177bf81991d933bb1669e971ff162f66ab729a7c97cf7d0d36630da55ad915a"
+        == "6b0d110e119971ab630aa80cb4a7fee1c348e1d8453d7091782150060fff481b"
     )
-    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: open-file limit fail-closed gate (T9 EMFILE, Category A); earlier: resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: outstanding_cap one source (signed TOML); earlier: open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("release_descriptor_sha256")
-        == "65f8cc94856447ee2a27ace58d947413fde94066939498b890c747c56d971983"
+        == "2003fd6cbc9d0b35bd4fa35b4f62e8f34638ffb5c7b6f72d4c426015ce962879"
     )
 
 
@@ -351,8 +351,8 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: open-file limit fail-closed gate (T9 EMFILE, Category A); earlier: resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
-    pinned_release_sha = "65f8cc94856447ee2a27ace58d947413fde94066939498b890c747c56d971983"
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: outstanding_cap one source (signed TOML); earlier: open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_release_sha = "2003fd6cbc9d0b35bd4fa35b4f62e8f34638ffb5c7b6f72d4c426015ce962879"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -365,8 +365,8 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: open-file limit fail-closed gate (T9 EMFILE, Category A); earlier: resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
-    pinned_build_sha = "c177bf81991d933bb1669e971ff162f66ab729a7c97cf7d0d36630da55ad915a"
+    # re-pinned 2026-11-22 by scripts/sync_release_hashes.py: outstanding_cap one source (signed TOML); earlier: open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_build_sha = "6b0d110e119971ab630aa80cb4a7fee1c348e1d8453d7091782150060fff481b"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

@@ -42,6 +42,19 @@ T9 must be rerun on image 2f, to the end of the chain, before any A100 rental.
 | 3 | 07:58–08:35 | qualify test PASSED; full chain: qualify passed, estimate died: `ESTIMATE_EXCEPTION_OSError`, `[Errno 24] Too many open files` | **src defect.** 512 outstanding × about 4 fds exceeds the soft limit of 1024. The estimate-failure record (stage-3 decision (c)) worked: `run3-estimate-failure.json` |
 | 4 | 08:37–(cut) | full chain only, with `ulimit -n 65536` in the run script. Qualify QUALIFIED. Estimate main7b RESOLVED: r0 = λ_cap = 12.325 rps, bracket [12.325, 13.095], 6 probes. DEADLINE-CAL 1100/1100 completed. external3b in progress | Pod deleted at the researcher's instruction (cost) |
 
+## Open-file hard limit on this pod (added 2026-11-22, review follow-up)
+
+**Not measured.** No probe read `ulimit -Hn` or `/proc/self/limits`. What is known:
+- The soft limit was 1024: run 3 failed at it, with `[Errno 24]`.
+- `ulimit -n 65536` succeeded as root in run 4's script. In bash this sets both soft and hard.
+  - If the container lacked `CAP_SYS_RESOURCE` (Docker's default set does not include it), the hard
+    limit was at least 65536. This is inferred, not measured.
+  - With that capability, root could have raised the hard limit itself.
+
+The rental guide's C3 hardware check (step C2 in the review's naming) now records `ulimit -Sn` and
+`ulimit -Hn` and stops when the hard limit is below 2304. The T9 rerun will record both values, and
+every server start event now carries `open_files_soft` and `open_files_hard`.
+
 ## The three questions of the 2026-11-22 review
 
 **(a) How run 4 got past EMFILE.**

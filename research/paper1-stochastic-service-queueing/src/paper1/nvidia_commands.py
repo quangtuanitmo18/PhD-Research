@@ -536,6 +536,32 @@ def signed_runtime_values(cfg: Any) -> dict[str, Any]:
     }
 
 
+# Optional runtime-config keys whose signed value is the campaign TOML (T9 follow-up, 2026-11-22).
+# init does not write them; nvidia_calibration.resolve_calibration_outstanding_cap reads them first
+# (top level, then a nested ``limits`` mapping) and would otherwise override the signed [limits]
+# outstanding_cap. In a real v4 campaign each must be absent or equal to the TOML value.
+V4_SIGNED_OPTIONAL_KEYS: dict[str, Callable[[Any], Any]] = {
+    "outstanding_cap": lambda cfg: int(cfg.limits.outstanding_cap),
+    "max_outstanding_requests": lambda cfg: int(cfg.limits.outstanding_cap),
+}
+
+
+def _signed_optional_mismatches(runtime_cfg: Mapping[str, Any], signed_cfg: Any) -> list[str]:
+    nested = runtime_cfg.get("limits")
+    places: list[tuple[str, Mapping[str, Any]]] = [("", runtime_cfg)]
+    if isinstance(nested, Mapping):
+        places.append(("limits.", nested))
+    out = []
+    for key, signed in V4_SIGNED_OPTIONAL_KEYS.items():
+        want = signed(signed_cfg)
+        for prefix, where in places:
+            if key in where:
+                raw = where[key]
+                if isinstance(raw, bool) or type(raw) is not type(want) or raw != want:
+                    out.append(f"{prefix}{key}={raw!r} (signed {want!r})")
+    return sorted(out)
+
+
 def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_dir: Path) -> None:
     """Refuse a production v4 runtime-config whose signed values are missing or differ (note D2).
 
@@ -559,7 +585,8 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
         cfg_path = campaign_dir / cfg_path
     if not cfg_path.is_file() or cfg_path.is_symlink():
         raise ValueError(f"RUNTIME_CONFIG_NO_SIGNED_TOML: {cfg_path}")
-    expected = signed_runtime_values(load_campaign(cfg_path))
+    signed_cfg = load_campaign(cfg_path)
+    expected = signed_runtime_values(signed_cfg)
     missing = sorted(k for k in expected if k not in runtime_cfg)
     if missing:
         raise ValueError(f"RUNTIME_CONFIG_KEY_MISSING: {missing}")
@@ -569,6 +596,9 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
             "RUNTIME_CONFIG_DIVERGES_FROM_SIGNED: "
             + ", ".join(f"{k}={runtime_cfg[k]!r} (signed {expected[k]!r})" for k in differs)
         )
+    optional_differs = _signed_optional_mismatches(runtime_cfg, signed_cfg)
+    if optional_differs:
+        raise ValueError("RUNTIME_CONFIG_DIVERGES_FROM_SIGNED: " + ", ".join(optional_differs))
     overrides = sorted(k for k in _V4_REFUSED_DRAIN_OVERRIDES if k in runtime_cfg)
     if overrides:
         raise ValueError(f"RUNTIME_CONFIG_DRAIN_OVERRIDE_REFUSED: {overrides}")
@@ -7796,10 +7826,12 @@ def _signed_outstanding_cap(args: argparse.Namespace, hooks: Mapping[str, Any]) 
     limits = getattr(cfg, "limits", None)
     if limits is not None:
         caps.append((int(limits.outstanding_cap), "campaign_toml_limits"))
-    for key in ("outstanding_cap", "max_outstanding_requests"):
-        raw = rt_cfg.get(key)
-        if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
-            caps.append((raw, f"runtime_config.{key}"))
+    nested = rt_cfg.get("limits") if isinstance(rt_cfg.get("limits"), Mapping) else {}
+    for prefix, where in (("", rt_cfg), ("limits.", nested)):
+        for key in V4_SIGNED_OPTIONAL_KEYS:  # a v4 campaign refuses a value that differs from the TOML
+            raw = where.get(key)
+            if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+                caps.append((raw, f"runtime_config.{prefix}{key}"))
     if not caps:
         caps.append((int(_default_cap), "calibration_default"))
     return max(caps)
