@@ -41,7 +41,9 @@ def test_naming_the_file_runs_it(tmp_path: Path) -> None:
 
 
 def test_a_gate_run_may_not_skip_t3(tmp_path: Path) -> None:
-    missing = {"T3_HARNESS_VENV": str(tmp_path / "no-venv")}
+    # The early gate check (conftest) would stop the run before the test; switch it off here so that
+    # the test's own refusal is what is checked.
+    missing = {"T3_HARNESS_VENV": str(tmp_path / "no-venv"), "PAPER1_TEST_GATE_NO_EARLY_CHECK": "1"}
     routine = _pytest("-q", "-rs", CHAIN, tmp=tmp_path / "d", extra_env=missing)
     gate = _pytest("-q", "-rf", "--gate", CHAIN, tmp=tmp_path / "e", extra_env=missing)
     assert routine.returncode == 0 and "2 skipped" in routine.stdout, routine.stdout[-2000:]
@@ -50,3 +52,15 @@ def test_a_gate_run_may_not_skip_t3(tmp_path: Path) -> None:
         assert "1 failed, 1 skipped" in gate.stdout, gate.stdout[-2000:]
     else:
         assert "2 failed" in gate.stdout, gate.stdout[-2000:]
+
+
+def test_a_gate_run_stops_before_the_suite_when_t3_prerequisites_are_missing(tmp_path: Path) -> None:
+    """Review of 2026-11-22: the gate checks the T3 prerequisites (assets for the current release)
+    before the 70-minute suite, not when the T3 test is reached."""
+    missing = {"T3_ASSET_ROOT": str(tmp_path / "no-assets-here")}
+    gate = _pytest("-q", "--gate", CHAIN, "tests/test_slow_test_policy.py::test_naming_the_file_runs_it",
+                   tmp=tmp_path / "f", extra_env=missing)
+    out = gate.stdout + gate.stderr
+    assert gate.returncode == 4, out[-2000:]
+    assert "gate stopped before the suite: T3 chain prerequisites missing" in out and "no-assets-here" in out
+    assert " passed" not in out and " failed" not in out

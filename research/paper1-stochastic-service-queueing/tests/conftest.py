@@ -17,6 +17,9 @@ from pathlib import Path
 import pytest
 
 GATE_ENV = "PAPER1_TEST_GATE"
+# Only for tests/test_slow_test_policy.py, which checks that the T3 test itself still fails on a
+# missing prerequisite under --gate (the early check would stop the run first).
+GATE_EARLY_CHECK_OFF_ENV = "PAPER1_TEST_GATE_NO_EARLY_CHECK"
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -34,6 +37,20 @@ def gate_mode() -> bool:
     return os.environ.get(GATE_ENV) == "1"
 
 
+def _gate_fail_fast_on_t3_prerequisites(items: list[pytest.Item]) -> None:
+    """Review of 2026-11-22: a gate run stops before the suite starts when the T3 chain cannot run,
+    e.g. no prepared assets for the current release digest. Twice a 70-minute T8 ended with the T3
+    test failing on that prerequisite after 0.007 s. The T3 test still fails on it by itself."""
+    if not any(Path(str(item.path)).name == "test_t3_rental_day_chain.py" for item in items):
+        return
+    from tests.t3_fake_vllm import chain
+
+    missing = chain.missing_prerequisites()
+    if missing:
+        pytest.exit("gate stopped before the suite: T3 chain prerequisites missing: " + "; ".join(missing),
+                    returncode=4)
+
+
 def _named_on_command_line(item: pytest.Item, config: pytest.Config) -> bool:
     item_file = Path(str(item.path)).resolve()
     for arg in config.args:
@@ -47,6 +64,8 @@ def _named_on_command_line(item: pytest.Item, config: pytest.Config) -> bool:
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if config.getoption("--gate"):
+        if not config.getoption("collectonly") and os.environ.get(GATE_EARLY_CHECK_OFF_ENV) != "1":
+            _gate_fail_fast_on_t3_prerequisites(items)
         return
     keep, deselected = [], []
     for item in items:
