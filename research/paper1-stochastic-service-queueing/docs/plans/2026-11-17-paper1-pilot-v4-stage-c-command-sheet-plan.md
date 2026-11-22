@@ -1,6 +1,6 @@
 # Paper 1 — pilot v4, stage C: command sheet for the A100 day (DRAFT for review)
 
-- **Date:** 2026-11-17. Image `…@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`)
+- **Date:** 2026-11-17. Image `…@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` (template `iqohd78gsq` renamed `paper1-harness-2e`)
   (pass 2c). Precondition: gate B passed
   (`docs/plans/2026-11-17-paper1-pilot-v4-stage-b-command-sheet-plan.md`): models, weights
   receipt and build receipt are on the volume.

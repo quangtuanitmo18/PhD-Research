@@ -18,7 +18,7 @@
 | Container disk | 80 GB | contract |
 | Storage at `/workspace` | **200 GB** (contract `persistent_volume_gb`) | contract |
 | Cloud | **Secure Cloud** (datacenter), **On-Demand**; never Spot / Interruptible / Community | rule of the study |
-| Image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` (by digest, private registry, read-only credential) | O05 / preflight — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) |
+| Image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` (by digest, private registry, read-only credential) | O05 / preflight — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) | — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` (template `iqohd78gsq` renamed `paper1-harness-2e`)
 | Network | TCP 22 only (SSH over exposed TCP, key `~/.ssh/id_rsa`); no HTTP port, no Jupyter | rule of the study |
 | Start command | empty (the image's ENTRYPOINT starts sshd) | image |
 

@@ -35,7 +35,7 @@ username `tuanquang1811`, password = token. Không dán token vào chat.
 |---|---|
 | Name | `paper1-harness-2d` (id `iqohd78gsq`; renamed from `paper1-harness-2c` on 2026-11-20 when the image became pass 2d) |
 | Visibility / Compute type | Private / NVIDIA GPU |
-| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) |
+| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) | — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` (template `iqohd78gsq` renamed `paper1-harness-2e`)
 | Registry credentials | mục ở A2 |
 | Container start command | để trống |
 | Container disk | 80 GB |
@@ -186,14 +186,14 @@ ký). Trong `collect` chỉ cần kiểm vài giờ một lần.
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json
 ```
 
-Đạt: dòng thứ hai bằng digest `release.json` ghi trong `docs/evidence/pass2e-build-2026-11/` (pass 2e;
-**điền sau khi build 2e**). Bản `d69024cd…` của pass 2d đã thay.
+Đạt: dòng thứ hai bắt đầu bằng `dd44037e8c3158a3aaedecf63b05e94359130f2a06a8babc078cb91150a3b553` (pass 2e,
+93 tệp; `docs/evidence/pass2e-build-2026-11/`). Bản `d69024cd…` của pass 2d đã thay.
 
 **C1 [Claude Code qua MCP] Tạo pod** (quyết định 2026-11-20, bằng chứng
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
 0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
 `gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
-chat**: `templateId` `iqohd78gsq` (`paper1-harness-2d`, image `33814d21…595b`, pass 2d; image pass 2c `ef3fcd7f…2d9f` SUPERSEDED 2026-11-20), `cloud` SECURE,
+chat**: `templateId` `iqohd78gsq` (`paper1-harness-2d`, image `33814d21…595b`, pass 2d; image pass 2c `ef3fcd7f…2d9f` SUPERSEDED 2026-11-20), `cloud` SECURE, — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` (template `iqohd78gsq` renamed `paper1-harness-2e`)
 `gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
 có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
 giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.
@@ -553,8 +553,10 @@ riêng (`id_rsa`), không dán nội dung prompt.
   - qualify không đạt → dán `qualification-failure.json` (có các cận và hàng đo);
   - estimate không đạt → dán `estimate-failure.json` và `cpu.stat`.
 - **Hash release** chỉ đổi qua `scripts/sync_release_hashes.py`, không sửa tay.
-- **Theo build 2e** (điền từ `docs/evidence/pass2e-build-2026-11/` khi có): digest `release.json` ở C0,
-  template và image ở C1, đường dẫn biên nhận ở B6.
+- **Build 2e (2026-11-22), đã điền:** C0 release `dd44037e…b553`; C1 template `iqohd78gsq`
+  (`paper1-harness-2e`), image `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c…6e19`; B6 biên nhận
+  `docs/evidence/pass2e-build-2026-11/release-build-receipt.json`.
+- **Không thuê A100 trước khi T9 (pod CPU) xanh** (quyết định 2026-11-22).
 - **Stop "không xác nhận"** (note `2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md`, U1–U7, ký
   2026-11-21): bước mới C8R3b (diễn tập) và đoạn mới ở C11 (pilot), lệnh `resolve-unconfirmed-stop` trước
   export; resume sau resolve là quyết định của anh.

@@ -117,3 +117,20 @@ and the measured lag is recorded.
   the reason "post-qualify stages run on Linux only (decision 2026-11-21)", even under `--gate`. That
   is the only allowed skip.
 - On the CPU pod (T9): under `--gate`, every T3 test must be `passed`; a skip fails the gate.
+
+## 6. After the 2e push (2026-11-22)
+
+- Image: `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19`
+  (template `iqohd78gsq`, `paper1-harness-2e`; `docs/evidence/pass2e-build-2026-11/PUSH.md`). It has
+  `uv` 0.6.6, so P3 needs no fallback.
+- **The T9 evidence must show two items explicitly** (moved from the pre-push checklist):
+  1. The preflight report of the chain: `preflight_ok` true, with only `FAKED_ON_LINUX` faked
+     (`nvidia-smi` with its foreign-process query, and `vllm --help=all`). Every other probe is real,
+     including `/workspace` free disk, vCPU, RAM and the vLLM version.
+  2. `init-campaign` v4 in the image with D5 on the real patched vLLM: the wrapper log shows the
+     `real_python` branch, and `source-manifests.json` has a difference set of exactly
+     `{vllm/v1/core/sched/scheduler.py, vllm/v1/request.py}`.
+- No A100 rental until T9 is green.
+- The next image build uses `scripts/build_with_prepull.sh`. It pulls both base digests first, with a
+  time limit per attempt and retries, then runs `build-release.sh` unchanged (that script is
+  release-tracked, so it is not edited).
