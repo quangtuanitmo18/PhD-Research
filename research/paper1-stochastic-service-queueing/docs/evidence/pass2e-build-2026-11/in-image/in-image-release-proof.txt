@@ -1,0 +1,7 @@
+release: dd44037e8c3158a3aaedecf63b05e94359130f2a06a8babc078cb91150a3b553  environment/nvidia/release.json
+{'descriptor_verified': True, 'verified_file_count': 93, 'errors': []}
+uv: uv 0.6.6
+usage: paper1ctl resolve-unconfirmed-stop [-h] --campaign CAMPAIGN
+                                          [--root ROOT] --operator OPERATOR
+paper1: /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+LIFECYCLE_DEFAULT_PORT 8000 resolve fn True
