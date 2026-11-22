@@ -73,7 +73,7 @@ def missing_prerequisites() -> list[str]:
         missing.append(f"T3 harness venv with paper1ctl at {HARNESS_VENV}")
     if ON_LINUX and not POD_BUILD_RECEIPT.is_file():
         missing.append(f"build receipt at {POD_BUILD_RECEIPT} (guide B6: copy "
-                       "docs/evidence/pass2e-build-2026-11/release-build-receipt.json)")
+                       "docs/evidence/pass2f-build-2026-11/release-build-receipt.json)")
     if not ASSETS_RECEIPT.is_file():
         missing.append(
             f"prepared assets receipt for release {_RELEASE_SHA8} at {ASSETS_RECEIPT}; run: HF_HUB_OFFLINE=1 "

@@ -120,9 +120,13 @@ and the measured lag is recorded.
 
 ## 6. After the 2e push (2026-11-22)
 
-- Image: `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19`
+- Image: `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`)
   (template `iqohd78gsq`, `paper1-harness-2e`; `docs/evidence/pass2e-build-2026-11/PUSH.md`). It has
   `uv` 0.6.6, so P3 needs no fallback.
+- **T9 rerun (2026-11-22): image 2f** `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60`
+  (template `iqohd78gsq` renamed `paper1-harness-2f`; `docs/evidence/pass2f-build-2026-11/PUSH.md`), release `93aa54ac…b3a1`.
+  B6 copies `docs/evidence/pass2f-build-2026-11/release-build-receipt.json`. The rerun evidence also
+  records `ulimit -Sn`/`-Hn` (guide C3) and `open_files_soft`/`open_files_hard` from the server start events.
 - **The T9 evidence must show two items explicitly** (moved from the pre-push checklist):
   1. The preflight report of the chain: `preflight_ok` true, with only `FAKED_ON_LINUX` faked
      (`nvidia-smi` with its foreign-process query, and `vllm --help=all`). Every other probe is real,
