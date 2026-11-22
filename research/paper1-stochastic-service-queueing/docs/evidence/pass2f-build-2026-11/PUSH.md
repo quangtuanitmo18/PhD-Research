@@ -6,7 +6,7 @@ Approved by the researcher in chat on 2026-11-22, after he checked the build evi
   was never read or printed here.
 - The first two `docker login` attempts failed with `EOF`, in Docker Desktop's internal proxy
   `http.docker.internal:3128`. From inside the Docker VM the registry answered normally (401 on
-  `/v2/`, 200 from `auth.docker.io`). After a restart of Docker Desktop, the login succeeded.
+  `/v2/`, 200 from `auth.docker.io`). The third attempt succeeded. Whether Docker Desktop was restarted in between, as suggested, is not recorded.
 
 | Item | Value |
 |---|---|
