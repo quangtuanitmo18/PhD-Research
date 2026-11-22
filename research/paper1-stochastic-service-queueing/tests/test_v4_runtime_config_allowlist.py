@@ -108,3 +108,47 @@ def test_preflight_runs_the_v4_check(initialized, capsys) -> None:
         assert "RUNTIME_CONFIG_KEY_NOT_ALLOWED: ['hardware_overrides']" in err
     finally:
         path.write_text(original, encoding="utf-8")
+
+
+# Review of 7526678 (2026-11-22): GPU/driver-loosening environment variables are refused in a v4
+# preflight, and every preflight record carries the PAPER1_* environment.
+@pytest.mark.parametrize("var", list(cmds.V4_REFUSED_GPU_ENV))
+def test_a_v4_preflight_refuses_gpu_loosening_environment(initialized, monkeypatch, capsys, var) -> None:
+    camp, _cfg = initialized
+    monkeypatch.setenv(var, "1")
+    release = Path(__file__).resolve().parents[1] / "environment" / "nvidia" / "release.json"
+    rc = cmds.campaign_main(["preflight", "--campaign", PILOT, "--root", str(camp.parent), "--release", str(release)])
+    err = capsys.readouterr().err
+    assert rc == 2 and "PREFLIGHT_V4_GPU_ENV_OVERRIDE" in err and var in err, err
+    failure = json.loads((camp / "qualification" / cmds.PREFLIGHT_FAILURE_NAME).read_text(encoding="utf-8"))
+    assert failure["reasons"] == ["PREFLIGHT_V4_GPU_ENV_OVERRIDE"]
+    assert failure["paper1_environment"][var] == "1"
+
+
+def test_a_non_v4_campaign_keeps_the_environment_overrides(initialized, tmp_path, monkeypatch, capsys) -> None:
+    import shutil
+
+    camp, cfg = initialized
+    other = tmp_path / "campaigns" / "test-camp-01"
+    shutil.copytree(camp, other)
+    (other / "manifest" / "runtime-config.json").write_text(
+        json.dumps({**cfg, "campaign_id": "test-camp-01"}), encoding="utf-8")
+    monkeypatch.setenv("PAPER1_ALLOW_H100", "1")
+    release = Path(__file__).resolve().parents[1] / "environment" / "nvidia" / "release.json"
+    cmds.campaign_main(["preflight", "--campaign", "test-camp-01", "--root", str(other.parent), "--release", str(release)])
+    assert "PREFLIGHT_V4_GPU_ENV_OVERRIDE" not in capsys.readouterr().err
+
+
+def test_the_paper1_environment_record_masks_secret_names(monkeypatch) -> None:
+    monkeypatch.setenv("PAPER1_RELEASE_ROOT", "/opt/paper1")
+    monkeypatch.setenv("PAPER1_HF_TOKEN", "do-not-record")
+    env = cmds.paper1_environment()
+    assert env["PAPER1_RELEASE_ROOT"] == "/opt/paper1" and env["PAPER1_HF_TOKEN"] == "<masked>"
+    assert all(k.startswith("PAPER1_") for k in env)
+
+
+def test_the_ok_preflight_report_carries_the_environment() -> None:
+    import inspect
+
+    src = inspect.getsource(cmds._run_preflight_cmd)
+    assert '"paper1_environment": paper1_environment()' in src

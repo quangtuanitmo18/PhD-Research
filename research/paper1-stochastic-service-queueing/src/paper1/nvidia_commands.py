@@ -583,6 +583,9 @@ def _signed_optional_mismatches(runtime_cfg: Mapping[str, Any], signed_cfg: Any)
     return sorted(out)
 
 
+V4_CAMPAIGN_ID_PREFIX = "nvidia-campaign-v4"
+
+
 def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_dir: Path) -> None:
     """Refuse a production v4 runtime-config whose signed values are missing or differ (note D2).
 
@@ -596,7 +599,7 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
         return
     if runtime_cfg.get("schema_version") != "paper1-nvidia-runtime-config-v1":
         return
-    if not str(runtime_cfg.get("campaign_id", "")).startswith("nvidia-campaign-v4"):
+    if not str(runtime_cfg.get("campaign_id", "")).startswith(V4_CAMPAIGN_ID_PREFIX):
         return
     cfg_raw = runtime_cfg.get("campaign_config_path")
     if not cfg_raw:
@@ -3269,6 +3272,25 @@ def _build_production_estimate_probes(
 PREFLIGHT_FAILURE_NAME = "preflight-failure.json"
 
 
+# Review of 7526678 (2026-11-22, Category A): environment variables that loosen preflight's GPU and
+# driver check (nvidia_qualification.check_runtime). The signed records require an A100-SXM4-80GB and
+# driver >= 550, so a v4 preflight refuses when any of them is set. Every preflight record carries
+# the PAPER1_* environment it ran with (values of names that look secret are masked).
+V4_REFUSED_GPU_ENV: tuple[str, ...] = (
+    "PAPER1_ALLOW_H100", "PAPER1_ALLOW_DRIVER_535", "PAPER1_MIN_DRIVER_MAJOR", "PAPER1_ALLOWED_GPUS",
+)
+_SECRET_NAME = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
+
+
+def paper1_environment() -> dict[str, str]:
+    """The PAPER1_* environment of this process, for the preflight record."""
+    return {
+        k: ("<masked>" if _SECRET_NAME.search(k) else v)
+        for k, v in sorted(os.environ.items())
+        if k.startswith("PAPER1_")
+    }
+
+
 def _write_preflight_failure(
     campaign_dir: Path | None,
     reasons: Sequence[str],
@@ -3307,6 +3329,7 @@ def _write_preflight_failure(
             "reasons": [str(r) for r in reasons],
             "superseded_reports": superseded,
             "preflight_report": report_dict,
+            "paper1_environment": paper1_environment(),
         }
         try:
             qual_dir = campaign_dir / "qualification"
@@ -3369,6 +3392,10 @@ def _run_preflight_cmd(
         except ValueError as exc:
             print(f"preflight refused: {exc}", file=sys.stderr)
             return refuse("PREFLIGHT_RUNTIME_CONFIG_REFUSED")
+        gpu_env = [k for k in V4_REFUSED_GPU_ENV if os.environ.get(k, "").strip()]
+        if campaign_dir.name.startswith(V4_CAMPAIGN_ID_PREFIX) and gpu_env:
+            print(f"preflight refused: v4 does not allow GPU/driver overrides: {gpu_env}", file=sys.stderr)
+            return refuse("PREFLIGHT_V4_GPU_ENV_OVERRIDE")
         if not _verify_execution_assets_ready(
             campaign_dir,
             runtime_hooks,
@@ -3405,7 +3432,10 @@ def _run_preflight_cmd(
             return refuse(*(report.errors or ("PREFLIGHT_NOT_OK",)), report=report)
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
-        serialized = json.dumps(preflight_report_to_dict(report), indent=2, sort_keys=True) + "\n"
+        serialized = json.dumps(
+            {**preflight_report_to_dict(report), "paper1_environment": paper1_environment()},
+            indent=2, sort_keys=True,
+        ) + "\n"
         (qual_dir / "preflight-report.json").write_text(serialized, encoding="utf-8")
         (campaign_dir / "preflight.json").write_text(serialized, encoding="utf-8")
         with suppress(OSError):

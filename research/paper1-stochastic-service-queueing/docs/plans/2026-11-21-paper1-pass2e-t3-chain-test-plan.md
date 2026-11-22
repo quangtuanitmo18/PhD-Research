@@ -431,3 +431,33 @@ keys (the regex guard sees 91, read under other names); 11 static keys only the 
    - Nothing in the image, `session.env` or the guide sets them.
    - They are not recorded in the preflight report.
    - Possible fix: refuse them for a v4 campaign, or record them in the report.
+
+### 11.5 Review of 7526678 (2026-11-22): the two open items
+
+- **Item 2: done** (Category A).
+  - A v4 preflight refuses with `PREFLIGHT_V4_GPU_ENV_OVERRIDE` when any of `PAPER1_ALLOW_H100`,
+    `PAPER1_ALLOW_DRIVER_535`, `PAPER1_MIN_DRIVER_MAJOR` or `PAPER1_ALLOWED_GPUS` is set.
+  - Every preflight record, OK report and failure record alike, carries `paper1_environment`: the
+    `PAPER1_*` variables, with names that look secret masked.
+  - Non-v4 campaigns keep the overrides.
+  - Tests are in `tests/test_v4_runtime_config_allowlist.py`.
+- **Item 1: implemented, measured, held back; reported before the fixture rework, as the review asked.**
+  - The change: identify v4 by directory name or campaign id; refuse a v4 runtime-config without
+    schema v1 (`RUNTIME_CONFIG_V4_SCHEMA_MISSING`).
+  - Run over the v4-related test files, it refuses the setup of **49 tests in 12 files**.
+  - Four fixture writers cause this: `v4_pilot_collect_fixtures.seat_and_freeze` and
+    `collect_selected`, `_Seeded` in `test_nvidia_v4_freeze_estimate_e2e.py`, and
+    `test_nvidia_v4_send_pacing._collect_three_runs`.
+  - Adding the schema alone is not enough. With the schema, the full v4 validation applies, and the
+    fixtures inject keys the allowlist refuses: `run_ids`, `attempt_budget_override`,
+    `completion_target_override`, `a/b/c_source_manifest` and `c_admission_log_path`.
+  - Making them production-like means writing the signed keys, the TOML path, a
+    `source-manifests.json` and an admission-log dir, and moving the test-only keys into the
+    in-process `runtime_hooks["runtime_config"]`.
+  - qualify, estimate and collect merge that mapping after validation, but freeze, rehearsal_state
+    and the report readers read the file directly. The rework therefore touches the setup of the main
+    e2e tests (pilot collect, rehearsal, freeze/estimate, unconfirmed stop).
+  - The patch is kept off-tree until the researcher decides.
+- **Found on the way:** `run_ids` in a runtime-config restricts which runs collect executes
+  (`nvidia_commands.py`, collect). In a v4 production runtime-config it is now refused by the
+  allowlist.
