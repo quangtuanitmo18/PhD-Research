@@ -156,3 +156,37 @@ The closest layout is **an 80 GB container disk plus a 200 GB network volume (ST
   2026-11-22: EU-RO-1 (proposed), EU-NL-1, EU-CZ-1, EUR-IS-1, US-NE-1.
 - The volume is a second billable resource. It bills until it is deleted, so it is deleted together
   with the pod at P9, on the researcher's command.
+
+## 8. T9 rerun on image 2f (prepared 2026-11-22; runs only after the researcher's "go")
+
+**Stock and state** (reads of 2026-11-22):
+- `cpu3g` at 32 vCPU: availability HIGH in EU-RO-1, among others; 0.04 USD per vCPU-hour, so
+  1.28 USD/h.
+- `list-pods` and `list-network-volumes` are both empty.
+
+**Commands**, through the Runpod MCP, in this order:
+1. `create-network-volume`
+   `{"name": "paper1-t9-rerun-workspace", "size": 200, "dataCenter": "EU-RO-1", "type": "STANDARD"}`.
+2. `create-pod`
+   `{"name": "paper1-t9-rerun-cpu", "templateId": "iqohd78gsq", "cloud": "SECURE", "cpu": {"id": "cpu3g", "vcpuCount": 32}, "disk": 80, "dataCenterIds": ["EU-RO-1"], "mounts": {"network": [{"volumeId": "<id from 1>", "path": "/workspace"}]}}`.
+   The template is `paper1-harness-2f`, image `dbf7e1fb…4d60`.
+
+**Cap: 4 h** from pod RUNNING, about 5.1 USD of compute plus a few cents of volume. At the cap, or as
+soon as the run ends, delete the pod and then the volume, and read back that both lists are empty.
+
+**Steps:** as in sections 5–7 (P2b, P3, P4 weights, P4 prepare-assets, P5 lag, P6 T3 with `--gate`),
+with these changes:
+- B6 copies `docs/evidence/pass2f-build-2026-11/release-build-receipt.json`.
+- Run the guide's C3 line `echo "nofile soft $(ulimit -Sn) hard $(ulimit -Hn)"` before anything else
+  in P2b. **Stop if hard is below 2304.**
+- No `ulimit` workaround in the run script. The harness raises the soft limit itself; that is what
+  this rerun tests.
+- T3 runs both tests (qualify, and the full chain to freeze, rehearsal and the reduced pilot), under
+  `--gate`, so the early prerequisite check applies.
+
+**Evidence,** in `docs/evidence/t9-rerun-2026-11-22/` (a new bundle):
+- C3 soft and hard;
+- `open_files_soft` and `open_files_hard` from `logs/vllm/startup-events.jsonl`;
+- preflight with only `nvidia-smi` and `vllm_cli_flags` faked;
+- D5 on the real vLLM (difference set `{scheduler.py, request.py}`, the `real_python` branch);
+- lag, cgroup, the runs, cost and timeline.
