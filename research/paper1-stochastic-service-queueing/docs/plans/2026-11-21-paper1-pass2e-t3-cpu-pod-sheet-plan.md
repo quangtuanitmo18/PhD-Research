@@ -354,7 +354,7 @@ The rental documents were swept for release, image and asset digests still used 
 of today.
 
 Changed:
-- Operator guide, C8R7 (lines 401–425, rewritten in c3c38be):
+- Operator guide, C8R7 (lines 397–425, rewritten in c3c38be):
   - the release check reads `C0_RELEASE` (line 416; was `d69024cd…`, then `8ab788a6…`);
   - the report and diagnostics use `--asset-root "$R/extract/workload"`;
   - line 421 runs `release-assets-v2` only as the refusal check (must exit 2);
