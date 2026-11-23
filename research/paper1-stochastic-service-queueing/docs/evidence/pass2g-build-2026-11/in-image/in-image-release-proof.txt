@@ -1,0 +1,31 @@
+# docker run --rm --network none --read-only --platform linux/amd64 -v <check dir>:/chk:ro --entrypoint /opt/paper1-harness-venv/bin/python3 paper1-nvidia-harness:0.1.0 -I /chk/check.py (image b8999d47…, manifest 478acd92…), 2026-11-23
+release: 8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8  environment/nvidia/release.json
+paper1: /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+paper1ctl release-check --descriptor-only: rc=0 ismatched_files": [],
+  "missing_files": [],
+  "pending_gates": [],
+  "qualification_status": "PENDING_GPU_QUALIFICATION",
+  "release_descriptor_sha256": "8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8",
+  "release_ready": true,
+  "schema_version": "paper1-nvidia-release-v2",
+  "v3_release_ready": false,
+  "verified_file_count": 93,
+  "workload_assets_v2_status": "ASSETS_BUILT"
+} 
+uv: uv 0.6.6
+open-file gate required: _signed_outstanding_cap True
+refused GPU env: ('PAPER1_ALLOW_H100', 'PAPER1_ALLOW_DRIVER_535', 'PAPER1_MIN_DRIVER_MAJOR', 'PAPER1_ALLOWED_GPUS')
+v4 init keys: 13 signed optional: ['max_outstanding_requests', 'outstanding_cap']
+W-e: W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23) max ratio 1.5 min per-token samples 10
+W-e reason codes present: True True
+warmup_failure_detail: True thresholds: {'window_size_completions': 50, 'min_windows': 4, 'max_relative_latency_drift': 0.05, 'max_relative_rps_drift': 0.05, 'max_queue_depth_drift': 2.0}
+lifecycle stop: True
+STOP_OWNED_INCOMPLETE in commands: True
+budget scope: True True
+fresh rehearsal budget: True pilot-provenance
+ulimit (Docker Desktop container) soft 1048576 hard 1048576
+# installed module SHA-256 prefixes, identical to the worktree at d94f7d7:
+nvidia_runtime f5169b405dba29a7
+nvidia_commands 63aa197be52bcbd1
+nvidia_campaign 089280d6858b5679
+nvidia_rehearsal 819620ae640801be
