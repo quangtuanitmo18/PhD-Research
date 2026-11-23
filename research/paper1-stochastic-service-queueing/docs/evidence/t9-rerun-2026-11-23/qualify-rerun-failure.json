@@ -1,0 +1,11 @@
+{
+  "detail": "Post-launch /proc/43230/cmdline contract verification failed: Empty /proc/43230/cmdline",
+  "main_allowed": false,
+  "reasons": [
+    "QUALIFY_EXCEPTION_RuntimeError"
+  ],
+  "reported_status": "FAILED",
+  "schema_version": "paper1-nvidia-qualification-failure-v1",
+  "status": "FAILED",
+  "superseded_reports": []
+}

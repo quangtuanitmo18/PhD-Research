@@ -1,0 +1,172 @@
+{
+  "bracket_rps": [
+    12.325,
+    13.095312499999999
+  ],
+  "config_sha256": "f8adb40703cc8077431a056a63c30da8b078eda4b652e5cf9abfbfa1c95f0c93",
+  "evidence_sha256": "224238930eab907ee4c6ef957c719c27e5504f24e93b9e5315bf6ac52719bde5",
+  "initial_r0_rps": 12.325,
+  "lambda_cap_hat_rps": 12.325,
+  "model_id": "main7b",
+  "probe_count": 6,
+  "probes": [
+    {
+      "completion_ratio": 1.0,
+      "observation": {
+        "attempted_requests": 723,
+        "completed_requests": 723,
+        "dispatch_lag_p99_s": 0.00043689300218674454,
+        "model_or_server_errors": 0,
+        "rate_rps": 6.1625,
+        "resource_samples_count": 120,
+        "safety_cap_reached": false,
+        "window_mean_q": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "passed": true,
+      "queue_slope_per_s": 0.0,
+      "rate_rps": 6.1625,
+      "reasons": []
+    },
+    {
+      "completion_ratio": 1.0,
+      "observation": {
+        "attempted_requests": 1455,
+        "completed_requests": 1455,
+        "dispatch_lag_p99_s": 0.0005790162529990539,
+        "model_or_server_errors": 0,
+        "rate_rps": 12.325,
+        "resource_samples_count": 120,
+        "safety_cap_reached": false,
+        "window_mean_q": [
+          7.166666666666667,
+          11.233333333333333,
+          7.766666666666667,
+          12.1
+        ]
+      },
+      "passed": true,
+      "queue_slope_per_s": 0.03777777777777777,
+      "rate_rps": 12.325,
+      "reasons": []
+    },
+    {
+      "completion_ratio": 0.6748299319727891,
+      "observation": {
+        "attempted_requests": 2205,
+        "completed_requests": 1488,
+        "dispatch_lag_p99_s": 0.0006004179407526067,
+        "model_or_server_errors": 0,
+        "rate_rps": 18.487499999999997,
+        "resource_samples_count": 120,
+        "safety_cap_reached": true,
+        "window_mean_q": [
+          89.66666666666667,
+          262.96666666666664,
+          426.6,
+          210.8
+        ]
+      },
+      "passed": false,
+      "queue_slope_per_s": 1.756777777777778,
+      "rate_rps": 18.487499999999997,
+      "reasons": [
+        "COMPLETION_RATIO_BELOW_099",
+        "SAFETY_CAP_REACHED",
+        "QUEUE_SLOPE_EXCEEDED",
+        "QUEUE_DRIFT_EXCEEDED"
+      ]
+    },
+    {
+      "completion_ratio": 1.0,
+      "observation": {
+        "attempted_requests": 1816,
+        "completed_requests": 1816,
+        "dispatch_lag_p99_s": 0.0006737587063838646,
+        "model_or_server_errors": 0,
+        "rate_rps": 15.406249999999998,
+        "resource_samples_count": 120,
+        "safety_cap_reached": false,
+        "window_mean_q": [
+          46.53333333333333,
+          133.9,
+          216.46666666666667,
+          314.8666666666667
+        ]
+      },
+      "passed": false,
+      "queue_slope_per_s": 2.9585555555555554,
+      "rate_rps": 15.406249999999998,
+      "reasons": [
+        "QUEUE_SLOPE_EXCEEDED",
+        "QUEUE_DRIFT_EXCEEDED"
+      ]
+    },
+    {
+      "completion_ratio": 1.0,
+      "observation": {
+        "attempted_requests": 1632,
+        "completed_requests": 1632,
+        "dispatch_lag_p99_s": 0.0005071593529848428,
+        "model_or_server_errors": 0,
+        "rate_rps": 13.865624999999998,
+        "resource_samples_count": 120,
+        "safety_cap_reached": false,
+        "window_mean_q": [
+          25.666666666666668,
+          68.7,
+          106.13333333333334,
+          154.5
+        ]
+      },
+      "passed": false,
+      "queue_slope_per_s": 1.4131111111111112,
+      "rate_rps": 13.865624999999998,
+      "reasons": [
+        "QUEUE_SLOPE_EXCEEDED",
+        "QUEUE_DRIFT_EXCEEDED"
+      ]
+    },
+    {
+      "completion_ratio": 1.0,
+      "observation": {
+        "attempted_requests": 1551,
+        "completed_requests": 1551,
+        "dispatch_lag_p99_s": 0.0004849334669501104,
+        "model_or_server_errors": 0,
+        "rate_rps": 13.095312499999999,
+        "resource_samples_count": 120,
+        "safety_cap_reached": false,
+        "window_mean_q": [
+          15.0,
+          36.266666666666666,
+          50.7,
+          73.7
+        ]
+      },
+      "passed": false,
+      "queue_slope_per_s": 0.6351111111111112,
+      "rate_rps": 13.095312499999999,
+      "reasons": [
+        "QUEUE_SLOPE_EXCEEDED",
+        "QUEUE_DRIFT_EXCEEDED"
+      ]
+    }
+  ],
+  "raw_file_inventory": {
+    "qualification/capacity-main7b.jsonl": "6e1644bcc7d84e67ff3eb32cc29e8c131956493d4046b317b2adec5f6dd11c92",
+    "qualification/e0-external3b.json": "e4790a66f531b342ec8b44e014fb50d77e54c4fedc7e8a9d74696632577d7b6a",
+    "qualification/e0-main7b.json": "9efe9494e8f9674285f1a711555a1ab8a016992f1d0a648b8f32ae5d2821d3e0",
+    "qualification/overhead-raw.jsonl": "6e1644bcc7d84e67ff3eb32cc29e8c131956493d4046b317b2adec5f6dd11c92",
+    "qualification/state-external3b.json": "da1d54ac3beb4836dbb21245b28510a69425b9bc08e4f12c037f44d1b1236732",
+    "qualification/state-main7b.json": "da1d54ac3beb4836dbb21245b28510a69425b9bc08e4f12c037f44d1b1236732"
+  },
+  "runtime_sha256": "6e1644bcc7d84e67ff3eb32cc29e8c131956493d4046b317b2adec5f6dd11c92",
+  "schema_version": "paper1-nvidia-capacity-v2",
+  "source_sha256": "82a1793c963bbfe414a9ba1979ce96fd113122ad56cec696b4c3eaa067ebba52",
+  "status": "RESOLVED"
+}

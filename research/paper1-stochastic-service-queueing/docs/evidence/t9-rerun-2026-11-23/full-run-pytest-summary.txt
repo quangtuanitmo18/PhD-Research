@@ -1,0 +1,17 @@
+E       AssertionError: preflight refused: FOREIGN_LISTENER_DETECTED
+E           probe foreign_gpu_pids: ok
+E           probe image_digest: ok
+E           probe listening_ports: ok
+E           probe listening_sockets: ok
+E           probe ram_gb: ok
+E           probe serving_config: planned_launcher
+E           probe vcpu: ok
+E           probe vllm_cli_flags: ok
+E           probe vllm_installed_source: ok
+E           probe workspace_free_disk_gb: ok
+E
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/python', '-m', 'tests.t3_fake_vllm.preflight_seam', '/workspace/t...  probe vcpu: ok\n  probe vllm_cli_flags: ok\n  probe vllm_installed_source: ok\n  probe workspace_free_disk_gb: ok\n').returncode
+E       AssertionError: {'init_rc': 0, 'collect_rc': 2, 'stop_rc': 0, 'verify_rc': 0, ...}
+E       assert (0 == 0 and 2 == 0)
+2 failed in 3456.75s (0:57:36)

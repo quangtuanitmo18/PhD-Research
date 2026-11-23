@@ -1,0 +1,7 @@
+$ /opt/paper1-harness-venv/bin/python -m paper1.nvidia_commands verify-copy --archive /workspace/rehearsal/exports/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar --sums /workspace/rehearsal/exports/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.SHA256SUMS --receipt-out /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/results/copy-receipt.json
+rc=2
+--- stdout
+{"archive_path": "/workspace/rehearsal/exports/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar", "error": "REHEARSAL archive: archive and receipt must be under ~/paper1-results/rehearsal/", "schema_version": "paper1-nvidia-copy-receipt-v2", "status": "FAILED"}
+
+--- stderr
+paper1ctl refused: EXCEPTION_FILENOTFOUNDERROR_FILEEXISTSERROR_VALUEERROR_OSERR: ValueError: REHEARSAL archive: archive and receipt must be under ~/paper1-results/rehearsal/

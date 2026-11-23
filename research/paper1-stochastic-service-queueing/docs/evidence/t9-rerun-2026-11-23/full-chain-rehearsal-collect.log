@@ -1,0 +1,6 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl collect --campaign nvidia-campaign-v4-pilot --root /workspace/rehearsal --manifest /workspace/rehearsal/nvidia-campaign-v4-pilot/manifest/main-authorization.json --release /opt/paper1/environment/nvidia/release.json
+rc=2
+--- stdout
+
+--- stderr
+collect failed: BudgetExceededError: campaign max_seconds ceiling (2700.0s) exceeded at phase=stage_boundary: elapsed=3369.258s
