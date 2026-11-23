@@ -346,3 +346,35 @@ cd /workspace/t3 && PYTHONPATH=/workspace/t3 /workspace/t3-venv/bin/pytest -q -p
 
 Expected: no skip. On Linux the `PORT_IN_USE` branch of the SIGKILL test and the `/proc` port-owner
 test run.
+
+### 11.1 Stale-pin sweep (2026-11-23)
+
+The rental documents were swept for release, image and asset digests still used as live checks (`d69024cd`,
+`93aa54ac`, `dd44037e`, `a05eadc3`, `3e2fc001`, `52741e4b`, `release-assets-v2`). Line numbers are those
+of today.
+
+Changed:
+- Operator guide, C8R7 (lines 401–425, rewritten in c3c38be):
+  - the release check reads `C0_RELEASE` (line 416; was `d69024cd…`, then `8ab788a6…`);
+  - the report and diagnostics use `--asset-root "$R/extract/workload"`;
+  - line 421 runs `release-assets-v2` only as the refusal check (must exit 2);
+  - the `ASSETS-OK` check of the repo's `release-assets-v2` was removed (G-1).
+- Operator guide, C12, line 534: the release check is C0's (d942475; was `d69024cd…`).
+- Operator guide, C0 text, line 190: `8ab788a6…` with 2f, 2e and 2d marked SUPERSEDED (f7e14f7).
+- Stage-C sheet, line 229 (the `shasum` check of `a05eadc3…`, pass 2c): marked "pin SUPERSEDED
+  2026-11-23, use the release of the operator guide's C0" (c3c38be).
+- The 2f image digest `dbf7e1fb…`, marked "pass 2f SUPERSEDED 2026-11-23" with the 2g reference
+  (f7e14f7), in 7 places:
+  - rental request, 1 line;
+  - stage-B sheet, 1 line;
+  - stage-C sheet, 1 line;
+  - server requirements, 1 line;
+  - operator guide, 2 lines;
+  - this sheet, 1 line.
+
+Left as they are, history or still valid:
+- Stage-B sheet line 138 and rental request line 175 (`a05eadc3…`): they describe stage B and the pass-2c
+  build, which are done.
+- Rental request line 43 (`52741e4b…`): the shipped workload manifest. It is still the digest in
+  `release.json` (lines 51, 474).
+- This sheet, §6 lines 123–127 (`93aa54ac…`, 2f): the record of the T9 run on 2f.
