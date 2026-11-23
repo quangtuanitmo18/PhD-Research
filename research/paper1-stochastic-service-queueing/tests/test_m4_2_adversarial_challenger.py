@@ -138,15 +138,15 @@ def test_adversarial_release_check_clean_baseline() -> None:
     assert payload.get("mismatched_files") == []
     assert payload.get("missing_files") == []
     assert payload.get("errors") == []
-    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: T9-2g D-1 signal-controlled stop + G-1 workload inventory in the export; earlier: warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: signed W-1 amendment (per-window minimum of 10 per-token times, counts recorded); earlier: T9-2g D-1 signal stop + G-1 export inventory (c3c38be), warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("build_code_sha256")
-        == "5d59bdf5d7456734a75d8a332e4045226443a87ce7b634ec647bfecbf6a4ed11"
+        == "211402854d61d65609a3f6a3d8166d13110d7e5230395c0761fc3a7b62854639"
     )
-    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: T9-2g D-1 signal-controlled stop + G-1 workload inventory in the export; earlier: warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: signed W-1 amendment (per-window minimum of 10 per-token times, counts recorded); earlier: T9-2g D-1 signal stop + G-1 export inventory (c3c38be), warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         payload.get("release_descriptor_sha256")
-        == "a99b4301045ab65df9fadaf45d03fa3cf629937a32a781243afa4001f054be1c"
+        == "f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c"
     )
 
 
@@ -351,8 +351,8 @@ def test_adversarial_release_json_unsafe_and_self_referential_paths(tmp_path: Pa
 
 def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
     """Verify remediation audit test fails closed if release.json SHA-256 changes."""
-    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: T9-2g D-1 signal-controlled stop + G-1 workload inventory in the export; earlier: warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
-    pinned_release_sha = "a99b4301045ab65df9fadaf45d03fa3cf629937a32a781243afa4001f054be1c"
+    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: signed W-1 amendment (per-window minimum of 10 per-token times, counts recorded); earlier: T9-2g D-1 signal stop + G-1 export inventory (c3c38be), warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_release_sha = "f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     actual_sha = _sha256_file(rel_json)
     assert actual_sha == pinned_release_sha
@@ -365,8 +365,8 @@ def test_adversarial_audit_suite_fails_on_tampered_release_json_sha() -> None:
 
 def test_adversarial_audit_suite_fails_on_tampered_build_code_sha() -> None:
     """Verify remediation audit test fails closed if build_code_sha256 is tampered."""
-    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: T9-2g D-1 signal-controlled stop + G-1 workload inventory in the export; earlier: warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
-    pinned_build_sha = "5d59bdf5d7456734a75d8a332e4045226443a87ce7b634ec647bfecbf6a4ed11"
+    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: signed W-1 amendment (per-window minimum of 10 per-token times, counts recorded); earlier: T9-2g D-1 signal stop + G-1 export inventory (c3c38be), warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    pinned_build_sha = "211402854d61d65609a3f6a3d8166d13110d7e5230395c0761fc3a7b62854639"
     rel_json = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_json, repo_root=ROOT)
     assert report.build_code_sha256 == pinned_build_sha

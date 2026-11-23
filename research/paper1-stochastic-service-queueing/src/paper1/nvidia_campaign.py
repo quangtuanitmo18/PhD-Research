@@ -2552,6 +2552,9 @@ def warmup_failure_detail(exc: BaseException, result: Any, warmup_plan: Any) -> 
 
     if isinstance(warmup_plan, _Mapping):
         detail["plan"] = {k: v for k, v in warmup_plan.items() if isinstance(v, (int, float, str, bool)) or v is None}
+    if getattr(exc, "window_counts", None) is not None:
+        # signed W-1 amendment 2a: the per-token counts of each gate window, recorded per run
+        detail["engine_warmth_window_counts"] = exc.window_counts
     if not isinstance(result, _Mapping):
         detail["result"] = None
         return detail

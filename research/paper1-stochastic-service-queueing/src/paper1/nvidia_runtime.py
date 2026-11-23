@@ -4118,7 +4118,10 @@ def default_converged_warmup_windows(
 # Warm-up note W-e (signed 2026-11-23, docs/decisions/2026-11-23-paper1-v4-warmup-convergence-note.md):
 # the warm-up has the fixed, pre-registered length warmup_min; window drifts are diagnostics only; one
 # coarse engine-warmth gate compares the median decode time per token of the first and last windows.
-WARMUP_RULE = "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23)"
+WARMUP_RULE = (
+    "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); "
+    "W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)"
+)
 WARMUP_ENGINE_WARMTH_MAX_RATIO = 1.5
 WARMUP_MIN_PER_TOKEN_SAMPLES = 10
 
@@ -4557,19 +4560,43 @@ def verify_warmup_result(
     # windows would hide it. Without observations (synthetic runners) it is not measured.
     import statistics
 
+    # Signed W-1 amendment (2026-11-23, docs/decisions/2026-11-23-paper1-v4-warmup-w1-measurability-
+    # amendment.md): the windows are the first and the last `window_size` DISPATCHED requests; each
+    # median is over that window's present per-token times; at least WARMUP_MIN_PER_TOKEN_SAMPLES are
+    # needed in each window (the former total of 2 x window_size refused a warm engine at 99/100 in T9).
+    # The counts are recorded per run (amendment 2a: diagnostic, listed in the pilot report).
     first_tpt = last_tpt = None
+    window_counts: dict[str, object] | None = None
     if has_obs_completions and isinstance(dispatch_obs, Sequence):
         by_dispatch = sorted(
             (o for o in dispatch_obs if isinstance(o, Mapping) and str(o.get("status", "COMPLETED")) == "COMPLETED"),
             key=lambda o: (int(o.get("attempt_index", 0)) if type(o.get("attempt_index")) is int else 0),
         )
-        tpts = [
-            float(o["per_token_ms"]) for o in by_dispatch
-            if type(o.get("per_token_ms")) in (int, float) and math.isfinite(float(o["per_token_ms"]))
-            and float(o["per_token_ms"]) > 0.0
-        ]
-        head, tail = tpts[: int(window_size)], tpts[-int(window_size):]
-        if len(tpts) >= 2 * int(window_size) and len(head) >= WARMUP_MIN_PER_TOKEN_SAMPLES:
+
+        def _tpt(o: Mapping[str, Any]) -> float | None:
+            v = o.get("per_token_ms")
+            if type(v) in (int, float) and math.isfinite(float(v)) and float(v) > 0.0:
+                return float(v)
+            return None
+
+        w_size = int(window_size)
+        head_req, tail_req = by_dispatch[:w_size], by_dispatch[-w_size:]
+        head = [v for v in (_tpt(o) for o in head_req) if v is not None]
+        tail = [v for v in (_tpt(o) for o in tail_req) if v is not None]
+        present = sum(1 for o in by_dispatch if _tpt(o) is not None)
+        window_counts = {
+            "completed_requests": len(by_dispatch),
+            "per_token_times": present,
+            "missing_share": round(1.0 - present / len(by_dispatch), 6) if by_dispatch else None,
+            "first_window": {"requests": len(head_req), "per_token_times": len(head)},
+            "last_window": {"requests": len(tail_req), "per_token_times": len(tail)},
+            "min_per_window": WARMUP_MIN_PER_TOKEN_SAMPLES,
+        }
+        if (
+            len(by_dispatch) >= 2 * w_size
+            and len(head) >= WARMUP_MIN_PER_TOKEN_SAMPLES
+            and len(tail) >= WARMUP_MIN_PER_TOKEN_SAMPLES
+        ):
             first_tpt, last_tpt = float(statistics.median(head)), float(statistics.median(tail))
     warmth_ratio: float | None = None
     if type(first_tpt) in (int, float) and type(last_tpt) in (int, float) and float(last_tpt) > 0.0:
@@ -4581,16 +4608,21 @@ def verify_warmup_result(
                 f"{int(window_size)} ({float(last_tpt):.3f} ms), above {WARMUP_ENGINE_WARMTH_MAX_RATIO}"
             )
             exc.reason_code = "WARMUP_ENGINE_NOT_WARM"  # type: ignore[attr-defined]
+            exc.window_counts = window_counts  # type: ignore[attr-defined]
             raise exc
         warmth_gate = "PASSED"
     elif has_obs_completions:
         # A real warm-up (observations present) must measure the gate.
+        wc = window_counts or {}
         exc = WarmupConvergenceError(
-            "WARMUP_ENGINE_WARMTH_UNMEASURABLE: fewer than "
-            f"{2 * int(window_size)} per-token times, or fewer than {WARMUP_MIN_PER_TOKEN_SAMPLES} among "
-            "the first requests"
+            "WARMUP_ENGINE_WARMTH_UNMEASURABLE: the first and the last "
+            f"{int(window_size)} dispatched warm-up requests need at least {WARMUP_MIN_PER_TOKEN_SAMPLES} "
+            f"per-token times each (signed W-1); got {(wc.get('first_window') or {}).get('per_token_times')} "
+            f"and {(wc.get('last_window') or {}).get('per_token_times')} of "
+            f"{wc.get('completed_requests')} completed"
         )
         exc.reason_code = "WARMUP_ENGINE_WARMTH_UNMEASURABLE"  # type: ignore[attr-defined]
+        exc.window_counts = window_counts  # type: ignore[attr-defined]
         raise exc
     else:
         warmth_gate = "NOT_MEASURED_NO_OBSERVATIONS"
@@ -4628,6 +4660,7 @@ def verify_warmup_result(
     normalized["drift_role"] = "DIAGNOSTIC_ONLY"
     normalized["engine_warmth_gate"] = warmth_gate
     normalized["engine_warmth_ratio"] = None if warmth_ratio is None else round(warmth_ratio, 6)
+    normalized["engine_warmth_window_counts"] = window_counts
     return normalized
 
 

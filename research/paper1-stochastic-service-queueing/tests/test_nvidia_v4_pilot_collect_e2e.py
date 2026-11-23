@@ -223,6 +223,23 @@ def test_reader_refuses_a_bundle_or_ledger_that_changed(rehearsal, tmp_path) -> 
 # ---- measurement-checks report on the tree ------------------------------------------------
 
 
+def test_report_lists_the_warm_up_per_token_counts_of_every_run(rehearsal) -> None:
+    """Signed W-1 amendment 2a (2026-11-23): per run, the per-token counts of the two gate windows and
+    the missing share are listed. Diagnostic only: no check row, nothing blocking."""
+    report = report_mod.build_report(rehearsal.campaign_dir, rehearsal.asset_root)
+    section = report["warmup_per_token"]
+    assert section["role"].startswith("DIAGNOSTIC_ONLY") and section["simulated_max_missing_share"] == 0.10
+    assert set(section["runs"]) == set(report["runs"]) and section["runs_with_counts"] == 26
+    for run_id, body in section["runs"].items():
+        counts = body["window_counts"]
+        assert body["source"] == "bundle.warmup_evidence", run_id
+        assert counts["first_window"]["requests"] == counts["last_window"]["requests"] == 50, run_id
+        assert counts["first_window"]["per_token_times"] >= 10 and counts["min_per_window"] == 10, run_id
+        assert body["missing_share"] == 0.0 and body["above_simulated_range"] is False, run_id
+    assert section["runs_above_simulated_range"] == [] and section["max_missing_share"] == 0.0
+    assert "warmup_per_token" not in {c["check"] for c in report["campaign_checks"]}
+
+
 def _timing(check: dict) -> bool:
     """M4 and the sampler pair depend on the real send timing of this machine."""
     return check["check"] in ("M4", "SAMPLER_PAIR")

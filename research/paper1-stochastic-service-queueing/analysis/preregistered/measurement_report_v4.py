@@ -389,6 +389,46 @@ def _gaps(ledger_runs: Mapping[str, Mapping[str, Any]], ledger: Mapping[str, Any
     return gaps
 
 
+W1_SIMULATED_MAX_MISSING_SHARE: Final = 0.10
+
+
+def _warmup_per_token(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """Signed W-1 amendment 2a (2026-11-23): per run, the per-token counts of the two warm-up gate
+    windows and the missing share. Diagnostic only, no check and no gate. A share above 10 % is outside
+    the simulated range: its handling is decided in writing before the sample-size record is signed.
+    Reads raw/ only (TRAIN and SELECTION runs; sealed-final/ is never opened here)."""
+    runs: dict[str, Any] = {}
+    for run_id, entry in sorted(ledger_runs.items()):
+        if str(entry.get("split")).upper() not in SPLITS:
+            continue
+        run_dir = campaign_dir / "raw" / run_id
+        counts, source = None, None
+        bundle, artifact = run_dir / "bundle.json", run_dir / "failure-artifact.json"
+        if bundle.is_file():
+            counts = (json.loads(bundle.read_text(encoding="utf-8")).get("warmup_evidence") or {}).get(
+                "engine_warmth_window_counts")
+            source = "bundle.warmup_evidence"
+        if counts is None and artifact.is_file():
+            counts = (json.loads(artifact.read_text(encoding="utf-8")).get("detail") or {}).get(
+                "engine_warmth_window_counts")
+            source = "failure-artifact.detail"
+        share = counts.get("missing_share") if isinstance(counts, Mapping) else None
+        runs[run_id] = {
+            "status": entry.get("status"), "reason": entry.get("reason"), "source": source if counts else None,
+            "window_counts": counts, "missing_share": share,
+            "above_simulated_range": (share > W1_SIMULATED_MAX_MISSING_SHARE) if isinstance(share, (int, float)) else None,
+        }
+    shares = [r["missing_share"] for r in runs.values() if isinstance(r["missing_share"], (int, float))]
+    return {
+        "role": "DIAGNOSTIC_ONLY (signed W-1 amendment 2a)",
+        "simulated_max_missing_share": W1_SIMULATED_MAX_MISSING_SHARE,
+        "runs": runs,
+        "runs_with_counts": len(shares),
+        "max_missing_share": max(shares) if shares else None,
+        "runs_above_simulated_range": sorted(k for k, r in runs.items() if r["above_simulated_range"]),
+    }
+
+
 def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
     """The measurement-checks report of the TRAIN and SELECTION runs of a campaign tree."""
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
@@ -446,6 +486,7 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         "runs": runs,
         "campaign_checks": campaign_rows,
         "timeouts": _timeouts(loaded),
+        "warmup_per_token": _warmup_per_token(campaign_dir, ledger_runs),
         "gaps": _gaps(ledger_runs, ledger, campaign_dir),
         "summary": {
             "runs": len(runs),
