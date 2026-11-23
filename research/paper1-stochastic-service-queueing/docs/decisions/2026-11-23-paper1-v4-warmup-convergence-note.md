@@ -1,6 +1,6 @@
 # Paper 1, campaign v4: the warm-up convergence rule fails by construction (W1). Note for decision
 
-Status: **DRAFT, 2026-11-23, not signed.** This is Category B: it is about a convergence criterion
+Status: **DRAFT, 2026-11-23, extended after the review of 2026-11-23; not signed.** This is Category B: it is about a convergence criterion
 and warm-up sizes. Nothing is changed here. Found by the T9 rerun, finding W1
 (`docs/evidence/t9-rerun-2026-11-23/`).
 
@@ -34,7 +34,7 @@ arrivals. T9 was the first run of it (inferred from reading).
   **exactly one check**, at 200 completions.
 - **Main, final and dev** (200 / 400 / 440): checks at 200, 250, …, 400, so at most 5.
 
-## Why it fails (simulation of the decision rule, not a run of the harness)
+## Why it fails: first, simplified simulation (superseded by the extended one below)
 
 **The rps criterion measures the arrival process, not the engine.** With open-loop Poisson arrivals,
 a 50-completion window's rate has a relative standard error of about `1/√49 ≈ 14 %`. Two consecutive
@@ -59,29 +59,113 @@ These numbers are for the rps term alone. The latency-median and queue terms can
 The fake engine is not the cause. Its service is less variable than an A100's, which makes it
 *easier* to pass.
 
+## Review of 2026-11-23: the questions to answer before deciding
+
+### 1. What warm-up is for (from code, verified by reading)
+
+After warm-up, every cell drains to empty before measurement.
+- `plan_cell_warmup` sets `drain_before_measurement: True` and the label `finite-window empty-start`
+  for every cell (`src/paper1/nvidia_campaign.py:307-334`).
+- `verify_drain_evidence` refuses unless `drained` is true, `active_after_drain == 0` and
+  `waiting_after_drain == 0` (`src/paper1/nvidia_runtime.py:4481-4490`). It runs after the warm-up
+  and before the run's measurement (`nvidia_campaign.py`, warm-up/drain block of `resume_collection`).
+- The signed Gap 8B-1 (`docs/decisions/2026-11-11-paper1-gap8b-measurement-origin-amendment.md`)
+  makes the drained empty state the measurement origin, and the model simulates from empty.
+
+So warm-up's only job is **engine warmth** (allocations, kernels, caches), not a steady-state queue. A
+criterion that asks for queue or latency stationarity checks something the measurement does not use.
+
+### 2. Extended simulation (a model of the rule, not a run of the harness)
+
+Tool and output: `docs/evidence/warmup-sim-2026-11-23/` (`warmup_rule_sim.py`, `results.json`,
+`run.log`, `cold_power.py`, `cold-power.json`, `natural-lengths-wp2a.json`).
+
+- **Engine (assumed, vLLM-like).** The engine is already warm, so every failure is a **false
+  failure**.
+  - It runs up to 16 sequences (the signed `max_num_seqs`), with FCFS admission.
+  - Prefill is 30 ms (7B) or 15 ms (3B).
+  - An iteration takes `t1·(1 + 0.03·(n − 1))` with n running, where `t1` is 12 ms (7B) or 7 ms (3B).
+  - Burn-in: 300 completions.
+  - `λ_cap` is the throughput of a saturated closed loop at k = 16: 7.37 rps (7B), 12.65 rps (3B).
+- **Output lengths N (data source and its limits).**
+  - MIX1 is the four marks M ∈ {32, 128, 256, 512} with equal weight, and N = min(M, X).
+  - X is drawn from the 240 natural-EOS outputs at M = 512 of the WP2a MLX Qwen2.5-7B runs
+    (`data/interim/wp2a-full-seed{11,29,47}-*/raw/*/requests.parquet`).
+  - Check: the model gives 59.6 % of N capped at M = 128, and the observed M = 128 rows give 59.6 %.
+  - **Limits:**
+    - the prompts are the synthetic v2 filler bank, not the real-prompt pool (no real-prompt
+      generation exists yet);
+    - the runs were on MLX, not vLLM;
+    - X is 7B's distribution, also used for 3B.
+- **Cells.**
+  - Open loop, Poisson at ρ ∈ {0.20, 0.40, 0.60, 0.75, 0.85, 0.92}.
+  - Closed loop, k ∈ {1, 2, 4, 8, 12, 16}.
+  - 7B and 3B.
+  - Pilot warm-up (100 / 200) and main warm-up (200 / 400).
+  - 2000 trials per cell.
+- **What the harness measures.** Latency is client latency (completion − arrival, as the harness
+  windows do). Queue depth is the number waiting at arrival. Window rps = 49 / span.
+
+**Pass rate on a warm engine.** The target is ≥ 0.99 per run in every cell. The table gives the
+minimum over cells and the number of cells, out of 48, that meet the target. Full table:
+`run.log` / `results.json`.
+
+| Option | What it checks | Min pass rate | Cells ≥ 0.99 |
+|---|---|---|---|
+| W0 (today) | latency-median, rps and queue drift, all ≤ thresholds, last two windows at 200, 250, … | 0.020 | 0 / 48 |
+| W-a | W0 without rps for open loop | 0.104 | 0 / 48 |
+| W-b (k = 2) | every term bounded by 2 × its sampling SE | 0.504 | 20 / 48 |
+| W-c | W0 terms, checked at every completion past 200 | 0.020 | 9 / 48 |
+| W-a-tpt | W-a with the median per-token time S/N instead of latency | 0.455 | 24 / 48 |
+| W-b-tpt | W-b with per-token time | 0.291 | 14 / 48 |
+| **W-e** | fixed warm-up of `warmup_min`; gate: first-window per-token time ≤ 1.5 × last-window | **1.000** | **48 / 48** |
+
+**Reading.**
+- Every convergence *gate* fails the target somewhere.
+- The worst cells are the pilot sizes, which have one check, and high ρ.
+  - At ρ = 0.92, queue and latency vary heavily between windows even in steady state, as the review
+    expected.
+  - The latency median of a 16× mixture jumps between modes. W-a fails because of that term, not
+    the rps term.
+- Per-token time helps but still varies with batch occupancy, and occupancy varies with load.
+- **The previous recommendation (W-a) is withdrawn**: 0 of 48 cells meet the target.
+
+**W-e's power on a cold engine** (`cold-power.json`).
+- **Assumed cold model, not measured:** per-token time × `1 + (f − 1)·e^(−j/τ)` for the j-th
+  warm-up request.
+- The gate blocks (passes ≤ 8 %) when f ≥ 3 and τ = 30.
+- It lets through short transients (τ = 10) and mild long ones (f = 2, τ = 30). Those are warm by
+  the end of the fixed warm-up: the residual excess at request `warmup_min` is
+  `(f − 1)·e^(−warmup_min/τ)`, i.e. ≤ 4 % of (f − 1) for τ = 30 and `warmup_min = 100`. The drain to
+  empty follows anyway.
+- What W-e cannot see is an engine that stays slow beyond `warmup_min` with no early peak. No
+  window-comparison rule sees that either, since it looks stationary.
+- **Limit:** the real cold-start profile of vLLM on an A100 is unknown here. The first real runs
+  should record it (the T9/A100 warm-up windows are now in the failure artifact and, under W-e, in
+  the run bundle as diagnostics).
+
 ## Options (for decision)
 
-- **W-a. Drop the rps term for open-loop cells** (recommended).
-  - In an open-loop cell the arrival rate is fixed by the frozen schedule, so the window rps
-    measures sampling noise.
-  - Keep latency-median drift and queue drift as the "engine is warm" signals.
-  - For closed-loop cells rps is an engine output, so it stays, with W-b's tolerance.
-- **W-b. Make the tolerances sampling-aware.**
-  - The drift bound becomes a multiple of the expected sampling error of a 50-completion window:
-    rps bound ≈ `k·√(2/49)`, and the latency bound from a bootstrap of the window's service times.
-  - `k` is signed, e.g. 2.
-- **W-c. More checks.**
-  - Let convergence be checked at every completion past `warmup_min`, over a sliding pair of
-    windows, not only at multiples of 50.
-  - Or raise the pilot's warm-up to 200 / 400 like main, so that it has as many checks as main.
-  - On its own this does not fix the open-loop rps term.
-- **W-d. Keep the rule and accept the failures**: runs would be PARTIAL. Not recommended, because
-  it cuts collected data for a non-engine reason.
+- **W-e (recommended after the extended simulation).**
+  - Warm-up is a fixed, pre-registered `warmup_min` completions (pilot 100, main 200, as signed). It
+    ends there, then drains to empty.
+  - The convergence statistics (windows, drifts, per-token time per window) are computed and
+    recorded as **diagnostics only**.
+  - The one gate is the coarse engine-warmth check: median per-token time S/N of the first
+    50-window ≤ 1.5 × that of the last 50-window. If it fails, the run is
+    `WARMUP_ENGINE_NOT_WARM` (PARTIAL), and the diagnostics are recorded.
+  - `warmup_max` and `warmup_attempt_ceiling` keep their role as safety bounds (an attempt or
+    timeout overrun still fails).
+- **W-b / W-a-tpt.** They meet the target in about half the cells; to make them pass everywhere,
+  larger windows or more checks would be needed, and so a longer warm-up. Not recommended.
+- **W0 / W-a / W-c.** They fail by construction (0–9 of 48 cells). Not recommended.
+- **W-d.** Keep W0 and accept the PARTIAL runs: at ≥ 70 % false failures, most of the data would be
+  lost. Rejected.
 
-Whatever is chosen, it must be validated before a build by exercising the real warm-up path:
-1. A test that replaces `_warmup_runner` with the real `run_warmup` against the fake engine, with
-   Poisson arrivals.
-2. A simulation of pass rates under the A100 service-time spread.
+Before a build, whatever is chosen is validated on the real warm-up path:
+1. A test that replaces the `_warmup_runner` stub with the real `run_warmup` against the fake
+   engine, with Poisson arrivals, at a low and a high ρ.
+2. The T9 reduced pilot, which ran W0 and failed 3 of 3 runs, passes its warm-up.
 
 ## Not changed by this note
 
@@ -90,6 +174,6 @@ sizes of main and final unless W-c is chosen; every estimator.
 
 ## Decision
 
-- [ ] W-a   - [ ] W-b (k = __ )   - [ ] W-c (which part: ______ )   - [ ] W-d
+- [ ] W-e (recommended)   - [ ] W-b (k = __ )   - [ ] W-a-tpt   - [ ] other: ______
 
 Signed by: __________________ Date: __________
