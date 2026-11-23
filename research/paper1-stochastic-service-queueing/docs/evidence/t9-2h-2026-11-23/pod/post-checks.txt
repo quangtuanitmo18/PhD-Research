@@ -1,0 +1,5 @@
+PASS no orphan, port free, stop-owned rc 0
+PASS W-1 window counts recorded for every run
+PASS warmup_rule names W-1
+PASS rehearsal export holds the workload manifest and inventories, chained to the freeze pin
+rc=0

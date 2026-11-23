@@ -413,7 +413,7 @@ Sửa 2026-11-23 (G-1, T9 trên image 2g): report đọc **inventory đo của c
 ```bash
 mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" -C "$R/extract"
 PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
-C0_RELEASE=8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8  # = C0; đổi cùng C0
+C0_RELEASE=f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c  # = C0 (pass 2h); đổi cùng C0. Trước 2026-11-24 dòng này còn 8ab788a6… của 2g (pin cũ, bắt được ở T9 trên 2h)
 shasum -a 256 environment/nvidia/release.json | grep -q "^${C0_RELEASE} " && echo RELEASE-OK
 PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 93'
 ls "$R/extract/workload/manifest.json" "$R/extract/workload/workloads/measurement-closed-inventory.jsonl" "$R/extract/workload/workloads/measurement-open-skeleton.jsonl"

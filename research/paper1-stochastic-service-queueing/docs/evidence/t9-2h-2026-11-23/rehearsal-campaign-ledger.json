@@ -1,0 +1,126 @@
+{
+  "approvals_sha256": "16f5a83d71d87f3cd4373f2471dccbdecab4483854102253f6ec771023820456",
+  "authorization_sha256": "de5eaa2ec8ec60f735920b46b56152f52e8a2ff64b25b767b109f36adc57cb1c",
+  "authorized_ceiling": {
+    "authorized_by": "T3 chain test (not a researcher signature)",
+    "campaign_id": "nvidia-campaign-v4-pilot",
+    "hourly_rate_usd": 2.19,
+    "manifest_sha256": "b9b7bab0a0da4d3d801d9923831db2e68e483682653be319240ffc6b660a9203",
+    "max_seconds": 86400.0,
+    "max_usd": 50.0,
+    "operator_cost_approved": true,
+    "request_status": "HUMAN_APPROVED",
+    "run_scope": "nvidia-campaign-v4-pilot",
+    "schema_version": "paper1-nvidia-authorization-v1",
+    "stage_scope": "main"
+  },
+  "budget_usage": {
+    "authorization_elapsed_seconds": 115.179953,
+    "authorization_estimated_usd": 0.070567,
+    "authorization_sha256": "de5eaa2ec8ec60f735920b46b56152f52e8a2ff64b25b767b109f36adc57cb1c",
+    "billed_seconds": 116.0,
+    "billing_quantum_seconds": 1.0,
+    "budget_scope": "PER_AUTHORIZATION",
+    "by_authorization": {
+      "de5eaa2ec8ec60f735920b46b56152f52e8a2ff64b25b767b109f36adc57cb1c": {
+        "elapsed_seconds": 115.179953,
+        "estimated_usd": 0.070567,
+        "max_seconds": 2700.0,
+        "max_usd": 2.0
+      }
+    },
+    "campaign_id": "nvidia-campaign-v4-pilot",
+    "clock_session_id": "linux_btime:1792702178",
+    "cost_model_note": "upper_estimate_only_does_not_stop_provider_pod_billing",
+    "cumulative_elapsed_seconds": 115.179953,
+    "cumulative_estimated_usd": 0.070567,
+    "engine_quiescence_confirmed": true,
+    "hourly_rate_usd": 2.19,
+    "last_clock_reading": 2773864.010675,
+    "max_seconds": 2700.0,
+    "max_usd": 2.0,
+    "phase_checks": {
+      "await": 158,
+      "dispatch": 158,
+      "drain": 8,
+      "stage_boundary": 13,
+      "startup": 8,
+      "warmup": 8
+    },
+    "provider_billing_stopped_by_harness": false,
+    "remaining_seconds": 2584.820047,
+    "schema_version": "paper1-nvidia-budget-usage-v2",
+    "stop_confirmed": true,
+    "storage_reserve_usd": 0.0,
+    "unconfirmed_stop_reason": null,
+    "unsafe_unconfirmed_stop": false
+  },
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "capacity_evidence_sha256": {
+    "external3b": "5bbc1e5a92bbdec907e6bea40bc9450705f924c08e240054948e9aa96bb8433b",
+    "main7b": "9d9736db5f5e42088b2caa6c60a7084a9d8924ee88bd54d2d923aa144bbe3975"
+  },
+  "engine_quiescence_confirmed": true,
+  "hardware_fingerprint": {
+    "gpu_uuid": "GPU-t3-fake-a100",
+    "image_digest": "sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67",
+    "source_sha256": "211402854d61d65609a3f6a3d8166d13110d7e5230395c0761fc3a7b62854639"
+  },
+  "manifest_sha256": "b9b7bab0a0da4d3d801d9923831db2e68e483682653be319240ffc6b660a9203",
+  "qualification_evidence_sha256": "1e04091ef0d78c82cd5a3838f4c6c4680e05ac0157e4cfab5cd66321b902110e",
+  "runs": {
+    "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+      "boot_id_end": "f6577b3b-d589-48a6-b82f-bcf1ece63a92",
+      "boot_id_start": "f6577b3b-d589-48a6-b82f-bcf1ece63a92",
+      "bundle_sha256": "38f2ba9be85ac7414627f7021697bb3da60bf07c1500a8d1b73fde7fb4a1b0f6",
+      "model_id": "external3b",
+      "reason": "OK",
+      "replicate_seed": 11,
+      "run_id": "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11",
+      "split": "TRAIN",
+      "stage": "CL-MIX1-3B",
+      "status": "COMPLETE"
+    },
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+      "boot_id_end": "f6577b3b-d589-48a6-b82f-bcf1ece63a92",
+      "boot_id_start": "f6577b3b-d589-48a6-b82f-bcf1ece63a92",
+      "bundle_sha256": "affb635d6d109540e790d822d9e63a2f679fb02a43926e36be4a6b31f75afcbb",
+      "model_id": "main7b",
+      "reason": "OK",
+      "replicate_seed": 47,
+      "run_id": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47",
+      "split": "SELECTION",
+      "stage": "OPEN-DEV-NOSAMPLER",
+      "status": "COMPLETE"
+    },
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+      "boot_id_end": "f6577b3b-d589-48a6-b82f-bcf1ece63a92",
+      "boot_id_start": "f6577b3b-d589-48a6-b82f-bcf1ece63a92",
+      "bundle_sha256": "136737e43020e74c56d3d5bceb7bd5140ac620d2f4f0c8cde101cf8a623634d9",
+      "model_id": "main7b",
+      "reason": "OK",
+      "replicate_seed": 11,
+      "run_id": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11",
+      "split": "TRAIN",
+      "stage": "OPEN-DEV",
+      "status": "COMPLETE"
+    },
+    "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": {
+      "boot_id_end": "f6577b3b-d589-48a6-b82f-bcf1ece63a92",
+      "boot_id_start": "f6577b3b-d589-48a6-b82f-bcf1ece63a92",
+      "bundle_sha256": "127ad347c3981c10975e33ae35b9c99d3da8ed9ce435c06f60a6b8164fe560c6",
+      "model_id": "main7b",
+      "reason": "OK",
+      "replicate_seed": 11,
+      "run_id": "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11",
+      "split": "TRAIN",
+      "stage": "PILOT-E6",
+      "status": "COMPLETE"
+    }
+  },
+  "scenario_freeze_sha256": "8fe95fb112e4db547b75b084bb5b1014b10b90169f1f3179892f9ff1fe6fe736",
+  "schema_version": "paper1-nvidia-campaign-ledger-v1",
+  "state": "CAPTURE_COMPLETE",
+  "stop_confirmed": true,
+  "unsafe_unconfirmed_stop": false
+}

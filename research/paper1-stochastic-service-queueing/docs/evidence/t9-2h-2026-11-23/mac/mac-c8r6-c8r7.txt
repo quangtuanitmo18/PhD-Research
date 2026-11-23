@@ -1,0 +1,28 @@
+== C8R6 verify-copy
+REHEARSAL archive: not evidence; never cited or used for any decision
+  "failed_runs": 0,
+  "rehearsal": true,
+  "source_campaign_state": "CAPTURE_COMPLETE",
+  "state": "COPY_VERIFIED"
+verify-copy rc=0
+RELEASE-OK
+  "descriptor_verified": true,
+  "verified_file_count": 93,
+/Users/quangtuan/paper1-results/rehearsal/t9-2h-2026-11-24/extract/workload/manifest.json
+/Users/quangtuan/paper1-results/rehearsal/t9-2h-2026-11-24/extract/workload/workloads/measurement-closed-inventory.jsonl
+/Users/quangtuan/paper1-results/rehearsal/t9-2h-2026-11-24/extract/workload/workloads/measurement-open-skeleton.jsonl
+== report without --rehearsal
+refused: REHEARSAL_DATA_WITHOUT_FLAG: this campaign is a rehearsal; pass --rehearsal
+no-flag rc=2 (must be 2)
+== report with the repo inventory
+refused: ASSET_ROOT_NOT_CAMPAIGN_INVENTORY: environment/nvidia/release-assets-v2/manifest.json is 52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33, the campaign's scenario freeze pins bc037f72bc92f86a82b63e44d9e43adb777efc0c56f8915b5972860cdf56cf3b; use --asset-root <campaign>/workload (it is in the export)
+repo-root rc=2 (must be 2)
+== diagnostics with the repo inventory
+refused: ASSET_ROOT_NOT_CAMPAIGN_INVENTORY: environment/nvidia/release-assets-v2/manifest.json is 52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33, the campaign's scenario freeze pins bc037f72bc92f86a82b63e44d9e43adb777efc0c56f8915b5972860cdf56cf3b; use --asset-root <campaign>/workload (it is in the export)
+diag repo-root rc=2 (must be 2)
+== report --rehearsal
+{"FAIL": 0, "NOT_COMPUTED": 4, "PASS": 30, "blocking_failures": 0, "out": "/Users/quangtuan/paper1-results/rehearsal/t9-2h-2026-11-24/report.json"}
+report rc=0
+== diagnostics --rehearsal
+{"batching_gain": "NOT_COMPUTED", "measurement_checks": "COMPUTED", "mu_hat": "COMPUTED", "out": "/Users/quangtuan/paper1-results/rehearsal/t9-2h-2026-11-24/diagnostics.json", "tau_hat": "NOT_COMPUTED"}
+diagnostics rc=0

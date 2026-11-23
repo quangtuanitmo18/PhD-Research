@@ -1,0 +1,4 @@
+rc=2
+
+collect failed: HTTPError: HTTP Error 500: Internal Server Error
+server stop on exit failed: DrainFailureError: failed to verify quiescent drain at http://127.0.0.1:8000/v1: failed to fetch Prometheus /metrics from http://127.0.0.1:8000/metrics: HTTP Error 500: Internal Server Error

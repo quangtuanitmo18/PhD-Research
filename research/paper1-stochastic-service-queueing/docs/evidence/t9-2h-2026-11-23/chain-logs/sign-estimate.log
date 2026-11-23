@@ -1,0 +1,16 @@
+$ bash -c source "$0"; p1_sign_auth "$@" /workspace/t3/docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-estimate/authorization.request.json /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/estimate-authorization.json T3 chain test (not a researcher signature)
+rc=0
+--- stdout
+campaign cost so far: 810 s, 0.49 USD (all authorizations, from /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/budget-usage.json)
+  authorization b960f6e66c61: 810 s, 0.49 USD
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "stage_scope": "estimate",
+  "manifest_sha256": "9254ced0f067400319fcf8f20f331d21bb053bf33a02c0ac03b1276860fe2655",
+  "max_seconds": 14400.0,
+  "max_usd": 10.0,
+  "hourly_rate_usd": 2.19,
+  "authorized_by": "T3 chain test (not a researcher signature)"
+}
+
+--- stderr
