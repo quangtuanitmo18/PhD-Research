@@ -975,6 +975,58 @@ class BudgetWatchdog:
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
         )
+        self._init_authorization_scope()
+
+    def _init_authorization_scope(self) -> None:
+        """Signed budget-scope note (2026-11-23), B1/B3: each authorization's cap counts only the time
+        spent under that authorization; the campaign cumulative is still recorded.
+
+        ``by_authorization`` in budget-usage.json holds each authorization's elapsed seconds. A file
+        written before the note has no such block and is read as "all of the cumulative belongs to the
+        authorization it names" (unchanged meaning for that authorization). Uncheckpointed time recovered
+        at restart belongs to the authorization that was running, i.e. the one the file names."""
+        persisted_cum = 0.0
+        file_sha: str | None = None
+        block: dict[str, Any] = {}
+        if self.usage_path.is_file() and not self.usage_path.is_symlink():
+            with suppress(OSError, ValueError):
+                loaded = json.loads(self.usage_path.read_text(encoding="utf-8"))
+                if type(loaded) is dict:
+                    persisted_cum = float(loaded.get("cumulative_elapsed_seconds") or 0.0)
+                    file_sha = loaded.get("authorization_sha256")
+                    raw_block = loaded.get("by_authorization")
+                    if type(raw_block) is dict:
+                        block = {
+                            str(k): dict(v) for k, v in raw_block.items()
+                            if type(v) is dict and type(v.get("elapsed_seconds")) in (int, float)
+                        }
+                    elif file_sha:
+                        block = {str(file_sha): {"elapsed_seconds": persisted_cum}}
+        recovered_delta = max(0.0, self.cumulative_elapsed_seconds - persisted_cum)
+        if file_sha and recovered_delta > 0.0:
+            entry = block.setdefault(str(file_sha), {"elapsed_seconds": 0.0})
+            entry["elapsed_seconds"] = float(entry["elapsed_seconds"]) + recovered_delta
+        own = block.pop(self.authorization_sha256, None)
+        self._authorization_base_elapsed = float(own["elapsed_seconds"]) if own else 0.0
+        self._campaign_base_elapsed = float(self.cumulative_elapsed_seconds)
+        self._other_authorizations = block
+
+    @property
+    def authorization_elapsed_seconds(self) -> float:
+        """Seconds spent under this watchdog's authorization (B1): the persisted share plus what ran
+        since this watchdog loaded the campaign cumulative."""
+        base = getattr(self, "_authorization_base_elapsed", None)
+        if base is None:
+            return float(self.cumulative_elapsed_seconds)
+        return max(0.0, base + float(self.cumulative_elapsed_seconds) - self._campaign_base_elapsed)
+
+    @property
+    def authorization_estimated_usd(self) -> float:
+        return self.estimate_usd(self.authorization_elapsed_seconds)
+
+    def _authorization_remaining_seconds(self) -> float:
+        used = self.authorization_elapsed_seconds
+        return min(self.max_seconds - used, self.max_affordable_seconds() - used)
 
     @property
     def usage_path(self) -> Path:
@@ -1366,9 +1418,7 @@ class BudgetWatchdog:
     def remaining_seconds(self) -> float:
         with self._lock:
             self.sync_clock()
-            rem_time = self.max_seconds - self.cumulative_elapsed_seconds
-            rem_usd_seconds = self.max_affordable_seconds() - self.cumulative_elapsed_seconds
-            return max(0.0, min(rem_time, rem_usd_seconds))
+            return max(0.0, self._authorization_remaining_seconds())
 
     def sync_clock(self) -> float:
         with self._lock:
@@ -1399,16 +1449,21 @@ class BudgetWatchdog:
                 "cumulative_elapsed_seconds": round(self.cumulative_elapsed_seconds, 6),
                 "billed_seconds": round(self.billed_seconds(), 6),
                 "cumulative_estimated_usd": round(self.cumulative_estimated_usd, 6),
-                "remaining_seconds": round(
-                    max(
-                        0.0,
-                        min(
-                            self.max_seconds - self.cumulative_elapsed_seconds,
-                            self.max_affordable_seconds() - self.cumulative_elapsed_seconds,
-                        ),
-                    ),
-                    6,
-                ),
+                # Budget-scope note B1 (signed 2026-11-23): the cap is checked against this
+                # authorization's own use; the campaign cumulative above is the record.
+                "budget_scope": "PER_AUTHORIZATION",
+                "authorization_elapsed_seconds": round(self.authorization_elapsed_seconds, 6),
+                "authorization_estimated_usd": round(self.authorization_estimated_usd, 6),
+                "by_authorization": {
+                    **{k: dict(v) for k, v in getattr(self, "_other_authorizations", {}).items()},
+                    self.authorization_sha256: {
+                        "elapsed_seconds": round(self.authorization_elapsed_seconds, 6),
+                        "estimated_usd": round(self.authorization_estimated_usd, 6),
+                        "max_seconds": self.max_seconds,
+                        "max_usd": self.max_usd,
+                    },
+                },
+                "remaining_seconds": round(max(0.0, self._authorization_remaining_seconds()), 6),
                 "phase_checks": dict(self.phase_checks),
                 "stop_confirmed": bool(self.stop_confirmed),
                 "engine_quiescence_confirmed": bool(self.engine_quiescence_confirmed),
@@ -1444,23 +1499,25 @@ class BudgetWatchdog:
             self.sync_clock()
             self.phase_checks[phase] = self.phase_checks.get(phase, 0) + 1
             snap = self.persist()
-            if self.cumulative_elapsed_seconds >= self.max_seconds - 1e-9:
+            used = self.authorization_elapsed_seconds
+            if used >= self.max_seconds - 1e-9:
                 raise BudgetExceededError(
                     f"campaign max_seconds ceiling ({self.max_seconds}s) exceeded at phase={phase}: "
-                    f"elapsed={self.cumulative_elapsed_seconds:.3f}s",
+                    f"elapsed={used:.3f}s under this authorization "
+                    f"(campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
                     stop_confirmed=self.stop_confirmed,
                     engine_quiescence_confirmed=self.engine_quiescence_confirmed,
                     unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
                     unconfirmed_stop_reason=self.unconfirmed_stop_reason,
                 )
             if (
-                self.cumulative_estimated_usd > self.max_usd + 1e-9
-                or self.cumulative_elapsed_seconds >= self.max_affordable_seconds() - 1e-9
+                self.authorization_estimated_usd > self.max_usd + 1e-9
+                or used >= self.max_affordable_seconds() - 1e-9
             ):
                 raise BudgetExceededError(
                     f"campaign max_usd ceiling (${self.max_usd:.4f}) exceeded at phase={phase}: "
-                    f"estimated_usd=${self.cumulative_estimated_usd:.4f}, "
-                    f"elapsed={self.cumulative_elapsed_seconds:.3f}s",
+                    f"estimated_usd=${self.authorization_estimated_usd:.4f} under this authorization, "
+                    f"elapsed={used:.3f}s (campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
                     stop_confirmed=self.stop_confirmed,
                     engine_quiescence_confirmed=self.engine_quiescence_confirmed,
                     unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
@@ -1481,10 +1538,7 @@ class BudgetWatchdog:
         """Return the operational timeout for `phase` bounded by remaining campaign ceiling."""
         with self._lock:
             self.sync_clock()
-            rem = min(
-                self.max_seconds - self.cumulative_elapsed_seconds,
-                self.max_affordable_seconds() - self.cumulative_elapsed_seconds,
-            )
+            rem = self._authorization_remaining_seconds()
             if rem <= 1e-9:
                 self.persist()
                 raise BudgetExceededError(
@@ -1567,10 +1621,7 @@ class BudgetWatchdog:
             clock_elapsed = max(0.0, now_t - start_t)
             real_elapsed = max(0.0, time.monotonic() - real_start)
             eff_elapsed = max(clock_elapsed, real_elapsed)
-            rem_budget = min(
-                self.max_seconds - self.cumulative_elapsed_seconds,
-                self.max_affordable_seconds() - self.cumulative_elapsed_seconds,
-            )
+            rem_budget = self._authorization_remaining_seconds()
             if (eff_elapsed >= timeout_s - 1e-9 or rem_budget <= 1e-9) and not done.is_set():
                 uncredited = max(0.0, max(eff_elapsed, timeout_s) - clock_elapsed)
                 if uncredited > 0.0:

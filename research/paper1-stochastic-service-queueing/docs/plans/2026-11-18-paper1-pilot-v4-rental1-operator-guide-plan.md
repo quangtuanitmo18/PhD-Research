@@ -153,8 +153,8 @@ sha256sum /workspace/p1-sign-helpers.sh
 ```
 
 Đạt: `"release_ready": true`, `"errors": []`, `"pending_gates": []`; dòng `sha256sum` bắt đầu
-bằng `a25058f17846fc6c751aaf284c67b0998c36a548a191f9c943b700e6d82b12f2` (bản 2026-11-21: in thêm
-`hourly_rate_usd`; bản cũ `fa7f1a60…` đã thay).
+bằng `ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8` (bản 2026-11-23: in chi phí cộng dồn
+của campaign trước khi ký, note ngân sách B1; bản `a25058f1…` 2026-11-21 và `fa7f1a60…` đã thay).
 
 **B8 [Pod] Thử `init-campaign` (ghi vào `/tmp`):**
 
@@ -230,7 +230,9 @@ sha256sum /workspace/p1-sign-helpers.sh
 source /workspace/p1-sign-helpers.sh
 ```
 
-(`sha256sum` phải ra `a25058f1…12f2`; khác thì không `source`.)
+(`sha256sum` phải ra `ab8eeefa…aa4f8`; khác thì không `source`. Mỗi lần ký, hàm in **chi phí cộng
+dồn của cả campaign** (giây, USD, theo từng authorization) trước khi ghi file ký: đọc nó trước khi cấp
+thêm ngân sách, note ngân sách B1 ký 2026-11-23.)
 
 **C5 [Pod] O06 — khởi tạo và preflight:**
 
@@ -447,10 +449,15 @@ trị đọc được, kết luận GO / NO-GO / INCONCLUSIVE. Commit và push, 
 
 **Kiểm trước C9 (đề xuất của người rà, 2026-11-20).** Một run bị trần cắt giữa chừng thành `PARTIAL` và
 **không bao giờ được chạy lại** (test `test_rehearsal_resume_after_the_cap`). Vì vậy, từ output của O08
-(C7), đọc ETA và chi phí dự kiến của collect pilot. Chỉ chạy C9 khi cả hai **≤ khoảng 70 %** của trần collect
-86 400 s / 55 USD (D4b đã ký), tức ETA ≤ **min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s)**: giới hạn thời
-gian 16,8 giờ và giới hạn tiền 38,5 USD (0,7 × 55) tính theo đúng giá/giờ đã ký. Ở 2,19 USD/giờ:
-38,5 ÷ 2,19 ≈ 17,6 giờ, nên **giới hạn thời gian 16,8 giờ chạm trước**, đúng mục đích của D4b. Không đạt → **dừng, hỏi anh**, không chạy C9.
+(C7), đọc ETA và chi phí dự kiến của collect pilot. Chỉ chạy C9 khi cả hai **≤ khoảng 70 %** của **phần
+ngân sách còn lại của authorization collect** (note ngân sách B4, ký 2026-11-23). Theo B1, trần collect
+86 400 s / 55 USD (D4b) chỉ tính thời gian chạy dưới authorization collect, nên **trước lần collect đầu
+tiên** phần còn lại là đủ 86 400 s / 55 USD, tức ETA ≤ **min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s)**.
+Nếu đã có collect chạy dưới authorization này (ví dụ resume), dùng `remaining_seconds` và
+`by_authorization` trong `manifest/budget-usage.json`: ETA ≤ 0,7 × phần còn lại. Ở 2,19 USD/giờ:
+38,5 ÷ 2,19 ≈ 17,6 giờ, nên **giới hạn thời gian 16,8 giờ chạm trước**, đúng mục đích của D4b. Ghi kèm
+**chi phí cộng dồn của cả campaign** lúc C9 (hàm ký in ra, hoặc `cumulative_estimated_usd`) để luôn thấy
+tổng của lần thuê. Không đạt → **dừng, hỏi anh**, không chạy C9.
 
 **C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 55 USD, D4b), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt, ghi chú go/no-go đã commit, và bước kiểm trước C9 đạt:**
 
@@ -552,7 +559,7 @@ riêng (`id_rsa`), không dán nội dung prompt.
 
 - **B6:** chép bằng `ssh … 'cat > f' < f` thay cho `scp` (`scp` hỏng trên pod ở stage C). Biên nhận lấy
   từ build 2e.
-- **Hàm ký** (`2026-11-17-…-sign-helpers.sh`) in thêm `hourly_rate_usd`. SHA mới là `a25058f1…12f2`
+- **Hàm ký** (`2026-11-17-…-sign-helpers.sh`): bản 2026-11-23 in chi phí cộng dồn của campaign lúc ký (SHA `ab8eeefa…aa4f8`, thay `a25058f1…`). Bản 2026-11-21 in thêm `hourly_rate_usd`. SHA cũ là `a25058f1…12f2`
   (B7, C4). Sheet stage C cũ và bằng chứng giữ nguyên SHA cũ: đó là lịch sử.
 - **C5:** `init-campaign` ghi rõ `--receipt`. Đạt khi có các giá trị đã ký D1–D5 và `source-manifests.json`.
 - **Giá/giờ (note D4):**

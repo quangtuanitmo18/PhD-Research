@@ -185,6 +185,7 @@ def init_rehearsal_from_frozen(
         symlinks=True,
         ignore=lambda _d, names: [n for n in names if n in _NOT_COPIED or n.endswith(".flock")],
     )
+    _start_rehearsal_budget_fresh(target / "manifest")
     cfg = _rewrite_paths(pilot_cfg, str(pilot_dir), str(target))
     cfg["rehearsal"] = True
     cfg["rehearsal_source_campaign_dir"] = str(pilot_dir)
@@ -222,3 +223,30 @@ def analysis_guard(campaign_dir: Path, *, rehearsal_flag: bool, out: Path, home:
         raise RehearsalError("REHEARSAL_FLAG_ON_REAL_DATA: --rehearsal given for a real campaign")
     if rehearsal_flag and not results_destination_ok(out, home=home):
         raise RehearsalError(f"REHEARSAL_OUTPUT_OUTSIDE_RESULTS: {out} is not under ~/paper1-results/rehearsal/")
+
+
+PILOT_PROVENANCE_DIR = "pilot-provenance"
+
+
+def _start_rehearsal_budget_fresh(manifest_dir: Path) -> None:
+    """Signed budget-scope note (2026-11-23), B2: a rehearsal starts with its own budget.
+
+    The pilot's ``budget-usage.json`` and ledger are kept read-only under ``manifest/pilot-provenance/``
+    (no watchdog reads them). The rehearsal's ``budget-usage.json`` is removed and its ledger loses the
+    pilot's ``budget_usage`` block, so its 2700 s / 2 USD cap counts from zero. The pilot directory is
+    not touched (this runs on the copy)."""
+    prov = manifest_dir / PILOT_PROVENANCE_DIR
+    prov.mkdir(parents=True, exist_ok=True)
+    usage = manifest_dir / "budget-usage.json"
+    ledger_path = manifest_dir / "campaign-ledger.json"
+    for src in (usage, ledger_path):
+        if src.is_file() and not src.is_symlink():
+            shutil.copy2(src, prov / src.name)
+            os.chmod(prov / src.name, 0o444)
+    if usage.exists() or usage.is_symlink():
+        usage.unlink()
+    if ledger_path.is_file() and not ledger_path.is_symlink():
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        if isinstance(ledger, dict) and "budget_usage" in ledger:
+            ledger.pop("budget_usage")
+            ledger_path.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
