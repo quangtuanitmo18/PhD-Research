@@ -1,11 +1,11 @@
-# Amendment to the signed warm-up note W-e: measurability rule (W-1) — DRAFT, NOT SIGNED
+# Amendment to the signed warm-up note W-e: measurability rule (W-1) — SIGNED 2026-11-23
 
 - **Amends:** `docs/decisions/2026-11-23-paper1-v4-warmup-convergence-note.md` (W-e signed 2026-11-23 in
   8638d9d; implementation note appended in f0f4b42; the file's SHA-256 today is `58b92e79…15a4`). That
   file is not edited.
 - **Category B:** it changes when a run is refused. Nothing is implemented before the signature.
-- **Status:** draft for the researcher's decision. Nothing about the gate's ratio (1.5), its windows
-  (first and last 50, dispatch order) or `warmup_min` changes.
+- **Status:** signed 2026-11-23, with the per-run report of §2a added before signing. Nothing about
+  the gate's ratio (1.5), its windows (first and last 50, dispatch order) or `warmup_min` changes.
 
 ## 1. What happened (T9 on image 2g, `docs/evidence/t9-2g-2026-11-23/`, W-1)
 
@@ -32,6 +32,13 @@
   - the per-token time itself (engine decode time / (N − 1) first, else the client's
     first-token-to-last span);
   - the drifts stay diagnostic only.
+
+## 2a. Per-run report of the missing share (added at the researcher's request before signing)
+
+- The count of per-token times in each window (first 50, last 50) is **recorded per run** and listed
+  in the pilot report. This is a diagnostic, not a gate.
+- If the pilot shows a missing share **above 10 %**, that is outside the range the simulation
+  checked. Its handling is then decided **in writing before the sample-size record is signed**.
 
 ## 3. Evidence (`docs/evidence/warmup-sim-w1-2026-11-23/`)
 
@@ -105,7 +112,7 @@ cells; pass rate = not detected, lower is better; maximum over the four cells):
 
 ## 5. Decision
 
-- [ ] Sign the proposed rule (§2) as an amendment to W-e.
+- [x] Sign the proposed rule (§2) as an amendment to W-e, with the per-run report of §2a.
 - [ ] Other (state the rule).
 
-Signed by: ______________________ Date: __________
+Signed by: Nguyen Quang Tuan (quangtuanitmo18) Date: 2026-11-23 (in chat: "Ký W-1 (tối thiểu 10 giá trị mỗi cửa sổ; kèm báo cáo tỉ lệ thiếu) — Nguyen Quang Tuan (quangtuanitmo18), 2026-11-23")
