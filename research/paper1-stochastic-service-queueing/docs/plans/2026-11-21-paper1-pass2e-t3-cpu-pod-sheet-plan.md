@@ -428,7 +428,15 @@ from `tmux`), with these changes:
   run COMPLETE;
 - **`/metrics` fault** on a further run: a printed reason when rc ≠ 0.
 
-**Post-checks** (scripted, on the pod, after T3; each prints PASS or FAIL; a FAIL keeps T9 red):
+**Post-checks** (scripted, on the pod, after T3; each prints PASS or FAIL; a FAIL keeps T9 red).
+Script `tests/t3_fake_vllm/t9_post_checks.py` (reads only; its helpers were tried on a Mac fixture
+campaign on 2026-11-23, export check PASS; the full script runs first on the pod):
+
+```bash
+cd /workspace/t3 && PYTHONPATH=/workspace/t3 /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.t9_post_checks --basetemp /workspace/t3-tmp --rehearsal-root /workspace/rehearsal --out /workspace/t3-evidence/post-checks.json
+```
+
+It checks:
 - no `server-*.pid`, no vLLM process, port 8000 free, and `stop-owned` rc 0 after the `/metrics`
   fault;
 - **W-e / W-1 per run**, from every `warmup-evidence.json` (pilot and rehearsal) and every warm-up
