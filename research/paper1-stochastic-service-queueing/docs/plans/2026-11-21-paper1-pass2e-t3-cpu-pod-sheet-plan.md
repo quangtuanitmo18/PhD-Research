@@ -120,7 +120,7 @@ and the measured lag is recorded.
 
 ## 6. After the 2e push (2026-11-22)
 
-- Image: `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`)
+- Image: `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`) — **pass 2g SUPERSEDED 2026-11-23**: use pass 2h `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (template `iqohd78gsq` renamed `paper1-harness-2h`, release `f054e2a9…be2c`, `docs/evidence/pass2h-build-2026-11/`)
   (template `iqohd78gsq`, `paper1-harness-2e`; `docs/evidence/pass2e-build-2026-11/PUSH.md`). It has
   `uv` 0.6.6, so P3 needs no fallback.
 - **T9 rerun (2026-11-22): image 2f** `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60`
@@ -378,3 +378,78 @@ Left as they are, history or still valid:
 - Rental request line 43 (`52741e4b…`): the shipped workload manifest. It is still the digest in
   `release.json` (lines 51, 474).
 - This sheet, §6 lines 123–127 (`93aa54ac…`, 2f): the record of the T9 run on 2f.
+
+## 12. T9 on image 2h (prepared 2026-11-23; runs only after the researcher's "go")
+
+The three blockers of section 11 are closed:
+- W-1 signed (`738e78f`) and implemented (`6ad1408`);
+- T8 under `--gate` passed on `6ad1408` (`docs/evidence/t8-gate-2026-11-23b/`);
+- image 2h built from `5878ec7` and pushed (`docs/evidence/pass2h-build-2026-11/`, `PUSH.md`),
+  template `iqohd78gsq` = `paper1-harness-2h`, image
+  `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67`.
+
+**Commands**, through the Runpod MCP, as in section 10 apart from the names. Stock is read again at
+the "go" (`cpu3g`, 32 vCPU, EU-RO-1 first), and `list-pods` / `list-network-volumes` read empty first:
+1. `create-network-volume`
+   `{"name": "paper1-t9-2h-workspace", "size": 200, "dataCenter": "EU-RO-1", "type": "STANDARD"}`.
+2. `create-pod`
+   `{"name": "paper1-t9-2h-cpu", "templateId": "iqohd78gsq", "cloud": "SECURE", "cpu": {"id": "cpu3g", "vcpuCount": 32}, "disk": 80, "dataCenterIds": ["EU-RO-1"], "mounts": {"network": [{"volumeId": "<id from 1>", "path": "/workspace"}]}}`.
+   If the container does not start within 15 min (as the first 2g pod), report and wait for the
+   researcher's word before deleting it and trying again.
+
+**Cap: 4 h** from pod RUNNING, about 5.1 USD of compute plus a few cents of volume. T9 on 2g took
+about 85 min of T3; this run goes further (the 3B run, the SIGKILL stage with two more runs, the
+`/metrics` fault). At the cap, or as soon as the run and the post-checks end: pack the evidence,
+match its SHA-256 on the pod and on the Mac, delete the pod and then the volume, read back that both
+lists are empty.
+
+**Steps:** as in section 10 (P2b, P3, P4 weights, P4 prepare-assets, P5 lag, P6 T3 with `--gate`
+from `tmux`), with these changes:
+- B6 copies `docs/evidence/pass2h-build-2026-11/release-build-receipt.json`. `/workspace/t3` gets
+  `tests/` and the sign helper from the branch head at the "go" (recorded in `tests-commit.txt`). No
+  `src` file is copied; the code under test is the image's `/opt/paper1` (release `f054e2a9…`).
+- C3 first: `echo "nofile soft $(ulimit -Sn) hard $(ulimit -Hn)"`. **Stop if hard is below 2304.**
+  No `ulimit` in the run script.
+- **No new SSH connection during preflight** (F1). Each T3 test runs a preflight at its start: the
+  qualify test at T+0, the chain at about T+15 min. The run script waits 30 s after launch, then no
+  SSH connection is opened until `chain-logs/preflight.log` exists and the chain has moved on (first
+  look at T+25 min). Progress before then is read through `get-pod` only.
+- After T3, on the pod: the §11 unit tests (`-k "signal_mid_command or sigkill or holding_the_port or
+  handler_raises"`, expected no skip), then the post-checks below.
+
+**What the chain test asserts** (a failure turns `rc` non-zero; these are the gate):
+- preflight, qualify, the mid-estimate fault (no server, port free), estimate 7B and 3B, freeze;
+- rehearsal: init, collect, stop-owned, verify, export, pilot tree unchanged, verify-copy;
+- reduced pilot: run 1 COMPLETE; **SIGTERM** → rc 143, `SIGNAL_TERMINATED (SIGTERM)` printed, no
+  `server-*.pid`, port free; direct resume (no `stop-owned`); run 2 PARTIAL / `SIGNAL_TERMINATED`;
+  **the 3B run COMPLETE**; boot ids equal; the 35 s delay on a measured request; no `TIMED_OUT`;
+- **SIGKILL** of a later run → orphan present and port bound → `stop-owned` rc 0, `found_by:
+  registry`, port free → resume: the killed run PARTIAL / `previously_started_unclean_exit`, the other
+  run COMPLETE;
+- **`/metrics` fault** on a further run: a printed reason when rc ≠ 0.
+
+**Post-checks** (scripted, on the pod, after T3; each prints PASS or FAIL; a FAIL keeps T9 red):
+- no `server-*.pid`, no vLLM process, port 8000 free, and `stop-owned` rc 0 after the `/metrics`
+  fault;
+- **W-e / W-1 per run**, from every `warmup-evidence.json` (pilot and rehearsal) and every warm-up
+  failure artifact: `warmup_rule` names W-1, `engine_warmth_gate`, `engine_warmth_ratio`, and
+  `engine_warmth_window_counts` (per window: requests, per-token times; missing share). A run without
+  the counts is a FAIL. A missing share above 0.10 is listed (W-1 §2a; diagnostic, not a FAIL);
+- **the rehearsal export** holds `workload/manifest.json` and the two measurement inventories, each
+  with the SHA-256 of `manifest/export-inventory.json`, and the manifest's SHA-256 equals the freeze's
+  `raw_file_inventory` pin;
+- the ledger of the reduced pilot: every run's status and reason, listed.
+
+**On the Mac** (guide C8R6–C8R7 as rewritten): copy the rehearsal export to
+`~/paper1-results/rehearsal/<date>/`, `verify-copy`, extract, then with the repo `.venv`:
+`measurement_report_v4 --asset-root <extract>/workload` without `--rehearsal` (exit 2) and with it
+(0), `diagnostics_v4 --rehearsal --asset-root <extract>/workload` (0), and once with the repository's
+`release-assets-v2` (must refuse, `ASSET_ROOT_NOT_CAMPAIGN_INVENTORY`, rc 2). The report's
+`warmup_per_token` section lists every run's window counts.
+
+**Evidence** in `docs/evidence/t9-2h-2026-11-23/` (a new bundle; the date is the run's date), with
+the coverage list of section 10 plus: SIGTERM, SIGKILL, the 3B run, W-1 counts per run, export
+members, the Mac refusal of the wrong inventory, the pod unit tests.
+
+**Verdict rule:** T9 is green only if the chain test passes under `--gate`, the pod unit tests pass
+with no skip, and every post-check and Mac step passes. **No A100 rental until T9 is green.**
