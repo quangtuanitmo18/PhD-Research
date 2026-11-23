@@ -193,3 +193,25 @@ sizes of main and final unless W-c is chosen; every estimator.
 - [x] W-e (with the pilot check of its assumption)   - [ ] W-b (k = __ )   - [ ] W-a-tpt   - [ ] other: ______
 
 Signed by: Nguyen Quang Tuan (quangtuanitmo18) Date: 2026-11-23 (in chat: "Ký W-e (kèm mục kiểm giả định ở pilot)")
+
+## Implementation note (appended 2026-11-23, after signature; the signed text above is unchanged)
+
+How W-e is implemented. This is not a change of the rule.
+
+- **"First and last window" means the first and the last 50 requests in dispatch order** among the
+  completed warm-up requests.
+  - Completion order would hide a cold engine: slow early requests complete late and fall into later
+    windows. The first implementation used completion order, and its own cold-engine test caught
+    this.
+  - The simulation was re-run with the dispatch-order gate
+    (`docs/evidence/warmup-sim-2026-11-23/`, option `W-e-dispatch`). It passes 48 / 48 cells, with a
+    minimum pass rate of 1.000 on a warm engine.
+- **Decode time per token.** The engine-side decode time (vLLM `generation_time`, metric-names note
+  M3) divided by N − 1 is used first. The client's first-token-to-last span is used only when the
+  engine reports none. Either way it is free of queueing and prefill.
+- **Refusal codes.**
+  - `WARMUP_ENGINE_NOT_WARM` when the ratio exceeds 1.5.
+  - `WARMUP_ENGINE_WARMTH_UNMEASURABLE` when a real warm-up (with observations) has fewer than 100
+    per-token times, or fewer than 10 among the first 50.
+  - Both are recorded in the ledger and the failure artifact with the warm-up detail.
+- The window drifts are returned with `drift_role: DIAGNOSTIC_ONLY`, and `warmup_rule` names W-e.

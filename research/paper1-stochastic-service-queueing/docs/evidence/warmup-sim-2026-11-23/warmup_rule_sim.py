@@ -109,7 +109,7 @@ def simulate(rng: random.Random, model: str, n_req: int, *, rate: float | None =
     out = sorted(done[burn:], key=lambda r: r["done"])
     t0 = out[0]["arr"]
     return [{"c": r["done"] - t0, "lat": r["done"] - r["arr"], "svc": r["done"] - r["start"], "n": r["n"],
-             "q": r.get("q", 0)} for r in out]
+             "q": r.get("q", 0), "arr": r["arr"]} for r in out]
 
 
 def windows(reqs, upto):
@@ -174,6 +174,11 @@ def evaluate(reqs, wmin, wmax, open_loop, rng):
     res["W-b-tpt"] = any_pass(points, lat_key="tpt", use_rps=True, rng=rng, kb=2.0, **base)
     wsm = windows(reqs, wmin)
     res["W-e"] = statistics.median(wsm[0]["tpt"]) <= 1.5 * statistics.median(wsm[-1]["tpt"])
+    # As implemented (2026-11-23): first vs last 50 requests in dispatch (arrival) order, among the
+    # first warmup_min completions.
+    by_arr = sorted(reqs[:wmin], key=lambda r: r["arr"])
+    tpt = [r["svc"] / max(1, r["n"]) for r in by_arr]
+    res["W-e-dispatch"] = statistics.median(tpt[:50]) <= 1.5 * statistics.median(tpt[-50:])
     del ws_full
     return res
 

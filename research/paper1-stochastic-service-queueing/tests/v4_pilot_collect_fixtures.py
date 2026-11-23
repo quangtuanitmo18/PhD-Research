@@ -249,7 +249,7 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
 
 
 def collect_hooks(seeded: Any, campaign_dir: Path, runs: Any, hooks: dict[str, Any],
-                  engine: FakeEngine, sampler: SamplerLog) -> dict[str, Any]:
+                  engine: FakeEngine, sampler: SamplerLog, *, real_warmup: bool = False) -> dict[str, Any]:
     """The hook set of the rehearsal: fake engine, production collector and workload bundles."""
     rt_cfg = json.loads((campaign_dir / "manifest" / "runtime-config.json").read_text("utf-8"))
     adm_cfg = cmds._build_admission_config_from_cfg(rt_cfg, CLOCK_DOMAIN, campaign_dir)
@@ -257,7 +257,7 @@ def collect_hooks(seeded: Any, campaign_dir: Path, runs: Any, hooks: dict[str, A
         rt_cfg, campaign_dir, adm_cfg, {str(r.run_id): str(r.model_id) for r in runs},
     )
     bundles = cmds._load_workload_bundles_from_cfg(rt_cfg, campaign_dir, runtime_hooks=hooks)
-    return {
+    out = {
         **hooks,
         "stream_backend": engine,
         "workload_bundles": bundles,
@@ -270,6 +270,12 @@ def collect_hooks(seeded: Any, campaign_dir: Path, runs: Any, hooks: dict[str, A
         "kv_sampler_url": "http://fake-engine.invalid/v1",
         "kv_sampler_launcher": sampler.launcher,
     }
+    if real_warmup:
+        # Signed warm-up note W-e (2026-11-23): the real run_warmup path runs on the fake engine (frozen
+        # WARMUP schedule, warmup_min completions, engine-warmth gate) instead of the always-converged
+        # stub. Drain stays stubbed: the fake engine has no /metrics.
+        out.pop("warmup_runner")
+    return out
 
 
 def run_pilot_rehearsal(tmp_path: Path, *, attempts: int = ATTEMPTS,
@@ -282,7 +288,7 @@ def run_pilot_rehearsal(tmp_path: Path, *, attempts: int = ATTEMPTS,
     )
     engine = FakeEngine(trace_path)
     sampler = SamplerLog()
-    all_hooks = collect_hooks(seeded, campaign_dir, runs, hooks, engine, sampler)
+    all_hooks = collect_hooks(seeded, campaign_dir, runs, hooks, engine, sampler, real_warmup=True)
     executed: list[tuple[str, str]] = []
     original = NvidiaRuntime.execute_run
 

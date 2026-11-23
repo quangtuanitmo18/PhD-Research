@@ -4027,6 +4027,21 @@ def default_converged_warmup_windows(
     ]
 
 
+# Warm-up note W-e (signed 2026-11-23, docs/decisions/2026-11-23-paper1-v4-warmup-convergence-note.md):
+# the warm-up has the fixed, pre-registered length warmup_min; window drifts are diagnostics only; one
+# coarse engine-warmth gate compares the median decode time per token of the first and last windows.
+WARMUP_RULE = "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23)"
+WARMUP_ENGINE_WARMTH_MAX_RATIO = 1.5
+WARMUP_MIN_PER_TOKEN_SAMPLES = 10
+
+
+def _per_token_ms(first_s: float | None, done_s: float | None, n_tokens: int | None) -> float | None:
+    if first_s is None or done_s is None or type(n_tokens) is not int or n_tokens < 2:
+        return None
+    span = (float(done_s) - float(first_s)) * 1000.0
+    return span / (n_tokens - 1) if span > 0.0 else None
+
+
 def _build_warmup_windows_from_observations(
     dispatch_obs: Sequence[Mapping[str, Any]],
     *,
@@ -4070,7 +4085,9 @@ def _build_warmup_windows_from_observations(
             if type(q_raw) in (int, float) and math.isfinite(float(q_raw)) and float(q_raw) >= 0.0
             else 0.0
         )
-        completed_items.append((c_off, s_off, att_idx, req_id, lat_ms, q_d))
+        tpt_raw = obs.get("per_token_ms")
+        tpt = float(tpt_raw) if type(tpt_raw) in (int, float) and math.isfinite(float(tpt_raw)) and float(tpt_raw) > 0.0 else None
+        completed_items.append((c_off, s_off, att_idx, req_id, lat_ms, q_d, tpt))
 
     completed_items.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     w_size = max(2, int(window_size))
@@ -4083,6 +4100,7 @@ def _build_warmup_windows_from_observations(
         span_s = t_last - t_first
         lats = [c[4] for c in chunk]
         q_depths = [c[5] for c in chunk]
+        tpts = [c[6] for c in chunk if c[6] is not None]
         mean_lat = sum(lats) / len(lats)
         med_lat = float(statistics.median(lats))
         win_rps = (float(len(chunk) - 1) / span_s) if span_s > 0.0 else 0.0
@@ -4097,6 +4115,12 @@ def _build_warmup_windows_from_observations(
                 "mean_latency_ms": mean_lat,
                 "median_service_ms": med_lat,
                 "mean_queue_depth": sum(q_depths) / len(q_depths) if q_depths else 0.0,
+                # Warm-up note W-e (signed 2026-11-23): decode time per token, within the request
+                # (first token to last), free of queueing and prefill.
+                "per_token_count": len(tpts),
+                "median_per_token_ms": (
+                    float(statistics.median(tpts)) if len(tpts) >= WARMUP_MIN_PER_TOKEN_SAMPLES else None
+                ),
             }
         )
     return windows_out
@@ -4114,7 +4138,9 @@ def verify_warmup_result(
     max_relative_rps_drift: float = 0.05,
     max_queue_drift: float = 2.0,
 ) -> dict[str, object]:
-    """Verify that warm-up completed >= 200 requests and converged (<=5% drift) across consecutive 50-completion windows."""
+    """Verify a warm-up under the signed rule W-e (2026-11-23): at least warmup_min completions in full
+    50-completion windows, and the engine-warmth gate (first-window median decode time per token at
+    most 1.5 x the last window's). Window drifts are returned as diagnostics only."""
     if not isinstance(result, Mapping):
         raise WarmupConvergenceError("warmup result must be a Mapping")
     eff_min_completed = int(min_completed)
@@ -4409,6 +4435,9 @@ def verify_warmup_result(
             win_entry["window_span_s"] = float(win["window_span_s"])
         if raw_rps is not None:
             win_entry["rps"] = float(raw_rps)
+        for tpt_key in ("median_per_token_ms", "per_token_count"):
+            if tpt_key in win:
+                win_entry[tpt_key] = win[tpt_key]
         parsed_windows.append(win_entry)
 
     if total_window_completions < eff_min_completed:
@@ -4418,6 +4447,9 @@ def verify_warmup_result(
     if result.get("converged") is False:
         raise WarmupConvergenceError("warmup explicitly reported converged=False (did not converge)")
 
+    # Warm-up note W-e (signed 2026-11-23): the drifts between the last two windows are recorded as
+    # diagnostics, not enforced (the drift parameters of this function are kept for compatibility and
+    # are no longer a gate). The one gate is the engine-warmth ratio on decode time per token.
     w_prev = parsed_windows[-2]
     w_last = parsed_windows[-1]
     lat_prev = float(w_prev["median_service_ms"])  # type: ignore[arg-type]
@@ -4426,24 +4458,54 @@ def verify_warmup_result(
     q_last = float(w_last["mean_queue_depth"])  # type: ignore[arg-type]
     rel_lat_drift = abs(lat_last - lat_prev) / max(lat_prev, 1e-9)
     abs_q_drift = abs(q_last - q_prev)
-
-    if rel_lat_drift > float(max_relative_latency_drift):
-        raise WarmupConvergenceError(
-            f"warmup 50-completion windows did not converge: service latency drift {rel_lat_drift:.4f} exceeds {max_relative_latency_drift:.4f}"
-        )
     rel_rps_drift = 0.0
     if "rps" in w_prev and "rps" in w_last:
         rps_prev = float(w_prev["rps"])  # type: ignore[arg-type]
         rps_last = float(w_last["rps"])  # type: ignore[arg-type]
         rel_rps_drift = abs(rps_last - rps_prev) / max(rps_prev, 1e-9)
-        if rel_rps_drift > float(max_relative_rps_drift):
-            raise WarmupConvergenceError(
-                f"warmup 50-completion windows did not converge: rps / throughput drift {rel_rps_drift:.4f} exceeds {max_relative_rps_drift:.4f}"
-            )
-    if abs_q_drift > float(max_queue_drift):
-        raise WarmupConvergenceError(
-            f"warmup 50-completion windows did not converge: queue depth drift {abs_q_drift:.4f} exceeds {max_queue_drift:.4f}"
+
+    # The gate compares the first and the last 50 requests in DISPATCH order: coldness is a matter of
+    # time since the server started, and slow early requests complete late, so completion-ordered
+    # windows would hide it. Without observations (synthetic runners) it is not measured.
+    import statistics
+
+    first_tpt = last_tpt = None
+    if has_obs_completions and isinstance(dispatch_obs, Sequence):
+        by_dispatch = sorted(
+            (o for o in dispatch_obs if isinstance(o, Mapping) and str(o.get("status", "COMPLETED")) == "COMPLETED"),
+            key=lambda o: (int(o.get("attempt_index", 0)) if type(o.get("attempt_index")) is int else 0),
         )
+        tpts = [
+            float(o["per_token_ms"]) for o in by_dispatch
+            if type(o.get("per_token_ms")) in (int, float) and math.isfinite(float(o["per_token_ms"]))
+            and float(o["per_token_ms"]) > 0.0
+        ]
+        head, tail = tpts[: int(window_size)], tpts[-int(window_size):]
+        if len(tpts) >= 2 * int(window_size) and len(head) >= WARMUP_MIN_PER_TOKEN_SAMPLES:
+            first_tpt, last_tpt = float(statistics.median(head)), float(statistics.median(tail))
+    warmth_ratio: float | None = None
+    if type(first_tpt) in (int, float) and type(last_tpt) in (int, float) and float(last_tpt) > 0.0:
+        warmth_ratio = float(first_tpt) / float(last_tpt)
+        if warmth_ratio > WARMUP_ENGINE_WARMTH_MAX_RATIO + 1e-12:
+            exc = WarmupConvergenceError(
+                f"WARMUP_ENGINE_NOT_WARM: median decode time per token of the first {int(window_size)} "
+                f"warm-up requests ({float(first_tpt):.3f} ms) is {warmth_ratio:.3f} x that of the last "
+                f"{int(window_size)} ({float(last_tpt):.3f} ms), above {WARMUP_ENGINE_WARMTH_MAX_RATIO}"
+            )
+            exc.reason_code = "WARMUP_ENGINE_NOT_WARM"  # type: ignore[attr-defined]
+            raise exc
+        warmth_gate = "PASSED"
+    elif has_obs_completions:
+        # A real warm-up (observations present) must measure the gate.
+        exc = WarmupConvergenceError(
+            "WARMUP_ENGINE_WARMTH_UNMEASURABLE: fewer than "
+            f"{2 * int(window_size)} per-token times, or fewer than {WARMUP_MIN_PER_TOKEN_SAMPLES} among "
+            "the first requests"
+        )
+        exc.reason_code = "WARMUP_ENGINE_WARMTH_UNMEASURABLE"  # type: ignore[attr-defined]
+        raise exc
+    else:
+        warmth_gate = "NOT_MEASURED_NO_OBSERVATIONS"
 
     if warmup_plan is not None and (
         bool(warmup_plan.get("reset_e4_phase_zero", False)) or warmup_plan.get("stage") == "E4"
@@ -4474,6 +4536,10 @@ def verify_warmup_result(
     normalized["relative_latency_drift"] = round(rel_lat_drift, 6)
     normalized["relative_rps_drift"] = round(rel_rps_drift, 6)
     normalized["queue_depth_drift"] = round(abs_q_drift, 6)
+    normalized["warmup_rule"] = WARMUP_RULE
+    normalized["drift_role"] = "DIAGNOSTIC_ONLY"
+    normalized["engine_warmth_gate"] = warmth_gate
+    normalized["engine_warmth_ratio"] = None if warmth_ratio is None else round(warmth_ratio, 6)
     return normalized
 
 
@@ -6513,6 +6579,9 @@ class NvidiaRuntime:
             converged = False
 
             def _evaluate_window_if_ready() -> bool:
+                """Warm-up note W-e (signed 2026-11-23): the warm-up ends at its fixed, pre-registered
+                length warmup_min. Windows are kept for the diagnostics and the engine-warmth gate,
+                which verify_warmup_result applies; "converged" means "fixed length reached"."""
                 nonlocal converged, windows
                 with obs_lock:
                     ordered_obs = [dict(obs_by_idx[k]) for k in sorted(obs_by_idx)]
@@ -6521,35 +6590,8 @@ class NvidiaRuntime:
                     window_size=50,
                     max_windows=max_windows,
                 )
-                if (
-                    not converged
-                    and completed_count >= min_warmup_req
-                    and completed_count <= max_warmup_req
-                    and completed_count % 50 == 0
-                    and len(windows) == (completed_count // 50)
-                    and len(windows) >= 4
-                ):
-                    prev_w = windows[-2]
-                    curr_w = windows[-1]
-                    prev_span = float(prev_w.get("window_span_s", 0.0) or 0.0)
-                    curr_span = float(curr_w.get("window_span_s", 0.0) or 0.0)
-                    prev_rps = float(prev_w.get("rps", 0.0) or 0.0)
-                    curr_rps = float(curr_w.get("rps", 0.0) or 0.0)
-                    if (
-                        prev_span > 0.0
-                        and curr_span > 0.0
-                        and prev_rps > 0.0
-                        and curr_rps > 0.0
-                    ):
-                        lat_drift = abs(
-                            float(curr_w["median_service_ms"]) - float(prev_w["median_service_ms"])
-                        ) / max(1e-9, float(prev_w["median_service_ms"]))
-                        rps_drift = abs(curr_rps - prev_rps) / prev_rps
-                        q_drift = abs(
-                            float(curr_w["mean_queue_depth"]) - float(prev_w["mean_queue_depth"])
-                        )
-                        if lat_drift <= 0.05 and rps_drift <= 0.05 and q_drift <= 2.0:
-                            converged = True
+                if not converged and completed_count >= min_warmup_req:
+                    converged = True
                 return converged
 
             def _build_result_dict() -> dict[str, object]:
@@ -6753,12 +6795,29 @@ class NvidiaRuntime:
                         )
                         if api_ttft is not None and api_dec is not None and (api_ttft + api_dec) > 0.0:
                             dur_ms = float(api_ttft + api_dec + (api_q or 0.0))
+                    first_ns = getattr(b_res, "client_first_token_ns", None)
+                    n_out_a = b_res.output_tokens_actual
+                    # Engine-side decode time (vLLM generation_time, metric-names note M3) per token
+                    # first; the client's first-token-to-last span only when the engine gives none.
+                    eng_dec_ms = None
+                    if isinstance(b_res.raw_metrics, Mapping):
+                        _q, _t, eng_dec_ms, _x = _extract_api_durations(
+                            {"raw_metrics": b_res.raw_metrics}, client_send_ns=send_ns, client_received_ns=recv_ns,
+                        )
+                    tpt_ms = (
+                        float(eng_dec_ms) / (n_out_a - 1)
+                        if eng_dec_ms is not None and type(n_out_a) is int and n_out_a >= 2 and float(eng_dec_ms) > 0.0
+                        else _per_token_ms(None if first_ns is None else int(first_ns) / 1e9, recv_ns / 1e9, n_out_a)
+                    )
                     _finalize_obs(
                         attempt_idx,
                         completion_offset_s=comp_off,
                         status="COMPLETED",
                         latency_ms=dur_ms,
                         queue_depth=q_depth,
+                        output_tokens=n_out_a,
+                        output_tokens_max=int(p_spec["output_tokens_max"]),
+                        per_token_ms=tpt_ms,
                     )
                     return attempt_idx, "COMPLETED", dur_ms, q_depth, None
 
@@ -6799,12 +6858,20 @@ class NvidiaRuntime:
                     0.001,
                     (float(req_res.completion_s) - float(req_res.send_start_s)) * 1000.0,
                 )
+                n_out = getattr(req_res, "output_tokens_actual", None)
+                if type(n_out) is not int:
+                    n_out = getattr(req_res, "output_tokens", None)
                 _finalize_obs(
                     attempt_idx,
                     completion_offset_s=comp_off,
                     status="COMPLETED",
                     latency_ms=dur_ms,
                     queue_depth=q_depth,
+                    output_tokens=n_out if type(n_out) is int else None,
+                    output_tokens_max=int(p_spec["output_tokens_max"]),
+                    per_token_ms=_per_token_ms(getattr(req_res, "first_token_s", None),
+                                               getattr(req_res, "completion_s", None),
+                                               n_out if type(n_out) is int else None),
                 )
                 return attempt_idx, "COMPLETED", dur_ms, q_depth, None
 

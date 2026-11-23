@@ -45,7 +45,8 @@ def rehearsal_run(tmp_path_factory):
     reh_root = tmp / "rehearsal"
     reh_dir = rh.init_rehearsal_from_frozen(pilot_dir, rehearsal_root=reh_root)
     engine, sampler = FakeEngine(trace_path), SamplerLog()
-    all_hooks = {**collect_hooks(seeded, reh_dir, runs, hooks, engine, sampler), "rehearsal_root": reh_root}
+    all_hooks = {**collect_hooks(seeded, reh_dir, runs, hooks, engine, sampler, real_warmup=True),
+                 "rehearsal_root": reh_root}
     rc = cmds.campaign_main(
         ["collect", "--campaign", PILOT, "--root", str(reh_root), "--manifest", str(reh_dir / "main.json")],
         runtime_hooks=all_hooks,

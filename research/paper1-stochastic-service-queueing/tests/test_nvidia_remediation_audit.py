@@ -513,7 +513,8 @@ REMEDIATION_18_TEST_FUNCTION_COUNTS: dict[str, int] = {
     "tests/test_nvidia_runtime.py": 25,
     "tests/test_nvidia_workload.py": 15,
     "tests/test_vllm_admission.py": 38,
-    "tests/test_warmup_clock_contract.py": 10,
+    # 2026-11-23: +2 real run_warmup tests of the signed warm-up note W-e (warm engine passes, cold refused)
+    "tests/test_warmup_clock_contract.py": 12,
 }
 
 PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
@@ -565,7 +566,7 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_nvidia_qualification.py": "74be9b56cb33c1d9c00c84a5bdcce4e9e272cbe77c72f305986356e320ae5efc",
     "tests/test_nvidia_release.py": "3b38df76facdc6210a053c3b085588c5bd054b7dcef81c1ccb328da5a9fe75ff",  # 2026-11-17: expectations follow the tree and weights-pinned states (signed)
     "tests/test_nvidia_release_integration.py": "d506373c55683fe5ec71defc0767033e5ca30a5c61b56a03e50d93124764cbbf",  # 2026-11-17: expectations follow the tree and weights-pinned states (signed)
-    "tests/test_nvidia_runtime.py": "ed22ee80bbad675a8d2eac8149756bb50eea9348c3255c4006ee632f1b800423",
+    "tests/test_nvidia_runtime.py": "d775c93976b25e06779347ecda32591b0a62be837a68ce7e9efbd47f984f9ddb",
     "tests/test_nvidia_workload.py": "ec4091244f217a603acb51fb72678e580de0706312db2240a2ba7640fa399ee7",
     "tests/test_package.py": "5a9658c1b22af13bd65a4b6f0ff6bdf8849392a59f380948ad2d689738e5475c",
     "tests/test_pilot.py": "3ea9f42abd0570088681fd9f7876eb2aa50f63f00ade8947a3ff6bd6088a6b3f",
@@ -584,7 +585,9 @@ PREEXISTING_67_TEST_FILE_DIGESTS: dict[str, str] = {
     "tests/test_vllm_admission.py": "baa9d876a6d9194f2dac7e6151026db512a7f6c354233b4ff9c6b3ff5fdafff4",
     # re-pinned 2026-11-21 (approved in chat): metric-names note M3 - the three fake servers in this file
     # emit vLLM 0.25.0 metric names; no assertion or expected value changed; parent 3ad15c6; was 5fbbc4f7...
-    "tests/test_warmup_clock_contract.py": "f58c1dd8042be13f9688a55c7ee1661ce9dd0694145372e8b3b0a60148c9ea36",
+    # re-pinned 2026-11-23: expectations changed by the signed warm-up note W-e (fixed warmup_min, drifts
+    # diagnostic only) and two real run_warmup W-e tests added; earlier digest f58c1dd8... (57e267c, M1-M5)
+    "tests/test_warmup_clock_contract.py": "bf9013c732e779bd9343af0f97d3def2346521a6dba130a80dbf8281cece7e31",
     "tests/test_workload.py": "dc8dc7f3efa445e86e1d82d98b78b83b5d90988ddfe60b76d2781422af8b1196",
 }
 
@@ -815,10 +818,10 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
         )
 
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
-    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: budget scope per authorization, fresh rehearsal budget (signed note B1-B4); earlier: T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: warm-up rule W-e (signed note); earlier: budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         _sha256_file(release_json_path)
-        == "c04893aa8323330e534666b756740ec0bf69303b2b2ac097c9985f7b7e868e97"
+        == "8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -855,10 +858,10 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     release_json_path = ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(release_json_path, repo_root=ROOT)
     assert report.descriptor_verified is True
-    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: budget scope per authorization, fresh rehearsal budget (signed note B1-B4); earlier: T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: warm-up rule W-e (signed note); earlier: budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         report.build_code_sha256
-        == "91fd4ea88558851db0862ab497242086a0dd6d40beab3072ec2385eea630c577"
+        == "bea2f0bd23a6ce17c4fbe7a852b9337598827392ca69d7f724498700dba32ac1"
     )
     assert report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert report.missing_files == ()
@@ -1031,10 +1034,10 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
         assert reviewer_label in acceptance_text, (
             f"Acceptance decision missing sign-off for {reviewer_label}"
         )
-    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: budget scope per authorization, fresh rehearsal budget (signed note B1-B4); earlier: T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
+    # re-pinned 2026-11-23 by scripts/sync_release_hashes.py: warm-up rule W-e (signed note); earlier: budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     for required_digest in (
-        "c04893aa8323330e534666b756740ec0bf69303b2b2ac097c9985f7b7e868e97",
-        "91fd4ea88558851db0862ab497242086a0dd6d40beab3072ec2385eea630c577",
+        "8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8",
+        "bea2f0bd23a6ce17c4fbe7a852b9337598827392ca69d7f724498700dba32ac1",
         "9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",

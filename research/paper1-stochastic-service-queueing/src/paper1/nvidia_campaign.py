@@ -1184,9 +1184,11 @@ class CampaignRunner:
                         drain_evidence = self.backend.drain_queue(run.run_id)
                         verify_drain_evidence(drain_evidence)
                 except WarmupConvergenceError as warm_exc:
+                    # W-e (signed 2026-11-23): an engine-warmth refusal keeps its own reason code.
+                    warm_reason = str(getattr(warm_exc, "reason_code", "WARMUP_CONVERGENCE_FAILED"))
                     self._ensure_failure_artifact(
                         run,
-                        "WARMUP_CONVERGENCE_FAILED",
+                        warm_reason,
                         detail=warmup_failure_detail(
                             warm_exc,
                             raw_warmup if raw_warmup is not None else getattr(self.backend, "last_warmup_result", None),
@@ -1196,7 +1198,7 @@ class CampaignRunner:
                     self.record_terminal_or_started_state(
                         run.run_id,
                         RunStatus.FAILED,
-                        reason="WARMUP_CONVERGENCE_FAILED",
+                        reason=warm_reason,
                     )
                     break
                 except DrainFailureError:

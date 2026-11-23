@@ -87,7 +87,13 @@ def test_collect_completes_the_26_pilot_runs_with_captured_raw_evidence(rehearsa
         assert outcome["raw_evidence"]["status"] == "CAPTURED", run.run_id
         assert outcome["admission_valid"] is True and outcome["admission_errors"] == []
         assert len(outcome["observations"]) == len(outcome["request_rows"]) == ATTEMPTS
-    assert len(rehearsal.engine.requests) == 26 * ATTEMPTS
+    # Since the signed warm-up note W-e (2026-11-23) the fixture runs the real warm-up, so the engine also
+    # sees warm-up requests (ids "warmup-..." or "...-warmup-..."): the measured requests are still exactly
+    # 26 x ATTEMPTS, and every run sent its warm-up (at least the pilot's warmup_min = 100) first.
+    measured = [r for r in rehearsal.engine.requests if "warmup" not in str(r["request_id"])]
+    warm = [r for r in rehearsal.engine.requests if "warmup" in str(r["request_id"])]
+    assert len(measured) == 26 * ATTEMPTS
+    assert len(warm) >= 26 * 100
 
 
 def test_both_execution_gates_ran_and_let_the_pilot_through(rehearsal) -> None:
