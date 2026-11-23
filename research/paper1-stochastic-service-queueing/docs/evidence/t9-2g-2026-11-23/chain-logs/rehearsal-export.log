@@ -1,0 +1,6 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl export --campaign nvidia-campaign-v4-pilot --root /workspace/rehearsal --destination /workspace/rehearsal/exports/rehearsal-001
+rc=0
+--- stdout
+{"archive_path": "/workspace/rehearsal/exports/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar", "archive_sha256": "99c8586a159104ad533ee2b0e94cca992134b20e300b7ce89c381fff0af6a818", "campaign_id": "nvidia-campaign-v4-pilot", "schema_version": "paper1-nvidia-export-result-v1", "sums_path": "/workspace/rehearsal/exports/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.SHA256SUMS"}
+
+--- stderr

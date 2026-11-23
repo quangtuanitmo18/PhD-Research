@@ -1,0 +1,3 @@
+rc=2
+
+collect failed: RuntimeError: PORT_IN_USE: port 8000 is held by pid(s) [48139]; not starting external3b-C (run paper1ctl stop-owned)

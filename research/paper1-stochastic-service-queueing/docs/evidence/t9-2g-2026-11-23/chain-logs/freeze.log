@@ -1,0 +1,6 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl freeze --campaign nvidia-campaign-v4-pilot --root /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns --approvals /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/human-approvals.json
+rc=0
+--- stdout
+
+--- stderr
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.

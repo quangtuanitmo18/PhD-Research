@@ -1,0 +1,19 @@
+== verify-copy
+paper1ctl refused: EXCEPTION_FILENOTFOUNDERROR_FILEEXISTSERROR_VALUEERROR_OSERR: ValueError: REHEARSAL archive: archive and receipt must be under ~/paper1-results/rehearsal/
+{"archive_path": "/Users/quangtuan/paper1-results/t9-2g-2026-11-23/rehearsal/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar", "error": "REHEARSAL archive: archive and receipt must be under ~/paper1-results/rehearsal/", "schema_version": "paper1-nvidia-copy-receipt-v2", "status": "FAILED"}
+verify-copy rc=
+== release
+RELEASE-OK
+  "descriptor_verified": true,
+  "verified_file_count": 93,
+ASSETS-OK
+estimate.json
+logs
+main.json
+manifest
+preflight.json
+qualification
+qualification.json
+raw
+runs
+stop-owned-report.json

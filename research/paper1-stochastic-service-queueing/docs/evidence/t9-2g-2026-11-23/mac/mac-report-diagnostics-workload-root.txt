@@ -1,0 +1,13 @@
+== asset root: the rehearsal campaign's workload tree (manifest + the two measurement inventories)
+== report --rehearsal
+{"FAIL": 0, "NOT_COMPUTED": 4, "PASS": 30, "blocking_failures": 0, "out": "/Users/quangtuan/paper1-results/rehearsal/t9-2g-2026-11-23/report.json"}
+report rc=0
+== report without flag
+refused: REHEARSAL_DATA_WITHOUT_FLAG: this campaign is a rehearsal; pass --rehearsal
+no-flag rc=2 (must be 2)
+== diagnostics --rehearsal
+{"batching_gain": "NOT_COMPUTED", "measurement_checks": "COMPUTED", "mu_hat": "COMPUTED", "out": "/Users/quangtuan/paper1-results/rehearsal/t9-2g-2026-11-23/diagnostics.json", "tau_hat": "NOT_COMPUTED"}
+diagnostics rc=0
+== diagnostics without flag
+refused: REHEARSAL_DATA_WITHOUT_FLAG: this campaign is a rehearsal; pass --rehearsal
+diag no-flag rc=2 (must be 2)
