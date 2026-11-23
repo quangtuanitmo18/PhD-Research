@@ -1,0 +1,24 @@
+# failures of the full --gate run (commit 6ad140826b46ac3bf50ba09252f43d96235864ca)
+tests/test_engine_event_launcher.py::test_runtime_import_cannot_mutate_attested_source_with_bytecode
+tests/test_engine_overhead_child_environment.py::test_child_environment_drops_python_startup_overrides
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[duplicate]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[file_escape]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[order]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[origin]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[root]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[version]
+tests/test_engine_overhead_child_environment.py::test_generated_child_environment_imports_pinned_harness_without_loading_mlx[client]
+tests/test_engine_overhead_child_environment.py::test_generated_child_environment_imports_pinned_harness_without_loading_mlx[outer]
+tests/test_engine_overhead_child_environment.py::test_generated_child_environment_imports_pinned_harness_without_loading_mlx[server]
+tests/test_engine_overhead_child_environment.py::test_mlx_namespace_shadowing_is_rejected_without_metal_import
+tests/test_engine_overhead_child_environment.py::test_native_runtime_shadowing_is_rejected_without_import
+tests/test_engine_overhead_child_environment.py::test_real_non_no_site_outer_exits_before_attempt_marker
+tests/test_engine_overhead_prepare.py::test_generated_env_i_runs_real_frozen_wrapper_and_environment_contract
+# identical to tests/baseline-failures.txt (15 ids, diff empty)
+# tail of the run log
+SKIPPED [1] tests/test_lifecycle_server_stop.py:157: port owners are read from /proc (Linux); runs in the image and on the pod
+SKIPPED [4] tests/test_nvidia_preflight_pass2d.py:32: needs a real Linux /proc (runs in the Docker exercise and on the pod)
+SKIPPED [1] tests/test_nvidia_preflight_pass2d.py:493: needs the image's upstream Python with vLLM
+SKIPPED [1] tests/test_nvidia_preflight_pass2d.py:506: needs the image's upstream Python with vLLM
+SKIPPED [1] tests/test_t3_rental_day_chain.py:122: post-qualify stages run on Linux only (decision 2026-11-21: macOS sleep overshoot p99 ~10 ms)
+15 failed, 4042 passed, 8 skipped, 2 warnings in 4538.90s (1:15:38)
