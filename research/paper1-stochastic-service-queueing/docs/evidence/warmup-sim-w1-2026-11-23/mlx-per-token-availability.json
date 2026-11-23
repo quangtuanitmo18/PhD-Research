@@ -1,0 +1,38 @@
+{
+ "files": [
+  "data/interim/wp2a-full-seed11-20260921T032250Z/raw/wp2a-11e860f67b734afe878322061e60183e/requests.parquet",
+  "data/interim/wp2a-full-seed29-20260921T070648Z/raw/wp2a-00c9f7e068af47b19409cde63b1558f3/requests.parquet",
+  "data/interim/wp2a-full-seed47-20260922T071045Z/raw/wp2a-9a5ecdbad00c43c39b3b07958d1fce81/requests.parquet"
+ ],
+ "marks": {
+  "32": {
+   "requests": 880,
+   "n_below_2": 0,
+   "no_client_span": 0,
+   "no_engine_decode_time": 880,
+   "no_per_token_time": 0,
+   "finish_length": 880,
+   "upper_95_rule_of_three": 0.00341
+  },
+  "128": {
+   "requests": 240,
+   "n_below_2": 0,
+   "no_client_span": 0,
+   "no_engine_decode_time": 240,
+   "no_per_token_time": 0,
+   "finish_length": 143,
+   "finish_stop": 97,
+   "upper_95_rule_of_three": 0.0125
+  },
+  "512": {
+   "requests": 240,
+   "n_below_2": 0,
+   "no_client_span": 0,
+   "no_engine_decode_time": 240,
+   "no_per_token_time": 0,
+   "finish_stop": 228,
+   "finish_length": 12,
+   "upper_95_rule_of_three": 0.0125
+  }
+ }
+}
