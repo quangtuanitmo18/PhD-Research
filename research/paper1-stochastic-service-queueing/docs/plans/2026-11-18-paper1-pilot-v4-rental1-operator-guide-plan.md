@@ -35,7 +35,7 @@ username `tuanquang1811`, password = token. Không dán token vào chat.
 |---|---|
 | Name | `paper1-harness-2d` (id `iqohd78gsq`; renamed from `paper1-harness-2c` on 2026-11-20 when the image became pass 2d) |
 | Visibility / Compute type | Private / NVIDIA GPU |
-| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) | — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) (template `iqohd78gsq` renamed `paper1-harness-2e`)
+| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) | — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`) (template `iqohd78gsq` renamed `paper1-harness-2e`)
 | Registry credentials | mục ở A2 |
 | Container start command | để trống |
 | Container disk | 80 GB |
@@ -141,7 +141,7 @@ paper1ctl prepare-assets --release "${PAPER1_RELEASE_MANIFEST}" --asset-root "${
 
 ```bash
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing
-ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2f-build-2026-11/release-build-receipt.json
+ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2g-build-2026-11/release-build-receipt.json
 ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/p1-sign-helpers.sh' < docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh
 ```
 
@@ -186,14 +186,14 @@ ký). Trong `collect` chỉ cần kiểm vài giờ một lần.
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json
 ```
 
-Đạt: dòng thứ hai bắt đầu bằng `93aa54ac6cde8d1b4dc155956a076c963747f8f46705bf169f0c04f2c955b3a1` (pass 2f,
-93 tệp; `docs/evidence/pass2f-build-2026-11/`). Bản `dd44037e…` của pass 2e (SUPERSEDED 2026-11-22) và `d69024cd…` của pass 2d đã thay.
+Đạt: dòng thứ hai bắt đầu bằng `8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8` (pass 2g,
+93 tệp; `docs/evidence/pass2g-build-2026-11/`). Bản `93aa54ac…` của pass 2f (SUPERSEDED 2026-11-23), `dd44037e…` của pass 2e (SUPERSEDED 2026-11-22) và `d69024cd…` của pass 2d đã thay.
 
 **C1 [Claude Code qua MCP] Tạo pod** (quyết định 2026-11-20, bằng chứng
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
 0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
 `gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
-chat**: `templateId` `iqohd78gsq` (`paper1-harness-2d`, image `33814d21…595b`, pass 2d; image pass 2c `ef3fcd7f…2d9f` SUPERSEDED 2026-11-20), `cloud` SECURE, — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) (template `iqohd78gsq` renamed `paper1-harness-2e`)
+chat**: `templateId` `iqohd78gsq` (`paper1-harness-2d`, image `33814d21…595b`, pass 2d; image pass 2c `ef3fcd7f…2d9f` SUPERSEDED 2026-11-20), `cloud` SECURE, — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`) (template `iqohd78gsq` renamed `paper1-harness-2e`)
 `gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
 có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
 giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.
@@ -574,9 +574,10 @@ riêng (`id_rsa`), không dán nội dung prompt.
   - qualify không đạt → dán `qualification-failure.json` (có các cận và hàng đo);
   - estimate không đạt → dán `estimate-failure.json` và `cpu.stat`.
 - **Hash release** chỉ đổi qua `scripts/sync_release_hashes.py`, không sửa tay.
-- **Build 2f (2026-11-22), đã điền:** C0 release `93aa54ac…b3a1`; C1 template `iqohd78gsq`
-  (`paper1-harness-2f`), image `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb…4d60`; B6 biên nhận
-  `docs/evidence/pass2f-build-2026-11/release-build-receipt.json`.
+- **Build 2g (2026-11-23), đã điền:** C0 release `8ab788a6…fdb8`; C1 template `iqohd78gsq`
+  (`paper1-harness-2g`), image `tuanquang1811/paper1-nvidia-harness@sha256:478acd92…2a85`; B6 biên nhận
+  `docs/evidence/pass2g-build-2026-11/release-build-receipt.json`.
+- ~~Build 2f (2026-11-22): C0 `93aa54ac…b3a1`, image `dbf7e1fb…4d60`, B6 `pass2f-build-2026-11`.~~ **SUPERSEDED 2026-11-23** bởi 2g.
 - ~~Build 2e (2026-11-22): C0 `dd44037e…b553`, image `e4c8867c…6e19`, B6 `pass2e-build-2026-11`.~~ **SUPERSEDED 2026-11-22** bởi 2f.
 - **Không thuê A100 trước khi T9 (pod CPU) xanh** (quyết định 2026-11-22).
 - **Stop "không xác nhận"** (note `2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md`, U1–U7, ký

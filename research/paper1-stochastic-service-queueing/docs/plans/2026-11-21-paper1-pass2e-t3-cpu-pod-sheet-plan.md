@@ -120,7 +120,7 @@ and the measured lag is recorded.
 
 ## 6. After the 2e push (2026-11-22)
 
-- Image: `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`)
+- Image: `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`)
   (template `iqohd78gsq`, `paper1-harness-2e`; `docs/evidence/pass2e-build-2026-11/PUSH.md`). It has
   `uv` 0.6.6, so P3 needs no fallback.
 - **T9 rerun (2026-11-22): image 2f** `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60`
@@ -225,3 +225,77 @@ Changes from section 8, from the review of the T9 rerun:
   - the budget-scope note (B1–B4) signed and implemented, or the rehearsal will still be refused;
   - the warm-up convergence note (W1) decided and implemented, or the reduced pilot will still fail
     warm-up.
+
+## 10. T9 rerun on image 2g (prepared 2026-11-23; runs only after the researcher's "go")
+
+Both blockers of section 9 are closed: the budget-scope note is signed and implemented (`c6d79ef`),
+and the warm-up note W-e is signed and implemented (`f0f4b42`). T8 passed on `f0f4b42`
+(`docs/evidence/t8-gate-2026-11-23/`). Image 2g was built from `d94f7d7` and pushed
+(`docs/evidence/pass2g-build-2026-11/`, `PUSH.md`).
+
+**Stock and state** (reads of 2026-11-23):
+- `cpu3g` at 32 vCPU: availability HIGH in EU-RO-1 (also EU-CZ-1, EUR-IS-1, US-CA-2, US-NC-2);
+  0.04 USD per vCPU-hour, so 1.28 USD/h.
+- `list-pods` and `list-network-volumes` are both empty. (`list-pods` once read empty while a pod
+  ran, so the create result and `get-pod` are the record.)
+- Template `iqohd78gsq` read back after the PATCH: `paper1-harness-2g`, image
+  `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85`,
+  everything else unchanged.
+
+**Commands**, through the Runpod MCP, in this order. They are the same as section 8 apart from the
+names:
+1. `create-network-volume`
+   `{"name": "paper1-t9-2g-workspace", "size": 200, "dataCenter": "EU-RO-1", "type": "STANDARD"}`.
+2. `create-pod`
+   `{"name": "paper1-t9-2g-cpu", "templateId": "iqohd78gsq", "cloud": "SECURE", "cpu": {"id": "cpu3g", "vcpuCount": 32}, "disk": 80, "dataCenterIds": ["EU-RO-1"], "mounts": {"network": [{"volumeId": "<id from 1>", "path": "/workspace"}]}}`.
+   The template is `paper1-harness-2g`, image `478acd92…2a85`.
+
+**Cap: 4 h** from pod RUNNING, about 5.1 USD of compute plus a few cents of volume. The 2f rerun took
+1 h 48 min to its stop. This run goes further (rehearsal, reduced pilot, SIGTERM and resume), so expect
+more. At the cap, or as soon as the run ends:
+1. pack the evidence and match its SHA-256 on the pod and on the Mac;
+2. delete the pod, then the volume;
+3. read back that both lists are empty.
+
+**Steps:** as in sections 5–9 (P2b, P3, P4 weights, P4 prepare-assets, P5 lag, P6 T3 with `--gate`
+from `tmux`), with these changes:
+- B6 copies `docs/evidence/pass2g-build-2026-11/release-build-receipt.json`. `/workspace/t3` gets
+  `tests/` and the sign helper from the current branch head. No `src` file is copied; the code
+  under test is the image's `/opt/paper1` (release `8ab788a6…`).
+- C3 first: `echo "nofile soft $(ulimit -Sn) hard $(ulimit -Hn)"`. **Stop if hard is below 2304.**
+  No `ulimit` in the run script.
+- F1: no new SSH connection during the first five minutes of each T3 test.
+
+**Evidence,** in `docs/evidence/t9-2g-2026-11-23/` (a new bundle; the date is the run's date). The
+README lists **each item as passed, failed or not covered**, with its file:
+- C3 soft and hard; `open_files_soft` / `open_files_hard` of every server start;
+- preflight with only `nvidia-smi` and `vllm_cli_flags` faked; D5 on the real vLLM;
+- qualify; estimate 7B and 3B;
+- **the mid-estimate fault:** `/metrics` 500 fails with a printed reason, no server is left, and the
+  port is free; then the real estimate;
+- freeze;
+- **rehearsal:** init with a fresh budget (`manifest/pilot-provenance/` present,
+  `by_authorization` counting from 0), collect, export, verify-copy under
+  `~/paper1-results/rehearsal/` on the pod;
+- **report and diagnostics on the Mac:** `measurement_report_v4` without `--rehearsal` (exit 2),
+  with `--rehearsal` (0), `diagnostics_v4 --rehearsal` (0);
+- **the reduced pilot,** including the 35 s first-token delay landing on a *measured* request (not
+  warm-up);
+- **W-e gate outcome per run,** from each run's `warmup-evidence.json` (or its failure artifact):
+  - `warmup_rule`;
+  - `engine_warmth_gate`, `engine_warmth_ratio` (limit 1.5);
+  - the number of warm-up requests (= `warmup_min`);
+  - the drift values, labelled `DIAGNOSTIC_ONLY`.
+  A `WARMUP_ENGINE_NOT_WARM` or `WARMUP_ENGINE_WARMTH_UNMEASURABLE` is reported with its numbers and
+  is not rerun;
+- **SIGTERM and resume;**
+- **the `/metrics` fault mid-collect:**
+  - no orphan vLLM process, and the port is free;
+  - `stop-owned` gives rc 0 only when nothing remains. If anything remains, rc ≠ 0 with
+    `STOP_OWNED_INCOMPLETE`, and that is a failure of this item;
+- budget: `budget-usage.json` of each stage shows `budget_scope` and `authorization_elapsed_seconds`;
+  no stage is refused on time spent under another authorization;
+- lag, cgroup, the runs, cost and timeline.
+
+**Verdict rule:** T9 is green only if every item above is passed. A "not covered" or a failed item
+keeps T9 red. **No A100 rental until T9 is green.**
