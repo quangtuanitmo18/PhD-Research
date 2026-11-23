@@ -1,6 +1,12 @@
 # Paper 1, campaign v4: the warm-up convergence rule fails by construction (W1). Note for decision
 
-Status: **DRAFT, 2026-11-23, extended after the review of 2026-11-23; not signed.** This is Category B: it is about a convergence criterion
+Status: **SIGNED 2026-11-23: W-e, with the pilot check of its assumption.** The researcher signed in
+chat ("Ký W-e (kèm mục kiểm giả định ở pilot) — Nguyen Quang Tuan (quangtuanitmo18), 2026-11-23").
+Signer: Nguyen Quang Tuan (quangtuanitmo18).
+- The signed text is this file at the commit that records the signature; its SHA-256 is in that
+  commit message. Any later change is an appended amendment.
+- History: drafted 2026-11-23, extended after the review of 2026-11-23, and given the pilot-check
+  item before signing. This is Category B: it is about a convergence criterion
 and warm-up sizes. Nothing is changed here. Found by the T9 rerun, finding W1
 (`docs/evidence/t9-rerun-2026-11-23/`).
 
@@ -162,6 +168,16 @@ minimum over cells and the number of cells, out of 48, that meet the target. Ful
 - **W-d.** Keep W0 and accept the PARTIAL runs: at ≥ 70 % false failures, most of the data would be
   lost. Rejected.
 
+**Pilot check of W-e's assumption** (added at the researcher's request before signing, 2026-11-23;
+no code change).
+- The check: in the pilot analysis, compare the per-token time (S/N, within mark and load) of the
+  last warm-up window with the measurement phase. Do this for the first run after each server start
+  (the 7B first start, after the 3B switch, …).
+- If the measurement phase still shows a warming trend (the engine was not fully warm when the
+  warm-up ended), decide **in writing** whether the FINAL warm-up length changes. That decision comes
+  **before the sample-size record is signed**. No adjustment after FINAL data has been seen.
+- The warm-up windows are already in the bundle as diagnostics.
+
 Before a build, whatever is chosen is validated on the real warm-up path:
 1. A test that replaces the `_warmup_runner` stub with the real `run_warmup` against the fake
    engine, with Poisson arrivals, at a low and a high ρ.
@@ -174,6 +190,6 @@ sizes of main and final unless W-c is chosen; every estimator.
 
 ## Decision
 
-- [ ] W-e (recommended)   - [ ] W-b (k = __ )   - [ ] W-a-tpt   - [ ] other: ______
+- [x] W-e (with the pilot check of its assumption)   - [ ] W-b (k = __ )   - [ ] W-a-tpt   - [ ] other: ______
 
-Signed by: __________________ Date: __________
+Signed by: Nguyen Quang Tuan (quangtuanitmo18) Date: 2026-11-23 (in chat: "Ký W-e (kèm mục kiểm giả định ở pilot)")
