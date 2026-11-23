@@ -1,7 +1,13 @@
 # Paper 1, campaign v4: the scope of a signed budget (B1–B5). Note for signing
 
-Status: **DRAFT, 2026-11-23, not signed.** Nothing below is implemented. Found by the T9 rerun on
-image 2f (`docs/evidence/t9-rerun-2026-11-23/`, finding D1) and the review of 2026-11-23.
+Status: **SIGNED 2026-11-23**: B1–B4, and B5 = (a). The researcher signed in chat ("Ký B1–B4, B5 (a)
+— Nguyen Quang Tuan (quangtuanitmo18), 2026-11-23"), with one addition to B1 made before signing (the
+sign helper prints the campaign's cumulative cost). Signer: Nguyen Quang Tuan (quangtuanitmo18).
+
+- The signed text is this file at the commit that records the signature; its SHA-256 is in that
+  commit message. Any later change is an appended amendment.
+- Found by the T9 rerun on image 2f (`docs/evidence/t9-rerun-2026-11-23/`, finding D1) and the review
+  of 2026-11-23.
 
 ## The question and the answer (from code and the T9 run, no change)
 
@@ -59,6 +65,12 @@ blocks the guide's go/no-go step (C8R).
   - A file written before this change has no per-authorization block. It is read as "all of the
     cumulative belongs to the authorization it names", which is today's behaviour, so nothing old
     changes meaning.
+  - **Every new authorization gets a fresh cap.** For example, a qualify that fails and is signed
+    again gets another 7200 s.
+  - So the signing helper (`p1_sign_auth` / `p1_sign_approvals`) **prints the campaign's cumulative
+    elapsed seconds and estimated USD so far**, from `budget-usage.json`, at the moment of signing.
+    The signer always sees the total already spent before granting more. (Added before signature,
+    review of 2026-11-23.)
 - **B2. A rehearsal starts with a fresh budget.** `init --rehearsal --from-frozen` does not copy
   `manifest/budget-usage.json`, and it writes the rehearsal ledger with an empty `budget_usage`.
   - The pilot's two files are copied to `manifest/pilot-provenance/` as read-only provenance, which
@@ -83,6 +95,11 @@ blocks the guide's go/no-go step (C8R).
 
   The researcher decides. (a) needs no code; (b) needs a value approved per rental.
 
+  **Decision: (a)** (2026-11-23).
+  - The signed caps sum to 5 + 10 + 55 + 2 = 72 USD, below the rental's 85 USD ceiling.
+  - Pod idle time (reading the go/no-go, copying data) is watched by the researcher, as agreed.
+  - No code.
+
 ## Not changed
 
 - Measurements, estimators, thresholds, schedules and data.
@@ -105,6 +122,6 @@ blocks the guide's go/no-go step (C8R).
 
 ## Signature
 
-- [ ] B1   - [ ] B2   - [ ] B3   - [ ] B4   - B5: (a) / (b)
+- [x] B1 (with the cumulative-cost print at signing)   - [x] B2   - [x] B3   - [x] B4   - B5: **(a)**
 
-Signed by: __________________ Date: __________
+Signed by: Nguyen Quang Tuan (quangtuanitmo18) Date: 2026-11-23 (in chat: "Ký B1–B4, B5 (a)")
