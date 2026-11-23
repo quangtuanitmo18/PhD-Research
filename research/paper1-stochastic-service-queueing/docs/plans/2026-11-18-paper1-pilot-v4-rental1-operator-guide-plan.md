@@ -396,7 +396,7 @@ PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochas
 
 **C8R7 [Mac] Report và diagnostics (chỉ với `--rehearsal`), và chứng minh chúng từ chối khi thiếu cờ.**
 Trước hết ràng assets của repo vào nội dung đã ký (giống stage C §7: ràng vào nội dung, không vào git
-HEAD): `release.json` phải là `d69024cd…`, `release-check` qua (nó kiểm cả manifest của
+HEAD): `release.json` phải là release của image đang thuê, tức C0 (pass 2g: `8ab788a6…`; trước 2026-11-23 ghi `d69024cd…` của pass 2d, đã cũ), `release-check` qua (nó kiểm cả manifest của
 `release-assets-v2`, digest `52741e4b…`), và mọi tệp trong `release-assets-v2` khớp hash trong manifest
 đó, kể cả bản sao `slice/` (`_verify_built_assets_v2_tree`; đã chạy thử trên Mac 2026-11-20: không lỗi).
 Phải thấy `RELEASE-OK`, hai dòng `true`/`93`, và `ASSETS-OK`. Khác → **không chạy report**.
@@ -405,7 +405,7 @@ Phải thấy `RELEASE-OK`, hai dòng `true`/`93`, và `ASSETS-OK`. Khác → **
 ```bash
 mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" -C "$R/extract"
 PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
-shasum -a 256 environment/nvidia/release.json | grep -q '^d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937 ' && echo RELEASE-OK
+shasum -a 256 environment/nvidia/release.json | grep -q '^8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8 ' && echo RELEASE-OK
 PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 93'
 PYTHONPATH=src $PY -c 'import pathlib; from paper1.nvidia_release import _verify_built_assets_v2_tree as v; e = v(pathlib.Path("environment/nvidia/release-assets-v2")); assert not e, e[:5]; print("ASSETS-OK")'
 PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report-noflag.json"; echo "no-flag rc=$? (must be 2)"
@@ -513,7 +513,7 @@ Không thử lại trên pod.
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json && PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
 ```
 
-Đạt: `release.json` bắt đầu bằng `d69024cd…`, `release-check` qua với 93 tệp. Rồi:
+Đạt: `release.json` bắt đầu bằng release của C0 (pass 2g: `8ab788a6…`; dòng này trước ghi `d69024cd…` của pass 2d, đã cũ), `release-check` qua với 93 tệp. Rồi:
 
 ```bash
 D=~/paper1-results/nvidia-campaign-v4-pilot-rental1; mkdir -p "$D/export-001" "$D/receipts"
