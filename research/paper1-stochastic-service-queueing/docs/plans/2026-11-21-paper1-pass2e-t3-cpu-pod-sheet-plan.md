@@ -299,3 +299,50 @@ README lists **each item as passed, failed or not covered**, with its file:
 
 **Verdict rule:** T9 is green only if every item above is passed. A "not covered" or a failed item
 keeps T9 red. **No A100 rental until T9 is green.**
+
+## 11. Next T9 (after T9 on image 2g; decisions of 2026-11-23)
+
+T9 on 2g (`docs/evidence/t9-2g-2026-11-23/`) went through the rehearsal. It found:
+- D-1: a SIGTERM left the collect's server running;
+- W-1: a warm engine was refused with 99/100 per-token times;
+- G-1: the Mac report read the wrong inventory.
+
+Decisions:
+- **D-1 (Category A, implemented):**
+  - `qualify`, `estimate` and `collect` turn SIGTERM and SIGHUP into a controlled stop: servers
+    stopped, the run in progress PARTIAL / `SIGNAL_TERMINATED`, exit 128 + signal;
+  - the run's watchdog worker is stopped before recording;
+  - the ledger and `budget-usage.json` are written from one snapshot, so a resume is no longer refused
+    on the budget;
+  - a SIGKILL leaves the server, and `stop-owned` removes it; nothing kills a server on a later start.
+- **G-1 (implemented):** the export carries the campaign's workload manifest and two measurement
+  inventories after checking the chain freeze pin → manifest → inventories. The report and diagnostics
+  refuse another inventory (`ASSET_ROOT_NOT_CAMPAIGN_INVENTORY`, rc 2). Guide C8R7 is rewritten.
+- **W-1 (Category B): amendment drafted, NOT signed**
+  (`docs/decisions/2026-11-23-paper1-v4-warmup-w1-measurability-amendment.md`, simulation
+  `docs/evidence/warmup-sim-w1-2026-11-23/`). Not implemented.
+
+**Blocking before the next T9:**
+1. The W-1 amendment signed and implemented. Without it the reduced pilot's 3B run can be refused
+   again.
+2. T8 under `--gate` on the commit to build, with assets prepared for the new release digest first.
+3. A new image, pushed with its own approval, and template `iqohd78gsq` repointed.
+
+**The next T9 must cover, as a real gate (not a by-hand diagnostic):**
+- the whole reduced pilot, the 3B run included;
+- SIGTERM: collect exits 143, no server and a free port, then a direct resume (no `stop-owned`);
+- SIGKILL: an orphan, then `stop-owned` (registry), then a resume in which the next run completes. The
+  chain test now does this with two more pilot runs (`chain.SIGKILL_RUN_SUFFIXES`);
+- the `/metrics` fault mid-collect;
+- the W-e outcome per run;
+- the Mac report and diagnostics from the archive's own `workload/` (guide C8R7 as rewritten);
+- everything of section 10's list.
+
+**Also on the pod, after T3** (these Linux-only checks are skipped on the Mac):
+
+```bash
+cd /workspace/t3 && PYTHONPATH=/workspace/t3 /workspace/t3-venv/bin/pytest -q -p no:cacheprovider --basetemp=/workspace/t3-tmp-unit tests/test_signal_controlled_stop.py tests/test_lifecycle_server_stop.py -k "signal_mid_command or sigkill or holding_the_port or handler_raises"
+```
+
+Expected: no skip. On Linux the `PORT_IN_USE` branch of the SIGKILL test and the `/proc` port-owner
+test run.

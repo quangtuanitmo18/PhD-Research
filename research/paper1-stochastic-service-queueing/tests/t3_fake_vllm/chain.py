@@ -329,6 +329,17 @@ def pilot_run_ids() -> list[str]:
     return [f"{CAMPAIGN_ID}-{suffix}" for suffix in PILOT_RUN_SUFFIXES]
 
 
+# D-1 (2026-11-23): two further pilot runs for the SIGKILL -> stop-owned -> resume check.
+SIGKILL_RUN_SUFFIXES = (
+    "main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47",
+    "main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11",
+)
+
+
+def sigkill_run_ids() -> list[str]:
+    return [f"{CAMPAIGN_ID}-{suffix}" for suffix in SIGKILL_RUN_SUFFIXES]
+
+
 def reduced_pilot_collect_argv(root: Path) -> list[str]:
     camp = root / CAMPAIGN_ID
     return [str(HARNESS_VENV / "bin" / "python"), "-m", "tests.t3_fake_vllm.reduced_collect", str(root),

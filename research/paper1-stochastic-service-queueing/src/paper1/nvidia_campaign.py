@@ -832,10 +832,22 @@ class CampaignRunner:
             raise ValueError(f"corrupted campaign ledger at {self.ledger_path}: root must be a JSON object")
         return loaded
 
+    def _stop_interrupted_worker(self) -> None:
+        """D-1: a signal cut the main thread's wait short; stop the run's worker before recording."""
+        interrupt = getattr(self.watchdog, "interrupt_active_worker", None)
+        if callable(interrupt) and not interrupt():
+            import sys
+
+            sys.stderr.write("interrupted run: its worker did not stop within the grace period\n")
+
     def _write_ledger(self, payload: Mapping[str, Any]) -> None:
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
         mutable = dict(payload)
-        mutable["budget_usage"] = self.watchdog.snapshot()
+        # D-1 (2026-11-23): the ledger's budget block and budget-usage.json are written from one
+        # snapshot. Before, an interrupt path persisted the watchdog and then wrote the ledger with a
+        # later in-memory reading, and the resume refused ("budget-usage.json ... is smaller than
+        # campaign-ledger.json").
+        mutable["budget_usage"] = self.watchdog.persist()
         mutable["stop_confirmed"] = bool(self.watchdog.stop_confirmed)
         mutable["engine_quiescence_confirmed"] = bool(self.watchdog.engine_quiescence_confirmed)
         mutable["unsafe_unconfirmed_stop"] = bool(self.watchdog.unsafe_unconfirmed_stop)
@@ -991,10 +1003,12 @@ class CampaignRunner:
             BudgetExceededError,
             DrainFailureError,
             NvidiaRuntime,
+            SignalTerminated,
             UnconfirmedStopError,
             WarmupConvergenceError,
             _has_active_unconfirmed_workers,
             read_boot_id,
+            received_terminating_signal,
             verify_drain_evidence,
             verify_warmup_result,
         )
@@ -1086,6 +1100,16 @@ class CampaignRunner:
                             extra={"boot_id_at_resume": now_boot} if boot_changed else None,
                         )
                     continue
+                if received_terminating_signal() is not None:
+                    # D-1: a signal whose SignalTerminated was swallowed by cleanup code still stops the
+                    # campaign here, before another run starts.
+                    self.watchdog.sync_clock()
+                    self.watchdog.persist()
+                    ledger = self._read_ledger()
+                    ledger["state"] = CampaignState.PARTIAL.value
+                    ledger["stop_reason"] = "SIGNAL_TERMINATED"
+                    self._write_ledger(ledger)
+                    return CampaignState.PARTIAL
 
                 try:
                     self.watchdog.check_and_advance("stage_boundary")
@@ -1117,11 +1141,14 @@ class CampaignRunner:
                     ledger["stop_reason"] = "BUDGET_CEILING_EXCEEDED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
-                except KeyboardInterrupt:
+                except KeyboardInterrupt as exc:
+                    self._stop_interrupted_worker()
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
                     ledger = self._read_ledger()
                     ledger["state"] = CampaignState.PARTIAL.value
+                    if isinstance(exc, SignalTerminated):
+                        ledger["stop_reason"] = "SIGNAL_TERMINATED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
                 except (ConnectionError, EOFError, BrokenPipeError):
@@ -1223,17 +1250,17 @@ class CampaignRunner:
                     ledger["stop_reason"] = "BUDGET_CEILING_EXCEEDED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
-                except KeyboardInterrupt:
+                except KeyboardInterrupt as exc:
+                    self._stop_interrupted_worker()
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
-                    self._ensure_failure_artifact(run, "INTERRUPTED_DURING_COLLECTION")
-                    self.record_terminal_or_started_state(
-                        run.run_id,
-                        RunStatus.PARTIAL,
-                        reason="INTERRUPTED_DURING_COLLECTION",
-                    )
+                    reason = "SIGNAL_TERMINATED" if isinstance(exc, SignalTerminated) else "INTERRUPTED_DURING_COLLECTION"
+                    self._ensure_failure_artifact(run, reason)
+                    self.record_terminal_or_started_state(run.run_id, RunStatus.PARTIAL, reason=reason)
                     ledger = self._read_ledger()
                     ledger["state"] = CampaignState.PARTIAL.value
+                    if isinstance(exc, SignalTerminated):
+                        ledger["stop_reason"] = "SIGNAL_TERMINATED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
                 except (ConnectionError, EOFError, BrokenPipeError):
@@ -1274,17 +1301,17 @@ class CampaignRunner:
                         outcome = self.backend.execute_run(run, adapter_kind)
                         self.watchdog.sync_clock()
                         self.watchdog.persist()
-                except KeyboardInterrupt:
+                except KeyboardInterrupt as exc:
+                    self._stop_interrupted_worker()
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
-                    self._ensure_failure_artifact(run, "INTERRUPTED_DURING_COLLECTION")
-                    self.record_terminal_or_started_state(
-                        run.run_id,
-                        RunStatus.PARTIAL,
-                        reason="INTERRUPTED_DURING_COLLECTION",
-                    )
+                    reason = "SIGNAL_TERMINATED" if isinstance(exc, SignalTerminated) else "INTERRUPTED_DURING_COLLECTION"
+                    self._ensure_failure_artifact(run, reason)
+                    self.record_terminal_or_started_state(run.run_id, RunStatus.PARTIAL, reason=reason)
                     ledger = self._read_ledger()
                     ledger["state"] = CampaignState.PARTIAL.value
+                    if isinstance(exc, SignalTerminated):
+                        ledger["stop_reason"] = "SIGNAL_TERMINATED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
                 except (ConnectionError, EOFError, BrokenPipeError):
@@ -1552,6 +1579,17 @@ _ALLOWED_EXPORT_ROOT_FILES = (
     "main.json",
     "stop-owned-report.json",
 )
+# G-1 (T9 on image 2g, 2026-11-23): the report and diagnostics read the campaign's own measurement
+# inventory. It travels inside the export, so the archive SHA-256 and verify-copy cover it. Only these
+# three files of the campaign's workload tree are exported (ids and token counts; no prompt text, no
+# FINAL rows), and only after their digests chain to the frozen pin:
+# scenario-freeze raw_file_inventory["workload/manifest.json"] -> manifest "files" -> each inventory.
+EXPORT_WORKLOAD_MANIFEST = "workload/manifest.json"
+EXPORT_WORKLOAD_INVENTORIES = (
+    "workload/workloads/measurement-closed-inventory.jsonl",
+    "workload/workloads/measurement-open-skeleton.jsonl",
+)
+_EXPORT_WORKLOAD_MEMBERS = frozenset((EXPORT_WORKLOAD_MANIFEST, *EXPORT_WORKLOAD_INVENTORIES))
 _REQUIRED_COMPLETE_RUN_FILES = (
     "bundle.json",
     "observations.json",
@@ -1640,6 +1678,8 @@ def _validate_relative_member_name(name: str) -> None:
     if len(parts) == 1:
         if top not in _ALLOWED_EXPORT_ROOT_FILES:
             raise ValueError(f"unexpected root archive member rejected: {name!r}")
+    elif name in _EXPORT_WORKLOAD_MEMBERS:
+        pass  # G-1: exactly these workload files, nothing else under workload/
     else:
         if top not in _ALLOWED_EXPORT_SUBDIRS:
             raise ValueError(f"unexpected archive directory rejected: {name!r}")
@@ -2053,7 +2093,86 @@ def _enumerate_and_snapshot_export_sources(
                 "mtime_ns": mtime_ns,
             }
 
+    for rel in _export_workload_members(campaign_root):
+        wpath = campaign_root / rel
+        _validate_relative_member_name(rel)
+        sha, size_b, ino, mtime_ns = _stream_file_sha256_and_stat(wpath)
+        files_to_pack.append((rel, wpath))
+        snapshots[rel] = {"sha256": sha, "size_bytes": size_b, "ino": ino, "mtime_ns": mtime_ns}
+    _verify_export_workload_chain(campaign_root, snapshots)
+
     return files_to_pack, snapshots
+
+
+def _frozen_workload_manifest_pin(campaign_root: Path) -> str | None:
+    """The workload manifest digest pinned by the scenario freeze, or None before a freeze.
+
+    A v4 campaign's freeze must pin it; an older campaign's freeze may not (its export keeps the
+    pre-G-1 member set)."""
+    from paper1.nvidia_raw_evidence import is_v4_campaign_id
+
+    freeze = campaign_root / "qualification" / "scenario-freeze.json"
+    if not os.path.lexists(freeze):
+        return None
+    if freeze.is_symlink() or not freeze.is_file():
+        raise ValueError(f"EXPORT_WORKLOAD_INVENTORY_UNVERIFIED: symlink or non-regular {freeze}")
+    pin = (json.loads(freeze.read_text(encoding="utf-8")).get("raw_file_inventory") or {}).get(
+        EXPORT_WORKLOAD_MANIFEST
+    )
+    if isinstance(pin, str) and len(pin) == 64:
+        return pin
+    if is_v4_campaign_id(campaign_root.name):
+        raise ValueError(
+            f"EXPORT_WORKLOAD_INVENTORY_UNVERIFIED: {freeze} pins no digest for {EXPORT_WORKLOAD_MANIFEST}"
+        )
+    return None
+
+
+def _export_workload_members(campaign_root: Path) -> list[str]:
+    """G-1: the workload files to export: all three (regular, not symlinked) when the freeze pins the
+    workload manifest; none otherwise (pre-freeze campaigns, unit fixtures, pre-v4 campaigns)."""
+    if _frozen_workload_manifest_pin(campaign_root) is None:
+        return []
+    members = [EXPORT_WORKLOAD_MANIFEST, *EXPORT_WORKLOAD_INVENTORIES]
+    for rel in members:
+        path = campaign_root / rel
+        if not os.path.lexists(path):
+            raise ValueError(f"EXPORT_WORKLOAD_INVENTORY_MISSING: {rel} is absent from the campaign")
+        if _has_symlink_in_export_path(campaign_root, rel) or not path.is_file():
+            raise ValueError(f"EXPORT_WORKLOAD_INVENTORY_UNVERIFIED: symlink or non-regular {path}")
+    return members
+
+
+def _has_symlink_in_export_path(campaign_root: Path, rel: str) -> bool:
+    cur = campaign_root
+    for part in rel.split("/"):
+        cur = cur / part
+        if cur.is_symlink():
+            return True
+    return False
+
+
+def _verify_export_workload_chain(campaign_root: Path, snapshots: Mapping[str, Mapping[str, Any]]) -> None:
+    """G-1: freeze pin -> workload manifest -> each inventory, before anything is packed."""
+    if EXPORT_WORKLOAD_MANIFEST not in snapshots:
+        return
+    manifest_sha = str(snapshots[EXPORT_WORKLOAD_MANIFEST]["sha256"])
+    pin = _frozen_workload_manifest_pin(campaign_root)
+    if pin is not None and pin != manifest_sha:
+        raise ValueError(
+            f"EXPORT_WORKLOAD_INVENTORY_MISMATCH: {EXPORT_WORKLOAD_MANIFEST} is {manifest_sha}, "
+            f"the scenario freeze pins {pin}"
+        )
+    files = json.loads((campaign_root / EXPORT_WORKLOAD_MANIFEST).read_text(encoding="utf-8")).get("files")
+    if not isinstance(files, dict):
+        raise ValueError(f"EXPORT_WORKLOAD_INVENTORY_UNVERIFIED: {EXPORT_WORKLOAD_MANIFEST} has no 'files' map")  # noqa: TRY004 (malformed file)
+    for rel in EXPORT_WORKLOAD_INVENTORIES:
+        key = rel[len("workload/"):]
+        if files.get(key) != snapshots[rel]["sha256"]:
+            raise ValueError(
+                f"EXPORT_WORKLOAD_INVENTORY_MISMATCH: {rel} is {snapshots[rel]['sha256']}, "
+                f"the workload manifest pins {files.get(key)!r}"
+            )
 
 
 def export_campaign_archive(

@@ -395,22 +395,32 @@ PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochas
 Đạt: dòng `REHEARSAL archive: …`, rồi `"state": "COPY_VERIFIED"`, `"rehearsal": true`.
 
 **C8R7 [Mac] Report và diagnostics (chỉ với `--rehearsal`), và chứng minh chúng từ chối khi thiếu cờ.**
-Trước hết ràng assets của repo vào nội dung đã ký (giống stage C §7: ràng vào nội dung, không vào git
-HEAD): `release.json` phải là release của image đang thuê, tức C0 (pass 2g: `8ab788a6…`; trước 2026-11-23 ghi `d69024cd…` của pass 2d, đã cũ), `release-check` qua (nó kiểm cả manifest của
-`release-assets-v2`, digest `52741e4b…`), và mọi tệp trong `release-assets-v2` khớp hash trong manifest
-đó, kể cả bản sao `slice/` (`_verify_built_assets_v2_tree`; đã chạy thử trên Mac 2026-11-20: không lỗi).
-Phải thấy `RELEASE-OK`, hai dòng `true`/`93`, và `ASSETS-OK`. Khác → **không chạy report**.
-(Không dùng `verify_assets` ở đây: hàm đó dành cho cây `workload` do `init-campaign` sinh trên pod.)
+Sửa 2026-11-23 (G-1, T9 trên image 2g): report đọc **inventory đo của chính campaign**, không phải
+`release-assets-v2` của repo. Inventory của repo chỉ có các run của campaign `main`, nên report diễn tập
+đã crash.
+- Từ image có G-1 (build sau 2g), export chứa `workload/manifest.json` và hai inventory đo, nên SHA
+  của archive và `verify-copy` (C8R6) phủ luôn chúng. Export chỉ đóng gói sau khi kiểm chuỗi: pin của
+  scenario freeze → manifest → từng inventory.
+- Report kiểm lại pin của freeze. Một inventory khác bị từ chối với `ASSET_ROOT_NOT_CAMPAIGN_INVENTORY`,
+  rc 2.
+- Không chép inventory bằng tay ngoài `verify-copy`.
+- Với image 2g (export chưa có `workload/`), report diễn tập **không chạy được** theo bước này; đó là
+  lý do phải build image mới.
+- Trước khi chạy, mã report trên Mac phải là mã của release đang thuê: `release.json` phải là release
+  của C0 (pass 2g: `8ab788a6…`; image kế tiếp đổi giá trị này, C0 ghi giá trị mới), và `release-check`
+  phải qua. Phải thấy `RELEASE-OK` và hai dòng `true`/`93`; nếu khác thì **không chạy report**.
 
 ```bash
 mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" -C "$R/extract"
 PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
-shasum -a 256 environment/nvidia/release.json | grep -q '^8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8 ' && echo RELEASE-OK
+C0_RELEASE=8ab788a6938a0b400b924ace8161d940e37e03048b512f6fdd4915335952fdb8  # = C0; đổi cùng C0
+shasum -a 256 environment/nvidia/release.json | grep -q "^${C0_RELEASE} " && echo RELEASE-OK
 PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 93'
-PYTHONPATH=src $PY -c 'import pathlib; from paper1.nvidia_release import _verify_built_assets_v2_tree as v; e = v(pathlib.Path("environment/nvidia/release-assets-v2")); assert not e, e[:5]; print("ASSETS-OK")'
-PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report-noflag.json"; echo "no-flag rc=$? (must be 2)"
-PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report.json" --rehearsal; echo "report rc=$?"
-PYTHONPATH=src:. $PY -m analysis.preregistered.diagnostics_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/diagnostics.json" --rehearsal; echo "diagnostics rc=$?"
+ls "$R/extract/workload/manifest.json" "$R/extract/workload/workloads/measurement-closed-inventory.jsonl" "$R/extract/workload/workloads/measurement-open-skeleton.jsonl"
+PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root "$R/extract/workload" --out "$R/report-noflag.json"; echo "no-flag rc=$? (must be 2)"
+PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report-repo-root.json" --rehearsal; echo "repo-root rc=$? (must be 2, ASSET_ROOT_NOT_CAMPAIGN_INVENTORY)"
+PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root "$R/extract/workload" --out "$R/report.json" --rehearsal; echo "report rc=$?"
+PYTHONPATH=src:. $PY -m analysis.preregistered.diagnostics_v4 --campaign-dir "$R/extract" --asset-root "$R/extract/workload" --out "$R/diagnostics.json" --rehearsal; echo "diagnostics rc=$?"
 ```
 
 **C8R8 [Mac] Đọc go/no-go: tệp → giá trị phải có.** Claude Code đọc và báo từng dòng; anh kiểm.
@@ -458,6 +468,14 @@ Nếu đã có collect chạy dưới authorization này (ví dụ resume), dùn
 38,5 ÷ 2,19 ≈ 17,6 giờ, nên **giới hạn thời gian 16,8 giờ chạm trước**, đúng mục đích của D4b. Ghi kèm
 **chi phí cộng dồn của cả campaign** lúc C9 (hàm ký in ra, hoặc `cumulative_estimated_usd`) để luôn thấy
 tổng của lần thuê. Không đạt → **dừng, hỏi anh**, không chạy C9.
+
+**Dừng giữa chừng (D-1, từ image sau 2g):**
+- `qualify`, `estimate` và `collect` nhận SIGTERM hoặc SIGHUP (Ctrl-C trong `tmux`, `kill <pid>`, mất
+  phiên SSH ngoài `tmux`) thì dừng có kiểm soát: server được dừng, run đang chạy thành `PARTIAL` /
+  `SIGNAL_TERMINATED`, mã thoát 143 (SIGTERM) hoặc 129 (SIGHUP).
+- `kill -9` (SIGKILL) không bắt được: server còn sống. Lệnh sau sẽ từ chối với `PORT_IN_USE` và không
+  tự giết gì. Phục hồi: `paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root
+  "${PAPER1_REMOTE_CAMPAIGN_ROOT}"`, rồi chạy lại lệnh. Run bị cắt giữ `PARTIAL`, không chạy lại.
 
 **C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 55 USD, D4b), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt, ghi chú go/no-go đã commit, và bước kiểm trước C9 đạt:**
 

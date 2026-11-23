@@ -932,6 +932,32 @@ def authorized_hourly_rate(auth: Mapping[str, Any], campaign_id: str) -> float:
     return float(raw)
 
 
+def _with_terminating_signals(cmd: str, run: Callable[[], int]) -> int:
+    """D-1 (T9 on image 2g, 2026-11-23): run a server-owning command with SIGTERM and SIGHUP turned into
+    a controlled stop. The signal raises SignalTerminated in the main thread; the command's ``finally``
+    blocks stop its servers on the way out (``_stop_owned_cli_servers``), and in ``collect`` the run in
+    progress becomes PARTIAL with reason SIGNAL_TERMINATED. Exit status 128 + the signal number.
+    Nothing here kills a process on a later start: recovery from a SIGKILL stays ``stop-owned``."""
+    import signal as _signal
+
+    from paper1.nvidia_runtime import SignalTerminated, terminating_signals_raise
+
+    with terminating_signals_raise() as received:
+        rc = 2
+        try:
+            rc = run()
+        except SignalTerminated:
+            pass  # the handler recorded the signal; every finally on the way here has run
+    if received:
+        name = _signal.Signals(received[0]).name
+        sys.stderr.write(
+            f"{cmd} stopped: SIGNAL_TERMINATED ({name}); its servers were stopped on the way out. "
+            f"If a server still holds the port, run: paper1ctl stop-owned\n"
+        )
+        return 128 + int(received[0])
+    return rc
+
+
 def _stop_owned_cli_servers(owned: list[Any]) -> None:
     """Stop every server of the lifecycle managers this command created, on any exit.
 
@@ -8092,16 +8118,16 @@ def campaign_main(
         return _run_preflight_cmd(args, hooks)
 
     if cmd == "qualify":
-        return _run_qualify_cmd(args, hooks)
+        return _with_terminating_signals("qualify", lambda: _run_qualify_cmd(args, hooks))
 
     if cmd == "estimate":
-        return _run_estimate_cmd(args, hooks)
+        return _with_terminating_signals("estimate", lambda: _run_estimate_cmd(args, hooks))
 
     if cmd == "freeze":
         return _run_freeze_cmd(args, hooks)
 
     if cmd == "collect":
-        return _run_collect_cmd(args, hooks)
+        return _with_terminating_signals("collect", lambda: _run_collect_cmd(args, hooks))
 
 
     if cmd == "status":

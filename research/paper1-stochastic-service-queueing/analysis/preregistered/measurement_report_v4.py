@@ -476,11 +476,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.out.exists():
         print(f"refusing to overwrite {args.out}", file=sys.stderr)
         return 2
+    from analysis.preregistered.campaign_rows import AssetRootMismatchError, check_asset_root
     from paper1.nvidia_rehearsal import RehearsalError, analysis_guard
 
     try:
         analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
-    except RehearsalError as exc:
+        check_asset_root(args.campaign_dir, args.asset_root)
+    except (RehearsalError, AssetRootMismatchError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
     from analysis.preregistered.campaign_rows import allow_rehearsal_data

@@ -226,7 +226,7 @@ shasum -a 256 environment/nvidia/release.json
 PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
 ```
 
-Required before going on: the `shasum` line prints
+Required before going on (**pin SUPERSEDED 2026-11-23**: `a05eadc3…` is pass 2c; use the release of the operator guide's C0): the `shasum` line prints
 `a05eadc3e6561adcfe0dda39d76ec309488b91500f5f7a9af842b9fb4e47d4d6` and `release-check` exits 0
 with `"descriptor_verified": true` and 92 files. That is the proof that the sources here are
 those of the image: the descriptor pins every source file of the image by SHA-256. The commit

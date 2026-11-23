@@ -182,13 +182,21 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     proc.send_signal(signal.SIGTERM)
     out, err = proc.communicate(timeout=900)
     (logs / "pilot-collect-1.log").write_text(f"rc={proc.returncode}\n{out}\n{err}", encoding="utf-8")
+    # D-1 (T9 on image 2g, decision 2026-11-23): the SIGTERM is a controlled stop. Exit 128 + 15, the
+    # server is stopped on the way out, and the resume needs no stop-owned.
+    assert proc.returncode == 128 + signal.SIGTERM and "SIGNAL_TERMINATED (SIGTERM)" in err, err[-3000:]
+    assert not list(record.glob("server-*.pid")), "a fake vLLM server survived the SIGTERM (T9 D-1)"
+    assert chain.lifecycle_port_free(), "the lifecycle port is still bound after the SIGTERM (T9 D-1)"
     first_bundle = _bundle_texts(camp)[ids[0]]
     resume = subprocess.run(argv, cwd=chain.PROJECT, env=penv, capture_output=True, text=True, timeout=7200, check=False)
     (logs / "pilot-collect-2.log").write_text(f"rc={resume.returncode}\n{resume.stdout}\n{resume.stderr}", encoding="utf-8")
     timings["pilot_s"] = time.monotonic() - t
     runs = chain.ledger(root)["runs"]
     assert runs[ids[0]]["status"] == "COMPLETE" and _bundle_texts(camp)[ids[0]] == first_bundle  # kept as it was
-    assert (runs[ids[1]]["status"], runs[ids[1]]["reason"]) == ("PARTIAL", "previously_started_unclean_exit")
+    # Changed by decision D-1 (2026-11-23, in chat): the run in progress at the SIGTERM is recorded at
+    # once as PARTIAL / SIGNAL_TERMINATED. It was "previously_started_unclean_exit" (set by the resume)
+    # when a SIGTERM killed collect without running its finally.
+    assert (runs[ids[1]]["status"], runs[ids[1]]["reason"]) == ("PARTIAL", "SIGNAL_TERMINATED")
     assert runs[ids[2]]["status"] == "COMPLETE", runs[ids[2]]
     assert all(r.get("boot_id_start") == r.get("boot_id_end") for r in runs.values() if r["status"] == "COMPLETE")
     # C2: the request whose first token waited 35 s completed; nothing timed out.
@@ -196,6 +204,40 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     assert delays and delays[0]["delay_s"] == 35.0, delays
     assert "-warmup-" not in delays[0]["request_id"], delays  # a measured request, not a warm-up one
     assert not any('"TIMED_OUT"' in text for text in _bundle_texts(camp).values())
+
+    # D-1: a SIGKILL cannot be caught. Its server survives; stop-owned removes it (registry); the
+    # resume then proceeds: the killed run stays PARTIAL (never re-run), the next run completes.
+    kill_ids = chain.sigkill_run_ids()
+    kill_argv = argv[:-3] + [",".join(kill_ids), argv[-2], argv[-1]]
+    proc = subprocess.Popen(kill_argv, cwd=chain.PROJECT, env=penv, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+    deadline, killed = time.monotonic() + 3600, None
+    while time.monotonic() < deadline and proc.poll() is None and killed is None:
+        try:
+            runs = chain.ledger(root)["runs"]
+        except (OSError, ValueError, KeyError):
+            runs = {}
+        killed = next((r for r in kill_ids if runs.get(r, {}).get("status") == "STARTED"), None)
+        if killed is None:
+            time.sleep(1)
+    assert killed is not None and proc.poll() is None, f"no run started before the SIGKILL: rc={proc.returncode}"
+    proc.kill()
+    out, err = proc.communicate(timeout=60)
+    (logs / "pilot-sigkill.log").write_text(f"rc={proc.returncode}\n{out}\n{err}", encoding="utf-8")
+    assert list(record.glob("server-*.pid")) and not chain.lifecycle_port_free(), "SIGKILL: an orphan is expected"
+    stop = chain.paper1ctl(["stop-owned", "--campaign", chain.CAMPAIGN_ID, "--root", str(root)], env,
+                           logs / "pilot-sigkill-stop-owned.log", 600)
+    assert stop.returncode == 0 and '"found_by": "registry"' in stop.stdout, (stop.stdout, stop.stderr)
+    assert chain.lifecycle_port_free(), "stop-owned left the port bound"
+    resume_kill = subprocess.run(kill_argv, cwd=chain.PROJECT, env=penv, capture_output=True, text=True,
+                                 timeout=7200, check=False)
+    (logs / "pilot-sigkill-resume.log").write_text(
+        f"rc={resume_kill.returncode}\n{resume_kill.stdout}\n{resume_kill.stderr}", encoding="utf-8")
+    runs = chain.ledger(root)["runs"]
+    assert (runs[killed]["status"], runs[killed]["reason"]) == ("PARTIAL", "previously_started_unclean_exit")
+    other = next(r for r in kill_ids if r != killed)
+    assert runs[other]["status"] == "COMPLETE", (runs[other], resume_kill.stderr[-3000:])
+    timings["sigkill_s"] = time.monotonic() - t
 
     # T4: a /metrics fault on another run; whatever the exit, a reason is printed and no server survives.
     fault_ids = [f"{chain.CAMPAIGN_ID}-main7b-CL-MIX1-K01-NATURAL_EOS-seed11"]

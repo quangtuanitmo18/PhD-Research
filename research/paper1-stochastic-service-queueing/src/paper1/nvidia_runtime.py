@@ -100,6 +100,68 @@ class _WatchdogCancelledError(BaseException):
     """Internal asynchronous exception injected into timed-out watchdog worker threads."""
 
 
+# D-1 (T9 on image 2g, 2026-11-23): a SIGTERM killed `collect` without running its `finally`, and its
+# vLLM server (own process group) survived. SIGTERM and SIGHUP (an SSH session lost outside tmux) now
+# raise SignalTerminated in the main thread. It is a KeyboardInterrupt, so every interrupt path and
+# every `finally` (server stop included) runs; the run in progress becomes PARTIAL, SIGNAL_TERMINATED.
+TERMINATING_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+SIGNAL_TERMINATED = "SIGNAL_TERMINATED"
+
+
+class SignalTerminated(KeyboardInterrupt):
+    """A terminating signal (SIGTERM or SIGHUP) received by a lifecycle command."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"{SIGNAL_TERMINATED}: {signal.Signals(signum).name}")
+        self.signum = int(signum)
+
+
+_RECEIVED_TERMINATING_SIGNALS: list[int] = []
+
+
+def received_terminating_signal() -> int | None:
+    """The first terminating signal received under :func:`terminating_signals_raise`, if any.
+
+    The run loop checks it at each run boundary: a SignalTerminated swallowed by some cleanup code must
+    still stop the campaign before the next run starts."""
+    return _RECEIVED_TERMINATING_SIGNALS[0] if _RECEIVED_TERMINATING_SIGNALS else None
+
+
+@contextmanager
+def terminating_signals_raise() -> Iterator[list[int]]:
+    """Turn SIGTERM and SIGHUP into SignalTerminated for the duration of a command.
+
+    Yields the list of signals received. The first signal raises. A second one is ignored, so the stop
+    path (drain, server stop, ledger write) is not cut short. A third one restores the default action
+    and re-sends the signal, so an operator can still end a stuck process. Outside the main thread this
+    is a no-op (Python delivers signals to the main thread only). Previous handlers are restored on exit.
+    """
+    received: list[int] = []  # yielded; stays with the caller after exit
+    _RECEIVED_TERMINATING_SIGNALS.clear()
+    if threading.current_thread() is not threading.main_thread():
+        yield received
+        return
+
+    def _handler(signum: int, _frame: object) -> None:
+        received.append(int(signum))
+        _RECEIVED_TERMINATING_SIGNALS.append(int(signum))
+        if len(received) == 1:
+            raise SignalTerminated(signum)
+        if len(received) >= 3:
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+
+    previous = {s: signal.getsignal(s) for s in TERMINATING_SIGNALS}
+    for s in TERMINATING_SIGNALS:
+        signal.signal(s, _handler)
+    try:
+        yield received
+    finally:
+        for s, handler in previous.items():
+            signal.signal(s, handler)
+        _RECEIVED_TERMINATING_SIGNALS.clear()
+
+
 _WATCHDOG_TLS = threading.local()
 # The lifecycle manager's vLLM port when the runtime-config sets none (one number, one source:
 # nvidia_commands.second_source_values() and resolve-unconfirmed-stop use this constant and function).
@@ -1612,6 +1674,9 @@ class BudgetWatchdog:
             name=f"paper1-watchdog-{phase}",
             daemon=True,
         )
+        # D-1: if a terminating signal interrupts the wait below, the caller's interrupt path stops this
+        # worker through interrupt_active_worker() (cooperative cancel + cancel_fn, bounded wait).
+        self._active_worker = (token, done, fn, cancel_fn)
         worker.start()
 
         poll_quantum = min(0.005, max(0.0005, timeout_s / 25.0))
@@ -1832,6 +1897,7 @@ class BudgetWatchdog:
             wait_s = min(poll_quantum, max(0.0005, timeout_s - eff_elapsed))
             done.wait(timeout=wait_s)
 
+        self._active_worker = None
         worker.join(timeout=0.01)
         if "cancelled" in box:
             self.sync_clock()
@@ -1848,6 +1914,26 @@ class BudgetWatchdog:
             self.persist()
             raise box["error"]
         return box.get("result"), timeout_s, start_t
+
+    def interrupt_active_worker(self, grace_s: float = 30.0) -> bool:
+        """D-1 (2026-11-23): stop the worker of a run_with_timeout call whose wait a terminating signal
+        (SignalTerminated) cut short. Before, the main thread unwound and marked the run PARTIAL while the
+        worker went on dispatching requests until the process exited (T9 fixture: the trace grew by 30
+        lines after collect returned). Cooperative cancel, the callable's own cancel and ``cancel_fn``
+        (transport abort), then a bounded wait. Returns True when no worker is left running."""
+        active = getattr(self, "_active_worker", None)
+        self._active_worker = None
+        if active is None:
+            return True
+        token, done, fn, cancel_fn = active
+        if done.is_set():
+            return True
+        token.cancel_event.set()
+        for cancel in (getattr(fn, "cancel", None), cancel_fn):
+            if callable(cancel):
+                with suppress(Exception):
+                    cancel()
+        return done.wait(max(0.0, float(grace_s)))
 
 
 @contextmanager
@@ -3483,7 +3569,9 @@ class SingleGpuServerLifecycleManager:
             holders = port_holder_pids(self.port)
             raise RuntimeError(
                 f"PORT_IN_USE: port {self.port} is held by pid(s) {holders if holders is not None else 'unknown'}; "
-                f"not starting {server_tag} (run paper1ctl stop-owned)"
+                f"not starting {server_tag}. A server of an interrupted command (SIGKILL, crash) may still run; "
+                f"this command never kills it. Recover with: paper1ctl stop-owned --campaign <id> --root <root>, "
+                f"then run this command again"
             )
 
         if callable(spawn_fn):
@@ -8142,6 +8230,9 @@ class NvidiaRuntime:
                         phase_ceiling_s=req_timeout,
                     )
             except KeyboardInterrupt as exc:
+                interrupt_reason = (
+                    SIGNAL_TERMINATED if isinstance(exc, SignalTerminated) else "INTERRUPTED_DURING_COLLECTION"
+                )
                 with state_lock:
                     now_err = self.watchdog.sync_clock()
                     self.watchdog.persist()
@@ -8166,13 +8257,13 @@ class NvidiaRuntime:
                         "run_id": run_plan.run_id,
                         "adapter_kind": adapter_kind,
                         "status": "PARTIAL",
-                        "reason": "INTERRUPTED_DURING_COLLECTION",
+                        "reason": interrupt_reason,
                         "attempted_count": attempted_count,
                         "completed_count": completed_count,
                         "cancelled_count": cancelled_count,
                         "timed_out_count": timed_out_count,
                         "unsent_count": unsent_count,
-                        "unsent_reason": "INTERRUPTED_DURING_COLLECTION",
+                        "unsent_reason": interrupt_reason,
                         "observations": observations,
                         "budget_usage": self.watchdog.snapshot(),
                     }
