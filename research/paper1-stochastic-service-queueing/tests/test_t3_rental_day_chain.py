@@ -130,6 +130,16 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     # Stage 3: estimate -> candidate-main -> freeze.
     t = time.monotonic()
     est_auth = chain.stage_install_sign(root, env, logs, "estimate")
+    # T4 mid-estimate (review of 2026-11-23): /metrics answers 500 during an estimate. Whatever the
+    # exit, a reason is printed, no server survives, and the port is free; then the real estimate runs.
+    fault = chain.paper1ctl(["estimate", "--campaign", chain.CAMPAIGN_ID, "--root", str(root), "--authorization",
+                             str(est_auth)], env, logs / "estimate-fault.log", 1800,
+                            {**chain.SERVICE_TIME_ESTIMATE_ENV, "FAKE_VLLM_METRICS_ERROR": "1"})
+    assert fault.returncode != 0, "an estimate with a failing /metrics must not succeed"
+    assert "estimate refused:" in fault.stderr or "estimate failed:" in fault.stderr, fault.stderr[-3000:]
+    assert not list(record.glob("server-*.pid")), "a fake vLLM server survived the mid-estimate fault"
+    assert chain.lifecycle_port_free(), "the lifecycle port is still bound after the mid-estimate fault"
+    timings["estimate_fault_s"] = time.monotonic() - t
     est = chain.run_estimate(root, est_auth, env, logs)
     timings["estimate_s"] = time.monotonic() - t
     failure = camp / "qualification" / "estimate-failure.json"
@@ -149,11 +159,9 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     assert (reh["stop_rc"], reh["verify_rc"], reh["export_rc"]) == (0, 0, 0), reh
     assert reh["pilot_unchanged"] is True, "the rehearsal changed the pilot tree (guide C8R5)"
     assert reh["verify_copy_rc"] == 0 and "REHEARSAL" in reh["verify_copy_stdout"], reh
-    results = state["scratch"] / "results"
-    assert reh["report_noflag_rc"] == 2 and not (results / "report-noflag.json").exists(), reh
-    assert reh["report_rc"] == 0 and reh["diagnostics_rc"] == 0, reh
-    report_body = json.loads((results / "report.json").read_text())
-    assert "timeouts" in report_body and "gaps" in report_body
+    # Report and diagnostics (with and without --rehearsal) run on the Mac from this archive, as in the
+    # guide (C8R6-C8R7); they are a T9 evidence step (CPU-pod sheet section 9), not part of this test.
+    assert Path(reh["export_archive"]).is_file(), reh
 
     # Stage 5: the reduced pilot. C5: SIGTERM after the first run completed, then resume.
     t = time.monotonic()
@@ -186,6 +194,7 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     # C2: the request whose first token waited 35 s completed; nothing timed out.
     delays = [json.loads(p.read_text()) for p in record.glob("ttft-delay-*.json")]
     assert delays and delays[0]["delay_s"] == 35.0, delays
+    assert "-warmup-" not in delays[0]["request_id"], delays  # a measured request, not a warm-up one
     assert not any('"TIMED_OUT"' in text for text in _bundle_texts(camp).values())
 
     # T4: a /metrics fault on another run; whatever the exit, a reason is printed and no server survives.

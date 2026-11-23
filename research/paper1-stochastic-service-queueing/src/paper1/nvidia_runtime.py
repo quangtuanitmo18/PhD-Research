@@ -2386,6 +2386,169 @@ def _collect_targets_from_files(
     return new_targets, lock_token
 
 
+# T9 rerun (2026-11-23, D2/D3, Category A): every vLLM server the lifecycle manager spawns is recorded
+# in manifest/lifecycle-servers.json at spawn time, before the health check, and removed once its stop
+# is confirmed. stop-owned reads it, together with the process that holds the lifecycle port and any
+# vLLM server whose environment points into the campaign directory. In T9 a /metrics failure left a
+# server running that no registry knew about, and stop-owned returned 0 with nothing stopped.
+LIFECYCLE_SERVERS_RELPATH = Path("manifest") / "lifecycle-servers.json"
+LIFECYCLE_SERVERS_SCHEMA = "paper1-nvidia-lifecycle-servers-v1"
+_VLLM_SERVER_MODULE = "vllm.entrypoints.openai.api_server"
+
+
+def _lifecycle_registry_path(campaign_dir: Path) -> Path:
+    return Path(campaign_dir) / LIFECYCLE_SERVERS_RELPATH
+
+
+def _read_lifecycle_registry(campaign_dir: Path) -> dict[str, Any]:
+    path = _lifecycle_registry_path(campaign_dir)
+    if path.is_symlink():
+        raise OwnershipError(f"symlinked {path}")
+    if not path.is_file():
+        return {"schema_version": LIFECYCLE_SERVERS_SCHEMA, "servers": {}}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if type(data) is not dict or data.get("schema_version") != LIFECYCLE_SERVERS_SCHEMA or type(data.get("servers")) is not dict:
+        raise OwnershipError(f"invalid {path}")
+    return data
+
+
+def record_lifecycle_server(campaign_dir: Path, *, pid: int, pgid: int | None, start_identity: str | None,
+                            port: int, server_tag: str) -> None:
+    data = _read_lifecycle_registry(campaign_dir)
+    data["servers"][str(int(pid))] = {
+        "pid": int(pid), "pgid": int(pgid) if pgid else None, "start_identity": start_identity,
+        "port": int(port), "server_tag": server_tag,
+        "spawned_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    path = _lifecycle_registry_path(campaign_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomic_json(path, data)
+
+
+def forget_lifecycle_server(campaign_dir: Path, pid: int) -> None:
+    path = _lifecycle_registry_path(campaign_dir)
+    if not path.is_file() or path.is_symlink():
+        return
+    data = _read_lifecycle_registry(campaign_dir)
+    if data["servers"].pop(str(int(pid)), None) is not None:
+        _write_atomic_json(path, data)
+
+
+def _proc_cmdline(pid: int, proc_root: Path = Path("/proc")) -> list[str]:
+    try:
+        raw = (proc_root / str(pid) / "cmdline").read_bytes()
+    except OSError:
+        return []
+    return [a for a in raw.decode("utf-8", "replace").split("\0") if a]
+
+
+def _proc_environ_mentions(pid: int, needle: str, proc_root: Path = Path("/proc")) -> bool:
+    try:
+        raw = (proc_root / str(pid) / "environ").read_bytes()
+    except OSError:
+        return False
+    return needle.encode() in raw
+
+
+def _is_vllm_server(pid: int, proc_root: Path = Path("/proc")) -> bool:
+    return _VLLM_SERVER_MODULE in _proc_cmdline(pid, proc_root)
+
+
+def port_holder_pids(port: int, proc_root: Path = Path("/proc")) -> list[int] | None:
+    """PIDs holding a listening TCP socket on ``port`` (Linux /proc). None where /proc is unavailable."""
+    from paper1.nvidia_qualification import _read_listening_rows, _socket_owners
+
+    if not (proc_root / "net" / "tcp").exists():
+        return None
+    rows: list[tuple[str, int, int]] = []
+    for name in ("tcp", "tcp6"):
+        got = _read_listening_rows(proc_root / "net" / name)
+        if got:
+            rows.extend(got)
+    inodes = {inode for _addr, p, inode in rows if p == int(port)}
+    if not inodes:
+        return []
+    owners, _complete = _socket_owners(inodes, proc_root)
+    return sorted({int(o["pid"]) for held in owners.values() for o in held})
+
+
+def port_is_free(port: int) -> bool:
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", int(port)))
+        return True
+    except OSError:
+        return False
+
+
+def _port_free_within(port: int, timeout_s: float) -> bool:
+    deadline = time.monotonic() + max(0.0, float(timeout_s))
+    while not port_is_free(port):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def _signal_and_wait(pid: int, pgid: int | None, term_timeout_s: float, kill_timeout_s: float) -> bool:
+    use_pg = bool(pgid) and pgid > 0 and pgid != os.getpgid(os.getpid())
+    for sig, wait_s in ((signal.SIGTERM, term_timeout_s), (signal.SIGKILL, kill_timeout_s)):
+        with suppress(OSError):
+            if use_pg:
+                os.killpg(int(pgid), sig)
+            else:
+                os.kill(int(pid), sig)
+        deadline = time.monotonic() + max(0.05, float(wait_s))
+        while time.monotonic() < deadline:
+            if not is_process_alive(int(pid)):
+                return True
+            time.sleep(0.05)
+    return not is_process_alive(int(pid))
+
+
+def stop_lifecycle_servers(campaign_dir: Path, *, port: int, term_timeout_s: float = 5.0,
+                           kill_timeout_s: float = 5.0, proc_root: Path = Path("/proc")) -> dict[str, Any]:
+    """Stop the campaign's vLLM servers: registry entries, the vLLM process holding ``port``, and vLLM
+    servers whose environment points into the campaign directory. Raises ProcessStopError when the port
+    is still bound or a matching server still lives afterwards."""
+    cdir = Path(campaign_dir)
+    targets: dict[int, dict[str, Any]] = {}
+    for entry in _read_lifecycle_registry(cdir)["servers"].values():
+        pid = int(entry["pid"])
+        if is_process_alive(pid) and (
+            entry.get("start_identity") is None or get_process_start_identity(pid) == entry.get("start_identity")
+        ):
+            targets[pid] = {"pgid": entry.get("pgid"), "found_by": "registry"}
+    holders = port_holder_pids(port, proc_root)
+    for pid in holders or []:
+        if _is_vllm_server(pid, proc_root):
+            targets.setdefault(pid, {"pgid": get_process_pgid(pid), "found_by": "port_owner"})
+    if proc_root.is_dir():
+        for entry in proc_root.iterdir():
+            if entry.name.isdigit() and int(entry.name) not in targets:
+                pid = int(entry.name)
+                if _is_vllm_server(pid, proc_root) and _proc_environ_mentions(pid, str(cdir), proc_root):
+                    targets[pid] = {"pgid": get_process_pgid(pid), "found_by": "environ_campaign_dir"}
+    stopped, failed = [], []
+    for pid, info in sorted(targets.items()):
+        (stopped if _signal_and_wait(pid, info.get("pgid"), term_timeout_s, kill_timeout_s) else failed).append(
+            {"pid": pid, "found_by": info["found_by"]})
+        if not is_process_alive(pid):
+            forget_lifecycle_server(cdir, pid)
+    deadline = time.monotonic() + 10.0
+    while not port_is_free(port) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    remaining = port_holder_pids(port, proc_root)
+    report = {"port": int(port), "stopped": stopped, "failed": failed, "port_free": port_is_free(port),
+              "port_holders_after": remaining}
+    if failed or not report["port_free"]:
+        raise ProcessStopError(f"STOP_OWNED_INCOMPLETE: {json.dumps(report, sort_keys=True)}")
+    return report
+
+
 def stop_owned_campaign(
     campaign_dir: Path,
     *,
@@ -3180,6 +3343,9 @@ class SingleGpuServerLifecycleManager:
         if not self._wait_for_port_release(self.port, timeout_s=port_timeout):
             raise ProcessStopError(f"port {self.port} was not released after stopping {server_label}")
 
+        if pid is not None:
+            with suppress(OSError, ValueError, OwnershipError):
+                forget_lifecycle_server(self.campaign_dir, int(pid))
         if self.running_processes:
             self.running_processes.pop()
         self.active_proc = None
@@ -3206,15 +3372,24 @@ class SingleGpuServerLifecycleManager:
                 if self.running_processes
                 else f"{self.active_model or 'server'}-{self.active_condition or 'unknown'}"
             )
+            drain_error: DrainFailureError | None = None
             if not self._unhealthy_startup_retained:
                 self.transition_log.append(f"drain_quiescence server={prior}")
                 drain_timeout = float(self.runtime_cfg.get("drain_timeout_s", 30.0))
-                self.quiesce_and_drain(timeout_s=drain_timeout)
+                try:
+                    self.quiesce_and_drain(timeout_s=drain_timeout)
+                except DrainFailureError as exc:
+                    # T9 rerun (D2): a failed drain check must not leave the server running. It is
+                    # stopped, and the drain failure is still raised to the caller.
+                    drain_error = exc
+                    self.transition_log.append(f"drain_failed_stopping_anyway server={prior}")
             self._terminate_owned_process_and_release_port(
                 prior,
                 term_timeout_s=term_timeout_s,
                 kill_timeout_s=kill_timeout_s,
             )
+            if drain_error is not None:
+                raise drain_error
 
         self.active_condition = None
         self.active_model = None
@@ -3249,6 +3424,16 @@ class SingleGpuServerLifecycleManager:
         launched_admission_log_path = env.get("PAPER1_ADMISSION_LOG_PATH")
         validate_locked_server_command(cmd)
         self._record_and_verify_launched_serving_config(cmd)
+
+        will_spawn = callable(spawn_fn) or (
+            self.runtime is not None and hasattr(self.runtime, "spawn_owned_process")
+        ) or bool(self.runtime_cfg.get("require_spawn", True))
+        if will_spawn and not _port_free_within(self.port, 2.0):
+            holders = port_holder_pids(self.port)
+            raise RuntimeError(
+                f"PORT_IN_USE: port {self.port} is held by pid(s) {holders if holders is not None else 'unknown'}; "
+                f"not starting {server_tag} (run paper1ctl stop-owned)"
+            )
 
         if callable(spawn_fn):
             res = spawn_fn(model_id, condition)
@@ -3319,8 +3504,18 @@ class SingleGpuServerLifecycleManager:
             self.active_model = model_id
             self.active_admission_log_path = launched_admission_log_path
             self.quiescent_drained = False
-            self._verify_spawned_process_cmdline(spawned_pid)
+            if spawned_pid is not None:
+                # Recorded before any check that can fail, so that every stop path can find it.
+                record_lifecycle_server(self.campaign_dir, pid=spawned_pid, pgid=spawned_pgid,
+                                        start_identity=spawned_start_id, port=self.port,
+                                        server_tag=server_tag)
             self._unhealthy_startup_retained = True
+            try:
+                self._verify_spawned_process_cmdline(spawned_pid)
+            except BaseException:
+                with suppress(ProcessStopError):
+                    self._terminate_owned_process_and_release_port(server_tag)
+                raise
 
         startup_t0 = time.monotonic()
         try:

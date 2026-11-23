@@ -17,7 +17,8 @@ Numbers from this server mean nothing; it exists so that every code path of the 
 
 Environment (all optional): FAKE_VLLM_RECORD_DIR, FAKE_VLLM_BASE_MS (5), FAKE_VLLM_PER_TOKEN_MS (0.2),
 FAKE_VLLM_STARTUP_S (0.2), FAKE_VLLM_TOKEN_TABLE (JSON {sha256(prompt): tokens}),
-FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH (substring of the X-Request-Id) with
+FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH (substring of the X-Request-Id; FAKE_VLLM_DELAY_FIRST_TOKEN_EXCLUDE
+excludes ids that contain it, e.g. "-warmup-") with
 FAKE_VLLM_DELAY_FIRST_TOKEN_S, FAKE_VLLM_METRICS_ERROR (1: /metrics answers 500),
 FAKE_VLLM_STALL_MID_STREAM_MATCH with FAKE_VLLM_STALL_MID_STREAM_S (stop sending after the first chunk).
 """
@@ -137,6 +138,8 @@ class Scheduler:
         self.per_token_s = float(os.environ.get("FAKE_VLLM_PER_TOKEN_MS", "0.2")) / 1000.0
         self.delay_match = os.environ.get("FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH", "")
         self.delay_s = float(os.environ.get("FAKE_VLLM_DELAY_FIRST_TOKEN_S", "0"))
+        # Review of 2026-11-23: the delayed request must be a measured one, not a warm-up request.
+        self.delay_exclude = os.environ.get("FAKE_VLLM_DELAY_FIRST_TOKEN_EXCLUDE", "")
         self.delay_used = False
         self.stopping = False
         threading.Thread(target=self._loop, name="fake-vllm-scheduler", daemon=True).start()
@@ -184,7 +187,8 @@ class Scheduler:
                     r.status = Status.RUNNING
                     r.scheduled_at = now
                     delay = 0.0
-                    if self.delay_match and self.delay_match in r.external_req_id and not self.delay_used:
+                    if (self.delay_match and self.delay_match in r.external_req_id and not self.delay_used
+                            and not (self.delay_exclude and self.delay_exclude in r.external_req_id)):
                         delay, self.delay_used = self.delay_s, True
                         _record_delay(r.external_req_id, delay)
                     r.first_token_at = now + delay + self.base_s

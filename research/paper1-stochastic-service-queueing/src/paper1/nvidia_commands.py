@@ -8274,6 +8274,19 @@ def campaign_main(
             stop_owned_campaign(campaign_dir, campaign_id=args.campaign)
         except (OwnershipError, ProcessStopError, ValueError, OSError):
             return _refuse('paper1ctl', 'EXCEPTION_OWNERSHIPERROR_PROCESSSTOPERROR_VALUEERROR_OSERROR', 'caught (OwnershipError, ProcessStopError, ValueError, OSError)')
+        # T9 rerun (2026-11-23, D3): also the lifecycle's vLLM servers (registry, the port's holder, a
+        # vLLM whose environment points into the campaign). rc 0 only when the port is free and none is
+        # left.
+        from paper1.nvidia_runtime import resolve_lifecycle_port, stop_lifecycle_servers
+
+        try:
+            rt_cfg_stop = _load_production_runtime_config(campaign_dir)
+            lifecycle_report = stop_lifecycle_servers(campaign_dir, port=resolve_lifecycle_port(rt_cfg_stop))
+        except ProcessStopError as exc:
+            return _refuse("stop-owned", "STOP_OWNED_INCOMPLETE", str(exc))
+        except (OwnershipError, ValueError, OSError) as exc:
+            return _refuse("stop-owned", "STOP_OWNED_LIFECYCLE_REGISTRY_UNREADABLE", f"{type(exc).__name__}: {exc}")
+        print(json.dumps({"lifecycle_servers": lifecycle_report}, sort_keys=True))
         return 0
 
     if cmd == "build-assets-v3":

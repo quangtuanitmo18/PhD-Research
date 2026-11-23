@@ -240,6 +240,13 @@ paper1ctl preflight --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_C
 cat "${PAPER1_CAMPAIGN_DIR}/preflight.json"
 ```
 
+**Chạy preflight trong `tmux` của phiên SSH đã mở sẵn; không mở kết nối SSH mới trong lúc nó chạy**
+(thêm 2026-11-23 sau T9, F1). Một kết nối SSH đang xác thực tạo một tiến trình sshd chạy dưới user
+khác; container không có `CAP_SYS_PTRACE` nên preflight không đọc được bảng file của nó, coi phép
+quét socket là không đầy đủ, và từ chối với `FOREIGN_LISTENER_DETECTED`. Luật đã ký không nới. Nếu
+gặp lỗi này mà `preflight.json` cho thấy `owner_known: false` hoặc chủ socket là sshd, chạy lại
+preflight một lần (chỉ mất vài phút); nếu vẫn lỗi thì dừng, sang C11.
+
 Đạt: cả hai thoát mã 0; JSON của init có các giá trị đã ký (note D1–D5: `clock_domain_id`
 `paper1-host-monotonic`, timeout 300/300, `max_num_seqs` 16) và `source-manifests.json` được tạo (D5).
 Dán `preflight.json`. Có lỗi → dừng, sang C11.

@@ -963,7 +963,7 @@ class CampaignRunner:
         if recorded_auth_sha and recorded_auth_sha != self.authorization_sha256:
             raise ConfigurationDriftError("authorization_sha256 drift detected on resume")
 
-    def _ensure_failure_artifact(self, run: RunPlan, reason: str) -> None:
+    def _ensure_failure_artifact(self, run: RunPlan, reason: str, detail: Mapping[str, Any] | None = None) -> None:
         split_val = getattr(run.split, "value", str(run.split))
         target_root = "sealed-final" if split_val == "FINAL" else "raw"
         run_dir = self.root_dir / target_root / run.run_id
@@ -980,6 +980,8 @@ class CampaignRunner:
             "reason": reason,
             "budget_usage": self.watchdog.snapshot(),
         }
+        if detail is not None:
+            payload["detail"] = dict(detail)
         fail_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     def resume_collection(self) -> CampaignState:
@@ -1142,6 +1144,7 @@ class CampaignRunner:
                     run,
                     lambda_cap=self.lambda_cap_by_model[run.model_id],
                 )
+                raw_warmup = None
                 try:
                     if not is_nv_runtime:
                         raw_warmup, w_timeout, w_start = self.watchdog.run_with_timeout(
@@ -1176,12 +1179,20 @@ class CampaignRunner:
                         )
                         verify_drain_evidence(drain_evidence)
                     else:
-                        warmup_res = self.backend.run_warmup(run.run_id, warmup_plan)
-                        warmup_res = verify_warmup_result(warmup_res, warmup_plan)
+                        raw_warmup = self.backend.run_warmup(run.run_id, warmup_plan)
+                        warmup_res = verify_warmup_result(raw_warmup, warmup_plan)
                         drain_evidence = self.backend.drain_queue(run.run_id)
                         verify_drain_evidence(drain_evidence)
-                except WarmupConvergenceError:
-                    self._ensure_failure_artifact(run, "WARMUP_CONVERGENCE_FAILED")
+                except WarmupConvergenceError as warm_exc:
+                    self._ensure_failure_artifact(
+                        run,
+                        "WARMUP_CONVERGENCE_FAILED",
+                        detail=warmup_failure_detail(
+                            warm_exc,
+                            raw_warmup if raw_warmup is not None else getattr(self.backend, "last_warmup_result", None),
+                            warmup_plan,
+                        ),
+                    )
                     self.record_terminal_or_started_state(
                         run.run_id,
                         RunStatus.FAILED,
@@ -2389,3 +2400,57 @@ def verify_campaign_copy(
     encoded_receipt = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _atomic_write_no_replace(receipt_out, encoded_receipt)
     return receipt
+
+
+# T9 rerun (2026-11-23, W1, Category A): a warm-up that does not converge leaves the numbers that
+# decided it. In T9 every reduced-pilot run failed with WARMUP_CONVERGENCE_FAILED and no detail.
+WARMUP_CONVERGENCE_THRESHOLDS = {
+    "window_size_completions": 50,
+    "min_windows": 4,
+    "max_relative_latency_drift": 0.05,
+    "max_relative_rps_drift": 0.05,
+    "max_queue_depth_drift": 2.0,
+}
+_WARMUP_COUNT_KEYS = (
+    "warmup_completed", "warmup_attempted", "planned_count", "dispatched_count", "completed_count",
+    "cancelled_count", "timed_out_count", "failed_count", "unresolved_in_flight_count", "unsent_count",
+    "unsent_reason", "converged", "warmup_load_mode", "paced_rate_rps", "effective_timeout_s",
+    "phase_elapsed_s", "max_abs_dispatch_lag_s",
+)
+
+
+def warmup_failure_detail(exc: BaseException, result: Any, warmup_plan: Any) -> dict[str, Any]:
+    """The numbers behind a WARMUP_CONVERGENCE_FAILED: the error, the thresholds, the plan, the counts,
+    every 50-completion window and the drift between consecutive windows."""
+    detail: dict[str, Any] = {
+        "error": f"{type(exc).__name__}: {str(exc)[:2000]}",
+        "thresholds": dict(WARMUP_CONVERGENCE_THRESHOLDS),
+    }
+    from collections.abc import Mapping as _Mapping
+    from itertools import pairwise
+
+    if isinstance(warmup_plan, _Mapping):
+        detail["plan"] = {k: v for k, v in warmup_plan.items() if isinstance(v, (int, float, str, bool)) or v is None}
+    if not isinstance(result, _Mapping):
+        detail["result"] = None
+        return detail
+    detail["counts"] = {k: result.get(k) for k in _WARMUP_COUNT_KEYS if k in result}
+    windows = [dict(w) for w in (result.get("windows") or []) if isinstance(w, _Mapping)]
+    detail["windows"] = [
+        {k: v for k, v in w.items() if isinstance(v, (int, float, str, bool)) or v is None} for w in windows[:40]
+    ]
+    drifts = []
+    for prev, curr in pairwise(windows):
+        try:
+            p_lat, c_lat = float(prev["median_service_ms"]), float(curr["median_service_ms"])
+            p_rps, c_rps = float(prev.get("rps") or 0.0), float(curr.get("rps") or 0.0)
+            drifts.append({
+                "latency": round(abs(c_lat - p_lat) / max(p_lat, 1e-9), 6),
+                "rps": round(abs(c_rps - p_rps) / p_rps, 6) if p_rps > 0 else None,
+                "queue_depth": round(abs(float(curr.get("mean_queue_depth") or 0.0)
+                                         - float(prev.get("mean_queue_depth") or 0.0)), 6),
+            })
+        except (KeyError, TypeError, ValueError):
+            drifts.append(None)
+    detail["consecutive_window_drift"] = drifts[:40]
+    return detail

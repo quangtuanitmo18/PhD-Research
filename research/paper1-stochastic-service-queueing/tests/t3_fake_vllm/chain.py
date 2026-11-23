@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -247,12 +248,21 @@ PILOT_COMPLETION_TARGET = 20
 PILOT_ATTEMPT_BUDGET = 22
 # C2: one request's first token is delayed 35 s; it must complete (TIMED_OUT 0). The old 30 s
 # inactivity limit would have cut it.
-TTFT_DELAY_ENV = {"FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH": "OPEN-DEV-RHO040", "FAKE_VLLM_DELAY_FIRST_TOKEN_S": "35"}
+TTFT_DELAY_ENV = {"FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH": "OPEN-DEV-RHO040", "FAKE_VLLM_DELAY_FIRST_TOKEN_S": "35",
+                  # T9 rerun: the delay hit warm-up request 0; it must hit a measured request
+                  "FAKE_VLLM_DELAY_FIRST_TOKEN_EXCLUDE": "-warmup-"}
 
 
 def paper1ctl(args: list[str], env: dict[str, str], log: Path, timeout: float = 7200,
               extra: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     return _run([str(HARNESS_VENV / "bin" / "paper1ctl"), *args], {**env, **(extra or {})}, log, timeout)
+
+
+def lifecycle_port_free(port: int = 8000) -> bool:
+    """The lifecycle's port (the signed default 8000) is not bound."""
+    from paper1.nvidia_runtime import port_is_free
+
+    return port_is_free(port)
 
 
 def tree_digest(directory: Path) -> dict[str, str]:
@@ -293,24 +303,25 @@ def rehearsal(pilot_root: Path, env: dict[str, str], logs: Path, results: Path) 
     tar = dest / f"{CAMPAIGN_ID}-REHEARSAL.tar"
     sums = dest / f"{CAMPAIGN_ID}-REHEARSAL.SHA256SUMS"
     results.mkdir(parents=True, exist_ok=True)
-    vc = _run([py, "-m", "paper1.nvidia_commands", "verify-copy", "--archive", str(tar), "--sums", str(sums),
-               "--receipt-out", str(results / "copy-receipt.json")], env, logs / "rehearsal-verify-copy.log", 1200)
+    # C1 (T9 rerun): as the guide does, the copy goes under ~/paper1-results/rehearsal/ (production
+    # refuses any other place for a REHEARSAL archive and its receipt).
+    home_results = Path.home() / "paper1-results" / "rehearsal"
+    copy_dir = home_results / "rehearsal-001"
+    receipts = home_results / "receipts"
+    copy_dir.mkdir(parents=True, exist_ok=True)
+    receipts.mkdir(parents=True, exist_ok=True)
+    out["export_archive"] = str(tar)
+    if tar.is_file() and sums.is_file():
+        shutil.copy2(tar, copy_dir / tar.name)
+        shutil.copy2(sums, copy_dir / sums.name)
+    vc = _run([py, "-m", "paper1.nvidia_commands", "verify-copy", "--archive", str(copy_dir / tar.name),
+               "--sums", str(copy_dir / sums.name), "--receipt-out", str(receipts / "copy-receipt.json")],
+              env, logs / "rehearsal-verify-copy.log", 1200)
     out["verify_copy_rc"] = vc.returncode
     out["verify_copy_stdout"] = vc.stdout[-2000:]
-    extract = results / "extract"
-    extract.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["tar", "-xf", str(tar), "-C", str(extract)], check=True)
-    report_env = {**env, "PYTHONPATH": os.pathsep.join([str(PROJECT / "src"), str(PROJECT)])}
-    common = ["--campaign-dir", str(extract), "--asset-root", str(WORKLOAD_ROOT)]
-    out["report_noflag_rc"] = _run([py, "-m", "analysis.preregistered.measurement_report_v4", *common, "--out",
-                                    str(results / "report-noflag.json")], report_env,
-                                   logs / "report-noflag.log", 1800).returncode
-    out["report_rc"] = _run([py, "-m", "analysis.preregistered.measurement_report_v4", *common, "--out",
-                             str(results / "report.json"), "--rehearsal"], report_env,
-                            logs / "report.log", 1800).returncode
-    out["diagnostics_rc"] = _run([py, "-m", "analysis.preregistered.diagnostics_v4", *common, "--out",
-                                  str(results / "diagnostics.json"), "--rehearsal"], report_env,
-                                 logs / "diagnostics.log", 1800).returncode
+    # C2 (T9 rerun): report and diagnostics run on the Mac with the repo code, as in the guide
+    # (C8R6-C8R7); the image ships no analysis/preregistered. The T9 procedure copies this archive to
+    # the Mac and runs them there; their result is part of the T9 evidence, not of this test.
     return out
 
 

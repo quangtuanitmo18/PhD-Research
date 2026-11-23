@@ -190,3 +190,38 @@ with these changes:
 - preflight with only `nvidia-smi` and `vllm_cli_flags` faked;
 - D5 on the real vLLM (difference set `{scheduler.py, request.py}`, the `real_python` branch);
 - lag, cgroup, the runs, cost and timeline.
+
+## 9. Next T9 (after the fixes of 2026-11-23)
+
+Changes from section 8, from the review of the T9 rerun:
+- **Preflight timing (F1).** Start T3 from `tmux`. Open no new SSH connection to the pod during
+  the first five minutes of each T3 test: the qualify test's preflight runs at its start.
+- **Mid-estimate fault.** The chain now runs it first: an estimate with `/metrics` answering 500
+  must fail with a printed reason, leave no server and free the port. Then the real estimate runs.
+- **The 35 s first-token delay** now excludes warm-up requests (`-warmup-`). The chain asserts that
+  it hit a measured request.
+- **Rehearsal verify-copy (C1).** The copy is placed under `~/paper1-results/rehearsal/` on the
+  pod, as in the guide.
+- **Report and diagnostics (C2) run on the Mac**, as in the guide (C8R6–C8R7):
+  1. Copy the rehearsal export (`/workspace/rehearsal/exports/rehearsal-001/`) to
+     `~/paper1-results/rehearsal/<date>/` on the Mac.
+  2. Run `verify-copy` there.
+  3. Run, with the repo `.venv`: `measurement_report_v4` without `--rehearsal` (must exit 2),
+     `measurement_report_v4 --rehearsal` (0), and `diagnostics_v4 --rehearsal` (0).
+  4. The outputs go into the T9 evidence.
+- **The coverage list** in the T9 README states each item as passed, failed or not covered:
+  - preflight and D5;
+  - qualify;
+  - estimate 7B and 3B;
+  - the mid-estimate fault;
+  - freeze;
+  - rehearsal init, collect, export and verify-copy;
+  - report and diagnostics on the Mac;
+  - the reduced pilot, including the 35 s measured request;
+  - SIGTERM and resume;
+  - the `/metrics` fault mid-collect, with no orphan, and `stop-owned` rc;
+  - C3 soft and hard; `open_files_*`.
+- **Blocking before the next T9:**
+  - the budget-scope note (B1–B4) signed and implemented, or the rehearsal will still be refused;
+  - the warm-up convergence note (W1) decided and implemented, or the reduced pilot will still fail
+    warm-up.
