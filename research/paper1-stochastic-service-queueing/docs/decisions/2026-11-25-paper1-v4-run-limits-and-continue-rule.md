@@ -1,6 +1,8 @@
 # Paper 1, campaign v4: run limits by class, the warm-up timeout, and continuing after a failed run. Note for decision
 
-- **Status: DRAFT, not signed.** Nothing here is implemented. `src` stays frozen until the researcher signs.
+- **Status: SIGNED 2026-11-25: L1–L9 as written, L2 option T-b.** The researcher signed in chat ("Ký T-b" — Nguyen Quang Tuan (quangtuanitmo18), 2026-11-25), in answer to "sign the record (L2 as T-b) or change it first?". Signer: Nguyen Quang Tuan (quangtuanitmo18).
+  - The signed text is this file at the commit that records the signature. Its SHA-256 is in that commit message. Any later change is an appended amendment.
+  - Drafted 2026-11-25 in 3070f59. Nothing is implemented yet. The implementation follows section 7 on a new image; image 2h and its frozen `src` are not changed.
 - **Category B.** It changes when a run is refused and when a campaign stops, and it adds a gate before freeze. No estimator, split, threshold of a measured quantity, or source digest changes (section 5).
 - **Found by:** rental 1, 2026-11-24 (`docs/evidence/stage-c-collect-2026-11-24/`). Three of 26 pilot runs failed before measurement. All three failures came from operational limits or a harness bug, not from the engine or the workload. Each one stopped the whole campaign, and every restart needed a manual resume.
 - **Related signed records, not edited:**
@@ -185,10 +187,10 @@ Its warm-up count is `warmup_min` and its measurement is cut short, as now. Cost
 
 ## 8. Decision
 
-- [ ] Sign L1–L9 as written.
+- [x] Sign L1–L9 as written.
 - [ ] Sign with changes: ______
 - [ ] Not now.
 
-L2 option: [ ] T-b (recommended)   [ ] T-a, values: ______   [ ] other: ______
+L2 option: [x] T-b (recommended)   [ ] T-a, values: ______   [ ] other: ______
 
-Signed by: ______________________ Date: __________
+Signed by: Nguyen Quang Tuan (quangtuanitmo18) Date: 2026-11-25 (in chat: "Ký T-b")
