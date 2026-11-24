@@ -6012,7 +6012,7 @@ def prepare_candidate_main_manifest(
     runtime_hooks: Mapping[str, Any] | None = None,
     persist_schedules: bool = False,
     hourly_rate_usd: float | None = None,
-    timing_prior: Mapping[str, Any] | None = None,
+    timing_prior_path: Path | None = None,
 ) -> tuple[dict[str, object], Any, Path | None]:
     import shutil
 
@@ -6047,9 +6047,8 @@ def prepare_candidate_main_manifest(
         qual_path = qual_dir / "qualification-report.json"
         if not qual_path.is_file():
             qual_path = campaign_dir / "qualification.json"
-        pre_rep = preflight_report_from_dict(
-            json.loads(pre_path.read_text(encoding="utf-8"))
-        )
+        pre_dict = json.loads(pre_path.read_text(encoding="utf-8"))
+        pre_rep = preflight_report_from_dict(pre_dict)
         q_rep = qualification_report_from_dict(
             json.loads(qual_path.read_text(encoding="utf-8"))
         )
@@ -6287,15 +6286,19 @@ def prepare_candidate_main_manifest(
             model_freeze_receipt_sha256 = None
 
         warmup_timeouts: dict[str, dict[str, Any]] | None = None
-        if timing_prior is not None:
-            # Run-limits record L2 (T-b): one frozen warm-up timeout per run of the campaign.
+        timing_prior_sha256: str | None = None
+        if timing_prior_path is not None:
+            # Run-limits record L2 (T-b): one frozen warm-up timeout per run of the campaign, bound
+            # to the prior file's digest (ruling R9).
             from paper1.nvidia_contract import expand_runs
-            from paper1.nvidia_feasibility import compute_warmup_timeouts
+            from paper1.nvidia_feasibility import compute_warmup_timeouts, load_timing_prior_file
+            from paper1.nvidia_timing_prior import preflight_gpu_name
 
+            timing_prior, timing_prior_sha256 = load_timing_prior_file(timing_prior_path)
             if phase_cfg is None:
                 raise ValueError("a timing prior needs a resolvable campaign config")
-            gpu_name = pre_rep.evidence.gpu_name if pre_rep.evidence is not None else None
-            if not isinstance(gpu_name, str) or not gpu_name:
+            gpu_name = preflight_gpu_name(pre_dict)
+            if gpu_name is None:
                 raise ValueError("TIMING_PRIOR_GPU_NAME_MISSING: the preflight report has no gpu_name")
             warmup_timeouts = compute_warmup_timeouts(
                 expand_runs(phase_cfg),
@@ -6318,6 +6321,7 @@ def prepare_candidate_main_manifest(
                 phase_cfg is not None and phase_cfg.schema_version == "1.3.0"
             ),
             warmup_timeouts=warmup_timeouts,
+            timing_prior_sha256=timing_prior_sha256,
         )
         agreement_refusal = v4_freeze_schedule_agreement_refusal(
             campaign_dir,
@@ -6470,16 +6474,9 @@ def _run_freeze_cmd(
             if extra_k in approvals_raw and extra_k not in effective_hooks:
                 effective_hooks[extra_k] = approvals_raw[extra_k]
 
-        timing_prior: dict[str, Any] | None = None
         prior_path = getattr(args, "timing_prior", None)
         if prior_path is None:
             print("NO_TIMING_PRIOR", file=sys.stderr)
-        else:
-            from paper1.nvidia_feasibility import validate_timing_prior
-
-            if not prior_path.is_file() or prior_path.is_symlink():
-                return _refuse('freeze', 'TIMING_PRIOR_NOT_A_FILE', str(prior_path))
-            timing_prior = validate_timing_prior(json.loads(prior_path.read_text(encoding="utf-8")))
 
         main_manifest, freeze, created_sched_dir = prepare_candidate_main_manifest(
             campaign_dir,
@@ -6494,7 +6491,7 @@ def _run_freeze_cmd(
                 if approvals_raw.get("hourly_rate_usd") is not None
                 else None
             ),
-            timing_prior=timing_prior,
+            timing_prior_path=prior_path,
         )
         manifest_sha = str(main_manifest["manifest_sha256"])
 

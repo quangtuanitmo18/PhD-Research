@@ -611,6 +611,9 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         runtime_hooks=None,
         persist_schedules=False,
         hourly_rate_usd=cost_hourly_rate,
+        # Run-limits record L2 (ruling R9): the same prior as `freeze --timing-prior`, so the digest
+        # signed here equals the one freeze computes. None leaves the candidate unchanged.
+        timing_prior_path=args.timing_prior,
     )
     manifest_sha = str(main_manifest["manifest_sha256"])
 
@@ -1807,6 +1810,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cand.add_argument("--root", type=Path, required=True)
     p_cand.add_argument("--cost-approval", type=Path, required=True)
     p_cand.add_argument("--output-dir", type=Path, required=True)
+    p_cand.add_argument("--timing-prior", type=Path, default=None)
 
     p_init = sub.add_parser("init-campaign")
     p_init.add_argument("--campaign", type=str, required=True)

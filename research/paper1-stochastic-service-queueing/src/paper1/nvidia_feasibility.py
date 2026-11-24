@@ -12,8 +12,21 @@ from the first source that exists:
    ``expected = warmup_min * t_hat / c`` with ``c`` the client concurrency (1 for SEQUENTIAL).
 2. ``OPEN_LOOP_SCHEDULE``: an open-loop cell warms up on its arrival schedule;
    ``expected = warmup_min / warmup_rate_rps`` from ``plan_cell_warmup``.
-3. ``PRIOR_STAGE_BOUND``: same model, stage and GPU in the prior;
-   ``expected = warmup_min * max over that stage's prior cells of (t_hat / c_prior)``.
+   A same-cell prior entry whose ``concurrency`` differs from the run's non-zero
+   ``client_concurrency`` is refused (``PRIOR_CONCURRENCY_MISMATCH``).
+2. ``OPEN_LOOP_SCHEDULE``: an open-loop cell warms up on its arrival schedule;
+   ``expected = warmup_min / warmup_rate_rps`` from ``plan_cell_warmup``.
+3. ``PRIOR_STAGE_BOUND`` (ruling R10): same model, stage and GPU in the prior. For a run at
+   concurrency ``c`` the per-completion bound is::
+
+       bound(c) = max( max over prior cells with c_p <= c of t_hat_p / c_p,
+                       max over prior cells with c_p >= c of t_hat_p / c )
+
+   (prior cells with ``c_p = 0`` are skipped), and ``expected = warmup_min * bound(c)``.
+   Assumption: request latency is non-decreasing in ``c`` (so a cell at ``c_p >= c`` bounds the
+   run's latency, and ``t_hat_p / c`` bounds its time per completion) and throughput is
+   non-decreasing in ``c`` (so a cell at ``c_p <= c`` bounds it by ``t_hat_p / c_p``). For this
+   source ``t_hat_s = bound(c) * c`` is derived, not a measured median.
 
 Open-loop cells have no client concurrency, so source 1 and source 3 apply to SEQUENTIAL and
 CLOSED_LOOP cells only. The timing prior holds warm-up timings only (``build_timing_prior``); no
@@ -22,8 +35,11 @@ model parameter or estimator sees it.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from paper1.nvidia_contract import RunPlan
@@ -76,6 +92,15 @@ def validate_timing_prior(prior: Any) -> dict[str, Any]:
     return {**dict(prior), "gpu_name": gpu_name, "cells": cells}
 
 
+def load_timing_prior_file(path: Path) -> tuple[dict[str, Any], str]:
+    """Read and validate a ``timing-prior`` file; return it with the SHA-256 of its bytes."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"TIMING_PRIOR_NOT_A_FILE: {path}")
+    data = path.read_bytes()
+    return validate_timing_prior(json.loads(data)), hashlib.sha256(data).hexdigest()
+
+
 def _client_concurrency(run: RunPlan) -> int:
     if run.arrival_mode.value == "SEQUENTIAL":
         return 1
@@ -93,6 +118,13 @@ def _entry(run: RunPlan, *, expected: float, source: str, t_hat: float | None, d
         "t_hat_s": None if t_hat is None else float(t_hat),
         "expected_drain_s": float(drain),
     }
+
+
+def _stage_bound(cells: Sequence[tuple[float, int]], c: int) -> float:
+    """Ruling R10: the conservative per-completion time at concurrency ``c`` from prior cells."""
+    lower = [t / cp for t, cp in cells if cp <= c]  # throughput non-decreasing in c
+    upper = [t / c for t, cp in cells if cp >= c]  # latency non-decreasing in c
+    return max(lower + upper)
 
 
 def compute_warmup_timeouts(
@@ -116,15 +148,15 @@ def compute_warmup_timeouts(
         if prior["gpu_name"] == gpu_name:
             prior_cells = prior["cells"]
 
-    # Slowest per-completion time (t_hat / c_prior) per model/stage, over client-driven prior cells.
-    stage_bound: dict[str, float] = {}
+    # (t_hat_p, c_p) per model/stage, over client-driven prior cells (c_p = 0 is skipped).
+    stage_cells: dict[str, list[tuple[float, int]]] = {}
     for key, cell in prior_cells.items():
         if cell["concurrency"] < 1:
             continue
         model, stage, _cell_id = key.split("/")
-        per_completion = cell["median_latency_s"] / cell["concurrency"]
-        stage_key = f"{model}/{stage}"
-        stage_bound[stage_key] = max(stage_bound.get(stage_key, 0.0), per_completion)
+        stage_cells.setdefault(f"{model}/{stage}", []).append(
+            (cell["median_latency_s"], cell["concurrency"])
+        )
 
     out: dict[str, dict[str, Any]] = {}
     for run in runs:
@@ -133,6 +165,9 @@ def compute_warmup_timeouts(
         cell_key = f"{run.model_id}/{run.stage}/{run.cell_id}"
         if client_driven and cell_key in prior_cells:
             c = _client_concurrency(run)
+            prior_c = prior_cells[cell_key]["concurrency"]
+            if run.client_concurrency and prior_c != run.client_concurrency:
+                raise ValueError(f"PRIOR_CONCURRENCY_MISMATCH: {run.run_id}")
             t_hat = prior_cells[cell_key]["median_latency_s"]
             out[run.run_id] = _entry(
                 run, expected=warmup_min * t_hat / c, source="PRIOR_SAME_CELL", t_hat=t_hat, drain=t_hat
@@ -150,9 +185,9 @@ def compute_warmup_timeouts(
                     )
                     continue
         stage_key = f"{run.model_id}/{run.stage}"
-        if client_driven and stage_key in stage_bound:
+        if client_driven and stage_key in stage_cells:
             c = _client_concurrency(run)
-            per_completion = stage_bound[stage_key]
+            per_completion = _stage_bound(stage_cells[stage_key], c)
             t_hat = per_completion * c
             out[run.run_id] = _entry(
                 run, expected=warmup_min * per_completion, source="PRIOR_STAGE_BOUND", t_hat=t_hat,

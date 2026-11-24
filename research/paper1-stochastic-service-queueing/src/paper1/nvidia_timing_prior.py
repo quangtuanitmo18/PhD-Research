@@ -42,6 +42,19 @@ def is_allowed_member(name: str) -> bool:
     return any(re.match(p, name) for p in TIMING_PRIOR_ALLOWED_MEMBERS)
 
 
+def preflight_gpu_name(preflight: Any) -> str | None:
+    """The GPU name of a preflight report: ``evidence.gpu_name``, else top-level ``gpu_name``.
+
+    Ruling R11: the one lookup shared by the timing-prior producer and the freeze consumer, so the
+    two names are compared as exact strings read the same way.
+    """
+    if not isinstance(preflight, dict):
+        return None
+    evidence = preflight.get("evidence")
+    gpu_name = (evidence.get("gpu_name") if isinstance(evidence, dict) else None) or preflight.get("gpu_name")
+    return gpu_name if isinstance(gpu_name, str) and gpu_name else None
+
+
 def _median_or_none(values: list[float]) -> float | None:
     return statistics.median(values) if values else None
 
@@ -91,10 +104,8 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
     if campaign_id not in toml_members:
         raise ValueError(f"archive missing manifest/{campaign_id}.toml")
 
-    preflight = json.loads(preflight_bytes)
-    evidence = preflight.get("evidence")
-    gpu_name = (evidence.get("gpu_name") if isinstance(evidence, dict) else None) or preflight.get("gpu_name")
-    if not isinstance(gpu_name, str) or not gpu_name:
+    gpu_name = preflight_gpu_name(json.loads(preflight_bytes))
+    if gpu_name is None:
         raise ValueError("preflight.json has no gpu_name")
 
     # run_id -> (model, stage, cell, concurrency) from the archived campaign TOML, never from run ids.

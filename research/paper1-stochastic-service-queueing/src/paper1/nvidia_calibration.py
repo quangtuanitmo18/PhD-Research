@@ -116,6 +116,8 @@ class ScenarioFreeze:
     # Run-limits record L2 (T-b, signed 2026-11-25): per-run warm-up timeout, keyed by run_id.
     # None for campaigns frozen without a timing prior, whose freeze payload and digest are unchanged.
     warmup_timeouts: Mapping[str, Mapping[str, Any]] | None = None
+    # Ruling R9: SHA-256 of the timing-prior file's bytes; set only when a prior was used.
+    timing_prior_sha256: str | None = None
 
 
 
@@ -406,6 +408,7 @@ def freeze_rates_and_deadlines(
     raw_file_inventory: Mapping[str, str] | None = None,
     include_deadline_quantiles: bool = False,
     warmup_timeouts: Mapping[str, Mapping[str, Any]] | None = None,
+    timing_prior_sha256: str | None = None,
 ) -> ScenarioFreeze:
     """Bind both-model capacity calibrations, DEADLINE-CAL grids, and concrete schedules.
 
@@ -541,6 +544,7 @@ def freeze_rates_and_deadlines(
         raw_file_inventory=eff_inv,
         deadline_quantiles_ms=quantile_map if include_deadline_quantiles else None,
         warmup_timeouts=frozen_timeouts,
+        timing_prior_sha256=timing_prior_sha256,
     )
     freeze_sha = canonical_sha256(scenario_freeze_payload(provisional_freeze))
     return ScenarioFreeze(
@@ -556,6 +560,7 @@ def freeze_rates_and_deadlines(
         raw_file_inventory=eff_inv,
         deadline_quantiles_ms=quantile_map if include_deadline_quantiles else None,
         warmup_timeouts=frozen_timeouts,
+        timing_prior_sha256=timing_prior_sha256,
     )
 
 
@@ -759,6 +764,9 @@ def scenario_freeze_from_dict(payload: Mapping[str, Any]) -> ScenarioFreeze:
             normalize_warmup_timeouts(payload["warmup_timeouts"])
             if payload.get("warmup_timeouts") is not None
             else None
+        ),
+        timing_prior_sha256=(
+            str(payload["timing_prior_sha256"]) if payload.get("timing_prior_sha256") is not None else None
         ),
     )
     verify_scenario_freeze(freeze)

@@ -763,6 +763,12 @@ def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
         # Run-limits record L2 (T-b). Absent for campaigns frozen without a timing prior: their
         # payload and digest are unchanged.
         labelled["warmup_timeouts"] = normalize_warmup_timeouts(timeouts)
+    prior_sha = getattr(freeze, "timing_prior_sha256", None)
+    if prior_sha is not None:
+        # Ruling R9: provenance of the timeouts; absent when no prior was used.
+        labelled["timing_prior_sha256"] = require_sha256_hex(
+            prior_sha, field_name="ScenarioFreeze.timing_prior_sha256"
+        )
     return {
         **labelled,
         "schema_version": "paper1-nvidia-scenario-freeze-v2",
