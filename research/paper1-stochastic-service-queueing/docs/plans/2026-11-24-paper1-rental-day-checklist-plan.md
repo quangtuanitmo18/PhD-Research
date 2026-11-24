@@ -27,7 +27,7 @@
 | C8 | Chấp thuận chi phí (86 400 s / 55 USD / `<giá>`), ký `human-approvals.json` (câu duyệt và câu về thầy) và authorization main | `candidate-main.json` (26 run) |
 | C8R9 | Quyết go / no-go / INCONCLUSIVE sau diễn tập; Claude Code ghi note và commit trước C9 | bảng C8R8 |
 | Trước C9 | Xác nhận ETA và chi phí ≤ khoảng 70 % phần còn lại của authorization collect | output C7, `budget-usage.json` |
-| C8R3b / C11 | Nếu cần: `resolve-unconfirmed-stop --operator …`; quyết có resume hay không (U7) | mã lỗi; O2–O4 ở guide (khối trên C9) |
+| C8R3b / C11 | Nếu cần: `resolve-unconfirmed-stop --operator …`; quyết có resume hay không (U7) theo cây quyết định C11: `stop-owned` → lỗi đơn lẻ thì resume một lần → hỏng lại cùng kiểu thì dừng → bản sao sự cố `incident-<ngày>` rồi terminate; quyết trong khoảng 15 phút | mã lỗi; 80 dòng cuối log vLLM; O2–O4 ở guide (khối trên C9) |
 | C13 | Terminate pod, chỉ sau khi C12 đạt | `COPY_VERIFIED`, hai digest sao lưu bằng nhau |
 
 ## 3. Khi một bước hỏng: dán gì cho người rà
@@ -43,7 +43,7 @@ Không dán token, `id_rsa` hay nội dung prompt. Dán nguyên văn output củ
 | C8 freeze | dòng `freeze refused: …`; không sửa tay |
 | C8R diễn tập | output từng khối C8R2–C8R7; `PILOT-UNCHANGED` có hay không |
 | C9 collect | stderr (`collect failed: …` nếu có), `paper1ctl status`, `manifest/campaign-ledger.json`, `manifest/budget-usage.json`; rc 2 `CAMPAIGN_NOT_COMPLETE` với run `PARTIAL` là O2, không phải lỗi |
-| Lỗi `/metrics`, dòng `server stop on exit failed` | output `stop-owned` (rc) và kiểm cổng 8000 (O4) |
-| C10–C12 | dòng `paper1ctl refused: …` của export (còn run `STARTED` → dừng và hỏi, C10), `du -sh` export và `df -h` Mac, receipt `verify-copy` |
+| Lỗi `/metrics`, dòng `server stop on exit failed` | output `stop-owned` (rc), kiểm cổng 8000 (O4), 80 dòng cuối log vLLM của run đó (C11 bước 1) |
+| C10–C12 | dòng `paper1ctl refused: …` của export (còn run `STARTED` → cây quyết định C11), `du -sh` export và `df -h` Mac, receipt `verify-copy`; với bản sao sự cố: `verify rc` và hai SHA (pod, Mac) |
 
-Mọi lỗi từ C5 trở đi: C10 (giữ bằng chứng) → C12 → C13 (C11). Không thử lại trên pod (trừ một lần chạy lại preflight ở C5).
+Mọi lỗi từ C5 trở đi: C10 (giữ bằng chứng) → C12 → C13 (C11). Không thử lại trên pod (trừ một lần chạy lại preflight ở C5, và một lần resume theo cây quyết định C11).

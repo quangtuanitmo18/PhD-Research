@@ -585,14 +585,62 @@ ValueError: …` với một trong hai lý do:
   (campaign còn `COLLECTING`);
 - `run '<id>' is still marked STARTED; campaign is not quiescent`.
 
-Không sửa ledger bằng tay. Cách duy nhất trong image 2h là `stop-owned` rồi resume `collect` (O3), và
-resume **chạy tiếp mọi run chưa bắt đầu** dưới trần cộng dồn. Vì vậy đó là quyết định của anh (U7): **dừng
-và hỏi**. Nếu không resume, bản giữ bằng chứng duy nhất là bản chép `running-copy` (C9). Bản đó không
-phải export và không qua `verify-copy`.
+Không sửa ledger bằng tay. Đi theo **cây quyết định ở C11** (đã quyết trước ngày thuê, 2026-11-24).
 
 **C11 Nhánh lỗi.** Bước nào hỏng từ C5 trở đi: chạy C10 (giữ bằng chứng lỗi), rồi C12, rồi C13. Sau một
-`collect` hỏng, **đọc ledger trước khi export**: còn run `STARTED` thì export bị từ chối (C10), resume trước
-(O3) hoặc dừng và hỏi.
+`collect` hỏng, **đọc ledger trước khi export**: còn run `STARTED` (campaign `COLLECTING`) thì export bị
+từ chối (C10) và đi theo cây dưới đây.
+
+**Cây quyết định: `collect` pilot hỏng, ledger `COLLECTING` / run `STARTED`** (quyết 2026-11-24, sau
+review 33f2681; hành vi từng nhánh đã chạy bằng test fixture trên Mac, `tests/test_resume_after_metrics_fault.py`,
+không đổi `src`; engine giả lành khi resume, nên test không nói được engine thật có lành hay không: đó là
+việc đọc ở bước 1–2).
+
+1. **Luôn làm trước.** Trên pod:
+
+   ```bash
+   paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"; echo "stop-owned rc=$?"
+   tail -n 80 "$(ls -t "${PAPER1_CAMPAIGN_DIR}"/logs/vllm/*.log | head -1)"
+   ```
+
+   Phải có `stop-owned rc=0` và cổng 8000 trống (kiểm theo O4 ở khối trên C9). Dán cho người rà: dòng lỗi
+   (`collect failed: …`), dòng `stop-owned rc=…`, kết quả kiểm cổng, 80 dòng cuối log vLLM của run đó
+   (log vLLM không có prompt, vì lệnh vLLM không bật `--enable-log-requests`). Pod vẫn tính tiền theo
+   `<giá>`/giờ: **quyết trong khoảng 15 phút**.
+2. **Lỗi có vẻ đơn lẻ** (một lần lỗi kiểu `HTTPError: HTTP Error 500` ở `/metrics`; log vLLM không có
+   crash, OOM hay lỗi CUDA) → **resume** (U7) bằng đúng lệnh C9 và đúng `main-authorization.json` đã ký.
+   Test (a) cho thấy: run bị cắt thành `PARTIAL` / `previously_started_unclean_exit` (không bao giờ chạy
+   lại), các run chưa bắt đầu chạy tiếp, run xong trước lỗi không đổi; `collect` kết thúc rc 2
+   `CAMPAIGN_NOT_COMPLETE` (O2, không phải lỗi); export sau đó rc 0. Chi phí vẫn dưới trần collect đã ký
+   (cộng dồn). Run bị cắt được ghi là lỗ dữ liệu trong note sau pilot.
+3. **Resume lại hỏng cùng kiểu ở run kế tiếp → dừng, không thử lần thứ ba.** Lỗi khi đó có tính hệ thống.
+   Ledger lại có một run `STARTED`, nên export vẫn bị từ chối: sang bước 4.
+4. **Không resume, hoặc đã dừng ở bước 3 → bản sao sự cố, rồi terminate.** Trên pod, sau bước 1:
+
+   ```bash
+   paper1ctl verify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --measurement-only; echo "verify rc=$?"
+   du -sh "${PAPER1_CAMPAIGN_DIR}"; df -h /workspace | tail -1
+   D=$(date -u +%Y%m%d); tar -cf "/workspace/exports/incident-${D}.tar" -C "${PAPER1_REMOTE_CAMPAIGN_ROOT}" "${PAPER1_CAMPAIGN_ID}" && sha256sum "/workspace/exports/incident-${D}.tar"
+   ```
+
+   Ghi `verify rc` (trên fixture: rc 0, ledger không đổi) và SHA in ra. Chỗ trống `/workspace` phải hơn
+   kích thước campaign. **[Mac]** (`<ngày>` là `D` trên pod; `df -h ~` trước, như C10):
+
+   ```bash
+   I=~/paper1-results/nvidia-campaign-v4-pilot-rental1/incident-<ngày>; mkdir -p "$I" && scp -P <port> -i ~/.ssh/id_rsa root@<ip>:/workspace/exports/incident-<ngày>.tar "$I/" && shasum -a 256 "$I/incident-<ngày>.tar" && touch "$I/INCIDENT_COPY_NOT_EXPORT"
+   ```
+
+   SHA trên Mac phải bằng SHA trên pod; khác → chép lại, chưa terminate. Sao lưu thứ hai như C12 (không
+   chạy `verify-copy`: đây không phải export). Rồi C13. Bản này **chỉ để chẩn đoán**. Có dùng số liệu các
+   run đã xong trong đó cho bản ghi cỡ mẫu hay không sẽ quyết bằng văn bản sau; **mặc định là không**.
+
+   **Không có đường "đóng campaign mà không chạy thêm run" trong 2h** (test (b), 2026-11-24). Một
+   authorization collect thứ hai, trần cực nhỏ, bị resume từ chối: `collect failed: ConfigurationDriftError:
+   authorization_sha256 drift detected on resume`, rc 2, ledger không đổi. Ledger gắn với đúng một
+   authorization (`authorization_sha256` ghi lúc `collect` đầu). Ngay cả dưới authorization đã ký, lần kiểm
+   ngân sách đầu của resume đứng **trước** bước chuyển run `STARTED` thành `PARTIAL`, nên trần đã cạn cũng để
+   ledger nguyên như cũ. Thử đường này không làm hỏng gì (resume bằng authorization đã ký vẫn chạy được
+   sau đó), nhưng đừng thử trên pod: chỉ tốn phút. Sửa tận gốc cần đổi `src` (pass 3).
 **Nếu export ở C10 bị từ chối vì "unconfirmed stop"** (collect pilot bị trần hoặc watchdog cắt giữa một
 run): sau `stop-owned`, chạy `paper1ctl resolve-unconfirmed-stop --campaign "${PAPER1_CAMPAIGN_ID}" --root
 "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --operator "Nguyen Quang Tuan (quangtuanitmo18)"`, đọc mã lỗi như C8R3b, rồi
@@ -603,7 +651,7 @@ cắt vẫn `PARTIAL`; trần ngân sách cộng dồn như cũ. Resume là quy�
 `~/paper1-results/nvidia-campaign-v4-pilot-rental1/frozen-001/`), để không mất 2–5 giờ hiệu chỉnh.
 Có dùng lại được ở pod khác hay không (đổi máy → kiểm CAP-CAL theo R4.12) quyết sau. Không xóa tay gì
 trên pod.
-Không thử lại trên pod.
+Không thử lại trên pod (trừ một lần resume theo cây quyết định ở trên).
 
 **C12 [Mac] O12 — chép về, kiểm, sao lưu:**
 
