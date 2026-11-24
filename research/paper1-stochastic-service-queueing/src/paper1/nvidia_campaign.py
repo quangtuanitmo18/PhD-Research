@@ -1021,6 +1021,9 @@ class CampaignRunner:
                 # U7: a valid resolution proves no writer is left; resume may continue the not-started
                 # runs. The record and the ledger's unconfirmed_stop_resolved key stay as the history.
                 self.watchdog.accept_unconfirmed_stop_resolution()
+                clear_halt = getattr(self.backend, "clear_halt_after_resolution", None)
+                if callable(clear_halt):
+                    clear_halt()
         self.watchdog.require_stop_confirmed("resume_collection")
         if _has_active_unconfirmed_workers(self.campaign_id):
             raise UnconfirmedStopError(

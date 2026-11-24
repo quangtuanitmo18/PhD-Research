@@ -5896,6 +5896,19 @@ class NvidiaRuntime:
                     self.watchdog.persist()
         return rep
 
+    def clear_halt_after_resolution(self) -> None:
+        """Clear the backend halt once the watchdog has accepted a valid unconfirmed-stop resolution.
+
+        ``__init__`` sets the halt from the persisted unsafe flag; only ``stop_owned`` cleared it, and the
+        collect path never calls that, so ``restart_server`` skipped the model-name switch (rental 1,
+        2026-11-24: the first 3B run was served as ``main7b``). Signed run-limits record section 6.
+        """
+        if self.watchdog.unsafe_unconfirmed_stop:
+            raise UnconfirmedStopError(
+                "cannot clear the backend halt: the unconfirmed stop has no accepted resolution"
+            )
+        self._halted_by_watchdog = False
+
     def restart_server(self, model_id: str, replicate_seed: int) -> None:
         self.watchdog.require_stop_confirmed("startup")
         self._ensure_lock_held()
