@@ -6,7 +6,7 @@
 
 ## 1. Trước ngày thuê, trên Mac và trên console
 
-- [ ] **Ngày thuê.** Anh có mặt liên tục khoảng 6–8 giờ đầu (C1 đến C9). Sau đó `collect` chạy khoảng 15 giờ trong `tmux`, mỗi vài giờ kiểm một lần.
+- [ ] **Ngày thuê.** Anh có mặt liên tục khoảng 6–8 giờ đầu (C1 đến C9). Sau đó `collect` chạy khoảng 15 giờ trong `tmux`, mỗi vài giờ kiểm một lần. *(Đo trên rental 1, 2026-11-24: `collect` pilot mất khoảng 3 giờ 50 phút tính cả ba lần resume (17:27Z–21:17Z), còn cả lần thuê là 9 giờ 45 phút. Con số 15 giờ ở trên là số lập kế hoạch cũ; xem `docs/evidence/stage-c-collect-2026-11-24/`.)*
 - [ ] **Email cho thầy Богатырев** về khung chiến dịch đã gửi. Câu `supervisor_approval` ở C8 phải đúng sự thật: chưa có trả lời thì ghi đúng là chưa có.
 - [ ] **Số dư RunPod ít nhất 90 USD** (trần cả lần thuê 85 USD cộng biên; cùng số ở A1 và C0). Auto-pay tắt, cảnh báo số dư thấp bật (A1).
 - [ ] **Registry credential trên Runpod chỉ có quyền Read-only** cho `tuanquang1811` (A2). Repo `tuanquang1811/paper1-nvidia-harness` vẫn Private.
