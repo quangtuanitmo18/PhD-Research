@@ -27,6 +27,7 @@ T9. Bảng này là nguồn duy nhất; giá trị cũ ở phụ lục "Lịch s
 | Trần collect pilot (C8 chấp thuận chi phí, C9; D4b) | 86 400 s / 55 USD; kiểm trước C9: ETA ≤ min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s) |
 | Trần collect diễn tập (C8R3; code tự ép) | 2700 s / 2 USD |
 | Trần cả lần thuê (anh tự theo dõi; diễn tập tính vào đây) | 36 giờ / 85 USD |
+| Số dư Runpod trước khi tạo pod (A1, C0) | **ít nhất 90 USD** (trần 85 USD cộng biên) |
 | Giá/giờ `<giá>` | giá niêm yết của pod lúc tạo (ghi ở C1); khai ở mỗi `stage` (`--hourly-rate-usd`) và trong chấp thuận chi phí C8 |
 | Giới hạn file mở (C3) | `ulimit -Hn` ít nhất 2304 (hoặc `unlimited`); thấp hơn → Terminate, tạo pod khác |
 | GPU (C1, C3) | `NVIDIA A100-SXM4-80GB` × 1, `minVcpuCountPerGpu` 20, Secure; `probe_vcpu` ít nhất 16, `ram_gb` ít nhất 64 |
@@ -41,7 +42,7 @@ phiên SSH vào pod (đừng bấm nút Run của app cho lệnh [Pod], nó ch�
 
 # Chặng A — chuẩn bị (không tốn tiền GPU)
 
-**A1 [Console] Tiền.** Billing → nạp khoảng 100 USD → **tắt auto-pay** → bật Low balance alert ở
+**A1 [Console] Tiền.** Billing → nạp để số dư **ít nhất 90 USD** (trần 85 USD cộng biên) → **tắt auto-pay** → bật Low balance alert ở
 20 USD.
 
 **A2 [Console] Registry credential.** `console.runpod.io/user/credentials` → tab **Container
@@ -140,8 +141,12 @@ Lý do: trên Mac ngày 2026-11-21, kênh Xet của `hf` 1.14 bị treo 18 phút
 (`docs/evidence/t3-weights-mac-2026-11/`). Cách tải không ảnh hưởng bằng chứng, vì `prepare-assets` (B5)
 luôn băm và kiểm 8 digest.
 
-**B4b [Pod] Ghi file `REVISION` (bắt buộc, bước tay đã duyệt 2026-11-20).** Cache Hugging Face
-không có file này, và `prepare-assets` chưa tự tạo nó (sẽ sửa trước DEV):
+**B4b [Pod] Ghi file `REVISION` (bắt buộc, bước tay đã duyệt 2026-11-20).** File thiếu là
+`REVISION` **trong thư mục snapshot của cache Hugging Face** (`…/snapshots/<revision>/REVISION`): cache HF
+không bao giờ có file này. `prepare-assets` (B5) chép file đó từ snapshot sang thư mục assets rồi kiểm
+digest đã ghim, nhưng **không tự tạo nó trong cache**; thiếu thì B5 báo `MISSING_METADATA_FILE:<model>:REVISION`
+(stage B, `docs/evidence/stage-b-2026-11/`). Việc cho `prepare-assets` tự tạo file hoãn đến sau pilot (`src`
+đóng băng), nên **bước tay này vẫn bắt buộc**, đúng như T9 đã chạy:
 
 ```bash
 printf '%s\n' a09a35458c702b33eeacc393d103063234e8bc28 > "${PAPER1_REMOTE_HF_HOME}/models--Qwen--Qwen2.5-7B-Instruct/snapshots/a09a35458c702b33eeacc393d103063234e8bc28/REVISION"
@@ -202,7 +207,7 @@ ký). Trong `collect` chỉ cần kiểm vài giờ một lần.
 
 **C0 Trước khi thuê.**
 - Nhắn để kiểm tồn kho A100 SXM (lệnh đọc), hoặc tự xem `console.runpod.io/deploy?gpu=A100+SXM` với Filter Secure.
-- Số dư ít nhất khoảng 90 USD. Email cho thầy đã gửi (ô `supervisor_approval` ở C8).
+- Số dư **ít nhất 90 USD**. Email cho thầy đã gửi (ô `supervisor_approval` ở C8).
 - Trên Mac, kiểm nguồn khớp image:
 
 ```bash
@@ -313,7 +318,11 @@ Không đạt → **dán `${PAPER1_CAMPAIGN_DIR}/qualification/estimate-failure.
 probe với lý do, lag p99, hàng đợi) và `cat /sys/fs/cgroup/cpu.stat` (`nr_throttled`: trượt vì throttle
 hay vì harness), rồi C11.
 Đạt: thoát mã 0, có capacity cho cả hai model. **Dán toàn bộ output**, nhất là ETA của
-`collect`. ETA trên 24 giờ → dừng, không freeze. Ghi lại ETA và chi phí dự kiến cho bước kiểm trước C9.
+`collect`. **Kiểm ngay ở đây, trước khi freeze**, bằng đúng ngưỡng của bước kiểm trước C9: ETA ≤
+**min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s)** (0,7 × 86 400 s và 0,7 × 55 USD; ở 2,19 USD/giờ là 16,8 giờ),
+và chi phí dự kiến ≤ 38,5 USD. Vượt → **dừng và hỏi anh trước khi freeze** (không freeze, không diễn tập).
+Sửa 2026-11-24: trước đây ghi "ETA trên 24 giờ → dừng", nên một ETA 20 giờ đi qua C7, freeze và diễn tập
+xong mới bị chặn ở C9. Ghi lại ETA và chi phí dự kiến cho bước kiểm trước C9.
 
 **C8 [Pod] O09 — chấp thuận chi phí, duyệt, freeze:**
 
@@ -459,6 +468,10 @@ PYTHONPATH=src:. $PY -m analysis.preregistered.diagnostics_v4 --campaign-dir "$R
 | `logs/kv-sampler/` cho run NOSAMPLER | **không** có tệp |
 | `raw/*/bundle.json` (4 tệp) | mỗi tệp `"rehearsal": true`; run vòng hở có `outcome.measurement_origin_ns` (D1); `outcome.measurement_schedule.source` = `CONCRETE_SCHEDULE` (D2, không fallback) |
 | `$R/report.json` | report chạy xong (không crash); M1 tính được cho mọi run; M3 tính được cho run có sampler và `NOT_COMPUTED` với lý do "sampler off" cho NOSAMPLER; M4 tính được cho RHO092 và E6; không check nào `NOT_COMPUTED` vì không đọc được. Không xét giá trị (luật đọc ở trên) |
+| `raw/*/warmup-evidence.json` (mỗi run) | `warmup_evidence.engine_warmth_gate` = `PASSED`; `warmup_evidence.engine_warmth_window_counts` có mặt (hai cửa sổ: `first_window`, `last_window`, mỗi cửa sổ `requests` và `per_token_times`; `missing_share`); `warmup_rule` nhắc W-e và W-1. Ghi số của từng run vào note C8R9 |
+| `raw/*/bundle.json` (mỗi run, kèm `cell_id`) | `outcome.timed_out_count` có mặt; kỳ vọng 0. Khác 0 → ghi lại theo run/cell và báo anh (theo luật đọc, đây không tự là no-go) |
+| `raw/*/boot-id.json` (mỗi run) | `boot_id_start` = `boot_id_end`, `same_boot: true` |
+| `logs/vllm/startup-events.jsonl` (mỗi lần khởi động) | `open_files_soft` ít nhất 2304 (T9: 65 536) và `open_files_hard` có mặt |
 | run PILOT-E6 trong `$R/report.json` | có hàng và các check đọc được (bộ sinh Gamma, dùng lại request đi qua mà không lỗi) |
 | `raw/*/cpu-accounting.json` | có ở mỗi run; `start.cgroup_version` 1 hoặc 2; `delta.nr_throttled` ghi lại (chỉ chẩn đoán) |
 | `$R/report-noflag.json` | **không** được tạo; `no-flag rc` = 2 (`REHEARSAL_DATA_WITHOUT_FLAG`) |
@@ -553,9 +566,33 @@ paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_
 paper1ctl export --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --destination "/workspace/exports/${PAPER1_CAMPAIGN_ID}-export-001"
 ```
 
-Ghi lại `archive_sha256` in ra. Thư mục đích đã có → dùng `-export-002`.
+Ghi lại `archive_sha256` in ra. Thư mục đích đã có → dùng `-export-002`. Rồi in kích thước export (thêm
+2026-11-24: kích thước export pilot thật chưa từng được đo):
 
-**C11 Nhánh lỗi.** Bước nào hỏng từ C5 trở đi: chạy C10 (giữ bằng chứng lỗi), rồi C12, rồi C13.
+```bash
+du -sh "/workspace/exports/${PAPER1_CAMPAIGN_ID}-export-001"
+```
+
+và **[Mac]**, trước khi chép ở C12: `df -h ~ | tail -1`. Chỗ trống phải hơn khoảng 3 lần kích thước export
+(export, bản giải nén, `running-copy` đã có). Thiếu → dừng, dọn chỗ trên Mac trước, không chép dở.
+
+**Export từ chối khi ledger còn run `STARTED`** (đã kiểm bằng test fixture 2026-11-24,
+`tests/test_export_refuses_started_run.py`; không đổi `src`). Trước export, đọc ledger
+(`paper1ctl status` hoặc `manifest/campaign-ledger.json`). Nếu còn run `STARTED` (O3, ví dụ sau lỗi
+`/metrics`), export in `paper1ctl refused: EXCEPTION_COMPETINGLAUNCHERERROR_FILENOTFOUNDERROR_FILEEXIST:
+ValueError: …` với một trong hai lý do:
+- `invalid source campaign state for export/copy: 'COLLECTING'`: đúng trạng thái T9 để lại sau lỗi `/metrics`
+  (campaign còn `COLLECTING`);
+- `run '<id>' is still marked STARTED; campaign is not quiescent`.
+
+Không sửa ledger bằng tay. Cách duy nhất trong image 2h là `stop-owned` rồi resume `collect` (O3), và
+resume **chạy tiếp mọi run chưa bắt đầu** dưới trần cộng dồn. Vì vậy đó là quyết định của anh (U7): **dừng
+và hỏi**. Nếu không resume, bản giữ bằng chứng duy nhất là bản chép `running-copy` (C9). Bản đó không
+phải export và không qua `verify-copy`.
+
+**C11 Nhánh lỗi.** Bước nào hỏng từ C5 trở đi: chạy C10 (giữ bằng chứng lỗi), rồi C12, rồi C13. Sau một
+`collect` hỏng, **đọc ledger trước khi export**: còn run `STARTED` thì export bị từ chối (C10), resume trước
+(O3) hoặc dừng và hỏi.
 **Nếu export ở C10 bị từ chối vì "unconfirmed stop"** (collect pilot bị trần hoặc watchdog cắt giữa một
 run): sau `stop-owned`, chạy `paper1ctl resolve-unconfirmed-stop --campaign "${PAPER1_CAMPAIGN_ID}" --root
 "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --operator "Nguyen Quang Tuan (quangtuanitmo18)"`, đọc mã lỗi như C8R3b, rồi

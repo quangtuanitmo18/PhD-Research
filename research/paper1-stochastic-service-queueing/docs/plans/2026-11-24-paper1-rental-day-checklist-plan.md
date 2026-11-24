@@ -8,7 +8,7 @@
 
 - [ ] **Ngày thuê.** Anh có mặt liên tục khoảng 6–8 giờ đầu (C1 đến C9). Sau đó `collect` chạy khoảng 15 giờ trong `tmux`, mỗi vài giờ kiểm một lần.
 - [ ] **Email cho thầy Богатырев** về khung chiến dịch đã gửi. Câu `supervisor_approval` ở C8 phải đúng sự thật: chưa có trả lời thì ghi đúng là chưa có.
-- [ ] **Số dư RunPod ít nhất 85 USD** (trần cả lần thuê; C0 khuyên khoảng 90 USD để dư). Auto-pay tắt, cảnh báo số dư thấp bật (A1).
+- [ ] **Số dư RunPod ít nhất 90 USD** (trần cả lần thuê 85 USD cộng biên; cùng số ở A1 và C0). Auto-pay tắt, cảnh báo số dư thấp bật (A1).
 - [ ] **Registry credential trên Runpod chỉ có quyền Read-only** cho `tuanquang1811` (A2). Repo `tuanquang1811/paper1-nvidia-harness` vẫn Private.
 - [ ] **Khóa SSH.** `~/.ssh/id_rsa.pub` khớp khóa trên tài khoản Runpod (A3).
 - [ ] **Template** `iqohd78gsq` mang tên `paper1-harness-2h`, image `…@sha256:66d430de…9c67` (nhắn Claude Code đọc lại bằng lệnh đọc).
@@ -23,7 +23,7 @@
 | C1 | Nói "tạo" trong chat để Claude Code tạo pod qua MCP | giá/giờ niêm yết; ghi lại làm `<giá>` |
 | C6 | Ký authorization qualify (`p1_sign_auth`) | `stage_scope` qualify, 7200 s, 5 USD, `hourly_rate_usd` = `<giá>` |
 | C7 | Ký authorization estimate | 14 400 s, 10 USD, `<giá>`; chi phí cộng dồn mà hàm ký in ra |
-| C7 → C8 | Quyết có freeze không | ETA của `collect`; ETA trên 24 giờ thì dừng |
+| C7 → C8 | Quyết có freeze không | ETA của `collect` ≤ min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s), chi phí ≤ 38,5 USD; vượt → dừng và hỏi trước freeze |
 | C8 | Chấp thuận chi phí (86 400 s / 55 USD / `<giá>`), ký `human-approvals.json` (câu duyệt và câu về thầy) và authorization main | `candidate-main.json` (26 run) |
 | C8R9 | Quyết go / no-go / INCONCLUSIVE sau diễn tập; Claude Code ghi note và commit trước C9 | bảng C8R8 |
 | Trước C9 | Xác nhận ETA và chi phí ≤ khoảng 70 % phần còn lại của authorization collect | output C7, `budget-usage.json` |
@@ -44,6 +44,6 @@ Không dán token, `id_rsa` hay nội dung prompt. Dán nguyên văn output củ
 | C8R diễn tập | output từng khối C8R2–C8R7; `PILOT-UNCHANGED` có hay không |
 | C9 collect | stderr (`collect failed: …` nếu có), `paper1ctl status`, `manifest/campaign-ledger.json`, `manifest/budget-usage.json`; rc 2 `CAMPAIGN_NOT_COMPLETE` với run `PARTIAL` là O2, không phải lỗi |
 | Lỗi `/metrics`, dòng `server stop on exit failed` | output `stop-owned` (rc) và kiểm cổng 8000 (O4) |
-| C10–C12 | dòng `export refused …`, receipt `verify-copy` |
+| C10–C12 | dòng `paper1ctl refused: …` của export (còn run `STARTED` → dừng và hỏi, C10), `du -sh` export và `df -h` Mac, receipt `verify-copy` |
 
 Mọi lỗi từ C5 trở đi: C10 (giữ bằng chứng) → C12 → C13 (C11). Không thử lại trên pod (trừ một lần chạy lại preflight ở C5).
