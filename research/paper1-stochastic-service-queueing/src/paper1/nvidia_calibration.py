@@ -113,6 +113,9 @@ class ScenarioFreeze:
     # Campaign v4 only (DR-5 R5.6): which grid value is which DEADLINE-CAL quantile, per model.
     # None for earlier campaigns, whose freeze payload and digest are unchanged.
     deadline_quantiles_ms: Mapping[str, Mapping[str, float]] | None = None
+    # Run-limits record L2 (T-b, signed 2026-11-25): per-run warm-up timeout, keyed by run_id.
+    # None for campaigns frozen without a timing prior, whose freeze payload and digest are unchanged.
+    warmup_timeouts: Mapping[str, Mapping[str, Any]] | None = None
 
 
 
@@ -402,14 +405,17 @@ def freeze_rates_and_deadlines(
     runtime_sha256: str = "",
     raw_file_inventory: Mapping[str, str] | None = None,
     include_deadline_quantiles: bool = False,
+    warmup_timeouts: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> ScenarioFreeze:
     """Bind both-model capacity calibrations, DEADLINE-CAL grids, and concrete schedules.
 
     ``include_deadline_quantiles`` (campaign v4) also stores the labelled DEADLINE-CAL quantiles,
     so that the primary deadline d0 can be selected by its label q0.90.
+    ``warmup_timeouts`` (run-limits record L2) is stored in canonical form; None keeps the old payload.
     """
     from paper1.nvidia_evidence import (
         canonical_sha256,
+        normalize_warmup_timeouts,
         scenario_freeze_payload,
         verify_capacity_report,
     )
@@ -519,6 +525,9 @@ def freeze_rates_and_deadlines(
             skeleton_sha256=skel.skeleton_sha256,
         )
 
+    frozen_timeouts = (
+        normalize_warmup_timeouts(warmup_timeouts) if warmup_timeouts is not None else None
+    )
     provisional_freeze = ScenarioFreeze(
         capacities=cap_map,
         deadline_grids=grid_map,
@@ -531,6 +540,7 @@ def freeze_rates_and_deadlines(
         runtime_sha256=eff_rt,
         raw_file_inventory=eff_inv,
         deadline_quantiles_ms=quantile_map if include_deadline_quantiles else None,
+        warmup_timeouts=frozen_timeouts,
     )
     freeze_sha = canonical_sha256(scenario_freeze_payload(provisional_freeze))
     return ScenarioFreeze(
@@ -545,6 +555,7 @@ def freeze_rates_and_deadlines(
         runtime_sha256=eff_rt,
         raw_file_inventory=eff_inv,
         deadline_quantiles_ms=quantile_map if include_deadline_quantiles else None,
+        warmup_timeouts=frozen_timeouts,
     )
 
 
@@ -694,7 +705,7 @@ def scenario_freeze_to_dict(freeze: ScenarioFreeze) -> dict[str, Any]:
 
 def scenario_freeze_from_dict(payload: Mapping[str, Any]) -> ScenarioFreeze:
     """Deserialize and verify a ScenarioFreeze from a dictionary."""
-    from paper1.nvidia_evidence import verify_scenario_freeze
+    from paper1.nvidia_evidence import normalize_warmup_timeouts, verify_scenario_freeze
 
     schedules_raw = payload.get("schedules")
     if not isinstance(schedules_raw, Mapping):
@@ -742,6 +753,11 @@ def scenario_freeze_from_dict(payload: Mapping[str, Any]) -> ScenarioFreeze:
                 for model, labels in payload["deadline_quantiles_ms"].items()
             }
             if isinstance(payload.get("deadline_quantiles_ms"), Mapping)
+            else None
+        ),
+        warmup_timeouts=(
+            normalize_warmup_timeouts(payload["warmup_timeouts"])
+            if payload.get("warmup_timeouts") is not None
             else None
         ),
     )

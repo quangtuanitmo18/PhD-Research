@@ -703,6 +703,34 @@ def verify_capacity_report(report: Any) -> str:
     return recomputed
 
 
+_WARMUP_TIMEOUT_SOURCES = frozenset({"PRIOR_SAME_CELL", "OPEN_LOOP_SCHEDULE", "PRIOR_STAGE_BOUND"})
+
+
+def normalize_warmup_timeouts(timeouts: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Canonical form of the frozen per-run warm-up timeouts (run-limits record L2, T-b)."""
+    if not isinstance(timeouts, Mapping):
+        raise ValueError("warmup_timeouts must be a mapping")  # noqa: TRY004
+    out: dict[str, dict[str, Any]] = {}
+    for run_id, entry in sorted(timeouts.items()):
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"warmup_timeouts[{run_id!r}] must be a mapping")  # noqa: TRY004
+        timeout = entry.get("timeout_s")
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
+            raise ValueError(f"warmup_timeouts[{run_id!r}].timeout_s must be a positive integer")
+        source = entry.get("source")
+        if source not in _WARMUP_TIMEOUT_SOURCES:
+            raise ValueError(f"warmup_timeouts[{run_id!r}].source is unknown: {source!r}")
+        t_hat = entry.get("t_hat_s")
+        out[str(run_id)] = {
+            "expected_warmup_s": float(entry["expected_warmup_s"]),
+            "timeout_s": int(timeout),
+            "source": str(source),
+            "t_hat_s": None if t_hat is None else float(t_hat),
+            "expected_drain_s": float(entry["expected_drain_s"]),
+        }
+    return out
+
+
 def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
     """Build the canonical dictionary for a ScenarioFreeze excluding freeze_sha256."""
     schedules_dict = {}
@@ -730,6 +758,11 @@ def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
             grid = [float(x) for x in freeze.deadline_grids.get(model, ())]
             if any(value not in grid for value in labels.values()):
                 raise ValueError(f"deadline_quantiles_ms[{model!r}] has a value outside the deadline grid")
+    timeouts = getattr(freeze, "warmup_timeouts", None)
+    if timeouts is not None:
+        # Run-limits record L2 (T-b). Absent for campaigns frozen without a timing prior: their
+        # payload and digest are unchanged.
+        labelled["warmup_timeouts"] = normalize_warmup_timeouts(timeouts)
     return {
         **labelled,
         "schema_version": "paper1-nvidia-scenario-freeze-v2",
