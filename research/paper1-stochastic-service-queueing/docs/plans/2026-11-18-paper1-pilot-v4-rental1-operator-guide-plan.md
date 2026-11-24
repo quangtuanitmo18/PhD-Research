@@ -169,7 +169,7 @@ paper1ctl prepare-assets --release "${PAPER1_RELEASE_MANIFEST}" --asset-root "${
 
 ```bash
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing
-ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2g-build-2026-11/release-build-receipt.json
+ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2h-build-2026-11/release-build-receipt.json
 ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/p1-sign-helpers.sh' < docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh
 ```
 
