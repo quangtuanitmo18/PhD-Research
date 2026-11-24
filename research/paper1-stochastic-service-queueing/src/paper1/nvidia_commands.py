@@ -6774,6 +6774,18 @@ def _run_collect_cmd(
                 print(cfg_refusal, file=sys.stderr)
                 return 2
             all_ordered = build_macroblock_schedule(expand_runs(cfg), lambda_cap_by_model=caps)
+            # Run-limits record L2 (T-b, signed 2026-11-25): each run warms up with its frozen timeout.
+            # Applied before rehearsal selection, so rehearsal runs carry it too. A freeze without
+            # warmup_timeouts (no timing prior) keeps the LimitsConfig value; CampaignRunner refuses a
+            # run whose timeout differs from its frozen entry (WARMUP_TIMEOUT_NOT_FROZEN).
+            frozen_warmup_timeouts = scen.get("warmup_timeouts")
+            if isinstance(frozen_warmup_timeouts, Mapping):
+                all_ordered = [
+                    replace(r, warmup_timeout_s=frozen_warmup_timeouts[r.run_id]["timeout_s"])
+                    if isinstance(frozen_warmup_timeouts.get(r.run_id), Mapping)
+                    else r
+                    for r in all_ordered
+                ]
             if getattr(args, "_paper1_rehearsal", False):
                 from paper1.nvidia_rehearsal import select_rehearsal_runs
 

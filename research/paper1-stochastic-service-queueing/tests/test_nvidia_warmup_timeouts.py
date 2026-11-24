@@ -460,3 +460,365 @@ def test_one_gpu_name_lookup_for_producer_and_consumer() -> None:
     assert preflight_gpu_name({"gpu_name": GPU}) == GPU
     assert preflight_gpu_name({"evidence": {}}) is None
     assert preflight_gpu_name({"gpu_name": ""}) is None
+
+
+# --- collect applies the frozen timeout; warm-up no longer clamped at 1800 s (L2, task 5) -------------
+
+class _SeqEngine:
+    """A sequential engine on the fake clock. Request ``idx`` takes ``service_s(idx)`` seconds of fake time.
+
+    A request that would outlast the client deadline (``spec.deadline_ms``, which the runtime sets to
+    what is left of the phase, at most the request timeout, and also enforces with ``asyncio.wait_for``)
+    holds until that deadline and then times out, as ``wait_for`` would. ``service_s(idx) is None`` is a
+    request that never answers.
+    """
+
+    def __init__(self, clock, service_s) -> None:
+        self.clock, self.service_s, self.n = clock, service_s, 0
+
+    async def generate(self, spec):
+        from paper1.backends.base import BackendResult
+        from paper1.records import MetricQualification, RequestStatus
+
+        idx = self.n
+        self.n += 1
+        dur = self.service_s(idx)
+        deadline_s = float(spec.deadline_ms) / 1000.0
+        s_ns = int(self.clock() * 1e9)
+        if dur is None or dur > deadline_s:
+            self.clock.advance(deadline_s)
+            raise TimeoutError(f"request {spec.request_id} did not answer within its deadline")
+        self.clock.advance(dur)
+        n_out = int(spec.output_tokens_max)
+        decode_s = 0.6 * dur
+        return BackendResult(
+            request_id=spec.request_id, content="tok", input_tokens=spec.expected_input_tokens,
+            output_tokens_actual=n_out,
+            raw_metrics={"queue_time": 0.0, "prefill_time": dur - decode_s, "decode_time": decode_s, "waiting": 0.0},
+            client_send_ns=s_ns, client_first_token_ns=s_ns + int((dur - decode_s) * 1e9),
+            client_received_ns=s_ns + int(dur * 1e9), finish_reason="length",
+            request_status=RequestStatus.COMPLETED, metric_qualification=MetricQualification.UNQUALIFIED_SERVER,
+            censored=False, error_type=None,
+        )
+
+
+# The runtime fixture's signed manifest allows at most 3600 s; that is above every frozen timeout used here.
+BUDGET_S = 3600.0
+
+
+def _seq_runtime(tmp_path: Path, label: str, service_s, *, max_seconds: float, run=None):
+    """The production ``NvidiaRuntime.run_warmup`` on a fake clock, for a sequential E1/P05 run."""
+    from paper1.nvidia_runtime import NvidiaRuntime
+    from tests.test_nvidia_runtime import FakeMonotonicClock
+    from tests.test_warmup_clock_contract import _make_runtime_context, _make_workload_bundle
+
+    run = run or _runs(PILOT, "main7b", "E1", "P05")[0]
+    sub = tmp_path / label
+    sub.mkdir(parents=True)
+    cid = f"p1-nv-l2-{label}"
+    release_path, main_manifest, approvals, auth = _make_runtime_context(sub, cid)
+    clock = FakeMonotonicClock(initial=5000.0)
+    bundle = _make_workload_bundle(run.run_id, run.cell_id, model_id=run.model_id)
+    rt = NvidiaRuntime(
+        campaign_id=cid, root_dir=sub / "root", release_manifest=release_path, verified_manifest=main_manifest,
+        verified_approvals=approvals, authorization={**auth, "max_seconds": max_seconds},
+        clock=clock, stream_backend=_SeqEngine(clock, service_s),
+        workload_bundles={run.run_id: bundle, run.cell_id: bundle},
+    )
+    assert rt.watchdog.remaining_seconds() == pytest.approx(max_seconds)
+    return rt, run, clock
+
+
+def _plan(run, timeout_s: int) -> dict:
+    from paper1.nvidia_campaign import plan_cell_warmup
+
+    return plan_cell_warmup(replace(run, warmup_timeout_s=timeout_s), lambda_cap=CAPS[run.model_id])
+
+
+def test_effective_warmup_timeout_above_1800_when_budget_allows(tmp_path: Path) -> None:
+    rt, _run, _clock = _seq_runtime(tmp_path, "eff", lambda _i: 1.0, max_seconds=BUDGET_S)
+    wd = rt.watchdog
+    assert wd.effective_timeout("warmup", 2558) == 2558  # by the signed run-limits record L2 (2026-11-25)
+    assert wd.effective_timeout("warmup") == 1800.0  # no frozen value: the nominal default, unchanged
+    # Phases other than warm-up keep their clamps.
+    assert wd.effective_timeout("drain", 2558) == 600.0
+    assert wd.effective_timeout("request", 2558) == 300.0
+    assert wd.effective_timeout("startup", 2558) == 600.0
+    # Still bounded by the remaining budget.
+    small, _run, _clock = _seq_runtime(tmp_path, "eff-300", lambda _i: 1.0, max_seconds=300.0)
+    assert small.watchdog.effective_timeout("warmup", 2558) == pytest.approx(300.0)
+
+
+def test_sequential_p05_warmup_completes_under_frozen_timeout(tmp_path: Path) -> None:
+    """Record section 7, item 1: a 6.4 s sequential request and warmup_min 100 pass warm-up under 1279 s."""
+    from paper1.nvidia_runtime import WarmupTimeoutError, verify_warmup_result
+
+    rt, run, _clock = _seq_runtime(tmp_path, "p05", lambda _i: 6.4, max_seconds=BUDGET_S)
+    assert run.warmup_min == 100 and run.warmup_timeout_s == 600
+    plan = _plan(run, 1279)
+    res = rt.run_warmup(run.run_id, plan)
+    assert res["warmup_completed"] == 100 and res["converged"] is True
+    assert res["effective_timeout_s"] == 1279  # by the signed run-limits record L2 (2026-11-25)
+    assert res["phase_elapsed_s"] == pytest.approx(640.0)
+    assert verify_warmup_result(res, plan, max_elapsed_s=1279)["engine_warmth_gate"] == "PASSED"
+    # The rental-1 failure under the TOML value: the same cell times out at 600 s.
+    rt600, run, _clock = _seq_runtime(tmp_path, "p05-600", lambda _i: 6.4, max_seconds=BUDGET_S)
+    with pytest.raises(WarmupTimeoutError) as info:
+        rt600.run_warmup(run.run_id, _plan(run, 600))
+    assert info.value.reason_code == "WARMUP_TIMEOUT"
+
+
+def test_hung_request_still_trips_timeout(tmp_path: Path) -> None:
+    """Record section 7, item 1: with the clamp lifted, a request that never answers fails the run
+    WARMUP_TIMEOUT at the frozen timeout; it does not wait for the budget."""
+    from paper1.nvidia_runtime import LOCAL_RUN_FAILURE_REASONS, WarmupTimeoutError
+
+    run = _runs(MAIN, "main7b", "E1", "P05")[0]
+    assert run.warmup_min == 200
+    rt, run, _clock = _seq_runtime(
+        tmp_path, "hung", lambda i: 290.0 if i < 8 else None, max_seconds=BUDGET_S, run=run
+    )
+    with pytest.raises(WarmupTimeoutError) as info:
+        rt.run_warmup(run.run_id, _plan(run, 2558))
+    assert info.value.reason_code == "WARMUP_TIMEOUT" and info.value.reason_code in LOCAL_RUN_FAILURE_REASONS
+    ev = info.value.warmup_evidence
+    assert ev["effective_timeout_s"] == 2558  # by the signed run-limits record L2 (2026-11-25)
+    assert ev["completed_count"] == 8 and ev["timed_out_count"] >= 1
+    assert ev["unsent_reason"] == "PHASE_DEADLINE_EXCEEDED"
+    assert 2558.0 <= ev["phase_elapsed_s"] < 2559.0  # by the signed run-limits record L2 (2026-11-25)
+    assert rt.watchdog.remaining_seconds() > BUDGET_S - 2559.0  # the budget was not waited for
+
+
+def test_budget_bound_warmup_stop_is_budget_not_timeout(tmp_path: Path) -> None:
+    """Review Focus 4: with 300 s of budget left and a frozen timeout of 2558 s, the warm-up stops on the
+    budget, with the campaign-stopping reason BUDGET_CEILING_EXCEEDED (not a local WARMUP_TIMEOUT)."""
+    from paper1.nvidia_runtime import LOCAL_RUN_FAILURE_REASONS, WarmupTimeoutError
+
+    run = _runs(MAIN, "main7b", "E1", "P05")[0]
+    rt, run, _clock = _seq_runtime(tmp_path, "budget", lambda _i: 6.4, max_seconds=300.0, run=run)
+    with pytest.raises(WarmupTimeoutError) as info:
+        rt.run_warmup(run.run_id, _plan(run, 2558))
+    assert info.value.reason_code == "BUDGET_CEILING_EXCEEDED"
+    assert info.value.reason_code not in LOCAL_RUN_FAILURE_REASONS
+    ev = info.value.warmup_evidence
+    assert ev["unsent_reason"] == "CAMPAIGN_BUDGET_EXCEEDED"
+    assert ev["effective_timeout_s"] == pytest.approx(300.0)
+
+
+# --- through collect --------------------------------------------------------------------------------
+
+
+def _pilot_prior(toml: Path) -> dict:
+    return _dev_prior(toml)
+
+
+def _select(campaign_dir: Path, run_ids: list[str]) -> None:
+    config_path = campaign_dir / "manifest" / "runtime-config.json"
+    cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    cfg["run_ids"] = run_ids
+    config_path.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _spy_warmups(monkeypatch) -> list[dict]:
+    """Record each warm-up plan's timeout and the timeout the runtime applied."""
+    from paper1.nvidia_runtime import NvidiaRuntime
+
+    seen: list[dict] = []
+    original = NvidiaRuntime.run_warmup
+
+    def spy(self, run_id, warmup_plan):
+        entry = {"run_id": run_id, "plan_timeout_s": warmup_plan.get("warmup_timeout_s"), "effective_timeout_s": None}
+        seen.append(entry)
+        try:
+            res = original(self, run_id, warmup_plan)
+        finally:
+            entry["effective_timeout_s"] = (self.last_warmup_result or {}).get("effective_timeout_s")
+        return res
+
+    monkeypatch.setattr(NvidiaRuntime, "run_warmup", spy)
+    return seen
+
+
+def _collect(seeded, campaign_dir: Path, runs, hooks, trace_path: Path, *, manifest: Path | None = None,
+             drain=None, kv_sampler: bool = True, engine=None) -> int:
+    from tests.v4_pilot_collect_fixtures import PILOT, FakeEngine, SamplerLog, collect_hooks
+
+    h = collect_hooks(seeded, campaign_dir, runs, hooks, engine or FakeEngine(trace_path), SamplerLog(),
+                      real_warmup=True)
+    if drain is not None:
+        h["drain_runner"] = drain
+    if not kv_sampler:
+        h.pop("kv_sampler_url")
+    return cmds.campaign_main(["collect", "--campaign", PILOT, "--root", str(seeded.root),
+                               "--manifest", str(manifest or campaign_dir / "main.json")], runtime_hooks=h)
+
+
+def test_unfrozen_timeout_is_refused(tmp_path: Path, capsys) -> None:
+    from tests.v4_pilot_collect_fixtures import seat_and_freeze
+
+    toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
+    seeded, pilot, toml, runs, hooks, trace_path = seat_and_freeze(tmp_path / "pilot", timing_prior=_pilot_prior(toml))
+    frozen = json.loads((pilot / "manifest" / "main-manifest.json").read_text())["scenario_freeze"]["warmup_timeouts"]
+    p05 = [r for r in runs if r.cell_id == "P05"]
+    assert p05 and {frozen[r.run_id]["timeout_s"] for r in p05} == {1279}  # by the signed run-limits record L2 (2026-11-25)
+    # Runs handed to the runner with the TOML timeout instead of the frozen one are refused before any run.
+    capsys.readouterr()
+    rc = _collect(seeded, pilot, runs, {**hooks, "runs": list(p05)}, trace_path)
+    err = capsys.readouterr().err
+    assert rc == 2 and "WARMUP_TIMEOUT_NOT_FROZEN" in err, err
+    assert p05[0].run_id in err
+    ledger_path = pilot / "manifest" / "campaign-ledger.json"
+    if ledger_path.exists():
+        assert all(e["status"] == "PLANNED_NOT_STARTED" for e in json.loads(ledger_path.read_text())["runs"].values())
+    # One run off by a second is refused too.
+    off = [replace(r, warmup_timeout_s=frozen[r.run_id]["timeout_s"]) for r in p05]
+    off[-1] = replace(off[-1], warmup_timeout_s=off[-1].warmup_timeout_s - 1)
+    rc = _collect(seeded, pilot, runs, {**hooks, "runs": off}, trace_path)
+    err = capsys.readouterr().err
+    assert rc == 2 and f"WARMUP_TIMEOUT_NOT_FROZEN: {off[-1].run_id}" in err, err
+
+
+def test_prior_frozen_campaign_runs_warmup_with_frozen_timeout(tmp_path: Path, monkeypatch, capsys) -> None:
+    """The converse of the old-shape test: a campaign frozen with a timing prior runs each warm-up with
+    its frozen ``timeout_s`` (1279 s for the P05 runs, above the TOML 600 s)."""
+    from tests.v4_pilot_collect_fixtures import seat_and_freeze
+
+    toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
+    seeded, pilot, toml, runs, hooks, trace_path = seat_and_freeze(tmp_path / "pilot", timing_prior=_pilot_prior(toml))
+    frozen = json.loads((pilot / "manifest" / "main-manifest.json").read_text())["scenario_freeze"]["warmup_timeouts"]
+    chosen = [r.run_id for r in runs if r.cell_id == "P05"] + [next(r.run_id for r in runs if r.cell_id != "P05")]
+    _select(pilot, chosen)
+    seen = _spy_warmups(monkeypatch)
+    rc = _collect(seeded, pilot, runs, hooks, trace_path)
+    assert rc == 0, capsys.readouterr().err
+    assert sorted(s["run_id"] for s in seen) == sorted(chosen)
+    for s in seen:
+        assert s["plan_timeout_s"] == frozen[s["run_id"]]["timeout_s"]
+        assert s["effective_timeout_s"] == frozen[s["run_id"]]["timeout_s"]
+    assert {s["plan_timeout_s"] for s in seen if "-P05-" in s["run_id"]} == {1279}  # by the signed run-limits record L2 (2026-11-25)
+    ledger = json.loads((pilot / "manifest" / "campaign-ledger.json").read_text())
+    assert all(e["status"] == "COMPLETE" for e in ledger["runs"].values())
+
+
+def _budget_cut_warmup(monkeypatch, budget_s: float) -> None:
+    """Inside the real run_warmup, leave only ``budget_s`` of authorization budget (real clock)."""
+    from paper1.nvidia_runtime import NvidiaRuntime
+
+    original = NvidiaRuntime.run_warmup
+
+    def cut(self, run_id, warmup_plan):
+        wd = self.watchdog
+        wd.sync_clock()
+        wd.max_seconds = wd.authorization_elapsed_seconds + budget_s
+        return original(self, run_id, warmup_plan)
+
+    monkeypatch.setattr(NvidiaRuntime, "run_warmup", cut)
+
+
+class _SlowFakeEngine:
+    """FakeEngine with a real 10 ms per request, so that a 0.2 s budget ends inside the warm-up."""
+
+    def __new__(cls, trace_path: Path):
+        from tests.v4_pilot_collect_fixtures import FakeEngine
+
+        engine = FakeEngine(trace_path)
+        inner = engine.generate
+
+        async def generate(spec):
+            import asyncio
+
+            await asyncio.sleep(0.01)
+            return await inner(spec)
+
+        engine.generate = generate
+        return engine
+
+
+@pytest.mark.parametrize("kv_sampler", [False, True], ids=["runtime-direct", "kv-sampled-production"])
+def test_budget_bound_warmup_stop_ends_the_campaign_partial(tmp_path: Path, monkeypatch, capsys, kv_sampler) -> None:
+    """Review Focus 4 through collect: the budget-caused warm-up stop marks the run PARTIAL with
+    BUDGET_CEILING_EXCEEDED and the campaign stops PARTIAL (it is not a local run failure)."""
+    from tests.v4_pilot_collect_fixtures import seat_and_freeze
+
+    toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
+    seeded, pilot, toml, runs, hooks, trace_path = seat_and_freeze(tmp_path / "pilot", timing_prior=_pilot_prior(toml))
+    p05 = [r.run_id for r in runs if r.cell_id == "P05"][:1]
+    _select(pilot, p05)
+    _budget_cut_warmup(monkeypatch, 0.2)
+    rc = _collect(seeded, pilot, runs, hooks, trace_path, kv_sampler=kv_sampler, engine=_SlowFakeEngine(trace_path))
+    err = capsys.readouterr().err
+    assert rc == 2 and "CAMPAIGN_NOT_COMPLETE" in err, err
+    ledger = json.loads((pilot / "manifest" / "campaign-ledger.json").read_text())
+    assert ledger["state"] == "PARTIAL"
+    assert ledger["stop_reason"] == "BUDGET_CEILING_EXCEEDED"
+    entry = ledger["runs"][p05[0]]
+    assert (entry["status"], entry["reason"]) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED")
+
+
+def test_old_shape_campaign_collects_and_resumes_with_config_timeout(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Review Focus 1 (carried from the task-4 review): a campaign frozen WITHOUT a timing prior (the
+    rental-1 shape) collects, is cut by a fault, resumes, exports and verifies with the TOML timeout on
+    every warm-up, and is never refused for a missing frozen timeout."""
+    import shutil
+    import urllib.error
+
+    from tests.test_resume_after_metrics_fault import _authorization
+    from tests.v4_pilot_collect_fixtures import PILOT, _drain_runner, seat_and_freeze
+
+    seeded, pilot, _toml, runs, hooks, trace_path = seat_and_freeze(tmp_path / "pilot")
+    main = json.loads((pilot / "manifest" / "main-manifest.json").read_text())
+    assert "warmup_timeouts" not in main["scenario_freeze"]
+    assert "timing_prior_sha256" not in main["scenario_freeze"]
+    chosen = [r.run_id for r in runs][:3]
+    _select(pilot, chosen)
+    toml_timeout = {r.run_id: r.warmup_timeout_s for r in runs}
+    assert set(toml_timeout.values()) == {600}
+    seen = _spy_warmups(monkeypatch)
+
+    signed_auth = pilot / "manifest" / "main-authorization.json"
+    signed_auth.write_text(json.dumps(_authorization(cmds.verify_manifest_integrity(
+        main, campaign_id=PILOT, require_main_schema=True, expected_stage_scope="main"))), encoding="utf-8")
+    drained: list[str] = []
+
+    def faulty_drain(run_id: str, timeout: float) -> dict:
+        drained.append(run_id)
+        if len(drained) == 2:
+            raise urllib.error.HTTPError("http://127.0.0.1:8000/metrics", 500, "Internal Server Error", None, None)
+        return _drain_runner(run_id, timeout)
+
+    capsys.readouterr()
+    assert _collect(seeded, pilot, runs, hooks, trace_path, manifest=signed_auth, drain=faulty_drain) == 2
+    err = capsys.readouterr().err
+    assert "collect failed: HTTPError" in err, err
+    ledger_path = pilot / "manifest" / "campaign-ledger.json"
+    cut = drained[1]
+    assert json.loads(ledger_path.read_text())["runs"][cut]["status"] == "STARTED"
+
+    # Resume under the same authorization: the cut run becomes PARTIAL, the rest runs.
+    rc = _collect(seeded, pilot, runs, hooks, trace_path, manifest=signed_auth)
+    err = capsys.readouterr().err
+    assert rc == 2 and "CAMPAIGN_NOT_COMPLETE" in err, err
+    assert "WARMUP_TIMEOUT_NOT_FROZEN" not in err
+    after = json.loads(ledger_path.read_text())
+    assert after["runs"][cut]["status"] == "PARTIAL"
+    assert all(after["runs"][rid]["status"] == "COMPLETE" for rid in chosen if rid != cut)
+
+    # Every warm-up, before and after the cut, used the TOML timeout.
+    assert sorted(s["run_id"] for s in seen) == sorted(chosen)
+    for s in seen:
+        assert s["plan_timeout_s"] == toml_timeout[s["run_id"]] == 600
+        assert s["effective_timeout_s"] == 600
+
+    dest = tmp_path / "export"
+    assert cmds.campaign_main(["export", "--campaign", PILOT, "--root", str(seeded.root), "--destination", str(dest)],
+                              runtime_hooks={"test_allow_target_overrides": True}) == 0, capsys.readouterr().err
+    archive, sums = dest / f"{PILOT}.tar", dest / f"{PILOT}.SHA256SUMS"
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    shutil.copy2(archive, copy_dir / archive.name)
+    shutil.copy2(sums, copy_dir / sums.name)
+    capsys.readouterr()
+    rc = cmds.campaign_main(["verify-copy", "--archive", str(copy_dir / archive.name), "--sums",
+                             str(copy_dir / sums.name), "--receipt-out", str(tmp_path / "receipt.json")])
+    assert rc == 0, capsys.readouterr()
+    assert json.loads((tmp_path / "receipt.json").read_text())["state"] == "COPY_VERIFIED"

@@ -1630,7 +1630,9 @@ class BudgetWatchdog:
                     field_name="nominal_timeout_s",
                     allow_zero=False,
                 )
-                cap = min(cap, custom)
+                # Run-limits record L2 (T-b, signed 2026-11-25): an explicit warm-up timeout (the frozen
+                # per-run value) is not clamped at the nominal 1800 s; it stays bounded by the budget.
+                cap = custom if phase == "warmup" else min(cap, custom)
             return min(cap, rem)
 
     def run_with_timeout(
@@ -4085,6 +4087,9 @@ class SingleGpuServerLifecycleManager:
 WARMUP_REASON_TIMEOUT = "WARMUP_TIMEOUT"
 WARMUP_REASON_REQUEST_FAILED = "WARMUP_REQUEST_FAILED"
 WARMUP_REASON_ATTEMPT_CEILING = "WARMUP_ATTEMPT_CEILING"
+# Run-limits record L2 (signed 2026-11-25): a warm-up stopped by the campaign budget, not by its own
+# timeout. Not a local failure (absent from LOCAL_RUN_FAILURE_REASONS): the campaign stops PARTIAL.
+WARMUP_REASON_BUDGET = "BUDGET_CEILING_EXCEEDED"
 # Failures that belong to one run (class B/C of record L4): the campaign may go on with the next run.
 LOCAL_RUN_FAILURE_REASONS: frozenset[str] = frozenset({
     WARMUP_REASON_TIMEOUT,
@@ -6699,7 +6704,9 @@ class NvidiaRuntime:
                 warmup_plan.get("warmup_timeout_s", NOMINAL_WARMUP_TIMEOUT_S)
                 or NOMINAL_WARMUP_TIMEOUT_S
             )
-            phase_cap = min(plan_timeout, NOMINAL_WARMUP_TIMEOUT_S)
+            # Run-limits record L2 (T-b): the plan's timeout is the frozen per-run value, not clamped at
+            # 1800 s; the remaining campaign budget still bounds it (effective_timeout below).
+            phase_cap = plan_timeout
             rem_budget_at_start = float(self.watchdog.remaining_seconds())
             bounded_by_campaign_budget = rem_budget_at_start < phase_cap - 1e-9
             timeout_s = min(
@@ -6814,6 +6821,12 @@ class NvidiaRuntime:
                 self._halted_by_watchdog = True
                 self._mark_lock_unconfirmed_stop()
                 self.last_warmup_result = evidence
+                # Run-limits record L2: a stop caused by the campaign budget is a budget stop, not the
+                # run's own WARMUP_TIMEOUT, so the campaign stops instead of going on to the next run.
+                budget_caused = (
+                    unsent_reason == "CAMPAIGN_BUDGET_EXCEEDED"
+                    or float(self.watchdog.remaining_seconds()) <= 1e-9
+                )
                 try:
                     self.watchdog.check_and_advance(
                         "warmup",
@@ -6825,11 +6838,15 @@ class NvidiaRuntime:
                         f"warmup timeout for {run_id}: {detail} (exceeds max {timeout_s:.3f}s warmup deadline): {exc}"
                     )
                     w_exc.warmup_evidence = evidence  # type: ignore[attr-defined]
+                    if budget_caused:
+                        w_exc.reason_code = WARMUP_REASON_BUDGET  # type: ignore[misc]
                     raise w_exc from exc
                 w_exc = WarmupTimeoutError(
                     f"warmup timeout for {run_id}: {detail} (exceeds max {timeout_s:.3f}s warmup deadline)"
                 )
                 w_exc.warmup_evidence = evidence  # type: ignore[attr-defined]
+                if budget_caused:
+                    w_exc.reason_code = WARMUP_REASON_BUDGET  # type: ignore[misc]
                 raise w_exc
 
             def _execute_attempt(
@@ -7410,6 +7427,8 @@ class NvidiaRuntime:
                         raise
                     w_exc = WarmupTimeoutError(str(exc))
                     w_exc.warmup_evidence = res_err  # type: ignore[attr-defined]
+                    # Run-limits record L2: the watchdog's budget error is a budget stop.
+                    w_exc.reason_code = WARMUP_REASON_BUDGET  # type: ignore[misc]
                     raise w_exc from exc
                 finally:
                     warmup_pool.shutdown(
@@ -7437,6 +7456,10 @@ class NvidiaRuntime:
                 raise
             w_exc = WarmupTimeoutError(str(exc))
             w_exc.warmup_evidence = result  # type: ignore[attr-defined]
+            # Run-limits record L2: the campaign ceiling is a budget stop; the phase ceiling stays
+            # the run's own WARMUP_TIMEOUT.
+            if float(self.watchdog.remaining_seconds()) <= 1e-9:
+                w_exc.reason_code = WARMUP_REASON_BUDGET  # type: ignore[misc]
             raise w_exc from exc
         try:
             result = verify_warmup_result(result, warmup_plan, max_elapsed_s=timeout_s)

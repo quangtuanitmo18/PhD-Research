@@ -259,6 +259,25 @@ def advance_campaign(context: CampaignContext) -> CampaignState:
 
 
 
+# Run-limits record L2 (T-b, signed 2026-11-25). The campaign's outer watchdog around a non-NV
+# warm-up (the KvSampledBackend wrapper of v4) is bounded by the plan's (frozen) warm-up timeout plus
+# this margin, still capped by the remaining budget. The margin lets the runtime's own deadline, which
+# tells a WARMUP_TIMEOUT from a budget stop, fire first; the outer watchdog stays the backstop for a
+# warm-up that does not return at all.
+WARMUP_WATCHDOG_MARGIN_S = 30.0
+
+
+def warmup_elapsed_ceiling_s(warmup_plan: Mapping[str, Any]) -> float:
+    """Ceiling for verify_warmup_result at the campaign: the plan's warm-up timeout, never below the
+    nominal 1800 s used before record L2 (so a campaign frozen without timeouts is checked as before)."""
+    from paper1.nvidia_runtime import NOMINAL_WARMUP_TIMEOUT_S
+
+    plan_timeout = warmup_plan.get("warmup_timeout_s")
+    if type(plan_timeout) not in (int, float):
+        return NOMINAL_WARMUP_TIMEOUT_S
+    return max(NOMINAL_WARMUP_TIMEOUT_S, float(plan_timeout))
+
+
 def adapter_kind_for_run(run_plan: RunPlan) -> str:
     """Return the distinct execution adapter kind for a RunPlan."""
     mode = run_plan.arrival_mode.value
@@ -532,6 +551,19 @@ class CampaignRunner:
                 raise ValueError(
                     f"lambda_cap_by_model[{model_id!r}] does not match frozen main_manifest capacity"
                 )
+        # Run-limits record L2 (T-b, signed 2026-11-25): when the freeze carries per-run warm-up
+        # timeouts, every run must carry its frozen one. A freeze without them (no timing prior, e.g.
+        # the rental-1 pilot) keeps the LimitsConfig timeout and is not refused.
+        frozen_timeouts = (self.verified_manifest.get("scenario_freeze") or {}).get("warmup_timeouts")  # type: ignore[union-attr]
+        if frozen_timeouts is not None:
+            for run in self.runs:
+                entry = frozen_timeouts.get(run.run_id) if isinstance(frozen_timeouts, dict) else None
+                frozen_s = entry.get("timeout_s") if isinstance(entry, dict) else None
+                if type(frozen_s) is not int or run.warmup_timeout_s != frozen_s:
+                    raise ValueError(
+                        f"WARMUP_TIMEOUT_NOT_FROZEN: {run.run_id} has warmup_timeout_s="
+                        f"{run.warmup_timeout_s!r}, the scenario freeze has {frozen_s!r}"
+                    )
 
         approvals_candidate: Mapping[str, Any] | None = verified_approvals
         if approvals_candidate is None:
@@ -1180,6 +1212,7 @@ class CampaignRunner:
                         raw_warmup, w_timeout, w_start = self.watchdog.run_with_timeout(
                             "warmup",
                             lambda _t_s, rid=run.run_id, wp=warmup_plan: self.backend.run_warmup(rid, wp),
+                            nominal_timeout_s=float(warmup_plan["warmup_timeout_s"]) + WARMUP_WATCHDOG_MARGIN_S,
                             check_phase="warmup",
                             cancel_fn=backend_cancel,
                             confirm_stopped_fn=backend_confirm,
@@ -1191,7 +1224,9 @@ class CampaignRunner:
                             phase_elapsed_s=max(0.0, w_end - w_start),
                             phase_ceiling_s=w_timeout,
                         )
-                        warmup_res = verify_warmup_result(dict(raw_warmup), warmup_plan)
+                        warmup_res = verify_warmup_result(
+                            dict(raw_warmup), warmup_plan, max_elapsed_s=warmup_elapsed_ceiling_s(warmup_plan)
+                        )
                         raw_drain, d_timeout, d_start = self.watchdog.run_with_timeout(
                             "drain",
                             lambda _t_s, rid=run.run_id: self.backend.drain_queue(rid),
@@ -1210,7 +1245,9 @@ class CampaignRunner:
                         verify_drain_evidence(drain_evidence)
                     else:
                         raw_warmup = self.backend.run_warmup(run.run_id, warmup_plan)
-                        warmup_res = verify_warmup_result(raw_warmup, warmup_plan)
+                        warmup_res = verify_warmup_result(
+                            raw_warmup, warmup_plan, max_elapsed_s=warmup_elapsed_ceiling_s(warmup_plan)
+                        )
                         drain_evidence = self.backend.drain_queue(run.run_id)
                         verify_drain_evidence(drain_evidence)
                 except WarmupConvergenceError as warm_exc:
@@ -1226,6 +1263,21 @@ class CampaignRunner:
                             warmup_plan,
                         ),
                     )
+                    if warm_reason == "BUDGET_CEILING_EXCEEDED":
+                        # Run-limits record L2: a warm-up stopped by the campaign budget ends the campaign
+                        # PARTIAL, as every other budget stop does (the run is PARTIAL, not FAILED).
+                        self.watchdog.sync_clock()
+                        self.watchdog.persist()
+                        self.record_terminal_or_started_state(
+                            run.run_id,
+                            RunStatus.PARTIAL,
+                            reason=warm_reason,
+                        )
+                        ledger = self._read_ledger()
+                        ledger["state"] = CampaignState.PARTIAL.value
+                        ledger["stop_reason"] = "BUDGET_CEILING_EXCEEDED"
+                        self._write_ledger(ledger)
+                        return CampaignState.PARTIAL
                     self.record_terminal_or_started_state(
                         run.run_id,
                         RunStatus.FAILED,
