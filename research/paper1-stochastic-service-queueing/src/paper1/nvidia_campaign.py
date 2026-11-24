@@ -2292,6 +2292,44 @@ def export_campaign_archive(
 
 
 
+def verify_archive_against_sums(archive_path: Path, sums_path: Path, *, archive_sha: str | None = None) -> str:
+    """Check the archive's SHA-256 and file name against its one-line SHA256SUMS; return the verified digest.
+
+    Opens no archive member. ``archive_sha`` may be passed when the caller has already hashed the file.
+    """
+    from paper1.nvidia_release import _has_symlink_in_path
+
+    archive_path = Path(archive_path)
+    if _has_symlink_in_path(archive_path):
+        raise ValueError(f"symlink forbidden in archive_path: {archive_path}")
+    if not archive_path.is_file():
+        raise FileNotFoundError(f"archive not found: {archive_path}")
+    if archive_sha is None:
+        archive_sha = _stream_file_sha256_and_stat(archive_path)[0]
+    sums_path = Path(sums_path)
+    if _has_symlink_in_path(sums_path):
+        raise ValueError(f"symlink forbidden in sums_path: {sums_path}")
+    if not sums_path.is_file():
+        raise FileNotFoundError(f"SHA256SUMS file not found: {sums_path}")
+    _stream_file_sha256_and_stat(sums_path)
+    sums_lines = [
+        ln.strip()
+        for ln in sums_path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    if len(sums_lines) != 1:
+        raise ValueError("SHA256SUMS must contain exactly one checksum entry")
+    parts = sums_lines[0].split()
+    if (
+        len(parts) != 2
+        or not _is_hex64(parts[0])
+        or parts[0] != archive_sha
+        or parts[1] != archive_path.name
+    ):
+        raise ValueError("archive SHA-256 or filename does not match SHA256SUMS")
+    return archive_sha
+
+
 def verify_campaign_copy(
     archive_path: Path,
     *,
@@ -2315,27 +2353,7 @@ def verify_campaign_copy(
 
     archive_sha, archive_size, archive_ino, archive_mtime_ns = _stream_file_sha256_and_stat(archive_path)
     if sums_path is not None:
-        sums_path = Path(sums_path)
-        if _has_symlink_in_path(sums_path):
-            raise ValueError(f"symlink forbidden in sums_path: {sums_path}")
-        if not sums_path.is_file():
-            raise FileNotFoundError(f"SHA256SUMS file not found: {sums_path}")
-        _stream_file_sha256_and_stat(sums_path)
-        sums_lines = [
-            ln.strip()
-            for ln in sums_path.read_text(encoding="utf-8").splitlines()
-            if ln.strip()
-        ]
-        if len(sums_lines) != 1:
-            raise ValueError("SHA256SUMS must contain exactly one checksum entry")
-        parts = sums_lines[0].split()
-        if (
-            len(parts) != 2
-            or not _is_hex64(parts[0])
-            or parts[0] != archive_sha
-            or parts[1] != archive_path.name
-        ):
-            raise ValueError("archive SHA-256 or filename does not match SHA256SUMS")
+        verify_archive_against_sums(archive_path, sums_path, archive_sha=archive_sha)
 
     seen_names: set[str] = set()
     member_meta: dict[str, tuple[str, int]] = {}

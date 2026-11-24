@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from paper1.nvidia_campaign import _is_hex64, _stream_file_sha256_and_stat
+from paper1.nvidia_campaign import verify_archive_against_sums
 
 SCHEMA_VERSION = "paper1-nvidia-timing-prior-v1"
 
@@ -42,33 +42,20 @@ def is_allowed_member(name: str) -> bool:
     return any(re.match(p, name) for p in TIMING_PRIOR_ALLOWED_MEMBERS)
 
 
-def _check_sums(archive: Path, sums: Path) -> str:
-    """Refuse unless SHA256SUMS holds exactly the archive's digest and file name; no member is opened."""
-    archive, sums = Path(archive), Path(sums)
-    if not archive.is_file():
-        raise FileNotFoundError(f"archive not found: {archive}")
-    if not sums.is_file():
-        raise FileNotFoundError(f"SHA256SUMS file not found: {sums}")
-    archive_sha = _stream_file_sha256_and_stat(archive)[0]
-    lines = [ln.strip() for ln in sums.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    if len(lines) != 1:
-        raise ValueError("SHA256SUMS must contain exactly one checksum entry")
-    parts = lines[0].split()
-    if len(parts) != 2 or not _is_hex64(parts[0]) or parts[0] != archive_sha or parts[1] != archive.name:
-        raise ValueError("archive SHA-256 or filename does not match SHA256SUMS")
-    return archive_sha
-
-
 def _median_or_none(values: list[float]) -> float | None:
     return statistics.median(values) if values else None
 
 
 def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
-    """Build the timing prior from an export archive after checking it against its SHA256SUMS."""
+    """Build the timing prior from an export archive after checking it against its SHA256SUMS.
+
+    This verifies the archive digest only. The full inventory and ledger check is the CLI's job
+    (``verify_campaign_copy``); library callers must run that first.
+    """
     from paper1.nvidia_contract import expand_runs, load_campaign
 
     archive = Path(archive)
-    archive_sha = _check_sums(archive, sums)
+    archive_sha = verify_archive_against_sums(archive, sums)
 
     warmup: dict[str, bytes] = {}
     failure: dict[str, bytes] = {}
