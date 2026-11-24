@@ -10,6 +10,29 @@
 - Yêu cầu máy: `2026-11-18-paper1-pilot-v4-server-requirements-plan.md`.
 - Chặng B đã đạt ngày 2026-11-20 (`docs/evidence/stage-b-2026-11/`). Lệnh chạy qua SSH không tương tác phải `source /etc/profile.d/paper1-env.sh` trước, nếu không sẽ không tìm thấy `paper1ctl`.
 
+## Giá trị hiện hành (đọc ở đây trước; thêm 2026-11-24 sau T9 trên 2h)
+
+`src` đóng băng cho pilot: image 2h là image của ngày thuê. Đổi `src` nào cũng phải build lại, rồi T8 và
+T9. Bảng này là nguồn duy nhất; giá trị cũ ở phụ lục "Lịch sử image", chỉ để tra.
+
+| Mục | Giá trị |
+|---|---|
+| Image | `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (pass 2h; image manifest, không phải index; repo Docker Hub Private; `docs/evidence/pass2h-build-2026-11/PUSH.md`) |
+| Release (`shasum -a 256 environment/nvidia/release.json`, C0, C8R7, C12) | `f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c` (93 tệp) |
+| Template Runpod | id `iqohd78gsq`, tên `paper1-harness-2h` |
+| Chuỗi người ký (mọi file ký) | `Nguyen Quang Tuan (quangtuanitmo18)` |
+| SHA hàm ký `/workspace/p1-sign-helpers.sh` (C4) | `ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8` |
+| Trần qualify (C6) | 7200 s / 5 USD |
+| Trần estimate (C7) | 14 400 s / 10 USD |
+| Trần collect pilot (C8 chấp thuận chi phí, C9; D4b) | 86 400 s / 55 USD; kiểm trước C9: ETA ≤ min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s) |
+| Trần collect diễn tập (C8R3; code tự ép) | 2700 s / 2 USD |
+| Trần cả lần thuê (anh tự theo dõi; diễn tập tính vào đây) | 36 giờ / 85 USD |
+| Giá/giờ `<giá>` | giá niêm yết của pod lúc tạo (ghi ở C1); khai ở mỗi `stage` (`--hourly-rate-usd`) và trong chấp thuận chi phí C8 |
+| Giới hạn file mở (C3) | `ulimit -Hn` ít nhất 2304 (hoặc `unlimited`); thấp hơn → Terminate, tạo pod khác |
+| GPU (C1, C3) | `NVIDIA A100-SXM4-80GB` × 1, `minVcpuCountPerGpu` 20, Secure; `probe_vcpu` ít nhất 16, `ram_gb` ít nhất 64 |
+
+Danh sách việc một trang cho ngày thuê: `docs/plans/2026-11-24-paper1-rental-day-checklist-plan.md`.
+
 Quy ước: **[Console]** = trên trang Runpod. **[Mac]** = Terminal trên Mac. **[Pod]** = trong
 phiên SSH vào pod (đừng bấm nút Run của app cho lệnh [Pod], nó chạy trên Mac). Khối nào không
 đạt thì **dừng và dán output**; không sửa gì trên pod.
@@ -33,9 +56,9 @@ username `tuanquang1811`, password = token. Không dán token vào chat.
 
 | Ô | Giá trị |
 |---|---|
-| Name | `paper1-harness-2d` (id `iqohd78gsq`; renamed from `paper1-harness-2c` on 2026-11-20 when the image became pass 2d) |
+| Name | `paper1-harness-2h` (id `iqohd78gsq`; tên cũ ở phụ lục "Lịch sử image") |
 | Visibility / Compute type | Private / NVIDIA GPU |
-| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) | — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`) — **pass 2g SUPERSEDED 2026-11-23**: use pass 2h `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (template `iqohd78gsq` renamed `paper1-harness-2h`, release `f054e2a9…be2c`, `docs/evidence/pass2h-build-2026-11/`) (template `iqohd78gsq` renamed `paper1-harness-2e`)
+| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (pass 2h; các image cũ ở phụ lục "Lịch sử image") |
 | Registry credentials | mục ở A2 |
 | Container start command | để trống |
 | Container disk | 80 GB |
@@ -54,7 +77,7 @@ Mục đích: kiểm registry, SSH, tải model, O04, O05, `init-campaign` trên
 khi trả tiền A100.
 
 **B0 [Console] Tạo pod.** Pods → **Deploy** → Filter **Secure** → GPU rẻ còn hàng (ví dụ RTX
-A4000 hoặc RTX A5000, khoảng 0,25 USD/giờ) → template `paper1-harness-2d` → **On-Demand** →
+A4000 hoặc RTX A5000, khoảng 0,25 USD/giờ) → template `paper1-harness-2h` → **On-Demand** →
 **Deploy On-Demand**. Đợi **Running** (lần đầu kéo image mất vài phút). Pod khởi động lại liên
 tục, hoặc log có `unauthorized` / `manifest unknown` → Terminate, dán log.
 
@@ -187,13 +210,13 @@ cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/p
 ```
 
 Đạt: dòng thứ hai bắt đầu bằng `f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c` (pass 2h,
-93 tệp; `docs/evidence/pass2h-build-2026-11/`). Bản `8ab788a6…` của pass 2g (SUPERSEDED 2026-11-23), `93aa54ac…` của pass 2f (SUPERSEDED 2026-11-23), `dd44037e…` của pass 2e (SUPERSEDED 2026-11-22) và `d69024cd…` của pass 2d đã thay.
+93 tệp; `docs/evidence/pass2h-build-2026-11/`). Các release cũ: phụ lục "Lịch sử image".
 
 **C1 [Claude Code qua MCP] Tạo pod** (quyết định 2026-11-20, bằng chứng
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
 0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
 `gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
-chat**: `templateId` `iqohd78gsq` (`paper1-harness-2d`, image `33814d21…595b`, pass 2d; image pass 2c `ef3fcd7f…2d9f` SUPERSEDED 2026-11-20), `cloud` SECURE, — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`) — **pass 2g SUPERSEDED 2026-11-23**: use pass 2h `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (template `iqohd78gsq` renamed `paper1-harness-2h`, release `f054e2a9…be2c`, `docs/evidence/pass2h-build-2026-11/`) (template `iqohd78gsq` renamed `paper1-harness-2e`)
+chat**: `templateId` `iqohd78gsq` (`paper1-harness-2h`, image `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67`, pass 2h), `cloud` SECURE,
 `gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
 có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
 giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.
@@ -407,13 +430,13 @@ Sửa 2026-11-23 (G-1, T9 trên image 2g): report đọc **inventory đo của c
 - Với image 2g (export chưa có `workload/`), report diễn tập **không chạy được** theo bước này; đó là
   lý do phải build image mới.
 - Trước khi chạy, mã report trên Mac phải là mã của release đang thuê: `release.json` phải là release
-  của C0 (pass 2h: `f054e2a9…`; trước là pass 2g `8ab788a6…`, SUPERSEDED 2026-11-23; image kế tiếp đổi giá trị này, C0 ghi giá trị mới), và `release-check`
+  của C0 (pass 2h: `f054e2a9…`; image kế tiếp đổi giá trị này, C0 ghi giá trị mới), và `release-check`
   phải qua. Phải thấy `RELEASE-OK` và hai dòng `true`/`93`; nếu khác thì **không chạy report**.
 
 ```bash
 mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" -C "$R/extract"
 PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
-C0_RELEASE=f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c  # = C0 (pass 2h); đổi cùng C0. Trước 2026-11-24 dòng này còn 8ab788a6… của 2g (pin cũ, bắt được ở T9 trên 2h)
+C0_RELEASE=f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c  # = C0 (pass 2h); đổi cùng C0
 shasum -a 256 environment/nvidia/release.json | grep -q "^${C0_RELEASE} " && echo RELEASE-OK
 PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 93'
 ls "$R/extract/workload/manifest.json" "$R/extract/workload/workloads/measurement-closed-inventory.jsonl" "$R/extract/workload/workloads/measurement-open-skeleton.jsonl"
@@ -477,6 +500,26 @@ tổng của lần thuê. Không đạt → **dừng, hỏi anh**, không chạy
   tự giết gì. Phục hồi: `paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root
   "${PAPER1_REMOTE_CAMPAIGN_ROOT}"`, rồi chạy lại lệnh. Run bị cắt giữ `PARTIAL`, không chạy lại.
 
+**Đọc kết quả sau lỗi hoặc resume (O2–O4, thêm 2026-11-24 từ T9 trên 2h; code không đổi, `src` đóng băng):**
+- **O2 — rc 2 `CAMPAIGN_NOT_COMPLETE` sau resume là bình thường** khi có run `PARTIAL`. `collect` trả 0 chỉ
+  khi campaign tới `CAPTURE_COMPLETE`; một run `PARTIAL` (SIGTERM, SIGKILL, trần) giữ campaign khỏi trạng
+  thái đó, kể cả khi mọi run còn lại đã `COMPLETE`. Đừng coi rc 2 này là lỗi: đọc ledger
+  (`${PAPER1_CAMPAIGN_DIR}/manifest/campaign-ledger.json`, `runs.<id>.status` và `reason`, hoặc
+  `paper1ctl status`). Chỉ là lỗi khi stderr có dòng `collect failed: …`, hay có run `FAILED`.
+- **O3 — sau một `collect` hỏng, run bị cắt có thể vẫn ghi `STARTED` / `in_progress`.** Ví dụ ở T9: lỗi
+  `/metrics` giữa run. SIGTERM thì ghi `PARTIAL` ngay, còn đường này không. Lần `collect` kế tiếp (resume)
+  ghi run đó thành `PARTIAL` / `previously_started_unclean_exit` và **không chạy lại** (nếu pod đã khởi
+  động lại: `FAILED` / `BOOT_ID_CHANGED`). Vì vậy **resume trước khi export**. Lưu ý: resume cũng chạy
+  tiếp các run chưa bắt đầu, dưới trần cộng dồn cũ, nên đó là quyết định của anh (U7, C11). Trước resume
+  chạy `stop-owned`.
+- **O4 — dòng `server stop on exit failed: DrainFailureError …` sau lỗi `/metrics`** (ở `qualify`,
+  `estimate` hoặc `collect`; T9 thấy ở estimate và collect) nghĩa là bước kiểm
+  drain (đọc `/metrics`) hỏng, **không** có nghĩa server còn sống: `drain_and_stop` vẫn dừng server rồi
+  mới báo lỗi. Kiểm bằng `paper1ctl stop-owned --campaign "${PAPER1_CAMPAIGN_ID}" --root
+  "${PAPER1_REMOTE_CAMPAIGN_ROOT}"; echo "stop rc=$?"`: phải rc 0, và
+  `/opt/paper1-harness-venv/bin/python -c 'from paper1.nvidia_runtime import port_is_free; print(port_is_free(8000))'`
+  phải in `True` (cổng trống). Khác thì dừng, dán output, sang C11.
+
 **C9 [Pod] O10 — collect pilot thật (trần 24 giờ / 55 USD, D4b), trong `tmux`. Chỉ sau khi C8R9 (go/no-go) đạt, ghi chú go/no-go đã commit, và bước kiểm trước C9 đạt:**
 
 ```bash
@@ -516,7 +559,7 @@ Ghi lại `archive_sha256` in ra. Thư mục đích đã có → dùng `-export-
 **Nếu export ở C10 bị từ chối vì "unconfirmed stop"** (collect pilot bị trần hoặc watchdog cắt giữa một
 run): sau `stop-owned`, chạy `paper1ctl resolve-unconfirmed-stop --campaign "${PAPER1_CAMPAIGN_ID}" --root
 "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --operator "Nguyen Quang Tuan (quangtuanitmo18)"`, đọc mã lỗi như C8R3b, rồi
-export lại. Theo U7, sau khi resolve, `collect` cũng được resume: chỉ các run chưa bắt đầu chạy tiếp; run bị
+export lại (đọc rc và ledger theo O2–O4 ở trên C9). Theo U7, sau khi resolve, `collect` cũng được resume: chỉ các run chưa bắt đầu chạy tiếp; run bị
 cắt vẫn `PARTIAL`; trần ngân sách cộng dồn như cũ. Resume là quyết định của anh, không tự động.
 **No-go ở C8R9:** trước khi Terminate, export và `verify-copy` **campaign pilot đã freeze** (C10 với
 `--destination /workspace/exports/${PAPER1_CAMPAIGN_ID}-frozen-001`, rồi C12 vào
@@ -531,7 +574,7 @@ Không thử lại trên pod.
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json && PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
 ```
 
-Đạt: `release.json` bắt đầu bằng release của C0 (pass 2h: `f054e2a9…`; pass 2g `8ab788a6…` SUPERSEDED 2026-11-23; dòng này trước ghi `d69024cd…` của pass 2d, đã cũ), `release-check` qua với 93 tệp. Rồi:
+Đạt: `release.json` bắt đầu bằng release của C0 (pass 2h: `f054e2a9…`), `release-check` qua với 93 tệp. Rồi:
 
 ```bash
 D=~/paper1-results/nvidia-campaign-v4-pilot-rental1; mkdir -p "$D/export-001" "$D/receipts"
@@ -595,12 +638,36 @@ riêng (`id_rsa`), không dán nội dung prompt.
 - **Build 2h (2026-11-23), đã điền:** C0 release `f054e2a9…be2c`; C1 template `iqohd78gsq`
   (`paper1-harness-2h`), image `tuanquang1811/paper1-nvidia-harness@sha256:66d430de…9c67`; B6 biên nhận
   `docs/evidence/pass2h-build-2026-11/release-build-receipt.json`.
-- ~~Build 2g (2026-11-23): C0 `8ab788a6…fdb8`, image `478acd92…2a85`, B6 `pass2g-build-2026-11`.~~ **SUPERSEDED 2026-11-23** bởi 2h.
-- ~~Build 2f (2026-11-22): C0 `93aa54ac…b3a1`, image `dbf7e1fb…4d60`, B6 `pass2f-build-2026-11`.~~ **SUPERSEDED 2026-11-23** bởi 2g.
-- ~~Build 2e (2026-11-22): C0 `dd44037e…b553`, image `e4c8867c…6e19`, B6 `pass2e-build-2026-11`.~~ **SUPERSEDED 2026-11-22** bởi 2f.
 - **Không thuê A100 trước khi T9 (pod CPU) xanh** (quyết định 2026-11-22).
 - **Stop "không xác nhận"** (note `2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md`, U1–U7, ký
   2026-11-21): bước mới C8R3b (diễn tập) và đoạn mới ở C11 (pilot), lệnh `resolve-unconfirmed-stop` trước
   export; resume sau resolve là quyết định của anh.
 - Trước lần thuê A100: T3 chạy đủ chuỗi trên pod CPU theo
   `docs/plans/2026-11-21-paper1-pass2e-t3-cpu-pod-sheet-plan.md`, và mọi test T3 phải `passed`.
+
+---
+
+## Phụ lục — Lịch sử image (chỉ để tra; giá trị dùng ở bảng "Giá trị hiện hành")
+
+Dời nguyên văn về đây ngày 2026-11-24 (không xóa). Template `iqohd78gsq` giữ một id và được đổi tên theo
+mỗi image: `paper1-harness-2c` → `2d` (2026-11-20) → `2e` → `2f` (2026-11-22) → `2g` → `2h` (2026-11-23).
+
+| Pass | Image digest | Release | Thay ngày | Bằng chứng |
+|---|---|---|---|---|
+| 2c | `ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` | — | 2026-11-20 | `docs/evidence/pass2c-build-2026-11/` |
+| 2d | `33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` | `d69024cd…` | 2026-11-22 | `docs/evidence/pass2d-build-2026-11/` |
+| 2e | `e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` | `dd44037e…b553` | 2026-11-22 | `docs/evidence/pass2e-build-2026-11/` |
+| 2f | `dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` | `93aa54ac…b3a1` | 2026-11-23 | `docs/evidence/pass2f-build-2026-11/` |
+| 2g | `478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` | `8ab788a6…fdb8` | 2026-11-23 | `docs/evidence/pass2g-build-2026-11/` |
+| **2h (hiện hành)** | `66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` | `f054e2a9…be2c` | — | `docs/evidence/pass2h-build-2026-11/` |
+
+Khác: dòng `C0_RELEASE=` ở C8R7 còn `8ab788a6…` của 2g đến 2026-11-24 (pin cũ, bắt được ở T9 trên 2h, O1).
+
+Nguyên văn các dòng cũ:
+
+- A4, ô Container image: | Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f` — **SUPERSEDED 2026-11-20** (pass 2c `ef3fcd7f…2d9f`); use pass 2d `tuanquang1811/paper1-nvidia-harness@sha256:33814d2155de79635a9fee667e078bd3142a186423bd5ff7f545671bf222595b` (`docs/evidence/pass2d-build-2026-11/PUSH.md`) | — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`) — **pass 2g SUPERSEDED 2026-11-23**: use pass 2h `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (template `iqohd78gsq` renamed `paper1-harness-2h`, release `f054e2a9…be2c`, `docs/evidence/pass2h-build-2026-11/`) (template `iqohd78gsq` renamed `paper1-harness-2e`)
+- C0: 93 tệp; `docs/evidence/pass2h-build-2026-11/`). Bản `8ab788a6…` của pass 2g (SUPERSEDED 2026-11-23), `93aa54ac…` của pass 2f (SUPERSEDED 2026-11-23), `dd44037e…` của pass 2e (SUPERSEDED 2026-11-22) và `d69024cd…` của pass 2d đã thay.
+- C1: chat**: `templateId` `iqohd78gsq` (`paper1-harness-2d`, image `33814d21…595b`, pass 2d; image pass 2c `ef3fcd7f…2d9f` SUPERSEDED 2026-11-20), `cloud` SECURE, — **pass 2d SUPERSEDED 2026-11-22**: use pass 2e `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`) — **pass 2g SUPERSEDED 2026-11-23**: use pass 2h `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (template `iqohd78gsq` renamed `paper1-harness-2h`, release `f054e2a9…be2c`, `docs/evidence/pass2h-build-2026-11/`) (template `iqohd78gsq` renamed `paper1-harness-2e`)
+- ~~Build 2g (2026-11-23): C0 `8ab788a6…fdb8`, image `478acd92…2a85`, B6 `pass2g-build-2026-11`.~~ **SUPERSEDED 2026-11-23** bởi 2h.
+- ~~Build 2f (2026-11-22): C0 `93aa54ac…b3a1`, image `dbf7e1fb…4d60`, B6 `pass2f-build-2026-11`.~~ **SUPERSEDED 2026-11-23** bởi 2g.
+- ~~Build 2e (2026-11-22): C0 `dd44037e…b553`, image `e4c8867c…6e19`, B6 `pass2e-build-2026-11`.~~ **SUPERSEDED 2026-11-22** bởi 2f.

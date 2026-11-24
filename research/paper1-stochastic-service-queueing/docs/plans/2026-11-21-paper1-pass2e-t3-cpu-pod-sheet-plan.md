@@ -436,6 +436,11 @@ campaign on 2026-11-23, export check PASS; the full script runs first on the pod
 cd /workspace/t3 && PYTHONPATH=/workspace/t3 /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.t9_post_checks --basetemp /workspace/t3-tmp --rehearsal-root /workspace/rehearsal --out /workspace/t3-evidence/post-checks.json
 ```
 
+(O5, fixed 2026-11-24 in test code only: the script now calls the `paper1ctl` next to the running
+interpreter, `/opt/paper1-harness-venv/bin/paper1ctl`, and falls back to PATH. On 2h the first run
+crashed on a bare `paper1ctl` and needed `PATH=/opt/paper1-harness-venv/bin:$PATH`; tests in
+`tests/test_t9_post_checks_paper1ctl.py`.)
+
 It checks:
 - no `server-*.pid`, no vLLM process, port 8000 free, and `stop-owned` rc 0 after the `/metrics`
   fault;

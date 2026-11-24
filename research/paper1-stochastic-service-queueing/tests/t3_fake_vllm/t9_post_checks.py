@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -24,6 +25,18 @@ WORKLOAD_MEMBERS = (
     "workload/workloads/measurement-open-skeleton.jsonl",
 )
 MISSING_SHARE_LISTED_ABOVE = 0.10  # W-1 section 2a: listed, not a failure
+
+
+def _paper1ctl() -> str:
+    """The image's paper1ctl: next to the running interpreter (/opt/paper1-harness-venv/bin), else on PATH.
+
+    T9 on 2h (O5): a non-login SSH shell has no venv on PATH, so a bare "paper1ctl" crashed the script.
+    """
+    sibling = Path(sys.executable).with_name("paper1ctl")
+    found = str(sibling) if sibling.is_file() else shutil.which("paper1ctl")
+    if found is None:
+        raise SystemExit(f"paper1ctl not found next to {sys.executable} or on PATH")
+    return found
 
 
 def _chain_campaign(basetemp: Path) -> Path:
@@ -91,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     pids = sorted(str(p) for p in record_dir.glob("server-*.pid"))
     procs = subprocess.run(["pgrep", "-af", "vllm"], capture_output=True, text=True, check=False).stdout
     procs = [line for line in procs.splitlines() if "t9_post_checks" not in line]
-    stop = subprocess.run(["paper1ctl", "stop-owned", "--campaign", CAMPAIGN_ID, "--root", str(camp.parent)],
+    stop = subprocess.run([_paper1ctl(), "stop-owned", "--campaign", CAMPAIGN_ID, "--root", str(camp.parent)],
                           capture_output=True, text=True, check=False)
     out["no_orphan"] = {"server_pid_files": pids, "vllm_processes": procs, "port_8000_free": port_is_free(8000),
                         "stop_owned_rc": stop.returncode, "stop_owned_stdout": stop.stdout[-2000:]}

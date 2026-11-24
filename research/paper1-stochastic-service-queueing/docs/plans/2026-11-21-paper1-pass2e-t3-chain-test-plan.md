@@ -489,3 +489,20 @@ keys (the regex guard sees 91, read under other names); 11 static keys only the 
   - T3, which runs the real CLI on the file init writes;
   - the dedicated tests: `test_v4_runtime_config_allowlist.py`, `test_runtime_config_second_sources.py`
     and `test_nvidia_pass2e_runtime_sources.py`.
+
+## 12. Pass-3 items (recorded 2026-11-24, after T9 on image 2h; `src` frozen for the pilot)
+
+T9 on 2h is GREEN (`docs/evidence/t9-2h-2026-11-23/`, 35df0f9). Image 2h (`66d430de…9c67`, release
+`f054e2a9…be2c`) is the rental image, so none of these is fixed before the A100 rental: any `src` change
+means a rebuild, T8 and T9. Until pass 3 the operator guide (`2026-11-18-…-operator-guide-plan.md`, block
+"Đọc kết quả sau lỗi hoặc resume" above C9) says how to read each case.
+
+| Item | What T9 showed | Pass-3 work (to decide then; none is signed) |
+|---|---|---|
+| O2 | After a resume, `collect` exits rc 2 `CAMPAIGN_NOT_COMPLETE` whenever any run is `PARTIAL`, though every other run is `COMPLETE` (`nvidia_commands.py`, end of collect) | Intended today. Option: a distinct, documented exit for "finished, with PARTIAL runs" so an operator can tell it from a failure without reading the ledger |
+| O3 | A run cut by a `/metrics` fault stays `STARTED` / `in_progress` in the ledger; SIGTERM writes `PARTIAL` at once. The next resume writes `PARTIAL` / `previously_started_unclean_exit` (`nvidia_campaign.py`, resume loop) | Record the cut run's terminal state on the failure path too, so the ledger is final without a resume |
+| O4 | After a `/metrics` fault, stderr says `server stop on exit failed: DrainFailureError …` although `drain_and_stop` had stopped the server (`_stop_owned_cli_servers`) | Reword: say the drain check failed and the server was stopped, or report the stop separately |
+| Fixture migration | §11.6 open item: v4 fixtures (`seat_and_freeze`, `collect_selected`, `_Seeded`, `_collect_three_runs`; 49 tests in 12 files) carry no runtime-config schema, so the allowlist and the signed-value checks do not run in the e2e tests | As written in §11.6; before the FINAL rental |
+
+Fixed now, outside the image: O5 (`tests/t3_fake_vllm/t9_post_checks.py` calls the venv's `paper1ctl`;
+`tests/test_t9_post_checks_paper1ctl.py`). O1 (stale `C0_RELEASE` pin in guide C8R7) was fixed in 35df0f9.
