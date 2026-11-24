@@ -1,0 +1,173 @@
+"""Timing prior for the run-limits rules L2 and L6 (signed run-limits record).
+
+The prior is the expected time per request of each cell, read from an EARLIER campaign's export
+archive. It uses warm-up data only: the COMPLETED warm-up dispatch latencies, and, for a cell that
+has only failed runs, the median service time of the windows in its failure artifacts. It never
+opens measurement data (``observations.json``, ``bundle.json``, ``evidence/*``, ``sealed-final/*``).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import statistics
+import tarfile
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from paper1.nvidia_campaign import _is_hex64, _stream_file_sha256_and_stat
+
+SCHEMA_VERSION = "paper1-nvidia-timing-prior-v1"
+
+LEDGER_MEMBER = "manifest/campaign-ledger.json"
+PREFLIGHT_MEMBER = "preflight.json"
+_WARMUP_RE = re.compile(r"^raw/([^/]+)/warmup-evidence\.json$")
+_FAILURE_RE = re.compile(r"^raw/([^/]+)/failure-artifact\.json$")
+_TOML_RE = re.compile(r"^manifest/([^/]+)\.toml$")
+
+# Predicates over archive member names; run ids and the campaign id vary, so these are patterns.
+# Any member that matches none of them is never opened. The raw/ copy of warm-up evidence is used
+# (the runs/ copy would double count).
+TIMING_PRIOR_ALLOWED_MEMBERS = (
+    _WARMUP_RE.pattern,
+    _FAILURE_RE.pattern,
+    "^" + re.escape(LEDGER_MEMBER) + "$",
+    _TOML_RE.pattern,
+    "^" + re.escape(PREFLIGHT_MEMBER) + "$",
+)
+
+
+def is_allowed_member(name: str) -> bool:
+    return any(re.match(p, name) for p in TIMING_PRIOR_ALLOWED_MEMBERS)
+
+
+def _check_sums(archive: Path, sums: Path) -> str:
+    """Refuse unless SHA256SUMS holds exactly the archive's digest and file name; no member is opened."""
+    archive, sums = Path(archive), Path(sums)
+    if not archive.is_file():
+        raise FileNotFoundError(f"archive not found: {archive}")
+    if not sums.is_file():
+        raise FileNotFoundError(f"SHA256SUMS file not found: {sums}")
+    archive_sha = _stream_file_sha256_and_stat(archive)[0]
+    lines = [ln.strip() for ln in sums.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if len(lines) != 1:
+        raise ValueError("SHA256SUMS must contain exactly one checksum entry")
+    parts = lines[0].split()
+    if len(parts) != 2 or not _is_hex64(parts[0]) or parts[0] != archive_sha or parts[1] != archive.name:
+        raise ValueError("archive SHA-256 or filename does not match SHA256SUMS")
+    return archive_sha
+
+
+def _median_or_none(values: list[float]) -> float | None:
+    return statistics.median(values) if values else None
+
+
+def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
+    """Build the timing prior from an export archive after checking it against its SHA256SUMS."""
+    from paper1.nvidia_contract import expand_runs, load_campaign
+
+    archive = Path(archive)
+    archive_sha = _check_sums(archive, sums)
+
+    warmup: dict[str, bytes] = {}
+    failure: dict[str, bytes] = {}
+    toml_members: dict[str, bytes] = {}
+    ledger_bytes: bytes | None = None
+    preflight_bytes: bytes | None = None
+    with tarfile.open(archive, "r:") as tf:
+        for member in tf.getmembers():  # headers only
+            name = member.name
+            if not member.isfile() or not is_allowed_member(name):
+                continue
+            handle = tf.extractfile(member)
+            if handle is None:
+                raise ValueError(f"unable to read archive member: {name!r}")
+            data = handle.read()
+            if (m := _WARMUP_RE.match(name)) is not None:
+                warmup[m.group(1)] = data
+            elif (m := _FAILURE_RE.match(name)) is not None:
+                failure[m.group(1)] = data
+            elif name == LEDGER_MEMBER:
+                ledger_bytes = data
+            elif name == PREFLIGHT_MEMBER:
+                preflight_bytes = data
+            elif (m := _TOML_RE.match(name)) is not None:
+                toml_members[m.group(1)] = data
+
+    if ledger_bytes is None:
+        raise ValueError(f"archive missing {LEDGER_MEMBER}")
+    if preflight_bytes is None:
+        raise ValueError(f"archive missing {PREFLIGHT_MEMBER}")
+    ledger = json.loads(ledger_bytes)
+    campaign_id = str(ledger.get("campaign_id", ""))
+    if campaign_id not in toml_members:
+        raise ValueError(f"archive missing manifest/{campaign_id}.toml")
+
+    preflight = json.loads(preflight_bytes)
+    evidence = preflight.get("evidence")
+    gpu_name = (evidence.get("gpu_name") if isinstance(evidence, dict) else None) or preflight.get("gpu_name")
+    if not isinstance(gpu_name, str) or not gpu_name:
+        raise ValueError("preflight.json has no gpu_name")
+
+    # run_id -> (model, stage, cell, concurrency) from the archived campaign TOML, never from run ids.
+    with tempfile.TemporaryDirectory() as tmp:
+        toml_path = Path(tmp) / f"{campaign_id}.toml"
+        toml_path.write_bytes(toml_members[campaign_id])
+        plans = {str(r.run_id): r for r in expand_runs(load_campaign(toml_path))}
+
+    def key_of(run_id: str) -> tuple[str, Any]:
+        plan = plans.get(run_id)
+        if plan is None:
+            raise ValueError(f"run {run_id!r} is not in the archived campaign TOML")
+        return f"{plan.model_id}/{plan.stage}/{plan.cell_id}", plan
+
+    pooled: dict[str, dict[str, Any]] = {}
+    for run_id, raw in sorted(warmup.items()):
+        key, plan = key_of(run_id)
+        obs = json.loads(raw).get("warmup_evidence", {}).get("dispatch_observations") or []
+        lat = [float(o["latency_ms"]) for o in obs if o.get("status") == "COMPLETED"]
+        if not lat:
+            continue
+        cell = pooled.setdefault(key, {"lat": [], "runs": 0, "conc": int(plan.client_concurrency or 0)})
+        cell["lat"].extend(lat)
+        cell["runs"] += 1
+
+    failed: dict[str, dict[str, Any]] = {}
+    for run_id, raw in sorted(failure.items()):
+        key, plan = key_of(run_id)
+        windows = (json.loads(raw).get("detail") or {}).get("windows") or []
+        medians = [float(w["median_service_ms"]) for w in windows if w.get("median_service_ms") is not None]
+        if not medians:
+            continue
+        cell = failed.setdefault(key, {"med": [], "n": 0, "runs": 0, "conc": int(plan.client_concurrency or 0)})
+        cell["med"].extend(medians)
+        cell["n"] += sum(int(w.get("completions") or 0) for w in windows)
+        cell["runs"] += 1
+
+    cells: dict[str, dict[str, Any]] = {}
+    for key, c in sorted(pooled.items()):
+        cells[key] = {
+            "median_latency_s": float(_median_or_none(c["lat"])) / 1000.0,
+            "n_requests": len(c["lat"]),
+            "n_runs": c["runs"],
+            "concurrency": c["conc"],
+            "source": "WARMUP_DISPATCH",
+        }
+    for key, c in sorted(failed.items()):
+        if key in cells:
+            continue
+        cells[key] = {
+            "median_latency_s": max(c["med"]) / 1000.0,
+            "n_requests": c["n"],
+            "n_runs": c["runs"],
+            "concurrency": c["conc"],
+            "source": "FAILURE_WINDOW",
+        }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "source_archive_sha256": archive_sha,
+        "campaign_id": campaign_id,
+        "gpu_name": gpu_name,
+        "cells": cells,
+    }

@@ -197,6 +197,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_vcopy.add_argument("--sums", type=Path, default=None)
     p_vcopy.add_argument("--receipt-out", type=Path, default=None)
 
+    # Run-limits record (L2/L6): timing prior from an earlier campaign's export, warm-up data only.
+    p_tprior = sub.add_parser("timing-prior")
+    p_tprior.add_argument("--archive", type=Path, required=True)
+    p_tprior.add_argument("--sums", type=Path, required=True)
+    p_tprior.add_argument("--out", type=Path, required=True)
+
     p_stop = sub.add_parser("stop-owned")
     p_stop.add_argument("--campaign", type=str, required=True)
     p_stop.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
@@ -8257,6 +8263,33 @@ def campaign_main(
             }
             sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
             return _refuse('paper1ctl', 'EXCEPTION_FILENOTFOUNDERROR_FILEEXISTSERROR_VALUEERROR_OSERR', f"{type(exc).__name__}: {exc}")
+
+    if cmd == "timing-prior":
+        import tarfile
+        import tempfile
+
+        from paper1.nvidia_timing_prior import build_timing_prior
+
+        try:
+            # The same verification verify-copy runs (archive vs SHA256SUMS, inventory, ledger); it only
+            # hashes members. The receipt goes to a scratch dir and is discarded.
+            with tempfile.TemporaryDirectory() as scratch:
+                verify_campaign_copy(
+                    args.archive,
+                    sums_path=args.sums,
+                    receipt_out=Path(scratch) / "copy-receipt.json",
+                    results_home=hooks.get("results_home"),
+                )
+            prior = build_timing_prior(args.archive, args.sums)
+            if args.out.exists() or args.out.is_symlink():
+                raise FileExistsError(f"timing prior already exists: {args.out}")
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            with args.out.open("x", encoding="utf-8") as fh:
+                fh.write(json.dumps(prior, indent=2, sort_keys=True) + "\n")
+            sys.stdout.write(json.dumps(prior, indent=2, sort_keys=True) + "\n")
+            return 0
+        except (FileNotFoundError, FileExistsError, ValueError, OSError, tarfile.TarError) as exc:
+            return _refuse('paper1ctl', 'EXCEPTION_TIMINGPRIOR', f"{type(exc).__name__}: {exc}")
 
     if cmd == "resolve-unconfirmed-stop":
         from paper1 import nvidia_qualification as _q
