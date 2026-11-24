@@ -4081,12 +4081,29 @@ class SingleGpuServerLifecycleManager:
             ) from exc
 
 
+# Run-limits record L3 (signed 2026-11-25): each warm-up failure cause has its own ledger reason.
+WARMUP_REASON_TIMEOUT = "WARMUP_TIMEOUT"
+WARMUP_REASON_REQUEST_FAILED = "WARMUP_REQUEST_FAILED"
+WARMUP_REASON_ATTEMPT_CEILING = "WARMUP_ATTEMPT_CEILING"
+# Failures that belong to one run (class B/C of record L4): the campaign may go on with the next run.
+LOCAL_RUN_FAILURE_REASONS: frozenset[str] = frozenset({
+    WARMUP_REASON_TIMEOUT,
+    WARMUP_REASON_REQUEST_FAILED,
+    WARMUP_REASON_ATTEMPT_CEILING,
+    "WARMUP_ENGINE_NOT_WARM",
+    "WARMUP_ENGINE_WARMTH_UNMEASURABLE",
+    "DRAIN_FAILED_BEFORE_MEASUREMENT",
+})
+
+
 class WarmupConvergenceError(ValueError, RuntimeError):
     """Raised when warm-up fails to prove convergence across consecutive 50-completion windows."""
 
 
 class WarmupTimeoutError(WarmupConvergenceError, BudgetExceededError):
     """Raised when warm-up exceeds its timeout ceiling or rate-paced schedule cannot complete in time."""
+
+    reason_code = WARMUP_REASON_TIMEOUT
 
 
 class DrainFailureError(ValueError, RuntimeError):
@@ -7072,6 +7089,7 @@ class NvidiaRuntime:
                         c_exc = WarmupConvergenceError(
                             f"warmup request {entry['request_id']} failed with status={status_str} ({err_msg})"
                         )
+                        c_exc.reason_code = WARMUP_REASON_REQUEST_FAILED  # type: ignore[attr-defined]
                         c_exc.warmup_evidence = res_err  # type: ignore[attr-defined]
                         raise c_exc
                 if unsent_reason is None and (
@@ -7368,6 +7386,7 @@ class NvidiaRuntime:
                         c_exc = WarmupConvergenceError(
                             f"warmup for {run_id} reached max_outstanding_requests={self.max_outstanding_requests}"
                         )
+                        c_exc.reason_code = WARMUP_REASON_ATTEMPT_CEILING  # type: ignore[attr-defined]
                         c_exc.warmup_evidence = result  # type: ignore[attr-defined]
                         raise c_exc
                     if failed_count > 0 or cancelled_count > 0:
@@ -7378,6 +7397,7 @@ class NvidiaRuntime:
                         c_exc = WarmupConvergenceError(
                             f"warmup for {run_id} failed (failed={failed_count}, cancelled={cancelled_count})"
                         )
+                        c_exc.reason_code = WARMUP_REASON_REQUEST_FAILED  # type: ignore[attr-defined]
                         c_exc.warmup_evidence = result  # type: ignore[attr-defined]
                         raise c_exc
                 except BudgetExceededError as exc:

@@ -1215,7 +1215,8 @@ class CampaignRunner:
                         verify_drain_evidence(drain_evidence)
                 except WarmupConvergenceError as warm_exc:
                     # W-e (signed 2026-11-23): an engine-warmth refusal keeps its own reason code.
-                    warm_reason = str(getattr(warm_exc, "reason_code", "WARMUP_CONVERGENCE_FAILED"))
+                    # L3 (signed 2026-11-25): every other cause has one too; the fallback is generic.
+                    warm_reason = str(getattr(warm_exc, "reason_code", "WARMUP_FAILED"))
                     self._ensure_failure_artifact(
                         run,
                         warm_reason,
