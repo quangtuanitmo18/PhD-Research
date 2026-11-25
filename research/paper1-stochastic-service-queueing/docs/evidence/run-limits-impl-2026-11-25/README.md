@@ -173,7 +173,9 @@ Gate run of 2026-11-25/26 (Task 12 of the uniform-cap amendment plan), at `4523f
   `8d22b9d` (C2), `86d3731`, `eb19468` (workload assets for M* = 1 024), `6fe0f34` (T3 chain, R3/R4), `dc3fa9f`,
   `2e7a6d4` (addendum, R6), `ee589e3` (release cut), `561bdd2`, `7a5440b`, `fb40ed4`, `cce301c`, `9b94eb4`, `071ef76`
   (final-review fix wave), `4523f55` (release re-cut, 98 tracked files).
-- **Release.** `environment/nvidia/release.json` sha256 `034f7cf0d23d6126587470080e7c01c96ebb73d61ce85c034e3fa7ae6f2c096f`.
+- **Release at G1.** `environment/nvidia/release.json` sha256 `034f7cf0d23d6126587470080e7c01c96ebb73d61ce85c034e3fa7ae6f2c096f`.
+  After the guard fix below: `83dd821e1040196ebbdb163e2061bae696baa83c6a5125921b268f6a72415ff3` (build_code
+  `110375d8e80eaa9ccfae14dc8b79f8a7f7eb43aac5d41380bc22d19d3f0ac1ac`).
 
 ### G2 prerequisites (local, no download)
 
@@ -210,6 +212,32 @@ Gate run of 2026-11-25/26 (Task 12 of the uniform-cap amendment plan), at `4523f
   `test_nvidia_release_v4_campaigns`, and one each in `test_nvidia_lock_weights`, `test_nvidia_qualification`,
   `test_nvidia_raw_evidence`, `test_nvidia_release`, `test_release_hash_sync_tool`, `test_t3_rental_day_chain`.
 - **T8 condition ("only the 15 baseline ids"): not met**, by the one guard failure above.
+
+### Fix after G1: the silent `return 2` (controller, verified by running)
+
+- **Change.** `src/paper1/nvidia_commands.py`: the `CHECK_PROBE_HARD_OVERLOAD` stop now ends with
+  `return _refuse('estimate', 'CHECK_PROBE_HARD_OVERLOAD', ...)`, the same pattern as the `CAPACITY_UNRESOLVED` branch
+  ten lines above. The exit code stays 2; one more stderr line (`estimate refused: CHECK_PROBE_HARD_OVERLOAD: ...`). No
+  measurement path changes. The guard was not changed.
+- **Release re-cut.** `scripts/sync_release_hashes.py`, run twice (idempotent): release.json `034f7cf0...` ->
+  `83dd821e...`, build_code `454f4268...` -> `110375d8...`. As before, it rewrote the digest rows of the signed
+  2026-10-16 acceptance record and the pins in the audit and challenger tests. 98 tracked files.
+- **Assets for the new release.** `HF_HUB_OFFLINE=1 paper1ctl prepare-assets ... --asset-root
+  ~/paper1-builds/assets-83dd821e --require-full-weights`: rc 0, `execution_ready`, `full_weights_ready` and
+  `local_files_only` true for both models; nothing downloaded.
+- **Targeted re-run** (shared `.venv`, `--gate`), not a second full suite:
+  - the guard, `test_nvidia_check_probe.py`, and the 12 other files that held the 62 release-descriptor ids of C2
+    (`test_m4_2_adversarial_challenger`, `test_nvidia_digest_pull_gate`, `test_nvidia_release_integration`,
+    `test_nvidia_release_v2`, `test_v4_runtime_config_allowlist`, `test_nvidia_remediation_audit`,
+    `test_nvidia_operator_workflow`, `test_nvidia_release_v4_campaigns`, `test_nvidia_lock_weights`,
+    `test_nvidia_qualification`, `test_nvidia_raw_evidence`, `test_nvidia_release`, `test_release_hash_sync_tool`):
+    **415 passed**, 0 failed (16:54);
+  - `tests/test_t3_rental_day_chain.py`: **1 passed** (`test_production_qualify_on_the_fake_engine`), 1 skipped
+    (Linux-only) (13:05).
+  - A first attempt of this re-run failed with `ENOSPC` (disk full, pytest could not create temp dirs); not a code
+    failure. The session's pytest temp dirs were deleted and it was run again.
+- **Reading.** With the fix, the failures of the G1 run reduce to the 15 baseline ids. This is inferred from G1 plus the
+  targeted re-run; the full suite was **not** re-run on `83dd821e`.
 
 ### G2: T3 chain (verified by running, in the G1 run)
 
@@ -248,7 +276,7 @@ only in the in-image check and at T9.
 
 ### Push
 
-**Not pushed.** G1 did not show exactly the 15 baseline ids. The branch stays local until the guard failure is ruled on.
+Pushed after the fix and the targeted re-run (see above). G1 itself showed 15 baseline ids plus the one guard failure that the fix removes.
 
 ### NOT verified
 

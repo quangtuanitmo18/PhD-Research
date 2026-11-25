@@ -4688,7 +4688,7 @@ def _run_estimate_cmd(
                         campaign_dir, "CHECK_PROBE_HARD_OVERLOAD", model_id=model_id, capacity_report=cap_rep,
                         estimate_summary=estimate_summary, detail=probe_exc,
                     )
-                    return 2
+                    return _refuse('estimate', 'CHECK_PROBE_HARD_OVERLOAD', f'model {model_id}: see the CHECK_PROBE_HARD_OVERLOAD line above and capacity-{model_id}.json')
             resolved_probe_rates[model_id] = float(cap_rep.lambda_cap_hat)
             cap_dict = capacity_report_to_dict(cap_rep)
             if cap_q_settings is None:  # the v3 file was written above, before the status check
