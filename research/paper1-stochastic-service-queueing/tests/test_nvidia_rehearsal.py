@@ -372,14 +372,24 @@ def _worst_case_rehearsal_seconds(chosen, frozen) -> tuple[float, float]:
 
     Expected: per run ``_run_seconds`` plus ``_SERVER_START_S`` for each server start (the first run and
     every change of (model, seed), as the campaign runner restarts on each). Worst case: expected plus
-    one L5 rerun of the slowest selected run (its ``_run_seconds`` plus one ``_SERVER_START_S``)."""
+    one L5 rerun of one selected run, the run that adds the most. A rerun happens only because attempt 1
+    used its whole warm-up timeout (final review I4), so attempt 1 counts at ``timeout_s`` plus
+    ``WARMUP_WATCHDOG_MARGIN_S`` instead of its expected warm-up, and attempt 2 at its normal expected
+    time (``_run_seconds`` plus one ``_SERVER_START_S``)."""
+    from paper1.nvidia_campaign import WARMUP_WATCHDOG_MARGIN_S
+
     total, block = 0.0, None
     for run in chosen:
         start = _SERVER_START_S if (run.model_id, run.replicate_seed) != block else 0.0
         block = (run.model_id, run.replicate_seed)
         total += _run_seconds(run, frozen[run.run_id]) + start
-    rerun = max(_run_seconds(r, frozen[r.run_id]) for r in chosen) + _SERVER_START_S
-    return total, total + rerun
+
+    def rerun_cost(run) -> float:
+        entry = frozen[run.run_id]
+        attempt_1_extra = entry["timeout_s"] + WARMUP_WATCHDOG_MARGIN_S - entry["expected_warmup_s"]
+        return attempt_1_extra + _run_seconds(run, entry) + _SERVER_START_S
+
+    return total, total + max(rerun_cost(r) for r in chosen)
 
 
 def test_rehearsal_cap_covers_expected_time_with_margin() -> None:
@@ -396,8 +406,33 @@ def test_rehearsal_cap_covers_expected_time_with_margin() -> None:
     sized_s = math.ceil(1.5 * worst_s / 300.0) * 300.0
     sized_usd = math.ceil(sized_s * _HOURLY_USD / 3600.0 / 0.5) * 0.5
     cap_s, cap_usd = max(_PRE_L8_CAP[0], sized_s), max(_PRE_L8_CAP[1], sized_usd)
-    assert rh.REHEARSAL_MAX_SECONDS == cap_s == 4200.0  # by the signed run-limits record L8 (2026-11-25), L8.1, ruling R20
-    assert rh.REHEARSAL_MAX_USD == cap_usd == 3.0  # by the signed run-limits record L8 (2026-11-25), L8.1, ruling R20
+    # E1-P05 is the rerun run: expected 1948.5 s; its attempt 1 at timeout 1279 s + 30 s instead of 639.4 s
+    # (+669.6 s); attempt 2 773.7 s + 60 s start; worst case 3451.8 s.
+    assert round(expected_s, 1) == 1948.5 and round(worst_s, 1) == 3451.8
+    assert rh.REHEARSAL_MAX_SECONDS == cap_s == 5400.0  # by the signed run-limits record L8 (2026-11-25), L8.1, final review I4
+    assert rh.REHEARSAL_MAX_USD == cap_usd == 3.5  # by the signed run-limits record L8 (2026-11-25), L8.1, final review I4
     assert rh.REHEARSAL_MAX_SECONDS >= _PRE_L8_CAP[0] and rh.REHEARSAL_MAX_USD >= _PRE_L8_CAP[1]  # never lowered
     assert rh.REHEARSAL_MAX_SECONDS >= 1.5 * worst_s > 1.5 * expected_s
     assert rh.REHEARSAL_MAX_USD >= 1.5 * worst_s * _HOURLY_USD / 3600.0
+
+
+def test_rental1_prior_has_no_source_for_the_3b_closed_loop_cell() -> None:
+    """Final review I1, the known gap: with the real rental-1 prior the pilot freeze refuses
+    FEASIBILITY_NO_TIMING_SOURCE for the 3B closed-loop cell (the prior has no external3b closed-loop
+    source). Until that decision (operator addendum section 5) is made, the pilot is frozen without a
+    prior and its rehearsal runs the 4 base runs (REHEARSAL_L7_NOT_APPLIED)."""
+    from paper1.nvidia_campaign import build_macroblock_schedule
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.nvidia_feasibility import compute_warmup_timeouts
+    from tests.operator_workflow_fixtures import REPO_ROOT
+    from tests.test_nvidia_warmup_timeouts import GPU
+
+    prior = json.loads(_RENTAL1_PRIOR.read_text(encoding="utf-8"))
+    toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
+    ordered = build_macroblock_schedule(expand_runs(load_campaign(toml)), lambda_cap_by_model=_CAPS)
+    cl_3b = [r for r in ordered if r.model_id == "external3b" and r.stage == "CL-MIX1-3B" and r.cell_id == "K04"]
+    assert len(cl_3b) == 1
+    with pytest.raises(ValueError, match="FEASIBILITY_NO_TIMING_SOURCE"):
+        compute_warmup_timeouts(ordered, timing_prior=prior, lambda_cap_by_model=_CAPS, gpu_name=GPU)
+    with pytest.raises(ValueError, match="FEASIBILITY_NO_TIMING_SOURCE"):
+        compute_warmup_timeouts(cl_3b, timing_prior=prior, lambda_cap_by_model=_CAPS, gpu_name=GPU)
