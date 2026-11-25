@@ -121,4 +121,14 @@ A100 timing of the probe wait (how long a killed vLLM's 80 GB takes to be releas
 
 ## Full suite (Task 13)
 
-PLACEHOLDER for the controller. To fill: the exact command, the checkout used, passed / failed / xfailed counts, the comparison of the failure list with the baseline and the release-pin list above.
+- **Checkout:** this worktree at `a75ea3d` (the last commit of the final fix wave), Python 3.12 from the shared `.venv`, with an absolute `PYTHONPATH` to this worktree (the venv's editable install points at another worktree).
+- **Command:** `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$P/src:$P/tests:$P .venv/bin/pytest -q --tb=no -rfE -p no:cacheprovider --basetemp=/private/tmp/p1-pytest-t13-<ts> --junitxml=<junit>`. It ran 2026-11-25 07:49–08:57Z (1:07:36). Two earlier attempts at the same commit did not finish: the data volume was full (ENOSPC).
+- **Result:** 3 535 passed, 138 failed, 500 errors, 7 skipped, 2 deselected, 0 xfailed.
+- **Comparison with the base:** all 638 failing or erroring test ids were rerun at the branch base `3df604a`, in a fresh temporary worktree with the same command.
+  - **636 fail there too** (136 failed, 500 errors, 2 passed). In a fresh worktree they lack untracked inputs: the pinned engine source of the engine-overhead and engine-event suites, `release-assets-v1`, workload skeletons, and `.venv-mlx`. The release-descriptor checks also already fail at the base. None of these is caused by this branch.
+  - **2 fail only on this branch, both of the release-pin class listed above:**
+    - `test_nvidia_remediation_audit::test_t12_protected_historical_checkpoints_and_readonly_release_digests` (release-tracked file digest mismatch);
+    - `test_nvidia_raw_evidence::test_release_tracked_modules_import_closure` (the new modules `nvidia_feasibility` and `nvidia_timing_prior` are not in the release file set).
+  - Both are expected until the new release is built (a separate step that needs the researcher's approval). They are not xfailed and not edited.
+- **Not verified:** whether the 636 pass in a fully provisioned checkout (main checkout with release assets and `.venv-mlx`); the real vLLM 404 path; real A100 warm-up timing.
+- **After the full suite:** `afa550c` adds the CPU identity (model, sockets, physical cores, logical CPUs, kernel) to the qualification evidence and to each run's `cpu-accounting.json`. This is Category A, evidence only, and the reviewer asked for it after the pilot. It was covered by targeted tests only, not by a full-suite rerun: `tests/test_nvidia_host_cpu.py` (10 passed), the evidence and preflight suites (225 passed, 6 skipped, 1 known release-pin failure), and the review's own run (23 passed). Evidence written before the change keeps its digest.
