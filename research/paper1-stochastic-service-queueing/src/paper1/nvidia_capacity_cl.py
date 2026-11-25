@@ -33,7 +33,11 @@ Window (trace only, no client-side data):
 Shares (reviewer amendment R1): ``share_completions_at_k`` = D16 / completions in the window;
 ``share_time_at_k`` = tau16 / window length. Halves (R2, report only): the window is split at its
 time midpoint m = (start + end) // 2 into (start, m] and (m, end]; ``halves_relative_diff`` is
-|a - b| / mean(a, b) of the two half rates (0 when both are 0).
+|a - b| / mean(a, b) of the two half rates (0 when both are 0). An empty half never loses the main
+estimate: if either half has no time with k running, the two half rates and their relative
+difference are ``None`` and ``halves_note`` is ``HALF_WINDOW_EMPTY`` (otherwise ``halves_note`` is
+``None``). ``ValueError`` is raised only for an unreplayable trace or an unusable window (including
+no time at k in the whole window), never for the halves.
 """
 
 from __future__ import annotations
@@ -47,6 +51,8 @@ _REMOVE_KINDS = frozenset({"PREEMPTED", "COMPLETED", "CANCELLED", "FAILED"})
 _TERMINAL_KINDS = frozenset({"COMPLETED", "CANCELLED", "FAILED"})
 _KNOWN_KINDS = _ADMIT_KINDS | _REMOVE_KINDS | {"QUEUED"}
 
+HALF_WINDOW_EMPTY = "HALF_WINDOW_EMPTY"
+
 
 @dataclass(frozen=True)
 class Mu16Estimate:
@@ -58,9 +64,10 @@ class Mu16Estimate:
     window_end_ns: int
     share_completions_at_k: float
     share_time_at_k: float
-    mu16_first_half_rps: float
-    mu16_second_half_rps: float
-    halves_relative_diff: float
+    mu16_first_half_rps: float | None
+    mu16_second_half_rps: float | None
+    halves_relative_diff: float | None
+    halves_note: str | None
 
 
 @dataclass(frozen=True)
@@ -213,10 +220,19 @@ def _counts_at_k(
     return d_k, completions, time_ns
 
 
-def _rate(deaths: int, time_ns: int, label: str) -> float:
-    if time_ns <= 0:
-        raise ValueError(f"no time with k running in {label}")
-    return deaths / (time_ns * 1e-9)
+def _halves(
+    steps: Sequence[_Step], k: int, start_ns: int, end_ns: int
+) -> tuple[float | None, float | None, float | None, str | None]:
+    """(first-half rate, second-half rate, relative difference, note); report only (R2)."""
+    mid_ns = (start_ns + end_ns) // 2
+    d_a, _c_a, t_a = _counts_at_k(steps, k, start_ns, mid_ns)
+    d_b, _c_b, t_b = _counts_at_k(steps, k, mid_ns, end_ns)
+    if t_a <= 0 or t_b <= 0:
+        return None, None, None, HALF_WINDOW_EMPTY
+    mu_a = d_a / (t_a * 1e-9)
+    mu_b = d_b / (t_b * 1e-9)
+    mean = (mu_a + mu_b) / 2
+    return mu_a, mu_b, (0.0 if mean == 0 else abs(mu_a - mu_b) / mean), None
 
 
 def mu16_from_trace(
@@ -237,17 +253,13 @@ def mu16_from_trace(
     steps = _replay(events, k)
     start_ns, end_ns = _window(steps, k, skip_first_completions, steps[0].t_ns)
     d_k, completions, time_ns = _counts_at_k(steps, k, start_ns, end_ns)
-    mu = _rate(d_k, time_ns, "the window")
-    mid_ns = (start_ns + end_ns) // 2
-    d_a, _c_a, t_a = _counts_at_k(steps, k, start_ns, mid_ns)
-    d_b, _c_b, t_b = _counts_at_k(steps, k, mid_ns, end_ns)
-    mu_a = _rate(d_a, t_a, "the first half of the window")
-    mu_b = _rate(d_b, t_b, "the second half of the window")
-    mean = (mu_a + mu_b) / 2
+    if time_ns <= 0:
+        raise ValueError(f"no time with k={k} running in the window")
+    mu_a, mu_b, diff, note = _halves(steps, k, start_ns, end_ns)
     return Mu16Estimate(
         d16=d_k,
         tau16_s=time_ns * 1e-9,
-        mu16_rps=mu,
+        mu16_rps=d_k / (time_ns * 1e-9),
         completions=completions,
         window_start_ns=start_ns,
         window_end_ns=end_ns,
@@ -255,5 +267,6 @@ def mu16_from_trace(
         share_time_at_k=time_ns / (end_ns - start_ns),
         mu16_first_half_rps=mu_a,
         mu16_second_half_rps=mu_b,
-        halves_relative_diff=0.0 if mean == 0 else abs(mu_a - mu_b) / mean,
+        halves_relative_diff=diff,
+        halves_note=note,
     )

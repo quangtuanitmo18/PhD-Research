@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import heapq
 import random
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any
@@ -16,7 +17,7 @@ from typing import Any
 import pytest
 
 from analysis.main import service_rate as sr
-from paper1.nvidia_capacity_cl import Mu16Estimate, mu16_from_trace
+from paper1.nvidia_capacity_cl import HALF_WINDOW_EMPTY, Mu16Estimate, mu16_from_trace
 
 S = 1_000_000_000
 MS = 1_000_000
@@ -57,11 +58,15 @@ def _events_from_steps(steps: dict[int, list[tuple[str, str]]]) -> list[dict[str
     return events
 
 
-def _random_closed_loop(n_requests: int, *, seed: int) -> list[dict[str, Any]]:
+def _random_closed_loop(
+    n_requests: int, *, seed: int, preempt_share: float = 0.0
+) -> list[dict[str, Any]]:
     """Closed loop at k = 16 with random service times and a random client refill delay.
 
     The refill delay makes the running count dip to 15 (or lower) between a completion and the next
-    admission, so not every completion happens at 16. Some completions share a scheduler step.
+    admission, so not every completion happens at 16. Some completions share a scheduler step. With
+    ``preempt_share`` > 0, that share of the requests is PREEMPTED 10 ms after its first schedule
+    and READMITTED 5-6 ms later, before it completes.
     """
     rng = random.Random(seed)
     steps: dict[int, list[tuple[str, str]]] = defaultdict(list)
@@ -77,6 +82,10 @@ def _random_closed_loop(n_requests: int, *, seed: int) -> list[dict[str, Any]]:
         steps[start].append(("FIRST_SCHEDULED", rid))
         # Service time on a 10 ms grid so that some completions share a step.
         finish = start + 10 * MS * max(1, round(rng.expovariate(1 / 400)))
+        if preempt_share and rng.random() < preempt_share:
+            finish = max(finish, start + 30 * MS)
+            steps[start + 10 * MS].append(("PREEMPTED", rid))
+            steps[start + 15 * MS + rng.randrange(MS)].append(("READMITTED", rid))
         heapq.heappush(heap, (finish, rid))
 
     for _ in range(K):
@@ -93,6 +102,7 @@ def _cycle_trace(
     phases: Sequence[tuple[int, float, float]],
     *,
     ends: dict[int, str] | None = None,
+    extra_end_after: frozenset[int] = frozenset(),
 ) -> tuple[list[dict[str, Any]], list[int]]:
     """Deterministic closed loop at k = 16 made of cycles.
 
@@ -100,7 +110,9 @@ def _cycle_trace(
     'seconds at 15' (15 -> 16; the first cycle starts at 16 with no refill), then after the
     'seconds at 16' the oldest running request ends (16 -> 15). Cycle j ends with
     ``ends.get(j, "COMPLETED")``. After the last cycle the client stops refilling and the 15 others
-    complete one per second. Returns the events and the end time of every cycle.
+    complete one per second. After each cycle in ``extra_end_after`` a second request completes 1 ms
+    later, at 15 running (15 -> 14), and the next refill admits two. Returns the events and the end
+    time of every cycle.
     """
     ends = ends or {}
     steps: dict[int, list[tuple[str, str]]] = defaultdict(list)
@@ -124,11 +136,14 @@ def _cycle_trace(
         for _ in range(n):
             cycle += 1
             if cycle > 1:
-                admit(t + round(at15 * S / 2), t + round(at15 * S))
+                for _ in range(K - len(running)):
+                    admit(t + round(at15 * S / 2), t + round(at15 * S))
                 t += round(at15 * S)
             t += round(at16 * S)
             steps[t].append((ends.get(cycle, "COMPLETED"), running.pop(0)))
             cycle_ends.append(t)
+            if cycle in extra_end_after:
+                steps[t + MS].append(("COMPLETED", running.pop(0)))
     for rid in running:
         t += S
         steps[t].append(("COMPLETED", rid))
@@ -154,6 +169,24 @@ def test_mu16_matches_analysis_occupancy_counts() -> None:
     assert est.completions == sum(
         1 for t in completions if est.window_start_ns < t <= est.window_end_ns
     )
+
+
+def test_mu16_matches_occupancy_counts_with_preemption() -> None:
+    # Guard for the replay restated from analysis.main.service_rate._replay (not importable from
+    # src): PREEMPTED ends a residence without a death and READMITTED starts a new one.
+    events = _random_closed_loop(2000, seed=3, preempt_share=0.10)
+    preempted = sum(1 for e in events if e["event_kind"] == "PREEMPTED")
+    readmitted = sum(1 for e in events if e["event_kind"] == "READMITTED")
+    assert preempted == readmitted
+    assert 150 <= preempted <= 250  # about 10 % of 2 000
+    est = mu16_from_trace(events, k=16, skip_first_completions=100)
+    counts = sr.occupancy_counts(events, sr.Window(est.window_start_ns, est.window_end_ns), 16)
+    d16, tau16 = counts[16]
+    assert est.d16 == d16
+    assert est.tau16_s == pytest.approx(tau16, rel=1e-9, abs=1e-9)
+    assert est.completions == sum(d for d, _t in counts.values())
+    assert est.share_completions_at_k == pytest.approx(d16 / est.completions, rel=1e-12)
+    assert est.halves_note is None
 
 
 def test_mu16_counts_only_completed() -> None:
@@ -188,6 +221,19 @@ def test_mu16_window_skips_warmup() -> None:
 
 def _drop_event(events: list[dict[str, Any]], kind: str, rid: str) -> list[dict[str, Any]]:
     return [e for e in events if not (e["event_kind"] == kind and e["engine_request_id"] == rid)]
+
+
+_BROKEN_MATCH = {
+    "completed of an unknown request": "COMPLETED of 'req-99999' without QUEUED",
+    "completed without queued": "FIRST_SCHEDULED of 'req-00150' without QUEUED",
+    "empty trace": "trace is empty",
+    "event after a terminal event": "COMPLETED of 'req-00151' after its terminal event",
+    "running count above k": "running count 17 exceeds k=16",
+    "second clock domain": "second clock domain",
+    "snapshot mismatch": "does not match the logged running set",
+    "time goes backwards": "goes backwards",
+    "unknown event kind": "unknown event_kind 'MYSTERY'",
+}
 
 
 def _broken_traces() -> dict[str, list[dict[str, Any]]]:
@@ -232,7 +278,8 @@ def _broken_traces() -> dict[str, list[dict[str, Any]]]:
 
 @pytest.mark.parametrize("case", sorted(_broken_traces()))
 def test_mu16_refuses_broken_trace(case: str) -> None:
-    with pytest.raises(ValueError):
+    assert set(_BROKEN_MATCH) == set(_broken_traces())
+    with pytest.raises(ValueError, match=re.escape(_BROKEN_MATCH[case])):
         mu16_from_trace(_broken_traces()[case], k=16, skip_first_completions=100)
 
 
@@ -250,10 +297,10 @@ def test_mu16_refuses_unusable_window() -> None:
     with pytest.raises(ValueError, match="never reaches"):
         mu16_from_trace(events, k=17, skip_first_completions=100)
     for bad in (0, -1, True, 2.0):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="k must be a positive int"):
             mu16_from_trace(events, k=bad, skip_first_completions=100)  # type: ignore[arg-type]
     for bad_skip in (-1, True, 1.5):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="skip_first_completions must be a non-negative int"):
             mu16_from_trace(events, k=16, skip_first_completions=bad_skip)  # type: ignore[arg-type]
 
 
@@ -277,7 +324,32 @@ def test_mu16_shares_and_halves() -> None:
     assert est2.mu16_first_half_rps == pytest.approx(1.25)
     assert est2.mu16_second_half_rps == pytest.approx(2.5)
     assert est2.halves_relative_diff == pytest.approx(1.25 / 1.875)
-    # A share of completions below 1: a second end at 15 (before the refill) in some cycles.
-    mixed = _random_closed_loop(400, seed=7)
+    assert est2.halves_note is None
+    # R1, share of completions below 1: in cycles 150, 250 and 350 a second request completes at 15
+    # running, 1 ms after the cycle end. Known values: 303 completions, 300 of them at 16; the time
+    # at 16 (240 s of 300 s) is unchanged.
+    mixed, _ends = _cycle_trace(
+        [(100, 0.8, 0.2), (300, 0.8, 0.2)], extra_end_after=frozenset({150, 250, 350})
+    )
     est3 = mu16_from_trace(mixed, k=16, skip_first_completions=100)
-    assert est3.share_completions_at_k == pytest.approx(est3.d16 / est3.completions)
+    assert est3.completions == 303
+    assert est3.d16 == 300
+    assert est3.share_completions_at_k == pytest.approx(300 / 303)
+    assert est3.tau16_s == pytest.approx(240.0)
+    assert est3.share_time_at_k == pytest.approx(0.80, abs=1e-9)
+    assert est3.mu16_rps == pytest.approx(1.25)
+
+
+def test_mu16_empty_half_keeps_the_estimate() -> None:
+    # After the 100th completion the client stalls 100 s at 15 running, then 10 normal cycles:
+    # window 100.8 + 10 x 1.0 = 110.8 s, midpoint at 55.4 s, so the first half has no time at 16.
+    events, _ends = _cycle_trace([(100, 0.8, 0.2), (1, 0.8, 100.0), (10, 0.8, 0.2)])
+    est = mu16_from_trace(events, k=16, skip_first_completions=100)
+    assert est.d16 == 11
+    assert est.tau16_s == pytest.approx(11 * 0.8)
+    assert est.mu16_rps == pytest.approx(1.25)
+    assert est.share_time_at_k == pytest.approx(8.8 / 110.8)
+    assert est.mu16_first_half_rps is None
+    assert est.mu16_second_half_rps is None
+    assert est.halves_relative_diff is None
+    assert est.halves_note == HALF_WINDOW_EMPTY
