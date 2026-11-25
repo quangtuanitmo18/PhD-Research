@@ -6,10 +6,13 @@ order. The MIX1 marks of v4 all have the output cap 1 024, so the four marks tha
 balances are the four L values (64, 256, 1 024, 4 096).
 
 - Order: blocks of 4 attempts, one prompt per mark, shuffled within the block with
-  ``random.Random(seed)``; each mark cycles through its own prompts in pool order.
+  ``random.Random(seed)``. The replicate seed also decides each mark's prompt order: the mark's
+  prompts are permuted with ``random.Random(f"{seed}|{mark}")`` and drawn in that order, with a new
+  permutation on every pass, so that two replicates are independent draws (review of Task 5).
 - Size: the run stops claiming attempts as soon as D16 >= n (``qualification_completions``), or at
-  the attempt budget ceil(1.5 x (n + 116)) (reviewer R1: 100 skipped completions + 16 for the
-  drain, times 1.5 for the share of completions at c = 16).
+  the attempt budget ceil(CAPACITY_QUALIFICATION_BUDGET_FACTOR x (n + 116)) (100 skipped
+  completions + 16 for the drain; the factor covers the share of completions at c = 16; controller
+  ruling P12 sets it to 2.0, R1 intent: never UNRESOLVED on a paid pod).
 - Seeds 1101 and 1102 for replicates 1 and 2. ``replicates`` and ``qualification_completions``
   come from the signed ``[capacity_qualification]`` table via the runtime config (R5).
 - A replicate is RESOLVED when the estimator runs, D16 >= n and the completion ratio of the run
@@ -32,6 +35,7 @@ import random
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -59,11 +63,15 @@ REASON_RUN_FAILED = "QUALIFICATION_RUN_FAILED"
 REASON_EVIDENCE = "RAW_EVIDENCE_INVALID"
 
 CAPACITY_QUALIFICATION_CONFIG_MISSING = "CAPACITY_QUALIFICATION_CONFIG_MISSING"
+CAPACITY_QUALIFICATION_CONFIG_INVALID = "CAPACITY_QUALIFICATION_CONFIG_INVALID"
+# by controller ruling P12 (R1 intent: never UNRESOLVED on a paid pod); reviewer R1 had 1.5
+CAPACITY_QUALIFICATION_BUDGET_FACTOR = 2.0
 RUNTIME_KEYS = ("capacity_qualification_replicates", "capacity_qualification_completions")
 
 
 class CapacityQualificationConfigError(ValueError):
-    """The runtime config has no signed replicate count or D16 target (reviewer R5)."""
+    """The runtime config has no signed replicate count or D16 target (``..._MISSING``), or a value
+    that is not one (``..._INVALID``) (reviewer R5)."""
 
 
 def capacity_qualification_from_runtime_config(runtime_cfg: Mapping[str, Any] | None) -> tuple[int, int]:
@@ -78,24 +86,24 @@ def capacity_qualification_from_runtime_config(runtime_cfg: Mapping[str, Any] | 
     replicates, completions = (cfg[key] for key in RUNTIME_KEYS)
     if type(replicates) is not int or replicates not in (1, len(QUALIFICATION_SEEDS)):
         raise CapacityQualificationConfigError(
-            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: capacity_qualification_replicates must be 1 or 2, "
+            f"{CAPACITY_QUALIFICATION_CONFIG_INVALID}: capacity_qualification_replicates must be 1 or 2, "
             f"got {replicates!r}"
         )
     if type(completions) is not int or completions <= 0:
         raise CapacityQualificationConfigError(
-            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: capacity_qualification_completions must be a "
+            f"{CAPACITY_QUALIFICATION_CONFIG_INVALID}: capacity_qualification_completions must be a "
             f"positive int, got {completions!r}"
         )
     return replicates, completions
 
 
 def qualification_attempt_budget(qualification_completions: int) -> int:
-    """ceil(1.5 x (n + 116)) in exact integer arithmetic (reviewer R1)."""
+    """ceil(CAPACITY_QUALIFICATION_BUDGET_FACTOR x (n + 116)), in exact rational arithmetic."""
     n = int(qualification_completions)
     if n <= 0:
         raise ValueError("qualification_completions must be positive")
     total = n + QUALIFICATION_SKIP_COMPLETIONS + QUALIFICATION_DRAIN_ALLOWANCE
-    return (3 * total + 1) // 2
+    return math.ceil(Fraction(CAPACITY_QUALIFICATION_BUDGET_FACTOR) * total)
 
 
 def _check_pool(pool_by_mark: Mapping[str, Sequence[str]]) -> list[str]:
@@ -109,20 +117,24 @@ def _check_pool(pool_by_mark: Mapping[str, Sequence[str]]) -> list[str]:
 
 def mark_balanced_order(pool_by_mark: Mapping[str, Sequence[str]], n_attempts: int, seed: int) -> list[str]:
     """Blocks of 4 (one prompt per mark, in sorted mark order), each shuffled with
-    ``random.Random(seed)``; a mark cycles through its prompts in pool order. Truncated to
-    ``n_attempts``."""
+    ``random.Random(seed)``. Each mark draws its prompts in a permutation made with
+    ``random.Random(f"{seed}|{mark}")``, and a new permutation of the same generator on every
+    pass, so the seed decides which prompts meet in a block. Truncated to ``n_attempts``."""
     marks = _check_pool(pool_by_mark)
     if n_attempts < 0:
         raise ValueError("n_attempts must be non-negative")
     rng = random.Random(seed)
-    cursor = dict.fromkeys(marks, 0)
+    mark_rngs = {mark: random.Random(f"{seed}|{mark}") for mark in marks}
+    passes: dict[str, list[str]] = {mark: [] for mark in marks}
     order: list[str] = []
     while len(order) < n_attempts:
         block = []
         for mark in marks:
-            prompts = pool_by_mark[mark]
-            block.append(prompts[cursor[mark] % len(prompts)])
-            cursor[mark] += 1
+            if not passes[mark]:
+                permutation = list(pool_by_mark[mark])
+                mark_rngs[mark].shuffle(permutation)
+                passes[mark] = permutation[::-1]  # popped from the end: drawn in permutation order
+            block.append(passes[mark].pop())
         rng.shuffle(block)
         order.extend(block)
     return order[:n_attempts]
@@ -169,6 +181,12 @@ class LiveD16Counter:
         self.completions += self._deaths
         if window_open and self._before == self.k:
             self.d16 += self._deaths
+        self._deaths = 0
+
+    def finish(self) -> int:
+        """Count the last, still open step (end of the trace) and return D16."""
+        self._close_step()
+        return self.d16
 
     def feed(self, event: Mapping[str, Any]) -> None:
         t_ns = event.get("monotonic_ns")
@@ -347,8 +365,9 @@ def aggregate_replicates(entries: Sequence[Mapping[str, Any]], *, qualification_
     mus = [float(e["mu16_rps"]) for e in entries]
     lam = sum(mus) / len(mus)
     if len(mus) == 1:
+        # no replicate difference to act on: the next qualification keeps the size (fix round 1)
         return {"status": STATUS_RESOLVED, "lambda_cap_hat_rps": lam,
-                "replicate_relative_diff": None, "next_qualification_completions": None}
+                "replicate_relative_diff": None, "next_qualification_completions": int(qualification_completions)}
     diff = relative_difference(mus[0], mus[1])
     return {
         "status": STATUS_DISAGREE if diff > REPLICATE_AGREEMENT_MAX else STATUS_RESOLVED,

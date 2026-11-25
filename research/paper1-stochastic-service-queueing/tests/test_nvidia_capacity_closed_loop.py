@@ -61,10 +61,14 @@ def test_mark_balanced_order_blocks() -> None:
         block = order[start : start + 4]
         assert sorted(mark_of[p] for p in block) == sorted(MARKS), block
     assert mark_of[order[40]] in MARKS  # the last, partial block
-    # each mark cycles through its own prompts in pool order
+    # each mark draws a seeded permutation of its prompts, a new one on every pass (fix round 1)
     for mark, ids in pool.items():
         drawn = [p for p in order if mark_of[p] == mark]
-        assert drawn == [ids[i % len(ids)] for i in range(len(drawn))]
+        for start in range(0, len(drawn) - len(ids) + 1, len(ids)):
+            assert sorted(drawn[start : start + len(ids)]) == sorted(ids)
+        first = list(ids)
+        random.Random(f"1101|{mark}").shuffle(first)
+        assert drawn[: len(ids)] == first[: len(drawn)]
     # same seed, same order; another seed shuffles the blocks differently
     assert cq.mark_balanced_order(pool, 41, seed=1101) == order
     assert cq.mark_balanced_order(pool, 41, seed=1102) != order
@@ -83,12 +87,27 @@ def test_mark_balanced_order_blocks() -> None:
         cq.mark_balanced_order({**pool, "64x1024": []}, 4, seed=1)
 
 
-def test_attempt_budget_is_1_5x() -> None:
-    """R1: ceil(1.5 x (n + 116)); for n = 1 600 that is 2 574. The stop at D16 = n is checked on
-    the real path in ``test_real_path_stops_at_d16_equal_n``."""
-    assert cq.qualification_attempt_budget(1600) == 2574
-    assert cq.qualification_attempt_budget(3200) == 4974
-    assert cq.qualification_attempt_budget(1) == 176  # ceil(175.5)
+def test_replicates_draw_independent_blocks() -> None:
+    """Review of Task 5: the seed decides each mark's prompt order, so replicates 1101 and 1102 do
+    not repeat the same 4-prompt blocks (with pool order, 643 of 643 blocks were identical)."""
+    pool = _pool_by_mark(dict.fromkeys(MARKS, 55))
+    budget = cq.qualification_attempt_budget(1600)
+    one, two = (cq.mark_balanced_order(pool, budget, seed=seed) for seed in cq.QUALIFICATION_SEEDS)
+    blocks = budget // 4
+    same = sum(set(one[4 * b : 4 * b + 4]) == set(two[4 * b : 4 * b + 4]) for b in range(blocks))
+    print(json.dumps({"blocks": blocks, "identical_blocks": same}))
+    assert same / blocks < 0.05  # chance level is about 55 ** -3 per block
+    assert cq.mark_balanced_reuse_factor(pool, one) == pytest.approx(858 / 55)
+
+
+def test_attempt_budget_factor() -> None:
+    """ceil(CAPACITY_QUALIFICATION_BUDGET_FACTOR x (n + 116)) in exact arithmetic. The stop at
+    D16 = n is checked on the real path in ``test_real_path_stops_at_d16_equal_n``."""
+    # by controller ruling P12 (R1 intent: never UNRESOLVED on a paid pod): factor 2.0, was 1.5
+    assert cq.CAPACITY_QUALIFICATION_BUDGET_FACTOR == 2.0
+    assert cq.qualification_attempt_budget(1600) == 3432
+    assert cq.qualification_attempt_budget(3200) == 6632
+    assert cq.qualification_attempt_budget(1) == 234
     assert cq.QUALIFICATION_SEEDS == (1101, 1102)
 
 
@@ -236,7 +255,7 @@ def test_closed_loop_capacity_unresolved_when_d16_short(tmp_path: Path, capsys) 
     """Slow refills keep the running count below 16 most of the time: within the attempt budget
     D16 stays below n, the run is UNRESOLVED and estimate refuses to write lambda_cap."""
     seeded, campaign_dir, toml, auth = _seat(tmp_path)
-    runner = _SyntheticRunner(refill_ms=40.0, attempts=cq.qualification_attempt_budget(1600))
+    runner = _SyntheticRunner(refill_ms=20.0, attempts=cq.qualification_attempt_budget(1600))
     code = _run_estimate(seeded, campaign_dir, toml, auth, capacity_qualification_runner=runner)
     assert code == 2
     cap = _capacity(campaign_dir)
@@ -244,7 +263,7 @@ def test_closed_loop_capacity_unresolved_when_d16_short(tmp_path: Path, capsys) 
     assert cap["status"] == "UNRESOLVED" and cap["lambda_cap_hat_rps"] is None
     rep = cap["replicates"][0]
     assert rep["status"] == "UNRESOLVED" and rep["reason"] == "D16_BELOW_TARGET"
-    assert rep["d16"] < 1600 and rep["attempted_requests"] == 2574
+    assert rep["d16"] < 1600 and rep["attempted_requests"] == cq.qualification_attempt_budget(1600)
     assert not (campaign_dir / "estimate.json").exists()
     failure = json.loads((campaign_dir / "qualification" / "estimate-failure.json").read_text("utf-8"))
     assert failure["reason"] == "CAPACITY_UNRESOLVED" and failure["capacity_report"]["status"] == "UNRESOLVED"
@@ -296,7 +315,8 @@ def test_replicate_agreement_boundaries(diff: float, status: str, next_n: int) -
     assert out["lambda_cap_hat_rps"] == pytest.approx((3.0 + 3.0 * _rel(diff)) / 2)
     single = cq.aggregate_replicates([entry(3.0, 1101)], qualification_completions=1600)
     assert single["status"] == "RESOLVED" and single["replicate_relative_diff"] is None
-    assert single["next_qualification_completions"] is None and single["lambda_cap_hat_rps"] == 3.0
+    # fix round 1: one replicate keeps the qualification size
+    assert single["next_qualification_completions"] == 1600 and single["lambda_cap_hat_rps"] == 3.0
 
 
 def test_disagreeing_replicates_stop_estimate_with_the_file_written(tmp_path: Path) -> None:
@@ -327,7 +347,7 @@ def test_closed_loop_capacity_from_the_hook_writes_v3_and_freezes(tmp_path: Path
         sum(r["mu16_rps"] for r in cap["replicates"]) / 2
     )
     assert [r.seed for r in out["runner"].requests] == [1101, 1102]
-    assert {r.attempt_budget for r in out["runner"].requests} == {2574}
+    assert {r.attempt_budget for r in out["runner"].requests} == {3432}  # by controller ruling P12 (R1 intent: never UNRESOLVED on a paid pod)
     report = capacity_report_from_dict(cap)
     assert report.lambda_cap_hat == cap["lambda_cap_hat_rps"]
     # freeze reads the v3 file and binds its digest
@@ -349,6 +369,58 @@ def test_freeze_refuses_disagreeing_replicates(tmp_path: Path) -> None:
     (campaign_dir / "qualification" / "capacity-main7b.json").write_text(json.dumps(cap), encoding="utf-8")
     with pytest.raises(ValueError, match="digest mismatch"):
         seeded.candidate(campaign_dir, toml, SKEL_7B)
+
+
+def test_freeze_refuses_an_unresolved_v3_file(tmp_path: Path) -> None:
+    """Fix round 1: the status is checked before lambda_cap_hat (null) is used."""
+    seeded, campaign_dir, toml, auth = _seat(tmp_path)
+    runner = _SyntheticRunner(refill_ms=20.0, attempts=cq.qualification_attempt_budget(1600))
+    assert _run_estimate(seeded, campaign_dir, toml, auth, capacity_qualification_runner=runner) == 2
+    assert _capacity(campaign_dir)["status"] == "UNRESOLVED"
+    with pytest.raises(ValueError, match=r"freeze refused: capacity-main7b.json status UNRESOLVED is not RESOLVED"):
+        seeded.candidate(campaign_dir, toml, SKEL_7B)
+
+
+def test_null_halves_are_written_and_verified(tmp_path: Path) -> None:
+    """P10: a replicate with an empty half window has null halves and HALF_WINDOW_EMPTY, the file
+    is strict JSON and its digest verifies on the way back."""
+    from tests.test_nvidia_capacity_cl import _cycle_trace
+
+    events, _ends = _cycle_trace([(100, 0.8, 0.2), (1, 0.8, 100.0), (10, 0.8, 0.2)])
+    seeded, campaign_dir, toml, auth = _seat(tmp_path, rt_cfg={
+        "capacity_qualification_replicates": 1, "capacity_qualification_completions": 11,
+    })
+    runner = _SyntheticRunner(trace=events, attempts=127)
+    assert _run_estimate(seeded, campaign_dir, toml, auth, capacity_qualification_runner=runner) == 0
+    text = (campaign_dir / "qualification" / "capacity-main7b.json").read_text(encoding="utf-8")
+    assert "NaN" not in text
+    cap = json.loads(text)
+    rep = cap["replicates"][0]
+    assert rep["status"] == "RESOLVED" and rep["d16"] == 11
+    assert rep["halves_note"] == "HALF_WINDOW_EMPTY"
+    assert rep["mu16_first_half_rps"] is None and rep["mu16_second_half_rps"] is None
+    assert rep["halves_relative_diff"] is None
+    assert capacity_report_from_dict(cap).replicates[0]["halves_note"] == "HALF_WINDOW_EMPTY"
+
+
+@pytest.mark.parametrize(("seed", "refill_ms", "attempts"), [(1, 0.001, 600), (2, 5.0, 600), (3, 40.0, 900)])
+def test_live_d16_counter_agrees_with_mu16_from_trace(seed: int, refill_ms: float, attempts: int) -> None:
+    """The live counter, fed the whole trace and closed at its end, gives the estimator's D16; fed a
+    prefix it never counts more than the final D16 (so the stop never overshoots the evidence)."""
+    from paper1.nvidia_capacity_cl import mu16_from_trace
+
+    events = _synthetic_closed_loop(attempts, seed=seed, service_ms=50.0, refill_ms=refill_ms)
+    final = mu16_from_trace(events, k=16, skip_first_completions=100).d16
+    counter = cq.LiveD16Counter()
+    previous = 0
+    for index, event in enumerate(events):
+        counter.feed(event)
+        if index % 97 == 0:
+            assert previous <= counter.d16 <= final
+            previous = counter.d16
+    assert counter.finish() == final
+    # the last D16 completion is the last counted one: the trace ends in the drain
+    assert final > 0
 
 
 def test_v4_estimate_no_longer_runs_capacity_search(tmp_path: Path, monkeypatch) -> None:
@@ -403,6 +475,17 @@ def test_capacity_qualification_config_required(tmp_path: Path) -> None:
         del rt[missing]
         with pytest.raises(ValueError, match="CAPACITY_QUALIFICATION_CONFIG_MISSING"):
             cq.capacity_qualification_from_runtime_config(rt)
+    # a wrong value is INVALID, not MISSING (fix round 1)
+    for bad in ({"capacity_qualification_replicates": 3}, {"capacity_qualification_completions": 0},
+                {"capacity_qualification_replicates": True}, {"capacity_qualification_completions": "1600"}):
+        rt = {"capacity_qualification_replicates": 2, "capacity_qualification_completions": 1600, **bad}
+        with pytest.raises(ValueError, match="CAPACITY_QUALIFICATION_CONFIG_INVALID"):
+            cq.capacity_qualification_from_runtime_config(rt)
+    invalid = tmp_path / "invalid.toml"
+    invalid.write_text(table.sub(
+        "[capacity_qualification]\nreplicates = 2\nqualification_completions = 1700\n", text), encoding="utf-8")
+    with pytest.raises(ValueError, match="CAPACITY_QUALIFICATION_CONFIG_INVALID"):
+        load_campaign(invalid)
     assert cq.capacity_qualification_from_runtime_config(
         {"capacity_qualification_replicates": 2, "capacity_qualification_completions": 1600}
     ) == (2, 1600)
@@ -589,20 +672,19 @@ def test_closed_loop_capacity_resolves_and_writes_v3(tmp_path: Path) -> None:
 
 
 def test_real_path_stops_at_d16_equal_n(tmp_path: Path) -> None:
-    """R1: n = 1 600, budget 2 574, and the run stops as soon as D16 reaches n.
+    """n = 1 600, budget 3 432 (ruling P12), and the run stops as soon as D16 reaches n.
 
-    The budget needs a share of completions at c = 16 of at least 1600 / 2458 = 0.651. The fake
+    The budget needs a share of completions at c = 16 of at least 1600 / 3316 = 0.483. The fake
     engine's share depends on its service time against the runtime's refill gap (about 0.64 at
-    0.1 s, close to the pilot's 0.69); 0.2 s gives about 0.8, so this test checks the stop, not
-    the margin of the budget."""
+    0.1 s, close to the pilot's 0.69)."""
     _seeded, campaign_dir, _toml, _engine, code = _real_path(tmp_path, replicates=1, completions=1600,
-                                                             service_s=0.20)
+                                                             service_s=0.10)
     cap = _capacity(campaign_dir)
     assert code == 0, cap
     rep = cap["replicates"][0]
-    assert rep["attempt_budget"] == 2574
+    assert rep["attempt_budget"] == 3432  # by controller ruling P12 (R1 intent: never UNRESOLVED on a paid pod)
     assert 1600 <= rep["d16"] <= 1600 + 16
-    assert rep["attempted_requests"] < 2574 and rep["stopped_early"] is True
+    assert rep["attempted_requests"] < 3432 and rep["stopped_early"] is True
 
 
 # ---- old artifacts (review focus 2) ----------------------------------------------------------

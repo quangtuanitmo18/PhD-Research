@@ -225,6 +225,7 @@ class CapacityQualificationConfig:
 
 
 CAPACITY_QUALIFICATION_CONFIG_MISSING = "CAPACITY_QUALIFICATION_CONFIG_MISSING"
+CAPACITY_QUALIFICATION_CONFIG_INVALID = "CAPACITY_QUALIFICATION_CONFIG_INVALID"
 CAPACITY_QUALIFICATION_REPLICATES = (1, 2)
 CAPACITY_QUALIFICATION_COMPLETIONS = (1600, 3200)
 _CAPACITY_QUALIFICATION_FIELDS = ("replicates", "qualification_completions")
@@ -714,10 +715,13 @@ def _parse_capacity_qualification(value: object) -> CapacityQualificationConfig:
         raw["qualification_completions"], "capacity_qualification.qualification_completions", positive=True
     )
     if replicates not in CAPACITY_QUALIFICATION_REPLICATES:
-        raise ValueError(f"capacity_qualification.replicates must be one of {CAPACITY_QUALIFICATION_REPLICATES}")
+        raise ValueError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_INVALID}: capacity_qualification.replicates must be one of "
+            f"{CAPACITY_QUALIFICATION_REPLICATES}"
+        )
     if completions not in CAPACITY_QUALIFICATION_COMPLETIONS:
         raise ValueError(
-            "capacity_qualification.qualification_completions must be one of "
+            f"{CAPACITY_QUALIFICATION_CONFIG_INVALID}: capacity_qualification.qualification_completions must be one of "
             f"{CAPACITY_QUALIFICATION_COMPLETIONS}"
         )
     return CapacityQualificationConfig(replicates=replicates, qualification_completions=completions)

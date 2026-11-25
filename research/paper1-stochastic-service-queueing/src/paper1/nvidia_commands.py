@@ -4549,10 +4549,11 @@ def _run_estimate_cmd(
                 return _refuse('estimate', 'CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE', 'condition: cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None')
             resolved_probe_rates[model_id] = float(cap_rep.lambda_cap_hat)
             cap_dict = capacity_report_to_dict(cap_rep)
-            (qual_dir / f"capacity-{model_id}.json").write_text(
-                json.dumps(cap_dict, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
+            if cap_q_settings is None:  # the v3 file was written above, before the status check
+                (qual_dir / f"capacity-{model_id}.json").write_text(
+                    json.dumps(cap_dict, indent=2, sort_keys=True, allow_nan=False) + "\n",
+                    encoding="utf-8",
+                )
             estimate_summary["capacities"][model_id] = cap_dict
 
             dl_probe_obj = (
@@ -4609,7 +4610,7 @@ def _run_estimate_cmd(
                         getattr(runner, "replayed_segments", ())
                     )
                 (qual_dir / f"capacity-workload-{model_id}.json").write_text(
-                    json.dumps(cap_cal_evidence, indent=2, sort_keys=True) + "\n",
+                    json.dumps(cap_cal_evidence, indent=2, sort_keys=True, allow_nan=False) + "\n",
                     encoding="utf-8",
                 )
                 estimate_summary.setdefault("capacity_workloads", {})[model_id] = cap_cal_evidence
@@ -4831,10 +4832,11 @@ def _write_estimate_failure(
     if capacity_report is not None:
         cap = _json_safe(capacity_report_to_dict(capacity_report))  # no digest: NaN allowed, then nulled
         body["capacity_report"] = cap
-        lines.append(
-            f"  {model_id}: capacity {cap.get('status')}, r0 {cap.get('initial_r0_rps', cap.get('initial_r0'))} rps, "
-            f"{cap.get('probe_count')} probe(s)"
+        r0_text = (
+            "" if cap.get("method") == "CLOSED_LOOP_MU16"  # v3 (B2): no R0 step
+            else f", r0 {cap.get('initial_r0_rps', cap.get('initial_r0'))} rps"
         )
+        lines.append(f"  {model_id}: capacity {cap.get('status')}{r0_text}, {cap.get('probe_count')} probe(s)")
         for rep_entry in cap.get("replicates") or []:
             lines.append(
                 f"    replicate {rep_entry.get('replicate')} (seed {rep_entry.get('seed')}): "
@@ -6349,6 +6351,14 @@ def _verify_cli_shared_calibration_reuse(
     return verdict
 
 
+def _require_resolved_capacity(report: Any, model_id: str) -> Any:
+    """B2 (2026-11-25): a v3 report is read back whatever its status; only RESOLVED freezes
+    (UNRESOLVED and CAPACITY_REPLICATES_DISAGREE are refused before any value is used)."""
+    if report.status != "RESOLVED" or report.lambda_cap_hat is None:
+        raise ValueError(f"freeze refused: capacity-{model_id}.json status {report.status} is not RESOLVED")
+    return report
+
+
 def prepare_candidate_main_manifest(
     campaign_dir: Path,
     *,
@@ -6424,9 +6434,9 @@ def prepare_candidate_main_manifest(
             contract_mode = None
 
         single_model_phase = contract_mode in {"PILOT_ONLY", "DEVELOPMENT"}
-        cap_7b = capacity_report_from_dict(
+        cap_7b = _require_resolved_capacity(capacity_report_from_dict(
             json.loads((qual_dir / "capacity-main7b.json").read_text(encoding="utf-8"))
-        )
+        ), "main7b")
         dl_7b = deadline_calibration_from_dict(
             json.loads((qual_dir / "deadline-cal-main7b.json").read_text(encoding="utf-8"))
         )
@@ -6450,9 +6460,9 @@ def prepare_candidate_main_manifest(
             dl_reports_map: dict[str, Any] = {"main7b": dl_7b}
             caps_map: dict[str, float] = {"main7b": float(cap_7b.lambda_cap_hat)}  # type: ignore[arg-type]
         else:
-            cap_3b = capacity_report_from_dict(
+            cap_3b = _require_resolved_capacity(capacity_report_from_dict(
                 json.loads(cap_3b_path.read_text(encoding="utf-8"))
-            )
+            ), "external3b")
             dl_3b = deadline_calibration_from_dict(
                 json.loads(dl_3b_path.read_text(encoding="utf-8"))
             )
@@ -6462,14 +6472,6 @@ def prepare_candidate_main_manifest(
                 "main7b": float(cap_7b.lambda_cap_hat),  # type: ignore[arg-type]
                 "external3b": float(cap_3b.lambda_cap_hat),  # type: ignore[arg-type]
             }
-
-        for cap_model, cap_report in cap_reports_map.items():
-            # B2 (2026-11-25): a v3 report is read back whatever its status; only RESOLVED freezes
-            # (UNRESOLVED and CAPACITY_REPLICATES_DISAGREE are refused, the reviewer decides).
-            if cap_report.status != "RESOLVED" or cap_report.lambda_cap_hat is None:
-                raise ValueError(
-                    f"freeze refused: capacity-{cap_model}.json status {cap_report.status} is not RESOLVED"
-                )
 
         skeletons_raw = hooks.get("skeletons")
         if skeletons_raw is None and isinstance(rt_cfg, Mapping):
