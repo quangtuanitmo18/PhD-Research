@@ -87,7 +87,7 @@ def test_prior_reads_only_warmup_and_failure_members(exported, monkeypatch) -> N
 
 def test_prior_median_from_warmup_dispatch(exported) -> None:
     prior = build_timing_prior(exported["archive"], exported["sums"])
-    assert prior["schema_version"] == "paper1-nvidia-timing-prior-v1"
+    assert prior["schema_version"] == "paper1-nvidia-timing-prior-v2"  # B4 guard (post-pilot amendment draft §B4, 2026-11-25): v2 adds the per-cell cap
     assert prior["campaign_id"] == PILOT
     assert prior["gpu_name"] == "NVIDIA A100-SXM4-80GB"
     assert prior["source_archive_sha256"] == hashlib.sha256(exported["archive"].read_bytes()).hexdigest()
@@ -97,6 +97,11 @@ def test_prior_median_from_warmup_dispatch(exported) -> None:
     cell = prior["cells"][key]
     lat = _expected_latencies(exported["archive"], exported["run_ids"])
     assert cell["source"] == "WARMUP_DISPATCH"
+    # B4 guard (post-pilot amendment draft §B4, 2026-11-25): the cap in force, read from the archived TOML
+    from paper1.nvidia_feasibility import effective_output_cap
+
+    cap = effective_output_cap(plan)
+    assert cell["output_max_tokens"] == (list(cap) if isinstance(cap, tuple) else cap)
     assert cell["n_requests"] == len(lat) > 0
     assert cell["n_runs"] == 2
     assert cell["concurrency"] == int(plan.client_concurrency or 0)

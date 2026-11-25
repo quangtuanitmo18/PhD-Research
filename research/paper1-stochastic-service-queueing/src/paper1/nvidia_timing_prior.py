@@ -18,7 +18,8 @@ from typing import Any
 
 from paper1.nvidia_campaign import verify_archive_against_sums
 
-SCHEMA_VERSION = "paper1-nvidia-timing-prior-v1"
+# v2: each cell records the output cap in force when it was measured (B4 guard, 2026-11-25).
+SCHEMA_VERSION = "paper1-nvidia-timing-prior-v2"
 
 LEDGER_MEMBER = "manifest/campaign-ledger.json"
 PREFLIGHT_MEMBER = "preflight.json"
@@ -66,6 +67,7 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
     (``verify_campaign_copy``); library callers must run that first.
     """
     from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.nvidia_feasibility import effective_output_cap
 
     archive = Path(archive)
     archive_sha = verify_archive_against_sums(archive, sums)
@@ -120,6 +122,16 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
             raise ValueError(f"run {run_id!r} is not in the archived campaign TOML")
         return f"{plan.model_id}/{plan.stage}/{plan.cell_id}", plan
 
+    def _cap_of(plan: Any) -> Any:
+        cap = effective_output_cap(plan)
+        if cap is None:
+            raise ValueError(f"run {plan.run_id!r} has no output cap in the archived campaign TOML")
+        return list(cap) if isinstance(cap, tuple) else cap
+
+    def _same_cap(key: str, cell: dict[str, Any], plan: Any) -> None:
+        if cell["cap"] != _cap_of(plan):
+            raise ValueError(f"cell {key!r} has runs with different output caps in the archived campaign TOML")
+
     pooled: dict[str, dict[str, Any]] = {}
     for run_id, raw in sorted(warmup.items()):
         key, plan = key_of(run_id)
@@ -127,7 +139,9 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
         lat = [float(o["latency_ms"]) for o in obs if o.get("status") == "COMPLETED"]
         if not lat:
             continue
-        cell = pooled.setdefault(key, {"lat": [], "runs": 0, "conc": int(plan.client_concurrency or 0)})
+        cell = pooled.setdefault(key, {"lat": [], "runs": 0, "conc": int(plan.client_concurrency or 0),
+                                            "cap": _cap_of(plan)})
+        _same_cap(key, cell, plan)
         cell["lat"].extend(lat)
         cell["runs"] += 1
 
@@ -138,7 +152,9 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
         medians = [float(w["median_service_ms"]) for w in windows if w.get("median_service_ms") is not None]
         if not medians:
             continue
-        cell = failed.setdefault(key, {"med": [], "n": 0, "runs": 0, "conc": int(plan.client_concurrency or 0)})
+        cell = failed.setdefault(key, {"med": [], "n": 0, "runs": 0, "conc": int(plan.client_concurrency or 0),
+                                                 "cap": _cap_of(plan)})
+        _same_cap(key, cell, plan)
         cell["med"].extend(medians)
         cell["n"] += sum(int(w.get("completions") or 0) for w in windows)
         cell["runs"] += 1
@@ -150,6 +166,7 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
             "n_requests": len(c["lat"]),
             "n_runs": c["runs"],
             "concurrency": c["conc"],
+            "output_max_tokens": c["cap"],
             "source": "WARMUP_DISPATCH",
         }
     for key, c in sorted(failed.items()):
@@ -160,6 +177,7 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
             "n_requests": c["n"],
             "n_runs": c["runs"],
             "concurrency": c["conc"],
+            "output_max_tokens": c["cap"],
             "source": "FAILURE_WINDOW",
         }
     return {

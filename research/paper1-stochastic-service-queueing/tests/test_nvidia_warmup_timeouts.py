@@ -24,7 +24,7 @@ from paper1.nvidia_calibration import (
 )
 from paper1.nvidia_contract import expand_runs, load_campaign
 from paper1.nvidia_evidence import canonical_sha256, scenario_freeze_payload
-from paper1.nvidia_feasibility import compute_warmup_timeouts
+from paper1.nvidia_feasibility import compute_warmup_timeouts, effective_output_cap
 from tests.operator_workflow_fixtures import REPO_ROOT
 from tests.test_nvidia_v4_freeze_estimate_e2e import DEV, SKEL_7B, _Seeded
 
@@ -40,15 +40,32 @@ def _runs(plans, model: str, stage: str, cell: str):
     return found
 
 
+def _cap_of_cell(key: str):
+    """The cap the plans give a cell (pilot and main agree). B4 guard (post-pilot amendment draft §B4, 2026-11-25):
+    a v2 prior records it per cell, so the test priors are given the cap their cell really has."""
+    model, stage, cell = key.split("/")
+    for plans in (PILOT, MAIN, *_other_plans()):
+        found = [r for r in plans if (r.model_id, r.stage, r.cell_id) == (model, stage, cell)]
+        if found:
+            cap = effective_output_cap(found[0])
+            return list(cap) if isinstance(cap, tuple) else cap
+    raise AssertionError(key)
+
+
+def _other_plans():
+    return [expand_runs(load_campaign(REPO_ROOT / "configs" / name))
+            for name in ("nvidia-campaign-v1.toml", "nvidia-campaign-v4-dev.toml")]
+
+
 def _prior(cells: dict[str, tuple[float, int]], *, gpu: str = GPU) -> dict:
     return {
-        "schema_version": "paper1-nvidia-timing-prior-v1",
+        "schema_version": "paper1-nvidia-timing-prior-v2",
         "source_archive_sha256": "f" * 64,
         "campaign_id": "nvidia-campaign-v4-pilot",
         "gpu_name": gpu,
         "cells": {
             key: {"median_latency_s": t, "n_requests": 100, "n_runs": 1, "concurrency": c,
-                  "source": "WARMUP_DISPATCH"}
+                  "output_max_tokens": _cap_of_cell(key), "source": "WARMUP_DISPATCH"}
             for key, (t, c) in cells.items()
         },
     }
@@ -827,3 +844,95 @@ def test_old_shape_campaign_collects_and_resumes_with_config_timeout(tmp_path: P
                              str(copy_dir / sums.name), "--receipt-out", str(tmp_path / "receipt.json")])
     assert rc == 0, capsys.readouterr()
     assert json.loads((tmp_path / "receipt.json").read_text())["state"] == "COPY_VERIFIED"
+
+
+# --- B4 guard (post-pilot amendment draft §B4, 2026-11-25): timing prior vs output cap ---------------
+
+
+def _with_caps(prior: dict, **caps) -> dict:
+    out = json.loads(json.dumps(prior))
+    for key, cap in caps.items():
+        out["cells"][key.replace("__", "/")]["output_max_tokens"] = cap
+    return out
+
+
+def test_b4_matching_cap_is_accepted() -> None:
+    runs = _runs(MAIN, "main7b", "E1", "P05")
+    assert runs[0].output_max_tokens == 512
+    out = _timeouts(runs, _prior({"main7b/E1/P05": (6.394, 1)}))
+    assert all(out[r.run_id]["source"] == "PRIOR_SAME_CELL" for r in runs)
+
+
+def test_b4_cap_change_refuses_same_cell_prior() -> None:
+    runs = [replace(r, output_max_tokens=1024) for r in _runs(MAIN, "main7b", "E1", "P05")]
+    with pytest.raises(ValueError, match=f"PRIOR_OUTPUT_CAP_MISMATCH: {runs[0].run_id}"):
+        _timeouts(runs, _prior({"main7b/E1/P05": (6.394, 1)}))
+
+
+def test_b4_workload_cell_cap_change_refuses(monkeypatch) -> None:
+    from paper1 import nvidia_workload
+
+    runs = _runs(MAIN, "main7b", "CL-MIX1", "K16")
+    prior = _prior({"main7b/CL-MIX1/K16": (160.0, 16)})
+    assert prior["cells"]["main7b/CL-MIX1/K16"]["output_max_tokens"] == [32, 128, 256, 512]
+    monkeypatch.setattr(nvidia_workload, "_MIX_MARKS", ((64, 1024), (256, 1024), (1024, 1024), (4096, 1024)))
+    with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_MISMATCH"):
+        _timeouts(runs, prior)
+
+
+def test_b4_stage_bound_with_one_mismatching_cell_is_refused() -> None:
+    # P05 has no prior cell of its own: its bound comes from the other E1 cells, whose caps are 32/128/256.
+    runs = _runs(MAIN, "main7b", "E1", "P05")
+    prior = _prior({"main7b/E1/P02": (0.4, 1), "main7b/E1/P03": (1.0, 1)})
+    with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_MISMATCH"):
+        _timeouts(runs, prior)  # P02 (32) and P03 (128) against the run's 512
+    same = _with_caps(prior, main7b__E1__P02=512, main7b__E1__P03=512)
+    out = _timeouts(runs, same)
+    assert all(out[r.run_id]["source"] == "PRIOR_STAGE_BOUND" for r in runs)
+    one_off = _with_caps(prior, main7b__E1__P02=512, main7b__E1__P03=256)
+    with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_MISMATCH"):
+        _timeouts(runs, one_off)
+
+
+def test_b4_open_loop_runs_are_not_affected() -> None:
+    runs = [replace(r, output_max_tokens=1024) for r in _runs(PILOT, "main7b", "OPEN-DEV", "RHO040")]
+    out = _timeouts(runs, _prior({"main7b/CL-MIX1/K01": (1.6, 1)}))
+    assert all(out[r.run_id]["source"] == "OPEN_LOOP_SCHEDULE" for r in runs)
+
+
+def test_b4_v1_prior_without_caps_is_refused_unless_the_source_caps_are_given() -> None:
+    runs = _runs(MAIN, "main7b", "E1", "P05")
+    v1 = _prior({"main7b/E1/P05": (6.394, 1)})
+    v1["schema_version"] = "paper1-nvidia-timing-prior-v1"
+    del v1["cells"]["main7b/E1/P05"]["output_max_tokens"]
+    with pytest.raises(ValueError, match=f"PRIOR_OUTPUT_CAP_UNKNOWN: {runs[0].run_id}"):
+        _timeouts(runs, v1)
+    ok = compute_warmup_timeouts(runs, timing_prior=v1, lambda_cap_by_model=CAPS, gpu_name=GPU,
+                                 legacy_prior_output_caps={"main7b/E1/P05": 512})
+    assert all(ok[r.run_id]["source"] == "PRIOR_SAME_CELL" for r in runs)
+    with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_MISMATCH"):
+        compute_warmup_timeouts(runs, timing_prior=v1, lambda_cap_by_model=CAPS, gpu_name=GPU,
+                                legacy_prior_output_caps={"main7b/E1/P05": 256})
+    # the supplied caps do not rescue a prior that is missing the cell they are for
+    with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_UNKNOWN"):
+        compute_warmup_timeouts(runs, timing_prior=v1, lambda_cap_by_model=CAPS, gpu_name=GPU,
+                                legacy_prior_output_caps={"main7b/E1/P04": 256})
+
+
+def test_b4_v2_prior_must_record_a_cap_for_every_cell() -> None:
+    from paper1.nvidia_feasibility import validate_timing_prior
+
+    bad = _prior({"main7b/E1/P05": (6.394, 1)})
+    del bad["cells"]["main7b/E1/P05"]["output_max_tokens"]
+    with pytest.raises(ValueError, match="TIMING_PRIOR_INVALID"):
+        validate_timing_prior(bad)
+
+
+def test_b4_rental1_fixture_carries_the_pilot_config_caps() -> None:
+    fixture = json.loads((REPO_ROOT / "tests" / "data" / "rental1-timing-prior.json").read_text("utf-8"))
+    assert fixture["schema_version"] == "paper1-nvidia-timing-prior-v2"
+    for key, cell in fixture["cells"].items():
+        model, stage, cell_id = key.split("/")
+        assert cell["output_max_tokens"] == _cap_of_cell(f"{model}/{stage}/{cell_id}"), key
+    assert {k: c["output_max_tokens"] for k, c in fixture["cells"].items() if "/E1/" in k} == {
+        "main7b/E1/P02": 32, "main7b/E1/P03": 128, "main7b/E1/P04": 256, "main7b/E1/P05": 512}

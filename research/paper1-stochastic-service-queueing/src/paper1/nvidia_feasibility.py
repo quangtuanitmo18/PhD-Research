@@ -28,6 +28,15 @@ from the first source that exists:
    non-decreasing in ``c`` (so a cell at ``c_p <= c`` bounds it by ``t_hat_p / c_p``). For this
    source ``t_hat_s = bound(c) * c`` is derived, not a measured median.
 
+B4 guard (post-pilot amendment draft §B4, 2026-11-25): the prior records, per cell, the output cap in force
+when it was measured (``output_max_tokens``: an int for a fixed-mark cell, a sorted list of the MIX
+marks' caps for a workload cell). A run whose cap differs from that of any prior cell it uses (the same
+cell for ``PRIOR_SAME_CELL``, every stage cell for ``PRIOR_STAGE_BOUND``) is refused with
+``PRIOR_OUTPUT_CAP_MISMATCH: <run_id>``; a prior cell with no recorded cap is refused with
+``PRIOR_OUTPUT_CAP_UNKNOWN: <run_id>`` unless the caller passes the source campaign's caps
+(``legacy_prior_output_caps``, only for a v1 prior). Open-loop runs sourced from the schedule are not
+affected.
+
 Open-loop cells have no client concurrency, so source 1 and source 3 apply to SEQUENTIAL and
 CLOSED_LOOP cells only. The timing prior holds warm-up timings only (``build_timing_prior``); no
 model parameter or estimator sees it.
@@ -44,7 +53,11 @@ from typing import Any
 
 from paper1.nvidia_contract import RunPlan
 
-TIMING_PRIOR_SCHEMA_VERSION = "paper1-nvidia-timing-prior-v1"
+# v2 (B4 guard): every cell carries ``output_max_tokens``. v1 priors (no caps) still load; they are
+# usable only with ``legacy_prior_output_caps``.
+TIMING_PRIOR_SCHEMA_VERSION = "paper1-nvidia-timing-prior-v2"
+TIMING_PRIOR_LEGACY_SCHEMA_VERSION = "paper1-nvidia-timing-prior-v1"
+_TIMING_PRIOR_SCHEMAS = (TIMING_PRIOR_SCHEMA_VERSION, TIMING_PRIOR_LEGACY_SCHEMA_VERSION)
 WARMUP_TIMEOUT_SOURCES = ("PRIOR_SAME_CELL", "OPEN_LOOP_SCHEDULE", "PRIOR_STAGE_BOUND")
 _CLIENT_DRIVEN_MODES = frozenset({"SEQUENTIAL", "CLOSED_LOOP"})
 
@@ -58,11 +71,42 @@ def _positive_finite(value: Any, *, label: str) -> float:
     return out
 
 
+OutputCap = int | tuple[int, ...]
+
+
+def normalize_output_cap(value: Any, *, label: str) -> OutputCap:
+    """An int cap, or a non-empty list of int caps (a workload cell's marks) as a sorted unique tuple."""
+    if isinstance(value, bool):
+        raise ValueError(f"TIMING_PRIOR_INVALID: {label} must be a positive integer or a list of them")  # noqa: TRY004
+    if isinstance(value, int):
+        if value < 1:
+            raise ValueError(f"TIMING_PRIOR_INVALID: {label} must be >= 1")
+        return value
+    if isinstance(value, (list, tuple)) and value and all(
+        isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in value
+    ):
+        return tuple(sorted(set(value)))
+    raise ValueError(f"TIMING_PRIOR_INVALID: {label} must be a positive integer or a list of them")
+
+
+def effective_output_cap(run: RunPlan) -> OutputCap | None:
+    """The output cap a run is measured at: its ``output_max_tokens``, else (a workload cell) the caps of
+    the MIX marks the run draws from. None for a run with neither."""
+    if run.output_max_tokens is not None:
+        return int(run.output_max_tokens)
+    if getattr(run, "workload_id", None) is not None:
+        # the marks' caps: read at call time, never copied
+        from paper1.nvidia_workload import _MIX_MARKS
+
+        return tuple(sorted({int(out) for _inp, out in _MIX_MARKS}))
+    return None
+
+
 def validate_timing_prior(prior: Any) -> dict[str, Any]:
     """Check the shape of a ``timing-prior`` file and return a normalized copy."""
     if not isinstance(prior, Mapping):
         raise ValueError("TIMING_PRIOR_INVALID: the timing prior must be a JSON object")  # noqa: TRY004 (freeze refuses on ValueError)
-    if prior.get("schema_version") != TIMING_PRIOR_SCHEMA_VERSION:
+    if prior.get("schema_version") not in _TIMING_PRIOR_SCHEMAS:
         raise ValueError(
             f"TIMING_PRIOR_SCHEMA_MISMATCH: expected {TIMING_PRIOR_SCHEMA_VERSION!r}, "
             f"got {prior.get('schema_version')!r}"
@@ -89,6 +133,16 @@ def validate_timing_prior(prior: Any) -> dict[str, Any]:
             ),
             "concurrency": conc,
         }
+        if prior["schema_version"] == TIMING_PRIOR_SCHEMA_VERSION:
+            if "output_max_tokens" not in cell:
+                raise ValueError(f"TIMING_PRIOR_INVALID: cells[{key!r}] has no output_max_tokens (schema v2)")
+            cells[key]["output_max_tokens"] = normalize_output_cap(
+                cell["output_max_tokens"], label=f"cells[{key!r}].output_max_tokens"
+            )
+        elif "output_max_tokens" in cell:
+            cells[key]["output_max_tokens"] = normalize_output_cap(
+                cell["output_max_tokens"], label=f"cells[{key!r}].output_max_tokens"
+            )
     return {**dict(prior), "gpu_name": gpu_name, "cells": cells}
 
 
@@ -133,11 +187,16 @@ def compute_warmup_timeouts(
     timing_prior: Mapping[str, Any] | None,
     lambda_cap_by_model: Mapping[str, float],
     gpu_name: str,
+    legacy_prior_output_caps: Mapping[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Return ``{run_id: {expected_warmup_s, timeout_s, source, t_hat_s, expected_drain_s}}``.
 
     ``expected_drain_s`` is ``t_hat`` for prior-sourced runs and ``1 / warmup_rate_rps`` for
-    open-loop runs. Raises ``FEASIBILITY_NO_TIMING_SOURCE: <run_id>`` for a run with no source.
+    open-loop runs. Raises ``FEASIBILITY_NO_TIMING_SOURCE: <run_id>`` for a run with no source, and the
+    B4 guard's ``PRIOR_OUTPUT_CAP_MISMATCH`` / ``PRIOR_OUTPUT_CAP_UNKNOWN: <run_id>`` (module docstring).
+
+    ``legacy_prior_output_caps`` maps ``model/stage/cell_id`` to the output cap the prior's source campaign
+    had; it fills in the cells of a prior that records none (a v1 prior), and nothing else.
     """
     from paper1.nvidia_campaign import plan_cell_warmup
 
@@ -148,8 +207,24 @@ def compute_warmup_timeouts(
         if prior["gpu_name"] == gpu_name:
             prior_cells = prior["cells"]
 
+    for key, cell in prior_cells.items():
+        if "output_max_tokens" not in cell and legacy_prior_output_caps and key in legacy_prior_output_caps:
+            cell["output_max_tokens"] = normalize_output_cap(
+                legacy_prior_output_caps[key], label=f"legacy_prior_output_caps[{key!r}]"
+            )
+
+    def _check_cap(run: RunPlan, keys: Sequence[str]) -> None:
+        run_cap = effective_output_cap(run)
+        for key in keys:
+            prior_cap = prior_cells[key].get("output_max_tokens")
+            if run_cap is None or prior_cap is None:
+                raise ValueError(f"PRIOR_OUTPUT_CAP_UNKNOWN: {run.run_id}")
+            if prior_cap != run_cap:
+                raise ValueError(f"PRIOR_OUTPUT_CAP_MISMATCH: {run.run_id}")
+
     # (t_hat_p, c_p) per model/stage, over client-driven prior cells (c_p = 0 is skipped).
     stage_cells: dict[str, list[tuple[float, int]]] = {}
+    stage_keys: dict[str, list[str]] = {}
     for key, cell in prior_cells.items():
         if cell["concurrency"] < 1:
             continue
@@ -157,6 +232,7 @@ def compute_warmup_timeouts(
         stage_cells.setdefault(f"{model}/{stage}", []).append(
             (cell["median_latency_s"], cell["concurrency"])
         )
+        stage_keys.setdefault(f"{model}/{stage}", []).append(key)
 
     out: dict[str, dict[str, Any]] = {}
     for run in runs:
@@ -168,6 +244,7 @@ def compute_warmup_timeouts(
             prior_c = prior_cells[cell_key]["concurrency"]
             if run.client_concurrency and prior_c != run.client_concurrency:
                 raise ValueError(f"PRIOR_CONCURRENCY_MISMATCH: {run.run_id}")
+            _check_cap(run, [cell_key])
             t_hat = prior_cells[cell_key]["median_latency_s"]
             out[run.run_id] = _entry(
                 run, expected=warmup_min * t_hat / c, source="PRIOR_SAME_CELL", t_hat=t_hat, drain=t_hat
@@ -187,6 +264,7 @@ def compute_warmup_timeouts(
         stage_key = f"{run.model_id}/{run.stage}"
         if client_driven and stage_key in stage_cells:
             c = _client_concurrency(run)
+            _check_cap(run, stage_keys[stage_key])  # every cell of the bound must match the run's cap
             per_completion = _stage_bound(stage_cells[stage_key], c)
             t_hat = per_completion * c
             out[run.run_id] = _entry(
