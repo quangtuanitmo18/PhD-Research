@@ -147,7 +147,11 @@ def _send_to_queued(
     ordered: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]],
     trace_events: Sequence[Mapping[str, Any]] | None,
 ) -> tuple[tuple[tuple[int, float], ...], int]:
-    """(gap in ms by attempt index for the requests that join, count that do not)."""
+    """(gap in ms by attempt index for the requests that join, count that do not).
+
+    The attempt index is the numeric suffix of the request id (the index MeasurementRow carries);
+    a request id without one does not join (final review item 4: a list position could attach
+    the wrong T)."""
     queued: dict[str, int] = {}
     for event in trace_events or ():
         ns = event.get("native_queued_ns")
@@ -156,16 +160,16 @@ def _send_to_queued(
     engine_id = {str(r.get("request_id")): r.get("engine_request_id") for r in rows}
     gaps: list[tuple[int, float]] = []
     unjoined = 0
-    for position, obs in enumerate(ordered):
+    for obs in ordered:
         send = _int_or_none(obs.get("client_send_ns", obs.get("send_start_ns")))
         engine = engine_id.get(str(obs.get("request_id")))
         ns = queued.get(str(engine)) if engine is not None else None
-        if send is None or ns is None:
-            unjoined += 1
-            continue
         # the attempt index MeasurementRow carries: the numeric suffix of the request id
         suffix = str(obs.get("request_id")).rsplit("-", 1)[-1]
-        gaps.append((int(suffix) if suffix.isdigit() else position, (ns - send) / 1e6))
+        if send is None or ns is None or not suffix.isdigit():
+            unjoined += 1
+            continue
+        gaps.append((int(suffix), (ns - send) / 1e6))
     return tuple(gaps), unjoined
 
 

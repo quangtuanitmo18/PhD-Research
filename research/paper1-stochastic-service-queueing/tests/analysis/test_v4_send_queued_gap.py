@@ -22,13 +22,15 @@ RENTAL1 = Path.home() / "paper1-results" / "nvidia-campaign-v4-pilot-rental1"
 LONG_075 = "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11"
 
 
-def _write_run(root: Path, gaps_ms: list[float | None], *, with_trace: bool = True) -> str:
-    """5 requests; send at 1 s + i s; gap None = the request has no QUEUED event in the trace."""
+def _write_run(root: Path, gaps_ms: list[float | None], *, with_trace: bool = True,
+               suffixless: frozenset[int] = frozenset()) -> str:
+    """5 requests; send at 1 s + i s; gap None = the request has no QUEUED event in the trace;
+    the request ids at ``suffixless`` indexes have no numeric suffix."""
     run_dir = root / "raw" / RUN
     (run_dir / "evidence").mkdir(parents=True)
     obs, rows, events = [], [], []
     for i, gap in enumerate(gaps_ms):
-        rid = f"{RUN}-measurement-{i:05d}"
+        rid = f"{RUN}-measurement-x{i}" if i in suffixless else f"{RUN}-measurement-{i:05d}"
         send = 1_000_000_000 * (i + 1)
         obs.append({"request_id": rid, "request_index": i, "completed": True, "client_send_ns": send,
                     "completion_ns": send + 2_000_000_000})
@@ -74,6 +76,18 @@ def test_gap_missing_trace_counts_unjoined(tmp_path: Path) -> None:
     assert raw2.send_to_queued_ms == () and raw2.send_to_queued_unjoined == 5
     empty = report_mod._send_to_queued(raw2, T1)
     assert empty["joined"] == 0 and empty["unjoined"] == 5 and empty["median_ms"] is None
+
+
+def test_request_id_without_numeric_suffix_is_unjoined(tmp_path: Path) -> None:
+    """Final review item 4: a request id without a numeric suffix has no attempt index; it is
+    counted unjoined, never placed at its list position (which could attach the wrong T)."""
+    sha = _write_run(tmp_path, [5.0, 10.0, 20.0, 150.0, 30.0], suffixless=frozenset({1, 3}))
+    raw = read_run(tmp_path, RUN, expected_bundle_sha256=sha)
+    assert raw.send_to_queued_by_attempt == ((0, pytest.approx(5.0)), (2, pytest.approx(20.0)),
+                                             (4, pytest.approx(30.0)))
+    assert raw.send_to_queued_unjoined == 2
+    section = report_mod._send_to_queued(raw, T5)
+    assert (section["joined"], section["unjoined"]) == (3, 2)
 
 
 def test_rental1_gap_matches_items_1_4() -> None:
