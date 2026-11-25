@@ -1,7 +1,7 @@
 # Paper 1 — campaign v4: amendment "uniform output cap, capacity definition, measurement origin" — DRAFT
 
 - **Date:** 2026-11-25.
-- **Status:** **DRAFT, NOT SIGNED, revision 2** (reviewer edits E1–E6 of 2026-11-25 applied). For the reviewer, before the researcher signs (final plan, step 3; final method review, items A–E). Signing fixes M* = 1 024.
+- **Status:** **SIGNED by the researcher (Nguyen Quang Tuan (quangtuanitmo18)) in chat on 2026-11-25** ("Ký amendment"), revision 2 with X1–X2. Reviewer: revision 2 accepted on 2026-11-25 with two edits (X1, X2), and the reviewer stated that no re-read is needed if only those two change. This signature fixes **M* = 1 024**. The file name keeps its `-draft` suffix so that earlier references stay valid.
 - **Class:** B. This is the only scientific change after pilot 1. Items B and C fix definitions and add reported sensitivities.
 - **Amends:** DR-3 R3.4 (output cap per mark); DR-4 (CAP-CAL as the source of λ̂_cap, R4.12 host check, time-based parameters); the run-limits record (rehearsal cap). The amended records are not edited; this record replaces the named passages.
 - **Data that existed when this was written:**
@@ -118,5 +118,5 @@
 
 | Role | Name | Date | Choice |
 |---|---|---|---|
-| Reviewer | | | A, B, C (B2 as proposed or as the CAP-CAL check only) |
-| Researcher | | | |
+| Reviewer | reviewer (chat) | 2026-11-25 | A, B (B2 as proposed, check probe per X1), C; X1–X2 required before signature |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-11-25 | "Ký amendment" (chat): A–E as written in revision 2 with X1–X2 |
