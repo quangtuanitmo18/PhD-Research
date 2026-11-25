@@ -82,29 +82,43 @@ Freeze (và candidate-main) ghi file này; nó bị buộc vào freeze qua `feas
   - (a) chạy top-up các cell này ở đầu lần thuê main, báo riêng, rồi dựng prior mới từ chính export đó;
   - (b) anh ký một cận cố định cho các cell này.
 - Gắn với bản ghi §4 (rental 1 không có run P05 và 3B K04 được đo) và bản ghi cỡ mẫu. Quyết định ở đó.
-- Cùng vấn đề khiến rehearsal dùng giả định nửa danh nghĩa cho cell này (mục 9).
+- **Quyết định này chặn CẢ HAI việc: freeze main VÀ diễn tập L7.** Freeze pilot với prior rental 1 cũng từ chối
+  `FEASIBILITY_NO_TIMING_SOURCE` (cho `external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11`). Diễn tập là bản sao của pilot đã
+  freeze, nên khi chưa quyết thì pilot phải freeze **không prior**, và khi đó diễn tập **không có L7**: `collect` in
+  `REHEARSAL_L7_NOT_APPLIED: no frozen warm-up timeouts; rehearsal uses the 4 base runs` ra stderr, ghi
+  `rehearsal_selection.l7_applied = false` vào ledger của diễn tập, và chỉ chạy 4 run gốc (mục 9). Code không từ chối.
+- Cùng vấn đề khiến phép cỡ trần diễn tập dùng giả định nửa danh nghĩa cho cell này (mục 9).
 
 ## 6. Khi một run lỗi: L4 và L5 làm gì
 
 | Tình huống | Hành vi | Mã lý do |
 |---|---|---|
-| Run lỗi cục bộ (warm-up timeout, request failed, attempt ceiling, `WARMUP_ENGINE_NOT_WARM`, `WARMUP_ENGINE_WARMTH_UNMEASURABLE`, drain failed) | dừng server; tự chạy kiểm tra yên (không lock/stop fence, không GPU compute process, cổng 8000 đóng, không process nào nhắc tới thư mục campaign, `stop-owned` rc 0); kết quả ghi vào failure artifact; đạt thì xóa trạng thái halt, bật lại server và **chạy tiếp** | ledger: lý do của run |
+| Run lỗi cục bộ (warm-up timeout, request failed, attempt ceiling, `WARMUP_ENGINE_NOT_WARM`, `WARMUP_ENGINE_WARMTH_UNMEASURABLE`, drain failed) | `stop_server_after_local_failure`: dừng server **không drain**, xác nhận cổng đã trống (lock vẫn giữ). Rồi `quiescence_checks`: lock là của chính runner này và không có stop fence; không process nào (ngoài chuỗi tổ tiên của `collect`) nhắc tới thư mục campaign; không GPU compute process và cổng vLLM đóng, hai probe này được **hỏi lại mỗi khoảng 1 s, tối đa 60 s** (bộ nhớ GPU của vLLM vừa bị kill cần vài giây để nhả), đạt ngay khi cả hai sạch; probe lỗi thì trượt ngay. Kết quả (cả số lần hỏi `polls`) ghi vào failure artifact `post_failure_checks`; đạt thì xóa trạng thái halt, bật lại server và **chạy tiếp** | ledger: lý do của run |
 | 3 run lỗi liên tiếp (mọi model) | dừng PARTIAL | `CONSECUTIVE_RUN_FAILURES` |
-| kiểm tra yên không đạt | dừng PARTIAL | `POST_FAILURE_CHECKS_FAILED` |
+| kiểm tra yên không đạt (sau cả thời gian chờ 60 s) | dừng PARTIAL **và đánh dấu unconfirmed stop** (`unconfirmed_stop_reason` = `POST_FAILURE_CHECKS_FAILED:<run_id>`, có `unconfirmed_stop_id` riêng). `collect` thường **bị từ chối** cho tới khi giải (mục 8) | `POST_FAILURE_CHECKS_FAILED` |
 | tín hiệu (SIGTERM/SIGINT), kể cả trong lúc đang hồi phục | dừng PARTIAL có kiểm soát | `SIGNAL_TERMINATED` |
 | run `WARMUP_TIMEOUT` | chạy lại **một lần** ở cuối campaign, cùng seed; cả hai lần thử được giữ | `attempts`, `rerun_order` |
 | hết ngân sách | vẫn dừng | `BUDGET_CEILING_EXCEEDED` |
 
 - `WARMUP_REQUEST_FAILED` không được chạy lại (chỉ `WARMUP_TIMEOUT`). Run lỗi sau khi đo bắt đầu không bao giờ chạy lại.
 - Bộ đếm cầu dao (3 liên tiếp) **bắt đầu lại ở mỗi lần resume**.
-- Các bước resume tay C11 của rental 1 (script c9b/c9c) **không còn cần** cho lỗi cục bộ. Vẫn cần sau dừng do ngân sách,
-  tín hiệu, hoặc unconfirmed stop.
-- Quét process theo cả chuỗi tổ tiên của lệnh đang chạy, nên `status` từ phiên SSH thứ hai không làm dừng nhầm.
+- Các script resume tay C11 của rental 1 (c9b/c9c) **không còn cần** cho lỗi cục bộ, kể cả sau `POST_FAILURE_CHECKS_FAILED`.
+  Nhưng sau `POST_FAILURE_CHECKS_FAILED` **bắt buộc giải unconfirmed stop trước khi resume**: tìm và dừng thứ làm kiểm tra
+  trượt (đọc `post_failure_checks` trong failure artifact của run), chạy `paper1ctl stop-owned ...` (lock còn bị cách ly;
+  không có bước này thì resolve từ chối `LAUNCHER_LOCK_PRESENT`), rồi `paper1ctl resolve-unconfirmed-stop ...` (mục 8). Lệnh
+  này chạy lại bốn kiểm tra khi không giữ lock và từ chối nếu còn bẩn. rc 0 và có `<n>.json` mới thì mới `collect` lại.
+- Các dừng do ngân sách và tín hiệu vẫn theo thủ tục resume như trước.
+- Quét process chỉ bỏ qua chuỗi tổ tiên của chính `collect` (vd. phiên `tmux` đã khởi động nó). Một `paper1ctl status`
+  (hay `watch`) từ phiên SSH **thứ hai** KHÔNG được bỏ qua: nó chỉ sống ngắn nên thường không trúng, nhưng nếu nó đang chạy
+  đúng lúc một run lỗi thì kiểm tra trượt. Xem mục 7.
 
-## 7. KHÔNG rsync hoặc đọc thư mục campaign đang chạy trong lúc `collect` (ruling R15)
+## 7. KHÔNG rsync, đọc hay hỏi trạng thái thư mục campaign đang chạy trong lúc `collect` (ruling R15)
 
 Một process nhắc tới thư mục campaign đúng lúc một run lỗi sẽ làm kiểm tra yên không đạt và campaign dừng PARTIAL
-(`POST_FAILURE_CHECKS_FAILED`). Dừng đó an toàn và resume được, nhưng tốn thời gian A100. Không có ngoại lệ trong code
+(`POST_FAILURE_CHECKS_FAILED`, một unconfirmed stop phải giải bằng `resolve-unconfirmed-stop`, mục 6 và 8). Quy tắc áp cho
+**mọi** lệnh từ phiên khác: `rsync`, `tail -f` log trong thư mục đó, và cả vòng lặp `watch paper1ctl status ...` hay
+`paper1ctl status` gọi lặp lại. Theo dõi tiến độ qua cửa sổ `tmux` của chính `collect` thôi. Dừng đó an toàn và resume
+được, nhưng tốn thời gian A100. Không có ngoại lệ trong code
 (nới mẫu process sẽ làm yếu kiểm tra). Dựa vào export cuối, như rental 1 (running-copy chưa từng được dùng).
 Đổi lại: không có bản sao giữa chừng; rủi ro là mất pod trước khi export.
 
@@ -119,28 +133,40 @@ Một process nhắc tới thư mục campaign đúng lúc một run lỗi sẽ 
 
 ## 9. Diễn tập (rehearsal)
 
-- Nay khoảng **8 run**: run chậm nhất của mỗi họ stage, cộng **cả hai lần đổi model** (7B→3B và 3B→7B), mỗi lần trong cùng process với run trước.
-- Trần: **4200 s / 3,0 USD**. Cỡ từ prior rental 1 thực (kỳ vọng 1948,5 s) cộng một lần chạy lại P05 (833,7 s), nhân 1,5, làm tròn lên 300 s,
-  với sàn 2700 s / 2,0 USD (không bao giờ thấp hơn). Cell closed-loop external3b không có prior nên dùng giả định nửa danh nghĩa;
-  biên 1,5 lần phủ nó, nhưng đó vẫn là giả định.
+- **Chỉ khi pilot được freeze CÓ prior** (cần quyết định mục 5): khoảng **8 run**, gồm 4 run gốc, run chậm nhất của mỗi họ
+  stage, và **cả hai lần đổi model** (7B→3B và 3B→7B), mỗi lần trong cùng process với run trước. Ledger diễn tập ghi
+  `rehearsal_selection.l7_applied = true`.
+- **Khi chưa quyết mục 5** (pilot freeze không prior): diễn tập chỉ chạy **4 run gốc**, `collect` in
+  `REHEARSAL_L7_NOT_APPLIED: no frozen warm-up timeouts; rehearsal uses the 4 base runs`, ledger ghi
+  `rehearsal_selection.l7_applied = false`. Khi đó diễn tập KHÔNG thử P05, CL-MIX1 K01 hay lần đổi 3B→7B; ghi rõ điều này
+  trong bảng go/no-go.
+- Trần: **5400 s / 3,5 USD**. Cỡ từ prior rental 1 thực: kỳ vọng 1948,5 s; cộng một lần chạy lại E1-P05, trong đó lần thử 1
+  tính ở **cả giới hạn warm-up 1279 s + biên 30 s** thay cho warm-up kỳ vọng 639,4 s (+669,6 s; chạy lại chỉ xảy ra khi lần
+  1 đã dùng hết giới hạn), lần thử 2 ở thời gian kỳ vọng 773,7 s + 60 s khởi động server; xấu nhất 3451,8 s; nhân 1,5 =
+  5177,7 s, làm tròn lên 300 s = 5400 s; 5400 × 2,19 / 3600 = 3,285 USD, làm tròn lên 0,5 = 3,5 USD. Sàn 2700 s / 2,0 USD
+  giữ nguyên (không bao giờ thấp hơn). Cell closed-loop external3b không có prior nên phép cỡ dùng giả định nửa danh nghĩa;
+  biên 1,5 lần phủ nó, nhưng đó vẫn là giả định. Trần này phủ cả trường hợp 4 run (dư nhiều).
 - **Bảng go/no-go phải đọc `attempts` và `rerun_order` trong ledger, không chỉ trạng thái cuối.** Một warm-up timeout được cứu bằng chạy lại hiện là COMPLETE.
   Đừng đọc COMPLETE là "không có sự cố".
-- Con số 2700 s trong budget-scope note (và trong bảng "Giá trị hiện hành" của hướng dẫn rental 1) **bị thay** bằng 4200 s / 3,0 USD.
+- Con số 2700 s trong budget-scope note (và trong bảng "Giá trị hiện hành" của hướng dẫn rental 1) **bị thay** bằng 5400 s / 3,5 USD.
   Note đó đã ký nên **không sửa**; phụ lục này là nơi ghi sự thay thế. Kiểm trần diễn tập code tự ép (C8R3) theo con số mới.
 - Nhớ: diễn tập bị dừng do trần = INCONCLUSIVE, không chạy lại run PARTIAL, không khởi động lại stage (mục 2).
 
 ## 10. Checklist
 
 - [ ] Release mới đã build, chấp thuận, pin cập nhật (các suite pin release hiện đang đỏ chờ release mới; xem evidence README). Chưa có thì không dùng phụ lục này.
-- [ ] Quyết định mục 5 (top-up hoặc cận ký) đã có, trước khi freeze main.
+- [ ] Quyết định mục 5 (top-up hoặc cận ký) đã có, trước khi freeze main. Chưa có thì diễn tập chỉ 4 run gốc
+      (`REHEARSAL_L7_NOT_APPLIED`, `l7_applied = false`); ghi điều đó vào bảng go/no-go.
 - [ ] Có export và `SHA256SUMS` gần nhất của cùng lớp GPU; `gpu_name` đã đối chiếu với `preflight.json` pod mới.
 - [ ] `paper1ctl timing-prior ...` rc 0; ghi lại số cell và sha256 của `<prior.json>`.
 - [ ] `candidate-main` và `freeze` đều có `--timing-prior <prior.json>` (cùng file). Freeze không prior cho main = dừng.
 - [ ] Đã đọc `feasibility-report.json`: không từ chối; xem `bound_sourced_runs`; tỉ lệ ít nhất 1,5; tổng không quá 0,70 trần.
 - [ ] Mọi trần stage đã cỡ ít nhất 1,5 lần xấu nhất, trước khi stage chạy; không ai khởi động lại stage vì trần.
 - [ ] Stage có `BUDGET_OVERRUN_KEPT` thì chấp thuận stage sau đã tính phần vượt.
-- [ ] Trần diễn tập 4200 s / 3,0 USD; bảng go/no-go đọc `attempts` và `rerun_order`.
-- [ ] Trong `collect`: không rsync/đọc thư mục campaign đang chạy; chỉ export cuối.
-- [ ] Sau dừng: đọc `stop_reason` (`CONSECUTIVE_RUN_FAILURES`, `POST_FAILURE_CHECKS_FAILED`, `SIGNAL_TERMINATED`, `BUDGET_CEILING_EXCEEDED`); chỉ budget, tín hiệu, unconfirmed stop cần resume tay.
+- [ ] Trần diễn tập 5400 s / 3,5 USD; bảng go/no-go đọc `attempts`, `rerun_order` và `rehearsal_selection.l7_applied`.
+- [ ] Trong `collect`: không rsync/đọc/`tail -f`/`watch paper1ctl status` thư mục campaign đang chạy từ phiên khác; chỉ export cuối.
+- [ ] Sau dừng: đọc `stop_reason` (`CONSECUTIVE_RUN_FAILURES`, `POST_FAILURE_CHECKS_FAILED`, `SIGNAL_TERMINATED`, `BUDGET_CEILING_EXCEEDED`)
+      và `stop_history` (mỗi lần dừng, có giờ utc; `stop_reason` bị xóa khi resume). Sau `POST_FAILURE_CHECKS_FAILED`:
+      `stop-owned` rồi `resolve-unconfirmed-stop` (rc 0, `<n>.json` mới) TRƯỚC khi `collect` lại. Budget, tín hiệu: như trước.
 - [ ] Unconfirmed stop: bản ghi mới ở `manifest/unconfirmed-stop-resolutions/<n>.json` cho mỗi lần dừng.
 - [ ] Không có thao tác nào sửa `src`, config campaign đã freeze, hay dữ liệu thô.

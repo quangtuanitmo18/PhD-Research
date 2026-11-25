@@ -46,7 +46,7 @@ Every task also ran `ruff check` on its changed files and `git diff --check`: cl
 | T11 | rehearsal + rehearsal_collect_e2e + budget_scope: 35 passed (170 s) after R20; earlier 107 passed across six files |
 | Controller real-data check | see the last section |
 
-## Rulings R1-R20 (one line each)
+## Rulings R1-R21 (one line each)
 
 - R1: T4 entries carry `expected_drain_s`, so T6 keeps its signature.
 - R2: `--timing-prior` optional at freeze; without it the old limits apply and `NO_TIMING_PRIOR` is printed. The addendum makes it mandatory for main.
@@ -69,7 +69,8 @@ Every task also ran `ruff check` on its changed files and `git diff --check`: cl
 - R17: v2 resolution records also bind `runs_status`; ledger history key and `STOP_REASON_MISSING` accepted.
 - R18: each unsafe stop gets its own `unconfirmed_stop_id`; resolutions bind to it; v1 records keep reason-only validation; export passes usage.
 - R19: accept the watchdog change in `nvidia_runtime.py` and the extra in-stage budget checks for L8.
-- R20: rehearsal cap sized from the real rental-1 prior plus one P05 rerun, x1.5, floor 2700 s / 2.0 USD (result 4200 s / 3.0 USD).
+- R20: rehearsal cap sized from the real rental-1 prior plus one P05 rerun, x1.5, floor 2700 s / 2.0 USD (result 4200 s / 3.0 USD; superseded by the final review I4 fix: 5400 s / 3.5 USD).
+- R21: final review fix wave, one fix agent: C1, I1, I2, I3, I4, M1, M2, M3, M4, M5; M6 deferred.
 
 ## Deferred minor findings (not fixed)
 
@@ -79,9 +80,9 @@ Every task also ran `ruff check` on its changed files and `git diff --check`: cl
 - T4: `test_campaign_frozen_without_timeouts_resumes_with_config_timeout` is not a real resume (T5 added one); `test_no_source_refuses` misnames the run and lacks open-loop cases; `normalize_warmup_timeouts` drops unknown keys and does not check positivity; `t_hat_s` for `PRIOR_STAGE_BOUND` is derived; duplicated docstring item (`nvidia_feasibility.py:13-18`); no both-or-neither invariant for `warmup_timeouts` / `timing_prior_sha256`.
 - T5: duplicated budget-stop branch (`nvidia_campaign.py:1266-1281` vs `:1295-1308`); `budget_caused` has no tolerance (`nvidia_runtime.py:6826-6829`); no NV-path collect test for the frozen timeout; dead 1800 s check (`nvidia_campaign.py:375`).
 - T6: drain counted twice (conservative); per-run measurement time not in the report; `feasibility-report.refused.json` is overwritten and exported; re-freeze after `estimate.json` change refuses with a generic code; `estimate.json` provenance not bound.
-- T7: `server_stop.passed` covers registered workers only; `_ensure_failure_artifact` can drop the checks when only `partial-observations.json` exists; ledger written directly, not via `_write_ledger`; breaker is per invocation; drain-phase outer preemption recorded as budget; GPU probe has no retry after SIGKILL; signal window during artifact/ledger writes (`nvidia_campaign.py:~1455-1476`); 128+signal exit code and the no-`stop_without_drain` branch untested.
+- T7: `server_stop.passed` covers registered workers only; `_ensure_failure_artifact` can drop the checks when only `partial-observations.json` exists; ledger written directly, not via `_write_ledger`; breaker is per invocation; drain-phase outer preemption recorded as budget; GPU probe has no retry after SIGKILL (fixed in the final review wave, I2); signal window during artifact/ledger writes (`nvidia_campaign.py:~1455-1476`); 128+signal exit code and the no-`stop_without_drain` branch untested.
 - T8: `rerun_runs` counts reruns never started; validator does not enforce the L5 rule; crash and guard paths untested; no per-attempt start time; timing prior ignores attempt-1 artifacts; signal window in `_begin_rerun`.
-- T9: FLAG FOR FINAL REVIEW, latent fail-open: the loader overwrites the in-memory `unconfirmed_stop_id` from the ledger on every persist (`nvidia_runtime.py:1422-1424`); unreachable with the current call order. Also: ALREADY_RESOLVED check skips usage; export gate does not refuse on usage alone (pre-existing); orphan record on crash; CLI re-reads the ledger; `_gaps` shows only the latest resolution.
+- T9 (fixed in the final review wave, I3): FLAG FOR FINAL REVIEW, latent fail-open: the loader overwrites the in-memory `unconfirmed_stop_id` from the ledger on every persist (`nvidia_runtime.py:1422-1424`); unreachable with the current call order. Also: ALREADY_RESOLVED check skips usage; export gate does not refuse on usage alone (pre-existing); orphan record on crash; CLI re-reads the ledger; `_gaps` shows only the latest resolution.
 - T10: no estimate SIGTERM test; overrun plus failed gate not visible in the failure record (gate reasons win); inter-stage idle USD on the earlier authorization; estimate checks once per model; allowlist pins to Task 13.
 - T11: half-nominal fallback for the 3B closed-loop cell is an assumption; move-last-base-run fallback branch untested; e2e test uses `_dev_prior`.
 
@@ -96,6 +97,27 @@ Every task also ran `ruff check` on its changed files and `git diff --check`: cl
 - Release-pin suites are expected to fail until a new release: `test_nvidia_remediation_audit`, `test_nvidia_release_integration`, `test_nvidia_raw_evidence::test_release_tracked_modules_import_closure`, `test_v4_runtime_config_allowlist`. Not edited, not xfailed.
 - The 7 worktree-baseline failures (R4) are environmental and are rechecked in Task 13 in a checkout that has the assets.
 - Statements about behavior in the addendum that are not in the task reports (for example the exact stderr text) were taken from the ledger and the record, not re-run.
+
+## Final review fix wave (ruling R21)
+
+Commits (oldest first): `06d18a4` (C1, M1, M4, I2), `9653921` (I3, M5), `d03ab52` (I4), `7a0bcde` (I1), and the docs
+commit that adds this section (addendum sections 5 to 10, this README). Fix report:
+`.superpowers/sdd/2026-11-25-paper1-v4-run-limits-implementation-plan/final-fix-report.md` (in the worktree, not tracked).
+
+| Finding | Change | Tests (RED before the fix, GREEN after) |
+|---|---|---|
+| C1 (critical, fail-open) | Failed L4 post-failure checks now call `mark_unconfirmed_stop("POST_FAILURE_CHECKS_FAILED:<run_id>")`: the stop gets its own `unconfirmed_stop_id` (L9) and the ledger and `budget-usage.json` record it. A plain `collect` is refused; the operator runs `stop-owned` (the lock stays quarantined) and `resolve-unconfirmed-stop`, which re-runs the four checks with no lock held | `test_failed_post_failure_checks_gate_the_next_collect` |
+| M1 | `stop_reason` is cleared on entering COLLECTING; every stop reason is appended to `stop_history` (`utc`, `reason`) when set; a pre-history ledger keeps its old reason with `utc: null`; finalize sets `BUDGET_CEILING_EXCEEDED` only when no stop reason was set in this invocation | `test_resumed_campaign_clears_stale_stop_reason_and_keeps_history` |
+| M4 | `local_failure_stop_clearances` entries carry the cleared stop's `unconfirmed_stop_id` | `test_recovery_keeps_launcher_lock` (extended) |
+| I2 | L4 path only: the GPU and port probes are polled for up to `QUIESCENCE_PROBE_WAIT_S` = 60 s at `QUIESCENCE_PROBE_INTERVAL_S` = 1 s (injectable sleep and clock), pass as soon as both are clean, record `polls`; never clear: fail closed; a probe error fails at once. `resolve-unconfirmed-stop` stays single-shot | `test_gpu_released_within_the_probe_wait_lets_recovery_continue`, `test_gpu_never_released_stops_after_the_probe_wait`, `test_probe_error_fails_closed_without_waiting`; `test_failed_checks_stop_partial` expects `polls: 61` |
+| I3 (latent fail-open) | (a) the watchdog loader keeps its own stop when already unsafe with an id; (b) resolve's `ALREADY_RESOLVED` check reads `budget-usage.json`; (c) when `budget-usage.json` records a stop the ledger does not, resolve binds the record to it, keeps the ledger's stale stop in the record (`ledger_stop_superseded`) and brings the ledger's current-stop reason and id up to it | `test_a_resolved_old_stop_in_the_ledger_never_covers_a_new_stop_in_usage` |
+| M5 | resolve refuses `STOP_ID_MISSING` for a stop without an id unless the ledger is pre-R18 (no `unconfirmed_stop_id` key in the ledger or its budget block) | `test_resolve_refuses_a_stop_without_id_unless_the_ledger_is_pre_r18`; two fixtures that injected an id-less stop into a post-R18 ledger now inject it with an id from the real marking path (no expected value changed) |
+| I4 | The rehearsal worst case counts the rerun run's attempt 1 at `timeout_s + 30 s` instead of its expected warm-up: 1948.5 + 669.6 + 833.7 = 3451.8 s; x1.5 = 5177.7 -> 5400 s; 3.285 -> 3.5 USD. Floor 2700 s / 2.0 USD kept | `test_rehearsal_cap_covers_expected_time_with_margin` |
+| I1 | A rehearsal from a freeze without `warmup_timeouts` prints `REHEARSAL_L7_NOT_APPLIED: no frozen warm-up timeouts; rehearsal uses the 4 base runs` on stderr and records `rehearsal_selection` (`l7_applied`, `run_ids`) in the rehearsal ledger; no refusal | `test_rehearsal_without_frozen_timeouts_reports_l7_not_applied`; L7 e2e asserts `l7_applied: true`; `test_rental1_prior_has_no_source_for_the_3b_closed_loop_cell` documents the known gap |
+| M2, M3 | Addendum: the ancestor-chain exclusion does not cover a `paper1ctl status` from a second SSH session; `watch`/`status` loops fold into section 7. The L4 row describes what runs (`stop_server_after_local_failure`, then `quiescence_checks` with the bounded probe wait), not "`stop-owned` rc 0" | docs only |
+
+Verified by running: the covering set (16 files) after the last code commit; counts in the fix report. Not verified: real
+A100 timing of the probe wait (how long a killed vLLM's 80 GB takes to be released); the 60 s bound is a judgement.
 
 ## Full suite (Task 13)
 
