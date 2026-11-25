@@ -302,10 +302,30 @@ DEFAULT_LIMITS = LimitsConfig(
     warmup_min_completions=200,
     warmup_max_completions=400,
     warmup_attempt_ceiling=440,
-    warmup_timeout_s=1800,
+    warmup_timeout_s=3600,  # by the signed uniform-cap amendment B3 (2026-11-25)
     outstanding_cap=512,
 )
 PILOT_LIMITS = LimitsConfig(
+    request_timeout_s=300,
+    drain_timeout_s=600,  # by the signed uniform-cap amendment B3 (2026-11-25)
+    warmup_min_completions=100,
+    warmup_max_completions=200,
+    warmup_attempt_ceiling=220,
+    warmup_timeout_s=1800,  # by the signed uniform-cap amendment B3 (2026-11-25)
+    outstanding_cap=512,
+)
+# Limits of the v1-v3 campaigns (before the signed uniform-cap amendment B3, 2026-11-25). Those configs are
+# frozen history and still load against these; only v4 campaigns take DEFAULT_LIMITS / PILOT_LIMITS.
+LEGACY_DEFAULT_LIMITS = LimitsConfig(
+    request_timeout_s=300,
+    drain_timeout_s=600,
+    warmup_min_completions=200,
+    warmup_max_completions=400,
+    warmup_attempt_ceiling=440,
+    warmup_timeout_s=1800,
+    outstanding_cap=512,
+)
+LEGACY_PILOT_LIMITS = LimitsConfig(
     request_timeout_s=300,
     drain_timeout_s=300,
     warmup_min_completions=100,
@@ -1310,13 +1330,15 @@ def _validate_campaign(config: CampaignConfig) -> None:
     expected_generation = GenerationConfig(0.0, 1.0, -1, 1.0, 0.0, 0.0, 1, True)
     if config.generation != expected_generation:
         raise ValueError("generation configuration is locked")
+    default_limits = DEFAULT_LIMITS if is_v4 else LEGACY_DEFAULT_LIMITS
+    pilot_limits = PILOT_LIMITS if is_v4 else LEGACY_PILOT_LIMITS
     if expected_mode is ContractMode.PILOT_ONLY:
-        if config.limits not in {PILOT_LIMITS, DEFAULT_LIMITS}:
+        if config.limits not in {pilot_limits, default_limits}:
             raise ValueError("pilot campaign limits are locked")
         if config.sampling != PILOT_SAMPLING:
             raise ValueError("pilot completion and attempt budgets are locked")
     elif expected_mode in {ContractMode.DEVELOPMENT, ContractMode.FULL_STUDY}:
-        if config.limits != DEFAULT_LIMITS:
+        if config.limits != default_limits:
             raise ValueError("finite campaign limits are locked")
         if (
             config.sampling.ordinary_completion_target < 2000
@@ -1326,7 +1348,7 @@ def _validate_campaign(config: CampaignConfig) -> None:
         ):
             raise ValueError("completion and attempt budgets violate minimum v2 contract floors")
     else:
-        if config.limits != DEFAULT_LIMITS:
+        if config.limits != default_limits:
             raise ValueError("finite campaign limits are locked")
         if config.sampling != DEFAULT_SAMPLING:
             raise ValueError("completion and attempt budgets are locked")
@@ -1683,7 +1705,7 @@ def derive_phase_campaign_config(
             hardware=study_config.hardware,
             serving=study_config.serving,
             generation=study_config.generation,
-            limits=limits or PILOT_LIMITS,
+            limits=limits or LEGACY_PILOT_LIMITS,
             sampling=sampling or PILOT_SAMPLING,
             models=study_config.models,
             cells=tuple(projected_cells),
@@ -1726,7 +1748,7 @@ def derive_phase_campaign_config(
             hardware=study_config.hardware,
             serving=study_config.serving,
             generation=study_config.generation,
-            limits=limits or DEFAULT_LIMITS,
+            limits=limits or LEGACY_DEFAULT_LIMITS,
             sampling=sampling or DEFAULT_SAMPLING,
             models=study_config.models,
             cells=tuple(projected_cells),
@@ -1764,7 +1786,7 @@ def derive_phase_campaign_config(
             hardware=study_config.hardware,
             serving=study_config.serving,
             generation=study_config.generation,
-            limits=limits or DEFAULT_LIMITS,
+            limits=limits or LEGACY_DEFAULT_LIMITS,
             sampling=sampling or DEFAULT_SAMPLING,
             models=study_config.models,
             cells=tuple(projected_cells),
@@ -1828,7 +1850,7 @@ def derive_phase_campaign_config(
             hardware=study_config.hardware,
             serving=study_config.serving,
             generation=study_config.generation,
-            limits=limits or DEFAULT_LIMITS,
+            limits=limits or LEGACY_DEFAULT_LIMITS,
             sampling=sampling or DEFAULT_SAMPLING,
             models=study_config.models,
             cells=tuple(projected_cells),

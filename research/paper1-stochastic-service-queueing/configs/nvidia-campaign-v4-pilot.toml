@@ -51,11 +51,11 @@ request_seed_enabled = true
 
 [limits]
 request_timeout_s = 300
-drain_timeout_s = 300
+drain_timeout_s = 600
 warmup_min_completions = 100
 warmup_max_completions = 200
 warmup_attempt_ceiling = 220
-warmup_timeout_s = 600
+warmup_timeout_s = 1800
 outstanding_cap = 512
 
 [sampling]

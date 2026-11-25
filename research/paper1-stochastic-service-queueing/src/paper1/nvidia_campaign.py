@@ -265,7 +265,7 @@ def advance_campaign(context: CampaignContext) -> CampaignState:
 # this margin, still capped by the remaining budget. The margin lets the runtime's own deadline, which
 # tells a WARMUP_TIMEOUT from a budget stop, fire first; the outer watchdog stays the backstop for a
 # warm-up that does not return at all.
-WARMUP_WATCHDOG_MARGIN_S = 30.0
+WARMUP_WATCHDOG_MARGIN_S = 60.0  # by the signed uniform-cap amendment B3 (2026-11-25)
 # Final review I2 (run-limits L4): after a local failure the GPU and port probes are polled for up to this
 # long, at about this interval, before the checks fail (a killed vLLM releases its 80 GB in seconds).
 QUIESCENCE_PROBE_WAIT_S = 60.0
@@ -285,7 +285,7 @@ MAX_ATTEMPTS = 2
 
 def warmup_elapsed_ceiling_s(warmup_plan: Mapping[str, Any]) -> float:
     """Ceiling for verify_warmup_result at the campaign: the plan's warm-up timeout, never below the
-    nominal 1800 s used before record L2 (so a campaign frozen without timeouts is checked as before)."""
+    nominal warm-up timeout (so a campaign frozen without timeouts is checked as before)."""
     from paper1.nvidia_runtime import NOMINAL_WARMUP_TIMEOUT_S
 
     plan_timeout = warmup_plan.get("warmup_timeout_s")
@@ -388,7 +388,9 @@ def evaluate_warmup_convergence(
         reasons.append("WARMUP_MIN_COMPLETIONS_NOT_REACHED")
     if attempts > 440:
         reasons.append("WARMUP_MAX_ATTEMPTS_EXCEEDED")
-    if elapsed_s > 1800.0:
+    from paper1.nvidia_runtime import NOMINAL_WARMUP_TIMEOUT_S
+
+    if elapsed_s > NOMINAL_WARMUP_TIMEOUT_S:
         reasons.append("WARMUP_TIMEOUT_EXCEEDED")
     if prev_window_median_ms <= 0 or curr_window_median_ms <= 0:
         reasons.append("INVALID_WINDOW_MEDIAN")

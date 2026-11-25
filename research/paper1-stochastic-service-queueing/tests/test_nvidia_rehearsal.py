@@ -422,11 +422,14 @@ def test_rehearsal_cap_covers_expected_time_with_margin() -> None:
     sized_s = math.ceil(1.5 * worst_s / 300.0) * 300.0
     sized_usd = math.ceil(sized_s * _HOURLY_USD / 3600.0 / 0.5) * 0.5
     cap_s, cap_usd = max(_PRE_L8_CAP[0], sized_s), max(_PRE_L8_CAP[1], sized_usd)
-    # E1-P05 is the rerun run: expected 1948.5 s; its attempt 1 at timeout 1279 s + 30 s instead of 639.4 s
-    # (+669.6 s); attempt 2 773.7 s + 60 s start; worst case 3451.8 s.
-    assert round(expected_s, 1) == 1948.5 and round(worst_s, 1) == 3451.8
-    assert rh.REHEARSAL_MAX_SECONDS == cap_s == 5400.0  # by the signed run-limits record L8 (2026-11-25), L8.1, final review I4
-    assert rh.REHEARSAL_MAX_USD == cap_usd == 3.5  # by the signed run-limits record L8 (2026-11-25), L8.1, final review I4
+    # E1-P05 is the rerun run. Recomputed under the pilot [limits] of B3 (warm-up 1800 s, drain 600 s) and
+    # WARMUP_WATCHDOG_MARGIN_S 60 s (was 1948.5 s / 3451.8 s). Sized 1.5 x 4828.5 s -> 7500 s / 5.0 USD;
+    # the signed cap is 15600 s / 10 USD, above the sized value.
+    assert round(expected_s, 1) == 2692.5 and round(worst_s, 1) == 4828.5  # by the signed uniform-cap amendment B3 (2026-11-25)
+    assert sized_s == 7500.0 and sized_usd == 5.0  # by the signed uniform-cap amendment B3 (2026-11-25)
+    assert rh.REHEARSAL_MAX_SECONDS == 15600.0  # by the signed uniform-cap amendment B3 (2026-11-25)
+    assert rh.REHEARSAL_MAX_USD == 10.0  # by the signed uniform-cap amendment B3 (2026-11-25)
+    assert rh.REHEARSAL_MAX_SECONDS >= cap_s and rh.REHEARSAL_MAX_USD >= cap_usd
     assert rh.REHEARSAL_MAX_SECONDS >= _PRE_L8_CAP[0] and rh.REHEARSAL_MAX_USD >= _PRE_L8_CAP[1]  # never lowered
     assert rh.REHEARSAL_MAX_SECONDS >= 1.5 * worst_s > 1.5 * expected_s
     assert rh.REHEARSAL_MAX_USD >= 1.5 * worst_s * _HOURLY_USD / 3600.0

@@ -92,3 +92,30 @@ def test_regime_prompt_selection_keeps_the_regime_cap() -> None:
         chosen = _select_prompt_item({"b": bundle}, "qual-main7b-O1", "main7b", idx=0,
                                      default_in_tok=lin, default_out_max=cap)
         assert (chosen["input_tokens"], chosen["output_tokens_max"]) == (lin, cap)
+
+
+def test_b3_values() -> None:
+    # by the signed uniform-cap amendment B3 (2026-11-25)
+    import tomllib
+
+    from paper1 import nvidia_campaign, nvidia_rehearsal, nvidia_runtime
+
+    assert nvidia_contract.PILOT_LIMITS.warmup_timeout_s == 1800
+    assert nvidia_contract.PILOT_LIMITS.drain_timeout_s == 600
+    assert nvidia_contract.DEFAULT_LIMITS.warmup_timeout_s == 3600
+    assert nvidia_runtime.NOMINAL_WARMUP_TIMEOUT_S == 3600
+    assert nvidia_campaign.WARMUP_WATCHDOG_MARGIN_S == 60.0
+    assert nvidia_rehearsal.REHEARSAL_MAX_SECONDS == 15600.0
+    assert nvidia_rehearsal.REHEARSAL_MAX_USD == 10.0
+    # The elapsed ceiling follows max(nominal, plan timeout).
+    assert nvidia_campaign.warmup_elapsed_ceiling_s({"warmup_timeout_s": 1800}) == 3600
+    assert nvidia_campaign.warmup_elapsed_ceiling_s({"warmup_timeout_s": 5000}) == 5000
+    assert nvidia_campaign.warmup_elapsed_ceiling_s({}) == 3600
+    cfg_dir = Path(__file__).resolve().parent.parent / "configs"
+    expected = {"pilot": nvidia_contract.PILOT_LIMITS}
+    for name in ("dev", "dev-3b", "main", "final"):
+        expected[name] = nvidia_contract.DEFAULT_LIMITS
+    for name, limits in expected.items():
+        data = tomllib.loads((cfg_dir / f"nvidia-campaign-v4-{name}.toml").read_text())
+        for key, value in data["limits"].items():
+            assert getattr(limits, key) == value, (name, key)

@@ -80,10 +80,10 @@ def test_p05_main_timeout_from_pilot_prior() -> None:
     out = _timeouts(runs, _prior({"main7b/E1/P05": (6.394, 1)}))
     assert set(out) == {r.run_id for r in runs}
     for run in runs:
-        assert run.warmup_min == 200 and run.warmup_timeout_s == 1800
+        assert run.warmup_min == 200 and run.warmup_timeout_s == 3600  # by the signed uniform-cap amendment B3 (2026-11-25)
         entry = out[run.run_id]
         assert entry["expected_warmup_s"] == pytest.approx(1278.8)  # by the signed run-limits record L2 (2026-11-25)
-        assert entry["timeout_s"] == 2558  # by the signed run-limits record L2 (2026-11-25)
+        assert entry["timeout_s"] == 3600  # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
         assert entry["source"] == "PRIOR_SAME_CELL"
         assert entry["t_hat_s"] == pytest.approx(6.394)
         assert entry["expected_drain_s"] == pytest.approx(6.394)
@@ -93,14 +93,14 @@ def test_p05_pilot_timeout_from_prior() -> None:
     runs = _runs(PILOT, "main7b", "E1", "P05")
     out = _timeouts(runs, _prior({"main7b/E1/P05": (6.394, 1)}))
     for run in runs:
-        assert run.warmup_min == 100 and run.warmup_timeout_s == 600
+        assert run.warmup_min == 100 and run.warmup_timeout_s == 1800  # by the signed uniform-cap amendment B3 (2026-11-25)
         assert out[run.run_id]["expected_warmup_s"] == pytest.approx(639.4)  # by the signed run-limits record L2 (2026-11-25)
-        assert out[run.run_id]["timeout_s"] == 1279  # by the signed run-limits record L2 (2026-11-25)
+        assert out[run.run_id]["timeout_s"] == 1800  # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
 
 
 def test_short_cell_keeps_nominal() -> None:
     prior = _prior({"main7b/E1/P02": (0.4, 1)})
-    for plans, nominal in ((PILOT, 600), (MAIN, 1800)):
+    for plans, nominal in ((PILOT, 1800), (MAIN, 3600)):  # by the signed uniform-cap amendment B3 (2026-11-25)
         runs = _runs(plans, "main7b", "E1", "P02")
         out = _timeouts(runs, prior)
         for run in runs:
@@ -135,7 +135,7 @@ def test_open_loop_cell_uses_schedule() -> None:
             assert entry["expected_warmup_s"] == pytest.approx(run.warmup_min / rate)
             assert entry["expected_drain_s"] == pytest.approx(1.0 / rate)
             assert entry["t_hat_s"] is None
-            assert entry["timeout_s"] == 600
+            assert entry["timeout_s"] == 1800  # by the signed uniform-cap amendment B3 (2026-11-25)
 
 
 def test_e4_open_loop_warms_up_at_point_six_lambda_cap() -> None:
@@ -161,7 +161,7 @@ def test_unpiloted_closed_loop_cell_uses_stage_bound() -> None:
         entry = out[run.run_id]
         assert entry["source"] == "PRIOR_STAGE_BOUND"
         assert entry["expected_warmup_s"] == pytest.approx(200 * 6.0)  # by the signed run-limits record L2 (2026-11-25)
-        assert entry["timeout_s"] == 2400  # by the signed run-limits record L2 (2026-11-25)
+        assert entry["timeout_s"] == 3600  # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
         assert entry["t_hat_s"] == pytest.approx(6.0 * 8)
         assert entry["expected_drain_s"] == pytest.approx(6.0 * 8)
     # The piloted cell of the same stage keeps its own prior.
@@ -310,8 +310,8 @@ def test_campaign_frozen_without_timeouts_resumes_with_config_timeout() -> None:
     assert loaded.warmup_timeouts is None
     assert loaded.timing_prior_sha256 is None
     assert loaded.freeze_sha256 == OLD_DIGEST_WITH_QUANTILES
-    assert {r.warmup_timeout_s for r in PILOT} == {600}
-    assert {r.warmup_timeout_s for r in MAIN} == {1800}
+    assert {r.warmup_timeout_s for r in PILOT} == {1800}  # by the signed uniform-cap amendment B3 (2026-11-25)
+    assert {r.warmup_timeout_s for r in MAIN} == {3600}  # by the signed uniform-cap amendment B3 (2026-11-25)
 
 
 # --- freeze, driven through the command ---------------------------------------------------------------
@@ -565,7 +565,7 @@ def test_effective_warmup_timeout_above_1800_when_budget_allows(tmp_path: Path) 
     rt, _run, _clock = _seq_runtime(tmp_path, "eff", lambda _i: 1.0, max_seconds=BUDGET_S)
     wd = rt.watchdog
     assert wd.effective_timeout("warmup", 2558) == 2558  # by the signed run-limits record L2 (2026-11-25)
-    assert wd.effective_timeout("warmup") == 1800.0  # no frozen value: the nominal default, unchanged
+    assert wd.effective_timeout("warmup") == 3600.0  # no frozen value: the nominal default, by the signed uniform-cap amendment B3 (2026-11-25)
     # Phases other than warm-up keep their clamps.
     assert wd.effective_timeout("drain", 2558) == 600.0
     assert wd.effective_timeout("request", 2558) == 300.0
@@ -580,7 +580,7 @@ def test_sequential_p05_warmup_completes_under_frozen_timeout(tmp_path: Path) ->
     from paper1.nvidia_runtime import WarmupTimeoutError, verify_warmup_result
 
     rt, run, _clock = _seq_runtime(tmp_path, "p05", lambda _i: 6.4, max_seconds=BUDGET_S)
-    assert run.warmup_min == 100 and run.warmup_timeout_s == 600
+    assert run.warmup_min == 100 and run.warmup_timeout_s == 1800  # by the signed uniform-cap amendment B3 (2026-11-25)
     plan = _plan(run, 1279)
     res = rt.run_warmup(run.run_id, plan)
     assert res["warmup_completed"] == 100 and res["converged"] is True
@@ -635,7 +635,16 @@ def test_budget_bound_warmup_stop_is_budget_not_timeout(tmp_path: Path) -> None:
 
 
 def _pilot_prior(toml: Path) -> dict:
-    return _dev_prior(toml)
+    # The P05 per-completion time is raised (9.1 s: expected warm-up 910 s over the pilot's 100
+    # completions) so that the frozen timeout, 1820 s, stays above the pilot TOML's warm-up floor of 1800 s;
+    # with the old 6.394 s both would be 1800 s and the frozen-versus-TOML checks below could not tell them
+    # apart.  # by the signed uniform-cap amendment B3 (2026-11-25)
+    cells: dict[str, tuple[float, int]] = {}
+    for run in expand_runs(load_campaign(toml)):
+        if run.arrival_mode.value in {"SEQUENTIAL", "CLOSED_LOOP"}:
+            t_hat = 9.1 if run.cell_id == "P05" else 0.5
+            cells[f"{run.model_id}/{run.stage}/{run.cell_id}"] = (t_hat, int(run.client_concurrency or 1))
+    return _prior(cells)
 
 
 def _select(campaign_dir: Path, run_ids: list[str]) -> None:
@@ -686,7 +695,7 @@ def test_unfrozen_timeout_is_refused(tmp_path: Path, capsys) -> None:
     seeded, pilot, toml, runs, hooks, trace_path = seat_and_freeze(tmp_path / "pilot", timing_prior=_pilot_prior(toml))
     frozen = json.loads((pilot / "manifest" / "main-manifest.json").read_text())["scenario_freeze"]["warmup_timeouts"]
     p05 = [r for r in runs if r.cell_id == "P05"]
-    assert p05 and {frozen[r.run_id]["timeout_s"] for r in p05} == {1279}  # by the signed run-limits record L2 (2026-11-25)
+    assert p05 and {frozen[r.run_id]["timeout_s"] for r in p05} == {1820}  # by the signed run-limits record L2 (2026-11-25), prior raised by the signed uniform-cap amendment B3 (2026-11-25)
     # Runs handed to the runner with the TOML timeout instead of the frozen one are refused before any run.
     capsys.readouterr()
     rc = _collect(seeded, pilot, runs, {**hooks, "runs": list(p05)}, trace_path)
@@ -706,7 +715,7 @@ def test_unfrozen_timeout_is_refused(tmp_path: Path, capsys) -> None:
 
 def test_prior_frozen_campaign_runs_warmup_with_frozen_timeout(tmp_path: Path, monkeypatch, capsys) -> None:
     """The converse of the old-shape test: a campaign frozen with a timing prior runs each warm-up with
-    its frozen ``timeout_s`` (1279 s for the P05 runs, above the TOML 600 s)."""
+    its frozen ``timeout_s`` (1820 s for the P05 runs, above the TOML 1800 s)."""
     from tests.v4_pilot_collect_fixtures import seat_and_freeze
 
     toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
@@ -721,7 +730,7 @@ def test_prior_frozen_campaign_runs_warmup_with_frozen_timeout(tmp_path: Path, m
     for s in seen:
         assert s["plan_timeout_s"] == frozen[s["run_id"]]["timeout_s"]
         assert s["effective_timeout_s"] == frozen[s["run_id"]]["timeout_s"]
-    assert {s["plan_timeout_s"] for s in seen if "-P05-" in s["run_id"]} == {1279}  # by the signed run-limits record L2 (2026-11-25)
+    assert {s["plan_timeout_s"] for s in seen if "-P05-" in s["run_id"]} == {1820}  # by the signed run-limits record L2 (2026-11-25), prior raised by the signed uniform-cap amendment B3 (2026-11-25)
     ledger = json.loads((pilot / "manifest" / "campaign-ledger.json").read_text())
     assert all(e["status"] == "COMPLETE" for e in ledger["runs"].values())
 
@@ -798,7 +807,7 @@ def test_old_shape_campaign_collects_and_resumes_with_config_timeout(tmp_path: P
     chosen = [r.run_id for r in runs][:3]
     _select(pilot, chosen)
     toml_timeout = {r.run_id: r.warmup_timeout_s for r in runs}
-    assert set(toml_timeout.values()) == {600}
+    assert set(toml_timeout.values()) == {1800}  # by the signed uniform-cap amendment B3 (2026-11-25)
     seen = _spy_warmups(monkeypatch)
 
     signed_auth = pilot / "manifest" / "main-authorization.json"
@@ -832,8 +841,8 @@ def test_old_shape_campaign_collects_and_resumes_with_config_timeout(tmp_path: P
     # Every warm-up, before and after the cut, used the TOML timeout.
     assert sorted(s["run_id"] for s in seen) == sorted(chosen)
     for s in seen:
-        assert s["plan_timeout_s"] == toml_timeout[s["run_id"]] == 600
-        assert s["effective_timeout_s"] == 600
+        assert s["plan_timeout_s"] == toml_timeout[s["run_id"]] == 1800  # by the signed uniform-cap amendment B3 (2026-11-25)
+        assert s["effective_timeout_s"] == 1800  # by the signed uniform-cap amendment B3 (2026-11-25)
 
     dest = tmp_path / "export"
     assert cmds.campaign_main(["export", "--campaign", PILOT, "--root", str(seeded.root), "--destination", str(dest)],

@@ -54,7 +54,7 @@ drain_timeout_s = 600
 warmup_min_completions = 200
 warmup_max_completions = 400
 warmup_attempt_ceiling = 440
-warmup_timeout_s = 1800
+warmup_timeout_s = 3600
 outstanding_cap = 512
 
 [sampling]

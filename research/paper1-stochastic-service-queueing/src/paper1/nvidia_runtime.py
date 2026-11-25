@@ -4,7 +4,7 @@ Implements Task T2 requirements:
 - Pure module import with zero live side effects or implicit backend selection.
 - Shared monotonic `BudgetWatchdog` measuring elapsed time across `startup`, `warmup`,
   `drain`, `dispatch`, `await`, and `stage_boundary`, bounding nominal timeouts
-  (`request=300s`, `drain=600s`, `warmup=1800s`, `startup=600s`) by the remaining
+  (`request=300s`, `drain=600s`, `warmup=3600s`, `startup=600s`) by the remaining
   campaign time and USD ceilings.
 - Persistent cumulative budget accounting (`manifest/budget-usage.json` and
   `manifest/campaign-ledger.json`) across resumes and harness restarts, using an
@@ -60,7 +60,7 @@ from paper1.nvidia_evidence import (
 
 NOMINAL_REQUEST_TIMEOUT_S: float = 300.0
 NOMINAL_DRAIN_TIMEOUT_S: float = 600.0
-NOMINAL_WARMUP_TIMEOUT_S: float = 1800.0
+NOMINAL_WARMUP_TIMEOUT_S: float = 3600.0  # by the signed uniform-cap amendment B3 (2026-11-25)
 NOMINAL_STARTUP_TIMEOUT_S: float = 600.0
 
 LAUNCHER_LOCK_SCHEMA_V2 = "paper1-nvidia-launcher-lock-v2"
@@ -1736,7 +1736,7 @@ class BudgetWatchdog:
                     allow_zero=False,
                 )
                 # Run-limits record L2 (T-b, signed 2026-11-25): an explicit warm-up timeout (the frozen
-                # per-run value) is not clamped at the nominal 1800 s; it stays bounded by the budget.
+                # per-run value) is not clamped at the nominal warm-up timeout; it stays bounded by the budget.
                 cap = custom if phase == "warmup" else min(cap, custom)
             return min(cap, rem)
 
@@ -4385,7 +4385,7 @@ def verify_warmup_result(
     window_size: int = 50,
     min_completed: int = 200,
     max_attempts: int = 440,
-    max_elapsed_s: float = 1800.0,
+    max_elapsed_s: float = NOMINAL_WARMUP_TIMEOUT_S,
     max_relative_latency_drift: float = 0.05,
     max_relative_rps_drift: float = 0.05,
     max_queue_drift: float = 2.0,
@@ -6890,7 +6890,7 @@ class NvidiaRuntime:
                 or NOMINAL_WARMUP_TIMEOUT_S
             )
             # Run-limits record L2 (T-b): the plan's timeout is the frozen per-run value, not clamped at
-            # 1800 s; the remaining campaign budget still bounds it (effective_timeout below).
+            # the nominal; the remaining campaign budget still bounds it (effective_timeout below).
             phase_cap = plan_timeout
             rem_budget_at_start = float(self.watchdog.remaining_seconds())
             bounded_by_campaign_budget = rem_budget_at_start < phase_cap - 1e-9
