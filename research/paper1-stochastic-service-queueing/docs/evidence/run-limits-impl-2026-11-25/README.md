@@ -132,3 +132,15 @@ A100 timing of the probe wait (how long a killed vLLM's 80 GB takes to be releas
   - Both are expected until the new release is built (a separate step that needs the researcher's approval). They are not xfailed and not edited.
 - **Not verified:** whether the 636 pass in a fully provisioned checkout (main checkout with release assets and `.venv-mlx`); the real vLLM 404 path; real A100 warm-up timing.
 - **After the full suite:** `afa550c` adds the CPU identity (model, sockets, physical cores, logical CPUs, kernel) to the qualification evidence and to each run's `cpu-accounting.json`. This is Category A, evidence only, and the reviewer asked for it after the pilot. It was covered by targeted tests only, not by a full-suite rerun: `tests/test_nvidia_host_cpu.py` (10 passed), the evidence and preflight suites (225 passed, 6 skipped, 1 known release-pin failure), and the review's own run (23 passed). Evidence written before the change keeps its digest.
+
+## Gate run C2 (reviewer review of PR #18, 2026-11-25)
+
+- **Checkout and assets.** This worktree at `4cc6547`, provisioned with the git-ignored assets of the release worktree (`.venv-mlx`, `data/interim`, `release-assets-v1/v2` subtrees, copied from `paper1-v14-b3`). It therefore runs like the earlier T8 gates, not like the fresh-worktree run above.
+- **Command.** `pytest -q --gate --tb=no -rfE -p no:cacheprovider`, with an absolute `PYTHONPATH`. Ran 12:49–13:59Z (1:09:55).
+- **Result.** 4 131 passed, 77 failed, 8 skipped, 0 xfailed, 0 errors.
+  - **15** are exactly the ids in `tests/baseline-failures.txt`. All of them fail; none passes.
+  - **62** are outside the baseline:
+    - **59 are release-descriptor class.** The descriptor `environment/nvidia/release.json` still pins the old file digests and file set. They show up as `FILE_DIGEST_MISMATCH`, `PREFLIGHT_RELEASE_DIGEST_MISMATCH`, "unverified release", the import-closure test, and the release-integration and adversarial-challenger cascades.
+    - **2** are `test_nvidia_operator_workflow`. Its release extract lacks the new module `paper1.generation_evidence` (`ModuleNotFoundError`): the same cause, an outdated release file set.
+    - **1** is `test_t3_rental_day_chain::test_production_qualify_on_the_fake_engine`. The shared `.venv`'s editable install points at `paper1-v14-b3` (environment, ruling R7).
+- **T8 condition ("only the 15 baseline ids").** **Not met yet.** It cannot be met before the release descriptor is cut for the new image, with the new modules `nvidia_feasibility`, `nvidia_timing_prior` and `generation_evidence` and the new digests. That cut is the first step of the image build, after the step-3 amendment is signed. The gate must then be rerun.
