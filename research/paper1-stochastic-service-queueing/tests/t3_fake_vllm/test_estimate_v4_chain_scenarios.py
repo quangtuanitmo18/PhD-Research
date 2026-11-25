@@ -38,7 +38,8 @@ import pytest
 from tests.t3_fake_vllm import chain, fake_env, free_port, wire_cap
 
 ON_DARWIN = platform.system() == "Darwin"
-LINUX_ONLY = "post-qualify stages run on Linux only (decision 2026-11-21); this outcome depends on timing"
+LINUX_ONLY = ("post-qualify stages run on Linux only (decision 2026-11-21: macOS sleep overshoot p99 ~10 ms; "
+              "this outcome depends on timing)")
 HARD_REASONS = {"COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR", "SAFETY_CAP_REACHED"}
 CAP_REFUSAL = "estimate refused: CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE"
 
@@ -122,8 +123,10 @@ def test_estimate_unresolved_on_a_forced_error_rate(qualified: dict) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(ON_DARWIN, reason=LINUX_ONLY)  # before the shared fixture qualifies
-def test_estimate_replicates_disagree_when_replicate_2_is_slower(qualified: dict) -> None:
+def test_estimate_replicates_disagree_when_replicate_2_is_slower(request: pytest.FixtureRequest) -> None:
+    if ON_DARWIN:  # the one allowed skip, as in the full chain; before the shared fixture qualifies
+        pytest.skip(LINUX_ONLY)
+    qualified: dict = request.getfixturevalue("qualified")
     from paper1.nvidia_capacity_qualification import relative_difference
 
     est, cap = _estimate(qualified, "disagree", chain.DISAGREE_ENV)
@@ -146,8 +149,10 @@ def test_estimate_replicates_disagree_when_replicate_2_is_slower(qualified: dict
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(ON_DARWIN, reason=LINUX_ONLY)  # before the shared fixture qualifies
-def test_estimate_stops_on_a_check_probe_timeout(qualified: dict) -> None:
+def test_estimate_stops_on_a_check_probe_timeout(request: pytest.FixtureRequest) -> None:
+    if ON_DARWIN:  # the one allowed skip, as in the full chain; before the shared fixture qualifies
+        pytest.skip(LINUX_ONLY)
+    qualified: dict = request.getfixturevalue("qualified")
     est, cap = _estimate(qualified, "hard-overload", chain.probe_timeout_env())
     _assert_v3(cap)
     # X1: the probe never changes the qualification's status
