@@ -16,14 +16,17 @@ import hashlib
 import json
 import shutil
 import tarfile
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from paper1 import nvidia_campaign as camp
 from paper1 import nvidia_commands as cmds
 from paper1 import nvidia_rehearsal as rh
+from paper1 import nvidia_runtime as rt
 from tests.v4_pilot_collect_fixtures import (
     PILOT,
     FakeEngine,
@@ -254,17 +257,34 @@ RENTAL1_REASON = ("warmup for nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGT
                   "in-flight request(s) after cancel grace")
 
 
-def _set_stop(campaign_dir: Path, reason: str) -> None:
-    """The state an unconfirmed stop leaves: the ledger, its budget block and budget-usage.json."""
+def _marked_stop_id(reason: str) -> str:
+    """A fresh stop id from the real marking path (``BudgetWatchdog.mark_unconfirmed_stop``, ruling R18)."""
+    wd = SimpleNamespace(_lock=threading.RLock(), stop_confirmed=True, engine_quiescence_confirmed=True,
+                         unsafe_unconfirmed_stop=False, unconfirmed_stop_reason=None, unconfirmed_stop_id=None)
+    rt.BudgetWatchdog.mark_unconfirmed_stop(wd, reason)  # type: ignore[arg-type]
+    assert wd.unsafe_unconfirmed_stop and len(wd.unconfirmed_stop_id) == 32
+    return wd.unconfirmed_stop_id
+
+
+_FRESH = object()
+
+
+def _set_stop(campaign_dir: Path, reason: str, stop_id: object = _FRESH) -> str | None:
+    """The state an unconfirmed stop leaves: the ledger, its budget block and budget-usage.json. By default
+    the stop has a fresh id from the real marking path; ``stop_id=None`` is a stop marked before ids existed."""
+    sid = _marked_stop_id(reason) if stop_id is _FRESH else stop_id
+    fields = {"unsafe_unconfirmed_stop": True, "stop_confirmed": False, "unconfirmed_stop_reason": reason,
+              "unconfirmed_stop_id": sid}
     ledger_path = campaign_dir / "manifest" / "campaign-ledger.json"
     ledger = json.loads(ledger_path.read_text())
     for block in (ledger, ledger["budget_usage"]):
-        block.update({"unsafe_unconfirmed_stop": True, "stop_confirmed": False, "unconfirmed_stop_reason": reason})
+        block.update(fields)
     ledger_path.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n")
     usage_path = campaign_dir / "manifest" / "budget-usage.json"
     usage = json.loads(usage_path.read_text())
-    usage.update({"unsafe_unconfirmed_stop": True, "stop_confirmed": False, "unconfirmed_stop_reason": reason})
+    usage.update(fields)
     usage_path.write_text(json.dumps(usage, indent=2, sort_keys=True) + "\n")
+    return sid  # type: ignore[return-value]
 
 
 def _stop_owned(reh_root: Path) -> None:
@@ -347,7 +367,7 @@ def test_v1_resolution_with_matching_stop_still_validates(cut_rehearsal, tmp_pat
     unconfirmed_stop_reason, still validates for the export quiescence gate and for resume."""
     reh, reh_root = cut_rehearsal["reh"], cut_rehearsal["reh_root"]
     _stop_owned(reh_root)
-    _set_stop(reh, RENTAL1_REASON)
+    _set_stop(reh, RENTAL1_REASON, stop_id=None)  # rental 1: marked before stop ids existed
     _write_v1_record(reh, RENTAL1_REASON)
     ledger = _ledger(reh)
     assert ledger["unconfirmed_stop_reason"] == RENTAL1_REASON
@@ -376,7 +396,7 @@ def test_export_gate_uses_current_stop(cut_rehearsal, tmp_path: Path) -> None:
     # The same holds for a v1 record: a different current stop is not covered.
     v1 = tmp_path / "v1"
     shutil.copytree(reh, v1, symlinks=True)
-    _set_stop(v1, RENTAL1_REASON)
+    _set_stop(v1, RENTAL1_REASON, stop_id=None)
     _write_v1_record(v1, RENTAL1_REASON)
     camp._verify_campaign_quiescent_for_export(v1, PILOT, _ledger(v1))
     _set_stop(v1, "WORKER_NOT_STOPPED_AT_PHASE_REQUEST")
@@ -405,4 +425,67 @@ def test_a_second_real_cut_with_the_same_reason_text_needs_new_resolution(cut_re
     _stop_owned(reh_root)
     second = _resolve(reh, tmp_path)
     assert second["run_id"] != first["run_id"]
+    assert not _resume_refused_for_the_stop(cut_rehearsal, capsys)
+
+
+def test_v1_record_does_not_cover_a_stop_that_has_an_id(cut_rehearsal, tmp_path: Path) -> None:
+    """Ruling R18: a v1 record (no id) never validates a stop marked with an id, even with the same reason."""
+    reh, reh_root = cut_rehearsal["reh"], cut_rehearsal["reh_root"]
+    _stop_owned(reh_root)
+    _set_stop(reh, RENTAL1_REASON)  # the same text, but a stop with an id
+    _write_v1_record(reh, RENTAL1_REASON)
+    assert not camp.valid_unconfirmed_stop_resolution(reh, PILOT, _ledger(reh))
+    with pytest.raises(camp.CompetingLauncherError, match="unconfirmed stop"):
+        camp._verify_campaign_quiescent_for_export(reh, PILOT, _ledger(reh))
+
+
+def test_stop_ids_round_trip_through_ledger_and_usage(cut_rehearsal, tmp_path: Path, capsys) -> None:
+    """Ruling R18: the real cut stamps one id into the ledger, its budget block and budget-usage.json; the
+    record carries it; an accepted resume clears it everywhere."""
+    reh, reh_root = cut_rehearsal["reh"], cut_rehearsal["reh_root"]
+    ledger = _ledger(reh)
+    usage = json.loads((reh / "manifest" / "budget-usage.json").read_text())
+    sid = ledger["unconfirmed_stop_id"]
+    assert type(sid) is str and len(sid) == 32
+    assert ledger["budget_usage"]["unconfirmed_stop_id"] == sid
+    assert usage["unconfirmed_stop_id"] == sid
+    _stop_owned(reh_root)
+    record = _resolve(reh, tmp_path)
+    assert record["unconfirmed_stop_id"] == sid
+    capsys.readouterr()
+    cut_rehearsal["collect"](2700.0)
+    assert "unconfirmed stop" not in capsys.readouterr().err
+    after = _ledger(reh)
+    after_usage = json.loads((reh / "manifest" / "budget-usage.json").read_text())
+    assert after.get("unconfirmed_stop_id") is None
+    assert after["budget_usage"].get("unconfirmed_stop_id") is None
+    assert after_usage.get("unconfirmed_stop_id") is None
+
+
+def test_two_consecutive_startup_unsafe_stops_need_two_resolutions(cut_rehearsal, tmp_path: Path, capsys) -> None:
+    """Review round 1, ruling R18: a startup-phase stop runs before the run is marked STARTED, so a repeat
+    gives the same deterministic reason and moves no run. Only the stop id tells the two stops apart."""
+    reh, reh_root = cut_rehearsal["reh"], cut_rehearsal["reh_root"]
+    reason = "CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_STARTUP"
+    _stop_owned(reh_root)
+    first_id = _set_stop(reh, reason)
+    statuses = {rid: e["status"] for rid, e in _ledger(reh)["runs"].items()}
+    first = _resolve(reh, tmp_path)
+    assert first["unconfirmed_stop_id"] == first_id
+    assert camp.valid_unconfirmed_stop_resolution(reh, PILOT, _ledger(reh))
+
+    second_id = _set_stop(reh, reason)  # the same reason, no run moved: only the id differs
+    assert second_id != first_id
+    assert {rid: e["status"] for rid, e in _ledger(reh)["runs"].items()} == statuses
+    assert not camp.valid_unconfirmed_stop_resolution(reh, PILOT, _ledger(reh))
+    with pytest.raises(camp.CompetingLauncherError, match="unconfirmed stop"):
+        camp._verify_campaign_quiescent_for_export(reh, PILOT, _ledger(reh))
+    assert _export(reh_root, reh_root / "exports" / "second-startup-stop", rehearsal=True) == 2
+    assert _resume_refused_for_the_stop(cut_rehearsal, capsys)
+
+    _stop_owned(reh_root)
+    second = _resolve(reh, tmp_path)
+    assert second["unconfirmed_stop_id"] == second_id
+    assert _ledger(reh)["unconfirmed_stop_resolved"]["path"] == "manifest/unconfirmed-stop-resolutions/2.json"
+    camp._verify_campaign_quiescent_for_export(reh, PILOT, _ledger(reh))
     assert not _resume_refused_for_the_stop(cut_rehearsal, capsys)

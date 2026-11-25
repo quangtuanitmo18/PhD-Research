@@ -901,6 +901,8 @@ class CampaignRunner:
         mutable["unsafe_unconfirmed_stop"] = bool(self.watchdog.unsafe_unconfirmed_stop)
         if self.watchdog.unconfirmed_stop_reason is not None:
             mutable["unconfirmed_stop_reason"] = self.watchdog.unconfirmed_stop_reason
+        # Ruling R18 on run-limits L9: the open stop's identity (None once the stop is confirmed/cleared).
+        mutable["unconfirmed_stop_id"] = getattr(self.watchdog, "unconfirmed_stop_id", None)
         tmp = self.ledger_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(mutable, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(self.ledger_path)
@@ -1237,6 +1239,7 @@ class CampaignRunner:
         wd.engine_quiescence_confirmed = True
         wd.unsafe_unconfirmed_stop = False
         wd.unconfirmed_stop_reason = None
+        wd.unconfirmed_stop_id = None  # ruling R18 on L9: cleared with the flags
         ledger = self._read_ledger()
         if was_unconfirmed or ledger_records_unconfirmed_stop(ledger):
             split_val = getattr(run.split, "value", str(run.split))
@@ -1254,6 +1257,7 @@ class CampaignRunner:
                 block["engine_quiescence_confirmed"] = True
                 block["unsafe_unconfirmed_stop"] = False
                 block["unconfirmed_stop_reason"] = None
+                block["unconfirmed_stop_id"] = None
         tmp = self.ledger_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(self.ledger_path)
@@ -2090,6 +2094,14 @@ def _current_unconfirmed_stop_reason(ledger: Mapping[str, Any]) -> Any:
         budget.get("unconfirmed_stop_reason") if type(budget) is dict else None)
 
 
+def _current_unconfirmed_stop_id(ledger: Mapping[str, Any]) -> Any:
+    """Ruling R18 on L9: the open stop's identity, the ledger's ``unconfirmed_stop_id`` (else its budget
+    block's). None for a stop marked before stop ids existed."""
+    budget = ledger.get("budget_usage")
+    return ledger.get("unconfirmed_stop_id") or (
+        budget.get("unconfirmed_stop_id") if type(budget) is dict else None)
+
+
 def _records_unconfirmed(block: Any) -> bool:
     return type(block) is dict and (bool(block.get("unsafe_unconfirmed_stop", False))
                                     or block.get("stop_confirmed") is False)
@@ -2140,7 +2152,9 @@ def valid_unconfirmed_stop_resolution(campaign_root: Path, campaign_id: str, led
       shape) equals the ledger's current ``unconfirmed_stop_reason``;
     - a budget block, or ``usage`` (budget-usage.json, when the caller passes it), that records an
       unconfirmed stop names the same reason;
-    - v2 only: no run's status moved since the resolution (``runs_status``).
+    - v2: the record's ``unconfirmed_stop_id`` equals the ledger's (and each such block's) current stop id
+      (ruling R18), and no run's status moved since the resolution (``runs_status``);
+    - v1 (no id): only for a current stop without an id.
 
     Anything else: False (fail closed)."""
     ref = ledger.get("unconfirmed_stop_resolved")
@@ -2173,10 +2187,22 @@ def valid_unconfirmed_stop_resolution(campaign_root: Path, campaign_id: str, led
     stop_reason = record.get("original_unconfirmed_stop_reason" if v1 else "stop_reason")
     if type(stop_reason) is not str or not stop_reason or stop_reason != _current_unconfirmed_stop_reason(ledger):
         return False
-    for block in (ledger.get("budget_usage"), usage):
-        if _records_unconfirmed(block) and block.get("unconfirmed_stop_reason") != stop_reason:  # type: ignore[union-attr]
-            return False
-    return v1 or record.get("runs_status") == _runs_status(ledger)
+    blocks = [b for b in (ledger.get("budget_usage"), usage) if _records_unconfirmed(b)]
+    if any(b.get("unconfirmed_stop_reason") != stop_reason for b in blocks):
+        return False
+    current_id = _current_unconfirmed_stop_id(ledger)
+    if v1:
+        # A v1 record carries no stop id, so it covers only a stop marked before ids existed (ruling R18).
+        # That is the rental-1 shape, and reason-only matching is safe there: its reason names the run
+        # (main7b-E1-P05-FIXED_LENGTH-seed11) that stays PARTIAL and is never rerun, so no later stop can
+        # repeat the text. A current stop that has an id never validates against a v1 record.
+        return current_id is None and all(b.get("unconfirmed_stop_id") is None for b in blocks)
+    # Ruling R18: the stop id must be the one this record resolved, in the ledger and in every block that
+    # records the stop; the runs' statuses are a second check.
+    record_id = record.get("unconfirmed_stop_id")
+    if record_id != current_id or any(b.get("unconfirmed_stop_id") != record_id for b in blocks):
+        return False
+    return record.get("runs_status") == _runs_status(ledger)
 
 
 def _previous_v2_runs_status(campaign_root: Path, ledger: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -2407,6 +2433,7 @@ def resolve_unconfirmed_stop(
         "original_unconfirmed_stop_reason": stop_reason,  # kept: the v1 field the report reads
         # L9: the stop this record resolves.
         "stop_reason": stop_reason,
+        "unconfirmed_stop_id": _current_unconfirmed_stop_id(ledger),  # ruling R18
         "run_id": _stop_run_id(ledger, stop_reason, _previous_v2_runs_status(root, ledger)),
         "ledger_sha256_at_resolution": hashlib.sha256(ledger_raw).hexdigest(),
         "runs_status": _runs_status(ledger),
@@ -2451,7 +2478,9 @@ def _verify_campaign_quiescent_for_export(campaign_root: Path, campaign_id: str,
     state_str = str(ledger.get("state", ""))
     if state_str == CampaignState.COLLECTING.value:
         raise CompetingLauncherError(f"cannot export active COLLECTING campaign {campaign_id!r}")
-    resolved = valid_unconfirmed_stop_resolution(campaign_root, campaign_id, ledger)  # U5
+    # U5; ruling R18 on L9: the export gate checks the same stop identity as resume (budget-usage.json too).
+    resolved = valid_unconfirmed_stop_resolution(campaign_root, campaign_id, ledger,
+                                                 usage=read_budget_usage_for_resolution(campaign_root))
     if not resolved and (bool(ledger.get("unsafe_unconfirmed_stop", False)) or ledger.get("stop_confirmed") is False):
         raise CompetingLauncherError(
             f"cannot export campaign {campaign_id!r} with unconfirmed stop in ledger"

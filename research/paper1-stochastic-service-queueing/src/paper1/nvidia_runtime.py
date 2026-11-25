@@ -34,6 +34,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -1033,6 +1034,9 @@ class BudgetWatchdog:
         self.engine_quiescence_confirmed: bool = True
         self.unsafe_unconfirmed_stop: bool = False
         self.unconfirmed_stop_reason: str | None = None
+        # Ruling R18 on run-limits L9: every unsafe stop gets its own identity when it is marked; a
+        # resolution record binds to it. Persisted next to unconfirmed_stop_reason, cleared with the flags.
+        self.unconfirmed_stop_id: str | None = None
         self._lock = threading.RLock()
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
@@ -1111,10 +1115,17 @@ class BudgetWatchdog:
     ) -> None:
         """Mark the watchdog as having an unconfirmed stop (worker still alive or server still busy)."""
         with self._lock:
+            was_unsafe = bool(self.unsafe_unconfirmed_stop)
             self.stop_confirmed = bool(worker_stopped and engine_quiescent)
             self.engine_quiescence_confirmed = bool(engine_quiescent)
             self.unsafe_unconfirmed_stop = not self.stop_confirmed
             self.unconfirmed_stop_reason = None if self.stop_confirmed else str(reason)
+            if self.stop_confirmed:
+                self.unconfirmed_stop_id = None
+            elif not (was_unsafe and self.unconfirmed_stop_id):
+                # A new stop (R18). A re-mark of the stop already open (CLEANUP_IN_PROGRESS, then the
+                # final reason) keeps its id.
+                self.unconfirmed_stop_id = uuid.uuid4().hex
 
     def _quarantine_lock_if_present(
         self,
@@ -1173,6 +1184,7 @@ class BudgetWatchdog:
             self.engine_quiescence_confirmed = True
             self.unsafe_unconfirmed_stop = False
             self.unconfirmed_stop_reason = None
+            self.unconfirmed_stop_id = None
         self.persist()
 
     def require_stop_confirmed(self, phase: str) -> None:
@@ -1184,6 +1196,8 @@ class BudgetWatchdog:
                 or not self.engine_quiescence_confirmed
                 or _has_active_unconfirmed_workers(self.campaign_id, self.campaign_dir)
             ):
+                if not self.unsafe_unconfirmed_stop:
+                    self.unconfirmed_stop_id = uuid.uuid4().hex  # R18: a stop first marked here
                 self.stop_confirmed = False
                 self.unsafe_unconfirmed_stop = True
                 if not self.unconfirmed_stop_reason:
@@ -1305,6 +1319,8 @@ class BudgetWatchdog:
                 self.unconfirmed_stop_reason = str(
                     loaded.get("unconfirmed_stop_reason") or "UNCONFIRMED_STOP_PERSISTED"
                 )
+                raw_id = loaded.get("unconfirmed_stop_id")
+                self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
 
         ledger_elapsed: float | None = None
         ledger_last_clock: float | None = None
@@ -1403,6 +1419,9 @@ class BudgetWatchdog:
                     or (budget_block.get("unconfirmed_stop_reason") if type(budget_block) is dict else None)
                     or "UNCONFIRMED_STOP_IN_LEDGER"
                 )
+                raw_id = ledger.get("unconfirmed_stop_id") or (
+                    budget_block.get("unconfirmed_stop_id") if type(budget_block) is dict else None)
+                self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
 
         if ledger_has_history and usage_elapsed is None:
             raise ValueError(
@@ -1536,6 +1555,7 @@ class BudgetWatchdog:
                 "engine_quiescence_confirmed": bool(self.engine_quiescence_confirmed),
                 "unsafe_unconfirmed_stop": bool(self.unsafe_unconfirmed_stop),
                 "unconfirmed_stop_reason": self.unconfirmed_stop_reason,
+                "unconfirmed_stop_id": self.unconfirmed_stop_id,
                 "provider_billing_stopped_by_harness": False,
                 "cost_model_note": "upper_estimate_only_does_not_stop_provider_pod_billing",
             }
@@ -1888,6 +1908,7 @@ class BudgetWatchdog:
                     self.engine_quiescence_confirmed = True
                     self.unsafe_unconfirmed_stop = False
                     self.unconfirmed_stop_reason = None
+                    self.unconfirmed_stop_id = None
                     self._clear_lock_quarantine_if_present(saved_lock)
 
                 self.persist()
@@ -5955,6 +5976,7 @@ class NvidiaRuntime:
             self.watchdog.engine_quiescence_confirmed = True
             self.watchdog.unsafe_unconfirmed_stop = False
             self.watchdog.unconfirmed_stop_reason = None
+            self.watchdog.unconfirmed_stop_id = None
             self._halted_by_watchdog = False
             with suppress(OSError, ValueError):
                 if self.watchdog.usage_path.is_file():
@@ -8570,6 +8592,7 @@ class NvidiaRuntime:
                             self.watchdog.engine_quiescence_confirmed = True
                             self.watchdog.unsafe_unconfirmed_stop = False
                             self.watchdog.unconfirmed_stop_reason = None
+                            self.watchdog.unconfirmed_stop_id = None
                             self.watchdog._clear_lock_quarantine_if_present(saved_lock_ct)
                             self.watchdog.persist()
                     if request_was_sent and not engine_confirmed:
