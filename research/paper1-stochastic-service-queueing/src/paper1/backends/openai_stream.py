@@ -471,15 +471,20 @@ class OpenAIStreamingBackend:
         if self.send_request_id_header:
             header_name = "X-Request-Id" if self.vllm_mode else "X-Paper1-Request-ID"
             payload["extra_headers"] = {header_name: spec.request_id}
+        # Evidence only: recorded AFTER the send stamp (the transport call returned or failed), never
+        # before it, so the copy and the counting cannot move the open-loop send time. The recorded
+        # payload is the same final wire payload, without ``messages``.
         try:
-            self.generation_params_recorder.record(payload, spec.generation_mode.value)
-        except Exception:  # noqa: BLE001, S110  # evidence only; never affects the send
-            pass
-        if self._stream_factory is not None:
-            return await self._stream_factory(**payload)
-        client = self._get_client()
-        stamp_send()
-        return await client.chat.completions.create(**payload)
+            if self._stream_factory is not None:
+                return await self._stream_factory(**payload)
+            client = self._get_client()
+            stamp_send()
+            return await client.chat.completions.create(**payload)
+        finally:
+            try:
+                self.generation_params_recorder.record(payload, spec.generation_mode.value)
+            except Exception:  # noqa: BLE001, S110  # evidence only; never affects the send
+                pass
 
     def _observe_response_id(
         self,

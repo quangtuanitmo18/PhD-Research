@@ -262,3 +262,82 @@ def test_evidence_without_the_new_files_still_reports(tmp_path: Path) -> None:
         assert raw_evidence.verify_run_evidence(run_dir).ok
     without = report_mod.build_report(rehearsal.campaign_dir, rehearsal.asset_root)
     assert json.dumps(with_files["summary"], sort_keys=True) == json.dumps(without["summary"], sort_keys=True)
+
+
+def test_generation_params_are_recorded_after_the_send_stamp(monkeypatch) -> None:
+    order: list[str] = []
+
+    def fake_open(_req, _timeout):
+        order.append("transport")
+        return io.BytesIO(b"data: [DONE]\n\n")
+
+    real_stamp = openai_stream.stamp_send
+
+    def stamp() -> object:
+        order.append("stamp")
+        return real_stamp()
+
+    monkeypatch.setattr(openai_stream, "_open_urllib_sse_stream", fake_open)
+    monkeypatch.setattr(openai_stream, "stamp_send", stamp)
+    backend = openai_stream.OpenAIStreamingBackend(
+        base_url="http://127.0.0.1:9/v1", model="m", api_key_env=None, use_http_sse=True, vllm_mode=True
+    )
+    inner = backend.generation_params_recorder
+
+    class Spy:
+        def record(self, payload, mode):
+            order.append("record")
+            inner.record(payload, mode)
+
+    backend.generation_params_recorder = Spy()
+    asyncio.run(backend._create_stream(_spec(GenerationMode.NATURAL_EOS)))
+    assert order.index("stamp") < order.index("record")
+    assert order.index("transport") < order.index("record")
+    s = inner.summary()
+    assert s["request_count"] == 1 and SECRET_PROMPT not in json.dumps(s)
+
+
+def test_nothing_runs_between_the_gate_wait_and_the_send_stamp(tmp_path: Path, monkeypatch) -> None:
+    import threading
+
+    from paper1.backends import base as base_mod
+
+    local = threading.local()
+    seen = {"windows": 0, "violations": 0}
+    real_time = runtime_mod.time
+
+    class _Proxy:
+        def __init__(self, on_call):
+            self._on_call = on_call
+
+        def __getattr__(self, name):
+            return getattr(real_time, name)
+
+        def perf_counter_ns(self):
+            self._on_call()
+            return real_time.perf_counter_ns()
+
+    def runtime_call() -> None:  # any perf_counter_ns taken by the runtime inside the window
+        if getattr(local, "window", False):
+            seen["violations"] += 1
+
+    def stamp_call() -> None:  # the send stamp closes the window
+        if getattr(local, "window", False):
+            local.window = False
+            seen["windows"] += 1
+
+    real_wait = runtime_mod.wait_until_send_time
+
+    def wait(*a, **k):
+        out = real_wait(*a, **k)
+        local.window = True
+        return out
+
+    monkeypatch.setattr(runtime_mod, "wait_until_send_time", wait)
+    monkeypatch.setattr(runtime_mod, "time", _Proxy(runtime_call))
+    monkeypatch.setattr(base_mod, "time", _Proxy(stamp_call))
+    campaign_dir, chosen, _engine, collect = _collect_three_runs(tmp_path, attempts=4)
+    assert collect() == 0
+    assert seen["windows"] >= 4 and seen["violations"] == 0
+    timing = json.loads((campaign_dir / "raw" / chosen[0] / "run-timings.json").read_text("utf-8"))
+    assert all(r["gate_wait_ns"] is not None and r["gate_wait_ns"] >= 0 for r in timing["gate"]["requests"])

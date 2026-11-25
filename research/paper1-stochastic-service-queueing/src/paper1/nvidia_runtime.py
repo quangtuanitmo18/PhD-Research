@@ -1046,6 +1046,7 @@ class BudgetWatchdog:
         # (start_ns, duration_ns) of each persist() call, drained per run (diagnostic evidence only)
         self._persist_timings: list[tuple[int, int]] = []
         self._persist_timings_dropped = 0
+        self._persist_timings_lock = threading.Lock()
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
         )
@@ -1604,17 +1605,19 @@ class BudgetWatchdog:
         finally:
             duration_ns = time.perf_counter_ns() - t0
             with suppress(AttributeError):  # a watchdog built without __init__ (tests) records nothing
-                if len(self._persist_timings) < PERSIST_TIMINGS_MAX:
-                    self._persist_timings.append((t0, duration_ns))
-                else:
-                    self._persist_timings_dropped += 1
+                with getattr(self, "_persist_timings_lock", _PERSIST_TIMINGS_FALLBACK_LOCK):
+                    if len(self._persist_timings) < PERSIST_TIMINGS_MAX:
+                        self._persist_timings.append((t0, duration_ns))
+                    else:
+                        self._persist_timings_dropped += 1
 
     def drain_persist_timings(self) -> tuple[list[tuple[int, int]], int]:
         """The recorded (start_ns, duration_ns) calls since the last drain, and how many were dropped."""
-        calls = getattr(self, "_persist_timings", [])
-        dropped = getattr(self, "_persist_timings_dropped", 0)
-        self._persist_timings = []
-        self._persist_timings_dropped = 0
+        with getattr(self, "_persist_timings_lock", _PERSIST_TIMINGS_FALLBACK_LOCK):
+            calls = getattr(self, "_persist_timings", [])
+            dropped = getattr(self, "_persist_timings_dropped", 0)
+            self._persist_timings = []
+            self._persist_timings_dropped = 0
         return calls, dropped
 
     def _persist_unmeasured(self) -> dict[str, object]:
@@ -2058,6 +2061,7 @@ def _acquire_ownership_flock(manifest_dir: Path) -> Iterator[None]:
 
 CPU_ACCOUNTING_SCHEMA = "paper1-nvidia-cpu-accounting-v1"
 RUN_TIMINGS_SCHEMA = "paper1-nvidia-run-timings-v1"
+_PERSIST_TIMINGS_FALLBACK_LOCK = threading.Lock()
 PERSIST_TIMINGS_MAX = 100_000
 
 
@@ -8111,7 +8115,10 @@ class NvidiaRuntime:
         # Per request (diagnostic only): hand-over to the worker and arrival at / wait in the gate,
         # on the perf_counter_ns clock of client_send_ns.
         gate_handover_ns: dict[int, int] = {}
-        gate_timings: dict[int, dict[str, object]] = {}
+        # Raw ints taken BEFORE the wait: req_idx -> (arrived_ns, slack_s). The time the gate was left is
+        # the gate's own send stamp (SendGate.stamp_ns), so nothing runs between the wait and the stamp.
+        gate_arrivals: dict[int, tuple[int, float]] = {}
+        gate_objects: dict[int, SendGate] = {}
 
         def _wait_at_gate(send_at_raw_s: float, req_idx: int) -> None:
             arrived_ns = time.perf_counter_ns()
@@ -8121,17 +8128,29 @@ class NvidiaRuntime:
                     gate_stats["late_at_gate"] += 1
                 if gate_stats["min_gate_slack_s"] is None or slack_s < gate_stats["min_gate_slack_s"]:
                     gate_stats["min_gate_slack_s"] = slack_s
+            with suppress(Exception):  # evidence only; before the wait, so not on the send path
+                gate_arrivals[req_idx] = (arrived_ns, slack_s)
             wait_until_send_time(self._clock, send_at_raw_s, abort_event)
-            left_ns = time.perf_counter_ns()
-            handover_ns = gate_handover_ns.get(req_idx)
-            gate_timings[req_idx] = {
-                "request_index": req_idx,
-                "handover_ns": handover_ns,
-                "gate_arrival_ns": arrived_ns,
-                "handover_to_gate_ns": None if handover_ns is None else arrived_ns - handover_ns,
-                "gate_wait_ns": left_ns - arrived_ns,
-                "slack_s": round(slack_s, 9),
-            }
+            # nothing after the wait: pass_and_stamp takes the send stamp next
+
+        def _gate_timing_rows() -> list[dict[str, object]]:
+            rows: list[dict[str, object]] = []
+            for req_idx in sorted(gate_arrivals):
+                arrived_ns, slack_s = gate_arrivals[req_idx]
+                gate = gate_objects.get(req_idx)
+                left_ns = None if gate is None else gate.stamp_ns
+                handover_ns = gate_handover_ns.get(req_idx)
+                rows.append(
+                    {
+                        "request_index": req_idx,
+                        "handover_ns": handover_ns,
+                        "gate_arrival_ns": arrived_ns,
+                        "handover_to_gate_ns": None if handover_ns is None else arrived_ns - handover_ns,
+                        "gate_wait_ns": None if left_ns is None else left_ns - arrived_ns,
+                        "slack_s": round(slack_s, 9),
+                    }
+                )
+            return rows
 
         # Lead-and-gate pacing needs a real clock and a backend that waits at the gate itself;
         # a hook dispatcher or a fake clock keeps dispatch-at-target (the gate would not be passed).
@@ -8841,9 +8860,10 @@ class NvidiaRuntime:
                         target_s = run_origin_s + max(0.0, float(sched_offset_s))
                         if lead_gate_pacing:
                             send_at_raw_s = run_origin_raw_s + max(0.0, float(sched_offset_s))
-                            self._send_gates[(str(run_plan.run_id), req_idx)] = SendGate(
+                            gate_objects[req_idx] = SendGate(
                                 lambda _t=send_at_raw_s, _i=req_idx: _wait_at_gate(_t, _i)
                             )
+                            self._send_gates[(str(run_plan.run_id), req_idx)] = gate_objects[req_idx]
                             # target_s is now the hand-over time: the send time minus the lead
                         if is_fake_clock:
                             with state_lock:
@@ -8992,7 +9012,7 @@ class NvidiaRuntime:
             )
         with suppress(Exception):
             persist_calls, persist_dropped = self.watchdog.drain_persist_timings()
-            gate_rows = [gate_timings[i] for i in sorted(gate_timings)]
+            gate_rows = _gate_timing_rows()
             h2g = [int(r["handover_to_gate_ns"]) for r in gate_rows if r["handover_to_gate_ns"] is not None]  # type: ignore[call-overload]
             durations = [d for _start, d in persist_calls]
             self._write_run_artifact(
