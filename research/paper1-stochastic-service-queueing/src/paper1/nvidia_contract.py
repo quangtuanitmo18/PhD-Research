@@ -329,12 +329,15 @@ PILOT_SAMPLING = SamplingConfig(
 PILOT_E1_CELL_IDS: tuple[str, ...] = ("P02", "P03", "P04", "P05")
 PILOT_E2_CELL_IDS: tuple[str, ...] = ("Q01", "Q03")
 PILOT_OPEN_DEV_CELL_IDS: tuple[str, ...] = ("RHO040", "RHO075", "RHO092")
-PILOT_MIX1_REQUIRED_MARKS: tuple[tuple[int, int], ...] = (
-    (64, 32),
-    (256, 128),
-    (1024, 256),
-    (4096, 512),
+# Signed uniform-cap amendment A1 (2026-11-25): one MIX1 output cap M* for all four L marks.
+MIX1_OUTPUT_CAP: int = 1024
+MIX1_REQUIRED_MARKS: tuple[tuple[int, int], ...] = tuple(
+    (target, MIX1_OUTPUT_CAP) for target in (64, 256, 1024, 4096)
 )
+# E1 (L, output) pairs, decoupled from the MIX1 marks by A1 and zipped with PILOT_E1_CELL_IDS.
+E1_CELL_MARKS: tuple[tuple[int, int], ...] = ((64, 32), (256, 128), (1024, 256), (4096, 512))
+# The MIX1 marks of the v1-v3 campaigns (historical; their pilot E1 cells must cover them).
+V3_MIX1_MARKS: tuple[tuple[int, int], ...] = ((64, 32), (256, 128), (1024, 256), (4096, 512))
 
 _ROOT_REQUIRED_FIELDS = frozenset(
     {"schema_version", "campaign_id", "seeds", "hardware", "serving", "generation", "limits", "sampling", "models", "cells"}
@@ -1018,7 +1021,7 @@ def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
     natural, fixed = GenerationMode.NATURAL_EOS, GenerationMode.FIXED_LENGTH
     cells: list[CellConfig] = []
     # E1-min (R4.0): the four MIX1 marks, FIXED_LENGTH only, seed 11 TRAIN, 500 per run.
-    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, PILOT_MIX1_REQUIRED_MARKS, strict=True):
+    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, E1_CELL_MARKS, strict=True):
         cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed,
                           _v4_splits(((11, train),)), 500,
                           input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
@@ -1080,7 +1083,7 @@ def v4_pilot_cell_table() -> dict[tuple[str, str], CellConfig]:
         )
 
     cells: list[CellConfig] = []
-    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, PILOT_MIX1_REQUIRED_MARKS, strict=True):
+    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, E1_CELL_MARKS, strict=True):
         cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed, both, 200,
                           input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
     for k in (1, 4, 16):
@@ -1414,10 +1417,10 @@ def _validate_campaign(config: CampaignConfig) -> None:
                 raise ValueError(
                     f"pilot cell {cell.stage}/{cell.cell_id} must use ORDINARY sampling"
                 )
-        required_marks = set(PILOT_MIX1_REQUIRED_MARKS)
+        required_marks = set(V3_MIX1_MARKS)
         if any(not required_marks.issubset(marks) for marks in e1_marks_by_mode.values()):
             raise ValueError(
-                "pilot E1 cells must cover all 4 MIX1 marks (64,32), (256,128), (1024,256), (4096,512) for S0 support"
+                f"pilot E1 cells must cover all 4 MIX1 marks {', '.join(f'({a},{b})' for a, b in V3_MIX1_MARKS)} for S0 support"
             )
         diagnostic_runs = sum(1 for run in runs if run.diagnostic)
         measured_runs = [run for run in runs if not run.diagnostic]

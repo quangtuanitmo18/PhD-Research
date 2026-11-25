@@ -317,6 +317,20 @@ _RENTAL1_PRIOR = Path(__file__).resolve().parent / "data" / "rental1-timing-prio
 _PRE_L8_CAP = (2700.0, 2.0)  # amendment §9.4 of 2026-11-20: the floor of ruling R20
 
 
+def _rental1_prior_at_a1_cap() -> dict:
+    """The rental-1 prior with only the cap field of its MIX1 workload cells rewritten to [1024].
+
+    # by the signed uniform-cap amendment A1 (2026-11-25) (ruling P5): the unmodified prior is refused for the MIX1 cells
+    (PRIOR_OUTPUT_CAP_MISMATCH, tests/test_nvidia_warmup_timeouts.py); this keeps the computation coverage
+    with the rental-1 latencies. E1 cells keep their caps.
+    """
+    prior = json.loads(_RENTAL1_PRIOR.read_text(encoding="utf-8"))
+    for cell in prior["cells"].values():
+        if isinstance(cell["output_max_tokens"], list):
+            cell["output_max_tokens"] = [1024]
+    return prior
+
+
 def _half_nominal_entry(run) -> dict:
     """The stated fallback for a run with no timing source: half its nominal warm-up timeout as the
     expected warm-up, ``t_hat`` = that x c / warmup_min, drain = ``t_hat``, timeout = nominal."""
@@ -340,7 +354,7 @@ def _rental1_plan():
     from tests.operator_workflow_fixtures import REPO_ROOT
     from tests.test_nvidia_warmup_timeouts import GPU
 
-    prior = json.loads(_RENTAL1_PRIOR.read_text(encoding="utf-8"))
+    prior = _rental1_prior_at_a1_cap()  # by the signed uniform-cap amendment A1 (2026-11-25)
     toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
     ordered = build_macroblock_schedule(expand_runs(load_campaign(toml)), lambda_cap_by_model=_CAPS)
     frozen: dict[str, dict] = {}
@@ -427,7 +441,7 @@ def test_rental1_prior_has_no_source_for_the_3b_closed_loop_cell() -> None:
     from tests.operator_workflow_fixtures import REPO_ROOT
     from tests.test_nvidia_warmup_timeouts import GPU
 
-    prior = json.loads(_RENTAL1_PRIOR.read_text(encoding="utf-8"))
+    prior = _rental1_prior_at_a1_cap()  # by the signed uniform-cap amendment A1 (2026-11-25)
     toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
     ordered = build_macroblock_schedule(expand_runs(load_campaign(toml)), lambda_cap_by_model=_CAPS)
     cl_3b = [r for r in ordered if r.model_id == "external3b" and r.stage == "CL-MIX1-3B" and r.cell_id == "K04"]

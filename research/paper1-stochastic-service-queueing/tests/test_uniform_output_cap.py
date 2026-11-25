@@ -1,0 +1,72 @@
+"""Signed uniform-cap amendment A1 (2026-11-25): one MIX1 output cap M* = 1024 for all four marks.
+
+E1 cells keep their own (L, output) pairs; a MIX1 attempt at the top of its L bin plus M* must fit
+``max_model_len``. Offline only; synthetic slice and tokenizer (not Qwen evidence).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from analysis.preregistered import coverage_gates_v4
+from paper1 import nvidia_contract, nvidia_workload
+from paper1.nvidia_calibration import replayed_mark_counts
+
+MIX1_L = (64, 256, 1024, 4096)
+
+
+def test_mix1_marks_share_one_cap() -> None:
+    assert nvidia_workload.MIX1_OUTPUT_CAP == 1024
+    assert tuple(target for target, _cap in nvidia_workload._MIX_MARKS) == MIX1_L
+    assert {cap for _target, cap in nvidia_workload._MIX_MARKS} == {1024}
+    assert nvidia_contract.MIX1_REQUIRED_MARKS == nvidia_workload._MIX_MARKS
+    assert coverage_gates_v4.MIX1_MARKS == ("64x1024", "256x1024", "1024x1024", "4096x1024")
+    # Calibration mark keys derive from the pair set.
+    assert set(replayed_mark_counts([], 0)) == set(coverage_gates_v4.MIX1_MARKS)
+
+
+def test_v3_path_keeps_its_marks() -> None:
+    # The v1-v3 paths (synthetic bank, family-weighted MIX1/MIX2) are historical and keep their caps.
+    assert nvidia_workload._MIX_MARKS_V3 == ((64, 32), (256, 128), (1024, 256), (4096, 512))
+
+
+def test_e1_cells_unchanged_by_mix1_cap() -> None:
+    old = {"P02": (64, 32), "P03": (256, 128), "P04": (1024, 256), "P05": (4096, 512)}
+    assert dict(zip(nvidia_contract.PILOT_E1_CELL_IDS, nvidia_contract.E1_CELL_MARKS, strict=True)) == old
+    for table in (nvidia_contract.v4_cell_table(), nvidia_contract.v4_pilot_cell_table()):
+        got = {cid: (table[("E1", cid)].input_tokens, table[("E1", cid)].output_max_tokens) for cid in old}
+        assert got == old
+
+
+def test_mix1_attempt_context_limit() -> None:
+    nvidia_workload.check_mix1_context(l_upper=5461, cap=1024, max_model_len=8192)
+    nvidia_workload.check_mix1_context(l_upper=7168, cap=1024, max_model_len=8192)  # equal fits
+    with pytest.raises(ValueError, match=r"^MIX1_CONTEXT_EXCEEDS_MAX_MODEL_LEN: "):
+        nvidia_workload.check_mix1_context(l_upper=5461, cap=4096, max_model_len=8192)
+
+
+def test_v4_build_refuses_context_overflow(tmp_path, monkeypatch) -> None:
+    from tests.test_nvidia_workload_v4 import build_v4
+
+    # L 4096 bin upper edge 5461 + 4096 = 9557 > max_model_len 8192.
+    monkeypatch.setattr(
+        nvidia_workload, "_MIX_MARKS", ((64, 1024), (256, 1024), (1024, 1024), (4096, 4096))
+    )
+    with pytest.raises(ValueError, match=r"MIX1_CONTEXT_EXCEEDS_MAX_MODEL_LEN: .*4096"):
+        build_v4(tmp_path, "pilot")
+
+
+def test_regime_prompt_selection_keeps_the_regime_cap() -> None:
+    # Ruling P4: the A/B/C qualification regimes keep their caps; a uniform-cap MIX1 prompt that
+    # matches the regime's input length is used with the regime's cap, never its own 1024.
+    from paper1.nvidia_commands import _select_prompt_item
+
+    bundle = {"prompts": [
+        {"prompt_id": f"p{lin}", "prompt_text": f"text {lin}", "input_tokens": lin,
+         "output_tokens_max": 1024, "split": "TRAIN"}
+        for lin in MIX1_L
+    ]}
+    for lin, cap in ((256, 128), (1024, 256), (4096, 512)):
+        chosen = _select_prompt_item({"b": bundle}, "qual-main7b-O1", "main7b", idx=0,
+                                     default_in_tok=lin, default_out_max=cap)
+        assert (chosen["input_tokens"], chosen["output_tokens_max"]) == (lin, cap)

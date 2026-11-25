@@ -1972,7 +1972,7 @@ def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
         raise ValueError(f"{path} must be a regular file")
     import math
 
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import V3_MIX1_MARKS  # a v3 slice artifact (ruling P4)
 
     body = json.loads(path.read_text(encoding="utf-8"))
     if (
@@ -1982,7 +1982,7 @@ def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
     ):
         raise ValueError(f"{path}: expected a 'p1a-mix1-weights-v1' body with a 'marks' mapping")
     marks = body["marks"]
-    expected = {f"{a}|{b}" for a, b in PILOT_MIX1_REQUIRED_MARKS}
+    expected = {f"{a}|{b}" for a, b in V3_MIX1_MARKS}
     if set(marks) != expected:
         raise ValueError(f"{path}: marks must be exactly {sorted(expected)}, got {sorted(marks)}")
     for key in sorted(expected):
@@ -2129,9 +2129,9 @@ def _select_prompt_item(
     prompt_text = _field(chosen, "prompt_text", "prompt")
     prompt_id = _field(chosen, "prompt_id", "id", default=f"bundle-prompt-{idx}")
     in_tok = _field(chosen, "input_tokens", "expected_input_tokens", default=default_in_tok)
-    out_max = _field(
-        chosen, "output_tokens_max", "output_max_tokens", "max_tokens", default=default_out_max
-    )
+    # The caller's (regime's) cap, never the chosen prompt's own cap: the A/B/C qualification
+    # regimes keep their caps under the uniform-cap amendment A1 (ruling P4, 2026-11-25).
+    out_max = target_out
     gen_mode = _field(chosen, "generation_mode", "length_mode", default=default_mode)
     if not isinstance(prompt_text, str) or not prompt_text.strip():
         raise ValueError("prepared workload prompt item has empty prompt_text")

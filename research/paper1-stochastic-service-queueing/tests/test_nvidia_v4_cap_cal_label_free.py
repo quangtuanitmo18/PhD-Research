@@ -31,7 +31,8 @@ from paper1.nvidia_workload import PromptSpecRecord, WorkloadBundle, load_worklo
 from tests.test_cap_cal_construct_validity import fake_backend  # noqa: F401 (pytest fixture)
 from tests.test_nvidia_v4_freeze_estimate_e2e import DEV, DEV_3B, SKEL_7B, _Seeded, _tree
 
-MIX1 = ((64, 32), (256, 128), (1024, 256), (4096, 512))
+# by the signed uniform-cap amendment A1 (2026-11-25)
+MIX1 = ((64, 1024), (256, 1024), (1024, 1024), (4096, 1024))
 SRC_11 = f"{DEV}-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11"
 SRC_29 = f"{DEV}-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed29"
 K01 = f"{DEV}-main7b-CL-MIX1-K01-NATURAL_EOS-seed11"  # sorts before the named source
@@ -104,7 +105,10 @@ def test_named_source_is_open_dev_rho075_seed11_for_both_models() -> None:
 
 
 def test_the_old_default_still_refuses_an_l_bin_pool_without_weights() -> None:
-    with pytest.raises(CapCalWorkloadError, match="no MIX1 family weights"):
+    # by the signed uniform-cap amendment A1 (2026-11-25), ruling P4: the old default (v1-v3) checks the
+    # v1-v3 marks first, and the uniform-cap v4 marks are outside them, so it refuses before the
+    # family-weights guard; the pool is still never used.
+    with pytest.raises(CapCalWorkloadError, match="no construct-valid CAP-CAL prompt pool for 'main7b'"):
         select_cap_cal_prompt_pool(_bundles(), "main7b")
 
 
@@ -139,8 +143,10 @@ def test_share_boundary_is_three_points() -> None:
     check, failures = label_free_mark_share_check(
         tuple({"l_bin": p.l_bin, "output_tokens_max": p.output_tokens_max} for p in bad.prompts)
     )
-    assert check["deadline_cal_segment_mark_counts"]["64x32"] == 309
-    assert len(failures) == 1 and "DEADLINE-CAL segment" in failures[0] and "64x32" in failures[0]
+    # by the signed uniform-cap amendment A1 (2026-11-25)
+    assert check["deadline_cal_segment_mark_counts"]["64x1024"] == 309
+    # by the signed uniform-cap amendment A1 (2026-11-25)
+    assert len(failures) == 1 and "DEADLINE-CAL segment" in failures[0] and "64x1024" in failures[0]
 
 
 def test_seed_29_is_used_when_seed_11_fails_and_both_failing_is_a_refusal() -> None:
@@ -158,7 +164,10 @@ def test_seed_29_is_used_when_seed_11_fails_and_both_failing_is_a_refusal() -> N
 
 def test_replayed_mark_counts_cycle_the_pool() -> None:
     pool = [{"l_bin": MIX1[m][0], "output_tokens_max": MIX1[m][1]} for m in (0, 0, 1)]
-    assert replayed_mark_counts(pool, 5) == {"64x32": 4, "256x128": 1, "1024x256": 0, "4096x512": 0}
+    assert replayed_mark_counts(pool, 5) == {
+        # by the signed uniform-cap amendment A1 (2026-11-25)
+        "64x1024": 4, "256x1024": 1, "1024x1024": 0, "4096x1024": 0
+    }
     assert sum(replayed_mark_counts(pool, 0).values()) == 0
 
 

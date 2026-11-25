@@ -869,15 +869,16 @@ def test_b4_cap_change_refuses_same_cell_prior() -> None:
         _timeouts(runs, _prior({"main7b/E1/P05": (6.394, 1)}))
 
 
-def test_b4_workload_cell_cap_change_refuses(monkeypatch) -> None:
-    from paper1 import nvidia_workload
-
+def test_b4_workload_cell_cap_change_refuses() -> None:
     runs = _runs(MAIN, "main7b", "CL-MIX1", "K16")
     prior = _prior({"main7b/CL-MIX1/K16": (160.0, 16)})
-    assert prior["cells"]["main7b/CL-MIX1/K16"]["output_max_tokens"] == [32, 128, 256, 512]
-    monkeypatch.setattr(nvidia_workload, "_MIX_MARKS", ((64, 1024), (256, 1024), (1024, 1024), (4096, 1024)))
+    # by the signed uniform-cap amendment A1 (2026-11-25): the MIX1 cells now run at the uniform cap; a prior measured at
+    # the pre-A1 MIX1 caps (as rental 1 was) is refused, one at the cap in force is accepted.
+    assert prior["cells"]["main7b/CL-MIX1/K16"]["output_max_tokens"] == [1024]
+    assert set(_timeouts(runs, prior)) == {r.run_id for r in runs}
+    old = _with_caps(prior, **{"main7b__CL-MIX1__K16": [32, 128, 256, 512]})
     with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_MISMATCH"):
-        _timeouts(runs, prior)
+        _timeouts(runs, old)
 
 
 def test_b4_stage_bound_with_one_mismatching_cell_is_refused() -> None:
@@ -931,8 +932,19 @@ def test_b4_v2_prior_must_record_a_cap_for_every_cell() -> None:
 def test_b4_rental1_fixture_carries_the_pilot_config_caps() -> None:
     fixture = json.loads((REPO_ROOT / "tests" / "data" / "rental1-timing-prior.json").read_text("utf-8"))
     assert fixture["schema_version"] == "paper1-nvidia-timing-prior-v2"
+    # by the signed uniform-cap amendment A1 (2026-11-25): the fixture keeps the caps rental 1 ran at. E1 cells still match
+    # the config; the MIX1 workload cells were measured at the pre-A1 caps, the config now has [1024].
     for key, cell in fixture["cells"].items():
         model, stage, cell_id = key.split("/")
-        assert cell["output_max_tokens"] == _cap_of_cell(f"{model}/{stage}/{cell_id}"), key
+        current = _cap_of_cell(f"{model}/{stage}/{cell_id}")
+        if isinstance(cell["output_max_tokens"], list):
+            assert cell["output_max_tokens"] == [32, 128, 256, 512] and current == [1024], key
+        else:
+            assert cell["output_max_tokens"] == current, key
     assert {k: c["output_max_tokens"] for k, c in fixture["cells"].items() if "/E1/" in k} == {
         "main7b/E1/P02": 32, "main7b/E1/P03": 128, "main7b/E1/P04": 256, "main7b/E1/P05": 512}
+    # by the signed uniform-cap amendment A1 (2026-11-25) (ruling P5): the unmodified rental-1 prior is refused for a MIX1
+    # closed-loop cell; pilot 2 has no M* prior and runs on the nominal floor.
+    k16 = _runs(PILOT, "main7b", "CL-MIX1", "K16")
+    with pytest.raises(ValueError, match=f"PRIOR_OUTPUT_CAP_MISMATCH: {k16[0].run_id}"):
+        _timeouts(k16, fixture)

@@ -31,7 +31,6 @@ from paper1.pilot_workload import canonical_json_bytes
 from tests.test_nvidia_workload_v2 import (
     INVENTORY_NAMES,
     L_BINS,
-    MIX_MARKS,
     SPLITS,
     SliceCountTokenizer,
     _has,
@@ -40,8 +39,13 @@ from tests.test_nvidia_workload_v2 import (
     _slice_counts,
     exact_fit_entries,
 )
+from tests.test_nvidia_workload_v2 import (
+    MIX_MARKS as SLICE_MIX_MARKS,  # the sealed slice's historical mix_marks field (v1-v3 caps)
+)
 
 ROOT = Path(__file__).resolve().parents[1]
+# by the signed uniform-cap amendment A1 (2026-11-25): campaign v4 MIX1 marks share one cap, 1024
+MIX_MARKS = ((64, 1024), (256, 1024), (1024, 1024), (4096, 1024))
 MIX_BINS = tuple(target for target, _out in MIX_MARKS)
 OUTPUT_OF = dict(MIX_MARKS)
 PER_CELL = 70  # above the floor of 64 prompts per MIX1 bin of a served split
@@ -97,7 +101,7 @@ def label_free_slice(base: Path, *, extra_bins=(2048,), per_cell: int = PER_CELL
         "split_shares": {"TRAIN": 0.3, "SELECTION": 0.3, "FINAL": 0.3, "WARMUP": 0.1},
         "l_bins": {str(t): list(b) for t, b in L_BINS.items()},
         "min_prompts": 64,
-        "mix_marks": [list(m) for m in MIX_MARKS],
+        "mix_marks": [list(m) for m in SLICE_MIX_MARKS],
         "split_of_unit": {f"PU-{u}": k.split("|")[1] for k, ids in cells.items() for u in ids},
         "cells": cells,
         "repeat_subset": {k: ids[: min(-(-len(ids) // 10), 100)] for k, ids in cells.items()},

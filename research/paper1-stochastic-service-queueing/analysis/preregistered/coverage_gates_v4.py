@@ -2,7 +2,7 @@
 R3.12). Checked before the freeze; a failed gate lists the pre-declared action, it never changes
 data. FINAL rows are refused; SELECTION rows are refused for the TRAIN gates.
 
-Row keys: ``split``, ``mark`` (the MIX1 mark, e.g. ``"1024x256"``), ``prompt_id``, ``c_adm``,
+Row keys: ``split``, ``mark`` (the MIX1 mark, e.g. ``"1024x1024"``), ``prompt_id``, ``c_adm``,
 ``generation_mode``, ``output_tokens``, ``output_max_tokens``.
 """
 
@@ -16,7 +16,8 @@ from analysis.main.length_model import require_split
 from analysis.main.service_rate import CL_LEVELS, ServiceRateEstimate
 
 SCHEMA: Final = "p1-coverage-gates-v4"
-MIX1_MARKS: Final = ("64x32", "256x128", "1024x256", "4096x512")
+# Signed uniform-cap amendment A1 (2026-11-25): one output cap for all four MIX1 marks.
+MIX1_MARKS: Final = ("64x1024", "256x1024", "1024x1024", "4096x1024")
 MIN_DISTINCT_PROMPTS_PER_MARK: Final = 200
 MIN_ROWS_PER_C_ADM: Final = 100
 K_SLOTS: Final = 16

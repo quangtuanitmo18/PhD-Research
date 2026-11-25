@@ -1421,20 +1421,22 @@ def _validate_mix1_pool_composition(
     0. Either every prompt carries ``l_bin`` (real-prompt pool, mark ``(l_bin,
        output_tokens_max)``) or none does (synthetic pool, mark ``(input_tokens,
        output_tokens_max)``); a pool mixing both kinds is refused.
-    1. Every prompt mark is in ``PILOT_MIX1_REQUIRED_MARKS``.
-    2. All 4 canonical MIX1 marks ``((64, 32), (256, 128), (1024, 256), (4096, 512))`` are present.
+    1. Every prompt mark is in ``V3_MIX1_MARKS``.
+    2. All 4 canonical MIX1 marks of campaigns v1-v3 (``V3_MIX1_MARKS``) are present. This generic
+       pool serves campaigns v1-v3 only, which keep their marks under the uniform-cap amendment A1
+       (ruling P4, 2026-11-25); campaign v4 uses ``select_cap_cal_prompt_pool_label_free``.
     3. The empirical mark distribution matches the campaign's uniform 4-mark MIX1 law
        (target share ``0.25`` per mark):
        - For ``N < 32``, counts across the 4 marks differ by at most 1 (``max(c) - min(c) <= 1``).
        - For ``N >= 32``, each mark share ``p_m = c_m / N`` lies within the 4-sigma binomial band
          ``|p_m - 0.25| <= 4 * sqrt(0.25 * 0.75 / N)``.
     """
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import V3_MIX1_MARKS
 
     if not pool:
         raise CapCalWorkloadError(f"{source_label} has no prompts")
     by_bin = _cap_cal_mark_kind(pool, source_label=source_label)
-    required_marks = tuple(PILOT_MIX1_REQUIRED_MARKS)
+    required_marks = tuple(V3_MIX1_MARKS)
     required_set = set(required_marks)
     counts: dict[tuple[int, int], int] = {m: 0 for m in required_marks}
     outside: set[tuple[int, int]] = set()
@@ -1489,7 +1491,7 @@ def _validate_mix1_family_weights(
       exactly the ``max(c) - min(c) <= 1`` spread rule of the mark check);
     - for ``n >= 32`` the share must lie in ``|c_f / n - w| <= 4 * sqrt(w * (1 - w) / n)``.
     """
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import V3_MIX1_MARKS
 
     if not pool or not all(item.get("l_bin") is not None for item in pool):
         raise CapCalWorkloadError(
@@ -1503,7 +1505,7 @@ def _validate_mix1_family_weights(
     if not isinstance(marks, Mapping):
         raise CapCalWorkloadError(f"{source_label}: MIX1 weights have no 'marks' mapping")
     result: dict[str, dict[str, int]] = {}
-    for l_bin, out_max in sorted(PILOT_MIX1_REQUIRED_MARKS):
+    for l_bin, out_max in sorted(V3_MIX1_MARKS):
         key = f"{l_bin}|{out_max}"
         weights = marks.get(key)
         if not isinstance(weights, Mapping):
@@ -1836,9 +1838,9 @@ def cap_cal_source_run_id(campaign_id: str, model_id: str, seed: int) -> str:
 def replayed_mark_counts(pool: Sequence[Mapping[str, Any]], requests: int) -> dict[str, int]:
     """Mark counts of the first ``requests`` calibration requests (request i is pool row
     ``i mod len(pool)``), keyed ``"<L bin>x<output cap>"`` over the four MIX1 marks."""
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import MIX1_REQUIRED_MARKS
 
-    counts = {f"{a}x{b}": 0 for (a, b) in sorted(PILOT_MIX1_REQUIRED_MARKS)}
+    counts = {f"{a}x{b}": 0 for (a, b) in sorted(MIX1_REQUIRED_MARKS)}
     if not pool or requests <= 0:
         return counts
     for index in range(int(requests)):
@@ -1868,7 +1870,7 @@ def _label_free_pool_rows(
 ) -> tuple[dict[str, Any], ...]:
     """Normalise and check one pool: NATURAL_EOS, TRAIN (also in the bank), L bin, no family,
     MIX1 marks only. Every refusal is a :class:`CapCalWorkloadError`."""
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import MIX1_REQUIRED_MARKS
 
     pool = tuple(
         _normalise_cap_cal_prompt(item, default_mode=CAP_CAL_GENERATION_MODE) for item in prompts
@@ -1903,7 +1905,7 @@ def _label_free_pool_rows(
         raise CapCalWorkloadError(
             f"{source_label}: {with_family} rows carry a family; a label-free pool has none"
         )
-    marks = set(PILOT_MIX1_REQUIRED_MARKS)
+    marks = set(MIX1_REQUIRED_MARKS)
     outside = sorted({(p["l_bin"], p["output_tokens_max"]) for p in pool} - marks)
     if outside:
         raise CapCalWorkloadError(f"{source_label} contains prompts outside the MIX1 marks: {outside}")

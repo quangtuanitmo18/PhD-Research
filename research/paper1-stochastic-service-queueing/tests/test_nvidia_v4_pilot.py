@@ -144,9 +144,10 @@ def test_pilot_cap_cal_sources_and_their_mark_shares(pilot, tmp_path: Path) -> N
     shutil.copytree(manifest.root, root)
     bundles = load_workload_bundles_from_dir(root)
     bank = cmds._load_bank_split(root)
+    # by the signed uniform-cap amendment A1 (2026-11-25): mark keys only; the counts are unchanged
     expected = {
-        "main7b": (LONG_075, 5_500, {"64x32": 283, "256x128": 265, "1024x256": 276, "4096x512": 276}),
-        "external3b": (SRC_3B, 1_100, {"64x32": 266, "256x128": 293, "1024x256": 268, "4096x512": 273}),
+        "main7b": (LONG_075, 5_500, {"64x1024": 283, "256x1024": 265, "1024x1024": 276, "4096x1024": 276}),
+        "external3b": (SRC_3B, 1_100, {"64x1024": 266, "256x1024": 293, "1024x1024": 268, "4096x1024": 273}),
     }
     for model, (source, size, segment) in expected.items():
         pool, fingerprint = select_cap_cal_prompt_pool_label_free(
