@@ -6013,7 +6013,14 @@ def prepare_candidate_main_manifest(
     persist_schedules: bool = False,
     hourly_rate_usd: float | None = None,
     timing_prior_path: Path | None = None,
+    feasibility_report_out: dict[str, Any] | None = None,
 ) -> tuple[dict[str, object], Any, Path | None]:
+    """Build the candidate main manifest that ``freeze`` and ``candidate-main`` both sign.
+
+    Run-limits record L6 (ruling R13): the feasibility report is computed here, so both paths
+    produce the same report bytes and the same manifest digest. ``feasibility_report_out``, when
+    given, is filled with the report (also on refusal, before the ``freeze refused:`` ValueError).
+    """
     import shutil
 
     from paper1.nvidia_calibration import (
@@ -6300,12 +6307,50 @@ def prepare_candidate_main_manifest(
             gpu_name = preflight_gpu_name(pre_dict)
             if gpu_name is None:
                 raise ValueError("TIMING_PRIOR_GPU_NAME_MISSING: the preflight report has no gpu_name")
+            feasibility_runs = expand_runs(phase_cfg)
             warmup_timeouts = compute_warmup_timeouts(
-                expand_runs(phase_cfg),
+                feasibility_runs,
                 timing_prior=timing_prior,
                 lambda_cap_by_model=caps_map,
                 gpu_name=gpu_name,
             )
+        else:
+            feasibility_runs = []
+
+        # Run-limits record L6: the feasibility report and the freeze gate. With no timing prior the
+        # per-run ratio checks are skipped and only the total is checked (ruling R13); the report is
+        # then not bound into the freeze, whose digest stays as before.
+        from paper1.nvidia_feasibility import (
+            build_feasibility_report,
+            feasibility_refusal,
+            load_estimate_eta_upper_seconds,
+            serialize_feasibility_report,
+        )
+
+        eta_upper_seconds = load_estimate_eta_upper_seconds(campaign_dir)
+        if eta_upper_seconds is None:
+            print("NO_ESTIMATE", file=sys.stderr)
+        feasibility_report = build_feasibility_report(
+            feasibility_runs,
+            warmup_timeouts,
+            eta_upper_seconds=eta_upper_seconds,
+            max_seconds=float(max_seconds),
+            max_usd=float(max_usd),
+            hourly_rate_usd=authorized_hourly_rate({"hourly_rate_usd": hourly_rate_usd}, campaign_id),
+        )
+        feasibility_code = feasibility_refusal(feasibility_report)
+        feasibility_report["verdict"] = "FEASIBLE" if feasibility_code is None else "REFUSED"
+        feasibility_report["refusal"] = feasibility_code
+        if feasibility_report_out is not None:
+            feasibility_report_out.clear()
+            feasibility_report_out.update(feasibility_report)
+        if feasibility_code is not None:
+            raise ValueError(f"freeze refused: {feasibility_code}")
+        feasibility_report_sha256 = (
+            hashlib.sha256(serialize_feasibility_report(feasibility_report)).hexdigest()
+            if warmup_timeouts is not None
+            else None
+        )
 
         freeze = freeze_rates_and_deadlines(
             capacities=cap_reports_map,
@@ -6322,6 +6367,7 @@ def prepare_candidate_main_manifest(
             ),
             warmup_timeouts=warmup_timeouts,
             timing_prior_sha256=timing_prior_sha256,
+            feasibility_report_sha256=feasibility_report_sha256,
         )
         agreement_refusal = v4_freeze_schedule_agreement_refusal(
             campaign_dir,
@@ -6430,10 +6476,17 @@ def _run_freeze_cmd(
     if frz_refusal is not None:
         print(frz_refusal, file=sys.stderr)
         return 2
+    from paper1.nvidia_feasibility import (
+        FEASIBILITY_REFUSED_REPORT_NAME,
+        FEASIBILITY_REPORT_NAME,
+        serialize_feasibility_report,
+    )
+
     qual_dir = campaign_dir / "qualification"
     manifest_dir = campaign_dir / "manifest"
     created_sched_dir: Path | None = None
     freeze_succeeded = False
+    feasibility_report: dict[str, Any] = {}
     try:
         approvals_raw = json.loads(args.approvals.read_text(encoding="utf-8"))
         if not isinstance(approvals_raw, dict):
@@ -6448,7 +6501,11 @@ def _run_freeze_cmd(
         existing_main_path = manifest_dir / "main-manifest.json"
         existing_root_main_path = campaign_dir / "main.json"
         existing_app_path = manifest_dir / "approvals.json"
-        for p in (existing_scen_path, existing_main_path, existing_root_main_path, existing_app_path):
+        existing_report_path = qual_dir / FEASIBILITY_REPORT_NAME
+        for p in (
+            existing_scen_path, existing_main_path, existing_root_main_path, existing_app_path,
+            existing_report_path,
+        ):
             if p.is_symlink():
                 return _refuse('freeze', 'P_IS_SYMLINK', 'condition: p.is_symlink()')
 
@@ -6492,6 +6549,7 @@ def _run_freeze_cmd(
                 else None
             ),
             timing_prior_path=prior_path,
+            feasibility_report_out=feasibility_report,
         )
         manifest_sha = str(main_manifest["manifest_sha256"])
 
@@ -6508,12 +6566,15 @@ def _run_freeze_cmd(
         serialized_scen = json.dumps(scenario_freeze_to_dict(freeze), indent=2, sort_keys=True) + "\n"
         serialized_manifest = json.dumps(main_manifest, indent=2, sort_keys=True) + "\n"
         serialized_approvals = json.dumps(normalized_approvals, indent=2, sort_keys=True) + "\n"
+        # Run-limits record L6: written in all cases; bound into the freeze only with a timing prior.
+        serialized_report = serialize_feasibility_report(feasibility_report).decode("utf-8")
 
         for existing_p, expected_text in (
             (existing_scen_path, serialized_scen),
             (existing_main_path, serialized_manifest),
             (existing_root_main_path, serialized_manifest),
             (existing_app_path, serialized_approvals),
+            (existing_report_path, serialized_report),
         ):
             if existing_p.exists() and (
                 not existing_p.is_file() or existing_p.read_text(encoding="utf-8") != expected_text
@@ -6522,6 +6583,7 @@ def _run_freeze_cmd(
 
         manifest_dir.mkdir(parents=True, exist_ok=True)
         for target_p, expected_text in (
+            (existing_report_path, serialized_report),
             (existing_scen_path, serialized_scen),
             (existing_main_path, serialized_manifest),
             (existing_root_main_path, serialized_manifest),
@@ -6533,6 +6595,15 @@ def _run_freeze_cmd(
     except (KeyError, TypeError, ValueError, OSError) as freeze_exc:
         if str(freeze_exc).startswith("freeze refused:"):
             print(str(freeze_exc), file=sys.stderr)
+        if feasibility_report.get("verdict") == "REFUSED":
+            # Run-limits record L6: a refused report goes to its own name, for the operator; it is
+            # not a freeze file and no later command reads it. Overwritten by each refused attempt.
+            refused_path = qual_dir / FEASIBILITY_REFUSED_REPORT_NAME
+            if not refused_path.is_symlink() and not qual_dir.is_symlink():
+                try:
+                    refused_path.write_bytes(serialize_feasibility_report(feasibility_report))
+                except OSError:
+                    pass
         return _refuse('freeze', 'EXCEPTION_KEYERROR_TYPEERROR_VALUEERROR_OSERROR', f"{type(freeze_exc).__name__}: {freeze_exc}")
     finally:
         if not freeze_succeeded and created_sched_dir is not None and not created_sched_dir.is_symlink():

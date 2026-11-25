@@ -769,6 +769,13 @@ def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
         labelled["timing_prior_sha256"] = require_sha256_hex(
             prior_sha, field_name="ScenarioFreeze.timing_prior_sha256"
         )
+    report_sha = getattr(freeze, "feasibility_report_sha256", None)
+    if report_sha is not None:
+        # Run-limits record L6 (ruling R13): the feasibility report the freeze passed; absent when
+        # no timing prior was used.
+        labelled["feasibility_report_sha256"] = require_sha256_hex(
+            report_sha, field_name="ScenarioFreeze.feasibility_report_sha256"
+        )
     return {
         **labelled,
         "schema_version": "paper1-nvidia-scenario-freeze-v2",

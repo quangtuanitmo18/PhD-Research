@@ -316,7 +316,8 @@ def _freeze_cmd(seeded: _Seeded, campaign_dir: Path, toml: Path, manifest_sha256
         "schema_version": "paper1-nvidia-approvals-v2", "campaign_id": campaign_dir.name,
         "manifest_sha256": manifest_sha256, "operator_cost_approved": True,
         "researcher_approval": "sig-r", "supervisor_approval": "sig-s",
-        "max_seconds": 3600.0, "max_usd": 25.0, "hourly_rate_usd": 1.99,
+        # 14 400 s: the DEV plan's expected warm-up and drain exceed 70 % of 3 600 s (L6 total check).
+        "max_seconds": 14400.0, "max_usd": 25.0, "hourly_rate_usd": 1.99,  # by the signed run-limits record L6 (2026-11-25)
     }), encoding="utf-8")
     argv = ["freeze", "--campaign", campaign_dir.name, "--root", str(seeded.root), "--approvals", str(approvals)]
     if prior_path is not None:
@@ -326,7 +327,9 @@ def _freeze_cmd(seeded: _Seeded, campaign_dir: Path, toml: Path, manifest_sha256
 
 def _candidate(campaign_dir: Path, toml: Path, prior_path: Path | None) -> dict:
     manifest, _freeze, _ = cmds.prepare_candidate_main_manifest(
-        campaign_dir, campaign_id=campaign_dir.name, max_seconds=3600.0, max_usd=25.0,
+        campaign_dir, campaign_id=campaign_dir.name,
+        max_seconds=14400.0,  # by the signed run-limits record L6 (2026-11-25): the same authorization as freeze
+        max_usd=25.0,
         runtime_hooks={"campaign_config_path": str(toml), "skeletons": SKEL_7B}, persist_schedules=False,
         hourly_rate_usd=1.99, timing_prior_path=prior_path,
     )
@@ -401,7 +404,9 @@ def _v1_prior() -> dict:
     cells: dict[str, tuple[float, int]] = {}
     for run in expand_runs(load_campaign(REPO_ROOT / "configs" / "nvidia-campaign-v1.toml")):
         if run.arrival_mode.value in {"SEQUENTIAL", "CLOSED_LOOP"}:
-            cells[f"{run.model_id}/{run.stage}/{run.cell_id}"] = (6.394, int(run.client_concurrency or 1))
+            # 0.05 s: at 6.394 s for every v1 cell the expected warm-up alone is more than 70 % of the
+            # fixture's 14 400 s authorization, and L6 refuses the freeze.
+            cells[f"{run.model_id}/{run.stage}/{run.cell_id}"] = (0.05, int(run.client_concurrency or 1))  # by the signed run-limits record L6 (2026-11-25)
     return _prior(cells)
 
 

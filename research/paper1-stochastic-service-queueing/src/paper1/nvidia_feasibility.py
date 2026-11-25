@@ -196,3 +196,141 @@ def compute_warmup_timeouts(
             continue
         raise ValueError(f"FEASIBILITY_NO_TIMING_SOURCE: {run.run_id}")
     return out
+
+
+# --- L6: the feasibility report and the freeze gate --------------------------------------------------
+
+FEASIBILITY_SCHEMA_VERSION = "paper1-nvidia-feasibility-v1"
+FEASIBILITY_REPORT_NAME = "feasibility-report.json"
+# Written on refusal only, for the operator; never read by freeze and never a freeze file.
+FEASIBILITY_REFUSED_REPORT_NAME = "feasibility-report.refused.json"
+FEASIBILITY_MIN_RATIO = 1.5
+FEASIBILITY_MAX_SHARE = 0.70
+_USD_BASIS = (
+    "expected_total_seconds * authorization.hourly_rate_usd / 3600. The ETA seconds come from "
+    "estimate.json eta_estimate.upper_planning_seconds; its USD figure used the estimate "
+    "authorization's rate and is not used."
+)
+
+
+def _nonneg_finite(value: Any, *, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"FEASIBILITY_ESTIMATE_INVALID: {label} must be a number")  # noqa: TRY004 (freeze refuses on ValueError)
+    out = float(value)
+    if not math.isfinite(out) or out < 0.0:
+        raise ValueError(f"FEASIBILITY_ESTIMATE_INVALID: {label} must be non-negative and finite")
+    return out
+
+
+def _ratio(limit: float, expected: float) -> float | None:
+    return float(limit) / float(expected) if expected > 0.0 else None
+
+
+def load_estimate_eta_upper_seconds(campaign_dir: Path) -> float | None:
+    """``eta_estimate.upper_planning_seconds`` of ``<campaign>/estimate.json``; None if the file is absent.
+
+    Ruling R3: a missing estimate is not a refusal. A present but unreadable one is.
+    """
+    path = Path(campaign_dir) / "estimate.json"
+    if not path.exists() and not path.is_symlink():
+        return None
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"FEASIBILITY_ESTIMATE_INVALID: {path} is not a regular file")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ValueError(f"FEASIBILITY_ESTIMATE_INVALID: {path} is not JSON") from exc
+    eta = payload.get("eta_estimate") if isinstance(payload, Mapping) else None
+    if not isinstance(eta, Mapping):
+        raise ValueError("FEASIBILITY_ESTIMATE_INVALID: estimate.json has no eta_estimate object")  # noqa: TRY004 (freeze refuses on ValueError)
+    return _nonneg_finite(eta.get("upper_planning_seconds"), label="eta_estimate.upper_planning_seconds")
+
+
+def build_feasibility_report(
+    runs: Sequence[RunPlan],
+    timeouts: Mapping[str, Mapping[str, Any]] | None,
+    *,
+    eta_upper_seconds: float | None,
+    max_seconds: float,
+    max_usd: float,
+    hourly_rate_usd: float,
+) -> dict[str, Any]:
+    """Run-limits record L6: expected time per phase, its limit and their ratio, and the campaign total.
+
+    ``timeouts`` is the output of ``compute_warmup_timeouts``; None (no timing prior, ruling R13)
+    gives ``timing: "NONE"``, no per-run rows and totals from the ETA only. ``eta_upper_seconds``
+    None (no ``estimate.json``, ruling R3) gives totals from warm-up and drain only.
+    """
+    rows: dict[str, dict[str, Any]] = {}
+    if timeouts is not None:
+        for run in runs:
+            entry = timeouts.get(run.run_id)
+            if not isinstance(entry, Mapping):
+                raise ValueError(f"FEASIBILITY_NO_TIMING_SOURCE: {run.run_id}")  # noqa: TRY004 (freeze refuses on ValueError)
+            expected_warmup = float(entry["expected_warmup_s"])
+            expected_drain = float(entry["expected_drain_s"])
+            warmup_timeout = int(entry["timeout_s"])
+            drain_timeout = int(run.drain_timeout_s)
+            rows[run.run_id] = {
+                "expected_warmup_s": expected_warmup,
+                "warmup_timeout_s": warmup_timeout,
+                "warmup_ratio": _ratio(warmup_timeout, expected_warmup),
+                "expected_drain_s": expected_drain,
+                "drain_timeout_s": drain_timeout,
+                "drain_ratio": _ratio(drain_timeout, expected_drain),
+                "source": str(entry["source"]),
+                "t_hat_s": None if entry.get("t_hat_s") is None else float(entry["t_hat_s"]),
+            }
+    sum_warmup = math.fsum(r["expected_warmup_s"] for r in rows.values())
+    sum_drain = math.fsum(r["expected_drain_s"] for r in rows.values())
+    eta = None if eta_upper_seconds is None else float(eta_upper_seconds)
+    total_s = (eta or 0.0) + sum_warmup + sum_drain
+    rate = float(hourly_rate_usd)
+    total_usd = total_s * rate / 3600.0
+    return {
+        "schema_version": FEASIBILITY_SCHEMA_VERSION,
+        "timing": "TIMING_PRIOR" if timeouts is not None else "NONE",
+        "runs": rows,
+        "bound_sourced_runs": sorted(k for k, r in rows.items() if r["source"] == "PRIOR_STAGE_BOUND"),
+        "eta_upper_seconds": eta,
+        "sum_expected_warmup_s": sum_warmup,
+        "sum_expected_drain_s": sum_drain,
+        "expected_total_seconds": total_s,
+        "expected_total_usd": total_usd,
+        "usd_basis": _USD_BASIS,
+        "authorization": {
+            "max_seconds": float(max_seconds),
+            "max_usd": float(max_usd),
+            "hourly_rate_usd": rate,
+        },
+        "share_of_max_seconds": total_s / float(max_seconds),
+        "share_of_max_usd": total_usd / float(max_usd),
+        "limits": {"min_ratio": FEASIBILITY_MIN_RATIO, "max_share": FEASIBILITY_MAX_SHARE},
+    }
+
+
+def feasibility_refusal(
+    report: Mapping[str, Any],
+    *,
+    min_ratio: float = FEASIBILITY_MIN_RATIO,
+    max_share: float = FEASIBILITY_MAX_SHARE,
+) -> str | None:
+    """The first L6 refusal code of ``report``, or None. Runs are checked in run_id order."""
+    rows = report.get("runs") or {}
+    for run_id in sorted(rows):
+        row = rows[run_id]
+        if row.get("warmup_ratio") is not None and float(row["warmup_ratio"]) < min_ratio:
+            return f"FEASIBILITY_WARMUP_RATIO:{run_id}"
+        if row.get("drain_ratio") is not None and float(row["drain_ratio"]) < min_ratio:
+            return f"FEASIBILITY_DRAIN_RATIO:{run_id}"
+    auth = report["authorization"]
+    if float(report["expected_total_seconds"]) > max_share * float(auth["max_seconds"]):
+        return "FEASIBILITY_TOTAL_SECONDS"
+    if float(report["expected_total_usd"]) > max_share * float(auth["max_usd"]):
+        return "FEASIBILITY_TOTAL_USD"
+    return None
+
+
+def serialize_feasibility_report(report: Mapping[str, Any]) -> bytes:
+    """The bytes ``freeze`` and ``candidate-main`` write; ``feasibility_report_sha256`` is their SHA-256."""
+    return (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8")
