@@ -155,6 +155,25 @@ def _queue_slope_per_second(
     return num / den
 
 
+# The probe reasons that mean overload or failure, not a queue trend: shared by evaluate_probe_pass
+# and the X1 stop rule of the check probe (check_probe_hard_reasons), so the two cannot drift apart.
+HARD_OVERLOAD_REASONS = frozenset({"COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR", "SAFETY_CAP_REACHED"})
+PROBE_COMPLETION_RATIO_FLOOR = 0.99
+
+
+def _hard_overload_reasons(obs: ProbeObservation) -> tuple[str, ...]:
+    """Completion ratio below 0.99, any model/server error (timeouts included), outstanding cap reached."""
+    ratio = obs.completed_requests / obs.attempted_requests if obs.attempted_requests > 0 else 0.0
+    reasons: list[str] = []
+    if ratio < PROBE_COMPLETION_RATIO_FLOOR:
+        reasons.append("COMPLETION_RATIO_BELOW_099")
+    if obs.model_or_server_errors > 0:
+        reasons.append("MODEL_OR_SERVER_ERROR")
+    if obs.safety_cap_reached:
+        reasons.append("SAFETY_CAP_REACHED")
+    return tuple(reasons)
+
+
 def evaluate_probe_pass(
     obs: ProbeObservation,
     *,
@@ -191,12 +210,7 @@ def evaluate_probe_pass(
             observation=obs,
         )
 
-    if comp_ratio < 0.99:
-        reasons.append("COMPLETION_RATIO_BELOW_099")
-    if obs.model_or_server_errors > 0:
-        reasons.append("MODEL_OR_SERVER_ERROR")
-    if obs.safety_cap_reached:
-        reasons.append("SAFETY_CAP_REACHED")
+    reasons.extend(_hard_overload_reasons(obs))
     if obs.resource_samples_count < int(window_seconds):
         reasons.append("INSUFFICIENT_RESOURCE_SAMPLES")
 
@@ -231,7 +245,9 @@ def evaluate_probe_pass(
 CHECK_PROBE_RATE_FRACTION = 0.80
 CHECK_PROBE_WINDOW_S = 480.0
 CHECK_PROBE_SUBWINDOW_S = 120.0
-HARD_OVERLOAD_REASONS = frozenset({"COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR", "SAFETY_CAP_REACHED"})
+# Ruling P19: a check probe that raises is recorded with this reason (``CHECK_PROBE_EXCEPTION: <type>``)
+# and is a hard stop, like the HARD_OVERLOAD_REASONS (defined above evaluate_probe_pass).
+CHECK_PROBE_EXCEPTION_REASON = "CHECK_PROBE_EXCEPTION"
 
 
 def evaluate_check_probe(obs: ProbeObservation) -> ProbeEvaluation:
@@ -240,23 +256,44 @@ def evaluate_check_probe(obs: ProbeObservation) -> ProbeEvaluation:
 
 
 def check_probe_hard_reasons(evaluation: ProbeEvaluation) -> tuple[str, ...]:
-    """The X1 stop reasons of a check probe, in the order evaluate_probe_pass reports them.
+    """The X1 stop reasons of a check probe: an exception reason first, then the hard reasons in the
+    order evaluate_probe_pass reports them.
 
-    ``evaluate_probe_pass`` returns early on NONFINITE_METRIC, before its completion, error and cap
-    checks, so the same three checks are also read from the observation: a missing telemetry
+    ``evaluate_probe_pass`` returns early on NONFINITE_METRIC, before its hard checks, so they are
+    also read from the observation (the same ``_hard_overload_reasons``): a missing telemetry
     sub-window cannot hide a timeout or the outstanding cap.
     """
-    obs = evaluation.observation
+    exceptions = tuple(
+        r for r in evaluation.reasons
+        if r == CHECK_PROBE_EXCEPTION_REASON or r.startswith(CHECK_PROBE_EXCEPTION_REASON + ":")
+    )
     found = {r for r in evaluation.reasons if r in HARD_OVERLOAD_REASONS}
-    ratio = obs.completed_requests / obs.attempted_requests if obs.attempted_requests > 0 else 0.0
-    if ratio < 0.99:
-        found.add("COMPLETION_RATIO_BELOW_099")
-    if obs.model_or_server_errors > 0:
-        found.add("MODEL_OR_SERVER_ERROR")
-    if obs.safety_cap_reached:
-        found.add("SAFETY_CAP_REACHED")
+    found.update(_hard_overload_reasons(evaluation.observation))
     order = ("COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR", "SAFETY_CAP_REACHED")
-    return tuple(r for r in order if r in found)
+    return exceptions + tuple(r for r in order if r in found)
+
+
+def check_probe_exception_evaluation(
+    rate_rps: float, exc: BaseException, observation: ProbeObservation | None = None
+) -> ProbeEvaluation:
+    """Ruling P19: the record of a check probe that raised, with whatever observation exists.
+
+    Without one, the observation is empty (0 attempts, non-finite lag and queue, 0 samples). The
+    reasons are ``CHECK_PROBE_EXCEPTION: <type>`` followed by the pass rule's reasons on that
+    observation; the outcome is always HARD_OVERLOAD.
+    """
+    nan = float("nan")
+    obs = observation or ProbeObservation(
+        rate_rps=float(rate_rps), attempted_requests=0, completed_requests=0, model_or_server_errors=0,
+        safety_cap_reached=False, dispatch_lag_p99_s=nan, window_mean_q=(nan, nan, nan, nan),
+        resource_samples_count=0,
+    )
+    base = evaluate_check_probe(obs)
+    reasons = (f"{CHECK_PROBE_EXCEPTION_REASON}: {type(exc).__name__}", *base.reasons)
+    return ProbeEvaluation(
+        rate_rps=base.rate_rps, passed=False, completion_ratio=base.completion_ratio,
+        queue_slope_per_s=base.queue_slope_per_s, reasons=reasons, observation=obs,
+    )
 
 
 def check_probe_outcome(evaluation: ProbeEvaluation) -> Literal["PASS", "FAIL_RECORDED", "HARD_OVERLOAD"]:

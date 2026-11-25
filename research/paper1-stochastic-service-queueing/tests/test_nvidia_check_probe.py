@@ -293,3 +293,92 @@ def test_disagreeing_replicates_run_no_check_probe(tmp_path: Path) -> None:
     assert runner.rates == []
     cap = _capacity(campaign_dir)
     assert cap["status"] == "CAPACITY_REPLICATES_DISAGREE" and cap["probes"] == []
+
+
+# ---- fix round 1 ---------------------------------------------------------------------------------
+
+
+def test_the_hard_thresholds_are_shared_with_the_pass_rule() -> None:
+    """Minor review item: evaluate_probe_pass and the X1 rule use one set of hard checks."""
+    for completed, hard in ((990, False), (989, True)):
+        obs = _obs(attempted_requests=1000, completed_requests=completed)
+        in_pass_rule = "COMPLETION_RATIO_BELOW_099" in cal.evaluate_check_probe(obs).reasons
+        assert in_pass_rule is hard
+        assert ("COMPLETION_RATIO_BELOW_099" in cal.check_probe_hard_reasons(cal.evaluate_check_probe(obs))) is hard
+    assert cal.PROBE_COMPLETION_RATIO_FLOOR == 0.99
+
+
+def test_an_exception_evaluation_is_a_hard_overload() -> None:
+    ev = cal.check_probe_exception_evaluation(2.0, RuntimeError("boom"))
+    assert ev.reasons[0] == "CHECK_PROBE_EXCEPTION: RuntimeError" and ev.passed is False
+    assert ev.observation.attempted_requests == 0
+    assert cal.check_probe_outcome(ev) == "HARD_OVERLOAD"
+    assert cal.check_probe_hard_reasons(ev)[0] == "CHECK_PROBE_EXCEPTION: RuntimeError"
+    clean = cal.check_probe_exception_evaluation(2.0, ValueError("x"), _obs())
+    assert clean.reasons == ("CHECK_PROBE_EXCEPTION: ValueError",)  # the measured part was clean
+    assert cal.check_probe_outcome(clean) == "HARD_OVERLOAD"
+
+
+class _RaisingProbeRunner(_PoolRunner):
+    def __init__(self) -> None:
+        super().__init__()
+        self.rates: list[float] = []
+
+    def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
+        self.rates.append(rate_rps)
+        raise RuntimeError("client error before any observation")
+
+
+def test_a_raising_check_probe_is_recorded_and_stops_the_stage(tmp_path: Path, capsys) -> None:
+    """Ruling P19: an exception inside the check probe (here before any observation) is recorded
+    with reason CHECK_PROBE_EXCEPTION: <type> and stops the stage as CHECK_PROBE_HARD_OVERLOAD."""
+    seeded, campaign_dir, toml, auth = _seat(tmp_path)
+    deadline = _DeadlineRecorder(campaign_dir)
+    runner = _RaisingProbeRunner()
+    code = _run_estimate(seeded, campaign_dir, toml, auth, capacity_runners={"main7b": runner},
+                         capacity_qualification_runner=_SyntheticRunner(service_ms={1: 50.0, 2: 50.5}, attempts=2400),
+                         deadline_calibrations={}, deadline_runner=deadline)
+    assert code == 2 and len(runner.rates) == 1
+    err = capsys.readouterr().err
+    assert "CHECK_PROBE_HARD_OVERLOAD: CHECK_PROBE_EXCEPTION: RuntimeError" in err
+    assert "client error before any observation" in err
+    cap = _capacity(campaign_dir)
+    assert cap["status"] == "RESOLVED" and cap["probe_count"] == 1
+    probe = cap["probes"][0]
+    assert probe["reasons"][0] == "CHECK_PROBE_EXCEPTION: RuntimeError" and probe["passed"] is False
+    assert probe["observation"]["attempted_requests"] == 0
+    assert "probes[0].observation.dispatch_lag_p99_s" in cap["nonfinite_fields"]
+    capacity_report_from_dict(cap)  # strict JSON, digest verifies
+    failure = json.loads((campaign_dir / "qualification" / "estimate-failure.json").read_text(encoding="utf-8"))
+    assert failure["reason"] == "CHECK_PROBE_HARD_OVERLOAD"
+    assert failure["detail"].startswith("RuntimeError: client error")
+    assert not (campaign_dir / "estimate.json").exists()
+    assert deadline.calls == []
+    assert not (campaign_dir / "qualification" / "deadline-cal-main7b.json").exists()
+
+
+def test_a_probe_that_does_not_drain_is_recorded_with_its_observation(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Ruling P19 on the production probe: 'server not drained' is raised after the observation is
+    built, so the record carries what was measured."""
+    monkeypatch.setattr(cmds, "_fetch_prometheus_metrics",
+                        lambda _url: {"drained": False, "waiting": 0.0, "running": 0.0})
+    seeded, campaign_dir, toml, auth = _seat(tmp_path, rt_cfg={
+        "capacity_qualification_replicates": 1, "capacity_qualification_completions": 1600,
+    })
+    deadline = _DeadlineRecorder(campaign_dir)
+    backend = _TimeoutOnceBackend(timeout_index=-1)  # no timeout: only the drain fails
+    runner = _LiveProbeOnPool(backend)
+    runner._runtime_cfg["poisson_drain_timeout_s"] = 0.5  # one drain poll, no sleep
+    code = _run_estimate(seeded, campaign_dir, toml, auth, capacity_runners={"main7b": runner},
+                         capacity_qualification_runner=_SyntheticRunner(service_ms={1: 50_000.0}, attempts=2400),
+                         deadline_calibrations={}, deadline_runner=deadline)
+    assert code == 2
+    assert "CHECK_PROBE_HARD_OVERLOAD: CHECK_PROBE_EXCEPTION: ValueError" in capsys.readouterr().err
+    probe = _capacity(campaign_dir)["probes"][0]
+    assert probe["reasons"] == ["CHECK_PROBE_EXCEPTION: ValueError"]
+    obs = probe["observation"]
+    assert obs["attempted_requests"] == backend.calls >= 100
+    assert obs["completed_requests"] == obs["attempted_requests"] and obs["resource_samples_count"] == 480
+    failure = json.loads((campaign_dir / "qualification" / "estimate-failure.json").read_text(encoding="utf-8"))
+    assert "server not drained" in failure["detail"]
+    assert not (campaign_dir / "estimate.json").exists() and deadline.calls == []

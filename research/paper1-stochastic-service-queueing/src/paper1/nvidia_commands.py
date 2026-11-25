@@ -2792,6 +2792,9 @@ class _LiveCapProbe:
         self.last_dispatch_offsets_s: tuple[float | None, ...] = ()
         self.last_submit_offsets_s: tuple[float | None, ...] = ()
         self.last_peak_in_flight: int = 0
+        # Ruling P19: the observation of the last probe, set before its drain wait, so that a probe
+        # that then raises (server not drained) is still recorded with what it measured.
+        self.last_probe_observation: ProbeObservation | None = None
 
     def set_base_url(self, base_url: str) -> None:
         self._base_url = str(base_url)
@@ -2962,6 +2965,7 @@ class _LiveCapProbe:
         )
         from paper1.records import RequestStatus
 
+        self.last_probe_observation = None
         runtime_cfg = self._runtime_cfg
         window_s = float(
             runtime_cfg.get(
@@ -3068,21 +3072,6 @@ class _LiveCapProbe:
         self.last_submit_offsets_s = outcome.submit_wall_offsets_s
         self.last_peak_in_flight = outcome.peak_in_flight
 
-        drained = False
-        drain_timeout_s = float(runtime_cfg.get("poisson_drain_timeout_s", runtime_cfg.get("drain_timeout_s", 10.0)))
-        max_drain_attempts = max(1, math.ceil(drain_timeout_s / 0.5))
-        for attempt in range(max_drain_attempts):
-            prom = _fetch_prometheus_metrics(self._base_url)
-            if prom.get("drained", False):
-                drained = True
-                break
-            if attempt + 1 < max_drain_attempts:
-                time.sleep(0.5)
-        if not drained:
-            raise ValueError(
-                f"server not drained after capacity probe for {self._model} at {rate_rps:.3f} rps"
-            )
-
         submit_offsets = outcome.submit_wall_offsets_s or (None,) * len(specs_and_sched)
         req_records: list[dict[str, Any]] = []
         for (spec, sched_s), res, actual_send_s, submit_wall_s in zip(
@@ -3126,12 +3115,29 @@ class _LiveCapProbe:
             seed=probe_seed,
             safety_cap_reached=outcome.safety_cap_reached,
         )
-        return _probe_observation_from_raw_evidence(
+        observation = _probe_observation_from_raw_evidence(
             rate_rps=float(rate_rps),
             raw=evidence,
             window_seconds=window_s,
             subwindow_seconds=subwindow_s,
         )
+        self.last_probe_observation = observation
+
+        drained = False
+        drain_timeout_s = float(runtime_cfg.get("poisson_drain_timeout_s", runtime_cfg.get("drain_timeout_s", 10.0)))
+        max_drain_attempts = max(1, math.ceil(drain_timeout_s / 0.5))
+        for attempt in range(max_drain_attempts):
+            prom = _fetch_prometheus_metrics(self._base_url)
+            if prom.get("drained", False):
+                drained = True
+                break
+            if attempt + 1 < max_drain_attempts:
+                time.sleep(0.5)
+        if not drained:
+            raise ValueError(
+                f"server not drained after capacity probe for {self._model} at {rate_rps:.3f} rps"
+            )
+        return observation
 
 
 class _LiveDeadlineProbe:
@@ -4312,20 +4318,36 @@ def _v4_capacity_qualification(
     )
 
 
-def _v4_check_probe(runner: Any, cap_rep: Any, *, model_id: str, qual_dir: Path) -> tuple[Any, bool]:
+def _v4_check_probe(
+    runner: Any, cap_rep: Any, *, model_id: str, qual_dir: Path
+) -> tuple[Any, bool, str | None]:
     """Run the X1 check probe on a RESOLVED v3 report, rewrite ``capacity-<model>.json`` with it,
-    print the outcome, and return the new report and whether the stage must stop."""
+    print the outcome, and return the new report, whether the stage must stop, and the exception
+    text when the probe raised (ruling P19: recorded as ``CHECK_PROBE_EXCEPTION: <type>``, a hard stop)."""
     from paper1 import nvidia_capacity_qualification as cq
     from paper1.nvidia_calibration import (
         CHECK_PROBE_RATE_FRACTION,
+        ProbeObservation,
         capacity_report_to_dict,
+        check_probe_exception_evaluation,
         check_probe_hard_reasons,
         check_probe_outcome,
         evaluate_check_probe,
     )
+    from paper1.nvidia_runtime import BudgetExceededError
 
     rate = CHECK_PROBE_RATE_FRACTION * float(cap_rep.lambda_cap_hat)
-    evaluation = evaluate_check_probe(runner.run_poisson_probe(rate))
+    detail: str | None = None
+    try:
+        evaluation = evaluate_check_probe(runner.run_poisson_probe(rate))
+    except BudgetExceededError:
+        raise  # the stage budget stop keeps its own path
+    except Exception as exc:  # noqa: BLE001 - X1: a fail is always recorded (ruling P19)
+        detail = f"{type(exc).__name__}: {str(exc)[:2000]}"
+        partial = getattr(runner, "last_probe_observation", None)
+        evaluation = check_probe_exception_evaluation(
+            rate, exc, partial if isinstance(partial, ProbeObservation) else None
+        )
     cap_rep = cq.with_check_probe(cap_rep, evaluation)
     # evidence first: the capacity file carries the probe before any verdict is acted on
     (qual_dir / f"capacity-{model_id}.json").write_text(
@@ -4336,10 +4358,12 @@ def _v4_check_probe(runner: Any, cap_rep: Any, *, model_id: str, qual_dir: Path)
     where = f"({model_id}, check probe at {rate:.4f} rps = {CHECK_PROBE_RATE_FRACTION:.2f} x lambda_cap_hat)"
     if outcome == "HARD_OVERLOAD":
         print(f"CHECK_PROBE_HARD_OVERLOAD: {', '.join(check_probe_hard_reasons(evaluation))} {where}", file=sys.stderr)
-        return cap_rep, True
+        if detail is not None:
+            print(f"  check probe exception: {detail}", file=sys.stderr)
+        return cap_rep, True, detail
     if outcome == "FAIL_RECORDED":
         print(f"CHECK_PROBE_FAIL_RECORDED: {', '.join(evaluation.reasons)} {where}", file=sys.stderr)
-    return cap_rep, False
+    return cap_rep, False, None
 
 
 def _run_estimate_cmd(
@@ -4605,11 +4629,13 @@ def _run_estimate_cmd(
                 # lambda_cap_hat (480 s / 120 s) before DEADLINE-CAL. Recorded whatever its outcome;
                 # it stops the stage only on HARD_OVERLOAD and never changes the RESOLVED status.
                 watchdog.check_and_advance("stage_boundary")
-                cap_rep, hard_stop = _v4_check_probe(runner, cap_rep, model_id=model_id, qual_dir=qual_dir)
+                cap_rep, hard_stop, probe_exc = _v4_check_probe(
+                    runner, cap_rep, model_id=model_id, qual_dir=qual_dir
+                )
                 if hard_stop:
                     _write_estimate_failure(
                         campaign_dir, "CHECK_PROBE_HARD_OVERLOAD", model_id=model_id, capacity_report=cap_rep,
-                        estimate_summary=estimate_summary,
+                        estimate_summary=estimate_summary, detail=probe_exc,
                     )
                     return 2
             resolved_probe_rates[model_id] = float(cap_rep.lambda_cap_hat)

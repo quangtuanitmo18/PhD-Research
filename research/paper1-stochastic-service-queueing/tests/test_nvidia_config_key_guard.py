@@ -274,6 +274,10 @@ TOML_KEYS: dict[str, tuple[str, str]] = {
     "cells[].rho_nominal": (CONSUMED, r"\.rho_nominal\b"),
     "cells[].interarrival_shape": (CONSUMED, r"cell\.interarrival_shape\b"),
     "cells[].request_sequence_from": (CONSUMED, r"\.request_sequence_from\b"),
+    # by the signed uniform-cap amendment B2 (2026-11-25): signed values carried into the runtime
+    # config by init (signed_runtime_values) and read by estimate (ruling P18)
+    "capacity_qualification.replicates": (CONSUMED, r"cap_q\.replicates\b"),
+    "capacity_qualification.qualification_completions": (CONSUMED, r"cap_q\.qualification_completions\b"),
 }
 
 
