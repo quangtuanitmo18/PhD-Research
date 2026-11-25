@@ -6943,8 +6943,19 @@ def _run_collect_cmd(
             if getattr(args, "_paper1_rehearsal", False):
                 from paper1.nvidia_rehearsal import select_rehearsal_runs
 
-                # Four runs at reduced targets (decision 2026-11-20, §9.4); run_ids and overrides unused.
-                runs = select_rehearsal_runs(all_ordered)
+                # Reduced targets (decision 2026-11-20, §9.4); run_ids and overrides unused. Run-limits
+                # record L7: with frozen warm-up timeouts, the slowest run of each stage family and both
+                # model switches are added; a freeze without them keeps today's four runs.
+                expected_warmup = (
+                    {
+                        str(rid): float(entry["expected_warmup_s"])
+                        for rid, entry in frozen_warmup_timeouts.items()
+                        if isinstance(entry, Mapping) and entry.get("expected_warmup_s") is not None
+                    }
+                    if isinstance(frozen_warmup_timeouts, Mapping)
+                    else None
+                )
+                runs = select_rehearsal_runs(all_ordered, expected_warmup_s=expected_warmup)
             elif isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
                 rt_cfg.get("run_ids"), (str, bytes)
             ):

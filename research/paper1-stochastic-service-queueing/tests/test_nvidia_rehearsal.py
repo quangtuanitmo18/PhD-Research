@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -211,3 +213,142 @@ def test_override_ban_is_decided_by_the_marker_and_flag_for_the_same_pilot_id(tm
     # a marker without the flag (or the flag without the marker) is not a rehearsal: refused
     with pytest.raises(rh.RehearsalError, match="STATE_MISMATCH"):
         rh.rehearsal_state(reh, cfg, rehearsal_root=tmp_path / "rehearsal")
+
+
+# --- run-limits record L7 (signed 2026-11-25): the rehearsal includes the extremes -------------------
+
+_CAPS = {"main7b": 3.0, "external3b": 6.0}  # the lambda caps of the Task 4 timeout tests
+_HOURLY_USD = 2.19  # the A100 SXM rate of rental 1 (docs/evidence/stage-c-rehearsal-2026-11-24)
+_SERVER_START_S = 60.0  # per server (re)start; the A100 fixture's vLLM start-up took 38.2 s and 38.8 s
+
+
+def _pilot_plan():
+    """The v4 pilot runs in collect order, with the frozen warm-up timeouts of the Task 4 tests
+    (P05 ``t_hat`` 6.394 s, every other client-driven cell 0.5 s), applied as collect applies them."""
+    from dataclasses import replace
+
+    from paper1.nvidia_campaign import build_macroblock_schedule
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.nvidia_feasibility import compute_warmup_timeouts
+    from tests.operator_workflow_fixtures import REPO_ROOT
+    from tests.test_nvidia_warmup_timeouts import GPU, _dev_prior
+
+    toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
+    ordered = build_macroblock_schedule(expand_runs(load_campaign(toml)), lambda_cap_by_model=_CAPS)
+    frozen = compute_warmup_timeouts(ordered, timing_prior=_dev_prior(toml), lambda_cap_by_model=_CAPS, gpu_name=GPU)
+    ordered = [replace(r, warmup_timeout_s=frozen[r.run_id]["timeout_s"]) for r in ordered]
+    return ordered, frozen
+
+
+def _expected_warmup(frozen) -> dict[str, float]:
+    return {rid: float(e["expected_warmup_s"]) for rid, e in frozen.items()}
+
+
+def _cells(runs) -> list[tuple[str, str, str]]:
+    return [(str(r.model_id), str(r.stage), str(r.cell_id)) for r in runs]
+
+
+def test_rehearsal_adds_slowest_cell_per_family() -> None:
+    ordered, frozen = _pilot_plan()
+    chosen = rh.select_rehearsal_runs(ordered, expected_warmup_s=_expected_warmup(frozen))
+    # by the signed run-limits record L7 (2026-11-25): today's 4 cells, then the slowest cell of each
+    # stage family (stage up to its first "-", plus the model) that is not already one of them.
+    assert sorted(_cells(chosen)) == sorted([
+        ("main7b", "OPEN-DEV", "RHO092"),
+        ("main7b", "OPEN-DEV-NOSAMPLER", "RHO092"),
+        ("main7b", "PILOT-E6", "BURST075"),
+        ("external3b", "CL-MIX1-3B", "K04"),
+        ("main7b", "E1", "P05"),  # E1/main7b: 639.4 s expected warm-up
+        ("main7b", "CL-MIX1", "K01"),  # CL/main7b: sequential K01, 50 s
+        ("main7b", "OPEN-DEV", "RHO040"),  # OPEN/main7b: 100 / (0.40 x 3.0) = 83.3 s
+        ("external3b", "OPEN-DEV-3B", "RHO075"),  # OPEN/external3b: its only cell
+    ])
+    assert len({r.run_id for r in chosen}) == len(chosen) == 8  # by the signed run-limits record L7 (2026-11-25)
+    by_id = {r.run_id: r for r in ordered}
+    for run in chosen:
+        signed = by_id[run.run_id]
+        assert run.completion_target == rh.rehearsal_target(signed.completion_target)
+        assert run.completion_target <= run.attempt_budget <= signed.attempt_budget
+        assert run.warmup_timeout_s == frozen[run.run_id]["timeout_s"]  # the frozen timeout is kept
+    # Ties between seeds go to the first run in collect order.
+    p05 = next(r for r in chosen if r.cell_id == "P05")
+    assert p05.run_id == next(r.run_id for r in ordered if r.cell_id == "P05")
+
+
+def test_rehearsal_order_has_both_model_switches() -> None:
+    ordered, frozen = _pilot_plan()
+    chosen = rh.select_rehearsal_runs(ordered, expected_warmup_s=_expected_warmup(frozen))
+    # Today's 4 runs keep their order at the front.
+    assert [(r.stage, r.cell_id) for r in chosen[:4]] == list(rh.REHEARSAL_CELLS)
+    models = [str(r.model_id) for r in chosen]
+    switches = {(models[i - 1], models[i]): i for i in range(1, len(models)) if models[i - 1] != models[i]}
+    # by the signed run-limits record L7 (2026-11-25): both switches of the collect order, each after an
+    # earlier run of the same (single) collect process.
+    assert set(switches) == {("main7b", "external3b"), ("external3b", "main7b")}
+    assert all(i >= 1 for i in switches.values())
+    assert switches[("main7b", "external3b")] < switches[("external3b", "main7b")]
+    # The collect order itself has both switches (what the rehearsal must cover).
+    plan_models = [str(r.model_id) for r in ordered]
+    plan_switches = {(a, b) for a, b in itertools.pairwise(plan_models) if a != b}
+    assert plan_switches == set(switches)
+
+
+def test_old_freeze_keeps_four_runs() -> None:
+    """A freeze without ``warmup_timeouts`` (no timing prior) keeps today's rehearsal: 4 runs."""
+    ordered, _frozen = _pilot_plan()
+    by_id = {r.run_id: r for r in ordered}
+    for chosen in (rh.select_rehearsal_runs(ordered), rh.select_rehearsal_runs(ordered, expected_warmup_s=None)):
+        assert [(r.stage, r.cell_id) for r in chosen] == list(rh.REHEARSAL_CELLS)
+        assert [r.run_id for r in chosen] == [
+            next(o.run_id for o in ordered if (o.stage, o.cell_id) == cell) for cell in rh.REHEARSAL_CELLS
+        ]
+        assert all(r.completion_target == rh.rehearsal_target(by_id[r.run_id].completion_target) for r in chosen)
+
+
+def test_rehearsal_refuses_a_run_without_expected_warmup() -> None:
+    ordered, frozen = _pilot_plan()
+    partial = _expected_warmup(frozen)
+    partial.pop(next(r.run_id for r in ordered if r.cell_id == "P05"))
+    with pytest.raises(rh.RehearsalError, match="REHEARSAL_EXPECTED_WARMUP_MISSING"):
+        rh.select_rehearsal_runs(ordered, expected_warmup_s=partial)
+
+
+def _expected_rehearsal_seconds(chosen, frozen) -> float:
+    """Run-limits record L8.1: the expected time of the rehearsal of ``chosen`` (in order).
+
+    Per run: the frozen expected warm-up (fallback for a run without a frozen entry: half its nominal
+    timeout), plus the reduced measurement (closed loop and sequential: completion target x t_hat / c;
+    open loop: the reduced attempt budget / lambda, lambda = rho x lambda_cap, as every arrival may be
+    sent), plus the frozen expected drain, plus ``_SERVER_START_S`` for each server start (the first run
+    and every change of (model, seed), as the campaign runner restarts on each).
+    """
+    total, block = 0.0, None
+    for run in chosen:
+        entry = frozen.get(run.run_id)
+        c = int(run.client_concurrency or 1)
+        if entry is None:
+            warmup = run.warmup_timeout_s / 2.0
+            t_hat = warmup * c / run.warmup_min
+            drain = t_hat
+        else:
+            warmup, t_hat, drain = entry["expected_warmup_s"], entry["t_hat_s"], entry["expected_drain_s"]
+        if run.arrival_mode.value in {"SEQUENTIAL", "CLOSED_LOOP"}:
+            measure = run.completion_target * t_hat / c
+        else:
+            measure = run.attempt_budget / (float(run.rho_nominal) * _CAPS[run.model_id])
+        start = _SERVER_START_S if (run.model_id, run.replicate_seed) != block else 0.0
+        block = (run.model_id, run.replicate_seed)
+        total += warmup + measure + drain + start
+    return total
+
+
+def test_rehearsal_cap_covers_expected_time_with_margin() -> None:
+    ordered, frozen = _pilot_plan()
+    chosen = rh.select_rehearsal_runs(ordered, expected_warmup_s=_expected_warmup(frozen))
+    expected_s = _expected_rehearsal_seconds(chosen, frozen)
+    cap_s = math.ceil(1.5 * expected_s / 300.0) * 300.0
+    cap_usd = math.ceil(cap_s * _HOURLY_USD / 3600.0 / 0.5) * 0.5
+    assert rh.REHEARSAL_MAX_SECONDS == cap_s  # by the signed run-limits record L8 (2026-11-25), L8.1 sizing
+    assert rh.REHEARSAL_MAX_USD == cap_usd  # by the signed run-limits record L8 (2026-11-25), L8.1 sizing
+    assert rh.REHEARSAL_MAX_SECONDS >= 1.5 * expected_s
+    assert rh.REHEARSAL_MAX_USD >= 1.5 * expected_s * _HOURLY_USD / 3600.0

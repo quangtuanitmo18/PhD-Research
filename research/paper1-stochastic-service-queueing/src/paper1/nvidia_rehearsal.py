@@ -1,13 +1,15 @@
 """Rehearsal campaigns (decision docs/decisions/2026-11-20-paper1-v4-rehearsal-mode-note.md, §9).
 
 A rehearsal is a copy of a frozen pilot campaign under ``/workspace/rehearsal/`` that runs four
-collect runs at reduced targets to exercise the collect path on the real GPU. It produces no
+collect runs (plus, under run-limits record L7, the slowest run of each stage family and both model
+switches) at reduced targets to exercise the collect path on the real GPU. It produces no
 evidence: a marker file and a runtime-config flag (which must agree) mark it, every key document
 carries ``"rehearsal": true``, and every real-campaign path refuses it.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -20,13 +22,18 @@ REHEARSAL_MARKER = "REHEARSAL_NOT_EVIDENCE"
 REHEARSAL_ROOT = Path("/workspace/rehearsal")
 REHEARSAL_EXPORT_SUFFIX = "-REHEARSAL"
 REHEARSAL_RESULTS_DIRNAME = "rehearsal"  # ~/paper1-results/rehearsal/
-REHEARSAL_MAX_SECONDS = 2700.0  # 45 min (amendment §9.4 of 2026-11-20)
-REHEARSAL_MAX_USD = 2.0
+# Run-limits record L8.1 (signed 2026-11-25): 1.5 x the expected time of the L7 rehearsal of the v4
+# pilot, rounded up to 300 s; USD = that x 2.19 USD/h, rounded up to 0.5. Expected 1457.3 s (8 runs,
+# 5 server starts at 60 s; test_rehearsal_cap_covers_expected_time_with_margin), so 2186 s -> 2400 s
+# and 1.46 USD -> 1.5 USD. Was 2700 s / 2.0 USD (amendment §9.4 of 2026-11-20). Rerun time (L5) is not
+# included.
+REHEARSAL_MAX_SECONDS = 2400.0
+REHEARSAL_MAX_USD = 1.5
 V4_CAMPAIGN_PREFIX = "nvidia-campaign-v4"
 # Runtime-config keys that change the signed sample size; forbidden in every real v4 campaign,
 # allowed only in a rehearsal campaign (decision 2026-11-20, §9.3).
 TARGET_OVERRIDE_KEYS: tuple[str, ...] = ("completion_target_override", "attempt_budget_override")
-# The four collect cells of the rehearsal (§9.4; CL-MIX1 K04 on 7B dropped: CL-MIX1-3B K04 already
+# The four base collect cells of the rehearsal (§9.4; CL-MIX1 K04 on 7B dropped: CL-MIX1-3B K04 already
 # covers the closed loop and the model switch): (stage, cell_id).
 REHEARSAL_CELLS: tuple[tuple[str, str], ...] = (
     ("OPEN-DEV", "RHO092"),
@@ -124,11 +131,48 @@ def require_real_campaign(campaign_dir: Path, rt_cfg: Mapping[str, Any] | None) 
         )
 
 
-def select_rehearsal_runs(runs: Sequence[Any]) -> list[Any]:
-    """The first run (in plan order) of each of the four rehearsal cells, with reduced targets."""
+def _reduced(run: Any) -> Any:
+    """``run`` at the rehearsal target, with the attempt budget scaled by the same factor."""
     from dataclasses import replace
 
-    chosen: list[Any] = []
+    target = rehearsal_target(int(run.completion_target))
+    # Attempt budget scaled by the same factor; never below the target, never above the signed one.
+    scaled = math.ceil(target * int(run.attempt_budget) / max(1, int(run.completion_target)))
+    budget = min(int(run.attempt_budget), max(target, scaled))
+    return replace(run, completion_target=target, attempt_budget=budget)
+
+
+def stage_family(run: Any) -> tuple[str, str]:
+    """Run-limits record L7: the stage name up to its first ``-``, plus the model (``("CL", "main7b")``)."""
+    return str(getattr(run, "stage", "")).split("-", 1)[0], str(getattr(run, "model_id", ""))
+
+
+def _cell_key(run: Any) -> tuple[str, str, str]:
+    return str(getattr(run, "model_id", "")), str(getattr(run, "stage", "")), str(getattr(run, "cell_id", ""))
+
+
+def _model_switches(runs: Sequence[Any]) -> set[tuple[str, str]]:
+    models = [str(getattr(r, "model_id", "")) for r in runs]
+    return {(a, b) for a, b in itertools.pairwise(models) if a != b}
+
+
+def select_rehearsal_runs(
+    runs: Sequence[Any],
+    *,
+    expected_warmup_s: Mapping[str, float] | None = None,
+) -> list[Any]:
+    """The rehearsal runs, in the order collect runs them, with reduced targets.
+
+    - Always the first run (in plan order) of each of the four ``REHEARSAL_CELLS``.
+    - Run-limits record L7 (signed 2026-11-25), when the freeze carries per-run warm-up timeouts
+      (``expected_warmup_s``, run id -> the frozen expected warm-up): per stage family (``stage_family``),
+      also the run with the largest expected warm-up (ties: the first in plan order), unless that cell is
+      already included. The order then holds every model switch of the plan order, each after an
+      earlier run of the same collect process: the first model's runs of today's cells, the other
+      model's runs, then the first model's added runs.
+    - ``expected_warmup_s=None`` (a freeze made before L2): today's four runs, unchanged.
+    """
+    base: list[Any] = []
     for stage, cell in REHEARSAL_CELLS:
         match = next(
             (r for r in runs if str(getattr(r, "stage", "")) == stage and str(getattr(r, "cell_id", "")) == cell),
@@ -136,12 +180,39 @@ def select_rehearsal_runs(runs: Sequence[Any]) -> list[Any]:
         )
         if match is None:
             raise RehearsalError(f"REHEARSAL_CELL_MISSING: {stage}/{cell}")
-        target = rehearsal_target(int(match.completion_target))
-        # Attempt budget scaled by the same factor; never below the target, never above the signed one.
-        scaled = math.ceil(target * int(match.attempt_budget) / max(1, int(match.completion_target)))
-        budget = min(int(match.attempt_budget), max(target, scaled))
-        chosen.append(replace(match, completion_target=target, attempt_budget=budget))
-    return chosen
+        base.append(match)
+    if expected_warmup_s is None:
+        return [_reduced(r) for r in base]
+
+    missing = [str(r.run_id) for r in runs if str(r.run_id) not in expected_warmup_s]
+    if missing:
+        raise RehearsalError(f"REHEARSAL_EXPECTED_WARMUP_MISSING: {missing[0]} (and {len(missing) - 1} more)")
+    included = {_cell_key(r) for r in base}
+    families: dict[tuple[str, str], list[Any]] = {}
+    for run in runs:
+        families.setdefault(stage_family(run), []).append(run)
+    extras: list[Any] = []
+    for members in families.values():
+        top = max(float(expected_warmup_s[str(r.run_id)]) for r in members)
+        slowest = [r for r in members if float(expected_warmup_s[str(r.run_id)]) == top]
+        if any(_cell_key(r) in included for r in slowest):
+            continue
+        extras.append(slowest[0])
+        included.add(_cell_key(slowest[0]))
+
+    first_model = str(getattr(runs[0], "model_id", ""))
+    first_base = [r for r in base if str(r.model_id) == first_model]
+    first_extra = [r for r in extras if str(r.model_id) == first_model]
+    others = [r for r in base + extras if str(r.model_id) != first_model]
+    plan_switches = _model_switches(runs)
+    if others and not first_extra and len(first_base) > 1 and any(b == first_model for _a, b in plan_switches):
+        # No added run of the first model: move its last base run after the other model's runs.
+        first_base, first_extra = first_base[:-1], first_base[-1:]
+    ordered = first_base + others + first_extra
+    uncovered = plan_switches - _model_switches(ordered)
+    if uncovered:
+        raise RehearsalError(f"REHEARSAL_MODEL_SWITCH_MISSING: {sorted(uncovered)}")
+    return [_reduced(r) for r in ordered]
 
 
 def _rewrite_paths(value: Any, old: str, new: str) -> Any:
@@ -233,7 +304,7 @@ def _start_rehearsal_budget_fresh(manifest_dir: Path) -> None:
 
     The pilot's ``budget-usage.json`` and ledger are kept read-only under ``manifest/pilot-provenance/``
     (no watchdog reads them). The rehearsal's ``budget-usage.json`` is removed and its ledger loses the
-    pilot's ``budget_usage`` block, so its 2700 s / 2 USD cap counts from zero. The pilot directory is
+    pilot's ``budget_usage`` block, so its ``REHEARSAL_MAX_SECONDS`` / ``REHEARSAL_MAX_USD`` cap counts from zero. The pilot directory is
     not touched (this runs on the copy)."""
     prov = manifest_dir / PILOT_PROVENANCE_DIR
     prov.mkdir(parents=True, exist_ok=True)
