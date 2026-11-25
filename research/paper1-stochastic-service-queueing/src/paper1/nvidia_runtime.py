@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from paper1.nvidia_contract import RunPlan
 from paper1 import nvidia_raw_evidence as _raw_evidence
 from paper1.backends.base import SEND_GATE, SendGate
+from paper1.generation_evidence import GENERATION_PARAMS_SCHEMA
 from paper1.nvidia_evidence import (
     is_sha256_hex,
     load_consumed_authorizations,
@@ -1042,6 +1043,9 @@ class BudgetWatchdog:
         # result; the overrun is recorded here, under this authorization (``record_budget_overrun``).
         self.budget_overrun: dict[str, Any] | None = None
         self._lock = threading.RLock()
+        # (start_ns, duration_ns) of each persist() call, drained per run (diagnostic evidence only)
+        self._persist_timings: list[tuple[int, int]] = []
+        self._persist_timings_dropped = 0
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
         )
@@ -1594,6 +1598,26 @@ class BudgetWatchdog:
             }
 
     def persist(self) -> dict[str, object]:
+        t0 = time.perf_counter_ns()
+        try:
+            return self._persist_unmeasured()
+        finally:
+            duration_ns = time.perf_counter_ns() - t0
+            with suppress(AttributeError):  # a watchdog built without __init__ (tests) records nothing
+                if len(self._persist_timings) < PERSIST_TIMINGS_MAX:
+                    self._persist_timings.append((t0, duration_ns))
+                else:
+                    self._persist_timings_dropped += 1
+
+    def drain_persist_timings(self) -> tuple[list[tuple[int, int]], int]:
+        """The recorded (start_ns, duration_ns) calls since the last drain, and how many were dropped."""
+        calls = getattr(self, "_persist_timings", [])
+        dropped = getattr(self, "_persist_timings_dropped", 0)
+        self._persist_timings = []
+        self._persist_timings_dropped = 0
+        return calls, dropped
+
+    def _persist_unmeasured(self) -> dict[str, object]:
         with self._lock:
             if self.usage_path.is_symlink() or (self.usage_path.exists() and not self.usage_path.is_file()):
                 raise ValueError(f"corrupted or non-regular budget-usage.json at {self.usage_path}")
@@ -2033,6 +2057,8 @@ def _acquire_ownership_flock(manifest_dir: Path) -> Iterator[None]:
 
 
 CPU_ACCOUNTING_SCHEMA = "paper1-nvidia-cpu-accounting-v1"
+RUN_TIMINGS_SCHEMA = "paper1-nvidia-run-timings-v1"
+PERSIST_TIMINGS_MAX = 100_000
 
 
 def _read_int_fields(path: Path) -> dict[str, int]:
@@ -8009,6 +8035,12 @@ class NvidiaRuntime:
         cpu_accounting_start = _read_cgroup_cpu_accounting()
         host_cpu_start = read_host_cpu()  # fail-soft, diagnostic only
         boot_id_start = read_boot_id()  # note D1
+        # Diagnostic evidence (run-limits D1/D2): start this run's generation-parameter and persist() records.
+        gen_params_recorder = getattr(self._stream_backend, "generation_params_recorder", None)
+        with suppress(Exception):
+            if gen_params_recorder is not None:
+                gen_params_recorder.reset()
+            self.watchdog.drain_persist_timings()
 
         total_planned = int(run_plan.attempt_budget)
         nominal_req_timeout = float(getattr(run_plan, "timeout_s", NOMINAL_REQUEST_TIMEOUT_S))
@@ -8076,8 +8108,13 @@ class NvidiaRuntime:
         # (prepared too late: sent late, never dropped) and the smallest slack at a gate.
         gate_stats: dict[str, Any] = {"late_at_gate": 0, "min_gate_slack_s": None}
         gate_stats_lock = threading.Lock()
+        # Per request (diagnostic only): hand-over to the worker and arrival at / wait in the gate,
+        # on the perf_counter_ns clock of client_send_ns.
+        gate_handover_ns: dict[int, int] = {}
+        gate_timings: dict[int, dict[str, object]] = {}
 
-        def _wait_at_gate(send_at_raw_s: float) -> None:
+        def _wait_at_gate(send_at_raw_s: float, req_idx: int) -> None:
+            arrived_ns = time.perf_counter_ns()
             slack_s = send_at_raw_s - float(self._clock())
             with gate_stats_lock:
                 if slack_s <= 0.0:
@@ -8085,6 +8122,16 @@ class NvidiaRuntime:
                 if gate_stats["min_gate_slack_s"] is None or slack_s < gate_stats["min_gate_slack_s"]:
                     gate_stats["min_gate_slack_s"] = slack_s
             wait_until_send_time(self._clock, send_at_raw_s, abort_event)
+            left_ns = time.perf_counter_ns()
+            handover_ns = gate_handover_ns.get(req_idx)
+            gate_timings[req_idx] = {
+                "request_index": req_idx,
+                "handover_ns": handover_ns,
+                "gate_arrival_ns": arrived_ns,
+                "handover_to_gate_ns": None if handover_ns is None else arrived_ns - handover_ns,
+                "gate_wait_ns": left_ns - arrived_ns,
+                "slack_s": round(slack_s, 9),
+            }
 
         # Lead-and-gate pacing needs a real clock and a backend that waits at the gate itself;
         # a hook dispatcher or a fake clock keeps dispatch-at-target (the gate would not be passed).
@@ -8795,7 +8842,7 @@ class NvidiaRuntime:
                         if lead_gate_pacing:
                             send_at_raw_s = run_origin_raw_s + max(0.0, float(sched_offset_s))
                             self._send_gates[(str(run_plan.run_id), req_idx)] = SendGate(
-                                lambda _t=send_at_raw_s: _wait_at_gate(_t)
+                                lambda _t=send_at_raw_s, _i=req_idx: _wait_at_gate(_t, _i)
                             )
                             # target_s is now the hand-over time: the send time minus the lead
                         if is_fake_clock:
@@ -8815,6 +8862,8 @@ class NvidiaRuntime:
                             break
                         worker_step_event.clear()
                         started_evt = threading.Event()
+                        if lead_gate_pacing:
+                            gate_handover_ns[req_idx] = time.perf_counter_ns()
                         fut = pool.submit(_execute_single_request, req_idx, sched_offset_s, started_evt)
                         open_futures.append(fut)
                         started_evt.wait(timeout=0.5)
@@ -8919,6 +8968,56 @@ class NvidiaRuntime:
                     "start": cpu_accounting_start,
                     "end": cpu_accounting_end,
                     "delta": _cpu_accounting_delta(cpu_accounting_start, cpu_accounting_end),
+                },
+            )
+        with suppress(Exception):
+            self._write_run_artifact(
+                run_plan,
+                "generation-params.json",
+                {
+                    "campaign_id": self.campaign_id,
+                    "run_id": run_plan.run_id,
+                    **(
+                        gen_params_recorder.summary()
+                        if gen_params_recorder is not None
+                        else {
+                            "schema_version": GENERATION_PARAMS_SCHEMA,
+                            "diagnostic_only": True,
+                            "status": "NOT_CAPTURED",
+                            "reason": "BACKEND_WITHOUT_RECORDER",
+                            "prompt_text_stored": False,
+                        }
+                    ),
+                },
+            )
+        with suppress(Exception):
+            persist_calls, persist_dropped = self.watchdog.drain_persist_timings()
+            gate_rows = [gate_timings[i] for i in sorted(gate_timings)]
+            h2g = [int(r["handover_to_gate_ns"]) for r in gate_rows if r["handover_to_gate_ns"] is not None]  # type: ignore[call-overload]
+            durations = [d for _start, d in persist_calls]
+            self._write_run_artifact(
+                run_plan,
+                "run-timings.json",
+                {
+                    "schema_version": RUN_TIMINGS_SCHEMA,
+                    "campaign_id": self.campaign_id,
+                    "run_id": run_plan.run_id,
+                    "diagnostic_only": True,
+                    "clock": "time.perf_counter_ns",
+                    "gate": {
+                        "enabled": bool(lead_gate_pacing),
+                        "request_count": len(gate_rows),
+                        "max_handover_to_gate_ns": max(h2g) if h2g else None,
+                        "requests": gate_rows,
+                    },
+                    "persist": {
+                        "call_count": len(persist_calls) + persist_dropped,
+                        "recorded_count": len(persist_calls),
+                        "dropped_count": persist_dropped,
+                        "total_ns": sum(durations),
+                        "max_ns": max(durations) if durations else None,
+                        "calls": [[start, duration] for start, duration in persist_calls],
+                    },
                 },
             )
         if run_telemetry:
