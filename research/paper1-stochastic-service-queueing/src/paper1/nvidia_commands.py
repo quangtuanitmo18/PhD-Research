@@ -7034,7 +7034,9 @@ def _run_collect_cmd(
             if server_starter is None and isinstance(rt_cfg, Mapping):
                 lm = rt_cfg.get("server_switcher") or rt_cfg.get("lifecycle_manager")
                 if lm is not None:
-                    server_lifecycle = lm if callable(getattr(lm, "drain_and_stop", None)) else None
+                    # a stateful manager (it stops servers); without stop_without_drain the L4 stop fails closed
+                    server_lifecycle = lm if (callable(getattr(lm, "stop_without_drain", None))
+                                              or callable(getattr(lm, "drain_and_stop", None))) else None
                     if hasattr(lm, "switch_model"):
                         server_starter = lambda m_id, *args, _lm=lm, **kwargs: _lm.switch_model(m_id)
                     elif callable(lm):

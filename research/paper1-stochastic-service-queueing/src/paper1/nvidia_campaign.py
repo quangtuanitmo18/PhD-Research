@@ -1101,7 +1101,7 @@ class CampaignRunner:
                 gpu_probe=probes["gpu_probe"],
                 ports_probe=probes["ports_probe"],
                 proc_root=probes["proc_root"],
-                exclude_pids=frozenset({os.getpid(), os.getppid()}),
+                exclude_pids=own_ancestor_pids(probes["proc_root"]),
                 expect_lock_held_by_self=True,
                 port=probes["port"],
                 ownership_token=self._ownership_token,
@@ -1113,6 +1113,10 @@ class CampaignRunner:
         checks["failure_reason"] = reason
         self._ensure_failure_artifact(run, reason, post_failure_checks=checks)
         if not checks["all_passed"]:
+            # Review round 1 (ruling R14): the stop says why the campaign stopped after a local failure.
+            ledger = self._read_ledger()
+            ledger["stop_reason"] = "POST_FAILURE_CHECKS_FAILED"
+            self._write_ledger(ledger)
             return False
         self._clear_stop_flags_after_checks(run, reason)
         clear_halt = getattr(self.backend, "clear_halt_after_resolution", None)
@@ -1162,9 +1166,27 @@ class CampaignRunner:
         wd._clear_lock_quarantine_if_present()
 
     def _after_local_failure(self, run: RunPlan, reason: str) -> str:
-        """``"continue"``, ``"stop"`` (as before L4) or ``"breaker"`` (CONSECUTIVE_FAILURE_LIMIT reached:
-        the ledger is already PARTIAL with stop_reason CONSECUTIVE_RUN_FAILURES)."""
-        if not self._recover_after_local_failure(run, reason):
+        """``"continue"``, ``"stop"`` (as before L4), ``"breaker"`` (CONSECUTIVE_FAILURE_LIMIT reached: the
+        ledger is already PARTIAL with stop_reason CONSECUTIVE_RUN_FAILURES) or ``"interrupted"`` (a signal
+        during recovery: the ledger is already PARTIAL, with SIGNAL_TERMINATED for SIGTERM/SIGHUP, as the
+        loop's own KeyboardInterrupt branches record it)."""
+        from paper1.nvidia_runtime import SignalTerminated
+
+        try:
+            recovered = self._recover_after_local_failure(run, reason)
+        except KeyboardInterrupt as exc:
+            # Raised inside the loop's except-handler, it would escape resume_collection with the ledger
+            # still COLLECTING: the sibling ``except KeyboardInterrupt`` branches do not see it.
+            self._stop_interrupted_worker()
+            self.watchdog.sync_clock()
+            self.watchdog.persist()
+            ledger = self._read_ledger()
+            ledger["state"] = CampaignState.PARTIAL.value
+            if isinstance(exc, SignalTerminated):
+                ledger["stop_reason"] = "SIGNAL_TERMINATED"
+            self._write_ledger(ledger)
+            return "interrupted"
+        if not recovered:
             return "stop"
         self._consecutive_failures += 1
         if self._consecutive_failures < CONSECUTIVE_FAILURE_LIMIT:
@@ -1441,7 +1463,7 @@ class CampaignRunner:
                     action = self._after_local_failure(run, warm_reason)
                     if action == "continue":
                         continue
-                    if action == "breaker":
+                    if action in {"breaker", "interrupted"}:
                         return CampaignState.PARTIAL
                     break
                 except DrainFailureError:
@@ -1454,7 +1476,7 @@ class CampaignRunner:
                     action = self._after_local_failure(run, "DRAIN_FAILED_BEFORE_MEASUREMENT")
                     if action == "continue":
                         continue
-                    if action == "breaker":
+                    if action in {"breaker", "interrupted"}:
                         return CampaignState.PARTIAL
                     break
                 except BudgetExceededError as budget_exc:
@@ -1475,7 +1497,7 @@ class CampaignRunner:
                         action = self._after_local_failure(run, WARMUP_REASON_TIMEOUT)
                         if action == "continue":
                             continue
-                        if action == "breaker":
+                        if action in {"breaker", "interrupted"}:
                             return CampaignState.PARTIAL
                         break
                     self._ensure_failure_artifact(run, "BUDGET_CEILING_EXCEEDED")
@@ -2018,6 +2040,29 @@ def scan_processes_referencing_campaign(campaign_root: Path, campaign_id: str, *
         if args and _process_references_campaign(args, Path(campaign_root), campaign_id):
             hits.append({"pid": int(entry.name), "cmdline": " ".join(args)[:300]})
     return {"passed": not hits, "processes_scanned": scanned, "live_references": hits}
+
+
+def own_ancestor_pids(proc_root: Path = Path("/proc")) -> frozenset[int]:
+    """This process and its whole ancestor chain (ruling R14 on run-limits L4): the ppid field of
+    ``<proc_root>/<pid>/stat`` is followed up to pid 1. A wrapper above collect (a ``tmux new-session -d``
+    or ``nohup bash -c`` string) names the campaign in its argv without being a writer. Children of collect
+    (vLLM, sidecars) and unrelated processes (an rsync started by sshd is not an ancestor) stay scanned.
+    Where the stat file cannot be read (macOS, no /proc) only this pid and its parent are returned."""
+    pids = {os.getpid(), os.getppid()}
+    pid = os.getpid()
+    for _ in range(256):
+        try:
+            raw = (Path(proc_root) / str(pid) / "stat").read_text(encoding="utf-8", errors="replace")
+            ppid = int(raw[raw.rindex(")") + 1:].split()[1])  # comm may hold spaces and parentheses
+        except (OSError, ValueError, IndexError):
+            break
+        if ppid < 1 or ppid == pid or (ppid in pids and ppid != os.getppid()):
+            break
+        pids.add(ppid)
+        if ppid == 1:
+            break
+        pid = ppid
+    return frozenset(pids)
 
 
 def _lock_held_by_self_check(lock_path: Path, campaign_id: str, ownership_token: str | None,

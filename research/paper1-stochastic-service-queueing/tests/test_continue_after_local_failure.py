@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import socket
 import time
 from pathlib import Path
@@ -33,6 +34,9 @@ from paper1 import nvidia_runtime as nrt
 from paper1.nvidia_runtime import (
     DrainFailureError,
     NvidiaRuntime,
+    ProcessStopError,
+    SignalTerminated,
+    SingleGpuServerLifecycleManager,
     WarmupConvergenceError,
     WarmupTimeoutError,
 )
@@ -58,12 +62,17 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _proc(tmp_path: Path, entries: dict[int, list[str]] | None = None) -> Path:
+def _proc(tmp_path: Path, entries: dict[int, list[str]] | None = None,
+          parents: dict[int, int] | None = None) -> Path:
+    """A fake /proc: ``entries`` give cmdlines, ``parents`` give the ppid field of ``<pid>/stat``."""
     root = tmp_path / "proc"
     root.mkdir(parents=True, exist_ok=True)
     for pid, argv in (entries or {}).items():
-        (root / str(pid)).mkdir()
+        (root / str(pid)).mkdir(exist_ok=True)
         (root / str(pid) / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+    for pid, ppid in (parents or {}).items():
+        (root / str(pid)).mkdir(exist_ok=True)
+        (root / str(pid) / "stat").write_text(f"{pid} (a (b) c) S {ppid} {pid} {pid} 0 -1\n", encoding="utf-8")
     return root
 
 
@@ -103,14 +112,20 @@ class _Campaign:
         """Execution position of the run whose warm-up or drain is running now."""
         return len(self.order) - 1
 
-    def collect(self, *, warmup=None, drain=None, real_warmup: bool = False) -> int:
+    def collect(self, *, warmup=None, drain=None, real_warmup: bool = False, lifecycle: Any = None) -> int:
+        """``lifecycle``: the production branch, a stateful lifecycle manager starts the servers (no
+        ``server_starter`` hook), as collect wires a SingleGpuServerLifecycleManager."""
         h = collect_hooks(self.seeded, self.pilot, self.all_runs, self.hooks, self.engine, SamplerLog(),
                           real_warmup=real_warmup)
         if warmup is not None:
             h["warmup_runner"] = warmup
         if drain is not None:
             h["drain_runner"] = drain
-        h["server_starter"] = lambda model, seed, _timeout: self.starts.append((str(model), int(seed)))
+        if lifecycle is not None:
+            h.pop("server_starter")
+            h["lifecycle_manager"] = lifecycle
+        else:
+            h["server_starter"] = lambda model, seed, _timeout: self.starts.append((str(model), int(seed)))
         h["quiescence_probes"] = {"gpu_probe": lambda: self.gpu, "ports_probe": lambda: "22",
                                   "proc_root": self.proc_root, "port": self.port}
         self.invocations += 1
@@ -245,7 +260,9 @@ def test_failed_checks_stop_partial(tmp_path: Path, monkeypatch, capsys) -> None
     rc = c.collect(warmup=_failing_warmup(c, {1}, _request_failed))
     assert rc == 2, capsys.readouterr().err
     assert c.status() == [DONE_OK, ("FAILED", "WARMUP_REQUEST_FAILED")] + [PLANNED] * 3
-    assert c.ledger()["state"] == "PARTIAL"
+    ledger = c.ledger()
+    assert ledger["state"] == "PARTIAL"
+    assert ledger["stop_reason"] == "POST_FAILURE_CHECKS_FAILED"  # review round 1, ruling R14
     checks = c.artifact(1)["post_failure_checks"]
     assert checks["all_passed"] is False
     assert checks["no_gpu_compute_process"] == {"passed": False, "probe_output": "4242"}
@@ -464,3 +481,125 @@ def test_quiescence_checks_lock_held_by_self(tmp_path: Path, held: bool) -> None
     (root / "manifest" / "stop-in-progress.json").write_text("{}", encoding="utf-8")
     fenced = camp.quiescence_checks(root, PILOT, expect_lock_held_by_self=True, ownership_token=token, **kw)
     assert fenced["lock_released"]["passed"] is False
+
+
+# --- review round 1 (Task 7 review finding A and ruling R14) -------------------------------------------
+
+
+def test_signal_during_recovery_is_a_controlled_stop(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Finding A: SIGTERM arriving while recovery stops the server (raised inside the loop's except
+    handler) ends collect PARTIAL with SIGNAL_TERMINATED, as the loop's own signal branches do; the
+    ledger is not left COLLECTING."""
+    c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
+
+    def stop(self):
+        raise SignalTerminated(signal.SIGTERM)
+
+    monkeypatch.setattr(NvidiaRuntime, "stop_server_after_local_failure", stop)
+    rc = c.collect(warmup=_failing_warmup(c, {1}, _request_failed))
+    assert rc == 2, capsys.readouterr().err
+    ledger = c.ledger()
+    assert (ledger["state"], ledger["stop_reason"]) == ("PARTIAL", "SIGNAL_TERMINATED")
+    assert c.status() == [DONE_OK, ("FAILED", "WARMUP_REQUEST_FAILED")] + [PLANNED] * 3
+    assert not (c.pilot / "manifest" / "launcher.lock.json").exists()  # released on the way out
+
+
+def test_recovery_checks_ignore_whole_ancestor_chain(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Ruling R14 (1): the whole ancestor chain of collect is excluded (a ``tmux new-session -d`` string
+    two levels up names the campaign), while an unrelated process naming the campaign is still flagged."""
+    c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
+    me, parent, tmux, rsync = os.getpid(), os.getppid(), 900_001, 900_002
+    tmux_argv = ["tmux", "new-session", "-d", f"paper1ctl collect --campaign {PILOT} --root {c.seeded.root}"]
+    chain = {me: parent, parent: tmux, tmux: 1}
+    c.proc_root = _proc(tmp_path / "chain", {tmux: tmux_argv}, chain)
+    rc = c.collect(warmup=_failing_warmup(c, {1}, _request_failed))
+    assert rc == 2, capsys.readouterr().err
+    assert [s for s, _r in c.status()] == ["COMPLETE", "FAILED", "COMPLETE", "COMPLETE", "COMPLETE"]
+    assert c.artifact(1)["post_failure_checks"]["no_process_references_campaign"]["passed"] is True
+
+    assert camp.own_ancestor_pids(c.proc_root) == {me, parent, tmux, 1}
+    sibling = _proc(tmp_path / "sibling", {tmux: tmux_argv, rsync: ["rsync", "--server", "-a", ".", str(c.pilot)]},
+                    {**chain, rsync: tmux})
+    checks = camp.quiescence_checks(
+        c.pilot, PILOT, gpu_probe=lambda: "", ports_probe=lambda: "22", proc_root=sibling,
+        exclude_pids=camp.own_ancestor_pids(sibling), expect_lock_held_by_self=False, port=c.port,
+    )
+    assert [h["pid"] for h in checks["no_process_references_campaign"]["live_references"]] == [rsync]
+    # Without a readable stat (macOS, no /proc) only this pid and its parent are excluded.
+    assert camp.own_ancestor_pids(tmp_path / "no-proc") == {me, parent}
+
+
+class _FakeLifecycle:
+    """A stateful lifecycle manager with the production manager's same-model no-op."""
+
+    def __init__(self, *, fail_stop: bool = False) -> None:
+        self.active_model: str | None = None
+        self.log: list[tuple[str, str | None]] = []
+        self.fail_stop = fail_stop
+
+    def switch_model(self, model_id: str, condition: str = "C") -> str:
+        if self.active_model == model_id:
+            self.log.append(("noop", model_id))
+        else:
+            self.log.append(("start", model_id))
+            self.active_model = model_id
+        return "http://fake-engine.invalid/v1"
+
+    def stop_without_drain(self, term_timeout_s: float = 5.0, kill_timeout_s: float = 5.0) -> None:
+        self.log.append(("stop_without_drain", self.active_model))
+        if self.fail_stop:
+            raise ProcessStopError("failed to stop server process pid=4242 for main7b-C")
+        self.active_model = None
+
+    def drain_and_stop(self, term_timeout_s: float = 5.0, kill_timeout_s: float = 5.0) -> None:
+        self.log.append(("drain_and_stop", self.active_model))
+        self.active_model = None
+
+
+@pytest.mark.parametrize("fail_stop", [False, True], ids=["stops", "stop-raises"])
+def test_production_lifecycle_branch(tmp_path: Path, monkeypatch, capsys, fail_stop: bool) -> None:
+    """Ruling R14 (2, 3): with a lifecycle manager (no ``server_starter``), recovery terminates the server
+    without the drain wait and resets the manager, so the next run of the SAME model starts a fresh
+    server. A manager that raises during the stop fails closed: PARTIAL, POST_FAILURE_CHECKS_FAILED."""
+    c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
+    lifecycle = _FakeLifecycle(fail_stop=fail_stop)
+    rc = c.collect(warmup=_failing_warmup(c, {1}, _request_failed), lifecycle=lifecycle)
+    assert rc == 2, capsys.readouterr().err
+    checks = c.artifact(1)["post_failure_checks"]
+    if not fail_stop:
+        assert [s for s, _r in c.status()] == ["COMPLETE", "FAILED", "COMPLETE", "COMPLETE", "COMPLETE"]
+        assert checks["all_passed"] is True
+        assert checks["server_stop"]["report"]["lifecycle_stop"] == "TERMINATED_WITHOUT_DRAIN"
+        # start, terminate without drain (state reset), a fresh start of the same model, the final stop
+        assert lifecycle.log == [("start", "main7b"), ("stop_without_drain", "main7b"), ("start", "main7b"),
+                                 ("drain_and_stop", "main7b")]
+    else:
+        assert c.status() == [DONE_OK, ("FAILED", "WARMUP_REQUEST_FAILED")] + [PLANNED] * 3
+        ledger = c.ledger()
+        assert (ledger["state"], ledger["stop_reason"]) == ("PARTIAL", "POST_FAILURE_CHECKS_FAILED")
+        assert checks["all_passed"] is False and checks["server_stop"]["passed"] is False
+        assert "ProcessStopError" in checks["server_stop"]["error"]
+        assert ("drain_and_stop", "main7b") not in lifecycle.log[:2]  # the stop never drained
+
+
+def test_real_lifecycle_manager_stop_without_drain_resets_state(tmp_path: Path, monkeypatch) -> None:
+    """``SingleGpuServerLifecycleManager.stop_without_drain`` never runs the quiesce/drain wait,
+    confirms the port is free and resets the manager (its same-model no-op no longer applies)."""
+    import subprocess
+    import sys
+
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    mgr = SingleGpuServerLifecycleManager(tmp_path / "campaign", {"port_release_timeout_s": 1.0}, port=_free_port())
+    mgr.active_model, mgr.active_condition, mgr.active_pid = "main7b", "C", proc.pid
+    mgr.running_processes, mgr.port_bound = ["main7b-C"], True
+
+    def no_drain(*_a, **_k):
+        raise AssertionError("stop_without_drain must not drain")
+
+    monkeypatch.setattr(mgr, "quiesce_and_drain", no_drain)
+    mgr.stop_without_drain(term_timeout_s=0.5, kill_timeout_s=0.5)
+    assert (mgr.active_model, mgr.active_condition, mgr.active_pid) == (None, None, None)
+    assert mgr.running_processes == [] and mgr.port_bound is False
+    assert "stop_without_drain server=main7b-C" in mgr.transition_log
+    mgr.stop_without_drain()  # nothing runs: a no-op

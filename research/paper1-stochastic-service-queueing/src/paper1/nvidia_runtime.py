@@ -3498,6 +3498,31 @@ class SingleGpuServerLifecycleManager:
         self._unhealthy_startup_retained = False
         self.transition_log.append(f"port_released port={self.port}")
 
+    def stop_without_drain(self, term_timeout_s: float = 5.0, kill_timeout_s: float = 5.0) -> None:
+        """Run-limits record L4, ruling R14: after a local run failure, terminate the server (SIGTERM, then
+        SIGKILL within the term/kill timeouts) WITHOUT the quiesce/drain wait, confirm the port is released
+        (``ProcessStopError`` otherwise) and reset this manager's state, so that the next
+        ``switch_model`` starts a fresh server even for the same model. A no-op when nothing runs."""
+        if (
+            self.running_processes
+            or self.active_proc is not None
+            or self.active_pid is not None
+            or self.port_bound
+        ):
+            prior = (
+                self.running_processes[-1]
+                if self.running_processes
+                else f"{self.active_model or 'server'}-{self.active_condition or 'unknown'}"
+            )
+            self.transition_log.append(f"stop_without_drain server={prior}")
+            self._terminate_owned_process_and_release_port(
+                prior,
+                term_timeout_s=term_timeout_s,
+                kill_timeout_s=kill_timeout_s,
+            )
+        self.active_condition = None
+        self.active_model = None
+
     def drain_and_stop(self, term_timeout_s: float = 5.0, kill_timeout_s: float = 5.0) -> None:
         """Quiesce in-flight requests, terminate server process via SIGTERM->SIGKILL, and verify port release."""
         if (
@@ -5935,8 +5960,9 @@ class NvidiaRuntime:
         """Run-limits record L4 (signed 2026-11-25), step 1: stop the server this campaign owns after a
         local run failure, while the runner keeps the launcher lock.
 
-        The lifecycle manager (when one started the server) stops it first, so that its own state is
-        reset and the next ``switch_model`` starts a fresh server; then ``stop_lifecycle_servers`` stops
+        The lifecycle manager (when one started the server) terminates it first, without the drain wait
+        (``stop_without_drain``), so that its own state is reset and the next ``switch_model`` starts a
+        fresh server; then ``stop_lifecycle_servers`` stops
         any vLLM server left on the port or in the registry and confirms the port is free (it raises
         ``ProcessStopError`` otherwise). Never ``stop_owned_campaign``: that releases the launcher lock the
         runner holds. Afterwards it waits, within the cancel grace, for in-process workers of a
@@ -5946,13 +5972,14 @@ class NvidiaRuntime:
         grace_s = float(self._cancel_grace_s) if self._cancel_grace_s is not None else LOCAL_FAILURE_WORKER_GRACE_S
         report: dict[str, Any] = {"port": self.lifecycle_port, "launcher_lock_kept": True, "grace_s": grace_s}
         lifecycle = self.server_lifecycle
-        if lifecycle is not None and callable(getattr(lifecycle, "drain_and_stop", None)):
-            try:
-                lifecycle.drain_and_stop(term_timeout_s=self.term_timeout_s, kill_timeout_s=self.kill_timeout_s)
-                report["lifecycle_stop"] = "STOPPED"
-            except DrainFailureError as exc:  # the manager stops the server anyway (T9 rerun, D2)
-                report["lifecycle_stop"] = "STOPPED_AFTER_DRAIN_FAILURE"
-                report["lifecycle_drain_error"] = str(exc)[:300]
+        if lifecycle is not None:
+            # Ruling R14: terminate without the quiesce/drain wait (the failed run has no data value, and a
+            # shorter stop leaves a shorter window for a signal). A manager without such a stop fails closed.
+            stop = getattr(lifecycle, "stop_without_drain", None)
+            if not callable(stop):
+                raise ProcessStopError("LIFECYCLE_MANAGER_HAS_NO_STOP_WITHOUT_DRAIN")
+            stop(term_timeout_s=self.term_timeout_s, kill_timeout_s=self.kill_timeout_s)
+            report["lifecycle_stop"] = "TERMINATED_WITHOUT_DRAIN"
         report["servers"] = stop_lifecycle_servers(
             self.campaign_dir,
             port=self.lifecycle_port,
