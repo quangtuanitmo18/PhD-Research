@@ -2473,14 +2473,33 @@ def resolve_unconfirmed_stop(
     ledger = json.loads(ledger_raw)
     # Run-limits record L9: refused only when the CURRENT stop already has a valid record. An earlier
     # record (another stop) stays as history and a new one is written next to it.
-    if valid_unconfirmed_stop_resolution(root, campaign_id, ledger):
+    # Final review I3: the check reads budget-usage.json too, as resume and export do, so a newer stop that
+    # only budget-usage.json records is not "already resolved" by the ledger's older record.
+    usage = read_budget_usage_for_resolution(root)
+    if valid_unconfirmed_stop_resolution(root, campaign_id, ledger, usage=usage):
         raise UnconfirmedStopResolutionRefused("ALREADY_RESOLVED", str(root / ledger["unconfirmed_stop_resolved"]["path"]))
     if not ledger_records_unconfirmed_stop(ledger):
         raise UnconfirmedStopResolutionRefused("NOTHING_TO_RESOLVE", "the ledger records no unconfirmed stop")
     stop_reason = _current_unconfirmed_stop_reason(ledger)
+    stop_id = _current_unconfirmed_stop_id(ledger)
+    superseded: dict[str, Any] | None = None
+    if _records_unconfirmed(usage) and (usage.get("unconfirmed_stop_reason"), usage.get("unconfirmed_stop_id")) != (
+            stop_reason, stop_id):
+        # Final review I3: budget-usage.json (the watchdog's latest write) names a stop the ledger never
+        # recorded (the ledger write after it did not happen). The record binds to that stop, and the
+        # ledger's current-stop fields are brought up to it below; the ledger's stale stop is kept in the record.
+        superseded = {"stop_reason": stop_reason, "unconfirmed_stop_id": stop_id}
+        stop_reason, stop_id = usage.get("unconfirmed_stop_reason"), usage.get("unconfirmed_stop_id")
     if type(stop_reason) is not str or not stop_reason:
         # L9 binds a record to the stop's reason; a stop without one could never be covered.
         raise UnconfirmedStopResolutionRefused("STOP_REASON_MISSING", "the ledger records no unconfirmed_stop_reason")
+    budget_block = ledger.get("budget_usage")
+    pre_r18 = "unconfirmed_stop_id" not in ledger and not (
+        type(budget_block) is dict and "unconfirmed_stop_id" in budget_block)
+    if not (type(stop_id) is str and stop_id) and not pre_r18:
+        # Final review M5 (ruling R18): a v2 record with a null id would cover any later id-less stop. Only a
+        # ledger from before stop ids (no unconfirmed_stop_id key, the rental-1 shape) has an id-less stop.
+        raise UnconfirmedStopResolutionRefused("STOP_ID_MISSING", "the current unconfirmed stop has no unconfirmed_stop_id")
 
     checks = quiescence_checks(root, campaign_id, gpu_probe=gpu_probe, ports_probe=ports_probe,
                                proc_root=proc_root, exclude_pids=frozenset(), expect_lock_held_by_self=False,
@@ -2501,7 +2520,7 @@ def resolve_unconfirmed_stop(
         "original_unconfirmed_stop_reason": stop_reason,  # kept: the v1 field the report reads
         # L9: the stop this record resolves.
         "stop_reason": stop_reason,
-        "unconfirmed_stop_id": _current_unconfirmed_stop_id(ledger),  # ruling R18
+        "unconfirmed_stop_id": stop_id,  # ruling R18
         "run_id": _stop_run_id(ledger, stop_reason, _previous_v2_runs_status(root, ledger)),
         "ledger_sha256_at_resolution": hashlib.sha256(ledger_raw).hexdigest(),
         "runs_status": _runs_status(ledger),
@@ -2510,6 +2529,8 @@ def resolve_unconfirmed_stop(
         "boot_id": boot_id,
         "operator": str(operator).strip(),
     }
+    if superseded is not None:
+        record["ledger_stop_superseded"] = superseded
     raw = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
     records_dir = root / UNCONFIRMED_STOP_RESOLUTIONS_DIR
     if records_dir.is_symlink():
@@ -2528,6 +2549,12 @@ def resolve_unconfirmed_stop(
         history = [dict(prior)] if type(prior) is dict else []
     ledger["unconfirmed_stop_resolution_history"] = [*history, dict(ref)]
     ledger["unconfirmed_stop_resolved"] = ref
+    if superseded is not None:
+        # The ledger's current stop is the one budget-usage.json records (the flags stay set, U4).
+        for block in (ledger, budget_block if _records_unconfirmed(budget_block) else None):
+            if block is not None:
+                block["unconfirmed_stop_reason"] = stop_reason
+                block["unconfirmed_stop_id"] = stop_id
     tmp = ledger_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     tmp.replace(ledger_path)

@@ -206,18 +206,9 @@ def test_a_real_v4_campaign_is_resolved_and_exported(tmp_path: Path) -> None:
                                    "--manifest", str(pilot / "main.json")], runtime_hooks=h)
 
     assert collect(ordered[:1]) == 0
-    # The state an unconfirmed stop leaves (as written by the watchdog and the campaign loop).
-    ledger_path = pilot / "manifest" / "campaign-ledger.json"
-    ledger = json.loads(ledger_path.read_text())
-    for block in (ledger, ledger["budget_usage"]):
-        block.update({"unsafe_unconfirmed_stop": True, "stop_confirmed": False,
-                      "unconfirmed_stop_reason": "CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_WARMUP"})
-    ledger_path.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n")
-    usage_path = pilot / "manifest" / "budget-usage.json"
-    usage = json.loads(usage_path.read_text())
-    usage.update({"unsafe_unconfirmed_stop": True, "stop_confirmed": False,
-                  "unconfirmed_stop_reason": "CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_WARMUP"})
-    usage_path.write_text(json.dumps(usage, indent=2, sort_keys=True) + "\n")
+    # The state an unconfirmed stop leaves (as written by the watchdog and the campaign loop). Final review
+    # M5: a stop marked by the current code carries its id (ruling R18), so the injected one does too.
+    _set_stop(pilot, "CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_WARMUP")
     first_bundle = (pilot / "raw" / ordered[0] / "bundle.json").read_bytes()
 
     assert _export(seeded.root, tmp_path / "export-before", rehearsal=False) == 2
@@ -489,3 +480,89 @@ def test_two_consecutive_startup_unsafe_stops_need_two_resolutions(cut_rehearsal
     assert _ledger(reh)["unconfirmed_stop_resolved"]["path"] == "manifest/unconfirmed-stop-resolutions/2.json"
     camp._verify_campaign_quiescent_for_export(reh, PILOT, _ledger(reh))
     assert not _resume_refused_for_the_stop(cut_rehearsal, capsys)
+
+
+# ---- Final review of the run-limits work (2026-11-25): I3 and M5.
+
+NEW_REASON = "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST"
+
+
+def _usage(campaign_dir: Path) -> dict:
+    return json.loads((campaign_dir / "manifest" / "budget-usage.json").read_text())
+
+
+def _stop_in_usage_only(campaign_dir: Path, reason: str) -> str:
+    """A new stop B that only budget-usage.json records (the watchdog persisted it; the ledger write that
+    would follow never happened, e.g. a SIGKILL in between)."""
+    sid = _marked_stop_id(reason)
+    path = campaign_dir / "manifest" / "budget-usage.json"
+    usage = _usage(campaign_dir)
+    usage.update({"unsafe_unconfirmed_stop": True, "stop_confirmed": False, "unconfirmed_stop_reason": reason,
+                  "unconfirmed_stop_id": sid})
+    path.write_text(json.dumps(usage, indent=2, sort_keys=True) + "\n")
+    return sid
+
+
+def test_a_resolved_old_stop_in_the_ledger_never_covers_a_new_stop_in_usage(cut_rehearsal, tmp_path: Path,
+                                                                           capsys) -> None:
+    """Final review I3 (by the signed run-limits record L9, 2026-11-25): the ledger names an old stop A
+    with a valid record, budget-usage.json a new stop B. The watchdog keeps B (never turned into A on a
+    persist), resume refuses, resolve writes a record bound to B (not ALREADY_RESOLVED), resume proceeds,
+    and record A never validates B."""
+    reh, reh_root = cut_rehearsal["reh"], cut_rehearsal["reh_root"]
+    _stop_owned(reh_root)
+    first = _resolve(reh, tmp_path)
+    a_id = first["unconfirmed_stop_id"]
+    b_id = _stop_in_usage_only(reh, NEW_REASON)
+    assert b_id != a_id
+    assert not camp.valid_unconfirmed_stop_resolution(reh, PILOT, _ledger(reh),
+                                                      usage=camp.read_budget_usage_for_resolution(reh))
+
+    # A watchdog loaded from this state and persisted keeps B (the loader does not overwrite it with A).
+    usage = _usage(reh)
+    wd = rt.BudgetWatchdog(campaign_id=PILOT, campaign_dir=reh, authorization_sha256=usage["authorization_sha256"],
+                           max_seconds=2700.0, max_usd=2.0)
+    assert (wd.unconfirmed_stop_reason, wd.unconfirmed_stop_id) == (NEW_REASON, b_id)
+    wd.persist()
+    assert (wd.unconfirmed_stop_reason, wd.unconfirmed_stop_id) == (NEW_REASON, b_id)
+    assert (_usage(reh)["unconfirmed_stop_reason"], _usage(reh)["unconfirmed_stop_id"]) == (NEW_REASON, b_id)
+
+    # Resume refuses, twice (the refused attempt changes nothing).
+    for _ in range(2):
+        assert _resume_refused_for_the_stop(cut_rehearsal, capsys)
+        assert _usage(reh)["unconfirmed_stop_id"] == b_id
+    _stop_owned(reh_root)
+
+    second = _resolve(reh, tmp_path)  # not ALREADY_RESOLVED: record A does not cover B
+    assert (second["stop_reason"], second["unconfirmed_stop_id"]) == (NEW_REASON, b_id)
+    ledger = _ledger(reh)
+    assert ledger["unconfirmed_stop_resolved"]["path"] == "manifest/unconfirmed-stop-resolutions/2.json"
+    # Record A, pointed to again, never validates B.
+    with_a = {**ledger, "unconfirmed_stop_resolved": ledger["unconfirmed_stop_resolution_history"][0]}
+    assert not camp.valid_unconfirmed_stop_resolution(reh, PILOT, with_a,
+                                                      usage=camp.read_budget_usage_for_resolution(reh))
+    assert camp.valid_unconfirmed_stop_resolution(reh, PILOT, ledger,
+                                                  usage=camp.read_budget_usage_for_resolution(reh))
+    assert not _resume_refused_for_the_stop(cut_rehearsal, capsys)
+
+
+def test_resolve_refuses_a_stop_without_id_unless_the_ledger_is_pre_r18(cut_rehearsal, tmp_path: Path) -> None:
+    """Final review M5 (by the signed run-limits record L9, 2026-11-25, ruling R18): a v2 record with a null
+    stop id would cover any later id-less stop. Resolve refuses STOP_ID_MISSING, except for a ledger
+    from before stop ids (no ``unconfirmed_stop_id`` key anywhere, the rental-1 shape)."""
+    reh, reh_root = cut_rehearsal["reh"], cut_rehearsal["reh_root"]
+    _stop_owned(reh_root)
+    _set_stop(reh, RENTAL1_REASON, stop_id=None)  # a post-R18 ledger (it has the key) with an id-less stop
+    assert _refusal(reh, tmp_path) == "STOP_ID_MISSING"
+    assert _ledger(reh).get("unconfirmed_stop_resolved") is None
+
+    for name in ("campaign-ledger.json", "budget-usage.json"):  # the pre-R18 shape: no key at all
+        path = reh / "manifest" / name
+        doc = json.loads(path.read_text())
+        doc.pop("unconfirmed_stop_id")
+        if type(doc.get("budget_usage")) is dict:
+            doc["budget_usage"].pop("unconfirmed_stop_id", None)
+        path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    record = _resolve(reh, tmp_path)
+    assert record["unconfirmed_stop_id"] is None and record["stop_reason"] == RENTAL1_REASON
+    assert camp.valid_unconfirmed_stop_resolution(reh, PILOT, _ledger(reh))

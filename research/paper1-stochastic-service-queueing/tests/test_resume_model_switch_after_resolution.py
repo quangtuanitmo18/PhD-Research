@@ -11,7 +11,7 @@ from pathlib import Path
 
 from paper1 import nvidia_commands as cmds
 from tests.test_resume_after_metrics_fault import _authorization
-from tests.test_unconfirmed_stop_resolution import _resolve
+from tests.test_unconfirmed_stop_resolution import _resolve, _set_stop
 from tests.v4_pilot_collect_fixtures import (
     PILOT,
     FakeEngine,
@@ -52,16 +52,9 @@ def test_first_model_switch_after_resolved_stop_uses_the_new_model_name(tmp_path
 
     # The campaign stays COLLECTING (a completed one would have consumed its authorization).
     assert collect([run7b, run3b], faulty_drain) == 2
-    # The state a warm-up timeout leaves (ledger, its budget block and budget-usage.json).
-    ledger_path = pilot / "manifest" / "campaign-ledger.json"
-    ledger = json.loads(ledger_path.read_text())
-    for block in (ledger, ledger["budget_usage"]):
-        block.update({"unsafe_unconfirmed_stop": True, "stop_confirmed": False, "unconfirmed_stop_reason": REASON})
-    ledger_path.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n")
-    usage_path = pilot / "manifest" / "budget-usage.json"
-    usage = json.loads(usage_path.read_text())
-    usage.update({"unsafe_unconfirmed_stop": True, "stop_confirmed": False, "unconfirmed_stop_reason": REASON})
-    usage_path.write_text(json.dumps(usage, indent=2, sort_keys=True) + "\n")
+    # The state a warm-up timeout leaves (ledger, its budget block and budget-usage.json). Final review M5:
+    # a stop marked by the current code carries its id (ruling R18), so the injected one does too.
+    _set_stop(pilot, REASON)
 
     _resolve(pilot, tmp_path)
     collect([run7b, run3b])

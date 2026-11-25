@@ -1437,15 +1437,21 @@ class BudgetWatchdog:
                         else False,
                     )
                 )
+                # Final review I3 (L9, ruling R18): a watchdog already unsafe with a stop id (loaded from
+                # budget-usage.json, or marked in this process) keeps that stop. The ledger may still name
+                # an older stop that has a valid record; taking its reason and id here would turn the new
+                # stop into the resolved one, and the old record would then validate it.
+                keep_own = bool(self.unsafe_unconfirmed_stop and self.unconfirmed_stop_id)
                 self.unsafe_unconfirmed_stop = True
-                self.unconfirmed_stop_reason = str(
-                    ledger.get("unconfirmed_stop_reason")
-                    or (budget_block.get("unconfirmed_stop_reason") if type(budget_block) is dict else None)
-                    or "UNCONFIRMED_STOP_IN_LEDGER"
-                )
-                raw_id = ledger.get("unconfirmed_stop_id") or (
-                    budget_block.get("unconfirmed_stop_id") if type(budget_block) is dict else None)
-                self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
+                if not keep_own:
+                    self.unconfirmed_stop_reason = str(
+                        ledger.get("unconfirmed_stop_reason")
+                        or (budget_block.get("unconfirmed_stop_reason") if type(budget_block) is dict else None)
+                        or "UNCONFIRMED_STOP_IN_LEDGER"
+                    )
+                    raw_id = ledger.get("unconfirmed_stop_id") or (
+                        budget_block.get("unconfirmed_stop_id") if type(budget_block) is dict else None)
+                    self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
 
         if ledger_has_history and usage_elapsed is None:
             raise ValueError(
