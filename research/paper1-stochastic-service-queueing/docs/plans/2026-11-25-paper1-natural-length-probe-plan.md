@@ -17,7 +17,7 @@ How long are the natural answers of Qwen2.5-7B-Instruct and Qwen2.5-3B-Instruct,
 ## 3. Procedure (one pod, A100 SXM 80 GB, same class as main)
 
 1. Engine as in the v4 configs: vLLM 0.25.0 (`vllm/vllm-openai:v0.25.0`), BF16, `max_model_len` 8192, `max_num_seqs` 16, `max_num_batched_tokens` 8192, chunked prefill on, prefix cache off, `gpu_memory_utilization` 0.90. The models are pinned to the same revisions (7B `a09a3545…`, 3B `aa8e7253…`).
-2. Requests use the v4 generation contract: the signed chat template, temperature 0, top_p 1, top_k −1, no penalties, `ignore_eos` false, no `min_tokens`, `max_tokens` 2048, and a per-request seed as in v4. L 4096 + 2048 ≤ 8192 holds.
+2. Requests use the v4 generation contract: the signed chat template, temperature 0, top_p 1, top_k −1, no penalties, `ignore_eos` false, no `min_tokens`, `max_tokens` 2048. No request seed: the v4 collect backend sends none although `request_seed_enabled` is true (`2026-11-15-paper1-dr4-e6-request-reuse-note.md`), so decoding is greedy at temperature 0 with no seed, as in v4. The probe uses `stream: false`; the harness streams. L 4096 + 2048 ≤ 8192 holds.
 3. For each model, 7B first:
    - (a) all 480 prompts at concurrency 16, in a shuffled order (seeded);
    - (b) the 100-prompt subset at concurrency 1.
