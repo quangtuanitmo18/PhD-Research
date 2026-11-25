@@ -1236,6 +1236,7 @@ class BudgetWatchdog:
         usage_last_clock: float | None = None
         usage_session_id: str | None = None
         usage_unconfirmed: bool | None = None
+        usage_payload: dict[str, Any] | None = None
         if self.usage_path.exists() or self.usage_path.is_symlink():
             if self.usage_path.is_symlink() or not self.usage_path.is_file():
                 raise ValueError(f"corrupted or non-regular budget-usage.json at {self.usage_path}")
@@ -1245,6 +1246,7 @@ class BudgetWatchdog:
                 raise ValueError(f"corrupted budget-usage.json at {self.usage_path}: {exc}") from exc
             if type(loaded) is not dict:
                 raise ValueError(f"corrupted budget-usage.json at {self.usage_path}: must be a JSON object")
+            usage_payload = loaded
             if loaded.get("schema_version") != BUDGET_USAGE_SCHEMA_V2:
                 raise ValueError(f"corrupted budget-usage.json at {self.usage_path}: invalid schema_version")
             if loaded.get("campaign_id") != self.campaign_id:
@@ -1371,10 +1373,13 @@ class BudgetWatchdog:
             if ledger_unconfirmed:
                 # Signed note 2026-11-21 (U4, U7): the ledger keeps the flag as history; a valid
                 # resolution record proves the stop, so it no longer quarantines this watchdog.
+                # Run-limits record L9: valid only for the stop it resolves. An unconfirmed flag in
+                # budget-usage.json must name that same stop, else it is a new one and stays quarantined.
                 from paper1.nvidia_campaign import valid_unconfirmed_stop_resolution
 
                 if type(ledger) is dict and valid_unconfirmed_stop_resolution(
-                    self.campaign_dir, self.campaign_id, ledger
+                    self.campaign_dir, self.campaign_id, ledger,
+                    usage=usage_payload if usage_unconfirmed else None,
                 ):
                     ledger_unconfirmed = False
             if ledger_unconfirmed:

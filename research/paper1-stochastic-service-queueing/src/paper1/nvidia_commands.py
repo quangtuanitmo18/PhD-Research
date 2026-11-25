@@ -8443,8 +8443,12 @@ def campaign_main(
             return _refuse("resolve-unconfirmed-stop", exc.code, exc.detail)
         except (OSError, ValueError) as exc:
             return _refuse("resolve-unconfirmed-stop", f"EXCEPTION_{type(exc).__name__}", str(exc))
+        # Run-limits record L9: one record per resolved stop; the ledger key names the one just written.
+        written = json.loads((campaign_dir / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
         print(json.dumps({"campaign_id": args.campaign, "resolved": True,
-                          "record": "manifest/unconfirmed-stop-resolution.json",
+                          "record": written["unconfirmed_stop_resolved"]["path"],
+                          "stop_reason": record.get("stop_reason"),
+                          "run_id": record.get("run_id"),
                           "original_unconfirmed_stop_reason": record.get("original_unconfirmed_stop_reason")},
                          indent=2, sort_keys=True))
         return 0

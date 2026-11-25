@@ -1315,8 +1315,10 @@ class CampaignRunner:
         if self.ledger_path.is_file() and not self.ledger_path.is_symlink():
             ledger_now = self._read_ledger()
             # The watchdog reloads the unconfirmed state from budget-usage.json, while the ledger may
-            # already have been rewritten: the resolution record alone decides.
-            if valid_unconfirmed_stop_resolution(self.root_dir, self.campaign_id, ledger_now):
+            # already have been rewritten: the resolution record alone decides. Run-limits L9: it must
+            # resolve the current stop, as the ledger and budget-usage.json name it.
+            if valid_unconfirmed_stop_resolution(self.root_dir, self.campaign_id, ledger_now,
+                                                 usage=read_budget_usage_for_resolution(self.root_dir)):
                 # U7: a valid resolution proves no writer is left; resume may continue the not-started
                 # runs. The record and the ledger's unconfirmed_stop_resolved key stay as the history.
                 self.watchdog.accept_unconfirmed_stop_resolution()
@@ -2054,8 +2056,12 @@ def _validate_relative_member_name(name: str) -> None:
 # U1-U7). The flag stays recorded; a resolution record proves no writer is left, and then export (U5)
 # and resume (U7) accept the campaign. Nothing here changes a measurement.
 
+# The v1 record (one per campaign, rental 1). Still read: a v1 record validates for the stop it names.
 UNCONFIRMED_STOP_RESOLUTION_RELPATH = "manifest/unconfirmed-stop-resolution.json"
-UNCONFIRMED_STOP_RESOLUTION_SCHEMA = "paper1-nvidia-unconfirmed-stop-resolution-v1"
+UNCONFIRMED_STOP_RESOLUTION_SCHEMA_V1 = "paper1-nvidia-unconfirmed-stop-resolution-v1"
+# Run-limits record L9 (signed 2026-11-25): one v2 record per resolved stop, <dir>/<n>.json with n = 1, 2, ...
+UNCONFIRMED_STOP_RESOLUTIONS_DIR = "manifest/unconfirmed-stop-resolutions"
+UNCONFIRMED_STOP_RESOLUTION_SCHEMA = "paper1-nvidia-unconfirmed-stop-resolution-v2"
 UNCONFIRMED_STOP_RESOLUTION_CHECKS = ("lock_released", "no_process_references_campaign", "no_gpu_compute_process",
                                       "vllm_port_closed")
 
@@ -2077,13 +2083,71 @@ def ledger_records_unconfirmed_stop(ledger: Mapping[str, Any]) -> bool:
     )
 
 
-def valid_unconfirmed_stop_resolution(campaign_root: Path, campaign_id: str, ledger: Mapping[str, Any]) -> bool:
-    """True when the ledger points to a resolution record that exists, matches its SHA-256, belongs to
-    this campaign and has every check passed (U5, U7). Anything else: False (fail closed)."""
-    ref = ledger.get("unconfirmed_stop_resolved")
-    if type(ref) is not dict or ref.get("path") != UNCONFIRMED_STOP_RESOLUTION_RELPATH:
+def _current_unconfirmed_stop_reason(ledger: Mapping[str, Any]) -> Any:
+    """The stop a resolution must name: the ledger's ``unconfirmed_stop_reason`` (else its budget block's)."""
+    budget = ledger.get("budget_usage")
+    return ledger.get("unconfirmed_stop_reason") or (
+        budget.get("unconfirmed_stop_reason") if type(budget) is dict else None)
+
+
+def _records_unconfirmed(block: Any) -> bool:
+    return type(block) is dict and (bool(block.get("unsafe_unconfirmed_stop", False))
+                                    or block.get("stop_confirmed") is False)
+
+
+def _runs_status(ledger: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Run-limits L9: every run's status. A v2 resolution binds to it, so a stop after any run moved on (a
+    resumed collect cut again, even with the same generic reason text) is a new stop."""
+    runs = ledger.get("runs")
+    if type(runs) is not dict:
+        return None
+    return {str(rid): (entry.get("status") if type(entry) is dict else None) for rid, entry in runs.items()}
+
+
+def _stop_run_id(ledger: Mapping[str, Any], reason: Any, previous: Mapping[str, Any] | None) -> str | None:
+    """The run the stop cut, for the audit trail: the ledger run the reason names (the longest id); else
+    the one run that moved to STARTED, PARTIAL or FAILED since the previous v2 record (``previous`` is its
+    ``runs_status``); else the one STARTED or PARTIAL run. None when that is not one run (the ledger keeps
+    no start order)."""
+    statuses = _runs_status(ledger) or {}
+    named = [rid for rid in statuses if type(reason) is str and rid in reason]
+    if named:
+        return max(named, key=len)
+    if previous is not None:
+        moved = [rid for rid, st in statuses.items()
+                 if st in {"STARTED", "PARTIAL", "FAILED"} and previous.get(rid) != st]
+    else:
+        moved = [rid for rid, st in statuses.items() if st in {"STARTED", "PARTIAL"}]
+    return moved[0] if len(moved) == 1 else None
+
+
+def _resolution_record_path_ok(rel: Any) -> bool:
+    if rel == UNCONFIRMED_STOP_RESOLUTION_RELPATH:
+        return True
+    prefix = UNCONFIRMED_STOP_RESOLUTIONS_DIR + "/"
+    if type(rel) is not str or not rel.startswith(prefix) or not rel.endswith(".json"):
         return False
-    path = Path(campaign_root) / UNCONFIRMED_STOP_RESOLUTION_RELPATH
+    n = rel[len(prefix):-len(".json")]
+    return n.isascii() and n.isdigit() and not n.startswith("0")
+
+
+def valid_unconfirmed_stop_resolution(campaign_root: Path, campaign_id: str, ledger: Mapping[str, Any], *,
+                                      usage: Mapping[str, Any] | None = None) -> bool:
+    """True when the ledger points to a resolution record that exists, matches its SHA-256, belongs to
+    this campaign, has every check passed (U5, U7) AND resolves the CURRENT stop (run-limits record L9):
+
+    - the record's stop reason (v2 ``stop_reason``; v1 ``original_unconfirmed_stop_reason``, the rental-1
+      shape) equals the ledger's current ``unconfirmed_stop_reason``;
+    - a budget block, or ``usage`` (budget-usage.json, when the caller passes it), that records an
+      unconfirmed stop names the same reason;
+    - v2 only: no run's status moved since the resolution (``runs_status``).
+
+    Anything else: False (fail closed)."""
+    ref = ledger.get("unconfirmed_stop_resolved")
+    if type(ref) is not dict or not _resolution_record_path_ok(ref.get("path")):
+        return False
+    rel = str(ref["path"])
+    path = Path(campaign_root) / rel
     if path.is_symlink() or not path.is_file():
         return False
     try:
@@ -2093,15 +2157,55 @@ def valid_unconfirmed_stop_resolution(campaign_root: Path, campaign_id: str, led
         return False
     if hashlib.sha256(raw).hexdigest() != ref.get("sha256"):
         return False
-    if type(record) is not dict or record.get("schema_version") != UNCONFIRMED_STOP_RESOLUTION_SCHEMA:
+    v1 = rel == UNCONFIRMED_STOP_RESOLUTION_RELPATH
+    schema = UNCONFIRMED_STOP_RESOLUTION_SCHEMA_V1 if v1 else UNCONFIRMED_STOP_RESOLUTION_SCHEMA
+    if type(record) is not dict or record.get("schema_version") != schema:
         return False
     if record.get("campaign_id") != campaign_id:
         return False
     checks = record.get("checks")
-    return type(checks) is dict and all(
+    if not (type(checks) is dict and all(
         type(checks.get(name)) is dict and checks[name].get("passed") is True
         for name in UNCONFIRMED_STOP_RESOLUTION_CHECKS
-    )
+    )):
+        return False
+    # L9: the record covers one stop only.
+    stop_reason = record.get("original_unconfirmed_stop_reason" if v1 else "stop_reason")
+    if type(stop_reason) is not str or not stop_reason or stop_reason != _current_unconfirmed_stop_reason(ledger):
+        return False
+    for block in (ledger.get("budget_usage"), usage):
+        if _records_unconfirmed(block) and block.get("unconfirmed_stop_reason") != stop_reason:  # type: ignore[union-attr]
+            return False
+    return v1 or record.get("runs_status") == _runs_status(ledger)
+
+
+def _previous_v2_runs_status(campaign_root: Path, ledger: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The ``runs_status`` of the record the ledger points to now (an earlier stop's), if it is a v2 one."""
+    ref = ledger.get("unconfirmed_stop_resolved")
+    if type(ref) is not dict or not _resolution_record_path_ok(ref.get("path")):
+        return None
+    path = Path(campaign_root) / str(ref["path"])
+    try:
+        record = json.loads(path.read_bytes()) if path.is_file() and not path.is_symlink() else None
+    except (OSError, ValueError):
+        return None
+    prior = record.get("runs_status") if type(record) is dict else None
+    return prior if type(prior) is dict else None
+
+
+def read_budget_usage_for_resolution(campaign_root: Path) -> dict[str, Any] | None:
+    """budget-usage.json for ``valid_unconfirmed_stop_resolution(..., usage=...)``: None when absent; an
+    unreadable file is returned as an unconfirmed stop with no reason, which no record covers."""
+    path = Path(campaign_root) / "manifest" / "budget-usage.json"
+    if not os.path.lexists(path):
+        return None
+    try:
+        if path.is_symlink():
+            raise ValueError("symlink")
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        loaded = None
+    return loaded if type(loaded) is dict else {"unsafe_unconfirmed_stop": True, "unconfirmed_stop_reason": None}
 
 
 def _process_references_campaign(cmdline: list[str], campaign_root: Path, campaign_id: str) -> bool:
@@ -2271,12 +2375,18 @@ def resolve_unconfirmed_stop(
     ledger_path = root / "manifest" / "campaign-ledger.json"
     if ledger_path.is_symlink() or not ledger_path.is_file():
         raise UnconfirmedStopResolutionRefused("LEDGER_MISSING", str(ledger_path))
-    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-    record_path = root / UNCONFIRMED_STOP_RESOLUTION_RELPATH
-    if os.path.lexists(record_path) or ledger.get("unconfirmed_stop_resolved") is not None:
-        raise UnconfirmedStopResolutionRefused("ALREADY_RESOLVED", str(record_path))
+    ledger_raw = ledger_path.read_bytes()
+    ledger = json.loads(ledger_raw)
+    # Run-limits record L9: refused only when the CURRENT stop already has a valid record. An earlier
+    # record (another stop) stays as history and a new one is written next to it.
+    if valid_unconfirmed_stop_resolution(root, campaign_id, ledger):
+        raise UnconfirmedStopResolutionRefused("ALREADY_RESOLVED", str(root / ledger["unconfirmed_stop_resolved"]["path"]))
     if not ledger_records_unconfirmed_stop(ledger):
         raise UnconfirmedStopResolutionRefused("NOTHING_TO_RESOLVE", "the ledger records no unconfirmed stop")
+    stop_reason = _current_unconfirmed_stop_reason(ledger)
+    if type(stop_reason) is not str or not stop_reason:
+        # L9 binds a record to the stop's reason; a stop without one could never be covered.
+        raise UnconfirmedStopResolutionRefused("STOP_REASON_MISSING", "the ledger records no unconfirmed_stop_reason")
 
     checks = quiescence_checks(root, campaign_id, gpu_probe=gpu_probe, ports_probe=ports_probe,
                                proc_root=proc_root, exclude_pids=frozenset(), expect_lock_held_by_self=False,
@@ -2294,19 +2404,35 @@ def resolve_unconfirmed_stop(
     record = {
         "schema_version": UNCONFIRMED_STOP_RESOLUTION_SCHEMA,
         "campaign_id": campaign_id,
-        "original_unconfirmed_stop_reason": ledger.get("unconfirmed_stop_reason")
-        or (ledger.get("budget_usage") or {}).get("unconfirmed_stop_reason"),
+        "original_unconfirmed_stop_reason": stop_reason,  # kept: the v1 field the report reads
+        # L9: the stop this record resolves.
+        "stop_reason": stop_reason,
+        "run_id": _stop_run_id(ledger, stop_reason, _previous_v2_runs_status(root, ledger)),
+        "ledger_sha256_at_resolution": hashlib.sha256(ledger_raw).hexdigest(),
+        "runs_status": _runs_status(ledger),
         "checks": checks,
         "resolved_utc": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
         "boot_id": boot_id,
         "operator": str(operator).strip(),
     }
     raw = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    with open(record_path, "xb") as fh:
+    records_dir = root / UNCONFIRMED_STOP_RESOLUTIONS_DIR
+    if records_dir.is_symlink():
+        raise UnconfirmedStopResolutionRefused("RECORD_DIR_UNSAFE", str(records_dir))
+    records_dir.mkdir(parents=True, exist_ok=True)
+    existing = [int(p.stem) for p in records_dir.iterdir() if p.suffix == ".json" and p.stem.isdigit()]
+    rel = f"{UNCONFIRMED_STOP_RESOLUTIONS_DIR}/{max(existing, default=0) + 1}.json"
+    with open(root / rel, "xb") as fh:  # never overwritten
         fh.write(raw)
-    # U4: append only. The ledger keeps unsafe_unconfirmed_stop; the new key points to the record.
-    ledger["unconfirmed_stop_resolved"] = {"path": UNCONFIRMED_STOP_RESOLUTION_RELPATH,
-                                           "sha256": hashlib.sha256(raw).hexdigest()}
+    # U4: append only. The ledger keeps unsafe_unconfirmed_stop; the key points to the latest record and
+    # the history lists every record in order (L9).
+    ref = {"path": rel, "sha256": hashlib.sha256(raw).hexdigest()}
+    history = ledger.get("unconfirmed_stop_resolution_history")
+    if type(history) is not list:
+        prior = ledger.get("unconfirmed_stop_resolved")
+        history = [dict(prior)] if type(prior) is dict else []
+    ledger["unconfirmed_stop_resolution_history"] = [*history, dict(ref)]
+    ledger["unconfirmed_stop_resolved"] = ref
     tmp = ledger_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     tmp.replace(ledger_path)
