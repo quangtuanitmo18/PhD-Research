@@ -304,6 +304,41 @@ def test_unreplayable_trace_is_unresolved_with_the_reason(tmp_path: Path) -> Non
     assert "exceeds k=16" in rep["reason"] and rep["d16"] is None
 
 
+def _stop_signals() -> list[Any]:
+    from paper1.nvidia_runtime import (
+        BudgetExceededError,
+        OwnershipError,
+        ProcessStopError,
+        UnconfirmedStopError,
+    )
+
+    return [ProcessStopError("process group survived SIGKILL"), OwnershipError("lock owner mismatch"),
+            UnconfirmedStopError("unconfirmed stop"), BudgetExceededError("max_seconds exceeded")]
+
+
+@pytest.mark.parametrize("signal_exc", _stop_signals(), ids=lambda e: type(e).__name__)
+def test_a_stop_signal_in_a_replicate_propagates_and_is_not_run_failed(
+    tmp_path: Path, capsys, signal_exc: Exception
+) -> None:
+    """Task 6 re-review: stop and ownership signals from the runtime are not QUALIFICATION_RUN_FAILED.
+    They reach estimate's outer handler (ESTIMATE_EXCEPTION_<type>); no further replicate runs."""
+    calls: list[Any] = []
+
+    def runner(request: Any) -> Any:
+        calls.append(request)
+        raise signal_exc
+
+    seeded, campaign_dir, toml, auth = _seat(tmp_path)
+    assert _run_estimate(seeded, campaign_dir, toml, auth, capacity_qualification_runner=runner) == 2
+    assert len(calls) == 1  # the second replicate is not run
+    err = capsys.readouterr().err
+    assert f"estimate failed: {type(signal_exc).__name__}" in err and cq.REASON_RUN_FAILED not in err
+    failure = json.loads((campaign_dir / "qualification" / "estimate-failure.json").read_text("utf-8"))
+    assert failure["reason"] == f"ESTIMATE_EXCEPTION_{type(signal_exc).__name__}"
+    assert cq.REASON_RUN_FAILED not in json.dumps(failure)
+    assert not (campaign_dir / "estimate.json").exists()
+
+
 def _rel(d: float) -> float:
     return (2.0 + d) / (2.0 - d)  # b / a for |a - b| / mean(a, b) = d
 

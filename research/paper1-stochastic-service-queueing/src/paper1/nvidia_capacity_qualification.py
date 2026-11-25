@@ -419,10 +419,12 @@ def run_qualification(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run every replicate (each one, also after an UNRESOLVED one) and aggregate them.
 
-    A runner exception other than a budget stop or an interrupt makes that replicate UNRESOLVED
-    (``QUALIFICATION_RUN_FAILED``); estimate never crashes on it.
+    A runner exception other than a budget stop, a stop or ownership signal (``OwnershipError``,
+    ``ProcessStopError``, ``UnconfirmedStopError`` included) or an interrupt makes that replicate
+    UNRESOLVED (``QUALIFICATION_RUN_FAILED``); estimate never crashes on it. The others reach
+    estimate's outer handler and the L4/L8/L9 stop handling.
     """
-    from paper1.nvidia_runtime import BudgetExceededError
+    from paper1.nvidia_runtime import BudgetExceededError, OwnershipError, ProcessStopError
 
     budget = qualification_attempt_budget(qualification_completions)
     model_dir = Path(qual_dir) / QUALIFICATION_DIRNAME / model_id
@@ -436,8 +438,8 @@ def run_qualification(
         )
         try:
             result = runner(request)
-        except (BudgetExceededError, KeyboardInterrupt):
-            raise
+        except (BudgetExceededError, OwnershipError, ProcessStopError, KeyboardInterrupt):
+            raise  # stop, ownership and budget signals are not replicate outcomes
         except Exception as exc:  # noqa: BLE001 - the replicate records why it failed
             entries.append({
                 "replicate": replicate, "seed": seed, "status": STATUS_UNRESOLVED,
