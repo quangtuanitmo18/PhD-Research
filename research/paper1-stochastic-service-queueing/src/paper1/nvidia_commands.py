@@ -6632,7 +6632,7 @@ def _run_collect_cmd(
     )
     from paper1.nvidia_contract import ArrivalMode, expand_runs, load_campaign
     from paper1.nvidia_evidence import validate_approvals
-    from paper1.nvidia_runtime import NvidiaRuntime
+    from paper1.nvidia_runtime import NvidiaRuntime, resolve_lifecycle_port
 
     campaign_dir = resolve_campaign_dir(args.root, args.campaign)
     rt_cfg_col = _load_production_runtime_config(campaign_dir)
@@ -6652,6 +6652,8 @@ def _run_collect_cmd(
     if auth is None:
         return _refuse('collect', 'AUTH_IS_NONE', 'condition: auth is None')
     owned_servers: list[Any] = []
+    # Run-limits record L4: the probes of the post-failure checks; an in-process test hook only.
+    quiescence_probes: dict[str, Any] = dict(runtime_hooks.get("quiescence_probes") or {})
     try:
         validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         main_manifest_path = campaign_dir / "manifest" / "main-manifest.json"
@@ -7028,9 +7030,11 @@ def _run_collect_cmd(
                     "schema_version": "paper1-nvidia-release-v1",
                 }
             server_starter = runtime_hooks.get("server_starter")
+            server_lifecycle: Any = None
             if server_starter is None and isinstance(rt_cfg, Mapping):
                 lm = rt_cfg.get("server_switcher") or rt_cfg.get("lifecycle_manager")
                 if lm is not None:
+                    server_lifecycle = lm if callable(getattr(lm, "drain_and_stop", None)) else None
                     if hasattr(lm, "switch_model"):
                         server_starter = lambda m_id, *args, _lm=lm, **kwargs: _lm.switch_model(m_id)
                     elif callable(lm):
@@ -7055,6 +7059,11 @@ def _run_collect_cmd(
                 fingerprint_probe=runtime_hooks.get("fingerprint_probe"),
                 admission_collector=admission_collector,
                 client_clock_domain_probe=client_clock_probe,
+                # Run-limits record L4: the server a local run failure stops (test hook: quiescence_probes).
+                lifecycle_port=int(quiescence_probes.get(
+                    "port", resolve_lifecycle_port(rt_cfg if isinstance(rt_cfg, Mapping) else None))),
+                lifecycle_proc_root=Path(quiescence_probes.get("proc_root", "/proc")),
+                server_lifecycle=server_lifecycle,
             )
 
         if is_v4_campaign(args.campaign) and kv_sampler_url:
@@ -7112,6 +7121,8 @@ def _run_collect_cmd(
             verified_approvals=approvals,
             rehearsal=bool(getattr(args, "_paper1_rehearsal", False)),
         )
+        if quiescence_probes:
+            runner.quiescence_probes = quiescence_probes  # in-process test hook; production probes otherwise
         final_state = runner.resume_collection()
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()

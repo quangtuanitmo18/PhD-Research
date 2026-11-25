@@ -266,6 +266,10 @@ def advance_campaign(context: CampaignContext) -> CampaignState:
 # warm-up that does not return at all.
 WARMUP_WATCHDOG_MARGIN_S = 30.0
 
+# Run-limits record L4 (signed 2026-11-25): after this many consecutive failed runs, whatever the model,
+# the campaign stops PARTIAL with stop_reason CONSECUTIVE_RUN_FAILURES (a broken engine or harness).
+CONSECUTIVE_FAILURE_LIMIT = 3
+
 
 def warmup_elapsed_ceiling_s(warmup_plan: Mapping[str, Any]) -> float:
     """Ceiling for verify_warmup_result at the campaign: the plan's warm-up timeout, never below the
@@ -732,6 +736,11 @@ class CampaignRunner:
             self._ownership_token = backend_tok
         else:
             self._ownership_token = secrets.token_hex(16)
+        # Run-limits record L4: the system probes of the post-failure checks (``gpu_probe``,
+        # ``ports_probe``, ``proc_root``, ``port``); None means the production probes.
+        self.quiescence_probes: Mapping[str, Any] | None = None
+        self._current_macroblock: tuple[str, int] | None = None
+        self._consecutive_failures = 0
         if self.ledger_path.exists() or self.ledger_path.is_symlink():
             self._validate_ledger_ready_for_main(self._read_ledger(), allow_terminal=False)
 
@@ -1007,12 +1016,29 @@ class CampaignRunner:
         if recorded_auth_sha and recorded_auth_sha != self.authorization_sha256:
             raise ConfigurationDriftError("authorization_sha256 drift detected on resume")
 
-    def _ensure_failure_artifact(self, run: RunPlan, reason: str, detail: Mapping[str, Any] | None = None) -> None:
+    def _ensure_failure_artifact(
+        self,
+        run: RunPlan,
+        reason: str,
+        detail: Mapping[str, Any] | None = None,
+        *,
+        post_failure_checks: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Write ``failure-artifact.json`` once. ``post_failure_checks`` (run-limits record L4) is added
+        to the artifact written moments earlier for the same run, which is rewritten with that key."""
         split_val = getattr(run.split, "value", str(run.split))
         target_root = "sealed-final" if split_val == "FINAL" else "raw"
         run_dir = self.root_dir / target_root / run.run_id
         fail_path = run_dir / "failure-artifact.json"
         partial_path = run_dir / "partial-observations.json"
+        if post_failure_checks is not None and fail_path.is_file() and not fail_path.is_symlink():
+            existing = json.loads(fail_path.read_text(encoding="utf-8"))
+            if type(existing) is dict and existing.get("run_id") == run.run_id:
+                existing["post_failure_checks"] = dict(post_failure_checks)
+                tmp = fail_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(existing, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                tmp.replace(fail_path)
+                return
         if fail_path.is_file() or partial_path.is_file():
             return
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -1026,12 +1052,136 @@ class CampaignRunner:
         }
         if detail is not None:
             payload["detail"] = dict(detail)
+        if post_failure_checks is not None:
+            payload["post_failure_checks"] = dict(post_failure_checks)
         fail_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    def _quiescence_probe_set(self) -> dict[str, Any]:
+        """The probes of the post-failure checks: the injected ones, else production (as the
+        ``resolve-unconfirmed-stop`` command uses)."""
+        from paper1 import nvidia_qualification as _q
+        from paper1.nvidia_runtime import LIFECYCLE_DEFAULT_PORT
+
+        probes = dict(self.quiescence_probes or {})
+        probes.setdefault("gpu_probe", lambda: _q._probe_foreign_gpu_pids())
+        probes.setdefault("ports_probe", lambda: _q._probe_listening_ports())
+        probes["proc_root"] = Path(probes.get("proc_root", "/proc"))
+        backend_port = getattr(self.backend, "lifecycle_port", None)
+        probes["port"] = int(probes.get("port", backend_port if type(backend_port) is int else LIFECYCLE_DEFAULT_PORT))
+        return probes
+
+    def _recover_after_local_failure(self, run: RunPlan, reason: str) -> bool:
+        """Run-limits record L4 (signed 2026-11-25): after a run failed with a local (class B/C) reason,
+        stop the server this campaign owns, run the quiescence checks the rental-1 scripts ran by hand,
+        write them into the run's failure artifact (``post_failure_checks``) and, when all pass, clear the
+        stop flags and the backend halt and force a server restart for the next run. True: continue.
+
+        The launcher lock stays held throughout (never ``stop_owned_campaign``). Any other reason, a
+        backend that cannot stop its own server, or a failed check: False, and the campaign stops as
+        before L4.
+        """
+        from paper1.nvidia_runtime import LOCAL_RUN_FAILURE_REASONS
+
+        if reason not in LOCAL_RUN_FAILURE_REASONS:
+            return False
+        stop_server = getattr(self.backend, "stop_server_after_local_failure", None)
+        if not callable(stop_server):
+            return False
+        probes = self._quiescence_probe_set()
+        try:
+            stop_report = dict(stop_server())
+            server_stop: dict[str, Any] = {"passed": stop_report.get("unconfirmed_workers_alive") is False,
+                                           "report": stop_report}
+        except Exception as exc:  # noqa: BLE001 - a failed stop is a failed check, recorded and fail-closed
+            server_stop = {"passed": False, "error": f"{type(exc).__name__}: {str(exc)[:400]}"}
+        try:
+            checks = quiescence_checks(
+                self.root_dir,
+                self.campaign_id,
+                gpu_probe=probes["gpu_probe"],
+                ports_probe=probes["ports_probe"],
+                proc_root=probes["proc_root"],
+                exclude_pids=frozenset({os.getpid(), os.getppid()}),
+                expect_lock_held_by_self=True,
+                port=probes["port"],
+                ownership_token=self._ownership_token,
+            )
+        except Exception as exc:  # noqa: BLE001 - a probe that raises fails closed
+            checks = {"error": f"{type(exc).__name__}: {str(exc)[:400]}", "all_passed": False}
+        checks["server_stop"] = server_stop
+        checks["all_passed"] = bool(checks.get("all_passed") is True and server_stop["passed"] is True)
+        checks["failure_reason"] = reason
+        self._ensure_failure_artifact(run, reason, post_failure_checks=checks)
+        if not checks["all_passed"]:
+            return False
+        self._clear_stop_flags_after_checks(run, reason)
+        clear_halt = getattr(self.backend, "clear_halt_after_resolution", None)
+        if callable(clear_halt):
+            clear_halt()
+        self._current_macroblock = None  # the next run starts a fresh server
+        return True
+
+    def _clear_stop_flags_after_checks(self, run: RunPlan, reason: str) -> None:
+        """Run-limits record L4 (and L9: "a new unsafe stop needs a new resolution, or the L4 checks"):
+        the post-failure checks passed, so a stop the failure left unconfirmed is confirmed.
+
+        The watchdog reloads the ledger on every persist and re-quarantines itself while the ledger
+        records the flag, so the ledger is cleared first, then the watchdog and the launcher lock. The
+        cleared stop stays in the ledger as history (``local_failure_stop_clearances``); the checks are
+        in the run's failure artifact.
+        """
+        wd = self.watchdog
+        was_unconfirmed = bool(wd.unsafe_unconfirmed_stop or not wd.stop_confirmed
+                               or not wd.engine_quiescence_confirmed)
+        prior_reason = wd.unconfirmed_stop_reason
+        wd.stop_confirmed = True
+        wd.engine_quiescence_confirmed = True
+        wd.unsafe_unconfirmed_stop = False
+        wd.unconfirmed_stop_reason = None
+        ledger = self._read_ledger()
+        if was_unconfirmed or ledger_records_unconfirmed_stop(ledger):
+            split_val = getattr(run.split, "value", str(run.split))
+            ledger.setdefault("local_failure_stop_clearances", []).append({
+                "run_id": run.run_id,
+                "reason": reason,
+                "unconfirmed_stop_reason": prior_reason or ledger.get("unconfirmed_stop_reason"),
+                "checks": f"{'sealed-final' if split_val == 'FINAL' else 'raw'}/{run.run_id}/failure-artifact.json"
+                          "#post_failure_checks",
+            })
+        budget = ledger.get("budget_usage")
+        for block in (ledger, budget if type(budget) is dict else None):
+            if block is not None:
+                block["stop_confirmed"] = True
+                block["engine_quiescence_confirmed"] = True
+                block["unsafe_unconfirmed_stop"] = False
+                block["unconfirmed_stop_reason"] = None
+        tmp = self.ledger_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(self.ledger_path)
+        wd.persist()
+        wd._clear_lock_quarantine_if_present()
+
+    def _after_local_failure(self, run: RunPlan, reason: str) -> str:
+        """``"continue"``, ``"stop"`` (as before L4) or ``"breaker"`` (CONSECUTIVE_FAILURE_LIMIT reached:
+        the ledger is already PARTIAL with stop_reason CONSECUTIVE_RUN_FAILURES)."""
+        if not self._recover_after_local_failure(run, reason):
+            return "stop"
+        self._consecutive_failures += 1
+        if self._consecutive_failures < CONSECUTIVE_FAILURE_LIMIT:
+            return "continue"
+        self.watchdog.sync_clock()
+        self.watchdog.persist()
+        ledger = self._read_ledger()
+        ledger["state"] = CampaignState.PARTIAL.value
+        ledger["stop_reason"] = "CONSECUTIVE_RUN_FAILURES"
+        self._write_ledger(ledger)
+        return "breaker"
 
     def resume_collection(self) -> CampaignState:
         """Execute only PLANNED_NOT_STARTED runs; never replay COMPLETE, FAILED, PARTIAL, or STARTED."""
         from paper1.nvidia_evidence import load_consumed_authorizations, validate_authorization
         from paper1.nvidia_runtime import (
+            WARMUP_REASON_TIMEOUT,
             BudgetExceededError,
             DrainFailureError,
             NvidiaRuntime,
@@ -1119,7 +1269,8 @@ class CampaignRunner:
             ledger["state"] = CampaignState.COLLECTING.value
             self._write_ledger(ledger)
 
-            current_macroblock: tuple[str, int] | None = None
+            self._current_macroblock = None
+            self._consecutive_failures = 0
             for run in self.runs:
                 status = self.get_run_status(run.run_id)
                 if status is not RunStatus.PLANNED_NOT_STARTED:
@@ -1149,7 +1300,7 @@ class CampaignRunner:
                 try:
                     self.watchdog.check_and_advance("stage_boundary")
                     macroblock = (run.model_id, run.replicate_seed)
-                    if macroblock != current_macroblock:
+                    if macroblock != self._current_macroblock:
                         if not is_nv_runtime:
                             _res, timeout_s, start_t = self.watchdog.run_with_timeout(
                                 "startup",
@@ -1167,7 +1318,7 @@ class CampaignRunner:
                             )
                         else:
                             self.backend.restart_server(run.model_id, run.replicate_seed)
-                        current_macroblock = macroblock
+                        self._current_macroblock = macroblock
                 except BudgetExceededError:
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
@@ -1207,6 +1358,7 @@ class CampaignRunner:
                     lambda_cap=self.lambda_cap_by_model[run.model_id],
                 )
                 raw_warmup = None
+                phase_now = "warmup"  # run-limits L4: which phase an outer-watchdog preemption cut
                 try:
                     if not is_nv_runtime:
                         raw_warmup, w_timeout, w_start = self.watchdog.run_with_timeout(
@@ -1227,6 +1379,7 @@ class CampaignRunner:
                         warmup_res = verify_warmup_result(
                             dict(raw_warmup), warmup_plan, max_elapsed_s=warmup_elapsed_ceiling_s(warmup_plan)
                         )
+                        phase_now = "drain"
                         raw_drain, d_timeout, d_start = self.watchdog.run_with_timeout(
                             "drain",
                             lambda _t_s, rid=run.run_id: self.backend.drain_queue(rid),
@@ -1248,6 +1401,7 @@ class CampaignRunner:
                         warmup_res = verify_warmup_result(
                             raw_warmup, warmup_plan, max_elapsed_s=warmup_elapsed_ceiling_s(warmup_plan)
                         )
+                        phase_now = "drain"
                         drain_evidence = self.backend.drain_queue(run.run_id)
                         verify_drain_evidence(drain_evidence)
                 except WarmupConvergenceError as warm_exc:
@@ -1283,6 +1437,12 @@ class CampaignRunner:
                         RunStatus.FAILED,
                         reason=warm_reason,
                     )
+                    # Run-limits record L4: a local failure goes on to the next run when quiescence is confirmed.
+                    action = self._after_local_failure(run, warm_reason)
+                    if action == "continue":
+                        continue
+                    if action == "breaker":
+                        return CampaignState.PARTIAL
                     break
                 except DrainFailureError:
                     self._ensure_failure_artifact(run, "DRAIN_FAILED_BEFORE_MEASUREMENT")
@@ -1291,10 +1451,33 @@ class CampaignRunner:
                         RunStatus.FAILED,
                         reason="DRAIN_FAILED_BEFORE_MEASUREMENT",
                     )
+                    action = self._after_local_failure(run, "DRAIN_FAILED_BEFORE_MEASUREMENT")
+                    if action == "continue":
+                        continue
+                    if action == "breaker":
+                        return CampaignState.PARTIAL
                     break
-                except BudgetExceededError:
+                except BudgetExceededError as budget_exc:
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
+                    if phase_now == "warmup" and self.watchdog.remaining_seconds() > 1e-9:
+                        # Run-limits L4 (carried from L2): the campaign's outer watchdog preempted a warm-up
+                        # hung past its frozen timeout plus the margin while budget remains. That is the
+                        # run's own WARMUP_TIMEOUT, not a budget stop.
+                        detail = warmup_failure_detail(
+                            budget_exc,
+                            raw_warmup if raw_warmup is not None else getattr(self.backend, "last_warmup_result", None),
+                            warmup_plan,
+                        )
+                        detail["outer_watchdog_preempted"] = True
+                        self._ensure_failure_artifact(run, WARMUP_REASON_TIMEOUT, detail=detail)
+                        self.record_terminal_or_started_state(run.run_id, RunStatus.FAILED, reason=WARMUP_REASON_TIMEOUT)
+                        action = self._after_local_failure(run, WARMUP_REASON_TIMEOUT)
+                        if action == "continue":
+                            continue
+                        if action == "breaker":
+                            return CampaignState.PARTIAL
+                        break
                     self._ensure_failure_artifact(run, "BUDGET_CEILING_EXCEEDED")
                     self.record_terminal_or_started_state(
                         run.run_id,
@@ -1449,6 +1632,7 @@ class CampaignRunner:
                         ledger["stop_reason"] = "BUDGET_CEILING_EXCEEDED"
                         self._write_ledger(ledger)
                     break
+                self._consecutive_failures = 0  # run-limits L4: the breaker counts consecutive failures only
 
             return self._finalize_campaign_state()
         finally:
@@ -1813,11 +1997,13 @@ def _process_references_campaign(cmdline: list[str], campaign_root: Path, campai
 
 
 def scan_processes_referencing_campaign(campaign_root: Path, campaign_id: str, *,
-                                        proc_root: Path = Path("/proc")) -> dict[str, Any]:
-    """U2 check 2: live processes whose command line references the campaign (this command excluded)."""
+                                        proc_root: Path = Path("/proc"),
+                                        exclude_pids: frozenset[int] = frozenset()) -> dict[str, Any]:
+    """U2 check 2: live processes whose command line references the campaign (this command and its
+    parent excluded, and ``exclude_pids``)."""
     if not proc_root.is_dir():
         return {"passed": False, "error": "PROC_UNAVAILABLE", "proc_root": str(proc_root)}
-    own = {os.getpid(), os.getppid()}
+    own = {os.getpid(), os.getppid(), *(int(p) for p in exclude_pids)}
     hits: list[dict[str, Any]] = []
     scanned = 0
     for entry in proc_root.iterdir():
@@ -1832,6 +2018,86 @@ def scan_processes_referencing_campaign(campaign_root: Path, campaign_id: str, *
         if args and _process_references_campaign(args, Path(campaign_root), campaign_id):
             hits.append({"pid": int(entry.name), "cmdline": " ".join(args)[:300]})
     return {"passed": not hits, "processes_scanned": scanned, "live_references": hits}
+
+
+def _lock_held_by_self_check(lock_path: Path, campaign_id: str, ownership_token: str | None,
+                             others: list[Path]) -> dict[str, Any]:
+    """Run-limits record L4: the launcher lock is this runner's (its pid and ownership token), no stop
+    fence or legacy lock exists, and no process the lock lists as owned is still alive."""
+    from paper1.nvidia_runtime import get_process_start_identity, is_process_alive
+
+    result: dict[str, Any] = {"mode": "held_by_self", "present": [str(p) for p in others]}
+    payload: Any = None
+    if lock_path.is_symlink() or not lock_path.is_file():
+        result["error"] = "LOCK_MISSING"
+    else:
+        try:
+            payload = json.loads(lock_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            result["error"] = "LOCK_UNREADABLE"
+    held = bool(
+        type(payload) is dict
+        and payload.get("campaign_id") == campaign_id
+        and payload.get("pid") == os.getpid()
+        and type(ownership_token) is str
+        and len(ownership_token) >= 8
+        and payload.get("ownership_token") == ownership_token
+    )
+    alive: list[int] = []
+    owned = payload.get("owned_processes") if type(payload) is dict else None
+    for rec in owned if type(owned) is list else []:
+        pid = rec.get("pid") if type(rec) is dict else None
+        if type(pid) is not int or pid <= 0 or not is_process_alive(pid):
+            continue
+        recorded = rec.get("start_identity")
+        if recorded is None or get_process_start_identity(pid) == recorded:
+            alive.append(pid)
+    result.update({"held_by_self": held, "owned_processes_alive": alive,
+                   "passed": held and not others and not alive})
+    return result
+
+
+def quiescence_checks(
+    campaign_root: Path,
+    campaign_id: str,
+    *,
+    gpu_probe: Any,
+    ports_probe: Any,
+    proc_root: Path,
+    exclude_pids: frozenset[int],
+    expect_lock_held_by_self: bool,
+    port: int,
+    ownership_token: str | None = None,
+) -> dict[str, Any]:
+    """The no-writer-left checks (U2 of the signed unconfirmed-stop note; run-limits record L4).
+
+    Keys: the ``UNCONFIRMED_STOP_RESOLUTION_CHECKS`` names plus ``all_passed``. ``resolve_unconfirmed_stop``
+    runs them with no lock allowed (``expect_lock_held_by_self=False``). The collect loop runs them after
+    a local run failure while it still holds the launcher lock (``expect_lock_held_by_self=True``): the
+    lock check then passes when the lock names this runner (``ownership_token``, this pid) and no stop
+    fence exists. ``port`` is the lifecycle vLLM port; a probe error fails closed.
+    """
+    root = Path(campaign_root)
+    manifest_dir = root / "manifest"
+    lock_path = manifest_dir / "launcher.lock.json"
+    fence_and_legacy = [manifest_dir / "stop-in-progress.json", root.parent / "manifest" / "launcher.lock.json"]
+    checks: dict[str, Any] = {}
+    if expect_lock_held_by_self:
+        others = [p for p in fence_and_legacy if os.path.lexists(p)]
+        checks["lock_released"] = _lock_held_by_self_check(lock_path, campaign_id, ownership_token, others)
+    else:
+        locks = [p for p in (lock_path, *fence_and_legacy) if os.path.lexists(p)]
+        checks["lock_released"] = {"passed": not locks, "present": [str(p) for p in locks]}
+    checks["no_process_references_campaign"] = scan_processes_referencing_campaign(
+        root, campaign_id, proc_root=proc_root, exclude_pids=exclude_pids)
+    gpu_raw = str(gpu_probe()).strip()
+    checks["no_gpu_compute_process"] = {"passed": gpu_raw == "", "probe_output": gpu_raw[:500]}
+    ports_raw = str(ports_probe()).strip()
+    listening = None if ports_raw.startswith("ERROR") else {int(x) for x in ports_raw.split() if x.isdigit()}
+    checks["vllm_port_closed"] = {"passed": listening is not None and port not in listening, "port": port,
+                                  "probe_output": ports_raw[:500]}
+    checks["all_passed"] = all(checks[name].get("passed") is True for name in UNCONFIRMED_STOP_RESOLUTION_CHECKS)
+    return checks
 
 
 def resolve_unconfirmed_stop(
@@ -1867,19 +2133,10 @@ def resolve_unconfirmed_stop(
     if not ledger_records_unconfirmed_stop(ledger):
         raise UnconfirmedStopResolutionRefused("NOTHING_TO_RESOLVE", "the ledger records no unconfirmed stop")
 
-    manifest_dir = root / "manifest"
-    locks = [p for p in (manifest_dir / "launcher.lock.json", manifest_dir / "stop-in-progress.json",
-                         root.parent / "manifest" / "launcher.lock.json") if os.path.lexists(p)]
-    checks: dict[str, Any] = {"lock_released": {"passed": not locks, "present": [str(p) for p in locks]}}
-    checks["no_process_references_campaign"] = scan_processes_referencing_campaign(root, campaign_id,
-                                                                                  proc_root=proc_root)
-    gpu_raw = str(gpu_probe()).strip()
-    checks["no_gpu_compute_process"] = {"passed": gpu_raw == "", "probe_output": gpu_raw[:500]}
-    port = resolve_lifecycle_port(runtime_cfg)
-    ports_raw = str(ports_probe()).strip()
-    listening = None if ports_raw.startswith("ERROR") else {int(x) for x in ports_raw.split() if x.isdigit()}
-    checks["vllm_port_closed"] = {"passed": listening is not None and port not in listening, "port": port,
-                                  "probe_output": ports_raw[:500]}
+    checks = quiescence_checks(root, campaign_id, gpu_probe=gpu_probe, ports_probe=ports_probe,
+                               proc_root=proc_root, exclude_pids=frozenset(), expect_lock_held_by_self=False,
+                               port=resolve_lifecycle_port(runtime_cfg))
+    checks.pop("all_passed")  # the record keeps the four checks only, as before the split
     order = ("lock_released", "no_process_references_campaign", "no_gpu_compute_process", "vllm_port_closed")
     codes = {"lock_released": "LAUNCHER_LOCK_PRESENT", "no_process_references_campaign": "LIVE_PROCESS_REFERENCES_CAMPAIGN",
              "no_gpu_compute_process": "GPU_COMPUTE_PROCESS_OR_PROBE_FAILED", "vllm_port_closed": "VLLM_PORT_OPEN_OR_PROBE_FAILED"}

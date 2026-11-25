@@ -4101,6 +4101,11 @@ LOCAL_RUN_FAILURE_REASONS: frozenset[str] = frozenset({
 })
 
 
+# Run-limits record L4: how long stop_server_after_local_failure waits for a preempted phase's worker
+# when the runtime has no cancel grace of its own.
+LOCAL_FAILURE_WORKER_GRACE_S = 5.0
+
+
 class WarmupConvergenceError(ValueError, RuntimeError):
     """Raised when warm-up fails to prove convergence across consecutive 50-completion windows."""
 
@@ -5399,11 +5404,19 @@ class NvidiaRuntime:
         storage_reserve_usd: float | None = None,
         term_timeout_s: float = 2.0,
         kill_timeout_s: float = 2.0,
+        lifecycle_port: int | None = None,
+        lifecycle_proc_root: Path = Path("/proc"),
+        server_lifecycle: Any = None,
     ) -> None:
         self.campaign_id = validate_campaign_id(campaign_id)
         base_dir = campaign_dir if campaign_dir is not None else root_dir
         if base_dir is None:
             raise ValueError("NvidiaRuntime requires explicit campaign_dir or root_dir")
+        # Run-limits record L4: what stop_server_after_local_failure stops (the lifecycle vLLM port, the
+        # /proc it scans, the lifecycle manager that started the server, when there is one).
+        self.lifecycle_port = int(lifecycle_port) if lifecycle_port is not None else LIFECYCLE_DEFAULT_PORT
+        self.lifecycle_proc_root = Path(lifecycle_proc_root)
+        self.server_lifecycle = server_lifecycle
         self.campaign_dir = _resolve_unique_campaign_dir(base_dir, self.campaign_id)
         self.root_dir = self.campaign_dir
         if stage_scope not in {"qualify", "estimate", "main"}:
@@ -5917,6 +5930,41 @@ class NvidiaRuntime:
                 if self.watchdog.usage_path.is_file():
                     self.watchdog.persist()
         return rep
+
+    def stop_server_after_local_failure(self) -> dict[str, Any]:
+        """Run-limits record L4 (signed 2026-11-25), step 1: stop the server this campaign owns after a
+        local run failure, while the runner keeps the launcher lock.
+
+        The lifecycle manager (when one started the server) stops it first, so that its own state is
+        reset and the next ``switch_model`` starts a fresh server; then ``stop_lifecycle_servers`` stops
+        any vLLM server left on the port or in the registry and confirms the port is free (it raises
+        ``ProcessStopError`` otherwise). Never ``stop_owned_campaign``: that releases the launcher lock the
+        runner holds. Afterwards it waits, within the cancel grace, for in-process workers of a
+        preempted phase to end. Returns the stop report; ``unconfirmed_workers_alive`` true means a
+        worker is still running and the stop is not confirmed.
+        """
+        grace_s = float(self._cancel_grace_s) if self._cancel_grace_s is not None else LOCAL_FAILURE_WORKER_GRACE_S
+        report: dict[str, Any] = {"port": self.lifecycle_port, "launcher_lock_kept": True, "grace_s": grace_s}
+        lifecycle = self.server_lifecycle
+        if lifecycle is not None and callable(getattr(lifecycle, "drain_and_stop", None)):
+            try:
+                lifecycle.drain_and_stop(term_timeout_s=self.term_timeout_s, kill_timeout_s=self.kill_timeout_s)
+                report["lifecycle_stop"] = "STOPPED"
+            except DrainFailureError as exc:  # the manager stops the server anyway (T9 rerun, D2)
+                report["lifecycle_stop"] = "STOPPED_AFTER_DRAIN_FAILURE"
+                report["lifecycle_drain_error"] = str(exc)[:300]
+        report["servers"] = stop_lifecycle_servers(
+            self.campaign_dir,
+            port=self.lifecycle_port,
+            term_timeout_s=self.term_timeout_s,
+            kill_timeout_s=self.kill_timeout_s,
+            proc_root=self.lifecycle_proc_root,
+        )
+        deadline = time.monotonic() + grace_s
+        while _has_active_unconfirmed_workers(self.campaign_id, self.campaign_dir) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        report["unconfirmed_workers_alive"] = _has_active_unconfirmed_workers(self.campaign_id, self.campaign_dir)
+        return report
 
     def clear_halt_after_resolution(self) -> None:
         """Clear the backend halt once the watchdog has accepted a valid unconfirmed-stop resolution.
