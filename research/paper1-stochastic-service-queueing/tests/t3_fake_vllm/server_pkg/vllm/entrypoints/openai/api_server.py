@@ -20,7 +20,14 @@ FAKE_VLLM_STARTUP_S (0.2), FAKE_VLLM_TOKEN_TABLE (JSON {sha256(prompt): tokens})
 FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH (substring of the X-Request-Id; FAKE_VLLM_DELAY_FIRST_TOKEN_EXCLUDE
 excludes ids that contain it, e.g. "-warmup-") with
 FAKE_VLLM_DELAY_FIRST_TOKEN_S, FAKE_VLLM_METRICS_ERROR (1: /metrics answers 500),
-FAKE_VLLM_STALL_MID_STREAM_MATCH with FAKE_VLLM_STALL_MID_STREAM_S (stop sending after the first chunk).
+FAKE_VLLM_STALL_MID_STREAM_MATCH with FAKE_VLLM_STALL_MID_STREAM_S (stop sending after the first chunk;
+FAKE_VLLM_STALL_MID_STREAM_COUNT stalls only the first N matching requests, unset: every one).
+
+Fault knobs of the v4 estimate scenarios (Task 9, reviewer R4; all off by default):
+FAKE_VLLM_ERROR_MATCH with FAKE_VLLM_ERROR_EVERY (every N-th matching chat request answers HTTP 500
+and never reaches the engine), FAKE_VLLM_SLOWDOWN_MATCH with FAKE_VLLM_SLOWDOWN_FACTOR (a matching
+request's service time, base + tokens x per-token, is multiplied by the factor). Every injected
+error or stall is recorded in $FAKE_VLLM_RECORD_DIR/injected-<pid>.jsonl.
 """
 
 from __future__ import annotations
@@ -120,6 +127,7 @@ class Request:
         self.done_at: float | None = None
         self.first_token = threading.Event()
         self.done = threading.Event()
+        self.service_factor = 1.0  # FAKE_VLLM_SLOWDOWN_FACTOR for a matching request, else 1
 
     def is_finished(self) -> bool:
         return self.status in (Status.FINISHED_STOPPED, Status.FINISHED_LENGTH_CAPPED)
@@ -191,8 +199,8 @@ class Scheduler:
                             and not (self.delay_exclude and self.delay_exclude in r.external_req_id)):
                         delay, self.delay_used = self.delay_s, True
                         _record_delay(r.external_req_id, delay)
-                    r.first_token_at = now + delay + self.base_s
-                    r.done_at = r.first_token_at + r.out_tokens * self.per_token_s
+                    r.first_token_at = now + delay + self.base_s * r.service_factor
+                    r.done_at = r.first_token_at + r.out_tokens * self.per_token_s * r.service_factor
                     self.running.append(r)
                     scheduled.append(r)
                 if scheduled and self.collector is not None:
@@ -234,6 +242,37 @@ def _record_delay(request_id: str, delay_s: float) -> None:
             json.dumps({"request_id": request_id, "delay_s": delay_s}) + "\n", encoding="utf-8")
 
 
+_INJECTED_LOCK = threading.Lock()
+
+
+def _record_injection(kind: str, request_id: str) -> None:
+    """Task 9 scenarios: which request got an injected fault (the chain test counts them)."""
+    record_dir = os.environ.get("FAKE_VLLM_RECORD_DIR", "")
+    if not record_dir:
+        return
+    Path(record_dir).mkdir(parents=True, exist_ok=True)
+    line = json.dumps({"kind": kind, "request_id": request_id, "monotonic": time.monotonic()}) + "\n"
+    with _INJECTED_LOCK, (Path(record_dir) / f"injected-{os.getpid()}.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(line)
+
+
+class _MatchCounter:
+    """Counts the chat requests whose X-Request-Id contains ``match`` (thread-safe)."""
+
+    def __init__(self, match: str) -> None:
+        self.match = match
+        self.count = 0
+        self._lock = threading.Lock()
+
+    def hit(self, request_id: str) -> int:
+        """0 when the id does not match, else the 1-based index of this matching request."""
+        if not self.match or self.match not in request_id:
+            return 0
+        with self._lock:
+            self.count += 1
+            return self.count
+
+
 def _record_launch(argv: list[str]) -> None:
     record_dir = os.environ.get("FAKE_VLLM_RECORD_DIR", "")
     if not record_dir:
@@ -267,6 +306,13 @@ def main(argv: list[str]) -> int:
     served = flags["--served-model-name"]
     ready_at = time.monotonic() + float(os.environ.get("FAKE_VLLM_STARTUP_S", "0.2"))
     metrics_error = os.environ.get("FAKE_VLLM_METRICS_ERROR") == "1"
+    error_every = int(os.environ.get("FAKE_VLLM_ERROR_EVERY", "0") or "0")
+    error_hits = _MatchCounter(os.environ.get("FAKE_VLLM_ERROR_MATCH", "") if error_every > 0 else "")
+    slowdown_match = os.environ.get("FAKE_VLLM_SLOWDOWN_MATCH", "")
+    slowdown_factor = float(os.environ.get("FAKE_VLLM_SLOWDOWN_FACTOR", "1") or "1")
+    stall_hits = _MatchCounter(os.environ.get("FAKE_VLLM_STALL_MID_STREAM_MATCH", ""))
+    stall_count_raw = os.environ.get("FAKE_VLLM_STALL_MID_STREAM_COUNT", "")
+    stall_limit = int(stall_count_raw) if stall_count_raw else None  # None: every matching request
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -307,6 +353,13 @@ def main(argv: list[str]) -> int:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
             client_id = self.headers.get("X-Request-Id") or secrets.token_hex(6)
             ext = "chatcmpl-" + client_id
+            hit = error_hits.hit(client_id)
+            if hit and hit % error_every == 0:
+                # Task 9 UNRESOLVED scenario: a server error before the engine (no trace event)
+                _record_injection("http_500", client_id)
+                self._send(500, b'{"error": "injected server error (FAKE_VLLM_ERROR_EVERY)"}')
+                self.close_connection = True
+                return
             msgs = body.get("messages") or [{}]
             prompt = str(msgs[0].get("content", ""))
             prompt_tokens = tokens.get(hashlib.sha256(prompt.encode("utf-8")).hexdigest(), max(1, len(prompt) // 4))
@@ -317,6 +370,8 @@ def main(argv: list[str]) -> int:
                 out_tokens = max(1, min(max_tokens, 1 + int(hashlib.sha256(prompt.encode()).hexdigest()[:4], 16) % max_tokens))
                 finish = "length" if out_tokens >= max_tokens else "stop"
             req = Request(ext, prompt_tokens, out_tokens, finish)
+            if slowdown_match and slowdown_match in client_id:
+                req.service_factor = slowdown_factor
             # No register_client_mapping: on the pod the engine runs in its own process, so the
             # frontend's mapping never reaches the collector and events carry request_id None (T12).
             scheduler.submit(req)
@@ -329,9 +384,10 @@ def main(argv: list[str]) -> int:
                      "choices": [{"index": 0, "delta": {"role": "assistant", "content": "t"}, "finish_reason": None}]}
             self.wfile.write(f"data: {json.dumps(first)}\n\n".encode())
             self.wfile.flush()
-            stall_match = os.environ.get("FAKE_VLLM_STALL_MID_STREAM_MATCH", "")
-            if stall_match and stall_match in client_id:
+            stall_hit = stall_hits.hit(client_id)
+            if stall_hit and (stall_limit is None or stall_hit <= stall_limit):
                 # fault for the D2 timeout case: stop sending chunks mid-stream, then hang up
+                _record_injection("stall_mid_stream", client_id)
                 time.sleep(float(os.environ.get("FAKE_VLLM_STALL_MID_STREAM_S", "5")))
                 req.done.wait()
                 self.close_connection = True
