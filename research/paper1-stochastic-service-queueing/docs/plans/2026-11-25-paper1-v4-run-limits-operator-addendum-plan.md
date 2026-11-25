@@ -170,3 +170,50 @@ Một process nhắc tới thư mục campaign đúng lúc một run lỗi sẽ 
       `stop-owned` rồi `resolve-unconfirmed-stop` (rc 0, `<n>.json` mới) TRƯỚC khi `collect` lại. Budget, tín hiệu: như trước.
 - [ ] Unconfirmed stop: bản ghi mới ở `manifest/unconfirmed-stop-resolutions/<n>.json` cho mỗi lần dừng.
 - [ ] Không có thao tác nào sửa `src`, config campaign đã freeze, hay dữ liệu thô.
+- [ ] Mọi thư mục campaign v4 đã init lại từ image mới (mục 11, re-init). Estimate v4: đọc status mục 11.3 trước khi làm tiếp.
+- [ ] Pilot 2 chạy trên sàn warm-up danh nghĩa (không có timing prior ở M* = 1024, mục 11.4); main chỉ freeze với prior dựng từ pilot 2.
+
+## 11. Estimate v4 (yêu cầu R6): capacity vòng kín, check probe, DEADLINE-CAL
+
+Các mục này thay phần mô tả estimate của hướng dẫn rental 1 cho release mới. Nguồn: báo cáo Task 5, 6, 9 và các phán quyết P12-P24 của
+kế hoạch triển khai.
+
+### 11.1 Estimate nay chạy gì, theo thứ tự
+
+1. **Capacity vòng kín k = 16 cho từng model.** `replicates` và `qualification_completions` lấy từ bảng TOML đã ký
+   `[capacity_qualification]`: pilot 2 / 1 600, các campaign khác 1 / 1 600. **Không có giá trị mặc định**: thiếu khóa thì estimate từ
+   chối `CAPACITY_QUALIFICATION_CONFIG_MISSING`, giá trị sai thì `CAPACITY_QUALIFICATION_CONFIG_INVALID`.
+2. **Một check probe** ở 0,80 x λ̂_cap, cửa sổ 480 s, cửa sổ con 120 s.
+3. **DEADLINE-CAL** ở 0,40 x λ̂_cap.
+4. Ghi `estimate.json`.
+
+Bisection CAP-CAL và R0 **không còn chạy** trong v4.
+
+### 11.2 Thời gian dự kiến (công thức; số cụ thể điền vào bảng run của pilot 2)
+
+- Mỗi replicate: ngân sách số lần gửi là `ceil(2,0 x (n + 116))` (phán quyết P12; 3 432 khi n = 1 600). Run dừng ngay khi D16 đạt n,
+  nên thời gian điển hình khoảng `(n + 116) / (tỉ lệ ở c = 16) / λ̂_cap` giây (tỉ lệ ở c = 16 là phần thời gian engine ở đúng 16 request đồng thời).
+- Probe thêm khoảng **480 s cộng thời gian drain** cho mỗi model.
+- Tổng estimate cho một model: `replicates x (n + 116) / (tỉ lệ ở c = 16) / λ̂_cap + 480 s + drain + DEADLINE-CAL`. Con số thật điền vào bảng run
+  pilot 2 sau khi có λ̂_cap; chưa có số đo thì đừng ghi số.
+
+### 11.3 Status mới và việc của anh
+
+| Status / mã | Nghĩa | Việc làm |
+|---|---|---|
+| `UNRESOLVED` | capacity không giải được (ví dụ `COMPLETION_RATIO_BELOW_099`, `D16_BELOW_TARGET`) | **Dừng.** Chép bằng chứng (`estimate-failure.json`, `capacity-<model>.json`, bundle replicate). Báo người rà. **Không chạy lại nếu chưa được chấp thuận** |
+| `CAPACITY_REPLICATES_DISAGREE` | hai replicate lệch quá 5 % | Estimate dừng **trước DEADLINE-CAL** (P13), freeze từ chối. **Dừng và báo** |
+| `CHECK_PROBE_HARD_OVERLOAD`, kể cả `CHECK_PROBE_EXCEPTION: <type>` (P19) | probe thấy quá tải cứng (hoặc lỗi trong probe) | Không có `estimate.json`, exit 2. **Dừng và báo** |
+| `CHECK_PROBE_FAIL_RECORDED: <reasons>` | probe trượt nhưng không phải quá tải cứng | **Làm tiếp**, ghi vào log (nhật ký thao tác) |
+
+- Tín hiệu dừng hay mất quyền sở hữu (ownership) trong lúc qualification hoặc probe đi qua xử lý dừng thường L4/L8/L9 (P20), không bị ghi thành
+  `CHECK_PROBE_EXCEPTION`.
+- Cả hai trường hợp dừng ở trên: không dùng trần để chạy lại estimate trên pod đang thuê (mục 2).
+
+### 11.4 Re-init và timing prior
+
+- **Re-init (P16).** Mọi thư mục campaign v4 phải init lại từ image mới. `validate_v4_runtime_config` nay đòi các khóa
+  `[capacity_qualification]` cho preflight, qualify và collect; thư mục cũ sẽ bị từ chối.
+- **Timing prior.** Pilot 2 **không có timing prior** ở M* = 1024: cổng B4 từ chối prior của rental 1
+  (`PRIOR_OUTPUT_CAP_MISMATCH`). Pilot chạy trên sàn warm-up danh nghĩa (pilot 1 800 s, main 3 600 s). **Main phải freeze với prior dựng từ pilot 2**
+  (mục 3).
