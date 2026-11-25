@@ -4,7 +4,7 @@ Plan: `docs/plans/2026-11-25-paper1-natural-length-probe-plan.md`. Every number 
 
 ## Run
 - **Pod:** `l4j53zv1n11feh`, A100-SXM4-80GB, driver 595.112.07, US-KS-2, secure cloud, 2.19 USD/h.
-  - Created 09:40:31Z, terminated 10:49:23Z (about 69 min, about 2.5 USD; read the bill to confirm).
+  - Created 09:40:31Z, terminated 10:49:23Z (about 69 min). Runpod bill read 2026-11-25: 2.33 USD (GPU 2.29, disk 0.04).
   - It used the image of template `paper1-harness-2h` (vLLM 0.25.0 in `/usr/bin/python3`), with the harness's locked serving flags (`run.sh`).
   - Weights were downloaded at the pinned revisions.
   - Request logging was off, and no prompt or output text was written.
@@ -34,3 +34,11 @@ Plan: `docs/plans/2026-11-25-paper1-natural-length-probe-plan.md`. Every number 
   - Median |ΔN| is 24 (7B) and 19 (3B).
   - A finish-reason flip occurs in 2 % (7B) and 8 % (3B) of cases.
   - With pilot 1 item 1.6, this shows that N at temperature 0 is not a property of the prompt alone.
+
+## Addendum (reviewer review, 2026-11-25; numbers recomputed by the controller from `results-*.jsonl`)
+
+- **How large the batch-composition effect is.** N at c = 1 and c = 16 differs for 80 of 100 7B pairs and 75 of 100 3B pairs, but by little.
+  - 7B: median relative change |ΔN|/max(N) 4.5 % (q90 19 %), Pearson correlation 0.96, median signed change 0 (mean −19 tokens).
+  - 3B: median relative change 3.4 % (q90 46 %), correlation 0.82, median signed change 0 (mean −29).
+  - Reading: N is a property of the prompt plus a small noise that depends on the batch. The 3B tail is wider.
+- **Why no cap above 2 048 was measured.** `max_model_len` 8 192 is a signed serving setting, not a limit of the model (its `max_position_embeddings` is 32 768). Under 8 192 the highest cap is 2 048 (L up to 5 461). Higher caps were not measured and are not proposed.
