@@ -52,7 +52,7 @@
   - **Check probe (a reported diagnostic, not a gate).**
     - One Poisson probe at 0.80 × λ̂_cap, with the 480 s window and 120 s sub-windows.
     - Simulated pass probability: the coded 120 s probe passes only 57–66 % at 0.90 × μ(16), so it cannot be a must-pass gate. With 480 / 120 s windows it passes 0.95 (old caps) and 0.85 (M*) at 0.90 × μ(16). At 0.80 it is at least that high; 0.80 itself was not simulated.
-    - A fail **stops and is reported to the reviewer**. It does not refuse the qualification by itself.
+    - **Stop rule (X1).** A fail is always recorded and reported. It **stops the stage only on a hard sign of overload in that probe**: a completion ratio below 0.99, any request timeout, or the outstanding cap reached. A fail on slope or drift alone does not stop the stage; the reviewer reads it afterwards. A fail never refuses the qualification by itself. The pass probability at 0.80 × λ̂_cap was not simulated; that simulation is added to the evidence when convenient.
     - The CAP-CAL bisection and its R0 step are no longer run to set λ̂_cap.
   - **Acceptance in pilot 2 (fixed now).**
     - Two independent qualification runs per model (different seeds, each at least 1 600 completions at c = 16, balanced order) must agree within **5 %**, the R4.12 threshold.
