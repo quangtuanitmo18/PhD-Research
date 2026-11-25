@@ -4334,14 +4334,16 @@ def _v4_check_probe(
         check_probe_outcome,
         evaluate_check_probe,
     )
-    from paper1.nvidia_runtime import BudgetExceededError
+    from paper1.nvidia_runtime import BudgetExceededError, OwnershipError, ProcessStopError
 
     rate = CHECK_PROBE_RATE_FRACTION * float(cap_rep.lambda_cap_hat)
     detail: str | None = None
     try:
         evaluation = evaluate_check_probe(runner.run_poisson_probe(rate))
-    except BudgetExceededError:
-        raise  # the stage budget stop keeps its own path
+    except (BudgetExceededError, OwnershipError, ProcessStopError):
+        # Stop and ownership signals (UnconfirmedStopError included) are not probe outcomes: they
+        # reach estimate's outer handler and the L4/L8/L9 stop handling, as from any other step.
+        raise
     except Exception as exc:  # noqa: BLE001 - X1: a fail is always recorded (ruling P19)
         detail = f"{type(exc).__name__}: {str(exc)[:2000]}"
         partial = getattr(runner, "last_probe_observation", None)

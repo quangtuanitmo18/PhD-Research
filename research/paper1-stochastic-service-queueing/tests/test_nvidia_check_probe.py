@@ -382,3 +382,45 @@ def test_a_probe_that_does_not_drain_is_recorded_with_its_observation(tmp_path: 
     failure = json.loads((campaign_dir / "qualification" / "estimate-failure.json").read_text(encoding="utf-8"))
     assert "server not drained" in failure["detail"]
     assert not (campaign_dir / "estimate.json").exists() and deadline.calls == []
+
+
+# ---- fix round 2 ---------------------------------------------------------------------------------
+
+
+def _stop_signals() -> list[Any]:
+    from paper1.nvidia_runtime import (
+        BudgetExceededError,
+        OwnershipError,
+        ProcessStopError,
+        UnconfirmedStopError,
+    )
+
+    return [ProcessStopError("process group survived SIGKILL"), OwnershipError("lock owner mismatch"),
+            UnconfirmedStopError("unconfirmed stop"), BudgetExceededError("max_seconds exceeded")]
+
+
+@pytest.mark.parametrize("signal_exc", _stop_signals(), ids=lambda e: type(e).__name__)
+def test_a_stop_signal_inside_the_probe_propagates_and_is_not_a_probe_record(
+    tmp_path: Path, capsys, signal_exc: Exception
+) -> None:
+    """Re-review: stop and ownership signals are not CHECK_PROBE_EXCEPTION. They reach estimate's
+    outer handler (ESTIMATE_EXCEPTION_<type>) like from any other step; no probe is recorded."""
+
+    class _Signalling(_PoolRunner):
+        def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
+            raise signal_exc
+
+    seeded, campaign_dir, toml, auth = _seat(tmp_path)
+    deadline = _DeadlineRecorder(campaign_dir)
+    code = _run_estimate(seeded, campaign_dir, toml, auth, capacity_runners={"main7b": _Signalling()},
+                         capacity_qualification_runner=_SyntheticRunner(service_ms={1: 50.0, 2: 50.5}, attempts=2400),
+                         deadline_calibrations={}, deadline_runner=deadline)
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "CHECK_PROBE" not in err
+    assert f"estimate failed: {type(signal_exc).__name__}" in err
+    cap = _capacity(campaign_dir)
+    assert cap["status"] == "RESOLVED" and cap["probes"] == [] and cap["probe_count"] == 0
+    failure = json.loads((campaign_dir / "qualification" / "estimate-failure.json").read_text(encoding="utf-8"))
+    assert failure["reason"] == f"ESTIMATE_EXCEPTION_{type(signal_exc).__name__}"
+    assert not (campaign_dir / "estimate.json").exists() and deadline.calls == []
