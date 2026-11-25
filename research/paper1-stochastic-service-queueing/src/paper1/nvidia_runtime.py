@@ -1604,12 +1604,12 @@ class BudgetWatchdog:
             return self._persist_unmeasured()
         finally:
             duration_ns = time.perf_counter_ns() - t0
-            with suppress(AttributeError):  # a watchdog built without __init__ (tests) records nothing
-                with getattr(self, "_persist_timings_lock", _PERSIST_TIMINGS_FALLBACK_LOCK):
-                    if len(self._persist_timings) < PERSIST_TIMINGS_MAX:
-                        self._persist_timings.append((t0, duration_ns))
-                    else:
-                        self._persist_timings_dropped += 1
+            # a watchdog built without __init__ (tests) records nothing
+            with suppress(AttributeError), getattr(self, "_persist_timings_lock", _PERSIST_TIMINGS_FALLBACK_LOCK):
+                if len(self._persist_timings) < PERSIST_TIMINGS_MAX:
+                    self._persist_timings.append((t0, duration_ns))
+                else:
+                    self._persist_timings_dropped += 1
 
     def drain_persist_timings(self) -> tuple[list[tuple[int, int]], int]:
         """The recorded (start_ns, duration_ns) calls since the last drain, and how many were dropped."""
