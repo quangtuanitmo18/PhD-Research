@@ -62,8 +62,10 @@ def test_t_b_timeout_passes() -> None:
     for run in runs:
         row = report["runs"][run.run_id]
         assert row["expected_warmup_s"] == pytest.approx(1278.8)  # by the signed run-limits record L6 (2026-11-25)
-        assert row["warmup_timeout_s"] == 3600  # by the signed run-limits record L6 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
-        assert row["warmup_ratio"] == pytest.approx(3600 / 1278.8)  # by the signed run-limits record L6 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        # by the signed run-limits record L6 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        assert row["warmup_timeout_s"] == 3600
+        # by the signed run-limits record L6 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        assert row["warmup_ratio"] == pytest.approx(3600 / 1278.8)
         assert row["expected_drain_s"] == pytest.approx(6.394)
         assert row["drain_timeout_s"] == 600
         assert row["drain_ratio"] == pytest.approx(600 / 6.394)

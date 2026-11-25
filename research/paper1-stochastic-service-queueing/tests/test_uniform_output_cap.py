@@ -119,3 +119,21 @@ def test_b3_values() -> None:
         data = tomllib.loads((cfg_dir / f"nvidia-campaign-v4-{name}.toml").read_text())
         for key, value in data["limits"].items():
             assert getattr(limits, key) == value, (name, key)
+
+
+def test_convergence_ceiling_follows_plan_timeout() -> None:
+    # by the signed uniform-cap amendment B3 (2026-11-25)
+    from paper1.nvidia_campaign import evaluate_warmup_convergence
+
+    def run(elapsed_s: float, timeout_s: float | None) -> bool:
+        res = evaluate_warmup_convergence(
+            completions=200, attempts=210, elapsed_s=elapsed_s, prev_window_median_ms=100.0,
+            curr_window_median_ms=101.0, prev_window_rps=5.0, curr_window_rps=5.0, warmup_timeout_s=timeout_s,
+        )
+        return res["converged"]
+
+    assert run(3500.0, None) and not run(3700.0, None)
+    assert run(4500.0, 5000.0)  # a plan timeout of 5000 s raises the ceiling
+    assert not run(5100.0, 5000.0)
+    assert not run(3700.0, 1800.0)  # 1800 s does not lower the nominal ceiling
+    assert run(3500.0, 1800.0)

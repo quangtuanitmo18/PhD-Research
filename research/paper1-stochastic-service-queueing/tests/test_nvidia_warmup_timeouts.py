@@ -83,7 +83,8 @@ def test_p05_main_timeout_from_pilot_prior() -> None:
         assert run.warmup_min == 200 and run.warmup_timeout_s == 3600  # by the signed uniform-cap amendment B3 (2026-11-25)
         entry = out[run.run_id]
         assert entry["expected_warmup_s"] == pytest.approx(1278.8)  # by the signed run-limits record L2 (2026-11-25)
-        assert entry["timeout_s"] == 3600  # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        assert entry["timeout_s"] == 3600
         assert entry["source"] == "PRIOR_SAME_CELL"
         assert entry["t_hat_s"] == pytest.approx(6.394)
         assert entry["expected_drain_s"] == pytest.approx(6.394)
@@ -95,7 +96,8 @@ def test_p05_pilot_timeout_from_prior() -> None:
     for run in runs:
         assert run.warmup_min == 100 and run.warmup_timeout_s == 1800  # by the signed uniform-cap amendment B3 (2026-11-25)
         assert out[run.run_id]["expected_warmup_s"] == pytest.approx(639.4)  # by the signed run-limits record L2 (2026-11-25)
-        assert out[run.run_id]["timeout_s"] == 1800  # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        assert out[run.run_id]["timeout_s"] == 1800
 
 
 def test_short_cell_keeps_nominal() -> None:
@@ -161,7 +163,8 @@ def test_unpiloted_closed_loop_cell_uses_stage_bound() -> None:
         entry = out[run.run_id]
         assert entry["source"] == "PRIOR_STAGE_BOUND"
         assert entry["expected_warmup_s"] == pytest.approx(200 * 6.0)  # by the signed run-limits record L2 (2026-11-25)
-        assert entry["timeout_s"] == 3600  # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        # by the signed run-limits record L2 (2026-11-25), floor by the signed uniform-cap amendment B3 (2026-11-25)
+        assert entry["timeout_s"] == 3600
         assert entry["t_hat_s"] == pytest.approx(6.0 * 8)
         assert entry["expected_drain_s"] == pytest.approx(6.0 * 8)
     # The piloted cell of the same stage keeps its own prior.
@@ -695,7 +698,8 @@ def test_unfrozen_timeout_is_refused(tmp_path: Path, capsys) -> None:
     seeded, pilot, toml, runs, hooks, trace_path = seat_and_freeze(tmp_path / "pilot", timing_prior=_pilot_prior(toml))
     frozen = json.loads((pilot / "manifest" / "main-manifest.json").read_text())["scenario_freeze"]["warmup_timeouts"]
     p05 = [r for r in runs if r.cell_id == "P05"]
-    assert p05 and {frozen[r.run_id]["timeout_s"] for r in p05} == {1820}  # by the signed run-limits record L2 (2026-11-25), prior raised by the signed uniform-cap amendment B3 (2026-11-25)
+    # by the signed run-limits record L2 (2026-11-25), prior raised by the signed uniform-cap amendment B3 (2026-11-25)
+    assert p05 and {frozen[r.run_id]["timeout_s"] for r in p05} == {1820}
     # Runs handed to the runner with the TOML timeout instead of the frozen one are refused before any run.
     capsys.readouterr()
     rc = _collect(seeded, pilot, runs, {**hooks, "runs": list(p05)}, trace_path)
@@ -730,7 +734,8 @@ def test_prior_frozen_campaign_runs_warmup_with_frozen_timeout(tmp_path: Path, m
     for s in seen:
         assert s["plan_timeout_s"] == frozen[s["run_id"]]["timeout_s"]
         assert s["effective_timeout_s"] == frozen[s["run_id"]]["timeout_s"]
-    assert {s["plan_timeout_s"] for s in seen if "-P05-" in s["run_id"]} == {1820}  # by the signed run-limits record L2 (2026-11-25), prior raised by the signed uniform-cap amendment B3 (2026-11-25)
+    # by the signed run-limits record L2 (2026-11-25), prior raised by the signed uniform-cap amendment B3 (2026-11-25)
+    assert {s["plan_timeout_s"] for s in seen if "-P05-" in s["run_id"]} == {1820}
     ledger = json.loads((pilot / "manifest" / "campaign-ledger.json").read_text())
     assert all(e["status"] == "COMPLETE" for e in ledger["runs"].values())
 

@@ -381,8 +381,12 @@ def evaluate_warmup_convergence(
     curr_window_median_ms: float,
     prev_window_rps: float,
     curr_window_rps: float,
+    warmup_timeout_s: float | None = None,
 ) -> dict[str, Any]:
-    """Evaluate Runbook §7 warm-up convergence across consecutive 50-completion windows."""
+    """Evaluate Runbook §7 warm-up convergence across consecutive 50-completion windows.
+
+    The elapsed ceiling is max(NOMINAL_WARMUP_TIMEOUT_S, warmup_timeout_s) when the plan's frozen timeout is
+    given, else the nominal (amendment B3)."""
     reasons: list[str] = []
     if completions < 200:
         reasons.append("WARMUP_MIN_COMPLETIONS_NOT_REACHED")
@@ -390,7 +394,8 @@ def evaluate_warmup_convergence(
         reasons.append("WARMUP_MAX_ATTEMPTS_EXCEEDED")
     from paper1.nvidia_runtime import NOMINAL_WARMUP_TIMEOUT_S
 
-    if elapsed_s > NOMINAL_WARMUP_TIMEOUT_S:
+    ceiling_s = NOMINAL_WARMUP_TIMEOUT_S if warmup_timeout_s is None else max(NOMINAL_WARMUP_TIMEOUT_S, float(warmup_timeout_s))
+    if elapsed_s > ceiling_s:
         reasons.append("WARMUP_TIMEOUT_EXCEEDED")
     if prev_window_median_ms <= 0 or curr_window_median_ms <= 0:
         reasons.append("INVALID_WINDOW_MEDIAN")
