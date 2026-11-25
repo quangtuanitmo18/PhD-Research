@@ -171,3 +171,44 @@ def test_cli_writes_prior_after_verify(exported, tmp_path) -> None:
     assert cmds.campaign_main(args, runtime_hooks={}) == 0
     assert json.loads(out.read_text()) == build_timing_prior(exported["archive"], exported["sums"])
     assert cmds.campaign_main(args, runtime_hooks={}) == 2  # never overwrites
+
+
+def _workload_cell_members(exported: dict[str, Any], rows: list[dict[str, Any]] | None) -> tuple[dict[str, bytes], str]:
+    plans = {str(r.run_id): r for r in expand_runs(load_campaign(exported["toml"]))}
+    run_id = next(i for i, r in plans.items() if r.workload_id is not None and r.replicate_seed == 11
+                  and r.arrival_mode.value in {"SEQUENTIAL", "CLOSED_LOOP"})
+    members = {
+        "manifest/campaign-ledger.json": json.dumps({"campaign_id": PILOT, "state": "FAILED", "runs": {}}).encode(),
+        f"manifest/{PILOT}.toml": exported["toml"].read_bytes(),
+        "preflight.json": json.dumps({"evidence": {"gpu_name": "GPU-X"}}).encode(),
+        f"raw/{run_id}/failure-artifact.json": json.dumps(
+            {"run_id": run_id, "detail": {"windows": [{"median_service_ms": 1000.0, "completions": 3}]}}).encode(),
+    }
+    if rows is not None:
+        members["workload/workloads/measurement-closed-inventory.jsonl"] = (
+            "".join(json.dumps(r) + "\n" for r in rows)).encode()
+    return members, run_id
+
+
+def test_workload_cell_cap_comes_from_archived_rows_not_code(exported, tmp_path, monkeypatch) -> None:
+    # B4 guard (post-pilot amendment draft §B4, 2026-11-25)
+    from paper1 import nvidia_workload
+
+    plans = {str(r.run_id): r for r in expand_runs(load_campaign(exported["toml"]))}
+    _members, run_id = _workload_cell_members(exported, None)
+    cell_runs = [i for i, r in plans.items()
+                 if (r.model_id, r.stage, r.cell_id) == (plans[run_id].model_id, plans[run_id].stage, plans[run_id].cell_id)]
+    rows = [{"run_id": i, "request_id": f"q{n}", "l_bin": 64, "output_tokens_max": 1024}
+            for i in cell_runs for n in range(3)]
+    members, _ = _workload_cell_members(exported, rows)
+    monkeypatch.setattr(nvidia_workload, "_MIX_MARKS", ((64, 7), (256, 7), (1024, 7), (4096, 7)))
+    archive, sums = _tar(tmp_path / f"{PILOT}.tar", members)
+    (cell,) = build_timing_prior(archive, sums)["cells"].values()
+    assert cell["output_max_tokens"] == [1024]
+
+
+def test_workload_cell_without_archived_rows_is_refused(exported, tmp_path) -> None:
+    members, _run_id = _workload_cell_members(exported, None)
+    archive, sums = _tar(tmp_path / f"{PILOT}.tar", members)
+    with pytest.raises(ValueError, match="TIMING_PRIOR_NO_WORKLOAD_ROWS"):
+        build_timing_prior(archive, sums)

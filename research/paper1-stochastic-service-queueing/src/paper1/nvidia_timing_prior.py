@@ -26,6 +26,14 @@ PREFLIGHT_MEMBER = "preflight.json"
 _WARMUP_RE = re.compile(r"^raw/([^/]+)/warmup-evidence\.json$")
 _FAILURE_RE = re.compile(r"^raw/([^/]+)/failure-artifact\.json$")
 _TOML_RE = re.compile(r"^manifest/([^/]+)\.toml$")
+# Workload rows (ids and token counts, no prompt text): only run_id and output_tokens_max are read from
+# them, to derive the output caps of a workload cell (B4 guard, 2026-11-25). Never printed or stored.
+WORKLOAD_ROW_MEMBERS = (
+    "workload/workloads/measurement-closed-inventory.jsonl",
+    "workload/workloads/measurement-open-skeleton.jsonl",
+    "workload/workloads/warmup-closed-inventory.jsonl",
+    "workload/workloads/warmup-open-skeleton.jsonl",
+)
 
 # Predicates over archive member names; run ids and the campaign id vary, so these are patterns.
 # Any member that matches none of them is never opened. The raw/ copy of warm-up evidence is used
@@ -36,6 +44,7 @@ TIMING_PRIOR_ALLOWED_MEMBERS = (
     "^" + re.escape(LEDGER_MEMBER) + "$",
     _TOML_RE.pattern,
     "^" + re.escape(PREFLIGHT_MEMBER) + "$",
+    *("^" + re.escape(m) + "$" for m in WORKLOAD_ROW_MEMBERS),
 )
 
 
@@ -60,6 +69,17 @@ def _median_or_none(values: list[float]) -> float | None:
     return statistics.median(values) if values else None
 
 
+def _collect_workload_caps(data: bytes, out: dict[str, set[int]]) -> None:
+    """Add ``output_tokens_max`` per ``run_id`` of one workload JSONL member; reads no other field."""
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        run_id, cap = row.get("run_id"), row.get("output_tokens_max")
+        if isinstance(run_id, str) and isinstance(cap, int) and not isinstance(cap, bool):
+            out.setdefault(run_id, set()).add(cap)
+
+
 def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
     """Build the timing prior from an export archive after checking it against its SHA256SUMS.
 
@@ -67,7 +87,6 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
     (``verify_campaign_copy``); library callers must run that first.
     """
     from paper1.nvidia_contract import expand_runs, load_campaign
-    from paper1.nvidia_feasibility import effective_output_cap
 
     archive = Path(archive)
     archive_sha = verify_archive_against_sums(archive, sums)
@@ -77,6 +96,7 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
     toml_members: dict[str, bytes] = {}
     ledger_bytes: bytes | None = None
     preflight_bytes: bytes | None = None
+    workload_caps_by_run: dict[str, set[int]] = {}
     with tarfile.open(archive, "r:") as tf:
         for member in tf.getmembers():  # headers only
             name = member.name
@@ -86,6 +106,9 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
             if handle is None:
                 raise ValueError(f"unable to read archive member: {name!r}")
             data = handle.read()
+            if name in WORKLOAD_ROW_MEMBERS:
+                _collect_workload_caps(data, workload_caps_by_run)
+                continue
             if (m := _WARMUP_RE.match(name)) is not None:
                 warmup[m.group(1)] = data
             elif (m := _FAILURE_RE.match(name)) is not None:
@@ -122,11 +145,24 @@ def build_timing_prior(archive: Path, sums: Path) -> dict[str, Any]:
             raise ValueError(f"run {run_id!r} is not in the archived campaign TOML")
         return f"{plan.model_id}/{plan.stage}/{plan.cell_id}", plan
 
+    cell_runs: dict[tuple[str, str, str], list[str]] = {}
+    for rid, pl in plans.items():
+        cell_runs.setdefault((str(pl.model_id), str(pl.stage), str(pl.cell_id)), []).append(rid)
+
     def _cap_of(plan: Any) -> Any:
-        cap = effective_output_cap(plan)
-        if cap is None:
-            raise ValueError(f"run {plan.run_id!r} has no output cap in the archived campaign TOML")
-        return list(cap) if isinstance(cap, tuple) else cap
+        if plan.output_max_tokens is not None:
+            return int(plan.output_max_tokens)
+        # A workload cell: the caps its requests were frozen with, from the archived workload rows
+        # (never from the MIX marks in code, which may have changed since).
+        caps: set[int] = set()
+        for rid in cell_runs[(str(plan.model_id), str(plan.stage), str(plan.cell_id))]:
+            caps |= workload_caps_by_run.get(rid, set())
+        if not caps:
+            raise ValueError(
+                f"TIMING_PRIOR_NO_WORKLOAD_ROWS: the archive has no workload rows for cell "
+                f"{plan.model_id}/{plan.stage}/{plan.cell_id} (run {plan.run_id!r}); cannot derive its output cap"
+            )
+        return sorted(caps)
 
     def _same_cap(key: str, cell: dict[str, Any], plan: Any) -> None:
         if cell["cap"] != _cap_of(plan):
