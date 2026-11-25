@@ -11,6 +11,7 @@ import itertools
 import json
 import math
 import os
+import platform
 import re
 import time
 from collections.abc import Collection, Mapping, Sequence
@@ -511,13 +512,102 @@ def validate_raw_file_inventory(inventory: Mapping[str, object]) -> dict[str, st
     return normalized
 
 
+HOST_CPU_FIELDS = (
+    "cpu_model_name",
+    "cpu_sockets",
+    "cpu_physical_cores",
+    "cpu_logical_cpus",
+    "kernel_release",
+)
+
+
+def parse_host_cpu(cpuinfo_text: str | None, kernel_release: str | None) -> dict[str, object]:
+    """Pure parser for the host CPU identity (diagnostic only; never raises).
+
+    Takes the text of ``/proc/cpuinfo`` and ``os.uname().release``. A value that cannot be read is
+    ``None`` and the reason is recorded in ``error`` (``None`` when everything was read).
+    """
+    errors: list[str] = []
+    out: dict[str, object] = {name: None for name in HOST_CPU_FIELDS}
+    out["kernel_release"] = str(kernel_release) if kernel_release else None
+    if not kernel_release:
+        errors.append("KERNEL_RELEASE_UNAVAILABLE")
+    models: list[str] = []
+    physical_ids: set[str] = set()
+    core_pairs: set[tuple[str, str]] = set()
+    logical = 0
+    for block in str(cpuinfo_text or "").split("\n\n"):
+        fields: dict[str, str] = {}
+        for line in block.splitlines():
+            key, sep, value = line.partition(":")
+            if sep and key.strip() not in fields:
+                fields[key.strip()] = value.strip()
+        if "processor" not in fields:
+            continue
+        logical += 1
+        model = fields.get("model name")
+        if model and model not in models:
+            models.append(model)
+        phys = fields.get("physical id")
+        if phys is not None:
+            physical_ids.add(phys)
+            core = fields.get("core id")
+            if core is not None:
+                core_pairs.add((phys, core))
+    if logical == 0:
+        errors.append("CPUINFO_UNPARSEABLE")
+    else:
+        out["cpu_logical_cpus"] = logical
+        if models:
+            out["cpu_model_name"] = models[0] if len(models) == 1 else " | ".join(models)
+        else:
+            errors.append("CPU_MODEL_NAME_MISSING")
+        if physical_ids:
+            out["cpu_sockets"] = len(physical_ids)
+        else:
+            errors.append("CPU_PHYSICAL_ID_MISSING")
+        if core_pairs:
+            out["cpu_physical_cores"] = len(core_pairs)
+        else:
+            errors.append("CPU_CORE_ID_MISSING")
+    out["error"] = ";".join(errors) if errors else None
+    return out
+
+
+def read_host_cpu(
+    cpuinfo_path: str | os.PathLike[str] = "/proc/cpuinfo",
+    *,
+    system: str | None = None,
+) -> dict[str, object]:
+    """Read the host CPU identity. Fail-soft: non-Linux gives nulls with ``UNSUPPORTED_PLATFORM``."""
+    try:
+        if (system or platform.system()) != "Linux":
+            res = parse_host_cpu(None, None)
+            res["error"] = "UNSUPPORTED_PLATFORM"
+            return res
+        err: str | None = None
+        try:
+            text = Path(cpuinfo_path).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            text = ""
+            err = f"CPUINFO_READ_FAILED:{type(exc).__name__}"
+        res = parse_host_cpu(text, os.uname().release)
+        if err:
+            res["error"] = err
+        return res
+    except Exception as exc:  # noqa: BLE001 - diagnostic probe must never fail a run
+        res = parse_host_cpu(None, None)
+        res["error"] = f"HOST_CPU_PROBE_FAILED:{type(exc).__name__}"
+        return res
+
+
 def preflight_report_payload(report: Any) -> dict[str, object]:
     """Build the canonical dictionary for a PreflightReport excluding evidence_sha256."""
     evidence = getattr(report, "evidence", None)
     release_id = getattr(report, "release_id", None)
     if evidence is None or type(release_id) is not str or not release_id.strip():
         raise ValueError("PreflightReport missing underlying RuntimeEvidence or release_id")
-    return {
+    payload: dict[str, object] = {
         "schema_version": "paper1-nvidia-preflight-v2",
         "release_id": release_id,
         "captured_on_gpu_host": bool(evidence.captured_on_gpu_host),
@@ -548,6 +638,12 @@ def preflight_report_payload(report: Any) -> dict[str, object]:
         ).hexdigest(),
         "gpu_health_checked": bool(evidence.gpu_health_checked),
     }
+    # Backward compatible: the key joins the digest only when captured, so the digest of evidence
+    # written before the field existed is unchanged.
+    host_cpu = getattr(evidence, "host_cpu", None)
+    if host_cpu:
+        payload["host_cpu"] = dict(host_cpu)
+    return payload
 
 
 def verify_preflight_report(report: Any) -> str:

@@ -48,6 +48,7 @@ from paper1.backends.base import SEND_GATE, SendGate
 from paper1.nvidia_evidence import (
     is_sha256_hex,
     load_consumed_authorizations,
+    read_host_cpu,
     require_sha256_hex,
     resolve_campaign_dir,
     validate_approvals,
@@ -8006,6 +8007,7 @@ class NvidiaRuntime:
         self.started_run_ids.append(str(run_plan.run_id))
         # Diagnostic only: cgroup CPU quota and cpu.stat at run start (decision 2026-11-20 §7).
         cpu_accounting_start = _read_cgroup_cpu_accounting()
+        host_cpu_start = read_host_cpu()  # fail-soft, diagnostic only
         boot_id_start = read_boot_id()  # note D1
 
         total_planned = int(run_plan.attempt_budget)
@@ -8913,6 +8915,7 @@ class NvidiaRuntime:
                     "campaign_id": self.campaign_id,
                     "run_id": run_plan.run_id,
                     "diagnostic_only": True,
+                    "host_cpu": host_cpu_start,
                     "start": cpu_accounting_start,
                     "end": cpu_accounting_end,
                     "delta": _cpu_accounting_delta(cpu_accounting_start, cpu_accounting_end),

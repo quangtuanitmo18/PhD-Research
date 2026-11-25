@@ -138,6 +138,8 @@ class RuntimeEvidence:
     probe_status: Mapping[str, str] = field(default_factory=dict)
     probe_errors: tuple[str, ...] = ()
     listening_sockets: tuple[Mapping[str, Any], ...] = ()
+    # Host CPU identity (diagnostic; None for evidence written before the field existed).
+    host_cpu: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1763,6 +1765,10 @@ def make_system_probe_runner(
             return _probe_linux_vcpu()
         if cmd == "ram_gb":
             return _probe_linux_ram_gb()
+        if cmd == "host_cpu":
+            from paper1.nvidia_evidence import read_host_cpu
+
+            return json.dumps(read_host_cpu(), sort_keys=True)
         if cmd == "free_disk_gb":
             return _probe_free_disk_gb(
                 campaign_dir=campaign_dir,
@@ -1998,6 +2004,16 @@ def capture_runtime(
     else:
         probe_status["vcpu"] = "ok"
         vcpu_val = int(vcpu_raw)
+
+    # Host CPU identity: diagnostic only, fail-soft (an unknown or failing probe leaves None).
+    host_cpu_val: dict[str, Any] | None = None
+    try:
+        host_cpu_raw = str(eff_runner("host_cpu") or "").strip()
+        parsed_cpu = json.loads(host_cpu_raw) if host_cpu_raw.startswith("{") else None
+        if isinstance(parsed_cpu, dict):
+            host_cpu_val = parsed_cpu
+    except Exception:  # noqa: BLE001 - diagnostic probe must never fail qualification
+        host_cpu_val = None
 
     ram_raw = eff_runner("ram_gb").strip()
     ram_val = 0.0
@@ -2254,6 +2270,7 @@ def capture_runtime(
         vllm_version=vllm_ver,
         harness_python_version=py_ver,
         vcpu_count=vcpu_val,
+        host_cpu=host_cpu_val,
         ram_total_gb=ram_val,
         workspace_free_disk_gb=disk_val,
         listening_ports=ports,
@@ -2601,6 +2618,12 @@ def check_runtime(
                     evidence.sanitized_log_excerpt.encode("utf-8")
                 ).hexdigest(),
                 "gpu_health_checked": evidence.gpu_health_checked,
+                # Joins the digest only when captured (older evidence keeps its digest).
+                **(
+                    {"host_cpu": dict(evidence.host_cpu)}
+                    if getattr(evidence, "host_cpu", None)
+                    else {}
+                ),
             }
         )
         if ok
@@ -3306,6 +3329,7 @@ def preflight_report_to_dict(report: PreflightReport) -> dict[str, Any]:
             "workspace_free_disk_gb": float(ev.workspace_free_disk_gb),
             "listening_ports": list(ev.listening_ports),
             "listening_sockets": [dict(x) for x in ev.listening_sockets],
+            **({"host_cpu": dict(ev.host_cpu)} if getattr(ev, "host_cpu", None) else {}),
             "nvidia_smi_sha256": ev.nvidia_smi_sha256,
             "vllm_cli_help_sha256": ev.vllm_cli_help_sha256,
             "effective_serving_config_sha256": ev.effective_serving_config_sha256,
@@ -3378,6 +3402,9 @@ def preflight_report_from_dict(payload: Mapping[str, Any]) -> PreflightReport:
             else None
         ),
         serving_config_source=str(ev_raw.get("serving_config_source") or "unverified"),
+        host_cpu=(
+            dict(ev_raw["host_cpu"]) if isinstance(ev_raw.get("host_cpu"), Mapping) else None
+        ),
         probe_status=(
             {str(k): str(v) for k, v in p_status.items()} if isinstance(p_status, Mapping) else {}
         ),
