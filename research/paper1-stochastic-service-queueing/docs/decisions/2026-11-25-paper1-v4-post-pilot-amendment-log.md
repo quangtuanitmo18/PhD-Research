@@ -1,0 +1,23 @@
+# Paper 1 — campaign v4: post-pilot amendment log
+
+One log for every change made after pilot v4 rental 1 (final plan of 2026-11-25, rule R4). Each entry records:
+- the date;
+- what changed;
+- why;
+- its status (draft, signed or implemented);
+- which data existed when the decision was made.
+
+The paper's Methods section quotes this log. Entries are appended and never edited. A correction is a new entry.
+
+Data that existed from 2026-11-25:
+- the pilot v4 rental 1 export `17ac2c82…8991` (TRAIN seed 11 and SELECTION seed 47 only; no FINAL data);
+- its reports and analyses in `docs/evidence/pilot-v4-rental1-analysis-2026-11-25/`.
+
+No DEV or FINAL data exist.
+
+| # | Date | Change | Class | Why | Status | Data existing at the time |
+|---|---|---|---|---|---|---|
+| 1 | 2026-11-25 | Run limits L1–L9, warm-up timeout T-b (`2026-11-25-paper1-v4-run-limits-and-continue-rule.md`) | B (operational limits) | Rental 1 lost 3 runs at warm-up and to a harness bug | Signed 2026-11-25; implemented on `feature/paper1-v4-run-limits` (draft PR #18); not yet in an image | Rental 1 ledger and failure artifacts; the pilot reports had not been read |
+| 2 | 2026-11-25 | CPU model, sockets, cores and kernel in the qualification and per-run evidence | A (evidence only) | Pod CPU quota varies by data center; λ̂_cap host comparison (R4.12) | Implemented (`afa550c`), not yet in an image | Pilot reports read |
+| 3 | 2026-11-25 | Sample-size record DRAFT (`2026-11-25-paper1-v4-sample-size-record-draft.md`, `d3dccae`) | B | R4.11 | **Not signed; superseded.** Under the final plan, sizes are decided in step 6 from pilot 2. Its D4 ("M unchanged") is replaced by the planned entry 4 | Pilot reports, items 1–4, paired simulation |
+| 4 | 2026-11-25 | Planned: one uniform output cap M* for all four MIX1 marks (final plan, step 3) | B (the only scientific change) | Pilot 1: 92 % of NATURAL_EOS completions stop at M, so N is in effect a class label. DR-3 R3.8 assumes both cap hits and natural stops in every mark | **Not drafted.** It waits for step 2 (natural length of Qwen) | Pilot 1 truncation per mark (items 1–4 §1) |

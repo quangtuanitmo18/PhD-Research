@@ -1,0 +1,3 @@
+unmapped rows 0
+external3b prompts in >1 run: 0 N differs: 0 (0.0%) | with >=1 natural stop: 0 N differs: 0 (0.0%) cap<->natural flips: 0 | |dN| median/max: (None, None)
+main7b prompts in >1 run: 2182 N differs: 120 (5.5%) | with >=1 natural stop: 188 N differs: 120 (63.8%) cap<->natural flips: 46 | |dN| median/max: (35, 420)
