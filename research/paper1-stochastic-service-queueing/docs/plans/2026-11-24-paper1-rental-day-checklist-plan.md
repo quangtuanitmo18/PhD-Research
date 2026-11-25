@@ -22,7 +22,7 @@
 |---|---|---|
 | C1 | Nói "tạo" trong chat để Claude Code tạo pod qua MCP | giá/giờ niêm yết; ghi lại làm `<giá>` |
 | C6 | Ký authorization qualify (`p1_sign_auth`) | `stage_scope` qualify, 7200 s, 5 USD, `hourly_rate_usd` = `<giá>` |
-| C7 | Ký authorization estimate | 14 400 s, 10 USD, `<giá>`; chi phí cộng dồn mà hàm ký in ra |
+| C7 | Ký authorization estimate | **ít nhất 21 600 s / 14 USD** (B3 của amendment uniform-cap đã ký, 2026-11-25; 14 400 s / 10 USD cũ không đủ), `<giá>`; chi phí cộng dồn mà hàm ký in ra. Số đúng lấy từ bảng run của pilot 2: bảng đó cỡ chính xác estimate, gồm capacity qualification vòng kín (hệ số ngân sách gửi 2,0, ruling P12; 3 432 lần gửi mỗi replicate khi n = 1 600, pilot 2 replicate mỗi model) và check probe 480 s mỗi model |
 | C7 → C8 | Quyết có freeze không | ETA của `collect` ≤ min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s), chi phí ≤ 38,5 USD; vượt → dừng và hỏi trước freeze |
 | C8 | Chấp thuận chi phí (86 400 s / 55 USD / `<giá>`), ký `human-approvals.json` (câu duyệt và câu về thầy) và authorization main | `candidate-main.json` (26 run) |
 | C8R9 | Quyết go / no-go / INCONCLUSIVE sau diễn tập; Claude Code ghi note và commit trước C9 | bảng C8R8 |
@@ -56,6 +56,7 @@ Chi tiết và bảng status ở `2026-11-25-paper1-v4-run-limits-operator-adden
 - [ ] **Thời gian:** mỗi replicate khoảng `(n + 116) / (tỉ lệ ở c = 16) / λ̂_cap` giây (ngân sách gửi `ceil(2,0 x (n + 116))`, P12; 3 432 khi n = 1 600); probe thêm khoảng 480 s cộng drain mỗi model. Số cụ thể điền vào bảng run của pilot 2.
 - [ ] **Status:** `UNRESOLVED`, `CAPACITY_REPLICATES_DISAGREE`, `CHECK_PROBE_HARD_OVERLOAD` (kể cả `CHECK_PROBE_EXCEPTION: <type>`) = dừng, chép bằng chứng, báo, không chạy lại khi chưa chấp thuận; `CHECK_PROBE_FAIL_RECORDED` = làm tiếp và ghi log. Dán thêm `capacity-<model>.json` cho bước C7 hỏng.
 - [ ] **Init lại** mọi thư mục campaign v4 từ image mới (P16).
+- [ ] **KV cache ở C5 (và ở T9).** Trong log vLLM, dòng `GPU KV cache size` phải từ **104 000 token** trở lên (16 × 6 485 = 103 760: k = 16 request cùng chạy, mỗi request tối đa 5 461 token vào ở đỉnh bin L 4 096 cộng M* 1 024 ra). Đó là lý do không chờ đợi preemption ở M* = 1 024. Thấp hơn: dừng và hỏi trước C6; ghi số token vào bảng go/no-go.
 - [ ] **Timing prior:** pilot 2 không có prior ở M* = 1024 (cổng B4 từ chối prior rental 1); chạy trên sàn warm-up danh nghĩa (pilot 1 800 s, main 3 600 s). Main phải freeze với prior dựng từ pilot 2.
 
 ### T9 (Linux) cho release mới

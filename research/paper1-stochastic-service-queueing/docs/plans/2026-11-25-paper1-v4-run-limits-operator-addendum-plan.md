@@ -140,16 +140,23 @@ Một process nhắc tới thư mục campaign đúng lúc một run lỗi sẽ 
   `REHEARSAL_L7_NOT_APPLIED: no frozen warm-up timeouts; rehearsal uses the 4 base runs`, ledger ghi
   `rehearsal_selection.l7_applied = false`. Khi đó diễn tập KHÔNG thử P05, CL-MIX1 K01 hay lần đổi 3B→7B; ghi rõ điều này
   trong bảng go/no-go.
-- Trần: **5400 s / 3,5 USD**. Cỡ từ prior rental 1 thực: kỳ vọng 1948,5 s; cộng một lần chạy lại E1-P05, trong đó lần thử 1
+- Trần: **15 600 s / 10 USD** (B3 của amendment uniform-cap đã ký, 2026-11-25; code ép đúng số này:
+  `src/paper1/nvidia_rehearsal.py`, `REHEARSAL_MAX_SECONDS = 15600.0`, `REHEARSAL_MAX_USD = 10.0`). Cỡ theo giới hạn B3
+  (warm-up pilot 1 800 s, drain 600 s, biên watchdog 60 s), từ prior rental 1 thực: kỳ vọng 2 692,5 s; xấu nhất 4 828,5 s;
+  nhân 1,5 = 7 242,8 s, làm tròn lên 7 500 s (5,0 USD ở 2,19 USD/giờ). Con số đã ký 15 600 s / 10 USD lớn hơn mức cỡ đó
+  (amendment ghi thời gian kỳ vọng ở M* = 1 024 đã khoảng 5 850 s), và là con số áp dụng.
+- *Đã bị thay (lịch sử, không dùng):* trần cũ **5400 s / 3,5 USD**, cỡ trước B3. Cỡ từ prior rental 1 thực: kỳ vọng 1948,5 s; cộng một lần chạy lại E1-P05, trong đó lần thử 1
   tính ở **cả giới hạn warm-up 1279 s + biên 30 s** thay cho warm-up kỳ vọng 639,4 s (+669,6 s; chạy lại chỉ xảy ra khi lần
   1 đã dùng hết giới hạn), lần thử 2 ở thời gian kỳ vọng 773,7 s + 60 s khởi động server; xấu nhất 3451,8 s; nhân 1,5 =
   5177,7 s, làm tròn lên 300 s = 5400 s; 5400 × 2,19 / 3600 = 3,285 USD, làm tròn lên 0,5 = 3,5 USD. Sàn 2700 s / 2,0 USD
   giữ nguyên (không bao giờ thấp hơn). Cell closed-loop external3b không có prior nên phép cỡ dùng giả định nửa danh nghĩa;
-  biên 1,5 lần phủ nó, nhưng đó vẫn là giả định. Trần này phủ cả trường hợp 4 run (dư nhiều).
+  biên 1,5 lần phủ nó, nhưng đó vẫn là giả định. Trần này phủ cả trường hợp 4 run (dư nhiều). Cả phép cỡ này bị
+  B3 thay (warm-up pilot 600 → 1 800 s, drain 300 → 600 s, biên watchdog 30 → 60 s).
 - **Bảng go/no-go phải đọc `attempts` và `rerun_order` trong ledger, không chỉ trạng thái cuối.** Một warm-up timeout được cứu bằng chạy lại hiện là COMPLETE.
   Đừng đọc COMPLETE là "không có sự cố".
-- Con số 2700 s trong budget-scope note (và trong bảng "Giá trị hiện hành" của hướng dẫn rental 1) **bị thay** bằng 5400 s / 3,5 USD.
-  Note đó đã ký nên **không sửa**; phụ lục này là nơi ghi sự thay thế. Kiểm trần diễn tập code tự ép (C8R3) theo con số mới.
+- Con số 2700 s trong budget-scope note (và trong bảng "Giá trị hiện hành" của hướng dẫn rental 1) **bị thay**, trước bằng
+  5400 s / 3,5 USD, nay bằng **15 600 s / 10 USD** (B3 đã ký). Note đó đã ký nên **không sửa**; phụ lục này là nơi ghi sự
+  thay thế. Kiểm trần diễn tập code tự ép (C8R3) theo con số 15 600 s / 10 USD.
 - Nhớ: diễn tập bị dừng do trần = INCONCLUSIVE, không chạy lại run PARTIAL, không khởi động lại stage (mục 2).
 
 ## 10. Checklist
@@ -163,7 +170,7 @@ Một process nhắc tới thư mục campaign đúng lúc một run lỗi sẽ 
 - [ ] Đã đọc `feasibility-report.json`: không từ chối; xem `bound_sourced_runs`; tỉ lệ ít nhất 1,5; tổng không quá 0,70 trần.
 - [ ] Mọi trần stage đã cỡ ít nhất 1,5 lần xấu nhất, trước khi stage chạy; không ai khởi động lại stage vì trần.
 - [ ] Stage có `BUDGET_OVERRUN_KEPT` thì chấp thuận stage sau đã tính phần vượt.
-- [ ] Trần diễn tập 5400 s / 3,5 USD; bảng go/no-go đọc `attempts`, `rerun_order` và `rehearsal_selection.l7_applied`.
+- [ ] Trần diễn tập 15 600 s / 10 USD (B3 đã ký; 5400 s / 3,5 USD cũ đã bị thay); bảng go/no-go đọc `attempts`, `rerun_order` và `rehearsal_selection.l7_applied`.
 - [ ] Trong `collect`: không rsync/đọc/`tail -f`/`watch paper1ctl status` thư mục campaign đang chạy từ phiên khác; chỉ export cuối.
 - [ ] Sau dừng: đọc `stop_reason` (`CONSECUTIVE_RUN_FAILURES`, `POST_FAILURE_CHECKS_FAILED`, `SIGNAL_TERMINATED`, `BUDGET_CEILING_EXCEEDED`)
       và `stop_history` (mỗi lần dừng, có giờ utc; `stop_reason` bị xóa khi resume). Sau `POST_FAILURE_CHECKS_FAILED`:
