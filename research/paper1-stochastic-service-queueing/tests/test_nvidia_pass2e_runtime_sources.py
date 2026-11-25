@@ -47,8 +47,11 @@ def test_signed_values_are_the_toml_values() -> None:
         "clock_domain_id": "paper1-host-monotonic",
         "client_clock_domain_id": "paper1-host-monotonic",
         "request_timeout_s": 300.0,
-        "drain_timeout_s": 300.0,
+        "drain_timeout_s": 600.0,  # by the signed uniform-cap amendment B3 (2026-11-25)
         "max_num_seqs": 16,
+        # by the signed uniform-cap amendment B2 (2026-11-25): [capacity_qualification] of the pilot
+        "capacity_qualification_replicates": 2,
+        "capacity_qualification_completions": 1600,
     }
 
 

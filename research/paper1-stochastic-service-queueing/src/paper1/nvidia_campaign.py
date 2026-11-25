@@ -465,6 +465,124 @@ def build_macroblock_schedule(
     return tuple(ordered)
 
 
+def write_run_bundle(
+    bundle_dir: Path,
+    mirror_dir: Path | None,
+    *,
+    campaign_id: str,
+    run: Any,
+    outcome: Mapping[str, Any],
+    warmup_plan: Mapping[str, Any],
+    drain_evidence: Mapping[str, Any],
+    warmup_evidence: Mapping[str, Any] | None = None,
+    rehearsal: bool = False,
+) -> str:
+    """Write one run's ``bundle.json``, evidence sidecars and per-run JSON files; return the bundle digest.
+
+    Factored out of ``CampaignRunner._commit_run_bundle`` (collect: ``bundle_dir`` =
+    ``raw|sealed-final/<run_id>``, ``mirror_dir`` = ``runs/<run_id>``) so that the closed-loop capacity
+    qualification of ``estimate`` (signed uniform-cap amendment B2) writes the same files under
+    ``qualification/capacity-cl/<model>/rep<r>/`` (``mirror_dir`` None).
+    """
+    bundle_path = Path(bundle_dir) / "bundle.json"
+    if bundle_path.exists():
+        raise FileExistsError(f"no-replace violation: bundle already exists at {bundle_path}")
+    bundle_path.parent.mkdir(parents=True, exist_ok=True)
+    unsent_count = int(outcome.get("unsent_count", 0))
+    if unsent_count > 0 and not outcome.get("unsent_reason"):
+        raise ValueError(f"unsent requests in {run.run_id} require explicit unsent_reason")
+    warmup_ev_dict = dict(warmup_evidence) if warmup_evidence is not None else dict(warmup_plan)
+    outcome_dict = dict(outcome)
+    # Raw-evidence persistence (spec G1/G6, §8.4): the captured bytes never reach JSON.  They
+    # are written as O_EXCL sidecars under <bundle_dir>/evidence/ BEFORE bundle.json, and
+    # bundle.json records their digests under outcome["raw_evidence"]["sidecars"], keyed by
+    # the bare names "admission-trace.jsonl" / "admission-receipt.json" (only when the
+    # admission capture is CAPTURED) and "output-text.jsonl.gz" (whenever its blob is present,
+    # independent of the admission status, spec OT6).  Without blobs no sidecars are written
+    # and no "sidecars" key is added.  Nothing goes to runs/<run_id>/.  The caller's
+    # ``outcome`` is never mutated.
+    blobs = outcome_dict.pop("_raw_evidence_blobs", None)
+    sidecar_records: dict[str, dict[str, Any]] = {}
+    if blobs and isinstance(outcome_dict.get("raw_evidence"), dict):
+        evidence_dir = bundle_path.parent / "evidence"
+        names: list[str] = []
+        if outcome_dict["raw_evidence"].get("status") == "CAPTURED":
+            names.extend(("admission-trace.jsonl", "admission-receipt.json"))
+        names.append(_raw_evidence.OUTPUT_TEXT_SIDECAR)
+        for name in names:
+            data = blobs.get(name)
+            if data is None:
+                continue
+            digest = _raw_evidence.write_once(evidence_dir / name, data)
+            sidecar_records[name] = {"sha256": digest, "bytes": len(data)}
+        if sidecar_records:
+            outcome_dict["raw_evidence"] = {**outcome_dict["raw_evidence"], "sidecars": sidecar_records}
+    payload = {
+        "schema_version": "paper1-nvidia-run-bundle-v1",
+        "campaign_id": campaign_id,
+        "run_id": run.run_id,
+        "model_id": run.model_id,
+        "stage": run.stage,
+        "cell_id": run.cell_id,
+        "split": run.split,
+        "replicate_seed": run.replicate_seed,
+        "warmup_plan": dict(warmup_plan),
+        "warmup_evidence": warmup_ev_dict,
+        "drain_evidence": dict(drain_evidence),
+        "outcome": outcome_dict,
+    }
+    if rehearsal:
+        payload["rehearsal"] = True  # the run manifest carries the flag (decision 2026-11-20, §9.1)
+    encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    _raw_evidence.write_once(bundle_path, encoded)
+    obs_payload = {
+        "schema_version": "paper1-nvidia-run-observations-v1",
+        "campaign_id": campaign_id,
+        "run_id": run.run_id,
+        "model_id": run.model_id,
+        "stage": run.stage,
+        "cell_id": run.cell_id,
+        "split": run.split,
+        "replicate_seed": run.replicate_seed,
+        "status": str(outcome.get("status", "COMPLETE")),
+        "completed_count": int(outcome.get("completed_count", 0)),
+        "attempted_count": int(outcome.get("attempted_count", outcome.get("completed_count", 0))),
+        "unsent_count": unsent_count,
+        "unsent_reason": outcome.get("unsent_reason"),
+        "observations": list(outcome.get("observations", ())),
+        "request_rows": list(outcome.get("request_rows", ())),
+        "batch_rows": list(outcome.get("batch_rows", ())),
+    }
+    warmup_ev_payload = {
+        "schema_version": "paper1-nvidia-warmup-evidence-v1",
+        "campaign_id": campaign_id,
+        "run_id": run.run_id,
+        "warmup_plan": dict(warmup_plan),
+        "warmup_evidence": warmup_ev_dict,
+    }
+    drain_ev_payload = {
+        "schema_version": "paper1-nvidia-drain-evidence-v1",
+        "campaign_id": campaign_id,
+        "run_id": run.run_id,
+        "drain_evidence": dict(drain_evidence),
+    }
+    target_dirs = [bundle_path.parent]
+    if mirror_dir is not None:
+        Path(mirror_dir).mkdir(parents=True, exist_ok=True)
+        target_dirs.append(Path(mirror_dir))
+    for target_dir in target_dirs:
+        (target_dir / "observations.json").write_bytes(
+            (json.dumps(obs_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        )
+        (target_dir / "warmup-evidence.json").write_bytes(
+            (json.dumps(warmup_ev_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        )
+        (target_dir / "drain-evidence.json").write_bytes(
+            (json.dumps(drain_ev_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        )
+    return hashlib.sha256(encoded).hexdigest()
+
+
 class CampaignRunner:
     """Single-owner campaign state machine with no-duplicate resume and sealed FINAL separation."""
 
@@ -1827,101 +1945,17 @@ class CampaignRunner:
         warmup_evidence: Mapping[str, Any] | None = None,
     ) -> str:
         target_root = "sealed-final" if run.split == "FINAL" else "raw"
-        bundle_path = self.root_dir / target_root / run.run_id / "bundle.json"
-        if bundle_path.exists():
-            raise FileExistsError(f"no-replace violation: bundle already exists at {bundle_path}")
-        bundle_path.parent.mkdir(parents=True, exist_ok=True)
-        unsent_count = int(outcome.get("unsent_count", 0))
-        if unsent_count > 0 and not outcome.get("unsent_reason"):
-            raise ValueError(f"unsent requests in {run.run_id} require explicit unsent_reason")
-        warmup_ev_dict = dict(warmup_evidence) if warmup_evidence is not None else dict(warmup_plan)
-        outcome_dict = dict(outcome)
-        # Raw-evidence persistence (spec G1/G6, §8.4): the captured bytes never reach JSON.  They
-        # are written as O_EXCL sidecars under <bundle_dir>/evidence/ BEFORE bundle.json, and
-        # bundle.json records their digests under outcome["raw_evidence"]["sidecars"], keyed by
-        # the bare names "admission-trace.jsonl" / "admission-receipt.json" (only when the
-        # admission capture is CAPTURED) and "output-text.jsonl.gz" (whenever its blob is present,
-        # independent of the admission status, spec OT6).  Without blobs no sidecars are written
-        # and no "sidecars" key is added.  Nothing goes to runs/<run_id>/.  The caller's
-        # ``outcome`` is never mutated.
-        blobs = outcome_dict.pop("_raw_evidence_blobs", None)
-        sidecar_records: dict[str, dict[str, Any]] = {}
-        if blobs and isinstance(outcome_dict.get("raw_evidence"), dict):
-            evidence_dir = bundle_path.parent / "evidence"
-            names: list[str] = []
-            if outcome_dict["raw_evidence"].get("status") == "CAPTURED":
-                names.extend(("admission-trace.jsonl", "admission-receipt.json"))
-            names.append(_raw_evidence.OUTPUT_TEXT_SIDECAR)
-            for name in names:
-                data = blobs.get(name)
-                if data is None:
-                    continue
-                digest = _raw_evidence.write_once(evidence_dir / name, data)
-                sidecar_records[name] = {"sha256": digest, "bytes": len(data)}
-            if sidecar_records:
-                outcome_dict["raw_evidence"] = {**outcome_dict["raw_evidence"], "sidecars": sidecar_records}
-        payload = {
-            "schema_version": "paper1-nvidia-run-bundle-v1",
-            "campaign_id": self.campaign_id,
-            "run_id": run.run_id,
-            "model_id": run.model_id,
-            "stage": run.stage,
-            "cell_id": run.cell_id,
-            "split": run.split,
-            "replicate_seed": run.replicate_seed,
-            "warmup_plan": dict(warmup_plan),
-            "warmup_evidence": warmup_ev_dict,
-            "drain_evidence": dict(drain_evidence),
-            "outcome": outcome_dict,
-        }
-        if getattr(self, "rehearsal", False):
-            payload["rehearsal"] = True  # the run manifest carries the flag (decision 2026-11-20, §9.1)
-        encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        _raw_evidence.write_once(bundle_path, encoded)
-        obs_payload = {
-            "schema_version": "paper1-nvidia-run-observations-v1",
-            "campaign_id": self.campaign_id,
-            "run_id": run.run_id,
-            "model_id": run.model_id,
-            "stage": run.stage,
-            "cell_id": run.cell_id,
-            "split": run.split,
-            "replicate_seed": run.replicate_seed,
-            "status": str(outcome.get("status", "COMPLETE")),
-            "completed_count": int(outcome.get("completed_count", 0)),
-            "attempted_count": int(outcome.get("attempted_count", outcome.get("completed_count", 0))),
-            "unsent_count": unsent_count,
-            "unsent_reason": outcome.get("unsent_reason"),
-            "observations": list(outcome.get("observations", ())),
-            "request_rows": list(outcome.get("request_rows", ())),
-            "batch_rows": list(outcome.get("batch_rows", ())),
-        }
-        warmup_ev_payload = {
-            "schema_version": "paper1-nvidia-warmup-evidence-v1",
-            "campaign_id": self.campaign_id,
-            "run_id": run.run_id,
-            "warmup_plan": dict(warmup_plan),
-            "warmup_evidence": warmup_ev_dict,
-        }
-        drain_ev_payload = {
-            "schema_version": "paper1-nvidia-drain-evidence-v1",
-            "campaign_id": self.campaign_id,
-            "run_id": run.run_id,
-            "drain_evidence": dict(drain_evidence),
-        }
-        runs_dir = self.root_dir / "runs" / run.run_id
-        runs_dir.mkdir(parents=True, exist_ok=True)
-        for target_dir in (bundle_path.parent, runs_dir):
-            (target_dir / "observations.json").write_bytes(
-                (json.dumps(obs_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-            )
-            (target_dir / "warmup-evidence.json").write_bytes(
-                (json.dumps(warmup_ev_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-            )
-            (target_dir / "drain-evidence.json").write_bytes(
-                (json.dumps(drain_ev_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-            )
-        return hashlib.sha256(encoded).hexdigest()
+        return write_run_bundle(
+            self.root_dir / target_root / run.run_id,
+            self.root_dir / "runs" / run.run_id,
+            campaign_id=self.campaign_id,
+            run=run,
+            outcome=outcome,
+            warmup_plan=warmup_plan,
+            drain_evidence=drain_evidence,
+            warmup_evidence=warmup_evidence,
+            rehearsal=bool(getattr(self, "rehearsal", False)),
+        )
 
     def _finalize_campaign_state(self) -> CampaignState:
         from paper1.nvidia_evidence import record_authorization_usage

@@ -1,0 +1,586 @@
+"""Closed-loop mu_hat(16) capacity qualification of ``estimate`` (signed uniform-cap amendment B2).
+
+lambda_cap := mu_hat(16) = D16 / tau16 (``nvidia_capacity_cl.mu16_from_trace``) from a closed-loop
+k = 16 run per model and replicate, on the v4 label-free CAP-CAL TRAIN pool in a mark-balanced
+order. The MIX1 marks of v4 all have the output cap 1 024, so the four marks that the order
+balances are the four L values (64, 256, 1 024, 4 096).
+
+- Order: blocks of 4 attempts, one prompt per mark, shuffled within the block with
+  ``random.Random(seed)``; each mark cycles through its own prompts in pool order.
+- Size: the run stops claiming attempts as soon as D16 >= n (``qualification_completions``), or at
+  the attempt budget ceil(1.5 x (n + 116)) (reviewer R1: 100 skipped completions + 16 for the
+  drain, times 1.5 for the share of completions at c = 16).
+- Seeds 1101 and 1102 for replicates 1 and 2. ``replicates`` and ``qualification_completions``
+  come from the signed ``[capacity_qualification]`` table via the runtime config (R5).
+- A replicate is RESOLVED when the estimator runs, D16 >= n and the completion ratio of the run
+  (completed / attempted; failed, cancelled and timed-out requests are not completions) is at
+  least 0.99. Otherwise it is UNRESOLVED with a ``reason``; an estimator that raises (an
+  unreplayable trace, a running count above k) gives ``TRACE_UNREPLAYABLE: <message>``.
+- Two replicates: relative difference |a - b| / mean(a, b); above 0.05 the report is
+  CAPACITY_REPLICATES_DISAGREE; above 0.03 the next qualification size is 3 200.
+
+The runtime part (``run_qualification_replicate``) drives the real ``NvidiaRuntime`` closed-loop
+path and writes the run bundle with ``nvidia_campaign.write_run_bundle``, so the evidence under
+``qualification/capacity-cl/<model>/rep<r>/`` has the files of a collect run.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+QUALIFICATION_K = 16
+QUALIFICATION_SKIP_COMPLETIONS = 100
+QUALIFICATION_DRAIN_ALLOWANCE = 16
+QUALIFICATION_SEEDS: tuple[int, ...] = (1101, 1102)
+MIN_COMPLETION_RATIO = 0.99
+REPLICATE_AGREEMENT_MAX = 0.05
+REPLICATE_RESIZE_ABOVE = 0.03
+QUALIFICATION_COMPLETIONS_RESIZED = 3200
+CAPACITY_METHOD = "CLOSED_LOOP_MU16"
+QUALIFICATION_STAGE = "CAP-QUAL"
+QUALIFICATION_DIRNAME = "capacity-cl"
+
+STATUS_RESOLVED = "RESOLVED"
+STATUS_UNRESOLVED = "UNRESOLVED"
+STATUS_DISAGREE = "CAPACITY_REPLICATES_DISAGREE"
+
+REASON_D16_SHORT = "D16_BELOW_TARGET"
+REASON_RATIO = "COMPLETION_RATIO_BELOW_099"
+REASON_TRACE = "TRACE_UNREPLAYABLE"
+REASON_NO_TRACE = "ADMISSION_TRACE_NOT_CAPTURED"
+REASON_RUN_FAILED = "QUALIFICATION_RUN_FAILED"
+REASON_EVIDENCE = "RAW_EVIDENCE_INVALID"
+
+CAPACITY_QUALIFICATION_CONFIG_MISSING = "CAPACITY_QUALIFICATION_CONFIG_MISSING"
+RUNTIME_KEYS = ("capacity_qualification_replicates", "capacity_qualification_completions")
+
+
+class CapacityQualificationConfigError(ValueError):
+    """The runtime config has no signed replicate count or D16 target (reviewer R5)."""
+
+
+def capacity_qualification_from_runtime_config(runtime_cfg: Mapping[str, Any] | None) -> tuple[int, int]:
+    """``(replicates, qualification_completions)`` from the runtime config; no default (R5)."""
+    cfg = runtime_cfg if isinstance(runtime_cfg, Mapping) else {}
+    missing = [key for key in RUNTIME_KEYS if key not in cfg]
+    if missing:
+        raise CapacityQualificationConfigError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: runtime config lacks {missing} "
+            "(carried from the signed [capacity_qualification] table by init-campaign)"
+        )
+    replicates, completions = (cfg[key] for key in RUNTIME_KEYS)
+    if type(replicates) is not int or replicates not in (1, len(QUALIFICATION_SEEDS)):
+        raise CapacityQualificationConfigError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: capacity_qualification_replicates must be 1 or 2, "
+            f"got {replicates!r}"
+        )
+    if type(completions) is not int or completions <= 0:
+        raise CapacityQualificationConfigError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: capacity_qualification_completions must be a "
+            f"positive int, got {completions!r}"
+        )
+    return replicates, completions
+
+
+def qualification_attempt_budget(qualification_completions: int) -> int:
+    """ceil(1.5 x (n + 116)) in exact integer arithmetic (reviewer R1)."""
+    n = int(qualification_completions)
+    if n <= 0:
+        raise ValueError("qualification_completions must be positive")
+    total = n + QUALIFICATION_SKIP_COMPLETIONS + QUALIFICATION_DRAIN_ALLOWANCE
+    return (3 * total + 1) // 2
+
+
+def _check_pool(pool_by_mark: Mapping[str, Sequence[str]]) -> list[str]:
+    if len(pool_by_mark) != 4:
+        raise ValueError(f"the mark-balanced order needs the four marks, got {sorted(pool_by_mark)}")
+    for mark, prompts in pool_by_mark.items():
+        if not prompts:
+            raise ValueError(f"mark {mark!r} has no prompt")
+    return sorted(pool_by_mark)
+
+
+def mark_balanced_order(pool_by_mark: Mapping[str, Sequence[str]], n_attempts: int, seed: int) -> list[str]:
+    """Blocks of 4 (one prompt per mark, in sorted mark order), each shuffled with
+    ``random.Random(seed)``; a mark cycles through its prompts in pool order. Truncated to
+    ``n_attempts``."""
+    marks = _check_pool(pool_by_mark)
+    if n_attempts < 0:
+        raise ValueError("n_attempts must be non-negative")
+    rng = random.Random(seed)
+    cursor = dict.fromkeys(marks, 0)
+    order: list[str] = []
+    while len(order) < n_attempts:
+        block = []
+        for mark in marks:
+            prompts = pool_by_mark[mark]
+            block.append(prompts[cursor[mark] % len(prompts)])
+            cursor[mark] += 1
+        rng.shuffle(block)
+        order.extend(block)
+    return order[:n_attempts]
+
+
+def mark_balanced_reuse_factor(pool_by_mark: Mapping[str, Sequence[str]], order: Sequence[str]) -> float:
+    """Draws per distinct prompt of the most reused mark in ``order`` (the attempts sent).
+
+    1.0 or less means no prompt of any mark was sent twice.
+    """
+    marks = _check_pool(pool_by_mark)
+    mark_by_prompt = {pid: mark for mark in marks for pid in pool_by_mark[mark]}
+    draws = dict.fromkeys(marks, 0)
+    for pid in order:
+        draws[mark_by_prompt[pid]] += 1
+    return max(draws[mark] / len(set(pool_by_mark[mark])) for mark in marks)
+
+
+# ---- live D16 (the stop at D16 = n) ------------------------------------------------------------
+
+
+class LiveD16Counter:
+    """Incremental D16 of a growing admission-trace segment, with ``mu16_from_trace`` semantics.
+
+    A step is a run of consecutive events with one ``monotonic_ns``; it is counted once the next
+    step starts. The window opens at the step of the ``skip``-th completion (excluded). D16 only
+    grows with the trace, and the final ``mu16_from_trace`` D16 is at least the live value: a
+    completion with k running before its step is always inside the final window.
+    """
+
+    def __init__(self, *, k: int = QUALIFICATION_K, skip: int = QUALIFICATION_SKIP_COMPLETIONS) -> None:
+        self.k, self.skip = k, skip
+        self.d16 = 0
+        self.completions = 0
+        self._running: set[str] = set()
+        self._step_ns: int | None = None
+        self._before = 0
+        self._deaths = 0
+
+    def _close_step(self) -> None:
+        if self._step_ns is None or not self._deaths:
+            return
+        window_open = self.completions >= self.skip
+        self.completions += self._deaths
+        if window_open and self._before == self.k:
+            self.d16 += self._deaths
+
+    def feed(self, event: Mapping[str, Any]) -> None:
+        t_ns = event.get("monotonic_ns")
+        if t_ns != self._step_ns:
+            self._close_step()
+            self._step_ns, self._before, self._deaths = t_ns, len(self._running), 0
+        kind, rid = event.get("event_kind"), event.get("engine_request_id")
+        if kind in ("FIRST_SCHEDULED", "READMITTED"):
+            self._running.add(str(rid))
+        elif kind in ("PREEMPTED", "COMPLETED", "CANCELLED", "FAILED"):
+            was_running = str(rid) in self._running
+            self._running.discard(str(rid))
+            if kind == "COMPLETED" and was_running:
+                self._deaths += 1
+
+
+class TraceTailStop:
+    """Stop predicate: reads the run's trace segment as it grows and is true once D16 >= target.
+
+    ``segment_mark`` returns the collector's mark of the run (``source_path``, ``byte_offset``) or
+    None; before the mark exists, or without one, the predicate is false (the run then ends at
+    its attempt budget). Thread-safe; never raises (a read problem keeps the run going).
+    """
+
+    def __init__(self, segment_mark: Callable[[], Mapping[str, Any] | None], target: int) -> None:
+        self._segment_mark = segment_mark
+        self.target = int(target)
+        self.counter = LiveD16Counter()
+        self._lock = threading.Lock()
+        self._path: Path | None = None
+        self._offset = 0
+        self._partial = b""
+        self.read_errors = 0
+
+    def _poll(self) -> None:
+        if self._path is None:
+            mark = self._segment_mark()
+            if not mark or "source_path" not in mark:
+                return
+            self._path, self._offset = Path(str(mark["source_path"])), int(mark.get("byte_offset", 0))
+        with self._path.open("rb") as handle:
+            handle.seek(self._offset)
+            data = handle.read()
+        self._offset += len(data)
+        data = self._partial + data
+        lines = data.split(b"\n")
+        self._partial = lines.pop()
+        for line in lines:
+            if line.strip():
+                self.counter.feed(json.loads(line))
+
+    def __call__(self) -> bool:
+        with self._lock:
+            try:
+                self._poll()
+            except (OSError, ValueError, TypeError):
+                self.read_errors += 1
+            return self.counter.d16 >= self.target
+
+
+# ---- evaluation ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class QualificationRequest:
+    campaign_id: str
+    model_id: str
+    replicate: int
+    seed: int
+    qualification_completions: int
+    attempt_budget: int
+    prompts: tuple[Mapping[str, Any], ...]  # the mark-balanced order, one row per attempt
+    out_dir: Path
+
+
+@dataclass(frozen=True)
+class QualificationRunResult:
+    run_id: str
+    attempted: int
+    completed: int
+    bundle_sha256: str | None
+    trace_events: Sequence[Mapping[str, Any]] | None
+    trace_problem: str | None
+    run_status: str
+    run_reason: str
+    stopped_early: bool
+    evidence_errors: tuple[str, ...] = ()
+
+
+def _finite_or_none(value: Any) -> float | None:
+    if value is None:
+        return None
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def evaluate_replicate(
+    request: QualificationRequest, result: QualificationRunResult, *, reuse_factor: float
+) -> dict[str, Any]:
+    """The replicate entry of ``capacity-<model>.json`` (reviewer R1, R2; ruling P10)."""
+    from paper1.nvidia_capacity_cl import mu16_from_trace
+
+    attempted, completed = int(result.attempted), int(result.completed)
+    ratio = completed / attempted if attempted > 0 else 0.0
+    entry: dict[str, Any] = {
+        "replicate": int(request.replicate),
+        "seed": int(request.seed),
+        "run_id": result.run_id,
+        "status": STATUS_UNRESOLVED,
+        "reason": None,
+        "qualification_completions": int(request.qualification_completions),
+        "attempt_budget": int(request.attempt_budget),
+        "attempted_requests": attempted,
+        "completed_requests": completed,
+        "completion_ratio": ratio,
+        "stopped_early": bool(result.stopped_early),
+        "reuse_factor": round(float(reuse_factor), 6),
+        "d16": None, "tau16_s": None, "mu16_rps": None, "completions": None,
+        "window_start_ns": None, "window_end_ns": None,
+        "share_completions_at_k": None, "share_time_at_k": None,
+        "mu16_first_half_rps": None, "mu16_second_half_rps": None,
+        "halves_relative_diff": None, "halves_note": None,
+        "run_status": result.run_status,
+        "run_reason": result.run_reason,
+        "evidence_sha256": result.bundle_sha256,
+    }
+    if result.trace_events is None:
+        entry["reason"] = f"{REASON_NO_TRACE}: {result.trace_problem or 'no admission-trace sidecar'}"
+        return entry
+    try:
+        est = mu16_from_trace(
+            result.trace_events, k=QUALIFICATION_K, skip_first_completions=QUALIFICATION_SKIP_COMPLETIONS
+        )
+    except ValueError as exc:
+        entry["reason"] = f"{REASON_TRACE}: {exc}"
+        return entry
+    entry.update({
+        "d16": int(est.d16),
+        "tau16_s": float(est.tau16_s),
+        "mu16_rps": float(est.mu16_rps),
+        "completions": int(est.completions),
+        "window_start_ns": int(est.window_start_ns),
+        "window_end_ns": int(est.window_end_ns),
+        "share_completions_at_k": float(est.share_completions_at_k),
+        "share_time_at_k": float(est.share_time_at_k),
+        "mu16_first_half_rps": _finite_or_none(est.mu16_first_half_rps),
+        "mu16_second_half_rps": _finite_or_none(est.mu16_second_half_rps),
+        "halves_relative_diff": _finite_or_none(est.halves_relative_diff),
+        "halves_note": est.halves_note,
+    })
+    if result.evidence_errors:
+        entry["reason"] = f"{REASON_EVIDENCE}: " + ",".join(result.evidence_errors[:8])
+    elif est.d16 < request.qualification_completions:
+        entry["reason"] = REASON_D16_SHORT
+    elif ratio < MIN_COMPLETION_RATIO:
+        entry["reason"] = REASON_RATIO
+    elif not math.isfinite(est.mu16_rps) or est.mu16_rps <= 0:
+        entry["reason"] = f"{REASON_TRACE}: mu16 is not positive"
+    else:
+        entry["status"] = STATUS_RESOLVED
+    return entry
+
+
+def relative_difference(a: float, b: float) -> float:
+    mean = (a + b) / 2.0
+    return 0.0 if mean == 0 else abs(a - b) / mean
+
+
+def aggregate_replicates(entries: Sequence[Mapping[str, Any]], *, qualification_completions: int) -> dict[str, Any]:
+    """Report-level status, lambda_cap_hat, replicate difference and next qualification size."""
+    if not entries:
+        raise ValueError("no replicate")
+    if any(e.get("status") != STATUS_RESOLVED for e in entries):
+        return {"status": STATUS_UNRESOLVED, "lambda_cap_hat_rps": None,
+                "replicate_relative_diff": None, "next_qualification_completions": None}
+    mus = [float(e["mu16_rps"]) for e in entries]
+    lam = sum(mus) / len(mus)
+    if len(mus) == 1:
+        return {"status": STATUS_RESOLVED, "lambda_cap_hat_rps": lam,
+                "replicate_relative_diff": None, "next_qualification_completions": None}
+    diff = relative_difference(mus[0], mus[1])
+    return {
+        "status": STATUS_DISAGREE if diff > REPLICATE_AGREEMENT_MAX else STATUS_RESOLVED,
+        "lambda_cap_hat_rps": lam,
+        "replicate_relative_diff": diff,
+        "next_qualification_completions": (
+            QUALIFICATION_COMPLETIONS_RESIZED if diff > REPLICATE_RESIZE_ABOVE else int(qualification_completions)
+        ),
+    }
+
+
+def mark_of(item: Mapping[str, Any]) -> str:
+    return f"{int(item['l_bin'])}x{int(item['output_tokens_max'])}"
+
+
+def ordered_prompts(pool: Sequence[Mapping[str, Any]], n_attempts: int, seed: int) -> tuple[
+    tuple[dict[str, Any], ...], dict[str, list[str]]
+]:
+    """The pool rows in mark-balanced order (one per attempt) and the pool by mark."""
+    by_mark: dict[str, list[str]] = {}
+    rows: dict[str, Mapping[str, Any]] = {}
+    for item in pool:
+        pid = str(item["prompt_id"])
+        by_mark.setdefault(mark_of(item), []).append(pid)
+        rows.setdefault(pid, item)
+    order = mark_balanced_order(by_mark, n_attempts, seed)
+    prompts = tuple(
+        {
+            "prompt_id": pid,
+            "prompt_text": str(rows[pid]["prompt_text"]),
+            "input_tokens": int(rows[pid]["input_tokens"]),
+            "output_tokens_max": int(rows[pid]["output_tokens_max"]),
+            "generation_mode": "NATURAL_EOS",
+        }
+        for pid in order
+    )
+    return prompts, by_mark
+
+
+def run_qualification(
+    *,
+    campaign_id: str,
+    model_id: str,
+    pool: Sequence[Mapping[str, Any]],
+    replicates: int,
+    qualification_completions: int,
+    qual_dir: Path,
+    runner: Callable[[QualificationRequest], QualificationRunResult],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run every replicate (each one, also after an UNRESOLVED one) and aggregate them.
+
+    A runner exception other than a budget stop or an interrupt makes that replicate UNRESOLVED
+    (``QUALIFICATION_RUN_FAILED``); estimate never crashes on it.
+    """
+    from paper1.nvidia_runtime import BudgetExceededError
+
+    budget = qualification_attempt_budget(qualification_completions)
+    model_dir = Path(qual_dir) / QUALIFICATION_DIRNAME / model_id
+    entries: list[dict[str, Any]] = []
+    for replicate, seed in enumerate(QUALIFICATION_SEEDS[:replicates], start=1):
+        prompts, by_mark = ordered_prompts(pool, budget, seed)
+        request = QualificationRequest(
+            campaign_id=campaign_id, model_id=model_id, replicate=replicate, seed=seed,
+            qualification_completions=int(qualification_completions), attempt_budget=budget,
+            prompts=prompts, out_dir=model_dir / f"rep{replicate}",
+        )
+        try:
+            result = runner(request)
+        except (BudgetExceededError, KeyboardInterrupt):
+            raise
+        except Exception as exc:  # noqa: BLE001 - the replicate records why it failed
+            entries.append({
+                "replicate": replicate, "seed": seed, "status": STATUS_UNRESOLVED,
+                "reason": f"{REASON_RUN_FAILED}: {type(exc).__name__}: {str(exc)[:500]}",
+                "qualification_completions": int(qualification_completions), "attempt_budget": budget,
+                "attempted_requests": None, "completed_requests": None, "completion_ratio": None,
+                "reuse_factor": None, "d16": None, "tau16_s": None, "mu16_rps": None, "completions": None,
+                "share_completions_at_k": None, "share_time_at_k": None, "mu16_first_half_rps": None,
+                "mu16_second_half_rps": None, "halves_relative_diff": None, "halves_note": None,
+                "evidence_sha256": None,
+            })
+            continue
+        sent = [str(row["prompt_id"]) for row in prompts[: max(0, int(result.attempted))]]
+        entries.append(evaluate_replicate(
+            request, result, reuse_factor=mark_balanced_reuse_factor(by_mark, sent)
+        ))
+    return entries, aggregate_replicates(entries, qualification_completions=qualification_completions)
+
+
+def build_capacity_report_v3(
+    *,
+    model_id: str,
+    entries: Sequence[Mapping[str, Any]],
+    aggregate: Mapping[str, Any],
+    qualification_completions: int,
+    source_sha256: str,
+    config_sha256: str,
+    runtime_sha256: str,
+    raw_file_inventory: Mapping[str, str] | None,
+) -> Any:
+    """A ``paper1-nvidia-capacity-v3`` CapacityReport with its evidence digest."""
+    from dataclasses import replace
+
+    from paper1.nvidia_calibration import CAPACITY_SCHEMA_V3, CapacityReport
+    from paper1.nvidia_evidence import canonical_sha256, capacity_report_payload
+
+    lam = aggregate.get("lambda_cap_hat_rps")
+    diff = aggregate.get("replicate_relative_diff")
+    next_n = aggregate.get("next_qualification_completions")
+    provisional = CapacityReport(
+        model_id=model_id,
+        status=str(aggregate["status"]),
+        initial_r0=0.0,
+        lambda_cap_hat=float(lam) if lam is not None else None,
+        bracket=None,
+        probe_count=0,
+        probes=(),
+        evidence_sha256="",
+        source_sha256=source_sha256,
+        config_sha256=config_sha256,
+        runtime_sha256=runtime_sha256,
+        raw_file_inventory=dict(raw_file_inventory) if raw_file_inventory else None,
+        schema_version=CAPACITY_SCHEMA_V3,
+        method=CAPACITY_METHOD,
+        replicates=tuple(dict(e) for e in entries),
+        replicate_relative_diff=float(diff) if diff is not None else None,
+        qualification_completions=int(qualification_completions),
+        next_qualification_completions=int(next_n) if next_n is not None else None,
+    )
+    return replace(provisional, evidence_sha256=canonical_sha256(capacity_report_payload(provisional)))
+
+
+# ---- the real closed-loop run --------------------------------------------------------------------
+
+
+def qualification_run_id(campaign_id: str, model_id: str, replicate: int, seed: int) -> str:
+    return f"{campaign_id}-{model_id}-{QUALIFICATION_STAGE}-rep{replicate}-seed{seed}"
+
+
+def qualification_run_plan(request: QualificationRequest, *, limits: Mapping[str, Any]) -> Any:
+    """The RunPlan of one closed-loop k = 16 qualification run (TRAIN, NATURAL_EOS, MIX1)."""
+    from paper1.nvidia_contract import ArrivalMode, GenerationMode, RunPlan, Split
+
+    return RunPlan(
+        run_id=qualification_run_id(request.campaign_id, request.model_id, request.replicate, request.seed),
+        model_id=request.model_id,
+        stage=QUALIFICATION_STAGE,
+        cell_id=f"{QUALIFICATION_STAGE}-rep{request.replicate}",
+        generation_mode=GenerationMode.NATURAL_EOS,
+        replicate_seed=int(request.seed),
+        split=Split.TRAIN,
+        completion_target=int(request.qualification_completions),
+        attempt_budget=int(request.attempt_budget),
+        timeout_s=int(limits["request_timeout_s"]),
+        warmup_min=0,
+        warmup_max=0,
+        input_tokens=None,
+        output_max_tokens=None,
+        client_concurrency=QUALIFICATION_K,
+        workload_id="MIX1",
+        rho_nominal=None,
+        arrival_mode=ArrivalMode.CLOSED_LOOP,
+        phase_period_s=None,
+        phase_low_seconds=None,
+        phase_low_rho=None,
+        phase_high_rho=None,
+        warmup_attempt_ceiling=0,
+        warmup_timeout_s=0,
+        drain_timeout_s=int(limits["drain_timeout_s"]),
+        outstanding_cap=int(limits["outstanding_cap"]),
+    )
+
+
+def read_trace_sidecar(run_dir: Path) -> tuple[list[dict[str, Any]] | None, str | None]:
+    path = Path(run_dir) / "evidence" / "admission-trace.jsonl"
+    if not path.is_file() or path.is_symlink():
+        return None, f"no evidence/admission-trace.jsonl in {run_dir}"
+    events = [json.loads(line) for line in path.read_bytes().splitlines() if line.strip()]
+    return events, None
+
+
+def run_qualification_replicate(
+    request: QualificationRequest,
+    *,
+    runtime: Any,
+    run_plan: Any,
+    segment_mark: Callable[[str], Mapping[str, Any] | None] | None,
+) -> QualificationRunResult:
+    """One replicate on ``runtime`` (an ``NvidiaRuntime`` built with this run's workload bundle).
+
+    Drain check before the run, closed-loop execution with the stop at D16 = n, bundle and
+    sidecars written as for a collect run, raw evidence verified, trace sidecar read back.
+    """
+    from paper1 import nvidia_raw_evidence as raw_evidence
+    from paper1.nvidia_campaign import write_run_bundle
+
+    run_id = str(run_plan.run_id)
+    out_dir = Path(request.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    runtime.set_run_artifact_dir(run_id, out_dir)
+    stop = TraceTailStop(
+        (lambda: segment_mark(run_id)) if segment_mark is not None else (lambda: None),
+        request.qualification_completions,
+    )
+    runtime.set_closed_loop_stop(run_id, stop)
+    drain_evidence = runtime.drain_queue(run_id)
+    outcome = runtime.execute_run(run_plan, "closed_loop")
+    warmup_plan = {
+        "stage": QUALIFICATION_STAGE,
+        "warmup": "NONE",
+        "skip_first_completions": QUALIFICATION_SKIP_COMPLETIONS,
+        "qualification_completions": int(request.qualification_completions),
+        "attempt_budget": int(request.attempt_budget),
+        "seed": int(request.seed),
+        "live_stop": {"d16_at_stop": stop.counter.d16, "read_errors": stop.read_errors},
+    }
+    bundle_sha = write_run_bundle(
+        out_dir, None, campaign_id=request.campaign_id, run=run_plan, outcome=outcome,
+        warmup_plan=warmup_plan, drain_evidence=drain_evidence,
+    )
+    report = raw_evidence.verify_run_evidence(out_dir)
+    events, problem = read_trace_sidecar(out_dir)
+    stop_info = outcome.get("closed_loop_stop") if isinstance(outcome, Mapping) else None
+    return QualificationRunResult(
+        run_id=run_id,
+        attempted=int(outcome.get("attempted_count", 0)),
+        completed=int(outcome.get("completed_count", 0)),
+        bundle_sha256=bundle_sha,
+        trace_events=events,
+        trace_problem=problem,
+        run_status=str(outcome.get("status", "")),
+        run_reason=str(outcome.get("reason", "")),
+        stopped_early=bool(stop_info.get("stopped_by_predicate")) if isinstance(stop_info, Mapping) else False,
+        evidence_errors=tuple(report.errors) if not report.ok else (),
+    )

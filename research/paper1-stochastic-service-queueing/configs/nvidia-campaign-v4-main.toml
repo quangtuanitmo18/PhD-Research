@@ -70,6 +70,11 @@ ordinary_attempt_budget = 2200
 tail_completion_target = 10000
 tail_attempt_budget = 11000
 
+# Closed-loop mu_hat(16) capacity qualification: by the signed uniform-cap amendment B2 (2026-11-25)
+[capacity_qualification]
+replicates = 1
+qualification_completions = 1600
+
 [[models]]
 model_id = "main7b"
 repository_id = "Qwen/Qwen2.5-7B-Instruct"

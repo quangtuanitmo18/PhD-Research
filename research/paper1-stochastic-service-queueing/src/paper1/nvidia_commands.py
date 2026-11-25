@@ -534,14 +534,30 @@ V4_CLOCK_DOMAIN_ID = "paper1-host-monotonic"
 _V4_REFUSED_DRAIN_OVERRIDES = ("r0_drain_timeout_s", "poisson_drain_timeout_s", "deadline_cal_drain_timeout_s")
 
 
+# Signed uniform-cap amendment B2 / reviewer R5 (2026-11-25): the closed-loop capacity qualification
+# takes its replicate count and D16 target from the signed [capacity_qualification] table only.
+CAPACITY_QUALIFICATION_RUNTIME_KEYS = (
+    "capacity_qualification_replicates", "capacity_qualification_completions",
+)
+
+
 def signed_runtime_values(cfg: Any) -> dict[str, Any]:
-    """Runtime-config values a v4 campaign takes from its signed TOML (note D1, D2)."""
+    """Runtime-config values a v4 campaign takes from its signed TOML (note D1, D2; B2/R5).
+
+    Raises ``ValueError`` (``CAPACITY_QUALIFICATION_CONFIG_MISSING``) for a contract without the
+    ``[capacity_qualification]`` table: there is no default.
+    """
+    from paper1.nvidia_contract import require_capacity_qualification
+
+    cap_q = require_capacity_qualification(cfg)
     return {
         "clock_domain_id": V4_CLOCK_DOMAIN_ID,
         "client_clock_domain_id": V4_CLOCK_DOMAIN_ID,
         "request_timeout_s": float(cfg.limits.request_timeout_s),
         "drain_timeout_s": float(cfg.limits.drain_timeout_s),
         "max_num_seqs": int(cfg.serving.max_num_seqs),
+        "capacity_qualification_replicates": int(cap_q.replicates),
+        "capacity_qualification_completions": int(cap_q.qualification_completions),
     }
 
 
@@ -621,6 +637,9 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
     signed_cfg = load_campaign(cfg_path)
     expected = signed_runtime_values(signed_cfg)
     missing = sorted(k for k in expected if k not in runtime_cfg)
+    cap_missing = [k for k in missing if k in CAPACITY_QUALIFICATION_RUNTIME_KEYS]
+    if cap_missing:
+        raise ValueError(f"CAPACITY_QUALIFICATION_CONFIG_MISSING: runtime config lacks {cap_missing}")
     if missing:
         raise ValueError(f"RUNTIME_CONFIG_KEY_MISSING: {missing}")
     differs = sorted(k for k, v in expected.items() if runtime_cfg[k] != v)
@@ -1640,7 +1659,13 @@ def _make_production_admission_collector(
             ) from exc
         return ev_tuple, adm_cfg, raw_capture
 
+    def _segment_mark(run_id: str) -> dict[str, Any] | None:
+        """The run's segment mark while it is held (B2: the live D16 reader of the qualification)."""
+        mark = marks.get(run_id)
+        return dict(mark) if mark is not None else None
+
     _prod_admission_collector.mark_run_start = _mark_run_start  # type: ignore[attr-defined]
+    _prod_admission_collector.segment_mark = _segment_mark  # type: ignore[attr-defined]
     return _prod_admission_collector
 
 
@@ -4084,6 +4109,186 @@ def _load_open_loop_skeletons_from_workload(
 load_open_loop_skeletons_from_workload = _load_open_loop_skeletons_from_workload
 
 
+# ---- closed-loop mu_hat(16) capacity qualification (signed uniform-cap amendment B2) ------------
+
+
+def _qualification_release_arg(campaign_dir: Path, runtime_hooks: Mapping[str, Any]) -> Any:
+    """The release manifest for the qualification runtime, verified as ``collect`` does."""
+    explicit = runtime_hooks.get("release_manifest")
+    default_copy = campaign_dir / "manifest" / "release.json"
+    if explicit is not None:
+        release: Any = explicit
+    elif default_copy.is_file() and not default_copy.is_symlink():
+        release = default_copy
+    else:
+        raise ValueError("CAPACITY_QUALIFICATION_NO_RELEASE: no manifest/release.json for the runtime")
+    if isinstance(release, Path):
+        loaded = json.loads(release.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise ValueError(f"CAPACITY_QUALIFICATION_NO_RELEASE: {release} is not an object")  # noqa: TRY004 (estimate refuses on ValueError)
+        if loaded.get("schema_version") == "paper1-nvidia-release-v2":
+            if not _verify_release_digests(release, loaded, allow_repo_fallback=True):
+                raise ValueError(f"CAPACITY_QUALIFICATION_NO_RELEASE: digests of {release} do not verify")
+            return {**loaded, "schema_version": "paper1-nvidia-release-v1"}
+        return loaded
+    return release
+
+
+def _poll_drained(base_url: str, timeout_s: float) -> dict[str, Any]:
+    """Poll /metrics until running and waiting are 0 or ``timeout_s`` passes (drain evidence)."""
+    import math
+    import time
+
+    last: dict[str, Any] = {}
+    attempts = max(1, math.ceil(float(timeout_s) / 0.5))
+    for attempt in range(attempts):
+        last = _fetch_prometheus_metrics(base_url)
+        if last.get("drained", False):
+            break
+        if attempt + 1 < attempts:
+            time.sleep(0.5)
+    return {
+        "drained": bool(last.get("drained", False)),
+        "active_after_drain": int(float(last.get("running", -1))),
+        "waiting_after_drain": int(float(last.get("waiting", -1))),
+        "source": "prometheus",
+    }
+
+
+def _release_qualification_lock(runtime: Any) -> None:
+    """Free the launcher lock the qualification runtime took, when its stop was clean."""
+    import os
+
+    lock_path = getattr(runtime, "lock_path", None)
+    watchdog = getattr(runtime, "watchdog", None)
+    if lock_path is None or not lock_path.is_file() or lock_path.is_symlink():
+        return
+    if watchdog is not None and (watchdog.unsafe_unconfirmed_stop or not watchdog.stop_confirmed):
+        return
+    try:
+        existing = json.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(existing, dict) and int(existing.get("pid", -1)) == os.getpid() and not existing.get(
+        "owned_processes"
+    ):
+        lock_path.unlink()
+
+
+def _make_qualification_runner(
+    *,
+    campaign_id: str,
+    campaign_dir: Path,
+    authorization: Path,
+    rt_cfg: Mapping[str, Any],
+    runtime_hooks: Mapping[str, Any],
+    watchdog: Any,
+    model_id: str,
+    base_url: str | None,
+    limits: Mapping[str, Any],
+) -> Callable[[Any], Any]:
+    """The production runner of one qualification replicate: the real ``NvidiaRuntime`` closed
+    loop (``stage_scope`` estimate, the estimate watchdog), the production admission collector
+    and the bundle writer of ``collect``. Hooks replace only the boundaries (engine backend,
+    drain probe, release manifest, collector, client clock probe)."""
+    from paper1 import nvidia_capacity_qualification as cq
+    from paper1.backends.openai_stream import OpenAIStreamingBackend
+    from paper1.nvidia_runtime import NvidiaRuntime, resolve_lifecycle_port
+
+    def _runner(request: Any) -> Any:
+        run_plan = cq.qualification_run_plan(request, limits=limits)
+        run_id = str(run_plan.run_id)
+        backends = runtime_hooks.get("capacity_qualification_backends")
+        backend = backends.get(model_id) if isinstance(backends, Mapping) else None
+        if backend is None:
+            if not base_url:
+                raise ValueError(f"CAPACITY_QUALIFICATION_NO_SERVER: no base URL for {model_id}")
+            backend = OpenAIStreamingBackend.from_generation_contract(
+                base_url=base_url, model=model_id, contract=rt_cfg.get("generation_contract", {}),
+                seed=int(request.seed), use_http_sse=True,
+                timeout_s=float(limits["request_timeout_s"]),
+            )
+        drain = runtime_hooks.get("drain_runner")
+        if drain is None:
+            if not base_url:
+                raise ValueError(f"CAPACITY_QUALIFICATION_NO_SERVER: no base URL for {model_id}")
+            drain = lambda _run_id, _t, _u=base_url, _d=float(limits["drain_timeout_s"]): _poll_drained(_u, _d)
+        collector = runtime_hooks.get("admission_collector")
+        if collector is None:
+            adm_cfg = _build_admission_config_from_cfg(
+                rt_cfg, str(rt_cfg.get("clock_domain_id") or "").strip(), campaign_dir
+            )
+            collector = _make_production_admission_collector(rt_cfg, campaign_dir, adm_cfg, {run_id: model_id})
+        clock_probe = runtime_hooks.get("client_clock_domain_probe")
+        explicit_clock = _resolve_explicit_client_clock_domain_id(rt_cfg)
+        if clock_probe is None and explicit_clock is not None:
+            clock_probe = lambda _c=explicit_clock: _c
+        runtime = NvidiaRuntime(
+            campaign_id=campaign_id,
+            campaign_dir=campaign_dir,
+            release_manifest=_qualification_release_arg(campaign_dir, runtime_hooks),
+            authorization=authorization,
+            stage_scope="estimate",
+            stream_backend=backend,
+            drain_runner=drain,
+            workload_bundles={run_id: {"prompts": list(request.prompts), "generation_mode": "NATURAL_EOS"}},
+            admission_collector=collector,
+            client_clock_domain_probe=clock_probe,
+            fingerprint_probe=runtime_hooks.get("fingerprint_probe"),
+            max_outstanding_requests=int(limits["outstanding_cap"]),
+            lifecycle_port=resolve_lifecycle_port(rt_cfg),
+        )
+        runtime.watchdog = watchdog  # one budget for the whole estimate stage
+        try:
+            return cq.run_qualification_replicate(
+                request, runtime=runtime, run_plan=run_plan,
+                segment_mark=getattr(collector, "segment_mark", None),
+            )
+        finally:
+            _release_qualification_lock(runtime)
+
+    return _runner
+
+
+def _v4_capacity_qualification(
+    *,
+    campaign_id: str,
+    campaign_dir: Path,
+    model_id: str,
+    runner_obj: Any,
+    replicates: int,
+    qualification_completions: int,
+    qualification_runner: Callable[[Any], Any],
+    provenance: Mapping[str, Any],
+) -> Any:
+    """Run the replicates of one model and return its ``paper1-nvidia-capacity-v3`` report."""
+    from paper1 import nvidia_capacity_qualification as cq
+
+    pool_resolver = getattr(runner_obj, "prompt_pool", None)
+    if not callable(pool_resolver):
+        raise ValueError(f"CAPACITY_QUALIFICATION_NO_POOL: no CAP-CAL TRAIN pool for {model_id}")  # noqa: TRY004 (estimate refuses on ValueError)
+    qual_dir = campaign_dir / "qualification"
+    model_dir = qual_dir / cq.QUALIFICATION_DIRNAME / model_id
+    if os.path.lexists(model_dir):
+        # an earlier estimate attempt: its evidence is kept, never overwritten
+        model_dir.replace(_superseded_name(model_dir))
+    entries, aggregate = cq.run_qualification(
+        campaign_id=campaign_id, model_id=model_id, pool=pool_resolver(), replicates=replicates,
+        qualification_completions=qualification_completions, qual_dir=qual_dir, runner=qualification_runner,
+    )
+    inventory = dict(provenance.get("raw_file_inventory") or {})
+    for entry in entries:
+        sha = entry.get("evidence_sha256")
+        if isinstance(sha, str) and len(sha) == 64:
+            inventory[f"qualification/{cq.QUALIFICATION_DIRNAME}/{model_id}/rep{entry['replicate']}/bundle.json"] = sha
+    return cq.build_capacity_report_v3(
+        model_id=model_id, entries=entries, aggregate=aggregate,
+        qualification_completions=qualification_completions,
+        source_sha256=str(provenance["source_sha256"]), config_sha256=str(provenance["config_sha256"]),
+        runtime_sha256=str(provenance["runtime_sha256"]), raw_file_inventory=inventory,
+    )
+
+
 def _run_estimate_cmd(
     args: argparse.Namespace,
     runtime_hooks: Mapping[str, Any],
@@ -4180,6 +4385,20 @@ def _run_estimate_cmd(
         for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
             if sw_key in runtime_hooks and sw_key not in rt_cfg:
                 rt_cfg[sw_key] = runtime_hooks[sw_key]
+        cap_q_settings: tuple[int, int] | None = None
+        if v4_models is not None:
+            # Signed uniform-cap amendment B2 / R5: the closed-loop qualification takes its replicate
+            # count and D16 target from the signed table only; refused before any server work.
+            from paper1.nvidia_capacity_qualification import (
+                CapacityQualificationConfigError,
+                capacity_qualification_from_runtime_config,
+            )
+
+            try:
+                cap_q_settings = capacity_qualification_from_runtime_config(rt_cfg)
+            except CapacityQualificationConfigError as exc:
+                print(f"estimate refused: {exc}", file=sys.stderr)
+                return 2
         if not isinstance(capacity_runners, Mapping) and rt_cfg:
             _ensure_cli_lifecycle_manager(
                 rt_cfg, campaign_dir, watchdog=watchdog, owned_out=owned_servers
@@ -4279,18 +4498,52 @@ def _run_estimate_cmd(
                 runner.set_base_url(b_url)
             model_inv = dict(raw_inv)
             model_inv.setdefault(f"qualification/capacity-{model_id}.jsonl", pre_rep.evidence_sha256)
-            cap_cfg = CalibrationConfig(
-                model_id=model_id,
-                operator_cost_approved=op_approved,
-                source_sha256=src_sha,
-                config_sha256=cfg_sha,
-                runtime_sha256=rt_sha,
-                raw_file_inventory=model_inv,
-            )
-            cap_rep = capacity_search(runner, cap_cfg)
+            if cap_q_settings is not None:
+                # Signed uniform-cap amendment B2 (2026-11-25): lambda_cap_hat := mu_hat(16) of a
+                # closed-loop k = 16 qualification; the CAP-CAL bisection and R0 are not run in v4.
+                q_runner = runtime_hooks.get("capacity_qualification_runner")
+                if not callable(q_runner):
+                    q_runner = _make_qualification_runner(
+                        campaign_id=args.campaign, campaign_dir=campaign_dir,
+                        authorization=Path(args.authorization), rt_cfg=rt_cfg, runtime_hooks=runtime_hooks,
+                        watchdog=watchdog, model_id=model_id, base_url=b_url or None,
+                        limits={
+                            "request_timeout_s": int(v4_cfg.limits.request_timeout_s),
+                            "drain_timeout_s": int(v4_cfg.limits.drain_timeout_s),
+                            "outstanding_cap": int(v4_cfg.limits.outstanding_cap),
+                        },
+                    )
+                cap_rep = _v4_capacity_qualification(
+                    campaign_id=args.campaign, campaign_dir=campaign_dir, model_id=model_id,
+                    runner_obj=runner, replicates=cap_q_settings[0],
+                    qualification_completions=cap_q_settings[1], qualification_runner=q_runner,
+                    provenance={"source_sha256": src_sha, "config_sha256": cfg_sha,
+                                "runtime_sha256": rt_sha, "raw_file_inventory": model_inv},
+                )
+                # evidence first: the capacity file is written whatever the status
+                (qual_dir / f"capacity-{model_id}.json").write_text(
+                    json.dumps(capacity_report_to_dict(cap_rep), indent=2, sort_keys=True, allow_nan=False)
+                    + "\n",
+                    encoding="utf-8",
+                )
+            else:
+                cap_cfg = CalibrationConfig(
+                    model_id=model_id,
+                    operator_cost_approved=op_approved,
+                    source_sha256=src_sha,
+                    config_sha256=cfg_sha,
+                    runtime_sha256=rt_sha,
+                    raw_file_inventory=model_inv,
+                )
+                cap_rep = capacity_search(runner, cap_cfg)
             if cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None:
+                failure_reason = (
+                    "CAPACITY_REPLICATES_DISAGREE"
+                    if cap_rep.status == "CAPACITY_REPLICATES_DISAGREE"
+                    else "CAPACITY_UNRESOLVED"
+                )
                 _write_estimate_failure(
-                    campaign_dir, "CAPACITY_UNRESOLVED", model_id=model_id, capacity_report=cap_rep,
+                    campaign_dir, failure_reason, model_id=model_id, capacity_report=cap_rep,
                     r0_evidence=getattr(runner, "last_r0_evidence", None), estimate_summary=estimate_summary,
                 )
                 return _refuse('estimate', 'CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE', 'condition: cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None')
@@ -4346,6 +4599,12 @@ def _run_estimate_cmd(
                 if v4_models is not None:
                     # C3: realised mark counts of R0, of every probe and of DEADLINE-CAL.
                     cap_cal_evidence["schema_version"] = "paper1-cap-cal-evidence-v2"
+                    # B2: no R0 and no bisection; the replicates' orders are recorded instead.
+                    cap_cal_evidence["capacity_method"] = cap_rep.method or "CAP_CAL_BISECTION"
+                    cap_cal_evidence["qualification_replicates"] = [
+                        {k: r.get(k) for k in ("replicate", "seed", "run_id", "reuse_factor", "attempted_requests")}
+                        for r in cap_rep.replicates
+                    ]
                     cap_cal_evidence["replayed_segments"] = list(
                         getattr(runner, "replayed_segments", ())
                     )
@@ -4576,6 +4835,13 @@ def _write_estimate_failure(
             f"  {model_id}: capacity {cap.get('status')}, r0 {cap.get('initial_r0_rps', cap.get('initial_r0'))} rps, "
             f"{cap.get('probe_count')} probe(s)"
         )
+        for rep_entry in cap.get("replicates") or []:
+            lines.append(
+                f"    replicate {rep_entry.get('replicate')} (seed {rep_entry.get('seed')}): "
+                f"{rep_entry.get('status')} {rep_entry.get('reason') or ''}, D16 {rep_entry.get('d16')}, "
+                f"mu16 {rep_entry.get('mu16_rps')} rps, completed {rep_entry.get('completed_requests')}/"
+                f"{rep_entry.get('attempted_requests')}"
+            )
         for probe in cap.get("probes") or []:
             obs = probe.get("observation") or {}
             lines.append(
@@ -6196,6 +6462,14 @@ def prepare_candidate_main_manifest(
                 "main7b": float(cap_7b.lambda_cap_hat),  # type: ignore[arg-type]
                 "external3b": float(cap_3b.lambda_cap_hat),  # type: ignore[arg-type]
             }
+
+        for cap_model, cap_report in cap_reports_map.items():
+            # B2 (2026-11-25): a v3 report is read back whatever its status; only RESOLVED freezes
+            # (UNRESOLVED and CAPACITY_REPLICATES_DISAGREE are refused, the reviewer decides).
+            if cap_report.status != "RESOLVED" or cap_report.lambda_cap_hat is None:
+                raise ValueError(
+                    f"freeze refused: capacity-{cap_model}.json status {cap_report.status} is not RESOLVED"
+                )
 
         skeletons_raw = hooks.get("skeletons")
         if skeletons_raw is None and isinstance(rt_cfg, Mapping):

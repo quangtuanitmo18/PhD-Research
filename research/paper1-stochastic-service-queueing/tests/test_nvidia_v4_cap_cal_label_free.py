@@ -263,6 +263,11 @@ class _Probe:
         self._log.append(f"r0:{self._name}")
         return self._r0
 
+    def prompt_pool(self) -> tuple[dict[str, Any], ...]:
+        from tests.test_nvidia_capacity_closed_loop import _PoolRunner
+
+        return _PoolRunner().prompt_pool()
+
     def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
         ok = rate_rps <= self._r0 * 1.25
         return ProbeObservation(
@@ -273,7 +278,27 @@ class _Probe:
         )
 
 
-def _estimate(seeded: _Seeded, campaign_id: str, toml: Path, runners: dict[str, Any]) -> int:
+class _QualLog:
+    """The closed-loop qualification hook (B2): records the model of every replicate it runs."""
+
+    def __init__(self, log: list[str]) -> None:
+        from tests.test_nvidia_capacity_closed_loop import _SyntheticRunner
+
+        self._log, self._inner = log, _SyntheticRunner(attempts=2400)
+
+    def __call__(self, request: Any) -> Any:
+        self._log.append(f"qual:{request.model_id}")
+        return self._inner(request)
+
+
+def _estimate(seeded: _Seeded, campaign_id: str, toml: Path, runners: dict[str, Any],
+              log: list[str] | None = None) -> int:
+    # by the signed uniform-cap amendment B2 (2026-11-25): v4 estimate runs the closed-loop
+    # qualification (replicate count and D16 target from the runtime config) instead of R0 and
+    # the bisection
+    (seeded.root / campaign_id / "manifest" / "runtime-config.json").write_text(json.dumps(
+        {"capacity_qualification_replicates": 1, "capacity_qualification_completions": 1600}
+    ), encoding="utf-8")
     stage = build_stage_manifest(
         campaign_id=campaign_id, stage_scope="estimate", source_sha256=seeded.fix.source_sha256,
         config_sha256=seeded.fix.config_sha256, runtime_sha256=seeded.fix.runtime_sha256,
@@ -291,7 +316,8 @@ def _estimate(seeded: _Seeded, campaign_id: str, toml: Path, runners: dict[str, 
     return cmds.campaign_main(
         ["estimate", "--campaign", campaign_id, "--root", str(seeded.root), "--authorization", str(auth)],
         runtime_hooks={"capacity_runners": runners, "deadline_calibrations": deadline_runs,
-                       "skeletons": [], "campaign_config_path": str(toml)},
+                       "skeletons": [], "campaign_config_path": str(toml),
+                       "capacity_qualification_runner": _QualLog(log if log is not None else [])},
     )
 
 
@@ -320,9 +346,9 @@ def test_estimate_in_the_3b_directory_leaves_the_7b_files_untouched(tmp_path: Pa
     three_b_before = (qual / "capacity-external3b.json").read_bytes()
     log: list[str] = []
     code = _estimate(seeded, DEV_3B, toml,
-                     {"main7b": _Probe(3.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")})
+                     {"main7b": _Probe(3.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")}, log)
     assert code == 0
-    assert log == ["r0:3b"]
+    assert log == ["qual:external3b"]  # by the signed uniform-cap amendment B2 (2026-11-25): no R0
     assert {n: (qual / n).read_bytes() for n in seven_b} == seven_b
     assert (qual / "capacity-external3b.json").read_bytes() != three_b_before
     summary = json.loads((campaign_dir / "estimate.json").read_text(encoding="utf-8"))
@@ -334,8 +360,8 @@ def test_estimate_in_the_7b_directory_calibrates_7b_only(tmp_path: Path) -> None
     campaign_dir, toml = seeded.seat(DEV, drop_3b=True)
     log: list[str] = []
     code = _estimate(seeded, DEV, toml,
-                     {"main7b": _Probe(8.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")})
-    assert code == 0 and log == ["r0:7b"]
+                     {"main7b": _Probe(8.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")}, log)
+    assert code == 0 and log == ["qual:main7b"]  # by the signed uniform-cap amendment B2 (2026-11-25): no R0
     assert not (campaign_dir / "qualification" / "capacity-external3b.json").exists()
 
 
@@ -348,7 +374,7 @@ def test_workload_refusal_is_printed_before_any_calibration_starts(tmp_path: Pat
         def prompt_pool(self):
             raise CapCalWorkloadError("named CAP-CAL source run 'x' is not among the prepared bundles")
 
-    code = _estimate(seeded, DEV, toml, {"main7b": _Refusing(8.0, log, "7b")})
+    code = _estimate(seeded, DEV, toml, {"main7b": _Refusing(8.0, log, "7b")}, log)
     assert code == 2 and log == []
     assert "estimate refused: named CAP-CAL source run 'x'" in capsys.readouterr().err
 

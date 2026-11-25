@@ -5758,6 +5758,20 @@ class NvidiaRuntime:
         self.last_warmup_result: dict[str, object] | None = None
         self.started_run_ids: list[str] = []
         self.telemetry_samples: list[dict[str, object]] = []
+        # Signed uniform-cap amendment B2 (2026-11-25), closed-loop capacity qualification only: a run
+        # may write its artifacts outside raw/ and stop claiming attempts once a predicate holds.
+        # Both are empty for every collect run, whose behaviour is unchanged.
+        self._run_artifact_dirs: dict[str, Path] = {}
+        self._closed_loop_stops: dict[str, Callable[[], bool]] = {}
+
+    def set_run_artifact_dir(self, run_id: str, directory: Path) -> None:
+        """Write ``run_id``'s run artifacts to ``directory`` instead of ``raw/<run_id>`` (B2)."""
+        self._run_artifact_dirs[str(run_id)] = Path(directory)
+
+    def set_closed_loop_stop(self, run_id: str, predicate: Callable[[], bool]) -> None:
+        """Before claiming its next attempt, a closed-loop worker of ``run_id`` stops when
+        ``predicate()`` is true; in-flight requests complete (B2: stop at D16 = n)."""
+        self._closed_loop_stops[str(run_id)] = predicate
 
 
     @staticmethod
@@ -7705,7 +7719,12 @@ class NvidiaRuntime:
     ) -> Path:
         split_val = getattr(run_plan.split, "value", str(run_plan.split))
         target_root = "sealed-final" if split_val == "FINAL" else "raw"
-        out_path = self.campaign_dir / target_root / run_plan.run_id / filename
+        override = getattr(self, "_run_artifact_dirs", {}).get(str(run_plan.run_id))
+        out_path = (
+            override / filename
+            if override is not None
+            else self.campaign_dir / target_root / run_plan.run_id / filename
+        )
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(dict(payload), indent=2, sort_keys=True) + "\n", encoding="utf-8")
         return out_path
@@ -8809,6 +8828,8 @@ class NvidiaRuntime:
                 output_texts[id(obs_entry)] = output_text
                 worker_step_event.set()
 
+        closed_loop_stop = getattr(self, "_closed_loop_stops", {}).get(str(run_plan.run_id))
+        stopped_by_predicate = False
         try:
             if adapter_kind == "closed_loop" and concurrency_target > 1 and total_planned > 1:
                 next_req_idx = 0
@@ -8816,10 +8837,15 @@ class NvidiaRuntime:
                 worker_count = min(concurrency_target, total_planned)
 
                 def _closed_loop_worker() -> None:
-                    nonlocal next_req_idx
+                    nonlocal next_req_idx, stopped_by_predicate
                     while not abort_event.is_set():
                         with next_idx_lock:
                             if abort_event.is_set() or next_req_idx >= total_planned:
+                                return
+                            if stopped_by_predicate:
+                                return
+                            if closed_loop_stop is not None and closed_loop_stop():
+                                stopped_by_predicate = True
                                 return
                             my_idx = next_req_idx
                             next_req_idx += 1
@@ -8942,6 +8968,11 @@ class NvidiaRuntime:
             "observations": observations,
             "budget_usage": self.watchdog.snapshot(),
         }
+        if closed_loop_stop is not None:
+            result_dict["closed_loop_stop"] = {
+                "stopped_by_predicate": bool(stopped_by_predicate),
+                "attempt_budget": total_planned,
+            }
         if is_v4_open_loop:
             result_dict["measurement_origin_ns"] = measurement_origin_ns
             result_dict["measurement_schedule"] = _raw_evidence.measurement_schedule_evidence(

@@ -91,7 +91,10 @@ def normalize_output_cap(value: Any, *, label: str) -> OutputCap:
 
 def effective_output_cap(run: RunPlan) -> OutputCap | None:
     """The output cap a run is measured at: its ``output_max_tokens``, else (a workload cell) the caps of
-    the MIX marks the run draws from. None for a run with neither."""
+    the MIX marks the run draws from. None for a run with neither.
+
+    The MIX branch reads the current (v4, uniform-1024) ``_MIX_MARKS`` for any workload cell, v1-v3
+    included; that is correct only because the B4 guard that uses this function is v4-only."""
     if run.output_max_tokens is not None:
         return int(run.output_max_tokens)
     if getattr(run, "workload_id", None) is not None:

@@ -761,6 +761,33 @@ def capacity_report_payload(report: Any) -> dict[str, object]:
                 nonfinite.append(f"probes[{i}].observation.window_mean_q[{j}]")
     bracket = getattr(report, "bracket", None)
     raw_inv = validate_raw_file_inventory(getattr(report, "raw_file_inventory", {}) or {})
+    if getattr(report, "schema_version", "paper1-nvidia-capacity-v2") == "paper1-nvidia-capacity-v3":
+        # Signed uniform-cap amendment B2 (2026-11-25): closed-loop mu_hat(16) qualification. No R0
+        # and no bracket; lambda_cap_hat is the mean of the replicates' mu16_rps. Replicate values
+        # are finite or null (P10: halves null with ``halves_note``), never NaN.
+        lam = getattr(report, "lambda_cap_hat", None)
+        diff = getattr(report, "replicate_relative_diff", None)
+        payload_v3: dict[str, object] = {
+            "schema_version": "paper1-nvidia-capacity-v3",
+            "method": str(report.method),
+            "model_id": str(report.model_id),
+            "status": str(report.status),
+            "lambda_cap_hat_rps": float(lam) if lam is not None else None,
+            "bracket_rps": None,
+            "replicates": [dict(r) for r in getattr(report, "replicates", ())],
+            "replicate_relative_diff": float(diff) if diff is not None else None,
+            "qualification_completions": getattr(report, "qualification_completions", None),
+            "next_qualification_completions": getattr(report, "next_qualification_completions", None),
+            "probe_count": int(report.probe_count),
+            "source_sha256": str(getattr(report, "source_sha256", "")),
+            "config_sha256": str(getattr(report, "config_sha256", "")),
+            "runtime_sha256": str(getattr(report, "runtime_sha256", "")),
+            "raw_file_inventory": raw_inv,
+            "probes": probes_list,
+        }
+        if nonfinite:
+            payload_v3["nonfinite_fields"] = nonfinite
+        return payload_v3
     payload: dict[str, object] = {
         "schema_version": "paper1-nvidia-capacity-v2",
         "model_id": str(report.model_id),
@@ -782,10 +809,19 @@ def capacity_report_payload(report: Any) -> dict[str, object]:
     return payload
 
 
-def verify_capacity_report(report: Any) -> str:
-    """Recompute and verify CapacityReport.evidence_sha256 from all probe observations."""
-    if getattr(report, "status", "") != "RESOLVED" or getattr(report, "lambda_cap_hat", None) is None:
-        raise ValueError(f"CapacityReport for {getattr(report, 'model_id', '?')} is not RESOLVED")
+def verify_capacity_report(report: Any, *, require_resolved: bool = True) -> str:
+    """Recompute and verify CapacityReport.evidence_sha256 from all probe observations.
+
+    ``require_resolved=False`` only verifies the digest (a v3 report is read back whatever its
+    status, so that a CAPACITY_REPLICATES_DISAGREE file cannot be edited into RESOLVED unnoticed).
+    """
+    if require_resolved and (
+        getattr(report, "status", "") != "RESOLVED" or getattr(report, "lambda_cap_hat", None) is None
+    ):
+        raise ValueError(
+            f"CapacityReport for {getattr(report, 'model_id', '?')} is not RESOLVED "
+            f"(status {getattr(report, 'status', '?')})"
+        )
     recorded = require_sha256_hex(
         getattr(report, "evidence_sha256", ""),
         field_name="CapacityReport.evidence_sha256",
@@ -1910,12 +1946,23 @@ def verify_manifest_integrity(
                 cap_ev_map[m_id],
                 label=f"manifest.capacity_evidence[{m_id!r}]",
             )
+            cap_schema = cap_ev.get("schema_version")
             if (
-                cap_ev.get("schema_version") != "paper1-nvidia-capacity-v2"
+                cap_schema not in {"paper1-nvidia-capacity-v2", "paper1-nvidia-capacity-v3"}
                 or cap_ev.get("model_id") != m_id
                 or cap_ev.get("status") != "RESOLVED"
                 or not isinstance(cap_ev.get("probes"), list)
-                or len(cap_ev["probes"]) == 0
+                # v2: the CAP-CAL probes; v3 (B2, closed-loop mu_hat(16)): the probes list holds at
+                # most the check probe, and the replicates carry the evidence
+                or (cap_schema == "paper1-nvidia-capacity-v2" and len(cap_ev["probes"]) == 0)
+                or (
+                    cap_schema == "paper1-nvidia-capacity-v3"
+                    and (
+                        cap_ev.get("method") != "CLOSED_LOOP_MU16"
+                        or not isinstance(cap_ev.get("replicates"), list)
+                        or len(cap_ev["replicates"]) == 0
+                    )
+                )
             ):
                 raise ValueError(f"main manifest contains unresolved capacity_evidence for {m_id!r}")
             require_positive_finite_number(

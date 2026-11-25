@@ -213,6 +213,24 @@ class FinalSampleSize:
 
 
 @dataclass(frozen=True, slots=True)
+class CapacityQualificationConfig:
+    """Schema 1.3.0 ``[capacity_qualification]`` table (signed uniform-cap amendment B2, reviewer R5).
+
+    ``replicates``: closed-loop mu_hat(16) qualification runs per model (pilot 2, DEV and FINAL 1).
+    ``qualification_completions``: D16 target n of each run (1 600, or 3 200 after pilot 2).
+    """
+
+    replicates: int
+    qualification_completions: int
+
+
+CAPACITY_QUALIFICATION_CONFIG_MISSING = "CAPACITY_QUALIFICATION_CONFIG_MISSING"
+CAPACITY_QUALIFICATION_REPLICATES = (1, 2)
+CAPACITY_QUALIFICATION_COMPLETIONS = (1600, 3200)
+_CAPACITY_QUALIFICATION_FIELDS = ("replicates", "qualification_completions")
+
+
+@dataclass(frozen=True, slots=True)
 class CampaignConfig:
     schema_version: str
     campaign_id: str
@@ -229,6 +247,8 @@ class CampaignConfig:
     # Schema 1.3.0 only; absent from serialised bytes for every older schema.
     reserve_seeds: tuple[int, ...] = ()
     final_sample_size: FinalSampleSize | None = None
+    # B2 (2026-11-25): absent from serialised bytes when None, so older v4 contracts keep their bytes.
+    capacity_qualification: CapacityQualificationConfig | None = None
 
     @property
     def resolved_contract_mode(self) -> ContractMode:
@@ -241,6 +261,8 @@ class CampaignConfig:
         payload = asdict(self)
         if self.contract_mode is None or self.schema_version == "1.0.0":
             payload.pop("contract_mode", None)
+        if self.capacity_qualification is None:
+            payload.pop("capacity_qualification", None)
         if self.schema_version == "1.0.0" and all(
             cell.selection_sampling_class is None for cell in self.cells
         ):
@@ -368,7 +390,7 @@ V4_SCHEMA_VERSION = "1.3.0"
 _V4_CELL_FIELDS: tuple[str, ...] = (
     "completion_target", "attempt_budget", "interarrival_shape", "request_sequence_from",
 )
-_V4_ROOT_FIELDS: tuple[str, ...] = ("reserve_seeds", "final_sample_size")
+_V4_ROOT_FIELDS: tuple[str, ...] = ("reserve_seeds", "final_sample_size", "capacity_qualification")
 _FINAL_SAMPLE_SIZE_FIELDS = frozenset({"status"})
 _FINAL_SAMPLE_SIZE_OPTIONAL = frozenset({"record", "record_sha256"})
 FINAL_SAMPLE_SIZE_PROVISIONAL = "PROVISIONAL"
@@ -676,6 +698,41 @@ def _parse_final_sample_size(value: object) -> FinalSampleSize:
     )
 
 
+def _parse_capacity_qualification(value: object) -> CapacityQualificationConfig:
+    raw = _mapping(value, "capacity_qualification")
+    unknown = sorted(set(raw) - set(_CAPACITY_QUALIFICATION_FIELDS))
+    if unknown:
+        raise ValueError(f"capacity_qualification contains unknown fields: {unknown}")
+    missing = [name for name in _CAPACITY_QUALIFICATION_FIELDS if name not in raw]
+    if missing:
+        raise ValueError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: "
+            + ", ".join(f"capacity_qualification.{name}" for name in missing)
+        )
+    replicates = _integer(raw["replicates"], "capacity_qualification.replicates", positive=True)
+    completions = _integer(
+        raw["qualification_completions"], "capacity_qualification.qualification_completions", positive=True
+    )
+    if replicates not in CAPACITY_QUALIFICATION_REPLICATES:
+        raise ValueError(f"capacity_qualification.replicates must be one of {CAPACITY_QUALIFICATION_REPLICATES}")
+    if completions not in CAPACITY_QUALIFICATION_COMPLETIONS:
+        raise ValueError(
+            "capacity_qualification.qualification_completions must be one of "
+            f"{CAPACITY_QUALIFICATION_COMPLETIONS}"
+        )
+    return CapacityQualificationConfig(replicates=replicates, qualification_completions=completions)
+
+
+def require_capacity_qualification(config: CampaignConfig) -> CapacityQualificationConfig:
+    """The signed ``[capacity_qualification]`` table of a v4 contract; no silent default (R5)."""
+    if config.capacity_qualification is None:
+        raise ValueError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: {config.campaign_id} has no [capacity_qualification] "
+            "table (replicates, qualification_completions)"
+        )
+    return config.capacity_qualification
+
+
 def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
     root = _fields(
         raw,
@@ -695,6 +752,11 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
         reserve_seeds = tuple(_integer(seed, "reserve_seeds", positive=True) for seed in reserve_raw)
     final_sample_size = (
         None if "final_sample_size" not in root else _parse_final_sample_size(root["final_sample_size"])
+    )
+    capacity_qualification = (
+        None
+        if "capacity_qualification" not in root
+        else _parse_capacity_qualification(root["capacity_qualification"])
     )
     workload: WorkloadRef | None = None
     if _at_least_v3(schema_version):
@@ -794,6 +856,7 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
         workload=workload,
         reserve_seeds=reserve_seeds,
         final_sample_size=final_sample_size,
+        capacity_qualification=capacity_qualification,
     )
     _validate_campaign(config)
     return config
@@ -819,6 +882,14 @@ def _validate_typed_immutable_config(config: CampaignConfig) -> None:
     is_v3 = _at_least_v3(config.schema_version)
     is_v4 = config.schema_version == V4_SCHEMA_VERSION
     if type(config.reserve_seeds) is not tuple or any(type(s) is not int for s in config.reserve_seeds):
+        raise ValueError("campaign must be a typed immutable CampaignConfig")
+    cap_q = config.capacity_qualification
+    if cap_q is not None and (
+        not is_v4
+        or type(cap_q) is not CapacityQualificationConfig
+        or type(cap_q.replicates) is not int
+        or type(cap_q.qualification_completions) is not int
+    ):
         raise ValueError("campaign must be a typed immutable CampaignConfig")
     if config.final_sample_size is not None and (
         type(config.final_sample_size) is not FinalSampleSize

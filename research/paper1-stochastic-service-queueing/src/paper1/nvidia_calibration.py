@@ -49,6 +49,10 @@ class ProbeEvaluation:
     observation: ProbeObservation
 
 
+CAPACITY_SCHEMA_V2 = "paper1-nvidia-capacity-v2"
+CAPACITY_SCHEMA_V3 = "paper1-nvidia-capacity-v3"
+
+
 @dataclass(frozen=True, slots=True)
 class CapacityReport:
     model_id: str
@@ -63,6 +67,15 @@ class CapacityReport:
     config_sha256: str = ""
     runtime_sha256: str = ""
     raw_file_inventory: Mapping[str, str] | None = None
+    # Schema paper1-nvidia-capacity-v3 (signed uniform-cap amendment B2, 2026-11-25): closed-loop
+    # mu_hat(16) qualification. A v2 report keeps the defaults below and its bytes; a v3 report has
+    # no R0 step (``initial_r0`` 0.0, not serialised) and no bracket.
+    schema_version: str = CAPACITY_SCHEMA_V2
+    method: str | None = None
+    replicates: tuple[Mapping[str, Any], ...] = ()
+    replicate_relative_diff: float | None = None
+    qualification_completions: int | None = None
+    next_qualification_completions: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -686,6 +699,11 @@ def capacity_report_from_dict(payload: Mapping[str, Any]) -> CapacityReport:
         else None
     )
     lam_hat = payload.get("lambda_cap_hat_rps")
+    schema = str(payload.get("schema_version", CAPACITY_SCHEMA_V2))
+    if schema == CAPACITY_SCHEMA_V3:
+        return _capacity_report_v3_from_dict(payload, probes=tuple(probes), raw_inv=raw_inv)
+    if schema != CAPACITY_SCHEMA_V2:
+        raise ValueError(f"unknown capacity report schema_version {schema!r}")
     report = CapacityReport(
         model_id=str(payload["model_id"]),
         status=str(payload["status"]),
@@ -702,6 +720,48 @@ def capacity_report_from_dict(payload: Mapping[str, Any]) -> CapacityReport:
     )
     if report.status == "RESOLVED":
         verify_capacity_report(report)
+    return report
+
+
+def _capacity_report_v3_from_dict(
+    payload: Mapping[str, Any],
+    *,
+    probes: tuple[ProbeEvaluation, ...],
+    raw_inv: Mapping[str, str] | None,
+) -> CapacityReport:
+    """A closed-loop mu_hat(16) report (B2); the digest is verified for every status."""
+    from paper1.nvidia_evidence import verify_capacity_report
+
+    reps_raw = payload.get("replicates")
+    if not isinstance(reps_raw, Sequence) or isinstance(reps_raw, (str, bytes)):
+        raise ValueError("capacity report v3 missing 'replicates' sequence")  # noqa: TRY004
+    lam_hat = payload.get("lambda_cap_hat_rps")
+    diff = payload.get("replicate_relative_diff")
+    q_n = payload.get("qualification_completions")
+    next_n = payload.get("next_qualification_completions")
+    if payload.get("bracket_rps") is not None:
+        raise ValueError("capacity report v3 has no bracket (bracket_rps must be null)")
+    report = CapacityReport(
+        model_id=str(payload["model_id"]),
+        status=str(payload["status"]),
+        initial_r0=0.0,
+        lambda_cap_hat=float(lam_hat) if lam_hat is not None else None,
+        bracket=None,
+        probe_count=int(payload["probe_count"]),
+        probes=probes,
+        evidence_sha256=str(payload.get("evidence_sha256", "")),
+        source_sha256=str(payload.get("source_sha256", "")),
+        config_sha256=str(payload.get("config_sha256", "")),
+        runtime_sha256=str(payload.get("runtime_sha256", "")),
+        raw_file_inventory=raw_inv,
+        schema_version=CAPACITY_SCHEMA_V3,
+        method=str(payload["method"]),
+        replicates=tuple(dict(r) for r in reps_raw),
+        replicate_relative_diff=float(diff) if diff is not None else None,
+        qualification_completions=int(q_n) if q_n is not None else None,
+        next_qualification_completions=int(next_n) if next_n is not None else None,
+    )
+    verify_capacity_report(report, require_resolved=False)
     return report
 
 
