@@ -121,13 +121,13 @@ stage = "E1"
 cell_id = "P05"
 model_id = "main7b"
 input_tokens = 4096
-output_max_tokens = 512
+output_max_tokens = 1024
 client_concurrency = 1
 generation_modes = ["FIXED_LENGTH"]
 arrival_mode = "SEQUENTIAL"
 sampling_class = "ORDINARY"
-completion_target = 200
-attempt_budget = 220
+completion_target = 100
+attempt_budget = 110
 seed_splits = { "11" = "TRAIN", "47" = "SELECTION" }
 
 [[cells]]

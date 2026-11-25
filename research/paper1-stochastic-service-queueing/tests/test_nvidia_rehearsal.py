@@ -328,6 +328,8 @@ def _rental1_prior_at_a1_cap() -> dict:
     for cell in prior["cells"].values():
         if isinstance(cell["output_max_tokens"], list):
             cell["output_max_tokens"] = [1024]
+    # by the signed uniform-cap amendment A4 (2026-11-25): E1 P05 now runs at 1024; rental 1 measured it at 512. Only the cap field is rewritten.
+    prior["cells"]["main7b/E1/P05"]["output_max_tokens"] = 1024
     return prior
 
 

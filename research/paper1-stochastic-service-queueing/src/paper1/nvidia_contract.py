@@ -335,7 +335,7 @@ MIX1_REQUIRED_MARKS: tuple[tuple[int, int], ...] = tuple(
     (target, MIX1_OUTPUT_CAP) for target in (64, 256, 1024, 4096)
 )
 # E1 (L, output) pairs, decoupled from the MIX1 marks by A1 and zipped with PILOT_E1_CELL_IDS.
-E1_CELL_MARKS: tuple[tuple[int, int], ...] = ((64, 32), (256, 128), (1024, 256), (4096, 512))
+E1_CELL_MARKS: tuple[tuple[int, int], ...] = ((64, 32), (256, 128), (1024, 256), (4096, 1024))  # P05 by the signed uniform-cap amendment A4 (2026-11-25)
 # The MIX1 marks of the v1-v3 campaigns (historical; their pilot E1 cells must cover them).
 V3_MIX1_MARKS: tuple[tuple[int, int], ...] = ((64, 32), (256, 128), (1024, 256), (4096, 512))
 
@@ -956,14 +956,14 @@ V4_E6_SHAPE = 0.5
 V4_E6_SEQUENCE_SOURCE = "E3/RHO075"
 V4_FINAL_STAGES: frozenset[str] = frozenset({"E3", "E5", "E6"})
 V4_MAIN_RUNS = 109
-V4_MAIN_COMPLETIONS = 278_000
+V4_MAIN_COMPLETIONS = 277_750  # by the signed uniform-cap amendment A4 (2026-11-25): P05 500 -> 250
 E3_FINAL_SIZES_SCHEMA = "p1-e3-final-sizes-v1"
 
 # Pilot v4 (signed 2026-11-16, docs/decisions/2026-11-16-paper1-dr4-pilot-v4-run-table.md):
 # 26 runs, 17 500 completions, seeds 11 (TRAIN) and 47 (SELECTION). Diagnostic only.
 V4_PILOT_CAMPAIGN_ID = "nvidia-campaign-v4-pilot"
 V4_PILOT_RUNS = 26
-V4_PILOT_COMPLETIONS = 17_500
+V4_PILOT_COMPLETIONS = 17_300  # by the signed uniform-cap amendment A4 (2026-11-25): P05 2 x 200 -> 2 x 100
 V4_PILOT_LONG_STAGE = "OPEN-DEV-LONG"
 V4_PILOT_E6_STAGE = "PILOT-E6"
 # Runs of these stages are collected with the out-of-band KV sampler switched off; the stage
@@ -990,6 +990,11 @@ V4_CAMPAIGNS: Mapping[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
 def attempt_budget_for(completion_target: int) -> int:
     """Attempt budget of a v4 cell: 1.1 x the completion target, rounded down (2 000 -> 2 200)."""
     return completion_target * 11 // 10
+
+
+def _v4_e1_target(cell_id: str, full: int) -> int:
+    """E1 completion target: P05 (4 096, 1 024) runs half the completions (amendment A4)."""
+    return full // 2 if cell_id == "P05" else full
 
 
 def _v4_splits(pairs: tuple[tuple[int, Split], ...]) -> tuple[SeedSplit, ...]:
@@ -1023,7 +1028,7 @@ def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
     # E1-min (R4.0): the four MIX1 marks, FIXED_LENGTH only, seed 11 TRAIN, 500 per run.
     for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, E1_CELL_MARKS, strict=True):
         cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed,
-                          _v4_splits(((11, train),)), 500,
+                          _v4_splits(((11, train),)), _v4_e1_target(cell_id, 500),
                           input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
     # CL-MIX1 (R4.2): k = 1 is declared SEQUENTIAL so that the S0 row filter applies unchanged.
     for model, stage, levels, splits in (
@@ -1084,7 +1089,8 @@ def v4_pilot_cell_table() -> dict[tuple[str, str], CellConfig]:
 
     cells: list[CellConfig] = []
     for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, E1_CELL_MARKS, strict=True):
-        cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed, both, 200,
+        cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed, both,
+                          _v4_e1_target(cell_id, 200),
                           input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
     for k in (1, 4, 16):
         cells.append(cell("CL-MIX1", f"K{k:02d}", "main7b",

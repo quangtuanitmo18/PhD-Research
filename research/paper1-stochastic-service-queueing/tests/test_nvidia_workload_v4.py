@@ -285,7 +285,7 @@ def test_dev_build_has_no_family_anywhere_and_verifies(dev):
         for rows in _all_rows(manifest, phase).values():
             assert all("family" not in row for row in rows)
     runs = expand_runs(_campaign("dev"))
-    assert raw["attempt_counts"]["MEASUREMENT"] == sum(r.attempt_budget for r in runs) == 66000
+    assert raw["attempt_counts"]["MEASUREMENT"] == sum(r.attempt_budget for r in runs) == 65725  # by the signed uniform-cap amendment A4 (2026-11-25)
     report = verify_assets(manifest, synthetic_tokenizers=tokenizers)
     assert report.ok, report.errors
 

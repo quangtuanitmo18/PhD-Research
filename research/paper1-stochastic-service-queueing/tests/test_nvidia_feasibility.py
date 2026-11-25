@@ -264,7 +264,11 @@ def _v1_small_prior() -> dict:
     for run in expand_runs(load_campaign(REPO_ROOT / "configs" / "nvidia-campaign-v1.toml")):
         if run.arrival_mode.value in {"SEQUENTIAL", "CLOSED_LOOP"}:
             cells[f"{run.model_id}/{run.stage}/{run.cell_id}"] = (0.05, int(run.client_concurrency or 1))
-    return _prior(cells)
+    prior = _prior(cells)
+    # by the signed uniform-cap amendment A4 (2026-11-25): _prior takes a cell's cap from the v4 plans first, where P05 is now 1024; this prior is for
+    # the v1 plan, whose P05 stays at 512 (campaign v1 is historical).
+    prior["cells"]["main7b/E1/P05"]["output_max_tokens"] = 512
+    return prior
 
 
 def test_candidate_main_report_and_digest_equal_freeze(tmp_path: Path) -> None:

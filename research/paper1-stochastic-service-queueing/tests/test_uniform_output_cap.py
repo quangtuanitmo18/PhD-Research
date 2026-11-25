@@ -6,6 +6,8 @@ E1 cells keep their own (L, output) pairs; a MIX1 attempt at the top of its L bi
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from analysis.preregistered import coverage_gates_v4
@@ -30,12 +32,32 @@ def test_v3_path_keeps_its_marks() -> None:
     assert nvidia_workload._MIX_MARKS_V3 == ((64, 32), (256, 128), (1024, 256), (4096, 512))
 
 
-def test_e1_cells_unchanged_by_mix1_cap() -> None:
-    old = {"P02": (64, 32), "P03": (256, 128), "P04": (1024, 256), "P05": (4096, 512)}
-    assert dict(zip(nvidia_contract.PILOT_E1_CELL_IDS, nvidia_contract.E1_CELL_MARKS, strict=True)) == old
+def test_e1_cells_keep_p02_p04_and_move_p05() -> None:
+    expected = {"P02": (64, 32), "P03": (256, 128), "P04": (1024, 256), "P05": (4096, 1024)}  # by the signed uniform-cap amendment A4 (2026-11-25)
+    assert dict(zip(nvidia_contract.PILOT_E1_CELL_IDS, nvidia_contract.E1_CELL_MARKS, strict=True)) == expected
     for table in (nvidia_contract.v4_cell_table(), nvidia_contract.v4_pilot_cell_table()):
-        got = {cid: (table[("E1", cid)].input_tokens, table[("E1", cid)].output_max_tokens) for cid in old}
-        assert got == old
+        got = {cid: (table[("E1", cid)].input_tokens, table[("E1", cid)].output_max_tokens) for cid in expected}
+        assert got == expected
+
+
+def test_p05_is_4096_1024_with_half_n() -> None:
+    from paper1.nvidia_contract import expand_runs, load_campaign
+
+    configs = Path(__file__).resolve().parents[1] / "configs"
+    # (campaign, P05 runs, P05 target, P05 budget, runs, completions, attempts)
+    cases = (("pilot", 2, 100, 110, 26, 17_300, None), ("dev", 5, 250, 275, 43, 59_750, 65_725),
+             ("main", 1, 250, 275, 109, 277_750, 305_525))  # by the signed uniform-cap amendment A4 (2026-11-25)
+    for name, n_runs, target, budget, runs_total, completions, attempts in cases:
+        plan = expand_runs(load_campaign(configs / f"nvidia-campaign-v4-{name}.toml"))
+        p05 = [r for r in plan if r.stage == "E1" and r.cell_id == "P05"]
+        assert len(p05) == (n_runs if name != "dev" else len(p05))
+        assert {(r.input_tokens, r.output_max_tokens, r.completion_target, r.attempt_budget) for r in p05} == {
+            (4096, 1024, target, budget)}
+        assert len(plan) == runs_total
+        assert sum(r.completion_target for r in plan) == completions
+        if attempts is not None:
+            assert sum(r.attempt_budget for r in plan) == attempts
+    assert nvidia_contract.V4_PILOT_COMPLETIONS == 17_300 and nvidia_contract.V4_MAIN_COMPLETIONS == 277_750
 
 
 def test_mix1_attempt_context_limit() -> None:

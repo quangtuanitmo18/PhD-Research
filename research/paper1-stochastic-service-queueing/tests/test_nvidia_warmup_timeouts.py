@@ -424,7 +424,11 @@ def _v1_prior() -> dict:
             # 0.05 s: at 6.394 s for every v1 cell the expected warm-up alone is more than 70 % of the
             # fixture's 14 400 s authorization, and L6 refuses the freeze.
             cells[f"{run.model_id}/{run.stage}/{run.cell_id}"] = (0.05, int(run.client_concurrency or 1))  # by the signed run-limits record L6 (2026-11-25)
-    return _prior(cells)
+    prior = _prior(cells)
+    # by the signed uniform-cap amendment A4 (2026-11-25): _prior takes a cell's cap from the v4 plans first (P05 is
+    # 1024 there); this prior is for the historical v1 plan, whose P05 stays at 512.
+    prior["cells"]["main7b/E1/P05"]["output_max_tokens"] = 512
+    return prior
 
 
 def test_candidate_main_with_timing_prior_matches_freeze(tmp_path: Path) -> None:
@@ -858,15 +862,15 @@ def _with_caps(prior: dict, **caps) -> dict:
 
 def test_b4_matching_cap_is_accepted() -> None:
     runs = _runs(MAIN, "main7b", "E1", "P05")
-    assert runs[0].output_max_tokens == 512
+    assert runs[0].output_max_tokens == 1024  # by the signed uniform-cap amendment A4 (2026-11-25)
     out = _timeouts(runs, _prior({"main7b/E1/P05": (6.394, 1)}))
     assert all(out[r.run_id]["source"] == "PRIOR_SAME_CELL" for r in runs)
 
 
 def test_b4_cap_change_refuses_same_cell_prior() -> None:
-    runs = [replace(r, output_max_tokens=1024) for r in _runs(MAIN, "main7b", "E1", "P05")]
+    runs = [replace(r, output_max_tokens=512) for r in _runs(MAIN, "main7b", "E1", "P05")]  # by the signed uniform-cap amendment A4 (2026-11-25)
     with pytest.raises(ValueError, match=f"PRIOR_OUTPUT_CAP_MISMATCH: {runs[0].run_id}"):
-        _timeouts(runs, _prior({"main7b/E1/P05": (6.394, 1)}))
+        _timeouts(runs, _prior({"main7b/E1/P05": (6.394, 1)}))  # prior at the config cap 1024, run at 512
 
 
 def test_b4_workload_cell_cap_change_refuses() -> None:
@@ -882,15 +886,15 @@ def test_b4_workload_cell_cap_change_refuses() -> None:
 
 
 def test_b4_stage_bound_with_one_mismatching_cell_is_refused() -> None:
-    # P05 has no prior cell of its own: its bound comes from the other E1 cells, whose caps are 32/128/256.
+    # P05 has no prior cell of its own: its bound comes from the other E1 cells, whose caps are 32/128/256 (run cap 1024).
     runs = _runs(MAIN, "main7b", "E1", "P05")
     prior = _prior({"main7b/E1/P02": (0.4, 1), "main7b/E1/P03": (1.0, 1)})
     with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_MISMATCH"):
-        _timeouts(runs, prior)  # P02 (32) and P03 (128) against the run's 512
-    same = _with_caps(prior, main7b__E1__P02=512, main7b__E1__P03=512)
+        _timeouts(runs, prior)  # P02 (32) and P03 (128) against the run's 1024
+    same = _with_caps(prior, main7b__E1__P02=1024, main7b__E1__P03=1024)  # by the signed uniform-cap amendment A4 (2026-11-25)
     out = _timeouts(runs, same)
     assert all(out[r.run_id]["source"] == "PRIOR_STAGE_BOUND" for r in runs)
-    one_off = _with_caps(prior, main7b__E1__P02=512, main7b__E1__P03=256)
+    one_off = _with_caps(prior, main7b__E1__P02=1024, main7b__E1__P03=256)  # by the signed uniform-cap amendment A4 (2026-11-25)
     with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_MISMATCH"):
         _timeouts(runs, one_off)
 
@@ -909,11 +913,11 @@ def test_b4_v1_prior_without_caps_is_refused_unless_the_source_caps_are_given() 
     with pytest.raises(ValueError, match=f"PRIOR_OUTPUT_CAP_UNKNOWN: {runs[0].run_id}"):
         _timeouts(runs, v1)
     ok = compute_warmup_timeouts(runs, timing_prior=v1, lambda_cap_by_model=CAPS, gpu_name=GPU,
-                                 legacy_prior_output_caps={"main7b/E1/P05": 512})
+                                 legacy_prior_output_caps={"main7b/E1/P05": 1024})  # by the signed uniform-cap amendment A4 (2026-11-25)
     assert all(ok[r.run_id]["source"] == "PRIOR_SAME_CELL" for r in runs)
     with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_MISMATCH"):
         compute_warmup_timeouts(runs, timing_prior=v1, lambda_cap_by_model=CAPS, gpu_name=GPU,
-                                legacy_prior_output_caps={"main7b/E1/P05": 256})
+                                legacy_prior_output_caps={"main7b/E1/P05": 512})  # by the signed uniform-cap amendment A4 (2026-11-25) (the rental-1 cap is refused)
     # the supplied caps do not rescue a prior that is missing the cell they are for
     with pytest.raises(ValueError, match="PRIOR_OUTPUT_CAP_UNKNOWN"):
         compute_warmup_timeouts(runs, timing_prior=v1, lambda_cap_by_model=CAPS, gpu_name=GPU,
@@ -937,12 +941,17 @@ def test_b4_rental1_fixture_carries_the_pilot_config_caps() -> None:
     for key, cell in fixture["cells"].items():
         model, stage, cell_id = key.split("/")
         current = _cap_of_cell(f"{model}/{stage}/{cell_id}")
-        if isinstance(cell["output_max_tokens"], list):
+        if key == "main7b/E1/P05":  # by the signed uniform-cap amendment A4 (2026-11-25)
+            assert cell["output_max_tokens"] == 512 and current == 1024, key  # rental 1 ran P05 at 512
+        elif isinstance(cell["output_max_tokens"], list):
             assert cell["output_max_tokens"] == [32, 128, 256, 512] and current == [1024], key
         else:
             assert cell["output_max_tokens"] == current, key
     assert {k: c["output_max_tokens"] for k, c in fixture["cells"].items() if "/E1/" in k} == {
         "main7b/E1/P02": 32, "main7b/E1/P03": 128, "main7b/E1/P04": 256, "main7b/E1/P05": 512}
+    p05 = _runs(PILOT, "main7b", "E1", "P05")  # by the signed uniform-cap amendment A4 (2026-11-25)
+    with pytest.raises(ValueError, match=f"PRIOR_OUTPUT_CAP_MISMATCH: {p05[0].run_id}"):
+        _timeouts(p05, fixture)  # the unmodified rental-1 prior (P05 at 512) is refused for P05 at 1024
     # by the signed uniform-cap amendment A1 (2026-11-25) (ruling P5): the unmodified rental-1 prior is refused for a MIX1
     # closed-loop cell; pilot 2 has no M* prior and runs on the nominal floor.
     k16 = _runs(PILOT, "main7b", "CL-MIX1", "K16")

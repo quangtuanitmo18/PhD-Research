@@ -57,7 +57,7 @@ def test_pilot_contract_is_the_signed_run_table() -> None:
     config = _config()
     runs = expand_runs(config)
     assert config.resolved_contract_mode is ContractMode.PILOT_ONLY and config.seeds == (11, 47)
-    assert len(runs) == 26 and sum(r.completion_target for r in runs) == 17_500
+    assert len(runs) == 26 and sum(r.completion_target for r in runs) == 17_300  # by the signed uniform-cap amendment A4 (2026-11-25)
     assert not any(r.split is Split.FINAL for r in runs)
     assert {r.split for r in runs if r.replicate_seed == 11} == {Split.TRAIN}
     assert {r.split for r in runs if r.replicate_seed == 47} == {Split.SELECTION}
