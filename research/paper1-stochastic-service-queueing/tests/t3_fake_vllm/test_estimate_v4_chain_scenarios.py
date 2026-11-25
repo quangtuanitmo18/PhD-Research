@@ -342,6 +342,43 @@ def test_cap_on_the_wire_check_reads_what_the_backend_sent(tmp_path: Path) -> No
     assert "P04-FIXED_LENGTH-seed11: ignore_eos False" in text
     assert not any("CAP-QUAL" in p or "K04" in p or "P05" in p or "P02" in p for p in problems), problems
 
+    # Final review item 5: wire payloads the production backend never builds, recorded by the same
+    # D1 recorder (paper1.generation_evidence): each one alone must fail the check.
+    from paper1.generation_evidence import GenerationParamsRecorder
+
+    def record(run_id: str, extra_body: dict[str, Any], max_tokens: int, mode: str, n: int) -> Path:
+        recorder = GenerationParamsRecorder()
+        for _ in range(n):
+            recorder.record({"model": "main7b", "messages": [], "max_tokens": max_tokens, "temperature": 0.0,
+                             "n": 1, "stream": True, "seed": 11, "extra_body": dict(extra_body)}, mode)
+        run_dir = camp / "raw" / run_id
+        run_dir.mkdir(parents=True)
+        (run_dir / wire_cap.GENERATION_PARAMS_NAME).write_text(json.dumps(
+            {"campaign_id": chain.CAMPAIGN_ID, "run_id": run_id, **recorder.summary()}), encoding="utf-8")
+        return run_dir
+
+    negative = {
+        f"{pre}-CL-MIX1-K08-NATURAL_EOS-seed11": (
+            ({"ignore_eos": True}, 1024, "NATURAL_EOS", 4),
+            "ignore_eos True (on 4 of 4), expected false on every request"),
+        f"{pre}-CL-MIX1-K16-NATURAL_EOS-seed11": (
+            ({"ignore_eos": False, "min_tokens": 1024}, 1024, "NATURAL_EOS", 4),
+            "min_tokens on 4 of 4 requests, expected none"),
+        f"{pre}-E1-P04-FIXED_LENGTH-seed12": (
+            ({"ignore_eos": True, "min_tokens": 128}, 256, "FIXED_LENGTH", 3),
+            "min_tokens 128 (on 3 of 3), expected 256 on every request"),
+    }
+    for run_id, (args, expected) in negative.items():
+        run_dir = record(run_id, *args)
+        _, found = wire_cap.check_cap_on_the_wire({run_id: run_dir})
+        assert found == [f"{run_id}: {expected}"], found
+    # the same payloads with the signed values pass: the failure is the tampered field alone
+    clean = record(f"{pre}-CL-MIX1-K02-NATURAL_EOS-seed11", {"ignore_eos": False}, 1024, "NATURAL_EOS", 4)
+    clean_e1 = record(f"{pre}-E1-P03-FIXED_LENGTH-seed12", {"ignore_eos": True, "min_tokens": 128}, 128,
+                      "FIXED_LENGTH", 3)
+    assert wire_cap.check_cap_on_the_wire({"a-CL-MIX1-K02-NATURAL_EOS-seed11": clean,
+                                           "a-E1-P03-FIXED_LENGTH-seed12": clean_e1})[1] == []
+
 
 def test_cap_on_the_wire_values_are_the_signed_ones() -> None:
     # copied from the signed uniform-cap amendment: M* = 1 024 (A1); E1 P02-P04 unchanged, P05 (4 096, 1 024) (A4)
