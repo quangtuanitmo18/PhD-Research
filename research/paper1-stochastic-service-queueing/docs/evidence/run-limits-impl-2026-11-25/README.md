@@ -144,3 +144,22 @@ A100 timing of the probe wait (how long a killed vLLM's 80 GB takes to be releas
     - **2** are `test_nvidia_operator_workflow`. Its release extract lacks the new module `paper1.generation_evidence` (`ModuleNotFoundError`): the same cause, an outdated release file set.
     - **1** is `test_t3_rental_day_chain::test_production_qualify_on_the_fake_engine`. The shared `.venv`'s editable install points at `paper1-v14-b3` (environment, ruling R7).
 - **T8 condition ("only the 15 baseline ids").** **Not met yet.** It cannot be met before the release descriptor is cut for the new image, with the new modules `nvidia_feasibility`, `nvidia_timing_prior` and `generation_evidence` and the new digests. That cut is the first step of the image build, after the step-3 amendment is signed. The gate must then be rerun.
+
+## Uniform-cap amendment: notes before the gate
+
+Recorded in the fix wave after the final whole-branch review of the uniform-cap amendment (2026-11-26).
+
+- **(a) `_select_prompt_item` always uses the caller's cap.** `src/paper1/nvidia_commands.py` (`_select_prompt_item`, the
+  `out_max = target_out` lines, about 2160-2165) no longer takes the chosen prompt's own cap. This also changes the v1-v3
+  qualify and the preflight E0/state probes, not only v4. The effect is correct: E0 can no longer send 1 024 output tokens,
+  and the A/B/C qualification regimes keep their caps (A1, ruling P4).
+- **(b) The signed `docs/decisions/2026-10-16-nvidia-remediation-acceptance.md`.** `scripts/sync_release_hashes.py`
+  rewrote its digests when the release was re-cut. Its label still says "87 tracked files" (the addenda at the end record
+  87 -> 92 -> 93), while the set is now 98. The signed record is not edited further; this note is where the count is kept.
+- **(c) The C3 sensitivity analyses** (verdicts on T_client; models simulated on the realised QUEUED times) belong to the
+  S10 analysis chain, not to the image. Nothing in the image computes them.
+- **(d) P15, open for the reviewer.** The closed-loop qualification uses the CAP-CAL TRAIN pool. Its L = 4 096 bin has
+  about 258 prompts, so at 3 432 attempts per replicate (about 858 per mark) each prompt of that bin is reused about 3-6
+  times, in both replicates. The two replicates therefore share most of their L = 4 096 prompts, and the 5 % agreement
+  test understates the between-pool variance: agreement shows the run is repeatable on this pool, not that μ̂(16) holds on
+  another draw of prompts.
