@@ -14,6 +14,8 @@
   - `docs/evidence/step2-natural-length-probe-2026-11-25/`;
   - `docs/evidence/post-pilot-b1-b3-2026-11-25/`: B1 CAP-CAL simulation and B3 time-scale audit. Both were produced by delegated agents; the controller verified the headline numbers of the probe and of the pilot.
 
+- **Supervisor (X2).** The researcher reported in chat on 2026-11-25 that Prof. V.A. Bogatyrev has been informed of the workload change (uniform output cap M* = 1 024 and the capacity definition). No approval by the supervisor is recorded here.
+
 ## A. Output cap
 
 - **A1. Change.** One cap M* = 1 024 output tokens for all four MIX1 marks (L 64 / 256 / 1 024 / 4 096) and both models. Unchanged:
