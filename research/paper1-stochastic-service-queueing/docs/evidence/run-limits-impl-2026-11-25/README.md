@@ -163,3 +163,97 @@ Recorded in the fix wave after the final whole-branch review of the uniform-cap 
   times, in both replicates. The two replicates therefore share most of their L = 4 096 prompts, and the 5 % agreement
   test understates the between-pool variance: agreement shows the run is repeatable on this pool, not that μ̂(16) holds on
   another draw of prompts.
+
+## Uniform-cap amendment: implementation and gates
+
+Gate run of 2026-11-25/26 (Task 12 of the uniform-cap amendment plan), at `4523f55`.
+
+- **Commits** (`git log --oneline 78b85f9..4523f55`, oldest first): `f8d76ed` (A1), `0e1552a` (A4), `689ec08`,
+  `37b7c48` (B3), `4233dec`, `283da44`, `6fc7cf0`, `bda34da` (B2), `d35f7f3`, `0075915`, `041b1d4`, `4f79142` (X1),
+  `8d22b9d` (C2), `86d3731`, `eb19468` (workload assets for M* = 1 024), `6fe0f34` (T3 chain, R3/R4), `dc3fa9f`,
+  `2e7a6d4` (addendum, R6), `ee589e3` (release cut), `561bdd2`, `7a5440b`, `fb40ed4`, `cce301c`, `9b94eb4`, `071ef76`
+  (final-review fix wave), `4523f55` (release re-cut, 98 tracked files).
+- **Release.** `environment/nvidia/release.json` sha256 `034f7cf0d23d6126587470080e7c01c96ebb73d61ce85c034e3fa7ae6f2c096f`.
+
+### G2 prerequisites (local, no download)
+
+- **Shared harness venv repointed.** `~/paper1-builds/t3-harness-venv` has no pip (it is a uv venv), so the offline
+  uv equivalent was used: `uv pip install --python ~/paper1-builds/t3-harness-venv/bin/python --no-deps --offline -e
+  <this worktree's project>`. `import paper1` now resolves to this worktree's `src/paper1/__init__.py` (before: the
+  `paper1-v14-b3` worktree). **This venv is shared**: any other worktree's T3 run now tests this branch's code until it
+  is repointed.
+- **Prepared assets.** `paper1ctl prepare-assets --release environment/nvidia/release.json --asset-root
+  ~/paper1-builds/assets-034f7cf0 --hf-cache ~/paper1-builds/hf-weights --require-full-weights` (shared `.venv`,
+  `HF_HUB_OFFLINE=1`, no `--download-pinned-snapshot`): rc 0, `execution_ready` and `full_weights_ready` true for
+  `main7b` and `external3b`, `local_files_only` true, no missing or mismatched files. Output:
+  `~/paper1-builds/prepare-assets-034f7cf0.json`.
+- `tests/t3_fake_vllm/chain.py` `missing_prerequisites()` returns `[]` on this Mac.
+
+### G1: full suite under `--gate` (verified by running)
+
+- **Command.** `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$P/src:$P/tests:$P .venv/bin/pytest -q --gate --tb=no -rfE -p
+  no:cacheprovider --basetemp=/private/tmp/p1-pytest-g1-<ts> --junitxml=<junit>` (shared `.venv`, Python 3.12), run
+  2026-11-25 21:18Z - 23:03Z (1:44:49).
+- **Result.** 4 303 passed, **16 failed**, 10 skipped, 0 errors, 0 xfailed.
+  - **15** are exactly the ids in `tests/baseline-failures.txt` (`comm`: none missing).
+  - **1 is outside the baseline:** `tests/test_cli_refusals_are_explained.py::test_no_cli_refusal_is_silent[nvidia_commands.py]`,
+    `nvidia_commands.py:4691: silent return 2`. Cause: the `CHECK_PROBE_HARD_OVERLOAD` stop added by `d35f7f3` /
+    `0075915` (amendment X1) returns 2 right after `_write_estimate_failure(...)`, which is not in the guard's
+    `REPORT_WRITERS`. The reason is in fact printed on stderr earlier, inside `_v4_check_probe`
+    (`nvidia_commands.py:4415`, `CHECK_PROBE_HARD_OVERLOAD: <reasons> ...`), and the Linux-only chain scenario asserts
+    that line, so the operator is not left without a reason; but the static rule of pass 2e T11 is broken. Not fixed in
+    this task (fix = code or guard change, for the researcher to rule on).
+- **Against gate run C2.** All 62 non-baseline ids of C2 pass now (release-descriptor class and the qualify
+  environment failure, cleared by the re-cut and the venv repoint): 18 `test_m4_2_adversarial_challenger`, 9
+  `test_nvidia_digest_pull_gate`, 9 `test_nvidia_release_integration`, 7 `test_nvidia_release_v2`, 5
+  `test_v4_runtime_config_allowlist`, 4 `test_nvidia_remediation_audit`, 2 `test_nvidia_operator_workflow`, 2
+  `test_nvidia_release_v4_campaigns`, and one each in `test_nvidia_lock_weights`, `test_nvidia_qualification`,
+  `test_nvidia_raw_evidence`, `test_nvidia_release`, `test_release_hash_sync_tool`, `test_t3_rental_day_chain`.
+- **T8 condition ("only the 15 baseline ids"): not met**, by the one guard failure above.
+
+### G2: T3 chain (verified by running, in the G1 run)
+
+- `tests/test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine`: **passed** (787 s), not skipped.
+- `tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py::test_estimate_unresolved_on_a_forced_error_rate` (the
+  Mac-runnable `UNRESOLVED` chain scenario): **passed** (1 082 s). `test_forced_error_rate_is_unresolved_through_the_real_runtime`: passed.
+- Skipped on macOS by the 2026-11-21 decision (run in-image and at T9): `test_full_rental_day_chain_on_linux`,
+  `test_estimate_replicates_disagree_when_replicate_2_is_slower`, `test_estimate_stops_on_a_check_probe_timeout`.
+- **Run-limits coverage (inferred from reading the tests, not separately run beyond G1).** The T3 chain does not
+  exercise L4-L7 or the 7B -> 3B switch after a resolved stop: its freeze has no `--timing-prior` (so L6 takes the
+  no-prior path and the rehearsal reports `REHEARSAL_L7_NOT_APPLIED`, 4 base runs), and no run fails in its collect.
+  These exist **only as in-process unit / e2e tests** (fake engine, no subprocess chain):
+  - L4: `test_continue_after_local_failure.py` (e.g. `test_warmup_timeout_on_run_2_runs_the_rest`,
+    `test_three_consecutive_failures_stop_partial`, `test_failed_post_failure_checks_gate_the_next_collect`,
+    `test_production_lifecycle_branch`);
+  - L5: `test_rerun_after_warmup_timeout.py` (e.g. `test_timeout_run_is_rerun_once_at_the_end_and_completes`,
+    `test_rerun_pass_runs_once_across_a_resume`, `test_rerun_of_3b_after_7b_uses_external3b_name`);
+  - L6: `test_nvidia_feasibility.py` (e.g. `test_rental1_p05_under_old_limit_is_refused`,
+    `test_total_over_70_percent_refused`, `test_freeze_refusal_writes_no_freeze_files`);
+  - L7: `test_nvidia_rehearsal.py` (`test_rehearsal_adds_slowest_cell_per_family`,
+    `test_rehearsal_order_has_both_model_switches`, `test_rehearsal_cap_covers_expected_time_with_margin`) and
+    `test_nvidia_rehearsal_collect_e2e.py::test_rehearsal_of_a_prior_frozen_pilot_adds_the_extremes_and_both_switches`;
+  - 7B -> 3B after a resolved stop: `test_resume_model_switch_after_resolution.py::test_first_model_switch_after_resolved_stop_uses_the_new_model_name`,
+    with `test_continue_after_local_failure.py::test_model_switch_after_recovered_failure_uses_new_name`.
+
+### G3: skips (verified by running, from the G1 junit)
+
+10 skipped. T3: only the three Linux-only tests above (2026-11-21 decision). Others (pre-existing, need a real Linux
+`/proc` or the image's vLLM; run in the Docker exercise and on the pod): `test_lifecycle_server_stop::test_the_vllm_holding_the_port_is_found_without_a_registry`;
+`test_nvidia_preflight_pass2d::` `test_real_linux_default_mounts_source_is_readable`,
+`test_real_linux_workspace_disk_probe_returns_a_number`, `test_real_linux_listening_sockets_probe_parses_this_host`,
+`test_real_linux_cgroup_cpu_accounting_reads_this_host`, `test_in_image_vllm_source_exposes_the_pinned_kv_metric`,
+`test_in_image_vllm_request_logging_is_off_by_default`.
+**Open point for the reviewer:** `test_full_rental_day_chain_on_linux` and the two Linux-only estimate scenarios run
+only in the in-image check and at T9.
+
+### Push
+
+**Not pushed.** G1 did not show exactly the 15 baseline ids. The branch stays local until the guard failure is ruled on.
+
+### NOT verified
+
+- The full Linux chain (estimate v4 path with two replicates, check probe, freeze, rehearsal, reduced pilot) and the
+  `CAPACITY_REPLICATES_DISAGREE` / `CHECK_PROBE_HARD_OVERLOAD` chain scenarios: Linux only, not run here.
+- Real vLLM on an A100: none of the new paths has met a real engine.
+- The main-chain estimate time with M* = 1 024 and two 1 600-completion replicates, and the replicate-to-replicate
+  noise that decides `CAPACITY_REPLICATES_DISAGREE`: only fake-engine numbers exist.
