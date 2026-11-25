@@ -337,19 +337,29 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "src/paper1/engine_overhead_server_worker.py",
     "src/paper1/engine_overhead_source.py",
     "src/paper1/engine_overhead_workload.py",
+    # release cut for the signed uniform-cap amendment (2026-11-25)
+    "src/paper1/generation_evidence.py",
     "src/paper1/json_evidence.py",
     "src/paper1/latency.py",
     "src/paper1/mlx_instrumented_timing_export.py",
     "src/paper1/nvidia_calibration.py",
     "src/paper1/nvidia_campaign.py",
+    # release cut for the signed uniform-cap amendment (2026-11-25)
+    "src/paper1/nvidia_capacity_cl.py",
+    # release cut for the signed uniform-cap amendment (2026-11-25)
+    "src/paper1/nvidia_capacity_qualification.py",
     "src/paper1/nvidia_commands.py",
     "src/paper1/nvidia_contract.py",
     "src/paper1/nvidia_evidence.py",
+    # release cut for the signed uniform-cap amendment (2026-11-25)
+    "src/paper1/nvidia_feasibility.py",
     "src/paper1/nvidia_qualification.py",
     "src/paper1/nvidia_raw_evidence.py",
     "src/paper1/nvidia_rehearsal.py",
     "src/paper1/nvidia_release.py",
     "src/paper1/nvidia_runtime.py",
+    # release cut for the signed uniform-cap amendment (2026-11-25)
+    "src/paper1/nvidia_timing_prior.py",
     "src/paper1/nvidia_workload.py",
     "src/paper1/pilot.py",
     "src/paper1/pilot_config.py",
