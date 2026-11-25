@@ -6911,6 +6911,7 @@ def _run_collect_cmd(
 
         runs = runtime_hooks.get("runs")
         cfg = None
+        rehearsal_selection: dict[str, Any] | None = None
         if runs is None:
             cfg, _ = _resolve_campaign_toml_and_config(
                 campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg
@@ -6956,6 +6957,13 @@ def _run_collect_cmd(
                     else None
                 )
                 runs = select_rehearsal_runs(all_ordered, expected_warmup_s=expected_warmup)
+                if expected_warmup is None:
+                    # Final review I1: never silent. A pilot frozen without a timing prior (the rental-1
+                    # prior has no 3B closed-loop source) gives the rehearsal no L7 runs.
+                    print("REHEARSAL_L7_NOT_APPLIED: no frozen warm-up timeouts; rehearsal uses the 4 base runs",
+                          file=sys.stderr)
+                rehearsal_selection = {"l7_applied": expected_warmup is not None,
+                                       "run_ids": [str(r.run_id) for r in runs]}
             elif isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
                 rt_cfg.get("run_ids"), (str, bytes)
             ):
@@ -7217,6 +7225,8 @@ def _run_collect_cmd(
         )
         if quiescence_probes:
             runner.quiescence_probes = quiescence_probes  # in-process test hook; production probes otherwise
+        if rehearsal_selection is not None:
+            runner.rehearsal_selection = rehearsal_selection  # final review I1: kept in the rehearsal ledger
         final_state = runner.resume_collection()
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()

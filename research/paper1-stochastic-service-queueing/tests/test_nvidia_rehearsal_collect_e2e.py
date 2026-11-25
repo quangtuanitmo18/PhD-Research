@@ -40,6 +40,9 @@ def _tree_hashes(root: Path) -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def rehearsal_run(tmp_path_factory):
+    import contextlib
+    import io
+
     tmp = tmp_path_factory.mktemp("rehearsal-e2e")
     seeded, pilot_dir, _toml, runs, hooks, trace_path = seat_and_freeze(tmp / "pilot")
     pilot_before = _tree_hashes(pilot_dir)
@@ -48,12 +51,14 @@ def rehearsal_run(tmp_path_factory):
     engine, sampler = FakeEngine(trace_path), SamplerLog()
     all_hooks = {**collect_hooks(seeded, reh_dir, runs, hooks, engine, sampler, real_warmup=True),
                  "rehearsal_root": reh_root}
-    rc = cmds.campaign_main(
-        ["collect", "--campaign", PILOT, "--root", str(reh_root), "--manifest", str(reh_dir / "main.json")],
-        runtime_hooks=all_hooks,
-    )
+    err = io.StringIO()  # a module-scoped fixture cannot use capsys
+    with contextlib.redirect_stderr(err):
+        rc = cmds.campaign_main(
+            ["collect", "--campaign", PILOT, "--root", str(reh_root), "--manifest", str(reh_dir / "main.json")],
+            runtime_hooks=all_hooks,
+        )
     return {
-        "tmp": tmp, "rc": rc, "pilot_dir": pilot_dir, "pilot_before": pilot_before, "reh_dir": reh_dir,
+        "tmp": tmp, "rc": rc, "err": err.getvalue(), "pilot_dir": pilot_dir, "pilot_before": pilot_before, "reh_dir": reh_dir,
         "reh_root": reh_root, "runs": runs, "hooks": all_hooks, "seeded_root": seeded.root,
     }
 
@@ -235,3 +240,19 @@ def test_rehearsal_of_a_prior_frozen_pilot_adds_the_extremes_and_both_switches(t
     assert all(by_id[rid].warmup_min == 100 and rid in frozen for rid in executed)
     bundles = list((reh / "raw").glob("*/bundle.json"))
     assert len(bundles) == 8 and all(json.loads(b.read_text())["rehearsal"] is True for b in bundles)
+    # by the signed run-limits record L7 (2026-11-25): the ledger says L7 applied (final review I1)
+    assert ledger["rehearsal_selection"]["l7_applied"] is True
+    assert sorted(ledger["rehearsal_selection"]["run_ids"]) == sorted(executed)
+
+
+def test_rehearsal_without_frozen_timeouts_reports_l7_not_applied(rehearsal_run, capsys) -> None:
+    """Final review I1: a pilot frozen without a timing prior (the real rental-1 prior has no 3B
+    closed-loop cell, so the freeze refuses with it) carries no warm-up timeouts. The rehearsal then runs
+    the 4 base runs only: collect says so on stderr and the ledger records ``l7_applied: false``; it does
+    not refuse."""
+    assert rehearsal_run["rc"] == 0
+    assert "REHEARSAL_L7_NOT_APPLIED: no frozen warm-up timeouts; rehearsal uses the 4 base runs" in rehearsal_run["err"]
+    ledger = json.loads((rehearsal_run["reh_dir"] / "manifest" / "campaign-ledger.json").read_text())
+    selection = ledger["rehearsal_selection"]
+    assert selection["l7_applied"] is False and len(selection["run_ids"]) == 4
+    assert set(selection["run_ids"]) == {r.run_id for r in rh.select_rehearsal_runs(rehearsal_run["runs"])}

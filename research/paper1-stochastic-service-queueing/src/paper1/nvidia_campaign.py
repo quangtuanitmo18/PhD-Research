@@ -497,6 +497,9 @@ class CampaignRunner:
         self.campaign_id = validate_campaign_id(campaign_id)
         self.root_dir = resolve_campaign_dir(Path(root_dir), self.campaign_id)
         self.rehearsal = bool(rehearsal)
+        # Final review I1: the collect command's rehearsal selection ({"l7_applied", "run_ids"}), written to
+        # the rehearsal ledger on entering COLLECTING. None for a real campaign.
+        self.rehearsal_selection: dict[str, Any] | None = None
         self.runs = tuple(runs)
         self.backend = backend
         self.hardware_fingerprint = dict(hardware_fingerprint)
@@ -1428,6 +1431,8 @@ class CampaignRunner:
                         "bundle_sha256": None,
                     }
             ledger["state"] = CampaignState.COLLECTING.value
+            if self.rehearsal and self.rehearsal_selection is not None:
+                ledger["rehearsal_selection"] = dict(self.rehearsal_selection)
             # Final review M1: the last invocation's stop reason is history, not this invocation's.
             stale_reason = ledger.pop("stop_reason", None)
             if stale_reason and type(ledger.get("stop_history")) is not list:
