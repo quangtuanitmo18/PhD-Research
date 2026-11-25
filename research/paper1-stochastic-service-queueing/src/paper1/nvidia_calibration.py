@@ -8,7 +8,7 @@ import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 LADDER_MULTIPLIERS: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0)
@@ -222,6 +222,50 @@ def evaluate_probe_pass(
         reasons=tuple(reasons),
         observation=obs,
     )
+
+
+# Signed uniform-cap amendment B2 / X1 (2026-11-25): after a RESOLVED closed-loop mu_hat(16)
+# qualification, one Poisson check probe at 0.80 x lambda_cap_hat, with a 480 s window and 120 s
+# sub-windows. A fail is always recorded; it stops the stage only on these reasons (a timeout is a
+# MODEL_OR_SERVER_ERROR and also lowers the completion ratio). It never refuses the qualification.
+CHECK_PROBE_RATE_FRACTION = 0.80
+CHECK_PROBE_WINDOW_S = 480.0
+CHECK_PROBE_SUBWINDOW_S = 120.0
+HARD_OVERLOAD_REASONS = frozenset({"COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR", "SAFETY_CAP_REACHED"})
+
+
+def evaluate_check_probe(obs: ProbeObservation) -> ProbeEvaluation:
+    """The section 9 pass rule on the check probe's 480 s window and 120 s sub-windows (X1)."""
+    return evaluate_probe_pass(obs, window_seconds=CHECK_PROBE_WINDOW_S, subwindow_seconds=CHECK_PROBE_SUBWINDOW_S)
+
+
+def check_probe_hard_reasons(evaluation: ProbeEvaluation) -> tuple[str, ...]:
+    """The X1 stop reasons of a check probe, in the order evaluate_probe_pass reports them.
+
+    ``evaluate_probe_pass`` returns early on NONFINITE_METRIC, before its completion, error and cap
+    checks, so the same three checks are also read from the observation: a missing telemetry
+    sub-window cannot hide a timeout or the outstanding cap.
+    """
+    obs = evaluation.observation
+    found = {r for r in evaluation.reasons if r in HARD_OVERLOAD_REASONS}
+    ratio = obs.completed_requests / obs.attempted_requests if obs.attempted_requests > 0 else 0.0
+    if ratio < 0.99:
+        found.add("COMPLETION_RATIO_BELOW_099")
+    if obs.model_or_server_errors > 0:
+        found.add("MODEL_OR_SERVER_ERROR")
+    if obs.safety_cap_reached:
+        found.add("SAFETY_CAP_REACHED")
+    order = ("COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR", "SAFETY_CAP_REACHED")
+    return tuple(r for r in order if r in found)
+
+
+def check_probe_outcome(evaluation: ProbeEvaluation) -> Literal["PASS", "FAIL_RECORDED", "HARD_OVERLOAD"]:
+    """X1: HARD_OVERLOAD stops the stage; FAIL_RECORDED (e.g. slope- or drift-only) continues."""
+    if check_probe_hard_reasons(evaluation):
+        return "HARD_OVERLOAD"
+    if evaluation.reasons or not evaluation.passed:
+        return "FAIL_RECORDED"
+    return "PASS"
 
 
 def _sha_json(payload: object) -> str:

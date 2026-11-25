@@ -724,21 +724,27 @@ def second_source_values() -> dict[str, Any]:
     """
     import dataclasses
 
-    from paper1.nvidia_calibration import R0_CLOSED_LOOP_CONCURRENCY, CalibrationConfig
+    from paper1.nvidia_calibration import (
+        CHECK_PROBE_SUBWINDOW_S,
+        CHECK_PROBE_WINDOW_S,
+        R0_CLOSED_LOOP_CONCURRENCY,
+    )
     from paper1.nvidia_qualification import (
         MEASURED_REQUESTS_PER_CONDITION,
         SETUP_REQUESTS_PER_CONDITION,
     )
     from paper1.vllm_admission import AdmissionConfig
 
-    cal = {f.name: f.default for f in dataclasses.fields(CalibrationConfig)}
     adm = {f.name: f.default for f in dataclasses.fields(AdmissionConfig) if f.default is not dataclasses.MISSING}
-    window = float(cal["window_seconds"])
+    # Signed uniform-cap amendment X1 (2026-11-25): the only v4 Poisson probe is the check probe,
+    # judged by evaluate_check_probe on 480 s / 120 s. (v1-v3 CAP-CAL probes keep CalibrationConfig's
+    # 120 s / 30 s; this function judges v4 runtime-configs only.)
+    window = float(CHECK_PROBE_WINDOW_S)
     return {
-        # the probe reads these; evaluate_probe_pass is called with CalibrationConfig's window
+        # the probe reads these; evaluate_check_probe judges the check probe on the same window
         "poisson_window_duration_s": window,
         "poisson_window_seconds": window,
-        "poisson_subwindow_seconds": float(cal["subwindow_seconds"]),
+        "poisson_subwindow_seconds": float(CHECK_PROBE_SUBWINDOW_S),
         "poisson_dispatch_duration_s": window,
         "poisson_telemetry_samples": int(window),  # the pass rule needs int(window_seconds) samples
         # qualify sends these; run_qualification requires exactly the module constants
@@ -2762,8 +2768,14 @@ class _LiveCapProbe:
         campaign_dir: Path | None = None,
         tokenizer_equivalent: Any = None,
         label_free_campaign_id: str | None = None,
+        poisson_window_s: float = 120.0,
+        poisson_subwindow_s: float = 30.0,
     ) -> None:
         self._model = model_name
+        # Window of run_poisson_probe when the runtime-config does not set it: the v1-v3 CAP-CAL
+        # 120 s / 30 s, or the v4 check probe's 480 s / 120 s (X1), given by the builder.
+        self.poisson_window_s = float(poisson_window_s)
+        self.poisson_subwindow_s = float(poisson_subwindow_s)
         self._base_url = base_url
         self._runtime_cfg = dict(runtime_cfg) if runtime_cfg is not None else {}
         self._campaign_dir = campaign_dir
@@ -2954,11 +2966,11 @@ class _LiveCapProbe:
         window_s = float(
             runtime_cfg.get(
                 "poisson_window_duration_s",
-                runtime_cfg.get("poisson_window_seconds", 120.0),
+                runtime_cfg.get("poisson_window_seconds", self.poisson_window_s),
             )
         )
-        eff_window_s = window_s if window_s > 0.0 else 120.0
-        subwindow_s = float(runtime_cfg.get("poisson_subwindow_seconds", 30.0))
+        eff_window_s = window_s if window_s > 0.0 else self.poisson_window_s
+        subwindow_s = float(runtime_cfg.get("poisson_subwindow_seconds", self.poisson_subwindow_s))
         probe_seed = int(runtime_cfg.get("poisson_probe_seed", 101))
         rng = random.Random(probe_seed)
         eff_rate = float(rate_rps)
@@ -3344,10 +3356,20 @@ def _build_production_estimate_probes(
     models: Sequence[str] = ("main7b", "external3b"),
     label_free_campaign_id: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    from paper1.nvidia_calibration import tokenizers_equivalent_by_receipt
+    from paper1.nvidia_calibration import (
+        CHECK_PROBE_SUBWINDOW_S,
+        CHECK_PROBE_WINDOW_S,
+        tokenizers_equivalent_by_receipt,
+    )
 
     cap_runners: dict[str, Any] = {}
     dl_probes: dict[str, Any] = {}
+    # v4 (label-free pool): the only Poisson probe is the X1 check probe, on 480 s / 120 s
+    check_window: dict[str, float] = (
+        {"poisson_window_s": CHECK_PROBE_WINDOW_S, "poisson_subwindow_s": CHECK_PROBE_SUBWINDOW_S}
+        if label_free_campaign_id is not None
+        else {}
+    )
 
     receipt = _load_cap_cal_tokenizer_receipt(runtime_cfg, campaign_dir)
 
@@ -3381,6 +3403,7 @@ def _build_production_estimate_probes(
             campaign_dir=campaign_dir,
             tokenizer_equivalent=_tokenizer_equivalent,
             label_free_campaign_id=label_free_campaign_id,
+            **check_window,
         )
         cap_runners[m_id] = cap_probe
         dl_probes[m_id] = _LiveDeadlineProbe(cap_probe)
@@ -4289,6 +4312,36 @@ def _v4_capacity_qualification(
     )
 
 
+def _v4_check_probe(runner: Any, cap_rep: Any, *, model_id: str, qual_dir: Path) -> tuple[Any, bool]:
+    """Run the X1 check probe on a RESOLVED v3 report, rewrite ``capacity-<model>.json`` with it,
+    print the outcome, and return the new report and whether the stage must stop."""
+    from paper1 import nvidia_capacity_qualification as cq
+    from paper1.nvidia_calibration import (
+        CHECK_PROBE_RATE_FRACTION,
+        capacity_report_to_dict,
+        check_probe_hard_reasons,
+        check_probe_outcome,
+        evaluate_check_probe,
+    )
+
+    rate = CHECK_PROBE_RATE_FRACTION * float(cap_rep.lambda_cap_hat)
+    evaluation = evaluate_check_probe(runner.run_poisson_probe(rate))
+    cap_rep = cq.with_check_probe(cap_rep, evaluation)
+    # evidence first: the capacity file carries the probe before any verdict is acted on
+    (qual_dir / f"capacity-{model_id}.json").write_text(
+        json.dumps(capacity_report_to_dict(cap_rep), indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    outcome = check_probe_outcome(evaluation)
+    where = f"({model_id}, check probe at {rate:.4f} rps = {CHECK_PROBE_RATE_FRACTION:.2f} x lambda_cap_hat)"
+    if outcome == "HARD_OVERLOAD":
+        print(f"CHECK_PROBE_HARD_OVERLOAD: {', '.join(check_probe_hard_reasons(evaluation))} {where}", file=sys.stderr)
+        return cap_rep, True
+    if outcome == "FAIL_RECORDED":
+        print(f"CHECK_PROBE_FAIL_RECORDED: {', '.join(evaluation.reasons)} {where}", file=sys.stderr)
+    return cap_rep, False
+
+
 def _run_estimate_cmd(
     args: argparse.Namespace,
     runtime_hooks: Mapping[str, Any],
@@ -4547,6 +4600,18 @@ def _run_estimate_cmd(
                     r0_evidence=getattr(runner, "last_r0_evidence", None), estimate_summary=estimate_summary,
                 )
                 return _refuse('estimate', 'CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE', 'condition: cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None')
+            if cap_q_settings is not None:
+                # Signed uniform-cap amendment X1 (2026-11-25): one check probe at 0.80 x
+                # lambda_cap_hat (480 s / 120 s) before DEADLINE-CAL. Recorded whatever its outcome;
+                # it stops the stage only on HARD_OVERLOAD and never changes the RESOLVED status.
+                watchdog.check_and_advance("stage_boundary")
+                cap_rep, hard_stop = _v4_check_probe(runner, cap_rep, model_id=model_id, qual_dir=qual_dir)
+                if hard_stop:
+                    _write_estimate_failure(
+                        campaign_dir, "CHECK_PROBE_HARD_OVERLOAD", model_id=model_id, capacity_report=cap_rep,
+                        estimate_summary=estimate_summary,
+                    )
+                    return 2
             resolved_probe_rates[model_id] = float(cap_rep.lambda_cap_hat)
             cap_dict = capacity_report_to_dict(cap_rep)
             if cap_q_settings is None:  # the v3 file was written above, before the status check

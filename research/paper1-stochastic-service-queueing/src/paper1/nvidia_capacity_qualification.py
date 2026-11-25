@@ -500,6 +500,24 @@ def build_capacity_report_v3(
     return replace(provisional, evidence_sha256=canonical_sha256(capacity_report_payload(provisional)))
 
 
+def with_check_probe(report: Any, evaluation: Any) -> Any:
+    """The v3 report with the X1 check probe recorded in ``probes`` and a new evidence digest.
+
+    Signed uniform-cap amendment X1 (2026-11-25): the probe is evidence, never a verdict on the
+    qualification, so the status and lambda_cap_hat are unchanged.
+    """
+    from dataclasses import replace
+
+    from paper1.nvidia_calibration import CAPACITY_SCHEMA_V3
+    from paper1.nvidia_evidence import canonical_sha256, capacity_report_payload
+
+    if report.schema_version != CAPACITY_SCHEMA_V3 or report.status != "RESOLVED" or report.probes:
+        raise ValueError("a check probe is recorded once, on a RESOLVED paper1-nvidia-capacity-v3 report")
+    probes = (*report.probes, evaluation)
+    provisional = replace(report, probes=probes, probe_count=len(probes), evidence_sha256="")
+    return replace(provisional, evidence_sha256=canonical_sha256(capacity_report_payload(provisional)))
+
+
 # ---- the real closed-loop run --------------------------------------------------------------------
 
 

@@ -188,11 +188,13 @@ class _SyntheticRunner:
 
 
 class _PoolRunner:
-    """A capacity runner with only the label-free CAP-CAL pool (no R0, no probe may run)."""
+    """A capacity runner with the label-free CAP-CAL pool. No R0 runs; the only Poisson probe is
+    the X1 check probe (one, at 0.80 x lambda_cap_hat), which passes here."""
 
     def __init__(self) -> None:
         self.workload_fingerprint = {"schema_version": "fixture", "source_ref": "fixture"}
         self.replayed_segments: list[dict] = []
+        self.probe_rates: list[float] = []
 
     def prompt_pool(self) -> tuple[dict[str, Any], ...]:
         pool = []
@@ -208,7 +210,14 @@ class _PoolRunner:
         raise AssertionError("R0 is not run in v4 (B2)")
 
     def run_poisson_probe(self, rate_rps: float) -> Any:
-        raise AssertionError("the CAP-CAL bisection is not run in v4 (B2)")
+        # by the signed uniform-cap amendment X1 (2026-11-25): one check probe runs after a RESOLVED
+        # qualification (was: no probe may run); the CAP-CAL bisection still is not run (B2)
+        if self.probe_rates:
+            raise AssertionError("the CAP-CAL bisection is not run in v4 (B2): one check probe only")
+        self.probe_rates.append(rate_rps)
+        attempted = max(4, int(rate_rps * cal.CHECK_PROBE_WINDOW_S))
+        return cal.ProbeObservation(rate_rps, attempted, attempted, 0, False, 0.0, (0.0, 0.0, 0.0, 0.0),
+                                    int(cal.CHECK_PROBE_WINDOW_S))
 
 
 def _deadline_runs() -> dict[str, DeadlineCalibrationRun]:
@@ -342,7 +351,10 @@ def test_closed_loop_capacity_from_the_hook_writes_v3_and_freezes(tmp_path: Path
     seeded, campaign_dir, toml, _auth, out = _resolved_v3(tmp_path, service_ms={1: 50.0, 2: 50.5})
     assert out["code"] == 0
     cap = _capacity(campaign_dir)
-    assert cap["status"] == "RESOLVED" and cap["bracket_rps"] is None and cap["probes"] == []
+    assert cap["status"] == "RESOLVED" and cap["bracket_rps"] is None
+    # by the signed uniform-cap amendment X1 (2026-11-25): the check probe is recorded (was: probes == [])
+    assert cap["probe_count"] == 1 and len(cap["probes"]) == 1 and cap["probes"][0]["passed"] is True
+    assert cap["probes"][0]["rate_rps"] == pytest.approx(0.80 * cap["lambda_cap_hat_rps"])
     assert cap["lambda_cap_hat_rps"] == pytest.approx(
         sum(r["mu16_rps"] for r in cap["replicates"]) / 2
     )

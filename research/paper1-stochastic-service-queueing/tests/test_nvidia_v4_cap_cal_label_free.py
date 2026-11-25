@@ -269,12 +269,14 @@ class _Probe:
         return _PoolRunner().prompt_pool()
 
     def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
-        ok = rate_rps <= self._r0 * 1.25
+        # by the signed uniform-cap amendment X1 (2026-11-25): in v4 the only Poisson probe is the
+        # check probe at 0.80 x lambda_cap_hat on a 480 s window; it passes here and is logged (was: a
+        # CAP-CAL bisection fake passing up to 1.25 x r0 on a 120 s window)
+        self._log.append(f"check:{self._name}")
         return ProbeObservation(
-            rate_rps=rate_rps, attempted_requests=1200, completed_requests=1200 if ok else 900,
+            rate_rps=rate_rps, attempted_requests=1200, completed_requests=1200,
             model_or_server_errors=0, safety_cap_reached=False, dispatch_lag_p99_s=0.001,
-            window_mean_q=(1.0, 1.1, 1.2, 1.2) if ok else (2.0, 8.0, 15.0, 30.0),
-            resource_samples_count=120,
+            window_mean_q=(1.0, 1.1, 1.2, 1.2), resource_samples_count=480,
         )
 
 
@@ -348,7 +350,7 @@ def test_estimate_in_the_3b_directory_leaves_the_7b_files_untouched(tmp_path: Pa
     code = _estimate(seeded, DEV_3B, toml,
                      {"main7b": _Probe(3.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")}, log)
     assert code == 0
-    assert log == ["qual:external3b"]  # by the signed uniform-cap amendment B2 (2026-11-25): no R0
+    assert log == ["qual:external3b", "check:3b"]  # by the signed uniform-cap amendment B2 (2026-11-25): no R0; X1: one check probe
     assert {n: (qual / n).read_bytes() for n in seven_b} == seven_b
     assert (qual / "capacity-external3b.json").read_bytes() != three_b_before
     summary = json.loads((campaign_dir / "estimate.json").read_text(encoding="utf-8"))
@@ -361,7 +363,7 @@ def test_estimate_in_the_7b_directory_calibrates_7b_only(tmp_path: Path) -> None
     log: list[str] = []
     code = _estimate(seeded, DEV, toml,
                      {"main7b": _Probe(8.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")}, log)
-    assert code == 0 and log == ["qual:main7b"]  # by the signed uniform-cap amendment B2 (2026-11-25): no R0
+    assert code == 0 and log == ["qual:main7b", "check:7b"]  # by the signed uniform-cap amendment B2 (2026-11-25): no R0; X1: one check probe
     assert not (campaign_dir / "qualification" / "capacity-external3b.json").exists()
 
 
