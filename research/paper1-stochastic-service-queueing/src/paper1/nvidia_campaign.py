@@ -5,6 +5,7 @@ import json
 import os
 import random
 import tarfile
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -265,6 +266,10 @@ def advance_campaign(context: CampaignContext) -> CampaignState:
 # tells a WARMUP_TIMEOUT from a budget stop, fire first; the outer watchdog stays the backstop for a
 # warm-up that does not return at all.
 WARMUP_WATCHDOG_MARGIN_S = 30.0
+# Final review I2 (run-limits L4): after a local failure the GPU and port probes are polled for up to this
+# long, at about this interval, before the checks fail (a killed vLLM releases its 80 GB in seconds).
+QUIESCENCE_PROBE_WAIT_S = 60.0
+QUIESCENCE_PROBE_INTERVAL_S = 1.0
 
 # Run-limits record L4 (signed 2026-11-25): after this many consecutive failed runs, whatever the model,
 # the campaign stops PARTIAL with stop_reason CONSECUTIVE_RUN_FAILURES (a broken engine or harness).
@@ -888,6 +893,15 @@ class CampaignRunner:
 
             sys.stderr.write("interrupted run: its worker did not stop within the grace period\n")
 
+    def _on_disk_stop_reason(self) -> Any:
+        if self.ledger_path.is_symlink() or not self.ledger_path.is_file():
+            return None
+        try:
+            loaded = json.loads(self.ledger_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            return None
+        return loaded.get("stop_reason") if type(loaded) is dict else None
+
     def _write_ledger(self, payload: Mapping[str, Any]) -> None:
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
         mutable = dict(payload)
@@ -903,6 +917,17 @@ class CampaignRunner:
             mutable["unconfirmed_stop_reason"] = self.watchdog.unconfirmed_stop_reason
         # Ruling R18 on run-limits L9: the open stop's identity (None once the stop is confirmed/cleared).
         mutable["unconfirmed_stop_id"] = getattr(self.watchdog, "unconfirmed_stop_id", None)
+        # Final review M1: every stop reason is kept in ``stop_history`` when it is set (a reason that
+        # differs from the one on disk, or one set after a resume cleared it).
+        new_reason = mutable.get("stop_reason")
+        if new_reason and new_reason != self._on_disk_stop_reason():
+            import datetime
+
+            history = mutable.get("stop_history")
+            mutable["stop_history"] = [*(history if type(history) is list else []), {
+                "utc": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+                "reason": str(new_reason),
+            }]
         tmp = self.ledger_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(mutable, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(self.ledger_path)
@@ -1163,6 +1188,8 @@ class CampaignRunner:
         probes.setdefault("gpu_probe", lambda: _q._probe_foreign_gpu_pids())
         probes.setdefault("ports_probe", lambda: _q._probe_listening_ports())
         probes["proc_root"] = Path(probes.get("proc_root", "/proc"))
+        probes.setdefault("sleep", time.sleep)  # final review I2: the bounded probe wait
+        probes.setdefault("clock", time.monotonic)
         backend_port = getattr(self.backend, "lifecycle_port", None)
         probes["port"] = int(probes.get("port", backend_port if type(backend_port) is int else LIFECYCLE_DEFAULT_PORT))
         return probes
@@ -1202,6 +1229,9 @@ class CampaignRunner:
                 expect_lock_held_by_self=True,
                 port=probes["port"],
                 ownership_token=self._ownership_token,
+                probe_wait_s=QUIESCENCE_PROBE_WAIT_S,
+                sleep=probes["sleep"],
+                clock=probes["clock"],
             )
         except Exception as exc:  # noqa: BLE001 - a probe that raises fails closed
             checks = {"error": f"{type(exc).__name__}: {str(exc)[:400]}", "all_passed": False}
@@ -1211,6 +1241,11 @@ class CampaignRunner:
         self._ensure_failure_artifact(run, reason, post_failure_checks=checks)
         if not checks["all_passed"]:
             # Review round 1 (ruling R14): the stop says why the campaign stopped after a local failure.
+            # Final review C1 (run-limits L4 with L9): a failed check means quiescence is NOT confirmed,
+            # so the stop is an unconfirmed one with its own id. A plain collect then refuses to resume;
+            # resolve-unconfirmed-stop re-runs the four checks with no lock held.
+            self.watchdog.mark_unconfirmed_stop(
+                f"POST_FAILURE_CHECKS_FAILED:{run.run_id}", worker_stopped=False, engine_quiescent=False)
             ledger = self._read_ledger()
             ledger["stop_reason"] = "POST_FAILURE_CHECKS_FAILED"
             self._write_ledger(ledger)
@@ -1235,6 +1270,7 @@ class CampaignRunner:
         was_unconfirmed = bool(wd.unsafe_unconfirmed_stop or not wd.stop_confirmed
                                or not wd.engine_quiescence_confirmed)
         prior_reason = wd.unconfirmed_stop_reason
+        prior_id = wd.unconfirmed_stop_id
         wd.stop_confirmed = True
         wd.engine_quiescence_confirmed = True
         wd.unsafe_unconfirmed_stop = False
@@ -1247,6 +1283,8 @@ class CampaignRunner:
                 "run_id": run.run_id,
                 "reason": reason,
                 "unconfirmed_stop_reason": prior_reason or ledger.get("unconfirmed_stop_reason"),
+                # Final review M4 (L9): the id of the stop these checks confirmed.
+                "unconfirmed_stop_id": prior_id or _current_unconfirmed_stop_id(ledger),
                 "checks": f"{'sealed-final' if split_val == 'FINAL' else 'raw'}/{run.run_id}/failure-artifact.json"
                           "#post_failure_checks",
             })
@@ -1390,6 +1428,11 @@ class CampaignRunner:
                         "bundle_sha256": None,
                     }
             ledger["state"] = CampaignState.COLLECTING.value
+            # Final review M1: the last invocation's stop reason is history, not this invocation's.
+            stale_reason = ledger.pop("stop_reason", None)
+            if stale_reason and type(ledger.get("stop_history")) is not list:
+                # A ledger from before stop_history (the rental-1 shape): keep its reason, time unknown.
+                ledger["stop_history"] = [{"utc": None, "reason": str(stale_reason)}]
             self._write_ledger(ledger)
 
             self._current_macroblock = None
@@ -1885,7 +1928,9 @@ class CampaignRunner:
         else:
             final_state = CampaignState.FAILED
         ledger["state"] = final_state.value
-        if "BUDGET_CEILING_EXCEEDED" in reasons:
+        if "BUDGET_CEILING_EXCEEDED" in reasons and not ledger.get("stop_reason"):
+            # Final review M1: a stop reason set in this invocation (cleared on entering COLLECTING) is
+            # more specific; a budget-cut run only names the stop when none was recorded.
             ledger["stop_reason"] = "BUDGET_CEILING_EXCEEDED"
         self._write_ledger(ledger)
         if final_state in {CampaignState.CAPTURE_COMPLETE, CampaignState.FAILED}:
@@ -2343,6 +2388,9 @@ def quiescence_checks(
     expect_lock_held_by_self: bool,
     port: int,
     ownership_token: str | None = None,
+    probe_wait_s: float = 0.0,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
     """The no-writer-left checks (U2 of the signed unconfirmed-stop note; run-limits record L4).
 
@@ -2351,6 +2399,13 @@ def quiescence_checks(
     a local run failure while it still holds the launcher lock (``expect_lock_held_by_self=True``): the
     lock check then passes when the lock names this runner (``ownership_token``, this pid) and no stop
     fence exists. ``port`` is the lifecycle vLLM port; a probe error fails closed.
+
+    ``probe_wait_s`` (final review I2; the L4 path passes ``QUIESCENCE_PROBE_WAIT_S``): when the lock and
+    process checks pass, the GPU and port probes are polled every ``QUIESCENCE_PROBE_INTERVAL_S`` until
+    both are clean or the wait is over (a killed vLLM's memory can take seconds to be released, and in a
+    container the GPU probe reads memory.used). The last outputs and the number of polls are recorded;
+    probes that never clear still fail, and a probe error fails at once (waiting does not clear it).
+    0 (resolve's mode): one probe each, as before.
     """
     root = Path(campaign_root)
     manifest_dir = root / "manifest"
@@ -2365,12 +2420,25 @@ def quiescence_checks(
         checks["lock_released"] = {"passed": not locks, "present": [str(p) for p in locks]}
     checks["no_process_references_campaign"] = scan_processes_referencing_campaign(
         root, campaign_id, proc_root=proc_root, exclude_pids=exclude_pids)
-    gpu_raw = str(gpu_probe()).strip()
-    checks["no_gpu_compute_process"] = {"passed": gpu_raw == "", "probe_output": gpu_raw[:500]}
-    ports_raw = str(ports_probe()).strip()
-    listening = None if ports_raw.startswith("ERROR") else {int(x) for x in ports_raw.split() if x.isdigit()}
-    checks["vllm_port_closed"] = {"passed": listening is not None and port not in listening, "port": port,
-                                  "probe_output": ports_raw[:500]}
+    wait = float(probe_wait_s) if (checks["lock_released"].get("passed") is True
+                                   and checks["no_process_references_campaign"].get("passed") is True) else 0.0
+    started, polls = clock(), 0
+    while True:
+        polls += 1
+        gpu_raw = str(gpu_probe()).strip()
+        ports_raw = str(ports_probe()).strip()
+        listening = None if ports_raw.startswith("ERROR") else {int(x) for x in ports_raw.split() if x.isdigit()}
+        gpu_ok, port_ok = gpu_raw == "", listening is not None and port not in listening
+        waited = clock() - started
+        probe_error = gpu_raw.startswith("ERROR") or listening is None
+        if (gpu_ok and port_ok) or probe_error or waited >= wait:
+            break  # clean; a probe that errors (fails closed at once); or the wait is over
+        sleep(min(QUIESCENCE_PROBE_INTERVAL_S, wait - waited))
+    checks["no_gpu_compute_process"] = {"passed": gpu_ok, "probe_output": gpu_raw[:500]}
+    checks["vllm_port_closed"] = {"passed": port_ok, "port": port, "probe_output": ports_raw[:500]}
+    if probe_wait_s > 0:
+        checks["no_gpu_compute_process"]["polls"] = polls
+        checks["vllm_port_closed"]["polls"] = polls
     checks["all_passed"] = all(checks[name].get("passed") is True for name in UNCONFIRMED_STOP_RESOLUTION_CHECKS)
     return checks
 

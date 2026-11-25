@@ -96,7 +96,10 @@ class _Campaign:
         self.starts: list[tuple[str, int]] = []
         self.port = _free_port()
         self.proc_root = _proc(tmp_path)
-        self.gpu = ""
+        self.gpu: Any = ""  # the GPU probe's output, or a callable giving it (one call per poll)
+        # The bounded probe wait of the L4 checks (final review I2) runs on a fake clock: no real sleeping.
+        self.now = 0.0
+        self.slept: list[float] = []
         self.invocations = 0
         self.order: list[str] = []
         original = NvidiaRuntime.run_warmup
@@ -126,8 +129,13 @@ class _Campaign:
             h["lifecycle_manager"] = lifecycle
         else:
             h["server_starter"] = lambda model, seed, _timeout: self.starts.append((str(model), int(seed)))
-        h["quiescence_probes"] = {"gpu_probe": lambda: self.gpu, "ports_probe": lambda: "22",
-                                  "proc_root": self.proc_root, "port": self.port}
+        def sleep(seconds: float) -> None:
+            self.slept.append(seconds)
+            self.now += seconds
+
+        h["quiescence_probes"] = {"gpu_probe": self.gpu if callable(self.gpu) else (lambda: self.gpu),
+                                  "ports_probe": lambda: "22", "proc_root": self.proc_root, "port": self.port,
+                                  "sleep": sleep, "clock": lambda: self.now}
         self.invocations += 1
         return cmds.campaign_main(["collect", "--campaign", PILOT, "--root", str(self.seeded.root),
                                    "--manifest", str(self.pilot / "main.json")], runtime_hooks=h)
@@ -271,8 +279,126 @@ def test_failed_checks_stop_partial(tmp_path: Path, monkeypatch, capsys) -> None
     assert ledger["stop_reason"] == "POST_FAILURE_CHECKS_FAILED"  # review round 1, ruling R14
     checks = c.artifact(1)["post_failure_checks"]
     assert checks["all_passed"] is False
-    assert checks["no_gpu_compute_process"] == {"passed": False, "probe_output": "4242"}
+    # by the signed run-limits record L4 (2026-11-25): the GPU probe is polled for the bounded wait (review I2)
+    assert checks["no_gpu_compute_process"] == {"passed": False, "probe_output": "4242", "polls": 61}
     assert checks["lock_released"]["passed"] is True  # the other checks are still recorded
+
+
+def test_gpu_released_within_the_probe_wait_lets_recovery_continue(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Final review I2: after a SIGKILL the GPU memory is still being released (in a container the probe
+    falls back to memory.used and reports pid 999999). The L4 checks poll the GPU and port probes for up
+    to ``QUIESCENCE_PROBE_WAIT_S`` at about 1 s and pass as soon as both are clean."""
+    c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
+    calls: list[int] = []
+
+    def gpu() -> str:
+        calls.append(1)
+        return "999999" if len(calls) <= 3 else ""
+
+    c.gpu = gpu
+    rc = c.collect(warmup=_failing_warmup(c, {1}, _request_failed))
+    assert rc == 2, capsys.readouterr().err  # FAILED: run 2 failed, the rest completed
+    assert [s for s, _r in c.status()] == ["COMPLETE", "FAILED", "COMPLETE", "COMPLETE", "COMPLETE"]
+    checks = c.artifact(1)["post_failure_checks"]
+    assert checks["all_passed"] is True
+    assert checks["no_gpu_compute_process"] == {"passed": True, "probe_output": "", "polls": 4}
+    assert checks["vllm_port_closed"]["passed"] is True and checks["vllm_port_closed"]["polls"] == 4
+    assert c.slept == [1.0, 1.0, 1.0]  # the fake clock: nothing really slept
+    assert camp.QUIESCENCE_PROBE_WAIT_S == 60.0
+
+
+def test_gpu_never_released_stops_after_the_probe_wait(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Final review I2: a probe that never clears still fails closed, after the bounded wait only."""
+    c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
+    c.gpu = "999999"
+    rc = c.collect(warmup=_failing_warmup(c, {1}, _request_failed))
+    assert rc == 2, capsys.readouterr().err
+    assert c.status() == [DONE_OK, ("FAILED", "WARMUP_REQUEST_FAILED")] + [PLANNED] * 3
+    assert c.ledger()["stop_reason"] == "POST_FAILURE_CHECKS_FAILED"
+    checks = c.artifact(1)["post_failure_checks"]
+    assert checks["no_gpu_compute_process"] == {"passed": False, "probe_output": "999999", "polls": 61}
+    assert sum(c.slept) == camp.QUIESCENCE_PROBE_WAIT_S and max(c.slept) <= 1.0
+
+
+def _stop_on_failed_checks(c: _Campaign, capsys) -> str:
+    """The first collect: run 2 fails locally and a foreign GPU process fails the L4 checks. Returns the
+    stop id the failed checks marked."""
+    c.gpu = "4242"
+    rc = c.collect(warmup=_failing_warmup(c, {1}, _request_failed))
+    assert rc == 2, capsys.readouterr().err
+    ledger = c.ledger()
+    assert (ledger["state"], ledger["stop_reason"]) == ("PARTIAL", "POST_FAILURE_CHECKS_FAILED")
+    return str(ledger["unconfirmed_stop_id"])
+
+
+def _clear_for_resolution(c: _Campaign) -> None:
+    """The operator's ``stop-owned`` when the quarantined launcher lock is still there (resolve refuses a lock)."""
+    if (c.pilot / "manifest" / "launcher.lock.json").exists():
+        assert cmds.campaign_main(["stop-owned", "--campaign", PILOT, "--root", str(c.seeded.root)],
+                                  runtime_hooks={"test_allow_target_overrides": True}) == 0
+
+
+def test_failed_post_failure_checks_gate_the_next_collect(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Final review C1: failed L4 checks mark an unconfirmed stop with its own id (L9). A plain collect is
+    refused before any run starts; ``resolve-unconfirmed-stop`` (no lock held) re-runs the four checks and
+    refuses while the foreign GPU process is there; with clean probes it writes a record bound to that
+    stop, and the next collect resumes."""
+    from tests.test_unconfirmed_stop_resolution import _resolve
+
+    c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
+    sid = _stop_on_failed_checks(c, capsys)
+    failed = c.order[1]
+    ledger = c.ledger()
+    # by the signed run-limits record L4 (2026-11-25): a failed post-failure check is an unconfirmed stop
+    assert ledger["unsafe_unconfirmed_stop"] is True and ledger["stop_confirmed"] is False
+    assert ledger["unconfirmed_stop_reason"] == f"POST_FAILURE_CHECKS_FAILED:{failed}"
+    # by the signed run-limits record L9 (2026-11-25): the stop has its own id, in the ledger and usage
+    assert len(sid) == 32 and ledger["budget_usage"]["unconfirmed_stop_id"] == sid
+    usage = json.loads((c.pilot / "manifest" / "budget-usage.json").read_text(encoding="utf-8"))
+    assert usage["unconfirmed_stop_id"] == sid and usage["unsafe_unconfirmed_stop"] is True
+
+    # A plain collect (the foreign GPU process still present) is refused before any run starts.
+    capsys.readouterr()
+    assert c.collect(warmup=_failing_warmup(c, set(), _request_failed)) == 2
+    assert "unconfirmed stop" in capsys.readouterr().err
+    assert c.status() == [DONE_OK, ("FAILED", "WARMUP_REQUEST_FAILED")] + [PLANNED] * 3
+
+    _clear_for_resolution(c)
+    with pytest.raises(camp.UnconfirmedStopResolutionRefused) as refused:
+        _resolve(c.pilot, tmp_path, gpu_probe=lambda: "4242")
+    assert refused.value.code == "GPU_COMPUTE_PROCESS_OR_PROBE_FAILED"
+    c.gpu = ""
+    record = _resolve(c.pilot, tmp_path)
+    assert record["unconfirmed_stop_id"] == sid
+    assert record["stop_reason"] == f"POST_FAILURE_CHECKS_FAILED:{failed}"
+
+    capsys.readouterr()
+    rc = c.collect(warmup=_failing_warmup(c, set(), _request_failed))
+    err = capsys.readouterr().err
+    assert "unconfirmed stop" not in err
+    assert rc == 2, err  # FAILED: run 2 stays FAILED, the rest complete
+    assert c.status() == [DONE_OK, ("FAILED", "WARMUP_REQUEST_FAILED")] + [DONE_OK] * 3
+    assert c.ledger()["state"] == "FAILED"
+
+
+def test_resumed_campaign_clears_stale_stop_reason_and_keeps_history(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Final review M1: entering COLLECTING clears the last invocation's ``stop_reason``; every stop
+    reason stays in ``stop_history`` (utc and reason)."""
+    from tests.test_unconfirmed_stop_resolution import _resolve
+
+    c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
+    _stop_on_failed_checks(c, capsys)
+    history = c.ledger()["stop_history"]
+    assert [h["reason"] for h in history] == ["POST_FAILURE_CHECKS_FAILED"]
+    assert type(history[0]["utc"]) is str and history[0]["utc"].endswith("+00:00")
+    _clear_for_resolution(c)
+    c.gpu = ""
+    _resolve(c.pilot, tmp_path)
+    c.collect(warmup=_failing_warmup(c, set(), _request_failed))
+    ledger = c.ledger()
+    assert ledger["state"] == "FAILED"
+    assert ledger.get("stop_reason") is None  # the resumed collect ended without a stop
+    assert [h["reason"] for h in ledger["stop_history"]] == ["POST_FAILURE_CHECKS_FAILED"]
 
 
 def test_three_consecutive_failures_stop_partial(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -337,12 +463,14 @@ def test_recovery_keeps_launcher_lock(tmp_path: Path, monkeypatch, capsys) -> No
     run leaves the watchdog and the lock marked unconfirmed, as the rental-1 P05 seed 11 timeout did."""
     c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
     spy_warmup = NvidiaRuntime.run_warmup
+    marked_ids: list[str] = []
 
     def run_warmup(self, run_id, plan):
         if len(c.order) != 1:
             return spy_warmup(self, run_id, plan)
         c.order.append(run_id)
         self.watchdog.mark_unconfirmed_stop(f"warmup for {run_id} has 1 unresolved in-flight request(s) after cancel grace")
+        marked_ids.append(self.watchdog.unconfirmed_stop_id)
         self._halted_by_watchdog = True
         self._mark_lock_unconfirmed_stop()
         self.watchdog.persist()
@@ -378,9 +506,12 @@ def test_recovery_keeps_launcher_lock(tmp_path: Path, monkeypatch, capsys) -> No
     assert ledger["unsafe_unconfirmed_stop"] is False and ledger["stop_confirmed"] is True
     # The cleared stop stays in the ledger as history, pointing at the checks.
     # by the signed run-limits record L5 (2026-11-25): attempt 1's artifact moved to attempt-1/ before the rerun
+    assert len(marked_ids) == 1 and len(marked_ids[0]) == 32
     assert ledger["local_failure_stop_clearances"] == [{
         "run_id": c.order[1], "reason": "WARMUP_TIMEOUT",
         "unconfirmed_stop_reason": f"warmup for {c.order[1]} has 1 unresolved in-flight request(s) after cancel grace",
+        # by the signed run-limits record L9 (2026-11-25): the clearance names the cleared stop's id (review M4)
+        "unconfirmed_stop_id": marked_ids[0],
         "checks": f"raw/{c.order[1]}/attempt-1/failure-artifact.json#post_failure_checks",
     }]
     assert (c.pilot / "raw" / c.order[1] / "attempt-1" / "failure-artifact.json").is_file()
@@ -617,3 +748,17 @@ def test_real_lifecycle_manager_stop_without_drain_resets_state(tmp_path: Path, 
     assert mgr.running_processes == [] and mgr.port_bound is False
     assert "stop_without_drain server=main7b-C" in mgr.transition_log
     mgr.stop_without_drain()  # nothing runs: a no-op
+
+
+def test_probe_error_fails_closed_without_waiting(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Final review I2: a GPU probe that errors (no nvidia-smi) is not a release in progress; the
+    checks fail at once, without the bounded wait."""
+    c = _Campaign(tmp_path, SAME_MODEL, monkeypatch)
+    c.gpu = "ERROR:GPU_PROCESS_PROBE_FAILED"
+    rc = c.collect(warmup=_failing_warmup(c, {1}, _request_failed))
+    assert rc == 2, capsys.readouterr().err
+    assert c.ledger()["stop_reason"] == "POST_FAILURE_CHECKS_FAILED"
+    checks = c.artifact(1)["post_failure_checks"]
+    assert checks["no_gpu_compute_process"] == {"passed": False, "probe_output": "ERROR:GPU_PROCESS_PROBE_FAILED",
+                                                "polls": 1}
+    assert c.slept == []
