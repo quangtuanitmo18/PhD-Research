@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from paper1 import nvidia_raw_evidence as _raw_evidence
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from paper1.nvidia_contract import RunPlan
 
@@ -269,6 +269,13 @@ WARMUP_WATCHDOG_MARGIN_S = 30.0
 # Run-limits record L4 (signed 2026-11-25): after this many consecutive failed runs, whatever the model,
 # the campaign stops PARTIAL with stop_reason CONSECUTIVE_RUN_FAILURES (a broken engine or harness).
 CONSECUTIVE_FAILURE_LIMIT = 3
+
+# Run-limits record L5 (signed 2026-11-25): a run that failed BEFORE measurement with one of these
+# reasons is rerun once, at the end of the same campaign, with the same seed and request sequence.
+# Every attempt is kept (ledger ``attempts``; attempt 1's failure artifact moves to
+# ``<raw|sealed-final>/<run_id>/attempt-1/``). Decided by this rule, never case by case.
+RERUN_AUTOMATIC_REASONS = frozenset({"WARMUP_TIMEOUT"})
+MAX_ATTEMPTS = 2
 
 
 def warmup_elapsed_ceiling_s(warmup_plan: Mapping[str, Any]) -> float:
@@ -989,7 +996,95 @@ class CampaignRunner:
             entry["bundle_sha256"] = bundle_sha256
         if extra:
             entry.update(dict(extra))
+        attempts = entry.get("attempts")
+        if type(attempts) is list and attempts and type(attempts[-1]) is dict:
+            # Run-limits L5: the last attempt mirrors the run's top-level status and reason.
+            current = attempts[-1]
+            current["status"] = status.value
+            current["reason"] = reason
+            if extra and "boot_id_start" in extra:
+                current["boot_id_start"] = extra["boot_id_start"]
+            if status not in {RunStatus.PLANNED_NOT_STARTED, RunStatus.STARTED}:
+                rel = f"{self._run_root_name(entry.get('split'))}/{run_id}/failure-artifact.json"
+                current["failure_artifact"] = rel if (self.root_dir / rel).is_file() else None
         self._write_ledger(ledger)
+
+    @staticmethod
+    def _run_root_name(split: Any) -> str:
+        return "sealed-final" if getattr(split, "value", split) == "FINAL" else "raw"
+
+    def _rerun_candidates(self) -> list[RunPlan]:
+        """Run-limits record L5: the FAILED runs whose last reason is in ``RERUN_AUTOMATIC_REASONS`` and
+        that have fewer than ``MAX_ATTEMPTS`` attempts, in their original order. The ledger's
+        ``attempts`` is the source of truth, so a resumed campaign reruns each run at most once. A run
+        with any measurement output (a bundle or partial observations) is never rerun."""
+        runs = self._read_ledger()["runs"]
+        chosen: list[RunPlan] = []
+        for run in self.runs:
+            entry = runs.get(run.run_id)
+            if type(entry) is not dict or entry.get("status") != RunStatus.FAILED.value:
+                continue
+            if entry.get("reason") not in RERUN_AUTOMATIC_REASONS:
+                continue
+            attempts = entry.get("attempts")
+            if (len(attempts) if type(attempts) is list else 1) >= MAX_ATTEMPTS:
+                continue
+            run_dir = self.root_dir / self._run_root_name(run.split) / run.run_id
+            if any(os.path.lexists(run_dir / name) for name in ("bundle.json", "partial-observations.json")):
+                continue
+            chosen.append(run)
+        return chosen
+
+    def _begin_rerun(self, run: RunPlan) -> None:
+        """Run-limits record L5: keep attempt 1 and make the run PLANNED_NOT_STARTED for attempt 2.
+
+        Attempt 1's failure artifact moves to ``attempt-1/`` first (so attempt 2 writes its own), then the
+        ledger records both attempts and appends the run to ``rerun_order``. The move is idempotent: a
+        stop between the move and the ledger write finds the artifact already in ``attempt-1/``.
+        """
+        root_name = self._run_root_name(run.split)
+        run_dir = self.root_dir / root_name / run.run_id
+        src, dst = run_dir / "failure-artifact.json", run_dir / "attempt-1" / "failure-artifact.json"
+        if src.is_file() and not src.is_symlink():
+            if os.path.lexists(dst):
+                raise FileExistsError(f"no-replace violation: attempt-1 artifact already exists at {dst}")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.rename(src, dst)
+        ledger = self._read_ledger()
+        entry = ledger["runs"][run.run_id]
+        attempts = entry.get("attempts") if type(entry.get("attempts")) is list else []
+        if not attempts:
+            attempts = [{
+                "attempt": 1,
+                "status": entry["status"],
+                "reason": entry.get("reason"),
+                "failure_artifact": f"{root_name}/{run.run_id}/attempt-1/failure-artifact.json"
+                                    if dst.is_file() else None,
+                "boot_id_start": entry.get("boot_id_start"),
+            }]
+        attempts.append({"attempt": len(attempts) + 1, "status": RunStatus.PLANNED_NOT_STARTED.value,
+                         "reason": None, "failure_artifact": None, "boot_id_start": None})
+        entry["attempts"] = attempts
+        # An L4 stop clearance of attempt 1 points at its checks, which now live in attempt-1/.
+        old_ref = f"{root_name}/{run.run_id}/failure-artifact.json#"
+        new_ref = f"{root_name}/{run.run_id}/attempt-1/failure-artifact.json#"
+        for clearance in ledger.get("local_failure_stop_clearances") or []:
+            if (type(clearance) is dict and clearance.get("run_id") == run.run_id
+                    and str(clearance.get("checks", "")).startswith(old_ref)):
+                clearance["checks"] = new_ref + str(clearance["checks"])[len(old_ref):]
+        entry["status"] = RunStatus.PLANNED_NOT_STARTED.value
+        entry["reason"] = None
+        ledger.setdefault("rerun_order", []).append(run.run_id)
+        self._write_ledger(ledger)
+
+    def _runs_then_reruns(self) -> Iterator[RunPlan]:
+        """The planned runs in order, then (run-limits L5) the rerun pass. The rerun pass is reached only
+        when the loop over the planned runs ends without a stop: a ``break`` or ``return`` in the loop
+        ends this generator too. Each rerun is recorded (``_begin_rerun``) just before it is yielded."""
+        yield from self.runs
+        for run in self._rerun_candidates():
+            self._begin_rerun(run)
+            yield run
 
     def _run_boot_id_start(self, run_id: str) -> str | None:
         value = self._read_ledger()["runs"][run_id].get("boot_id_start")
@@ -1293,7 +1388,8 @@ class CampaignRunner:
 
             self._current_macroblock = None
             self._consecutive_failures = 0
-            for run in self.runs:
+            # Run-limits L5: the planned runs, then the rerun pass (only after the planned runs end without a stop).
+            for run in self._runs_then_reruns():
                 status = self.get_run_status(run.run_id)
                 if status is not RunStatus.PLANNED_NOT_STARTED:
                     if status is RunStatus.STARTED:
@@ -1775,6 +1871,10 @@ class CampaignRunner:
         if all(s is RunStatus.COMPLETE for s in statuses):
             final_state = CampaignState.CAPTURE_COMPLETE
         elif any(s in {RunStatus.PARTIAL, RunStatus.STARTED, RunStatus.PLANNED_NOT_STARTED} for s in statuses):
+            final_state = CampaignState.PARTIAL
+        elif self._rerun_candidates():
+            # Run-limits L5: a rerun still owed (the loop stopped before the rerun pass) is planned work,
+            # so the campaign stays resumable instead of ending FAILED.
             final_state = CampaignState.PARTIAL
         else:
             final_state = CampaignState.FAILED
@@ -2296,7 +2396,10 @@ def _validate_ledger_and_runs_for_transfer(
     member_digests: Mapping[str, str],
     *,
     expected_campaign_id: str | None = None,
-) -> tuple[str, str, int, int, int, int]:
+) -> tuple[str, str, int, int, int, int, int]:
+    """``(campaign_id, state, completed, partial, failed, missing, rerun)``. A run counts by its final
+    status (run-limits L5: the status of its last attempt); ``rerun`` counts the runs with more than one
+    attempt. Ledger entries without ``attempts`` (every run before L5) are valid."""
     from paper1.nvidia_evidence import validate_campaign_id
 
     if ledger_payload.get("schema_version") != "paper1-nvidia-campaign-ledger-v1":
@@ -2330,6 +2433,7 @@ def _validate_ledger_and_runs_for_transfer(
     partial_runs = 0
     failed_runs = 0
     missing_runs = 0
+    rerun_runs = 0
     for run_id, entry in runs_obj.items():
         if type(run_id) is not str:
             raise ValueError("invalid run_id key in campaign ledger")
@@ -2352,6 +2456,8 @@ def _validate_ledger_and_runs_for_transfer(
             raise ValueError(f"run {run_id!r} is still marked STARTED; campaign is not quiescent")
 
         root_prefix = "sealed-final" if split == "FINAL" else "raw"
+        if "attempts" in entry:
+            rerun_runs += _validate_run_attempts(run_id, entry, status, member_digests)
         if status is RunStatus.COMPLETE:
             completed_runs += 1
             expected_bundle_sha = entry.get("bundle_sha256")
@@ -2384,7 +2490,34 @@ def _validate_ledger_and_runs_for_transfer(
         partial_runs,
         failed_runs,
         missing_runs,
+        rerun_runs,
     )
+
+
+def _validate_run_attempts(
+    run_id: str, entry: Mapping[str, Any], status: RunStatus, member_digests: Mapping[str, str]
+) -> int:
+    """Run-limits L5: a ledger ``attempts`` list is 1..MAX_ATTEMPTS objects numbered 1, 2, ...; the last
+    one has the run's top-level status and reason; every named failure artifact is in the archive.
+    Returns 1 when the run was rerun (more than one attempt), else 0."""
+    attempts = entry.get("attempts")
+    if type(attempts) is not list or not 1 <= len(attempts) <= MAX_ATTEMPTS:
+        raise ValueError(f"invalid attempts list for run {run_id!r}")
+    for number, attempt in enumerate(attempts, start=1):
+        if type(attempt) is not dict or attempt.get("attempt") != number:
+            raise ValueError(f"invalid attempts entry {number} for run {run_id!r}")
+        try:
+            RunStatus(attempt.get("status"))
+        except ValueError as exc:
+            raise ValueError(f"invalid attempts status for run {run_id!r}: {attempt.get('status')!r}") from exc
+        artifact = attempt.get("failure_artifact")
+        if artifact is not None and (type(artifact) is not str or artifact not in member_digests):
+            raise ValueError(f"attempt {number} of run {run_id!r} names a failure artifact not in the archive: "
+                             f"{artifact!r}")
+    last = attempts[-1]
+    if last.get("status") != status.value or last.get("reason") != entry.get("reason"):
+        raise ValueError(f"attempts of run {run_id!r}: the last attempt disagrees with the run's status/reason")
+    return 1 if len(attempts) > 1 else 0
 
 
 def _enumerate_and_snapshot_export_sources(
@@ -2574,7 +2707,7 @@ def export_campaign_archive(
     ledger = _loads_strict_json_object(ledger_bytes, context=str(ledger_path))
 
     member_digests = {rel: str(meta["sha256"]) for rel, meta in initial_snapshots.items()}
-    campaign_id, source_state, _, _, _, _ = _validate_ledger_and_runs_for_transfer(
+    campaign_id, source_state, _, _, _, _, _ = _validate_ledger_and_runs_for_transfer(
         ledger,
         member_digests,
         expected_campaign_id=campaign_root.name,
@@ -2845,6 +2978,7 @@ def verify_campaign_copy(
         partial_runs,
         failed_runs,
         missing_runs,
+        rerun_runs,
     ) = _validate_ledger_and_runs_for_transfer(
         ledger_payload,
         member_digests,
@@ -2889,6 +3023,7 @@ def verify_campaign_copy(
         "partial_runs": partial_runs,
         "failed_runs": failed_runs,
         "missing_runs": missing_runs,
+        "rerun_runs": rerun_runs,  # run-limits L5: runs with more than one attempt (counted above by final status)
         "provider_termination_performed": False,
     }
     if is_rehearsal:

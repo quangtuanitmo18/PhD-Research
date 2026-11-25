@@ -219,14 +219,19 @@ def test_warmup_timeout_on_run_2_runs_the_rest(tmp_path: Path, monkeypatch, caps
     _hang_warmup_at(monkeypatch, c, 1, timeout_s=0.5)
     rc = c.collect(real_warmup=True)
     err = capsys.readouterr().err
-    assert rc == 2 and "CAMPAIGN_NOT_COMPLETE" in err, err
+    # by the signed run-limits record L5 (2026-11-25): the timed-out run is rerun at the end and completes
+    assert rc == 0, err
     assert c.invocations == 1
     # by the signed run-limits record L4 (2026-11-25): the failed run no longer ends collect
-    assert c.status() == [DONE_OK, ("FAILED", "WARMUP_TIMEOUT"), DONE_OK, DONE_OK, DONE_OK]
+    # by the signed run-limits record L5 (2026-11-25): its rerun is execution position 5 (final status COMPLETE)
+    assert c.order[5] == c.order[1]
+    assert c.status() == [DONE_OK] * 6
     ledger = c.ledger()
-    assert ledger["state"] == "FAILED"  # every run terminal, one FAILED
+    assert ledger["state"] == "CAPTURE_COMPLETE"  # by the signed run-limits record L5 (2026-11-25)
     assert ledger.get("stop_reason") is None
-    artifact = c.artifact(1)
+    attempt_1 = ledger["runs"][c.order[1]]["attempts"][0]
+    assert (attempt_1["status"], attempt_1["reason"]) == ("FAILED", "WARMUP_TIMEOUT")
+    artifact = json.loads((c.pilot / attempt_1["failure_artifact"]).read_text(encoding="utf-8"))
     assert artifact["reason"] == "WARMUP_TIMEOUT"
     checks = artifact["post_failure_checks"]
     assert checks["all_passed"] is True
@@ -234,8 +239,9 @@ def test_warmup_timeout_on_run_2_runs_the_rest(tmp_path: Path, monkeypatch, caps
                  "server_stop"):
         assert checks[name]["passed"] is True, name
     # The run after the failure restarts the server, although it is in the same (model, seed) macroblock.
-    assert [c.model(i) for i in range(5)] == ["main7b"] * 3 + ["external3b"] * 2
-    assert c.starts == [("main7b", 11), ("main7b", 11), ("external3b", 11)]
+    # by the signed run-limits record L5 (2026-11-25): the 7B rerun after the 3B runs starts its own server
+    assert [c.model(i) for i in range(6)] == ["main7b"] * 3 + ["external3b"] * 2 + ["main7b"]
+    assert c.starts == [("main7b", 11), ("main7b", 11), ("external3b", 11), ("main7b", 11)]
 
 
 def test_drain_failure_continues(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -358,8 +364,9 @@ def test_recovery_keeps_launcher_lock(tmp_path: Path, monkeypatch, capsys) -> No
 
     monkeypatch.setattr(camp.CampaignRunner, "_recover_after_local_failure", recover)
     rc = c.collect()
-    assert rc == 2, capsys.readouterr().err
-    assert c.status() == [DONE_OK, ("FAILED", "WARMUP_TIMEOUT"), DONE_OK, DONE_OK, DONE_OK]
+    # by the signed run-limits record L5 (2026-11-25): the timed-out run is rerun at the end and completes
+    assert rc == 0, capsys.readouterr().err
+    assert c.order[5] == c.order[1] and c.status() == [DONE_OK] * 6
     assert len(seen) == 1 and seen[0]["ok"] is True
     before, after = seen[0]["before"], seen[0]["after"]
     assert before["unsafe_unconfirmed_stop"] is True  # the failure quarantined the lock
@@ -370,11 +377,13 @@ def test_recovery_keeps_launcher_lock(tmp_path: Path, monkeypatch, capsys) -> No
     ledger = c.ledger()
     assert ledger["unsafe_unconfirmed_stop"] is False and ledger["stop_confirmed"] is True
     # The cleared stop stays in the ledger as history, pointing at the checks.
+    # by the signed run-limits record L5 (2026-11-25): attempt 1's artifact moved to attempt-1/ before the rerun
     assert ledger["local_failure_stop_clearances"] == [{
         "run_id": c.order[1], "reason": "WARMUP_TIMEOUT",
         "unconfirmed_stop_reason": f"warmup for {c.order[1]} has 1 unresolved in-flight request(s) after cancel grace",
-        "checks": f"raw/{c.order[1]}/failure-artifact.json#post_failure_checks",
+        "checks": f"raw/{c.order[1]}/attempt-1/failure-artifact.json#post_failure_checks",
     }]
+    assert (c.pilot / "raw" / c.order[1] / "attempt-1" / "failure-artifact.json").is_file()
     assert not (c.pilot / "manifest" / "launcher.lock.json").exists()  # released at the end, as always
     # The campaign exports (no resolve-unconfirmed-stop needed: the L4 checks confirmed the stop).
     from tests.test_resume_after_metrics_fault import _export
@@ -409,12 +418,14 @@ def test_model_switch_after_recovered_failure_uses_new_name(tmp_path: Path, monk
     run is 3B and its requests carry ``external3b``, not ``main7b``."""
     c = _Campaign(tmp_path, (0, 2, 24), monkeypatch)
     rc = c.collect(warmup=_failing_warmup(c, {1}, _timeout))
-    assert rc == 2, capsys.readouterr().err
-    assert c.status() == [DONE_OK, ("FAILED", "WARMUP_TIMEOUT"), DONE_OK]
-    assert [c.model(i) for i in range(3)] == ["main7b", "main7b", "external3b"]
+    # by the signed run-limits record L5 (2026-11-25): the 7B timeout is rerun after the 3B run and completes
+    assert rc == 0, capsys.readouterr().err
+    assert c.status() == [DONE_OK] * 4
+    assert [c.model(i) for i in range(4)] == ["main7b", "main7b", "external3b", "main7b"]
     models = [r["model"] for r in c.engine.requests]
-    assert models and models == ["main7b"] * (len(models) // 2) + ["external3b"] * (len(models) // 2)
-    assert c.starts == [("main7b", 11), ("external3b", 11)]
+    k = len(models) // 3
+    assert models and models == ["main7b"] * k + ["external3b"] * k + ["main7b"] * k
+    assert c.starts == [("main7b", 11), ("external3b", 11), ("main7b", 11)]
 
 
 # --- carried test requests -----------------------------------------------------------------------------
@@ -453,11 +464,14 @@ def test_outer_watchdog_preemption_during_warmup_is_warmup_timeout(tmp_path: Pat
         return _warmup_runner(run_id, plan, timeout)
 
     rc = c.collect(warmup=warmup)
-    assert rc == 2, capsys.readouterr().err
-    assert c.status() == [DONE_OK, ("FAILED", "WARMUP_TIMEOUT"), DONE_OK, DONE_OK, DONE_OK]
+    # by the signed run-limits record L5 (2026-11-25): the timed-out run is rerun at the end and completes
+    assert rc == 0, capsys.readouterr().err
+    assert c.order[5] == c.order[1] and c.status() == [DONE_OK] * 6
     ledger = c.ledger()
-    assert ledger["state"] == "FAILED" and ledger.get("stop_reason") is None
-    artifact = c.artifact(1)
+    assert ledger["state"] == "CAPTURE_COMPLETE" and ledger.get("stop_reason") is None
+    attempt_1 = ledger["runs"][c.order[1]]["attempts"][0]
+    assert (attempt_1["status"], attempt_1["reason"]) == ("FAILED", "WARMUP_TIMEOUT")
+    artifact = json.loads((c.pilot / attempt_1["failure_artifact"]).read_text(encoding="utf-8"))
     assert artifact["detail"]["outer_watchdog_preempted"] is True
     assert artifact["post_failure_checks"]["all_passed"] is True
 
