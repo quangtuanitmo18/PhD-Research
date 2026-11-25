@@ -22,13 +22,16 @@ REHEARSAL_MARKER = "REHEARSAL_NOT_EVIDENCE"
 REHEARSAL_ROOT = Path("/workspace/rehearsal")
 REHEARSAL_EXPORT_SUFFIX = "-REHEARSAL"
 REHEARSAL_RESULTS_DIRNAME = "rehearsal"  # ~/paper1-results/rehearsal/
-# Run-limits record L8.1 (signed 2026-11-25): 1.5 x the expected time of the L7 rehearsal of the v4
-# pilot, rounded up to 300 s; USD = that x 2.19 USD/h, rounded up to 0.5. Expected 1457.3 s (8 runs,
-# 5 server starts at 60 s; test_rehearsal_cap_covers_expected_time_with_margin), so 2186 s -> 2400 s
-# and 1.46 USD -> 1.5 USD. Was 2700 s / 2.0 USD (amendment §9.4 of 2026-11-20). Rerun time (L5) is not
-# included.
-REHEARSAL_MAX_SECONDS = 2400.0
-REHEARSAL_MAX_USD = 1.5
+# Run-limits record L8.1 (signed 2026-11-25) with ruling R20: cap = max(floor, sized).
+#   sized seconds = ceil(1.5 x worst case / 300) x 300; sized USD = ceil(seconds x 2.19 / 3600 / 0.5) x 0.5.
+#   worst case = the expected time of the L7 rehearsal of the v4 pilot + one L5 rerun of its slowest run.
+#   floor = 2700 s / 2.0 USD (amendment §9.4 of 2026-11-20); the cap is never lowered below it.
+# From the real rental-1 timing prior (tests/data/rental1-timing-prior.json; the 3B closed-loop cell has
+# no source and takes half its nominal timeout): expected 1948.5 s + rerun of E1-P05 833.7 s = 2782.2 s;
+# x 1.5 = 4173.3 s -> 4200 s; 4200 x 2.19 / 3600 = 2.555 USD -> 3.0 USD.
+# Pinned by tests/test_nvidia_rehearsal.py::test_rehearsal_cap_covers_expected_time_with_margin.
+REHEARSAL_MAX_SECONDS = 4200.0
+REHEARSAL_MAX_USD = 3.0
 V4_CAMPAIGN_PREFIX = "nvidia-campaign-v4"
 # Runtime-config keys that change the signed sample size; forbidden in every real v4 campaign,
 # allowed only in a rehearsal campaign (decision 2026-11-20, §9.3).

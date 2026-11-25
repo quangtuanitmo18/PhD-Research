@@ -313,42 +313,91 @@ def test_rehearsal_refuses_a_run_without_expected_warmup() -> None:
         rh.select_rehearsal_runs(ordered, expected_warmup_s=partial)
 
 
-def _expected_rehearsal_seconds(chosen, frozen) -> float:
-    """Run-limits record L8.1: the expected time of the rehearsal of ``chosen`` (in order).
+_RENTAL1_PRIOR = Path(__file__).resolve().parent / "data" / "rental1-timing-prior.json"
+_PRE_L8_CAP = (2700.0, 2.0)  # amendment §9.4 of 2026-11-20: the floor of ruling R20
 
-    Per run: the frozen expected warm-up (fallback for a run without a frozen entry: half its nominal
-    timeout), plus the reduced measurement (closed loop and sequential: completion target x t_hat / c;
-    open loop: the reduced attempt budget / lambda, lambda = rho x lambda_cap, as every arrival may be
-    sent), plus the frozen expected drain, plus ``_SERVER_START_S`` for each server start (the first run
-    and every change of (model, seed), as the campaign runner restarts on each).
-    """
+
+def _half_nominal_entry(run) -> dict:
+    """The stated fallback for a run with no timing source: half its nominal warm-up timeout as the
+    expected warm-up, ``t_hat`` = that x c / warmup_min, drain = ``t_hat``, timeout = nominal."""
+    c = int(run.client_concurrency or 1)
+    warmup = run.warmup_timeout_s / 2.0
+    t_hat = warmup * c / run.warmup_min
+    return {"expected_warmup_s": warmup, "timeout_s": run.warmup_timeout_s, "source": "FALLBACK_HALF_NOMINAL",
+            "t_hat_s": t_hat, "expected_drain_s": t_hat}
+
+
+def _rental1_plan():
+    """The v4 pilot runs in collect order, with warm-up timeouts computed (Task 4) from the REAL rental-1
+    timing prior (``tests/data/rental1-timing-prior.json``, warm-up-derived). The prior has no external3b
+    closed-loop cell, so ``CL-MIX1-3B/K04`` has no source (FEASIBILITY_NO_TIMING_SOURCE) and takes
+    ``_half_nominal_entry``."""
+    from dataclasses import replace
+
+    from paper1.nvidia_campaign import build_macroblock_schedule
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.nvidia_feasibility import compute_warmup_timeouts
+    from tests.operator_workflow_fixtures import REPO_ROOT
+    from tests.test_nvidia_warmup_timeouts import GPU
+
+    prior = json.loads(_RENTAL1_PRIOR.read_text(encoding="utf-8"))
+    toml = REPO_ROOT / "configs" / "nvidia-campaign-v4-pilot.toml"
+    ordered = build_macroblock_schedule(expand_runs(load_campaign(toml)), lambda_cap_by_model=_CAPS)
+    frozen: dict[str, dict] = {}
+    for run in ordered:
+        try:
+            frozen.update(compute_warmup_timeouts([run], timing_prior=prior, lambda_cap_by_model=_CAPS, gpu_name=GPU))
+        except ValueError as exc:
+            assert "FEASIBILITY_NO_TIMING_SOURCE" in str(exc)
+            frozen[run.run_id] = _half_nominal_entry(run)
+    ordered = [replace(r, warmup_timeout_s=frozen[r.run_id]["timeout_s"]) for r in ordered]
+    return ordered, frozen
+
+
+def _run_seconds(run, entry) -> float:
+    """Expected warm-up + reduced measurement + expected drain of one reduced rehearsal run.
+
+    Measurement: closed loop and sequential, completion target x t_hat / c; open loop, the reduced
+    attempt budget / (rho x lambda_cap), as every arrival may be sent."""
+    c = int(run.client_concurrency or 1)
+    if run.arrival_mode.value in {"SEQUENTIAL", "CLOSED_LOOP"}:
+        measure = run.completion_target * entry["t_hat_s"] / c
+    else:
+        measure = run.attempt_budget / (float(run.rho_nominal) * _CAPS[run.model_id])
+    return entry["expected_warmup_s"] + measure + entry["expected_drain_s"]
+
+
+def _worst_case_rehearsal_seconds(chosen, frozen) -> tuple[float, float]:
+    """Run-limits record L8.1 with ruling R20: (expected rehearsal time, worst case).
+
+    Expected: per run ``_run_seconds`` plus ``_SERVER_START_S`` for each server start (the first run and
+    every change of (model, seed), as the campaign runner restarts on each). Worst case: expected plus
+    one L5 rerun of the slowest selected run (its ``_run_seconds`` plus one ``_SERVER_START_S``)."""
     total, block = 0.0, None
     for run in chosen:
-        entry = frozen.get(run.run_id)
-        c = int(run.client_concurrency or 1)
-        if entry is None:
-            warmup = run.warmup_timeout_s / 2.0
-            t_hat = warmup * c / run.warmup_min
-            drain = t_hat
-        else:
-            warmup, t_hat, drain = entry["expected_warmup_s"], entry["t_hat_s"], entry["expected_drain_s"]
-        if run.arrival_mode.value in {"SEQUENTIAL", "CLOSED_LOOP"}:
-            measure = run.completion_target * t_hat / c
-        else:
-            measure = run.attempt_budget / (float(run.rho_nominal) * _CAPS[run.model_id])
         start = _SERVER_START_S if (run.model_id, run.replicate_seed) != block else 0.0
         block = (run.model_id, run.replicate_seed)
-        total += warmup + measure + drain + start
-    return total
+        total += _run_seconds(run, frozen[run.run_id]) + start
+    rerun = max(_run_seconds(r, frozen[r.run_id]) for r in chosen) + _SERVER_START_S
+    return total, total + rerun
 
 
 def test_rehearsal_cap_covers_expected_time_with_margin() -> None:
-    ordered, frozen = _pilot_plan()
+    ordered, frozen = _rental1_plan()
     chosen = rh.select_rehearsal_runs(ordered, expected_warmup_s=_expected_warmup(frozen))
-    expected_s = _expected_rehearsal_seconds(chosen, frozen)
-    cap_s = math.ceil(1.5 * expected_s / 300.0) * 300.0
-    cap_usd = math.ceil(cap_s * _HOURLY_USD / 3600.0 / 0.5) * 0.5
-    assert rh.REHEARSAL_MAX_SECONDS == cap_s  # by the signed run-limits record L8 (2026-11-25), L8.1 sizing
-    assert rh.REHEARSAL_MAX_USD == cap_usd  # by the signed run-limits record L8 (2026-11-25), L8.1 sizing
-    assert rh.REHEARSAL_MAX_SECONDS >= 1.5 * expected_s
-    assert rh.REHEARSAL_MAX_USD >= 1.5 * expected_s * _HOURLY_USD / 3600.0
+    # The real prior selects the same 8 cells as the Task 4 test prior.
+    assert sorted(_cells(chosen)) == sorted([
+        ("main7b", "OPEN-DEV", "RHO092"), ("main7b", "OPEN-DEV-NOSAMPLER", "RHO092"),
+        ("main7b", "PILOT-E6", "BURST075"), ("external3b", "CL-MIX1-3B", "K04"),
+        ("main7b", "E1", "P05"), ("main7b", "CL-MIX1", "K01"), ("main7b", "OPEN-DEV", "RHO040"),
+        ("external3b", "OPEN-DEV-3B", "RHO075"),
+    ])  # by the signed run-limits record L7 (2026-11-25)
+    expected_s, worst_s = _worst_case_rehearsal_seconds(chosen, frozen)
+    sized_s = math.ceil(1.5 * worst_s / 300.0) * 300.0
+    sized_usd = math.ceil(sized_s * _HOURLY_USD / 3600.0 / 0.5) * 0.5
+    cap_s, cap_usd = max(_PRE_L8_CAP[0], sized_s), max(_PRE_L8_CAP[1], sized_usd)
+    assert rh.REHEARSAL_MAX_SECONDS == cap_s == 4200.0  # by the signed run-limits record L8 (2026-11-25), L8.1, ruling R20
+    assert rh.REHEARSAL_MAX_USD == cap_usd == 3.0  # by the signed run-limits record L8 (2026-11-25), L8.1, ruling R20
+    assert rh.REHEARSAL_MAX_SECONDS >= _PRE_L8_CAP[0] and rh.REHEARSAL_MAX_USD >= _PRE_L8_CAP[1]  # never lowered
+    assert rh.REHEARSAL_MAX_SECONDS >= 1.5 * worst_s > 1.5 * expected_s
+    assert rh.REHEARSAL_MAX_USD >= 1.5 * worst_s * _HOURLY_USD / 3600.0
