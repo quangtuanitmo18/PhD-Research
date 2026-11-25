@@ -1037,6 +1037,9 @@ class BudgetWatchdog:
         # Ruling R18 on run-limits L9: every unsafe stop gets its own identity when it is marked; a
         # resolution record binds to it. Persisted next to unconfirmed_stop_reason, cleared with the flags.
         self.unconfirmed_stop_id: str | None = None
+        # Run-limits record L8.3: a finished stage found over its cap only at the final check keeps its
+        # result; the overrun is recorded here, under this authorization (``record_budget_overrun``).
+        self.budget_overrun: dict[str, Any] | None = None
         self._lock = threading.RLock()
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
@@ -1053,6 +1056,9 @@ class BudgetWatchdog:
         at restart belongs to the authorization that was running, i.e. the one the file names."""
         persisted_cum = 0.0
         file_sha: str | None = None
+        file_rate: float | None = None
+        file_quantum = 0.0
+        file_reserve = 0.0
         block: dict[str, Any] = {}
         if self.usage_path.is_file() and not self.usage_path.is_symlink():
             with suppress(OSError, ValueError):
@@ -1060,6 +1066,14 @@ class BudgetWatchdog:
                 if type(loaded) is dict:
                     persisted_cum = float(loaded.get("cumulative_elapsed_seconds") or 0.0)
                     file_sha = loaded.get("authorization_sha256")
+                    def _num(key: str) -> float | None:
+                        value = loaded.get(key)
+                        ok = type(value) in (int, float) and math.isfinite(value) and value >= 0
+                        return float(value) if ok else None
+
+                    file_rate = _num("hourly_rate_usd") or None  # a zero rate is no rate
+                    file_quantum = _num("billing_quantum_seconds") or 0.0
+                    file_reserve = _num("storage_reserve_usd") or 0.0
                     raw_block = loaded.get("by_authorization")
                     if type(raw_block) is dict:
                         block = {
@@ -1072,8 +1086,18 @@ class BudgetWatchdog:
         if file_sha and recovered_delta > 0.0:
             entry = block.setdefault(str(file_sha), {"elapsed_seconds": 0.0})
             entry["elapsed_seconds"] = float(entry["elapsed_seconds"]) + recovered_delta
+            if file_rate is not None:
+                # Run-limits record L8.4: the recovered seconds are billed too. Before, the entry kept
+                # the USD of its last persist (rental 1, ``3cf2a43c…``: 3767 s at 0.0006 USD).
+                elapsed = float(entry["elapsed_seconds"])
+                billed = elapsed
+                if file_quantum > 0.0 and elapsed > 0.0:
+                    billed = math.ceil((elapsed - 1e-12) / file_quantum) * file_quantum
+                entry["estimated_usd"] = round(file_reserve + file_rate * (max(0.0, billed) / 3600.0), 6)
         own = block.pop(self.authorization_sha256, None)
         self._authorization_base_elapsed = float(own["elapsed_seconds"]) if own else 0.0
+        if own and type(own.get("budget_overrun")) is dict:
+            self.budget_overrun = dict(own["budget_overrun"])  # L8.3: an overrun on record stays on record
         self._campaign_base_elapsed = float(self.cumulative_elapsed_seconds)
         self._other_authorizations = block
 
@@ -1547,6 +1571,8 @@ class BudgetWatchdog:
                         "estimated_usd": round(self.authorization_estimated_usd, 6),
                         "max_seconds": self.max_seconds,
                         "max_usd": self.max_usd,
+                        # L8.3: present only after a kept overrun, so other files are unchanged
+                        **({"budget_overrun": dict(self.budget_overrun)} if self.budget_overrun else {}),
                     },
                 },
                 "remaining_seconds": round(max(0.0, self._authorization_remaining_seconds()), 6),
@@ -1572,6 +1598,26 @@ class BudgetWatchdog:
             tmp.write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             tmp.replace(self.usage_path)
             return snap
+
+    def budget_overrun_record(self) -> dict[str, float]:
+        """This authorization's use against its caps (run-limits record L8.3), as a kept result carries it."""
+        with self._lock:
+            return {
+                "elapsed_seconds": round(self.authorization_elapsed_seconds, 6),
+                "max_seconds": self.max_seconds,
+                "estimated_usd": round(self.authorization_estimated_usd, 6),
+                "max_usd": self.max_usd,
+            }
+
+    def record_budget_overrun(self, stage: str) -> dict[str, float]:
+        """Record that ``stage`` finished over this authorization's cap (L8.3) and persist it under the
+        authorization in budget-usage.json. Returns the overrun as the stage's result carries it."""
+        with self._lock:
+            self.sync_clock()
+            record = self.budget_overrun_record()
+            self.budget_overrun = {**record, "stage": str(stage)}
+            self.persist()
+            return record
 
     def check_and_advance(
         self,

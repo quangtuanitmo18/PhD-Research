@@ -967,6 +967,65 @@ def _with_terminating_signals(cmd: str, run: Callable[[], int]) -> int:
     return rc
 
 
+def _budget_checked(runner: Any, watchdog: Any) -> Any:
+    """Run-limits record L8.2: ``runner`` with a budget check before each call.
+
+    A stage checks its budget during the stage, at the top of every measurement, not only at its start
+    and end. A cap reached there raises BudgetExceededError: the stage stops and writes no result. The
+    wrapper keeps the runner's signature (``functools.wraps``), which ``run_runtime_qualification``
+    inspects. ``None`` stays ``None``."""
+    import functools
+
+    if not callable(runner):
+        return runner
+
+    @functools.wraps(runner)
+    def checked(*args: Any, **kwargs: Any) -> Any:
+        watchdog.check_and_advance("stage_boundary")
+        return runner(*args, **kwargs)
+
+    return checked
+
+
+def _stage_end_budget_check(watchdog: Any, stage: str) -> dict[str, float] | None:
+    """Run-limits record L8.3: the final budget check of a stage whose work has finished.
+
+    Within the caps it advances and persists as before and returns None. Over a cap the finished result
+    is kept: the overrun is recorded under the authorization in budget-usage.json and returned, for
+    the result to carry as ``budget_overrun``. The next stage's authorization must cover it."""
+    from paper1.nvidia_runtime import BudgetExceededError
+
+    try:
+        watchdog.check_and_advance("stage_boundary")
+    except BudgetExceededError:
+        return watchdog.record_budget_overrun(stage)
+    watchdog.persist()
+    return None
+
+
+def _report_budget_overrun_kept(stage: str, overrun: Mapping[str, float]) -> None:
+    sys.stderr.write(
+        f"{stage}: BUDGET_OVERRUN_KEPT: the stage finished over its cap and keeps its result "
+        f"(elapsed {overrun['elapsed_seconds']:.1f} s of {overrun['max_seconds']:.1f} s, "
+        f"{overrun['estimated_usd']:.4f} of {overrun['max_usd']:.4f} USD); "
+        "the next stage's authorization must cover the overrun (run-limits record L8.3)\n"
+    )
+
+
+def _bill_interrupted_stage(watchdog: Any) -> None:
+    """Run-limits record L8.4: a stage stopped by a signal (or Ctrl-C) is billed at its elapsed time.
+
+    Before, nothing persisted the clock after the start check, and budget-usage.json kept the start-time
+    elapsed (rental 1). Mirrors collect's interrupt path. A failure here never hides the interrupt."""
+    if watchdog is None:
+        return
+    try:
+        watchdog.sync_clock()
+        watchdog.persist()
+    except Exception as exc:  # noqa: BLE001
+        print(f"budget persist on interrupt failed: {type(exc).__name__}: {str(exc)[:500]}", file=sys.stderr)
+
+
 def _stop_owned_cli_servers(owned: list[Any]) -> None:
     """Stop every server of the lifecycle managers this command created, on any exit.
 
@@ -3535,6 +3594,7 @@ def _run_qualify_cmd(
     # report; a refusal before any probe ran says nothing about the machine.
     attempt_started = False
     owned_servers: list[Any] = []
+    watchdog: Any = None
     try:
         validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         watchdog = BudgetWatchdog(
@@ -3608,6 +3668,11 @@ def _run_qualify_cmd(
                 if built_probes is not None:
                     live_probe_runner, e0_probe_runner, state_probe_runner = built_probes
         attempt_started = True
+        # L8.2: a budget check at the top of every measurement (and every E0 and state probe)
+        block_runner = _budget_checked(block_runner, watchdog)
+        live_probe_runner = _budget_checked(live_probe_runner, watchdog)
+        e0_probe_runner = _budget_checked(e0_probe_runner, watchdog)
+        state_probe_runner = _budget_checked(state_probe_runner, watchdog)
         if callable(qual_backend):
             q_rep = run_qualification(
                 {
@@ -3646,8 +3711,7 @@ def _run_qualify_cmd(
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()
 
-        watchdog.check_and_advance("stage_boundary")
-        watchdog.persist()
+        budget_overrun = _stage_end_budget_check(watchdog, "qualify")
 
         if q_rep.status != "QUALIFIED" or not q_rep.main_allowed:
             _write_qualification_failure(campaign_dir, q_rep.reasons, status=str(q_rep.status), report=q_rep)
@@ -3658,9 +3722,16 @@ def _run_qualify_cmd(
         if stale_failure.is_file():
             # this attempt qualified: the failure record of an earlier attempt is history
             stale_failure.replace(_superseded_name(stale_failure))
-        serialized = json.dumps(qualification_report_to_dict(q_rep), indent=2, sort_keys=True) + "\n"
+        report_body = qualification_report_to_dict(q_rep)
+        if budget_overrun is not None:
+            # L8.3: readers parse named fields and the evidence digest covers the measurements, so an
+            # extra key leaves both stable; a report within its caps is byte-identical to before.
+            report_body["budget_overrun"] = budget_overrun
+        serialized = json.dumps(report_body, indent=2, sort_keys=True) + "\n"
         (qual_dir / "qualification-report.json").write_text(serialized, encoding="utf-8")
         (campaign_dir / "qualification.json").write_text(serialized, encoding="utf-8")
+        if budget_overrun is not None:
+            _report_budget_overrun_kept("qualify", budget_overrun)
     except AdmissionTraceMissingError as exc:
         # No admission trace: the patch is absent or the collector is off. Fail closed with a
         # record, never with a bare exit code.
@@ -3678,6 +3749,9 @@ def _run_qualify_cmd(
             invalidate=attempt_started,
         )
         return 2
+    except KeyboardInterrupt:  # SignalTerminated included (L8.4)
+        _bill_interrupted_stage(watchdog)
+        raise
     finally:
         _stop_owned_cli_servers(owned_servers)
     return 0
@@ -4061,6 +4135,7 @@ def _run_estimate_cmd(
     if not pre_path.is_file() or not qual_path.is_file():
         return _refuse('estimate', 'NOT_PRE_PATH_IS_FILE_OR_NOT_QUAL_PATH_IS_FILE', 'condition: not pre_path.is_file() or not qual_path.is_file()')
     owned_servers: list[Any] = []
+    watchdog: Any = None
     try:
         validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         watchdog = BudgetWatchdog(
@@ -4420,13 +4495,16 @@ def _run_estimate_cmd(
             )
         estimate_summary["skeletons"] = skel_list
 
-        watchdog.check_and_advance("stage_boundary")
-        watchdog.persist()
+        budget_overrun = _stage_end_budget_check(watchdog, "estimate")
+        if budget_overrun is not None:
+            estimate_summary["budget_overrun"] = budget_overrun  # L8.3; within caps the file is unchanged
 
         (campaign_dir / "estimate.json").write_text(
             json.dumps(estimate_summary, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        if budget_overrun is not None:
+            _report_budget_overrun_kept("estimate", budget_overrun)
         stale_failure = qual_dir / ESTIMATE_FAILURE_NAME
         if stale_failure.is_file():
             # this attempt succeeded: the failure record of an earlier attempt is history
@@ -4439,6 +4517,9 @@ def _run_estimate_cmd(
         )
         print(f"estimate failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:  # SignalTerminated included (L8.4)
+        _bill_interrupted_stage(watchdog)
+        raise
     finally:
         _stop_owned_cli_servers(owned_servers)
     return 0
