@@ -60,6 +60,22 @@ class RunRawFields:
     trace_events: tuple[dict[str, Any], ...] | None  # None when the sidecar is absent
     trace_problem: str | None
     initial_running_ids: tuple[str, ...]
+    # signed uniform-cap amendment C2 (2026-11-25): client send stamp to engine QUEUED, per request
+    # that joins (request_id -> engine_request_id -> trace QUEUED.native_queued_ns), by attempt index
+    send_to_queued_by_attempt: tuple[tuple[int, float], ...] = ()
+    send_to_queued_unjoined: int = 0
+
+    @property
+    def send_to_queued_ms(self) -> tuple[float, ...]:
+        return tuple(gap for _attempt, gap in self.send_to_queued_by_attempt)
+
+    def t_client_ms(self, t_ms_by_attempt: Mapping[int, float | None]) -> dict[int, float]:
+        """T_client = T + send-to-QUEUED gap, per attempt index with both (amendment C2)."""
+        return {
+            attempt: float(t_ms_by_attempt[attempt]) + gap
+            for attempt, gap in self.send_to_queued_by_attempt
+            if t_ms_by_attempt.get(attempt) is not None
+        }
 
     @property
     def is_open_loop(self) -> bool:
@@ -127,6 +143,32 @@ def _read_trace(run_dir: Path, raw_evidence: Mapping[str, Any]) -> tuple[tuple[d
     return tuple(events), None
 
 
+def _send_to_queued(
+    ordered: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]],
+    trace_events: Sequence[Mapping[str, Any]] | None,
+) -> tuple[tuple[tuple[int, float], ...], int]:
+    """(gap in ms by attempt index for the requests that join, count that do not)."""
+    queued: dict[str, int] = {}
+    for event in trace_events or ():
+        ns = event.get("native_queued_ns")
+        if event.get("event_kind") == "QUEUED" and type(ns) is int and event.get("engine_request_id") is not None:
+            queued.setdefault(str(event["engine_request_id"]), ns)
+    engine_id = {str(r.get("request_id")): r.get("engine_request_id") for r in rows}
+    gaps: list[tuple[int, float]] = []
+    unjoined = 0
+    for position, obs in enumerate(ordered):
+        send = _int_or_none(obs.get("client_send_ns", obs.get("send_start_ns")))
+        engine = engine_id.get(str(obs.get("request_id")))
+        ns = queued.get(str(engine)) if engine is not None else None
+        if send is None or ns is None:
+            unjoined += 1
+            continue
+        # the attempt index MeasurementRow carries: the numeric suffix of the request id
+        suffix = str(obs.get("request_id")).rsplit("-", 1)[-1]
+        gaps.append((int(suffix) if suffix.isdigit() else position, (ns - send) / 1e6))
+    return tuple(gaps), unjoined
+
+
 def read_run(campaign_dir: Path, run_id: str, *, expected_bundle_sha256: str) -> RunRawFields:
     """Raw fields of one run under ``raw/`` whose bundle hash is the ledger's."""
     run_dir = Path(campaign_dir) / RAW_DIR / run_id
@@ -161,6 +203,7 @@ def read_run(campaign_dir: Path, run_id: str, *, expected_bundle_sha256: str) ->
     trace_events, trace_problem = _read_trace(run_dir, raw_evidence)
     admission_config = raw_evidence.get("admission_config")
     initial = admission_config.get("initial_running_ids") if isinstance(admission_config, Mapping) else None
+    gaps, unjoined = _send_to_queued(ordered, rows, trace_events)
     plan = bundle.get("warmup_plan") if isinstance(bundle.get("warmup_plan"), Mapping) else {}
     rho = plan.get("rho_nominal")
     return RunRawFields(
@@ -180,6 +223,8 @@ def read_run(campaign_dir: Path, run_id: str, *, expected_bundle_sha256: str) ->
         trace_events=trace_events,
         trace_problem=trace_problem,
         initial_running_ids=tuple(str(x) for x in initial) if isinstance(initial, Sequence) and not isinstance(initial, str) else (),
+        send_to_queued_by_attempt=gaps,
+        send_to_queued_unjoined=unjoined,
     )
 
 

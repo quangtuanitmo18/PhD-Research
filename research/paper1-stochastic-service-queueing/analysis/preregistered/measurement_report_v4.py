@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import statistics
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -429,6 +430,32 @@ def _warmup_per_token(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[str,
     }
 
 
+SEND_TO_QUEUED_SLOW_MS: Final = 100.0
+
+
+def _send_to_queued(raw: RunRawFields, t_ms_by_attempt: Mapping[int, float | None]) -> dict[str, Any]:
+    """Send-to-QUEUED gap of one run (signed amendment C2): reported only, never a check outcome.
+
+    T, W and S keep the engine QUEUED origin; ``share_of_mean_t`` is the mean gap over the mean T of
+    the joined rows that have a T. The p99 is the 'higher' empirical quantile (an observed value)."""
+    gaps = list(raw.send_to_queued_ms)
+    section: dict[str, Any] = {
+        "role": "REPORTED_ONLY (signed amendment C2)", "joined": len(gaps),
+        "unjoined": raw.send_to_queued_unjoined, "median_ms": None, "p99_ms": None,
+        "share_above_100ms": None, "share_of_mean_t": None,
+    }
+    if not gaps:
+        return section
+    ordered = sorted(gaps)
+    section["median_ms"] = float(statistics.median(ordered))
+    section["p99_ms"] = mc.quantile_higher(ordered, 0.99)
+    section["share_above_100ms"] = sum(1 for g in gaps if g > SEND_TO_QUEUED_SLOW_MS) / len(gaps)
+    pairs = [(g, t_ms_by_attempt[a]) for a, g in raw.send_to_queued_by_attempt if t_ms_by_attempt.get(a) is not None]
+    if pairs and sum(t for _g, t in pairs) > 0:
+        section["share_of_mean_t"] = sum(g for g, _t in pairs) / sum(t for _g, t in pairs)
+    return section
+
+
 def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
     """The measurement-checks report of the TRAIN and SELECTION runs of a campaign tree."""
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
@@ -471,6 +498,9 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
             ),
             "checks": checks,
         }
+        if run_id in raws:
+            runs[run_id]["send_to_queued"] = _send_to_queued(
+                raws[run_id], {r.attempt_index: r.t_ms for r in by_run[run_id]})
     campaign_rows = [*_m8(loaded, by_run, asset_root), *_sampler_pair(loaded, raws, ledger_runs)]
     if {c["check"] for c in campaign_rows} != set(CAMPAIGN_CHECKS):
         raise RuntimeError("a campaign-level check has no row")
