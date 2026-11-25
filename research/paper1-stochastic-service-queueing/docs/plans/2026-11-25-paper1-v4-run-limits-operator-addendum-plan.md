@@ -202,8 +202,8 @@ Bisection CAP-CAL và R0 **không còn chạy** trong v4.
 | Status / mã | Nghĩa | Việc làm |
 |---|---|---|
 | `UNRESOLVED` | capacity không giải được (ví dụ `COMPLETION_RATIO_BELOW_099`, `D16_BELOW_TARGET`) | **Dừng.** Chép bằng chứng (`estimate-failure.json`, `capacity-<model>.json`, bundle replicate). Báo người rà. **Không chạy lại nếu chưa được chấp thuận** |
-| `CAPACITY_REPLICATES_DISAGREE` | hai replicate lệch quá 5 % | Estimate dừng **trước DEADLINE-CAL** (P13), freeze từ chối. **Dừng và báo** |
-| `CHECK_PROBE_HARD_OVERLOAD`, kể cả `CHECK_PROBE_EXCEPTION: <type>` (P19) | probe thấy quá tải cứng (hoặc lỗi trong probe) | Không có `estimate.json`, exit 2. **Dừng và báo** |
+| `CAPACITY_REPLICATES_DISAGREE` | hai replicate lệch quá 5 % | Estimate dừng **trước DEADLINE-CAL** (P13), freeze từ chối. **Dừng và báo**; không chạy lại khi chưa có chấp thuận |
+| `CHECK_PROBE_HARD_OVERLOAD`, kể cả `CHECK_PROBE_EXCEPTION: <type>` (P19) | probe thấy quá tải cứng (hoặc lỗi trong probe) | Không có `estimate.json`, exit 2. **Dừng và báo**; không chạy lại khi chưa có chấp thuận |
 | `CHECK_PROBE_FAIL_RECORDED: <reasons>` | probe trượt nhưng không phải quá tải cứng | **Làm tiếp**, ghi vào log (nhật ký thao tác) |
 
 - Tín hiệu dừng hay mất quyền sở hữu (ownership) trong lúc qualification hoặc probe đi qua xử lý dừng thường L4/L8/L9 (P20), không bị ghi thành
