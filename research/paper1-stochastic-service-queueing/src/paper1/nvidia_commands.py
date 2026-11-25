@@ -4204,6 +4204,18 @@ def _release_qualification_lock(runtime: Any) -> None:
         lock_path.unlink()
 
 
+def _qualification_server_lifecycle(rt_cfg: Mapping[str, Any] | None) -> Any:
+    """The server lifecycle manager collect gives its runtime: ``server_switcher`` or
+    ``lifecycle_manager`` when it has a stop (``stop_without_drain`` or ``drain_and_stop``), else None."""
+    if not isinstance(rt_cfg, Mapping):
+        return None
+    lm = rt_cfg.get("server_switcher") or rt_cfg.get("lifecycle_manager")
+    if lm is None:
+        return None
+    has_stop = callable(getattr(lm, "stop_without_drain", None)) or callable(getattr(lm, "drain_and_stop", None))
+    return lm if has_stop else None
+
+
 def _make_qualification_runner(
     *,
     campaign_id: str,
@@ -4266,6 +4278,8 @@ def _make_qualification_runner(
             fingerprint_probe=runtime_hooks.get("fingerprint_probe"),
             max_outstanding_requests=int(limits["outstanding_cap"]),
             lifecycle_port=resolve_lifecycle_port(rt_cfg),
+            # final review item 3: the L4 stop of a local run failure goes through the manager, as in collect
+            server_lifecycle=_qualification_server_lifecycle(rt_cfg),
         )
         runtime.watchdog = watchdog  # one budget for the whole estimate stage
         try:
@@ -4301,10 +4315,38 @@ def _v4_capacity_qualification(
     if os.path.lexists(model_dir):
         # an earlier estimate attempt: its evidence is kept, never overwritten
         model_dir.replace(_superseded_name(model_dir))
-    entries, aggregate = cq.run_qualification(
-        campaign_id=campaign_id, model_id=model_id, pool=pool_resolver(), replicates=replicates,
-        qualification_completions=qualification_completions, qual_dir=qual_dir, runner=qualification_runner,
-    )
+    try:
+        entries, aggregate = cq.run_qualification(
+            campaign_id=campaign_id, model_id=model_id, pool=pool_resolver(), replicates=replicates,
+            qualification_completions=qualification_completions, qual_dir=qual_dir, runner=qualification_runner,
+        )
+    except cq.QualificationStopped as stopped:
+        # Final review item 2: a replicate ended on the budget ceiling or with an unconfirmed stop.
+        # Evidence first (the UNRESOLVED v3 file, no estimate.json), then the stop signal reaches
+        # estimate's outer handler and the L8/L9 stop handling.
+        report = _capacity_report_v3_of(
+            model_id, stopped.entries, stopped.aggregate, qualification_completions, provenance
+        )
+        _write_capacity_v3(qual_dir, model_id, report)
+        last = stopped.entries[-1]
+        print(
+            f"CAPACITY_QUALIFICATION_STOPPED ({model_id}, replicate {last.get('replicate')}): "
+            f"{last.get('reason')}; capacity-{model_id}.json written UNRESOLVED",
+            file=sys.stderr,
+        )
+        raise stopped.signal from None
+    return _capacity_report_v3_of(model_id, entries, aggregate, qualification_completions, provenance)
+
+
+def _capacity_report_v3_of(
+    model_id: str,
+    entries: Sequence[Mapping[str, Any]],
+    aggregate: Mapping[str, Any],
+    qualification_completions: int,
+    provenance: Mapping[str, Any],
+) -> Any:
+    from paper1 import nvidia_capacity_qualification as cq
+
     inventory = dict(provenance.get("raw_file_inventory") or {})
     for entry in entries:
         sha = entry.get("evidence_sha256")
@@ -4315,6 +4357,17 @@ def _v4_capacity_qualification(
         qualification_completions=qualification_completions,
         source_sha256=str(provenance["source_sha256"]), config_sha256=str(provenance["config_sha256"]),
         runtime_sha256=str(provenance["runtime_sha256"]), raw_file_inventory=inventory,
+    )
+
+
+def _write_capacity_v3(qual_dir: Path, model_id: str, report: Any) -> None:
+    """``qualification/capacity-<model>.json``, strict JSON, whatever the status."""
+    from paper1.nvidia_calibration import capacity_report_to_dict
+
+    qual_dir.mkdir(parents=True, exist_ok=True)
+    (qual_dir / f"capacity-{model_id}.json").write_text(
+        json.dumps(capacity_report_to_dict(report), indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
     )
 
 
@@ -4600,11 +4653,7 @@ def _run_estimate_cmd(
                                 "runtime_sha256": rt_sha, "raw_file_inventory": model_inv},
                 )
                 # evidence first: the capacity file is written whatever the status
-                (qual_dir / f"capacity-{model_id}.json").write_text(
-                    json.dumps(capacity_report_to_dict(cap_rep), indent=2, sort_keys=True, allow_nan=False)
-                    + "\n",
-                    encoding="utf-8",
-                )
+                _write_capacity_v3(qual_dir, model_id, cap_rep)
             else:
                 cap_cfg = CalibrationConfig(
                     model_id=model_id,
@@ -4853,7 +4902,9 @@ def _run_estimate_cmd(
             estimate_summary["budget_overrun"] = budget_overrun  # L8.3; within caps the file is unchanged
 
         (campaign_dir / "estimate.json").write_text(
-            json.dumps(estimate_summary, indent=2, sort_keys=True) + "\n",
+            # final review item 6: strict JSON, a non-finite value written as null (never a crash
+            # after the paid work); allow_nan=False only together with _json_safe
+            json.dumps(_json_safe(estimate_summary), indent=2, sort_keys=True, allow_nan=False) + "\n",
             encoding="utf-8",
         )
         if budget_overrun is not None:

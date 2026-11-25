@@ -339,6 +339,147 @@ def test_a_stop_signal_in_a_replicate_propagates_and_is_not_run_failed(
     assert not (campaign_dir / "estimate.json").exists()
 
 
+class _StoppingRunner(_SyntheticRunner):
+    """Replicate ``stop_on`` ends as the runtime returns a run that hit the budget ceiling
+    (PARTIAL, BUDGET_CEILING_EXCEEDED) or an unconfirmed stop. Its trace alone would resolve; any
+    later replicate raises, as the next ``execute_run`` would on the spent budget."""
+
+    def __init__(self, *, kind: str, stop_on: int) -> None:
+        super().__init__(attempts=2400)
+        self.kind, self.stop_on = kind, stop_on
+
+    def __call__(self, request: Any) -> Any:
+        from dataclasses import replace
+
+        from paper1.nvidia_runtime import BudgetExceededError
+
+        if request.replicate > self.stop_on:
+            self.requests.append(request)
+            raise BudgetExceededError("campaign max_seconds ceiling exceeded at phase=drain")
+        result = super().__call__(request)
+        if request.replicate < self.stop_on:
+            return result
+        if self.kind == "budget":
+            return replace(result, run_status="PARTIAL", run_reason="BUDGET_CEILING_EXCEEDED")
+        return replace(result, run_status="PARTIAL", run_reason="WORKER_TIMEOUT",
+                       unsafe_unconfirmed_stop=True, unconfirmed_stop_reason="WORKER_STILL_ALIVE")
+
+
+@pytest.mark.parametrize(
+    ("kind", "stop_on", "error"),
+    [("budget", 1, "BudgetExceededError"), ("budget", 2, "BudgetExceededError"),
+     ("unsafe", 1, "UnconfirmedStopError")],
+)
+def test_a_budget_or_unsafe_stopped_replicate_writes_the_unresolved_file_then_raises(
+    tmp_path: Path, capsys, kind: str, stop_on: int, error: str
+) -> None:
+    """Final review item 2: a replicate that ends PARTIAL on BUDGET_CEILING_EXCEEDED or with an
+    unconfirmed stop ends the qualification. No further replicate starts, the UNRESOLVED v3 file
+    is written (its digest verifies), then BudgetExceededError or UnconfirmedStopError reaches
+    estimate's outer handler; there is no estimate.json."""
+    seeded, campaign_dir, toml, auth = _seat(tmp_path)
+    runner = _StoppingRunner(kind=kind, stop_on=stop_on)
+    assert _run_estimate(seeded, campaign_dir, toml, auth, capacity_qualification_runner=runner) == 2
+    assert [r.replicate for r in runner.requests] == list(range(1, stop_on + 1))
+    cap = _capacity(campaign_dir)
+    report = capacity_report_from_dict(cap)  # the digest verifies, whatever the status
+    assert report.status == cap["status"] == "UNRESOLVED" and cap["lambda_cap_hat_rps"] is None
+    assert cap["schema_version"] == "paper1-nvidia-capacity-v3" and len(cap["replicates"]) == stop_on
+    stopped = cap["replicates"][-1]
+    signal = "BUDGET_CEILING_EXCEEDED" if kind == "budget" else "UNSAFE_UNCONFIRMED_STOP"
+    assert stopped["status"] == "UNRESOLVED"
+    assert stopped["reason"].startswith(f"{cq.REASON_RUN_STOPPED}: {signal}")
+    assert stopped["d16"] >= 1600  # the trace alone would have resolved
+    if stop_on == 2:
+        assert cap["replicates"][0]["status"] == "RESOLVED"
+    assert not (campaign_dir / "estimate.json").exists()
+    failure = json.loads((campaign_dir / "qualification" / "estimate-failure.json").read_text("utf-8"))
+    assert failure["reason"] == f"ESTIMATE_EXCEPTION_{error}"
+    err = capsys.readouterr().err
+    assert f"estimate failed: {error}" in err and "CAPACITY_QUALIFICATION_STOPPED" in err
+
+
+def test_unsafe_stop_of_an_outcome() -> None:
+    """The runtime outcome fields that make a replicate an unconfirmed stop (as collect reads them)."""
+    assert cq.outcome_unsafe_stop({"unsafe_unconfirmed_stop": True, "unconfirmed_stop_reason": "X"}) == (True, "X")
+    assert cq.outcome_unsafe_stop({"stop_confirmed": False}) == (True, None)
+    assert cq.outcome_unsafe_stop({"unsafe_unconfirmed_stop": False, "stop_confirmed": True}) == (False, None)
+    assert cq.outcome_unsafe_stop({}) == (False, None)
+
+
+def test_qualification_runtime_gets_the_lifecycle_manager(tmp_path: Path, monkeypatch) -> None:
+    """Final review item 3: the qualification NvidiaRuntime gets the same server lifecycle as collect
+    (``server_switcher`` or ``lifecycle_manager`` with a stop), so the L4 stop of a local run failure
+    terminates the server through the manager."""
+    import paper1.nvidia_runtime as nrt
+
+    captured: list[dict[str, Any]] = []
+
+    class _Built(Exception):
+        pass
+
+    class _Runtime:
+        def __init__(self, **kwargs: Any) -> None:
+            captured.append(kwargs)
+            raise _Built
+
+    class _Manager:
+        def stop_without_drain(self, **_k: Any) -> None:
+            raise AssertionError("not called here")
+
+        def switch_model(self, model_id: str) -> str:
+            return "http://127.0.0.1:8000"
+
+    monkeypatch.setattr(nrt, "NvidiaRuntime", _Runtime)
+    request = cq.QualificationRequest(
+        campaign_id=DEV, model_id="main7b", replicate=1, seed=1101, qualification_completions=16,
+        attempt_budget=cq.qualification_attempt_budget(16),
+        prompts=({"prompt_id": "p", "prompt_text": "t", "input_tokens": 64, "output_tokens_max": 1024,
+                  "generation_mode": "NATURAL_EOS"},),
+        out_dir=tmp_path / "rep1",
+    )
+    hooks = {"release_manifest": {"schema_version": "paper1-nvidia-release-v1"},
+             "capacity_qualification_backends": {"main7b": object()}, "drain_runner": _drain_runner,
+             "admission_collector": object(), "client_clock_domain_probe": lambda: CLOCK}
+    limits = {"request_timeout_s": 300, "drain_timeout_s": 600, "outstanding_cap": 512}
+    managers = [("lifecycle_manager", _Manager()), ("server_switcher", _Manager()), (None, None),
+                ("lifecycle_manager", object())]  # the last has no stop: none, as in collect
+    for key, manager in managers:
+        rt_cfg = {key: manager} if key else {}
+        runner = cmds._make_qualification_runner(
+            campaign_id=DEV, campaign_dir=tmp_path, authorization=tmp_path / "auth.json", rt_cfg=rt_cfg,
+            runtime_hooks=hooks, watchdog=None, model_id="main7b", base_url=None, limits=limits,
+        )
+        with pytest.raises(_Built):
+            runner(request)
+    assert captured[0]["server_lifecycle"] is managers[0][1]
+    assert captured[1]["server_lifecycle"] is managers[1][1]
+    assert captured[2]["server_lifecycle"] is None
+    assert captured[3]["server_lifecycle"] is None
+
+
+def test_estimate_json_is_strict_json_with_a_non_finite_value(tmp_path: Path, monkeypatch) -> None:
+    """Final review item 6: a NaN in the estimate summary (here in the ETA block) is written as null;
+    estimate.json stays strict JSON and the paid estimate does not fail at its last step."""
+    original = cal.estimate_campaign_eta_from_probes
+
+    def with_nan(*args: Any, **kwargs: Any) -> Any:
+        out = dict(original(*args, **kwargs))
+        out["probe_nan_fixture"] = float("nan")
+        return out
+
+    monkeypatch.setattr(cal, "estimate_campaign_eta_from_probes", with_nan)
+    _seeded, campaign_dir, _toml, _auth, out = _resolved_v3(tmp_path, service_ms={1: 50.0, 2: 50.2})
+    assert out["code"] == 0
+
+    def refuse(token: str) -> Any:
+        raise AssertionError(f"non-strict JSON constant {token}")
+
+    summary = json.loads((campaign_dir / "estimate.json").read_text("utf-8"), parse_constant=refuse)
+    assert "probe_nan_fixture" in summary["eta_estimate"]
+    assert summary["eta_estimate"]["probe_nan_fixture"] is None
+
+
 def _rel(d: float) -> float:
     return (2.0 + d) / (2.0 - d)  # b / a for |a - b| / mean(a, b) = d
 

@@ -61,6 +61,9 @@ REASON_TRACE = "TRACE_UNREPLAYABLE"
 REASON_NO_TRACE = "ADMISSION_TRACE_NOT_CAPTURED"
 REASON_RUN_FAILED = "QUALIFICATION_RUN_FAILED"
 REASON_EVIDENCE = "RAW_EVIDENCE_INVALID"
+REASON_RUN_STOPPED = "QUALIFICATION_RUN_STOPPED"
+STOP_BUDGET = "BUDGET_CEILING_EXCEEDED"
+STOP_UNSAFE = "UNSAFE_UNCONFIRMED_STOP"
 
 CAPACITY_QUALIFICATION_CONFIG_MISSING = "CAPACITY_QUALIFICATION_CONFIG_MISSING"
 CAPACITY_QUALIFICATION_CONFIG_INVALID = "CAPACITY_QUALIFICATION_CONFIG_INVALID"
@@ -274,6 +277,48 @@ class QualificationRunResult:
     run_reason: str
     stopped_early: bool
     evidence_errors: tuple[str, ...] = ()
+    unsafe_unconfirmed_stop: bool = False
+    unconfirmed_stop_reason: str | None = None
+
+
+class QualificationStopped(Exception):
+    """A replicate ended on the budget ceiling or with an unconfirmed stop (final review item 2).
+
+    No further replicate runs. ``entries`` (the stopped replicate last, UNRESOLVED) and their
+    ``aggregate`` (UNRESOLVED) are written to ``capacity-<model>.json`` by the caller, which then
+    raises ``signal`` (``BudgetExceededError`` or ``UnconfirmedStopError``) so that estimate's
+    outer handler and the L8/L9 stop handling run.
+    """
+
+    def __init__(self, entries: list[dict[str, Any]], aggregate: dict[str, Any], signal: BaseException) -> None:
+        super().__init__(str(signal))
+        self.entries = entries
+        self.aggregate = aggregate
+        self.signal = signal
+
+
+def outcome_unsafe_stop(outcome: Mapping[str, Any]) -> tuple[bool, str | None]:
+    """Whether a runtime outcome ended with an unconfirmed stop, and its reason (read as collect does)."""
+    unsafe = outcome.get("unsafe_unconfirmed_stop") is True or outcome.get("stop_confirmed") is False
+    reason = outcome.get("unconfirmed_stop_reason") if unsafe else None
+    return unsafe, (str(reason) if reason else None)
+
+
+def _replicate_stop_signal(result: QualificationRunResult) -> tuple[str, BaseException] | None:
+    """``(kind, exception to raise)`` when the replicate ended the stage, else None."""
+    from paper1.nvidia_runtime import BudgetExceededError, UnconfirmedStopError
+
+    where = f"capacity qualification run {result.run_id} ({result.run_status} {result.run_reason})"
+    if result.unsafe_unconfirmed_stop:
+        reason = result.unconfirmed_stop_reason or STOP_UNSAFE
+        return STOP_UNSAFE, UnconfirmedStopError(
+            f"{where}: unconfirmed stop ({reason})",
+            stop_confirmed=False, engine_quiescence_confirmed=False,
+            unsafe_unconfirmed_stop=True, unconfirmed_stop_reason=reason,
+        )
+    if result.run_reason == STOP_BUDGET:
+        return STOP_BUDGET, BudgetExceededError(f"{where}: budget ceiling exceeded")
+    return None
 
 
 def _finite_or_none(value: Any) -> float | None:
@@ -419,7 +464,9 @@ def run_qualification(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run every replicate (each one, also after an UNRESOLVED one) and aggregate them.
 
-    A runner exception other than a budget stop, a stop or ownership signal (``OwnershipError``,
+    A replicate that returns PARTIAL with BUDGET_CEILING_EXCEEDED, or with an unconfirmed stop, is
+    UNRESOLVED (``QUALIFICATION_RUN_STOPPED: <kind>``) and ends the loop: ``QualificationStopped``
+    carries the entries so far (final review item 2). A runner exception other than a budget stop, a stop or ownership signal (``OwnershipError``,
     ``ProcessStopError``, ``UnconfirmedStopError`` included) or an interrupt makes that replicate
     UNRESOLVED (``QUALIFICATION_RUN_FAILED``); estimate never crashes on it. The others reach
     estimate's outer handler and the L4/L8/L9 stop handling.
@@ -453,9 +500,18 @@ def run_qualification(
             })
             continue
         sent = [str(row["prompt_id"]) for row in prompts[: max(0, int(result.attempted))]]
-        entries.append(evaluate_replicate(
-            request, result, reuse_factor=mark_balanced_reuse_factor(by_mark, sent)
-        ))
+        entry = evaluate_replicate(request, result, reuse_factor=mark_balanced_reuse_factor(by_mark, sent))
+        stop = _replicate_stop_signal(result)
+        if stop is not None:
+            kind, signal = stop
+            prior = entry.get("reason")
+            entry["status"] = STATUS_UNRESOLVED
+            entry["reason"] = f"{REASON_RUN_STOPPED}: {kind}" + (f"; {prior}" if prior else "")
+            entries.append(entry)
+            raise QualificationStopped(
+                entries, aggregate_replicates(entries, qualification_completions=qualification_completions), signal
+            )
+        entries.append(entry)
     return entries, aggregate_replicates(entries, qualification_completions=qualification_completions)
 
 
@@ -611,6 +667,13 @@ def run_qualification_replicate(
     report = raw_evidence.verify_run_evidence(out_dir)
     events, problem = read_trace_sidecar(out_dir)
     stop_info = outcome.get("closed_loop_stop") if isinstance(outcome, Mapping) else None
+    unsafe, unsafe_reason = outcome_unsafe_stop(outcome) if isinstance(outcome, Mapping) else (False, None)
+    if unsafe:
+        # as collect does: the watchdog carries the unconfirmed stop to the L9 handling
+        mark = getattr(getattr(runtime, "watchdog", None), "mark_unconfirmed_stop", None)
+        if callable(mark):
+            mark(unsafe_reason or "UNCONFIRMED_STOP_IN_EXECUTE_RUN",
+                 engine_quiescent=bool(outcome.get("engine_quiescence_confirmed", False)))
     return QualificationRunResult(
         run_id=run_id,
         attempted=int(outcome.get("attempted_count", 0)),
@@ -622,4 +685,6 @@ def run_qualification_replicate(
         run_reason=str(outcome.get("reason", "")),
         stopped_early=bool(stop_info.get("stopped_by_predicate")) if isinstance(stop_info, Mapping) else False,
         evidence_errors=tuple(report.errors) if not report.ok else (),
+        unsafe_unconfirmed_stop=unsafe,
+        unconfirmed_stop_reason=unsafe_reason,
     )
