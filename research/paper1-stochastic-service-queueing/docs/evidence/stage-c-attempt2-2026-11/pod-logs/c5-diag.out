@@ -1,0 +1,14 @@
+1 release_digests True
+2 runtime_cfg type dict keys ['admission_log_dir', 'campaign_config_path', 'campaign_id', 'contract_mode', 'prepared_assets_receipt', 'schema_version', 'single_gpu_lifecycle', 'skeletons_path', 'source_manifests_path', 'warmup_schedule_dir', 'workload_dir']
+3 forbidden_overrides False
+4 assets_ready True
+5 base_url None health None
+6 preflight_ok False
+   schema_version "paper1-nvidia-preflight-v2"
+   release_id "paper1-nvidia-release-v2-20261023"
+   preflight_ok false
+   rent_ready false
+   errors ["WORKSPACE_DISK_PROBE_FAILED", "INSUFFICIENT_FREE_DISK", "FOREIGN_LISTENER_DETECTED"]
+   warnings []
+   evidence_sha256 ""
+rc=0

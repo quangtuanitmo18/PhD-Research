@@ -77,5 +77,20 @@ RUN set -euo pipefail \
     && "${PAPER1_HARNESS_VENV}/bin/paper1" --help >/dev/null \
     && chmod 0755 /opt/paper1/environment/nvidia/entrypoint.sh
 
+# Step 3: the harness venv carries its own tokenizer runtime (v4 init-campaign, verify_assets and
+# freeze recount prompts in the harness Python). It must be exactly the runtime of the upstream
+# Python that runs the tokenizer gate: the three versions are compared, then the pilot campaign
+# is initialised and its workload tree verified with the harness Python, in the image layout.
+RUN set -euo pipefail \
+    && tok_versions='import transformers, tokenizers, jinja2; print("transformers", transformers.__version__, "tokenizers", tokenizers.__version__, "jinja2", jinja2.__version__)' \
+    && upstream_tok="$("${PAPER1_UPSTREAM_PYTHON}" -c "${tok_versions}")" \
+    && harness_tok="$("${PAPER1_HARNESS_VENV}/bin/python" -c "${tok_versions}")" \
+    && echo "upstream: ${upstream_tok}" && echo "harness:  ${harness_tok}" \
+    && test "${upstream_tok}" = "${harness_tok}" \
+    && smoke_root="$(mktemp -d /tmp/paper1-build-smoke.XXXXXX)" \
+    && "${PAPER1_HARNESS_VENV}/bin/python" /opt/paper1/environment/nvidia/prepare-operator-inputs.py init-campaign --campaign nvidia-campaign-v4-pilot --root "${smoke_root}/campaigns" --workload-root /opt/paper1/environment/nvidia/release-assets-v2 --release /opt/paper1/environment/nvidia/release.json >/dev/null \
+    && "${PAPER1_HARNESS_VENV}/bin/python" -c 'import pathlib, sys; from paper1.nvidia_workload import _load_manifest, verify_assets; report = verify_assets(_load_manifest(pathlib.Path(sys.argv[1]))); assert report.ok, report.errors; print("pilot workload tree verified in the harness Python")' "${smoke_root}/campaigns/nvidia-campaign-v4-pilot/workload" \
+    && rm -rf "${smoke_root}"
+
 EXPOSE 22
 ENTRYPOINT ["/opt/paper1/environment/nvidia/entrypoint.sh"]

@@ -114,7 +114,13 @@ def test_lock_weights_synthetic_assets_locks_all_8_files(tmp_path: Path) -> None
     rel_copy = tmp_path / "release-staging.json"
     rel_copy.write_bytes(orig_rel.read_bytes())
 
-    # Precondition: weight_file_digests are empty
+    # Precondition: weight_file_digests are empty. The committed descriptor may already have
+    # them pinned (PP-2, done on 2026-11-17), so the unpinned state is built on the copy; the
+    # tool is then checked as before (signed 2026-11-17).
+    initial_data = json.loads(rel_copy.read_text(encoding="utf-8"))
+    for model_key in ("external3b", "main7b"):
+        initial_data["models"][model_key]["weight_file_digests"] = {}
+    rel_copy.write_text(json.dumps(initial_data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     initial_data = json.loads(rel_copy.read_text(encoding="utf-8"))
     assert initial_data["models"]["external3b"]["weight_file_digests"] == {}
     assert initial_data["models"]["main7b"]["weight_file_digests"] == {}
@@ -309,7 +315,7 @@ def test_release_descriptor_read_only_verification() -> None:
     rel_path = REPO_ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_path, repo_root=REPO_ROOT)
     assert report.descriptor_verified is True
-    assert report.verified_file_count == 92  # P5 (2026-11-16): 92 release-tracked files after the five campaign v4 configs (R18: 87)
+    assert report.verified_file_count == 93  # 2026-11-20: 93 with src/paper1/nvidia_rehearsal.py (P5 2026-11-16: 92; R18: 87)
     assert len(report.errors) == 0
     assert len(report.missing_files) == 0
     assert len(report.mismatched_files) == 0

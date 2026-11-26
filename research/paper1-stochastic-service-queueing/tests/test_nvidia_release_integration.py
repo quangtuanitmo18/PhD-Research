@@ -170,9 +170,12 @@ def test_cli_prepare_assets_failure_and_success_modes(
     assert out_prod_synth["verified"] is False
     assert out_prod_synth["full_weights_ready"] is False
     assert out_prod_synth["execution_ready"] is False
-    assert any(
-        "MISSING_PINNED_WEIGHT_DIGEST" in err for err in out_prod_synth["errors"]
-    )
+    # The reason follows the state of the descriptor (signed 2026-11-17): unpinned ->
+    # MISSING_PINNED_WEIGHT_DIGEST; digests pinned (PP-2) -> WEIGHT_SHA256_MISMATCH. Either way
+    # the synthetic shards are refused.
+    prod_pinned = bool(json.loads(RELEASE_JSON.read_text(encoding="utf-8"))["models"]["main7b"].get("weight_file_digests"))
+    expected_reason = "WEIGHT_SHA256_MISMATCH" if prod_pinned else "MISSING_PINNED_WEIGHT_DIGEST"
+    assert any(expected_reason in err for err in out_prod_synth["errors"])
     assert not (full_root / "prepared-assets-receipt.json").exists()
 
     # 3b. Full verified model directories with test release descriptor containing pinned weight_file_digests succeed

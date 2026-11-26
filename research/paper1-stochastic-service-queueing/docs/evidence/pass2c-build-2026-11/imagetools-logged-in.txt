@@ -1,0 +1,3 @@
+Name:      docker.io/tuanquang1811/paper1-nvidia-harness@sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f
+MediaType: application/vnd.oci.image.manifest.v1+json
+Digest:    sha256:ef3fcd7f05bfb475e1eb6391a70bedb64f95a0be43ae2b0aaaa4fd5acaac2d9f

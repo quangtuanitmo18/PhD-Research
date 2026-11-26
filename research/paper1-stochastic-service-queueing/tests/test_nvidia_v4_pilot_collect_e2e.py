@@ -87,7 +87,13 @@ def test_collect_completes_the_26_pilot_runs_with_captured_raw_evidence(rehearsa
         assert outcome["raw_evidence"]["status"] == "CAPTURED", run.run_id
         assert outcome["admission_valid"] is True and outcome["admission_errors"] == []
         assert len(outcome["observations"]) == len(outcome["request_rows"]) == ATTEMPTS
-    assert len(rehearsal.engine.requests) == 26 * ATTEMPTS
+    # Since the signed warm-up note W-e (2026-11-23) the fixture runs the real warm-up, so the engine also
+    # sees warm-up requests (ids "warmup-..." or "...-warmup-..."): the measured requests are still exactly
+    # 26 x ATTEMPTS, and every run sent its warm-up (at least the pilot's warmup_min = 100) first.
+    measured = [r for r in rehearsal.engine.requests if "warmup" not in str(r["request_id"])]
+    warm = [r for r in rehearsal.engine.requests if "warmup" in str(r["request_id"])]
+    assert len(measured) == 26 * ATTEMPTS
+    assert len(warm) >= 26 * 100
 
 
 def test_both_execution_gates_ran_and_let_the_pilot_through(rehearsal) -> None:
@@ -215,6 +221,23 @@ def test_reader_refuses_a_bundle_or_ledger_that_changed(rehearsal, tmp_path) -> 
 
 
 # ---- measurement-checks report on the tree ------------------------------------------------
+
+
+def test_report_lists_the_warm_up_per_token_counts_of_every_run(rehearsal) -> None:
+    """Signed W-1 amendment 2a (2026-11-23): per run, the per-token counts of the two gate windows and
+    the missing share are listed. Diagnostic only: no check row, nothing blocking."""
+    report = report_mod.build_report(rehearsal.campaign_dir, rehearsal.asset_root)
+    section = report["warmup_per_token"]
+    assert section["role"].startswith("DIAGNOSTIC_ONLY") and section["simulated_max_missing_share"] == 0.10
+    assert set(section["runs"]) == set(report["runs"]) and section["runs_with_counts"] == 26
+    for run_id, body in section["runs"].items():
+        counts = body["window_counts"]
+        assert body["source"] == "bundle.warmup_evidence", run_id
+        assert counts["first_window"]["requests"] == counts["last_window"]["requests"] == 50, run_id
+        assert counts["first_window"]["per_token_times"] >= 10 and counts["min_per_window"] == 10, run_id
+        assert body["missing_share"] == 0.0 and body["above_simulated_range"] is False, run_id
+    assert section["runs_above_simulated_range"] == [] and section["max_missing_share"] == 0.0
+    assert "warmup_per_token" not in {c["check"] for c in report["campaign_checks"]}
 
 
 def _timing(check: dict) -> bool:

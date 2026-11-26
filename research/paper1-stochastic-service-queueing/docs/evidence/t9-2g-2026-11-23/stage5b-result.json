@@ -1,0 +1,190 @@
+{
+  "before_stop_owned_procs": "48139       1 /usr/bin/python3 -m vllm.entrypoints.openai.api_server --model /workspace/assets-8ab788a6/main7b --served-model-name main7b --host 127.0.0.1 --port 8000 --dtype bfloat16 --tensor-parallel-size 1 --pipeline-parallel-size 1 --max-model-len 8192 --max-num-seqs 16 --max-num-batched-tokens 8192 --scheduling-policy fcfs --no-async-scheduling --enable-chunked-prefill --no-enable-prefix-caching --gpu-memory-utilization 0.90 --kv-cache-dtype auto --enable-per-request-metrics",
+  "stop_owned_1": {
+    "rc": 0,
+    "stdout": "{\"lifecycle_servers\": {\"failed\": [], \"port\": 8000, \"port_free\": true, \"port_holders_after\": [], \"stopped\": [{\"found_by\": \"registry\", \"pid\": 48139}]}}\n",
+    "stderr": ""
+  },
+  "after_stop_owned_procs": "",
+  "port_free_after_stop_owned": true,
+  "resume_rc": 2,
+  "resume_s": 54,
+  "resume_stderr_tail": "collect refused: CAMPAIGN_NOT_COMPLETE: final campaign state PARTIAL\n",
+  "statuses": {
+    "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": [
+      "FAILED",
+      "WARMUP_ENGINE_WARMTH_UNMEASURABLE"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": [
+      "PARTIAL",
+      "previously_started_unclean_exit"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": [
+      "COMPLETE",
+      "OK"
+    ]
+  },
+  "boot_ids_equal": true,
+  "ttft_delays": [
+    {
+      "request_id": "chatcmpl-nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11-measurement-00000",
+      "delay_s": 35.0
+    }
+  ],
+  "timed_out_in_bundles": [],
+  "after_resume_procs": "",
+  "fault_rc": 2,
+  "fault_stderr_tail": "collect failed: HTTPError: HTTP Error 500: Internal Server Error\nserver stop on exit failed: DrainFailureError: failed to verify quiescent drain at http://127.0.0.1:8000/v1: failed to fetch Prometheus /metrics from http://127.0.0.1:8000/metrics: HTTP Error 500: Internal Server Error\n",
+  "after_fault_procs": "",
+  "port_free_after_fault": true,
+  "stop_owned_2": {
+    "rc": 0,
+    "stdout": "{\"lifecycle_servers\": {\"failed\": [], \"port\": 8000, \"port_free\": true, \"port_holders_after\": [], \"stopped\": []}}\n",
+    "stderr": ""
+  },
+  "after_stop_owned_2_procs": "",
+  "statuses_final": {
+    "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": [
+      "FAILED",
+      "WARMUP_ENGINE_WARMTH_UNMEASURABLE"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": [
+      "STARTED",
+      "in_progress"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": [
+      "PARTIAL",
+      "previously_started_unclean_exit"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": [
+      "COMPLETE",
+      "OK"
+    ]
+  },
+  "warmup_evidence": {
+    "raw/nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11/warmup-evidence.json": {
+      "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23)",
+      "converged": true,
+      "engine_warmth_gate": "PASSED",
+      "engine_warmth_ratio": 0.992011,
+      "drift_role": "DIAGNOSTIC_ONLY",
+      "relative_latency_drift": 0.174657,
+      "relative_rps_drift": 0.075672,
+      "queue_depth_drift": 0.0,
+      "completed_requests": null,
+      "warmup_min_requests": null
+    },
+    "runs/nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11/warmup-evidence.json": {
+      "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23)",
+      "converged": true,
+      "engine_warmth_gate": "PASSED",
+      "engine_warmth_ratio": 0.992011,
+      "drift_role": "DIAGNOSTIC_ONLY",
+      "relative_latency_drift": 0.174657,
+      "relative_rps_drift": 0.075672,
+      "queue_depth_drift": 0.0,
+      "completed_requests": null,
+      "warmup_min_requests": null
+    }
+  },
+  "failure_artifacts": {
+    "qualification/estimate-failure.superseded-1.json": {
+      "reason": "ESTIMATE_EXCEPTION_HTTPError",
+      "detail": "HTTP Error 500: Internal Server Error"
+    },
+    "raw/nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11/failure-artifact.json": {
+      "reason": "WARMUP_ENGINE_WARMTH_UNMEASURABLE",
+      "detail": {
+        "consecutive_window_drift": [
+          {
+            "latency": 0.154234,
+            "queue_depth": 0.0,
+            "rps": 0.198712
+          }
+        ],
+        "counts": {
+          "cancelled_count": 0,
+          "completed_count": 100,
+          "converged": true,
+          "dispatched_count": 100,
+          "effective_timeout_s": 600.0,
+          "failed_count": 0,
+          "max_abs_dispatch_lag_s": 0.0008832956096874733,
+          "paced_rate_rps": 9.0,
+          "phase_elapsed_s": 13.599079049890861,
+          "planned_count": 220,
+          "timed_out_count": 0,
+          "unresolved_in_flight_count": 0,
+          "unsent_count": 120,
+          "unsent_reason": "CONVERGED",
+          "warmup_attempted": 100,
+          "warmup_completed": 100,
+          "warmup_load_mode": "configured"
+        },
+        "error": "WarmupConvergenceError: WARMUP_ENGINE_WARMTH_UNMEASURABLE: fewer than 100 per-token times, or fewer than 10 among the first requests",
+        "plan": {
+          "arrival_rate_rps": 9.0,
+          "cell_id": "RHO075",
+          "client_concurrency": null,
+          "concurrency": null,
+          "drain_before_measurement": true,
+          "generation_mode": "NATURAL_EOS",
+          "input_tokens": null,
+          "lambda_cap": 12.0,
+          "model_id": "external3b",
+          "output_max_tokens": null,
+          "replicate_seed": 11,
+          "reset_e4_phase_zero": false,
+          "rho_nominal": 0.75,
+          "run_id": "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11",
+          "stage": "OPEN-DEV-3B",
+          "uses_periodic_low_high": false,
+          "warmup_attempt_ceiling": 220,
+          "warmup_load": "configured",
+          "warmup_max": 200,
+          "warmup_min": 100,
+          "warmup_mode": "steady_poisson",
+          "warmup_rate_rps": 9.0,
+          "warmup_timeout_s": 600,
+          "window_label": "finite-window empty-start",
+          "workload_id": "MIX1"
+        },
+        "thresholds": {
+          "max_queue_depth_drift": 2.0,
+          "max_relative_latency_drift": 0.05,
+          "max_relative_rps_drift": 0.05,
+          "min_windows": 4,
+          "window_size_completions": 50
+        },
+        "windows": [
+          {
+            "completions": 50,
+            "first_completion_offset_s": 0.7391725277993828,
+            "last_completion_offset_s": 6.398643382824957,
+            "mean_latency_ms": 1194.1902075428516,
+            "mean_queue_depth": 0.0,
+            "median_per_token_ms": 10.127011756423748,
+            "median_service_ms": 1005.1919849356636,
+            "per_token_count": 50,
+            "rps": 8.65805324476374,
+            "window_index": 0,
+            "window_span_s": 5.659470855025575
+          },
+          {
+            "completions": 50,
+            "first_completion_offset_s": 6.535552043002099,
+            "last_completion_offset_s": 13.598521417938173,
+            "mean_latency_ms": 1460.0738391606137,
+            "mean_queue_depth": 0.0,
+            "median_per_token_ms": 10.104105774236402,
+            "median_service_ms": 1160.2269109571353,
+            "per_token_count": 49,
+            "rps": 6.937592023814133,
+            "window_index": 1,
+            "window_span_s": 7.062969374936074
+          }
+        ]
+      }
+    }
+  }
+}

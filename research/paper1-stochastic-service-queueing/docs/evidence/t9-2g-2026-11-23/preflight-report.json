@@ -1,0 +1,135 @@
+{
+  "errors": [],
+  "evidence": {
+    "base_image_digest": "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97",
+    "built_image_digest": "sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85",
+    "captured_on_gpu_host": true,
+    "container_image_identity_source": "verified_receipt_and_baked_release",
+    "cuda_runtime_version": "13.0",
+    "driver_version": "595.112.07",
+    "effective_serving_config_sha256": "9f8544095b41a01fca24347bbb15f729c23decb20372d110374a93799d86e1fc",
+    "foreign_gpu_pids": [],
+    "gpu_count": 1,
+    "gpu_health_checked": true,
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "gpu_temperature_c": 33.0,
+    "gpu_total_memory_mib": 81920,
+    "gpu_uuid": "GPU-t3-fake-a100",
+    "harness_python_version": "3.12.13",
+    "image_digest": "sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85",
+    "listening_ports": [
+      22
+    ],
+    "listening_sockets": [
+      {
+        "address": "0.0.0.0",
+        "exempt": false,
+        "exempt_reason": null,
+        "inode": 550535728,
+        "owner_known": true,
+        "owners": [
+          {
+            "cmd": "sshd: /usr/sbin/sshd -D -e [listener] 0 of 10-100 startups",
+            "pid": 1
+          }
+        ],
+        "port": 22
+      },
+      {
+        "address": "::",
+        "exempt": false,
+        "exempt_reason": null,
+        "inode": 550535729,
+        "owner_known": true,
+        "owners": [
+          {
+            "cmd": "sshd: /usr/sbin/sshd -D -e [listener] 0 of 10-100 startups",
+            "pid": 1
+          }
+        ],
+        "port": 22
+      },
+      {
+        "address": "127.0.0.11",
+        "exempt": true,
+        "exempt_reason": "DOCKER_EMBEDDED_DNS_NO_CONTAINER_OWNER",
+        "inode": 550243308,
+        "owner_known": true,
+        "owners": [],
+        "port": 38095
+      }
+    ],
+    "mig_mode": "Disabled",
+    "nvidia_smi_sha256": "ba5172fb4d4e44690d42f8e3077928c991e1ea1de63a3c6552b8391b4d97a36b",
+    "observed_model_revisions": {
+      "external3b": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+      "main7b": "a09a35458c702b33eeacc393d103063234e8bc28"
+    },
+    "probe_errors": [],
+    "probe_status": {
+      "foreign_gpu_pids": "ok",
+      "image_digest": "ok",
+      "listening_ports": "ok",
+      "listening_sockets": "ok",
+      "ram_gb": "ok",
+      "serving_config": "planned_launcher",
+      "vcpu": "ok",
+      "vllm_cli_flags": "ok",
+      "vllm_installed_source": "ok",
+      "workspace_free_disk_gb": "ok"
+    },
+    "ram_total_gb": 119.21,
+    "sanitized_log_excerpt": "",
+    "serving_config_source": "planned_launcher",
+    "torch_version": "2.11.0+cu130",
+    "vcpu_count": 32,
+    "vllm_cli_help_sha256": "a82f21e5d02c5846588ec1e305b5a285ffaf84a7ba4da7a47e08d98fe7abc8db",
+    "vllm_version": "0.25.0",
+    "workspace_free_disk_gb": 91836.82
+  },
+  "evidence_sha256": "404a6309dab1b9e7504b5f5948be65fd82888d709667bf764b3aef73b0b4b9f4",
+  "paper1_environment": {
+    "PAPER1_ADMISSION_ENABLED": "0",
+    "PAPER1_ADMISSION_OUT": "",
+    "PAPER1_BUILT_HARNESS_IMAGE_DIGEST": "PENDING_DOCKER_DAEMON_BUILD",
+    "PAPER1_BUILT_HARNESS_IMAGE_STATUS": "PENDING_DOCKER_DAEMON_BUILD",
+    "PAPER1_CAMPAIGN_ID": "nvidia-campaign-v1",
+    "PAPER1_CONTRACT_PATH": "/opt/paper1/configs/nvidia-campaign-v1.toml",
+    "PAPER1_CONTRACT_SHA256": "8c19724fdb20e79bb1918b65eb383486ce46af3ff303bba6bea2075577c62a21",
+    "PAPER1_EXTERNAL3B_BASE_URL": "http://127.0.0.1:8001/v1",
+    "PAPER1_EXTERNAL3B_PORT": "8001",
+    "PAPER1_GPU_QUALIFICATION_STATUS": "PENDING_GPU_QUALIFICATION",
+    "PAPER1_HARNESS_IMAGE_TAG": "paper1-nvidia-harness:0.1.0",
+    "PAPER1_MAIN7B_BASE_URL": "http://127.0.0.1:8000/v1",
+    "PAPER1_MAIN7B_PORT": "8000",
+    "PAPER1_MAX_RENTAL_SECONDS": "14400",
+    "PAPER1_MAX_RENTAL_USD": "25.0",
+    "PAPER1_MODEL_ASSET_ROOT": "/workspace/models/qwen2.5-v1",
+    "PAPER1_PREPARED_ASSETS_RECEIPT": "/workspace/models/qwen2.5-v1/prepared-assets-receipt.json",
+    "PAPER1_PREPARE_INPUTS_SCRIPT": "/opt/paper1/environment/nvidia/prepare-operator-inputs.py",
+    "PAPER1_PRIMARY_MODEL_ID": "Qwen/Qwen2.5-7B-Instruct",
+    "PAPER1_PRIMARY_MODEL_REVISION": "a09a35458c702b33eeacc393d103063234e8bc28",
+    "PAPER1_RELEASE_MANIFEST": "/opt/paper1/environment/nvidia/release.json",
+    "PAPER1_RELEASE_ROOT": "/opt/paper1",
+    "PAPER1_REMOTE_CAMPAIGN_ROOT": "/workspace/campaigns",
+    "PAPER1_REMOTE_HF_HOME": "/workspace/hf-cache",
+    "PAPER1_REMOTE_WORKSPACE": "/workspace",
+    "PAPER1_SECONDARY_MODEL_ID": "Qwen/Qwen2.5-3B-Instruct",
+    "PAPER1_SECONDARY_MODEL_REVISION": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    "PAPER1_TEST_GATE": "1",
+    "PAPER1_UPSTREAM_PYTHON": "/usr/bin/python3",
+    "PAPER1_VLLM_BASE_IMAGE": "vllm/vllm-openai:v0.25.0@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97",
+    "PAPER1_VLLM_GIT_COMMIT": "702f4814fe54fabff350d43cb753ae3e47c0c276",
+    "PAPER1_VLLM_INDEX_DIGEST": "sha256:fc56161ee42a011aeee78b65d0a81b6683c7d04402fd40503d14d4d6c98f07cb",
+    "PAPER1_VLLM_LINUX_AMD64_DIGEST": "sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97",
+    "PAPER1_VLLM_VERSION": "0.25.0",
+    "PAPER1_WORKLOAD_ASSET_ROOT": "/opt/paper1/environment/nvidia/release-assets-v1",
+    "PAPER1_WORKLOAD_ASSET_ROOT_V2": "/opt/paper1/environment/nvidia/release-assets-v2",
+    "PAPER1_WORKLOAD_MANIFEST_SHA256": "ae468d4dee39dae357166091bbae0f31d7f909d031c5148b896866ab7c640d1b"
+  },
+  "preflight_ok": true,
+  "release_id": "paper1-nvidia-release-v2-20261023",
+  "rent_ready": false,
+  "schema_version": "paper1-nvidia-preflight-v2",
+  "warnings": []
+}

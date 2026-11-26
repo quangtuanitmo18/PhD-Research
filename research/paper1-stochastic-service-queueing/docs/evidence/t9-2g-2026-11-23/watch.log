@@ -1,0 +1,13 @@
+14:05:01 | .
+test_full_rental_day_chain_on_0 test_full_rental_day_chain_on_current test_production_qualify_on_the0 test_production_qualify_on_thecurrent t3: 1 windows (created Mon Nov 23 13:23:46 2026)
+14:15:02 | .
+test_full_rental_day_chain_on_0 test_full_rental_day_chain_on_current test_production_qualify_on_the0 test_production_qualify_on_thecurrent t3: 1 windows (created Mon Nov 23 13:23:46 2026)
+14:25:03 | .
+test_full_rental_day_chain_on_0 test_full_rental_day_chain_on_current test_production_qualify_on_the0 test_production_qualify_on_thecurrent t3: 1 windows (created Mon Nov 23 13:23:46 2026)
+14:35:07 | .
+test_full_rental_day_chain_on_0 test_full_rental_day_chain_on_current test_production_qualify_on_the0 test_production_qualify_on_thecurrent t3: 1 windows (created Mon Nov 23 13:23:46 2026)
+14:45:08 | .
+test_full_rental_day_chain_on_0 test_full_rental_day_chain_on_current test_production_qualify_on_the0 test_production_qualify_on_thecurrent t3: 1 windows (created Mon Nov 23 13:23:46 2026)
+14:55:09 | rc=1
+ror=========================== short test summary info ============================FAILED tests/test_t3_rental_day_chain.py::test_full_rental_day_chain_on_linux1 failed, 1 passed in 5133.17s (1:25:33)
+test_full_rental_day_chain_on_0 test_full_rental_day_chain_on_current test_production_qualify_on_the0 test_production_qualify_on_thecurrent no server running on /tmp/tmux-0/default

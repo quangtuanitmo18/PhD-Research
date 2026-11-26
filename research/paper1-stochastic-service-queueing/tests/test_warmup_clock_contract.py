@@ -230,7 +230,7 @@ def test_epoch_invariance_with_prior_campaign_usage(
     lambda_caps: dict[str, float] = frozen_schedule_bundle["lambda_caps"]
     e3_run = next(r for r in runs if r.stage == "E3" and r.model_id == "main7b")
     warmup_rows = frozen_schedule_bundle["rows_by_phase_run"][("WARMUP", e3_run.run_id)]
-    expected_offsets = [float(r["scheduled_offset_s"]) for r in warmup_rows[:350]]
+    expected_offsets = [float(r["scheduled_offset_s"]) for r in warmup_rows[:200]]
 
     def _run_with_origin(initial_epoch: float, label: str) -> tuple[dict[str, Any], list[float]]:
         sub = tmp_path / label
@@ -299,20 +299,21 @@ def test_epoch_invariance_with_prior_campaign_usage(
     assert res_10m["phase_origin_mono_s"] == pytest.approx(10_000_017.0)
     assert res_1k["campaign_elapsed_before_s"] == pytest.approx(17.0)
     assert res_10m["campaign_elapsed_before_s"] == pytest.approx(17.0)
-    # Under r_hat = 49 / (t_last - t_first), locked E3 seed11 progresses 200 -> 250 -> 300 -> 350 and converges at 350
-    assert res_1k["warmup_completed"] == res_10m["warmup_completed"] == 350
+    # Changed 2026-11-23 by the signed warm-up note W-e: the warm-up ends at its fixed length
+    # warmup_min = 200 (before the note, W0 kept going 200 -> 250 -> 300 -> 350 and "converged" at 350).
+    assert res_1k["warmup_completed"] == res_10m["warmup_completed"] == 200
     assert res_1k["converged"] is True
     assert res_10m["converged"] is True
-    assert res_1k["unsent_count"] == res_10m["unsent_count"] == 90
+    assert res_1k["unsent_count"] == res_10m["unsent_count"] == 240
     assert res_1k["unsent_reason"] == res_10m["unsent_reason"] == "CONVERGED"
 
     obs_1k = res_1k["dispatch_observations"]
     obs_10m = res_10m["dispatch_observations"]
-    assert len(obs_1k) == len(obs_10m) == 350
+    assert len(obs_1k) == len(obs_10m) == 200
     assert sends_1k == pytest.approx(expected_offsets, abs=1e-9)
     assert sends_10m == pytest.approx(expected_offsets, abs=1e-9)
 
-    for idx in range(350):
+    for idx in range(200):
         assert obs_1k[idx]["planned_offset_s"] == pytest.approx(expected_offsets[idx], abs=1e-9)
         assert obs_1k[idx]["actual_send_offset_s"] == pytest.approx(
             obs_10m[idx]["actual_send_offset_s"], abs=1e-9
@@ -326,7 +327,7 @@ def test_epoch_invariance_with_prior_campaign_usage(
 
     wins_1k = res_1k["windows"]
     wins_10m = res_10m["windows"]
-    assert len(wins_1k) == len(wins_10m) == 7
+    assert len(wins_1k) == len(wins_10m) == 4
     for w1, w2 in zip(wins_1k, wins_10m, strict=True):
         assert w1["completions"] == w2["completions"] == 50
         assert w1["first_completion_offset_s"] == pytest.approx(
@@ -490,12 +491,10 @@ def test_frozen_warmup_offsets_and_identity(
         },
     )
     wp_e4 = plan_cell_warmup(e4_run, lambda_cap=lambda_caps[e4_run.model_id])
-    # Under r_hat = 49 / (t_last - t_first), locked E4 seed11 progresses across all 5 checkpoints
-    # (200, 250, 300, 350, 400) and honestly reports non-convergence at 400 completions.
-    with pytest.raises(WarmupConvergenceError, match="did not converge") as exc_e4_s11:
-        rt_ok.run_warmup(e4_run.run_id, wp_e4)
-
-    res_e4 = getattr(exc_e4_s11.value, "warmup_evidence", None) or rt_ok.last_warmup_result
+    # Changed 2026-11-23 by the signed warm-up note W-e: the frozen Poisson schedule of E4 seed11, which
+    # under W0 "honestly reported non-convergence at 400 completions" (the W1 finding, pinned here before
+    # anyone read it as a defect), now ends at its fixed length warmup_min = 200 and passes.
+    res_e4 = rt_ok.run_warmup(e4_run.run_id, wp_e4)
     assert isinstance(res_e4, Mapping)
     assert res_e4["schedule_source"] == "FROZEN_WARMUP_SCHEDULE"
     assert res_e4["schedule_manifest_sha256"] == sched_manifest.manifest_sha256
@@ -506,21 +505,21 @@ def test_frozen_warmup_offsets_and_identity(
     )
     assert res_e4["schedule_mapping"] == "E4_WARMUP_STEADY_0_6"
     assert res_e4["planned_count"] == 440
-    assert res_e4["warmup_completed"] == 400
-    assert res_e4["dispatched_count"] == 400
-    assert res_e4["unsent_count"] == 40
-    assert res_e4["unsent_reason"] == "NON_CONVERGED_AT_MAX_COMPLETIONS"
-    assert res_e4["converged"] is False
-    assert len(res_e4["windows"]) == 8
+    assert res_e4["warmup_completed"] == 200
+    assert res_e4["dispatched_count"] == 200
+    assert res_e4["unsent_count"] == 240
+    assert res_e4["unsent_reason"] == "CONVERGED"
+    assert res_e4["converged"] is True
+    assert len(res_e4["windows"]) == 4
     obs_list = res_e4["dispatch_observations"]
-    assert len(obs_list) == 400
+    assert len(obs_list) == 200
     assert [o["planned_offset_s"] for o in obs_list] == pytest.approx(
-        expected_e4_offsets_400, abs=1e-9
+        expected_e4_offsets_400[:200], abs=1e-9
     )
     assert [o["request_id"] for o in obs_list] == [
-        f"{e4_run.run_id}-warmup-{idx:05d}" for idx in range(400)
+        f"{e4_run.run_id}-warmup-{idx:05d}" for idx in range(200)
     ]
-    assert dispatched_ids == [f"{e4_run.run_id}-warmup-{idx:05d}" for idx in range(400)]
+    assert dispatched_ids == [f"{e4_run.run_id}-warmup-{idx:05d}" for idx in range(200)]
 
     # Verify locked E4 seed29 converges cleanly at checkpoint 200 with verified frozen schedule
     e4_seed29 = next(
@@ -1129,11 +1128,10 @@ def test_local_http_sse_warmup_end_to_end(
                 "completion_tokens": max_tok,
                 "total_tokens": 64 + max_tok,
             },
-            "metrics": {
-                "queue_time": 0.001,
-                "prefill_time": 0.001,
-                "decode_time": 0.003,
-                "waiting": 0.0,
+            "metrics": {  # vLLM 0.25.0 PerRequestTimingMetrics names (metric-names note M3)
+                "queue_time_ms": 1.0,
+                "time_to_first_token_ms": 1.0,
+                "generation_time_ms": 3.0,
             },
         }
         payload = (
@@ -1445,11 +1443,10 @@ def test_in_memory_sse_warmup_transport_and_tcp_gate_skip_when_socket_blocked(
                 "completion_tokens": max_tok,
                 "total_tokens": 64 + max_tok,
             },
-            "metrics": {
-                "queue_time": 0.001,
-                "prefill_time": 0.001,
-                "decode_time": 0.003,
-                "waiting": 0.0,
+            "metrics": {  # vLLM 0.25.0 PerRequestTimingMetrics names (metric-names note M3)
+                "queue_time_ms": 1.0,
+                "time_to_first_token_ms": 1.0,
+                "generation_time_ms": 3.0,
             },
         }
         payload = (
@@ -1592,17 +1589,19 @@ def test_window_rps_from_completion_timestamps_and_checkpoint_progression(
         "arrival_offsets_s": offsets_250_conv,
     }
     res_1a = rt_1a.run_warmup(e3_run.run_id, wp_1a)
-    # Must NOT converge at 200 (where w2=100 rps vs w3=10 rps has 90% drift); must continue to 250 and converge at 250
+    # Changed 2026-11-23 by the signed warm-up note W-e: the warm-up ends at warmup_min = 200 whatever the
+    # window drift (before the note it went on to 250 because w2 = 100 rps vs w3 = 10 rps drifted 90 %).
+    # The window rates are still computed from completion timestamps (49 / span), which is what this
+    # test is about, and the drift stays visible as a diagnostic.
     assert res_1a["converged"] is True
-    assert res_1a["warmup_completed"] == 250
-    assert res_1a["dispatched_count"] == 250
-    assert len(res_1a["windows"]) == 5
+    assert res_1a["warmup_completed"] == 200
+    assert res_1a["dispatched_count"] == 200
+    assert len(res_1a["windows"]) == 4
     assert res_1a["windows"][2]["window_span_s"] == pytest.approx(0.49, abs=1e-9)
     assert res_1a["windows"][2]["rps"] == pytest.approx(100.0, abs=1e-6)
     assert res_1a["windows"][3]["window_span_s"] == pytest.approx(4.90, abs=1e-9)
     assert res_1a["windows"][3]["rps"] == pytest.approx(10.0, abs=1e-6)
-    assert res_1a["windows"][4]["window_span_s"] == pytest.approx(4.90, abs=1e-9)
-    assert res_1a["windows"][4]["rps"] == pytest.approx(10.0, abs=1e-6)
+    assert verify_warmup_result(res_1a, wp_1a)["relative_rps_drift"] == pytest.approx(0.9, abs=1e-6)
 
     # Case 1b: Alternating 0.49s and 4.90s spans across all 8 windows (400 completions out of 440 planned) must fail after checkpoint 400
     offsets_400_fail = _build_alternating_offsets(
@@ -1649,14 +1648,13 @@ def test_window_rps_from_completion_timestamps_and_checkpoint_progression(
         **wp_1a,
         "arrival_offsets_s": offsets_400_fail,
     }
-    with pytest.raises(WarmupConvergenceError, match="did not converge") as exc_1b:
-        rt_1b.run_warmup(e3_run.run_id, wp_1b)
-    ev_1b = getattr(exc_1b.value, "warmup_evidence", None) or rt_1b.last_warmup_result
-    assert isinstance(ev_1b, Mapping)
-    assert ev_1b["converged"] is False
-    assert ev_1b["warmup_completed"] == 400
-    assert ev_1b["unsent_reason"] == "NON_CONVERGED_AT_MAX_COMPLETIONS"
-    assert len(ev_1b["windows"]) == 8
+    # Changed 2026-11-23 by the signed warm-up note W-e: alternating spans no longer run the warm-up to
+    # 400 and fail it; it ends at warmup_min = 200 (before the note: non-convergence at 400).
+    ev_1b = rt_1b.run_warmup(e3_run.run_id, wp_1b)
+    assert ev_1b["converged"] is True
+    assert ev_1b["warmup_completed"] == 200
+    assert ev_1b["unsent_reason"] == "CONVERGED"
+    assert len(ev_1b["windows"]) == 4
 
     # 2. Out-of-order completion timestamps & deterministic tie-break:
     # Request 49 (sent in window 0 at t=0.49s) finishes late at t=1.505s (inside window 2),
@@ -1758,7 +1756,9 @@ def test_window_rps_from_completion_timestamps_and_checkpoint_progression(
             {**wp_1a, "arrival_offsets_s": offsets_zero_span},
         )
     assert rt_zero.last_warmup_result is not None
-    assert rt_zero.last_warmup_result["converged"] is False
+    # Changed 2026-11-23 by the signed warm-up note W-e: "converged" now means "fixed length reached",
+    # which it is; the zero-span window evidence is still refused (the raise above).
+    assert rt_zero.last_warmup_result["converged"] is True
     assert rt_zero.last_warmup_result["windows"][-1]["window_span_s"] == pytest.approx(0.0, abs=1e-12)
     assert rt_zero.last_warmup_result["windows"][-1]["rps"] == pytest.approx(0.0, abs=1e-12)
 
@@ -2767,18 +2767,10 @@ def test_cli_freeze_and_collect_open_loop_warmup_schedule_end_to_end(
                     "completion_tokens": out_toks,
                     "total_tokens": 64 + out_toks,
                 },
-                "metrics": {
-                    "engine_request_id": eng_id,
-                    "response_id": resp_id,
-                    "queue_time": 0.001,
-                    "prefill_time": 0.001,
-                    "decode_time": 0.003,
-                    "waiting": 0.0,
-                    "api_queue_ms": 2.0,
-                    "api_ttft_after_schedule_ms": 2.0,
-                    "api_decode_ms": 4.0,
-                    "e2e_latency_ms": 8.0,
-                    "clock_domain_id": clock_domain_id,
+                "metrics": {  # vLLM 0.25.0 PerRequestTimingMetrics names (metric-names note M3)
+                    "queue_time_ms": 2.0,
+                    "time_to_first_token_ms": 2.0,
+                    "generation_time_ms": 4.0,
                 },
             }
             sse_payload = (
@@ -3225,3 +3217,78 @@ def test_cli_freeze_and_collect_open_loop_warmup_schedule_end_to_end(
         srv_thread.join(timeout=2.0)
 
 
+
+
+def _we_backend(clock: FakeMonotonicClock, *, cold_until: int = 0, cold_factor: float = 1.0):
+    """A warm (or initially cold) engine: Poisson-scheduled requests of varied length; decode time per
+    token 10 ms with +-20 % noise, times cold_factor for the first cold_until requests."""
+    import random as _random
+
+    rng = _random.Random(11)
+    count = {"n": 0}
+
+    class _Backend:
+        async def generate(self, spec: RequestSpec) -> BackendResult:
+            idx = count["n"]
+            count["n"] += 1
+            n_out = rng.choice((32, 96, 128, 256, 400))
+            tpt_ms = 10.0 * rng.uniform(0.8, 1.2) * (cold_factor if idx < cold_until else 1.0)
+            ttft_ms = 20.0 + rng.uniform(0.0, 200.0)  # prefill and queueing vary a lot with load
+            s_ns = int(clock() * 1_000_000_000)
+            first_ns = s_ns + int(ttft_ms * 1e6)
+            recv_ns = first_ns + int(tpt_ms * (n_out - 1) * 1e6)
+            return BackendResult(
+                request_id=spec.request_id, content="tok", input_tokens=spec.expected_input_tokens,
+                output_tokens_actual=n_out,
+                raw_metrics={"queue_time": 0.0, "prefill_time": ttft_ms / 1000.0,
+                             "decode_time": tpt_ms * (n_out - 1) / 1000.0, "waiting": 0.0},
+                client_send_ns=s_ns, client_first_token_ns=first_ns, client_received_ns=recv_ns,
+                finish_reason="length", request_status=RequestStatus.COMPLETED,
+                metric_qualification=MetricQualification.UNQUALIFIED_SERVER, censored=False, error_type=None,
+            )
+
+    return _Backend()
+
+
+def _we_runtime(tmp_path, frozen_schedule_bundle, label, backend_factory):
+    runs = frozen_schedule_bundle["runs"]
+    sched_manifest = frozen_schedule_bundle["schedule_manifest"]
+    e3_run = next(r for r in runs if r.stage == "E3" and r.model_id == "main7b")
+    cid = f"p1-nv-we-{label}"
+    (tmp_path / label).mkdir(parents=True, exist_ok=True)
+    release_path, main_manifest, approvals, auth = _make_runtime_context(tmp_path / label, cid)
+    clock = FakeMonotonicClock(initial=5000.0)
+    bundle = _make_workload_bundle(e3_run.run_id, e3_run.cell_id)
+    rt = NvidiaRuntime(
+        campaign_id=cid, root_dir=tmp_path / label / "root", release_manifest=release_path,
+        verified_manifest=main_manifest, verified_approvals=approvals, authorization=auth, clock=clock,
+        stream_backend=backend_factory(clock), workload_bundles={e3_run.run_id: bundle, e3_run.cell_id: bundle},
+        concrete_schedules={"WARMUP": {"manifest_path": str(sched_manifest.manifest_path),
+                                       "manifest_sha256": sched_manifest.manifest_sha256}},
+    )
+    wp = plan_cell_warmup(e3_run, lambda_cap=frozen_schedule_bundle["lambda_caps"][e3_run.model_id])
+    return rt, e3_run, wp
+
+
+def test_w_e_real_warmup_on_a_warm_engine_ends_at_warmup_min_and_passes(tmp_path, frozen_schedule_bundle) -> None:
+    """Signed note W-e (2026-11-23): the real run_warmup on a frozen Poisson WARMUP schedule, varied output
+    lengths and noisy prefill/queueing: it stops at warmup_min, the warmth gate passes, and the window
+    drifts (large here: latency and rate vary by construction) are diagnostics only."""
+    rt, run, wp = _we_runtime(tmp_path, frozen_schedule_bundle, "warm", lambda c: _we_backend(c))
+    res = rt.run_warmup(run.run_id, wp)
+    assert res["warmup_completed"] == wp["warmup_min"] == 200 and res["converged"] is True
+    assert all(w["median_per_token_ms"] is not None for w in res["windows"])
+    verified = verify_warmup_result(res, wp)
+    assert verified["engine_warmth_gate"] == "PASSED" and verified["drift_role"] == "DIAGNOSTIC_ONLY"
+    assert verified["engine_warmth_ratio"] == pytest.approx(1.0, abs=0.15)
+    assert verified["warmup_rule"].startswith("W-e")
+
+
+def test_w_e_real_warmup_on_a_cold_engine_is_refused(tmp_path, frozen_schedule_bundle) -> None:
+    """The same path with the first 60 requests decoding 3x slower: WARMUP_ENGINE_NOT_WARM."""
+    rt, run, wp = _we_runtime(tmp_path, frozen_schedule_bundle, "cold",
+                              lambda c: _we_backend(c, cold_until=60, cold_factor=3.0))
+    with pytest.raises(WarmupConvergenceError, match="WARMUP_ENGINE_NOT_WARM") as exc:
+        rt.run_warmup(run.run_id, wp)  # run_warmup verifies its own result
+    assert getattr(exc.value, "reason_code", None) == "WARMUP_ENGINE_NOT_WARM"
+    assert rt.last_warmup_result["warmup_completed"] == 200

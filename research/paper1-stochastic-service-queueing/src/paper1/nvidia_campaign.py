@@ -440,6 +440,7 @@ class CampaignRunner:
         verified_approvals: Mapping[str, Any] | None = None,
         now_epoch_s: float | None = None,
         clock: Callable[[], float] | None = None,
+        rehearsal: bool = False,
     ) -> None:
         import secrets
         import time
@@ -460,6 +461,7 @@ class CampaignRunner:
 
         self.campaign_id = validate_campaign_id(campaign_id)
         self.root_dir = resolve_campaign_dir(Path(root_dir), self.campaign_id)
+        self.rehearsal = bool(rehearsal)
         self.runs = tuple(runs)
         self.backend = backend
         self.hardware_fingerprint = dict(hardware_fingerprint)
@@ -594,6 +596,20 @@ class CampaignRunner:
                 f"authorized_ceiling max_usd ({auth_max_usd}) exceeds verified manifest ceiling ({manifest_max_usd})"
             )
 
+        if getattr(self, "rehearsal", False):
+            # Rehearsal caps (decision 2026-11-20, §9.4), applied after the signed ceiling is validated.
+            from paper1.nvidia_rehearsal import REHEARSAL_MAX_SECONDS, REHEARSAL_MAX_USD
+
+            auth_max_s = min(auth_max_s, REHEARSAL_MAX_SECONDS)
+            auth_max_usd = min(auth_max_usd, REHEARSAL_MAX_USD)
+
+        if (
+            _raw_evidence.is_v4_campaign_id(self.campaign_id)
+            and "hourly_rate_usd" not in self.authorized_ceiling
+            and "hourly_rate_usd" not in self.verified_manifest
+        ):
+            # Note D4 (signed 2026-11-20): no planning default for a v4 rental.
+            raise ValueError("AUTHORIZATION_HOURLY_RATE_MISSING: the main authorization declares no hourly rate")
         manifest_hourly = float(
             _require_finite_number(
                 self.verified_manifest.get("hourly_rate_usd", 1.99),
@@ -816,10 +832,22 @@ class CampaignRunner:
             raise ValueError(f"corrupted campaign ledger at {self.ledger_path}: root must be a JSON object")
         return loaded
 
+    def _stop_interrupted_worker(self) -> None:
+        """D-1: a signal cut the main thread's wait short; stop the run's worker before recording."""
+        interrupt = getattr(self.watchdog, "interrupt_active_worker", None)
+        if callable(interrupt) and not interrupt():
+            import sys
+
+            sys.stderr.write("interrupted run: its worker did not stop within the grace period\n")
+
     def _write_ledger(self, payload: Mapping[str, Any]) -> None:
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
         mutable = dict(payload)
-        mutable["budget_usage"] = self.watchdog.snapshot()
+        # D-1 (2026-11-23): the ledger's budget block and budget-usage.json are written from one
+        # snapshot. Before, an interrupt path persisted the watchdog and then wrote the ledger with a
+        # later in-memory reading, and the resume refused ("budget-usage.json ... is smaller than
+        # campaign-ledger.json").
+        mutable["budget_usage"] = self.watchdog.persist()
         mutable["stop_confirmed"] = bool(self.watchdog.stop_confirmed)
         mutable["engine_quiescence_confirmed"] = bool(self.watchdog.engine_quiescence_confirmed)
         mutable["unsafe_unconfirmed_stop"] = bool(self.watchdog.unsafe_unconfirmed_stop)
@@ -910,6 +938,7 @@ class CampaignRunner:
         *,
         reason: str | None = None,
         bundle_sha256: str | None = None,
+        extra: Mapping[str, Any] | None = None,
     ) -> None:
         ledger = self._read_ledger()
         entry = ledger["runs"][run_id]
@@ -917,7 +946,13 @@ class CampaignRunner:
         entry["reason"] = reason
         if bundle_sha256 is not None:
             entry["bundle_sha256"] = bundle_sha256
+        if extra:
+            entry.update(dict(extra))
         self._write_ledger(ledger)
+
+    def _run_boot_id_start(self, run_id: str) -> str | None:
+        value = self._read_ledger()["runs"][run_id].get("boot_id_start")
+        return value if isinstance(value, str) and value else None
 
     def get_run_status(self, run_id: str) -> RunStatus:
         ledger = self._read_ledger()
@@ -940,7 +975,7 @@ class CampaignRunner:
         if recorded_auth_sha and recorded_auth_sha != self.authorization_sha256:
             raise ConfigurationDriftError("authorization_sha256 drift detected on resume")
 
-    def _ensure_failure_artifact(self, run: RunPlan, reason: str) -> None:
+    def _ensure_failure_artifact(self, run: RunPlan, reason: str, detail: Mapping[str, Any] | None = None) -> None:
         split_val = getattr(run.split, "value", str(run.split))
         target_root = "sealed-final" if split_val == "FINAL" else "raw"
         run_dir = self.root_dir / target_root / run.run_id
@@ -957,6 +992,8 @@ class CampaignRunner:
             "reason": reason,
             "budget_usage": self.watchdog.snapshot(),
         }
+        if detail is not None:
+            payload["detail"] = dict(detail)
         fail_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     def resume_collection(self) -> CampaignState:
@@ -966,13 +1003,24 @@ class CampaignRunner:
             BudgetExceededError,
             DrainFailureError,
             NvidiaRuntime,
+            SignalTerminated,
             UnconfirmedStopError,
             WarmupConvergenceError,
             _has_active_unconfirmed_workers,
+            read_boot_id,
+            received_terminating_signal,
             verify_drain_evidence,
             verify_warmup_result,
         )
 
+        if self.ledger_path.is_file() and not self.ledger_path.is_symlink():
+            ledger_now = self._read_ledger()
+            # The watchdog reloads the unconfirmed state from budget-usage.json, while the ledger may
+            # already have been rewritten: the resolution record alone decides.
+            if valid_unconfirmed_stop_resolution(self.root_dir, self.campaign_id, ledger_now):
+                # U7: a valid resolution proves no writer is left; resume may continue the not-started
+                # runs. The record and the ledger's unconfirmed_stop_resolved key stay as the history.
+                self.watchdog.accept_unconfirmed_stop_resolution()
         self.watchdog.require_stop_confirmed("resume_collection")
         if _has_active_unconfirmed_workers(self.campaign_id):
             raise UnconfirmedStopError(
@@ -993,7 +1041,7 @@ class CampaignRunner:
         self.initialize_ledger()
         self.verify_no_configuration_drift()
         ledger_pre = self._read_ledger()
-        if (
+        if not valid_unconfirmed_stop_resolution(self.root_dir, self.campaign_id, ledger_pre) and (
             bool(ledger_pre.get("unsafe_unconfirmed_stop", False))
             or ledger_pre.get("stop_confirmed") is False
             or (
@@ -1041,12 +1089,27 @@ class CampaignRunner:
                 status = self.get_run_status(run.run_id)
                 if status is not RunStatus.PLANNED_NOT_STARTED:
                     if status is RunStatus.STARTED:
+                        # Note D1 (signed 2026-11-20): a run started under another boot is FAILED
+                        # (BOOT_ID_CHANGED); like every interrupted run it is never re-run.
+                        start_boot, now_boot = self._run_boot_id_start(run.run_id), read_boot_id()
+                        boot_changed = bool(start_boot and now_boot and start_boot != now_boot)
                         self.record_terminal_or_started_state(
                             run.run_id,
-                            RunStatus.PARTIAL,
-                            reason="previously_started_unclean_exit",
+                            RunStatus.FAILED if boot_changed else RunStatus.PARTIAL,
+                            reason="BOOT_ID_CHANGED" if boot_changed else "previously_started_unclean_exit",
+                            extra={"boot_id_at_resume": now_boot} if boot_changed else None,
                         )
                     continue
+                if received_terminating_signal() is not None:
+                    # D-1: a signal whose SignalTerminated was swallowed by cleanup code still stops the
+                    # campaign here, before another run starts.
+                    self.watchdog.sync_clock()
+                    self.watchdog.persist()
+                    ledger = self._read_ledger()
+                    ledger["state"] = CampaignState.PARTIAL.value
+                    ledger["stop_reason"] = "SIGNAL_TERMINATED"
+                    self._write_ledger(ledger)
+                    return CampaignState.PARTIAL
 
                 try:
                     self.watchdog.check_and_advance("stage_boundary")
@@ -1078,11 +1141,14 @@ class CampaignRunner:
                     ledger["stop_reason"] = "BUDGET_CEILING_EXCEEDED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
-                except KeyboardInterrupt:
+                except KeyboardInterrupt as exc:
+                    self._stop_interrupted_worker()
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
                     ledger = self._read_ledger()
                     ledger["state"] = CampaignState.PARTIAL.value
+                    if isinstance(exc, SignalTerminated):
+                        ledger["stop_reason"] = "SIGNAL_TERMINATED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
                 except (ConnectionError, EOFError, BrokenPipeError):
@@ -1099,11 +1165,13 @@ class CampaignRunner:
                     run.run_id,
                     RunStatus.STARTED,
                     reason="in_progress",
+                    extra={"boot_id_start": read_boot_id()},
                 )
                 warmup_plan = plan_cell_warmup(
                     run,
                     lambda_cap=self.lambda_cap_by_model[run.model_id],
                 )
+                raw_warmup = None
                 try:
                     if not is_nv_runtime:
                         raw_warmup, w_timeout, w_start = self.watchdog.run_with_timeout(
@@ -1138,16 +1206,26 @@ class CampaignRunner:
                         )
                         verify_drain_evidence(drain_evidence)
                     else:
-                        warmup_res = self.backend.run_warmup(run.run_id, warmup_plan)
-                        warmup_res = verify_warmup_result(warmup_res, warmup_plan)
+                        raw_warmup = self.backend.run_warmup(run.run_id, warmup_plan)
+                        warmup_res = verify_warmup_result(raw_warmup, warmup_plan)
                         drain_evidence = self.backend.drain_queue(run.run_id)
                         verify_drain_evidence(drain_evidence)
-                except WarmupConvergenceError:
-                    self._ensure_failure_artifact(run, "WARMUP_CONVERGENCE_FAILED")
+                except WarmupConvergenceError as warm_exc:
+                    # W-e (signed 2026-11-23): an engine-warmth refusal keeps its own reason code.
+                    warm_reason = str(getattr(warm_exc, "reason_code", "WARMUP_CONVERGENCE_FAILED"))
+                    self._ensure_failure_artifact(
+                        run,
+                        warm_reason,
+                        detail=warmup_failure_detail(
+                            warm_exc,
+                            raw_warmup if raw_warmup is not None else getattr(self.backend, "last_warmup_result", None),
+                            warmup_plan,
+                        ),
+                    )
                     self.record_terminal_or_started_state(
                         run.run_id,
                         RunStatus.FAILED,
-                        reason="WARMUP_CONVERGENCE_FAILED",
+                        reason=warm_reason,
                     )
                     break
                 except DrainFailureError:
@@ -1172,17 +1250,17 @@ class CampaignRunner:
                     ledger["stop_reason"] = "BUDGET_CEILING_EXCEEDED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
-                except KeyboardInterrupt:
+                except KeyboardInterrupt as exc:
+                    self._stop_interrupted_worker()
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
-                    self._ensure_failure_artifact(run, "INTERRUPTED_DURING_COLLECTION")
-                    self.record_terminal_or_started_state(
-                        run.run_id,
-                        RunStatus.PARTIAL,
-                        reason="INTERRUPTED_DURING_COLLECTION",
-                    )
+                    reason = "SIGNAL_TERMINATED" if isinstance(exc, SignalTerminated) else "INTERRUPTED_DURING_COLLECTION"
+                    self._ensure_failure_artifact(run, reason)
+                    self.record_terminal_or_started_state(run.run_id, RunStatus.PARTIAL, reason=reason)
                     ledger = self._read_ledger()
                     ledger["state"] = CampaignState.PARTIAL.value
+                    if isinstance(exc, SignalTerminated):
+                        ledger["stop_reason"] = "SIGNAL_TERMINATED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
                 except (ConnectionError, EOFError, BrokenPipeError):
@@ -1223,17 +1301,17 @@ class CampaignRunner:
                         outcome = self.backend.execute_run(run, adapter_kind)
                         self.watchdog.sync_clock()
                         self.watchdog.persist()
-                except KeyboardInterrupt:
+                except KeyboardInterrupt as exc:
+                    self._stop_interrupted_worker()
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
-                    self._ensure_failure_artifact(run, "INTERRUPTED_DURING_COLLECTION")
-                    self.record_terminal_or_started_state(
-                        run.run_id,
-                        RunStatus.PARTIAL,
-                        reason="INTERRUPTED_DURING_COLLECTION",
-                    )
+                    reason = "SIGNAL_TERMINATED" if isinstance(exc, SignalTerminated) else "INTERRUPTED_DURING_COLLECTION"
+                    self._ensure_failure_artifact(run, reason)
+                    self.record_terminal_or_started_state(run.run_id, RunStatus.PARTIAL, reason=reason)
                     ledger = self._read_ledger()
                     ledger["state"] = CampaignState.PARTIAL.value
+                    if isinstance(exc, SignalTerminated):
+                        ledger["stop_reason"] = "SIGNAL_TERMINATED"
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
                 except (ConnectionError, EOFError, BrokenPipeError):
@@ -1294,11 +1372,15 @@ class CampaignRunner:
                 if run_status is RunStatus.COMPLETE and completed_count < int(run.completion_target):
                     run_status = RunStatus.PARTIAL
                     reason = "INSUFFICIENT_COMPLETIONS"
+                start_boot, end_boot = self._run_boot_id_start(run.run_id), read_boot_id()
+                if start_boot and end_boot and start_boot != end_boot:
+                    run_status, reason = RunStatus.FAILED, "BOOT_ID_CHANGED"  # note D1
                 self.record_terminal_or_started_state(
                     run.run_id,
                     run_status,
                     reason=reason,
                     bundle_sha256=bundle_sha,
+                    extra={"boot_id_end": end_boot},
                 )
                 if (
                     run_status is RunStatus.FAILED
@@ -1373,6 +1455,8 @@ class CampaignRunner:
             "drain_evidence": dict(drain_evidence),
             "outcome": outcome_dict,
         }
+        if getattr(self, "rehearsal", False):
+            payload["rehearsal"] = True  # the run manifest carries the flag (decision 2026-11-20, §9.1)
         encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
         _raw_evidence.write_once(bundle_path, encoded)
         obs_payload = {
@@ -1495,6 +1579,17 @@ _ALLOWED_EXPORT_ROOT_FILES = (
     "main.json",
     "stop-owned-report.json",
 )
+# G-1 (T9 on image 2g, 2026-11-23): the report and diagnostics read the campaign's own measurement
+# inventory. It travels inside the export, so the archive SHA-256 and verify-copy cover it. Only these
+# three files of the campaign's workload tree are exported (ids and token counts; no prompt text, no
+# FINAL rows), and only after their digests chain to the frozen pin:
+# scenario-freeze raw_file_inventory["workload/manifest.json"] -> manifest "files" -> each inventory.
+EXPORT_WORKLOAD_MANIFEST = "workload/manifest.json"
+EXPORT_WORKLOAD_INVENTORIES = (
+    "workload/workloads/measurement-closed-inventory.jsonl",
+    "workload/workloads/measurement-open-skeleton.jsonl",
+)
+_EXPORT_WORKLOAD_MEMBERS = frozenset((EXPORT_WORKLOAD_MANIFEST, *EXPORT_WORKLOAD_INVENTORIES))
 _REQUIRED_COMPLETE_RUN_FILES = (
     "bundle.json",
     "observations.json",
@@ -1583,12 +1678,181 @@ def _validate_relative_member_name(name: str) -> None:
     if len(parts) == 1:
         if top not in _ALLOWED_EXPORT_ROOT_FILES:
             raise ValueError(f"unexpected root archive member rejected: {name!r}")
+    elif name in _EXPORT_WORKLOAD_MEMBERS:
+        pass  # G-1: exactly these workload files, nothing else under workload/
     else:
         if top not in _ALLOWED_EXPORT_SUBDIRS:
             raise ValueError(f"unexpected archive directory rejected: {name!r}")
     leaf_lower = parts[-1].lower()
     if leaf_lower in _FORBIDDEN_EXPORT_NAMES or any(leaf_lower.endswith(sfx) for sfx in _FORBIDDEN_EXPORT_SUFFIXES):
         raise ValueError(f"forbidden weight or secret file in archive: {name!r}")
+
+
+# ---- Unconfirmed-stop resolution (signed note 2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md,
+# U1-U7). The flag stays recorded; a resolution record proves no writer is left, and then export (U5)
+# and resume (U7) accept the campaign. Nothing here changes a measurement.
+
+UNCONFIRMED_STOP_RESOLUTION_RELPATH = "manifest/unconfirmed-stop-resolution.json"
+UNCONFIRMED_STOP_RESOLUTION_SCHEMA = "paper1-nvidia-unconfirmed-stop-resolution-v1"
+UNCONFIRMED_STOP_RESOLUTION_CHECKS = ("lock_released", "no_process_references_campaign", "no_gpu_compute_process",
+                                      "vllm_port_closed")
+
+
+class UnconfirmedStopResolutionRefused(ValueError):
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+def ledger_records_unconfirmed_stop(ledger: Mapping[str, Any]) -> bool:
+    budget = ledger.get("budget_usage")
+    return bool(
+        bool(ledger.get("unsafe_unconfirmed_stop", False))
+        or ledger.get("stop_confirmed") is False
+        or (type(budget) is dict and (bool(budget.get("unsafe_unconfirmed_stop", False))
+                                      or budget.get("stop_confirmed") is False))
+    )
+
+
+def valid_unconfirmed_stop_resolution(campaign_root: Path, campaign_id: str, ledger: Mapping[str, Any]) -> bool:
+    """True when the ledger points to a resolution record that exists, matches its SHA-256, belongs to
+    this campaign and has every check passed (U5, U7). Anything else: False (fail closed)."""
+    ref = ledger.get("unconfirmed_stop_resolved")
+    if type(ref) is not dict or ref.get("path") != UNCONFIRMED_STOP_RESOLUTION_RELPATH:
+        return False
+    path = Path(campaign_root) / UNCONFIRMED_STOP_RESOLUTION_RELPATH
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        raw = path.read_bytes()
+        record = json.loads(raw)
+    except (OSError, ValueError):
+        return False
+    if hashlib.sha256(raw).hexdigest() != ref.get("sha256"):
+        return False
+    if type(record) is not dict or record.get("schema_version") != UNCONFIRMED_STOP_RESOLUTION_SCHEMA:
+        return False
+    if record.get("campaign_id") != campaign_id:
+        return False
+    checks = record.get("checks")
+    return type(checks) is dict and all(
+        type(checks.get(name)) is dict and checks[name].get("passed") is True
+        for name in UNCONFIRMED_STOP_RESOLUTION_CHECKS
+    )
+
+
+def _process_references_campaign(cmdline: list[str], campaign_root: Path, campaign_id: str) -> bool:
+    joined = "\0".join(cmdline)
+    root_s = str(campaign_root)
+    try:
+        root_r = str(Path(campaign_root).resolve())
+    except OSError:
+        root_r = root_s
+    if root_s in joined or root_r in joined:
+        return True
+    # paper1ctl / prepare-operator-inputs name the campaign by id and its parent root.
+    parent_s, parent_r = str(Path(campaign_root).parent), str(Path(root_r).parent)
+    return campaign_id in cmdline and (parent_s in cmdline or parent_r in cmdline)
+
+
+def scan_processes_referencing_campaign(campaign_root: Path, campaign_id: str, *,
+                                        proc_root: Path = Path("/proc")) -> dict[str, Any]:
+    """U2 check 2: live processes whose command line references the campaign (this command excluded)."""
+    if not proc_root.is_dir():
+        return {"passed": False, "error": "PROC_UNAVAILABLE", "proc_root": str(proc_root)}
+    own = {os.getpid(), os.getppid()}
+    hits: list[dict[str, Any]] = []
+    scanned = 0
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit() or int(entry.name) in own:
+            continue
+        try:
+            raw = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue  # the process ended, or it is not readable
+        scanned += 1
+        args = [a for a in raw.decode("utf-8", errors="replace").split("\0") if a]
+        if args and _process_references_campaign(args, Path(campaign_root), campaign_id):
+            hits.append({"pid": int(entry.name), "cmdline": " ".join(args)[:300]})
+    return {"passed": not hits, "processes_scanned": scanned, "live_references": hits}
+
+
+def resolve_unconfirmed_stop(
+    campaign_root: Path,
+    campaign_id: str,
+    *,
+    operator: str,
+    gpu_probe: Any,
+    ports_probe: Any,
+    runtime_cfg: Mapping[str, Any] | None,
+    proc_root: Path = Path("/proc"),
+    boot_id: str | None = None,
+) -> dict[str, Any]:
+    """U1-U4: check that no writer is left, write the record (never overwritten), append the ledger key.
+
+    ``gpu_probe`` and ``ports_probe`` are the system probes (``foreign_gpu_pids``, ``listening_ports``);
+    a probe error fails closed. Raises ``UnconfirmedStopResolutionRefused`` with a reason code.
+    """
+    import datetime
+
+    from paper1.nvidia_runtime import resolve_lifecycle_port
+
+    root = Path(campaign_root)
+    if not str(operator or "").strip():
+        raise UnconfirmedStopResolutionRefused("OPERATOR_MISSING", "--operator is required")
+    ledger_path = root / "manifest" / "campaign-ledger.json"
+    if ledger_path.is_symlink() or not ledger_path.is_file():
+        raise UnconfirmedStopResolutionRefused("LEDGER_MISSING", str(ledger_path))
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    record_path = root / UNCONFIRMED_STOP_RESOLUTION_RELPATH
+    if os.path.lexists(record_path) or ledger.get("unconfirmed_stop_resolved") is not None:
+        raise UnconfirmedStopResolutionRefused("ALREADY_RESOLVED", str(record_path))
+    if not ledger_records_unconfirmed_stop(ledger):
+        raise UnconfirmedStopResolutionRefused("NOTHING_TO_RESOLVE", "the ledger records no unconfirmed stop")
+
+    manifest_dir = root / "manifest"
+    locks = [p for p in (manifest_dir / "launcher.lock.json", manifest_dir / "stop-in-progress.json",
+                         root.parent / "manifest" / "launcher.lock.json") if os.path.lexists(p)]
+    checks: dict[str, Any] = {"lock_released": {"passed": not locks, "present": [str(p) for p in locks]}}
+    checks["no_process_references_campaign"] = scan_processes_referencing_campaign(root, campaign_id,
+                                                                                  proc_root=proc_root)
+    gpu_raw = str(gpu_probe()).strip()
+    checks["no_gpu_compute_process"] = {"passed": gpu_raw == "", "probe_output": gpu_raw[:500]}
+    port = resolve_lifecycle_port(runtime_cfg)
+    ports_raw = str(ports_probe()).strip()
+    listening = None if ports_raw.startswith("ERROR") else {int(x) for x in ports_raw.split() if x.isdigit()}
+    checks["vllm_port_closed"] = {"passed": listening is not None and port not in listening, "port": port,
+                                  "probe_output": ports_raw[:500]}
+    order = ("lock_released", "no_process_references_campaign", "no_gpu_compute_process", "vllm_port_closed")
+    codes = {"lock_released": "LAUNCHER_LOCK_PRESENT", "no_process_references_campaign": "LIVE_PROCESS_REFERENCES_CAMPAIGN",
+             "no_gpu_compute_process": "GPU_COMPUTE_PROCESS_OR_PROBE_FAILED", "vllm_port_closed": "VLLM_PORT_OPEN_OR_PROBE_FAILED"}
+    if checks["no_process_references_campaign"].get("error") == "PROC_UNAVAILABLE":
+        codes["no_process_references_campaign"] = "PROC_SCAN_UNAVAILABLE"
+    for name in order:
+        if checks[name].get("passed") is not True:
+            raise UnconfirmedStopResolutionRefused(codes[name], json.dumps(checks[name], sort_keys=True)[:400])
+
+    record = {
+        "schema_version": UNCONFIRMED_STOP_RESOLUTION_SCHEMA,
+        "campaign_id": campaign_id,
+        "original_unconfirmed_stop_reason": ledger.get("unconfirmed_stop_reason")
+        or (ledger.get("budget_usage") or {}).get("unconfirmed_stop_reason"),
+        "checks": checks,
+        "resolved_utc": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+        "boot_id": boot_id,
+        "operator": str(operator).strip(),
+    }
+    raw = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    with open(record_path, "xb") as fh:
+        fh.write(raw)
+    # U4: append only. The ledger keeps unsafe_unconfirmed_stop; the new key points to the record.
+    ledger["unconfirmed_stop_resolved"] = {"path": UNCONFIRMED_STOP_RESOLUTION_RELPATH,
+                                           "sha256": hashlib.sha256(raw).hexdigest()}
+    tmp = ledger_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(ledger_path)
+    return record
 
 
 def _verify_campaign_quiescent_for_export(campaign_root: Path, campaign_id: str, ledger: Mapping[str, Any]) -> None:
@@ -1603,12 +1867,13 @@ def _verify_campaign_quiescent_for_export(campaign_root: Path, campaign_id: str,
     state_str = str(ledger.get("state", ""))
     if state_str == CampaignState.COLLECTING.value:
         raise CompetingLauncherError(f"cannot export active COLLECTING campaign {campaign_id!r}")
-    if bool(ledger.get("unsafe_unconfirmed_stop", False)) or ledger.get("stop_confirmed") is False:
+    resolved = valid_unconfirmed_stop_resolution(campaign_root, campaign_id, ledger)  # U5
+    if not resolved and (bool(ledger.get("unsafe_unconfirmed_stop", False)) or ledger.get("stop_confirmed") is False):
         raise CompetingLauncherError(
             f"cannot export campaign {campaign_id!r} with unconfirmed stop in ledger"
         )
     budget_usage = ledger.get("budget_usage")
-    if type(budget_usage) is dict and (
+    if not resolved and type(budget_usage) is dict and (
         bool(budget_usage.get("unsafe_unconfirmed_stop", False))
         or budget_usage.get("stop_confirmed") is False
     ):
@@ -1828,10 +2093,91 @@ def _enumerate_and_snapshot_export_sources(
                 "mtime_ns": mtime_ns,
             }
 
+    for rel in _export_workload_members(campaign_root):
+        wpath = campaign_root / rel
+        _validate_relative_member_name(rel)
+        sha, size_b, ino, mtime_ns = _stream_file_sha256_and_stat(wpath)
+        files_to_pack.append((rel, wpath))
+        snapshots[rel] = {"sha256": sha, "size_bytes": size_b, "ino": ino, "mtime_ns": mtime_ns}
+    _verify_export_workload_chain(campaign_root, snapshots)
+
     return files_to_pack, snapshots
 
 
-def export_campaign_archive(campaign_root: Path, export_dir: Path) -> tuple[Path, Path]:
+def _frozen_workload_manifest_pin(campaign_root: Path) -> str | None:
+    """The workload manifest digest pinned by the scenario freeze, or None before a freeze.
+
+    A v4 campaign's freeze must pin it; an older campaign's freeze may not (its export keeps the
+    pre-G-1 member set)."""
+    from paper1.nvidia_raw_evidence import is_v4_campaign_id
+
+    freeze = campaign_root / "qualification" / "scenario-freeze.json"
+    if not os.path.lexists(freeze):
+        return None
+    if freeze.is_symlink() or not freeze.is_file():
+        raise ValueError(f"EXPORT_WORKLOAD_INVENTORY_UNVERIFIED: symlink or non-regular {freeze}")
+    pin = (json.loads(freeze.read_text(encoding="utf-8")).get("raw_file_inventory") or {}).get(
+        EXPORT_WORKLOAD_MANIFEST
+    )
+    if isinstance(pin, str) and len(pin) == 64:
+        return pin
+    if is_v4_campaign_id(campaign_root.name):
+        raise ValueError(
+            f"EXPORT_WORKLOAD_INVENTORY_UNVERIFIED: {freeze} pins no digest for {EXPORT_WORKLOAD_MANIFEST}"
+        )
+    return None
+
+
+def _export_workload_members(campaign_root: Path) -> list[str]:
+    """G-1: the workload files to export: all three (regular, not symlinked) when the freeze pins the
+    workload manifest; none otherwise (pre-freeze campaigns, unit fixtures, pre-v4 campaigns)."""
+    if _frozen_workload_manifest_pin(campaign_root) is None:
+        return []
+    members = [EXPORT_WORKLOAD_MANIFEST, *EXPORT_WORKLOAD_INVENTORIES]
+    for rel in members:
+        path = campaign_root / rel
+        if not os.path.lexists(path):
+            raise ValueError(f"EXPORT_WORKLOAD_INVENTORY_MISSING: {rel} is absent from the campaign")
+        if _has_symlink_in_export_path(campaign_root, rel) or not path.is_file():
+            raise ValueError(f"EXPORT_WORKLOAD_INVENTORY_UNVERIFIED: symlink or non-regular {path}")
+    return members
+
+
+def _has_symlink_in_export_path(campaign_root: Path, rel: str) -> bool:
+    cur = campaign_root
+    for part in rel.split("/"):
+        cur = cur / part
+        if cur.is_symlink():
+            return True
+    return False
+
+
+def _verify_export_workload_chain(campaign_root: Path, snapshots: Mapping[str, Mapping[str, Any]]) -> None:
+    """G-1: freeze pin -> workload manifest -> each inventory, before anything is packed."""
+    if EXPORT_WORKLOAD_MANIFEST not in snapshots:
+        return
+    manifest_sha = str(snapshots[EXPORT_WORKLOAD_MANIFEST]["sha256"])
+    pin = _frozen_workload_manifest_pin(campaign_root)
+    if pin is not None and pin != manifest_sha:
+        raise ValueError(
+            f"EXPORT_WORKLOAD_INVENTORY_MISMATCH: {EXPORT_WORKLOAD_MANIFEST} is {manifest_sha}, "
+            f"the scenario freeze pins {pin}"
+        )
+    files = json.loads((campaign_root / EXPORT_WORKLOAD_MANIFEST).read_text(encoding="utf-8")).get("files")
+    if not isinstance(files, dict):
+        raise ValueError(f"EXPORT_WORKLOAD_INVENTORY_UNVERIFIED: {EXPORT_WORKLOAD_MANIFEST} has no 'files' map")  # noqa: TRY004 (malformed file)
+    for rel in EXPORT_WORKLOAD_INVENTORIES:
+        key = rel[len("workload/"):]
+        if files.get(key) != snapshots[rel]["sha256"]:
+            raise ValueError(
+                f"EXPORT_WORKLOAD_INVENTORY_MISMATCH: {rel} is {snapshots[rel]['sha256']}, "
+                f"the workload manifest pins {files.get(key)!r}"
+            )
+
+
+def export_campaign_archive(
+    campaign_root: Path, export_dir: Path, *, rehearsal: bool = False
+) -> tuple[Path, Path]:
     """Package campaign evidence into an immutable tar + SHA256SUMS in a new absent leaf directory."""
     import io
     import shutil
@@ -1890,6 +2236,9 @@ def export_campaign_archive(campaign_root: Path, export_dir: Path) -> tuple[Path
             for rel, meta in sorted(initial_snapshots.items())
         },
     }
+    if rehearsal:
+        inventory_payload["rehearsal"] = True
+    archive_stem = f"{campaign_id}-REHEARSAL" if rehearsal else campaign_id
     inventory_bytes = (json.dumps(inventory_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
     stage_dir = Path(
@@ -1899,8 +2248,8 @@ def export_campaign_archive(campaign_root: Path, export_dir: Path) -> tuple[Path
         )
     )
     try:
-        staged_archive = stage_dir / f"{campaign_id}.tar"
-        staged_sums = stage_dir / f"{campaign_id}.SHA256SUMS"
+        staged_archive = stage_dir / f"{archive_stem}.tar"
+        staged_sums = stage_dir / f"{archive_stem}.SHA256SUMS"
         with tarfile.open(staged_archive, "w") as tf:
             for rel, file_path in files_to_pack:
                 tf.add(file_path, arcname=rel, recursive=False)
@@ -1935,7 +2284,7 @@ def export_campaign_archive(campaign_root: Path, export_dir: Path) -> tuple[Path
         if stage_dir is not None and os.path.lexists(stage_dir):
             shutil.rmtree(stage_dir, ignore_errors=True)
 
-    return export_dir / f"{campaign_id}.tar", export_dir / f"{campaign_id}.SHA256SUMS"
+    return export_dir / f"{archive_stem}.tar", export_dir / f"{archive_stem}.SHA256SUMS"
 
 
 
@@ -1944,6 +2293,7 @@ def verify_campaign_copy(
     *,
     sums_path: Path | None,
     receipt_out: Path,
+    results_home: Path | None = None,
 ) -> dict[str, Any]:
     """Verify archive safety, external SHA256SUMS, and internal inventory/bundle digests without extraction."""
     from paper1.nvidia_release import _atomic_write_no_replace, _has_symlink_in_path
@@ -2128,11 +2478,28 @@ def verify_campaign_copy(
         raise ValueError(
             "export inventory source_campaign_state does not match campaign ledger state"
         )
-    if archive_path.name != f"{campaign_id}.tar":
+    expected_stem = (
+        f"{campaign_id}-REHEARSAL" if inventory_payload.get("rehearsal") is True else campaign_id
+    )
+    if archive_path.name != f"{expected_stem}.tar":
         raise ValueError(
             f"archive filename {archive_path.name!r} does not match campaign_id {campaign_id!r}"
         )
 
+    # Rehearsal archives (decision 2026-11-20, §9.1): name, inventory flag and destination must agree.
+    from paper1.nvidia_rehearsal import REHEARSAL_EXPORT_SUFFIX, results_destination_ok
+
+    is_rehearsal = inventory_payload.get("rehearsal") is True
+    named_rehearsal = Path(archive_path).name.endswith(f"{REHEARSAL_EXPORT_SUFFIX}.tar")
+    if is_rehearsal != named_rehearsal:
+        raise ValueError(
+            f"rehearsal archive name/inventory disagree: inventory rehearsal={is_rehearsal}, name={archive_path.name}"
+        )
+    if is_rehearsal and not (
+        results_destination_ok(Path(archive_path), home=results_home)
+        and results_destination_ok(receipt_out, home=results_home)
+    ):
+        raise ValueError("REHEARSAL archive: archive and receipt must be under ~/paper1-results/rehearsal/")
     receipt = {
         "schema_version": "paper1-nvidia-copy-receipt-v2",
         "campaign_id": campaign_id,
@@ -2148,6 +2515,66 @@ def verify_campaign_copy(
         "missing_runs": missing_runs,
         "provider_termination_performed": False,
     }
+    if is_rehearsal:
+        receipt["rehearsal"] = True
+        receipt["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE"
     encoded_receipt = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _atomic_write_no_replace(receipt_out, encoded_receipt)
     return receipt
+
+
+# T9 rerun (2026-11-23, W1, Category A): a warm-up that does not converge leaves the numbers that
+# decided it. In T9 every reduced-pilot run failed with WARMUP_CONVERGENCE_FAILED and no detail.
+WARMUP_CONVERGENCE_THRESHOLDS = {
+    "window_size_completions": 50,
+    "min_windows": 4,
+    "max_relative_latency_drift": 0.05,
+    "max_relative_rps_drift": 0.05,
+    "max_queue_depth_drift": 2.0,
+}
+_WARMUP_COUNT_KEYS = (
+    "warmup_completed", "warmup_attempted", "planned_count", "dispatched_count", "completed_count",
+    "cancelled_count", "timed_out_count", "failed_count", "unresolved_in_flight_count", "unsent_count",
+    "unsent_reason", "converged", "warmup_load_mode", "paced_rate_rps", "effective_timeout_s",
+    "phase_elapsed_s", "max_abs_dispatch_lag_s",
+)
+
+
+def warmup_failure_detail(exc: BaseException, result: Any, warmup_plan: Any) -> dict[str, Any]:
+    """The numbers behind a WARMUP_CONVERGENCE_FAILED: the error, the thresholds, the plan, the counts,
+    every 50-completion window and the drift between consecutive windows."""
+    detail: dict[str, Any] = {
+        "error": f"{type(exc).__name__}: {str(exc)[:2000]}",
+        "thresholds": dict(WARMUP_CONVERGENCE_THRESHOLDS),
+    }
+    from collections.abc import Mapping as _Mapping
+    from itertools import pairwise
+
+    if isinstance(warmup_plan, _Mapping):
+        detail["plan"] = {k: v for k, v in warmup_plan.items() if isinstance(v, (int, float, str, bool)) or v is None}
+    if getattr(exc, "window_counts", None) is not None:
+        # signed W-1 amendment 2a: the per-token counts of each gate window, recorded per run
+        detail["engine_warmth_window_counts"] = exc.window_counts
+    if not isinstance(result, _Mapping):
+        detail["result"] = None
+        return detail
+    detail["counts"] = {k: result.get(k) for k in _WARMUP_COUNT_KEYS if k in result}
+    windows = [dict(w) for w in (result.get("windows") or []) if isinstance(w, _Mapping)]
+    detail["windows"] = [
+        {k: v for k, v in w.items() if isinstance(v, (int, float, str, bool)) or v is None} for w in windows[:40]
+    ]
+    drifts = []
+    for prev, curr in pairwise(windows):
+        try:
+            p_lat, c_lat = float(prev["median_service_ms"]), float(curr["median_service_ms"])
+            p_rps, c_rps = float(prev.get("rps") or 0.0), float(curr.get("rps") or 0.0)
+            drifts.append({
+                "latency": round(abs(c_lat - p_lat) / max(p_lat, 1e-9), 6),
+                "rps": round(abs(c_rps - p_rps) / p_rps, 6) if p_rps > 0 else None,
+                "queue_depth": round(abs(float(curr.get("mean_queue_depth") or 0.0)
+                                         - float(prev.get("mean_queue_depth") or 0.0)), 6),
+            })
+        except (KeyError, TypeError, ValueError):
+            drifts.append(None)
+    detail["consecutive_window_drift"] = drifts[:40]
+    return detail

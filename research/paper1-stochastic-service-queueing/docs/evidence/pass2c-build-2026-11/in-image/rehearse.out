@@ -1,0 +1,11 @@
+paper1 from /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+fields ['campaign_dir', 'root', 'asset_root', 'toml', 'runs', 'engine', 'sampler', 'collect_rc', 'executed', 'hooks', 'gate_results']
+  collect_rc = 0
+ledger state CAPTURE_COMPLETE
+run states {None: 26}
+bundles 26
+CDIR /tmp/rehearsal-x93z2nl8/campaign/campaigns/nvidia-campaign-v4-pilot
+verify rc 0 {'raw': ''}
+stop-owned rc 0 {'raw': ''}
+export rc 0 {'schema_version': 'paper1-nvidia-export-result-v1', 'archive_sha256': '0fd9c6fb95c691f8cecb54e7f38dd32aaa35a245f6a7490ca3ffb797881e51dc'}
+verify-copy rc 0 {'state': 'COPY_VERIFIED', 'source_campaign_state': 'CAPTURE_COMPLETE'}

@@ -1,0 +1,228 @@
+docker.io/vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97: Pulling from vllm/vllm-openai
+Digest: sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+Status: Image is up to date for vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+docker.io/vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+ghcr.io/astral-sh/uv@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d: Pulling from astral-sh/uv
+Digest: sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d
+Status: Image is up to date for ghcr.io/astral-sh/uv@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d
+ghcr.io/astral-sh/uv@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 6.14kB done
+#1 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.7
+#2 DONE 1.1s
+
+#3 docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+#3 resolve docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e 0.0s done
+#3 CACHED
+
+#4 [internal] load metadata for docker.io/vllm/vllm-openai:v0.25.0@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+#4 DONE 0.9s
+
+#5 [internal] load metadata for ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d
+#5 DONE 1.0s
+
+#6 [internal] load .dockerignore
+#6 transferring context: 447B done
+#6 DONE 0.0s
+
+#7 [stage-0  1/15] FROM docker.io/vllm/vllm-openai:v0.25.0@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+#7 resolve docker.io/vllm/vllm-openai:v0.25.0@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97 done
+#7 DONE 0.0s
+
+#8 FROM ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d
+#8 resolve ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d done
+#8 DONE 0.0s
+
+#9 [internal] load build context
+#9 transferring context: 751.68MB 3.8s done
+#9 DONE 3.8s
+
+#10 [stage-0  4/15] WORKDIR /opt/paper1
+#10 CACHED
+
+#11 [stage-0  7/15] COPY analysis /opt/paper1/analysis
+#11 CACHED
+
+#12 [stage-0  2/15] COPY --from=ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d /uv /usr/local/bin/uv
+#12 CACHED
+
+#13 [stage-0  3/15] RUN apt-get update && apt-get install -y --no-install-recommends     bash     ca-certificates     coreutils     curl     git     iproute2     jq     lsof     openssh-client     openssh-server     patch     procps     python3-venv     rsync     tmux     zstd     && rm -rf /var/lib/apt/lists/*     && mkdir -p /run/sshd /root/.ssh /workspace "/opt/paper1"     && chmod 700 /root/.ssh
+#13 CACHED
+
+#14 [stage-0  5/15] COPY pyproject.toml uv.lock README.md /opt/paper1/
+#14 CACHED
+
+#15 [stage-0  6/15] COPY src /opt/paper1/src
+#15 CACHED
+
+#16 [stage-0  8/15] COPY configs /opt/paper1/configs
+#16 CACHED
+
+#17 [stage-0  9/15] COPY experiments/patches /opt/paper1/experiments/patches
+#17 CACHED
+
+#18 [stage-0 10/15] COPY environment/nvidia /opt/paper1/environment/nvidia
+#18 DONE 0.7s
+
+#19 [stage-0 11/15] COPY inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer
+#19 DONE 0.0s
+
+#20 [stage-0 12/15] COPY inputs/upstream/qwen2.5-3b-instruct-aa8e7253-tokenizer /opt/paper1/inputs/upstream/qwen2.5-3b-instruct-aa8e7253-tokenizer
+#20 DONE 0.0s
+
+#21 [stage-0 13/15] COPY inputs/upstream/vllm-0.25.0-702f4814-source /opt/paper1/inputs/upstream/vllm-0.25.0-702f4814-source
+#21 DONE 0.0s
+
+#22 [stage-0 14/15] RUN set -euo pipefail     && test -x "/usr/bin/python3"     && vllm_site_dir="$("/usr/bin/python3" -c 'import pathlib, vllm; assert vllm.__version__ == "0.25.0", vllm.__version__; print(pathlib.Path(vllm.__file__).resolve().parent.parent)')"     && "/usr/bin/python3" -c 'import hashlib, json, pathlib, sys; from vllm._version import __commit_id__ as commit_id; assert commit_id == "gdd10e03f9", commit_id; site = pathlib.Path(sys.argv[1]); files = [f for f in json.loads(pathlib.Path(sys.argv[2]).read_text())["files"] if f["path"].startswith("vllm/")]; assert len(files) == 24, len(files); bad = [f["path"] for f in files if hashlib.sha256((site / f["path"]).read_bytes()).hexdigest() != f["sha256"]]; assert not bad, bad' "${vllm_site_dir}" "/opt/paper1/inputs/upstream/vllm-0.25.0-702f4814-source/manifest.json"     && echo "/opt/paper1/src" > "${vllm_site_dir}/paper1_release.pth"     && patch -d "${vllm_site_dir}" -p1 --dry-run -f -F 0 < "/opt/paper1/experiments/patches/vllm-0.25.0-admission.patch"     && patch -d "${vllm_site_dir}" -p1 -f -F 0 < "/opt/paper1/experiments/patches/vllm-0.25.0-admission.patch"     && "/usr/bin/python3" -c 'import paper1.vllm_admission, vllm; assert vllm.__version__ == "0.25.0"'     && "/usr/bin/python3" -c 'import hashlib, pathlib, sys; site = pathlib.Path(sys.argv[1]); spec = {"--scheduling-policy": ("vllm/engine/arg_utils.py", "\"--scheduling-policy\", **scheduler_kwargs["), "--no-async-scheduling": ("vllm/engine/arg_utils.py", "\"--async-scheduling\", **scheduler_kwargs["), "--enable-chunked-prefill": ("vllm/engine/arg_utils.py", "\"--enable-chunked-prefill\","), "--no-enable-prefix-caching": ("vllm/engine/arg_utils.py", "\"--enable-prefix-caching\","), "--enable-per-request-metrics": ("vllm/entrypoints/openai/cli_args.py", "enable_per_request_metrics: bool = False")}; pinned = {"vllm/engine/arg_utils.py": "3b3ffa6b403d34188c6d2fe7a2dc36debcee7402a17fc6a6145e885130f3dacd", "vllm/entrypoints/openai/cli_args.py": "c0deeb051627e1eb54d0b4bb00cf0f751d55729c3ff41377cef58d9c48d9d129"}; texts = {}; [texts.__setitem__(rel, (site / rel).read_bytes()) for rel in pinned]; wrong = [rel for rel, digest in pinned.items() if hashlib.sha256(texts[rel]).hexdigest() != digest]; assert not wrong, wrong; missing = [flag for flag, (rel, token) in spec.items() if token.encode() not in texts[rel]]; assert not missing, missing; assert b"argparse.BooleanOptionalAction" in texts["vllm/engine/arg_utils.py"]' "${vllm_site_dir}"
+#22 11.94 checking file vllm/v1/core/sched/scheduler.py
+#22 11.94 checking file vllm/v1/request.py
+#22 11.96 patching file vllm/v1/core/sched/scheduler.py
+#22 11.96 patching file vllm/v1/request.py
+#22 DONE 15.5s
+
+#23 [stage-0 15/15] RUN set -euo pipefail     && test -x /usr/local/bin/uv     && UV_PROJECT_ENVIRONMENT="/opt/paper1-harness-venv" /usr/local/bin/uv sync --frozen --no-dev --no-editable --python "/usr/bin/python3"     && "/opt/paper1-harness-venv/bin/python" -c 'import paper1, paper1.nvidia_release, paper1.nvidia_commands, paper1.vllm_admission'     && "/opt/paper1-harness-venv/bin/python" -c 'import os; from paper1.nvidia_qualification import _probe_installed_vllm_source, check_installed_vllm_source; errors = check_installed_vllm_source(_probe_installed_vllm_source(os.environ["PAPER1_UPSTREAM_PYTHON"])); assert not errors, errors'     && "/opt/paper1-harness-venv/bin/paper1ctl" --help >/dev/null     && "/opt/paper1-harness-venv/bin/paper1" --help >/dev/null     && chmod 0755 /opt/paper1/environment/nvidia/entrypoint.sh
+#23 0.330 Using CPython 3.12.13 interpreter at: /usr/bin/python3
+#23 0.333 Creating virtual environment at: /opt/paper1-harness-venv
+#23 0.411    Building paper1-stochastic-service-queueing @ file:///opt/paper1
+#23 0.732 Downloading pydantic-core (2.0MiB)
+#23 0.733 Downloading openai (1.9MiB)
+#23 0.733 Downloading pyarrow (47.8MiB)
+#23 0.900  Downloaded pydantic-core
+#23 1.326  Downloaded openai
+#23 1.651       Built paper1-stochastic-service-queueing @ file:///opt/paper1
+#23 2.086  Downloaded pyarrow
+#23 2.087 Prepared 16 packages in 1.70s
+#23 2.126 Installed 16 packages in 39ms
+#23 2.127  + annotated-types==0.8.0
+#23 2.127  + anyio==4.15.1
+#23 2.127  + h11==0.16.0
+#23 2.127  + httpcore2==2.13.0
+#23 2.127  + httpx2==2.13.0
+#23 2.127  + idna==3.19
+#23 2.127  + jiter==0.17.0
+#23 2.127  + openai==3.14.1
+#23 2.127  + paper1-stochastic-service-queueing==0.1.0 (from file:///opt/paper1)
+#23 2.127  + pyarrow==25.0.1
+#23 2.127  + pydantic==2.13.5
+#23 2.127  + pydantic-core==2.46.5
+#23 2.127  + sniffio==1.3.1
+#23 2.127  + truststore==0.10.4
+#23 2.127  + typing-extensions==4.16.0
+#23 2.127  + typing-inspection==0.4.4
+#23 DONE 5.0s
+
+#24 exporting to oci image format
+#24 exporting layers
+#24 exporting layers 7.5s done
+#24 exporting manifest sha256:9ed0453e6cb1d6724255fb552609dd252a9393f9bb0ca3b69ad871fe2b7c184c done
+#24 exporting config sha256:0ec236170e5ae7dbb89be61e6e1ec7f96a1080500e7003eb486027303e60c56d done
+#24 sending tarball
+#24 sending tarball 64.9s done
+#24 DONE 72.4s
+
+#25 resolving provenance for metadata file
+#25 DONE 0.0s
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 6.14kB done
+#1 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.7
+#2 DONE 0.7s
+
+#3 docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+#3 resolve docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e 0.0s done
+#3 CACHED
+
+#4 [internal] load metadata for docker.io/vllm/vllm-openai:v0.25.0@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+#4 DONE 0.0s
+
+#5 [internal] load metadata for ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d
+#5 DONE 0.0s
+
+#6 [internal] load .dockerignore
+#6 transferring context: 447B done
+#6 DONE 0.0s
+
+#7 [stage-0  1/15] FROM docker.io/vllm/vllm-openai:v0.25.0@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+#7 resolve docker.io/vllm/vllm-openai:v0.25.0@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97 done
+#7 DONE 0.0s
+
+#8 FROM ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d
+#8 resolve ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d done
+#8 DONE 0.0s
+
+#9 [internal] load build context
+#9 transferring context: 16.78kB 0.0s done
+#9 DONE 0.0s
+
+#10 [stage-0  7/15] COPY analysis /opt/paper1/analysis
+#10 CACHED
+
+#11 [stage-0  3/15] RUN apt-get update && apt-get install -y --no-install-recommends     bash     ca-certificates     coreutils     curl     git     iproute2     jq     lsof     openssh-client     openssh-server     patch     procps     python3-venv     rsync     tmux     zstd     && rm -rf /var/lib/apt/lists/*     && mkdir -p /run/sshd /root/.ssh /workspace "/opt/paper1"     && chmod 700 /root/.ssh
+#11 CACHED
+
+#12 [stage-0 13/15] COPY inputs/upstream/vllm-0.25.0-702f4814-source /opt/paper1/inputs/upstream/vllm-0.25.0-702f4814-source
+#12 CACHED
+
+#13 [stage-0  4/15] WORKDIR /opt/paper1
+#13 CACHED
+
+#14 [stage-0 11/15] COPY inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer
+#14 CACHED
+
+#15 [stage-0  8/15] COPY configs /opt/paper1/configs
+#15 CACHED
+
+#16 [stage-0 10/15] COPY environment/nvidia /opt/paper1/environment/nvidia
+#16 CACHED
+
+#17 [stage-0  9/15] COPY experiments/patches /opt/paper1/experiments/patches
+#17 CACHED
+
+#18 [stage-0  2/15] COPY --from=ghcr.io/astral-sh/uv:0.6.6@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d /uv /usr/local/bin/uv
+#18 CACHED
+
+#19 [stage-0  6/15] COPY src /opt/paper1/src
+#19 CACHED
+
+#20 [stage-0 14/15] RUN set -euo pipefail     && test -x "/usr/bin/python3"     && vllm_site_dir="$("/usr/bin/python3" -c 'import pathlib, vllm; assert vllm.__version__ == "0.25.0", vllm.__version__; print(pathlib.Path(vllm.__file__).resolve().parent.parent)')"     && "/usr/bin/python3" -c 'import hashlib, json, pathlib, sys; from vllm._version import __commit_id__ as commit_id; assert commit_id == "gdd10e03f9", commit_id; site = pathlib.Path(sys.argv[1]); files = [f for f in json.loads(pathlib.Path(sys.argv[2]).read_text())["files"] if f["path"].startswith("vllm/")]; assert len(files) == 24, len(files); bad = [f["path"] for f in files if hashlib.sha256((site / f["path"]).read_bytes()).hexdigest() != f["sha256"]]; assert not bad, bad' "${vllm_site_dir}" "/opt/paper1/inputs/upstream/vllm-0.25.0-702f4814-source/manifest.json"     && echo "/opt/paper1/src" > "${vllm_site_dir}/paper1_release.pth"     && patch -d "${vllm_site_dir}" -p1 --dry-run -f -F 0 < "/opt/paper1/experiments/patches/vllm-0.25.0-admission.patch"     && patch -d "${vllm_site_dir}" -p1 -f -F 0 < "/opt/paper1/experiments/patches/vllm-0.25.0-admission.patch"     && "/usr/bin/python3" -c 'import paper1.vllm_admission, vllm; assert vllm.__version__ == "0.25.0"'     && "/usr/bin/python3" -c 'import hashlib, pathlib, sys; site = pathlib.Path(sys.argv[1]); spec = {"--scheduling-policy": ("vllm/engine/arg_utils.py", "\"--scheduling-policy\", **scheduler_kwargs["), "--no-async-scheduling": ("vllm/engine/arg_utils.py", "\"--async-scheduling\", **scheduler_kwargs["), "--enable-chunked-prefill": ("vllm/engine/arg_utils.py", "\"--enable-chunked-prefill\","), "--no-enable-prefix-caching": ("vllm/engine/arg_utils.py", "\"--enable-prefix-caching\","), "--enable-per-request-metrics": ("vllm/entrypoints/openai/cli_args.py", "enable_per_request_metrics: bool = False")}; pinned = {"vllm/engine/arg_utils.py": "3b3ffa6b403d34188c6d2fe7a2dc36debcee7402a17fc6a6145e885130f3dacd", "vllm/entrypoints/openai/cli_args.py": "c0deeb051627e1eb54d0b4bb00cf0f751d55729c3ff41377cef58d9c48d9d129"}; texts = {}; [texts.__setitem__(rel, (site / rel).read_bytes()) for rel in pinned]; wrong = [rel for rel, digest in pinned.items() if hashlib.sha256(texts[rel]).hexdigest() != digest]; assert not wrong, wrong; missing = [flag for flag, (rel, token) in spec.items() if token.encode() not in texts[rel]]; assert not missing, missing; assert b"argparse.BooleanOptionalAction" in texts["vllm/engine/arg_utils.py"]' "${vllm_site_dir}"
+#20 CACHED
+
+#21 [stage-0  5/15] COPY pyproject.toml uv.lock README.md /opt/paper1/
+#21 CACHED
+
+#22 [stage-0 12/15] COPY inputs/upstream/qwen2.5-3b-instruct-aa8e7253-tokenizer /opt/paper1/inputs/upstream/qwen2.5-3b-instruct-aa8e7253-tokenizer
+#22 CACHED
+
+#23 [stage-0 15/15] RUN set -euo pipefail     && test -x /usr/local/bin/uv     && UV_PROJECT_ENVIRONMENT="/opt/paper1-harness-venv" /usr/local/bin/uv sync --frozen --no-dev --no-editable --python "/usr/bin/python3"     && "/opt/paper1-harness-venv/bin/python" -c 'import paper1, paper1.nvidia_release, paper1.nvidia_commands, paper1.vllm_admission'     && "/opt/paper1-harness-venv/bin/python" -c 'import os; from paper1.nvidia_qualification import _probe_installed_vllm_source, check_installed_vllm_source; errors = check_installed_vllm_source(_probe_installed_vllm_source(os.environ["PAPER1_UPSTREAM_PYTHON"])); assert not errors, errors'     && "/opt/paper1-harness-venv/bin/paper1ctl" --help >/dev/null     && "/opt/paper1-harness-venv/bin/paper1" --help >/dev/null     && chmod 0755 /opt/paper1/environment/nvidia/entrypoint.sh
+#23 CACHED
+
+#24 exporting to image
+#24 exporting layers done
+#24 exporting manifest sha256:9ed0453e6cb1d6724255fb552609dd252a9393f9bb0ca3b69ad871fe2b7c184c done
+#24 exporting config sha256:0ec236170e5ae7dbb89be61e6e1ec7f96a1080500e7003eb486027303e60c56d done
+#24 exporting attestation manifest sha256:b3d2d7dd63d8ea614262f740277262a027a2f83cb07e9f4d071191df9b56338d done
+#24 exporting manifest list sha256:28c80bcbc82b5a3434204ba05a75e9c195e15209e1061dbb2648e20b164ecd1c done
+#24 naming to docker.io/library/paper1-nvidia-harness:0.1.0 done
+#24 DONE 0.0s
+WARNING: The requested image's platform (linux/amd64) does not match the detected host platform (linux/arm64/v8) and no specific platform was requested
+ssh-keygen: generating new host keys: DSA 
+{
+  "dropped_prompt_count": 0,
+  "dropped_prompt_count_final": 0,
+  "exact_match_rate": 1.0,
+  "exit_code": 0,
+  "pending_drop_count": 0,
+  "pending_drop_count_final": 0,
+  "recount_manifest_path": "/out/recount-manifest.json",
+  "recount_manifest_sha256": "741afe84fff7a5883c9727cbf2bef4973da2f5a694f551a36d559fc64b40cde8",
+  "verdict": "PASS"
+}
+/Users/quangtuan/paper1-builds/pass2b-2026-11-17/out-build/paper1-nvidia-harness-oci.tar : 97.13%   (  8.49 GiB =>   8.24 GiB, /Users/quangtuan/paper1-builds/pass2b-2026-11-17/out-build/paper1-nvidia-harness-oci.tar.zst) 
+bash environment/nvidia/build-release.sh --out-dir $O  1143.34s user 41.75s system 163% cpu 12:06.07 total

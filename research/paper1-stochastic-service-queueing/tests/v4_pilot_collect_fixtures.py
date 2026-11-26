@@ -56,6 +56,12 @@ class FakeEngine:
         self._dec = 0
         self._next_ns = 0
         self._count = 0
+        self._observed_response_ids: dict[str, str] = {}
+
+    def get_observed_response_id(self, request_id: str) -> str | None:
+        """As the real stream backend: the response id seen on the chunks (vLLM puts no id in metrics)."""
+        with self._lock:
+            return self._observed_response_ids.get(request_id)
 
     async def generate(self, spec: Any) -> BackendResult:
         """Same interface as the production streaming backend (``RequestSpec`` in, record out)."""
@@ -72,6 +78,7 @@ class FakeEngine:
             w_ms, ttft_ms, dec_ms = 1.0, 1.0, 2.0 + 0.25 * ((self._count * 7) % 11)
             eng_id = f"eng-rehearsal-{self._count:07d}"
             resp_id = f"chatcmpl-rehearsal-{self._count:07d}"
+            self._observed_response_ids[request_id] = resp_id
             q_ns = max(send_ns + 100_000, self._next_ns)
             sch_ns = q_ns + round(w_ms * 1e6)
             cmp_ns = sch_ns + round((ttft_ms + dec_ms) * 1e6)
@@ -109,10 +116,9 @@ class FakeEngine:
         done_ns = time.perf_counter_ns()
         return BackendResult(
             request_id=request_id, content="tok!", input_tokens=48, output_tokens_actual=out_tokens,
-            raw_metrics={"engine_request_id": eng_id, "response_id": resp_id,
-                         "api_queue_ms": w_ms, "api_ttft_after_schedule_ms": ttft_ms,
-                         "api_decode_ms": dec_ms, "e2e_latency_ms": w_ms + ttft_ms + dec_ms,
-                         "clock_domain_id": CLOCK_DOMAIN},
+            # vLLM 0.25.0 PerRequestTimingMetrics names only (signed metric-names note M3)
+            raw_metrics={"queue_time_ms": w_ms, "time_to_first_token_ms": ttft_ms,
+                         "generation_time_ms": dec_ms},
             client_send_ns=send_ns, client_first_token_ns=done_ns, client_received_ns=done_ns,
             finish_reason=finish, request_status=RequestStatus.COMPLETED,
             raw_usage={"prompt_tokens": 48, "completion_tokens": out_tokens,
@@ -205,6 +211,9 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
     hooks: dict[str, Any] = {
         "campaign_config_path": str(toml), "synthetic_tokenizers": tokenizers,
         "assets_verified": True,
+        # The fixture shrinks the 26 pilot runs with target overrides; a real v4 campaign refuses
+        # them (decision 2026-11-20, §9.3), so the in-process test hook allows them here only.
+        "test_allow_target_overrides": True,
     }
     # ``estimate`` (not run here) is the command that copies the open-loop skeletons of the
     # asset tree into qualification/skeletons.json; the seeded fixture left a toy file there.
@@ -215,7 +224,7 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
     try:
         candidate, _freeze, _ = cmds.prepare_candidate_main_manifest(
             campaign_dir, campaign_id=PILOT, max_seconds=3600.0, max_usd=25.0,
-            runtime_hooks=hooks, persist_schedules=False,
+            runtime_hooks=hooks, persist_schedules=False, hourly_rate_usd=1.99,  # note D4
         )
         candidate_sha = str(candidate["manifest_sha256"])
     except ValueError:
@@ -228,6 +237,7 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
         "manifest_sha256": candidate_sha, "operator_cost_approved": True,
         "researcher_approval": "sig-r", "supervisor_approval": "sig-s",
         "max_seconds": 3600.0, "max_usd": 25.0,
+        "hourly_rate_usd": 1.99,  # fixture: the rate the code used to assume (note D4 needs a declared one)
     }), encoding="utf-8")
     rc = cmds.campaign_main(
         ["freeze", "--campaign", PILOT, "--root", str(seeded.root), "--approvals", str(approvals)],
@@ -239,7 +249,7 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
 
 
 def collect_hooks(seeded: Any, campaign_dir: Path, runs: Any, hooks: dict[str, Any],
-                  engine: FakeEngine, sampler: SamplerLog) -> dict[str, Any]:
+                  engine: FakeEngine, sampler: SamplerLog, *, real_warmup: bool = False) -> dict[str, Any]:
     """The hook set of the rehearsal: fake engine, production collector and workload bundles."""
     rt_cfg = json.loads((campaign_dir / "manifest" / "runtime-config.json").read_text("utf-8"))
     adm_cfg = cmds._build_admission_config_from_cfg(rt_cfg, CLOCK_DOMAIN, campaign_dir)
@@ -247,7 +257,7 @@ def collect_hooks(seeded: Any, campaign_dir: Path, runs: Any, hooks: dict[str, A
         rt_cfg, campaign_dir, adm_cfg, {str(r.run_id): str(r.model_id) for r in runs},
     )
     bundles = cmds._load_workload_bundles_from_cfg(rt_cfg, campaign_dir, runtime_hooks=hooks)
-    return {
+    out = {
         **hooks,
         "stream_backend": engine,
         "workload_bundles": bundles,
@@ -260,6 +270,12 @@ def collect_hooks(seeded: Any, campaign_dir: Path, runs: Any, hooks: dict[str, A
         "kv_sampler_url": "http://fake-engine.invalid/v1",
         "kv_sampler_launcher": sampler.launcher,
     }
+    if real_warmup:
+        # Signed warm-up note W-e (2026-11-23): the real run_warmup path runs on the fake engine (frozen
+        # WARMUP schedule, warmup_min completions, engine-warmth gate) instead of the always-converged
+        # stub. Drain stays stubbed: the fake engine has no /metrics.
+        out.pop("warmup_runner")
+    return out
 
 
 def run_pilot_rehearsal(tmp_path: Path, *, attempts: int = ATTEMPTS,
@@ -272,7 +288,7 @@ def run_pilot_rehearsal(tmp_path: Path, *, attempts: int = ATTEMPTS,
     )
     engine = FakeEngine(trace_path)
     sampler = SamplerLog()
-    all_hooks = collect_hooks(seeded, campaign_dir, runs, hooks, engine, sampler)
+    all_hooks = collect_hooks(seeded, campaign_dir, runs, hooks, engine, sampler, real_warmup=True)
     executed: list[tuple[str, str]] = []
     original = NvidiaRuntime.execute_run
 

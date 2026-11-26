@@ -1,0 +1,13 @@
+{
+  "all_passed": true,
+  "collect_number": 2,
+  "gpu_probe": "",
+  "lock_released": true,
+  "locks": [],
+  "no_gpu_compute_process": true,
+  "no_process_references_campaign": true,
+  "procs": [],
+  "stop_owned_rc": 0,
+  "utc": "2026-11-24T20:07:40+00:00",
+  "vllm_port_closed": true
+}

@@ -291,11 +291,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--campaign-dir", type=Path, required=True)
     parser.add_argument("--asset-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--rehearsal", action="store_true",
+        help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
+    )
     args = parser.parse_args(argv)
     if args.out.exists():
         print(f"refusing to overwrite {args.out}", file=sys.stderr)
         return 2
-    report = build_diagnostics(args.campaign_dir, args.asset_root)
+    from analysis.preregistered.campaign_rows import AssetRootMismatchError, check_asset_root
+    from paper1.nvidia_rehearsal import RehearsalError, analysis_guard
+
+    try:
+        analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
+        check_asset_root(args.campaign_dir, args.asset_root)
+    except (RehearsalError, AssetRootMismatchError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    from analysis.preregistered.campaign_rows import allow_rehearsal_data
+
+    if args.rehearsal:
+        with allow_rehearsal_data():
+            report = build_diagnostics(args.campaign_dir, args.asset_root)
+        report["rehearsal"] = True
+        report["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision"
+    else:
+        report = build_diagnostics(args.campaign_dir, args.asset_root)
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({"out": str(args.out), **{k: v["status"] for k, v in report["summary"].items()}}, sort_keys=True))
     return 0

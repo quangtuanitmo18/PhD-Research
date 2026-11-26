@@ -1,0 +1,10 @@
+b55f195613cb96252fde58a0f82f7dd43a076069e7f06540bab788cb7f1aa22e  /workspace/t3-tests.tgz
+224c229dbf353d478863a37da501bf77b8b747bfb90238479e58e2d2ecd91fa3  /workspace/lag_probe.py
+560ac8be8ea2f2590be955f1aaa73605f2ffe1449bf47ce94f52a95d0c2e7f7f  /workspace/release-build-receipt.json
+docs
+tests
+Activate with: source t3-venv/bin/activate
+ + pygments==2.21.0
+ + pytest==9.1.1
+pytest 9.1.1 paper1 /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+pytest in harness venv: False

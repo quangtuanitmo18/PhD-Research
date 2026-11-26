@@ -1,0 +1,38 @@
+# docker run --rm --network none --read-only --platform linux/amd64 -v <check dir>:/chk:ro --entrypoint /opt/paper1-harness-venv/bin/python3 paper1-nvidia-harness:0.1.0 -I /chk/check.py (image 6d379de8…, manifest 66d430de…), 2026-11-23; worktree SHA-256 prefixes at 5878ec7: nvidia_runtime 623a178570edb368, nvidia_commands 109aebd26769ec8e, nvidia_campaign da7d81002486ddb2, nvidia_rehearsal 819620ae640801be
+release: f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c  environment/nvidia/release.json
+paper1: /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+paper1ctl release-check --descriptor-only: rc=0 ismatched_files": [],
+  "missing_files": [],
+  "pending_gates": [],
+  "qualification_status": "PENDING_GPU_QUALIFICATION",
+  "release_descriptor_sha256": "f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c",
+  "release_ready": true,
+  "schema_version": "paper1-nvidia-release-v2",
+  "v3_release_ready": false,
+  "verified_file_count": 93,
+  "workload_assets_v2_status": "ASSETS_BUILT"
+} 
+uv: uv 0.6.6
+open-file gate required: _signed_outstanding_cap True
+refused GPU env: ('PAPER1_ALLOW_H100', 'PAPER1_ALLOW_DRIVER_535', 'PAPER1_MIN_DRIVER_MAJOR', 'PAPER1_ALLOWED_GPUS')
+v4 init keys: 13 signed optional: ['max_outstanding_requests', 'outstanding_cap']
+W-e reason codes present: True True
+lifecycle stop: True
+budget scope: True True
+fresh rehearsal budget: True pilot-provenance
+D-1 signals: ['SIGTERM', 'SIGHUP'] SIGNAL_TERMINATED True True True True
+D-1 commands wrap: True True campaign checks signal at run boundary: True ledger from persist(): True
+G-1 export: workload/manifest.json ['workload/workloads/measurement-closed-inventory.jsonl', 'workload/workloads/measurement-open-skeleton.jsonl'] True
+W-1: W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23) | max ratio 1.5 | min per window 10
+W-1 counts recorded: True in failure detail: True
+present: analysis/preregistered/campaign_rows.py False 
+present: analysis/preregistered/measurement_report_v4.py False 
+present: tests/test_signal_controlled_stop.py False 
+present: tests/test_export_workload_inventory.py False 
+present: tests/test_warmup_w1_measurability.py False 
+ulimit (Docker Desktop container) soft 1048576 hard 1048576
+# installed module SHA-256 prefixes:
+nvidia_runtime 623a178570edb368
+nvidia_commands 109aebd26769ec8e
+nvidia_campaign da7d81002486ddb2
+nvidia_rehearsal 819620ae640801be

@@ -1,0 +1,151 @@
+{
+  "budget_usage": {
+    "authorization_elapsed_seconds": 561.639774,
+    "authorization_estimated_usd": 0.341883,
+    "authorization_sha256": "3c01eadb5625defbd484778b5e37866bcc2058d18ac2d8c2f20fff757c6e78a4",
+    "billed_seconds": 4638.0,
+    "billing_quantum_seconds": 1.0,
+    "budget_scope": "PER_AUTHORIZATION",
+    "by_authorization": {
+      "3c01eadb5625defbd484778b5e37866bcc2058d18ac2d8c2f20fff757c6e78a4": {
+        "elapsed_seconds": 561.639774,
+        "estimated_usd": 0.341883,
+        "max_seconds": 86400.0,
+        "max_usd": 50.0
+      },
+      "a914fea7ff9bfd2034be0da0157bb8b838c924e1b1f880a50fa7635881970036": {
+        "elapsed_seconds": 848.5411528851448,
+        "estimated_usd": 0.495183,
+        "max_seconds": 7200.0,
+        "max_usd": 5.0
+      },
+      "c8e0ac92f731d923acf227d7aa0d1a0fc508f947ad2d09638400a05e12e4bc35": {
+        "elapsed_seconds": 3227.0637524750473,
+        "estimated_usd": 1.736792,
+        "max_seconds": 14400.0,
+        "max_usd": 10.0
+      }
+    },
+    "campaign_id": "nvidia-campaign-v4-pilot",
+    "clock_session_id": "linux_btime:1793951855",
+    "cost_model_note": "upper_estimate_only_does_not_stop_provider_pod_billing",
+    "cumulative_elapsed_seconds": 4637.244679,
+    "cumulative_estimated_usd": 2.82145,
+    "engine_quiescence_confirmed": true,
+    "hourly_rate_usd": 2.19,
+    "last_clock_reading": 1493991.568815,
+    "max_seconds": 86400.0,
+    "max_usd": 50.0,
+    "phase_checks": {
+      "await": 23,
+      "dispatch": 23,
+      "drain": 2,
+      "stage_boundary": 17,
+      "startup": 4,
+      "warmup": 3
+    },
+    "provider_billing_stopped_by_harness": false,
+    "remaining_seconds": 81629.360226,
+    "schema_version": "paper1-nvidia-budget-usage-v2",
+    "stop_confirmed": true,
+    "storage_reserve_usd": 0.0,
+    "unconfirmed_stop_reason": null,
+    "unsafe_unconfirmed_stop": false
+  },
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "detail": {
+    "consecutive_window_drift": [
+      {
+        "latency": 0.154234,
+        "queue_depth": 0.0,
+        "rps": 0.198712
+      }
+    ],
+    "counts": {
+      "cancelled_count": 0,
+      "completed_count": 100,
+      "converged": true,
+      "dispatched_count": 100,
+      "effective_timeout_s": 600.0,
+      "failed_count": 0,
+      "max_abs_dispatch_lag_s": 0.0008832956096874733,
+      "paced_rate_rps": 9.0,
+      "phase_elapsed_s": 13.599079049890861,
+      "planned_count": 220,
+      "timed_out_count": 0,
+      "unresolved_in_flight_count": 0,
+      "unsent_count": 120,
+      "unsent_reason": "CONVERGED",
+      "warmup_attempted": 100,
+      "warmup_completed": 100,
+      "warmup_load_mode": "configured"
+    },
+    "error": "WarmupConvergenceError: WARMUP_ENGINE_WARMTH_UNMEASURABLE: fewer than 100 per-token times, or fewer than 10 among the first requests",
+    "plan": {
+      "arrival_rate_rps": 9.0,
+      "cell_id": "RHO075",
+      "client_concurrency": null,
+      "concurrency": null,
+      "drain_before_measurement": true,
+      "generation_mode": "NATURAL_EOS",
+      "input_tokens": null,
+      "lambda_cap": 12.0,
+      "model_id": "external3b",
+      "output_max_tokens": null,
+      "replicate_seed": 11,
+      "reset_e4_phase_zero": false,
+      "rho_nominal": 0.75,
+      "run_id": "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11",
+      "stage": "OPEN-DEV-3B",
+      "uses_periodic_low_high": false,
+      "warmup_attempt_ceiling": 220,
+      "warmup_load": "configured",
+      "warmup_max": 200,
+      "warmup_min": 100,
+      "warmup_mode": "steady_poisson",
+      "warmup_rate_rps": 9.0,
+      "warmup_timeout_s": 600,
+      "window_label": "finite-window empty-start",
+      "workload_id": "MIX1"
+    },
+    "thresholds": {
+      "max_queue_depth_drift": 2.0,
+      "max_relative_latency_drift": 0.05,
+      "max_relative_rps_drift": 0.05,
+      "min_windows": 4,
+      "window_size_completions": 50
+    },
+    "windows": [
+      {
+        "completions": 50,
+        "first_completion_offset_s": 0.7391725277993828,
+        "last_completion_offset_s": 6.398643382824957,
+        "mean_latency_ms": 1194.1902075428516,
+        "mean_queue_depth": 0.0,
+        "median_per_token_ms": 10.127011756423748,
+        "median_service_ms": 1005.1919849356636,
+        "per_token_count": 50,
+        "rps": 8.65805324476374,
+        "window_index": 0,
+        "window_span_s": 5.659470855025575
+      },
+      {
+        "completions": 50,
+        "first_completion_offset_s": 6.535552043002099,
+        "last_completion_offset_s": 13.598521417938173,
+        "mean_latency_ms": 1460.0738391606137,
+        "mean_queue_depth": 0.0,
+        "median_per_token_ms": 10.104105774236402,
+        "median_service_ms": 1160.2269109571353,
+        "per_token_count": 49,
+        "rps": 6.937592023814133,
+        "window_index": 1,
+        "window_span_s": 7.062969374936074
+      }
+    ]
+  },
+  "reason": "WARMUP_ENGINE_WARMTH_UNMEASURABLE",
+  "run_id": "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11",
+  "schema_version": "paper1-nvidia-failure-artifact-v2",
+  "status": "PARTIAL"
+}

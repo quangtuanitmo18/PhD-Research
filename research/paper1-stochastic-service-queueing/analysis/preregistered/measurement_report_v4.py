@@ -57,6 +57,7 @@ NATURAL_EOS: Final = "NATURAL_EOS"
 _OUTCOME_OF_STATUS: Final = {
     mc.PASS: PASS, mc.REPORTED: PASS, mc.FAIL: FAIL, mc.FLAGGED: FAIL,
     "INCOMPLETE": FAIL, mc.INCONCLUSIVE: FAIL, "OFF": NOT_COMPUTED, "MISSING": NOT_COMPUTED,
+    "NOT_COMPUTED": NOT_COMPUTED,
 }
 _NO_ORIGIN: Final = (
     f"invalid bundle: an open-loop run without the mandatory measurement origin "
@@ -145,7 +146,9 @@ def _m3(campaign_dir: Path, run_id: str, stage: str, raw: RunRawFields) -> dict[
         if line.strip():
             samples.append(json.loads(line))
     result = mc.m3_kv_peak(samples, raw.run_seconds)
-    if result["status"] == mc.REPORTED:
+    if result["status"] == "NOT_COMPUTED":
+        reason = f"KV gauge never read: {result['reason']} (the run is kept)"
+    elif result["status"] == mc.REPORTED:
         reason = (f"peak kv_cache_usage_perc {result['peak_kv_cache_usage_perc']} from "
                   f"{result['samples']} samples over {raw.run_seconds:.1f} s (reported, no gate)")
     else:
@@ -331,6 +334,101 @@ def _sampler_pair(loaded: CampaignRows, raws: Mapping[str, RunRawFields],
     return out
 
 
+TIMED_OUT: Final = "TIMED_OUT"
+TIMEOUT_LAYER: Final = (
+    "TOTAL_DEADLINE: the stream inactivity limit equals [limits] request_timeout_s and the total "
+    "deadline is the remaining part of it, so the inactivity limit never fires first (note D2)"
+)
+GAP_STATUSES: Final = ("FAILED", "PARTIAL", "STARTED", "PLANNED_NOT_STARTED")
+
+
+def _timeouts(loaded: CampaignRows) -> dict[str, Any]:
+    """Note D2 (signed 2026-11-20): TIMED_OUT attempts per cell; expected 0, never dropped."""
+    per_cell: dict[str, dict[str, Any]] = {}
+    for row in loaded.rows:
+        key = f"{row.stage}/{row.cell_id}"
+        cell = per_cell.setdefault(key, {"attempts": 0, "timed_out": 0, "runs_with_timeouts": []})
+        cell["attempts"] += 1
+        if row.request_status == TIMED_OUT:
+            cell["timed_out"] += 1
+            if row.run_id not in cell["runs_with_timeouts"]:
+                cell["runs_with_timeouts"].append(row.run_id)
+    total = sum(c["timed_out"] for c in per_cell.values())
+    return {
+        "per_cell": dict(sorted(per_cell.items())),
+        "timed_out_total": total,
+        "layer": TIMEOUT_LAYER,
+        "treatment": (
+            "none: no attempt timed out" if total == 0 else
+            "censored at the deadline, kept in the data; their treatment in the analysis needs a "
+            "written decision before the sample-size record is signed (note D2)"
+        ),
+    }
+
+
+def _gaps(ledger_runs: Mapping[str, Mapping[str, Any]], ledger: Mapping[str, Any] | None = None,
+          campaign_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Runs that left a hole in the data (note D1: a BOOT_ID_CHANGED run is never re-run), and an
+    unconfirmed stop that was resolved (signed note 2026-11-21, U5): listed, never hidden."""
+    gaps = [
+        {"run_id": run_id, "stage": entry.get("stage"), "split": entry.get("split"),
+         "status": entry.get("status"), "reason": entry.get("reason")}
+        for run_id, entry in sorted(ledger_runs.items())
+        if str(entry.get("status")) in GAP_STATUSES
+    ]
+    ref = (ledger or {}).get("unconfirmed_stop_resolved")
+    if isinstance(ref, Mapping):
+        record: dict[str, Any] = {}
+        if campaign_dir is not None:
+            path = Path(campaign_dir) / str(ref.get("path", ""))
+            if path.is_file() and not path.is_symlink():
+                record = json.loads(path.read_text(encoding="utf-8"))
+        gaps.append({"run_id": None, "stage": None, "split": None, "status": "UNCONFIRMED_STOP_RESOLVED",
+                     "reason": record.get("original_unconfirmed_stop_reason"), "record": ref.get("path"),
+                     "record_sha256": ref.get("sha256")})
+    return gaps
+
+
+W1_SIMULATED_MAX_MISSING_SHARE: Final = 0.10
+
+
+def _warmup_per_token(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """Signed W-1 amendment 2a (2026-11-23): per run, the per-token counts of the two warm-up gate
+    windows and the missing share. Diagnostic only, no check and no gate. A share above 10 % is outside
+    the simulated range: its handling is decided in writing before the sample-size record is signed.
+    Reads raw/ only (TRAIN and SELECTION runs; sealed-final/ is never opened here)."""
+    runs: dict[str, Any] = {}
+    for run_id, entry in sorted(ledger_runs.items()):
+        if str(entry.get("split")).upper() not in SPLITS:
+            continue
+        run_dir = campaign_dir / "raw" / run_id
+        counts, source = None, None
+        bundle, artifact = run_dir / "bundle.json", run_dir / "failure-artifact.json"
+        if bundle.is_file():
+            counts = (json.loads(bundle.read_text(encoding="utf-8")).get("warmup_evidence") or {}).get(
+                "engine_warmth_window_counts")
+            source = "bundle.warmup_evidence"
+        if counts is None and artifact.is_file():
+            counts = (json.loads(artifact.read_text(encoding="utf-8")).get("detail") or {}).get(
+                "engine_warmth_window_counts")
+            source = "failure-artifact.detail"
+        share = counts.get("missing_share") if isinstance(counts, Mapping) else None
+        runs[run_id] = {
+            "status": entry.get("status"), "reason": entry.get("reason"), "source": source if counts else None,
+            "window_counts": counts, "missing_share": share,
+            "above_simulated_range": (share > W1_SIMULATED_MAX_MISSING_SHARE) if isinstance(share, (int, float)) else None,
+        }
+    shares = [r["missing_share"] for r in runs.values() if isinstance(r["missing_share"], (int, float))]
+    return {
+        "role": "DIAGNOSTIC_ONLY (signed W-1 amendment 2a)",
+        "simulated_max_missing_share": W1_SIMULATED_MAX_MISSING_SHARE,
+        "runs": runs,
+        "runs_with_counts": len(shares),
+        "max_missing_share": max(shares) if shares else None,
+        "runs_above_simulated_range": sorted(k for k, r in runs.items() if r["above_simulated_range"]),
+    }
+
+
 def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
     """The measurement-checks report of the TRAIN and SELECTION runs of a campaign tree."""
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
@@ -387,6 +485,9 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         "campaign_check_names": list(CAMPAIGN_CHECKS),
         "runs": runs,
         "campaign_checks": campaign_rows,
+        "timeouts": _timeouts(loaded),
+        "warmup_per_token": _warmup_per_token(campaign_dir, ledger_runs),
+        "gaps": _gaps(ledger_runs, ledger, campaign_dir),
         "summary": {
             "runs": len(runs),
             "rows": len(every),
@@ -408,11 +509,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--campaign-dir", type=Path, required=True)
     parser.add_argument("--asset-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--rehearsal", action="store_true",
+        help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
+    )
     args = parser.parse_args(argv)
     if args.out.exists():
         print(f"refusing to overwrite {args.out}", file=sys.stderr)
         return 2
-    report = build_report(args.campaign_dir, args.asset_root)
+    from analysis.preregistered.campaign_rows import AssetRootMismatchError, check_asset_root
+    from paper1.nvidia_rehearsal import RehearsalError, analysis_guard
+
+    try:
+        analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
+        check_asset_root(args.campaign_dir, args.asset_root)
+    except (RehearsalError, AssetRootMismatchError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    from analysis.preregistered.campaign_rows import allow_rehearsal_data
+
+    if args.rehearsal:
+        with allow_rehearsal_data():
+            report = build_report(args.campaign_dir, args.asset_root)
+        report["rehearsal"] = True
+        report["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision"
+    else:
+        report = build_report(args.campaign_dir, args.asset_root)
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     summary = report["summary"]
     print(json.dumps({"out": str(args.out), **summary["outcomes"],

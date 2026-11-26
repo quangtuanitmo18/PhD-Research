@@ -1,0 +1,6 @@
+$ /opt/paper1-harness-venv/bin/python -m analysis.preregistered.measurement_report_v4 --campaign-dir /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/results/extract --asset-root /opt/paper1/environment/nvidia/release-assets-v2 --out /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/results/report.json --rehearsal
+rc=1
+--- stdout
+
+--- stderr
+/opt/paper1-harness-venv/bin/python: Error while finding module specification for 'analysis.preregistered.measurement_report_v4' (ModuleNotFoundError: No module named 'analysis.preregistered')

@@ -1,0 +1,252 @@
+"""Rehearsal campaigns (decision docs/decisions/2026-11-20-paper1-v4-rehearsal-mode-note.md, §9).
+
+A rehearsal is a copy of a frozen pilot campaign under ``/workspace/rehearsal/`` that runs four
+collect runs at reduced targets to exercise the collect path on the real GPU. It produces no
+evidence: a marker file and a runtime-config flag (which must agree) mark it, every key document
+carries ``"rehearsal": true``, and every real-campaign path refuses it.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+REHEARSAL_MARKER = "REHEARSAL_NOT_EVIDENCE"
+REHEARSAL_ROOT = Path("/workspace/rehearsal")
+REHEARSAL_EXPORT_SUFFIX = "-REHEARSAL"
+REHEARSAL_RESULTS_DIRNAME = "rehearsal"  # ~/paper1-results/rehearsal/
+REHEARSAL_MAX_SECONDS = 2700.0  # 45 min (amendment §9.4 of 2026-11-20)
+REHEARSAL_MAX_USD = 2.0
+V4_CAMPAIGN_PREFIX = "nvidia-campaign-v4"
+# Runtime-config keys that change the signed sample size; forbidden in every real v4 campaign,
+# allowed only in a rehearsal campaign (decision 2026-11-20, §9.3).
+TARGET_OVERRIDE_KEYS: tuple[str, ...] = ("completion_target_override", "attempt_budget_override")
+# The four collect cells of the rehearsal (§9.4; CL-MIX1 K04 on 7B dropped: CL-MIX1-3B K04 already
+# covers the closed loop and the model switch): (stage, cell_id).
+REHEARSAL_CELLS: tuple[tuple[str, str], ...] = (
+    ("OPEN-DEV", "RHO092"),
+    ("OPEN-DEV-NOSAMPLER", "RHO092"),
+    ("PILOT-E6", "BURST075"),
+    ("CL-MIX1-3B", "K04"),
+)
+# Not copied from the pilot: measurement outputs and anything a rehearsal writes itself.
+_NOT_COPIED = ("raw", "sealed-final", "logs", "exports", "kv-sampler")
+MARKER_TEXT = (
+    "This campaign is a REHEARSAL. Nothing in it is evidence; no number from it may be cited or used\n"
+    "for any decision except whether the code runs (docs/decisions/2026-11-20-paper1-v4-rehearsal-mode-note.md).\n"
+)
+
+
+class RehearsalError(ValueError):
+    """A rehearsal rule is violated (refuse the command)."""
+
+
+def rehearsal_target(completion_target: int) -> int:
+    """§3: max(20, ceil(0.05 x target)); never above the signed target."""
+    target = int(completion_target)
+    return min(target, max(20, math.ceil(0.05 * target)))
+
+
+def _under(path: Path, root: Path) -> bool:
+    try:
+        Path(os.path.abspath(path)).relative_to(os.path.abspath(root))
+    except ValueError:
+        return False
+    return True
+
+
+def rehearsal_state(
+    campaign_dir: Path,
+    rt_cfg: Mapping[str, Any] | None,
+    *,
+    rehearsal_root: Path = REHEARSAL_ROOT,
+    allow_test_overrides: bool = False,
+) -> bool:
+    """True for a valid rehearsal campaign, False for a real one; raises on any inconsistency.
+
+    A real campaign must carry no marker, no flag and no target override; a rehearsal campaign
+    must carry both marker and flag and live under the rehearsal root.
+    """
+    marker = (Path(campaign_dir) / REHEARSAL_MARKER).exists()
+    flag = bool(isinstance(rt_cfg, Mapping) and rt_cfg.get("rehearsal") is True)
+    if marker != flag:
+        raise RehearsalError(
+            f"REHEARSAL_STATE_MISMATCH: marker={marker} runtime-config flag={flag} in {campaign_dir}"
+        )
+    if marker:
+        if not _under(Path(campaign_dir), rehearsal_root):
+            raise RehearsalError(f"REHEARSAL_OUTSIDE_ROOT: {campaign_dir} is not under {rehearsal_root}")
+        return True
+    # ``allow_test_overrides`` comes only from in-process test hooks; the CLI never passes it.
+    is_v4 = Path(campaign_dir).name.startswith(V4_CAMPAIGN_PREFIX)
+    if is_v4 and isinstance(rt_cfg, Mapping) and not allow_test_overrides:
+        present = [k for k in TARGET_OVERRIDE_KEYS if k in rt_cfg]
+        if present:
+            raise RehearsalError(
+                "TARGET_OVERRIDE_IN_REAL_CAMPAIGN: " + ",".join(present) + " (allowed only in a rehearsal)"
+            )
+    return False
+
+
+def flagged_rehearsal_documents(campaign_dir: Path, names: Iterable[str] = ("bundle.json",)) -> list[Path]:
+    """Run manifests (each run's ``bundle.json``) and other key documents under ``campaign_dir`` that carry ``"rehearsal": true``."""
+    hits: list[Path] = []
+    wanted = set(names)
+    for dirpath, _dirs, files in os.walk(campaign_dir):
+        for name in files:
+            if name not in wanted:
+                continue
+            path = Path(dirpath) / name
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(doc, Mapping) and doc.get("rehearsal") is True:
+                hits.append(path)
+    return hits
+
+
+def require_real_campaign(campaign_dir: Path, rt_cfg: Mapping[str, Any] | None) -> None:
+    """Refuse a rehearsal campaign, or a real directory holding any rehearsal-flagged document."""
+    marker = (Path(campaign_dir) / REHEARSAL_MARKER).exists()
+    flag = bool(isinstance(rt_cfg, Mapping) and rt_cfg.get("rehearsal") is True)
+    if marker or flag:
+        raise RehearsalError(f"REHEARSAL_CAMPAIGN_REFUSED: {campaign_dir} is a rehearsal")
+    hits = flagged_rehearsal_documents(Path(campaign_dir))
+    if hits:
+        raise RehearsalError(
+            f"REHEARSAL_DOCUMENT_IN_REAL_CAMPAIGN: {len(hits)} rehearsal-flagged document(s), e.g. {hits[0]}"
+        )
+
+
+def select_rehearsal_runs(runs: Sequence[Any]) -> list[Any]:
+    """The first run (in plan order) of each of the four rehearsal cells, with reduced targets."""
+    from dataclasses import replace
+
+    chosen: list[Any] = []
+    for stage, cell in REHEARSAL_CELLS:
+        match = next(
+            (r for r in runs if str(getattr(r, "stage", "")) == stage and str(getattr(r, "cell_id", "")) == cell),
+            None,
+        )
+        if match is None:
+            raise RehearsalError(f"REHEARSAL_CELL_MISSING: {stage}/{cell}")
+        target = rehearsal_target(int(match.completion_target))
+        # Attempt budget scaled by the same factor; never below the target, never above the signed one.
+        scaled = math.ceil(target * int(match.attempt_budget) / max(1, int(match.completion_target)))
+        budget = min(int(match.attempt_budget), max(target, scaled))
+        chosen.append(replace(match, completion_target=target, attempt_budget=budget))
+    return chosen
+
+
+def _rewrite_paths(value: Any, old: str, new: str) -> Any:
+    if isinstance(value, str) and (value == old or value.startswith(old.rstrip("/") + "/")):
+        return new + value[len(old):]
+    if isinstance(value, dict):
+        return {k: _rewrite_paths(v, old, new) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_rewrite_paths(v, old, new) for v in value]
+    return value
+
+
+def init_rehearsal_from_frozen(
+    pilot_dir: Path,
+    rehearsal_root: Path = REHEARSAL_ROOT,
+) -> Path:
+    """Copy a frozen pilot campaign into ``<rehearsal_root>/<campaign id>`` and mark it a rehearsal.
+
+    The pilot directory is only read. Measurement outputs and logs are not copied. Absolute paths
+    in the runtime-config that point into the pilot are rewritten to the copy, so that nothing the
+    rehearsal writes can land in the pilot directory.
+    """
+    pilot_dir = Path(os.path.abspath(pilot_dir))
+    rehearsal_root = Path(os.path.abspath(rehearsal_root))
+    if _under(pilot_dir, rehearsal_root):
+        raise RehearsalError("REHEARSAL_SOURCE_IS_A_REHEARSAL: --from-frozen must be a real campaign")
+    rt_path = pilot_dir / "manifest" / "runtime-config.json"
+    if not rt_path.is_file():
+        raise RehearsalError(f"REHEARSAL_SOURCE_NOT_INITIALIZED: {rt_path} missing")
+    pilot_cfg = json.loads(rt_path.read_text(encoding="utf-8"))
+    require_real_campaign(pilot_dir, pilot_cfg)
+    if not (pilot_dir / "manifest" / "main-manifest.json").is_file():
+        raise RehearsalError("REHEARSAL_SOURCE_NOT_FROZEN: manifest/main-manifest.json missing (freeze first)")
+    target = rehearsal_root / pilot_dir.name
+    if os.path.lexists(target):
+        raise RehearsalError(f"REHEARSAL_TARGET_EXISTS: {target}")
+    rehearsal_root.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(
+        pilot_dir,
+        target,
+        symlinks=True,
+        ignore=lambda _d, names: [n for n in names if n in _NOT_COPIED or n.endswith(".flock")],
+    )
+    _start_rehearsal_budget_fresh(target / "manifest")
+    cfg = _rewrite_paths(pilot_cfg, str(pilot_dir), str(target))
+    cfg["rehearsal"] = True
+    cfg["rehearsal_source_campaign_dir"] = str(pilot_dir)
+    (target / "manifest" / "runtime-config.json").write_text(
+        json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    (target / REHEARSAL_MARKER).write_text(MARKER_TEXT, encoding="utf-8")
+    (target / "logs").mkdir(exist_ok=True)
+    return target
+
+
+def results_destination_ok(dest: Path, *, home: Path | None = None) -> bool:
+    """``verify-copy`` of a rehearsal may only write under ``~/paper1-results/rehearsal/``."""
+    base = (home or Path.home()) / "paper1-results" / REHEARSAL_RESULTS_DIRNAME
+    return _under(Path(dest), base)
+
+
+def rehearsal_export_name(name: str) -> str:
+    stem, dot, ext = name.partition(".")
+    return f"{stem}{REHEARSAL_EXPORT_SUFFIX}{dot}{ext}" if dot else f"{name}{REHEARSAL_EXPORT_SUFFIX}"
+
+
+def is_rehearsal_data(campaign_dir: Path) -> bool:
+    """A campaign directory (on the pod or extracted on the Mac) that holds rehearsal data."""
+    return (Path(campaign_dir) / REHEARSAL_MARKER).exists() or bool(flagged_rehearsal_documents(Path(campaign_dir)))
+
+
+def analysis_guard(campaign_dir: Path, *, rehearsal_flag: bool, out: Path, home: Path | None = None) -> None:
+    """Report/diagnostics: ``--rehearsal`` exactly when the data is a rehearsal; output only under
+    ``~/paper1-results/rehearsal/`` for a rehearsal."""
+    data = is_rehearsal_data(campaign_dir)
+    if data and not rehearsal_flag:
+        raise RehearsalError("REHEARSAL_DATA_WITHOUT_FLAG: this campaign is a rehearsal; pass --rehearsal")
+    if rehearsal_flag and not data:
+        raise RehearsalError("REHEARSAL_FLAG_ON_REAL_DATA: --rehearsal given for a real campaign")
+    if rehearsal_flag and not results_destination_ok(out, home=home):
+        raise RehearsalError(f"REHEARSAL_OUTPUT_OUTSIDE_RESULTS: {out} is not under ~/paper1-results/rehearsal/")
+
+
+PILOT_PROVENANCE_DIR = "pilot-provenance"
+
+
+def _start_rehearsal_budget_fresh(manifest_dir: Path) -> None:
+    """Signed budget-scope note (2026-11-23), B2: a rehearsal starts with its own budget.
+
+    The pilot's ``budget-usage.json`` and ledger are kept read-only under ``manifest/pilot-provenance/``
+    (no watchdog reads them). The rehearsal's ``budget-usage.json`` is removed and its ledger loses the
+    pilot's ``budget_usage`` block, so its 2700 s / 2 USD cap counts from zero. The pilot directory is
+    not touched (this runs on the copy)."""
+    prov = manifest_dir / PILOT_PROVENANCE_DIR
+    prov.mkdir(parents=True, exist_ok=True)
+    usage = manifest_dir / "budget-usage.json"
+    ledger_path = manifest_dir / "campaign-ledger.json"
+    for src in (usage, ledger_path):
+        if src.is_file() and not src.is_symlink():
+            shutil.copy2(src, prov / src.name)
+            os.chmod(prov / src.name, 0o444)
+    if usage.exists() or usage.is_symlink():
+        usage.unlink()
+    if ledger_path.is_file() and not ledger_path.is_symlink():
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        if isinstance(ledger, dict) and "budget_usage" in ledger:
+            ledger.pop("budget_usage")
+            ledger_path.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")

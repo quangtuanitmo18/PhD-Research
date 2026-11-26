@@ -1,0 +1,6 @@
+bash: line 1: /etc/profile.d/paper1-env.sh: No such file or directory
+d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937  environment/nvidia/release.json
+rc=0
+{'descriptor_verified': True, 'verified_file_count': 93, 'errors': [], 'release_descriptor_sha256': 'd69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937'}
+tracked 93 has_rehearsal True
+/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_rehearsal.py 2700.0

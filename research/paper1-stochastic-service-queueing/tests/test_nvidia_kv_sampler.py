@@ -33,7 +33,7 @@ def test_sampler_writes_one_row_per_tick_and_records_failed_scrapes(tmp_path: Pa
         value = next(values)
         if value is None:
             raise OSError("connection refused")
-        return {"vllm:gpu_cache_usage_perc": value, "running": 3.0, "waiting": 1.0}
+        return {"vllm:kv_cache_usage_perc": value, "running": 3.0, "waiting": 1.0}  # vLLM 0.25.0 name
 
     ticks = iter([False, False, False, False, True])
     out = tmp_path / "logs" / "run.jsonl"
@@ -60,7 +60,7 @@ class _Metrics(BaseHTTPRequestHandler):
 
     def do_GET(self):
         type(self).hits += 1
-        body = json.dumps({"running": 2, "waiting": 0, "kv_cache_usage_perc": 0.42}).encode()
+        body = json.dumps({"running": 2, "waiting": 0, "vllm:kv_cache_usage_perc": 0.42}).encode()  # vLLM 0.25.0 name
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

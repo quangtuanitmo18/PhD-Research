@@ -65,6 +65,7 @@ class _Seeded:
         manifest, _freeze, _ = cmds.prepare_candidate_main_manifest(
             campaign_dir, campaign_id=campaign_dir.name, max_seconds=3600.0, max_usd=25.0,
             runtime_hooks={"campaign_config_path": str(toml), "skeletons": skeletons}, persist_schedules=False,
+            hourly_rate_usd=1.99,  # note D4: the same rate the approvals declare
         )
         return manifest
 
@@ -75,6 +76,7 @@ class _Seeded:
             "manifest_sha256": manifest_sha256, "operator_cost_approved": True,
             "researcher_approval": "sig-r", "supervisor_approval": "sig-s",
             "max_seconds": 3600.0, "max_usd": 25.0,
+            "hourly_rate_usd": 1.99,  # fixture: the rate the code used to assume (note D4 needs a declared one)
         }), encoding="utf-8")
         return cmds.campaign_main(
             ["freeze", "--campaign", campaign_dir.name, "--root", str(self.root), "--approvals", str(approvals)],
@@ -170,14 +172,16 @@ def test_estimate_refuses_a_campaign_v4_with_final_runs(seeded: _Seeded, capsys)
 
     for campaign_id in (MAIN, "nvidia-campaign-v4-final"):
         campaign_dir, toml = seeded.seat(campaign_id)
-        before = _tree(campaign_dir)
         stage = build_stage_manifest(
             campaign_id=campaign_id, stage_scope="estimate", source_sha256=seeded.fix.source_sha256,
             config_sha256=seeded.fix.config_sha256, runtime_sha256=seeded.fix.runtime_sha256,
             max_seconds=3600.0, max_usd=15.0,
         )
         auth = seeded.tmp / f"estimate-authorisation-{campaign_id}.json"
-        auth.write_text(json.dumps({**stage, "run_scope": campaign_id}), encoding="utf-8")
+        from tests.v4_installed_vllm_fixture import write_stage_authorization
+
+        write_stage_authorization(campaign_dir, stage, auth)  # the operator's step, before estimate
+        before = _tree(campaign_dir)
         code = cmds.campaign_main(
             ["estimate", "--campaign", campaign_id, "--root", str(seeded.root), "--authorization", str(auth)],
             runtime_hooks={"capacity_runners": {"main7b": _Unused(), "external3b": _Unused()},

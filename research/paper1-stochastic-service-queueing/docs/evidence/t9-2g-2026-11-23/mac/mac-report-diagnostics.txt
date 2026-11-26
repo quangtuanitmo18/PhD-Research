@@ -1,0 +1,19 @@
+== release
+RELEASE-OK
+  "descriptor_verified": true,
+  "verified_file_count": 93,
+ASSETS-OK
+== report without --rehearsal
+refused: REHEARSAL_DATA_WITHOUT_FLAG: this campaign is a rehearsal; pass --rehearsal
+no-flag rc=2 (must be 2)
+== report --rehearsal
+  File "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing/analysis/preregistered/campaign_rows.py", line 326, in load_rows
+    raise ValueError(f"{run_id}: request {request_id} not in the measurement inventory")
+ValueError: nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11: request nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11-measurement-00000 not in the measurement inventory
+report rc=1
+== diagnostics --rehearsal
+  File "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing/analysis/preregistered/campaign_rows.py", line 326, in load_rows
+    raise ValueError(f"{run_id}: request {request_id} not in the measurement inventory")
+ValueError: nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11: request nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11-measurement-00000 not in the measurement inventory
+diagnostics rc=1
+(eval):1: no matches found: /Users/quangtuan/paper1-results/rehearsal/t9-2g-2026-11-23/*.json

@@ -134,6 +134,9 @@ def read_run(campaign_dir: Path, run_id: str, *, expected_bundle_sha256: str) ->
     if hashlib.sha256(bundle_bytes).hexdigest() != expected_bundle_sha256:
         raise ValueError(f"{run_id}: bundle.json SHA-256 does not match the ledger")
     bundle = json.loads(bundle_bytes)
+    from analysis.preregistered.campaign_rows import refuse_rehearsal_bundle
+
+    refuse_rehearsal_bundle(bundle, run_id)
     outcome = bundle.get("outcome")
     if not isinstance(outcome, Mapping):
         raise ValueError(f"{run_id}: bundle has no outcome")  # noqa: TRY004 (malformed file)

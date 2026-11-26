@@ -1,0 +1,5 @@
+run | status | W-e gate | ratio (<=1.5) | warm-up completed/planned | drifts lat, rps, q (DIAGNOSTIC_ONLY)
+external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11 | COMPLETE | PASSED | 0.995793 | 100/220 | 0.131963 0.133688 0.0 DIAGNOSTIC_ONLY | rule W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23)
+main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47 | COMPLETE | PASSED | 0.997076 | 100/220 | 1.01991 0.151942 0.0 DIAGNOSTIC_ONLY | rule W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23)
+main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11 | COMPLETE | PASSED | 0.981436 | 100/220 | 0.172071 0.152262 0.0 DIAGNOSTIC_ONLY | rule W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23)
+main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11 | COMPLETE | PASSED | 0.986539 | 100/220 | 0.339567 0.327578 0.0 DIAGNOSTIC_ONLY | rule W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23)

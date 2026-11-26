@@ -1,0 +1,3 @@
+rc=2
+
+collect refused: CAMPAIGN_NOT_COMPLETE: final campaign state PARTIAL

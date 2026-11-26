@@ -27,9 +27,11 @@ its raw evidence is CAPTURED; every other run is returned in ``excluded`` with t
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -195,6 +197,65 @@ def _load_inventory(
     return out
 
 
+# Rehearsal data (decision 2026-11-20-paper1-v4-rehearsal-mode-note.md, §5.4/§9.1) is refused by every
+# reader of bundles unless the caller opened ``allow_rehearsal_data()`` (only the measurement report
+# and diagnostics, with an explicit ``--rehearsal``). Fitting, evaluation and sample-size paths never do.
+_ALLOW_REHEARSAL: contextvars.ContextVar[bool] = contextvars.ContextVar("allow_rehearsal", default=False)
+
+
+class RehearsalDataError(ValueError):
+    """A rehearsal bundle reached a path that does not accept rehearsal data."""
+
+
+@contextmanager
+def allow_rehearsal_data():
+    token = _ALLOW_REHEARSAL.set(True)
+    try:
+        yield
+    finally:
+        _ALLOW_REHEARSAL.reset(token)
+
+
+def refuse_rehearsal_bundle(bundle: Mapping[str, Any], run_id: str) -> None:
+    if bundle.get("rehearsal") is True and not _ALLOW_REHEARSAL.get():
+        raise RehearsalDataError(
+            f"{run_id}: rehearsal bundle refused (REHEARSAL_NOT_EVIDENCE); only the measurement report "
+            "and diagnostics read it, with --rehearsal"
+        )
+
+
+SCENARIO_FREEZE: Final = "qualification/scenario-freeze.json"
+WORKLOAD_MANIFEST_PIN: Final = "workload/manifest.json"
+
+
+class AssetRootMismatchError(ValueError):
+    """The asset root is not the inventory the campaign froze (G-1)."""
+
+
+def check_asset_root(campaign_dir: Path, asset_root: Path) -> None:
+    """CLI pre-check (G-1): refuse before any row is read. :func:`load_rows` checks again."""
+    manifest = Path(asset_root) / "manifest.json"
+    _require_campaign_inventory(Path(campaign_dir), Path(asset_root), _sha256(manifest) if manifest.is_file() else None)
+
+
+def _require_campaign_inventory(campaign_dir: Path, asset_root: Path, asset_manifest_sha256: str | None) -> None:
+    """G-1 (T9 on image 2g): when the campaign's scenario freeze pins its workload manifest, the asset
+    root must be that manifest (the export carries it under ``workload/``). Another inventory, such as
+    the repository's release assets, is refused here instead of failing later on a missing request."""
+    freeze = campaign_dir / SCENARIO_FREEZE
+    if not freeze.is_file():
+        return
+    pin = (_read_json(freeze).get("raw_file_inventory") or {}).get(WORKLOAD_MANIFEST_PIN)
+    if pin is None:
+        return
+    if pin != asset_manifest_sha256:
+        raise AssetRootMismatchError(
+            f"ASSET_ROOT_NOT_CAMPAIGN_INVENTORY: {Path(asset_root) / 'manifest.json'} is {asset_manifest_sha256}, "
+            f"the campaign's scenario freeze pins {pin}; use --asset-root <campaign>/workload "
+            "(it is in the export)"
+        )
+
+
 def load_rows(
     campaign_dir: Path,
     asset_root: Path,
@@ -244,6 +305,7 @@ def load_rows(
         if _sha256(bundle_path) != expected_sha:
             raise ValueError(f"{run_id}: bundle.json SHA-256 does not match the ledger")
         bundle = _read_json(bundle_path)
+        refuse_rehearsal_bundle(bundle, run_id)
         if _split(bundle.get("split")) != split or bundle.get("run_id") != run_id:
             raise ValueError(f"{run_id}: bundle split/run id disagree with the ledger")
         if bundle.get("replicate_seed") != entry.get("replicate_seed") or bundle.get("stage") != entry.get("stage"):
@@ -260,6 +322,7 @@ def load_rows(
             continue
         selected[run_id] = {**entry, "split": split, "bundle": bundle, "dir": bundle_path.parent}
     inventory = _load_inventory(asset_root, selected, result)
+    _require_campaign_inventory(campaign_dir, asset_root, result.asset_manifest_sha256)
     for inv_row in inventory.values():
         result.inventory_by_run.setdefault(str(inv_row["run_id"]), []).append(inv_row)
     for rows in result.inventory_by_run.values():

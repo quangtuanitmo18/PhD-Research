@@ -110,8 +110,8 @@ All release-tracked files (`87` files in `environment/nvidia/release.json["file_
 
 | Artifact / Checkpoint | Relative Path | Verified SHA-256 Digest |
 | --- | --- | --- |
-| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `075ba152c5aefc5be36b2b4e5de28aa0b3c3f305e25358257e50bb9cb65b5e42` |
-| **Release Build Code Digest (`87` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `88ed1f5274725fbad2a12c093b44bd6795782d83c68aa3960aa16f4be5f67163` |
+| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c` |
+| **Release Build Code Digest (`87` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `211402854d61d65609a3f6a3d8166d13110d7e5230395c0761fc3a7b62854639` |
 | **Operator Handoff (`O01`–`O13` + Post-`O13` CPU Boundary)** | `environment/nvidia/OPERATOR_HANDOFF.md` | `9547d0b7e961ec48e60e846b17c71da19e0cf03ddad773c1dfe9ccf91c880346` |
 | **Russian Manuscript LaTeX Source** | `manuscript/paper1_ru.tex` | `430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349` |
 | **Russian Manuscript Compiled PDF (`10` pages)** | `manuscript/paper1_ru.pdf` | `ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839` |
@@ -173,3 +173,42 @@ sources by P5 of `docs/plans/2026-11-15-paper1-v4-release-pod-reading.md` (signe
 release-assets-v2 manifest were added). Where the text above says `87` tracked files, the
 current count is `92`; the digests in the table are kept current by
 `scripts/sync_release_hashes.py` as before.
+
+## Erratum of 2026-11-20 (appended; the text above is not edited)
+
+2026-11-20: 92 -> 93 release-tracked files. `src/paper1/nvidia_rehearsal.py` (the rehearsal
+campaign module of `docs/decisions/2026-11-20-paper1-v4-rehearsal-mode-note.md`, §9) was added to
+the release sources, signed in chat 2026-11-20 by the researcher with the same procedure as P5: it is
+imported by the tracked `nvidia_campaign.py` and `nvidia_commands.py`, so its content must be
+attested by the release. Where the text above says `87` or `92` tracked files, the current count is
+`93`; the digests in the table are kept current by `scripts/sync_release_hashes.py` as before.
+
+## Erratum of 2026-11-21 (appended; the text above is not edited)
+
+Two tests named in the R02 row were renamed (review of 2026-11-21, approved in chat), because qualify
+became their one hooked step after the harness started reading vLLM 0.25.0's real metric names
+(`docs/decisions/2026-11-21-paper1-v4-vllm-metric-names-note.md`). Real vLLM sends no end-to-end time,
+so production qualify measures client timestamps, and their in-process server is too noisy for the
+signed 5 % A/B/C gates.
+
+| Old name | New name |
+|---|---|
+| `test_t5_remediation_production_runtime_hooks_none_with_local_http_server` | `test_t5_remediation_local_http_server_production_except_qualify` |
+| `test_t5_cli_end_to_end_without_runtime_hooks` | `test_t5_cli_end_to_end_production_except_qualify` |
+
+Production-qualify coverage moved to
+`tests/test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine` (pass 2e, T3 stage 2).
+
+## Erratum of 2026-11-21, second (appended; the text above is not edited)
+
+The protected digest of `tests/test_warmup_clock_contract.py` (one of the 67 pre-existing test files) changed
+from `5fbbc4f7074c4ec54b643d80b7ca1a50f53a66724f12f822b69f7ddc4a4d26d6` to
+`f58c1dd8042be13f9688a55c7ee1661ce9dd0694145372e8b3b0a60148c9ea36`. The change was approved in chat on
+2026-11-21 under M3 of `docs/decisions/2026-11-21-paper1-v4-vllm-metric-names-note.md`; the parent commit
+is 3ad15c6.
+
+- The three fake servers in the file now emit vLLM 0.25.0's `queue_time_ms`, `time_to_first_token_ms` and
+  `generation_time_ms`, with the same values: 0.001 s / 0.003 s became 1.0 ms / 3.0 ms.
+- The invented `queue_time`, `prefill_time`, `decode_time`, `waiting`, `api_*`, `e2e_latency_ms`,
+  `engine_request_id`, `response_id` and `clock_domain_id` keys inside `metrics` were removed.
+- No assertion or expected value changed. The full diff is in the commit message.

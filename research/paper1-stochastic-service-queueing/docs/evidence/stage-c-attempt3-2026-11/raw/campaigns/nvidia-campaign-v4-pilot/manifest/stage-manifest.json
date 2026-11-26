@@ -1,0 +1,12 @@
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "config_sha256": "f8adb40703cc8077431a056a63c30da8b078eda4b652e5cf9abfbfa1c95f0c93",
+  "manifest_sha256": "5f402a65b2c1565e445dd049dd803b2564da0123faae4795964391b2ee2c8f2d",
+  "max_seconds": 7200.0,
+  "max_usd": 5.0,
+  "run_scope": "nvidia-campaign-v4-pilot",
+  "runtime_sha256": "b11c75ed5321cd846b9f873cdbcad3001f78953c40a03f0b4fd21de08c8539b2",
+  "schema_version": "paper1-nvidia-stage-manifest-v2",
+  "source_sha256": "3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc",
+  "stage_scope": "qualify"
+}

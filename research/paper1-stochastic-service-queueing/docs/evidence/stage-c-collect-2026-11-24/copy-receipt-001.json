@@ -1,0 +1,15 @@
+{
+  "archive_name": "nvidia-campaign-v4-pilot.tar",
+  "archive_sha256": "17ac2c826e073f2620e02752e317cffc6ff7703d4881bca58bd91d8764b68991",
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "completed_runs": 23,
+  "export_inventory_sha256": "535c9b36ee40812edc9bffff314d80291547571f4c58c906e81d3780bc49fa4f",
+  "failed_runs": 3,
+  "missing_runs": 0,
+  "partial_runs": 0,
+  "provider_termination_performed": false,
+  "schema_version": "paper1-nvidia-copy-receipt-v2",
+  "source_campaign_state": "FAILED",
+  "source_ledger_sha256": "46e64ac7e47d3e92bf7d489810848e2bc63abc3bf9ae15f94b11e3737971ff0f",
+  "state": "COPY_VERIFIED"
+}

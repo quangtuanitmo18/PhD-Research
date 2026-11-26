@@ -1,0 +1,10 @@
+head-1-estimate-returns.jsonl   21 {"line": 4145, "value": 0}
+head-2-estimate-returns.jsonl   21 {"line": 4145, "value": 0}
+head-3-estimate-returns.jsonl   21 {"line": 4145, "value": 0}
+head-4-estimate-returns.jsonl   21 {"line": 4145, "value": 0}
+head-5-estimate-returns.jsonl   21 {"line": 4145, "value": 0}
+old-1-estimate-returns.jsonl   21 {"line": 4006, "value": 0}
+old-2-estimate-returns.jsonl   21 {"line": 4006, "value": 0}
+old-3-estimate-returns.jsonl   21 {"line": 4006, "value": 0}
+old-4-estimate-returns.jsonl   21 {"line": 4006, "value": 0}
+old-5-estimate-returns.jsonl   21 {"line": 4006, "value": 0}

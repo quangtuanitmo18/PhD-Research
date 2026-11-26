@@ -1,0 +1,52 @@
+{
+  "argv": [
+    "/opt/paper1-harness-venv/bin/python",
+    "-m",
+    "tests.t3_fake_vllm.reduced_collect",
+    "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns",
+    "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/main-authorization.json",
+    "/opt/paper1/environment/nvidia/release.json",
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11,nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11,nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11",
+    "22",
+    "20"
+  ],
+  "ids": [
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11"
+  ],
+  "alive_before_sigterm": false,
+  "first_rc": 2,
+  "first_stderr_tail": "collect refused: CAMPAIGN_NOT_COMPLETE: final campaign state PARTIAL\n",
+  "resume_rc": 2,
+  "resume_stderr_tail": "collect refused: CAMPAIGN_NOT_COMPLETE: final campaign state PARTIAL\n",
+  "statuses": {
+    "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": [
+      "PLANNED_NOT_STARTED",
+      null
+    ],
+    "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": [
+      "FAILED",
+      "WARMUP_CONVERGENCE_FAILED"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": [
+      "FAILED",
+      "WARMUP_CONVERGENCE_FAILED"
+    ]
+  },
+  "first_bundle_kept": false,
+  "boot_ids_equal": true,
+  "ttft_delays": [
+    {
+      "request_id": "chatcmpl-nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11-warmup-00000",
+      "delay_s": 35.0
+    }
+  ],
+  "any_timed_out": false,
+  "fault_rc": 2,
+  "fault_stderr_tail": "collect failed: DrainFailureError: failed to verify quiescent drain at http://127.0.0.1:8000/v1: failed to fetch Prometheus /metrics from http://127.0.0.1:8000/metrics: HTTP Error 500: Internal Server Error\nserver stop on exit failed: DrainFailureError: failed to verify quiescent drain at http://127.0.0.1:8000/v1: failed to fetch Prometheus /metrics from http://127.0.0.1:8000/metrics: HTTP Error 500: Internal Server Error\n",
+  "orphan_server_pids": [
+    "server-39425.pid"
+  ],
+  "seconds": 1059.6
+}

@@ -1,0 +1,1097 @@
+{
+ "static": {
+  "a_source_manifest": [
+   "nvidia_commands.py:1137"
+  ],
+  "admission_config": [
+   "nvidia_commands.py:1187",
+   "nvidia_commands.py:1188"
+  ],
+  "allow_compressed_calibration_time": [
+   "nvidia_commands.py:3075"
+  ],
+  "allow_driver_535": [
+   "nvidia_qualification.py:2498"
+  ],
+  "allow_h100": [
+   "nvidia_qualification.py:2462"
+  ],
+  "attempt_budget_override": [
+   "nvidia_commands.py:6692"
+  ],
+  "attempt_budgets": [
+   "nvidia_commands.py:4292"
+  ],
+  "b_admission_log_path": [
+   "nvidia_commands.py:2080"
+  ],
+  "b_source_manifest": [
+   "nvidia_commands.py:1142"
+  ],
+  "base_url": [
+   "nvidia_commands.py:3245",
+   "nvidia_commands.py:3251",
+   "nvidia_commands.py:828",
+   "nvidia_commands.py:874",
+   "nvidia_runtime.py:119"
+  ],
+  "c_source_manifest": [
+   "nvidia_commands.py:1147"
+  ],
+  "calibration_amendment_receipt": [
+   "nvidia_commands.py:5900"
+  ],
+  "campaign_config_path": [
+   "nvidia_commands.py:5637",
+   "nvidia_commands.py:5693",
+   "nvidia_commands.py:601"
+  ],
+  "campaign_id": [
+   "nvidia_commands.py:599",
+   "nvidia_commands.py:899"
+  ],
+  "client_clock_domain_id": [
+   "nvidia_commands.py:956"
+  ],
+  "clock_domain_id": [
+   "nvidia_commands.py:1191",
+   "nvidia_commands.py:2203",
+   "nvidia_commands.py:2520",
+   "nvidia_commands.py:6794"
+  ],
+  "completion_target_override": [
+   "nvidia_commands.py:6693"
+  ],
+  "condition_switch_hook": [
+   "nvidia_commands.py:4124",
+   "nvidia_commands.py:4221"
+  ],
+  "condition_urls": [
+   "nvidia_commands.py:805",
+   "nvidia_commands.py:806"
+  ],
+  "config_sha256": [
+   "nvidia_commands.py:6101"
+  ],
+  "contract_mode": [
+   "nvidia_commands.py:5998"
+  ],
+  "deadline_cal_drain_timeout_s": [
+   "nvidia_commands.py:3089"
+  ],
+  "deadline_cal_time_scale": [
+   "nvidia_commands.py:3074"
+  ],
+  "default_model": [
+   "nvidia_commands.py:6771"
+  ],
+  "drain_timeout_s": [
+   "nvidia_commands.py:2787",
+   "nvidia_commands.py:2938",
+   "nvidia_commands.py:3089"
+  ],
+  "e0_requests": [
+   "nvidia_commands.py:2467"
+  ],
+  "expected_serving_config_sha256": [
+   "nvidia_commands.py:901"
+  ],
+  "generation_contract": [
+   "nvidia_commands.py:2211",
+   "nvidia_commands.py:2471",
+   "nvidia_commands.py:2531",
+   "nvidia_commands.py:6772"
+  ],
+  "hardware_expectations": [
+   "nvidia_qualification.py:2437"
+  ],
+  "hardware_overrides": [
+   "nvidia_qualification.py:2438"
+  ],
+  "lifecycle_manager": [
+   "nvidia_commands.py:4123",
+   "nvidia_commands.py:4220",
+   "nvidia_commands.py:6855"
+  ],
+  "limits": [
+   "nvidia_calibration.py:1295",
+   "nvidia_commands.py:571",
+   "nvidia_commands.py:7865"
+  ],
+  "max_num_seqs": [
+   "nvidia_commands.py:1196"
+  ],
+  "min_driver_major": [
+   "nvidia_qualification.py:2501",
+   "nvidia_qualification.py:2502"
+  ],
+  "model_freeze_receipt_sha256": [
+   "nvidia_commands.py:6197"
+  ],
+  "models": [
+   "nvidia_qualification.py:3506",
+   "nvidia_qualification.py:3965"
+  ],
+  "outstanding_cap": [
+   "nvidia_commands.py:4054"
+  ],
+  "overhead_measured_attempts": [
+   "nvidia_commands.py:2200"
+  ],
+  "overhead_setup_attempts": [
+   "nvidia_commands.py:2197"
+  ],
+  "parity_tolerance_ms": [
+   "nvidia_commands.py:1198"
+  ],
+  "patched_b_tree_sha256": [
+   "nvidia_commands.py:1201"
+  ],
+  "patched_c_tree_sha256": [
+   "nvidia_commands.py:1202"
+  ],
+  "poisson_dispatch_duration_s": [
+   "nvidia_commands.py:2848",
+   "nvidia_commands.py:2858"
+  ],
+  "poisson_drain_timeout_s": [
+   "nvidia_commands.py:2938"
+  ],
+  "poisson_probe_requests": [
+   "nvidia_commands.py:2845",
+   "nvidia_commands.py:2846"
+  ],
+  "poisson_probe_seed": [
+   "nvidia_commands.py:2840"
+  ],
+  "poisson_subwindow_seconds": [
+   "nvidia_commands.py:2839"
+  ],
+  "poisson_telemetry_samples": [
+   "nvidia_commands.py:2891"
+  ],
+  "poisson_window_duration_s": [
+   "nvidia_commands.py:2833"
+  ],
+  "poisson_window_seconds": [
+   "nvidia_commands.py:2835"
+  ],
+  "port": [
+   "nvidia_runtime.py:117",
+   "nvidia_runtime.py:118"
+  ],
+  "preflight_report": [
+   "nvidia_commands.py:901"
+  ],
+  "prepared_assets_receipt": [
+   "nvidia_qualification.py:1117"
+  ],
+  "proc_root": [
+   "nvidia_qualification.py:1676"
+  ],
+  "r0_concurrency": [
+   "nvidia_commands.py:2758"
+  ],
+  "r0_drain_timeout_s": [
+   "nvidia_commands.py:2787"
+  ],
+  "r0_max_requests": [
+   "nvidia_commands.py:2764",
+   "nvidia_commands.py:2765"
+  ],
+  "r0_warmup_s": [
+   "nvidia_commands.py:2759"
+  ],
+  "r0_window_s": [
+   "nvidia_commands.py:2760"
+  ],
+  "raw_file_inventory": [
+   "nvidia_commands.py:6073"
+  ],
+  "rehearsal": [
+   "nvidia_rehearsal.py:117",
+   "nvidia_rehearsal.py:76"
+  ],
+  "release_path": [
+   "nvidia_commands.py:5645"
+  ],
+  "request_timeout_s": [
+   "nvidia_commands.py:2214",
+   "nvidia_commands.py:2474",
+   "nvidia_commands.py:2534",
+   "nvidia_commands.py:4053",
+   "nvidia_commands.py:6774"
+  ],
+  "require_bc_source_identity": [
+   "nvidia_commands.py:1203"
+  ],
+  "require_observed_serving_config": [
+   "nvidia_qualification.py:1666",
+   "nvidia_qualification.py:2425"
+  ],
+  "run_ids": [
+   "nvidia_commands.py:6688",
+   "nvidia_commands.py:6689",
+   "nvidia_commands.py:6691"
+  ],
+  "schema_version": [
+   "nvidia_commands.py:597",
+   "nvidia_commands.py:897"
+  ],
+  "server_pid": [
+   "nvidia_qualification.py:1668",
+   "nvidia_qualification.py:2145",
+   "nvidia_qualification.py:2426"
+  ],
+  "server_pid_by_model": [
+   "nvidia_qualification.py:1669",
+   "nvidia_qualification.py:1670",
+   "nvidia_qualification.py:2146",
+   "nvidia_qualification.py:2427"
+  ],
+  "server_switcher": [
+   "nvidia_commands.py:4122",
+   "nvidia_commands.py:4219",
+   "nvidia_commands.py:6855"
+  ],
+  "shared_calibration_config_sha256": [
+   "nvidia_commands.py:6115"
+  ],
+  "single_gpu_lifecycle": [
+   "nvidia_commands.py:864",
+   "nvidia_commands.py:871",
+   "nvidia_commands.py:874"
+  ],
+  "skeletons": [
+   "nvidia_commands.py:4228",
+   "nvidia_commands.py:6049"
+  ],
+  "skeletons_path": [
+   "nvidia_commands.py:4230"
+  ],
+  "source_calibration_fingerprint": [
+   "nvidia_commands.py:5850",
+   "nvidia_commands.py:6174"
+  ],
+  "source_manifests_path": [
+   "nvidia_commands.py:1153"
+  ],
+  "state_probe_requests": [
+   "nvidia_commands.py:2527"
+  ],
+  "upstream_python": [
+   "nvidia_qualification.py:853"
+  ],
+  "upstream_tree_sha256": [
+   "nvidia_commands.py:1200"
+  ],
+  "workload_bundles": [
+   "nvidia_commands.py:1770",
+   "nvidia_commands.py:5593"
+  ],
+  "workload_dir": [
+   "nvidia_commands.py:3746",
+   "nvidia_commands.py:3747"
+  ]
+ },
+ "dynamic": [
+  {
+   "loc": "nvidia_calibration.py:1293",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1294",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1293",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1298",
+   "fn": "<module>",
+   "obj": "limits",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1299",
+   "fn": "<module>",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1298",
+   "fn": "<module>",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1293",
+   "fn": "_cfg_lookup",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1294",
+   "fn": "_cfg_lookup",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1293",
+   "fn": "_cfg_lookup",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1298",
+   "fn": "_cfg_lookup",
+   "obj": "limits",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1299",
+   "fn": "_cfg_lookup",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_calibration.py:1298",
+   "fn": "_cfg_lookup",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:731",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:733",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:787",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "switcher_key"
+  },
+  {
+   "loc": "nvidia_commands.py:832",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "switcher_key"
+  },
+  {
+   "loc": "nvidia_commands.py:856",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "sw_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1217",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:1243",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "dir_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1270",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "path_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1774",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:2084",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "dir_key"
+  },
+  {
+   "loc": "nvidia_commands.py:3187",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:517",
+   "fn": "<module>",
+   "obj": "rt_cfg",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:579",
+   "fn": "<module>",
+   "obj": "where",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:823",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "map_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1115",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "path_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1117",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "dir_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1265",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "map_key"
+  },
+  {
+   "loc": "nvidia_commands.py:5123",
+   "fn": "<module>",
+   "obj": "rt_cfg",
+   "kind": "get",
+   "key": "wb_key"
+  },
+  {
+   "loc": "nvidia_commands.py:7868",
+   "fn": "<module>",
+   "obj": "where",
+   "kind": "get",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:7887",
+   "fn": "<module>",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "0"
+  },
+  {
+   "loc": "nvidia_commands.py:7887",
+   "fn": "<module>",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "1"
+  },
+  {
+   "loc": "nvidia_commands.py:580",
+   "fn": "<module>",
+   "obj": "where",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:611",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:623",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:3238",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:4041",
+   "fn": "<module>",
+   "obj": "rt_cfg",
+   "kind": "in",
+   "key": "sw_key"
+  },
+  {
+   "loc": "nvidia_commands.py:5838",
+   "fn": "<module>",
+   "obj": "rc",
+   "kind": "get",
+   "key": "hk_key"
+  },
+  {
+   "loc": "nvidia_commands.py:6550",
+   "fn": "<module>",
+   "obj": "rt_cfg",
+   "kind": "in",
+   "key": "sw_key"
+  },
+  {
+   "loc": "nvidia_commands.py:614",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:630",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:631",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:868",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:868",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:3533",
+   "fn": "<module>",
+   "obj": "rt_cfg_qual",
+   "kind": "in",
+   "key": "sw_key"
+  },
+  {
+   "loc": "nvidia_commands.py:5839",
+   "fn": "<module>",
+   "obj": "rc",
+   "kind": "subscript",
+   "key": "hk_key"
+  },
+  {
+   "loc": "nvidia_commands.py:631",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:618",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:517",
+   "fn": "_contains_forbidden_probe_overrides",
+   "obj": "rt_cfg",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:579",
+   "fn": "_signed_optional_mismatches",
+   "obj": "where",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:580",
+   "fn": "_signed_optional_mismatches",
+   "obj": "where",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:611",
+   "fn": "validate_v4_runtime_config",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:623",
+   "fn": "validate_v4_runtime_config",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:614",
+   "fn": "validate_v4_runtime_config",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:630",
+   "fn": "validate_v4_runtime_config",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:631",
+   "fn": "validate_v4_runtime_config",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:631",
+   "fn": "validate_v4_runtime_config",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:618",
+   "fn": "validate_v4_runtime_config",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:731",
+   "fn": "_second_source_mismatches",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:733",
+   "fn": "_second_source_mismatches",
+   "obj": "runtime_cfg",
+   "kind": "subscript",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:787",
+   "fn": "_resolve_model_base_url",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "switcher_key"
+  },
+  {
+   "loc": "nvidia_commands.py:832",
+   "fn": "_resolve_model_base_url",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "switcher_key"
+  },
+  {
+   "loc": "nvidia_commands.py:823",
+   "fn": "_resolve_model_base_url",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "map_key"
+  },
+  {
+   "loc": "nvidia_commands.py:856",
+   "fn": "_ensure_cli_lifecycle_manager",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "sw_key"
+  },
+  {
+   "loc": "nvidia_commands.py:868",
+   "fn": "_ensure_cli_lifecycle_manager",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:868",
+   "fn": "_ensure_cli_lifecycle_manager",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:1115",
+   "fn": "_resolve_source_manifests_from_cfg",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "path_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1117",
+   "fn": "_resolve_source_manifests_from_cfg",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "dir_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1217",
+   "fn": "_active_lifecycle_admission_log_path",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:1243",
+   "fn": "_resolve_admission_log_path",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "dir_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1270",
+   "fn": "_resolve_admission_log_path",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "path_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1265",
+   "fn": "_resolve_admission_log_path",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "map_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1774",
+   "fn": "_load_workload_bundles_and_dir_from_cfg",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:2084",
+   "fn": "_read_condition_b_events_from_disk",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "dir_key"
+  },
+  {
+   "loc": "nvidia_commands.py:3187",
+   "fn": "_load_cap_cal_tokenizer_receipt",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:3238",
+   "fn": "_build_production_estimate_probes",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_commands.py:3533",
+   "fn": "_run_qualify_cmd",
+   "obj": "rt_cfg_qual",
+   "kind": "in",
+   "key": "sw_key"
+  },
+  {
+   "loc": "nvidia_commands.py:4041",
+   "fn": "_run_estimate_cmd",
+   "obj": "rt_cfg",
+   "kind": "in",
+   "key": "sw_key"
+  },
+  {
+   "loc": "nvidia_commands.py:5123",
+   "fn": "_extract_asset_manifest_config",
+   "obj": "rt_cfg",
+   "kind": "get",
+   "key": "wb_key"
+  },
+  {
+   "loc": "nvidia_commands.py:5838",
+   "fn": "_verify_cli_shared_calibration_reuse",
+   "obj": "rc",
+   "kind": "get",
+   "key": "hk_key"
+  },
+  {
+   "loc": "nvidia_commands.py:5839",
+   "fn": "_verify_cli_shared_calibration_reuse",
+   "obj": "rc",
+   "kind": "subscript",
+   "key": "hk_key"
+  },
+  {
+   "loc": "nvidia_commands.py:6550",
+   "fn": "_run_collect_cmd",
+   "obj": "rt_cfg",
+   "kind": "in",
+   "key": "sw_key"
+  },
+  {
+   "loc": "nvidia_commands.py:7868",
+   "fn": "_signed_outstanding_cap",
+   "obj": "where",
+   "kind": "get",
+   "key": "key"
+  },
+  {
+   "loc": "nvidia_commands.py:7887",
+   "fn": "_open_file_limit_gate",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "0"
+  },
+  {
+   "loc": "nvidia_commands.py:7887",
+   "fn": "_open_file_limit_gate",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "1"
+  },
+  {
+   "loc": "nvidia_commands.py:1115",
+   "fn": "_load_one",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "path_key"
+  },
+  {
+   "loc": "nvidia_commands.py:1117",
+   "fn": "_load_one",
+   "obj": "runtime_cfg",
+   "kind": "get",
+   "key": "dir_key"
+  },
+  {
+   "loc": "nvidia_contract.py:763",
+   "fn": "<module>",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "name"
+  },
+  {
+   "loc": "nvidia_contract.py:763",
+   "fn": "_parse_config",
+   "obj": "limits",
+   "kind": "subscript",
+   "key": "name"
+  },
+  {
+   "loc": "nvidia_qualification.py:495",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:1212",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:2022",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:2317",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:2324",
+   "fn": "<module>",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:495",
+   "fn": "_probe_free_disk_gb",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:1212",
+   "fn": "_probe_running_image_identity",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:2022",
+   "fn": "capture_runtime",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:2317",
+   "fn": "check_runtime",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_qualification.py:2324",
+   "fn": "check_runtime",
+   "obj": "runtime_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_rehearsal.py:88",
+   "fn": "<module>",
+   "obj": "rt_cfg",
+   "kind": "in",
+   "key": "k"
+  },
+  {
+   "loc": "nvidia_rehearsal.py:88",
+   "fn": "rehearsal_state",
+   "obj": "rt_cfg",
+   "kind": "in",
+   "key": "k"
+  }
+ ],
+ "helpers": [
+  {
+   "loc": "nvidia_calibration.py:1305",
+   "fn": "<module>",
+   "callee": "_cfg_lookup",
+   "keys": [
+    "request_timeout_s"
+   ]
+  },
+  {
+   "loc": "nvidia_calibration.py:1314",
+   "fn": "<module>",
+   "callee": "_cfg_lookup",
+   "keys": [
+    "outstanding_cap",
+    "max_outstanding_requests"
+   ]
+  },
+  {
+   "loc": "nvidia_calibration.py:1305",
+   "fn": "resolve_calibration_request_timeout_s",
+   "callee": "_cfg_lookup",
+   "keys": [
+    "request_timeout_s"
+   ]
+  },
+  {
+   "loc": "nvidia_calibration.py:1314",
+   "fn": "resolve_calibration_outstanding_cap",
+   "callee": "_cfg_lookup",
+   "keys": [
+    "outstanding_cap",
+    "max_outstanding_requests"
+   ]
+  },
+  {
+   "loc": "nvidia_commands.py:7862",
+   "fn": "<module>",
+   "callee": "getattr",
+   "keys": [
+    "limits"
+   ]
+  },
+  {
+   "loc": "nvidia_commands.py:4051",
+   "fn": "<module>",
+   "callee": "getattr",
+   "keys": [
+    "limits"
+   ]
+  },
+  {
+   "loc": "nvidia_commands.py:4692",
+   "fn": "<module>",
+   "callee": "getattr",
+   "keys": [
+    "schema_version"
+   ]
+  },
+  {
+   "loc": "nvidia_commands.py:4051",
+   "fn": "_run_estimate_cmd",
+   "callee": "getattr",
+   "keys": [
+    "limits"
+   ]
+  },
+  {
+   "loc": "nvidia_commands.py:4692",
+   "fn": "is_v4_campaign",
+   "callee": "getattr",
+   "keys": [
+    "schema_version"
+   ]
+  },
+  {
+   "loc": "nvidia_commands.py:7862",
+   "fn": "_signed_outstanding_cap",
+   "callee": "getattr",
+   "keys": [
+    "limits"
+   ]
+  }
+ ]
+}

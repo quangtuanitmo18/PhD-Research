@@ -1,0 +1,3916 @@
+{
+ "nvidia-campaign-v4-dev": {
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1bf6f6e4eb2721d865cad1aff3d0703f4b36356b67f16674f1d86c5ce1a181bb",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "765efe4733fa9e1079624c258f3bb53f5f75c75ef2ec60339f1d7a9af085576a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 2200,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "5e2a08c2dece08865a997f3eecfea63e546246b731ad67cf3f571b180254213c",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "0a1f96e7e12138381774fc2d4e9ba69dcbc3f530319902257b791208965756c9",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 2200,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9386981fa603c5f051cc21d08cd0a623d84e1f52c21f658e890639559e162280",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c84e12541bc7a24ee5817152592c3e909c946d73997bb2c9033f4d8098b36d5c",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 2200,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b8704d42d8e690ace0ca0f00a0b56dcf3f8194fb85f194d6cb301d31b643a6b1",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8c3f9c87bcde0f29b54e0f88be1dea3c869c0aa2855606859254845ea233ac3a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 2200,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "49d646c36e5c64926b31edc50088336e864e1efd5996cfd9f233857dd76ee2b8",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8dcc700b62d6d7bb0e1a3b3d6816a602e98ad27d3b4ef32ceffd32602e543156",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6776b006647aff7db0b054e93a9d95e5c76506992c3568f87336b514dedd7ecf",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e5195a6f6441e05a43de9826ef7cb4ceae7ae6d863426af968edfad4a11b1e43",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a30d2066556e0caf79f4522587c66e0c5d317c7505fecd3119c1725530144076",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "38c6b054b6f131ef1e33bc56e9d16924dff4ffadd66d7f46a5651b9020483950",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b6879320d15a7b1ba2e52b2594a58e8624380f1d4682e0c9c2f0b5562dc5e48d",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "cbbbfbf78c44488e06580bf5cabeda8b0c584f39fd1285052800b36bb642d7ef",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "75c797ed94b9908432ce327f6856a19e0c46c813b01689e28388e0a73233a593",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "991fc29ecf0fe549c4e748503a1659bc7f65052b33246682efca215b3eeb9e90",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6be2343be5797fec6bb860e7898140fd32e870c66a3f8e68c90257a8e2ae776e",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ea7912de5693fabebaf9a6872b1cf57ff828c552e5d37b1d9cdb7b7c31154f74",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "fce8e4502262eb961052bd9fe05d653de22c2931cc478ebd12b1b716ae65ea21",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d07ca3d2a04c4db65aed658b602d64add44a6ed98672149bd6a104397ff4112c",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "55dc615e58cf2ce232ea683bcb8480b04f1502f720022fe918bb7f56ab137c19",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "5d7f19bf99b66b48534161df1a0b8fad47f1aec5baf6d7e1c4ad9229919b70bd",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6e22f53d299f4774cdb845e59e087ab28dd14338df2dcfebf98d89401061a086",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a4b57f5e0752c2c37244e5461aa983c74e12f2ab479323606171cb230897afca",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "14c4d17e4ad48b887c8109bd787314c212852ba00b649c481b2b9cfd825893c1",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7e9c405b465001ef05e5009dfbc4997ae611d0620a0d77be682d2206be765d01",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "aa93d3f078899a2a10cb30e5acd8fd897e63b0a0fc329841ef46d8eb01d9f833",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e94927cbc0905f72482359e97ef2ed639a97cc4e4244f097eda65a9a4df2a97c",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9e301d79c265b3ba532fe17800867326f3bb77236456e262595b89a6ff587699",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "95a3c818b802c6f7d83bb9910d3ad2998d0f97aaf4a228f1605a9c976095e0d4",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "145f3ff6153a26d82993c38c5088162d245f85a6738d83a5c864d356006f9a2b",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c14d086ab3a540f3fc12ad22c3b347254fcf6020b66ed198524e4ac1dab9b688",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c4d69c121a8402a0ac2c113dc7db7d641af0e0b7ac12f009f802cfbdf5aee326",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "fce0c54fd46d8301facf5d6b42e3432e6cc17e5e7d6092ff9a71b3975f224a46",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "cc247eddf1219df43bdd3b31ea480404109599d1c85adece15cbc25c8cc5024a",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "20ffbc82a18e890880fafd75b122a5e8ff17fc8ec27fe02dc6fb685e8e7d1917",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6530a8b18d8f16d92a9e6d98ea895f701ac2cec4d4e6f4962eb0ba7b20ca2cac",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "99359366f561fa91f6df1132ac6840e08fb30967f3cb32bc9152ed027eab2297",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7b7674f2c538fb7db8932fd48b4cc4f45935abe8eff4e8a673095d11cf7b64ac",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "0955c3570cead60b23397fb48923f0c38a1ea22c53ecae6b2a8deb5647aad3bc",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9cfd04e62502e4eea0044a4a361298240b68154f138c7bdc82434d2c845d1ff2",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "2f3741ca7a9679328df60debdd28e75fc9ca04be5fc76dd87b11c14563ce6987",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1a59b30beefd3d297a4b4779e87c2cf0481156d975f930b1f4e02cda6d647657",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a53b91970431cf2a97796db1b640ec2ea295a6f2232c81d3141e34b864177080",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f8ace5cbb69b8b868697c95a5149571923fb2e4ef01a1639b8d5250d266900c9",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f612952bbff190f8a5cd330703915ea748c525d0da08c701a42396f5d7c39b23",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-E1-P02-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "10a9718409c7499eaf08e2b029351bcb3166e8bbafe4ae49b5cbfaf484c99d72",
+    "rows": 550,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "441ffcfe8991e6c3421df57573ad35022969795ea81944bab1148cf6594556af",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 550,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-E1-P03-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "4669d482753bbaac1ae49915ec92123aa2c1a236ad8a592ab0f68bff039d08e7",
+    "rows": 550,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "fd2cf93e7e0b4272c36c796d63b436c487462ce01bc73bb238011dcae47fb016",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 550,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-E1-P04-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "25ac061092efe34ba368d9e57c4d18f826641dca9846905d921b435bda2eb08d",
+    "rows": 550,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9053ec86c9e131bd63420a175a8b4ccd1b5e5f29df277bf24e683339833cce0f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 550,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-E1-P05-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "32c21924f354e4fb26f462f3193f36eb13351b3d2dae50c54eb3fc49c19b7f20",
+    "rows": 550,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9924558145646e2c0a299b3f11cc67efeb3506b246615e6549aa3cb706e4ccc9",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 550,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9aba04948eff5210fff4bb0264bf74b2eb59dea930b1dddd2be2f31c187a09e3",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "4a7da659d7a5b8bf891d42d9ba513620e1a59499b713b60a303b66de161e8297"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ad777088dc409908a96742daca135eaa4ecd1aee7a91093c8637120a749088f3",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "cd2e1b72cad1904052d17644638f656bc180aba361aeea7269dd1e27b268a041"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "5c5ed066525779b73beac5cd1a3803978043b70a68c655939541eec1d60d3072",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "a7b6cc9f903367cf33624a301b9190d4012bc1e502917c11d632b19a8bf0abec"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "784dbdc212a2556559470ea953726fb3926341f827bca69a1de507b0bb68114d",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "72c677d9978df6313f5ed842d0036c305e90844f871e7f3cd08cc3edfe31e965"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ea69ad80023164d04d6c45eb8c21dbec3b03d616b4899ff7b93a09ee1081c87b",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "d51ae098731889ce00def0b737a7aa22c45c884dab53f649a839b35c53eca6c8"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f7bf55bd1fae14ac404990b2d2004cb06f62df73b372699169c4de874e5ed680",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "161dadd80924840380b7060e291c2c1641f67d8b70687b5c3f0d8e5910db1fac"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "0ff971053204afb0e60fc76b07821f3c186ad565e0d500709d54b1598dfca6a3",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "dc57f77692e1f50aa7503187abc5e52e371995179b9cde6ebfd5a49b2ec9249b"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a046f3913a70393372cd62791fb0639dd6069d0391b3f965a61fc0872b4ded96",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f756d2f3eb35f8871909865ca80ff18e302b478ca28790ba0e48b2210736bb17"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed79": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ed00431a7119e128535bb073c4ab6e0fadcf02fdb1a64d309a01ef4958b0c93f",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "d26366b49d169d0d26c3105c87517145cb4ca6c08f5b04e46c66856f05472a8e"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "2d062a7d8fc26c50b6a1e384c81d7fa575b81af59ce3be644be3cbfb6b5c98aa",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "fb923a52a13f960b5f5d6a354bb96113b0ea8c3410d5a10ec74ef1255c89962c"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e301f0f36ede426f7bcae481cd28ee0ded4986c9a6f1fa4f37922e36afd0d787",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "8d32db4656e3cb77da2ca3869f42d36cf8cc580b5bedde534d31a9167c2b04cf"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8e5d406821a9f43460860b32744cdea27a007d170e9e9ec121fda0a215287682",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "5d5197e6caf5c955e7755fd1bd6658992cc788d5d2d18853df2d77f27689b94a"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "d92024da173079d356ea9895ea58f7602f61a97762c65756dab55a56005d5ce8",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "a3bb6a3893b0869b1833670889fa3977309daca4316d4394926f8514d88dbfc3"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7acb8e35447a9f809b82f368b8fd69eae0524fdc9859abe6c294e16684bd4cfc",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "d096b1a655253a8660eef5b5da8b6b9935f1760f593661a13098dc8e966fc2fd"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3e38997bb0a411a6f50493be0c5ca6bf27da856c99c7b4ff85121aa8356048da",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "df3e73c980a5775e2df7fcd8f1db6ab2fa3c40ce56c71a5abc97d6bf6eb47a69"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8cf3cc10cb8a77130642eb5201c4af50460fb99bf11ccee95bc2665e49a2fc02",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "151d49cb456d4a1ddec1fadaaae80266d027b3016bea51f432a040e19d8fa9aa"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "bb35093125307f7bb0f5281437c9141ad2d0d40b8c11a79c74c09f09c2953ebe",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "4058d5b9d2109bca254ec2b314c13dda2e467415c389c30b10a9a238819abaee"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d9d82bfb35f499693c1a3fa02ce7695bb0f4bf00a9771621ce4ad6ef342c9644",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "80e04e35b8cc582955ee4c67c74dd9608c0a2616e2f0df3bc6f6b9a3a145648d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed79": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a3178a92077f0f817beb2935e4273d405d678528667efbca502f9f86564d9485",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "77faf3f3884eb22201a887d276fe5fb7fb033be55b75ebcb948a4e90e105c7e7"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "cd6feb39bba48291d1890a2e6e2198ba2dbc3e79faeff05f23a33ab7afdf02a3",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "b0b69bf2f88b68d0e3a603b25b30bd7d213f1e15bbc8c529f8fef569c810355d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "88ab76ba7bf8f458e97ae46fa36e438e8567992fe22eb40c0f63e5689d152789",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "130a03a8f8f382f8d046944e5ab000c62787a151bdd1400b6ca20dfce7022374"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a47d9e92b26cff893742c45c5024ed3554bcce3764385fd12ea86c6e3caa39c5",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f2cc224bb0e5e0675c6f958877bc8feb8af2741b9e26fd11a74aea9b35cf13c8"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "5c7570d41b026eb37dcc45624a6cef2c13ca576b7193d7f495abcdc5f0998c6d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "2a8b91098a282d818ae69fbb1879caa09a3f365b0cffe199686b870216cfd424"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "29dc4d243cea4e2f0f7f2149415305513fae8de88a917daea89253205c52ca9f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "2dbad492a66039bbf7228ec11b37e809c313605f2f6e35403ed567d48d4e548e"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "755600f71420f4120803f64589dbda7bee6a6d47086493239eb8cd8b0d0ac8c8",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "fa9408fec1694f1735c9749b06824b43b38f0b27bde806ebed626e021404ade3"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "0751ac4b5ac062b3c0d0a1e6d019659453420596d317c513cacc26e94ca23210",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "2f5821bef50721d507ae02a701a0611a310257b26371add77e3778fda1f3029d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e257fa910a8a12345da12276b7faa9c6aef2243337ce72bcb6b3bcd76e3391d0",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "23b06e00c226ac07d598430549d5b6da92a742541cfc13d2cdf82aa7e4d52543"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "fa800ae123a77481bfdabe2f55fe8b2f9779a695c678b9800da94254f7ac8435",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "3cf34dc0a1fea88ef98fba266f0ded7c42b5330cf70f127e1697ae046a79c07c"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed79": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "bb98406a6c03802f603e8680522964fb7a23f5b73b73d42805cca664cc4d62d5",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "fc78ae448fcf9409f5c8bace2d45367978b2c9cdfff968896ea6d7998a826039"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f5ad439e22b28b6d264dea6557a9ae736618e915d10feba2c9d346f091c060e4",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "bf729be103e4d0a78e6f6a716b6898fd35d810c329eb885ec6fdb0cb2bfdd7e9"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  }
+ },
+ "nvidia-campaign-v4-dev-3b": {
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K01-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c8b9efaae15ff9446a2609a5e3a965ac8279f1495f62286f0c5965adaf9a0916",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6919618c6da5c1a5bb1ec0daecbded354e77e6e697668b8f370778bf29a5df8a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K01-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1db5fb3d4dd6064b8f8c33b6baa627b4e3b46328370368c2711c103f232f42ec",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "18bc9a3260289380cf9cbf0e505c778679a4c351c5db84d315849133cf3694b0",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K02-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6e2abd83770883d1aa087e98aa3664c61a48396b55b24e2d4fa5f914692e38dc",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9a8638976b6516436cac3e5ed51caae48662017ec79de66c70ea2c358f4c87fc",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K02-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "d1b35b4272da5f3267c37bba17b736e454a5575586af3e154c24b7db4aff9652",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9b507aa83008b08a55251c74d50f62c06f969970772277c6530a7f77fcc0d992",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c8ada7e413419f91f5c5a191f762e87e9112008249e8ae4bc1ee860e0eed14fd",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "069237b17cbfcdbef9bc9cd6729caca61f776e23d5a723535dc6149555f8e34f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "2a206b1562232a34fbfedd5e30d97e865d1cdf6209a1b53304bd26b1d1f0ec9e",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "82ff0eaf8980aa08b9a6008c820ad007811aad5906c0c8af4256de1c935ffa95",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K08-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ccc002277d7d77ab79fc4194270ca5838cda48d5d59f96829620707373981043",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d19086a44d79646fd109d7d4254b280be4f2a7267f7f1a6751e7add9063fdb84",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K08-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "803f9e1bdacf07e273149cff427e97accc890e075151f989ccb4c932ddb98df4",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8458e69739ee0104929b363df6f99990dc00480f1323ae515c84928eae72631b",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K16-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "53b864de47f61e5c13cf5e20a844de15414849fc3399d0d093b2552db4e67a27",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8041870a2a6b76a1d142531f4b94d3ecdba89fe103b5964ab6fdb716709cd6fb",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K16-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "fd5c84291dad6191eef96634c218764353c7f820f4d59898a0bccb62c48dfd17",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "512ce064ea9f3304e6df9c69db07ca11c2d17705b6cbc6a434d4f6b92c67c56a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e7ad46b889fd5b0b2481b65ec138766a22eda5bb4a307ae373848a9aca6ad099",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "b41aaa9ded7e22dfeca6158e00fb0c74c41ee26dc174a0947ef738b258aa7357"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "592be0f117c0a46fb7a1a02f56f0ba34644d1e789071f097d7704ee98578e537",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "069daf51013879f760cf73b9d30877b2fdbb97ac22081256fa8945315fc94e6f"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9de82e326ab92f376e4068888391074471e1a70024d3192dec8888af351f212d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "d21c773b79547d793384ec91a6a95d3bad50f433c9e333ef6ce3023a761c95e0"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "592bc2a81add7d234631fce781053c3e21b2749041ea7127d5cbbc295110a5bd",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "c828b98e15d7dc3312c2b38f2a505619f54c8a6951684f45d8dd6eaa52844618"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  }
+ },
+ "nvidia-campaign-v4-final": {
+  "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "d2858624821cd791a5713d03ccd1028e6d31cc08b3625a7efa75c3d296acf033",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "7ad4fb785fbb5ee54d4fa191e4c68a391ee61f2aafb7093c9f5c1f4b7d80c063"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "be9c64b751882bb29c2669dd88c1d2373700dc3ce08e7f1dbb018440869cead5",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "1e0bd4a62806b8fc528e9838c5c11035e2f1656a7899f1bfe03cf5d02629cf74"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "77b24d375c9bb314eef7eb22a162fd9d8da015715545cc4d3b37f2fec8f77638",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "42ca51089e770bc934a101ad602dfbc4e6a5cab8baccf9de7da7ef009b9de77e"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4b89b2e9676a4d7f848ab315103da0d4020a0969286fb531cbbd8594ef0e32e9",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "96c2f7ce7ca1f7cd0c0062749ff32162bd1b1eb096262d395e8e6d19dd403add"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a0a4acf2f6464dcee0bae7e0717b7ee87c98e359a495070a55ddfa23da78a746",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "03d628b312a08bdbd83b22a942ec48ce34952c4894008a437935e805780e3977"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f3a904de89ccf2b2fc16ad296024ac99766a5d29d9e43cca537fc4661b06ff46",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "d6b3a042c50129da138ecb4dc7162c4c5f1568f2618255042528c4514fac1dfb"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "5cf120081c4364397512fe3a66eab5f820ff1db0afbbaf5710440d4af80026d0",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "45483bbe409a656c3bc6f29884078141960c02732f00d150c5e094da21246f3e"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "223977bc98c72469e09d73a6b703d933db83f4a1f48582a2d20889585e08bebc",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f477b6272a474231d4a339e6be1fa9e014c977bc2ea765e2d32b30ff0627e669"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "dfc8e1ad88a82c4983ef671d778ce20a5f1b9344c6e65b691d3d2268a4129b1f",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "619190cc7eca3da1d4b1d20f0e72eaf19eac2995ec11d5934636f8802904c8dc"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "132ebac6c90e23bd1593d11f0052b45ee2f01cf76465506f4b29cd971cea59ad",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "e5718e32b1c9e0b07361dcbadfdda1d5e5f3f3be2ca4e41928c7b36c8c2b65b0"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c8a6a81201f95b7df63fd462bcbb6feaff0f4e718c6b54145c589cda509122c5",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "c802ab32fa3f4867bb7144a7468c66bd2a1d8e9685eea39f0eba4e5d64650841"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f16b94a2a1e2618d2e54c8aa63b9cfaa4cc679b73b8e11d7739125f190f44818",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "d2d61778dbf4dc2e8320bf731f078c6cfb284201dfb933297dbba013d4086a58"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e8ebda8ba08135bbdd6587a37b06ba8ed7112259a43f1896680b81e50c59406a",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "8198f177b36e54120a63da40ab43a217a53938cf91aed341c32e011cd9fa3338"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "08c3dd860f2ccd7259b9841f61928aabb46b7655178b31d5012666c4f4184ef6",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "a3d0865d78698f1d7a368e1264e4f838a5de815508f6b657da1a9cf5efc800b4"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7d7a5d283df145ef2b0eb74eacfbcd4cc1e502e675ad5a02609f194f3180a3ec",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "33bc85dbf0618f31dce181e2e1471403a9c29e9f46463cb996e3c6ad3ad07c05"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "1f178b6e5d5ea2aa9978c191a8f7f55fe6493d2ab515dc65172fcf5aef7121d1",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "e808a9c20336539fb959a73251c408f0740138dde3c398de5121716db5610f89"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "650b5bca1617d37f45191859afc95584deff221ebb84e60cadf69c483ae70cd8",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "19b96027ed4f5cf7914b979c9ac53b6abf60b5a01aedc55ce7f95b7817455bc3"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6a7080a4c81dbd37040d514c44cd1752e2442ce4d1afadc4fa41f9e003e0e9a1",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f644e617b28cce724710dc0cad0c24bf2a27ca8333c5d9dd5729d11725adb5fc"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "69d29fe9b0a347c82164a757d1e55c770a4f72a32c106e0ff087a245d2de9253",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "bd3b659e88901b59f9624b75ded75e7fbb10fee7c04d2ef661091a86b3149507"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "1bda2814f21f2407e11aebba0fbccd23a70f06233fd1552a622d4d6e96cfc6a7",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "5cafa3d2b26eb8e9f94d0d3264ebd853a8660078555629231a72a5ebf8aff615"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9d6aaf1888c7d9750637e2f4301904a2285f8470a8d4bd2528c464701a5dcc1f",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "8a3fd0d7603c067be66bd5a7f3f1915bb34c6fc474c196ceebad4b019f0d29a2"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6e8d36177b7c366ddcacb5dbe22ec38091dbb374a1f205b3cf87797ccbbb8351",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "9a3bf99163c4587e71c11cba80a7cb19da0944508e344f90fd41048a2fe03377"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "59a63d5bc402544f63114438cd72317e4127e97a416b11f50f375c14d88b4a9e",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "013d2e9b3a2f20c3380204188047f16674fa233ceace13475663494c66c8cbcd"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "21ea1341fc5522fdc9b2d550ffb031f99243bd63a445ce977aa60b081bd79cd7",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "199eb84f7e8485cd42dbc1a98e98bf2d67939b347559f32144ba9d6ce0e4954d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3db875ef7fb3b7520dd527fb64c10db0681d3fb12691a18057359bdb729c8b6a",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "37cd622aee00cb46d6874c1c46d224f76f2749769b6881dea7cd6a435a520bc9"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "5403cb2cf3915286e325c99c366d2e930a7b59209efbd62857348da4d5af022a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f7d5c708a3002d82d7968799b1dd42d3db949fdf8dd76c8f6f550d57dc0ded43"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e5da00658ff3050ea163cd2a080a2843f1d5c95ab1e94e1d4f2ac49290c9f99d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "70039b4bcb3e06467f96f84d38f94b2568c8d341c519d12f13b11ebaccaf386d"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7b37a03e9a31ce473f1b3cff5cf0171c6efb383d48bcddbaa906849288fc650b",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "c62746bd992ca3901be77f9a1f420b3bdf4b86f30494c293b07680c06052053a"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3ebc0ed300b9df63655e5f4d00ea335b95638ac4c8aa208727d384e833cdcd75",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "dd6d7f5bd710c711a68dcbb46b117a8dde12afaa3b9afaf7fa081a1dc4e88ad7"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "727d6b591616e60def24c5d07c97f0685bac859b93bd58f757281bb4df69eefe",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "5d92f5a295871478e76921137675a80bcec02b6f57e83c904e72482ed7c2364b"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6092bc70a8bc60fc52d1927ef28e35eedcef04eb28ad10c3049fc3575c30ff6e",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "c5b8dd849f4e4a9ff1807df81337d5696f53b48f1561732bcb5c6c165a3ff6b9"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "77e72f23004a4d28819eb8e465935feee574b0fe214cc9929c38ca9aad76ded1",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "11cd7e2e7e166763e4a1f2387610d55ed47f6bc579235d2662b084de634eceb7"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b3df20398c149846685e5f0841bc4408e82f7ce196888235bf4468f4676ef44d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "406c3f341ad096d72cc3edeb334f99cf81298e472443d53624dbe327c7d7a28d"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c7c892693d1bde7d1f18e6c9c19810ccbbccf4e24a45efaa7c266c74c626d111",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "a91a2f23f305e1c9509316dd61dac4334c201627166c47f05188fd315e2dda09"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e56c76d989417810cdb4b10a953a3059a60beb79a7a01fd33c458b7f192b83b8",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "f5be5c0a2681c106e9d0d220eb2438e40726de25b4c225aa50228cdf57f84230"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a698aaa147d843d291ba7488b07662e6f8f3047af74a23f320991b2beac5f3f7",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "4485343baa042beee7867316bd723eb6ea0ac6dab4b0367bf1ef940f4ae9c862"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "eab75cc9b8e41451cda532127a78a39ebf20a4b164145356a200ca381c486557",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "a15e73c078b6f2ad576fade31c1de581b5eecc8e8b3e0c11b4d48f464fbc940d"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d8d16528aad40df351871c61dba9a6dac94ed4a5b68112f17253f37853648b8b",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "3593b152f94a2409a0a761906f39c568c61019f7ded404159564daa49c4a2947"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ce175aa84a54b4b385aec1c214ad8b2877425f6e4ef6c89404fb312eb360695b",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "710cf8a0e0014d857e17c2e052a188d3ac8ac4882587742b1ff1bca6350847a9"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7b6648f504c36eceba982e8863273fee16d078e79881df0382973c4c90b09334",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "a02beb3d8be39b76a566f13ce27785e7c9cda4a1a869de2536fb334f49a21e4f"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a8523986f9b3cb6fc3582d5791bfa520eb193336ff7d4127b06e8b7286d8a81f",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "ccf4fcf1e028f49744e8c11960cf98881960cc0e472b8af6106f4075ae75fe45"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "05c687c0f82659607af1b9867d5e3fb6a817da0a90760c78c73f89ce6e00131b",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "329c7431ba7f3435a1a2e3734f1ca2bc845fcb05ca6ba852c47d225666eb3834"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "0a1f5bed2049cedc8d0f60ea8c83a9ffae607efa34e8bbbf063b8cf6ee749990",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "439bfcece60cdba81dd16186ea2376a59b1f556acbc924d35ce5d75c1721d4c1"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "030d2df5fa6ac019b0b37d89a4a60ba210329c5859810726d5559d6688db580a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "57d733a6a81104ba1055ce7d1f005771863f726b5d6da74c0a0c610b8d4c58f0"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f2b567635bbb0a589978cef39ce9ef935f07eba0279fbabb25c0f6d68fedd500",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "461d5bae2987419f57c198c6b7c5eaa7b3f238af099861267b0fcfd6c61db4f2"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8726bd38c3ca6ee0110bfb853ea7506e7bc41ee7edb8697be6e3a6908e9cd63f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "8a1d6a4032df3f7fce315a6b8fddb2211531d7e2c4480b214689585fc11055f3"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "fbc63d1c703701be17f8101e6c9e763b4ee25c081e90c3dffad8d822edd9ca91",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "20a13b0ed8e19b72f0b5bd472f89fa901e2590a3299b408b8cb6521d25abee29"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f16b7b755057e523f34900e0809b55677610d4171eb6645cc13af7d49c764b54",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "ff64eed8f53dd473f43d5a1c8338aad28da77f3e6222dc6a4c6e4eb93ae151a4"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c1255b8260c361ebd98648be7aee32b572073c20e6d85c916b1db838a6e79e4d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "349bfa02c014f079eca54d1eed3740474d918c6a6865d24a417fc6a77147a573"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6b662d4bfae9ce88022cd323eaa1a24dc5bdfed5ad5d23053f97063af7ae987c",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "db774ce12a33d82449f3814595b7257e357dd0613dcee478dd5d38e1f2d6d515"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "8092dafb478f38f41002d332a8ea78f55f6f628575abc74fbb06e8b9cd993d96",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "9ec69daf8d6ecba5a1c4471d82f2507df7d06bc20413e4dcfdfa3927c72dd4ba"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "592045a7deea63d42dbdef3e8abc223232c67bd62caa21ef69f3d141ab31adb2",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "917994a11c35ca015e276580a0a182fc2b29a71964bb0004c3cc02831d266443"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f746f62013129629ca640070b5952408dfa50c1be890fbfca42186742e4b0f5f",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "61a0dfc2f8301c25ca8817e726de31116b44a75faf7e53e69dc8fd14dbc680a5"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ef1ee784ce6fdd3a8092952903713692471cffefe9006f12405f85cd0c2e3481",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "3ddd9208c469e3e18e46c4d6f840f231fcb14b33c7120bb9b6dbc0b462614af0"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "57cfd06219daf70cbc6a40605e2678c81dfb4b398bb51b9cb58171003fd75fe1",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "f570f5fee15ad6afd0d1bcac8f9f268ac35e2e5fd00220fd159b17d48898aa93"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "5c013ab094cea4752f49d1fd618b70a7ad76ddcdad3ca5c226dd26ac3d049243",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "b62d2c6220930b09a41680eaa6a14d71832b3cbc2873b08624f3196b1067eebb"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "39a684f053009f88c838e573eabbdc38d55f64ee12cd20e8aa0d9ebfb97696aa",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "f6b1b825f53ae1b88ef7748334bd31118bb40cab5dfc01e48b0e692199f443f5"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "cf24e0a3f84a6e94227333f68bb1ba91bb2ce501b6b2a1b337e8d2843f2d1216",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "1984a610c78ca4d8813b6b61bd163c9ba22e14cc2351356469843d3ab6c0e3eb"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "eefa00c5ccda41073f517d815f2412311927008aa9527080c9b485f0f5e751a6",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "2c09960571c923620de0940ffbe551eb4d2b4de42d51ea6d1f3234c9c44933c2"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "af0d4541e6ae7fc03498587765bc8a0e14ba792e9832d8b407dba2c2ee592130",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "4b45588d17287a8211fdcceedf2f18caeeb67c639b58314599926651cf3d9c46"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ddc3b2a414d6dc8c9fb56dbed5fb7ae3d337af2703483c2b1db14891dd294d49",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "b6b1d7942dd253150f6d97a26b6245211023387ca481d488791a5620f15a4b2a"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a5711bf45eb073ce2f4362c2c63f0086ef7a320f7809b2787fce8f1ca457a302",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "118c2f6d79948ee105e41852f6963ef5c71aef4b611d7d2460aa659e90f67b61"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "fa688bb9dd0cd947d14389c99e761e4dbb4cd0df354cd9228c83521d2b397889",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "d4f5e699eb32f557ba76ebea42425d816596387e5d754f4b4b4062e14658c684"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "5d37820838b57bf2084888c85be109643a6f256946f3f3d7d8c4014ed2371a5a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "5695223c491d3a1428435b11e16078dfb98207b637fdf20918a8d47a05a3b325"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "32e869c987cca1c5a80a70108c58a2921371f2592378985ee5f4aec552639f22",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "aa9044bee5b465091757acc0c0a2186b8dd10bc0432afbe3f98d0cb2bd4e8103"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "10228b85974b37724aff085bf0a9d69b9a5384a4dc9f434c012e77501e98bdff",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f7cf564a68b56103bb7f2dead425e357a32469b4ce1535b57ce126ac05526ebf"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ee4f56e9754ab664a329ba8d5178454d0ed7c5157dff712c6d7963a142947aad",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "bb29327c44dd210ae1899de8ce8a8e962c2f8b93ca8cc77de4434ce1bae3b5ff"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f1a0287498b730010d7dc8211e98aa0c8b7af36f09658ec4f6c68bb3522f7493",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "1833b47a523396bc61bc411b74e0a62e74b3f2aa8ab4eb6b0eeb14ec33ca8c1e"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "5d55c5356f373c8d2f9f30fea1b07c63d1ace9b0c959043024d388cd8a1bab76",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "3401d97ad0b81b6ad2fc55e472db043b1b0e9ab6c9729d7c467e1a63600cb268"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "213a281ddb435a296e335c003948a8025d5b33765bace0e649b629c8b6f7813c",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "882f473f2d8d65b6f4ec58c517e5a8906c349cd2c43be0aae90c34e0c1c63ecd"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9fc503338046296e989c1c9fc9e7af2523b08c02b3e77e4f5ca6a20c4ea1600a",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "58ba9621580b0cced4123907adf10fa995e9cbfd51c143177d20d91046bcc8f1"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ad2e716836df17914b889ee108ecd0bc978afbb3707de82bc4998b37e2ace809",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "db2c533f1420895b871fb782ff40253938da18cda8f807634e5b43d6cdfff7e1"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7a0b2de746043eba649235c6fddddf064520972a924577b49bd311f1b50e4350",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "e1108c7dd36f6eb5a61aea679813eb9ada0f96e7107f3176093597948260eb10"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "3af986e1d18d44f19e8faa413c2a8284877a0439f408c35590cfd8ab91957a95",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "e7b75b6c5bbcf24360e09e276f5c708619f3842c8f7864559f311c45f61380f7"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "410e708d1718f36addff3f1d9b823bc4f6684d0f5ed5054195eae25e489bfd66",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "8fa54edcc1dfeb3afc8557dd2c9b7674681ccb5c588ed9be8adf92d46bc93a4c"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "0906c75c032b616e06877b50befad955e15b3713d54b4d651a43478638a8e143",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "a9013783fbe6cdcc1d91130dff7c3f0f66559ad885b9b36750e0ae24d93d3ea0"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9f747218b1f9f5560da23e04fc68a8d44e1278013fdc052eb681b7a9b8ab4de5",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "1bc0d4f3deaa6faeb00627c303d3b5419e2fbf441a9553b6b565be910f12e032"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "48ff51079b3ca1c3b213d51b2ff4f71e659c60fef73dac487547f02205d64490",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "b001d64955cfeadc06af648c427ef56fb5837749b6a45dbc6dd8c76cf97b0dd8"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "bac96b0aa3d4f92b64c71320a0a3422f5d5fb57366b616a364c146a1de8fca06",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "6b6984955f1cfd04ad4c10fb20ccad62a5df6f6e2fe87caf9e9fc75467af169b"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "0faa8b1a55d4efc1de1e331ba0b4c3d3fe942d41e946cdf2256afd24f2aef943",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "e5295ffef1b223271ab51fecd28f429885ef7d30c1db8c6d2a81f224a1642a8a"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "37fa562f471fa7ce1bb2bbf05db85606d33a5ac560e64722df90ad29bcab9f5d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "5891741da701ebd4f09eba68bf674b3cb9b2700a7f4cbd13c24d949e71ec9b4e"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6d178f21420fd6a397b4a7c7029aa2636b58d1c016126ee20c2b46b60c583404",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "ff3101b43fb5aaf49de4a1b71b267818ba019c86454b69aa123f942789895ffe"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b957683319fe8855907bd4525d485489cf64b64d245b7b474975b7af1eac0739",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "91c398af5342a52f44d82f8dbd3edeb70bbeccad5bbaae6fb8b674ec9d2f0df1"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "b42d8d8cc2b61379ea4cb9f84d75f5ff230a4bd01ba5d39ad377b60f2eba699b",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "6e0815ee9c9971daa936caa78416fcc6e994b1575b03072d714debd74313b2e2"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "136ee82eb6ad0ec2eae1706bff789aec028274a168be72f538b9edddcebf10ec",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "398d58cd763fee78a66567f0c759581947821af76c865b5a2dd4b7ec829b9cc4"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7e834c369c0445644d243be8d3dc67e634e5000b0448cd516240581e247fa467",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "cd298b93cb159c6331c912350615fed25959b85c417bd6326afb5897f3f871d4"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "61dfac1fdd8576f46f9f11883f6724a122415e5f31e79335679bdb7eff5cf43a",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "96812ddc1ca7433d4511e976adaf850d99c32189d11b15305c5f02c04b670637"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "79bcd8ae2bba75767295734faa5d0ff790fb7fee03abeb3c1615f30215b57ed2",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "fec7f7b2c83ee6a9d8b09e976f66ea284f165b82c5faf379895f48cfc7c3de5b"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f7ec9076a6a38430cd618a96c988b7a78a2df236865f3f9eff1d2329c451c9eb",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "fdb544c91a168229a4ee5bb850339ceaa9ec61aafb44cbe598a7e8b0abd3a494"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4632e2a70e9a505636c1188a517cbfc10da00509624f81ed7a792923657acbfe",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "47993e05fc9bedbb493fb7d282ac60f1d6df952ffc36e48e0df993cac221b76e"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c7f95b5e2f07c415027ce06d88750aab80693bfd46fade70319fdc39afd3c9dd",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "b7f97f84fd948fa99540b0ef08b7b47e787a2c5b7759d7b1a54ed126cf827381"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "fe5e942394f20c741920c440dee9bd215788caee6e08c1aa35416a9b5b3129f9",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "bbcd5c36c401c1c3bb7e4901a3c8ca40c4714c3ec11a888ef69e8f9b8c9ccf7e"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "4abc4380588c88d8e6b1deafd966c6c875afbbeb199c8282bf4dc9fd63abfc88",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "4b58d98126eb0da731880ba020cbb65808dce062b4b0c1495743912ab729fa61"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "0fc06a1b7b5e536c3a0808d337e02c2efce6f46da8c2b8c12cc8295c5cdb84f8",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "c83ae32bb7180446b6a9bfe254e15b6126c6f3cdfd02461d4810bf819d6e93df"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "68dbf2c8a546bd8847fa6cb6d3d980e65ebef84338501fc0674f2e58e4605f28",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "3a1215da17eab012aca607d6909ae995d86f567461ed0c27a4c17675ab81b8f2"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6f6009a44a6a5c83260c5f26b2c4366c20968738f9da8fc403b80fa99ce887e1",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "1ede52956335d4344312ebafccef33b3e94a72b89eded4abf0c87345544b4e23"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1632442ae93847620f9dde36f07b0e2837eeffb9896f4256db3eda1acd7528d4",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "3e949a64464e1ba2d83b8af717d7505d286365c749fdf281c6d0b877a9ce745a"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a5711bf45eb073ce2f4362c2c63f0086ef7a320f7809b2787fce8f1ca457a302",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "118c2f6d79948ee105e41852f6963ef5c71aef4b611d7d2460aa659e90f67b61"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "d9c52be0b6ad8b27ea3300a247a65839c31c5ab23592d0aefece25a69c05b353",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "370206318c837aea51709494c82551bc573194dec9d8a68a7bc6521a25a846a9"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "5d37820838b57bf2084888c85be109643a6f256946f3f3d7d8c4014ed2371a5a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "5695223c491d3a1428435b11e16078dfb98207b637fdf20918a8d47a05a3b325"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "89f6d15c88ad33fc5795949b04699de2d06808ffa6f6da72c5b22e630de7f86f",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "eef5025803a0446982c382512e2a89c2b6852d435f742da5161be5ef48e56689"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "10228b85974b37724aff085bf0a9d69b9a5384a4dc9f434c012e77501e98bdff",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f7cf564a68b56103bb7f2dead425e357a32469b4ce1535b57ce126ac05526ebf"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "fd52bcff1444ad07bbff3fff875cfc3279a800f3e8d5d849e9a8b507e39f83b3",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "ced07dab248a108de6e1afb9b98f9ac203b6f383feeea51ca7c84ab3cc108e40"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f1a0287498b730010d7dc8211e98aa0c8b7af36f09658ec4f6c68bb3522f7493",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "1833b47a523396bc61bc411b74e0a62e74b3f2aa8ab4eb6b0eeb14ec33ca8c1e"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "73cfe3afd18319c776890969cd84b6e82ae7f2df702a7a32d6aeb06fc6143e5e",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "16a087b3cd0173eaa105c7d4e747a3cb7c65c069ab0c522d9fe749919dfc73be"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "213a281ddb435a296e335c003948a8025d5b33765bace0e649b629c8b6f7813c",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "882f473f2d8d65b6f4ec58c517e5a8906c349cd2c43be0aae90c34e0c1c63ecd"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "73f3f471ed029632ed80cb209c9c0de1525fa28d45aed6252886e8064ea285a4",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "6ea6f7afcbe64a342d2d64c37c3a4c65089a2282142f2e1de7ee70bc7f5bcc44"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ad2e716836df17914b889ee108ecd0bc978afbb3707de82bc4998b37e2ace809",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "db2c533f1420895b871fb782ff40253938da18cda8f807634e5b43d6cdfff7e1"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  }
+ },
+ "nvidia-campaign-v4-main": {
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K01-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "29702eb1c5506b6afe55aea0ba28980afbcf72bf44b35b168c4cac5dae38f018",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6dca548b9fdf44a3b1716407d61547f64fe3b2a6488f2c2e7fc8d4c18ec34e35",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K01-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "bef730c01bd9e45387f81aa0eb537fac03462617c2a9f905db13ceeda4494d66",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ff830433f8718abc13c0c7c8a89d5d43c999df74015ab640be1203b7f951892e",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K02-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "2d85aa05a91dfadc742900946cc88b65a868fc5215e4f9c5d0123d98632ee49e",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "bcd034bb6502e430b2ed396ea1ea12b77f69751f7fa390c24496b19f8ed9ffad",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K02-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "367743fabad22955afbbaa54bcce1df9e88e8b15fec8fec58f54e8e4638da476",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e2b7be478003f005759e5b23b06a01e3f8e0e1c8fcc8f9700ef89f94fa6d2434",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "851f81734bd4e55f6030f4eeba457a74078eb6fdd462c9917376c79dd8b2c3c1",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "50cc74b796bdcfc6721af924f59d0edfab947398b10c27a1d47e6388ed68afde",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e54ad7097cb4d779726c627abc94aa5988c63b2979a0c5c8d27fe18d3573d92a",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "62f5f7972feb7d0a482357b31e143519ac8a5ed902dad89e09dcfb8a1d39906a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K08-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "cd8196133e655e89f051fcc6e443abd661f398211b8b54e156ba256c0165083e",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "db4accb905aa7b29e7d326189c1439610b694d2132f7608bd79c6f93fbc79aa2",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K08-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "fd74c348cbf076e958aa814ddf1fd360d068dc6565f5730030054384f98485e9",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e8c33c12636b4aeac213dd37398289cb6d234407fd7748e141edd6751d4f438a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K16-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "900f60f2aa16e56b71caa22dca892b15dd4c60a00bc244238379fc6565456fb9",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "af5a08809c9754d473efd0f315cd12fa8c2aa2ae6fcb9730eb52ad792bcf673f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-CL-MIX1-3B-K16-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e1da3a3d7e82872cc643704fddb9567278336ece9d118e50b34153584239b70f",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e2c8446d59b1f05b7466a9660241d698d6f16042aa3cdb7a66f88a25ca0a0d8f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX040-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "979568f82fbb13fc84732bfe130ea81905983757391c5169c8e895f5a8c2b101",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "4f4a847356859570495ca132ef80635f707d28a9b65c59cd59df1141899154d3"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6b082ab6129816c48694928f3e1daae80a7b2dd14eccc86c556fd32e849c3208",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "b06ebd57d2a14631181431a12d16a696f2070877c7607dabd5a1b6d049a1de6c"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX040-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1ceb9c0186411941c8f7a710d06e166fd0cc12739f4e9a6eaa6e93c5a1e53a66",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "4738dfcfb5d556fd3ff368d383ca97b081a5fc99215b49c08490ec3feab491f0"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "2db6aab249f6025de60ef921700f50c06930f7e87c747d07e4ba9195d3c3176c",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "491fbf352aeca67cb71e7363bfc61150cd3f6a9ebe7e69cd2191d981d0cb2f39"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX040-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3997803bdd463c243e6535eb1e0c81c0f5f35818895ef76707de2781ef506e0a",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "71b414bff7fde0284ec1d47c7e38cfa11d29d0c1362d2ca6efa2c3ef482071f9"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c200916803234090cff6f175f10dd2eb1fbc06c4c48dc49febbc3663702878b1",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f0e38dc02235492ce6f94ebe2d35290b2b2f9ce345698341732b94948e6080f8"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX040-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f2b93824bd750911258e2aa8dbdfd28ae22ea4861062a1e8d977b943b2833c33",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "02639674e4779d01990397eb1f48a939bf103fbd383f51b16edb8eb61dfd3b21"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "700c01b98b84f19ac3a3598023978a29980ee5af6ce906ff9feeeef931c6ea5e",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "c3e2b293a5382e14f49bddc2b41bc3987fee191e696cc9e678ff5e8e20909353"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX040-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "2d47091d6af5565cef0b6f6f2efe61ceb1e96d328224329783778980c6d15af8",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "84657bac68c12642cc0ce45879a90b59144b281cf96a25ef5f369c43d67bbcf8"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7d4f85f185d2c5fde852c3b6fe1a03e9f6cc351cf78d49b874dbf755dc188f69",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "06e063cce900e661d669baaf2b2cea87ced24050ae45db4da24bcb6935530ce2"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX040-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c85fe6019598402539abb2dc31df808d6f4e946367a7ba2e0501a63a62f44944",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "5d22ca4e82b7d11d9e03d8d10293de47cf912c66bbf19c96a80979cac0793de7"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "0e0cf3b0b1a4350ffea9f4e0c9caa6f21660b13db4db1ab9b3730f0a7dea77d4",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "b94d212c09ebbf72487e9744c53051736d399db0f2bcedf954e9c677d5d6bbbb"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX085-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "4fda7a0311ba86d8a76a10b29215c97f58b9b79f65273ec52170f0489950a638",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "a05292599909d3f06d4481853f3366174f617fa55538321794b7971031700156"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ff9ba1b9111d37209c2e1716b4c81b4d5f536c8b6a633cee0d71d6cf0af48a75",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "20d3ad38e05deda7f0674344713ee3b366fed3eb714e9279766bf9513d53c7f6"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX085-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ebb5fd81e73d07c1295cc0efbfa44c51506a8f0818932f0259ebf627b79e33dc",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "df1af3193f805a2dd3c1424ca32b43b794c80cba428812e90b2ec5a7cf4c5516"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a626a6ef64d039eac3a2a9fe3609638c9cf061fdad15ecfcf01fc54207d1e2f8",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "7f61f01df72d223e4dc8c1fe727d2d7864ccda7b0d38325af0b834c310e653e7"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX085-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "0d9e05395e6fc289446a2a06675aa53afc0b71afb7058400035c3209092587e9",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "6be9788fd522bcc7bd9ef37951dea97f25cbf513d617fdde7d2bab3ab2cc64c6"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "24c9cdb83cf02cbd6ce6eda935e38408f81a502c865ef633b0db4918c64fe305",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "5b07a918857662c92b126d99ba211d51465335fd8a30a28c322e846e16a391e4"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX085-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "d150d06abdc1a2c19ccbcf0067a7656342a92046516455fd1c6d10c478e1dfa5",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "7b5c704ff896ecc77f613e53dd2194a9a0bf219a47c870e7f98b5e68303b7676"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c49efe60ea8fb27575fc48001d7151c36e2b0810f0352dc494daf3684eda2ed0",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "6c80c4ed6c60b53230912d0d95e36b8af625a3ed34a125558afb1e416429b0f7"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX085-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "9a8a2bfa76dec5a21599b4b8585ef82a3a2d7b8d511c6138e32c33a650755438",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "3a82838bace50e233951672a21c1edbf258f977b9338aa78cc3592c02526b9ad"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a989b3fff78c0e651940a043042a514ba9668c3c747e06cc030b31bed2c3cc08",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "2a4582a484305c9d5c5a77810a0aade8027c8fddd290c3ea85b4833b467d7c43"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-E5-MIX085-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "4b82b2e26b0a73affde10af2dffda4e89fdb6fa3aa22f7c50c6489fbb5e67f05",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "1b98f3f0620d730d1d9d8e0d9e8f58a3d32ac75d2556d13e088cf557f89d0ee4"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8978dcea4a4fd0a719bd461b95c6f2c903f44fa852048d09bc400b152da59c40",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "d90ff2a5f9f7b6d18c4335780dbe1bf90d723b0caa3f2909541706aff005e3dd"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "308d475ab440855f27a5deb9d7aa0a57c347a2cf48506927163c76b301beb12d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "030978702ec7a83833a5a068bdccdf07a30ea200b4e38462f793a1ca8b5e1a4f"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "b0d154ae9b9cef249e45d43c43c0e3b727459955ed4aa41e0ba1a29293b4fbe3",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "c9755832f2572321e9fdb6b37ce27edd37076a0db631e84a2ae3d4fc9ceeff30"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f26573244b0fb6fe10779baddfe7cd8d1b69258af58b6dcde34e2ba44c17ecb2",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "195f9c1a6ba027b03ebbfd048af5753bdbd93d6e5749ef6992f8a7042d162b97"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "04b8ab188d02d81facd673ad420b2aeeb23c9e8e56adec225835b078fa3d37ed",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "5e5801a753b58a98ce2a1ca3c01dec9f487697e8fbe381916fa4626246339e2d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f513379db4b9be92dfd6e2801ff443e46c5bb4c34e6f7d22dced05abd1a24161",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "2ef5c3c74babe7b309340accd8a3778d3bcc167febca3ad4e835853ac0c8a5b3",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 2200,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K01-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "45cfa097d6e28fe623295819c5ba46fd3cea0bfe039b79a5091eb3beea7e8ba8",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7f236a6437d1c353ad73b635229e98d792d9aa87b2bb39bd4c42b98d667b84f0",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 2200,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K01-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "2d835159e19c8141bf2a2721667df7d2a06dcf3adf7130d05ab281e0a125e303",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6d985a721113856a94d24c222b596ae5ec4181d52111313973b96250ac0788c0",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 2200,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K01-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "287ed36e28f3f925c9dad938d92b5bd773212e5f40c61c62ce5d87b3977e3a6a",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "3739c4c32221e0d792aea0181088db66da23556f1695ae6e8296d724211e28bd",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 2200,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K02-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "792eba0818757b59531deae71685702244c20a19f37a9c383362becdfdb23e84",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9266a19c9af3f4b4403392ac1053c6322533867425677790a4ff951713ac0537",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K02-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "271ac7c8df869633efe15d08a2301e39459671133ae8ecb116dd39e2c463ad66",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f9dab7b71107c0c668c7989f11f4472a4a39736e8f20d3ee7fd7ee64f95f750b",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K02-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "cd9740c93f7e91b63807be2de7b79d8fa93f04413872e35a5ca1f4ad4929caa2",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "570c545a3ff3c8b21126facf298ff0f2355f4ca0e102fb04558f42d326b1eaac",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K02-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "94e0369e058448f2669910f7ec0deab7dd59a182b3aa3f2bb4c9145382451944",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "785a6c6e8bc297086b57c4a536cb96cc1c204ce4a85ad8a80b86711af96d8586",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "d5dbbe374d3e8aedf1b4b91f5b7f803a72deafbe7b4a8d96f74f72230926484e",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f1db633f35ec89677c11c2feab6c9b38009b0e7f0cb2f00a020ae1303c5ec6e4",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K04-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7ddd3fe0bf5874726b8c91dca4f79b198c851eae55fdebc7ff6b618b6f6be947",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "117280cf42ae455e11182315f68d88b5a087b60a641abb10f40ebecf3f8d4657",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K04-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6ba6328a09245b2778fff55e91523e9bee0143786d152fc0066b5724ee39e599",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7e633471ddad2ef653c7efb165ea5da1204f69306c725e2a0d9ef29d1d795969",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K04-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b67c56395fd7c9f6631ec624ef9f3a9260413dd7fdcdb0e60615d2380d37b0aa",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8d38165fa43dc4a43d5da4624568addb5a99092b25adf2bd3ffa229e4d601293",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K08-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "84ac2c1cd0b526867f4eb2ace0132fb21ec206133404f17b79f4b1c84f332126",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "341d36b88f9793fd2cb93e72370a1101bb7a0a0f0f1654ebd6a3a518bdfe0d76",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K08-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "09f78225c8d3cf2bd802aaafaf7bbab6f5bc6697ce1333c4ed6bf9e4263eeb8c",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "51e870ee0f677b609d0a74b77cef9dec59187bd2c010cea69683e19196264fdf",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K08-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a9c20dd03413038974bec64be2f682651041b92e732c9340ccb41d363d9e70bb",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "40bf9eef4b117be5e6bc333a10e0bbadb10acd72ce7fa8b924b3fa7553c1e997",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K08-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "09fcbf71b25bbdc9460a34b40abd80f053f79ecd85664dd4368fdffa3eae8cd6",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4e6dfee59cf0f5848dc0718d1927d54a6279846f9f7d90d533f6654c43572703",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K12-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ced382f7fef20176c70d170a2b9f2245a1938e22018ac67c418020ee75451539",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d228b081196bed82cc8daf05fcaf24699c1b50a72945ddf2722612501ddb4db9",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K12-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "4ae30150e1a7b442772556fb8b681b0d7527fdb73bb9c3b96aa8b9f2d6f135d8",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "070d4e058d9910639f42d8d10abe81adaca258bb0d7d05c7951b43db4568303b",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K12-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "98f440dbc431e7c3fdef2cf4c736df4174bd9eefbece6596fb0fe1859b4e5bfb",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d9fd07faa199e1f64f65f34ccee36d7d50a41a4bf6b4f29df167201c83e39902",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K12-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a136fd936ac030888b6443ec4abf999da039054465abb09b7d3d7892f2619268",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "bdbc532c150e4f546633f62857d42c51b3a2053ce3eaa18130ad46613c10ce0f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "494a4b23ad038d353d8f2f9288583683640e42ff9b86d8d79507512320173c44",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "18ad5aaa16e7f2377aa6d85e8aabc974569c18385e9135f98fc69bf02f21117f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K16-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "411f15f8c0121cf3ba39bb906b7330e6cf535d1e11c8ce78cdcbe86d45b56937",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "b8165b4894df93eb8586e933db8162419ff579c24b08249026e468031378146f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K16-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e21d1da17dfa4497d4f90729dae779242249a31b289ead55f55d6293f66d43c4",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "02a57f45a74d88d5d10f7f49cc83aa8b1d99f472ff24505226fe25ef513f31b4",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-CL-MIX1-K16-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ae48163e4034e6da2ba42f908b0f87791a58dc422f789fc330832d30ddf8d36b",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "605f484c018f33af72ec7b8580484d99347a832173813dc43039ff867d2757bb",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 1100,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-E1-P02-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "10a9718409c7499eaf08e2b029351bcb3166e8bbafe4ae49b5cbfaf484c99d72",
+    "rows": 550,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "441ffcfe8991e6c3421df57573ad35022969795ea81944bab1148cf6594556af",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 550,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-E1-P03-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "4669d482753bbaac1ae49915ec92123aa2c1a236ad8a592ab0f68bff039d08e7",
+    "rows": 550,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "fd2cf93e7e0b4272c36c796d63b436c487462ce01bc73bb238011dcae47fb016",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 550,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-E1-P04-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "25ac061092efe34ba368d9e57c4d18f826641dca9846905d921b435bda2eb08d",
+    "rows": 550,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9053ec86c9e131bd63420a175a8b4ccd1b5e5f29df277bf24e683339833cce0f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 550,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-E1-P05-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "32c21924f354e4fb26f462f3193f36eb13351b3d2dae50c54eb3fc49c19b7f20",
+    "rows": 550,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9924558145646e2c0a299b3f11cc67efeb3506b246615e6549aa3cb706e4ccc9",
+    "rows": 440,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 550,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO020-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "74b0e2fbb9e1bf1b58ac1839c8e31bc9ac5645afafea2a42f1f7b6ee16f53ccd",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "0dbc5f3660657557452636bcad0bb92b8e77e12883bbdaeaba1158aaf2a2eed6"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "0b18951ddce8d7d84c9bf1772d15d3d33fd57ec709e32417c38fbe6b8d784978",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "e8185805ad7393e5c2d44c28c429f6cb8126deeefc0e0bef5b7bc270e0480171"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO020-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f8492502c35bb86d921cdc7f5d476e4fce4bb8229dba3975229adc275d2d30cd",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "ee88c16814335c6af55b7f4a6c46665e74d824a8b27bf11a827a53312ecdc12c"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f946158b9c93c2a39edf5d4c6e51d2ca8b406242c9fe2d59747b5bd46ca282ae",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "314507e4ffa374b7006122cfe74d769b5f7c2ced904204a05c9112e0c3f907cb"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO020-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1d1fba2972927788b73592e650fb51bba69e636fe2902978df898b745db4232c",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "a24aa20a1fbd8a791356d07c2939fe5bb81e81a5c297685d511a426bf558702d"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "3f17f762d0d574ef5d2eb8b6c63f665e6a26bc6231b562cc76d5f25d9d025fbc",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "12ef1d2148e0305658f947b4d584976a46f5f70ed65b4cc5ba08b369afb65d95"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO020-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7bf75559a9c964d75d5d8f44ffeb415cfd22f22ddd8a7dfcd09c2995ca027341",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "8adeecd8d7f986e8c31fd90e42f39c929fb4d8cb0496abdf490ebaee68ea79cb"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "432c25eea3046b00b7895dabf177582aa621aa71f5fe173ae0b2acd31e91901e",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "80acf2074fcdf89c1356ea2210f1c7489fe440c43b2a7a67a88b0abb9af7e18f"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO020-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "16830afd02ef02bb9a889d9d5cf97d3fd8dd1cd9f53ae4b50b7cf70c1fbe8661",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "f634551805b0e9ac1db16a7b7b5887ace6c48b6dc935f4296348f5c3081cd429"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "31eaaf7dbb11ed665951fa22023e43de294457c3ea1dde747786c900a6571769",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "94df1d49737e8d55c1b6e775c71f5b08c65f8f9a4ae47a36a4ac0f2bc8590430"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO020-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "473cb795c0185e052e79a2d6e46701e47df93820d5099ae1baddad463ffffeb3",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "56940106e853c37ab6d1047da5a72d7cff6ba330998b1ad27c208ae7d925c90e"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "33ad423f5f6823113b615438a210915b2cb8168d63e31f12f8d0efae64596fe4",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "92447bca3931f061129e18c9709a1dfe48868560c6f0cbfb9533af9abfb3befb"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.2,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO040-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a51bde04c7c7c42098147206fb091b419c9f3aaed77ac81e82bdf795ce398581",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "ee1e8e4a6208a9ca7bd98c0e3d711e87f7386131d1f0871bc3caebc605cb7d3a"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "5839176736a2c71a16b5ff3eb0e875c950c8ac8ac9f4855f882eb6a4343774ea",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "e9c0164117c057b2eca17b752c2c61fe882a7662066f1ceaf3bd6a5d5320a44f"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO040-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ff8e36fab1a4662038660a7f6fe4c055c34ba4cf771a089dd14f1a9c7cf49244",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "1ae80063f615d3ef0d6006f812b970262419757ae665808a5fab5f6bca9fed85"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "b39d2697ee094c0a47bd5f278e8989eaae69f4a7f932f6f1c3478f4b13739c98",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "a90e77b65293ed5d82613d49bc621f64a62f0e1f91886aa1fd35804b53b26c86"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO040-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b008c93455fc37283d0535a1e0587fc59e87082d909e33b88d38533a0a9a3476",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "987b8276baed590dcee7116d598a610afe19eb87ca90bf1c7759770c0220ce20"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4e8c8b27dac4d7f6f15c1af92c9e5cb9c2ed6e1814bdf057d35ece7c626f1349",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "19725346527e5e85431412f5646c2a390326f399aea76eda2307b6a3b0e584da"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO040-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7f920b0aeab6c84dcea8840ca6be9b0358f8c0f58252147463441e56639b0615",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "59938299bac58273dac0de591f97f44df7a00055f37de3a0c7d0699cfe607760"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "33366a757f9569562396bfe6a5fb55b4dc94ff7f8aef39fbd90697c3ac4eedf6",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "7b21955070ec93404fa71beda7528d0a7b5d7bc9e79dc37b873a504cbd1c43b3"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO040-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e6dec1a4abc1ca09bae9aed168807db1cea5ff81aec09ce8b9f6b290cf14f98e",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "137cc27cc2de5c0df0437a186a4b5507fd5265f1920fef4607dd31c847da18b4"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "7b0e549bcf3f520fb0a5b4909b2518d367697f0756ad3c17569af55c64065eb9",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f9c3fec629c2bc7dc0dc5698c074a6603511dd7d0f5b2f66b1df7b072cc758c1"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO040-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "bca5365787020a49c45bf1c27a4be044894c5aeb07755abd3ccdd7ef4b9b583b",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "44a40a20bf25149e194eeb259168a167b328765b4adb9a6115fe3b757707228b"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "20301fa2b2a9e41e6db11a33484e7475a835d1d5acf8cb0ddf8b6daec9c7f060",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "788e6d377e2428a2c10e417f30ef5472474c9e8c6a60cad75d9eaedd2123fae1"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO060-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7232ba447fb43a2bd7a4073a184594e6aca71281dfbde67a8a5163b1914e5c77",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "47c884feb6113823f5a79f8a301bbaeb18d7f2c06892c655ba27a817071d8148"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e5d7cb23ea45f7bb0fe32b7731b8e490a1f99a5979c3978a083cc37fd41ff575",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "561a786306631d6d3a3bccf80821099d6ef52baac61df603190614b7ccc71ee1"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO060-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b2ae00fcb65efb82266cd5b7b4b3f7b79779b73b726fd05d74b65b7a2734e012",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "62fe3283d576aa4c7e386c60e6019b9d73fbe9f70178eab39d10eddfde294bf0"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a34a8b76ee7821770ebf31ba380b2e178e0a35c205db496ad001e8b870cdf5b7",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "ef97c0f338f6ef284eb63f14380d853bdeceb675a2ac6f3f0100e56a255b2622"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO060-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "070f4bc1f0341114304ac38446e7a95fecb7dfeb3e86ee5f01fc2aa8204b1fa8",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "6cfb39a52589c6521535b8ed96c06c61013fd0387db32dba3e62350284fc64be"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "8965f365f98e243e2159430c3e1c3639c87ccc1f45cee60a0b49267e82096e32",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "625f3205e0c0d3094cad503552b2ecb1ac8a96608444f80f6d7c8eb446be041a"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO060-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "2d076469493aa16ae897d8b4d0ba3e47e2e5fb75a65e77481fe8f0377fbffb0b",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "6d4f09a2a5e0fceb94c178c0558b51b20583a130206c5865965266f20b80bd50"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f6b69fade089ce3c869378fa51024eac8c5c48bc3010ba40c7af34c23bf02d34",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f348a3adaa09e50be907d44cfda82d8d5d34eda4fb2b111d5a671004c9d678b6"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO060-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3508af62f4e15c59e9bbea409a801d84f22c54ad03c063d42dd6aa7fc6229b3b",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "e08afa6cbc0cccac46e1dc745220072179b96dc1ce4f8ae5d6ffbb179e131adf"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "328caa0bbc4316a4d826745318d9ef26c964764d2aa535fdbd59751120f86f11",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "02de97f8932b4c984c3e978a2a509f49ad590f28eb52d0f45a62441d27195149"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO060-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "89a572f94f66f63b1698b3f89619a9fbf4b05823600b1ddce53c7637b88aa17f",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "5322172efb842fd3942288e186869dfe0f29d008ef450f8d4c2d7c0a0a72f295"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c2a913fae2456c2eb69c9ae0a95236596d5db0c549b6cfd5539cc9c0e2978787",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "de756a2d85db278ae23421d646a414798c37f4d30c54f896cec7cf3d9ad2cc7d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.6,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b0747bd33816520ac7bd27ed53240af59d90d4e98c6371fd1d10f18d346308b7",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "cffb06eb8f9c65108d159c455c7eec6c8d0e7e6d51ce8d715156f5be4a235719"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f0b2179bc30b7874b5b808b450c8257e82ff1ae1dad3d899c800dc86d79fbe86",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "341cec6fddc32f9870639a9e2f64adf87b8c3009c74b2c31dcbfe3c287a39d57"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO075-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "10d70cb4680b804fd5f4bd9dac4e976871d7e1d0f0222d574a0e01c3368d8be9",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "f8bb494784eb088126c0ae66986356ac0d1fdf114e3b8326a34d845bdd3b1983"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "344bff6c48c2dc728fb02e8b88f9b0d52056cef218cdd14b10db8e200b9cf714",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "8b595f0ce9a3fd90d628b468381c528d7ff1383e33cd8d147cd681a59454e45b"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO075-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "648cc50672e234b02b25997b6d27a2712ea2a85ff4987db3ccb36bb1332892c1",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "b70c7ca324d214073fe2f4556a585bc2f6bdf24430d3078ecb8fea7de62a69a2"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c40f730a59be5f3b3dbd7870c042aca7af93f75061b00cca82e8b6796d07415d",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "7b25a8793c22fa61be8fe2d9c959f041dbe2607c76990089ba7d012b6bc04f83"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO075-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "34ca6fa8a7633047fbcb255869c705519b9c1f611ff37f6ab361d72733b0304a",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "26d390638c7a9eac4d17109b13fe20e64b7ae969796f4617c70bc6de2b139600"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e60f78ceb325e2b8bc2d350113f8432126ce84570b1ca2b15f876975302b8a80",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "dbca3f85f8c4f4d8dd9670d4f952bbe663c8d46cf420b4b5a485128c7780eaf9"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO075-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3075c6bc82b60fc184dca2f1b1c60b33d8bfe000e14204730de95fcab0c7b723",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "54375c8e6419497b76d04268ac5cf5c124938644dac52f8cebdf89dd6d40ccbe"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "2d6eeebf109bf8669eb61110f7a83ace4ced9cd308199726af76a6c4557dccf5",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f49d5d51c2b41778b18a2d22102ed5ef7aac5a3bb6ec6595fd37fc3e29f20c04"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO075-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "0c5964fbc4246c192c4c7c43570937b6cf6eda74e62882fd3109b2751f3a84f0",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "98784767c89dc1c7a04b30d03ea91f3ee8b1ecbb27d29ac31f0bb3932f69d5d1"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "43306b1350db902b53c5cd4c6e69633d5188ec798ef96e57f9f1b70155a6f371",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "cf0adb7ca9b78c5e268384792e00c5295c7b72677e4091712961398bb95ac8c2"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO085-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "8faccc494300a07746f7d393129d742035f1da8ec7a3b4147c054b6090ecb4c1",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "720904801f7cb889432d6bf6ae6786a42eb470486b383b0ae559c71d96995d8d"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4b0b82cf8d98d0ac12e5a658c8df9c5c6bc9ef36d9266eb2ae1c87c88056148c",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "b8da8c9190dd1a7bc82393b207f1ef2793ff027c3579f11655ce0e55ca366aa7"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO085-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e4db06ccc41cd4a1460c190dc3705d8d72b280275e88b729d165fbd29cfbd008",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "f329100555c80db372f700100d58af64b54042d5a929f0f240d955d067b1ac75"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "eaac7aef00009a24befff99bb4791e077b7bdcec60e3c9e0fa4af80a8e644e2f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "210fb00e971d154d8ec46da0583fe2a53c59f3812f4b7a281f54550a2ce1a729"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO085-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "0550a39ba4a6335c293f2715733c794dc8615a36cdbcee086399318f0479bfe7",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "c95ee8c9f88322f718a1516b4f54a4a12b7eec74b4f900ab52a81853b237f382"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a9d79b2ab358fab07ef653996d3151169014add4d811db8cc8ce0e7114255764",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "3096bb29f731828a34fe09d7fe621c3a798ae8942f6e7b4635d4c47b30ec7c58"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO085-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3fb56ea0a512694e1d13cdc47fe3731aabb94f5960f40b89c50e292a1927d62b",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "bf7b9e43cd1970be2f3660a0fbab18c53beb06421862d9690f4bd07998822f87"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "a80d6249f6cfff080ce79f6235dcd5520a79ed63a5a1e57965d1dfd238e9daca",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "7b468de6b5c1d1254f9b2cf251f009ac80316ce34468c1f969ffd04f4f38547f"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO085-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "4159d3f4ce5f42668de9e5f663c9c0d7897c0a916a77158ccf59c37dbe12b4e5",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "9d7899ea9ea3b8b92556b60e6e2a22b684b79315c478b555792f96d407bf67f7"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c2481ccbc72f68f81a3e263a740f5c67d266282159dea27515f16547d4830f95",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "c14977a39521a9fdeafcb6c92254286adae5000de7003f0bc59e178267db724d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO085-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1be48e8fc62780c3dc3cb27205fc219dd4b757f931248c3b3621a450c62c9ab1",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "62b0ba371eb1a91fbba4d20971223352d1a407d24f5af38d289de7f58bc57685"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e24498fbb4f7628fa48d03e4f8aa7059ac69452446312086e17f2d8d0436e1fa",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "8eac49e8ac6d7805ee94a9ba488e736c8c65fe5810fa345eae98db63f443f05b"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.85,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO092-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e670ddfb6cf96cd9fbef0973108c87af54361105e86ae35a4c5a2dda28463a6b",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "3d664ecf1f4c4796c3cee420da595c3e4c2148cc3c79035099bd55582ab54594"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "5cefd1612955d4e3337945dabf4be71108d7d94d836e92511eb5d5b499cfd4aa",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "42b0c4db5492c92b2a9d5bbc987cc4488c20540c11e5632252a041265be878c7"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO092-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1de0d98123737f20a8c4d4c40110ca7350a8112b2e04f618bd10d39b0b884807",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "7b207edd819ad93d7244d341c469e2323505b4e90023659f145f95d00d3b13d0"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "32be5878ee72c069eb375be9879ac4ef31be44d8e66e98bd3b001fba35b98302",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "cc3a5d6fc423d159ded640e4fe062eb64a83b2391e5d5a1a22ad93cc4974e23d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO092-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "85a8fbbcb755e16718d011e4ced3ab3efa0e574c3b67a71882fc58eeb0ccacd5",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "95b39dbf03161a13d16cbcae3eebcc1a4909e0b8a76bd9cd5414db92ba5d3c95"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "fc4f5ec65d9c666e6af556640541e0fd54aa9fd094b1a2eda58fa9780eb2e810",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "995648237afdb75be2b561fa4aa2bb5dece4eb75c0bf5a2ffe7e4d396f721efb"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO092-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b76a63cf18d10dd7a831edf47f4753920a49af003058b45448fd46248f623ad1",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "d2a6f90d7c13f02ddc672af39620f9415d392ccb588abed2005ee1eb728ac5d2"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "32d55e99dee0deae02d76f4940aba40f9252b8363bbc4ab4bd12da00bbf3b9cf",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "6ad15f9e1cc002fa02817ecf999a5e27918e3300f3369668738cfed5a5316326"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO092-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6e74de4be02d15b5920dfebe219adfa0e5fa0306b84fb24ebb981068f7e11a14",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "636dcaf64a13ff6ca90245a3c1ae8dc5b1114b26055ecc5e6b75798706e44ea7"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "1e26e866574e00b23d14294ce6fb2ac2700f6e09207d826400b7c360b68dc92a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "e31428bedb107f99d70c5c86414586b6da1d77a77ab1d354e31582ded02aa3ac"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E3-RHO092-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3d06effe4f6d5d276b6f45c2337bc6936b0246f459ee09084232faba295e9fa5",
+    "rows": 11000,
+    "unit_rate_schedule_sha256": "2b86b7ff9d75c43fdacbb7b9fe78386205c76cace6ef87e5ac3530fdf02d851b"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "845df3fce7504b16c4a8887a529e89189838b66ea1b6508adfdadfa75ddcc71d",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "c1ced598b59b313ee7ef57917635237dcebfc4074d2aa6f2e67953a066207ff6"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 11000,
+   "rho_nominal": 0.92,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1bf116a90afce46c180b7ace970b50aa30012444c5f1e55a975a330f3b74b1c1",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "77bb43fd4d8ea8f5774b5dc891bcad796b4a8e0e63b1f37dfdd97662dea015e4"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "f0b2179bc30b7874b5b808b450c8257e82ff1ae1dad3d899c800dc86d79fbe86",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "341cec6fddc32f9870639a9e2f64adf87b8c3009c74b2c31dcbfe3c287a39d57"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3ddc03e5c3d0a8896cbfaec1300de75d96df6d658906b4cdb07c57837a7eda2c",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "60025450e7bc19e6141964277139ac71d673b4ebe3e4771a2c6bd933493871ab"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "344bff6c48c2dc728fb02e8b88f9b0d52056cef218cdd14b10db8e200b9cf714",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "8b595f0ce9a3fd90d628b468381c528d7ff1383e33cd8d147cd681a59454e45b"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "552a3ea568cb9e56ee2e06cc21dc631dc9ab5a84134d9383f180ef4c6f23bc16",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "a47c0dd7f9799cdd13c9437789d2ed428abdf6fcc3690a0800927c7678a8a88d"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c40f730a59be5f3b3dbd7870c042aca7af93f75061b00cca82e8b6796d07415d",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "7b25a8793c22fa61be8fe2d9c959f041dbe2607c76990089ba7d012b6bc04f83"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed83": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "99cee4efe32f59fd0de1d989b3fb2cdbde4bd97d83d98bd96b224d22c9c08478",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "4b427395520b1b25600d7e49da8c5059f05df8a49fdd332ab73208704cacea40"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e60f78ceb325e2b8bc2d350113f8432126ce84570b1ca2b15f876975302b8a80",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "dbca3f85f8c4f4d8dd9670d4f952bbe663c8d46cf420b4b5a485128c7780eaf9"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed89": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "182c9b72a1e3055f59323932310dfc94cd1d146525d989f761125e0d66c7f122",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "2618e7bdbe26edf74e88bb85b3fea8c6a01f87f2194d15a12570f9b5ad1355cc"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "2d6eeebf109bf8669eb61110f7a83ace4ced9cd308199726af76a6c4557dccf5",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f49d5d51c2b41778b18a2d22102ed5ef7aac5a3bb6ec6595fd37fc3e29f20c04"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-E6-BURST075-NATURAL_EOS-seed97": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "fa27c46b2e971ec910eb9cd2d91f2da6c19492bec4a070933e669d443ec3378c",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "1daf7308d4de54626746d622d450e714884d66c175e1d7237564793ea9a0c939"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "43306b1350db902b53c5cd4c6e69633d5188ec798ef96e57f9f1b70155a6f371",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "cf0adb7ca9b78c5e268384792e00c5295c7b72677e4091712961398bb95ac8c2"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.FINAL"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "6ae240b624b3d709281002e19f2e4361c1bbf7b31f596ec901a8a3b2328050b6",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "7cd046292e0cf67428a768341f435c4dea0f33d397bed5a1b9b3580807c6a280"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "95972b7e1a6645d3444ba760f7d919fa02f5725e008b00fb7c6b5857f91db30a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "f9bdcc7cf20bb3c922bab636637fcf8d2bb8b9e91336685d5dd492b34d70f01d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7c133bbb6d0b45e88b9d195edcf33b25249834c15df22c8b5e47e794cf79103d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "3f0a013013f1d2c38149838f7204343baccc5b9e9b619d52071c879db8035ec7"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6e5b276bf61a00c71030c7761e938041633014f8db3e162029d3f86ed43875cc",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "60d579f66f89819d9205a690fb0c8efdb9e62f7150fa8cf9d21c89ecfdcb5a3e"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "bef30aace39b0d015c41b34f12d5fbfe457f32f2cce92fb3208afada5644b4f9",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "908ef99478f2dab93f82744457c88543f1b9de9361aaee1af54d489750201e52"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ba6ce390ce75b3671783284360301b9511ea4fb20fa7857f28f16aff2357fa10",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "344e0316a4e1b4c51ae034343dbada276b5fa0e5e4d367cbe6306b7844d30bf8"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a3f42b573fd9dd6dbdeb1220cc19b0bbd8f99f5cd68fadc5da7b16aac7a412f1",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "d25b675b2e403bd2bd1f301f04beb304251e199519dcdbfae559cf48ff9ce54b"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "995ce3eca12a1ffedd77f5313a8b7c43173ad1e6703d570feee07eeac841d7b9",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "886d88d27e1edb6728825fd1218871e9357d6732163bcef702fcb152766df135"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed79": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "a68b6866b41c61a7c02d1fca4e4374e60ce7c609437ccdf4eda95a9ab1513890",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "7c6873984146d60213ffe85f8962199810db5d72bae83b4e9c9030436bd4c1a4"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "b87d1bec0c0cf0186de787d51416634edd83df9a8e6ba32713b2b5f1b8edfafe",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "7bdb47c433728e084644268cb5413f8789f5dbfe093940f81612d2761e42aa72"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.4,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "870478b757a29a9dafe8f2d072ddc01738c47b32f0ca5b1c4a683c9da8bf7d0d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "e8f7b67c45ffc2024b3ad22664a1d81a57a0024f40188379ad68fc47b081bd77"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c9d1791f500561992d3d87615664a2ff5bccb9621687fc3e5f84743156843469",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "b5ef0f59c7ef48f86da4bdf56bfe86317344af0ad8446d313328f286042e0806"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "e4ca2ed20bd2c18a1b0a74be8edd166ffbcdcc3fd2727ddc2e454f9c214c3ae0",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "c42ba329b00dd7a94dfcee838c0ee5e29549eb39a2e95577daffccebba46d601"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "86325548c13b6ed7f31aebf3c4f13b70925f925833ac2c43a42f0bd98a259f9b",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "92056d4c743d9ce0c988b4bbff8a8934c08467e37a410b30fa1e7947b37d45f4"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ee6fa6c05b3f808589dbcbaffaf0392d4f47825716765af6f35045cbf953a18c",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "7614f1dc4c77696bd983313dbd974b26ff99eb2cb6f571d3b3aa691a5c400dc8"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ce0cbe9eb55f3b00823a46f085cb6ab9d023a30a26679dc74c1e79ab0fe9acf0",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "a0f4784ac8cddc6e54bcba40cd3f7229cd564669a44a1ac93f6a1e0b1850223d"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "dccecc3d54cccc8c28b1ea57189046760571bcd20207f1821887bb6ac39556c1",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "bc6dcaf78bfe710abac59d1e9572a1e2166132390479ae71419eb0f77854a6cd"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "23415fd354dbdb041f2720ad28606da1b9d6b95d2f5bd64f2a40d56baae8db9f",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "575b769870a1d139ea107632d1b72fae7f9ee13b42583bb144bce352a30eba5c"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed79": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "ef1387a01e091ed6a3a15430418157a2bc61588dba63dfc5983af7cdb7214c3a",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "cd50fc167b6c9ba20c351a517baa97a85c6fcfac7e6278b494045ad196ae014c"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "e4ca2d452e5e8c024b9ee314fbb7e96fa970ece18bf5bc647b32d50bc9a30c77",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "366eb91be4ac8fa5a873c1038af48502f71e62ea092bc8e95f7e799e5d258bc0"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.75,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c3302cdca9f9324f238fa418b3ff6caca7332e4c10f2c189c1f393c084097f1d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "ce838d9960818e51eae15764772e36597f354ba4be1ef5e77ed08bb8e348077c"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4387534310e1375bf8d117e22d7dfba4cdfc24c9a5c9097629ea776678906771",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "9767792e0eeb7dc43ad16a339c21d9a86644cb9c7f9a3f522fd6bfffc2719d18"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed29": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "65778a798f9860c791c6a9820e122c360b03d0a9362a84a8928ffa12284b4f35",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "d2a4c2615ba5593d44e7405573b2138a96440ff6f0c565f54552a48af7b33387"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4e71cfda7d050e0983fa9c26bc2a8289a9d1910fd6793593db942902a837293a",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "2c39edd4a4e6f04375b7ebcba9eddacf3fc9fbafc1593945fd0737d4efaae910"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c5defcc96eacc389b1cb5538fb80bcfdc64264ad1a5910ed1bd079e09e3f3fc9",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "0f2599c9dac647177028fdcaf9f9a623f4dd85dce077fdf3c0a0ab7a65c37a73"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "ee5fd9cc9b3e724357ef8550cf1e7395a6b6041b04c84b47a85ffa6bc711da99",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "09c7b063cf6d6ee9671dcdd8495775cb36401d71569b3175b148461877ce4664"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed61": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "440dd2c29cdf33a24175a906c09c5087b80bbb026c99f318746eb377d4797b2d",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "d6aac029ed3083fbf12b3b7775ad78e9b9e5753eda033661c34e04a233c42d65"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c772c692fdb2c05f9b5002ffa3e810df8ff0628e9df6f68b97d94a72817a90f4",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "1a8765da4da82126d414ccdb97a9ddaeabbb64ba419171e75e909da55d4b40ce"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-main-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed79": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "c7b27b913fb6f86a9968585e9c70c1543d55cb23716d6dee4e40f286347dec98",
+    "rows": 2200,
+    "unit_rate_schedule_sha256": "7ce92347bee6149da37162c3c16cc5b34a8092238366c3acd1a3fd33b22a4d08"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "6f75cfc0def0e58d06c1b37013e227f49bf1d49343675bf1af3228d27071dad0",
+    "rows": 440,
+    "unit_rate_schedule_sha256": "6a3d58b4f7bca579bdeabf9fdee7b51796b8c4a3ce5e9cc1a820a698410cbd68"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 2200,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  }
+ },
+ "nvidia-campaign-v4-pilot": {
+  "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "f9fc55bb4acc67ee2decea47d1ece10fad147882f69ddbf96d43ac08d70b6c69",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "3a300e73a9550c7108ce11677dafc3039fdb96a297aac81c6643d3339c34dde0",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "7c5005b431866af9d38f4e21ec0c3f4b0f76ca0797b968bb6515a3089ca55e31",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": "67c86a999758d8649e8b0170c953b90932c8444208a46c2b20b99344dee873d0"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "00f856776f0855e306907ded01edcdbca097522f93f22d018e841b6d2e17c480",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "3db970f9f5136326fdc943cf9ef4215f7ed06873a84c233dd974fb8c5ced060c"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 1100,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "955ff543ebb07481a946ff6584e3037b2b575569c73a34fed72918a0b621d8b7",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "3f6759a5f694ca9b4319cd2da142e6b70902d4b9666a6bfdf0aa167fcfeacc71",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "609478fc162d8ba16f0a1c08475d8bafd05cc5dc550d444b77302b52eaa0b555",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "c684c4c15dc64e93560fd49aa028e331ec4a2b1a348e4f479ec7ac6cba96d6e3",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "0810e1b39e0f5f579f22c03271c00bf217ec8f5fbab2cdaf1ce437a550b06104",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "47eec8a159819fed6e8c9f22bbb1c437319aab8448a5a37acadc5eef364fa110",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1849da9f8dac3cb0216436e7070eff61db8c4ea137d979f20974be9d7aa30f93",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "20aa5e7cca92932feb0e9b5fdb8fae935a42ba1b13d1b6b01067e411d7b7c138",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "5eda904579601e5a4e5a6b861bcb25e5169795b95b67e928647bd965517e2375",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d66d2668f5c47a0dfc224feb49c580299f06db443b00baf3c9219852f2155764",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K16-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1ca6aee72a7e1b50e8bb9641db445425aa0678577f0739b81e7e37e3bf165cb6",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "07174e9860d470972bbfcb4236dbd0bc33520268933f93e70273e2601fb7da8e",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "CLOSED_LOOP",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "77b8e3e29fa02cf79cdaaea79e304341be8cd9418fc8ab974013972816bca3dc",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d82260b2fa65168740ba21040611b134ddbd2c8e997705cfeb0cb8c2109622a7",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3a8bb3e712c322de40d8615cabb34d83c22b34bab04f24fe90bb06617beaa68f",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "d82260b2fa65168740ba21040611b134ddbd2c8e997705cfeb0cb8c2109622a7",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-E1-P03-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "0e3f779c8ea28af25dc53888f5771017d4a9c0e7dd77100ba55a17ad273b11d9",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9ee3edd1e9bbcac1a25b968f69b36e480593ba3c8e665495a43680f128cf726e",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-E1-P03-FIXED_LENGTH-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "aeecbf70fdff3a30b2e2e0f533004ab7b42aa82684f2bcfe1f39399f05c45569",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9ee3edd1e9bbcac1a25b968f69b36e480593ba3c8e665495a43680f128cf726e",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-E1-P04-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "2a74bd9dbbfff367678aa450e3fd61f682bf43f6c6ae70f13b006b3b229ebe30",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "2d10c2734bded8b5625dd7d841f7b1a87a0f73d31ffe4eadb20b2230525e1c3d",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-E1-P04-FIXED_LENGTH-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "b3f3dcc56919915c4c2161896792dbc7358419718bdd05dd011d18f172113458",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "2d10c2734bded8b5625dd7d841f7b1a87a0f73d31ffe4eadb20b2230525e1c3d",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "dea7fc5f122fd3ce478918458501262777d817365fbd4305f5ce767946c8e22d",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "08b237543671e479a42a2a0f2ba020195fc5a6503be5d732e4ea5e1701fbdbee",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "1feff2e945c5afdee458428be9b1b347fe43de08fdb61732e53b5f8f64286106",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "08b237543671e479a42a2a0f2ba020195fc5a6503be5d732e4ea5e1701fbdbee",
+    "rows": 220,
+    "unit_rate_schedule_sha256": null
+   },
+   "arrival_mode": "SEQUENTIAL",
+   "attempt_budget": 220,
+   "rho_nominal": null,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "838835c2e89d7a8bb086349af2e6bc0cfecc29d1b8b6569c140b28f090c2cd1f",
+    "rows": 5500,
+    "unit_rate_schedule_sha256": "dd8d375306050c08474ad372cfb4a9fa61e14e1e9a07ee73ccb6f0c241fd0fec"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "36db35d63bddc1cd52d4f0e7cffc7e8796ef79e75d6f748490e5c7d762e9e6f1",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "079c719040adf2ab650a1996f8a9415559426bc7302489aecebd25006e506ed7"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 5500,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "827b2f6f389f03f85ecc1e3092b3fc5255992bc8b2179b3e980ad29aabc400a1",
+    "rows": 5500,
+    "unit_rate_schedule_sha256": "9fbe5960da56bff252712500b5add4204243dfe65bea70555038eb059a52f19d"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4eabf0c239054b214fc422cc663fa007ddd017dd5688ad090cf7a560d6be7b6d",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "d1b759835c7b0e1d332cf2f187aa9e8d00b9a5cce060b24132f266fc7450daf6"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 5500,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "141ec5d0627c46db40ad4db4f0586620c5383cad57946c9913f5598ec3f5864a",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": "f48163a6a4807a77228b2fe3eae59fb5c99f9517c91915319721e5fc1327f305"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "4eabf0c239054b214fc422cc663fa007ddd017dd5688ad090cf7a560d6be7b6d",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "d1b759835c7b0e1d332cf2f187aa9e8d00b9a5cce060b24132f266fc7450daf6"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 1100,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "4dbcffa444220003d81940f3a3f50866ed6f04a13cad4108efa33a7e6014bbeb",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "98a5f6d980c510ee42d2cf52a63c9c489c22f78a1dff01f97bcde7af6ee81735"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "54c5b0056927f3a9a37e148491c466d6acba8568f3922bdd1eb097875560efd5",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "d4f8eb8397a34f9c894551d4f3f4ba4e1030434daf42e9d8d6fb2c6196ce7f1e"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 220,
+   "rho_nominal": 0.4,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "3abc1fc7289de03e033e85645e56027132e6fb316c043d8c5dffbc7eee22d07f",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "0310654ff271810099b833906ca3c1b6d6303d2d98a636b3607c562829e222ce"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "db7c5e60897d454aa8ef6e0acfd1cd4e1c73e10c3c2140b2bd4658331d128424",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "8f4d558617e0dcae667100dfee34463f708993e28928c106b8d423cd26af2951"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 220,
+   "rho_nominal": 0.4,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "56a8c61699a8bd29e8d88f56206059b895698a3933a04abad6b985677ce23f23",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "0d3c0611238cfef6406d10aab06eb3c91eb49c041da15011a1130d56c466655c"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "828cde04163e39c7d5cacac087f505d95556cd2834100c6be3e8533ec23ee873",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "774a4258e1aeb89283a5d7fa9fec92b7d62e4518a3aff2fc0cabb00368130c07"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 220,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "d8809bf7649835aa4b81be7048b81cc3d4e49a0aec57aae225c014e4a9a8de9f",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "79cc03b79cd476e110aa7c318abc45abd7fd63fb64026d272faa253ccd9b3f3c"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "57642e40266ae790979ff1f8db092ec6e3fea33887a666fb8f5b2b37165d1280",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "ca9a5f50b8ae988d13545a5e4c67c5030236a3211428734739c97c7a2884a60c"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 220,
+   "rho_nominal": 0.75,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "69cf6c4aef6d65512c8b09a57bcc72e99aa5586a855bb377758b5d243e67e10f",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "68052680681d9758daa0a1f235468b94f6b42d147164be48346357ec6bf499ac"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "670da6032dbda76647a72abdfdec7aa19c8b7ee155c4e60a1039dca0ab3e914b",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "646ec89e6ed12674e4164e689114bd0dfeb0ae985baecb56bdbe15a4ef669d80"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 220,
+   "rho_nominal": 0.92,
+   "split": "Split.TRAIN"
+  },
+  "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "119034b830c24f7be494bf7523cfeb76943e724414ee4315e3ec6c02eef73106",
+    "rows": 550,
+    "unit_rate_schedule_sha256": "286ecbf4a4f7078b59251371aed9387125764b7614901dfe3dbae07d18e64a65"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "9d2696eca57dfbefb5309bc9e82ce380141993f1795674524c54143252f20181",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "cb7ba4ea4955fc31cd5143e3b460d34eaa7acda7b57ffdec0b06e01bbd8ea28f"
+   },
+   "arrival_mode": "POISSON_RHO",
+   "attempt_budget": 550,
+   "rho_nominal": 0.92,
+   "split": "Split.SELECTION"
+  },
+  "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": {
+   "MEASUREMENT": {
+    "request_sequence_sha256": "896ec609a1f5503e0af7c2faeadccfd04d7d172794b2f37ad519b06e09405ae9",
+    "rows": 1100,
+    "unit_rate_schedule_sha256": "558e35a5782a687ce0438672a9cd3add797a79ba2e297e3ae8d9ba820c59fd36"
+   },
+   "WARMUP": {
+    "request_sequence_sha256": "36db35d63bddc1cd52d4f0e7cffc7e8796ef79e75d6f748490e5c7d762e9e6f1",
+    "rows": 220,
+    "unit_rate_schedule_sha256": "079c719040adf2ab650a1996f8a9415559426bc7302489aecebd25006e506ed7"
+   },
+   "arrival_mode": "GAMMA_RENEWAL",
+   "attempt_budget": 1100,
+   "rho_nominal": 0.75,
+   "split": "Split.TRAIN"
+  }
+ }
+}

@@ -347,6 +347,7 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "src/paper1/nvidia_evidence.py",
     "src/paper1/nvidia_qualification.py",
     "src/paper1/nvidia_raw_evidence.py",
+    "src/paper1/nvidia_rehearsal.py",
     "src/paper1/nvidia_release.py",
     "src/paper1/nvidia_runtime.py",
     "src/paper1/nvidia_workload.py",
@@ -1318,6 +1319,30 @@ def _resolve_local_model_source_dir(
     return None
 
 
+def _write_pinned_revision_if_hf_snapshot(
+    src_dir: Path,
+    stage_model_dir: Path,
+    descriptor: ModelAssetDescriptor,
+    *,
+    hf_cache_dir: Path | None,
+) -> None:
+    """Write ``REVISION`` (the pinned revision and a newline) for a model staged from an HF cache.
+
+    A Hugging Face cache snapshot never contains ``REVISION``; the snapshot directory name is the
+    revision. Only when the source is ``<hf_cache>/.../snapshots/<pinned revision>`` and the staged
+    copy has no ``REVISION`` is the file written; an existing file is never overwritten, and the
+    file is then verified against the pinned digest like every other file
+    (decision 2026-11-20-paper1-v4-preflight-probes-note.md, §7).
+    """
+    if hf_cache_dir is None or src_dir.name != descriptor.revision or src_dir.parent.name != "snapshots":
+        return
+    target = stage_model_dir / "REVISION"
+    if os.path.lexists(target):
+        return
+    with target.open("x", encoding="utf-8") as fh:
+        fh.write(descriptor.revision + "\n")
+
+
 def _copy_model_directory_contents(
     src_dir: Path,
     dst_dir: Path,
@@ -1645,6 +1670,13 @@ def prepare_release_assets(
                         )
                     except (OSError, ValueError) as exc:
                         all_errors.append(f"ASSET_STAGING_FAILED:{model_key}:{exc}")
+                    else:
+                        _write_pinned_revision_if_hf_snapshot(
+                            src_dir,
+                            stage_model_dir,
+                            descriptor,
+                            hf_cache_dir=hf_cache_dir if source_root is None else None,
+                        )
                 elif download_pinned_snapshot:
                     stage_model_dir.mkdir(parents=True, exist_ok=False)
                     effective_downloader = snapshot_downloader

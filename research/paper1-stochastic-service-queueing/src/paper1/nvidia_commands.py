@@ -6,9 +6,11 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -198,6 +200,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_stop = sub.add_parser("stop-owned")
     p_stop.add_argument("--campaign", type=str, required=True)
     p_stop.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+
+    # Signed note 2026-11-21 (unconfirmed-stop resolution, U1-U7): after stop-owned, prove no writer is
+    # left and record it, so that export and resume accept a campaign cut by a cap or a watchdog timeout.
+    p_rus = sub.add_parser("resolve-unconfirmed-stop")
+    p_rus.add_argument("--campaign", type=str, required=True)
+    p_rus.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+    p_rus.add_argument("--operator", type=str, required=True)
 
     p_bun = sub.add_parser("release-bundle")
     p_bun.add_argument("--output", type=Path, required=True)
@@ -508,6 +517,246 @@ def _contains_forbidden_probe_overrides(rt_cfg: Mapping[str, Any] | None) -> boo
     return any(key in rt_cfg for key in _FORBIDDEN_PRODUCTION_PROBE_KEYS)
 
 
+# Note docs/decisions/2026-11-20-paper1-v4-runtime-config-sources-note.md (signed 2026-11-20).
+# D1: one fixed clock-domain label, written by init-campaign for the client side and exported to
+# every vLLM the lifecycle starts (PAPER1_CLOCK_DOMAIN_ID), so engine events carry the same id.
+V4_CLOCK_DOMAIN_ID = "paper1-host-monotonic"
+# D2: drain waits use [limits] drain_timeout_s; a per-stage override is refused in v4.
+_V4_REFUSED_DRAIN_OVERRIDES = ("r0_drain_timeout_s", "poisson_drain_timeout_s", "deadline_cal_drain_timeout_s")
+
+
+def signed_runtime_values(cfg: Any) -> dict[str, Any]:
+    """Runtime-config values a v4 campaign takes from its signed TOML (note D1, D2)."""
+    return {
+        "clock_domain_id": V4_CLOCK_DOMAIN_ID,
+        "client_clock_domain_id": V4_CLOCK_DOMAIN_ID,
+        "request_timeout_s": float(cfg.limits.request_timeout_s),
+        "drain_timeout_s": float(cfg.limits.drain_timeout_s),
+        "max_num_seqs": int(cfg.serving.max_num_seqs),
+    }
+
+
+# The keys a v4 production runtime-config may carry (sweep of 2026-11-22, after the T2 regex guard
+# missed a read pattern for the third time: a continued line, then ``_cfg_lookup``, and the sweep
+# found more, such as the nested ``admission_config`` and ``hardware_overrides`` mappings and
+# alternative path keys). init-campaign writes the first set (prepare-operator-inputs.py, step 6,
+# without the optional condition source dirs);
+# init --rehearsal adds the second. Every other key must be one of the classified optional keys
+# (second source, default only, signed TOML) and pass their own checks; anything else is refused,
+# whatever pattern the code uses to read it.
+V4_INIT_WRITTEN_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_version", "campaign_id", "prepared_assets_receipt", "workload_dir", "warmup_schedule_dir",
+        "skeletons_path", "source_manifests_path", "admission_log_dir", "single_gpu_lifecycle",
+        "startup_timeout_s", "health_timeout_s", "campaign_config_path", "contract_mode",
+    }
+)
+# Not allowed in v4 although init can write them (only with --condition-*-source): they take
+# precedence over the init-derived source-manifests.json in _resolve_source_manifests_from_cfg,
+# so D5 would hash a directory instead of the installed vLLM. The rental guide passes none.
+V4_REHEARSAL_INIT_KEYS: frozenset[str] = frozenset({"rehearsal", "rehearsal_source_campaign_dir"})
+
+
+# Optional runtime-config keys whose signed value is the campaign TOML (T9 follow-up, 2026-11-22).
+# init does not write them; nvidia_calibration.resolve_calibration_outstanding_cap reads them first
+# (top level, then a nested ``limits`` mapping) and would otherwise override the signed [limits]
+# outstanding_cap. In a real v4 campaign each must be absent or equal to the TOML value.
+V4_SIGNED_OPTIONAL_KEYS: dict[str, Callable[[Any], Any]] = {
+    "outstanding_cap": lambda cfg: int(cfg.limits.outstanding_cap),
+    "max_outstanding_requests": lambda cfg: int(cfg.limits.outstanding_cap),
+}
+
+
+def _signed_optional_mismatches(runtime_cfg: Mapping[str, Any], signed_cfg: Any) -> list[str]:
+    nested = runtime_cfg.get("limits")
+    places: list[tuple[str, Mapping[str, Any]]] = [("", runtime_cfg)]
+    if isinstance(nested, Mapping):
+        places.append(("limits.", nested))
+    out = []
+    for key, signed in V4_SIGNED_OPTIONAL_KEYS.items():
+        want = signed(signed_cfg)
+        for prefix, where in places:
+            if key in where:
+                raw = where[key]
+                if isinstance(raw, bool) or type(raw) is not type(want) or raw != want:
+                    out.append(f"{prefix}{key}={raw!r} (signed {want!r})")
+    return sorted(out)
+
+
+V4_CAMPAIGN_ID_PREFIX = "nvidia-campaign-v4"
+
+
+def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_dir: Path) -> None:
+    """Refuse a production v4 runtime-config whose signed values are missing or differ (note D2).
+
+    Applies to a runtime-config written by ``init-campaign`` (schema
+    ``paper1-nvidia-runtime-config-v1``) for a campaign v4 id; fixtures that inject their own
+    configuration are not affected. Raises ``ValueError`` with a reason code.
+    """
+    from paper1.nvidia_contract import load_campaign
+
+    if not isinstance(runtime_cfg, Mapping):
+        return
+    if runtime_cfg.get("schema_version") != "paper1-nvidia-runtime-config-v1":
+        return
+    if not str(runtime_cfg.get("campaign_id", "")).startswith(V4_CAMPAIGN_ID_PREFIX):
+        return
+    cfg_raw = runtime_cfg.get("campaign_config_path")
+    if not cfg_raw:
+        raise ValueError("RUNTIME_CONFIG_NO_SIGNED_TOML: campaign_config_path missing")
+    cfg_path = Path(str(cfg_raw))
+    if not cfg_path.is_absolute():
+        cfg_path = campaign_dir / cfg_path
+    if not cfg_path.is_file() or cfg_path.is_symlink():
+        raise ValueError(f"RUNTIME_CONFIG_NO_SIGNED_TOML: {cfg_path}")
+    signed_cfg = load_campaign(cfg_path)
+    expected = signed_runtime_values(signed_cfg)
+    missing = sorted(k for k in expected if k not in runtime_cfg)
+    if missing:
+        raise ValueError(f"RUNTIME_CONFIG_KEY_MISSING: {missing}")
+    differs = sorted(k for k, v in expected.items() if runtime_cfg[k] != v)
+    if differs:
+        raise ValueError(
+            "RUNTIME_CONFIG_DIVERGES_FROM_SIGNED: "
+            + ", ".join(f"{k}={runtime_cfg[k]!r} (signed {expected[k]!r})" for k in differs)
+        )
+    optional_differs = _signed_optional_mismatches(runtime_cfg, signed_cfg)
+    if optional_differs:
+        raise ValueError("RUNTIME_CONFIG_DIVERGES_FROM_SIGNED: " + ", ".join(optional_differs))
+    overrides = sorted(k for k in _V4_REFUSED_DRAIN_OVERRIDES if k in runtime_cfg)
+    if overrides:
+        raise ValueError(f"RUNTIME_CONFIG_DRAIN_OVERRIDE_REFUSED: {overrides}")
+    second_source = _second_source_mismatches(runtime_cfg)
+    if second_source:
+        raise ValueError("RUNTIME_CONFIG_SECOND_SOURCE_DIVERGES: " + ", ".join(second_source))
+    non_default = sorted(
+        f"{k}={runtime_cfg[k]!r}" for k, want in V4_DEFAULT_ONLY_KEYS.items()
+        if k in runtime_cfg and not _equals_default(runtime_cfg[k], want)
+    )
+    if non_default:
+        raise ValueError("RUNTIME_CONFIG_MEASUREMENT_KEY_NOT_DEFAULT: " + ", ".join(non_default))
+    # Last, so that the specific reason codes above keep precedence.
+    allowed = (
+        V4_INIT_WRITTEN_KEYS | V4_REHEARSAL_INIT_KEYS | set(expected) | set(second_source_values())
+        | set(V4_DEFAULT_ONLY_KEYS) | set(V4_SIGNED_OPTIONAL_KEYS)
+    )
+    not_allowed = sorted(k for k in runtime_cfg if k not in allowed)
+    if not_allowed:
+        raise ValueError(f"RUNTIME_CONFIG_KEY_NOT_ALLOWED: {not_allowed}")
+
+
+# Measurement-affecting keys with no second source (decision of 2026-11-21): in a real v4 campaign
+# each must be absent or equal to the code default, else refused. init writes none of them.
+#   deadline_cal_time_scale / allow_compressed_calibration_time: DEADLINE-CAL paced in real time
+#   r0_max_requests: no truncation of the R0 window
+#   poisson_probe_requests: the probe's arrivals are built from the workload
+#   seed / server_seed: no --seed (greedy decoding at temperature 0)
+#   e0_requests / state_probe_requests: qualify's E0 and state probes at their default counts
+#   r0_warmup_s / r0_window_s: R0 closed loop at R0_WARMUP_SECONDS / R0_WINDOW_SECONDS (the T3
+#     overlay that shortened them was dropped, decision of 2026-11-21; no shortened key remains)
+_MUST_BE_ABSENT = object()  # the code tests presence (``key in runtime_cfg``), so any value changes it
+
+
+def _equals_default(value: Any, want: Any) -> bool:
+    if want is _MUST_BE_ABSENT:
+        return False
+    if want is None or isinstance(want, bool):
+        return value is want
+    return type(value) in {int, float} and float(value) == float(want)
+
+
+V4_DEFAULT_ONLY_KEYS: dict[str, Any] = {
+    "r0_warmup_s": 30.0,
+    "r0_window_s": 120.0,
+    "deadline_cal_time_scale": 1.0,
+    "allow_compressed_calibration_time": False,
+    "r0_max_requests": None,
+    "poisson_probe_requests": _MUST_BE_ABSENT,
+    "seed": None,
+    "server_seed": None,
+    "e0_requests": 4,
+    "state_probe_requests": 2,
+}
+
+
+# Lifecycle manager default (nvidia_runtime.LIFECYCLE_DEFAULT_PORT, one constant) and the probes' fallback URL.
+from paper1.nvidia_runtime import LIFECYCLE_DEFAULT_PORT as _LIFECYCLE_DEFAULT_PORT
+
+_LIFECYCLE_DEFAULT_BASE_URL = f"http://127.0.0.1:{_LIFECYCLE_DEFAULT_PORT}/v1"
+
+
+def second_source_values() -> dict[str, Any]:
+    """Runtime-config keys whose number also lives in a second source, with that source's value.
+
+    One number, one source (decisions of 2026-11-21, T3 stage 3 and the INTENDED_DEFAULT audit in
+    ``docs/plans/2026-11-21-paper1-pass2e-t3-chain-test-plan.md`` section 9). Each key is read by one
+    piece of code while another piece uses the second source, so a runtime-config value that differs
+    would make them disagree; ``validate_v4_runtime_config`` refuses it. Absent keys, or keys equal
+    to the second source, pass; no measured value changes.
+    """
+    import dataclasses
+
+    from paper1.nvidia_calibration import R0_CLOSED_LOOP_CONCURRENCY, CalibrationConfig
+    from paper1.nvidia_qualification import (
+        MEASURED_REQUESTS_PER_CONDITION,
+        SETUP_REQUESTS_PER_CONDITION,
+    )
+    from paper1.vllm_admission import AdmissionConfig
+
+    cal = {f.name: f.default for f in dataclasses.fields(CalibrationConfig)}
+    adm = {f.name: f.default for f in dataclasses.fields(AdmissionConfig) if f.default is not dataclasses.MISSING}
+    window = float(cal["window_seconds"])
+    return {
+        # the probe reads these; evaluate_probe_pass is called with CalibrationConfig's window
+        "poisson_window_duration_s": window,
+        "poisson_window_seconds": window,
+        "poisson_subwindow_seconds": float(cal["subwindow_seconds"]),
+        "poisson_dispatch_duration_s": window,
+        "poisson_telemetry_samples": int(window),  # the pass rule needs int(window_seconds) samples
+        # qualify sends these; run_qualification requires exactly the module constants
+        "overhead_setup_attempts": SETUP_REQUESTS_PER_CONDITION,
+        "overhead_measured_attempts": MEASURED_REQUESTS_PER_CONDITION,
+        # AdmissionConfig default = the signed metric-names note (parity tolerance 1e-3 ms)
+        "parity_tolerance_ms": float(adm["parity_tolerance_ms"]),
+        # R0 closed loop at the signed max_num_seqs (16), the module constant
+        "r0_concurrency": R0_CLOSED_LOOP_CONCURRENCY,
+        # the lifecycle serves this port; qualify's probes fall back to this URL
+        "port": _LIFECYCLE_DEFAULT_PORT,
+        "base_url": _LIFECYCLE_DEFAULT_BASE_URL,
+        # the signed [generation] section is the source; the backend's defaults equal it
+        "generation_contract": {},
+    }
+
+
+def _second_source_mismatches(runtime_cfg: Mapping[str, Any]) -> list[str]:
+    out = []
+    for key, want in second_source_values().items():
+        if key not in runtime_cfg:
+            continue
+        raw = runtime_cfg[key]
+        if isinstance(want, (int, float)) and not isinstance(want, bool):
+            ok = type(raw) in {int, float} and float(raw) == float(want)
+            if isinstance(want, int) and ok:
+                ok = float(raw).is_integer()
+        else:
+            ok = raw == want
+        if not ok:
+            out.append(f"{key}={raw!r} (second source {want!r})")
+    return out
+
+
+def _refuse(command: str, code: str, detail: object = "") -> int:
+    """Print why a CLI command refuses (one line on stderr) and return exit code 2.
+
+    Pass 2e, T11 (Category A, 2026-11-21): no refusal of a paper1ctl command is silent. Stage C
+    attempt 2 lost a round to a preflight rc 2 with no reason, and a dry-run flake of the same
+    kind went through the silent branches of estimate and collect.
+    """
+    text = " ".join(str(detail).split())[:500]
+    print(f"{command} refused: {code}" + (f": {text}" if text else ""), file=sys.stderr)
+    return 2
+
+
 def _load_production_runtime_config(campaign_dir: Path | None = None) -> dict[str, Any] | None:
     import os
 
@@ -597,8 +846,13 @@ def _ensure_cli_lifecycle_manager(
     *,
     watchdog: Any = None,
     runtime: Any = None,
+    owned_out: list[Any] | None = None,
 ) -> Any | None:
-    """Instantiate and wire SingleGpuServerLifecycleManager in CLI production paths when not already injected."""
+    """Instantiate and wire SingleGpuServerLifecycleManager in CLI production paths when not already injected.
+
+    A manager created here (not an injected one) is appended to ``owned_out``: the command that
+    created it stops its servers on every exit (``_stop_owned_cli_servers``).
+    """
     from paper1.nvidia_runtime import SingleGpuServerLifecycleManager
 
     for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
@@ -623,6 +877,7 @@ def _ensure_cli_lifecycle_manager(
     if "base_url" in runtime_cfg and not runtime_cfg.get("single_gpu_lifecycle", False):
         return None
 
+    _attach_preflight_serving_evidence(runtime_cfg, campaign_dir)
     mgr = SingleGpuServerLifecycleManager(
         campaign_dir=campaign_dir,
         runtime_cfg=runtime_cfg,
@@ -632,7 +887,97 @@ def _ensure_cli_lifecycle_manager(
     runtime_cfg["lifecycle_manager"] = mgr
     runtime_cfg["server_switcher"] = mgr
     runtime_cfg["condition_switch_hook"] = mgr
+    if owned_out is not None:
+        owned_out.append(mgr)
     return mgr
+
+
+def _attach_preflight_serving_evidence(runtime_cfg: dict[str, Any], campaign_dir: Path) -> None:
+    """Note D3 (signed 2026-11-20): every server a v4 command starts must have the serving
+    configuration preflight saw. The lifecycle compares the started command's canonical hash with
+    ``preflight_report.evidence.effective_serving_config_sha256``; this loads that report for an
+    init-written v4 runtime-config and fails closed when it is missing or carries no hash."""
+    if runtime_cfg.get("schema_version") != "paper1-nvidia-runtime-config-v1":
+        return
+    if not str(runtime_cfg.get("campaign_id", "")).startswith("nvidia-campaign-v4"):
+        return
+    if isinstance(runtime_cfg.get("preflight_report"), Mapping) or runtime_cfg.get("expected_serving_config_sha256"):
+        return
+    for candidate in (campaign_dir / "qualification" / "preflight-report.json", campaign_dir / "preflight.json"):
+        if candidate.is_file() and not candidate.is_symlink():
+            report = json.loads(candidate.read_text(encoding="utf-8"))
+            break
+    else:
+        raise ValueError("SERVING_HASH_PREFLIGHT_REPORT_MISSING: no qualification/preflight-report.json")
+    evidence = report.get("evidence") if isinstance(report, Mapping) else None
+    expected = evidence.get("effective_serving_config_sha256") if isinstance(evidence, Mapping) else None
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError("SERVING_HASH_PREFLIGHT_EVIDENCE_MISSING: no effective_serving_config_sha256")
+    runtime_cfg["preflight_report"] = report
+
+
+def authorized_hourly_rate(auth: Mapping[str, Any], campaign_id: str) -> float:
+    """Note D4 (signed 2026-11-20): the hourly rate is the pod's listed price at creation, declared
+    at ``stage`` and signed with the authorization. A v4 authorization without it is refused; older
+    campaigns keep the historical planning default."""
+    import math
+
+    raw = auth.get("hourly_rate_usd")
+    if raw is None:
+        if str(campaign_id).startswith("nvidia-campaign-v4"):
+            raise ValueError("AUTHORIZATION_HOURLY_RATE_MISSING: declare --hourly-rate-usd at stage (note D4)")
+        return 1.99
+    if type(raw) not in {int, float} or not math.isfinite(float(raw)) or float(raw) <= 0.0:
+        raise ValueError(f"AUTHORIZATION_HOURLY_RATE_INVALID: {raw!r}")
+    return float(raw)
+
+
+def _with_terminating_signals(cmd: str, run: Callable[[], int]) -> int:
+    """D-1 (T9 on image 2g, 2026-11-23): run a server-owning command with SIGTERM and SIGHUP turned into
+    a controlled stop. The signal raises SignalTerminated in the main thread; the command's ``finally``
+    blocks stop its servers on the way out (``_stop_owned_cli_servers``), and in ``collect`` the run in
+    progress becomes PARTIAL with reason SIGNAL_TERMINATED. Exit status 128 + the signal number.
+    Nothing here kills a process on a later start: recovery from a SIGKILL stays ``stop-owned``."""
+    import signal as _signal
+
+    from paper1.nvidia_runtime import SignalTerminated, terminating_signals_raise
+
+    with terminating_signals_raise() as received:
+        rc = 2
+        try:
+            rc = run()
+        except SignalTerminated:
+            pass  # the handler recorded the signal; every finally on the way here has run
+    if received:
+        name = _signal.Signals(received[0]).name
+        sys.stderr.write(
+            f"{cmd} stopped: SIGNAL_TERMINATED ({name}); its servers were stopped on the way out. "
+            f"If a server still holds the port, run: paper1ctl stop-owned\n"
+        )
+        return 128 + int(received[0])
+    return rc
+
+
+def _stop_owned_cli_servers(owned: list[Any]) -> None:
+    """Stop every server of the lifecycle managers this command created, on any exit.
+
+    Stage C attempt 3 (2026-11-20): qualify failed with an exception and left vLLM running and
+    holding the GPU, because the stop ran only on the success path. ``drain_and_stop`` is a no-op
+    when nothing runs, so a second call after a successful stop is harmless. A failure to stop is
+    reported on stderr and never replaces the command's own result.
+    """
+    while owned:
+        mgr = owned.pop()
+        stop = getattr(mgr, "drain_and_stop", None)
+        if not callable(stop):
+            continue
+        try:
+            stop()
+        except Exception as exc:  # noqa: BLE001
+            print(
+                f"server stop on exit failed: {type(exc).__name__}: {str(exc)[:500]}",
+                file=sys.stderr,
+            )
 
 
 def _resolve_explicit_client_clock_domain_id(runtime_cfg: Mapping[str, Any]) -> str | None:
@@ -2026,7 +2371,6 @@ def _build_production_qualify_probes(
             measured_results.extend(f.result() for f in wave_futs)
 
         measured_reqs: list[dict[str, Any]] = []
-        explicit_latencies: list[float] = []
         for i, ((spec, p_item, sched_off), b_res) in enumerate(
             zip(measured_specs_and_meta, measured_results, strict=True)
         ):
@@ -2043,13 +2387,11 @@ def _build_production_qualify_probes(
                 client_send_ns=send_ns,
                 client_received_ns=recv_ns,
             )
-            if "e2e_latency_ms" in raw_m or "frontend_e2e_wall_ms" in raw_m:
-                explicit_latencies.append(float(e2e_ms or 0.0))
-            resp_id = (
-                backend.get_observed_response_id(spec.request_id)
-                or str(raw_m.get("response_id") or f"chatcmpl-{spec.request_id}")
-            )
-            eng_id = str(raw_m.get("engine_request_id") or f"eng-{spec.request_id}")
+            # vLLM 0.25.0 metrics carry no end-to-end time and no ids (T12, note M2): the response id is
+            # the observed chunk id, the engine id a placeholder the admission join replaces, and the
+            # makespan comes from client timestamps (nvidia_qualification live-probe evaluation).
+            resp_id = backend.get_observed_response_id(spec.request_id) or f"chatcmpl-{spec.request_id}"
+            eng_id = f"eng-{spec.request_id}"
             measured_reqs.append(
                 {
                     "request_id": spec.request_id,
@@ -2090,10 +2432,7 @@ def _build_production_qualify_probes(
         if not prom["drained"]:
             raise ValueError(f"server not drained after qualification probe {model_id} {regime_id}")
 
-        if len(explicit_latencies) == len(measured_reqs):
-            makespan_ms: float | None = float(sum(explicit_latencies) / max(1, _reg_conc))
-        else:
-            makespan_ms = None
+        makespan_ms: float | None = None  # from client timestamps downstream (note M2)
 
         target_ids = {str(r["request_id"]) for r in measured_reqs}
         if condition == "C":
@@ -2272,11 +2611,8 @@ def _build_production_qualify_probes(
                 client_send_ns=send_ns,
                 client_received_ns=recv_ns,
             )
-            resp_id = (
-                backend.get_observed_response_id(spec.request_id)
-                or str(raw_m.get("response_id") or f"state-chatcmpl-{spec.request_id}")
-            )
-            eng_id = str(raw_m.get("engine_request_id") or f"eng-{spec.request_id}")
+            resp_id = backend.get_observed_response_id(spec.request_id) or f"state-chatcmpl-{spec.request_id}"
+            eng_id = f"eng-{spec.request_id}"  # replaced from the trace by the admission join (note M2)
             built_rows.append(
                 RequestRow(
                     request_id=spec.request_id,
@@ -2477,7 +2813,7 @@ class _LiveCapProbe:
         )
 
         drained = False
-        drain_timeout_s = float(runtime_cfg.get("r0_drain_timeout_s", 10.0))
+        drain_timeout_s = float(runtime_cfg.get("r0_drain_timeout_s", runtime_cfg.get("drain_timeout_s", 10.0)))
         max_drain_attempts = max(1, math.ceil(drain_timeout_s / 0.5))
         for attempt in range(max_drain_attempts):
             prom = _fetch_prometheus_metrics(self._base_url)
@@ -2601,12 +2937,8 @@ class _LiveCapProbe:
                 t_s = (s_idx + 0.5) * (window_s / float(sample_count))
                 q_val = float(m_snap.get("waiting", 0.0))
                 r_val = float(m_snap.get("running", 0.0))
-                kv_val = float(
-                    m_snap.get(
-                        "vllm:gpu_cache_usage_perc",
-                        m_snap.get("kv_cache_usage_perc", 0.0),
-                    )
-                )
+                kv_raw = m_snap.get(VLLM_KV_CACHE_USAGE_METRIC)
+                kv_val = None if kv_raw is None else float(kv_raw)
                 telemetry_samples.append(
                     {
                         "elapsed_s": t_s,
@@ -2632,7 +2964,7 @@ class _LiveCapProbe:
         self.last_peak_in_flight = outcome.peak_in_flight
 
         drained = False
-        drain_timeout_s = float(runtime_cfg.get("poisson_drain_timeout_s", 10.0))
+        drain_timeout_s = float(runtime_cfg.get("poisson_drain_timeout_s", runtime_cfg.get("drain_timeout_s", 10.0)))
         max_drain_attempts = max(1, math.ceil(drain_timeout_s / 0.5))
         for attempt in range(max_drain_attempts):
             prom = _fetch_prometheus_metrics(self._base_url)
@@ -2783,7 +3115,7 @@ class _LiveDeadlineProbe:
         self.last_peak_in_flight = outcome.peak_in_flight
 
         drained = False
-        drain_timeout_s = float(runtime_cfg.get("deadline_cal_drain_timeout_s", 10.0))
+        drain_timeout_s = float(runtime_cfg.get("deadline_cal_drain_timeout_s", runtime_cfg.get("drain_timeout_s", 10.0)))
         for attempt in range(max(1, math.ceil(drain_timeout_s / 0.5))):
             prom = _fetch_prometheus_metrics(active_b_url)
             if prom.get("drained", False):
@@ -2963,6 +3295,89 @@ def _build_production_estimate_probes(
     return cap_runners, dl_probes
 
 
+PREFLIGHT_FAILURE_NAME = "preflight-failure.json"
+
+
+# Review of 7526678 (2026-11-22, Category A): environment variables that loosen preflight's GPU and
+# driver check (nvidia_qualification.check_runtime). The signed records require an A100-SXM4-80GB and
+# driver >= 550, so a v4 preflight refuses when any of them is set. Every preflight record carries
+# the PAPER1_* environment it ran with (values of names that look secret are masked).
+V4_REFUSED_GPU_ENV: tuple[str, ...] = (
+    "PAPER1_ALLOW_H100", "PAPER1_ALLOW_DRIVER_535", "PAPER1_MIN_DRIVER_MAJOR", "PAPER1_ALLOWED_GPUS",
+)
+_SECRET_NAME = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
+
+
+def paper1_environment() -> dict[str, str]:
+    """The PAPER1_* environment of this process, for the preflight record."""
+    return {
+        k: ("<masked>" if _SECRET_NAME.search(k) else v)
+        for k, v in sorted(os.environ.items())
+        if k.startswith("PAPER1_")
+    }
+
+
+def _write_preflight_failure(
+    campaign_dir: Path | None,
+    reasons: Sequence[str],
+    *,
+    report: Any = None,
+) -> None:
+    """Record why ``preflight`` refused (decision 2026-11-20-paper1-v4-preflight-probes-note.md, §7).
+
+    Earlier ``preflight.json`` / ``qualification/preflight-report.json`` files are renamed so that no
+    later command reads an old OK report as current. When probes ran, the full report (with
+    ``preflight_ok`` false and every probe status) is written to ``preflight.json`` as well.
+    The reasons and probe statuses are echoed on stderr.
+    """
+    from datetime import UTC, datetime
+
+    from paper1.nvidia_qualification import preflight_report_to_dict
+
+    report_dict: dict[str, Any] | None = None
+    if report is not None and getattr(report, "evidence", None) is not None:
+        with suppress(ValueError, TypeError):
+            report_dict = preflight_report_to_dict(report)
+    superseded: list[str] = []
+    if campaign_dir is not None and campaign_dir.is_dir():
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        for old in (campaign_dir / "preflight.json", campaign_dir / "qualification" / "preflight-report.json"):
+            if old.exists():
+                try:
+                    target = old.with_name(f"{old.name}.superseded-{stamp}")
+                    old.rename(target)
+                    superseded.append(str(target.relative_to(campaign_dir)))
+                except OSError:
+                    superseded.append("RENAME_FAILED:" + old.name)
+        body = {
+            "schema_version": "paper1-nvidia-preflight-failure-v1",
+            "status": "FAILED",
+            "reasons": [str(r) for r in reasons],
+            "superseded_reports": superseded,
+            "preflight_report": report_dict,
+            "paper1_environment": paper1_environment(),
+        }
+        try:
+            qual_dir = campaign_dir / "qualification"
+            qual_dir.mkdir(parents=True, exist_ok=True)
+            (qual_dir / PREFLIGHT_FAILURE_NAME).write_text(
+                json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            if report_dict is not None:
+                (campaign_dir / "preflight.json").write_text(
+                    json.dumps(report_dict, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
+        except OSError:
+            pass
+    sys.stderr.write("preflight refused: " + ", ".join([str(r) for r in reasons] or ["UNKNOWN"]) + "\n")
+    if report_dict is not None:
+        ev = report_dict.get("evidence") or {}
+        for name, state in sorted((ev.get("probe_status") or {}).items()):
+            sys.stderr.write(f"  probe {name}: {state}\n")
+        for code in ev.get("probe_errors") or []:
+            sys.stderr.write(f"  probe error: {code}\n")
+
+
 def _run_preflight_cmd(
     args: argparse.Namespace,
     runtime_hooks: Mapping[str, Any],
@@ -2974,26 +3389,46 @@ def _run_preflight_cmd(
         release_expectation_from_dict,
     )
 
-    if not args.release.is_file():
+    campaign_dir: Path | None = None
+    with suppress(KeyError, TypeError, ValueError, OSError):
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+
+    def refuse(*reasons: str, report: Any = None) -> int:
+        _write_preflight_failure(campaign_dir, reasons, report=report)
         return 2
+
+    if not args.release.is_file():
+        return refuse("PREFLIGHT_RELEASE_MISSING")
     try:
         rel_payload = json.loads(args.release.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return 2
+        return refuse("PREFLIGHT_RELEASE_UNREADABLE")
     if not isinstance(rel_payload, dict) or not _verify_release_digests(args.release, rel_payload):
-        return 2
+        return refuse("PREFLIGHT_RELEASE_DIGEST_MISMATCH")
     try:
-        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        if campaign_dir is None:
+            campaign_dir = resolve_campaign_dir(args.root, args.campaign)
         rt_cfg = _load_production_runtime_config(campaign_dir)
         if _contains_forbidden_probe_overrides(rt_cfg):
-            return 2
+            return refuse("PREFLIGHT_FORBIDDEN_PROBE_OVERRIDES")
+        # Sweep of 2026-11-22: preflight reads hardware_expectations / hardware_overrides from the
+        # runtime-config, so the v4 key and value checks run here too, not only from qualify on.
+        try:
+            validate_v4_runtime_config(rt_cfg, campaign_dir)
+        except ValueError as exc:
+            print(f"preflight refused: {exc}", file=sys.stderr)
+            return refuse("PREFLIGHT_RUNTIME_CONFIG_REFUSED")
+        gpu_env = [k for k in V4_REFUSED_GPU_ENV if os.environ.get(k, "").strip()]
+        if campaign_dir.name.startswith(V4_CAMPAIGN_ID_PREFIX) and gpu_env:
+            print(f"preflight refused: v4 does not allow GPU/driver overrides: {gpu_env}", file=sys.stderr)
+            return refuse("PREFLIGHT_V4_GPU_ENV_OVERRIDE")
         if not _verify_execution_assets_ready(
             campaign_dir,
             runtime_hooks,
             rt_cfg if isinstance(rt_cfg, Mapping) else None,
             release_path=args.release,
         ):
-            return 2
+            return refuse("PREFLIGHT_ASSETS_NOT_READY")
         rel_file_sha = hashlib.sha256(args.release.read_bytes()).hexdigest()
         expectation = release_expectation_from_dict(
             rel_payload,
@@ -3003,7 +3438,7 @@ def _run_preflight_cmd(
         if probe_runner is None and isinstance(rt_cfg, Mapping):
             b_url = _resolve_model_base_url(rt_cfg)
             if b_url is not None and not _check_http_health(b_url):
-                return 2
+                return refuse("PREFLIGHT_MODEL_ENDPOINT_UNHEALTHY")
         if probe_runner is None:
             from paper1.nvidia_qualification import make_system_probe_runner
 
@@ -3020,12 +3455,17 @@ def _run_preflight_cmd(
         )
         report = check_runtime(expectation, evidence, runtime_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None)
         if not report.preflight_ok:
-            return 2
+            return refuse(*(report.errors or ("PREFLIGHT_NOT_OK",)), report=report)
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
-        serialized = json.dumps(preflight_report_to_dict(report), indent=2, sort_keys=True) + "\n"
+        serialized = json.dumps(
+            {**preflight_report_to_dict(report), "paper1_environment": paper1_environment()},
+            indent=2, sort_keys=True,
+        ) + "\n"
         (qual_dir / "preflight-report.json").write_text(serialized, encoding="utf-8")
         (campaign_dir / "preflight.json").write_text(serialized, encoding="utf-8")
+        with suppress(OSError):
+            (qual_dir / PREFLIGHT_FAILURE_NAME).unlink(missing_ok=True)
         rel_copy = campaign_dir / "manifest" / "release.json"
         rel_copy.parent.mkdir(parents=True, exist_ok=True)
         if not rel_copy.exists():
@@ -3033,8 +3473,8 @@ def _run_preflight_cmd(
                 json.dumps(rel_payload, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8",
             )
-    except (KeyError, TypeError, ValueError, OSError):
-        return 2
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        return refuse(f"PREFLIGHT_EXCEPTION:{type(exc).__name__}")
     return 0
 
 
@@ -3085,14 +3525,16 @@ def _run_qualify_cmd(
     # Set once a probe stage starts: only a failed *attempt* invalidates an earlier QUALIFIED
     # report; a refusal before any probe ran says nothing about the machine.
     attempt_started = False
+    owned_servers: list[Any] = []
     try:
+        validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         watchdog = BudgetWatchdog(
             campaign_id=args.campaign,
             campaign_dir=campaign_dir,
             authorization_sha256=str(auth["authorization_sha256"]),
             max_seconds=float(auth["max_seconds"]),
             max_usd=float(auth["max_usd"]),
-            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+            hourly_rate_usd=authorized_hourly_rate(auth, args.campaign),
             clock=runtime_hooks.get("watchdog_clock") or time.monotonic,
         )
         watchdog.check_and_advance("stage_boundary")
@@ -3151,6 +3593,7 @@ def _run_qualify_cmd(
                     rt_cfg_qual,
                     campaign_dir,
                     watchdog=watchdog,
+                    owned_out=owned_servers,
                 )
                 built_probes = _build_production_qualify_probes(rt_cfg_qual, campaign_dir)
                 if built_probes is not None:
@@ -3198,7 +3641,7 @@ def _run_qualify_cmd(
         watchdog.persist()
 
         if q_rep.status != "QUALIFIED" or not q_rep.main_allowed:
-            _write_qualification_failure(campaign_dir, q_rep.reasons, status=str(q_rep.status))
+            _write_qualification_failure(campaign_dir, q_rep.reasons, status=str(q_rep.status), report=q_rep)
             return 2
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
@@ -3226,6 +3669,8 @@ def _run_qualify_cmd(
             invalidate=attempt_started,
         )
         return 2
+    finally:
+        _stop_owned_cli_servers(owned_servers)
     return 0
 
 
@@ -3267,8 +3712,14 @@ def _write_qualification_failure(
     status: str = "FAILED",
     detail: str | None = None,
     invalidate: bool = True,
+    report: Any | None = None,
 ) -> None:
     """Record why ``qualify`` did not qualify the campaign (status FAILED, main not allowed).
+
+    With the evaluated ``report`` (the overhead gate ran), the record also carries the gate's
+    numbers: ``overhead_bounds`` (C/B and B/A interval ends and point ratios per model and regime,
+    the signed thresholds beside them) and the measured ``measurements`` rows. Diagnostic only
+    (decision of 2026-11-21): the verdict and the reasons are unchanged.
 
     With ``invalidate`` (a failed attempt: probes ran, or an error occurred while they ran) the
     QUALIFIED reports of an earlier attempt in the same directory are renamed, so that no later
@@ -3294,6 +3745,33 @@ def _write_qualification_failure(
         "detail": detail,
         "superseded_reports": superseded,
     }
+    bounds_lines: list[str] = []
+    measurements = getattr(report, "measurements", None) if report is not None else None
+    if measurements:
+        from paper1.nvidia_qualification import (
+            measurement_rows_for_record,
+            overhead_bounds_diagnostics,
+        )
+
+        bounds = overhead_bounds_diagnostics(measurements)
+        body["overhead_thresholds"] = {"cb_upper_below": 1.05, "ba_lower_at_least": 0.95, "ba_upper_at_most": 1.05}
+        body["overhead_bounds"] = bounds
+        body["measurements"] = measurement_rows_for_record(measurements)
+        for entry in bounds:
+            if not entry.get("complete"):
+                bounds_lines.append(f"  {entry['model_id']}/{entry['regime_id']}: incomplete blocks")
+                continue
+
+            def _fmt(x: Any) -> str:
+                return "nan" if x is None else f"{x:.4f}"
+
+            cb_l, cb_m = entry["cb_latency"], entry["cb_makespan"]
+            ba_l, ba_m = entry["ba_latency"], entry["ba_makespan"]
+            bounds_lines.append(
+                f"  {entry['model_id']}/{entry['regime_id']}: C/B upper latency {_fmt(cb_l['upper'])} "
+                f"makespan {_fmt(cb_m['upper'])}; B/A latency [{_fmt(ba_l['lower'])}, {_fmt(ba_l['upper'])}] "
+                f"makespan [{_fmt(ba_m['lower'])}, {_fmt(ba_m['upper'])}]"
+            )
     try:
         qual_dir = campaign_dir / "qualification"
         qual_dir.mkdir(parents=True, exist_ok=True)
@@ -3303,6 +3781,9 @@ def _write_qualification_failure(
     except OSError:
         pass
     sys.stderr.write("qualify failed: " + ", ".join(body["reasons"] or ["UNKNOWN"]) + "\n")
+    if bounds_lines:
+        sys.stderr.write("qualify overhead bounds (gate: C/B upper < 1.05; B/A in [0.95, 1.05]):\n")
+        sys.stderr.write("\n".join(bounds_lines) + "\n")
 
 
 def _load_open_loop_skeletons_from_workload(
@@ -3548,7 +4029,7 @@ def _run_estimate_cmd(
         runtime_hooks,
         rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None,
     ):
-        return 2
+        return _refuse('estimate', 'NOT_VERIFY_EXECUTION_ASSETS_READY_CAMPAIGN_DIR_RUNTIME_HOOKS', 'condition: not _verify_execution_assets_ready( campaign_dir, runtime_hooks, rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None, )')
     est_refusal = v4_estimate_refusal(campaign_dir, args.campaign)
     if est_refusal is not None:
         print(est_refusal, file=sys.stderr)
@@ -3560,7 +4041,7 @@ def _run_estimate_cmd(
         stage_scope="estimate",
     )
     if auth is None:
-        return 2
+        return _refuse('estimate', 'AUTH_IS_NONE', 'condition: auth is None')
     qual_dir = campaign_dir / "qualification"
     pre_path = qual_dir / "preflight-report.json"
     if not pre_path.is_file():
@@ -3569,15 +4050,17 @@ def _run_estimate_cmd(
     if not qual_path.is_file():
         qual_path = campaign_dir / "qualification.json"
     if not pre_path.is_file() or not qual_path.is_file():
-        return 2
+        return _refuse('estimate', 'NOT_PRE_PATH_IS_FILE_OR_NOT_QUAL_PATH_IS_FILE', 'condition: not pre_path.is_file() or not qual_path.is_file()')
+    owned_servers: list[Any] = []
     try:
+        validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         watchdog = BudgetWatchdog(
             campaign_id=args.campaign,
             campaign_dir=campaign_dir,
             authorization_sha256=str(auth["authorization_sha256"]),
             max_seconds=float(auth["max_seconds"]),
             max_usd=float(auth["max_usd"]),
-            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+            hourly_rate_usd=authorized_hourly_rate(auth, args.campaign),
             clock=runtime_hooks.get("watchdog_clock") or time.monotonic,
         )
         watchdog.check_and_advance("stage_boundary")
@@ -3585,7 +4068,7 @@ def _run_estimate_cmd(
         pre_rep = preflight_report_from_dict(json.loads(pre_path.read_text(encoding="utf-8")))
         q_rep = qualification_report_from_dict(json.loads(qual_path.read_text(encoding="utf-8")))
         if not pre_rep.preflight_ok or not q_rep.main_allowed or q_rep.status != "QUALIFIED":
-            return 2
+            return _refuse('estimate', 'NOT_PRE_REP_PREFLIGHT_OK_OR_NOT_Q_REP_MAIN_ALLOWED_OR_Q_REP', 'condition: not pre_rep.preflight_ok or not q_rep.main_allowed or q_rep.status != "QUALIFIED"')
         capacity_runners = runtime_hooks.get("capacity_runners") or runtime_hooks.get(
             "capacity_probes"
         )
@@ -3614,7 +4097,9 @@ def _run_estimate_cmd(
             if sw_key in runtime_hooks and sw_key not in rt_cfg:
                 rt_cfg[sw_key] = runtime_hooks[sw_key]
         if not isinstance(capacity_runners, Mapping) and rt_cfg:
-            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, watchdog=watchdog)
+            _ensure_cli_lifecycle_manager(
+                rt_cfg, campaign_dir, watchdog=watchdog, owned_out=owned_servers
+            )
             # Calibration traffic obeys the campaign [limits] (request timeout, outstanding cap).
             camp_limits_cfg, _ = _resolve_campaign_toml_and_config(
                 campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg
@@ -3635,7 +4120,7 @@ def _run_estimate_cmd(
             if built_est is not None:
                 capacity_runners, deadline_probes = built_est
         if not isinstance(capacity_runners, Mapping):
-            return 2
+            return _refuse('estimate', 'NOT_ISINSTANCE_CAPACITY_RUNNERS_MAPPING', 'condition: not isinstance(capacity_runners, Mapping)')
         src_sha = q_rep.source_sha256
         cfg_sha = q_rep.config_sha256
         rt_sha = q_rep.runtime_sha256
@@ -3687,7 +4172,7 @@ def _run_estimate_cmd(
             if runner is None:
                 if model_id not in active_est_models:
                     continue
-                return 2
+                return _refuse('estimate', 'RUNNER_IS_NONE', 'condition: runner is None')
 
             switcher = (
                 rt_cfg.get("server_switcher")
@@ -3705,7 +4190,7 @@ def _run_estimate_cmd(
                 b_url = _resolve_model_base_url(rt_cfg, model_id)
 
             if b_url and not _check_http_health(b_url):
-                return 2
+                return _refuse('estimate', 'B_URL_AND_NOT_CHECK_HTTP_HEALTH_B_URL', 'condition: b_url and not _check_http_health(b_url)')
             if b_url and hasattr(runner, "set_base_url"):
                 runner.set_base_url(b_url)
             model_inv = dict(raw_inv)
@@ -3720,7 +4205,11 @@ def _run_estimate_cmd(
             )
             cap_rep = capacity_search(runner, cap_cfg)
             if cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None:
-                return 2
+                _write_estimate_failure(
+                    campaign_dir, "CAPACITY_UNRESOLVED", model_id=model_id, capacity_report=cap_rep,
+                    r0_evidence=getattr(runner, "last_r0_evidence", None), estimate_summary=estimate_summary,
+                )
+                return _refuse('estimate', 'CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE', 'condition: cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None')
             resolved_probe_rates[model_id] = float(cap_rep.lambda_cap_hat)
             cap_dict = capacity_report_to_dict(cap_rep)
             (qual_dir / f"capacity-{model_id}.json").write_text(
@@ -3750,7 +4239,7 @@ def _run_estimate_cmd(
                     source_sha256=src_sha,
                 )
             else:
-                return 2
+                return _refuse('estimate', 'NOT_CALLABLE_DEADLINE_RUNNER', 'else of: callable(deadline_runner)')
             dl_dict = deadline_calibration_to_dict(dl_run)
             (qual_dir / f"deadline-cal-{model_id}.json").write_text(
                 json.dumps(dl_dict, indent=2, sort_keys=True) + "\n",
@@ -3831,7 +4320,7 @@ def _run_estimate_cmd(
             )
 
         if skeletons_source is None:
-            return 2
+            return _refuse('estimate', 'SKELETONS_SOURCE_IS_NONE', 'condition: skeletons_source is None')
 
         skel_list = [
             dict(s)
@@ -3901,11 +4390,11 @@ def _run_estimate_cmd(
             open_loop_last_offsets_s=eta_open_loop_offsets,
             max_seconds=float(auth["max_seconds"]),
             max_usd=float(auth["max_usd"]),
-            hourly_rate_usd=float(auth.get("hourly_rate_usd", 1.99)),
+            hourly_rate_usd=authorized_hourly_rate(auth, args.campaign),
         )
         estimate_summary["eta_estimate"] = eta_estimate
         if runtime_hooks.get("enforce_eta_budget") is True and not eta_estimate.get("within_budget", False):
-            return 2
+            return _refuse('estimate', 'RUNTIME_HOOKS_GET_ENFORCE_ETA_BUDGET_IS_TRUE_AND_NOT_ETA_EST', 'condition: runtime_hooks.get("enforce_eta_budget") is True and not eta_estimate.get("within_budget", False)')
 
         qual_dir.mkdir(parents=True, exist_ok=True)
         (qual_dir / "skeletons.json").write_text(
@@ -3929,9 +4418,99 @@ def _run_estimate_cmd(
             json.dumps(estimate_summary, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError):
+        stale_failure = qual_dir / ESTIMATE_FAILURE_NAME
+        if stale_failure.is_file():
+            # this attempt succeeded: the failure record of an earlier attempt is history
+            stale_failure.replace(_superseded_name(stale_failure))
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError) as exc:
+        partial = locals().get("estimate_summary")
+        _write_estimate_failure(
+            campaign_dir, f"ESTIMATE_EXCEPTION_{type(exc).__name__}", detail=str(exc)[:2000],
+            estimate_summary=partial if isinstance(partial, Mapping) else None,
+        )
+        print(f"estimate failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 2
+    finally:
+        _stop_owned_cli_servers(owned_servers)
     return 0
+
+
+ESTIMATE_FAILURE_NAME = "estimate-failure.json"
+
+
+def _json_safe(value: Any) -> Any:
+    """A JSON value with every non-finite float as null (the record stays strict JSON)."""
+    import math
+
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, Mapping):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+def _write_estimate_failure(
+    campaign_dir: Path,
+    reason: str,
+    *,
+    model_id: str | None = None,
+    capacity_report: Any | None = None,
+    r0_evidence: Any | None = None,
+    estimate_summary: Mapping[str, Any] | None = None,
+    detail: str | None = None,
+) -> None:
+    """Record why ``estimate`` failed, with the numbers (Category A, decision of 2026-11-21).
+
+    Diagnostic only: the verdict is unchanged. With a capacity search that did not resolve, the record
+    carries its report (R0 and every probe evaluation with its observation and reasons) and the
+    R0 evidence. Models that resolved before the failure keep their capacity and DEADLINE-CAL
+    dictionaries. Written to ``qualification/estimate-failure.json``; a later successful estimate
+    renames it. Each probe is summarised on stderr.
+    """
+    from paper1.nvidia_calibration import capacity_report_to_dict
+
+    body: dict[str, Any] = {
+        "schema_version": "paper1-nvidia-estimate-failure-v1",
+        "status": "FAILED",
+        "reason": reason,
+        "detail": detail,
+        "model_id": model_id,
+    }
+    lines: list[str] = []
+    if capacity_report is not None:
+        cap = _json_safe(capacity_report_to_dict(capacity_report))  # no digest: NaN allowed, then nulled
+        body["capacity_report"] = cap
+        lines.append(
+            f"  {model_id}: capacity {cap.get('status')}, r0 {cap.get('initial_r0_rps', cap.get('initial_r0'))} rps, "
+            f"{cap.get('probe_count')} probe(s)"
+        )
+        for probe in cap.get("probes") or []:
+            obs = probe.get("observation") or {}
+            lines.append(
+                f"    rate {probe.get('rate_rps')} rps: passed {probe.get('passed')}, reasons {probe.get('reasons')}, "
+                f"completed {obs.get('completed_requests')}/{obs.get('attempted_requests')}, "
+                f"lag p99 {obs.get('dispatch_lag_p99_s')} s, samples {obs.get('resource_samples_count')}, "
+                f"queue {obs.get('window_mean_q')}"
+            )
+    if r0_evidence is not None:
+        body["r0_evidence"] = _json_safe(r0_evidence)
+    if estimate_summary is not None:
+        body["completed_models"] = {
+            "capacities": _json_safe(dict(estimate_summary.get("capacities") or {})),
+            "deadline_calibrations": _json_safe(dict(estimate_summary.get("deadline_calibrations") or {})),
+        }
+    try:
+        qual_dir = campaign_dir / "qualification"
+        qual_dir.mkdir(parents=True, exist_ok=True)
+        (qual_dir / ESTIMATE_FAILURE_NAME).write_text(
+            json.dumps(body, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"
+        )
+    except (OSError, TypeError, ValueError):
+        pass
+    if lines:
+        sys.stderr.write("estimate capacity search:\n" + "\n".join(lines) + "\n")
 
 
 def _resolve_campaign_confined_path(
@@ -5423,6 +6002,7 @@ def prepare_candidate_main_manifest(
     operator_cost_approved: bool = True,
     runtime_hooks: Mapping[str, Any] | None = None,
     persist_schedules: bool = False,
+    hourly_rate_usd: float | None = None,
 ) -> tuple[dict[str, object], Any, Path | None]:
     import shutil
 
@@ -5771,6 +6351,7 @@ def prepare_candidate_main_manifest(
             model_freeze_receipt_sha256=model_freeze_receipt_sha256,
             model_freeze_evidence=model_freeze_evidence,
             calibration_reuse_verdict=calibration_reuse_verdict,
+            hourly_rate_usd=hourly_rate_usd,
         )
         keep_sched_dir = bool(persist_schedules)
         return main_manifest, freeze, created_sched_dir if keep_sched_dir else None
@@ -5789,7 +6370,7 @@ def _run_freeze_cmd(
     from paper1.nvidia_evidence import is_sha256_hex, validate_approvals
 
     if not args.approvals.is_file() or args.approvals.is_symlink():
-        return 2
+        return _refuse('freeze', 'NOT_ARGS_APPROVALS_IS_FILE_OR_ARGS_APPROVALS_IS_SYMLINK', 'condition: not args.approvals.is_file() or args.approvals.is_symlink()')
     campaign_dir = resolve_campaign_dir(args.root, args.campaign)
     rt_cfg_frz = _load_production_runtime_config(campaign_dir)
     if not _verify_execution_assets_ready(
@@ -5797,7 +6378,7 @@ def _run_freeze_cmd(
         runtime_hooks,
         rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None,
     ):
-        return 2
+        return _refuse('freeze', 'NOT_VERIFY_EXECUTION_ASSETS_READY_CAMPAIGN_DIR_RUNTIME_HOOKS', 'condition: not _verify_execution_assets_ready( campaign_dir, runtime_hooks, rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None, )')
     frz_refusal = v4_freeze_refusal(campaign_dir, args.campaign)
     if frz_refusal is None and is_v4_campaign(args.campaign):
         rt_map_frz = rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None
@@ -5823,12 +6404,12 @@ def _run_freeze_cmd(
     try:
         approvals_raw = json.loads(args.approvals.read_text(encoding="utf-8"))
         if not isinstance(approvals_raw, dict):
-            return 2
+            return _refuse('freeze', 'NOT_ISINSTANCE_APPROVALS_RAW_DICT', 'condition: not isinstance(approvals_raw, dict)')
         op_approved = approvals_raw.get("operator_cost_approved") is True
         if not op_approved:
-            return 2
+            return _refuse('freeze', 'NOT_OP_APPROVED', 'condition: not op_approved')
         if not is_sha256_hex(approvals_raw.get("manifest_sha256")):
-            return 2
+            return _refuse('freeze', 'NOT_IS_SHA256_HEX_APPROVALS_RAW_GET_MANIFEST_SHA256', 'condition: not is_sha256_hex(approvals_raw.get("manifest_sha256"))')
 
         existing_scen_path = qual_dir / "scenario-freeze.json"
         existing_main_path = manifest_dir / "main-manifest.json"
@@ -5836,7 +6417,7 @@ def _run_freeze_cmd(
         existing_app_path = manifest_dir / "approvals.json"
         for p in (existing_scen_path, existing_main_path, existing_root_main_path, existing_app_path):
             if p.is_symlink():
-                return 2
+                return _refuse('freeze', 'P_IS_SYMLINK', 'condition: p.is_symlink()')
 
         if "max_seconds" in runtime_hooks and runtime_hooks["max_seconds"] is not None:
             max_seconds = float(runtime_hooks["max_seconds"])
@@ -5868,6 +6449,11 @@ def _run_freeze_cmd(
             operator_cost_approved=op_approved,
             runtime_hooks=effective_hooks,
             persist_schedules=True,
+            hourly_rate_usd=(
+                float(approvals_raw["hourly_rate_usd"])
+                if approvals_raw.get("hourly_rate_usd") is not None
+                else None
+            ),
         )
         manifest_sha = str(main_manifest["manifest_sha256"])
 
@@ -5894,7 +6480,7 @@ def _run_freeze_cmd(
             if existing_p.exists() and (
                 not existing_p.is_file() or existing_p.read_text(encoding="utf-8") != expected_text
             ):
-                return 2
+                return _refuse('freeze', 'EXISTING_P_EXISTS_AND_NOT_EXISTING_P_IS_FILE_OR_EXISTING_P_R', 'condition: existing_p.exists() and ( not existing_p.is_file() or existing_p.read_text(encoding="utf-8") != expected_text )')
 
         manifest_dir.mkdir(parents=True, exist_ok=True)
         for target_p, expected_text in (
@@ -5909,7 +6495,7 @@ def _run_freeze_cmd(
     except (KeyError, TypeError, ValueError, OSError) as freeze_exc:
         if str(freeze_exc).startswith("freeze refused:"):
             print(str(freeze_exc), file=sys.stderr)
-        return 2
+        return _refuse('freeze', 'EXCEPTION_KEYERROR_TYPEERROR_VALUEERROR_OSERROR', f"{type(freeze_exc).__name__}: {freeze_exc}")
     finally:
         if not freeze_succeeded and created_sched_dir is not None and not created_sched_dir.is_symlink():
             shutil.rmtree(created_sched_dir, ignore_errors=True)
@@ -5947,7 +6533,7 @@ def _run_collect_cmd(
         rt_cfg_col if isinstance(rt_cfg_col, Mapping) else None,
         release_path=getattr(args, "release", None),
     ):
-        return 2
+        return _refuse('collect', 'NOT_VERIFY_EXECUTION_ASSETS_READY_CAMPAIGN_DIR_RUNTIME_HOOKS', 'condition: not _verify_execution_assets_ready( campaign_dir, runtime_hooks, rt_cfg_col if isinstance(rt_cfg_col, Mapping) else None, release_path=getattr(args, "release", None), )')
     auth = _require_valid_manifest_authorization(
         args.manifest,
         expected_scope=args.campaign,
@@ -5955,18 +6541,20 @@ def _run_collect_cmd(
         stage_scope="main",
     )
     if auth is None:
-        return 2
+        return _refuse('collect', 'AUTH_IS_NONE', 'condition: auth is None')
+    owned_servers: list[Any] = []
     try:
+        validate_v4_runtime_config(_load_production_runtime_config(campaign_dir), campaign_dir)
         main_manifest_path = campaign_dir / "manifest" / "main-manifest.json"
         if main_manifest_path.is_symlink():
-            return 2
+            return _refuse('collect', 'MAIN_MANIFEST_PATH_IS_SYMLINK', 'condition: main_manifest_path.is_symlink()')
         if main_manifest_path.is_file():
             main_manifest = json.loads(main_manifest_path.read_text(encoding="utf-8"))
         else:
             main_manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         approvals_path = campaign_dir / "manifest" / "approvals.json"
         if approvals_path.is_symlink():
-            return 2
+            return _refuse('collect', 'APPROVALS_PATH_IS_SYMLINK', 'condition: approvals_path.is_symlink()')
         approvals = json.loads(approvals_path.read_text(encoding="utf-8"))
         expected_manifest_sha = verify_manifest_integrity(
             main_manifest,
@@ -5999,7 +6587,7 @@ def _run_collect_cmd(
         resolved_gpu_uuid = pre_dict.get("gpu_uuid") or runtime_hooks.get("gpu_uuid")
         resolved_image_digest = pre_dict.get("image_digest") or runtime_hooks.get("image_digest")
         if not runtime_hooks and (not resolved_gpu_uuid or not resolved_image_digest):
-            return 2
+            return _refuse('collect', 'NOT_RUNTIME_HOOKS_AND_NOT_RESOLVED_GPU_UUID_OR_NOT_RESOLVED', 'condition: not runtime_hooks and (not resolved_gpu_uuid or not resolved_image_digest)')
         hw_fp: dict[str, Any] = {
             "gpu_uuid": str(resolved_gpu_uuid or "GPU-1111"),
             "image_digest": str(resolved_image_digest or ("sha256:" + "a" * 64)),
@@ -6124,7 +6712,7 @@ def _run_collect_cmd(
                 )
 
         cli_lifecycle = (
-            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir)
+            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, owned_out=owned_servers)
             if rt_cfg and runtime_hooks.get("backend") is None and runtime_hooks.get("request_dispatcher") is None
             else None
         )
@@ -6142,13 +6730,18 @@ def _run_collect_cmd(
                         cfg = load_campaign(v1_toml)
                         break
             if cfg is None:
-                return 2
+                return _refuse('collect', 'CFG_IS_NONE', 'condition: cfg is None')
             cfg_refusal = v4_final_config_refusal(campaign_dir, args.campaign, cfg)
             if cfg_refusal is not None:
                 print(cfg_refusal, file=sys.stderr)
                 return 2
             all_ordered = build_macroblock_schedule(expand_runs(cfg), lambda_cap_by_model=caps)
-            if isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
+            if getattr(args, "_paper1_rehearsal", False):
+                from paper1.nvidia_rehearsal import select_rehearsal_runs
+
+                # Four runs at reduced targets (decision 2026-11-20, §9.4); run_ids and overrides unused.
+                runs = select_rehearsal_runs(all_ordered)
+            elif isinstance(rt_cfg.get("run_ids"), Sequence) and not isinstance(
                 rt_cfg.get("run_ids"), (str, bytes)
             ):
                 allowed_ids = {str(rid) for rid in rt_cfg["run_ids"]}
@@ -6168,7 +6761,7 @@ def _run_collect_cmd(
             else:
                 runs = all_ordered
         if not runs:
-            return 2
+            return _refuse('collect', 'NOT_RUNS', 'condition: not runs')
         mix2_refusal = mix2_blocked_collect_refusal(campaign_dir, runs, runtime_hooks, rt_cfg)
         if mix2_refusal is not None:
             print(mix2_refusal, file=sys.stderr)
@@ -6227,7 +6820,7 @@ def _run_collect_cmd(
             if dispatcher is None and stream_backend is None and isinstance(rt_cfg, Mapping):
                 b_url = _resolve_model_base_url(rt_cfg)
                 if not b_url:
-                    return 2
+                    return _refuse('collect', 'NOT_B_URL', 'condition: not b_url')
                 b_url_to_check = b_url
                 stream_backend = OpenAIStreamingBackend.from_generation_contract(
                     base_url=b_url,
@@ -6282,16 +6875,16 @@ def _run_collect_cmd(
                 isinstance(release_arg, Mapping)
                 or (isinstance(release_arg, Path) and release_arg.is_file())
             ):
-                return 2
+                return _refuse('collect', 'DISPATCHER_IS_NONE_AND_STREAM_BACKEND_IS_NONE_OR_NOT_ISINSTA', 'condition: (dispatcher is None and stream_backend is None) or not ( isinstance(release_arg, Mapping) or (isinstance(release_arg, Path) and release_arg.is_file()) )')
             if isinstance(release_arg, Path) and release_arg.is_file():
                 rel_loaded = json.loads(release_arg.read_text(encoding="utf-8"))
                 if not isinstance(rel_loaded, dict):
-                    return 2
+                    return _refuse('collect', 'NOT_ISINSTANCE_REL_LOADED_DICT', 'condition: not isinstance(rel_loaded, dict)')
                 if rel_loaded.get("schema_version") == "paper1-nvidia-release-v2":
                     if not _verify_release_digests(
                         release_arg, rel_loaded, allow_repo_fallback=True
                     ):
-                        return 2
+                        return _refuse('collect', 'NOT_VERIFY_RELEASE_DIGESTS_RELEASE_ARG_REL_LOADED_ALLOW_REPO', 'condition: not _verify_release_digests( release_arg, rel_loaded, allow_repo_fallback=True )')
                     release_arg = {
                         **rel_loaded,
                         "schema_version": "paper1-nvidia-release-v1",
@@ -6308,7 +6901,7 @@ def _run_collect_cmd(
                 if not rel_check_path.is_file() or not _verify_release_digests(
                     rel_check_path, dict(release_arg), allow_repo_fallback=True
                 ):
-                    return 2
+                    return _refuse('collect', 'NOT_REL_CHECK_PATH_IS_FILE_OR_NOT_VERIFY_RELEASE_DIGESTS_REL', 'condition: not rel_check_path.is_file() or not _verify_release_digests( rel_check_path, dict(release_arg), allow_repo_fallback=True )')
                 release_arg = {
                     **dict(release_arg),
                     "schema_version": "paper1-nvidia-release-v1",
@@ -6384,7 +6977,7 @@ def _run_collect_cmd(
                         f"open-loop run {ol_run.run_id} did not resolve to FROZEN_WARMUP_SCHEDULE"
                     )
         if b_url_to_check is not None and getattr(backend, "_server_starter", None) is None and not _check_http_health(b_url_to_check):
-            return 2
+            return _refuse('collect', 'B_URL_TO_CHECK_IS_NOT_NONE_AND_GETATTR_BACKEND_SERVER_STARTE', 'condition: b_url_to_check is not None and getattr(backend, "_server_starter", None) is None and not _check_http_health(b_url_to_check)')
 
         runner = CampaignRunner(
             campaign_id=args.campaign,
@@ -6396,13 +6989,19 @@ def _run_collect_cmd(
             lambda_cap_by_model=caps,
             verified_manifest=main_manifest,
             verified_approvals=approvals,
+            rehearsal=bool(getattr(args, "_paper1_rehearsal", False)),
         )
         final_state = runner.resume_collection()
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        print(f"collect failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 2
-    return 0 if final_state is CampaignState.CAPTURE_COMPLETE else 2
+    finally:
+        _stop_owned_cli_servers(owned_servers)
+    if final_state is not CampaignState.CAPTURE_COMPLETE:
+        return _refuse("collect", "CAMPAIGN_NOT_COMPLETE", f"final campaign state {getattr(final_state, 'value', final_state)}")
+    return 0
 
 
 _IMAGE_ID_RE = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
@@ -6958,6 +7557,11 @@ KV_SAMPLER_MIN_INTERVAL_S = 1.0
 KV_SAMPLER_SCHEMA = "paper1-kv-sample-v1"
 
 
+# The KV-cache gauge of the pinned vLLM 0.25.0 (v1/metrics/loggers.py in the image source,
+# read 2026-11-20). vLLM 0.25.0 does not expose "vllm:gpu_cache_usage_perc"; no other name is read.
+VLLM_KV_CACHE_USAGE_METRIC = "vllm:kv_cache_usage_perc"
+
+
 def run_kv_sampler(
     url: str,
     out_path: Path,
@@ -7007,8 +7611,11 @@ def run_kv_sampler(
                 row: dict[str, Any] = {"schema": KV_SAMPLER_SCHEMA, "t_unix_ns": time.time_ns()}
                 try:
                     metrics = fetch(url)
-                    kv = metrics.get("vllm:gpu_cache_usage_perc", metrics.get("kv_cache_usage_perc"))
+                    kv = metrics.get(VLLM_KV_CACHE_USAGE_METRIC)
+                    row["kv_metric_name"] = VLLM_KV_CACHE_USAGE_METRIC
                     row["kv_cache_usage_perc"] = None if kv is None else float(kv)
+                    if kv is None:
+                        row["kv_missing_reason"] = f"METRIC_ABSENT:{VLLM_KV_CACHE_USAGE_METRIC}"
                     row["running"] = float(metrics.get("running", 0.0))
                     row["waiting"] = float(metrics.get("waiting", 0.0))
                 except Exception as exc:  # noqa: BLE001 - a failed scrape is a recorded sample
@@ -7210,6 +7817,177 @@ def recount_pool(
     return exit_code, body
 
 
+_REHEARSAL_GUARDED_COMMANDS = frozenset(
+    {"preflight", "qualify", "estimate", "freeze", "collect", "verify", "export", "status", "stop-owned"}
+)
+# Option A (decision 2026-11-20, §9.2): a rehearsal campaign only collects (then verify/export).
+_REHEARSAL_REFUSED_COMMANDS = frozenset({"preflight", "qualify", "estimate", "freeze"})
+
+
+def _rehearsal_root(hooks: Mapping[str, Any]) -> Path:
+    from paper1.nvidia_rehearsal import REHEARSAL_ROOT
+
+    return Path(hooks.get("rehearsal_root") or REHEARSAL_ROOT)
+
+
+def _rehearsal_guard(cmd: str, args: argparse.Namespace, hooks: Mapping[str, Any]) -> str | None:
+    """Rehearsal isolation for every campaign command; returns a refusal reason or None."""
+    if cmd not in _REHEARSAL_GUARDED_COMMANDS or not hasattr(args, "campaign") or not hasattr(args, "root"):
+        return None
+    from paper1.nvidia_rehearsal import RehearsalError, rehearsal_state, require_real_campaign
+
+    try:
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        return f"CAMPAIGN_DIR_UNRESOLVED:{type(exc).__name__}"
+    if not campaign_dir.is_dir():
+        return None
+    rt_cfg = _load_production_runtime_config(campaign_dir)
+    try:
+        is_rehearsal = rehearsal_state(
+            campaign_dir,
+            rt_cfg if isinstance(rt_cfg, Mapping) else None,
+            rehearsal_root=_rehearsal_root(hooks),
+            allow_test_overrides=bool(hooks.get("test_allow_target_overrides")),
+        )
+        if is_rehearsal and cmd in _REHEARSAL_REFUSED_COMMANDS:
+            return "REHEARSAL_STAGE_REFUSED: a rehearsal campaign only runs collect, verify and export"
+        if not is_rehearsal and cmd in {"collect", "verify", "export"}:
+            require_real_campaign(campaign_dir, rt_cfg if isinstance(rt_cfg, Mapping) else None)
+    except RehearsalError as exc:
+        return str(exc)
+    args._paper1_rehearsal = is_rehearsal  # read by collect/export below
+    return None
+
+
+# Each in-flight request holds about 4 descriptors (an asyncio loop: epoll and a socketpair; the HTTP
+# socket). T9 on the CPU pod (2026-11-22) hit EMFILE at the container's soft limit of 1024 during an
+# overloaded capacity probe, and estimate crashed instead of recording a failed probe. The soft limit
+# is raised within the hard limit; nothing is measured differently (Category A, approved 2026-11-22).
+# If the limit after raising is still below what the signed outstanding cap needs, qualify, estimate
+# and collect refuse with OPEN_FILE_LIMIT_TOO_LOW before any server starts: no silent pass. The
+# (soft, hard) in effect is recorded in every server start event (nvidia_runtime._open_file_limits).
+OPEN_FILE_SOFT_LIMIT_TARGET = 65536
+OPEN_FILE_DESCRIPTORS_PER_REQUEST = 4
+OPEN_FILE_MARGIN = 256
+OPEN_FILE_GATED_COMMANDS = frozenset({"qualify", "estimate", "collect"})
+
+
+def raise_open_file_limit(target: int = OPEN_FILE_SOFT_LIMIT_TARGET) -> tuple[int, int] | None:
+    """Raise RLIMIT_NOFILE's soft limit to ``min(target, hard)``. Returns (soft, hard) after the
+    attempt, or None where the resource module is unavailable. Never lowers a limit. A failed
+    setrlimit is not an error here: the caller compares the returned soft limit with what it needs."""
+    try:
+        import resource
+    except ImportError:  # pragma: no cover - not on POSIX
+        return None
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    want = target if hard == resource.RLIM_INFINITY else min(target, hard)
+    # macOS refuses values above kern.maxfilesperproc even with an infinite hard limit: step down.
+    while soft != resource.RLIM_INFINITY and soft < want:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+            break
+        except (ValueError, OSError):
+            want //= 2
+    return resource.getrlimit(resource.RLIMIT_NOFILE)
+
+
+def required_open_files(outstanding_cap: int) -> int:
+    return int(outstanding_cap) * OPEN_FILE_DESCRIPTORS_PER_REQUEST + OPEN_FILE_MARGIN
+
+
+def _signed_outstanding_cap(args: argparse.Namespace, hooks: Mapping[str, Any]) -> tuple[int, str]:
+    """The outstanding cap the command will use: the campaign TOML's [limits] (the signed config) and
+    any runtime-config value; the larger one wins, so the check can only be stricter."""
+    from paper1.nvidia_calibration import DEFAULT_CALIBRATION_OUTSTANDING_CAP as _default_cap
+
+    try:
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    except (OSError, ValueError):  # the command refuses this itself, with its own reason
+        return int(_default_cap), "calibration_default"
+    rt_loaded = _load_production_runtime_config(campaign_dir)
+    rt_cfg: dict[str, Any] = dict(rt_loaded) if isinstance(rt_loaded, Mapping) else {}
+    if isinstance(hooks.get("runtime_config"), Mapping):
+        rt_cfg.update(hooks["runtime_config"])
+    caps: list[tuple[int, str]] = []
+    try:
+        cfg, _sha = _resolve_campaign_toml_and_config(campaign_dir, args.campaign, hooks=hooks, rt_cfg=rt_cfg)
+    except Exception:  # noqa: BLE001 - an unreadable TOML is refused by the command itself
+        cfg = None
+    limits = getattr(cfg, "limits", None)
+    if limits is not None:
+        caps.append((int(limits.outstanding_cap), "campaign_toml_limits"))
+    nested = rt_cfg.get("limits") if isinstance(rt_cfg.get("limits"), Mapping) else {}
+    for prefix, where in (("", rt_cfg), ("limits.", nested)):
+        for key in V4_SIGNED_OPTIONAL_KEYS:  # a v4 campaign refuses a value that differs from the TOML
+            raw = where.get(key)
+            if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+                caps.append((raw, f"runtime_config.{prefix}{key}"))
+    if not caps:
+        caps.append((int(_default_cap), "calibration_default"))
+    return max(caps)
+
+
+def _open_file_limit_gate(cmd: str, args: argparse.Namespace, hooks: Mapping[str, Any]) -> int | None:
+    """Pass 2e, T9 follow-up: refuse qualify/estimate/collect when the open-file soft limit, after
+    raising it, cannot hold the signed outstanding cap. It writes nothing into the campaign (a refused
+    command leaves the campaign unchanged); the numbers go to stderr on refusal, and every server
+    start records the (soft, hard) in effect in logs/vllm/startup-events.jsonl. Returns an exit code
+    to return, or None to continue."""
+    if cmd not in OPEN_FILE_GATED_COMMANDS or not hasattr(args, "campaign"):
+        return None
+    limits = hooks.get("open_file_limit_probe", raise_open_file_limit)()
+    if limits is None:  # pragma: no cover - not on POSIX
+        return _refuse(cmd, "OPEN_FILE_LIMIT_TOO_LOW", "RLIMIT_NOFILE is not available on this platform")
+    soft, hard = int(limits[0]), int(limits[1])
+    cap, cap_source = _signed_outstanding_cap(args, hooks)
+    required = required_open_files(cap)
+    import resource
+
+    if soft == resource.RLIM_INFINITY or soft >= required:
+        return None
+    return _refuse(
+        cmd,
+        "OPEN_FILE_LIMIT_TOO_LOW",
+        f"soft={soft} hard={hard} required={required} (outstanding_cap {cap} from {cap_source} "
+        f"x {OPEN_FILE_DESCRIPTORS_PER_REQUEST} + {OPEN_FILE_MARGIN}); raise the hard limit "
+        "(e.g. ulimit -Hn) before the command",
+    )
+
+
+def _cli_v4_schema_gate(cmd: str, args: argparse.Namespace) -> int | None:
+    """Review of 30ed031 (2026-11-22, Category A): on the real CLI path, a v4 campaign (directory or
+    id prefix) whose runtime-config lacks schema v1 is refused, so deleting ``schema_version`` cannot
+    switch the v4 checks off. In-process callers (test fixtures) pass ``runtime_hooks`` and are not
+    judged here, the same pattern as ``allow_test_overrides``; migrating those fixtures to a
+    production-like runtime-config is an open item (T3 plan, section 11.6)."""
+    if not hasattr(args, "campaign") or not hasattr(args, "root"):
+        return None
+    try:
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    except (OSError, ValueError):
+        return None  # the command refuses this itself
+    path = campaign_dir / "manifest" / "runtime-config.json"
+    if not path.is_file():
+        return None  # not initialized: the command refuses with its own reason
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None  # unreadable: the command refuses with its own reason
+    is_v4 = campaign_dir.name.startswith(V4_CAMPAIGN_ID_PREFIX) or (
+        isinstance(cfg, Mapping) and str(cfg.get("campaign_id", "")).startswith(V4_CAMPAIGN_ID_PREFIX)
+    )
+    schema = cfg.get("schema_version") if isinstance(cfg, Mapping) else None
+    if is_v4 and schema != "paper1-nvidia-runtime-config-v1":
+        return _refuse(
+            cmd,
+            "RUNTIME_CONFIG_V4_SCHEMA_MISSING",
+            f"{path} has schema_version {schema!r}; init-campaign writes paper1-nvidia-runtime-config-v1",
+        )
+    return None
+
+
 def campaign_main(
     argv: Sequence[str] | None = None,
     *,
@@ -7220,24 +7998,39 @@ def campaign_main(
     args = parser.parse_args(list(argv) if argv is not None else None)
     cmd = str(args.subcommand)
     hooks: Mapping[str, Any] = runtime_hooks or {}
+    raise_open_file_limit()
 
     if hasattr(args, "campaign"):
         try:
             validate_campaign_id(args.campaign)
         except ValueError:
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_VALUEERROR', 'caught ValueError')
+
+    rehearsal_refusal = _rehearsal_guard(cmd, args, hooks)
+    if rehearsal_refusal is not None:
+        sys.stderr.write(f"{cmd} refused: {rehearsal_refusal}\n")
+        return 2
+
+    if runtime_hooks is None:  # the real CLI never passes hooks; in-process fixtures do
+        schema_refusal = _cli_v4_schema_gate(cmd, args)
+        if schema_refusal is not None:
+            return schema_refusal
+
+    fd_refusal = _open_file_limit_gate(cmd, args, hooks)
+    if fd_refusal is not None:
+        return fd_refusal
 
     if cmd == "release-check":
         from paper1.nvidia_release import _has_symlink_in_path, verify_release_and_receipt
 
         if _has_symlink_in_path(args.release) or not args.release.is_file():
-            return 2
+            return _refuse('paper1ctl', 'HAS_SYMLINK_IN_PATH_ARGS_RELEASE_OR_NOT_ARGS_RELEASE_IS_FILE', 'condition: _has_symlink_in_path(args.release) or not args.release.is_file()')
         try:
             payload = json.loads(args.release.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
         if not isinstance(payload, dict):
-            return 2
+            return _refuse('paper1ctl', 'NOT_ISINSTANCE_PAYLOAD_DICT', 'condition: not isinstance(payload, dict)')
         base_root = args.release.resolve().parent
         if (
             base_root.name == "nvidia"
@@ -7259,39 +8052,47 @@ def campaign_main(
         )
         sys.stdout.write(json.dumps(rel_report.to_dict(), indent=2, sort_keys=True) + "\n")
         if not digests_ok:
-            return 2
+            return _refuse('paper1ctl', 'NOT_DIGESTS_OK', 'condition: not digests_ok')
         if getattr(args, "require_v3", False) and not rel_report.v3_release_ready:
-            return 2
+            return _refuse('paper1ctl', 'GETATTR_ARGS_REQUIRE_V3_FALSE_AND_NOT_REL_REPORT_V3_RELEASE', 'condition: getattr(args, "require_v3", False) and not rel_report.v3_release_ready')
         if getattr(args, "descriptor_only", False) and not getattr(args, "require_full_weights", False):
-            return 0 if rel_report.descriptor_verified else 2
-        return 0 if (rel_report.descriptor_verified and rel_report.release_ready) else 2
+            return 0 if rel_report.descriptor_verified else _refuse(
+                "release-check", "DESCRIPTOR_NOT_VERIFIED", "; ".join(rel_report.errors)
+            )
+        if not (rel_report.descriptor_verified and rel_report.release_ready):
+            return _refuse(
+                "release-check",
+                "DESCRIPTOR_NOT_VERIFIED" if not rel_report.descriptor_verified else "RELEASE_NOT_READY",
+                "; ".join(rel_report.errors),
+            )
+        return 0
 
     if cmd == "prepare-assets":
         from paper1.nvidia_release import _has_symlink_in_path, prepare_release_assets
 
         if _has_symlink_in_path(args.release) or not args.release.is_file():
-            return 2
+            return _refuse('paper1ctl', 'HAS_SYMLINK_IN_PATH_ARGS_RELEASE_OR_NOT_ARGS_RELEASE_IS_FILE', 'condition: _has_symlink_in_path(args.release) or not args.release.is_file()')
         try:
             payload = json.loads(args.release.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
         if not isinstance(payload, dict) or not _verify_release_digests(
             args.release,
             payload,
             allow_repo_fallback=True,
         ):
-            return 2
+            return _refuse('paper1ctl', 'NOT_ISINSTANCE_PAYLOAD_DICT_OR_NOT_VERIFY_RELEASE_DIGESTS_AR', 'condition: not isinstance(payload, dict) or not _verify_release_digests( args.release, payload, allow_repo_fallback=True, )')
         auth_payload: dict[str, Any] | None = None
         auth_path = getattr(args, "authorization", None)
         if auth_path is not None:
             if _has_symlink_in_path(auth_path) or not auth_path.is_file():
-                return 2
+                return _refuse('paper1ctl', 'HAS_SYMLINK_IN_PATH_AUTH_PATH_OR_NOT_AUTH_PATH_IS_FILE', 'condition: _has_symlink_in_path(auth_path) or not auth_path.is_file()')
             try:
                 loaded_auth = json.loads(auth_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                return 2
+                return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
             if type(loaded_auth) is not dict:
-                return 2
+                return _refuse('paper1ctl', 'TYPE_LOADED_AUTH_IS_NOT_DICT', 'condition: type(loaded_auth) is not dict')
             auth_payload = loaded_auth
         elif isinstance(hooks.get("authorization"), Mapping):
             auth_payload = dict(hooks["authorization"])
@@ -7311,22 +8112,22 @@ def campaign_main(
             snapshot_downloader=hooks.get("snapshot_downloader"),
         )
         sys.stdout.write(json.dumps(prep_res.to_dict(), indent=2, sort_keys=True) + "\n")
-        return 0 if prep_res.verified else 2
+        return 0 if prep_res.verified else _refuse("prepare-assets", "ASSETS_NOT_VERIFIED", getattr(prep_res, "errors", ""))
 
     if cmd == "preflight":
         return _run_preflight_cmd(args, hooks)
 
     if cmd == "qualify":
-        return _run_qualify_cmd(args, hooks)
+        return _with_terminating_signals("qualify", lambda: _run_qualify_cmd(args, hooks))
 
     if cmd == "estimate":
-        return _run_estimate_cmd(args, hooks)
+        return _with_terminating_signals("estimate", lambda: _run_estimate_cmd(args, hooks))
 
     if cmd == "freeze":
         return _run_freeze_cmd(args, hooks)
 
     if cmd == "collect":
-        return _run_collect_cmd(args, hooks)
+        return _with_terminating_signals("collect", lambda: _run_collect_cmd(args, hooks))
 
 
     if cmd == "status":
@@ -7338,9 +8139,9 @@ def campaign_main(
             try:
                 ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                return 2
+                return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
             if not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign:
-                return 2
+                return _refuse('paper1ctl', 'NOT_ISINSTANCE_LEDGER_DICT_OR_LEDGER_GET_CAMPAIGN_ID_ARGS_CA', 'condition: not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign')
             state = str(ledger.get("state", state))
         status_report = {
             "campaign_id": args.campaign,
@@ -7353,28 +8154,28 @@ def campaign_main(
 
     if cmd == "verify":
         if not args.measurement_only:
-            return 2
+            return _refuse('paper1ctl', 'NOT_ARGS_MEASUREMENT_ONLY', 'condition: not args.measurement_only')
         campaign_dir = resolve_campaign_dir(args.root, args.campaign)
         ledger_path = campaign_dir / "manifest" / "campaign-ledger.json"
         if not ledger_path.is_file():
-            return 2
+            return _refuse('paper1ctl', 'NOT_LEDGER_PATH_IS_FILE', 'condition: not ledger_path.is_file()')
         try:
             ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_OSERROR_VALUEERROR', 'caught (OSError, ValueError)')
         if not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign:
-            return 2
+            return _refuse('paper1ctl', 'NOT_ISINSTANCE_LEDGER_DICT_OR_LEDGER_GET_CAMPAIGN_ID_ARGS_CA', 'condition: not isinstance(ledger, dict) or ledger.get("campaign_id") != args.campaign')
         for run_id, entry in ledger.get("runs", {}).items():
             if entry.get("status") == "COMPLETE":
                 split = entry.get("split")
                 if split not in {"TRAIN", "SELECT", "SELECTION", "FINAL"}:
-                    return 2  # never default an unlabelled run to TRAIN
+                    return _refuse('paper1ctl', 'SPLIT_NOT_IN_TRAIN_SELECT_SELECTION_FINAL', 'condition: split not in {"TRAIN", "SELECT", "SELECTION", "FINAL"}')  # never default an unlabelled run to TRAIN
                 prefix = "sealed-final" if split == "FINAL" else "raw"
                 b_path = campaign_dir / prefix / run_id / "bundle.json"
                 if not b_path.is_file():
-                    return 2
+                    return _refuse('paper1ctl', 'NOT_B_PATH_IS_FILE', 'condition: not b_path.is_file()')
                 if hashlib.sha256(b_path.read_bytes()).hexdigest() != entry.get("bundle_sha256"):
-                    return 2
+                    return _refuse('paper1ctl', 'HASHLIB_SHA256_B_PATH_READ_BYTES_HEXDIGEST_ENTRY_GET_BUNDLE', 'condition: hashlib.sha256(b_path.read_bytes()).hexdigest() != entry.get("bundle_sha256")')
         return 0
 
     if cmd == "export":
@@ -7383,8 +8184,19 @@ def campaign_main(
         from paper1.nvidia_campaign import CompetingLauncherError
 
         campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        is_rehearsal_export = bool(getattr(args, "_paper1_rehearsal", False))
+        if is_rehearsal_export:
+            from paper1.nvidia_rehearsal import _under
+
+            exports_root = _rehearsal_root(hooks) / "exports"
+            if not _under(Path(args.destination), exports_root):
+                sys.stderr.write(f"export refused: a rehearsal exports only under {exports_root}\n")
+                return 2
+            Path(args.destination).parent.mkdir(parents=True, exist_ok=True)
         try:
-            archive_path, sums_path = export_campaign_archive(campaign_dir, args.destination)
+            archive_path, sums_path = export_campaign_archive(
+                campaign_dir, args.destination, rehearsal=is_rehearsal_export
+            )
             archive_sha = sums_path.read_text(encoding="utf-8").strip().split()[0]
             result_payload = {
                 "schema_version": "paper1-nvidia-export-result-v1",
@@ -7410,7 +8222,7 @@ def campaign_main(
                 "error": str(exc),
             }
             sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_COMPETINGLAUNCHERERROR_FILENOTFOUNDERROR_FILEEXIST', f"{type(exc).__name__}: {exc}")
 
     if cmd == "verify-copy":
         import tarfile
@@ -7424,7 +8236,10 @@ def campaign_main(
                 args.archive,
                 sums_path=args.sums,
                 receipt_out=args.receipt_out,
+                results_home=hooks.get("results_home"),
             )
+            if receipt.get("rehearsal") is True:
+                sys.stdout.write("REHEARSAL archive: not evidence; never cited or used for any decision\n")
             sys.stdout.write(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
             return 0
         except (
@@ -7441,7 +8256,37 @@ def campaign_main(
                 "error": str(exc),
             }
             sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_FILENOTFOUNDERROR_FILEEXISTSERROR_VALUEERROR_OSERR', f"{type(exc).__name__}: {exc}")
+
+    if cmd == "resolve-unconfirmed-stop":
+        from paper1 import nvidia_qualification as _q
+        from paper1.nvidia_campaign import (
+            UnconfirmedStopResolutionRefused,
+            resolve_unconfirmed_stop,
+        )
+        from paper1.nvidia_runtime import read_boot_id
+
+        campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+        rt_cfg = _load_production_runtime_config(campaign_dir)
+        try:
+            record = resolve_unconfirmed_stop(
+                campaign_dir,
+                args.campaign,
+                operator=args.operator,
+                gpu_probe=lambda: _q._probe_foreign_gpu_pids(),
+                ports_probe=lambda: _q._probe_listening_ports(),
+                runtime_cfg=rt_cfg if isinstance(rt_cfg, Mapping) else None,
+                boot_id=read_boot_id(),
+            )
+        except UnconfirmedStopResolutionRefused as exc:
+            return _refuse("resolve-unconfirmed-stop", exc.code, exc.detail)
+        except (OSError, ValueError) as exc:
+            return _refuse("resolve-unconfirmed-stop", f"EXCEPTION_{type(exc).__name__}", str(exc))
+        print(json.dumps({"campaign_id": args.campaign, "resolved": True,
+                          "record": "manifest/unconfirmed-stop-resolution.json",
+                          "original_unconfirmed_stop_reason": record.get("original_unconfirmed_stop_reason")},
+                         indent=2, sort_keys=True))
+        return 0
 
     if cmd == "stop-owned":
         from paper1.nvidia_runtime import (
@@ -7454,7 +8299,20 @@ def campaign_main(
         try:
             stop_owned_campaign(campaign_dir, campaign_id=args.campaign)
         except (OwnershipError, ProcessStopError, ValueError, OSError):
-            return 2
+            return _refuse('paper1ctl', 'EXCEPTION_OWNERSHIPERROR_PROCESSSTOPERROR_VALUEERROR_OSERROR', 'caught (OwnershipError, ProcessStopError, ValueError, OSError)')
+        # T9 rerun (2026-11-23, D3): also the lifecycle's vLLM servers (registry, the port's holder, a
+        # vLLM whose environment points into the campaign). rc 0 only when the port is free and none is
+        # left.
+        from paper1.nvidia_runtime import resolve_lifecycle_port, stop_lifecycle_servers
+
+        try:
+            rt_cfg_stop = _load_production_runtime_config(campaign_dir)
+            lifecycle_report = stop_lifecycle_servers(campaign_dir, port=resolve_lifecycle_port(rt_cfg_stop))
+        except ProcessStopError as exc:
+            return _refuse("stop-owned", "STOP_OWNED_INCOMPLETE", str(exc))
+        except (OwnershipError, ValueError, OSError) as exc:
+            return _refuse("stop-owned", "STOP_OWNED_LIFECYCLE_REGISTRY_UNREADABLE", f"{type(exc).__name__}: {exc}")
+        print(json.dumps({"lifecycle_servers": lifecycle_report}, sort_keys=True))
         return 0
 
     if cmd == "build-assets-v3":
@@ -7608,7 +8466,7 @@ def campaign_main(
             sys.stderr.write(f"Error packaging transfer bundle: {exc}\n")
             return 2
 
-    return 2
+    return _refuse("paper1ctl", "UNKNOWN_SUBCOMMAND", cmd)
 
 
 

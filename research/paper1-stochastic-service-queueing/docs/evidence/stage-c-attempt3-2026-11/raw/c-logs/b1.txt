@@ -1,0 +1,1 @@
+nvidia-campaign-v4-pilot /opt/paper1/environment/nvidia/release.json /workspace/models/qwen2.5-v1 /workspace/hf-cache

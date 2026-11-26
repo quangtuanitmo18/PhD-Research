@@ -1926,21 +1926,26 @@ def test_t5_warmup_and_drain_verification_reject_unconverged_or_undrained_eviden
     with pytest.raises(WarmupConvergenceError, match="50-completion window"):
         verify_warmup_result({"warmup_completed": 200, "phase_reset_to_zero": False})
 
-    # 2. Non-converged 50-completion windows (>10% latency drift) MUST fail closed
-    with pytest.raises(WarmupConvergenceError, match="did not converge"):
-        verify_warmup_result(
-            {
-                "warmup_completed": 200,
-                "warmup_attempted": 210,
-                "elapsed_s": 50.0,
-                "windows": [
-                    {"completions": 50, "median_service_ms": 100.0, "rps": 5.0},
-                    {"completions": 50, "median_service_ms": 100.0, "rps": 5.0},
-                    {"completions": 50, "median_service_ms": 100.0, "rps": 5.0},
-                    {"completions": 50, "median_service_ms": 125.0, "rps": 5.0},
-                ],
-            }
-        )
+    # 2. Changed 2026-11-23 by the signed warm-up note W-e
+    # (docs/decisions/2026-11-23-paper1-v4-warmup-convergence-note.md): a 25 % latency drift between the
+    # last two windows is no longer a refusal; it is returned as a diagnostic (drift_role). Before the
+    # note this asserted a "did not converge" refusal.
+    drift_res = verify_warmup_result(
+        {
+            "warmup_completed": 200,
+            "warmup_attempted": 210,
+            "elapsed_s": 50.0,
+            "windows": [
+                {"completions": 50, "median_service_ms": 100.0, "rps": 5.0},
+                {"completions": 50, "median_service_ms": 100.0, "rps": 5.0},
+                {"completions": 50, "median_service_ms": 100.0, "rps": 5.0},
+                {"completions": 50, "median_service_ms": 125.0, "rps": 5.0},
+            ],
+        }
+    )
+    assert drift_res["relative_latency_drift"] == pytest.approx(0.25)
+    assert drift_res["drift_role"] == "DIAGNOSTIC_ONLY"
+    assert drift_res["engine_warmth_gate"] == "NOT_MEASURED_NO_OBSERVATIONS"
 
     # 3. E4 warmup plan requires 0.6*lambda_cap and phase_reset_to_zero=True
     e4_plan = {
@@ -2323,18 +2328,18 @@ def test_t5_generators_safety_cap_512_telemetry_redaction_and_client_clock_domai
     }
     assert verify_warmup_result(base_wu, plan_wu)["converged"] is True
 
-    # 8% latency drift (>5%, even though <10%) must be rejected per Runbook §7
+    # Changed 2026-11-23 by the signed warm-up note W-e: 8 % latency or RPS drift between the last two
+    # windows is recorded as a diagnostic, not refused (it was a refusal under Runbook §7 before the note).
     windows_8pct_lat = default_converged_warmup_windows()
     windows_8pct_lat[-1]["median_service_ms"] = float(windows_8pct_lat[-2]["median_service_ms"]) * 1.08
     windows_8pct_lat[-1]["mean_latency_ms"] = float(windows_8pct_lat[-2]["mean_latency_ms"]) * 1.08
-    with pytest.raises(WarmupConvergenceError, match="service latency drift"):
-        verify_warmup_result({**base_wu, "windows": windows_8pct_lat}, plan_wu)
+    lat_res = verify_warmup_result({**base_wu, "windows": windows_8pct_lat}, plan_wu)
+    assert lat_res["relative_latency_drift"] == pytest.approx(0.08) and lat_res["drift_role"] == "DIAGNOSTIC_ONLY"
 
-    # 8% RPS drift (>5%) must be rejected per Runbook §7
     windows_8pct_rps = default_converged_warmup_windows()
     windows_8pct_rps[-1]["rps"] = float(windows_8pct_rps[-2]["rps"]) * 1.08
-    with pytest.raises(WarmupConvergenceError, match="throughput drift"):
-        verify_warmup_result({**base_wu, "windows": windows_8pct_rps}, plan_wu)
+    rps_res = verify_warmup_result({**base_wu, "windows": windows_8pct_rps}, plan_wu)
+    assert rps_res["relative_rps_drift"] == pytest.approx(0.08) and rps_res["drift_role"] == "DIAGNOSTIC_ONLY"
 
     # warmup_attempted > 440 must be rejected per Runbook §7
     with pytest.raises(WarmupConvergenceError, match="exceeds max 440"):

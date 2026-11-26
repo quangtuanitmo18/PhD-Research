@@ -1,0 +1,7 @@
+$ /opt/paper1-harness-venv/bin/python /opt/paper1/environment/nvidia/prepare-operator-inputs.py init-campaign --campaign nvidia-campaign-v4-pilot --root /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns --workload-root /opt/paper1/environment/nvidia/release-assets-v2 --release /opt/paper1/environment/nvidia/release.json --receipt /workspace/assets-8ab788a6/prepared-assets-receipt.json
+rc=0
+--- stdout
+{"campaign_dir": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot", "campaign_id": "nvidia-campaign-v4-pilot", "runtime_config_path": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/runtime-config.json", "schema_version": "paper1-nvidia-initialized-campaign-v1", "skeletons_path": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/skeletons.json", "source_manifests_path": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/source-manifests.json", "workload_dir": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/workload"}
+
+--- stderr
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.

@@ -1,0 +1,10 @@
+# Known flaky tests (pre-existing, shown to fail at a commit before pass 2e). NOT baseline failures:
+# a full-suite run may show them red; the gate is "only the baseline ids fail, and any known-flaky
+# id that failed passes when its file is rerun". Evidence: docs/evidence/known-flaky-2026-11/.
+#
+# All ids below go through tests/raw_evidence_dryrun.py::run_dryrun_campaign, which on rare runs
+# returns rc=2 from a dry-run CLI step without printing a reason (collect at 3de5ceb, estimate at
+# 3d6ca8d). Root cause not found (2026-11-21). Whole-file runs, alternating, same machine:
+# HEAD 3d6ca8d 5/5 pass; 3de5ceb (pass 2d, before any pass-2e change) 4/5, run 3 failed.
+tests/test_nvidia_raw_evidence.py::test_late_trace_append_does_not_change_captured_bytes
+tests/test_nvidia_raw_evidence.py::test_live_and_replay_share_join_on_invalid_trace

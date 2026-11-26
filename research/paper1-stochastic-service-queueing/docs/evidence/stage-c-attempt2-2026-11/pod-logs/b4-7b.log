@@ -1,0 +1,6 @@
+[90mHint: A new version of huggingface_hub (2.4.0) is available! You are using version 1.33.0.[0m
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 14 files:   0%|          | 0/14 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 14 files:   7%|▋         | 1/14 [00:00<00:01,  6.75it/s]Fetching 14 files:  50%|█████     | 7/14 [00:00<00:00, 30.60it/s]Fetching 14 files:  79%|███████▊  | 11/14 [00:09<00:03,  1.04s/it]Fetching 14 files:  93%|█████████▎| 13/14 [00:10<00:00,  1.03it/s]Fetching 14 files: 100%|██████████| 14/14 [00:13<00:00,  1.06it/s]
+[32m✓ Downloaded[0m
+  path: /workspace/hf-cache/models--Qwen--Qwen2.5-7B-Instruct/snapshots/a09a35458c702b33eeacc393d103063234e8bc28

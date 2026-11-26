@@ -529,7 +529,12 @@ def test_p1_1_production_release_rejects_synthetic_weights_and_enforces_pinned_w
         synth_root / "external3b", "external3b", include_weights=True
     )
 
-    # 1. Production release.json has weight_file_digests={} -> synthetic 714-byte shards MUST fail closed
+    # 1. Synthetic 714-byte shards MUST fail closed against the production release.json. The
+    # reason follows the state of the descriptor (signed 2026-11-17): no digest pinned ->
+    # MISSING_PINNED_WEIGHT_DIGEST; digests pinned (PP-2) -> WEIGHT_SHA256_MISMATCH.
+    prod_pinned = bool(
+        _json.loads(prod_release_json.read_text(encoding="utf-8"))["models"]["main7b"].get("weight_file_digests")
+    )
     prod_res = release_module.prepare_release_assets(
         release_json_path=prod_release_json,
         asset_root=synth_root,
@@ -538,12 +543,18 @@ def test_p1_1_production_release_rejects_synthetic_weights_and_enforces_pinned_w
     assert prod_res.verified is False
     assert prod_res.full_weights_ready is False
     assert prod_res.execution_ready is False
+    if prod_pinned:
+        assert any(err.startswith("WEIGHT_SHA256_MISMATCH:main7b:") for err in prod_res.errors)
+        assert not any(err.startswith("MISSING_PINNED_WEIGHT_DIGEST") for err in prod_res.errors)
+    else:
+        assert any(
+            err == "MISSING_PINNED_WEIGHT_DIGEST:main7b:model.safetensors.index.json"
+            for err in prod_res.errors
+        )
+    shard_reason = "WEIGHT_SHA256_MISMATCH" if prod_pinned else "MISSING_PINNED_WEIGHT_DIGEST"
     assert any(
-        err == "MISSING_PINNED_WEIGHT_DIGEST:main7b:model.safetensors.index.json"
-        for err in prod_res.errors
-    )
-    assert any(
-        err == "MISSING_PINNED_WEIGHT_DIGEST:main7b:model-00001-of-00004.safetensors"
+        err == f"{shard_reason}:main7b:model-00001-of-00004.safetensors"
+        or err.startswith(f"{shard_reason}:main7b:model-00001-of-00004.safetensors:")
         for err in prod_res.errors
     )
     assert not (synth_root / "prepared-assets-receipt.json").exists()

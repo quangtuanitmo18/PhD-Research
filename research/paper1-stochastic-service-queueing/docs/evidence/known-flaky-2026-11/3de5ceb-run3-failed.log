@@ -1,0 +1,119 @@
+.................F...................................................... [ 69%]
+................................                                         [100%]
+=================================== FAILURES ===================================
+____________ test_late_trace_append_does_not_change_captured_bytes _____________
+tests/test_nvidia_raw_evidence.py:850: in test_late_trace_append_does_not_change_captured_bytes
+    dry = run_dryrun_campaign(tmp_path, mean_itl_variants=(12.5,), runs=2, shared_trace=False)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/raw_evidence_dryrun.py:81: in run_dryrun_campaign
+    return _run(
+tests/raw_evidence_dryrun.py:966: in _run
+    raise RuntimeError(f"dry-run collect rc={rc}")
+E   RuntimeError: dry-run collect rc=2
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_nvidia_raw_evidence.py::test_golden_pre_v13_request_rows_capture
+PASSED tests/test_nvidia_raw_evidence.py::test_golden_admission_valid_is_a_real_boolean
+PASSED tests/test_nvidia_raw_evidence.py::test_harness_per_run_traces_are_read_by_runtime
+PASSED tests/test_nvidia_raw_evidence.py::test_harness_crlf_trace_lines_end_in_crlf_and_run_completes
+PASSED tests/test_nvidia_raw_evidence.py::test_harness_sends_every_mean_itl_variant
+PASSED tests/test_nvidia_raw_evidence.py::test_sse_final_metadata_keeps_usage_verbatim
+PASSED tests/test_nvidia_raw_evidence.py::test_final_metadata_sdk_usage_uses_model_dump_exclude_unset
+PASSED tests/test_nvidia_raw_evidence.py::test_backend_result_raw_usage_defaults_none
+PASSED tests/test_nvidia_raw_evidence.py::test_golden_pre_v13_events_capture
+PASSED tests/test_nvidia_raw_evidence.py::test_bytes_parser_equals_disk_reader_on_dryrun_trace
+PASSED tests/test_nvidia_raw_evidence.py::test_bytes_parser_rejects_invalid_utf8
+PASSED tests/test_nvidia_raw_evidence.py::test_write_once_refuses_existing_and_symlink
+PASSED tests/test_nvidia_raw_evidence.py::test_write_once_returns_sha256_mode_and_rejects_non_bytes
+PASSED tests/test_nvidia_raw_evidence.py::test_write_once_handles_short_writes
+PASSED tests/test_nvidia_raw_evidence.py::test_client_clock_descriptor_shape_and_stability
+PASSED tests/test_nvidia_raw_evidence.py::test_client_clock_descriptor_boot_id_failure_returns_none
+PASSED tests/test_nvidia_raw_evidence.py::test_execute_run_outcome_carries_raw_evidence
+PASSED tests/test_nvidia_raw_evidence.py::test_two_tuple_hook_marks_raw_capture_missing
+PASSED tests/test_nvidia_raw_evidence.py::test_no_admission_collector_records_raw_capture_missing
+PASSED tests/test_nvidia_raw_evidence.py::test_disk_capture_matches_reader_golden_and_returns_parsed_bytes
+PASSED tests/test_nvidia_raw_evidence.py::test_commit_writes_sidecars_then_bundle_and_records_digests
+PASSED tests/test_nvidia_raw_evidence.py::test_commit_without_receipt_or_capture
+PASSED tests/test_nvidia_raw_evidence.py::test_second_commit_of_same_run_raises
+PASSED tests/test_nvidia_raw_evidence.py::test_orphan_sidecars_block_retry
+PASSED tests/test_nvidia_raw_evidence.py::test_final_split_commits_under_sealed_final
+PASSED tests/test_nvidia_raw_evidence.py::test_canonical_json_is_spec_canon
+PASSED tests/test_nvidia_raw_evidence.py::test_rebuild_matches_stored_rows_bit_for_bit
+PASSED tests/test_nvidia_raw_evidence.py::test_mean_itl_variants_stored_verbatim
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_reports_complete_evidence
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_flags_incomplete_request_fields
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_flags_missing_run_level_client_clock
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_flags_missing_engine_events
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_detects_one_byte_tamper
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_flags_unrecorded_and_unknown_sidecars
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_rejects_zero_completed_run
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_reports_raw_capture_missing_runs
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_reports_orphan_sidecars
+PASSED tests/test_nvidia_raw_evidence.py::test_crlf_trace_round_trip
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_and_rebuild_read_only_the_moved_bundle_dir
+PASSED tests/test_nvidia_raw_evidence.py::test_live_and_replay_share_join_on_invalid_trace
+PASSED tests/test_nvidia_raw_evidence.py::test_replay_exception_path_matches_execute_run_handler
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_detects_stored_outcome_mismatch[w_ms_one_ulp-expected0]
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_detects_stored_outcome_mismatch[w_ms_nan-expected1]
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_detects_stored_outcome_mismatch[admission_valid_flipped-expected2]
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_detects_stored_outcome_mismatch[admission_errors_changed-expected3]
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_detects_stored_outcome_mismatch[request_row_dropped-expected4]
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_detects_stored_outcome_mismatch[run_plan_fields_corrupt-expected5]
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_detects_stored_outcome_mismatch[admission_config_corrupt-expected6]
+PASSED tests/test_nvidia_raw_evidence.py::test_parse_failure_keeps_captured_bytes_and_rebuilds
+PASSED tests/test_nvidia_raw_evidence.py::test_admission_parse_error_keeps_message_and_bytes
+PASSED tests/test_nvidia_raw_evidence.py::test_missing_reason_malformed_capture
+PASSED tests/test_nvidia_raw_evidence.py::test_missing_reason_hook_raised_before_read
+PASSED tests/test_nvidia_raw_evidence.py::test_missing_reason_values_are_documented
+PASSED tests/test_nvidia_raw_evidence.py::test_write_once_fsyncs_file_and_parent_dir
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_record_hashes_exact_text[]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_record_hashes_exact_text[tok!]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_record_hashes_exact_text[\u041f\u0440\u0438\u0432\u0435\u0442 \u4e16\u754c \U0001f642]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_record_hashes_exact_text[a\r\nb\tc\u2028d\x00e]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_record_hashes_exact_text[x\ud800y]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_record_absent_when_text_missing[None]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_record_absent_when_text_missing[x]
+PASSED tests/test_nvidia_raw_evidence.py::test_encode_is_sorted_canonical_and_deterministic
+PASSED tests/test_nvidia_raw_evidence.py::test_encode_tolerates_none_index_or_id
+PASSED tests/test_nvidia_raw_evidence.py::test_encode_empty_run_gives_valid_empty_sidecar
+PASSED tests/test_nvidia_raw_evidence.py::test_decode_rejects_malformed
+PASSED tests/test_nvidia_raw_evidence.py::test_decode_rejects_every_single_byte_body_corruption
+PASSED tests/test_nvidia_raw_evidence.py::test_dispatcher_carries_output_text_for_every_status[COMPLETED]
+PASSED tests/test_nvidia_raw_evidence.py::test_dispatcher_carries_output_text_for_every_status[FAILED]
+PASSED tests/test_nvidia_raw_evidence.py::test_dispatcher_carries_output_text_for_every_status[CANCELLED]
+PASSED tests/test_nvidia_raw_evidence.py::test_dispatcher_carries_output_text_for_every_status[TIMED_OUT]
+PASSED tests/test_nvidia_raw_evidence.py::test_dispatcher_carries_output_text_for_every_status[HTTP_ERROR]
+PASSED tests/test_nvidia_raw_evidence.py::test_dispatcher_carries_output_text_for_every_status[CONNECTION_ERROR]
+PASSED tests/test_nvidia_raw_evidence.py::test_backend_failure_paths_keep_partial_content[2-<lambda>-False-TIMED_OUT]
+PASSED tests/test_nvidia_raw_evidence.py::test_backend_failure_paths_keep_partial_content[3-_api_connection_error-False-CONNECTION_ERROR]
+PASSED tests/test_nvidia_raw_evidence.py::test_backend_failure_paths_keep_partial_content[1-_cancelled_error-False-CANCELLED]
+PASSED tests/test_nvidia_raw_evidence.py::test_backend_failure_paths_keep_partial_content[0-_api_status_error-True-HTTP_ERROR]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_sidecar_one_record_per_observation
+PASSED tests/test_nvidia_raw_evidence.py::test_stream_cut_keeps_partial_text
+PASSED tests/test_nvidia_raw_evidence.py::test_partial_early_return_carries_output_text
+PASSED tests/test_nvidia_raw_evidence.py::test_client_disconnect_record_is_absent_and_others_kept
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_encode_failure_keeps_run[ValueError-10-PARTIAL-BUDGET_CEILING_EXCEEDED-4]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_encode_failure_keeps_run[ValueError-2-COMPLETE-OK-2]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_encode_failure_keeps_run[TypeError-10-PARTIAL-BUDGET_CEILING_EXCEEDED-4]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_encode_failure_keeps_run[TypeError-2-COMPLETE-OK-2]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_independent_of_admission_capture
+PASSED tests/test_nvidia_raw_evidence.py::test_commit_writes_output_text_sidecar_before_bundle
+PASSED tests/test_nvidia_raw_evidence.py::test_commit_writes_output_text_when_admission_capture_missing
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_output_text_tamper
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_output_text_record_level_codes
+PASSED tests/test_nvidia_raw_evidence.py::test_verify_output_text_missing_and_undecodable
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_labels_disambiguate_duplicate_request_ids
+PASSED tests/test_nvidia_raw_evidence.py::test_load_output_texts_offline
+PASSED tests/test_nvidia_raw_evidence.py::test_load_output_texts_raw_capture_missing_run_loads
+PASSED tests/test_nvidia_raw_evidence.py::test_load_output_texts_partial_capture_maps_absent_to_none
+PASSED tests/test_nvidia_raw_evidence.py::test_blocks_text_load_predicate
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_tamper_does_not_skip_admission_rebuild
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_duplicate_key_blocks_load[repeated-join-key]
+PASSED tests/test_nvidia_raw_evidence.py::test_output_text_duplicate_key_blocks_load[label-collision]
+PASSED tests/test_nvidia_raw_evidence.py::test_release_tracked_modules_import_closure
+PASSED tests/test_nvidia_raw_evidence.py::test_release_import_closure_helper_resolves_all_import_forms
+PASSED tests/test_nvidia_raw_evidence.py::test_dryrun_runs_store_their_own_trace_segment
+PASSED tests/test_nvidia_raw_evidence.py::test_execute_run_marks_the_trace_before_the_first_request[False]
+PASSED tests/test_nvidia_raw_evidence.py::test_execute_run_marks_the_trace_before_the_first_request[True]
+FAILED tests/test_nvidia_raw_evidence.py::test_late_trace_append_does_not_change_captured_bytes
+1 failed, 103 passed in 327.37s (0:05:27)

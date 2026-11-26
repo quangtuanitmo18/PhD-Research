@@ -1,0 +1,73 @@
+[session.env] rc=0 campaign=nvidia-campaign-v4-pilot
+[O03] release-check --descriptor-only --offline
+  rc=0
+   {'descriptor_verified': True, 'release_ready': True, 'verified_file_count': 92, 'errors': []}
+[download tool] hf download --help (flags only, no network)
+  rc=0
+2
+[O04] prepare-assets --hf-cache (empty cache: must refuse, not crash)
+  rc=2
+   {'verified': False, 'status': 'FAILED', 'errors': ['MODEL_DIR_MISSING:external3b', 'MODEL_DIR_MISSING:main7b']}
+
+[O05] release-check --receipt --require-full-weights (no weights: receipt part must be clean)
+  rc=2
+   {'descriptor_verified': True, 'release_ready': False, 'errors': ['MISSING_PREPARED_ASSETS_RECEIPT', 'MODEL_DIR_MISSING:external3b', 'MODEL_DIR_MISSING:main7b', 'TOKENIZER_ONLY_NOT_EXECUTION_READY'], 'pending_gates': ['G2_MODEL_WEIGHTS_VERIFICATION'], 'built_image_digest_status': 'IMAGE_BUILT'}
+
+[O06a] init-campaign (handoff form: python3 = harness venv)
+  rc=0
+   {'schema_version': 'paper1-nvidia-initialized-campaign-v1', 'campaign_id': 'nvidia-campaign-v4-pilot', 'workload_dir': '/tmp/ws/campaigns/nvidia-campaign-v4-pilot/workload', 'error': None}
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.|
+bc037f72bc92f86a82b63e44d9e43adb777efc0c56f8915b5972860cdf56cf3b
+669e597140e9391b99739  /tmp/ws/campaigns/nvidia-campaign-v4-pilot/workload/workloads/measurement-open-skeleton.jsonl
+395160b7aaf14f77bc544  /tmp/ws/campaigns/nvidia-campaign-v4-pilot/workload/workloads/warmup-open-skeleton.jsonl
+[O06b] preflight (no GPU: must write a report with probe errors, not crash)
+  rc=2
+  (no JSON) 
+
+[O07] stage --scope qualify (no valid preflight: must refuse cleanly)
+  rc=2
+   {'status': 'FAILED', 'error': 'missing required preflight-report.json: /tmp/ws/campaigns/nvidia-campaign-v4-pilot/preflight.json', 'mode': 'stage'}
+
+[O07] qualify (no authorization: must refuse cleanly)
+  rc=2
+
+qualify failed: QUALIFY_ASSETS_NOT_READY|
+[O08] stage --scope estimate / estimate
+  rc=2
+   {'status': 'FAILED', 'error': 'missing required preflight-report.json: /tmp/ws/campaigns/nvidia-campaign-v4-pilot/preflight.json', 'mode': 'stage'}
+
+  estimate rc=2
+
+
+[O09] candidate-main / freeze
+  rc=2
+   {'status': 'FAILED', 'error': 'missing required cost-approval.json: /tmp/ws/campaigns/nvidia-campaign-v4-pilot/manifest/operator-cost-approval.json', 'mode': 'candidate-main'}
+
+  freeze rc=2
+
+
+[O10] collect / status / verify
+  collect rc=2
+
+
+  status rc=0
+{|  "campaign_dir": "/tmp/ws/campaigns/nvidia-campaign-v4-pilot",|  "campaign_id": "nvidia-campaign-v4-pilot",|  "final_outcomes_exposed": false,|  "state": "PREPARED"|}|
+  verify rc=2
+
+
+[O11] stop-owned / export
+  stop-owned rc=0
+
+
+  export rc=2
+   {'schema_version': 'paper1-nvidia-export-result-v1', 'archive_path': None, 'sums_path': None}
+
+[O12] verify-copy (in the image, on the export above)
+  verify-copy rc=2
+   {'schema_version': 'paper1-nvidia-copy-receipt-v2', 'state': None, 'source_campaign_state': None}
+
+[gate in the harness Python] recount-slice
+  rc=0
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.|
+   PASS 71656 71656 {'jinja2': '3.1.6', 'tokenizers': '0.22.2', 'transformers': '5.13.0'}
+EXERCISE_DONE

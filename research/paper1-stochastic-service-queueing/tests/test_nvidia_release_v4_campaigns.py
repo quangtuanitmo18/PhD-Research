@@ -102,8 +102,9 @@ def test_attempt_counts_follow_the_generation_of_the_shipped_tree(v4_tree: Path)
         assert sorted(placeholder["attempt_counts"]) == sorted(i for _p, i in rel.V3_PHASE_CAMPAIGNS)
 
 
-def test_the_release_tracks_92_files_and_the_five_added_ones_are_the_v4_configs() -> None:
-    """87 -> 92 (signed 2026-11-16, precedent R18). The count is asserted together with the
+def test_the_release_tracks_93_files_and_the_added_ones_are_named() -> None:
+    """87 -> 92 (signed 2026-11-16, precedent R18): the five v4 configs. 92 -> 93 (signed
+    2026-11-20, same procedure): the rehearsal module. The count is asserted together with the
     files that were added, so that the number cannot change without naming the files."""
     added = [
         "configs/nvidia-campaign-v4-dev-3b.toml",
@@ -112,9 +113,11 @@ def test_the_release_tracks_92_files_and_the_five_added_ones_are_the_v4_configs(
         "configs/nvidia-campaign-v4-main.toml",
         "configs/nvidia-campaign-v4-pilot.toml",
     ]
+    added_2026_11_20 = ["src/paper1/nvidia_rehearsal.py"]
     tracked = json.loads(RELEASE_JSON.read_bytes())["file_digests"]
-    assert len(tracked) == len(rel.REQUIRED_RELEASE_SOURCE_FILES) == 92
+    assert len(tracked) == len(rel.REQUIRED_RELEASE_SOURCE_FILES) == 93
     assert sorted(set(tracked)) == sorted(rel.REQUIRED_RELEASE_SOURCE_FILES)
     assert sorted(p for p in tracked if "campaign-v4" in p) == added
-    before = [p for p in rel.REQUIRED_RELEASE_SOURCE_FILES if p not in added]
+    assert [p for p in tracked if p in added_2026_11_20] == added_2026_11_20
+    before = [p for p in rel.REQUIRED_RELEASE_SOURCE_FILES if p not in added and p not in added_2026_11_20]
     assert len(before) == 87 and not any("v4" in p for p in before)

@@ -1,0 +1,19 @@
+# Known baseline failures of the full suite in this environment (Mac, worktree), by test id.
+# Source: docs/plans/2026-11-15-paper1-v4-s7-steps-2-6-report.md §8.5 (at 780a8d8); identical ids at 8511073 (2026-11-20).
+# Cause: Mac/MLX tests that need the pinned source root paper1-wp0-wp1 and a .venv at the project root.
+# Compare a run: diff <(grep -v '^#' tests/baseline-failures.txt) <(grep '^FAILED' LOG | sed 's/^FAILED //; s/ - .*//' | sort)
+tests/test_engine_event_launcher.py::test_runtime_import_cannot_mutate_attested_source_with_bytecode
+tests/test_engine_overhead_child_environment.py::test_child_environment_drops_python_startup_overrides
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[duplicate]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[file_escape]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[order]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[origin]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[root]
+tests/test_engine_overhead_child_environment.py::test_child_environment_rejects_unbound_roots_versions_and_inventory[version]
+tests/test_engine_overhead_child_environment.py::test_generated_child_environment_imports_pinned_harness_without_loading_mlx[client]
+tests/test_engine_overhead_child_environment.py::test_generated_child_environment_imports_pinned_harness_without_loading_mlx[outer]
+tests/test_engine_overhead_child_environment.py::test_generated_child_environment_imports_pinned_harness_without_loading_mlx[server]
+tests/test_engine_overhead_child_environment.py::test_mlx_namespace_shadowing_is_rejected_without_metal_import
+tests/test_engine_overhead_child_environment.py::test_native_runtime_shadowing_is_rejected_without_import
+tests/test_engine_overhead_child_environment.py::test_real_non_no_site_outer_exits_before_attempt_marker
+tests/test_engine_overhead_prepare.py::test_generated_env_i_runs_real_frozen_wrapper_and_environment_contract

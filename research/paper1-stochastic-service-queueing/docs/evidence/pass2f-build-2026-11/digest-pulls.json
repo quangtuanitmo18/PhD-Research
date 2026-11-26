@@ -1,0 +1,12 @@
+{
+  "base": {
+    "pulled": true,
+    "pulled_at_utc": "2026-11-22T19:27:56Z",
+    "ref": "vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97"
+  },
+  "uv": {
+    "pulled": true,
+    "pulled_at_utc": "2026-11-22T19:27:57Z",
+    "ref": "ghcr.io/astral-sh/uv@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d"
+  }
+}

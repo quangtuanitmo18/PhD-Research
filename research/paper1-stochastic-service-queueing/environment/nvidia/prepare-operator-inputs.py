@@ -17,7 +17,7 @@ import shutil
 import stat
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +105,9 @@ from paper1.nvidia_release import (
     _rename_no_replace,
     verify_release_descriptor,
 )
+
+# Seconds to wait for a vLLM server to become healthy (decision 2026-11-20, audit item 1).
+VLLM_STARTUP_TIMEOUT_S = 600.0
 
 
 def _load_strict_json_object(path: Path, *, label: str) -> dict[str, Any]:
@@ -450,12 +453,20 @@ def install_active_stage_manifest(
 
 def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
     cid = validate_campaign_id(args.campaign)
+    _refuse_rehearsal_campaign(args.root, cid)
     if _has_symlink_in_path(args.root) or _has_symlink_in_path(args.release) or _has_symlink_in_path(args.output_dir):
         raise ValueError("symlink path rejected")
     if os.path.lexists(args.output_dir):
         raise FileExistsError(f"output_dir already exists: {args.output_dir}")
     max_sec = require_positive_finite_number(args.max_seconds, field_name="max_seconds")
     max_usd = require_positive_finite_number(args.max_usd, field_name="max_usd")
+    hourly_rate = getattr(args, "hourly_rate_usd", None)
+    if hourly_rate is not None:
+        hourly_rate = require_positive_finite_number(hourly_rate, field_name="hourly_rate_usd")
+    elif cid.startswith("nvidia-campaign-v4"):
+        # Note D4 (signed 2026-11-20): the pod's listed price at creation, from the RunPod
+        # API or console, recorded in the rental log.
+        raise ValueError("--hourly-rate-usd is required for campaign v4 (note D4)")
     campaign_dir = resolve_campaign_dir(args.root, cid)
     if _has_symlink_in_path(campaign_dir):
         raise ValueError(f"symlink campaign_dir rejected: {campaign_dir}")
@@ -505,6 +516,8 @@ def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
         "max_seconds": float(stage_manifest["max_seconds"]),
         "max_usd": float(stage_manifest["max_usd"]),
     }
+    if hourly_rate is not None:
+        auth_request["hourly_rate_usd"] = float(hourly_rate)
 
     _publish_output_directory(
         args.output_dir,
@@ -526,6 +539,7 @@ def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
 
 def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
     cid = validate_campaign_id(args.campaign)
+    _refuse_rehearsal_campaign(args.root, cid)
     if (
         _has_symlink_in_path(args.root)
         or _has_symlink_in_path(args.cost_approval)
@@ -554,6 +568,13 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         cost_payload.get("max_usd"),
         field_name="cost_approval.max_usd",
     )
+    cost_hourly_rate = cost_payload.get("hourly_rate_usd")
+    if cost_hourly_rate is not None:
+        cost_hourly_rate = require_positive_finite_number(
+            cost_hourly_rate, field_name="cost_approval.hourly_rate_usd"
+        )
+    elif cid.startswith("nvidia-campaign-v4"):
+        raise ValueError("cost_approval requires hourly_rate_usd for campaign v4 (note D4)")
 
     pre_rep = _load_verified_preflight(campaign_dir)
     qual_rep = _load_verified_qualification(campaign_dir)
@@ -589,6 +610,7 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         operator_cost_approved=True,
         runtime_hooks=None,
         persist_schedules=False,
+        hourly_rate_usd=cost_hourly_rate,
     )
     manifest_sha = str(main_manifest["manifest_sha256"])
 
@@ -603,6 +625,8 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         "operator_cost_approved": True,
         "cost_approved_by": approved_by.strip(),
     }
+    if cost_hourly_rate is not None:
+        approvals_request["hourly_rate_usd"] = float(cost_hourly_rate)
     main_auth_request: dict[str, Any] = {
         "schema_version": "paper1-nvidia-authorization-request-v1",
         "target_schema_version": "paper1-nvidia-authorization-v1",
@@ -615,6 +639,8 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         "max_usd": max_usd,
         "operator_cost_approved": True,
     }
+    if cost_hourly_rate is not None:
+        main_auth_request["hourly_rate_usd"] = float(cost_hourly_rate)
 
     _publish_output_directory(
         args.output_dir,
@@ -1291,6 +1317,9 @@ def init_campaign(
         resolved_receipt = Path("/workspace/models/qwen2.5-v1/prepared-assets-receipt.json")
 
     # 4. Write <campaign>/manifest/source-manifests.json ONLY from verified source inputs (never fabricate hardcoded hashes)
+    from paper1.nvidia_qualification import check_source_manifest_diff, derive_v4_source_manifests
+
+    is_v4_init = loaded_phase_cfg is not None and str(cid).startswith("nvidia-campaign-v4")
     sm_file = manifest_dir / "source-manifests.json"
     sm_written = False
     if source_manifests_path is not None:
@@ -1302,6 +1331,10 @@ def init_campaign(
             val = sm_content.get(req_key)
             if not isinstance(val, Mapping) or not val:
                 raise ValueError(f"source-manifests file missing non-empty {req_key}")
+        if is_v4_init:
+            check_source_manifest_diff(
+                sm_content["a_source_manifest"], sm_content["b_source_manifest"], sm_content["c_source_manifest"]
+            )
         sm_file.write_text(json.dumps(sm_content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         sm_written = True
     elif (
@@ -1319,6 +1352,15 @@ def init_campaign(
             "b_source_manifest": _compute_source_manifest(condition_b_source, label="condition-b"),
             "c_source_manifest": _compute_source_manifest(condition_c_source, label="condition-c"),
         }
+        if is_v4_init:
+            check_source_manifest_diff(
+                sm_content["a_source_manifest"], sm_content["b_source_manifest"], sm_content["c_source_manifest"]
+            )
+        sm_file.write_text(json.dumps(sm_content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        sm_written = True
+    elif is_v4_init:
+        # Note D5 (signed 2026-11-20): campaign v4 derives A/B/C itself in the image.
+        sm_content = derive_v4_source_manifests(os.environ.get("PAPER1_UPSTREAM_PYTHON", "").strip())
         sm_file.write_text(json.dumps(sm_content, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         sm_written = True
     else:
@@ -1356,11 +1398,20 @@ def init_campaign(
         "source_manifests_path": "manifest/source-manifests.json",
         "admission_log_dir": str(admission_logs_dir),
         "single_gpu_lifecycle": True,
+        # vLLM cold start (weights + CUDA graphs) on the A100 takes minutes (2026-11-20, audit item 1).
+        "startup_timeout_s": VLLM_STARTUP_TIMEOUT_S,
+        "health_timeout_s": VLLM_STARTUP_TIMEOUT_S,
     }
     if resolved_cfg_toml is not None and (manifest_dir / f"{cid}.toml").is_file():
         runtime_cfg["campaign_config_path"] = f"manifest/{cid}.toml"
     if loaded_phase_cfg is not None and loaded_phase_cfg.schema_version != "1.0.0":
         runtime_cfg["contract_mode"] = str(loaded_phase_cfg.resolved_contract_mode.value)
+    if is_v4_init:
+        # Note D1/D2 (signed 2026-11-20): clock-domain label, request and drain timeouts and
+        # max_num_seqs come from the signed TOML; the harness refuses any other value.
+        from paper1.nvidia_commands import signed_runtime_values
+
+        runtime_cfg.update(signed_runtime_values(loaded_phase_cfg))
     if condition_a_source is not None and Path(condition_a_source).exists():
         runtime_cfg["condition_a_source_dir"] = str(Path(condition_a_source).resolve())
     if condition_b_source is not None and Path(condition_b_source).exists():
@@ -1381,7 +1432,33 @@ def init_campaign(
     }
 
 
+def _refuse_rehearsal_campaign(root: Path, campaign_id: str) -> None:
+    """stage/candidate-main never run in a rehearsal (option A, decision 2026-11-20, §9.2)."""
+    from paper1.nvidia_rehearsal import REHEARSAL_MARKER
+
+    if (resolve_campaign_dir(root, campaign_id) / REHEARSAL_MARKER).exists():
+        raise ValueError("REHEARSAL_STAGE_REFUSED: a rehearsal campaign only runs collect, verify and export")
+
+
 def _run_init_campaign_mode(args: argparse.Namespace) -> dict[str, Any]:
+    if getattr(args, "rehearsal", False) or getattr(args, "from_frozen", None) is not None:
+        from paper1.nvidia_rehearsal import init_rehearsal_from_frozen
+
+        if not args.rehearsal or args.from_frozen is None:
+            raise ValueError("--rehearsal and --from-frozen go together")
+        validate_campaign_id(args.campaign)
+        if Path(args.from_frozen).name != args.campaign:
+            raise ValueError("--from-frozen must be the frozen campaign directory of --campaign")
+        target = init_rehearsal_from_frozen(Path(args.from_frozen), rehearsal_root=Path(args.root))
+        return {
+            "schema_version": "paper1-nvidia-rehearsal-init-v1",
+            "campaign_id": args.campaign,
+            "rehearsal": True,
+            "campaign_dir": str(target),
+            "source_campaign_dir": str(Path(args.from_frozen).resolve()),
+        }
+    if args.workload_root is None:
+        raise ValueError("--workload-root is required")
     return init_campaign(
         campaign_id=args.campaign,
         root=args.root,
@@ -1402,6 +1479,105 @@ def _run_init_campaign_mode(args: argparse.Namespace) -> dict[str, Any]:
 _HEX64_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
+HF_WEIGHT_DIGEST_SOURCE = "HF_LFS_SHA256_METADATA"
+HF_WEIGHT_INDEX_FILE = "model.safetensors.index.json"
+# The index gives the total tensor bytes; each shard file adds its own safetensors header.
+HF_MAX_HEADER_BYTES_PER_SHARD = 4 * 1024 * 1024
+_HEX40_PATTERN = re.compile(r"[0-9a-f]{40}")
+
+
+def _hf_fetch(url: str) -> bytes:
+    """One GET of a Hugging Face metadata URL (file listing or the small index JSON)."""
+    import urllib.request
+
+    request = urllib.request.Request(url, headers={"User-Agent": "weights-metadata-client"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+def hf_weight_metadata(
+    repo_id: str,
+    revision: str,
+    required_weight_files: Sequence[str],
+    *,
+    fetch: Callable[[str], bytes] = _hf_fetch,
+) -> dict[str, Any]:
+    """Digests and sizes of a model's weight files from Hugging Face metadata, without the weights.
+
+    Signed 2026-11-17 (option W-b). The revision must be a commit id, never a branch or a tag.
+    Each safetensors shard takes its SHA-256 and size from the LFS entry of the repository
+    listing at that commit (the LFS object id is the SHA-256 of the file). The index file is
+    small and not an LFS object: it is downloaded and hashed. Cross-checks, each of which
+    refuses: every required file is listed; the shards named in the index's ``weight_map`` are
+    exactly the required shards; the shard sizes sum to the index's ``total_size`` plus a
+    header allowance per shard. The pod hashes the downloaded bytes against these values at
+    O04, so a wrong value cannot pass there.
+    """
+    if not _HEX40_PATTERN.fullmatch(str(revision)):
+        raise ValueError(f"{repo_id}: revision must be a 40-hex commit id, got {revision!r}")
+    if HF_WEIGHT_INDEX_FILE not in required_weight_files:
+        raise ValueError(f"{repo_id}: {HF_WEIGHT_INDEX_FILE} is not among the required weight files")
+    tree_url = f"https://huggingface.co/api/models/{repo_id}/tree/{revision}"
+    listing = json.loads(fetch(tree_url))
+    if not isinstance(listing, list):
+        raise ValueError(f"{repo_id}@{revision}: the file listing is not a list")  # noqa: TRY004
+    by_path = {str(e.get("path")): e for e in listing if isinstance(e, dict)}
+    missing = sorted(w for w in required_weight_files if w not in by_path)
+    if missing:
+        raise ValueError(f"{repo_id}@{revision}: required weight files not in the listing: {missing}")
+    digests: dict[str, str] = {}
+    sizes: dict[str, int] = {}
+    shards = [w for w in required_weight_files if w != HF_WEIGHT_INDEX_FILE]
+    for name in shards:
+        lfs = by_path[name].get("lfs")
+        oid = lfs.get("oid") if isinstance(lfs, dict) else None
+        size = lfs.get("size") if isinstance(lfs, dict) else None
+        if not isinstance(oid, str) or not _HEX64_PATTERN.match(oid) or type(size) is not int or size <= 0:
+            raise ValueError(f"{repo_id}@{revision}: {name} has no usable LFS sha256 / size in the listing")
+        if by_path[name].get("size") not in (None, size):
+            raise ValueError(f"{repo_id}@{revision}: {name} lists two different sizes")
+        digests[name], sizes[name] = oid.lower(), size
+    index_url = f"https://huggingface.co/{repo_id}/resolve/{revision}/{HF_WEIGHT_INDEX_FILE}"
+    index_bytes = fetch(index_url)
+    listed_index_size = by_path[HF_WEIGHT_INDEX_FILE].get("size")
+    if type(listed_index_size) is int and listed_index_size != len(index_bytes):
+        raise ValueError(f"{repo_id}@{revision}: {HF_WEIGHT_INDEX_FILE} has {len(index_bytes)} bytes, listed {listed_index_size}")
+    index = json.loads(index_bytes)
+    weight_map = index.get("weight_map") if isinstance(index, dict) else None
+    total_size = (index.get("metadata") or {}).get("total_size") if isinstance(index, dict) else None
+    if not isinstance(weight_map, dict) or not weight_map or type(total_size) is not int:
+        raise ValueError(f"{repo_id}@{revision}: {HF_WEIGHT_INDEX_FILE} has no weight_map / metadata.total_size")
+    if set(weight_map.values()) != set(shards):
+        raise ValueError(
+            f"{repo_id}@{revision}: the index names {len(set(weight_map.values()))} shards, "
+            f"the release requires {len(shards)}; the two sets differ"
+        )
+    overhead = sum(sizes.values()) - total_size
+    if not 0 < overhead <= HF_MAX_HEADER_BYTES_PER_SHARD * len(shards):
+        raise ValueError(
+            f"{repo_id}@{revision}: shard sizes sum to {sum(sizes.values())} bytes, the index says "
+            f"{total_size} tensor bytes; the difference {overhead} is not a header allowance"
+        )
+    digests[HF_WEIGHT_INDEX_FILE] = hashlib.sha256(index_bytes).hexdigest()
+    sizes[HF_WEIGHT_INDEX_FILE] = len(index_bytes)
+    return {
+        "weight_file_digests": {w: digests[w] for w in required_weight_files},
+        "weight_file_sizes": {w: sizes[w] for w in required_weight_files},
+        "weight_digest_source": {
+            "kind": HF_WEIGHT_DIGEST_SOURCE,
+            "statement": "HF LFS sha256 metadata, verified byte-for-byte on the pod at O04",
+            "repo_id": repo_id,
+            "revision": revision,
+            "listing_url": tree_url,
+            "index_file": f"{HF_WEIGHT_INDEX_FILE}: downloaded ({len(index_bytes)} bytes) and hashed here",
+            "shards": len(shards),
+            "shard_bytes_total": sum(sizes[s] for s in shards),
+            "index_total_size_tensor_bytes": total_size,
+            "tensors_in_index": len(weight_map),
+        },
+    }
+
+
 def lock_weights(
     *,
     release_path: Path,
@@ -1409,11 +1585,51 @@ def lock_weights(
     hf_cache: Path | None = None,
     output_path: Path | None = None,
     download: bool = False,
+    from_hf_metadata: bool = False,
+    hf_fetch: Callable[[str], bytes] = _hf_fetch,
 ) -> dict[str, Any]:
-    """Inspect model weight shards, compute SHA-256 digests, and populate release descriptor."""
+    """Inspect model weight shards, compute SHA-256 digests, and populate release descriptor.
+
+    ``from_hf_metadata`` (option W-b, signed 2026-11-17) pins the digests from Hugging Face
+    metadata at the pinned commits instead of hashing local files; see
+    :func:`hf_weight_metadata`. Nothing is written unless every file of every model is pinned.
+    """
     release_path = Path(release_path)
     if not release_path.is_file():
         raise FileNotFoundError(f"Release descriptor not found: {release_path}")
+
+    if from_hf_metadata:
+        payload = json.loads(release_path.read_text(encoding="utf-8"))
+        models_dict = payload.get("models")
+        if not isinstance(models_dict, dict):
+            raise TypeError("Release payload missing 'models' dictionary")
+        target_models = [m for m in ("external3b", "main7b") if m in models_dict]
+        if target_models != ["external3b", "main7b"]:
+            raise ValueError(f"lock-weights needs both models in the release, found {target_models}")
+        pinned: dict[str, dict[str, Any]] = {}
+        for model_key in target_models:  # every model first; a failure leaves the file untouched
+            info = models_dict[model_key]
+            pinned[model_key] = hf_weight_metadata(
+                str(info.get("repo_id", "")), str(info.get("revision", "")),
+                list(info.get("required_weight_files") or []), fetch=hf_fetch,
+            )
+        for model_key, values in pinned.items():
+            models_dict[model_key].update(values)
+        dest_path = Path(output_path) if output_path is not None else release_path
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = dest_path.with_name(f".{dest_path.name}.lock-weights.tmp")
+        temp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(temp_path, dest_path)
+        return {
+            "schema_version": "paper1-nvidia-locked-weights-v1",
+            "release_path": str(dest_path.resolve()),
+            "target_models": target_models,
+            "total_locked_files": sum(len(v["weight_file_digests"]) for v in pinned.values()),
+            "model_digests": {k: v["weight_file_digests"] for k, v in pinned.items()},
+            "model_sizes": {k: v["weight_file_sizes"] for k, v in pinned.items()},
+            "digest_source": {k: v["weight_digest_source"] for k, v in pinned.items()},
+            "status": "LOCKED",
+        }
 
     if assets_root is None and hf_cache is None:
         raise ValueError("Either --assets-root or --hf-cache must be specified for lock-weights")
@@ -1565,6 +1781,7 @@ def _run_lock_weights_mode(args: argparse.Namespace) -> dict[str, Any]:
         hf_cache=getattr(args, "hf_cache", None),
         output_path=getattr(args, "output", None),
         download=getattr(args, "download", False),
+        from_hf_metadata=getattr(args, "from_hf_metadata", False),
     )
 
 
@@ -1582,6 +1799,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stage.add_argument("--release", type=Path, required=True)
     p_stage.add_argument("--max-seconds", type=float, required=True)
     p_stage.add_argument("--max-usd", type=float, required=True)
+    p_stage.add_argument("--hourly-rate-usd", type=float, default=None)
     p_stage.add_argument("--output-dir", type=Path, required=True)
 
     p_cand = sub.add_parser("candidate-main")
@@ -1593,7 +1811,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init = sub.add_parser("init-campaign")
     p_init.add_argument("--campaign", type=str, required=True)
     p_init.add_argument("--root", type=Path, required=True)
-    p_init.add_argument("--workload-root", type=Path, required=True)
+    p_init.add_argument("--workload-root", type=Path, default=None)
     p_init.add_argument("--receipt", type=Path, default=None)
     p_init.add_argument("--receipt-dir", type=Path, default=None)
     p_init.add_argument("--source-manifests", type=Path, default=None)
@@ -1604,6 +1822,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--campaign-config", type=Path, default=None)
     p_init.add_argument("--reuse-calibration-from", type=Path, default=None)
     p_init.add_argument("--frozen-model-bundle", type=Path, default=None)
+    p_init.add_argument(
+        "--rehearsal",
+        action="store_true",
+        help="create a rehearsal copy of a frozen pilot (decision 2026-11-20, §9); needs --from-frozen",
+    )
+    p_init.add_argument("--from-frozen", type=Path, default=None)
 
     p_lock = sub.add_parser("lock-weights")
     p_lock.add_argument("--release", type=Path, required=True, help="Path to release descriptor JSON")
@@ -1632,6 +1856,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Download snapshots from HuggingFace Hub if missing locally",
+    )
+    p_lock.add_argument(
+        "--from-hf-metadata",
+        action="store_true",
+        default=False,
+        help=(
+            "Pin digests and sizes from Hugging Face metadata at the pinned commits (LFS sha256); "
+            "no weight is downloaded"
+        ),
     )
 
     return parser

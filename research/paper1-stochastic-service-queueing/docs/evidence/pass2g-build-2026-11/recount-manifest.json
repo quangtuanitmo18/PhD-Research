@@ -1,0 +1,85 @@
+{
+  "asset_manifest_sha256": "52741e4b539b639a318e2cca1659601fd42479045981678934ef11e6ef6fdb33",
+  "exit_code": 0,
+  "gate_record": "docs/decisions/2026-11-11-paper1-tokenizer-gate-before-slice.md",
+  "image_id": "sha256:7cc1f90539134175da3d7e92df76e09831efcae461cf06db27a5757d0085f140",
+  "library_versions": {
+    "jinja2": "3.1.6",
+    "tokenizers": "0.22.2",
+    "transformers": "5.13.0"
+  },
+  "probe": {
+    "chat_template_sha256": {
+      "expected": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+      "observed": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+      "passed": true
+    },
+    "empty_content_tokens": {
+      "expected": 29,
+      "observed": 29,
+      "passed": true
+    },
+    "passed": true,
+    "pinned_sentence": "The quick brown fox jumps over the lazy dog.",
+    "pinned_sentence_tokens": {
+      "expected": 39,
+      "observed": 39,
+      "passed": true
+    },
+    "tokenizer_file_sha256": {
+      "expected": {
+        "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+        "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+        "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      "observed": {
+        "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+        "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+        "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      "passed": true
+    }
+  },
+  "prompt_bank_v2_sha256": "42931d0e058459db3a2f8b6d8de38bdfaaea2c08816cfc369d373d9ab80ac07a",
+  "recount": {
+    "delta_histogram": {
+      "0": 71656
+    },
+    "dropped_prompt_ids": [],
+    "dropped_prompt_ids_final": [],
+    "entered_other_bin": {},
+    "exact_fit_mismatch_per_block": {},
+    "exact_match": 71656,
+    "exact_match_rate": 1.0,
+    "leaves_bin_per_cell": {},
+    "pending_drop_count": 0,
+    "pending_drop_count_final": 0,
+    "prompt_counts": {
+      "exact_fit_prompts": 1582,
+      "slice_prompts": 70074,
+      "total": 71656
+    },
+    "total": 71656
+  },
+  "schema_version": "paper1-recount-slice-v1",
+  "slice_manifest_sha256": "1a37ae164af51b7fb27b8fcb7118cdd3d6372dd961f72180d8171e3f80bffe0d",
+  "thresholds": {
+    "r4a_probe_failed": false,
+    "r4b_exact_match_below_0_990": false,
+    "r4c_cells_below_floor": [],
+    "r4c_exact_fit_blocks_unfillable": []
+  },
+  "tokenizer": {
+    "chat_template_sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+    "file_sha256": {
+      "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+      "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+    },
+    "snapshot_dir": "/opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer"
+  },
+  "verdict": "PASS"
+}

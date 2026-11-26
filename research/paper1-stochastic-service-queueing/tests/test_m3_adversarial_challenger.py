@@ -1093,7 +1093,11 @@ def test_lifecycle_manager_fails_closed_on_unhealthy_start_metrics_error_and_unr
         mgr_port_stuck.start_server("main7b", condition="B")
 
 
-    # 2. Metrics error or undrained server must set quiescent_drained=False, raise DrainFailureError, and preserve ownership
+    # 2. Metrics error or undrained server must set quiescent_drained=False and raise DrainFailureError.
+    # Changed 2026-11-23 by the researcher's decision D2 (T9 rerun, docs/evidence/t9-rerun-2026-11-23/):
+    # the server is no longer kept running after a failed drain check; it is stopped and the drain
+    # failure is still raised. This section used to assert that ownership was preserved, which is the
+    # behaviour that left an orphan vLLM in T9.
     monkeypatch.setattr("paper1.nvidia_runtime._check_http_health", lambda *a, **kw: True)
     mgr_drain = SingleGpuServerLifecycleManager(
         campaign_dir=tmp_path,
@@ -1111,15 +1115,17 @@ def test_lifecycle_manager_fails_closed_on_unhealthy_start_metrics_error_and_unr
     with pytest.raises(DrainFailureError, match="failed to verify quiescent drain"):
         mgr_drain.switch_condition("B", model_id="main7b")
     assert mgr_drain.quiescent_drained is False
-    assert mgr_drain.running_processes == ["main7b-A"]
-    assert mgr_drain.port_bound is True
-    assert mgr_drain.active_condition == "A"
+    assert mgr_drain.running_processes == []  # stopped despite the failed drain (D2)
+    assert mgr_drain.port_bound is False
+    assert mgr_drain.active_proc is None
 
     # 3. Port not released after stop must raise ProcessStopError and keep port_bound=True
     monkeypatch.setattr(
         "paper1.nvidia_runtime._fetch_prometheus_metrics",
         lambda *a, **kw: {"drained": True, "running": 0.0, "waiting": 0.0},
     )
+    mgr_drain.switch_condition("A", model_id="main7b")  # a server to stop (section 2 stopped the first)
+    assert mgr_drain.running_processes == ["main7b-A"]
     monkeypatch.setattr(mgr_drain, "_wait_for_port_release", lambda *a, **kw: False)
     with pytest.raises(ProcessStopError, match="port 8000 was not released"):
         mgr_drain.drain_and_stop()

@@ -100,7 +100,91 @@ class _WatchdogCancelledError(BaseException):
     """Internal asynchronous exception injected into timed-out watchdog worker threads."""
 
 
+# D-1 (T9 on image 2g, 2026-11-23): a SIGTERM killed `collect` without running its `finally`, and its
+# vLLM server (own process group) survived. SIGTERM and SIGHUP (an SSH session lost outside tmux) now
+# raise SignalTerminated in the main thread. It is a KeyboardInterrupt, so every interrupt path and
+# every `finally` (server stop included) runs; the run in progress becomes PARTIAL, SIGNAL_TERMINATED.
+TERMINATING_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+SIGNAL_TERMINATED = "SIGNAL_TERMINATED"
+
+
+class SignalTerminated(KeyboardInterrupt):
+    """A terminating signal (SIGTERM or SIGHUP) received by a lifecycle command."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"{SIGNAL_TERMINATED}: {signal.Signals(signum).name}")
+        self.signum = int(signum)
+
+
+_RECEIVED_TERMINATING_SIGNALS: list[int] = []
+
+
+def received_terminating_signal() -> int | None:
+    """The first terminating signal received under :func:`terminating_signals_raise`, if any.
+
+    The run loop checks it at each run boundary: a SignalTerminated swallowed by some cleanup code must
+    still stop the campaign before the next run starts."""
+    return _RECEIVED_TERMINATING_SIGNALS[0] if _RECEIVED_TERMINATING_SIGNALS else None
+
+
+@contextmanager
+def terminating_signals_raise() -> Iterator[list[int]]:
+    """Turn SIGTERM and SIGHUP into SignalTerminated for the duration of a command.
+
+    Yields the list of signals received. The first signal raises. A second one is ignored, so the stop
+    path (drain, server stop, ledger write) is not cut short. A third one restores the default action
+    and re-sends the signal, so an operator can still end a stuck process. Outside the main thread this
+    is a no-op (Python delivers signals to the main thread only). Previous handlers are restored on exit.
+    """
+    received: list[int] = []  # yielded; stays with the caller after exit
+    _RECEIVED_TERMINATING_SIGNALS.clear()
+    if threading.current_thread() is not threading.main_thread():
+        yield received
+        return
+
+    def _handler(signum: int, _frame: object) -> None:
+        received.append(int(signum))
+        _RECEIVED_TERMINATING_SIGNALS.append(int(signum))
+        if len(received) == 1:
+            raise SignalTerminated(signum)
+        if len(received) >= 3:
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+
+    previous = {s: signal.getsignal(s) for s in TERMINATING_SIGNALS}
+    for s in TERMINATING_SIGNALS:
+        signal.signal(s, _handler)
+    try:
+        yield received
+    finally:
+        for s, handler in previous.items():
+            signal.signal(s, handler)
+        _RECEIVED_TERMINATING_SIGNALS.clear()
+
+
 _WATCHDOG_TLS = threading.local()
+# The lifecycle manager's vLLM port when the runtime-config sets none (one number, one source:
+# nvidia_commands.second_source_values() and resolve-unconfirmed-stop use this constant and function).
+LIFECYCLE_DEFAULT_PORT = 8000
+
+
+def resolve_lifecycle_port(runtime_cfg: Mapping[str, Any] | None, port: int | None = None) -> int:
+    """The port the lifecycle manager serves vLLM on: explicit argument, runtime-config ``port``,
+    the port of ``base_url``, else ``LIFECYCLE_DEFAULT_PORT``."""
+    import urllib.parse
+
+    rcfg = runtime_cfg if isinstance(runtime_cfg, Mapping) else {}
+    if port is not None:
+        return int(port)
+    if rcfg.get("port") is not None:
+        return int(rcfg["port"])
+    base_url = rcfg.get("base_url")
+    if base_url:
+        parsed_port = urllib.parse.urlparse(str(base_url)).port
+        return int(parsed_port) if parsed_port else LIFECYCLE_DEFAULT_PORT
+    return LIFECYCLE_DEFAULT_PORT
+
+
 _UNCONFIRMED_WORKERS_LOCK = threading.Lock()
 _ACTIVE_UNCONFIRMED_WORKERS: dict[str, list[threading.Thread]] = {}
 
@@ -953,6 +1037,58 @@ class BudgetWatchdog:
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
         )
+        self._init_authorization_scope()
+
+    def _init_authorization_scope(self) -> None:
+        """Signed budget-scope note (2026-11-23), B1/B3: each authorization's cap counts only the time
+        spent under that authorization; the campaign cumulative is still recorded.
+
+        ``by_authorization`` in budget-usage.json holds each authorization's elapsed seconds. A file
+        written before the note has no such block and is read as "all of the cumulative belongs to the
+        authorization it names" (unchanged meaning for that authorization). Uncheckpointed time recovered
+        at restart belongs to the authorization that was running, i.e. the one the file names."""
+        persisted_cum = 0.0
+        file_sha: str | None = None
+        block: dict[str, Any] = {}
+        if self.usage_path.is_file() and not self.usage_path.is_symlink():
+            with suppress(OSError, ValueError):
+                loaded = json.loads(self.usage_path.read_text(encoding="utf-8"))
+                if type(loaded) is dict:
+                    persisted_cum = float(loaded.get("cumulative_elapsed_seconds") or 0.0)
+                    file_sha = loaded.get("authorization_sha256")
+                    raw_block = loaded.get("by_authorization")
+                    if type(raw_block) is dict:
+                        block = {
+                            str(k): dict(v) for k, v in raw_block.items()
+                            if type(v) is dict and type(v.get("elapsed_seconds")) in (int, float)
+                        }
+                    elif file_sha:
+                        block = {str(file_sha): {"elapsed_seconds": persisted_cum}}
+        recovered_delta = max(0.0, self.cumulative_elapsed_seconds - persisted_cum)
+        if file_sha and recovered_delta > 0.0:
+            entry = block.setdefault(str(file_sha), {"elapsed_seconds": 0.0})
+            entry["elapsed_seconds"] = float(entry["elapsed_seconds"]) + recovered_delta
+        own = block.pop(self.authorization_sha256, None)
+        self._authorization_base_elapsed = float(own["elapsed_seconds"]) if own else 0.0
+        self._campaign_base_elapsed = float(self.cumulative_elapsed_seconds)
+        self._other_authorizations = block
+
+    @property
+    def authorization_elapsed_seconds(self) -> float:
+        """Seconds spent under this watchdog's authorization (B1): the persisted share plus what ran
+        since this watchdog loaded the campaign cumulative."""
+        base = getattr(self, "_authorization_base_elapsed", None)
+        if base is None:
+            return float(self.cumulative_elapsed_seconds)
+        return max(0.0, base + float(self.cumulative_elapsed_seconds) - self._campaign_base_elapsed)
+
+    @property
+    def authorization_estimated_usd(self) -> float:
+        return self.estimate_usd(self.authorization_elapsed_seconds)
+
+    def _authorization_remaining_seconds(self) -> float:
+        used = self.authorization_elapsed_seconds
+        return min(self.max_seconds - used, self.max_affordable_seconds() - used)
 
     @property
     def usage_path(self) -> Path:
@@ -1027,6 +1163,17 @@ class BudgetWatchdog:
                         loaded["unsafe_unconfirmed_stop"] = False
                         loaded["unconfirmed_stop_reason"] = None
                     _write_atomic_json(self.lock_path, loaded)
+
+    def accept_unconfirmed_stop_resolution(self) -> None:
+        """U7 of the signed unconfirmed-stop note: the caller has verified a resolution record (no process
+        references the campaign, no GPU compute process, the vLLM port closed), so the earlier stop is
+        confirmed from here on. The record itself keeps the original reason."""
+        with self._lock:
+            self.stop_confirmed = True
+            self.engine_quiescence_confirmed = True
+            self.unsafe_unconfirmed_stop = False
+            self.unconfirmed_stop_reason = None
+        self.persist()
 
     def require_stop_confirmed(self, phase: str) -> None:
         """Fail closed if a previous timeout/stop was never confirmed stopped."""
@@ -1222,6 +1369,15 @@ class BudgetWatchdog:
                     f"missing budget_usage in campaign-ledger.json at {self.ledger_path} after campaign runs started"
                 )
             if ledger_unconfirmed:
+                # Signed note 2026-11-21 (U4, U7): the ledger keeps the flag as history; a valid
+                # resolution record proves the stop, so it no longer quarantines this watchdog.
+                from paper1.nvidia_campaign import valid_unconfirmed_stop_resolution
+
+                if type(ledger) is dict and valid_unconfirmed_stop_resolution(
+                    self.campaign_dir, self.campaign_id, ledger
+                ):
+                    ledger_unconfirmed = False
+            if ledger_unconfirmed:
                 if usage_unconfirmed is False:
                     raise ValueError(
                         f"budget-usage.json claims clean stop while campaign-ledger.json at {self.ledger_path} "
@@ -1324,9 +1480,7 @@ class BudgetWatchdog:
     def remaining_seconds(self) -> float:
         with self._lock:
             self.sync_clock()
-            rem_time = self.max_seconds - self.cumulative_elapsed_seconds
-            rem_usd_seconds = self.max_affordable_seconds() - self.cumulative_elapsed_seconds
-            return max(0.0, min(rem_time, rem_usd_seconds))
+            return max(0.0, self._authorization_remaining_seconds())
 
     def sync_clock(self) -> float:
         with self._lock:
@@ -1357,16 +1511,21 @@ class BudgetWatchdog:
                 "cumulative_elapsed_seconds": round(self.cumulative_elapsed_seconds, 6),
                 "billed_seconds": round(self.billed_seconds(), 6),
                 "cumulative_estimated_usd": round(self.cumulative_estimated_usd, 6),
-                "remaining_seconds": round(
-                    max(
-                        0.0,
-                        min(
-                            self.max_seconds - self.cumulative_elapsed_seconds,
-                            self.max_affordable_seconds() - self.cumulative_elapsed_seconds,
-                        ),
-                    ),
-                    6,
-                ),
+                # Budget-scope note B1 (signed 2026-11-23): the cap is checked against this
+                # authorization's own use; the campaign cumulative above is the record.
+                "budget_scope": "PER_AUTHORIZATION",
+                "authorization_elapsed_seconds": round(self.authorization_elapsed_seconds, 6),
+                "authorization_estimated_usd": round(self.authorization_estimated_usd, 6),
+                "by_authorization": {
+                    **{k: dict(v) for k, v in getattr(self, "_other_authorizations", {}).items()},
+                    self.authorization_sha256: {
+                        "elapsed_seconds": round(self.authorization_elapsed_seconds, 6),
+                        "estimated_usd": round(self.authorization_estimated_usd, 6),
+                        "max_seconds": self.max_seconds,
+                        "max_usd": self.max_usd,
+                    },
+                },
+                "remaining_seconds": round(max(0.0, self._authorization_remaining_seconds()), 6),
                 "phase_checks": dict(self.phase_checks),
                 "stop_confirmed": bool(self.stop_confirmed),
                 "engine_quiescence_confirmed": bool(self.engine_quiescence_confirmed),
@@ -1402,23 +1561,25 @@ class BudgetWatchdog:
             self.sync_clock()
             self.phase_checks[phase] = self.phase_checks.get(phase, 0) + 1
             snap = self.persist()
-            if self.cumulative_elapsed_seconds >= self.max_seconds - 1e-9:
+            used = self.authorization_elapsed_seconds
+            if used >= self.max_seconds - 1e-9:
                 raise BudgetExceededError(
                     f"campaign max_seconds ceiling ({self.max_seconds}s) exceeded at phase={phase}: "
-                    f"elapsed={self.cumulative_elapsed_seconds:.3f}s",
+                    f"elapsed={used:.3f}s under this authorization "
+                    f"(campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
                     stop_confirmed=self.stop_confirmed,
                     engine_quiescence_confirmed=self.engine_quiescence_confirmed,
                     unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
                     unconfirmed_stop_reason=self.unconfirmed_stop_reason,
                 )
             if (
-                self.cumulative_estimated_usd > self.max_usd + 1e-9
-                or self.cumulative_elapsed_seconds >= self.max_affordable_seconds() - 1e-9
+                self.authorization_estimated_usd > self.max_usd + 1e-9
+                or used >= self.max_affordable_seconds() - 1e-9
             ):
                 raise BudgetExceededError(
                     f"campaign max_usd ceiling (${self.max_usd:.4f}) exceeded at phase={phase}: "
-                    f"estimated_usd=${self.cumulative_estimated_usd:.4f}, "
-                    f"elapsed={self.cumulative_elapsed_seconds:.3f}s",
+                    f"estimated_usd=${self.authorization_estimated_usd:.4f} under this authorization, "
+                    f"elapsed={used:.3f}s (campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
                     stop_confirmed=self.stop_confirmed,
                     engine_quiescence_confirmed=self.engine_quiescence_confirmed,
                     unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
@@ -1439,10 +1600,7 @@ class BudgetWatchdog:
         """Return the operational timeout for `phase` bounded by remaining campaign ceiling."""
         with self._lock:
             self.sync_clock()
-            rem = min(
-                self.max_seconds - self.cumulative_elapsed_seconds,
-                self.max_affordable_seconds() - self.cumulative_elapsed_seconds,
-            )
+            rem = self._authorization_remaining_seconds()
             if rem <= 1e-9:
                 self.persist()
                 raise BudgetExceededError(
@@ -1516,6 +1674,9 @@ class BudgetWatchdog:
             name=f"paper1-watchdog-{phase}",
             daemon=True,
         )
+        # D-1: if a terminating signal interrupts the wait below, the caller's interrupt path stops this
+        # worker through interrupt_active_worker() (cooperative cancel + cancel_fn, bounded wait).
+        self._active_worker = (token, done, fn, cancel_fn)
         worker.start()
 
         poll_quantum = min(0.005, max(0.0005, timeout_s / 25.0))
@@ -1525,10 +1686,7 @@ class BudgetWatchdog:
             clock_elapsed = max(0.0, now_t - start_t)
             real_elapsed = max(0.0, time.monotonic() - real_start)
             eff_elapsed = max(clock_elapsed, real_elapsed)
-            rem_budget = min(
-                self.max_seconds - self.cumulative_elapsed_seconds,
-                self.max_affordable_seconds() - self.cumulative_elapsed_seconds,
-            )
+            rem_budget = self._authorization_remaining_seconds()
             if (eff_elapsed >= timeout_s - 1e-9 or rem_budget <= 1e-9) and not done.is_set():
                 uncredited = max(0.0, max(eff_elapsed, timeout_s) - clock_elapsed)
                 if uncredited > 0.0:
@@ -1739,6 +1897,7 @@ class BudgetWatchdog:
             wait_s = min(poll_quantum, max(0.0005, timeout_s - eff_elapsed))
             done.wait(timeout=wait_s)
 
+        self._active_worker = None
         worker.join(timeout=0.01)
         if "cancelled" in box:
             self.sync_clock()
@@ -1756,6 +1915,26 @@ class BudgetWatchdog:
             raise box["error"]
         return box.get("result"), timeout_s, start_t
 
+    def interrupt_active_worker(self, grace_s: float = 30.0) -> bool:
+        """D-1 (2026-11-23): stop the worker of a run_with_timeout call whose wait a terminating signal
+        (SignalTerminated) cut short. Before, the main thread unwound and marked the run PARTIAL while the
+        worker went on dispatching requests until the process exited (T9 fixture: the trace grew by 30
+        lines after collect returned). Cooperative cancel, the callable's own cancel and ``cancel_fn``
+        (transport abort), then a bounded wait. Returns True when no worker is left running."""
+        active = getattr(self, "_active_worker", None)
+        self._active_worker = None
+        if active is None:
+            return True
+        token, done, fn, cancel_fn = active
+        if done.is_set():
+            return True
+        token.cancel_event.set()
+        for cancel in (getattr(fn, "cancel", None), cancel_fn):
+            if callable(cancel):
+                with suppress(Exception):
+                    cancel()
+        return done.wait(max(0.0, float(grace_s)))
+
 
 @contextmanager
 def _acquire_ownership_flock(manifest_dir: Path) -> Iterator[None]:
@@ -1770,6 +1949,132 @@ def _acquire_ownership_flock(manifest_dir: Path) -> Iterator[None]:
             fcntl.flock(fd, fcntl.LOCK_UN)
         with suppress(OSError):
             os.close(fd)
+
+
+CPU_ACCOUNTING_SCHEMA = "paper1-nvidia-cpu-accounting-v1"
+
+
+def _read_int_fields(path: Path) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("-").isdigit():
+            out[parts[0]] = int(parts[1])
+    return out
+
+
+def _read_cgroup_cpu_accounting(cgroup_root: Path | str = "/sys/fs/cgroup") -> dict[str, Any]:
+    """Read the container's CPU quota and cgroup ``cpu.stat`` (v2 or v1). Never raises.
+
+    Diagnostic only (decision 2026-11-20-paper1-v4-preflight-probes-note.md, §7): no rule reads it.
+    """
+    root = Path(cgroup_root)
+    res: dict[str, Any] = {
+        "schema_version": CPU_ACCOUNTING_SCHEMA,
+        "cgroup_version": None,
+        "quota_raw": None,
+        "quota_cpus": None,
+        "stat": {},
+        "error": None,
+        "monotonic_ns": time.monotonic_ns(),
+    }
+    try:
+        if (root / "cpu.max").is_file():
+            raw = (root / "cpu.max").read_text(encoding="utf-8").strip()
+            res["cgroup_version"] = 2
+            res["quota_raw"] = raw
+            quota, _, period = raw.partition(" ")
+            if quota != "max" and period.strip().isdigit() and int(period) > 0:
+                res["quota_cpus"] = int(quota) / int(period)
+            if (root / "cpu.stat").is_file():
+                res["stat"] = _read_int_fields(root / "cpu.stat")
+        elif (root / "cpu" / "cpu.cfs_quota_us").is_file():
+            v1 = root / "cpu"
+            quota_s = (v1 / "cpu.cfs_quota_us").read_text(encoding="utf-8").strip()
+            period_s = (v1 / "cpu.cfs_period_us").read_text(encoding="utf-8").strip()
+            res["cgroup_version"] = 1
+            res["quota_raw"] = f"{quota_s} {period_s}"
+            if quota_s.isdigit() and period_s.isdigit() and int(period_s) > 0:
+                res["quota_cpus"] = int(quota_s) / int(period_s)
+            if (v1 / "cpu.stat").is_file():
+                res["stat"] = _read_int_fields(v1 / "cpu.stat")
+            usage = root / "cpuacct" / "cpuacct.usage"
+            if usage.is_file():
+                res["stat"]["cpuacct_usage_ns"] = int(usage.read_text(encoding="utf-8").strip())
+        else:
+            res["error"] = "CGROUP_CPU_FILES_NOT_FOUND"
+    except (OSError, ValueError) as exc:
+        res["error"] = f"CGROUP_CPU_READ_FAILED:{type(exc).__name__}"
+    return res
+
+
+BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+
+
+def read_boot_id(path: Path | None = None) -> str | None:
+    """The kernel boot id (Linux), or ``None`` where the file does not exist (the Mac).
+
+    Note D1 (signed 2026-11-20): read at run start and run end; client and engine timestamps
+    are compared only within one boot.
+    """
+    try:
+        value = (path or BOOT_ID_PATH).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return value or None
+
+
+def _cpu_accounting_delta(start: Mapping[str, Any], end: Mapping[str, Any]) -> dict[str, int]:
+    s = start.get("stat") or {}
+    e = end.get("stat") or {}
+    return {k: int(e[k]) - int(s[k]) for k in sorted(set(s) & set(e)) if isinstance(s[k], int) and isinstance(e[k], int)}
+
+
+# vLLM server output (2026-11-20, audit item 2): written under <campaign>/logs/vllm/, capped.
+# Request and output logging stay off (FORBIDDEN_SERVING_FLAGS), so no prompt text is written.
+VLLM_LOG_CAP_BYTES = 20 * 1024 * 1024
+
+
+def _pump_capped_log(stream: Any, log_path: Path, cap_bytes: int) -> None:
+    """Copy ``stream`` into ``log_path`` up to ``cap_bytes``; keep draining after the cap."""
+    written = 0
+    truncated = False
+    try:
+        with log_path.open("ab") as fh:
+            while True:
+                chunk = stream.readline()
+                if not chunk:
+                    break
+                if isinstance(chunk, str):
+                    chunk = chunk.encode("utf-8", "replace")
+                if written + len(chunk) <= cap_bytes:
+                    fh.write(chunk)
+                    fh.flush()
+                    written += len(chunk)
+                elif not truncated:
+                    fh.write(f"\n[paper1: vLLM log truncated at {cap_bytes} bytes]\n".encode())
+                    fh.flush()
+                    truncated = True
+    except (OSError, ValueError):
+        return
+
+
+def _open_file_limits() -> tuple[int | None, int | None]:
+    """RLIMIT_NOFILE (soft, hard) of this process, which a started server inherits (T9, 2026-11-22)."""
+    try:
+        import resource
+
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    except (ImportError, OSError, ValueError):  # pragma: no cover - not on POSIX
+        return None, None
+    return int(soft), int(hard)
+
+
+def _append_startup_event(log_dir: Path, event: Mapping[str, Any]) -> None:
+    with suppress(OSError):
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with (log_dir / "startup-events.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(dict(event), sort_keys=True) + "\n")
 
 
 def _write_exclusive_json(path: Path, payload: Mapping[str, Any]) -> None:
@@ -2218,6 +2523,169 @@ def _collect_targets_from_files(
     return new_targets, lock_token
 
 
+# T9 rerun (2026-11-23, D2/D3, Category A): every vLLM server the lifecycle manager spawns is recorded
+# in manifest/lifecycle-servers.json at spawn time, before the health check, and removed once its stop
+# is confirmed. stop-owned reads it, together with the process that holds the lifecycle port and any
+# vLLM server whose environment points into the campaign directory. In T9 a /metrics failure left a
+# server running that no registry knew about, and stop-owned returned 0 with nothing stopped.
+LIFECYCLE_SERVERS_RELPATH = Path("manifest") / "lifecycle-servers.json"
+LIFECYCLE_SERVERS_SCHEMA = "paper1-nvidia-lifecycle-servers-v1"
+_VLLM_SERVER_MODULE = "vllm.entrypoints.openai.api_server"
+
+
+def _lifecycle_registry_path(campaign_dir: Path) -> Path:
+    return Path(campaign_dir) / LIFECYCLE_SERVERS_RELPATH
+
+
+def _read_lifecycle_registry(campaign_dir: Path) -> dict[str, Any]:
+    path = _lifecycle_registry_path(campaign_dir)
+    if path.is_symlink():
+        raise OwnershipError(f"symlinked {path}")
+    if not path.is_file():
+        return {"schema_version": LIFECYCLE_SERVERS_SCHEMA, "servers": {}}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if type(data) is not dict or data.get("schema_version") != LIFECYCLE_SERVERS_SCHEMA or type(data.get("servers")) is not dict:
+        raise OwnershipError(f"invalid {path}")
+    return data
+
+
+def record_lifecycle_server(campaign_dir: Path, *, pid: int, pgid: int | None, start_identity: str | None,
+                            port: int, server_tag: str) -> None:
+    data = _read_lifecycle_registry(campaign_dir)
+    data["servers"][str(int(pid))] = {
+        "pid": int(pid), "pgid": int(pgid) if pgid else None, "start_identity": start_identity,
+        "port": int(port), "server_tag": server_tag,
+        "spawned_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    path = _lifecycle_registry_path(campaign_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomic_json(path, data)
+
+
+def forget_lifecycle_server(campaign_dir: Path, pid: int) -> None:
+    path = _lifecycle_registry_path(campaign_dir)
+    if not path.is_file() or path.is_symlink():
+        return
+    data = _read_lifecycle_registry(campaign_dir)
+    if data["servers"].pop(str(int(pid)), None) is not None:
+        _write_atomic_json(path, data)
+
+
+def _proc_cmdline(pid: int, proc_root: Path = Path("/proc")) -> list[str]:
+    try:
+        raw = (proc_root / str(pid) / "cmdline").read_bytes()
+    except OSError:
+        return []
+    return [a for a in raw.decode("utf-8", "replace").split("\0") if a]
+
+
+def _proc_environ_mentions(pid: int, needle: str, proc_root: Path = Path("/proc")) -> bool:
+    try:
+        raw = (proc_root / str(pid) / "environ").read_bytes()
+    except OSError:
+        return False
+    return needle.encode() in raw
+
+
+def _is_vllm_server(pid: int, proc_root: Path = Path("/proc")) -> bool:
+    return _VLLM_SERVER_MODULE in _proc_cmdline(pid, proc_root)
+
+
+def port_holder_pids(port: int, proc_root: Path = Path("/proc")) -> list[int] | None:
+    """PIDs holding a listening TCP socket on ``port`` (Linux /proc). None where /proc is unavailable."""
+    from paper1.nvidia_qualification import _read_listening_rows, _socket_owners
+
+    if not (proc_root / "net" / "tcp").exists():
+        return None
+    rows: list[tuple[str, int, int]] = []
+    for name in ("tcp", "tcp6"):
+        got = _read_listening_rows(proc_root / "net" / name)
+        if got:
+            rows.extend(got)
+    inodes = {inode for _addr, p, inode in rows if p == int(port)}
+    if not inodes:
+        return []
+    owners, _complete = _socket_owners(inodes, proc_root)
+    return sorted({int(o["pid"]) for held in owners.values() for o in held})
+
+
+def port_is_free(port: int) -> bool:
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", int(port)))
+        return True
+    except OSError:
+        return False
+
+
+def _port_free_within(port: int, timeout_s: float) -> bool:
+    deadline = time.monotonic() + max(0.0, float(timeout_s))
+    while not port_is_free(port):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def _signal_and_wait(pid: int, pgid: int | None, term_timeout_s: float, kill_timeout_s: float) -> bool:
+    use_pg = bool(pgid) and pgid > 0 and pgid != os.getpgid(os.getpid())
+    for sig, wait_s in ((signal.SIGTERM, term_timeout_s), (signal.SIGKILL, kill_timeout_s)):
+        with suppress(OSError):
+            if use_pg:
+                os.killpg(int(pgid), sig)
+            else:
+                os.kill(int(pid), sig)
+        deadline = time.monotonic() + max(0.05, float(wait_s))
+        while time.monotonic() < deadline:
+            if not is_process_alive(int(pid)):
+                return True
+            time.sleep(0.05)
+    return not is_process_alive(int(pid))
+
+
+def stop_lifecycle_servers(campaign_dir: Path, *, port: int, term_timeout_s: float = 5.0,
+                           kill_timeout_s: float = 5.0, proc_root: Path = Path("/proc")) -> dict[str, Any]:
+    """Stop the campaign's vLLM servers: registry entries, the vLLM process holding ``port``, and vLLM
+    servers whose environment points into the campaign directory. Raises ProcessStopError when the port
+    is still bound or a matching server still lives afterwards."""
+    cdir = Path(campaign_dir)
+    targets: dict[int, dict[str, Any]] = {}
+    for entry in _read_lifecycle_registry(cdir)["servers"].values():
+        pid = int(entry["pid"])
+        if is_process_alive(pid) and (
+            entry.get("start_identity") is None or get_process_start_identity(pid) == entry.get("start_identity")
+        ):
+            targets[pid] = {"pgid": entry.get("pgid"), "found_by": "registry"}
+    holders = port_holder_pids(port, proc_root)
+    for pid in holders or []:
+        if _is_vllm_server(pid, proc_root):
+            targets.setdefault(pid, {"pgid": get_process_pgid(pid), "found_by": "port_owner"})
+    if proc_root.is_dir():
+        for entry in proc_root.iterdir():
+            if entry.name.isdigit() and int(entry.name) not in targets:
+                pid = int(entry.name)
+                if _is_vllm_server(pid, proc_root) and _proc_environ_mentions(pid, str(cdir), proc_root):
+                    targets[pid] = {"pgid": get_process_pgid(pid), "found_by": "environ_campaign_dir"}
+    stopped, failed = [], []
+    for pid, info in sorted(targets.items()):
+        (stopped if _signal_and_wait(pid, info.get("pgid"), term_timeout_s, kill_timeout_s) else failed).append(
+            {"pid": pid, "found_by": info["found_by"]})
+        if not is_process_alive(pid):
+            forget_lifecycle_server(cdir, pid)
+    deadline = time.monotonic() + 10.0
+    while not port_is_free(port) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    remaining = port_holder_pids(port, proc_root)
+    report = {"port": int(port), "stopped": stopped, "failed": failed, "port_free": port_is_free(port),
+              "port_holders_after": remaining}
+    if failed or not report["port_free"]:
+        raise ProcessStopError(f"STOP_OWNED_INCOMPLETE: {json.dumps(report, sort_keys=True)}")
+    return report
+
+
 def stop_owned_campaign(
     campaign_dir: Path,
     *,
@@ -2586,6 +3054,9 @@ FORBIDDEN_SERVING_FLAGS: frozenset[str] = frozenset(
         "--no-enable-per-request-metrics",
         "--disable-per-request-metrics",
         "--disable-log-stats",
+        # Request/output logging would write prompt text into the vLLM log (2026-11-20, audit item 2).
+        "--enable-log-requests",
+        "--enable-log-outputs",
         "--enforce-eager",
         "-tp",
         "-pp",
@@ -2796,25 +3267,12 @@ class SingleGpuServerLifecycleManager:
         port: int | None = None,
         runtime: Any = None,
     ) -> None:
-        import urllib.parse
-
         self.campaign_dir = Path(campaign_dir)
         self.runtime_cfg = dict(runtime_cfg) if runtime_cfg is not None else {}
         self.watchdog = watchdog
         self.runtime = runtime
 
-        cfg_port = self.runtime_cfg.get("port")
-        if port is not None:
-            self.port = int(port)
-        elif cfg_port is not None:
-            self.port = int(cfg_port)
-        else:
-            base_url = self.runtime_cfg.get("base_url")
-            if base_url:
-                parsed_port = urllib.parse.urlparse(str(base_url)).port
-                self.port = int(parsed_port) if parsed_port else 8000
-            else:
-                self.port = 8000
+        self.port = resolve_lifecycle_port(self.runtime_cfg, port)
 
         self.active_condition: str | None = None
         self.active_model: str | None = None
@@ -3022,6 +3480,9 @@ class SingleGpuServerLifecycleManager:
         if not self._wait_for_port_release(self.port, timeout_s=port_timeout):
             raise ProcessStopError(f"port {self.port} was not released after stopping {server_label}")
 
+        if pid is not None:
+            with suppress(OSError, ValueError, OwnershipError):
+                forget_lifecycle_server(self.campaign_dir, int(pid))
         if self.running_processes:
             self.running_processes.pop()
         self.active_proc = None
@@ -3048,15 +3509,24 @@ class SingleGpuServerLifecycleManager:
                 if self.running_processes
                 else f"{self.active_model or 'server'}-{self.active_condition or 'unknown'}"
             )
+            drain_error: DrainFailureError | None = None
             if not self._unhealthy_startup_retained:
                 self.transition_log.append(f"drain_quiescence server={prior}")
                 drain_timeout = float(self.runtime_cfg.get("drain_timeout_s", 30.0))
-                self.quiesce_and_drain(timeout_s=drain_timeout)
+                try:
+                    self.quiesce_and_drain(timeout_s=drain_timeout)
+                except DrainFailureError as exc:
+                    # T9 rerun (D2): a failed drain check must not leave the server running. It is
+                    # stopped, and the drain failure is still raised to the caller.
+                    drain_error = exc
+                    self.transition_log.append(f"drain_failed_stopping_anyway server={prior}")
             self._terminate_owned_process_and_release_port(
                 prior,
                 term_timeout_s=term_timeout_s,
                 kill_timeout_s=kill_timeout_s,
             )
+            if drain_error is not None:
+                raise drain_error
 
         self.active_condition = None
         self.active_model = None
@@ -3092,6 +3562,18 @@ class SingleGpuServerLifecycleManager:
         validate_locked_server_command(cmd)
         self._record_and_verify_launched_serving_config(cmd)
 
+        will_spawn = callable(spawn_fn) or (
+            self.runtime is not None and hasattr(self.runtime, "spawn_owned_process")
+        ) or bool(self.runtime_cfg.get("require_spawn", True))
+        if will_spawn and not _port_free_within(self.port, 2.0):
+            holders = port_holder_pids(self.port)
+            raise RuntimeError(
+                f"PORT_IN_USE: port {self.port} is held by pid(s) {holders if holders is not None else 'unknown'}; "
+                f"not starting {server_tag}. A server of an interrupted command (SIGKILL, crash) may still run; "
+                f"this command never kills it. Recover with: paper1ctl stop-owned --campaign <id> --root <root>, "
+                f"then run this command again"
+            )
+
         if callable(spawn_fn):
             res = spawn_fn(model_id, condition)
             if hasattr(res, "pid") and res.pid is not None:
@@ -3120,13 +3602,27 @@ class SingleGpuServerLifecycleManager:
             spawned_start_id = handle.start_identity
             health_timeout = eff_timeout
         elif bool(self.runtime_cfg.get("require_spawn", True)):
+            vllm_log_dir = self.campaign_dir / "logs" / "vllm"
+            vllm_log_path: Path | None = None
+            with suppress(OSError):
+                vllm_log_dir.mkdir(parents=True, exist_ok=True)
+                stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+                vllm_log_path = vllm_log_dir / f"{server_tag}-{stamp}-{secrets.token_hex(3)}.log"
             proc = subprocess.Popen(
                 cmd,
                 env=env,
                 start_new_session=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=subprocess.PIPE if vllm_log_path is not None else subprocess.DEVNULL,
+                stderr=subprocess.STDOUT if vllm_log_path is not None else subprocess.DEVNULL,
             )
+            out_stream = getattr(proc, "stdout", None)
+            if vllm_log_path is not None and out_stream is not None and hasattr(out_stream, "readline"):
+                threading.Thread(
+                    target=_pump_capped_log,
+                    args=(out_stream, vllm_log_path, VLLM_LOG_CAP_BYTES),
+                    name=f"vllm-log-{server_tag}",
+                    daemon=True,
+                ).start()
             spawned_proc = proc
             if proc.pid is not None:
                 spawned_pid = int(proc.pid)
@@ -3147,9 +3643,20 @@ class SingleGpuServerLifecycleManager:
             self.active_model = model_id
             self.active_admission_log_path = launched_admission_log_path
             self.quiescent_drained = False
-            self._verify_spawned_process_cmdline(spawned_pid)
+            if spawned_pid is not None:
+                # Recorded before any check that can fail, so that every stop path can find it.
+                record_lifecycle_server(self.campaign_dir, pid=spawned_pid, pgid=spawned_pgid,
+                                        start_identity=spawned_start_id, port=self.port,
+                                        server_tag=server_tag)
             self._unhealthy_startup_retained = True
+            try:
+                self._verify_spawned_process_cmdline(spawned_pid)
+            except BaseException:
+                with suppress(ProcessStopError):
+                    self._terminate_owned_process_and_release_port(server_tag)
+                raise
 
+        startup_t0 = time.monotonic()
         try:
             healthy = self.wait_healthy(timeout_s=health_timeout)
         except BaseException:
@@ -3173,6 +3680,21 @@ class SingleGpuServerLifecycleManager:
         ):
             proc_alive = False
 
+        _append_startup_event(
+            self.campaign_dir / "logs" / "vllm",
+            {
+                "server": server_tag,
+                "model_id": model_id,
+                "condition": condition,
+                "healthy": bool(healthy),
+                "proc_alive": bool(proc_alive),
+                "startup_s": round(time.monotonic() - startup_t0, 3),
+                "health_timeout_s": float(health_timeout),
+                "open_files_soft": _open_file_limits()[0],
+                "open_files_hard": _open_file_limits()[1],
+                "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            },
+        )
         if not healthy or not proc_alive:
             if spawned_proc is not None or spawned_pid is not None:
                 self._unhealthy_startup_retained = True
@@ -3249,6 +3771,13 @@ class SingleGpuServerLifecycleManager:
                 )
                 adm_path = str(condition_c_admission_log_path_for_start(log_dir, model_id))
             env["PAPER1_ADMISSION_LOG_PATH"] = adm_path
+
+        # Note D1 (signed 2026-11-20): the engine stamps admission events with the campaign's
+        # clock-domain label (vllm_admission.from_env reads PAPER1_CLOCK_DOMAIN_ID), the same
+        # value the client side records, instead of the collector's built-in default.
+        clock_domain = self.runtime_cfg.get("clock_domain_id")
+        if isinstance(clock_domain, str) and clock_domain.strip():
+            env["PAPER1_CLOCK_DOMAIN_ID"] = clock_domain.strip()
 
         cond_py_map = self.runtime_cfg.get("condition_pythonpath")
         if isinstance(cond_py_map, Mapping) and condition in cond_py_map:
@@ -3586,6 +4115,24 @@ def default_converged_warmup_windows(
     ]
 
 
+# Warm-up note W-e (signed 2026-11-23, docs/decisions/2026-11-23-paper1-v4-warmup-convergence-note.md):
+# the warm-up has the fixed, pre-registered length warmup_min; window drifts are diagnostics only; one
+# coarse engine-warmth gate compares the median decode time per token of the first and last windows.
+WARMUP_RULE = (
+    "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); "
+    "W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)"
+)
+WARMUP_ENGINE_WARMTH_MAX_RATIO = 1.5
+WARMUP_MIN_PER_TOKEN_SAMPLES = 10
+
+
+def _per_token_ms(first_s: float | None, done_s: float | None, n_tokens: int | None) -> float | None:
+    if first_s is None or done_s is None or type(n_tokens) is not int or n_tokens < 2:
+        return None
+    span = (float(done_s) - float(first_s)) * 1000.0
+    return span / (n_tokens - 1) if span > 0.0 else None
+
+
 def _build_warmup_windows_from_observations(
     dispatch_obs: Sequence[Mapping[str, Any]],
     *,
@@ -3629,7 +4176,9 @@ def _build_warmup_windows_from_observations(
             if type(q_raw) in (int, float) and math.isfinite(float(q_raw)) and float(q_raw) >= 0.0
             else 0.0
         )
-        completed_items.append((c_off, s_off, att_idx, req_id, lat_ms, q_d))
+        tpt_raw = obs.get("per_token_ms")
+        tpt = float(tpt_raw) if type(tpt_raw) in (int, float) and math.isfinite(float(tpt_raw)) and float(tpt_raw) > 0.0 else None
+        completed_items.append((c_off, s_off, att_idx, req_id, lat_ms, q_d, tpt))
 
     completed_items.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     w_size = max(2, int(window_size))
@@ -3642,6 +4191,7 @@ def _build_warmup_windows_from_observations(
         span_s = t_last - t_first
         lats = [c[4] for c in chunk]
         q_depths = [c[5] for c in chunk]
+        tpts = [c[6] for c in chunk if c[6] is not None]
         mean_lat = sum(lats) / len(lats)
         med_lat = float(statistics.median(lats))
         win_rps = (float(len(chunk) - 1) / span_s) if span_s > 0.0 else 0.0
@@ -3656,6 +4206,12 @@ def _build_warmup_windows_from_observations(
                 "mean_latency_ms": mean_lat,
                 "median_service_ms": med_lat,
                 "mean_queue_depth": sum(q_depths) / len(q_depths) if q_depths else 0.0,
+                # Warm-up note W-e (signed 2026-11-23): decode time per token, within the request
+                # (first token to last), free of queueing and prefill.
+                "per_token_count": len(tpts),
+                "median_per_token_ms": (
+                    float(statistics.median(tpts)) if len(tpts) >= WARMUP_MIN_PER_TOKEN_SAMPLES else None
+                ),
             }
         )
     return windows_out
@@ -3673,7 +4229,9 @@ def verify_warmup_result(
     max_relative_rps_drift: float = 0.05,
     max_queue_drift: float = 2.0,
 ) -> dict[str, object]:
-    """Verify that warm-up completed >= 200 requests and converged (<=5% drift) across consecutive 50-completion windows."""
+    """Verify a warm-up under the signed rule W-e (2026-11-23): at least warmup_min completions in full
+    50-completion windows, and the engine-warmth gate (first-window median decode time per token at
+    most 1.5 x the last window's). Window drifts are returned as diagnostics only."""
     if not isinstance(result, Mapping):
         raise WarmupConvergenceError("warmup result must be a Mapping")
     eff_min_completed = int(min_completed)
@@ -3968,6 +4526,9 @@ def verify_warmup_result(
             win_entry["window_span_s"] = float(win["window_span_s"])
         if raw_rps is not None:
             win_entry["rps"] = float(raw_rps)
+        for tpt_key in ("median_per_token_ms", "per_token_count"):
+            if tpt_key in win:
+                win_entry[tpt_key] = win[tpt_key]
         parsed_windows.append(win_entry)
 
     if total_window_completions < eff_min_completed:
@@ -3977,6 +4538,9 @@ def verify_warmup_result(
     if result.get("converged") is False:
         raise WarmupConvergenceError("warmup explicitly reported converged=False (did not converge)")
 
+    # Warm-up note W-e (signed 2026-11-23): the drifts between the last two windows are recorded as
+    # diagnostics, not enforced (the drift parameters of this function are kept for compatibility and
+    # are no longer a gate). The one gate is the engine-warmth ratio on decode time per token.
     w_prev = parsed_windows[-2]
     w_last = parsed_windows[-1]
     lat_prev = float(w_prev["median_service_ms"])  # type: ignore[arg-type]
@@ -3985,24 +4549,83 @@ def verify_warmup_result(
     q_last = float(w_last["mean_queue_depth"])  # type: ignore[arg-type]
     rel_lat_drift = abs(lat_last - lat_prev) / max(lat_prev, 1e-9)
     abs_q_drift = abs(q_last - q_prev)
-
-    if rel_lat_drift > float(max_relative_latency_drift):
-        raise WarmupConvergenceError(
-            f"warmup 50-completion windows did not converge: service latency drift {rel_lat_drift:.4f} exceeds {max_relative_latency_drift:.4f}"
-        )
     rel_rps_drift = 0.0
     if "rps" in w_prev and "rps" in w_last:
         rps_prev = float(w_prev["rps"])  # type: ignore[arg-type]
         rps_last = float(w_last["rps"])  # type: ignore[arg-type]
         rel_rps_drift = abs(rps_last - rps_prev) / max(rps_prev, 1e-9)
-        if rel_rps_drift > float(max_relative_rps_drift):
-            raise WarmupConvergenceError(
-                f"warmup 50-completion windows did not converge: rps / throughput drift {rel_rps_drift:.4f} exceeds {max_relative_rps_drift:.4f}"
-            )
-    if abs_q_drift > float(max_queue_drift):
-        raise WarmupConvergenceError(
-            f"warmup 50-completion windows did not converge: queue depth drift {abs_q_drift:.4f} exceeds {max_queue_drift:.4f}"
+
+    # The gate compares the first and the last 50 requests in DISPATCH order: coldness is a matter of
+    # time since the server started, and slow early requests complete late, so completion-ordered
+    # windows would hide it. Without observations (synthetic runners) it is not measured.
+    import statistics
+
+    # Signed W-1 amendment (2026-11-23, docs/decisions/2026-11-23-paper1-v4-warmup-w1-measurability-
+    # amendment.md): the windows are the first and the last `window_size` DISPATCHED requests; each
+    # median is over that window's present per-token times; at least WARMUP_MIN_PER_TOKEN_SAMPLES are
+    # needed in each window (the former total of 2 x window_size refused a warm engine at 99/100 in T9).
+    # The counts are recorded per run (amendment 2a: diagnostic, listed in the pilot report).
+    first_tpt = last_tpt = None
+    window_counts: dict[str, object] | None = None
+    if has_obs_completions and isinstance(dispatch_obs, Sequence):
+        by_dispatch = sorted(
+            (o for o in dispatch_obs if isinstance(o, Mapping) and str(o.get("status", "COMPLETED")) == "COMPLETED"),
+            key=lambda o: (int(o.get("attempt_index", 0)) if type(o.get("attempt_index")) is int else 0),
         )
+
+        def _tpt(o: Mapping[str, Any]) -> float | None:
+            v = o.get("per_token_ms")
+            if type(v) in (int, float) and math.isfinite(float(v)) and float(v) > 0.0:
+                return float(v)
+            return None
+
+        w_size = int(window_size)
+        head_req, tail_req = by_dispatch[:w_size], by_dispatch[-w_size:]
+        head = [v for v in (_tpt(o) for o in head_req) if v is not None]
+        tail = [v for v in (_tpt(o) for o in tail_req) if v is not None]
+        present = sum(1 for o in by_dispatch if _tpt(o) is not None)
+        window_counts = {
+            "completed_requests": len(by_dispatch),
+            "per_token_times": present,
+            "missing_share": round(1.0 - present / len(by_dispatch), 6) if by_dispatch else None,
+            "first_window": {"requests": len(head_req), "per_token_times": len(head)},
+            "last_window": {"requests": len(tail_req), "per_token_times": len(tail)},
+            "min_per_window": WARMUP_MIN_PER_TOKEN_SAMPLES,
+        }
+        if (
+            len(by_dispatch) >= 2 * w_size
+            and len(head) >= WARMUP_MIN_PER_TOKEN_SAMPLES
+            and len(tail) >= WARMUP_MIN_PER_TOKEN_SAMPLES
+        ):
+            first_tpt, last_tpt = float(statistics.median(head)), float(statistics.median(tail))
+    warmth_ratio: float | None = None
+    if type(first_tpt) in (int, float) and type(last_tpt) in (int, float) and float(last_tpt) > 0.0:
+        warmth_ratio = float(first_tpt) / float(last_tpt)
+        if warmth_ratio > WARMUP_ENGINE_WARMTH_MAX_RATIO + 1e-12:
+            exc = WarmupConvergenceError(
+                f"WARMUP_ENGINE_NOT_WARM: median decode time per token of the first {int(window_size)} "
+                f"warm-up requests ({float(first_tpt):.3f} ms) is {warmth_ratio:.3f} x that of the last "
+                f"{int(window_size)} ({float(last_tpt):.3f} ms), above {WARMUP_ENGINE_WARMTH_MAX_RATIO}"
+            )
+            exc.reason_code = "WARMUP_ENGINE_NOT_WARM"  # type: ignore[attr-defined]
+            exc.window_counts = window_counts  # type: ignore[attr-defined]
+            raise exc
+        warmth_gate = "PASSED"
+    elif has_obs_completions:
+        # A real warm-up (observations present) must measure the gate.
+        wc = window_counts or {}
+        exc = WarmupConvergenceError(
+            "WARMUP_ENGINE_WARMTH_UNMEASURABLE: the first and the last "
+            f"{int(window_size)} dispatched warm-up requests need at least {WARMUP_MIN_PER_TOKEN_SAMPLES} "
+            f"per-token times each (signed W-1); got {(wc.get('first_window') or {}).get('per_token_times')} "
+            f"and {(wc.get('last_window') or {}).get('per_token_times')} of "
+            f"{wc.get('completed_requests')} completed"
+        )
+        exc.reason_code = "WARMUP_ENGINE_WARMTH_UNMEASURABLE"  # type: ignore[attr-defined]
+        exc.window_counts = window_counts  # type: ignore[attr-defined]
+        raise exc
+    else:
+        warmth_gate = "NOT_MEASURED_NO_OBSERVATIONS"
 
     if warmup_plan is not None and (
         bool(warmup_plan.get("reset_e4_phase_zero", False)) or warmup_plan.get("stage") == "E4"
@@ -4033,6 +4656,11 @@ def verify_warmup_result(
     normalized["relative_latency_drift"] = round(rel_lat_drift, 6)
     normalized["relative_rps_drift"] = round(rel_rps_drift, 6)
     normalized["queue_depth_drift"] = round(abs_q_drift, 6)
+    normalized["warmup_rule"] = WARMUP_RULE
+    normalized["drift_role"] = "DIAGNOSTIC_ONLY"
+    normalized["engine_warmth_gate"] = warmth_gate
+    normalized["engine_warmth_ratio"] = None if warmth_ratio is None else round(warmth_ratio, 6)
+    normalized["engine_warmth_window_counts"] = window_counts
     return normalized
 
 
@@ -4092,12 +4720,30 @@ class MeasurementScheduleMissingError(RuntimeError):
     """An open-loop run of campaign v4 has no frozen measurement schedule for all its attempts."""
 
 
+# Note docs/decisions/2026-11-21-paper1-v4-vllm-metric-names-note.md (signed 2026-11-21), M1/M2:
+# vLLM 0.25.0 reports per-request timing as PerRequestTimingMetrics on the final usage chunk.
+# Production reads ONLY these names; a missing or non-finite field gives None (fail closed
+# downstream: API_DURATION_MISSING, missing_engine_telemetry). No fallback chain.
+VLLM_TIMING_FIELD_OF: dict[str, str] = {
+    "api_queue_ms": "queue_time_ms",  # scheduled_ts - queued_ts (first schedule)
+    "api_ttft_after_schedule_ms": "time_to_first_token_ms",  # first_token_ts - scheduled_ts
+    "api_decode_ms": "generation_time_ms",  # last_token_ts - first_token_ts
+}
+
+
 def _extract_api_durations(
     obs_or_metrics: Mapping[str, Any],
     *,
     client_send_ns: int | None = None,
     client_received_ns: int | None = None,
 ) -> tuple[float | None, float | None, float | None, float | None]:
+    """``(api_queue_ms, api_ttft_after_schedule_ms, api_decode_ms, e2e_ms)`` of one request.
+
+    A harness-internal observation may already carry the three ``api_*`` values (written by this
+    function on an earlier pass); otherwise they come from the vLLM ``metrics`` object under the
+    real 0.25.0 names only (``VLLM_TIMING_FIELD_OF``). ``e2e_ms`` is the harness's own
+    ``frontend_e2e_wall_ms`` or the client wall time; vLLM sends no end-to-end field.
+    """
     raw_metrics = (
         obs_or_metrics.get("raw_metrics")
         if isinstance(obs_or_metrics.get("raw_metrics"), Mapping)
@@ -4108,39 +4754,21 @@ def _extract_api_durations(
         )
     )
 
-    def _pick_ms(direct_keys: tuple[str, ...], sec_keys: tuple[str, ...] = ()) -> float | None:
-        for k in direct_keys:
-            val = obs_or_metrics.get(k, raw_metrics.get(k))
-            if type(val) in (int, float) and math.isfinite(float(val)):
-                return float(val)
-        for k in sec_keys:
-            val = obs_or_metrics.get(k, raw_metrics.get(k))
-            if type(val) in (int, float) and math.isfinite(float(val)):
-                return float(val) * 1000.0
+    def _finite(val: Any) -> float | None:
+        if type(val) in (int, float) and math.isfinite(float(val)):
+            return float(val)
         return None
 
-    api_q = _pick_ms(("api_queue_ms", "queue_ms"), ("queue_time", "model_queue_time"))
-    api_ttft = _pick_ms(
-        ("api_ttft_after_schedule_ms", "ttft_after_schedule_ms"),
-        ("ttft_after_schedule_s", "prefill_time", "model_ttft"),
-    )
-    api_dec = _pick_ms(
-        ("api_decode_ms", "decode_ms"),
-        ("decode_time", "model_decode_time"),
-    )
-    if api_dec is None:
-        inf_s = obs_or_metrics.get("inference_time", raw_metrics.get("inference_time"))
-        pref_s = obs_or_metrics.get("prefill_time", raw_metrics.get("prefill_time"))
-        if (
-            type(inf_s) in (int, float)
-            and type(pref_s) in (int, float)
-            and math.isfinite(float(inf_s))
-            and math.isfinite(float(pref_s))
-            and float(inf_s) >= float(pref_s)
-        ):
-            api_dec = (float(inf_s) - float(pref_s)) * 1000.0
+    def _pick(internal: str) -> float | None:
+        own = _finite(obs_or_metrics.get(internal))
+        if own is not None:
+            return own
+        return _finite(raw_metrics.get(VLLM_TIMING_FIELD_OF[internal]))
 
-    e2e_ms = _pick_ms(("frontend_e2e_wall_ms", "e2e_latency_ms"), ("e2e_latency_s",))
+    api_q = _pick("api_queue_ms")
+    api_ttft = _pick("api_ttft_after_schedule_ms")
+    api_dec = _pick("api_decode_ms")
+    e2e_ms = _finite(obs_or_metrics.get("frontend_e2e_wall_ms"))
     if (
         e2e_ms is None
         and type(client_send_ns) is int
@@ -4469,9 +5097,8 @@ def build_request_rows_from_observations(
             client_send_ns=client_send_ns,
             client_received_ns=completion_ns,
         )
-        raw_metrics = obs.get("raw_metrics") if isinstance(obs.get("raw_metrics"), Mapping) else {}
-        resp_id_val = obs.get("response_id", raw_metrics.get("response_id"))
-        eng_id_val = obs.get("engine_request_id", raw_metrics.get("engine_request_id"))
+        resp_id_val = obs.get("response_id")  # harness-internal; vLLM metrics carry no ids (note M2)
+        eng_id_val = obs.get("engine_request_id")
 
         rows.append(
             RequestRow(
@@ -6073,6 +6700,9 @@ class NvidiaRuntime:
             converged = False
 
             def _evaluate_window_if_ready() -> bool:
+                """Warm-up note W-e (signed 2026-11-23): the warm-up ends at its fixed, pre-registered
+                length warmup_min. Windows are kept for the diagnostics and the engine-warmth gate,
+                which verify_warmup_result applies; "converged" means "fixed length reached"."""
                 nonlocal converged, windows
                 with obs_lock:
                     ordered_obs = [dict(obs_by_idx[k]) for k in sorted(obs_by_idx)]
@@ -6081,35 +6711,8 @@ class NvidiaRuntime:
                     window_size=50,
                     max_windows=max_windows,
                 )
-                if (
-                    not converged
-                    and completed_count >= min_warmup_req
-                    and completed_count <= max_warmup_req
-                    and completed_count % 50 == 0
-                    and len(windows) == (completed_count // 50)
-                    and len(windows) >= 4
-                ):
-                    prev_w = windows[-2]
-                    curr_w = windows[-1]
-                    prev_span = float(prev_w.get("window_span_s", 0.0) or 0.0)
-                    curr_span = float(curr_w.get("window_span_s", 0.0) or 0.0)
-                    prev_rps = float(prev_w.get("rps", 0.0) or 0.0)
-                    curr_rps = float(curr_w.get("rps", 0.0) or 0.0)
-                    if (
-                        prev_span > 0.0
-                        and curr_span > 0.0
-                        and prev_rps > 0.0
-                        and curr_rps > 0.0
-                    ):
-                        lat_drift = abs(
-                            float(curr_w["median_service_ms"]) - float(prev_w["median_service_ms"])
-                        ) / max(1e-9, float(prev_w["median_service_ms"]))
-                        rps_drift = abs(curr_rps - prev_rps) / prev_rps
-                        q_drift = abs(
-                            float(curr_w["mean_queue_depth"]) - float(prev_w["mean_queue_depth"])
-                        )
-                        if lat_drift <= 0.05 and rps_drift <= 0.05 and q_drift <= 2.0:
-                            converged = True
+                if not converged and completed_count >= min_warmup_req:
+                    converged = True
                 return converged
 
             def _build_result_dict() -> dict[str, object]:
@@ -6305,8 +6908,7 @@ class NvidiaRuntime:
                         return attempt_idx, "FAILED", 0.0, 0.0, err_t
                     dur_ms = max(0.001, (recv_ns - send_ns) / 1_000_000.0)
                     if isinstance(b_res.raw_metrics, Mapping):
-                        if "waiting" in b_res.raw_metrics:
-                            q_depth = float(b_res.raw_metrics["waiting"])  # type: ignore[arg-type]
+                        # vLLM 0.25.0 sends no "waiting" key in metrics (T12); q_depth keeps its default.
                         api_q, api_ttft, api_dec, _ = _extract_api_durations(
                             {"raw_metrics": b_res.raw_metrics},
                             client_send_ns=send_ns,
@@ -6314,12 +6916,29 @@ class NvidiaRuntime:
                         )
                         if api_ttft is not None and api_dec is not None and (api_ttft + api_dec) > 0.0:
                             dur_ms = float(api_ttft + api_dec + (api_q or 0.0))
+                    first_ns = getattr(b_res, "client_first_token_ns", None)
+                    n_out_a = b_res.output_tokens_actual
+                    # Engine-side decode time (vLLM generation_time, metric-names note M3) per token
+                    # first; the client's first-token-to-last span only when the engine gives none.
+                    eng_dec_ms = None
+                    if isinstance(b_res.raw_metrics, Mapping):
+                        _q, _t, eng_dec_ms, _x = _extract_api_durations(
+                            {"raw_metrics": b_res.raw_metrics}, client_send_ns=send_ns, client_received_ns=recv_ns,
+                        )
+                    tpt_ms = (
+                        float(eng_dec_ms) / (n_out_a - 1)
+                        if eng_dec_ms is not None and type(n_out_a) is int and n_out_a >= 2 and float(eng_dec_ms) > 0.0
+                        else _per_token_ms(None if first_ns is None else int(first_ns) / 1e9, recv_ns / 1e9, n_out_a)
+                    )
                     _finalize_obs(
                         attempt_idx,
                         completion_offset_s=comp_off,
                         status="COMPLETED",
                         latency_ms=dur_ms,
                         queue_depth=q_depth,
+                        output_tokens=n_out_a,
+                        output_tokens_max=int(p_spec["output_tokens_max"]),
+                        per_token_ms=tpt_ms,
                     )
                     return attempt_idx, "COMPLETED", dur_ms, q_depth, None
 
@@ -6360,12 +6979,20 @@ class NvidiaRuntime:
                     0.001,
                     (float(req_res.completion_s) - float(req_res.send_start_s)) * 1000.0,
                 )
+                n_out = getattr(req_res, "output_tokens_actual", None)
+                if type(n_out) is not int:
+                    n_out = getattr(req_res, "output_tokens", None)
                 _finalize_obs(
                     attempt_idx,
                     completion_offset_s=comp_off,
                     status="COMPLETED",
                     latency_ms=dur_ms,
                     queue_depth=q_depth,
+                    output_tokens=n_out if type(n_out) is int else None,
+                    output_tokens_max=int(p_spec["output_tokens_max"]),
+                    per_token_ms=_per_token_ms(getattr(req_res, "first_token_s", None),
+                                               getattr(req_res, "completion_s", None),
+                                               n_out if type(n_out) is int else None),
                 )
                 return attempt_idx, "COMPLETED", dur_ms, q_depth, None
 
@@ -6929,16 +7556,10 @@ class NvidiaRuntime:
                     if hasattr(backend, "get_observed_response_id")
                     else None
                 )
-                response_id = observed_resp_id or (
-                    str(raw_metrics["response_id"])
-                    if raw_metrics.get("response_id") is not None
-                    else None
-                )
-                engine_request_id = (
-                    str(raw_metrics["engine_request_id"])
-                    if raw_metrics.get("engine_request_id") is not None
-                    else None
-                )
+                # vLLM 0.25.0 metrics carry no response or engine id (T12, note M2): the response id is
+                # the chunk id the backend observed; the engine id is filled by the admission join.
+                response_id = observed_resp_id
+                engine_request_id = None
                 api_q, api_ttft, api_dec, e2e_ms = _extract_api_durations(
                     {"raw_metrics": raw_metrics},
                     client_send_ns=send_ns,
@@ -7173,6 +7794,9 @@ class NvidiaRuntime:
             self.watchdog._last_clock = float(self.watchdog._clock())
         self.watchdog.check_and_advance("stage_boundary")
         self.started_run_ids.append(str(run_plan.run_id))
+        # Diagnostic only: cgroup CPU quota and cpu.stat at run start (decision 2026-11-20 §7).
+        cpu_accounting_start = _read_cgroup_cpu_accounting()
+        boot_id_start = read_boot_id()  # note D1
 
         total_planned = int(run_plan.attempt_budget)
         nominal_req_timeout = float(getattr(run_plan, "timeout_s", NOMINAL_REQUEST_TIMEOUT_S))
@@ -7639,6 +8263,9 @@ class NvidiaRuntime:
                         phase_ceiling_s=req_timeout,
                     )
             except KeyboardInterrupt as exc:
+                interrupt_reason = (
+                    SIGNAL_TERMINATED if isinstance(exc, SignalTerminated) else "INTERRUPTED_DURING_COLLECTION"
+                )
                 with state_lock:
                     now_err = self.watchdog.sync_clock()
                     self.watchdog.persist()
@@ -7663,13 +8290,13 @@ class NvidiaRuntime:
                         "run_id": run_plan.run_id,
                         "adapter_kind": adapter_kind,
                         "status": "PARTIAL",
-                        "reason": "INTERRUPTED_DURING_COLLECTION",
+                        "reason": interrupt_reason,
                         "attempted_count": attempted_count,
                         "completed_count": completed_count,
                         "cancelled_count": cancelled_count,
                         "timed_out_count": timed_out_count,
                         "unsent_count": unsent_count,
-                        "unsent_reason": "INTERRUPTED_DURING_COLLECTION",
+                        "unsent_reason": interrupt_reason,
                         "observations": observations,
                         "budget_usage": self.watchdog.snapshot(),
                     }
@@ -8050,6 +8677,35 @@ class NvidiaRuntime:
                 }
                 if lead_gate_pacing
                 else {"mode": SEND_PACING_DISPATCH_AT_TARGET}
+            )
+        with suppress(Exception):
+            boot_id_end = read_boot_id()
+            self._write_run_artifact(
+                run_plan,
+                "boot-id.json",
+                {
+                    "schema_version": "paper1-nvidia-boot-id-v1",
+                    "campaign_id": self.campaign_id,
+                    "run_id": run_plan.run_id,
+                    "boot_id_start": boot_id_start,
+                    "boot_id_end": boot_id_end,
+                    "same_boot": boot_id_start is not None and boot_id_start == boot_id_end,
+                },
+            )
+        with suppress(Exception):
+            cpu_accounting_end = _read_cgroup_cpu_accounting()
+            self._write_run_artifact(
+                run_plan,
+                "cpu-accounting.json",
+                {
+                    "schema_version": CPU_ACCOUNTING_SCHEMA,
+                    "campaign_id": self.campaign_id,
+                    "run_id": run_plan.run_id,
+                    "diagnostic_only": True,
+                    "start": cpu_accounting_start,
+                    "end": cpu_accounting_end,
+                    "delta": _cpu_accounting_delta(cpu_accounting_start, cpu_accounting_end),
+                },
             )
         if run_telemetry:
             tel_path = self._write_run_artifact(

@@ -271,7 +271,9 @@ def _estimate(seeded: _Seeded, campaign_id: str, toml: Path, runners: dict[str, 
         max_seconds=3600.0, max_usd=15.0,
     )
     auth = seeded.tmp / f"estimate-authorisation-{campaign_id}.json"
-    auth.write_text(json.dumps({**stage, "run_scope": campaign_id}), encoding="utf-8")
+    from tests.v4_installed_vllm_fixture import write_stage_authorization
+
+    write_stage_authorization(seeded.root / campaign_id, stage, auth)  # note D4: rate declared
     deadline_runs = {
         model: DeadlineCalibrationRun(model, "DEADLINE-CAL", 101, 1100, 1050,
                                       tuple(float(100 + (i % 900)) for i in range(1050)), digit * 64)

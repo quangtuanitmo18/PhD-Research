@@ -1,0 +1,17 @@
+{
+  "build_code_sha256": "3e2fc0016ab1e7c463e918f1de931543a7cbeaba8a2e394c82103fa98fdd79cc",
+  "built_image_digest_status": "PENDING_DOCKER_DAEMON_BUILD",
+  "descriptor_verified": true,
+  "digest_pulls_recorded": false,
+  "errors": [],
+  "mismatched_files": [],
+  "missing_files": [],
+  "pending_gates": [],
+  "qualification_status": "PENDING_GPU_QUALIFICATION",
+  "release_descriptor_sha256": "d69024cdbb9283601969c7acae35570cabc0ecdee93941cd7f0134e020d1e937",
+  "release_ready": true,
+  "schema_version": "paper1-nvidia-release-v2",
+  "v3_release_ready": false,
+  "verified_file_count": 93,
+  "workload_assets_v2_status": "ASSETS_BUILT"
+}

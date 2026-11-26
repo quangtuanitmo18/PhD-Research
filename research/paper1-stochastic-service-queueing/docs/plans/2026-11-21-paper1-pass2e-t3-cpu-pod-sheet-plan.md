@@ -1,0 +1,468 @@
+# Pass 2e, T3 on a RunPod x86 CPU pod (stages 3–5 and the T9 gate) — sheet for review
+
+Status: ACCEPTED WITH THREE FIXES (review relayed 2026-11-21; fixes applied in §1, §3 and §4 below). Decided on 2026-11-21: on the Mac, T3 stops after qualify,
+because macOS `sleep` overshoots by about 10 ms at p99 and the amd64 image under Rosetta by 6.1 ms
+(T3 plan §10). Stages 3–5 (estimate → freeze → rehearsal → export → verify-copy → report → reduced
+pilot) run on native amd64 Linux, in the pushed pass-2e image, on a CPU pod. Nothing here runs before
+the image is built and pushed (T9, separate approvals), and each pod create and delete is a separate
+command from the researcher in chat.
+
+## 1. Pod
+
+| Item | Value | Why |
+|---|---|---|
+| Type | RunPod CPU pod, `cpu3g` (4 GB RAM per vCPU), Secure Cloud | x86 Linux, a real kernel timer |
+| Size | **Recommended 32 vCPU / 128 GB (1.28 USD/h)**. The reviewer's 16 vCPU / 64 GB (0.64 USD/h) sits exactly at the thresholds; see "Hardware probes" below | the hardware probes must pass for real, never faked |
+| Price | 0.04 USD per vCPU-hour (catalog read 2026-11-21, availability HIGH in EU-RO-1, US-MD-1 and others), plus the volume (negligible) | |
+| Image | `tuanquang1811/paper1-nvidia-harness@sha256:<2e digest>` (private), template with the registry auth | the image the A100 will run |
+| Disk | **The A100 template layout:** container disk 80 GB plus a 200 GB pod volume mounted at `/workspace` (signed pilot TOML `container_disk_gb = 80`, `persistent_volume_gb = 200`, `configs/nvidia-campaign-v4-pilot.toml:21-22`) | the real preflight disk probe |
+| Ports | 22/tcp only, `startSsh` | |
+| Cap | **4 h**; 5.2 USD at 32 vCPU (2.6 USD at 16 vCPU). Stop at the cap whatever the state | expected: about 1.5–2 h for T3 plus about 15 min of setup |
+
+**Thresholds the real preflight checks** (none of these probes is faked):
+
+| Probe | Threshold | Where | How it is measured |
+|---|---|---|---|
+| `free_disk_gb` | ≥ `min_free_disk_gb` = **100 GB** free, on `/workspace` as its own persistent mount (no rootfs fallback) | `src/paper1/nvidia_qualification.py:96` (default; release.json does not override); compared at `:2548-2551`; probe `_probe_free_disk_gb` at `:485` | a 200 GB volume minus the weights (20 GB) and the assets (20 GB) leaves about 160 GB |
+| `vcpu` | ≥ `min_vcpu` = **16** | `:97`; compared at `:2553` (`INSUFFICIENT_HOST_CPU_OR_RAM`) | `_probe_linux_vcpu` (`:298`): CPU affinity, then **capped by the cgroup quota/period** (`cpu.max`) |
+| `ram_gb` | ≥ `min_ram_gb` = **64.0**, in **GiB** | `:98`; compared at `:2553` | `_probe_linux_ram_gb` (`:191`): MemTotal capped by the cgroup memory limit, divided by 1024³ |
+
+**Hardware probes: why 32 vCPU is recommended.**
+- On the A100 pods of stage C, the cgroup quota was about 0.85 × the allocated vCPU (US-MD-1 gave 13.6 for 16; US-WA-1 gave 27.2 for 32). A 16-vCPU CPU pod with the same ratio would read 13.6 and fail `vcpu` for real.
+- A "64 GB" limit set in decimal GB is 59.6 GiB and would fail `ram_gb`.
+- 32 vCPU / 128 GB clears both with margin. If 16 vCPU is kept, P2b below decides.
+## 2. What runs, and what is faked
+
+- The full T3 chain, from `init-campaign` to the reduced pilot, through the image's own entry points:
+  `paper1ctl` and `prepare-operator-inputs.py` of the harness venv `/opt/paper1-harness-venv`, and the
+  upstream Python with the real patched vLLM.
+- **Faked, exactly two probes** (T3 plan §7; `tests/t3_fake_vllm/preflight_seam.py`,
+  `FAKED_ON_LINUX`):
+  - `nvidia-smi`, with the A100 answer. This includes its foreign-compute-process query
+    (`foreign_gpu_pids`), which runs `nvidia-smi` itself.
+  - `vllm_cli_flags`, because `vllm serve --help=all` needs libcuda.
+
+  Every other preflight probe is real, including the `/workspace` mount, the vLLM version and the
+  CUDA version that torch reports. `FAKED_ON_MAC` is not used.
+- **D5 runs on the real installed vLLM** (wrapper branch `real_python`): 24 files, with a difference
+  set of exactly `{scheduler.py, request.py}`.
+- vLLM is replaced by the fake server only for `-m vllm.entrypoints.openai.api_server`, through the
+  `PAPER1_UPSTREAM_PYTHON` wrapper. The server runs on the upstream Python.
+- **Fake service time:** qualify 20 ms + 1 ms/token; estimate and collect 200 ms + 10 ms/token.
+- **Runtime-config:** none of the keys init writes are changed; there is no overlay.
+- **Hooks:** the only hook is the reduced pilot collect's `test_allow_target_overrides` with `run_ids`
+  and target overrides (T3 plan §6 Q2(a)), set in-process by the T3 launcher, never in a file.
+
+## 3. Rules
+
+1. **Nothing is installed into `/opt/paper1-harness-venv`.** pytest goes into `/workspace/t3-venv`:
+   - created with `uv venv --python /opt/paper1-harness-venv/bin/python /workspace/t3-venv`. The final
+     image has `uv` 0.6.6 at `/usr/local/bin/uv`, checked in image 2d `ce3c0bb43e47`; recheck in 2e.
+   - one `.pth` file pointing at the harness venv's site-packages, so `paper1` is the image's own;
+   - `uv pip install --python /workspace/t3-venv/bin/python pytest==9.1.1` (the `uv.lock` version).
+     This is the only download besides the weights.
+   - Fallback if 2e has no `uv`: `/opt/paper1-harness-venv/bin/python -m venv /workspace/t3-venv` (the
+     harness venv has no pip, but `ensurepip` is present, so the new venv gets pip), then
+     `/workspace/t3-venv/bin/pip install pytest==9.1.1`, then the same `.pth` file.
+2. **`tests/` comes from the exact build commit:**
+   - on the Mac, `git archive <build commit> tests docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh | gzip > t3-tests.tgz`,
+     with its SHA-256 recorded. The sign helpers are the guide's own; the image does not carry `docs/`.
+   - copy with `ssh … 'cat > /workspace/t3-tests.tgz' < t3-tests.tgz`;
+   - on the pod, `sha256sum` must match before it is extracted.
+3. **Weights:** `hf download` of the two pinned revisions into `/workspace/hf-weights`. Use
+   `HF_HUB_DISABLE_XET=1` if Xet stalls, as in guide B4. Then the real `prepare-assets` into
+   `/workspace/assets`.
+4. **Evidence collected on the pod**, under `/workspace/t3-evidence/`:
+   - `lag_probe.py`: sleep overshoot p99, and dispatch lag p99 at 6 and 12 rps (the measurement of
+     T3 plan §10);
+   - `cpu.max` and `cpu.stat` before and after the chain;
+   - `nproc`, `uname -a`, `cat /proc/cpuinfo | head`;
+   - the image digest;
+   - pytest output with `--junitxml`;
+   - every chain log and the campaign trees (exported tars, not whole weights).
+5. **Copy to the Mac before terminate:** `rsync` into
+   `~/paper1-results/t3-cpu-pod-<date>/`, then `sha256sum` on both sides. Terminate only after the
+   researcher says so.
+6. Prompt text never leaves the pod except inside the export tar, which already contains it by design.
+
+## 4. Steps
+
+| Step | Who | Command / check |
+|---|---|---|
+| P1 | researcher in chat | approve: create the pod (type, price, cap above) |
+| P2 | Claude | create the pod with the 2e template (80 GB container disk, 200 GB volume at `/workspace`); read back `RUNNING`, ssh up |
+| P2b | Claude | **before anything else**, read `nproc`, `cat /sys/fs/cgroup/cpu.max`, `grep MemTotal /proc/meminfo`, `cat /sys/fs/cgroup/memory.max`, `df -h /workspace`, `findmnt /workspace`; compute effective vCPU (quota/period) and RAM in GiB. If vCPU < 16, RAM < 64 GiB or `/workspace` is not its own mount: stop, report, and ask to delete the pod and take the next size up. Never fake the probe |
+| P3 | Claude | copy `t3-tests.tgz` (SHA check), `lag_probe.py`; make `/workspace/t3-venv` |
+| P4 | Claude | weights download + `prepare-assets`; record the time |
+| P5 | Claude | `lag_probe.py`, `cpu.max`, `cpu.stat` (before) |
+| P6 | Claude | In `/workspace/t3` (the extracted tarball), inside `tmux`: `T3_PROJECT_ROOT=/opt/paper1 PYTHONPATH=/workspace/t3 /workspace/t3-venv/bin/pytest --gate tests/test_t3_rental_day_chain.py --junitxml …`. This runs the stage-2 qualify test and the full-chain test; the code under test is the image's own |
+| P7 | Claude | `cpu.stat` (after); collect the evidence; rsync to the Mac; SHA check |
+| P8 | researcher in chat | approve: terminate the pod |
+| P9 | Claude | delete the pod; read back that it is gone; write `docs/evidence/t3-cpu-pod-<date>/README.md` |
+
+**Go for rental 4** only if P6 is `passed` for every T3 test (not skipped), the evidence is on the Mac,
+and the measured lag is recorded.
+
+**Red:**
+- **The defect is in test code** (`tests/`, the chain, the fake server): fix it on the Mac, commit,
+  make a new `t3-tests.tgz` from that commit (SHA recorded), copy it, and rerun on **the same pod**
+  within what is left of the 4 h cap. No rebuild. Stages 3–5 have never run, so this is the likely case
+  on the first run.
+- **The defect is in `src/`** (or anything else baked into the image): stop the pod run, fix, rebuild
+  with a new tag, and go through a new approval round from the build step.
+
+## 5. Gate semantics (proposal)
+
+- On the Mac (T8): the qualify-stage test must be `passed`. The full-chain test skips on Darwin with
+  the reason "post-qualify stages run on Linux only (decision 2026-11-21)", even under `--gate`. That
+  is the only allowed skip.
+- On the CPU pod (T9): under `--gate`, every T3 test must be `passed`; a skip fails the gate.
+
+## 6. After the 2e push (2026-11-22)
+
+- Image: `tuanquang1811/paper1-nvidia-harness@sha256:e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` — **pass 2e SUPERSEDED 2026-11-22**: use pass 2f `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` (template `iqohd78gsq` renamed `paper1-harness-2f`, release `93aa54ac…b3a1`, `docs/evidence/pass2f-build-2026-11/`) — **pass 2f SUPERSEDED 2026-11-23**: use pass 2g `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` (template `iqohd78gsq` renamed `paper1-harness-2g`, release `8ab788a6…fdb8`, `docs/evidence/pass2g-build-2026-11/`) — **pass 2g SUPERSEDED 2026-11-23**: use pass 2h `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (template `iqohd78gsq` renamed `paper1-harness-2h`, release `f054e2a9…be2c`, `docs/evidence/pass2h-build-2026-11/`)
+  (template `iqohd78gsq`, `paper1-harness-2e`; `docs/evidence/pass2e-build-2026-11/PUSH.md`). It has
+  `uv` 0.6.6, so P3 needs no fallback.
+- **T9 rerun (2026-11-22): image 2f** `tuanquang1811/paper1-nvidia-harness@sha256:dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60`
+  (template `iqohd78gsq` renamed `paper1-harness-2f`; `docs/evidence/pass2f-build-2026-11/PUSH.md`), release `93aa54ac…b3a1`.
+  B6 copies `docs/evidence/pass2f-build-2026-11/release-build-receipt.json`. The rerun evidence also
+  records `ulimit -Sn`/`-Hn` (guide C3) and `open_files_soft`/`open_files_hard` from the server start events.
+- **The T9 evidence must show two items explicitly** (moved from the pre-push checklist):
+  1. The preflight report of the chain: `preflight_ok` true, with only `FAKED_ON_LINUX` faked
+     (`nvidia-smi` with its foreign-process query, and `vllm --help=all`). Every other probe is real,
+     including `/workspace` free disk, vCPU, RAM and the vLLM version.
+  2. `init-campaign` v4 in the image with D5 on the real patched vLLM: the wrapper log shows the
+     `real_python` branch, and `source-manifests.json` has a difference set of exactly
+     `{vllm/v1/core/sched/scheduler.py, vllm/v1/request.py}`.
+- No A100 rental until T9 is green.
+- The next image build uses `scripts/build_with_prepull.sh`. It pulls both base digests first, with a
+  time limit per attempt and retries, then runs `build-release.sh` unchanged (that script is
+  release-tracked, so it is not edited).
+
+## 7. Disk layout on a CPU pod (found 2026-11-22 while preparing the create command)
+
+RunPod's create-pod schema says that a host-local **persistent mount is "Disallowed on CPU pods"**, and
+that CPU pods ignore a template's mount. The A100 layout (80 GB container disk plus a 200 GB local
+volume at `/workspace`) therefore cannot be built on a CPU pod.
+
+The closest layout is **an 80 GB container disk plus a 200 GB network volume (STANDARD) mounted at
+`/workspace`**, in the pod's data center:
+- The real preflight disk probe accepts it: `/workspace` must be its own mount, not the root, and not
+  `rootfs`, `tmpfs`, `ramfs` or `devtmpfs` (`nvidia_qualification.py:417-470`). It needs at least
+  100 GB free, and about 160 GB stays free after the weights and assets. Nothing is faked.
+- The difference from the A100 is recorded in the T9 evidence: the filesystem type of `/workspace`
+  (network, not local) and slower I/O, for example for `prepare-assets`.
+- Data center: one with both cpu3g at 32 vCPU (availability HIGH) and network volumes, read
+  2026-11-22: EU-RO-1 (proposed), EU-NL-1, EU-CZ-1, EUR-IS-1, US-NE-1.
+- The volume is a second billable resource. It bills until it is deleted, so it is deleted together
+  with the pod at P9, on the researcher's command.
+
+## 8. T9 rerun on image 2f (prepared 2026-11-22; runs only after the researcher's "go")
+
+**Stock and state** (reads of 2026-11-22):
+- `cpu3g` at 32 vCPU: availability HIGH in EU-RO-1, among others; 0.04 USD per vCPU-hour, so
+  1.28 USD/h.
+- `list-pods` and `list-network-volumes` are both empty.
+
+**Commands**, through the Runpod MCP, in this order:
+1. `create-network-volume`
+   `{"name": "paper1-t9-rerun-workspace", "size": 200, "dataCenter": "EU-RO-1", "type": "STANDARD"}`.
+2. `create-pod`
+   `{"name": "paper1-t9-rerun-cpu", "templateId": "iqohd78gsq", "cloud": "SECURE", "cpu": {"id": "cpu3g", "vcpuCount": 32}, "disk": 80, "dataCenterIds": ["EU-RO-1"], "mounts": {"network": [{"volumeId": "<id from 1>", "path": "/workspace"}]}}`.
+   The template is `paper1-harness-2f`, image `dbf7e1fb…4d60`.
+
+**Cap: 4 h** from pod RUNNING, about 5.1 USD of compute plus a few cents of volume. At the cap, or as
+soon as the run ends, delete the pod and then the volume, and read back that both lists are empty.
+
+**Steps:** as in sections 5–7 (P2b, P3, P4 weights, P4 prepare-assets, P5 lag, P6 T3 with `--gate`),
+with these changes:
+- B6 copies `docs/evidence/pass2f-build-2026-11/release-build-receipt.json`.
+- Run the guide's C3 line `echo "nofile soft $(ulimit -Sn) hard $(ulimit -Hn)"` before anything else
+  in P2b. **Stop if hard is below 2304.**
+- No `ulimit` workaround in the run script. The harness raises the soft limit itself; that is what
+  this rerun tests.
+- T3 runs both tests (qualify, and the full chain to freeze, rehearsal and the reduced pilot), under
+  `--gate`, so the early prerequisite check applies.
+
+**Evidence,** in `docs/evidence/t9-rerun-2026-11-22/` (a new bundle):
+- C3 soft and hard;
+- `open_files_soft` and `open_files_hard` from `logs/vllm/startup-events.jsonl`;
+- preflight with only `nvidia-smi` and `vllm_cli_flags` faked;
+- D5 on the real vLLM (difference set `{scheduler.py, request.py}`, the `real_python` branch);
+- lag, cgroup, the runs, cost and timeline.
+
+## 9. Next T9 (after the fixes of 2026-11-23)
+
+Changes from section 8, from the review of the T9 rerun:
+- **Preflight timing (F1).** Start T3 from `tmux`. Open no new SSH connection to the pod during
+  the first five minutes of each T3 test: the qualify test's preflight runs at its start.
+- **Mid-estimate fault.** The chain now runs it first: an estimate with `/metrics` answering 500
+  must fail with a printed reason, leave no server and free the port. Then the real estimate runs.
+- **The 35 s first-token delay** now excludes warm-up requests (`-warmup-`). The chain asserts that
+  it hit a measured request.
+- **Rehearsal verify-copy (C1).** The copy is placed under `~/paper1-results/rehearsal/` on the
+  pod, as in the guide.
+- **Report and diagnostics (C2) run on the Mac**, as in the guide (C8R6–C8R7):
+  1. Copy the rehearsal export (`/workspace/rehearsal/exports/rehearsal-001/`) to
+     `~/paper1-results/rehearsal/<date>/` on the Mac.
+  2. Run `verify-copy` there.
+  3. Run, with the repo `.venv`: `measurement_report_v4` without `--rehearsal` (must exit 2),
+     `measurement_report_v4 --rehearsal` (0), and `diagnostics_v4 --rehearsal` (0).
+  4. The outputs go into the T9 evidence.
+- **The coverage list** in the T9 README states each item as passed, failed or not covered:
+  - preflight and D5;
+  - qualify;
+  - estimate 7B and 3B;
+  - the mid-estimate fault;
+  - freeze;
+  - rehearsal init, collect, export and verify-copy;
+  - report and diagnostics on the Mac;
+  - the reduced pilot, including the 35 s measured request;
+  - SIGTERM and resume;
+  - the `/metrics` fault mid-collect, with no orphan, and `stop-owned` rc;
+  - C3 soft and hard; `open_files_*`.
+- **Blocking before the next T9:**
+  - the budget-scope note (B1–B4) signed and implemented, or the rehearsal will still be refused;
+  - the warm-up convergence note (W1) decided and implemented, or the reduced pilot will still fail
+    warm-up.
+
+## 10. T9 rerun on image 2g (prepared 2026-11-23; runs only after the researcher's "go")
+
+Both blockers of section 9 are closed: the budget-scope note is signed and implemented (`c6d79ef`),
+and the warm-up note W-e is signed and implemented (`f0f4b42`). T8 passed on `f0f4b42`
+(`docs/evidence/t8-gate-2026-11-23/`). Image 2g was built from `d94f7d7` and pushed
+(`docs/evidence/pass2g-build-2026-11/`, `PUSH.md`).
+
+**Stock and state** (reads of 2026-11-23):
+- `cpu3g` at 32 vCPU: availability HIGH in EU-RO-1 (also EU-CZ-1, EUR-IS-1, US-CA-2, US-NC-2);
+  0.04 USD per vCPU-hour, so 1.28 USD/h.
+- `list-pods` and `list-network-volumes` are both empty. (`list-pods` once read empty while a pod
+  ran, so the create result and `get-pod` are the record.)
+- Template `iqohd78gsq` read back after the PATCH: `paper1-harness-2g`, image
+  `tuanquang1811/paper1-nvidia-harness@sha256:478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85`,
+  everything else unchanged.
+
+**Commands**, through the Runpod MCP, in this order. They are the same as section 8 apart from the
+names:
+1. `create-network-volume`
+   `{"name": "paper1-t9-2g-workspace", "size": 200, "dataCenter": "EU-RO-1", "type": "STANDARD"}`.
+2. `create-pod`
+   `{"name": "paper1-t9-2g-cpu", "templateId": "iqohd78gsq", "cloud": "SECURE", "cpu": {"id": "cpu3g", "vcpuCount": 32}, "disk": 80, "dataCenterIds": ["EU-RO-1"], "mounts": {"network": [{"volumeId": "<id from 1>", "path": "/workspace"}]}}`.
+   The template is `paper1-harness-2g`, image `478acd92…2a85`.
+
+**Cap: 4 h** from pod RUNNING, about 5.1 USD of compute plus a few cents of volume. The 2f rerun took
+1 h 48 min to its stop. This run goes further (rehearsal, reduced pilot, SIGTERM and resume), so expect
+more. At the cap, or as soon as the run ends:
+1. pack the evidence and match its SHA-256 on the pod and on the Mac;
+2. delete the pod, then the volume;
+3. read back that both lists are empty.
+
+**Steps:** as in sections 5–9 (P2b, P3, P4 weights, P4 prepare-assets, P5 lag, P6 T3 with `--gate`
+from `tmux`), with these changes:
+- B6 copies `docs/evidence/pass2g-build-2026-11/release-build-receipt.json`. `/workspace/t3` gets
+  `tests/` and the sign helper from the current branch head. No `src` file is copied; the code
+  under test is the image's `/opt/paper1` (release `8ab788a6…`).
+- C3 first: `echo "nofile soft $(ulimit -Sn) hard $(ulimit -Hn)"`. **Stop if hard is below 2304.**
+  No `ulimit` in the run script.
+- F1: no new SSH connection during the first five minutes of each T3 test.
+
+**Evidence,** in `docs/evidence/t9-2g-2026-11-23/` (a new bundle; the date is the run's date). The
+README lists **each item as passed, failed or not covered**, with its file:
+- C3 soft and hard; `open_files_soft` / `open_files_hard` of every server start;
+- preflight with only `nvidia-smi` and `vllm_cli_flags` faked; D5 on the real vLLM;
+- qualify; estimate 7B and 3B;
+- **the mid-estimate fault:** `/metrics` 500 fails with a printed reason, no server is left, and the
+  port is free; then the real estimate;
+- freeze;
+- **rehearsal:** init with a fresh budget (`manifest/pilot-provenance/` present,
+  `by_authorization` counting from 0), collect, export, verify-copy under
+  `~/paper1-results/rehearsal/` on the pod;
+- **report and diagnostics on the Mac:** `measurement_report_v4` without `--rehearsal` (exit 2),
+  with `--rehearsal` (0), `diagnostics_v4 --rehearsal` (0);
+- **the reduced pilot,** including the 35 s first-token delay landing on a *measured* request (not
+  warm-up);
+- **W-e gate outcome per run,** from each run's `warmup-evidence.json` (or its failure artifact):
+  - `warmup_rule`;
+  - `engine_warmth_gate`, `engine_warmth_ratio` (limit 1.5);
+  - the number of warm-up requests (= `warmup_min`);
+  - the drift values, labelled `DIAGNOSTIC_ONLY`.
+  A `WARMUP_ENGINE_NOT_WARM` or `WARMUP_ENGINE_WARMTH_UNMEASURABLE` is reported with its numbers and
+  is not rerun;
+- **SIGTERM and resume;**
+- **the `/metrics` fault mid-collect:**
+  - no orphan vLLM process, and the port is free;
+  - `stop-owned` gives rc 0 only when nothing remains. If anything remains, rc ≠ 0 with
+    `STOP_OWNED_INCOMPLETE`, and that is a failure of this item;
+- budget: `budget-usage.json` of each stage shows `budget_scope` and `authorization_elapsed_seconds`;
+  no stage is refused on time spent under another authorization;
+- lag, cgroup, the runs, cost and timeline.
+
+**Verdict rule:** T9 is green only if every item above is passed. A "not covered" or a failed item
+keeps T9 red. **No A100 rental until T9 is green.**
+
+## 11. Next T9 (after T9 on image 2g; decisions of 2026-11-23)
+
+T9 on 2g (`docs/evidence/t9-2g-2026-11-23/`) went through the rehearsal. It found:
+- D-1: a SIGTERM left the collect's server running;
+- W-1: a warm engine was refused with 99/100 per-token times;
+- G-1: the Mac report read the wrong inventory.
+
+Decisions:
+- **D-1 (Category A, implemented):**
+  - `qualify`, `estimate` and `collect` turn SIGTERM and SIGHUP into a controlled stop: servers
+    stopped, the run in progress PARTIAL / `SIGNAL_TERMINATED`, exit 128 + signal;
+  - the run's watchdog worker is stopped before recording;
+  - the ledger and `budget-usage.json` are written from one snapshot, so a resume is no longer refused
+    on the budget;
+  - a SIGKILL leaves the server, and `stop-owned` removes it; nothing kills a server on a later start.
+- **G-1 (implemented):** the export carries the campaign's workload manifest and two measurement
+  inventories after checking the chain freeze pin → manifest → inventories. The report and diagnostics
+  refuse another inventory (`ASSET_ROOT_NOT_CAMPAIGN_INVENTORY`, rc 2). Guide C8R7 is rewritten.
+- **W-1 (Category B): amendment drafted, NOT signed**
+  (`docs/decisions/2026-11-23-paper1-v4-warmup-w1-measurability-amendment.md`, simulation
+  `docs/evidence/warmup-sim-w1-2026-11-23/`). Not implemented.
+
+**Blocking before the next T9:**
+1. The W-1 amendment signed and implemented. Without it the reduced pilot's 3B run can be refused
+   again.
+2. T8 under `--gate` on the commit to build, with assets prepared for the new release digest first.
+3. A new image, pushed with its own approval, and template `iqohd78gsq` repointed.
+
+**The next T9 must cover, as a real gate (not a by-hand diagnostic):**
+- the whole reduced pilot, the 3B run included;
+- SIGTERM: collect exits 143, no server and a free port, then a direct resume (no `stop-owned`);
+- SIGKILL: an orphan, then `stop-owned` (registry), then a resume in which the next run completes. The
+  chain test now does this with two more pilot runs (`chain.SIGKILL_RUN_SUFFIXES`);
+- the `/metrics` fault mid-collect;
+- the W-e outcome per run;
+- the Mac report and diagnostics from the archive's own `workload/` (guide C8R7 as rewritten);
+- everything of section 10's list.
+
+**Also on the pod, after T3** (these Linux-only checks are skipped on the Mac):
+
+```bash
+cd /workspace/t3 && PYTHONPATH=/workspace/t3 /workspace/t3-venv/bin/pytest -q -p no:cacheprovider --basetemp=/workspace/t3-tmp-unit tests/test_signal_controlled_stop.py tests/test_lifecycle_server_stop.py -k "signal_mid_command or sigkill or holding_the_port or handler_raises"
+```
+
+Expected: no skip. On Linux the `PORT_IN_USE` branch of the SIGKILL test and the `/proc` port-owner
+test run.
+
+### 11.1 Stale-pin sweep (2026-11-23)
+
+The rental documents were swept for release, image and asset digests still used as live checks (`d69024cd`,
+`93aa54ac`, `dd44037e`, `a05eadc3`, `3e2fc001`, `52741e4b`, `release-assets-v2`). Line numbers are those
+of today.
+
+Changed:
+- Operator guide, C8R7 (lines 397–425, rewritten in c3c38be):
+  - the release check reads `C0_RELEASE` (line 416; was `d69024cd…`, then `8ab788a6…`);
+  - the report and diagnostics use `--asset-root "$R/extract/workload"`;
+  - line 421 runs `release-assets-v2` only as the refusal check (must exit 2);
+  - the `ASSETS-OK` check of the repo's `release-assets-v2` was removed (G-1).
+- Operator guide, C12, line 534: the release check is C0's (d942475; was `d69024cd…`).
+- Operator guide, C0 text, line 190: `8ab788a6…` with 2f, 2e and 2d marked SUPERSEDED (f7e14f7).
+- Stage-C sheet, line 229 (the `shasum` check of `a05eadc3…`, pass 2c): marked "pin SUPERSEDED
+  2026-11-23, use the release of the operator guide's C0" (c3c38be).
+- The 2f image digest `dbf7e1fb…`, marked "pass 2f SUPERSEDED 2026-11-23" with the 2g reference
+  (f7e14f7), in 7 places:
+  - rental request, 1 line;
+  - stage-B sheet, 1 line;
+  - stage-C sheet, 1 line;
+  - server requirements, 1 line;
+  - operator guide, 2 lines;
+  - this sheet, 1 line.
+
+Left as they are, history or still valid:
+- Stage-B sheet line 138 and rental request line 175 (`a05eadc3…`): they describe stage B and the pass-2c
+  build, which are done.
+- Rental request line 43 (`52741e4b…`): the shipped workload manifest. It is still the digest in
+  `release.json` (lines 51, 474).
+- This sheet, §6 lines 123–127 (`93aa54ac…`, 2f): the record of the T9 run on 2f.
+
+## 12. T9 on image 2h (prepared 2026-11-23; runs only after the researcher's "go")
+
+The three blockers of section 11 are closed:
+- W-1 signed (`738e78f`) and implemented (`6ad1408`);
+- T8 under `--gate` passed on `6ad1408` (`docs/evidence/t8-gate-2026-11-23b/`);
+- image 2h built from `5878ec7` and pushed (`docs/evidence/pass2h-build-2026-11/`, `PUSH.md`),
+  template `iqohd78gsq` = `paper1-harness-2h`, image
+  `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67`.
+
+**Commands**, through the Runpod MCP, as in section 10 apart from the names. Stock is read again at
+the "go" (`cpu3g`, 32 vCPU, EU-RO-1 first), and `list-pods` / `list-network-volumes` read empty first:
+1. `create-network-volume`
+   `{"name": "paper1-t9-2h-workspace", "size": 200, "dataCenter": "EU-RO-1", "type": "STANDARD"}`.
+2. `create-pod`
+   `{"name": "paper1-t9-2h-cpu", "templateId": "iqohd78gsq", "cloud": "SECURE", "cpu": {"id": "cpu3g", "vcpuCount": 32}, "disk": 80, "dataCenterIds": ["EU-RO-1"], "mounts": {"network": [{"volumeId": "<id from 1>", "path": "/workspace"}]}}`.
+   If the container does not start within 15 min (as the first 2g pod), report and wait for the
+   researcher's word before deleting it and trying again.
+
+**Cap: 4 h** from pod RUNNING, about 5.1 USD of compute plus a few cents of volume. T9 on 2g took
+about 85 min of T3; this run goes further (the 3B run, the SIGKILL stage with two more runs, the
+`/metrics` fault). At the cap, or as soon as the run and the post-checks end: pack the evidence,
+match its SHA-256 on the pod and on the Mac, delete the pod and then the volume, read back that both
+lists are empty.
+
+**Steps:** as in section 10 (P2b, P3, P4 weights, P4 prepare-assets, P5 lag, P6 T3 with `--gate`
+from `tmux`), with these changes:
+- B6 copies `docs/evidence/pass2h-build-2026-11/release-build-receipt.json`. `/workspace/t3` gets
+  `tests/` and the sign helper from the branch head at the "go" (recorded in `tests-commit.txt`). No
+  `src` file is copied; the code under test is the image's `/opt/paper1` (release `f054e2a9…`).
+- C3 first: `echo "nofile soft $(ulimit -Sn) hard $(ulimit -Hn)"`. **Stop if hard is below 2304.**
+  No `ulimit` in the run script.
+- **No new SSH connection during preflight** (F1). Each T3 test runs a preflight at its start: the
+  qualify test at T+0, the chain at about T+15 min. The run script waits 30 s after launch, then no
+  SSH connection is opened until `chain-logs/preflight.log` exists and the chain has moved on (first
+  look at T+25 min). Progress before then is read through `get-pod` only.
+- After T3, on the pod: the §11 unit tests (`-k "signal_mid_command or sigkill or holding_the_port or
+  handler_raises"`, expected no skip), then the post-checks below.
+
+**What the chain test asserts** (a failure turns `rc` non-zero; these are the gate):
+- preflight, qualify, the mid-estimate fault (no server, port free), estimate 7B and 3B, freeze;
+- rehearsal: init, collect, stop-owned, verify, export, pilot tree unchanged, verify-copy;
+- reduced pilot: run 1 COMPLETE; **SIGTERM** → rc 143, `SIGNAL_TERMINATED (SIGTERM)` printed, no
+  `server-*.pid`, port free; direct resume (no `stop-owned`); run 2 PARTIAL / `SIGNAL_TERMINATED`;
+  **the 3B run COMPLETE**; boot ids equal; the 35 s delay on a measured request; no `TIMED_OUT`;
+- **SIGKILL** of a later run → orphan present and port bound → `stop-owned` rc 0, `found_by:
+  registry`, port free → resume: the killed run PARTIAL / `previously_started_unclean_exit`, the other
+  run COMPLETE;
+- **`/metrics` fault** on a further run: a printed reason when rc ≠ 0.
+
+**Post-checks** (scripted, on the pod, after T3; each prints PASS or FAIL; a FAIL keeps T9 red).
+Script `tests/t3_fake_vllm/t9_post_checks.py` (reads only; its helpers were tried on a Mac fixture
+campaign on 2026-11-23, export check PASS; the full script runs first on the pod):
+
+```bash
+cd /workspace/t3 && PYTHONPATH=/workspace/t3 /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.t9_post_checks --basetemp /workspace/t3-tmp --rehearsal-root /workspace/rehearsal --out /workspace/t3-evidence/post-checks.json
+```
+
+(O5, fixed 2026-11-24 in test code only: the script now calls the `paper1ctl` next to the running
+interpreter, `/opt/paper1-harness-venv/bin/paper1ctl`, and falls back to PATH. On 2h the first run
+crashed on a bare `paper1ctl` and needed `PATH=/opt/paper1-harness-venv/bin:$PATH`; tests in
+`tests/test_t9_post_checks_paper1ctl.py`.)
+
+It checks:
+- no `server-*.pid`, no vLLM process, port 8000 free, and `stop-owned` rc 0 after the `/metrics`
+  fault;
+- **W-e / W-1 per run**, from every `warmup-evidence.json` (pilot and rehearsal) and every warm-up
+  failure artifact: `warmup_rule` names W-1, `engine_warmth_gate`, `engine_warmth_ratio`, and
+  `engine_warmth_window_counts` (per window: requests, per-token times; missing share). A run without
+  the counts is a FAIL. A missing share above 0.10 is listed (W-1 §2a; diagnostic, not a FAIL);
+- **the rehearsal export** holds `workload/manifest.json` and the two measurement inventories, each
+  with the SHA-256 of `manifest/export-inventory.json`, and the manifest's SHA-256 equals the freeze's
+  `raw_file_inventory` pin;
+- the ledger of the reduced pilot: every run's status and reason, listed.
+
+**On the Mac** (guide C8R6–C8R7 as rewritten): copy the rehearsal export to
+`~/paper1-results/rehearsal/<date>/`, `verify-copy`, extract, then with the repo `.venv`:
+`measurement_report_v4 --asset-root <extract>/workload` without `--rehearsal` (exit 2) and with it
+(0), `diagnostics_v4 --rehearsal --asset-root <extract>/workload` (0), and once with the repository's
+`release-assets-v2` (must refuse, `ASSET_ROOT_NOT_CAMPAIGN_INVENTORY`, rc 2). The report's
+`warmup_per_token` section lists every run's window counts.
+
+**Evidence** in `docs/evidence/t9-2h-2026-11-23/` (a new bundle; the date is the run's date), with
+the coverage list of section 10 plus: SIGTERM, SIGKILL, the 3B run, W-1 counts per run, export
+members, the Mac refusal of the wrong inventory, the pod unit tests.
+
+**Verdict rule:** T9 is green only if the chain test passes under `--gate`, the pod unit tests pass
+with no skip, and every post-check and Mac step passes. **No A100 rental until T9 is green.**

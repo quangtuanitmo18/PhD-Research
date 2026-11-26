@@ -1,0 +1,8 @@
+docker.io/vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97: Pulling from vllm/vllm-openai
+Digest: sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+Status: Image is up to date for vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+docker.io/vllm/vllm-openai@sha256:e1c1ff1af9a15921bfa11d1d95047258c1797392cdbfa296e7639da446b23f97
+ghcr.io/astral-sh/uv@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d: Pulling from astral-sh/uv
+failed to do request: Get "https://ghcr.io/v2/astral-sh/uv/manifests/sha256-3ce63c2b753ef511b31ee703aa6774093c9e89719bb44c692aac70993d401423": net/http: TLS handshake timeout
+ERROR: by-digest pull of uv failed: ghcr.io/astral-sh/uv@sha256:031ddbc79275e351a43cbb66f64d8cd314cc78c3878898f4ab4f147b092e8e2d
+rc=6

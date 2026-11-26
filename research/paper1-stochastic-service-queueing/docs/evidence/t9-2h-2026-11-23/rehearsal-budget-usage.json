@@ -1,0 +1,41 @@
+{
+  "authorization_elapsed_seconds": 115.179953,
+  "authorization_estimated_usd": 0.070567,
+  "authorization_sha256": "de5eaa2ec8ec60f735920b46b56152f52e8a2ff64b25b767b109f36adc57cb1c",
+  "billed_seconds": 116.0,
+  "billing_quantum_seconds": 1.0,
+  "budget_scope": "PER_AUTHORIZATION",
+  "by_authorization": {
+    "de5eaa2ec8ec60f735920b46b56152f52e8a2ff64b25b767b109f36adc57cb1c": {
+      "elapsed_seconds": 115.179953,
+      "estimated_usd": 0.070567,
+      "max_seconds": 2700.0,
+      "max_usd": 2.0
+    }
+  },
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "clock_session_id": "linux_btime:1792702178",
+  "cost_model_note": "upper_estimate_only_does_not_stop_provider_pod_billing",
+  "cumulative_elapsed_seconds": 115.179953,
+  "cumulative_estimated_usd": 0.070567,
+  "engine_quiescence_confirmed": true,
+  "hourly_rate_usd": 2.19,
+  "last_clock_reading": 2773864.010675,
+  "max_seconds": 2700.0,
+  "max_usd": 2.0,
+  "phase_checks": {
+    "await": 158,
+    "dispatch": 158,
+    "drain": 8,
+    "stage_boundary": 13,
+    "startup": 8,
+    "warmup": 8
+  },
+  "provider_billing_stopped_by_harness": false,
+  "remaining_seconds": 2584.820047,
+  "schema_version": "paper1-nvidia-budget-usage-v2",
+  "stop_confirmed": true,
+  "storage_reserve_usd": 0.0,
+  "unconfirmed_stop_reason": null,
+  "unsafe_unconfirmed_stop": false
+}
