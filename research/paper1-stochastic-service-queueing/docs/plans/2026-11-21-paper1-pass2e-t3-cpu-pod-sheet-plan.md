@@ -584,3 +584,38 @@ find /workspace/t3-tmp -path '*/qualification/capacity-*.json' -print0 | xargs -
 - T9 is green only if T1–T4 hold and no T5 finding blocks.
 - If T9 is green: the evidence folder, then the pilot-2 run table and budget caps for review.
 - **No A100 pod before that review.**
+
+## 14. T9 on image 2j (prepared 2026-11-27; runs only after the researcher's "go")
+
+This is section 13 with the changes below. The caps (checkpoint 6.6 h, hard cap 10 h), the stop rule and T1–T5 are unchanged.
+
+**Image and template:**
+- Image 2j: manifest `sha256:4def3ac2…a53ad`, release `044b1fd7…2eeb` (`docs/evidence/pass2j-build-2026-11/`).
+- The push, the `PUSH.md` and a template `paper1-harness-2j` follow the researcher's push approval.
+- The `templateId` in the create command is filled from that template.
+
+**Test bundle (X6):**
+
+```bash
+git archive "<commit>:research/paper1-stochastic-service-queueing" tests analysis configs docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh | gzip -n > t3-tests.tgz
+```
+
+- It now carries `configs/`. Without it, `test_forced_error_rate_is_unresolved_through_the_real_runtime` failed on the 2i pod.
+- The same bundle was unpacked and collected in image 2j before the rental: 27 tests collected, 22 no-preflight tests passed.
+
+**Estimate commands:**
+- The chain passes `--release` to `estimate` (X1).
+- The operator guide's C7 does too.
+
+**Never set `T3_LOCAL_FAKE_HARDWARE` on a pod.**
+- It exists only for the local in-image check.
+- `run-t3.sh` does not set it.
+- On the pod, `shell-ulimit.txt` and the preflight report show the real vCPU, RAM and disk.
+
+**What the local check could not cover, and T9 must:**
+- the full chain past the mid-estimate fault;
+- the DISAGREE and PROBE_TIMEOUT scenarios;
+- the cap on the wire;
+- the estimate duration and the replicate differences.
+
+Under emulation on the Mac, one qualify failed the overhead-fidelity gate and one qualify server left a stale pid file. Both steps passed on the 2i pod. If either recurs on the pod, it is a T9 finding, not an emulation effect.
