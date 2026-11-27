@@ -206,13 +206,19 @@ def run_qualify(root: Path, auth: Path, env: dict[str, str], logs: Path) -> subp
                  "--authorization", str(auth)], env, logs / "qualify.log", 3600)
 
 
+# Reviewer review of image 2i (2026-11-27), P2: the chain's estimate command took about 75-80 min against a
+# 7 200 s subprocess timeout (more than 60 % used). Test code only, outside the release; the stage's own
+# authorization limit (STAGE_LIMITS["estimate"], 14 400 s / 10 USD) is unchanged.
+ESTIMATE_COMMAND_TIMEOUT_S = 10800
+
+
 def run_estimate(root: Path, auth: Path, env: dict[str, str], logs: Path, *,
                  extra: dict[str, str] | None = None, log_name: str = "estimate.log") -> subprocess.CompletedProcess:
     """``paper1ctl estimate``; ``extra`` replaces the fake engine's service time or adds a fault knob
     (the v4 failure scenarios)."""
     return _run([str(HARNESS_VENV / "bin" / "paper1ctl"), "estimate", "--campaign", CAMPAIGN_ID, "--root", str(root),
                  "--authorization", str(auth)], {**env, **SERVICE_TIME_ESTIMATE_ENV, **(extra or {})},
-                logs / log_name, 7200)
+                logs / log_name, ESTIMATE_COMMAND_TIMEOUT_S)
 
 
 # ---- v4 estimate failure scenarios (reviewer R4, signed uniform-cap amendment B2 / X1) -----------
