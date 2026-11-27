@@ -1,0 +1,121 @@
+{
+ "campaign_dir": "/Users/quangtuan/paper1-results/nvidia-campaign-v4-pilot-rental1/analysis-extract-001",
+ "runs": {
+  "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": {
+   "split": "TRAIN",
+   "events": 660,
+   "initial_running_ids": 0,
+   "completed_rows": 220,
+   "analysis_full_window": {
+    "D16": 151,
+    "tau16_s": 47.660855447999985,
+    "mu16_rps": 3.168218416993111
+   },
+   "mu16_from_trace_skip100": {
+    "d16": 84,
+    "tau16_s": 26.942673546,
+    "mu16_rps": 3.1177306831330003,
+    "completions": 105,
+    "window_start_ns": 673768492283420,
+    "window_end_ns": 673802560283622,
+    "share_completions_at_k": 0.8,
+    "share_time_at_k": 0.7908498704428886,
+    "mu16_first_half_rps": 3.116154225765593,
+    "mu16_second_half_rps": 3.119385755433,
+    "halves_relative_diff": 0.0010364875142010214,
+    "halves_note": null
+   },
+   "analysis_same_window_skip100": {
+    "D16": 84,
+    "tau16_s": 26.942673546000012,
+    "mu16_rps": 3.117730683132999,
+    "rel_diff_vs_mu16_from_trace": 4.273196645104045e-16
+   },
+   "rel_diff_full_window_vs_skip100": 0.01619374442226544,
+   "mu16_from_trace_skip0": {
+    "d16": 151,
+    "tau16_s": 47.660855448,
+    "mu16_rps": 3.16821841699311,
+    "completions": 205,
+    "window_start_ns": 673741045855809,
+    "window_end_ns": 673802560283622,
+    "share_completions_at_k": 0.7365853658536585,
+    "share_time_at_k": 0.7747914943285502,
+    "mu16_first_half_rps": 3.200848671412046,
+    "mu16_second_half_rps": 3.136663221103338,
+    "halves_relative_diff": 0.020255725400535003,
+    "halves_note": null
+   },
+   "analysis_same_window_skip0": {
+    "D16": 151,
+    "tau16_s": 47.660855447999985,
+    "mu16_rps": 3.168218416993111,
+    "rel_diff_vs_mu16_from_trace": 4.205100325168286e-16
+   },
+   "rel_diff_full_window_vs_skip0": 4.205100325168286e-16,
+   "native_fields": [
+    "native_output_envelope_ns",
+    "native_queued_ns",
+    "native_scheduled_ns"
+   ]
+  },
+  "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K16-NATURAL_EOS-seed47": {
+   "split": "SELECTION",
+   "events": 660,
+   "initial_running_ids": 0,
+   "completed_rows": 220,
+   "analysis_full_window": {
+    "D16": 150,
+    "tau16_s": 48.17684325800004,
+    "mu16_rps": 3.11352902880559
+   },
+   "mu16_from_trace_skip100": {
+    "d16": 84,
+    "tau16_s": 22.995231749000002,
+    "mu16_rps": 3.652931221432588,
+    "completions": 105,
+    "window_start_ns": 678375984607121,
+    "window_end_ns": 678406195272717,
+    "share_completions_at_k": 0.8,
+    "share_time_at_k": 0.7611626985154757,
+    "mu16_first_half_rps": 3.837117565768113,
+    "mu16_second_half_rps": 3.469725061998676,
+    "halves_relative_diff": 0.10056121980054857,
+    "halves_note": null
+   },
+   "analysis_same_window_skip100": {
+    "D16": 84,
+    "tau16_s": 22.995231748999995,
+    "mu16_rps": 3.652931221432589,
+    "rel_diff_vs_mu16_from_trace": 2.4314129280315437e-16
+   },
+   "rel_diff_full_window_vs_skip100": 0.14766283839733993,
+   "mu16_from_trace_skip0": {
+    "d16": 150,
+    "tau16_s": 48.176843258000005,
+    "mu16_rps": 3.1135290288055923,
+    "completions": 205,
+    "window_start_ns": 678343344438023,
+    "window_end_ns": 678406195272717,
+    "share_completions_at_k": 0.7317073170731707,
+    "share_time_at_k": 0.7665267055331432,
+    "mu16_first_half_rps": 2.5001263299489533,
+    "mu16_second_half_rps": 3.74294368229128,
+    "halves_relative_diff": 0.39814301294255705,
+    "halves_note": null
+   },
+   "analysis_same_window_skip0": {
+    "D16": 150,
+    "tau16_s": 48.17684325800004,
+    "mu16_rps": 3.11352902880559,
+    "rel_diff_vs_mu16_from_trace": 7.131605418505179e-16
+   },
+   "rel_diff_full_window_vs_skip0": 7.131605418505179e-16,
+   "native_fields": [
+    "native_output_envelope_ns",
+    "native_queued_ns",
+    "native_scheduled_ns"
+   ]
+  }
+ }
+}

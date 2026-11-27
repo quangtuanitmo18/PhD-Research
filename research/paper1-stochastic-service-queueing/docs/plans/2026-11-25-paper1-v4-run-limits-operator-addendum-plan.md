@@ -224,3 +224,70 @@ Bisection CAP-CAL và R0 **không còn chạy** trong v4.
 - **Timing prior.** Pilot 2 **không có timing prior** ở M* = 1024: cổng B4 từ chối prior của rental 1
   (`PRIOR_OUTPUT_CAP_MISMATCH`). Pilot chạy trên sàn warm-up danh nghĩa (pilot 1 800 s, main 3 600 s). **Main phải freeze với prior dựng từ pilot 2**
   (mục 3).
+
+
+### 11.5 λ̂_cap đo trên pool nào, bằng chứng gốc của từng replicate, và lệnh tính lại μ̂(16) (yêu cầu O1, O2 của người rà)
+
+**Đo trên pool nào (O1).**
+- λ̂_cap := μ̂(16) đo trên **pool qualification TRAIN**: các prompt TRAIN, xếp theo thứ tự cân bằng mark.
+- Hai replicate (pilot 2) chạy trên **cùng pool đó**, nên phép so hai replicate (lệch tối đa 5 %; trên 3 % thì lần sau dùng 3 200) chỉ đo
+  **nhiễu của server và nhiễu giữa các lần chạy trên một pool**. Nó **không** đo phương sai giữa các pool prompt.
+- Không được viết trong bài rằng hai replicate khớp nhau chứng tỏ λ̂_cap đúng cho pool khác. Ghi chú cho phần Methods: mục 11 của
+  `docs/decisions/2026-11-25-paper1-v4-post-pilot-amendment-log.md` (nhánh `feature/paper1-pilot-rental1`).
+
+**Bằng chứng gốc nằm ở đâu (O2).** Trong thư mục campaign (`<C>`), với mỗi model `<m>` và replicate `<r>` (1 hoặc 2):
+
+| File | Là gì |
+|---|---|
+| `<C>/qualification/capacity-<m>.json` | báo cáo capacity: `lambda_cap_hat_rps`, `replicate_relative_diff`, và mảng `replicates[]` (mỗi phần tử có `d16`, `tau16_s`, `mu16_rps`, cửa sổ `window_start_ns`/`window_end_ns`, hai nửa, `evidence_sha256`) |
+| `<C>/qualification/capacity-cl/<m>/rep<r>/bundle.json` | bundle của run replicate; SHA-256 của file này phải bằng `replicates[].evidence_sha256` và có trong inventory của báo cáo |
+| `<C>/qualification/capacity-cl/<m>/rep<r>/evidence/admission-trace.jsonl` | trace admission của engine (QUEUED, FIRST_SCHEDULED, COMPLETED…, `monotonic_ns`), là đầu vào duy nhất của μ̂(16) |
+
+Sau khi export: các đường dẫn trên nằm dưới thư mục giải nén của export (ví dụ `~/paper1-results/<campaign>/analysis-extract-NNN/`).
+
+**Lệnh tính lại (chạy trên Mac, từ checkout của đúng release, không cần GPU).**
+- Lệnh tính lại μ̂(16) của từng replicate từ trace, bằng đúng hàm `mu16_from_trace` (k = 16, bỏ 100 completion đầu), rồi so với
+  `capacity-<m>.json`.
+- Trong một worktree không có `.venv`: thay `.venv/bin/python` bằng đường dẫn tuyệt đối tới `.venv` của checkout chính.
+- In `RECOMPUTE MATCH` (exit 0) khi D16, μ̂(16), SHA của bundle và λ̂_cap trùng **chính xác**. Ngược lại in `RECOMPUTE MISMATCH` (exit 1).
+
+```bash
+cd research/paper1-stochastic-service-queueing
+C=~/paper1-results/<campaign>/analysis-extract-NNN M=main7b
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python - "$C" "$M" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+from paper1.nvidia_capacity_cl import mu16_from_trace
+from paper1.nvidia_capacity_qualification import (
+    QUALIFICATION_DIRNAME, QUALIFICATION_K, QUALIFICATION_SKIP_COMPLETIONS, read_trace_sidecar, relative_difference)
+
+campaign, model = Path(sys.argv[1]), sys.argv[2]
+report = json.loads((campaign / "qualification" / f"capacity-{model}.json").read_text(encoding="utf-8"))
+mus, ok = [], True
+for entry in report["replicates"]:
+    rep_dir = campaign / "qualification" / QUALIFICATION_DIRNAME / model / f"rep{entry['replicate']}"
+    bundle_sha = hashlib.sha256((rep_dir / "bundle.json").read_bytes()).hexdigest()
+    events, problem = read_trace_sidecar(rep_dir)
+    if events is None:
+        sys.exit(f"rep{entry['replicate']}: {problem}")
+    est = mu16_from_trace(events, k=QUALIFICATION_K, skip_first_completions=QUALIFICATION_SKIP_COMPLETIONS)
+    same = est.d16 == entry["d16"] and est.mu16_rps == entry["mu16_rps"] and bundle_sha == entry["evidence_sha256"]
+    ok &= same
+    mus.append(est.mu16_rps)
+    print(f"rep{entry['replicate']} seed {entry['seed']}: D16 {est.d16}, tau16 {est.tau16_s:.3f} s, "
+          f"mu16 {est.mu16_rps:.6f} rps (recorded {entry['mu16_rps']}); bundle sha matches: "
+          f"{bundle_sha == entry['evidence_sha256']}; identical: {same}")
+lam = sum(mus) / len(mus)
+print(f"lambda_cap_hat {lam:.6f} rps (recorded {report['lambda_cap_hat_rps']})")
+if len(mus) == 2:
+    print(f"replicate relative difference {relative_difference(*mus):.4f} (recorded {report['replicate_relative_diff']})")
+ok &= lam == report["lambda_cap_hat_rps"]
+print("RECOMPUTE MATCH" if ok else "RECOMPUTE MISMATCH")
+sys.exit(0 if ok else 1)
+PY
+```
+
+- Đã chạy thử (dry-run) ngày 2026-11-26 trên một thư mục giả dựng từ trace K16 của rental 1 (seed 11 làm rep1, seed 47 làm rep2):
+  - dữ liệu nguyên vẹn: in `RECOMPUTE MATCH`;
+  - thêm một byte vào `bundle.json`: in `RECOMPUTE MISMATCH`.
+- Con số trong lần thử chỉ để kiểm tra lệnh, không phải số đo.
