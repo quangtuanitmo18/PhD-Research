@@ -130,6 +130,11 @@ Một process nhắc tới thư mục campaign đúng lúc một run lỗi sẽ 
 - Đường dẫn một file `manifest/unconfirmed-stop-resolution.json` (dòng hướng dẫn rental 1 quanh dòng 393) chỉ còn là lịch sử.
 - Lệnh vẫn là `paper1ctl resolve-unconfirmed-stop --campaign ... --root ... --operator "Nguyen Quang Tuan (quangtuanitmo18)"`.
   Đạt khi rc 0 và có file `<n>.json` mới.
+- **Sau bất kỳ unconfirmed stop nào:**
+  - Chỉ `collect` lại sau khi `resolve-unconfirmed-stop` đã ghi bản ghi của nó (rc 0, có `<n>.json` mới).
+  - Nếu resolve từ chối vì thiếu stop id (`STOP_ID_MISSING`): dừng lại và báo cáo, không tìm cách vượt qua.
+  - Nếu resolve báo `LAUNCHER_LOCK_PRESENT`: chạy `stop-owned` trước (mục 6).
+  - Lý do (F4 mục 7, `docs/evidence/f4-late-stop-owned-2026-11-27/`): một lần stop owned xong muộn có thể ghi lại lock với lý do cũ, nhưng id của lần dừng vẫn nằm trong `budget-usage.json` và ledger.
 
 ## 9. Diễn tập (rehearsal)
 
