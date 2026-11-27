@@ -466,3 +466,109 @@ members, the Mac refusal of the wrong inventory, the pod unit tests.
 
 **Verdict rule:** T9 is green only if the chain test passes under `--gate`, the pod unit tests pass
 with no skip, and every post-check and Mac step passes. **No A100 rental until T9 is green.**
+
+## 13. T9 on image 2i (prepared 2026-11-27; runs only after the researcher's "go")
+
+This section follows the reviewer's review of image 2i (2026-11-27), items P4 and T1–T5. It is the
+first run of the v4 estimate path through the real chain: closed-loop μ̂(16) with two replicates,
+the check probe, the three failure states and the cap on the wire. Steps not named here are as in
+section 12.
+
+**Preconditions (each is a separate approval or commit):**
+- P1 is done: `63f08c8`, `412c1d8` and `3718cc0` are on PR #18.
+- P2 is done (`3718cc0`): the chain's estimate command timeout is 10 800 s. This is test code; the
+  release stays `83dd821e`.
+- P3 needs the researcher's approval. It covers:
+  - the push of image 2i, then a registry read-back of manifest `sha256:2aa33e4d…be7d`;
+  - `PUSH.md`;
+  - the Runpod template `paper1-harness-2i`, by digest, with the read-only registry credential;
+  - the current-values table of the operator guide.
+  The template id below is a placeholder until then.
+
+**Pod.** As for 2h: `cpu3g`, 32 vCPU / 128 GB, Secure, EU-RO-1 first. The 2h price was
+**1.28 USD/h**; the price is read again from stock at the "go". Network volume: 200 GB STANDARD at
+`/workspace`. The preflight requires at least 16 vCPU, 64 GB RAM and 100 GB free on `/workspace`
+as its own mount.
+
+**What runs (P6), from `tmux`, under `--gate`:**
+
+```bash
+/workspace/t3-venv/bin/pytest -q --tb=long -p no:cacheprovider -rfEs --gate --junitxml=/workspace/t3-evidence/junit.xml --basetemp=/workspace/t3-tmp tests/test_t3_rental_day_chain.py tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py
+```
+
+- The second file is new to T9. It holds the two Linux-only scenarios (T1) and the UNRESOLVED
+  scenario.
+- `/workspace/t3` gets `tests/` from the branch head at the "go" (recorded in `tests-commit.txt`).
+  Because `test_nvidia_preflight_pass2d.py` imports `analysis.preregistered` at module level, the
+  archive also carries `analysis/` (found in the 2i in-image run). No `src` file is copied.
+- The run script and the F1 rule (no SSH during a preflight) are as in section 12.
+- There are now **four preflights**: the qualify test, the chain, and the two scenario fixtures.
+  The first look is after `chain-logs/preflight.log` of the chain exists. During the scenarios, read
+  progress through `get-pod` only.
+
+**Expected duration (inferred; the only run of the new estimate path so far is the Mac
+UNRESOLVED scenario):**
+
+| Stage | Expected | Basis |
+|---|---|---|
+| Pod start, P2b–P5 (C3, copy, weights, `prepare-assets`, lag) | 15 min | 2h: about 7 min plus margin |
+| Qualify test | 15 min | 2h: 862 s |
+| Full chain | 140 min | 2h: 80 min with the old estimate. The reviewer puts the new estimate at about 75–80 min; the old estimate's share is not recorded. The old chain plus 60 min |
+| Scenario file: shared qualify fixture, UNRESOLVED, DISAGREE, PROBE_TIMEOUT | 80 min | Mac: UNRESOLVED 1 080 s including the fixture. DISAGREE stops after the replicates of one model; PROBE_TIMEOUT after the replicates and part of the probe. Each is taken as up to 25 min |
+| Unit tests, post-checks, T2/T3 extraction, packing | 15 min | 2h: about 5 min plus the new extraction |
+| **Total** | **about 265 min (4.4 h)** | |
+
+**Caps (1.5 × the expected total):**
+- **6.6 h from pod RUNNING**, about **8.5 USD** of compute at 1.28 USD/h, plus a few cents of
+  volume.
+- Expected cost is about 5.7 USD.
+- The stage limits inside the chain are unchanged (`STAGE_LIMITS`): qualify 7 200 s / 5 USD,
+  estimate 14 400 s / 10 USD. The estimate command's subprocess timeout is now 10 800 s.
+
+**Stop rule:**
+- At the cap, stop, even mid-stage. A stage running at the cap is never restarted. That T9 is
+  INCONCLUSIVE, not red.
+- Before deleting anything:
+  1. pack the evidence (the logs, junit, `capacity-*.json` and wire-check files of every campaign
+     under `/workspace/t3-tmp` and `/workspace/rehearsal`; no weights);
+  2. match its SHA-256 on the pod and on the Mac;
+  3. delete the pod, then the volume;
+  4. read back that `list-pods` and `list-network-volumes` are empty.
+- A pod that does not start within 15 min: report and wait, as in section 12.
+- A test failure is not retried on the pod. It is reported with its evidence, and the pod is cleaned
+  up the same way.
+
+**T9 must show** (from the review; each item is read from evidence, by hand as well as by script):
+- **T1.** The three Linux-only T3 tests passed, not skipped. Check the junit for these three:
+  - `test_full_rental_day_chain_on_linux`;
+  - `test_estimate_replicates_disagree_when_replicate_2_is_slower`;
+  - `test_estimate_stops_on_a_check_probe_timeout`.
+- **T2.** The cap on the wire, from `chain-logs/cap-on-the-wire.json` (the chain asserts it), read
+  by hand in a sample of `generation-params.json`:
+  - every MIX1 NATURAL_EOS request (and the `-CAP-QUAL-` replicates): `max_tokens` 1024,
+    `ignore_eos` false, no `min_tokens`;
+  - every E1 request: `max_tokens` = `min_tokens` = its cell's cap (P02 32, P03 128, P04 256,
+    P05 1 024), `ignore_eos` true.
+- **T3.**
+  - The estimate duration against 10 800 s and against the 14 400 s stage limit, from
+    `chain-logs/estimate.log` timestamps and the authorization's usage.
+  - The two replicates' relative difference in **every** `qualification/capacity-<m>.json` of every
+    campaign of the run: the chain's 7B and 3B, and each scenario's. This answers whether the fake
+    engine ever disagrees by chance, and how often.
+  - Extraction, read-only on the pod:
+
+```bash
+find /workspace/t3-tmp -path '*/qualification/capacity-*.json' -print0 | xargs -0 /opt/paper1-harness-venv/bin/python -c 'import json,sys; [print(p, json.load(open(p)).get("lambda_cap_hat_rps"), json.load(open(p)).get("replicate_relative_diff")) for p in sys.argv[1:]]' > /workspace/t3-evidence/replicate-diffs.txt
+```
+
+- **T4.** The section-12 unit tests (no skip) and post-checks, and the Mac-side steps C8R6–C8R7, as
+  in section 12.
+- **T5.** Any manual step not in this sheet or the guide is recorded as a finding. It is never a
+  silent workaround.
+
+**Evidence:** `docs/evidence/t9-2i-<run date>/`, a new bundle.
+
+**Verdict rule:**
+- T9 is green only if T1–T4 hold and no T5 finding blocks.
+- If T9 is green: the evidence folder, then the pilot-2 run table and budget caps for review.
+- **No A100 pod before that review.**
