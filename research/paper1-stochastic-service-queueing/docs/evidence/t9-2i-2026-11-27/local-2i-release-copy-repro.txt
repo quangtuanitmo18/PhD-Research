@@ -1,0 +1,4 @@
+file /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_commands.py resolved /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_commands.py parents2 /opt/paper1-harness-venv/lib/python3.12 pyproject? False
+copy verify: False
+orig verify: True
+cwd /opt/paper1

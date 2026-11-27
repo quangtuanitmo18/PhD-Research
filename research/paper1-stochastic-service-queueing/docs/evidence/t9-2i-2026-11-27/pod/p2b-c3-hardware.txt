@@ -1,0 +1,24 @@
+Warning: Permanently added '[213.173.105.102]:44366' (ED25519) to the list of known hosts.
+== C3 nofile soft 1024 hard 524288
+== nproc 32
+== cpu.max max 100000
+== memory.max 128000000000
+MemTotal:       791699832 kB
+mfs#euro-3.runpod.net:9421  2.2P  1.7P  516T  77% /workspace
+/workspace mfs#euro-3.runpod.net:9421[/networkvolumes/5yincsvkda] fuse   rw,nosuid,nodev,relatime,user_id=0,group_id=0,allow_other
+Linux bd0f86e93394 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+83dd821e1040196ebbdb163e2061bae696baa83c6a5125921b268f6a72415ff3  /opt/paper1/environment/nvidia/release.json
+== cpu.stat
+usage_usec 573579
+user_usec 400310
+system_usec 173268
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+campaigns
+exports
+hf-cache
+logs

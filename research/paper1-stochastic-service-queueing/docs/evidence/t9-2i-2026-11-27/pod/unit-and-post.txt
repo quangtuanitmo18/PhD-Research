@@ -1,0 +1,18 @@
+rc=0
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_signal_controlled_stop.py::test_a_terminating_signal_mid_command_leaves_no_server[15]
+PASSED tests/test_signal_controlled_stop.py::test_a_terminating_signal_mid_command_leaves_no_server[1]
+PASSED tests/test_signal_controlled_stop.py::test_after_a_sigkill_stop_owned_cleans_up_and_the_next_start_proceeds
+PASSED tests/test_signal_controlled_stop.py::test_the_handler_raises_once_restores_handlers_and_forgets_the_signal
+PASSED tests/test_lifecycle_server_stop.py::test_the_vllm_holding_the_port_is_found_without_a_registry
+5 passed, 9 deselected in 7.10s
+post_rc=1
+expected one chain campaign under /workspace/t3-tmp, found []
+usage_usec 646804174
+user_usec 535100112
+system_usec 111704061
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
