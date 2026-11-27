@@ -524,15 +524,21 @@ UNRESOLVED scenario):**
 | Unit tests, post-checks, T2/T3 extraction, packing | 15 min | 2h: about 5 min plus the new extraction |
 | **Total** | **about 265 min (4.4 h)** | |
 
-**Caps (1.5 × the expected total):**
-- **6.6 h from pod RUNNING**, about **8.5 USD** of compute at 1.28 USD/h, plus a few cents of
-  volume.
+**Caps (researcher's decision, 2026-11-27: loosened from the reviewer's 1.5 × rule):**
+- The expected total (4.4 h) has never been measured: the new estimate path has not run through the
+  chain yet. A cap that cuts a run that would have passed costs a second rental, which is more than
+  the margin. So the cap is a guard against a hung run, not a money limit.
+- **Checkpoint at 6.6 h** from pod RUNNING (1.5 × expected): read progress. If the logs still advance
+  (a new stage started, or tests passing in the last 30 min), let it run on. If no log has advanced
+  for 30 min, stop early: pack the evidence and report.
+- **Hard cap 10 h** from pod RUNNING, about **13 USD** of compute at 1.28 USD/h, plus a few cents of
+  volume (about 2.3 × expected).
 - Expected cost is about 5.7 USD.
 - The stage limits inside the chain are unchanged (`STAGE_LIMITS`): qualify 7 200 s / 5 USD,
   estimate 14 400 s / 10 USD. The estimate command's subprocess timeout is now 10 800 s.
 
 **Stop rule:**
-- At the cap, stop, even mid-stage. A stage running at the cap is never restarted. That T9 is
+- At the hard cap, stop, even mid-stage. A stage running at the cap is never restarted. That T9 is
   INCONCLUSIVE, not red.
 - Before deleting anything:
   1. pack the evidence (the logs, junit, `capacity-*.json` and wire-check files of every campaign
