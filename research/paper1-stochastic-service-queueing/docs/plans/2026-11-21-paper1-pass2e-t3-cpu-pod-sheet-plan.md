@@ -621,3 +621,9 @@ git archive "<commit>:research/paper1-stochastic-service-queueing" tests analysi
 - the estimate duration and the replicate differences.
 
 Under emulation on the Mac, one qualify failed the overhead-fidelity gate and one qualify server left a stale pid file. Both steps passed on the 2i pod. If either recurs on the pod, it is a T9 finding, not an emulation effect.
+
+**T6 (reviewer A1–A5 ruling, 2026-11-27): the fake-server stop log of the whole run.**
+- `run-t3.sh` ends with `python -m tests.t3_fake_vllm.server_stop_tally /workspace/t3-tmp /workspace/rehearsal`, written to `server-stop-tally.json`.
+- It reports: servers launched; servers that got a terminating signal and reached `finally_end`; servers that never reached `finally_end`; stale `server-<pid>.pid` files.
+- The chain's own SIGKILL stage kills one collect on purpose, then `stop-owned` stops its server. Servers of that stage are listed, not counted as an anomaly. Any other unfinished server or stale pid is.
+- **If a stale pid or a qualify fidelity failure occurs on the pod: no rerun.** Collect the logs (`server-events.jsonl`, `launch-*.json`, the stage logs) and report.
