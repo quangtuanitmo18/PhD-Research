@@ -592,7 +592,7 @@ This is section 13 with the changes below. The caps (checkpoint 6.6 h, hard cap 
 **Image and template:**
 - Image 2j: manifest `sha256:4def3ac2…a53ad`, release `044b1fd7…2eeb` (`docs/evidence/pass2j-build-2026-11/`).
 - The push, the `PUSH.md` and a template `paper1-harness-2j` follow the researcher's push approval.
-- The `templateId` in the create command is filled from that template.
+- Pushed 2026-11-27 (`docs/evidence/pass2j-build-2026-11/PUSH.md`): template `sy54lcl3fo` = `paper1-harness-2j`. Create commands as in section 13, with `"templateId": "sy54lcl3fo"`, volume `paper1-t9-2j-workspace`, pod `paper1-t9-2j-cpu`, B6 receipt from `pass2j-build-2026-11`.
 
 **Test bundle (X6):**
 

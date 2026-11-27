@@ -12,14 +12,14 @@
 
 ## Giá trị hiện hành (đọc ở đây trước; thêm 2026-11-24 sau T9 trên 2h)
 
-`src` đóng băng cho pilot: image 2i là image của ngày thuê (cập nhật 2026-11-27, push 2i). Đổi `src` nào cũng phải build lại, rồi T8 và
+`src` đóng băng cho pilot: image 2j là image của ngày thuê (cập nhật 2026-11-27, push 2j). Đổi `src` nào cũng phải build lại, rồi T8 và
 T9. Bảng này là nguồn duy nhất; giá trị cũ ở phụ lục "Lịch sử image", chỉ để tra.
 
 | Mục | Giá trị |
 |---|---|
-| Image | `tuanquang1811/paper1-nvidia-harness@sha256:2aa33e4ddce48d0eb79dd33295d888685d37aefec8bb99b04d1cbd4feffabe7d` (pass 2i; image manifest, không phải index; repo Docker Hub Private; `docs/evidence/pass2i-build-2026-11/PUSH.md`) |
-| Release (`shasum -a 256 environment/nvidia/release.json`, C0, C8R7, C12) | `83dd821e1040196ebbdb163e2061bae696baa83c6a5125921b268f6a72415ff3` (98 tệp; nhánh `feature/paper1-v4-run-limits`, worktree `paper1-v4-run-limits`) |
-| Template Runpod | id `ek99e8rcua`, tên `paper1-harness-2i` (template mới; `iqohd78gsq` = `paper1-harness-2h` giữ lại để tra) |
+| Image | `tuanquang1811/paper1-nvidia-harness@sha256:4def3ac2ca776d6678c7a24f4d39e9062c9ee27e23e7421faf1ea02d8c9a53ad` (pass 2j; image manifest, không phải index; repo Docker Hub Private; `docs/evidence/pass2j-build-2026-11/PUSH.md`) |
+| Release (`shasum -a 256 environment/nvidia/release.json`, C0, C8R7, C12) | `044b1fd7aa5bda3b09c6d10318c0e33663eaf62ec00e29777f31012bee712eeb` (98 tệp; nhánh `feature/paper1-v4-run-limits`, worktree `paper1-v4-run-limits`) |
+| Template Runpod | id `sy54lcl3fo`, tên `paper1-harness-2j` (template mới; `ek99e8rcua` = 2i, `iqohd78gsq` = 2h giữ lại để tra) |
 | Chuỗi người ký (mọi file ký) | `Nguyen Quang Tuan (quangtuanitmo18)` |
 | SHA hàm ký `/workspace/p1-sign-helpers.sh` (C4) | `ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8` |
 | Trần qualify (C6) | 7200 s / 5 USD |
@@ -57,9 +57,9 @@ username `tuanquang1811`, password = token. Không dán token vào chat.
 
 | Ô | Giá trị |
 |---|---|
-| Name | `paper1-harness-2i` (id `ek99e8rcua`; template cũ ở phụ lục "Lịch sử image") |
+| Name | `paper1-harness-2j` (id `sy54lcl3fo`; template cũ ở phụ lục "Lịch sử image") |
 | Visibility / Compute type | Private / NVIDIA GPU |
-| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:2aa33e4ddce48d0eb79dd33295d888685d37aefec8bb99b04d1cbd4feffabe7d` (pass 2i; các image cũ ở phụ lục "Lịch sử image") |
+| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:4def3ac2ca776d6678c7a24f4d39e9062c9ee27e23e7421faf1ea02d8c9a53ad` (pass 2j; các image cũ ở phụ lục "Lịch sử image") |
 | Registry credentials | mục ở A2 |
 | Container start command | để trống |
 | Container disk | 80 GB |
@@ -175,7 +175,7 @@ paper1ctl prepare-assets --release "${PAPER1_RELEASE_MANIFEST}" --asset-root "${
 
 ```bash
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/research/paper1-stochastic-service-queueing
-ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2i-build-2026-11/release-build-receipt.json
+ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2j-build-2026-11/release-build-receipt.json
 ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/p1-sign-helpers.sh' < docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh
 ```
 
@@ -220,14 +220,14 @@ ký). Trong `collect` chỉ cần kiểm vài giờ một lần.
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json
 ```
 
-Đạt: dòng thứ hai bắt đầu bằng `83dd821e1040196ebbdb163e2061bae696baa83c6a5125921b268f6a72415ff3` (pass 2i,
-98 tệp; `docs/evidence/pass2i-build-2026-11/`). Các release cũ: phụ lục "Lịch sử image".
+Đạt: dòng thứ hai bắt đầu bằng `044b1fd7aa5bda3b09c6d10318c0e33663eaf62ec00e29777f31012bee712eeb` (pass 2j,
+98 tệp; `docs/evidence/pass2j-build-2026-11/`). Các release cũ: phụ lục "Lịch sử image".
 
 **C1 [Claude Code qua MCP] Tạo pod** (quyết định 2026-11-20, bằng chứng
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
 0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
 `gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
-chat**: `templateId` `ek99e8rcua` (`paper1-harness-2i`, image `tuanquang1811/paper1-nvidia-harness@sha256:2aa33e4ddce48d0eb79dd33295d888685d37aefec8bb99b04d1cbd4feffabe7d`, pass 2i), `cloud` SECURE,
+chat**: `templateId` `sy54lcl3fo` (`paper1-harness-2j`, image `tuanquang1811/paper1-nvidia-harness@sha256:4def3ac2ca776d6678c7a24f4d39e9062c9ee27e23e7421faf1ea02d8c9a53ad`, pass 2j), `cloud` SECURE,
 `gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
 có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
 giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.
@@ -452,13 +452,13 @@ Sửa 2026-11-23 (G-1, T9 trên image 2g): report đọc **inventory đo của c
 - Với image 2g (export chưa có `workload/`), report diễn tập **không chạy được** theo bước này; đó là
   lý do phải build image mới.
 - Trước khi chạy, mã report trên Mac phải là mã của release đang thuê: `release.json` phải là release
-  của C0 (pass 2i: `83dd821e…`; image kế tiếp đổi giá trị này, C0 ghi giá trị mới), và `release-check`
+  của C0 (pass 2j: `044b1fd7…`; image kế tiếp đổi giá trị này, C0 ghi giá trị mới), và `release-check`
   phải qua. Phải thấy `RELEASE-OK` và hai dòng `true`/`98`; nếu khác thì **không chạy report**.
 
 ```bash
 mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" -C "$R/extract"
 PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
-C0_RELEASE=83dd821e1040196ebbdb163e2061bae696baa83c6a5125921b268f6a72415ff3  # = C0 (pass 2i); đổi cùng C0
+C0_RELEASE=044b1fd7aa5bda3b09c6d10318c0e33663eaf62ec00e29777f31012bee712eeb  # = C0 (pass 2j); đổi cùng C0
 shasum -a 256 environment/nvidia/release.json | grep -q "^${C0_RELEASE} " && echo RELEASE-OK
 PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 98'
 ls "$R/extract/workload/manifest.json" "$R/extract/workload/workloads/measurement-closed-inventory.jsonl" "$R/extract/workload/workloads/measurement-open-skeleton.jsonl"
@@ -672,7 +672,7 @@ Không thử lại trên pod (trừ một lần resume theo cây quyết định
 cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json && PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
 ```
 
-Đạt: `release.json` bắt đầu bằng release của C0 (pass 2i: `83dd821e…`), `release-check` qua với 98 tệp. Rồi:
+Đạt: `release.json` bắt đầu bằng release của C0 (pass 2j: `044b1fd7…`), `release-check` qua với 98 tệp. Rồi:
 
 ```bash
 D=~/paper1-results/nvidia-campaign-v4-pilot-rental1; mkdir -p "$D/export-001" "$D/receipts"
@@ -739,6 +739,9 @@ riêng (`id_rsa`), không dán nội dung prompt.
 - **Build 2i (2026-11-27), đã điền:** C0 release `83dd821e…15ff3` (98 tệp, worktree `paper1-v4-run-limits`); C1
   template `ek99e8rcua` (`paper1-harness-2i`), image `tuanquang1811/paper1-nvidia-harness@sha256:2aa33e4d…be7d`; B6 biên
   nhận `docs/evidence/pass2i-build-2026-11/release-build-receipt.json`.
+- **Build 2j (2026-11-27), đã điền:** C0 release `044b1fd7…2eeb` (98 tệp); C1 template `sy54lcl3fo`
+  (`paper1-harness-2j`), image `tuanquang1811/paper1-nvidia-harness@sha256:4def3ac2…a53ad`; B6 biên
+  nhận `docs/evidence/pass2j-build-2026-11/release-build-receipt.json`.
 - **Không thuê A100 trước khi T9 (pod CPU) xanh** (quyết định 2026-11-22).
 - **Stop "không xác nhận"** (note `2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md`, U1–U7, ký
   2026-11-21): bước mới C8R3b (diễn tập) và đoạn mới ở C11 (pilot), lệnh `resolve-unconfirmed-stop` trước
@@ -761,7 +764,8 @@ mỗi image: `paper1-harness-2c` → `2d` (2026-11-20) → `2e` → `2f` (2026-1
 | 2f | `dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` | `93aa54ac…b3a1` | 2026-11-23 | `docs/evidence/pass2f-build-2026-11/` |
 | 2g | `478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` | `8ab788a6…fdb8` | 2026-11-23 | `docs/evidence/pass2g-build-2026-11/` |
 | 2h | `66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` | `f054e2a9…be2c` | 2026-11-27 | `docs/evidence/pass2h-build-2026-11/` (template `iqohd78gsq` giữ tên `paper1-harness-2h`) |
-| **2i (hiện hành)** | `2aa33e4ddce48d0eb79dd33295d888685d37aefec8bb99b04d1cbd4feffabe7d` | `83dd821e…15ff3` | — | `docs/evidence/pass2i-build-2026-11/` (template mới `ek99e8rcua` = `paper1-harness-2i`) |
+| 2i | `2aa33e4ddce48d0eb79dd33295d888685d37aefec8bb99b04d1cbd4feffabe7d` | `83dd821e…15ff3` | 2026-11-27 | `docs/evidence/pass2i-build-2026-11/` (template `ek99e8rcua` = `paper1-harness-2i`) |
+| **2j (hiện hành)** | `4def3ac2ca776d6678c7a24f4d39e9062c9ee27e23e7421faf1ea02d8c9a53ad` | `044b1fd7…2eeb` | — | `docs/evidence/pass2j-build-2026-11/` (template `sy54lcl3fo` = `paper1-harness-2j`) |
 
 Khác: dòng `C0_RELEASE=` ở C8R7 còn `8ab788a6…` của 2g đến 2026-11-24 (pin cũ, bắt được ở T9 trên 2h, O1).
 
