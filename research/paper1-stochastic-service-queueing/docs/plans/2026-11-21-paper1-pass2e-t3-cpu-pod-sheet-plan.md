@@ -483,7 +483,13 @@ section 12.
   - `PUSH.md`;
   - the Runpod template `paper1-harness-2i`, by digest, with the read-only registry credential;
   - the current-values table of the operator guide.
-  The template id below is a placeholder until then.
+  Done 2026-11-27 (`7899fce`, `docs/evidence/pass2i-build-2026-11/PUSH.md`): registry digest equals the build;
+  template `ek99e8rcua` = `paper1-harness-2i`.
+
+**Commands at the "go"** (Runpod MCP; stock read again first; `list-pods` / `list-network-volumes` read empty first):
+1. `create-network-volume` `{"name": "paper1-t9-2i-workspace", "size": 200, "dataCenter": "EU-RO-1", "type": "STANDARD"}`.
+2. `create-pod` `{"name": "paper1-t9-2i-cpu", "templateId": "ek99e8rcua", "cloud": "SECURE", "cpu": {"id": "cpu3g", "vcpuCount": 32}, "disk": 80, "dataCenterIds": ["EU-RO-1"], "mounts": {"network": [{"volumeId": "<id from 1>", "path": "/workspace"}]}}`.
+   B6 copies `docs/evidence/pass2i-build-2026-11/release-build-receipt.json`.
 
 **Pod.** As for 2h: `cpu3g`, 32 vCPU / 128 GB, Secure, EU-RO-1 first. The 2h price was
 **1.28 USD/h**; the price is read again from stock at the "go". Network volume: 200 GB STANDARD at
