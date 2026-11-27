@@ -1,0 +1,10 @@
+FFFFFF.F                                                                 [100%]
+=========================== short test summary info ============================
+FAILED tests/test_release_root_installed_layout.py::test_explicit_release_at_its_tree_verifies_in_the_installed_layout
+FAILED tests/test_release_root_installed_layout.py::test_campaign_copy_alone_is_refused_for_a_v4_campaign
+FAILED tests/test_release_root_installed_layout.py::test_a_release_outside_its_tree_is_root_not_found_naming_the_paths_tried
+FAILED tests/test_release_root_installed_layout.py::test_a_tampered_release_in_its_tree_is_digests_do_not_verify
+FAILED tests/test_release_root_installed_layout.py::test_a_missing_release_file_is_refused
+FAILED tests/test_release_root_installed_layout.py::test_release_root_without_the_variable_is_root_not_found
+FAILED tests/test_release_root_installed_layout.py::test_estimate_cli_accepts_release_and_refuses_a_v4_campaign_without_it
+7 failed, 1 passed in 0.86s

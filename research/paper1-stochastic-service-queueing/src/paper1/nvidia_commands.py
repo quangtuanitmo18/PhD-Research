@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -166,6 +167,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_est.add_argument("--campaign", type=str, required=True)
     p_est.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
     p_est.add_argument("--authorization", type=Path, default=None)
+    p_est.add_argument("--release", type=Path, default=None)  # as collect; required for a v4 campaign (X1)
 
     p_frz = sub.add_parser("freeze")
     p_frz.add_argument("--campaign", type=str, required=True)
@@ -378,6 +380,132 @@ def _is_safe_rel_path(rel_path: object) -> bool:
     return ".." not in Path(rel_path).parts
 
 
+def _release_descriptor_root(
+    release_path: Path,
+    payload: Mapping[str, Any],
+    *,
+    allow_repo_fallback: bool,
+) -> tuple[Path | None, list[str]]:
+    """The tree a release descriptor's digests are checked against, and the paths tried.
+
+    A descriptor at ``<root>/environment/nvidia/release.json`` (or with ``pyproject.toml`` two levels
+    up) names its own root. Elsewhere (a campaign's ``manifest/release.json`` copy), ``allow_repo_fallback``
+    tries the source checkout the module runs from. In the image the module is installed in
+    ``site-packages``, so that fallback is not a release tree: the root is then ``None``
+    (RELEASE_ROOT_NOT_FOUND), never the copy's own directory (T9 on image 2i, 2026-11-27).
+    """
+    parent = release_path.resolve().parent
+    tried = [str(parent)]
+    if (parent.name == "nvidia" and parent.parent.name == "environment") or (
+        parent.parent.parent / "pyproject.toml"
+    ).is_file():
+        return parent.parent.parent, tried
+    if (parent / "pyproject.toml").is_file():
+        return parent, tried
+    if allow_repo_fallback and (
+        payload.get("schema_version") == "paper1-nvidia-release-v2" or "models" in payload
+    ):
+        checkout = Path(__file__).resolve().parents[2]
+        tried.append(str(checkout))
+        if (checkout / "pyproject.toml").is_file():
+            return checkout, tried
+        return None, tried
+    return parent, tried
+
+
+def _release_tree_or_none() -> Path | None:
+    """``nvidia_release.release_root()``, or None when no release tree is known (X3: never the
+    installed module's ``parents[2]``, which in the image is not a release tree)."""
+    from paper1.nvidia_release import ReleaseRootNotFoundError, release_root
+
+    try:
+        return release_root()
+    except ReleaseRootNotFoundError:
+        return None
+
+
+class StageReleaseRefused(ValueError):
+    """A stage cannot use the release descriptor it was given; ``code`` is the refusal reason."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(f"{code}: {detail}")
+        self.code = code
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class ResolvedRelease:
+    """The release a stage runs under: ``release`` as the runtime takes it, ``path`` when it is a file."""
+
+    release: Any
+    path: Path | None
+
+
+def _checked_release_payload(release_path: Path, payload: Mapping[str, Any]) -> Any:
+    if payload.get("schema_version") != "paper1-nvidia-release-v2":
+        return payload
+    root, tried = _release_descriptor_root(release_path, payload, allow_repo_fallback=True)
+    if root is None:
+        raise StageReleaseRefused(
+            "RELEASE_ROOT_NOT_FOUND",
+            f"no release tree for {release_path}; tried {', '.join(tried)} (none is a release tree). "
+            "Pass --release <release root>/environment/nvidia/release.json",
+        )
+    if not _verify_release_digests(release_path, dict(payload), allow_repo_fallback=True):
+        raise StageReleaseRefused("RELEASE_DIGESTS_DO_NOT_VERIFY", f"digests of {release_path} do not verify against {root}")
+    return {**dict(payload), "schema_version": "paper1-nvidia-release-v1"}
+
+
+def resolve_stage_release(
+    stage: str,
+    campaign_dir: Path,
+    campaign_id: str,
+    runtime_hooks: Mapping[str, Any] | None,
+    release_arg: Path | None,
+) -> ResolvedRelease:
+    """The one release resolver of estimate and collect (reviewer ruling X1, 2026-11-27).
+
+    The descriptor is the explicit one: the ``release_manifest`` hook, else ``--release``. A v4
+    campaign without it is refused (RELEASE_ARGUMENT_REQUIRED): its copy ``manifest/release.json``
+    sits outside any release tree, so it verifies only through the source checkout, which the image
+    does not have. Older campaigns keep the copy, checked as before, or no release when there is no
+    copy (``release`` None; collect then refuses). Raises ``StageReleaseRefused``.
+    """
+    hooked = runtime_hooks.get("release_manifest") if isinstance(runtime_hooks, Mapping) else None
+    explicit: Any = hooked if hooked is not None else release_arg
+    default_copy = campaign_dir / "manifest" / "release.json"
+    if explicit is None:
+        if is_v4_campaign(campaign_id):
+            raise StageReleaseRefused(
+                "RELEASE_ARGUMENT_REQUIRED",
+                f"{stage} of a v4 campaign takes --release <release root>/environment/nvidia/release.json "
+                f"(as collect); the campaign copy {default_copy} is not used alone",
+            )
+        if not default_copy.is_file():
+            return ResolvedRelease(None, None)  # as before: estimate needs none; collect refuses a None release
+        try:
+            explicit = json.loads(default_copy.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise StageReleaseRefused("RELEASE_NOT_FOUND", f"{default_copy}: {type(exc).__name__}") from exc
+    if isinstance(explicit, (str, Path)):
+        path = Path(explicit)
+        if not path.is_file():
+            raise StageReleaseRefused("RELEASE_NOT_FOUND", f"{path} is not a file")
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise StageReleaseRefused("RELEASE_NOT_FOUND", f"{path}: {type(exc).__name__}") from exc
+        if not isinstance(loaded, dict):
+            raise StageReleaseRefused("RELEASE_NOT_AN_OBJECT", str(path))
+        return ResolvedRelease(_checked_release_payload(path, loaded), path)
+    if isinstance(explicit, Mapping) and explicit.get("schema_version") == "paper1-nvidia-release-v2":
+        check_path = release_arg if isinstance(release_arg, Path) and release_arg.is_file() else default_copy
+        if not check_path.is_file():
+            raise StageReleaseRefused("RELEASE_NOT_FOUND", f"no file to check the release mapping against: {check_path}")
+        return ResolvedRelease(_checked_release_payload(check_path, explicit), None)
+    return ResolvedRelease(explicit, None)
+
+
 def _verify_release_digests(
     release_path: Path,
     payload: dict[str, Any],
@@ -396,23 +524,9 @@ def _verify_release_digests(
     file_digests = payload.get("file_digests")
     if not isinstance(file_digests, dict) or len(file_digests) == 0:
         return False
-    base_root = release_path.resolve().parent
-    if (
-        base_root.name == "nvidia"
-        and base_root.parent.name == "environment"
-    ) or (base_root.parent.parent / "pyproject.toml").is_file():
-        base_root = base_root.parent.parent
-    elif (
-        allow_repo_fallback
-        and not (base_root / "pyproject.toml").is_file()
-        and (
-            payload.get("schema_version") == "paper1-nvidia-release-v2"
-            or "models" in payload
-        )
-    ):
-        repo_fallback = Path(__file__).resolve().parents[2]
-        if (repo_fallback / "pyproject.toml").is_file():
-            base_root = repo_fallback
+    base_root, _tried = _release_descriptor_root(release_path, payload, allow_repo_fallback=allow_repo_fallback)
+    if base_root is None:
+        return False
     for rel_path, expected_sha in file_digests.items():
         if not _is_safe_rel_path(rel_path) or not is_sha256_hex(expected_sha):
             return False
@@ -491,7 +605,10 @@ def _verify_execution_assets_ready(
         return True
 
     if rel_p is None:
-        rel_p = Path(__file__).resolve().parents[2] / "environment" / "nvidia" / "release.json"
+        tree = _release_tree_or_none()  # X3: was the installed module's parents[2]
+        if tree is None:
+            return False
+        rel_p = tree / "environment" / "nvidia" / "release.json"
 
     res = verify_prepared_assets_receipt(
         target,
@@ -3946,9 +4063,11 @@ def _load_open_loop_skeletons_from_workload(
             campaign_dir,
         ]
     )
-    repo_root = Path(__file__).resolve().parents[2]
+    repo_root = _release_tree_or_none()  # X3: was the installed module's parents[2]
     workload_candidates.extend(
-        [
+        []
+        if repo_root is None
+        else [
             repo_root / "environment" / "nvidia" / "release-assets-v1" / "workloads",
             repo_root / "environment" / "nvidia" / "release-assets-v1",
         ]
@@ -4141,28 +4260,6 @@ load_open_loop_skeletons_from_workload = _load_open_loop_skeletons_from_workload
 # ---- closed-loop mu_hat(16) capacity qualification (signed uniform-cap amendment B2) ------------
 
 
-def _qualification_release_arg(campaign_dir: Path, runtime_hooks: Mapping[str, Any]) -> Any:
-    """The release manifest for the qualification runtime, verified as ``collect`` does."""
-    explicit = runtime_hooks.get("release_manifest")
-    default_copy = campaign_dir / "manifest" / "release.json"
-    if explicit is not None:
-        release: Any = explicit
-    elif default_copy.is_file() and not default_copy.is_symlink():
-        release = default_copy
-    else:
-        raise ValueError("CAPACITY_QUALIFICATION_NO_RELEASE: no manifest/release.json for the runtime")
-    if isinstance(release, Path):
-        loaded = json.loads(release.read_text(encoding="utf-8"))
-        if not isinstance(loaded, dict):
-            raise ValueError(f"CAPACITY_QUALIFICATION_NO_RELEASE: {release} is not an object")  # noqa: TRY004 (estimate refuses on ValueError)
-        if loaded.get("schema_version") == "paper1-nvidia-release-v2":
-            if not _verify_release_digests(release, loaded, allow_repo_fallback=True):
-                raise ValueError(f"CAPACITY_QUALIFICATION_NO_RELEASE: digests of {release} do not verify")
-            return {**loaded, "schema_version": "paper1-nvidia-release-v1"}
-        return loaded
-    return release
-
-
 def _poll_drained(base_url: str, timeout_s: float) -> dict[str, Any]:
     """Poll /metrics until running and waiting are 0 or ``timeout_s`` passes (drain evidence)."""
     import math
@@ -4220,6 +4317,7 @@ def _make_qualification_runner(
     *,
     campaign_id: str,
     campaign_dir: Path,
+    release: Any,
     authorization: Path,
     rt_cfg: Mapping[str, Any],
     runtime_hooks: Mapping[str, Any],
@@ -4267,7 +4365,7 @@ def _make_qualification_runner(
         runtime = NvidiaRuntime(
             campaign_id=campaign_id,
             campaign_dir=campaign_dir,
-            release_manifest=_qualification_release_arg(campaign_dir, runtime_hooks),
+            release_manifest=release,  # resolved once by resolve_stage_release, as collect (X1)
             authorization=authorization,
             stage_scope="estimate",
             stream_backend=backend,
@@ -4448,6 +4546,7 @@ def _run_estimate_cmd(
         campaign_dir,
         runtime_hooks,
         rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None,
+        release_path=getattr(args, "release", None),  # as collect
     ):
         return _refuse('estimate', 'NOT_VERIFY_EXECUTION_ASSETS_READY_CAMPAIGN_DIR_RUNTIME_HOOKS', 'condition: not _verify_execution_assets_ready( campaign_dir, runtime_hooks, rt_cfg_est if isinstance(rt_cfg_est, Mapping) else None, )')
     est_refusal = v4_estimate_refusal(campaign_dir, args.campaign)
@@ -4531,6 +4630,17 @@ def _run_estimate_cmd(
             except CapacityQualificationConfigError as exc:
                 print(f"estimate refused: {exc}", file=sys.stderr)
                 return 2
+        # Reviewer ruling X1 (2026-11-27): one release resolver for estimate and collect, after the
+        # campaign's own refusals and before any server work. Only a v4 estimate runs a release-bound
+        # runtime (the closed-loop qualification); older estimates never read a release.
+        est_release = ResolvedRelease(None, None)
+        if v4_models is not None:
+            try:
+                est_release = resolve_stage_release(
+                    "estimate", campaign_dir, args.campaign, runtime_hooks, getattr(args, "release", None)
+                )
+            except StageReleaseRefused as refused:
+                return _refuse("estimate", refused.code, refused.detail)
         if not isinstance(capacity_runners, Mapping) and rt_cfg:
             _ensure_cli_lifecycle_manager(
                 rt_cfg, campaign_dir, watchdog=watchdog, owned_out=owned_servers
@@ -4636,7 +4746,7 @@ def _run_estimate_cmd(
                 q_runner = runtime_hooks.get("capacity_qualification_runner")
                 if not callable(q_runner):
                     q_runner = _make_qualification_runner(
-                        campaign_id=args.campaign, campaign_dir=campaign_dir,
+                        campaign_id=args.campaign, campaign_dir=campaign_dir, release=est_release.release,
                         authorization=Path(args.authorization), rt_cfg=rt_cfg, runtime_hooks=runtime_hooks,
                         watchdog=watchdog, model_id=model_id, base_url=b_url or None,
                         limits={
@@ -6228,8 +6338,9 @@ def _discover_config_dirs(
             bundle_root_found = True
 
     if not bundle_root_found:
-        repo_configs = Path(__file__).resolve().parents[2] / "configs"
-        _add(repo_configs)
+        tree = _release_tree_or_none()  # X3: was the installed module's parents[2]
+        if tree is not None:
+            _add(tree / "configs")
 
     return tuple(found)
 
@@ -7506,49 +7617,14 @@ def _run_collect_cmd(
                         },
                     )
 
-            default_rel_copy = campaign_dir / "manifest" / "release.json"
-            explicit_rel = runtime_hooks.get("release_manifest") or getattr(args, "release", None)
-            if explicit_rel is not None:
-                release_arg: Any = explicit_rel
-            elif default_rel_copy.is_file():
-                release_arg = json.loads(default_rel_copy.read_text(encoding="utf-8"))
-            else:
-                release_arg = None
-            if (dispatcher is None and stream_backend is None) or not (
-                isinstance(release_arg, Mapping)
-                or (isinstance(release_arg, Path) and release_arg.is_file())
-            ):
-                return _refuse('collect', 'DISPATCHER_IS_NONE_AND_STREAM_BACKEND_IS_NONE_OR_NOT_ISINSTA', 'condition: (dispatcher is None and stream_backend is None) or not ( isinstance(release_arg, Mapping) or (isinstance(release_arg, Path) and release_arg.is_file()) )')
-            if isinstance(release_arg, Path) and release_arg.is_file():
-                rel_loaded = json.loads(release_arg.read_text(encoding="utf-8"))
-                if not isinstance(rel_loaded, dict):
-                    return _refuse('collect', 'NOT_ISINSTANCE_REL_LOADED_DICT', 'condition: not isinstance(rel_loaded, dict)')
-                if rel_loaded.get("schema_version") == "paper1-nvidia-release-v2":
-                    if not _verify_release_digests(
-                        release_arg, rel_loaded, allow_repo_fallback=True
-                    ):
-                        return _refuse('collect', 'NOT_VERIFY_RELEASE_DIGESTS_RELEASE_ARG_REL_LOADED_ALLOW_REPO', 'condition: not _verify_release_digests( release_arg, rel_loaded, allow_repo_fallback=True )')
-                    release_arg = {
-                        **rel_loaded,
-                        "schema_version": "paper1-nvidia-release-v1",
-                    }
-            elif (
-                isinstance(release_arg, Mapping)
-                and release_arg.get("schema_version") == "paper1-nvidia-release-v2"
-            ):
-                rel_check_path = (
-                    explicit_rel
-                    if isinstance(explicit_rel, Path) and explicit_rel.is_file()
-                    else default_rel_copy
-                )
-                if not rel_check_path.is_file() or not _verify_release_digests(
-                    rel_check_path, dict(release_arg), allow_repo_fallback=True
-                ):
-                    return _refuse('collect', 'NOT_REL_CHECK_PATH_IS_FILE_OR_NOT_VERIFY_RELEASE_DIGESTS_REL', 'condition: not rel_check_path.is_file() or not _verify_release_digests( rel_check_path, dict(release_arg), allow_repo_fallback=True )')
-                release_arg = {
-                    **dict(release_arg),
-                    "schema_version": "paper1-nvidia-release-v1",
-                }
+            try:
+                release_arg: Any = resolve_stage_release(
+                    "collect", campaign_dir, args.campaign, runtime_hooks, getattr(args, "release", None)
+                ).release
+            except StageReleaseRefused as refused:
+                return _refuse("collect", refused.code, refused.detail)
+            if (dispatcher is None and stream_backend is None) or not isinstance(release_arg, Mapping):
+                return _refuse('collect', 'DISPATCHER_IS_NONE_AND_STREAM_BACKEND_IS_NONE_OR_NO_RELEASE', 'condition: (dispatcher is None and stream_backend is None) or not isinstance(release_arg, Mapping)')
             server_starter = runtime_hooks.get("server_starter")
             server_lifecycle: Any = None
             if server_starter is None and isinstance(rt_cfg, Mapping):

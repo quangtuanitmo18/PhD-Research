@@ -311,8 +311,15 @@ python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID
 python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="estimate", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-estimate" / "stage-manifest.json")'
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json"
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
-paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json"; echo "estimate rc=$?"
+paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"; echo "estimate rc=$?"
 ```
+
+`--release` là bắt buộc với campaign v4 từ image 2j (ruling X1 ngày 2026-11-27, giống `collect`).
+- `estimate refused: RELEASE_ARGUMENT_REQUIRED`: thiếu `--release`.
+- `estimate refused: RELEASE_NOT_FOUND`: `${PAPER1_RELEASE_MANIFEST}` rỗng, tức shell chưa `source` `session.env` (C4).
+- `estimate refused: RELEASE_ROOT_NOT_FOUND`: `--release` trỏ vào một file nằm ngoài cây release, ví dụ bản sao `manifest/release.json` của campaign.
+
+Trong cả ba trường hợp: `source` lại `session.env` rồi chạy lại đúng lệnh trên. Chưa có replicate nào chạy nên không mất gì.
 
 Không đạt → **dán `${PAPER1_CAMPAIGN_DIR}/qualification/estimate-failure.json`** (capacity report, mọi
 probe với lý do, lag p99, hàng đợi) và `cat /sys/fs/cgroup/cpu.stat` (`nr_throttled`: trượt vì throttle

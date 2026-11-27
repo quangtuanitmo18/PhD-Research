@@ -138,7 +138,7 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     # T4 mid-estimate (review of 2026-11-23): /metrics answers 500 during an estimate. Whatever the
     # exit, a reason is printed, no server survives, and the port is free; then the real estimate runs.
     fault = chain.paper1ctl(["estimate", "--campaign", chain.CAMPAIGN_ID, "--root", str(root), "--authorization",
-                             str(est_auth)], env, logs / "estimate-fault.log", 1800,
+                             str(est_auth), "--release", str(chain.RELEASE)], env, logs / "estimate-fault.log", 1800,
                             {**chain.SERVICE_TIME_ESTIMATE_ENV, "FAKE_VLLM_METRICS_ERROR": "1"})
     assert fault.returncode != 0, "an estimate with a failing /metrics must not succeed"
     assert "estimate refused:" in fault.stderr or "estimate failed:" in fault.stderr, fault.stderr[-3000:]

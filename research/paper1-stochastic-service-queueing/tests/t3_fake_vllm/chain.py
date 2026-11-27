@@ -217,7 +217,7 @@ def run_estimate(root: Path, auth: Path, env: dict[str, str], logs: Path, *,
     """``paper1ctl estimate``; ``extra`` replaces the fake engine's service time or adds a fault knob
     (the v4 failure scenarios)."""
     return _run([str(HARNESS_VENV / "bin" / "paper1ctl"), "estimate", "--campaign", CAMPAIGN_ID, "--root", str(root),
-                 "--authorization", str(auth)], {**env, **SERVICE_TIME_ESTIMATE_ENV, **(extra or {})},
+                 "--authorization", str(auth), "--release", str(RELEASE)],  # X1 (2026-11-27): as collect {**env, **SERVICE_TIME_ESTIMATE_ENV, **(extra or {})},
                 logs / log_name, ESTIMATE_COMMAND_TIMEOUT_S)
 
 

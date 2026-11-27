@@ -203,6 +203,7 @@ def _estimate(fix: Any, tmp_path: Path, clock: _Clock, runners: dict) -> int:
         "skeletons": [{"run_id": "r-overrun", "model_id": "main7b", "stage": "S1", "rho_nominal": 0.5,
                        "unit_arrival_offsets_s": [0.1, 0.2], "skeleton_sha256": "a" * 64}],
         "watchdog_clock": clock,
+        "release_manifest": fix.release_path,  # ruling X1 (2026-11-27): a v4 estimate takes its release
     }
     with patch("paper1.nvidia_commands._check_http_health", return_value=True):
         return cmds._run_estimate_cmd(args, runtime_hooks=hooks)

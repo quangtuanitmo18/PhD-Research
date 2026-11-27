@@ -249,7 +249,9 @@ def _seat(tmp_path: Path, campaign_id: str = DEV, *, rt_cfg: dict[str, Any] | No
 
 def _run_estimate(seeded: _Seeded, campaign_dir: Path, toml: Path, auth: Path, **hooks: Any) -> int:
     all_hooks = {"capacity_runners": {"main7b": _PoolRunner()}, "deadline_calibrations": _deadline_runs(),
-                 "skeletons": [], "campaign_config_path": str(toml), **hooks}
+                 "skeletons": [], "campaign_config_path": str(toml),
+                 # ruling X1 (2026-11-27): estimate of a v4 campaign takes its release as collect does
+                 "release_manifest": seeded.fix.release_path, **hooks}
     return cmds.campaign_main(
         ["estimate", "--campaign", campaign_dir.name, "--root", str(seeded.root), "--authorization", str(auth)],
         runtime_hooks=all_hooks,
@@ -447,7 +449,8 @@ def test_qualification_runtime_gets_the_lifecycle_manager(tmp_path: Path, monkey
     for key, manager in managers:
         rt_cfg = {key: manager} if key else {}
         runner = cmds._make_qualification_runner(
-            campaign_id=DEV, campaign_dir=tmp_path, authorization=tmp_path / "auth.json", rt_cfg=rt_cfg,
+            campaign_id=DEV, campaign_dir=tmp_path, release=hooks["release_manifest"],
+            authorization=tmp_path / "auth.json", rt_cfg=rt_cfg,
             runtime_hooks=hooks, watchdog=None, model_id="main7b", base_url=None, limits=limits,
         )
         with pytest.raises(_Built):

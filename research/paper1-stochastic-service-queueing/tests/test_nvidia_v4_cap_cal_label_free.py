@@ -319,6 +319,7 @@ def _estimate(seeded: _Seeded, campaign_id: str, toml: Path, runners: dict[str, 
         ["estimate", "--campaign", campaign_id, "--root", str(seeded.root), "--authorization", str(auth)],
         runtime_hooks={"capacity_runners": runners, "deadline_calibrations": deadline_runs,
                        "skeletons": [], "campaign_config_path": str(toml),
+                       "release_manifest": seeded.fix.release_path,  # ruling X1 (2026-11-27)
                        "capacity_qualification_runner": _QualLog(log if log is not None else [])},
     )
 

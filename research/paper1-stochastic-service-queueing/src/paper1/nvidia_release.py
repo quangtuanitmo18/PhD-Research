@@ -255,12 +255,30 @@ class VllmSourceManifestMissingError(ValueError):
     """The pinned vLLM source manifest cannot be read from the release root."""
 
 
+class ReleaseRootNotFoundError(VllmSourceManifestMissingError):
+    """RELEASE_ROOT_NOT_FOUND: neither ``PAPER1_RELEASE_ROOT`` nor a source checkout names the release tree."""
+
+
 def release_root() -> Path:
     """The root of the release tree: ``PAPER1_RELEASE_ROOT`` when set (the image sets it to
-    ``/opt/paper1``; the package itself is installed elsewhere), the repository root otherwise.
-    One variable, never a guess from where the installed module happens to be."""
+    ``/opt/paper1`` in ``session.env``; the package itself is installed elsewhere), else the source
+    checkout the module runs from (a directory with ``pyproject.toml``).
+
+    T9 on image 2i (2026-11-27): in the installed layout the module's ``parents[2]`` is
+    ``site-packages``' parent, not a release tree; a shell that has not sourced ``session.env`` (a
+    non-interactive SSH command) then got that wrong path. It is refused instead, naming both paths
+    tried (reviewer ruling X2/X3).
+    """
     configured = os.environ.get(RELEASE_ROOT_ENV, "").strip()
-    return Path(configured) if configured else Path(__file__).resolve().parents[2]
+    if configured:
+        return Path(configured)
+    checkout = Path(__file__).resolve().parents[2]
+    if (checkout / "pyproject.toml").is_file():
+        return checkout
+    raise ReleaseRootNotFoundError(
+        f"RELEASE_ROOT_NOT_FOUND: tried {RELEASE_ROOT_ENV} (unset) and {checkout} (no pyproject.toml); "
+        f"source environment/nvidia/session.env (guide C4) or set {RELEASE_ROOT_ENV}"
+    )
 
 
 def pinned_installed_vllm_files() -> dict[str, str]:
@@ -271,7 +289,12 @@ def pinned_installed_vllm_files() -> dict[str, str]:
     source manifest under :func:`release_root`. A manifest that cannot be read raises
     :class:`VllmSourceManifestMissingError` naming the path and the variable.
     """
-    manifest_path = release_root() / PINNED_UPSTREAM_VLLM_RELPATH / "manifest.json"
+    try:
+        manifest_path = release_root() / PINNED_UPSTREAM_VLLM_RELPATH / "manifest.json"
+    except ReleaseRootNotFoundError as exc:
+        raise VllmSourceManifestMissingError(
+            f"vLLM source manifest {PINNED_UPSTREAM_VLLM_RELPATH}/manifest.json not readable: {exc}"
+        ) from exc
     try:
         files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
         digests = {f["path"]: f["sha256"] for f in files if f["path"].startswith("vllm/")}

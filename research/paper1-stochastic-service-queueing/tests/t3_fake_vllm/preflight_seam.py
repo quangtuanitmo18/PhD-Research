@@ -10,6 +10,7 @@ Usage: python -m tests.t3_fake_vllm.preflight_seam <campaign_root> <release.json
 
 from __future__ import annotations
 
+import os
 import platform
 import sys
 from pathlib import Path
@@ -29,8 +30,20 @@ from tests.t3_fake_vllm.mac_probes import (
 FAKED_ON_LINUX: tuple[str, ...] = ("nvidia-smi", "foreign_gpu_pids", "vllm --help=all")
 
 
+# Local in-image check only (reviewer ruling X4(b), 2026-11-27): the Mac's Docker VM has 10 vCPU and
+# 8 GB, below the release minimum (16 vCPU, 64 GB). With T3_LOCAL_FAKE_HARDWARE=1 the vCPU and RAM
+# probes are answered as on a pod, so the chain can run in the image before a pod is rented. Never set
+# on a pod: a T9 run must keep the real answers (the run script does not set it, and the evidence of a
+# local run names it).
+LOCAL_FAKE_HARDWARE_ENV = "T3_LOCAL_FAKE_HARDWARE"
+LOCAL_FAKE_HARDWARE: dict[str, str] = {"vcpu": "32", "ram_gb": "125.0"}
+
+
 def linux_answers() -> dict[str, str]:
-    return {"nvidia-smi": NVIDIA_SMI, "foreign_gpu_pids": "", "foreign-gpu-pids": ""}
+    answers = {"nvidia-smi": NVIDIA_SMI, "foreign_gpu_pids": "", "foreign-gpu-pids": ""}
+    if os.environ.get(LOCAL_FAKE_HARDWARE_ENV) == "1":
+        answers.update(LOCAL_FAKE_HARDWARE)
+    return answers
 
 
 def main(argv: list[str]) -> int:
