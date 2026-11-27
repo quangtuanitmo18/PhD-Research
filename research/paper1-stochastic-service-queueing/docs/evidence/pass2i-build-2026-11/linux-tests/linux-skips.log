@@ -1,0 +1,5 @@
+..s....                                                                  [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_nvidia_preflight_pass2d.py:101: needs a mounted /workspace
+6 passed, 1 skipped in 1.29s
+rc=0
