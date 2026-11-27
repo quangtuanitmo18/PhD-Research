@@ -40,9 +40,27 @@ LOCAL_FAKE_HARDWARE_ENV = "T3_LOCAL_FAKE_HARDWARE"
 LOCAL_FAKE_HARDWARE: dict[str, str] = {"vcpu": "32", "ram_gb": "125.0", "free_disk_gb": "190.0"}
 
 
-def linux_answers() -> dict[str, str]:
+POD_MARKERS: tuple[str, ...] = ("RUNPOD_POD_ID", "RUNPOD_POD_HOSTNAME")
+
+
+def _pod_markers_present(proc1_environ: Path = Path("/proc/1/environ")) -> list[str]:
+    """Runpod markers in this process's environment or in PID 1's. A non-interactive SSH command does
+    not inherit the container's environment (found for PAPER1_* on image 2i), so PID 1 is read too."""
+    found = [k for k in POD_MARKERS if os.environ.get(k)]
+    try:
+        raw = proc1_environ.read_bytes()
+    except OSError:
+        raw = b""
+    found += [k for k in POD_MARKERS if (k + "=").encode() in raw and k not in found]
+    return found
+
+
+def linux_answers(proc1_environ: Path = Path("/proc/1/environ")) -> dict[str, str]:
     answers = {"nvidia-smi": NVIDIA_SMI, "foreign_gpu_pids": "", "foreign-gpu-pids": ""}
     if os.environ.get(LOCAL_FAKE_HARDWARE_ENV) == "1":
+        markers = _pod_markers_present(proc1_environ)
+        if markers:  # reviewer A4 (2026-11-27): the local switch never runs on a pod
+            raise SystemExit(f"{LOCAL_FAKE_HARDWARE_ENV}=1 refused on a pod ({', '.join(markers)} present)")
         answers.update(LOCAL_FAKE_HARDWARE)
     return answers
 

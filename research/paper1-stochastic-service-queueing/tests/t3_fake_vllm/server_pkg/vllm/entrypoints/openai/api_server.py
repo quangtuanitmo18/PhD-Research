@@ -42,6 +42,7 @@ import sys
 import threading
 import time
 from collections import deque
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -426,7 +427,18 @@ def main(argv: list[str]) -> int:
     httpd = Server((flags["--host"], int(flags["--port"])), Handler)
     stop = threading.Event()
 
+    def _server_event(event: str) -> None:
+        # Reviewer A2 (2026-11-27): a stale server-<pid>.pid must say how the server ended. SIGTERM
+        # received and the finally block reached are recorded; a pid file with no "finally_end" was
+        # killed before its cleanup (after "sigterm": the lifecycle's SIGKILL on timeout; without it:
+        # SIGKILL or OOM). Test code (fake server) only.
+        rd = os.environ.get("FAKE_VLLM_RECORD_DIR", "")
+        if rd:
+            with suppress(OSError), open(Path(rd) / "server-events.jsonl", "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"pid": os.getpid(), "event": event, "monotonic": time.monotonic()}) + "\n")
+
     def _on_term(_signum: int, _frame: Any) -> None:
+        _server_event(f"signal_{_signum}")
         stop.set()
         threading.Thread(target=httpd.shutdown, daemon=True).start()
 
@@ -441,6 +453,7 @@ def main(argv: list[str]) -> int:
         record_dir = os.environ.get("FAKE_VLLM_RECORD_DIR", "")
         if record_dir:
             (Path(record_dir) / f"server-{os.getpid()}.pid").unlink(missing_ok=True)
+        _server_event("finally_end")
     return 0
 
 

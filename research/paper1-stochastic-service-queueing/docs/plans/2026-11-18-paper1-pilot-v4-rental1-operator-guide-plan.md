@@ -90,6 +90,12 @@ ssh root@<ip> -p <port> -i ~/.ssh/id_rsa
 
 Vào được thì gõ ngay `tmux` (mất kết nối: SSH lại rồi `tmux attach`).
 
+**Chế độ shell (reviewer A5, 2026-11-27).**
+- Mọi lệnh `[Pod]` trong guide chạy trong **phiên SSH tương tác** (login shell) đã `source environment/nvidia/session.env` (B1, C3). `collect` chạy trong `tmux` mở từ chính phiên đó.
+- Lệnh SSH **không tương tác** chỉ dùng cho các bước `[Mac]`: `cat >` (B6) và `rsync` (C8R6, C9, C12). Không bước nào gọi `paper1ctl` theo kiểu `ssh … 'paper1ctl …'`.
+- Lý do: một lệnh không tương tác không có biến `PAPER1_*` và không có `paper1ctl` trên PATH (`command not found`). Kể từ image 2j, `release_root()` báo `RELEASE_ROOT_NOT_FOUND` thay vì chạy trên một đường dẫn sai.
+- Bằng chứng: các lệnh B1–B8, C3, C5, C7 được chạy nguyên văn theo cả hai chế độ trong image 2j, ở `docs/evidence/pass2j-build-2026-11/a5/`.
+
 **B1 [Pod] Mở phiên:**
 
 ```bash

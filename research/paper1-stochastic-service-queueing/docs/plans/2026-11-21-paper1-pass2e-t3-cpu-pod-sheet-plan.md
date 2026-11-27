@@ -608,6 +608,8 @@ git archive "<commit>:research/paper1-stochastic-service-queueing" tests analysi
 - The operator guide's C7 does too.
 
 **Never set `T3_LOCAL_FAKE_HARDWARE` on a pod.**
+- `run-t3.sh` for 2j starts with `unset T3_LOCAL_FAKE_HARDWARE`, and the evidence records `env | grep T3_` (expected empty).
+- The seam refuses the switch when a Runpod marker (`RUNPOD_POD_ID`, `RUNPOD_POD_HOSTNAME`) is in its own environment or in PID 1's (`/proc/1/environ`, since a non-interactive SSH command does not inherit the container's environment). Reviewer A4; test `tests/test_local_fake_hardware_guard.py`.
 - It exists only for the local in-image check.
 - `run-t3.sh` does not set it.
 - On the pod, `shell-ulimit.txt` and the preflight report show the real vCPU, RAM and disk.

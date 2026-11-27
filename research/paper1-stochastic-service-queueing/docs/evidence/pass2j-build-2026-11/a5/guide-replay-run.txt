@@ -1,0 +1,71 @@
+=== non-interactive (Mac side, B6)
+B6 receipt rc=0
+B6 sign helpers rc=0
+=== non-interactive paper1ctl (not in the guide)
+bash: line 1: paper1ctl: command not found
+rc=127
+echo "=== interactive login shell: $0 login_shell=$(shopt -q login_shell && echo yes || echo no)"
+export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+cd /opt/paper1 && source environment/nvidia/session.env
+echo "B1 ${PAPER1_RELEASE_MANIFEST} ${PAPER1_MODEL_ASSET_ROOT} ${PAPER1_REMOTE_HF_HOME}"
+paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --descriptor-only --offline | grep -E '"release_ready"|verified_file_count'; echo "B3 rc=${PIPESTATUS[0]}"
+paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --receipt /workspace/release-build-receipt.json --require-full-weights --asset-root "${PAPER1_MODEL_ASSET_ROOT}" --offline > /tmp/b7.json 2>&1; echo "B7 rc=$?"; grep -o '"release_ready": [a-z]*' /tmp/b7.json | head -1
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root /tmp/try-campaigns --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" > /tmp/b8.txt 2>&1; echo "B8 rc=$?"; tail -c 300 /tmp/b8.txt; echo
+sha256sum /tmp/try-campaigns/${PAPER1_CAMPAIGN_ID}/workload/workloads/*open-skeleton.jsonl
+export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+cd /opt/paper1 && source environment/nvidia/session.env
+export PAPER1_CAMPAIGN_DIR="${PAPER1_REMOTE_CAMPAIGN_ROOT}/${PAPER1_CAMPAIGN_ID}"
+sha256sum /workspace/p1-sign-helpers.sh
+source /workspace/p1-sign-helpers.sh
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_MODEL_ASSET_ROOT}/prepared-assets-receipt.json" > /tmp/c5.txt 2>&1; echo "C5 init rc=$?"; tail -c 200 /tmp/c5.txt; echo
+paper1ctl preflight --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}" > /tmp/c5p.txt 2>&1; echo "C5 preflight rc=$? (no GPU: refusal expected, not a release one)"; grep -o -E 'refused: [A-Z_0-9]+|RELEASE_[A-Z_]+' /tmp/c5p.txt | sort -u | head -4
+paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" 2>&1 | tail -2; echo "C7 (no qualification/authorization yet: refusal expected, not a release one)"
+exit
+Welcome to Ubuntu 22.04.5 LTS (GNU/Linux 6.12.76-linuxkit x86_64)
+
+ * Documentation:  https://help.ubuntu.com
+ * Management:     https://landscape.canonical.com
+ * Support:        https://ubuntu.com/pro
+
+This system has been minimized by removing packages and content that are
+not required on a system that users do not log into.
+
+To restore this content, you can run the 'unminimize' command.
+root@6b46a355a188:~# <ell=$(shopt -q login_shell && echo yes || echo no)"
+=== interactive login shell: -bash login_shell=yes
+root@6b46a355a188:~# export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+root@6b46a355a188:~# cd /opt/paper1 && source environment/nvidia/session.env
+root@6b46a355a188:/opt/paper1# <{PAPER1_MODEL_ASSET_ROOT} ${PAPER1_REMOTE_HF_HOME}"
+B1 /opt/paper1/environment/nvidia/release.json /workspace/models/qwen2.5-v1 /workspace/hf-cache
+root@6b46a355a188:/opt/paper1# <verified_file_count'; echo "B3 rc=${PIPESTATUS[0]}"
+  "release_ready": true,
+  "verified_file_count": 98,
+B3 rc=0
+root@6b46a355a188:/opt/paper1# <-o '"release_ready": [a-z]*' /tmp/b7.json | head -1
+B7 rc=0
+"release_ready": true
+root@6b46a355a188:/opt/paper1# <>&1; echo "B8 rc=$?"; tail -c 300 /tmp/b8.txt; echo
+B8 rc=0
+r1-nvidia-initialized-campaign-v1", "skeletons_path": "/tmp/try-campaigns/nvidia-campaign-v4-pilot/manifest/skeletons.json", "source_manifests_path": "/tmp/try-campaigns/nvidia-campaign-v4-pilot/manifest/source-manifests.json", "workload_dir": "/tmp/try-campaigns/nvidia-campaign-v4-pilot/workload"}
+
+root@6b46a355a188:/opt/paper1# <AMPAIGN_ID}/workload/workloads/*open-skeleton.jsonl
+0cf3fc10b75d7479d23e89e8e7344e9a72035a1a28da1513428a03d92db0ca6b  /tmp/try-campaigns/nvidia-campaign-v4-pilot/workload/workloads/measurement-open-skeleton.jsonl
+f6f5d620d5a2795d7463a99cbafc70d18a6b11900719c35e5a537543bcc0b0ad  /tmp/try-campaigns/nvidia-campaign-v4-pilot/workload/workloads/warmup-open-skeleton.jsonl
+root@6b46a355a188:/opt/paper1# < export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+root@6b46a355a188:/opt/paper1# <opt/paper1 && source environment/nvidia/session.env
+root@6b46a355a188:/opt/paper1# <PAPER1_REMOTE_CAMPAIGN_ROOT}/${PAPER1_CAMPAIGN_ID}"
+root@6b46a355a188:/opt/paper1# sha256sum /workspace/p1-sign-helpers.sh
+ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8  /workspace/p1-sign-helpers.sh
+root@6b46a355a188:/opt/paper1# source /workspace/p1-sign-helpers.sh
+root@6b46a355a188:/opt/paper1# <echo "C5 init rc=$?"; tail -c 200 /tmp/c5.txt; echo
+C5 init rc=0
+est/skeletons.json", "source_manifests_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/source-manifests.json", "workload_dir": "/workspace/campaigns/nvidia-campaign-v4-pilot/workload"}
+
+root@6b46a355a188:/opt/paper1# <+|RELEASE_[A-Z_]+' /tmp/c5p.txt | sort -u | head -4
+C5 preflight rc=2 (no GPU: refusal expected, not a release one)
+refused: MISSING_EVIDENCE_HASH
+root@6b46a355a188:/opt/paper1# <rization yet: refusal expected, not a release one)"
+estimate refused: AUTH_IS_NONE: condition: auth is None
+C7 (no qualification/authorization yet: refusal expected, not a release one)
+root@6b46a355a188:/opt/paper1# exit
+logout
