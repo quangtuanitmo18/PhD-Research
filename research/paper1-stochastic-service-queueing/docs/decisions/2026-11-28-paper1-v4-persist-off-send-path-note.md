@@ -1,6 +1,6 @@
 # Paper 1, campaign v4: D4 — the budget record off the request path. Note for signing
 
-Status: **Revision 2 + X1, approved for signature by the reviewer 2026-11-28** (Q1 = record-only; Q2 = yes, scope by outcome; interval = 1.0 s; Q4 = (b)). **Not signed yet.** Category B: it changes how the budget record is kept when the process dies.
+Status: **SIGNED 2026-11-29.** The researcher signed in chat ("Ký D4", Nguyen Quang Tuan (quangtuanitmo18), 2026-11-29). That answers the reviewer's approval of revision 2 + X1 on 2026-11-28, with its rulings: Q1 = record-only; Q2 = yes, scope by outcome; interval = 1.0 s; Q4 = (b). Signer: Nguyen Quang Tuan (quangtuanitmo18). Category B: it changes how the budget record is kept when the process dies. The signed text is this file at the commit that records the signature; any later change is an appended amendment.
 Order: draft → reviewer → the researcher's signature → code. No code has been written for it.
 
 - Signer when signed: Nguyen Quang Tuan (quangtuanitmo18).
