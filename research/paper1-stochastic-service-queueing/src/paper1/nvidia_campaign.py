@@ -963,12 +963,14 @@ class CampaignRunner:
                 json.dumps(self._raw_approvals_payload, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8",
             )
-        if (
-            self.watchdog.cumulative_elapsed_seconds == 0.0
-            and sum(self.watchdog.phase_checks.values()) == 0
-            and not self.watchdog.usage_path.exists()
-        ):
-            self.watchdog._last_clock = self.watchdog._clock()
+        usage_exists = self.watchdog.usage_path.exists()  # file I/O outside the watchdog lock (D4)
+        with self.watchdog._lock:  # D4: memory only, never races the writer's merge
+            if (
+                self.watchdog.cumulative_elapsed_seconds == 0.0
+                and sum(self.watchdog.phase_checks.values()) == 0
+                and not usage_exists
+            ):
+                self.watchdog._last_clock = self.watchdog._clock()
         budget_snap = self.watchdog.persist()
         if self.ledger_path.exists() or self.ledger_path.is_symlink():
             self._validate_ledger_ready_for_main(self._read_ledger(), allow_terminal=True)
@@ -1395,15 +1397,18 @@ class CampaignRunner:
         in the run's failure artifact.
         """
         wd = self.watchdog
-        was_unconfirmed = bool(wd.unsafe_unconfirmed_stop or not wd.stop_confirmed
-                               or not wd.engine_quiescence_confirmed)
-        prior_reason = wd.unconfirmed_stop_reason
-        prior_id = wd.unconfirmed_stop_id
-        wd.stop_confirmed = True
-        wd.engine_quiescence_confirmed = True
-        wd.unsafe_unconfirmed_stop = False
-        wd.unconfirmed_stop_reason = None
-        wd.unconfirmed_stop_id = None  # ruling R18 on L9: cleared with the flags
+        # D4 (note 2026-11-28 §3.2): memory only under the watchdog lock, so the clear never races the
+        # writer's merge; the persist below runs after the lock is released.
+        with wd._lock:
+            was_unconfirmed = bool(wd.unsafe_unconfirmed_stop or not wd.stop_confirmed
+                                   or not wd.engine_quiescence_confirmed)
+            prior_reason = wd.unconfirmed_stop_reason
+            prior_id = wd.unconfirmed_stop_id
+            wd.stop_confirmed = True
+            wd.engine_quiescence_confirmed = True
+            wd.unsafe_unconfirmed_stop = False
+            wd.unconfirmed_stop_reason = None
+            wd.unconfirmed_stop_id = None  # ruling R18 on L9: cleared with the flags
         ledger = self._read_ledger()
         if was_unconfirmed or ledger_records_unconfirmed_stop(ledger):
             split_val = getattr(run.split, "value", str(run.split))
