@@ -18,7 +18,9 @@
   - estimate rc 0, freeze rc 0;
   - rehearsal collect, stop, verify, export and in-container verify-copy all rc 0 (14:40Z).
   - The Mac probably slept for part of this, which suspends Docker's VM.
-  - The chain's later steps (reduced pilot, SIGKILL, E1) were still running when this was written. Their outcome is not part of N4.
+  - After the rehearsal, the reduced-pilot collect refused to run: `clock session changed across restart ('linux_btime:1795862326' -> 'linux_btime:1795868328'); failing closed because uncheckpointed elapsed time cannot be verified`. The chain ended rc 1 after 2 h 06 min (`attempt2/`).
+  - Cause (inferred): the Mac slept. Docker's VM then reported a different boot time, and the harness's clock-session guard failed closed, as designed.
+  - It concerns the chain steps after the export, not N4. The reduced pilot, SIGKILL and E1 steps were covered on the pod in T9 on 2j.
 
 ## C8R6 (verified by running)
 
