@@ -1,0 +1,11 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl qualify --campaign nvidia-campaign-v4-pilot --root /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns --authorization /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/qualify-authorization.json
+rc=2
+--- stdout
+
+--- stderr
+qualify failed: CB_OVERHEAD_EXCEEDED_main7b_burst32
+qualify overhead bounds (gate: C/B upper < 1.05; B/A in [0.95, 1.05]):
+  external3b/burst32: C/B upper latency 1.0024 makespan 1.0036; B/A latency [0.9740, 1.0100] makespan [0.9884, 1.0030]
+  external3b/burst4: C/B upper latency 1.0089 makespan 1.0112; B/A latency [0.9999, 1.0039] makespan [0.9971, 1.0043]
+  main7b/burst32: C/B upper latency 1.0389 makespan 1.1709; B/A latency [0.9961, 1.0145] makespan [0.9932, 1.0091]
+  main7b/burst4: C/B upper latency 1.0093 makespan 1.0111; B/A latency [0.9992, 1.0061] makespan [0.9984, 1.0152]
