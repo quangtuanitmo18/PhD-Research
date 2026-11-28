@@ -5662,6 +5662,10 @@ def reconcile_admission_events_and_requests(
 class NvidiaRuntime:
     """Explicit runtime backend implementing `CampaignRunner` backend protocol + `stop_owned()`."""
 
+    # D4 test hook (signed note 2026-11-28, T-D4.2): the current run's ``state_lock``, set when a run
+    # starts. Read-only, for the blocking-call tracer's held-lock check; nothing in the runtime reads it.
+    _state_lock_for_tests: threading.RLock | None = None
+
     def __init__(
         self,
         *,
@@ -8385,6 +8389,7 @@ class NvidiaRuntime:
                 segment_mark_error = f"{type(exc).__name__}: {exc}"
 
         state_lock = threading.RLock()
+        self._state_lock_for_tests = state_lock  # D4 test hook (read-only, T-D4.2)
         telemetry_lock = threading.Lock()
         abort_event = threading.Event()
         worker_step_event = threading.Event()
