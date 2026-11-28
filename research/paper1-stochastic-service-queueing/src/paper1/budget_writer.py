@@ -49,6 +49,7 @@ class BudgetRecordWriter:
         if interval_s <= 0:
             raise ValueError("interval_s must be positive")
         self._write_once = write_once
+        self._interval_s = interval_s
         self._interval_ns = int(interval_s * 1_000_000_000)
         self._clock = clock
         self._name = name
@@ -92,6 +93,11 @@ class BudgetRecordWriter:
         thread = self._thread
         return thread is not None and thread.is_alive() and not self._stop_requested
 
+    def _thread_died(self) -> bool:
+        """Not alive WITHOUT a stop request: never started, or the thread ended on its own."""
+        thread = self._thread
+        return not self._stop_requested and (thread is None or not thread.is_alive())
+
     def stop(self, *, final_write: bool = True) -> None:
         """Stop the thread; with ``final_write`` do one more write first (``persist_now``)."""
         try:
@@ -109,7 +115,7 @@ class BudgetRecordWriter:
 
     def mark_dirty(self) -> None:
         """Mark the record dirty. Memory only: no I/O, no wait on ``_write_lock``."""
-        alive = self.is_alive()
+        died = self._thread_died()
         with self._cond:
             if self._dirty:
                 self._writes_coalesced += 1
@@ -117,12 +123,15 @@ class BudgetRecordWriter:
                 self._dirty = True
                 self._dirty_since_ns = self._clock()
                 self._cond.notify_all()
-            if not alive and not self._dead_noted:
-                self._dead_noted = True
-                self._writer_dead += 1
+            if died:
+                self._note_dead_locked()
 
     def write_now(self, *, timeout_s: float = 30.0) -> None:
-        """Return after a write that started after this call has finished; raise its error."""
+        """Return after a write that started after this call has finished; raise its error.
+
+        After ``stop()`` the write runs in the caller (a late ``persist_now`` stays durable) and is
+        not counted as ``writer_dead``; a thread that ended without a stop request is.
+        """
         if not self.is_alive():
             self._write_in_caller()
             return
@@ -143,21 +152,46 @@ class BudgetRecordWriter:
                 if error is not None:
                     raise error
                 return
-        # The thread died while we waited: write in the caller.
+        # The thread ended (or was stopped) while we waited: write in the caller.
         self._write_in_caller()
 
+    def _note_dead_locked(self) -> None:
+        if not self._dead_noted:  # recorded once per run (reset by drain_stats)
+            self._dead_noted = True
+            self._writer_dead += 1
+
     def _write_in_caller(self) -> None:
-        with self._cond:
-            if not self._dead_noted:  # recorded once per run (reset by drain_stats)
-                self._dead_noted = True
-                self._writer_dead += 1
+        if self._thread_died():
+            with self._cond:
+                self._note_dead_locked()
         error = self._perform_write(KIND_NOW_IN_CALLER)
         if error is not None:
             raise error
 
+    def _note_error_locked(self, error: BaseException) -> None:
+        self._writer_errors += 1
+        message = _describe(error)
+        if self._writer_error_first is None:
+            self._writer_error_first = message
+        self._writer_error_last = message
+
+    def _keep_dirty_locked(self, since: int | None) -> None:
+        if self._dirty and self._dirty_since_ns is not None:
+            since = self._dirty_since_ns if since is None else min(since, self._dirty_since_ns)
+        self._dirty = True
+        self._dirty_since_ns = since
+
     # -- the write (note §3.2 steps 1 and 5 around write_once = steps 2-4) ---------------------
 
     def _perform_write(self, kind: str) -> BaseException | None:
+        """One write. Returns its error (from ``write_once`` or from the clock), never raises."""
+        return self._perform_write_detail(kind)[0]
+
+    def _perform_write_detail(self, kind: str) -> tuple[BaseException | None, bool]:
+        """One write: (its error, whether the clock failed). Never raises.
+
+        Every started write is completed in the bookkeeping, so no ``write_now`` waits on it in vain.
+        """
         with self._write_lock:
             with self._cond:
                 self._started_seq += 1
@@ -165,61 +199,76 @@ class BudgetRecordWriter:
                 taken_since = self._dirty_since_ns
                 self._dirty = False
                 self._dirty_since_ns = None
-                start = self._clock()
                 self._inflight_since_ns = taken_since
-                self._last_attempt_ns = start
+            start: int | None = None
+            end: int | None = None
             error: BaseException | None = None
+            clock_failed = False
             try:
-                self._write_once()
-            except BaseException as exc:  # noqa: BLE001 - counted, kept dirty, retried (§3.3)
-                error = exc
-            end = self._clock()
+                start = self._clock()
+                with self._cond:
+                    self._last_attempt_ns = start
+                try:
+                    self._write_once()
+                except BaseException as exc:  # noqa: BLE001 - counted, kept dirty, retried (§3.3)
+                    error = exc
+                end = self._clock()
+            except BaseException as exc:  # noqa: BLE001 - clock failure, outside write_once
+                error = error if error is not None else exc
+                clock_failed = True
             with self._cond:
                 self._inflight_since_ns = None
-                self._durations.append((start, end - start, kind))
+                if start is not None and end is not None:
+                    self._durations.append((start, end - start, kind))
                 if error is None:
                     self._writes += 1
-                    if taken_since is not None:
+                    if taken_since is not None and end is not None:
                         self._record_age_max_ns = max(self._record_age_max_ns, end - taken_since)
                 else:
-                    self._writer_errors += 1
-                    message = _describe(error)
-                    if self._writer_error_first is None:
-                        self._writer_error_first = message
-                    self._writer_error_last = message
-                    since = taken_since if taken_since is not None else start
-                    if self._dirty and self._dirty_since_ns is not None:
-                        since = min(since, self._dirty_since_ns)
-                    self._dirty = True
-                    self._dirty_since_ns = since
+                    self._note_error_locked(error)
+                    self._keep_dirty_locked(taken_since if taken_since is not None else start)
                 self._completed_seq = seq
                 self._results[seq] = error
                 self._results.pop(seq - _RESULTS_KEPT, None)
                 self._cond.notify_all()
-        return error
+        return error, clock_failed
 
     def _run(self) -> None:
         while True:
-            with self._cond:
-                while True:
+            try:
+                kind = self._next_write_kind()
+                if kind is None:
+                    return
+                _error, backoff = self._perform_write_detail(kind)
+            except BaseException as exc:  # noqa: BLE001 - the writer never dies silently (§3.3)
+                with self._cond:
+                    self._note_error_locked(exc)
+                    self._keep_dirty_locked(None)
+                backoff = True
+            if backoff:  # the clock cannot schedule the retry: wait one interval in real time
+                with self._cond:
                     if self._stop_requested:
                         return
-                    if self._started_seq < self._want_seq:
-                        kind = KIND_NOW
-                        break
-                    timeout = _IDLE_WAIT_S
-                    if self._dirty:
-                        now = self._clock()
-                        if self._last_attempt_ns is None:
-                            kind = KIND_WRITER
-                            break
-                        due = self._last_attempt_ns + self._interval_ns
-                        if now >= due:
-                            kind = KIND_WRITER
-                            break
-                        timeout = min(timeout, (due - now) / 1_000_000_000)
-                    self._cond.wait(timeout)
-            self._perform_write(kind)
+                    self._cond.wait(self._interval_s)
+
+    def _next_write_kind(self) -> str | None:
+        """Wait (bounded) until a write is due; ``None`` on a stop request."""
+        with self._cond:
+            while True:
+                if self._stop_requested:
+                    return None
+                if self._started_seq < self._want_seq:
+                    return KIND_NOW
+                timeout = _IDLE_WAIT_S
+                if self._dirty:
+                    if self._last_attempt_ns is None:
+                        return KIND_WRITER
+                    now = self._clock()
+                    due = self._last_attempt_ns + self._interval_ns
+                    if now >= due:
+                        return KIND_WRITER
+                    timeout = min(timeout, (due - now) / 1_000_000_000)
+                self._cond.wait(timeout)
 
     # -- stats -----------------------------------------------------------------------------------
 

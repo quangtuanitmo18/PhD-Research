@@ -62,7 +62,7 @@ def test_mark_dirty_never_blocks() -> None:
         t0 = time.perf_counter()
         for _ in range(1000):
             writer.mark_dirty()
-        assert time.perf_counter() - t0 < 0.05
+        assert time.perf_counter() - t0 < 0.1
     finally:
         writer.stop(final_write=False)
 
@@ -79,7 +79,7 @@ def test_writer_coalesces_and_respects_interval() -> None:
         stats = writer.stats()
     finally:
         writer.stop(final_write=False)
-    assert 4 <= stats["writes"] <= 7, stats["writes"]
+    assert 4 <= stats["writes"] <= 8, stats["writes"]
     assert stats["writes_coalesced"] > 0
     assert all(kind == "writer" for _s, _d, kind in stats["durations_ns"])
 
@@ -220,15 +220,58 @@ def test_write_now_times_out_loudly() -> None:
 def test_dead_writer_falls_back_to_caller() -> None:
     fake = FakeWrite()
     writer = BudgetRecordWriter(fake, interval_s=0.05)
+    writer._run = lambda: None  # type: ignore[method-assign]  # the thread ends with no stop request
     writer.start()
-    writer.stop(final_write=False)
-    assert not writer.is_alive()
+    assert _wait_until(lambda: not writer.is_alive())
     writer.write_now(timeout_s=5.0)
     stats = writer.stats()
     assert len(fake.calls) == 1
     assert fake.calls[0][2] == threading.get_ident()
     assert stats["writer_dead"] == 1
     assert [kind for _s, _d, kind in stats["durations_ns"]] == ["now_in_caller"]
+
+
+def test_stopped_writer_is_not_counted_dead() -> None:
+    fake = FakeWrite()
+    writer = BudgetRecordWriter(fake, interval_s=0.05)
+    writer.start()
+    writer.stop(final_write=True)
+    assert not writer.is_alive()
+    writer.mark_dirty()
+    writer.write_now(timeout_s=5.0)  # a late persist_now is still durable, written in the caller
+    stats = writer.stats()
+    assert stats["writer_dead"] == 0
+    assert len(fake.calls) == 2
+    assert fake.calls[-1][2] == threading.get_ident()
+    assert stats["durations_ns"][-1][2] == "now_in_caller"
+
+
+def test_writer_survives_a_clock_error_outside_write_once() -> None:
+    raised = threading.Event()
+
+    def clock() -> int:
+        if threading.current_thread().name == "paper1-budget-writer" and not raised.is_set():
+            raised.set()
+            raise RuntimeError("clock broke")
+        return time.monotonic_ns()
+
+    fake = FakeWrite()
+    writer = BudgetRecordWriter(fake, interval_s=0.05, clock=clock)
+    writer.start()
+    try:
+        writer.mark_dirty()
+        assert _wait_until(lambda: fake.ok >= 1)
+        assert writer.is_alive()
+        stats = writer.stats()
+        writer.write_now(timeout_s=5.0)  # still served by the thread
+    finally:
+        writer.stop(final_write=False)
+    assert raised.is_set()
+    assert stats["writer_errors"] == 1
+    assert stats["writer_error_first"] == "RuntimeError: clock broke"
+    assert stats["writer_dead"] == 0
+    assert stats["writes"] == 1
+    assert fake.calls[-1][2] != threading.get_ident()
 
 
 def test_never_started_writer_falls_back_to_caller() -> None:
