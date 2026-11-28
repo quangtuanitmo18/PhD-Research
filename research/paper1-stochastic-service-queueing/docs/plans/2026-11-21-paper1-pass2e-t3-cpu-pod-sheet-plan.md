@@ -659,3 +659,19 @@ Reviewer ruling 2026-11-28 (N5). Same image and template (`sy54lcl3fo`, `4def3ac
 Prompt text is never copied: the traces and JSON were checked to carry none (`"prompt_text_stored": false`).
 
 **Verdict rule:** T9b is green when the three scenarios and the in-process test pass with their unchanged assertions, the benchmark JSON files are on the Mac with matched SHA, and T6 shows no unfinished server and no stale pid. **No A100 pod before T9b is reported.**
+
+### 15.1 Correction after T9b (2026-11-28)
+
+**The scenario campaign cannot be on the container disk.**
+- T9b ran with `--basetemp=/root/t3-tmp`. The production preflight refused it: `WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK`.
+- The campaign directory must be on the persistent `/workspace` mount (`nvidia_qualification.py:486-550`).
+- A rerun of the three scenarios uses `--basetemp=/workspace/t3-tmp`. N3 then sizes their service time from the network-volume ceiling (about 10 req/s, so about 3.2 s).
+
+**Expected time and caps for that rerun (inferred).**
+- Expected: pod start and P2b–P5 15 min; scenario file 2–2.5 h; wrap-up 10 min. About 2.7 h.
+- Checkpoint 4 h (1.5×). Hard cap 6 h.
+- At 0.88 USD/h (`cpu3m` 16) that is about 2.4 USD expected and 5.3 USD at the cap.
+
+**Before any rental:** a dry-run of the full scenario command in the 2j container on the Mac, not only step 1. The wrap-up's copy wait stays 60 min. The Mac copies as soon as `PACKED` appears.
+
+Evidence: `docs/evidence/t9b-2j-2026-11-28/`.

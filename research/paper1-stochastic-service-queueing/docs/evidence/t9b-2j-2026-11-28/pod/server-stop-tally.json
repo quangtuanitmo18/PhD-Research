@@ -1,0 +1,72 @@
+{
+  "record_dirs": [
+    {
+      "finally_end": 0,
+      "launched": 0,
+      "not_finished_pids": [],
+      "record_dir": "/root/t3-tmp/estimate-scenarios0/t3/record",
+      "signalled": 0,
+      "signalled_and_finally_end": 0,
+      "signalled_not_finished_pids": [],
+      "stale_pid_files": []
+    },
+    {
+      "finally_end": 1,
+      "launched": 1,
+      "not_finished_pids": [],
+      "record_dir": "/root/t3-tmp/test_cap_on_the_wire_check_rea0/record",
+      "signalled": 1,
+      "signalled_and_finally_end": 1,
+      "signalled_not_finished_pids": [],
+      "stale_pid_files": []
+    },
+    {
+      "finally_end": 1,
+      "launched": 1,
+      "not_finished_pids": [],
+      "record_dir": "/root/t3-tmp/test_error_every_n_fails_only_0/record",
+      "signalled": 1,
+      "signalled_and_finally_end": 1,
+      "signalled_not_finished_pids": [],
+      "stale_pid_files": []
+    },
+    {
+      "finally_end": 1,
+      "launched": 1,
+      "not_finished_pids": [],
+      "record_dir": "/root/t3-tmp/test_slowdown_multiplies_the_s0/record",
+      "signalled": 1,
+      "signalled_and_finally_end": 1,
+      "signalled_not_finished_pids": [],
+      "stale_pid_files": []
+    },
+    {
+      "finally_end": 1,
+      "launched": 1,
+      "not_finished_pids": [],
+      "record_dir": "/root/t3-tmp/test_stall_count_stalls_only_t0/record",
+      "signalled": 1,
+      "signalled_and_finally_end": 1,
+      "signalled_not_finished_pids": [],
+      "stale_pid_files": []
+    },
+    {
+      "finally_end": 1,
+      "launched": 1,
+      "not_finished_pids": [],
+      "record_dir": "/root/t3-tmp/test_without_a_knob_nothing_is0/record",
+      "signalled": 1,
+      "signalled_and_finally_end": 1,
+      "signalled_not_finished_pids": [],
+      "stale_pid_files": []
+    }
+  ],
+  "total": {
+    "finally_end": 5,
+    "launched": 5,
+    "not_finished": 0,
+    "signalled": 5,
+    "signalled_and_finally_end": 5,
+    "stale_pid_files": 0
+  }
+}

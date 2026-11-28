@@ -1,0 +1,643 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="2" skipped="0" tests="11" time="60.339" timestamp="2026-11-28T12:41:25.521671+00:00" hostname="da3b9b30b47c"><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_estimate_unresolved_on_a_forced_error_rate" time="43.860"><error message="failed on setup with &quot;AssertionError: preflight refused: WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK&#10;    probe foreign_gpu_pids: ok&#10;    probe image_digest: ok&#10;    probe listening_ports: ok&#10;    probe listening_sockets: ok&#10;    probe ram_gb: ok&#10;    probe serving_config: planned_launcher&#10;    probe vcpu: ok&#10;    probe vllm_cli_flags: ok&#10;    probe vllm_installed_source: ok&#10;    probe workspace_free_disk_gb: error&#10;    probe error: WORKSPACE_DISK_PROBE_FAILED&#10;  &#10;assert 2 == 0&#10; +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/python', '-m', 'tests.t3_fake_vllm.preflight_seam', '/root/t3-tmp... probe vllm_installed_source: ok\n  probe workspace_free_disk_gb: error\n  probe error: WORKSPACE_DISK_PROBE_FAILED\n').returncode&quot;">tmp_path_factory = TempPathFactory(_given_basetemp=PosixPath('/root/t3-tmp'), _trace=&lt;pluggy._tracing.TagTracerSub object at 0x7ba7eef6cce0&gt;, _basetemp=PosixPath('/root/t3-tmp'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def qualified(tmp_path_factory: pytest.TempPathFactory) -&gt; dict:
+        """init -&gt; preflight -&gt; stage -&gt; sign -&gt; qualify (the chain's stage 2), then the estimate
+        authorization. One campaign for the three scenarios: each estimate attempt keeps the previous
+        attempt's qualification directory as ``&lt;model&gt;.superseded-&lt;k&gt;``."""
+        from tests.test_t3_rental_day_chain import _qualified_chain, _require_prerequisites
+    
+        _require_prerequisites()
+&gt;       state = _qualified_chain(tmp_path_factory.mktemp("estimate-scenarios"))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py:58: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/root/t3-tmp/estimate-scenarios0')
+
+    def _qualified_chain(tmp_path: Path) -&gt; dict:
+        """init -&gt; preflight -&gt; stage -&gt; sign -&gt; qualify, with the stage-2 checks; returns the chain state."""
+        scratch = tmp_path / "t3"
+        root = chain.prepare_scratch(scratch)
+        env = chain.chain_env(scratch)
+        logs = scratch / "logs"
+        camp = root / chain.CAMPAIGN_ID
+        record = scratch / "record"
+    
+        # The venv runs the code under test (the worktree's src on the Mac, the image's on the pod).
+        paper1_file = Path(chain.venv_paper1_file(env)).resolve()
+        allowed = [(chain.PROJECT / "src").resolve(), chain.HARNESS_VENV.resolve()]
+        assert any(paper1_file.is_relative_to(a) for a in allowed), paper1_file
+    
+        init = chain.run_init(root, env, logs)
+        assert init.returncode == 0, init.stderr[-3000:]
+        rcfg = json.loads((camp / "manifest" / "runtime-config.json").read_text(encoding="utf-8"))
+        assert rcfg.get("clock_domain_id") == "paper1-host-monotonic"
+        # D5: the installed-vLLM source hashes go through the wrapper: the fake installed tree on the Mac,
+        # the real patched vLLM on Linux.
+        branch = "real_python" if chain.ON_LINUX else "fake_installed"
+        calls = [json.loads(line) for line in (record / "wrapper-calls.jsonl").read_text().splitlines() if line.strip()]
+        assert any(c["branch"] == branch and "hashlib" in c.get("arg2", "") for c in calls), calls
+    
+        pre = chain.run_preflight(root, env, logs)
+&gt;       assert pre.returncode == 0, pre.stderr[-3000:]
+E       AssertionError: preflight refused: WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK
+E           probe foreign_gpu_pids: ok
+E           probe image_digest: ok
+E           probe listening_ports: ok
+E           probe listening_sockets: ok
+E           probe ram_gb: ok
+E           probe serving_config: planned_launcher
+E           probe vcpu: ok
+E           probe vllm_cli_flags: ok
+E           probe vllm_installed_source: ok
+E           probe workspace_free_disk_gb: error
+E           probe error: WORKSPACE_DISK_PROBE_FAILED
+E         
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/python', '-m', 'tests.t3_fake_vllm.preflight_seam', '/root/t3-tmp... probe vllm_installed_source: ok\n  probe workspace_free_disk_gb: error\n  probe error: WORKSPACE_DISK_PROBE_FAILED\n').returncode
+
+tests/test_t3_rental_day_chain.py:73: AssertionError</error></testcase><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_estimate_replicates_disagree_when_replicate_2_is_slower" time="0.005"><failure message="AssertionError: preflight refused: WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK&#10;    probe foreign_gpu_pids: ok&#10;    probe image_digest: ok&#10;    probe listening_ports: ok&#10;    probe listening_sockets: ok&#10;    probe ram_gb: ok&#10;    probe serving_config: planned_launcher&#10;    probe vcpu: ok&#10;    probe vllm_cli_flags: ok&#10;    probe vllm_installed_source: ok&#10;    probe workspace_free_disk_gb: error&#10;    probe error: WORKSPACE_DISK_PROBE_FAILED&#10;  &#10;assert 2 == 0&#10; +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/python', '-m', 'tests.t3_fake_vllm.preflight_seam', '/root/t3-tmp... probe vllm_installed_source: ok\n  probe workspace_free_disk_gb: error\n  probe error: WORKSPACE_DISK_PROBE_FAILED\n').returncode">request = &lt;FixtureRequest for &lt;Function test_estimate_replicates_disagree_when_replicate_2_is_slower&gt;&gt;
+
+    @pytest.mark.slow
+    def test_estimate_replicates_disagree_when_replicate_2_is_slower(request: pytest.FixtureRequest) -&gt; None:
+        if ON_DARWIN:  # the one allowed skip, as in the full chain; before the shared fixture qualifies
+            pytest.skip(LINUX_ONLY)
+&gt;       qualified: dict = request.getfixturevalue("qualified")
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py:138: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;FixtureRequest for &lt;Function test_estimate_replicates_disagree_when_replicate_2_is_slower&gt;&gt;
+argname = 'qualified'
+
+    def getfixturevalue(self, argname: str) -&gt; Any:
+        """Dynamically run a named fixture function.
+    
+        Declaring fixtures via function argument is recommended where possible.
+        But if you can only decide whether to use another fixture at test
+        setup time, you may use this function to retrieve it inside a fixture
+        or test function body.
+    
+        This method can be used during the test setup phase or the test run
+        phase. Avoid using it during the teardown phase.
+    
+        .. versionchanged:: 9.1
+            Calling ``request.getfixturevalue()`` during teardown to request a
+            fixture that was not already requested
+            :ref:`is deprecated &lt;dynamic-fixture-request-during-teardown&gt;`.
+    
+        :param argname:
+            The fixture name.
+        :raises pytest.FixtureLookupError:
+            If the given fixture could not be found.
+        """
+        # Note that in addition to the use case described in the docstring,
+        # getfixturevalue() is also called by pytest itself during item and fixture
+        # setup to evaluate the fixtures that are requested statically
+        # (using function parameters, autouse, etc).
+    
+&gt;       fixturedef = self._get_active_fixturedef(argname)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:630: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;FixtureRequest for &lt;Function test_estimate_replicates_disagree_when_replicate_2_is_slower&gt;&gt;
+argname = 'qualified'
+
+    def _get_active_fixturedef(self, argname: str) -&gt; FixtureDef[object]:
+        if argname == "request":
+            return RequestFixtureDef(self)
+    
+        # If we already finished computing a fixture by this name in this item,
+        # return it.
+        fixturedef = self._fixture_defs.get(argname)
+        if fixturedef is not None:
+            self._check_scope(fixturedef, fixturedef._scope)
+            return fixturedef
+    
+        # Find the appropriate fixturedef.
+        fixturedefs = self._arg2fixturedefs.get(argname, None)
+        if fixturedefs is None:
+            # We arrive here because of a dynamic call to
+            # getfixturevalue(argname) which was naturally
+            # not known at parsing/collection time.
+            fixturedefs = self._fixturemanager.getfixturedefs(argname, self._pyfuncitem)
+        # No fixtures defined with this name.
+        if fixturedefs is None:
+            raise FixtureLookupError(argname, self)
+        # The are no fixtures with this name applicable for the function.
+        if not fixturedefs:
+            raise FixtureLookupError(argname, self)
+    
+        # A fixture may override another fixture with the same name, e.g. a
+        # fixture in a module can override a fixture in a conftest, a fixture in
+        # a class can override a fixture in the module, and so on.
+        # An overriding fixture can request its own name (possibly indirectly);
+        # in this case it gets the value of the fixture it overrides, one level
+        # up.
+        # Check how many `argname`s deep we are, and take the next one.
+        # `fixturedefs` is sorted from furthest to closest, so use negative
+        # indexing to go in reverse.
+        index = -1
+        for request in self._iter_chain():
+            if request.fixturename == argname:
+                index -= 1
+        # If already consumed all of the available levels, fail.
+        if -index &gt; len(fixturedefs):
+            raise FixtureLookupError(argname, self)
+        fixturedef = fixturedefs[index]
+    
+        # Prepare a SubRequest object for calling the fixture.
+        try:
+            callspec = self._pyfuncitem.callspec
+        except AttributeError:
+            callspec = None
+        if callspec is not None and argname in callspec.params:
+            param = callspec.params[argname]
+            param_index = callspec.indices[argname]
+            # The parametrize invocation scope overrides the fixture's scope.
+            scope = callspec._arg2scope[argname]
+        else:
+            param = NOTSET
+            param_index = 0
+            scope = fixturedef._scope
+            self._check_fixturedef_without_param(fixturedef)
+        # The parametrize invocation scope only controls caching behavior while
+        # allowing wider-scoped fixtures to keep depending on the parametrized
+        # fixture. Scope control is enforced for parametrized fixtures
+        # by recreating the whole fixture tree on parameter change.
+        # Hence `fixturedef._scope`, not `scope`.
+        self._check_scope(fixturedef, fixturedef._scope)
+        subrequest = SubRequest(
+            self, scope, param, param_index, fixturedef, _ispytest=True
+        )
+    
+        if not self.session._setupstate.is_node_active(self.node):
+            # TODO(pytest10.1): Remove the `warn` and `if` and call
+            # _raise_teardown_lookup_error unconditionally.
+            warnings.warn(
+                FIXTURE_GETFIXTUREVALUE_DURING_TEARDOWN.format(argname=argname),
+                stacklevel=3,
+            )
+            if subrequest.node not in self.session._setupstate.stack:
+                self._raise_teardown_lookup_error(argname)
+    
+        # Make sure the fixture value is cached, running it if it isn't
+&gt;       fixturedef.execute(request=subrequest)
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:726: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;FixtureDef argname='qualified' scope='module' baseid='tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py'&gt;
+request = &lt;SubRequest 'qualified' for &lt;Function test_estimate_replicates_disagree_when_replicate_2_is_slower&gt;&gt;
+
+    def execute(self, request: SubRequest) -&gt; FixtureValue:
+        """Return the value of this fixture, executing it if not cached."""
+        # Ensure that the dependent fixtures requested by this fixture are loaded.
+        # This needs to be done before checking if we have a cached value, since
+        # if a dependent fixture has their cache invalidated, e.g. due to
+        # parametrization, they finalize themselves and fixtures depending on it
+        # (which will likely include this fixture) setting `self.cached_result = None`.
+        # See #4871
+        requested_fixtures_that_should_finalize_us = []
+        for argname in self.argnames:
+            fixturedef = request._get_active_fixturedef(argname)
+            # Saves requested fixtures in a list so we later can add our finalizer
+            # to them, ensuring that if a requested fixture gets torn down we get torn
+            # down first. This is generally handled by SetupState, but still currently
+            # needed when this fixture is not parametrized but depends on a parametrized
+            # fixture.
+            requested_fixtures_that_should_finalize_us.append(fixturedef)
+    
+        # Check for (and return) cached value/exception.
+        if self.cached_result is not None:
+            request_cache_key = self.cache_key(request)
+            cache_key = self.cached_result[1]
+            try:
+                # Attempt to make a normal == check: this might fail for objects
+                # which do not implement the standard comparison (like numpy arrays -- #6497).
+                cache_hit = bool(request_cache_key == cache_key)
+            except (ValueError, RuntimeError):
+                # If the comparison raises, use 'is' as fallback.
+                cache_hit = request_cache_key is cache_key
+    
+            if cache_hit:
+                if self.cached_result[2] is not None:
+                    exc, exc_tb = self.cached_result[2]
+&gt;                   raise exc.with_traceback(exc_tb)
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:1204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fixturedef = &lt;FixtureDef argname='qualified' scope='module' baseid='tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py'&gt;
+request = &lt;SubRequest 'qualified' for &lt;Function test_estimate_unresolved_on_a_forced_error_rate&gt;&gt;
+
+    def pytest_fixture_setup(
+        fixturedef: FixtureDef[FixtureValue], request: SubRequest
+    ) -&gt; FixtureValue:
+        """Execution of fixture setup."""
+        kwargs = {}
+        for argname in fixturedef.argnames:
+            kwargs[argname] = request.getfixturevalue(argname)
+    
+        fixturefunc = resolve_fixture_function(fixturedef, request)
+        my_cache_key = fixturedef.cache_key(request)
+    
+        if inspect.isasyncgenfunction(fixturefunc) or inspect.iscoroutinefunction(
+            fixturefunc
+        ):
+            auto_str = " with autouse=True" if fixturedef._autouse else ""
+            fail(
+                f"{request.node.name!r} requested an async fixture {request.fixturename!r}{auto_str}, "
+                "with no plugin or hook that handled it. This is an error, as pytest does not natively support it.\n"
+                "See: https://docs.pytest.org/en/stable/deprecations.html#sync-test-depending-on-async-fixture",
+                pytrace=False,
+            )
+    
+        try:
+&gt;           result = call_fixture_func(fixturefunc, request, kwargs)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:1328: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fixturefunc = &lt;function qualified at 0x7ba7ee106660&gt;
+request = &lt;SubRequest 'qualified' for &lt;Function test_estimate_unresolved_on_a_forced_error_rate&gt;&gt;
+kwargs = {'tmp_path_factory': TempPathFactory(_given_basetemp=PosixPath('/root/t3-tmp'), _trace=&lt;pluggy._tracing.TagTracerSub object at 0x7ba7eef6cce0&gt;, _basetemp=PosixPath('/root/t3-tmp'), _retention_count=3, _retention_policy='all')}
+
+    def call_fixture_func(
+        fixturefunc: _FixtureFunc[FixtureValue], request: FixtureRequest, kwargs
+    ) -&gt; FixtureValue:
+        if inspect.isgeneratorfunction(fixturefunc):
+            fixturefunc = cast(Callable[..., Generator[FixtureValue]], fixturefunc)
+            generator = fixturefunc(**kwargs)
+            try:
+                fixture_result = next(generator)
+            except StopIteration:
+                raise ValueError(f"{request.fixturename} did not yield a value") from None
+            finalizer = functools.partial(_teardown_yield_fixture, fixturefunc, generator)
+            request.addfinalizer(finalizer)
+        else:
+            fixturefunc = cast(Callable[..., FixtureValue], fixturefunc)
+&gt;           fixture_result = fixturefunc(**kwargs)
+                             ^^^^^^^^^^^^^^^^^^^^^
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:1005: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=PosixPath('/root/t3-tmp'), _trace=&lt;pluggy._tracing.TagTracerSub object at 0x7ba7eef6cce0&gt;, _basetemp=PosixPath('/root/t3-tmp'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def qualified(tmp_path_factory: pytest.TempPathFactory) -&gt; dict:
+        """init -&gt; preflight -&gt; stage -&gt; sign -&gt; qualify (the chain's stage 2), then the estimate
+        authorization. One campaign for the three scenarios: each estimate attempt keeps the previous
+        attempt's qualification directory as ``&lt;model&gt;.superseded-&lt;k&gt;``."""
+        from tests.test_t3_rental_day_chain import _qualified_chain, _require_prerequisites
+    
+        _require_prerequisites()
+&gt;       state = _qualified_chain(tmp_path_factory.mktemp("estimate-scenarios"))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py:58: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/root/t3-tmp/estimate-scenarios0')
+
+    def _qualified_chain(tmp_path: Path) -&gt; dict:
+        """init -&gt; preflight -&gt; stage -&gt; sign -&gt; qualify, with the stage-2 checks; returns the chain state."""
+        scratch = tmp_path / "t3"
+        root = chain.prepare_scratch(scratch)
+        env = chain.chain_env(scratch)
+        logs = scratch / "logs"
+        camp = root / chain.CAMPAIGN_ID
+        record = scratch / "record"
+    
+        # The venv runs the code under test (the worktree's src on the Mac, the image's on the pod).
+        paper1_file = Path(chain.venv_paper1_file(env)).resolve()
+        allowed = [(chain.PROJECT / "src").resolve(), chain.HARNESS_VENV.resolve()]
+        assert any(paper1_file.is_relative_to(a) for a in allowed), paper1_file
+    
+        init = chain.run_init(root, env, logs)
+        assert init.returncode == 0, init.stderr[-3000:]
+        rcfg = json.loads((camp / "manifest" / "runtime-config.json").read_text(encoding="utf-8"))
+        assert rcfg.get("clock_domain_id") == "paper1-host-monotonic"
+        # D5: the installed-vLLM source hashes go through the wrapper: the fake installed tree on the Mac,
+        # the real patched vLLM on Linux.
+        branch = "real_python" if chain.ON_LINUX else "fake_installed"
+        calls = [json.loads(line) for line in (record / "wrapper-calls.jsonl").read_text().splitlines() if line.strip()]
+        assert any(c["branch"] == branch and "hashlib" in c.get("arg2", "") for c in calls), calls
+    
+        pre = chain.run_preflight(root, env, logs)
+&gt;       assert pre.returncode == 0, pre.stderr[-3000:]
+E       AssertionError: preflight refused: WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK
+E           probe foreign_gpu_pids: ok
+E           probe image_digest: ok
+E           probe listening_ports: ok
+E           probe listening_sockets: ok
+E           probe ram_gb: ok
+E           probe serving_config: planned_launcher
+E           probe vcpu: ok
+E           probe vllm_cli_flags: ok
+E           probe vllm_installed_source: ok
+E           probe workspace_free_disk_gb: error
+E           probe error: WORKSPACE_DISK_PROBE_FAILED
+E         
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/python', '-m', 'tests.t3_fake_vllm.preflight_seam', '/root/t3-tmp... probe vllm_installed_source: ok\n  probe workspace_free_disk_gb: error\n  probe error: WORKSPACE_DISK_PROBE_FAILED\n').returncode
+
+tests/test_t3_rental_day_chain.py:73: AssertionError</failure></testcase><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_estimate_stops_on_a_check_probe_timeout" time="0.005"><failure message="AssertionError: preflight refused: WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK&#10;    probe foreign_gpu_pids: ok&#10;    probe image_digest: ok&#10;    probe listening_ports: ok&#10;    probe listening_sockets: ok&#10;    probe ram_gb: ok&#10;    probe serving_config: planned_launcher&#10;    probe vcpu: ok&#10;    probe vllm_cli_flags: ok&#10;    probe vllm_installed_source: ok&#10;    probe workspace_free_disk_gb: error&#10;    probe error: WORKSPACE_DISK_PROBE_FAILED&#10;  &#10;assert 2 == 0&#10; +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/python', '-m', 'tests.t3_fake_vllm.preflight_seam', '/root/t3-tmp... probe vllm_installed_source: ok\n  probe workspace_free_disk_gb: error\n  probe error: WORKSPACE_DISK_PROBE_FAILED\n').returncode">request = &lt;FixtureRequest for &lt;Function test_estimate_stops_on_a_check_probe_timeout&gt;&gt;
+
+    @pytest.mark.slow
+    def test_estimate_stops_on_a_check_probe_timeout(request: pytest.FixtureRequest) -&gt; None:
+        if ON_DARWIN:  # the one allowed skip, as in the full chain; before the shared fixture qualifies
+            pytest.skip(LINUX_ONLY)
+&gt;       qualified: dict = request.getfixturevalue("qualified")
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py:164: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;FixtureRequest for &lt;Function test_estimate_stops_on_a_check_probe_timeout&gt;&gt;
+argname = 'qualified'
+
+    def getfixturevalue(self, argname: str) -&gt; Any:
+        """Dynamically run a named fixture function.
+    
+        Declaring fixtures via function argument is recommended where possible.
+        But if you can only decide whether to use another fixture at test
+        setup time, you may use this function to retrieve it inside a fixture
+        or test function body.
+    
+        This method can be used during the test setup phase or the test run
+        phase. Avoid using it during the teardown phase.
+    
+        .. versionchanged:: 9.1
+            Calling ``request.getfixturevalue()`` during teardown to request a
+            fixture that was not already requested
+            :ref:`is deprecated &lt;dynamic-fixture-request-during-teardown&gt;`.
+    
+        :param argname:
+            The fixture name.
+        :raises pytest.FixtureLookupError:
+            If the given fixture could not be found.
+        """
+        # Note that in addition to the use case described in the docstring,
+        # getfixturevalue() is also called by pytest itself during item and fixture
+        # setup to evaluate the fixtures that are requested statically
+        # (using function parameters, autouse, etc).
+    
+&gt;       fixturedef = self._get_active_fixturedef(argname)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:630: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;FixtureRequest for &lt;Function test_estimate_stops_on_a_check_probe_timeout&gt;&gt;
+argname = 'qualified'
+
+    def _get_active_fixturedef(self, argname: str) -&gt; FixtureDef[object]:
+        if argname == "request":
+            return RequestFixtureDef(self)
+    
+        # If we already finished computing a fixture by this name in this item,
+        # return it.
+        fixturedef = self._fixture_defs.get(argname)
+        if fixturedef is not None:
+            self._check_scope(fixturedef, fixturedef._scope)
+            return fixturedef
+    
+        # Find the appropriate fixturedef.
+        fixturedefs = self._arg2fixturedefs.get(argname, None)
+        if fixturedefs is None:
+            # We arrive here because of a dynamic call to
+            # getfixturevalue(argname) which was naturally
+            # not known at parsing/collection time.
+            fixturedefs = self._fixturemanager.getfixturedefs(argname, self._pyfuncitem)
+        # No fixtures defined with this name.
+        if fixturedefs is None:
+            raise FixtureLookupError(argname, self)
+        # The are no fixtures with this name applicable for the function.
+        if not fixturedefs:
+            raise FixtureLookupError(argname, self)
+    
+        # A fixture may override another fixture with the same name, e.g. a
+        # fixture in a module can override a fixture in a conftest, a fixture in
+        # a class can override a fixture in the module, and so on.
+        # An overriding fixture can request its own name (possibly indirectly);
+        # in this case it gets the value of the fixture it overrides, one level
+        # up.
+        # Check how many `argname`s deep we are, and take the next one.
+        # `fixturedefs` is sorted from furthest to closest, so use negative
+        # indexing to go in reverse.
+        index = -1
+        for request in self._iter_chain():
+            if request.fixturename == argname:
+                index -= 1
+        # If already consumed all of the available levels, fail.
+        if -index &gt; len(fixturedefs):
+            raise FixtureLookupError(argname, self)
+        fixturedef = fixturedefs[index]
+    
+        # Prepare a SubRequest object for calling the fixture.
+        try:
+            callspec = self._pyfuncitem.callspec
+        except AttributeError:
+            callspec = None
+        if callspec is not None and argname in callspec.params:
+            param = callspec.params[argname]
+            param_index = callspec.indices[argname]
+            # The parametrize invocation scope overrides the fixture's scope.
+            scope = callspec._arg2scope[argname]
+        else:
+            param = NOTSET
+            param_index = 0
+            scope = fixturedef._scope
+            self._check_fixturedef_without_param(fixturedef)
+        # The parametrize invocation scope only controls caching behavior while
+        # allowing wider-scoped fixtures to keep depending on the parametrized
+        # fixture. Scope control is enforced for parametrized fixtures
+        # by recreating the whole fixture tree on parameter change.
+        # Hence `fixturedef._scope`, not `scope`.
+        self._check_scope(fixturedef, fixturedef._scope)
+        subrequest = SubRequest(
+            self, scope, param, param_index, fixturedef, _ispytest=True
+        )
+    
+        if not self.session._setupstate.is_node_active(self.node):
+            # TODO(pytest10.1): Remove the `warn` and `if` and call
+            # _raise_teardown_lookup_error unconditionally.
+            warnings.warn(
+                FIXTURE_GETFIXTUREVALUE_DURING_TEARDOWN.format(argname=argname),
+                stacklevel=3,
+            )
+            if subrequest.node not in self.session._setupstate.stack:
+                self._raise_teardown_lookup_error(argname)
+    
+        # Make sure the fixture value is cached, running it if it isn't
+&gt;       fixturedef.execute(request=subrequest)
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:726: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;FixtureDef argname='qualified' scope='module' baseid='tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py'&gt;
+request = &lt;SubRequest 'qualified' for &lt;Function test_estimate_stops_on_a_check_probe_timeout&gt;&gt;
+
+    def execute(self, request: SubRequest) -&gt; FixtureValue:
+        """Return the value of this fixture, executing it if not cached."""
+        # Ensure that the dependent fixtures requested by this fixture are loaded.
+        # This needs to be done before checking if we have a cached value, since
+        # if a dependent fixture has their cache invalidated, e.g. due to
+        # parametrization, they finalize themselves and fixtures depending on it
+        # (which will likely include this fixture) setting `self.cached_result = None`.
+        # See #4871
+        requested_fixtures_that_should_finalize_us = []
+        for argname in self.argnames:
+            fixturedef = request._get_active_fixturedef(argname)
+            # Saves requested fixtures in a list so we later can add our finalizer
+            # to them, ensuring that if a requested fixture gets torn down we get torn
+            # down first. This is generally handled by SetupState, but still currently
+            # needed when this fixture is not parametrized but depends on a parametrized
+            # fixture.
+            requested_fixtures_that_should_finalize_us.append(fixturedef)
+    
+        # Check for (and return) cached value/exception.
+        if self.cached_result is not None:
+            request_cache_key = self.cache_key(request)
+            cache_key = self.cached_result[1]
+            try:
+                # Attempt to make a normal == check: this might fail for objects
+                # which do not implement the standard comparison (like numpy arrays -- #6497).
+                cache_hit = bool(request_cache_key == cache_key)
+            except (ValueError, RuntimeError):
+                # If the comparison raises, use 'is' as fallback.
+                cache_hit = request_cache_key is cache_key
+    
+            if cache_hit:
+                if self.cached_result[2] is not None:
+                    exc, exc_tb = self.cached_result[2]
+&gt;                   raise exc.with_traceback(exc_tb)
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:1204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fixturedef = &lt;FixtureDef argname='qualified' scope='module' baseid='tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py'&gt;
+request = &lt;SubRequest 'qualified' for &lt;Function test_estimate_unresolved_on_a_forced_error_rate&gt;&gt;
+
+    def pytest_fixture_setup(
+        fixturedef: FixtureDef[FixtureValue], request: SubRequest
+    ) -&gt; FixtureValue:
+        """Execution of fixture setup."""
+        kwargs = {}
+        for argname in fixturedef.argnames:
+            kwargs[argname] = request.getfixturevalue(argname)
+    
+        fixturefunc = resolve_fixture_function(fixturedef, request)
+        my_cache_key = fixturedef.cache_key(request)
+    
+        if inspect.isasyncgenfunction(fixturefunc) or inspect.iscoroutinefunction(
+            fixturefunc
+        ):
+            auto_str = " with autouse=True" if fixturedef._autouse else ""
+            fail(
+                f"{request.node.name!r} requested an async fixture {request.fixturename!r}{auto_str}, "
+                "with no plugin or hook that handled it. This is an error, as pytest does not natively support it.\n"
+                "See: https://docs.pytest.org/en/stable/deprecations.html#sync-test-depending-on-async-fixture",
+                pytrace=False,
+            )
+    
+        try:
+&gt;           result = call_fixture_func(fixturefunc, request, kwargs)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:1328: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+fixturefunc = &lt;function qualified at 0x7ba7ee106660&gt;
+request = &lt;SubRequest 'qualified' for &lt;Function test_estimate_unresolved_on_a_forced_error_rate&gt;&gt;
+kwargs = {'tmp_path_factory': TempPathFactory(_given_basetemp=PosixPath('/root/t3-tmp'), _trace=&lt;pluggy._tracing.TagTracerSub object at 0x7ba7eef6cce0&gt;, _basetemp=PosixPath('/root/t3-tmp'), _retention_count=3, _retention_policy='all')}
+
+    def call_fixture_func(
+        fixturefunc: _FixtureFunc[FixtureValue], request: FixtureRequest, kwargs
+    ) -&gt; FixtureValue:
+        if inspect.isgeneratorfunction(fixturefunc):
+            fixturefunc = cast(Callable[..., Generator[FixtureValue]], fixturefunc)
+            generator = fixturefunc(**kwargs)
+            try:
+                fixture_result = next(generator)
+            except StopIteration:
+                raise ValueError(f"{request.fixturename} did not yield a value") from None
+            finalizer = functools.partial(_teardown_yield_fixture, fixturefunc, generator)
+            request.addfinalizer(finalizer)
+        else:
+            fixturefunc = cast(Callable[..., FixtureValue], fixturefunc)
+&gt;           fixture_result = fixturefunc(**kwargs)
+                             ^^^^^^^^^^^^^^^^^^^^^
+
+../t3-venv/lib/python3.12/site-packages/_pytest/fixtures.py:1005: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=PosixPath('/root/t3-tmp'), _trace=&lt;pluggy._tracing.TagTracerSub object at 0x7ba7eef6cce0&gt;, _basetemp=PosixPath('/root/t3-tmp'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def qualified(tmp_path_factory: pytest.TempPathFactory) -&gt; dict:
+        """init -&gt; preflight -&gt; stage -&gt; sign -&gt; qualify (the chain's stage 2), then the estimate
+        authorization. One campaign for the three scenarios: each estimate attempt keeps the previous
+        attempt's qualification directory as ``&lt;model&gt;.superseded-&lt;k&gt;``."""
+        from tests.test_t3_rental_day_chain import _qualified_chain, _require_prerequisites
+    
+        _require_prerequisites()
+&gt;       state = _qualified_chain(tmp_path_factory.mktemp("estimate-scenarios"))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py:58: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/root/t3-tmp/estimate-scenarios0')
+
+    def _qualified_chain(tmp_path: Path) -&gt; dict:
+        """init -&gt; preflight -&gt; stage -&gt; sign -&gt; qualify, with the stage-2 checks; returns the chain state."""
+        scratch = tmp_path / "t3"
+        root = chain.prepare_scratch(scratch)
+        env = chain.chain_env(scratch)
+        logs = scratch / "logs"
+        camp = root / chain.CAMPAIGN_ID
+        record = scratch / "record"
+    
+        # The venv runs the code under test (the worktree's src on the Mac, the image's on the pod).
+        paper1_file = Path(chain.venv_paper1_file(env)).resolve()
+        allowed = [(chain.PROJECT / "src").resolve(), chain.HARNESS_VENV.resolve()]
+        assert any(paper1_file.is_relative_to(a) for a in allowed), paper1_file
+    
+        init = chain.run_init(root, env, logs)
+        assert init.returncode == 0, init.stderr[-3000:]
+        rcfg = json.loads((camp / "manifest" / "runtime-config.json").read_text(encoding="utf-8"))
+        assert rcfg.get("clock_domain_id") == "paper1-host-monotonic"
+        # D5: the installed-vLLM source hashes go through the wrapper: the fake installed tree on the Mac,
+        # the real patched vLLM on Linux.
+        branch = "real_python" if chain.ON_LINUX else "fake_installed"
+        calls = [json.loads(line) for line in (record / "wrapper-calls.jsonl").read_text().splitlines() if line.strip()]
+        assert any(c["branch"] == branch and "hashlib" in c.get("arg2", "") for c in calls), calls
+    
+        pre = chain.run_preflight(root, env, logs)
+&gt;       assert pre.returncode == 0, pre.stderr[-3000:]
+E       AssertionError: preflight refused: WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK
+E           probe foreign_gpu_pids: ok
+E           probe image_digest: ok
+E           probe listening_ports: ok
+E           probe listening_sockets: ok
+E           probe ram_gb: ok
+E           probe serving_config: planned_launcher
+E           probe vcpu: ok
+E           probe vllm_cli_flags: ok
+E           probe vllm_installed_source: ok
+E           probe workspace_free_disk_gb: error
+E           probe error: WORKSPACE_DISK_PROBE_FAILED
+E         
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/python', '-m', 'tests.t3_fake_vllm.preflight_seam', '/root/t3-tmp... probe vllm_installed_source: ok\n  probe workspace_free_disk_gb: error\n  probe error: WORKSPACE_DISK_PROBE_FAILED\n').returncode
+
+tests/test_t3_rental_day_chain.py:73: AssertionError</failure></testcase><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_without_a_knob_nothing_is_injected" time="1.511" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_error_every_n_fails_only_every_nth_matching_request" time="1.374" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_slowdown_multiplies_the_service_time_of_matching_requests" time="3.072" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_stall_count_stalls_only_the_first_matching_requests" time="1.899" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_probe_timeout_env_outlasts_the_signed_request_timeout" time="0.016" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_cap_on_the_wire_check_reads_what_the_backend_sent" time="1.461" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_cap_on_the_wire_values_are_the_signed_ones" time="0.007" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_forced_error_rate_is_unresolved_through_the_real_runtime" time="4.307" /></testsuite></testsuites>

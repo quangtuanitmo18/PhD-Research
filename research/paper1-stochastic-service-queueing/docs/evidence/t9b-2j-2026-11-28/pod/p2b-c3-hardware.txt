@@ -1,0 +1,16 @@
+Warning: Permanently added '[213.173.105.68]:15274' (ED25519) to the list of known hosts.
+== C3 nofile soft 1024 hard 524288
+== nproc 16
+max 100000
+128000000000
+mfs#euro-3.runpod.net:9421  2.2P  1.8P  489T  79% /workspace
+overlay                      80G   16M   80G   1% /
+TARGET     SOURCE                                                 FSTYPE
+/workspace mfs#euro-3.runpod.net:9421[/networkvolumes/j1wbh3r45n] fuse
+TARGET SOURCE  FSTYPE
+/      overlay overlay
+6.8.0-147-generic
+044b1fd7aa5bda3b09c6d10318c0e33663eaf62ec00e29777f31012bee712eeb  /opt/paper1/environment/nvidia/release.json
+== RUNPOD markers in PID1: 0
+ls: cannot access '/paper1-local-runner': No such file or directory
+ 12:25:00 up 36 days, 15:35,  0 users,  load average: 22.08, 32.73, 38.03

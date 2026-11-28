@@ -1,0 +1,11 @@
+usage_usec 78677982
+user_usec 39518414
+system_usec 39159567
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+platform x86_64 Linux 3.12.13 /opt/paper1-harness-venv/bin/python
+sleep mean 16 ms: overshoot median 0.074 ms p99 0.090 ms
+sleep mean 160 ms: overshoot median 0.078 ms p99 0.094 ms
+dispatch 6 rps x 1.3 s service, 362 requests, peak in flight 19: lag median 0.148 ms p99 0.534 ms; limit 8.33 ms
+dispatch 12 rps x 1.3 s service, 707 requests, peak in flight 29: lag median 0.156 ms p99 0.402 ms; limit 5.00 ms

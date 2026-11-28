@@ -314,7 +314,7 @@ Nếu lý do là `TRACE_UNREPLAYABLE` hoặc `D16_BELOW_TARGET` và `share_time_
 
 Vì sao: N7 cho thấy `persist()` nằm **trên đường gửi** của vòng mở. Mỗi lần gửi tự persist một lần và còn phải chờ khoá watchdog. Khi persist khoảng 55 ms, request rời máy trễ, lag p99 158–869 ms. Khi persist ≤ 20 ms, lead 250 ms che được hết. (`docs/evidence/n7-persist-send-path-2026-11-28/`.)
 
-**Điều kiện trước (được kiểm).** `PAPER1_REMOTE_CAMPAIGN_ROOT` phải nằm trên loại storage mà bảng run của pilot 2 ghi tên. Lần thuê 1, `/workspace` là FS phân tán (189 153 GB trống), không phải đĩa cục bộ. Nếu bước (a) cho loại khác: dừng.
+**Điều kiện trước (được kiểm).** `PAPER1_REMOTE_CAMPAIGN_ROOT` phải nằm trên loại storage mà bảng run của pilot 2 ghi tên. Lần thuê 1, `/workspace` là FS phân tán (189 153 GB trống), không phải đĩa cục bộ. Nếu bước (a) cho loại khác: dừng. **Lưu ý (T9b, 2026-11-28):** preflight bắt buộc campaign phải nằm trên mount `/workspace` bền vững (`nvidia_qualification.py:486-550`), nên với code hiện tại **không thể** đưa campaign sang container disk. Trên network volume của T9b, persist có median 48 ms, p99 99 ms; ở 6,7 req/s có 36/110 lần gửi trễ (`docs/evidence/t9b-2j-2026-11-28/`).
 
 Chạy theo thứ tự, với `--campaign-dir` hoặc `--root` **đúng chỗ campaign sẽ nằm**:
 
