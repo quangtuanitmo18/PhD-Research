@@ -1,6 +1,6 @@
 # Paper 1, campaign v4: D4 — the budget record off the request path. Note for signing
 
-Status: **DRAFT revision 2, 2026-11-28, not signed.** Category B: it changes how the budget record is kept when the process dies.
+Status: **Revision 2 + X1, approved for signature by the reviewer 2026-11-28** (Q1 = record-only; Q2 = yes, scope by outcome; interval = 1.0 s; Q4 = (b)). **Not signed yet.** Category B: it changes how the budget record is kept when the process dies.
 Order: draft → reviewer → the researcher's signature → code. No code has been written for it.
 
 - Signer when signed: Nguyen Quang Tuan (quangtuanitmo18).
@@ -144,6 +144,18 @@ The path:
 
 **Recommendation: (b).** It matches what production can confirm, keeps R-D4.1 without an exception, and removes a path that today measures against a stopped server.
 
+**Ruling: (b)** (reviewer, 2026-11-28). How the run is classified (X1):
+- **Reason code `CLIENT_TIMEOUT_CONFIRMED_STOP`, run status PARTIAL, failure class B** under run-limits §2 and L1. Why class B: the run's server was stopped mid-measurement, so its data cannot be trusted. `request_timeout_s` itself stays class A, the censoring threshold.
+  - The code is new. Like L3, it is a label: it adds a reason code to the ledger schema and changes no data.
+- **Run-limits L4 applies.** The stop is confirmed, so the reason is not in L4's "still stop at once" list.
+  - The harness runs the L4 checks: no launcher lock or stop fence, no GPU compute process, port closed, no process on the campaign directory, `stop-owned` rc 0.
+  - If they pass, it continues with the next run, restarting the server. If any fails, the campaign stops PARTIAL, as today.
+- **Run-limits L5: the run is not rerun.** Measurement had started.
+  - The missing seed falls under the data-sufficiency rule (step 6: minimum seeds, reserve seeds).
+  - The reports list every such run by cell, so an exclusion that clusters at high ρ is visible, not silent.
+
+**Sentence for the Methods notes.** A run in which a request times out at the client (300 s) while still on the server is excluded as PARTIAL (`CLIENT_TIMEOUT_CONFIRMED_STOP`, or the unconfirmed variant). In production, the analysis's rule of at most 1 % censored requests per run is therefore never reached through this outcome. The B3 review puts P(T > 300 s) at ρ = 0.92 at about 1e-13.
+
 ## 3. Design
 
 ### 3.1 Two kinds of persist
@@ -258,7 +270,11 @@ The path:
 
 **What this note amends:**
 - the per-request synchronous write, which no signed text required;
-- if Q4 = (b), the continuation after a confirmed O4. No signed text requires that continuation either: run-limits L4 concerns failed runs (class B and C), not a single request's timeout.
+- **Q4 = (b): the continuation after a confirmed O4 ends.** The run becomes PARTIAL, `CLIENT_TIMEOUT_CONFIRMED_STOP`, class B (§2.3).
+  - No signed text required that continuation.
+  - Run-limits L4 then applies to the campaign: next run after the checks pass.
+  - L5 forbids a rerun, because measurement had started.
+  - The new reason code is a ledger-schema label, like L3.
 
 ## 7. Evidence and reporting (E6 = Q1 record-only)
 
@@ -356,6 +372,6 @@ Found in T9 on 2j. Nothing else enters this cut.
 
 ## Signature
 
-After the reviewer approves revision 2, the researcher writes in chat:
+Approved by the reviewer 2026-11-28. The researcher writes in chat:
 
-> Ký D4 (Q1 = record-only; Q2 = yes; interval = 1.0 s; Q4 = a / b) — Nguyen Quang Tuan (quangtuanitmo18), <date>
+> Ký D4 (Q1 = record-only; Q2 = yes; interval = 1.0 s; Q4 = b) — Nguyen Quang Tuan (quangtuanitmo18), <date>
