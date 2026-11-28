@@ -73,9 +73,9 @@ The server was not the limit.
 ## What follows (inferred)
 
 **Pilot 2 on an A100 pod.**
-- Rental 1 kept the campaign on the pod's own disk; A100 SXM data centres had no network volumes.
-- So the persist bound there is expected in the hundreds of req/s or more.
-- Step L1 (operator addendum §11.6) measures it on the campaign disk before qualify, with acceptance at 3× the planned rates.
+- ~~Rental 1 kept the campaign on the pod's own disk, so the persist bound there is expected in the hundreds of req/s or more.~~ **Corrected 2026-11-28 (N7):** rental 1's `/workspace` reported 189 153 GB free. It was a shared distributed filesystem like the T9 network volume, not a local disk. The persist bound there is unknown.
+- N7 also shows that persist() is on the open-loop **send path**, not only a throughput bound (`../n7-persist-send-path-2026-11-28/README.md`).
+- Step L1 (operator addendum §11.6, tightened) measures persist() and the dispatch lag on the campaign disk before qualify.
 
 **T9-type runs on CPU pods** keep the campaigns on the network volume. Two remedies:
 - the redesigned scenarios (N3) size themselves to half the measured ceiling;
@@ -96,3 +96,5 @@ Command: `pytest -q --gate --tb=short -rfEs -p no:cacheprovider tests/t3_fake_vl
 - Ceiling measured at the scenario's start: 264 req/s (client; persist bound 1 435 req/s), so the scenario service time stays at the designed base 1 000 ms + 0.4 ms/token (`n3-mac-scenario-ceiling.json`).
 - UNRESOLVED and the in-process forced-error test passed with unchanged assertions. DISAGREE and PROBE_TIMEOUT are Linux-only (decision 2026-11-21) and were skipped.
 - Not verified here: the redesign on a slow campaign disk (the network-volume case). That is T9b.
+
+**D4 (conditional, recorded 2026-11-28 by the reviewer's ruling; now triggered by N7).** N7 shows persist() on the path of every open-loop send. For the DEV image: take persist() off the per-request path, for example by persisting at a bounded interval or from a separate writer thread. Because this changes how the budget record is kept (what a crash can lose), it needs a **Category B note**, the reviewer and the researcher's signature before any code.

@@ -268,6 +268,12 @@ source /workspace/p1-sign-helpers.sh
 dồn của cả campaign** (giây, USD, theo từng authorization) trước khi ghi file ký: đọc nó trước khi cấp
 thêm ngân sách, note ngân sách B1 ký 2026-11-23.)
 
+**C4b [Pod] Điều kiện được kiểm: loại storage của thư mục campaign (ruling 2026-11-28, N7).**
+`persist()` nằm trên đường gửi vòng mở, nên **tốc độ đĩa chứa campaign là một điều kiện của phép đo**. Lần thuê 1, `/workspace` là FS phân tán (189 153 GB trống), không phải đĩa cục bộ.
+- Chạy L1 (addendum §11.6, bước a–d) **trước C5**.
+- Loại storage của `${PAPER1_REMOTE_CAMPAIGN_ROOT}` (`findmnt -T`) phải đúng loại mà bảng run pilot 2 ghi tên.
+- Khác loại, hoặc L1 không đạt → **dừng và báo cáo, không qualify.**
+
 **C5 [Pod] O06 — khởi tạo và preflight:**
 
 ```bash

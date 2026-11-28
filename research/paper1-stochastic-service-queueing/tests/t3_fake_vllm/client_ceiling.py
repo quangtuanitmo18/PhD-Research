@@ -215,6 +215,8 @@ def persist_bench(campaign_dir: Path, n: int = 200) -> dict[str, Any]:
     med = statistics.median(durs)
     return {"campaign_dir": str(campaign_dir), "calls": n, "persist_ms_median": round(med, 3),
             "persist_ms_p90": round(_quantile(durs, 0.9) or 0, 3),
+            "persist_ms_p99": round(_quantile(durs, 0.99) or 0, 3),
+            "persist_ms_max": round(max(durs), 3),
             "bound_requests_per_s": round(1000.0 / (2 * med), 1) if med > 0 else None}
 
 

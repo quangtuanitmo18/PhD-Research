@@ -638,6 +638,9 @@ Reviewer ruling 2026-11-28 (N5). Same image and template (`sy54lcl3fo`, `4def3ac
 /workspace/t3-venv/bin/pytest -q --tb=long -p no:cacheprovider -rfEs --gate --junitxml=/workspace/t3-evidence/junit.xml --basetemp=/root/t3-tmp tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py
 ```
 
+   **Added by the ruling of 2026-11-28 (after N7):** step 1 runs on **both** disks and reports, for each, persist() median, p99 and max (`persist` block of the JSON; p99 and max added to `client_ceiling.persist_bench`), plus `findmnt -T` and `df -h` of each directory. Also on both disks, the N7 send-path tool at the measured disk speed (no added delay):
+   `PYTHONPATH=/opt/paper1/src:/workspace/t3:/workspace/t3/tests /workspace/t3-venv/bin/python docs/evidence/n7-persist-send-path-2026-11-28/n7_persist_on_send_path.py --root <dir>/n7 0`, giving `n7-network-volume.jsonl` and `n7-container-disk.jsonl`. These go in the pre-deletion checklist. About 8 more minutes.
+
    `--basetemp` is on the **container disk** (`/root`, 80 GB), as a campaign is on an A100 pod's own disk; the N3 sizing would also keep it valid on the network volume, only slower. The full chain is not rerun (it passed in section 14).
 
 **Expected duration (inferred):** pod start and P2b–P5 about 15 min; benchmarks about 6 min; scenario file about 50 min (qualify fixture about 18 min, UNRESOLVED about 10, DISAGREE about 6, PROBE_TIMEOUT about 15); wrap-up about 10 min. **About 80 min.**
@@ -648,7 +651,7 @@ Reviewer ruling 2026-11-28 (N5). Same image and template (`sy54lcl3fo`, `4def3ac
 
 **Pre-deletion checklist (N5).** Before `delete-pod`, every item is copied to the Mac and its SHA-256 matched there; the README lists each with its SHA:
 - `t3-evidence/` (pytest log, junit, rc, start/end, ulimit, env, unit tests, post-check output if any, T6 tally);
-- `ceiling-network-volume.json`, `ceiling-container-disk.json`;
+- `ceiling-network-volume.json`, `ceiling-container-disk.json`, `n7-network-volume.jsonl`, `n7-container-disk.jsonl`, `findmnt`/`df` of both;
 - every scenario log under `t3-tmp/estimate-scenarios0/t3/logs/`, including `scenario-ceiling.json`;
 - every `qualification/` JSON and every `capacity-cl/*/rep*/` directory (bundle, observations, run-timings, generation-params, admission traces) of the scenario campaign and of the in-process test;
 - the fake-server record dirs (`server-events.jsonl`, `launch-*.json`, `injected-*.jsonl`);

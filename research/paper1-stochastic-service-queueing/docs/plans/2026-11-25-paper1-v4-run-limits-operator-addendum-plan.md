@@ -310,8 +310,32 @@ Nếu lý do là `TRACE_UNREPLAYABLE` hoặc `D16_BELOW_TARGET` và `share_time_
 - Trên ổ cục bộ, mỗi lần chỉ mất 0,2–0,6 ms.
 - Bằng chứng: `docs/evidence/t9-2j-2026-11-27/`, `docs/evidence/n1-n2-client-ceiling-2026-11-28/`.
 
-**Pilot 2, bước L1 (trước qualify, trên pod A100):** chạy `python -m tests.t3_fake_vllm.client_ceiling --workdir /tmp/l1 --campaign-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}"`.
-- `--campaign-dir` phải là chính ổ chứa campaign.
-- Đo cả vòng kín lẫn vòng mở, ở 32 và 1 024 token.
-- **Chấp nhận** khi trần (`harness_ceiling_requests_per_s`, cùng số chunk/giây) ít nhất gấp 3 lần mức request/giây và chunk/giây cao nhất dự kiến cho từng model. Nếu không đạt: dừng và báo cáo.
-- Con số này được báo cáo trong bài.
+**Pilot 2, bước L1 (siết lại theo ruling 2026-11-28 sau N7; trước qualify, trên pod A100; nằm trong bảng run).**
+
+Vì sao: N7 cho thấy `persist()` nằm **trên đường gửi** của vòng mở. Mỗi lần gửi tự persist một lần và còn phải chờ khoá watchdog. Khi persist khoảng 55 ms, request rời máy trễ, lag p99 158–869 ms. Khi persist ≤ 20 ms, lead 250 ms che được hết. (`docs/evidence/n7-persist-send-path-2026-11-28/`.)
+
+**Điều kiện trước (được kiểm).** `PAPER1_REMOTE_CAMPAIGN_ROOT` phải nằm trên loại storage mà bảng run của pilot 2 ghi tên. Lần thuê 1, `/workspace` là FS phân tán (189 153 GB trống), không phải đĩa cục bộ. Nếu bước (a) cho loại khác: dừng.
+
+Chạy theo thứ tự, với `--campaign-dir` hoặc `--root` **đúng chỗ campaign sẽ nằm**:
+
+a. Loại filesystem và storage của thư mục đó:
+```bash
+findmnt -T "${PAPER1_REMOTE_CAMPAIGN_ROOT}" -o TARGET,SOURCE,FSTYPE,OPTIONS | tee /workspace/l1/findmnt.txt
+df -h "${PAPER1_REMOTE_CAMPAIGN_ROOT}" | tee /workspace/l1/df.txt
+```
+b. và c. persist() (median, p99, max), cùng trần client ở vòng kín và vòng mở, mỗi token một chunk SSE, 1 024 token (và 32):
+```bash
+cd /workspace/t3 && PYTHONPATH=/workspace/t3 /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.client_ceiling --workdir /tmp/l1 --campaign-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/l1-probe" --tokens 32 1024 > /workspace/l1/ceiling.json
+```
+d. Dispatch lag **qua đường gửi của harness** (collect thật, lead-gate, fake engine, campaign trên chính ổ đó; 3 run × 110 request ở 4,3–6,7 req/s):
+```bash
+cd /workspace/t3 && PYTHONPATH=/opt/paper1/src:/workspace/t3:/workspace/t3/tests /opt/paper1-harness-venv/bin/python docs/evidence/n7-persist-send-path-2026-11-28/n7_persist_on_send_path.py --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}/l1-lag" 0 > /workspace/l1/lag.jsonl
+```
+   Nếu mức request/giây vòng mở cao nhất dự kiến cho cả hai model vượt 6,7: báo cáo; công cụ này chưa đo tới mức đó.
+
+**Chấp nhận (cả ba điều kiện):**
+1. Trần (`harness_ceiling_requests_per_s`, cùng số chunk/giây) ít nhất gấp 3 lần mức request/giây và chunk/giây cao nhất dự kiến.
+2. Ở (d): `late_at_gate` = 0, và lag p99 nằm trong giới hạn M4, ở mọi run.
+3. `2 × (mức cao nhất dự kiến) × persist p99` không quá 0,25. Đây là biên gấp khoảng 2 lần so với mức N7 thấy bắt đầu trễ (khoảng 0,5).
+
+Không đạt điều nào: **dừng và báo cáo, không qualify**. Xoá `l1-probe` và `l1-lag` trước C-step tiếp theo. Các con số L1 được báo cáo trong bài.
