@@ -627,3 +627,32 @@ Under emulation on the Mac, one qualify failed the overhead-fidelity gate and on
 - It reports: servers launched; servers that got a terminating signal and reached `finally_end`; servers that never reached `finally_end`; stale `server-<pid>.pid` files.
 - The chain's own SIGKILL stage kills one collect on purpose, then `stop-owned` stops its server. Servers of that stage are listed, not counted as an anomaly. Any other unfinished server or stale pid is.
 - **If a stale pid or a qualify fidelity failure occurs on the pod: no rerun.** Collect the logs (`server-events.jsonl`, `launch-*.json`, the stage logs) and report.
+
+## 15. T9b on image 2j (prepared 2026-11-28; runs only after the researcher's "go")
+
+Reviewer ruling 2026-11-28 (N5). Same image and template (`sy54lcl3fo`, `4def3ac2…`); the same pod type and volume as section 14. **What runs, in this order:**
+1. **Client-ceiling benchmark (N2, L1 dry run):** `python -m tests.t3_fake_vllm.client_ceiling --workdir /root/l1 --campaign-dir /workspace/l1-campaign` and the same with `--campaign-dir /root/l1-campaign` (the network volume and the container disk), 32 and 1 024 tokens, closed and open loop. Output kept as `ceiling-network-volume.json`, `ceiling-container-disk.json`.
+2. **The three estimate scenarios and the in-process forced-error test**, redesigned (N3: each measures the ceiling on its campaign disk at start and sizes its service time to need at most half of it; `scenario-ceiling.json` in the scenario logs):
+
+```bash
+/workspace/t3-venv/bin/pytest -q --tb=long -p no:cacheprovider -rfEs --gate --junitxml=/workspace/t3-evidence/junit.xml --basetemp=/root/t3-tmp tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py
+```
+
+   `--basetemp` is on the **container disk** (`/root`, 80 GB), as a campaign is on an A100 pod's own disk; the N3 sizing would also keep it valid on the network volume, only slower. The full chain is not rerun (it passed in section 14).
+
+**Expected duration (inferred):** pod start and P2b–P5 about 15 min; benchmarks about 6 min; scenario file about 50 min (qualify fixture about 18 min, UNRESOLVED about 10, DISAGREE about 6, PROBE_TIMEOUT about 15); wrap-up about 10 min. **About 80 min.**
+
+**Caps (the researcher's rule of 2026-11-27):** checkpoint at 2 h (1.5 × expected, continue if logs advance); **hard cap 3 h** from pod RUNNING, about 3.9 USD at 1.28 USD/h, plus a few cents of volume. Expected cost about 1.7 USD.
+
+**Pod-side wrap-up** as in section 14 (`after-t3.sh`, 60 min self-stop if not copied, hard cap stop), with the pack list extended by the checklist below.
+
+**Pre-deletion checklist (N5).** Before `delete-pod`, every item is copied to the Mac and its SHA-256 matched there; the README lists each with its SHA:
+- `t3-evidence/` (pytest log, junit, rc, start/end, ulimit, env, unit tests, post-check output if any, T6 tally);
+- `ceiling-network-volume.json`, `ceiling-container-disk.json`;
+- every scenario log under `t3-tmp/estimate-scenarios0/t3/logs/`, including `scenario-ceiling.json`;
+- every `qualification/` JSON and every `capacity-cl/*/rep*/` directory (bundle, observations, run-timings, generation-params, admission traces) of the scenario campaign and of the in-process test;
+- the fake-server record dirs (`server-events.jsonl`, `launch-*.json`, `injected-*.jsonl`);
+- P2b–P6 records (`pod/`).
+Prompt text is never copied: the traces and JSON were checked to carry none (`"prompt_text_stored": false`).
+
+**Verdict rule:** T9b is green when the three scenarios and the in-process test pass with their unchanged assertions, the benchmark JSON files are on the Mac with matched SHA, and T6 shows no unfinished server and no stale pid. **No A100 pod before T9b is reported.**

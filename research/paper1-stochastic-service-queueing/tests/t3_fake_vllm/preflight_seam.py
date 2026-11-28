@@ -55,11 +55,19 @@ def _pod_markers_present(proc1_environ: Path = Path("/proc/1/environ")) -> list[
     return found
 
 
-def linux_answers(proc1_environ: Path = Path("/proc/1/environ")) -> dict[str, str]:
+# Reviewer N6 (2026-11-28): "local" is detected positively. The local runner mounts this file into the
+# container (``-v <file>:/paper1-local-runner:ro``); a pod never has it. On the T9 pod of 2j, PID 1 had no
+# RUNPOD_* variable, so the negative check alone would not have refused the switch there.
+LOCAL_RUNNER_MARKER = Path("/paper1-local-runner")
+
+
+def linux_answers(proc1_environ: Path = Path("/proc/1/environ"), local_marker: Path = LOCAL_RUNNER_MARKER) -> dict[str, str]:
     answers = {"nvidia-smi": NVIDIA_SMI, "foreign_gpu_pids": "", "foreign-gpu-pids": ""}
     if os.environ.get(LOCAL_FAKE_HARDWARE_ENV) == "1":
+        if not local_marker.is_file():
+            raise SystemExit(f"{LOCAL_FAKE_HARDWARE_ENV}=1 refused: no local-runner marker at {local_marker}")
         markers = _pod_markers_present(proc1_environ)
-        if markers:  # reviewer A4 (2026-11-27): the local switch never runs on a pod
+        if markers:  # reviewer A4 (2026-11-27), kept as a second check
             raise SystemExit(f"{LOCAL_FAKE_HARDWARE_ENV}=1 refused on a pod ({', '.join(markers)} present)")
         answers.update(LOCAL_FAKE_HARDWARE)
     return answers

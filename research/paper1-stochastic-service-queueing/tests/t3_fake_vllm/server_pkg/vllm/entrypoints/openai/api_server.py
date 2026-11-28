@@ -16,7 +16,7 @@ Started by the real lifecycle manager as ``<upstream python> -m vllm.entrypoints
 Numbers from this server mean nothing; it exists so that every code path of the rental day runs.
 
 Environment (all optional): FAKE_VLLM_RECORD_DIR, FAKE_VLLM_BASE_MS (5), FAKE_VLLM_PER_TOKEN_MS (0.2),
-FAKE_VLLM_STARTUP_S (0.2), FAKE_VLLM_TOKEN_TABLE (JSON {sha256(prompt): tokens}),
+FAKE_VLLM_STARTUP_S (0.2), FAKE_VLLM_CHUNK_PER_TOKEN (1: one content chunk per token), FAKE_VLLM_TOKEN_TABLE (JSON {sha256(prompt): tokens}),
 FAKE_VLLM_DELAY_FIRST_TOKEN_MATCH (substring of the X-Request-Id; FAKE_VLLM_DELAY_FIRST_TOKEN_EXCLUDE
 excludes ids that contain it, e.g. "-warmup-") with
 FAKE_VLLM_DELAY_FIRST_TOKEN_S, FAKE_VLLM_METRICS_ERROR (1: /metrics answers 500),
@@ -394,6 +394,16 @@ def main(argv: list[str]) -> int:
                 self.close_connection = True
                 return
             req.done.wait()
+            if os.environ.get("FAKE_VLLM_CHUNK_PER_TOKEN") == "1" and out_tokens > 2:
+                # Load-generator ceiling benchmark (N2, 2026-11-28): one content chunk per token, as
+                # vLLM streams, so the client's per-chunk cost is measured. Off by default (the chain
+                # keeps three chunks per request).
+                mid = {"id": ext, "object": "chat.completion.chunk", "model": served,
+                       "choices": [{"index": 0, "delta": {"content": "t"}, "finish_reason": None}]}
+                line = f"data: {json.dumps(mid)}\n\n".encode()
+                for _ in range(out_tokens - 2):
+                    self.wfile.write(line)
+                self.wfile.flush()
             queue_ms = ((req.scheduled_at or req.arrival) - req.arrival) * 1000.0
             ttft_ms = ((req.first_token_at or 0.0) - (req.scheduled_at or 0.0)) * 1000.0
             decode_ms = ((req.envelope_at or 0.0) - (req.first_token_at or 0.0)) * 1000.0

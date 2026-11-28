@@ -296,3 +296,22 @@ PY
   - dữ liệu nguyên vẹn: in `RECOMPUTE MATCH`;
   - thêm một byte vào `bundle.json`: in `RECOMPUTE MISMATCH`.
 - Con số trong lần thử chỉ để kiểm tra lệnh, không phải số đo.
+
+### 11.6 Đọc một capacity UNRESOLVED; trần của bộ sinh tải (ruling 2026-11-28, N6 và L1)
+
+**Khi `capacity-<m>.json` báo UNRESOLVED**, trước khi kết luận gì về máy chủ, đọc ở mỗi replicate:
+- `share_time_at_k`: tỷ lệ thời gian có ít nhất k = 16 request đang chạy;
+- số request client đang giữ: trong `observations.json`, từ `client_send_ns` / `completion_ns`.
+
+Nếu lý do là `TRACE_UNREPLAYABLE` hoặc `D16_BELOW_TARGET` và `share_time_at_k` thấp, nghĩa là **client không giữ nổi k = 16**. Khi đó đây là giới hạn của bộ sinh tải, không phải số đo của server: dừng lại và báo cáo, không chạy lại.
+
+**Ví dụ, T9 trên 2j:**
+- Trần khoảng 7–8 rps, do `persist()` (2 lần mỗi request, mỗi lần khoảng 55 ms) trên network volume.
+- Trên ổ cục bộ, mỗi lần chỉ mất 0,2–0,6 ms.
+- Bằng chứng: `docs/evidence/t9-2j-2026-11-27/`, `docs/evidence/n1-n2-client-ceiling-2026-11-28/`.
+
+**Pilot 2, bước L1 (trước qualify, trên pod A100):** chạy `python -m tests.t3_fake_vllm.client_ceiling --workdir /tmp/l1 --campaign-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}"`.
+- `--campaign-dir` phải là chính ổ chứa campaign.
+- Đo cả vòng kín lẫn vòng mở, ở 32 và 1 024 token.
+- **Chấp nhận** khi trần (`harness_ceiling_requests_per_s`, cùng số chunk/giây) ít nhất gấp 3 lần mức request/giây và chunk/giây cao nhất dự kiến cho từng model. Nếu không đạt: dừng và báo cáo.
+- Con số này được báo cáo trong bài.

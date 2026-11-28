@@ -1,0 +1,17 @@
+chain 7B rep1: events={'QUEUED': 2564, 'FIRST_SCHEDULED': 2564, 'COMPLETED': 2564} max_running=16 share_time_running>=16=0.617 queue->sched ms median=0.3 sched->done ms median=5360.2
+scen UNRESOLVED rep1: events={'QUEUED': 3261, 'FIRST_SCHEDULED': 3261, 'COMPLETED': 3261} max_running=16 share_time_running>=16=0.001 queue->sched ms median=0.2 sched->done ms median=1210.9
+scen DISAGREE rep1: events={'QUEUED': 3432, 'FIRST_SCHEDULED': 3432, 'COMPLETED': 3432} max_running=16 share_time_running>=16=0.001 queue->sched ms median=0.2 sched->done ms median=1209.0
+scen PROBE rep1: events={'QUEUED': 3432, 'FIRST_SCHEDULED': 3432, 'COMPLETED': 3432} max_running=16 share_time_running>=16=0.002 queue->sched ms median=0.2 sched->done ms median=1208.9
+inproc forced rep1: events={'QUEUED': 506, 'FIRST_SCHEDULED': 506, 'COMPLETED': 506} max_running=4 share_time_running>=16=0.000 queue->sched ms median=0.0 sched->done ms median=75.8
+--- running-count time shares
+chain 7B rep1 {13: 0.018, 14: 0.079, 15: 0.273, 16: 0.617}
+scen UNRESOLVED rep1 {6: 0.024, 7: 0.089, 8: 0.178, 9: 0.245, 10: 0.24, 11: 0.142, 12: 0.057, 13: 0.016}
+scen DISAGREE rep1 {5: 0.014, 6: 0.047, 7: 0.145, 8: 0.266, 9: 0.277, 10: 0.176, 11: 0.055, 12: 0.011}
+scen PROBE rep1 {5: 0.007, 6: 0.009, 7: 0.026, 8: 0.098, 9: 0.214, 10: 0.297, 11: 0.202, 12: 0.096, 13: 0.031, 14: 0.008}
+inproc forced rep1 {0: 0.395, 1: 0.458, 2: 0.133, 3: 0.014}
+--- client turnaround: each COMPLETED to the next QUEUED (ms)
+chain 7B rep1: n=2549 median=131.1 p90=189.2 p99=258.9
+scen UNRESOLVED rep1: n=3250 median=72.7 p90=203.2 p99=347.4
+scen DISAGREE rep1: n=3424 median=80.7 p90=216.8 p99=417.3
+scen PROBE rep1: n=3420 median=66.9 p90=190.2 p99=391.5
+inproc forced rep1: n=503 median=51.9 p90=164.9 p99=316.9

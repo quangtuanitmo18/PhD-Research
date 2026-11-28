@@ -232,6 +232,21 @@ def run_estimate(root: Path, auth: Path, env: dict[str, str], logs: Path, *,
 # at M* = 1 024, about 3 rps, and replicate noise near 2 %: an 8 % slowdown would then fall
 # below 5 % in about 6 % of runs.) The main chain keeps SERVICE_TIME_ESTIMATE_ENV.
 SCENARIO_SERVICE_TIME_ENV = {"FAKE_VLLM_BASE_MS": "1000", "FAKE_VLLM_PER_TOKEN_MS": "0.4"}
+SCENARIO_MEAN_TOKEN_MS = 0.4 * 512  # NATURAL_EOS uniform on 1..1 024: about 205 ms of the service time
+
+
+def scenario_service_time_env(ceiling_rps: float) -> dict[str, str]:
+    """N3 (reviewer 2026-11-28): the scenarios need at most half the load-generator ceiling measured on
+    the machine they run on. T9 on 2j: on a network volume the ceiling was about 8 rps (persist()),
+    below the ~13 rps of the 1 000 ms design, so k = 16 was never held. Keeps 1 000 ms when the ceiling
+    allows it (the Mac, local disks); otherwise lengthens the base so that 16 / service <= ceiling / 2.
+    The base still dominates the service time, so the replicate noise and the 8 % slowdown margin of
+    the disagreement scenario keep their meaning."""
+    from tests.t3_fake_vllm.client_ceiling import service_s_for_half_ceiling
+
+    service_s = service_s_for_half_ceiling(ceiling_rps, floor_s=1.0 + SCENARIO_MEAN_TOKEN_MS / 1000.0)
+    base_ms = max(1000, round(service_s * 1000.0 - SCENARIO_MEAN_TOKEN_MS))
+    return {"FAKE_VLLM_BASE_MS": str(base_ms), "FAKE_VLLM_PER_TOKEN_MS": "0.4"}
 # UNRESOLVED: every 20th request of the closed-loop qualification answers HTTP 500, so each
 # replicate's completion ratio is about 0.95 < 0.99 (COMPLETION_RATIO_BELOW_099).
 ERROR_EVERY = 20

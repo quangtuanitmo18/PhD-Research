@@ -1,0 +1,28 @@
+{
+  "ceiling": {
+    "ceiling_requests_per_s": 264.32,
+    "client": {
+      "client_latency_ms_median": 3.737709,
+      "client_latency_ms_p99": 4.651834,
+      "completed": 1322,
+      "errors": 0,
+      "k": 16,
+      "mode": "closed_loop",
+      "requests_per_s": 264.32,
+      "sse_chunks_per_s": 270668.4,
+      "tokens": 1024,
+      "wall_s": 5.0
+    },
+    "persist": {
+      "bound_requests_per_s": 1434.8,
+      "calls": 50,
+      "campaign_dir": "/private/tmp/p1-pytest-n3/estimate-scenarios0/t3/campaigns/ceiling-probe",
+      "persist_ms_median": 0.348,
+      "persist_ms_p90": 1.065
+    }
+  },
+  "scenario_service_time_env": {
+    "FAKE_VLLM_BASE_MS": "1000",
+    "FAKE_VLLM_PER_TOKEN_MS": "0.4"
+  }
+}

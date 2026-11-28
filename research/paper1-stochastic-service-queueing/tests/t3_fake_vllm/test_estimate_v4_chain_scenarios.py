@@ -57,6 +57,15 @@ def qualified(tmp_path_factory: pytest.TempPathFactory) -> dict:
     _require_prerequisites()
     state = _qualified_chain(tmp_path_factory.mktemp("estimate-scenarios"))
     state["est_auth"] = chain.stage_install_sign(state["root"], state["env"], state["logs"], "estimate")
+    # N3: measure the load-generator ceiling on this machine, on the campaign's own disk, and size the
+    # scenarios' service time to need at most half of it (recorded in the logs for the evidence).
+    from tests.t3_fake_vllm.client_ceiling import measured_ceiling_rps
+
+    ceiling = measured_ceiling_rps(state["root"] / "ceiling-probe", workdir=state["logs"] / "ceiling")
+    state["scenario_env"] = chain.scenario_service_time_env(ceiling["ceiling_requests_per_s"])
+    (state["logs"] / "scenario-ceiling.json").write_text(
+        json.dumps({"ceiling": ceiling, "scenario_service_time_env": state["scenario_env"]}, indent=2, sort_keys=True)
+        + "\n", encoding="utf-8")
     return state
 
 
@@ -66,7 +75,7 @@ def _estimate(state: dict, name: str, fault: dict[str, str]) -> tuple[subprocess
         (state["camp"] / "qualification" / stale).unlink(missing_ok=True)  # this attempt's files only
     before = len(chain.injected_faults(state["record"]))
     est = chain.run_estimate(state["root"], state["est_auth"], state["env"], state["logs"],
-                             extra={**chain.SCENARIO_SERVICE_TIME_ENV, **fault}, log_name=f"estimate-{name}.log")
+                             extra={**state["scenario_env"], **fault}, log_name=f"estimate-{name}.log")
     state["injected"] = chain.injected_faults(state["record"])[before:]
     cap_path = state["camp"] / "qualification" / "capacity-main7b.json"
     assert cap_path.is_file(), (est.returncode, est.stderr[-4000:])
@@ -439,7 +448,12 @@ def test_forced_error_rate_is_unresolved_through_the_real_runtime(tmp_path: Path
         "c_source_manifest": {"core.py": "b" * 64},
     }
     seeded, campaign_dir, toml, auth = _seat(tmp_path, rt_cfg=rt_cfg)
-    engine = ErroringEngine(trace, service_s=0.06)
+    # N3: the closed loop of 16 needs at most half the ceiling of this machine (persist() on the
+    # campaign's disk bounds it; no HTTP client here). 0.06 s on a local disk; longer on a network volume.
+    from tests.t3_fake_vllm.client_ceiling import measured_ceiling_rps, service_s_for_half_ceiling
+
+    ceiling = measured_ceiling_rps(campaign_dir / "ceiling-probe", with_client=False)["ceiling_requests_per_s"]
+    engine = ErroringEngine(trace, service_s=service_s_for_half_ceiling(ceiling, floor_s=0.06))
     code = _run_estimate(
         seeded, campaign_dir, toml, auth,
         capacity_qualification_backends={"main7b": engine}, drain_runner=_drain_runner,
