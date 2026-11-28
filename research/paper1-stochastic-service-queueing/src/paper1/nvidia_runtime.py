@@ -35,6 +35,7 @@ import sys
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
     from paper1.nvidia_contract import RunPlan
 from paper1 import nvidia_raw_evidence as _raw_evidence
 from paper1.backends.base import SEND_GATE, SendGate
+from paper1.budget_writer import KIND_NOW, KIND_NOW_IN_CALLER, KIND_WRITER, BudgetRecordWriter
 from paper1.generation_evidence import GENERATION_PARAMS_SCHEMA
 from paper1.nvidia_evidence import (
     is_sha256_hex,
@@ -1047,10 +1049,31 @@ class BudgetWatchdog:
         self._persist_timings: list[tuple[int, int]] = []
         self._persist_timings_dropped = 0
         self._persist_timings_lock = threading.Lock()
+        # D4 (signed note 2026-11-28, §3.2): the snapshot of the last completed write (persist_now's result)
+        self._last_written_snapshot: dict[str, object] | None = None
+        self._closed = False
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
         )
         self._init_authorization_scope()
+        self._start_writer()
+
+    def _start_writer(self) -> None:
+        """D4 §3.2: one ``paper1-budget-writer`` daemon thread per watchdog, started with it.
+
+        The thread reaches the watchdog only through a weak reference, so a watchdog nobody holds is
+        collected and its thread stopped (no final write: nothing was asked of it)."""
+        method_ref = weakref.WeakMethod(self._write_once)
+
+        def write_once() -> None:
+            method = method_ref()
+            if method is not None:
+                method()
+
+        writer = BudgetRecordWriter(write_once, clock=time.perf_counter_ns, name="paper1-budget-writer")
+        self._writer = writer
+        writer.start()
+        weakref.finalize(self, writer.stop, final_write=False)
 
     def _init_authorization_scope(self) -> None:
         """Signed budget-scope note (2026-11-23), B1/B3: each authorization's cap counts only the time
@@ -1215,7 +1238,7 @@ class BudgetWatchdog:
             self.unsafe_unconfirmed_stop = False
             self.unconfirmed_stop_reason = None
             self.unconfirmed_stop_id = None
-        self.persist()
+        self.persist_now()
 
     def require_stop_confirmed(self, phase: str) -> None:
         """Fail closed if a previous timeout/stop was never confirmed stopped."""
@@ -1332,25 +1355,27 @@ class BudgetWatchdog:
             if raw_phases is not None:
                 if type(raw_phases) is not dict:
                     raise ValueError(f"corrupted phase_checks in {self.usage_path}")
-                for k, v in raw_phases.items():
-                    if k in self.phase_checks:
-                        if type(v) is not int or v < 0:
-                            raise ValueError(f"corrupted phase_checks[{k!r}] in {self.usage_path}")
-                        self.phase_checks[k] = max(self.phase_checks[k], v)
+                with self._lock:  # D4: the reload may run on the writer thread; memory only under the lock
+                    for k, v in raw_phases.items():
+                        if k in self.phase_checks:
+                            if type(v) is not int or v < 0:
+                                raise ValueError(f"corrupted phase_checks[{k!r}] in {self.usage_path}")
+                            self.phase_checks[k] = max(self.phase_checks[k], v)
             usage_unconfirmed = (
                 bool(loaded.get("unsafe_unconfirmed_stop", False))
                 or (loaded.get("stop_confirmed") is False)
                 or (loaded.get("engine_quiescence_confirmed") is False)
             )
             if usage_unconfirmed and recover_uncheckpointed:
-                self.stop_confirmed = bool(loaded.get("stop_confirmed", False))
-                self.engine_quiescence_confirmed = bool(loaded.get("engine_quiescence_confirmed", True))
-                self.unsafe_unconfirmed_stop = True
-                self.unconfirmed_stop_reason = str(
-                    loaded.get("unconfirmed_stop_reason") or "UNCONFIRMED_STOP_PERSISTED"
-                )
-                raw_id = loaded.get("unconfirmed_stop_id")
-                self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
+                with self._lock:
+                    self.stop_confirmed = bool(loaded.get("stop_confirmed", False))
+                    self.engine_quiescence_confirmed = bool(loaded.get("engine_quiescence_confirmed", True))
+                    self.unsafe_unconfirmed_stop = True
+                    self.unconfirmed_stop_reason = str(
+                        loaded.get("unconfirmed_stop_reason") or "UNCONFIRMED_STOP_PERSISTED"
+                    )
+                    raw_id = loaded.get("unconfirmed_stop_id")
+                    self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
 
         ledger_elapsed: float | None = None
         ledger_last_clock: float | None = None
@@ -1434,30 +1459,31 @@ class BudgetWatchdog:
                         f"budget-usage.json claims clean stop while campaign-ledger.json at {self.ledger_path} "
                         "records unsafe_unconfirmed_stop"
                     )
-                self.stop_confirmed = False
-                self.engine_quiescence_confirmed = bool(
-                    ledger.get(
-                        "engine_quiescence_confirmed",
-                        (budget_block or {}).get("engine_quiescence_confirmed", False)
-                        if type(budget_block) is dict
-                        else False,
+                with self._lock:  # D4: memory only (the reload may run on the writer thread)
+                    self.stop_confirmed = False
+                    self.engine_quiescence_confirmed = bool(
+                        ledger.get(
+                            "engine_quiescence_confirmed",
+                            (budget_block or {}).get("engine_quiescence_confirmed", False)
+                            if type(budget_block) is dict
+                            else False,
+                        )
                     )
-                )
-                # Final review I3 (L9, ruling R18): a watchdog already unsafe with a stop id (loaded from
-                # budget-usage.json, or marked in this process) keeps that stop. The ledger may still name
-                # an older stop that has a valid record; taking its reason and id here would turn the new
-                # stop into the resolved one, and the old record would then validate it.
-                keep_own = bool(self.unsafe_unconfirmed_stop and self.unconfirmed_stop_id)
-                self.unsafe_unconfirmed_stop = True
-                if not keep_own:
-                    self.unconfirmed_stop_reason = str(
-                        ledger.get("unconfirmed_stop_reason")
-                        or (budget_block.get("unconfirmed_stop_reason") if type(budget_block) is dict else None)
-                        or "UNCONFIRMED_STOP_IN_LEDGER"
-                    )
-                    raw_id = ledger.get("unconfirmed_stop_id") or (
-                        budget_block.get("unconfirmed_stop_id") if type(budget_block) is dict else None)
-                    self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
+                    # Final review I3 (L9, ruling R18): a watchdog already unsafe with a stop id (loaded from
+                    # budget-usage.json, or marked in this process) keeps that stop. The ledger may still name
+                    # an older stop that has a valid record; taking its reason and id here would turn the new
+                    # stop into the resolved one, and the old record would then validate it.
+                    keep_own = bool(self.unsafe_unconfirmed_stop and self.unconfirmed_stop_id)
+                    self.unsafe_unconfirmed_stop = True
+                    if not keep_own:
+                        self.unconfirmed_stop_reason = str(
+                            ledger.get("unconfirmed_stop_reason")
+                            or (budget_block.get("unconfirmed_stop_reason") if type(budget_block) is dict else None)
+                            or "UNCONFIRMED_STOP_IN_LEDGER"
+                        )
+                        raw_id = ledger.get("unconfirmed_stop_id") or (
+                            budget_block.get("unconfirmed_stop_id") if type(budget_block) is dict else None)
+                        self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
 
         if ledger_has_history and usage_elapsed is None:
             raise ValueError(
@@ -1599,17 +1625,68 @@ class BudgetWatchdog:
             }
 
     def persist(self) -> dict[str, object]:
-        t0 = time.perf_counter_ns()
-        try:
-            return self._persist_unmeasured()
-        finally:
-            duration_ns = time.perf_counter_ns() - t0
-            # a watchdog built without __init__ (tests) records nothing
-            with suppress(AttributeError), getattr(self, "_persist_timings_lock", _PERSIST_TIMINGS_FALLBACK_LOCK):
-                if len(self._persist_timings) < PERSIST_TIMINGS_MAX:
-                    self._persist_timings.append((t0, duration_ns))
-                else:
-                    self._persist_timings_dropped += 1
+        """Kept for every existing caller: ``persist_now()``."""
+        return self.persist_now()
+
+    def _require_watchdog_lock_not_held(self, what: str) -> None:
+        lock = getattr(self, "_lock", None)
+        if lock is not None and lock._is_owned():
+            # The write takes the watchdog lock for its merge and snapshot (D4 §3.2 step 3), possibly on
+            # the writer thread: waiting for it while holding the lock would deadlock until the timeout.
+            raise RuntimeError(f"{what} called while holding the watchdog lock (D4 §3.2)")
+
+    def persist_now(self) -> dict[str, object]:
+        """D4 §3.1, synchronous: the record is on disk when this returns. Returns the snapshot written
+        (by this request's write, or by a later one that finished first)."""
+        self._require_watchdog_lock_not_held("persist_now()")
+        writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
+        if writer is None:
+            self._write_once()  # a watchdog built without __init__ (tests): write in the caller
+        else:
+            writer.write_now()
+        snap = self._last_written_snapshot
+        if snap is None:  # unreachable: a completed write always stores its snapshot
+            raise RuntimeError("budget record write finished without a snapshot")
+        return snap
+
+    def persist_soon(self) -> None:
+        """D4 §3.1, deferred: mark the record dirty for the writer. Memory only, no I/O."""
+        writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
+        if writer is None:
+            self.persist_now()  # no writer (a watchdog built without __init__): keep the old behaviour
+            return
+        writer.mark_dirty()
+
+    def close(self) -> None:
+        """A final ``persist_now()``, then the writer stops. Idempotent; a failed final write is retried
+        by the next call."""
+        if getattr(self, "_closed", False):
+            return
+        self._require_watchdog_lock_not_held("close()")
+        writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
+        if writer is None:
+            self.persist_now()
+        else:
+            writer.stop(final_write=True)
+        self._closed = True
+
+    def drain_writer_stats(self) -> dict[str, Any]:
+        """This run's writer evidence for run-timings v2 (D4 §7), then reset. Drain before ``close()``."""
+        writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
+        if writer is None:
+            return _empty_writer_stats()
+        raw = writer.drain_stats()
+        stats = _empty_writer_stats()
+        by_kind = stats["by_kind"]
+        for _start, duration, kind in raw["durations_ns"]:
+            row = by_kind.setdefault(kind, {"count": 0, "total_ns": 0, "max_ns": None})
+            row["count"] += 1
+            row["total_ns"] += int(duration)
+            row["max_ns"] = int(duration) if row["max_ns"] is None else max(row["max_ns"], int(duration))
+        for key in ("record_age_max_ms", "writes_coalesced", "writer_errors", "writer_error_first",
+                    "writer_error_last", "writer_dead"):
+            stats[key] = raw[key]
+        return stats
 
     def drain_persist_timings(self) -> tuple[list[tuple[int, int]], int]:
         """The recorded (start_ns, duration_ns) calls since the last drain, and how many were dropped."""
@@ -1620,18 +1697,40 @@ class BudgetWatchdog:
             self._persist_timings_dropped = 0
         return calls, dropped
 
-    def _persist_unmeasured(self) -> dict[str, object]:
-        with self._lock:
+    def _write_once(self) -> None:
+        """One write, D4 §3.2 steps 2-4 (the writer owns step 1, ``_write_lock``, and step 5, stats).
+
+        Runs on the writer thread or in a ``persist_now()`` caller when the writer is not alive. It never
+        takes ``_write_lock``, never waits for a write, and holds the watchdog lock only for the merge
+        and the snapshot (memory). Each call is timed for run-timings (v1 ``calls``)."""
+        t0 = time.perf_counter_ns()
+        try:
             if self.usage_path.is_symlink() or (self.usage_path.exists() and not self.usage_path.is_file()):
                 raise ValueError(f"corrupted or non-regular budget-usage.json at {self.usage_path}")
+            # step 2: reload usage and ledger (S1-S2 depends on this reload in every write)
             persisted = self._load_persisted_elapsed_seconds(recover_uncheckpointed=False)
-            self.cumulative_elapsed_seconds = max(self.cumulative_elapsed_seconds, persisted)
-            snap = self.snapshot()
-            self.usage_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.usage_path.with_suffix(f".tmp.{threading.get_ident()}")
-            tmp.write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            tmp.replace(self.usage_path)
-            return snap
+            # step 3: merge and snapshot under the watchdog lock, memory only
+            with self._lock:
+                self.cumulative_elapsed_seconds = max(self.cumulative_elapsed_seconds, persisted)
+                snap = self.snapshot()
+            # step 4: write and rename, without the watchdog lock
+            self._write_record_file(snap)
+            self._last_written_snapshot = snap
+        finally:
+            duration_ns = time.perf_counter_ns() - t0
+            # a watchdog built without __init__ (tests) records nothing
+            with suppress(AttributeError), getattr(self, "_persist_timings_lock", _PERSIST_TIMINGS_FALLBACK_LOCK):
+                if len(self._persist_timings) < PERSIST_TIMINGS_MAX:
+                    self._persist_timings.append((t0, duration_ns))
+                else:
+                    self._persist_timings_dropped += 1
+
+    def _write_record_file(self, snap: dict[str, object]) -> None:
+        """D4 §3.2 step 4: the temporary file, then the rename over budget-usage.json."""
+        self.usage_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.usage_path.with_suffix(f".tmp.{threading.get_ident()}")
+        tmp.write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(self.usage_path)
 
     def budget_overrun_record(self) -> dict[str, float]:
         """This authorization's use against its caps (run-limits record L8.3), as a kept result carries it."""
@@ -1650,8 +1749,8 @@ class BudgetWatchdog:
             self.sync_clock()
             record = self.budget_overrun_record()
             self.budget_overrun = {**record, "stage": str(stage)}
-            self.persist()
-            return record
+        self.persist_now()  # D4 §3.2: after the watchdog lock is released
+        return record
 
     def check_and_advance(
         self,
@@ -1660,54 +1759,88 @@ class BudgetWatchdog:
         phase_elapsed_s: float = 0.0,
         phase_ceiling_s: float | None = None,
     ) -> dict[str, object]:
+        """Advance the clock and ``phase_checks`` and enforce every cap in memory.
+
+        D4 (signed note 2026-11-28, §3.1): ``dispatch`` and ``await`` (every request) defer the record
+        write (``persist_soon``) and return the in-memory snapshot; every other phase writes
+        synchronously before the checks, as before. A crossed cap is written (``persist_now``) before
+        the raise. No write runs under the watchdog lock."""
+        deferred = phase in _DEFERRED_PERSIST_PHASES
+        exceeded: BudgetExceededError | None = None
+        snap: dict[str, object] = {}
         with self._lock:
             if phase not in self.phase_checks:
                 raise ValueError(f"unsupported watchdog phase: {phase!r}")
             self.sync_clock()
             self.phase_checks[phase] = self.phase_checks.get(phase, 0) + 1
-            snap = self.persist()
-            used = self.authorization_elapsed_seconds
-            if used >= self.max_seconds - 1e-9:
-                raise BudgetExceededError(
-                    f"campaign max_seconds ceiling ({self.max_seconds}s) exceeded at phase={phase}: "
-                    f"elapsed={used:.3f}s under this authorization "
-                    f"(campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
-                    stop_confirmed=self.stop_confirmed,
-                    engine_quiescence_confirmed=self.engine_quiescence_confirmed,
-                    unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
-                    unconfirmed_stop_reason=self.unconfirmed_stop_reason,
-                )
-            if (
-                self.authorization_estimated_usd > self.max_usd + 1e-9
-                or used >= self.max_affordable_seconds() - 1e-9
-            ):
-                raise BudgetExceededError(
-                    f"campaign max_usd ceiling (${self.max_usd:.4f}) exceeded at phase={phase}: "
-                    f"estimated_usd=${self.authorization_estimated_usd:.4f} under this authorization, "
-                    f"elapsed={used:.3f}s (campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
-                    stop_confirmed=self.stop_confirmed,
-                    engine_quiescence_confirmed=self.engine_quiescence_confirmed,
-                    unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
-                    unconfirmed_stop_reason=self.unconfirmed_stop_reason,
-                )
-            if phase_ceiling_s is not None and phase_elapsed_s > phase_ceiling_s + 1e-9:
-                raise BudgetExceededError(
-                    f"phase={phase} exceeded bounded timeout ({phase_ceiling_s:.3f}s): "
-                    f"phase_elapsed={phase_elapsed_s:.3f}s",
-                    stop_confirmed=self.stop_confirmed,
-                    engine_quiescence_confirmed=self.engine_quiescence_confirmed,
-                    unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
-                    unconfirmed_stop_reason=self.unconfirmed_stop_reason,
-                )
+            if deferred:
+                exceeded = self._cap_exceeded_error(phase, phase_elapsed_s, phase_ceiling_s)
+                if exceeded is None:
+                    snap = self.snapshot()
+        if deferred:
+            if exceeded is not None:
+                self.persist_now()
+                raise exceeded
+            self.persist_soon()
             return snap
+        snap = self.persist_now()
+        with self._lock:
+            exceeded = self._cap_exceeded_error(phase, phase_elapsed_s, phase_ceiling_s)
+        if exceeded is not None:
+            raise exceeded
+        return snap
+
+    def _cap_exceeded_error(
+        self,
+        phase: str,
+        phase_elapsed_s: float,
+        phase_ceiling_s: float | None,
+    ) -> BudgetExceededError | None:
+        """The error for the first cap crossed, else None. Memory only; the caller holds the lock."""
+        used = self.authorization_elapsed_seconds
+        if used >= self.max_seconds - 1e-9:
+            return BudgetExceededError(
+                f"campaign max_seconds ceiling ({self.max_seconds}s) exceeded at phase={phase}: "
+                f"elapsed={used:.3f}s under this authorization "
+                f"(campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
+                stop_confirmed=self.stop_confirmed,
+                engine_quiescence_confirmed=self.engine_quiescence_confirmed,
+                unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
+                unconfirmed_stop_reason=self.unconfirmed_stop_reason,
+            )
+        if (
+            self.authorization_estimated_usd > self.max_usd + 1e-9
+            or used >= self.max_affordable_seconds() - 1e-9
+        ):
+            return BudgetExceededError(
+                f"campaign max_usd ceiling (${self.max_usd:.4f}) exceeded at phase={phase}: "
+                f"estimated_usd=${self.authorization_estimated_usd:.4f} under this authorization, "
+                f"elapsed={used:.3f}s (campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
+                stop_confirmed=self.stop_confirmed,
+                engine_quiescence_confirmed=self.engine_quiescence_confirmed,
+                unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
+                unconfirmed_stop_reason=self.unconfirmed_stop_reason,
+            )
+        if phase_ceiling_s is not None and phase_elapsed_s > phase_ceiling_s + 1e-9:
+            return BudgetExceededError(
+                f"phase={phase} exceeded bounded timeout ({phase_ceiling_s:.3f}s): "
+                f"phase_elapsed={phase_elapsed_s:.3f}s",
+                stop_confirmed=self.stop_confirmed,
+                engine_quiescence_confirmed=self.engine_quiescence_confirmed,
+                unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
+                unconfirmed_stop_reason=self.unconfirmed_stop_reason,
+            )
+        return None
 
     def effective_timeout(self, phase: str, nominal_timeout_s: float | None = None) -> float:
         """Return the operational timeout for `phase` bounded by remaining campaign ceiling."""
         with self._lock:
             self.sync_clock()
             rem = self._authorization_remaining_seconds()
-            if rem <= 1e-9:
-                self.persist()
+            exhausted = rem <= 1e-9
+        if exhausted:
+            self.persist_now()  # D4 §3.2: written before the raise, after the watchdog lock is released
+            with self._lock:
                 raise BudgetExceededError(
                     f"no remaining campaign budget for phase={phase}: "
                     f"elapsed={self.cumulative_elapsed_seconds:.3f}s, "
@@ -1717,6 +1850,7 @@ class BudgetWatchdog:
                     unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
                     unconfirmed_stop_reason=self.unconfirmed_stop_reason,
                 )
+        with self._lock:
             nominal_by_phase = {
                 "request": NOMINAL_REQUEST_TIMEOUT_S,
                 "dispatch": NOMINAL_REQUEST_TIMEOUT_S,
@@ -2060,9 +2194,28 @@ def _acquire_ownership_flock(manifest_dir: Path) -> Iterator[None]:
 
 
 CPU_ACCOUNTING_SCHEMA = "paper1-nvidia-cpu-accounting-v1"
-RUN_TIMINGS_SCHEMA = "paper1-nvidia-run-timings-v1"
+# D4 (note 2026-11-28 §7): v2 keeps every v1 key and adds the writer's evidence to the persist block.
+RUN_TIMINGS_SCHEMA = "paper1-nvidia-run-timings-v2"
 _PERSIST_TIMINGS_FALLBACK_LOCK = threading.Lock()
 PERSIST_TIMINGS_MAX = 100_000
+# D4 §3.1: the per-request phases whose record write is deferred to the writer (persist_soon).
+_DEFERRED_PERSIST_PHASES = frozenset({"dispatch", "await"})
+
+
+def _empty_writer_stats() -> dict[str, Any]:
+    """run-timings v2 writer evidence with nothing recorded (also for a watchdog without a writer)."""
+    return {
+        "by_kind": {
+            kind: {"count": 0, "total_ns": 0, "max_ns": None}
+            for kind in (KIND_WRITER, KIND_NOW, KIND_NOW_IN_CALLER)
+        },
+        "record_age_max_ms": 0.0,
+        "writes_coalesced": 0,
+        "writer_errors": 0,
+        "writer_error_first": None,
+        "writer_error_last": None,
+        "writer_dead": 0,
+    }
 
 
 def _read_int_fields(path: Path) -> dict[str, int]:
@@ -8064,6 +8217,9 @@ class NvidiaRuntime:
             if gen_params_recorder is not None:
                 gen_params_recorder.reset()
             self.watchdog.drain_persist_timings()
+            drain_writer = getattr(self.watchdog, "drain_writer_stats", None)
+            if callable(drain_writer):
+                drain_writer()
 
         total_planned = int(run_plan.attempt_budget)
         nominal_req_timeout = float(getattr(run_plan, "timeout_s", NOMINAL_REQUEST_TIMEOUT_S))
@@ -9042,6 +9198,8 @@ class NvidiaRuntime:
                 },
             )
         with suppress(Exception):
+            drain_writer = getattr(self.watchdog, "drain_writer_stats", None)
+            writer_stats = drain_writer() if callable(drain_writer) else _empty_writer_stats()
             persist_calls, persist_dropped = self.watchdog.drain_persist_timings()
             gate_rows = _gate_timing_rows()
             h2g = [int(r["handover_to_gate_ns"]) for r in gate_rows if r["handover_to_gate_ns"] is not None]  # type: ignore[call-overload]
@@ -9068,6 +9226,14 @@ class NvidiaRuntime:
                         "total_ns": sum(durations),
                         "max_ns": max(durations) if durations else None,
                         "calls": [[start, duration] for start, duration in persist_calls],
+                        # v2 (D4 §7): split by write kind, the record's largest age, writer health
+                        "by_kind": writer_stats["by_kind"],
+                        "record_age_max_ms": writer_stats["record_age_max_ms"],
+                        "writes_coalesced": writer_stats["writes_coalesced"],
+                        "writer_errors": writer_stats["writer_errors"],
+                        "writer_error_first": writer_stats["writer_error_first"],
+                        "writer_error_last": writer_stats["writer_error_last"],
+                        "writer_dead": writer_stats["writer_dead"],
                     },
                 },
             )

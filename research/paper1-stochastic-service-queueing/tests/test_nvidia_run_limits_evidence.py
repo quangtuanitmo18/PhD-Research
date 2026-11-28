@@ -213,6 +213,18 @@ def test_a_run_writes_generation_params_and_gate_and_persist_timings(tmp_path: P
         assert persist["call_count"] == persist["recorded_count"] >= 1 and persist["dropped_count"] == 0
         assert persist["total_ns"] == sum(d for _s, d in persist["calls"])
         assert persist["max_ns"] == max(d for _s, d in persist["calls"])
+        # D4 (note 2026-11-28 §7): run-timings v2 keeps the v1 keys and adds the writer's evidence
+        assert timing["schema_version"] == "paper1-nvidia-run-timings-v2"
+        assert set(persist["by_kind"]) == {"writer", "now", "now_in_caller"}
+        for row in persist["by_kind"].values():
+            assert set(row) == {"count", "total_ns", "max_ns"}
+            assert row["count"] >= 0 and row["total_ns"] >= 0
+        assert persist["by_kind"]["now"]["count"] >= 1  # the stage boundary is a synchronous write
+        assert persist["record_age_max_ms"] >= 0.0
+        assert persist["writes_coalesced"] >= 0
+        assert persist["writer_errors"] == 0
+        assert persist["writer_error_first"] is None and persist["writer_error_last"] is None
+        assert persist["writer_dead"] == 0
         # the observation rows are untouched by the new evidence
         outcome = json.loads((raw / "bundle.json").read_text("utf-8"))["outcome"]
         assert all("handover_to_gate_ns" not in o and "gate_wait_ns" not in o for o in outcome["observations"])
