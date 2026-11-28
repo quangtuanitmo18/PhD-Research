@@ -6,7 +6,8 @@ watchdog lock, write and rename). This class owns step 1 (``_write_lock``) and s
 
 - ``mark_dirty()`` (``persist_soon``): memory only, never blocks on I/O.
 - ``write_now()`` (``persist_now``): returns after a write that STARTED after the call has finished;
-  re-raises that write's error; raises ``TimeoutError`` instead of waiting silently.
+  re-raises that write's error. A write in flight is waited for (bounded by that write, note §3.3);
+  ``TimeoutError`` only when nothing is in flight and the requested write never starts.
 - A dead (or never started) writer thread: ``write_now()`` writes in the calling thread with the
   same procedure and counts ``writer_dead``.
 
@@ -34,7 +35,12 @@ KIND_NOW_IN_CALLER = "now_in_caller"
 
 
 def _describe(exc: BaseException) -> str:
-    return f"{type(exc).__name__}: {exc}"
+    """``Type: message``; never raises (an exception whose ``__str__`` fails gives its type name)."""
+    name = type(exc).__name__
+    try:
+        return f"{name}: {exc}"
+    except Exception:  # noqa: BLE001 - bookkeeping must not escape (fix round 1, P1)
+        return name
 
 
 class BudgetRecordWriter:
@@ -61,6 +67,7 @@ class BudgetRecordWriter:
         self._dirty = False
         self._dirty_since_ns: int | None = None
         self._inflight_since_ns: int | None = None
+        self._in_flight = False  # a write (any kind) is between its start and its completion
         self._last_attempt_ns: int | None = None
         self._started_seq = 0
         self._completed_seq = 0
@@ -97,6 +104,20 @@ class BudgetRecordWriter:
         """Not alive WITHOUT a stop request: never started, or the thread ended on its own."""
         thread = self._thread
         return not self._stop_requested and (thread is None or not thread.is_alive())
+
+    @property
+    def stop_requested(self) -> bool:
+        return self._stop_requested
+
+    def request_stop_nowait(self) -> None:
+        """Ask the thread to stop without ever blocking (for a GC finalizer, which may run on the
+        writer thread while it holds ``_cond``). The thread sees the flag at its next bounded wake."""
+        self._stop_requested = True
+        if self._cond.acquire(blocking=False):
+            try:
+                self._cond.notify_all()
+            finally:
+                self._cond.release()
 
     def stop(self, *, final_write: bool = True) -> None:
         """Stop the thread; with ``final_write`` do one more write first (``persist_now``)."""
@@ -143,9 +164,17 @@ class BudgetRecordWriter:
             while self._completed_seq < target:
                 if not self.is_alive():
                     break
+                if self._in_flight:
+                    # Note §3.3: a write in flight is waited for (only _write_lock is unbounded); the
+                    # timeout covers a stuck hand-off only, so it restarts while writes are running.
+                    deadline = time.monotonic() + timeout_s
+                    self._cond.wait(_LIVENESS_POLL_S)
+                    continue
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise TimeoutError(f"budget record write not finished within {timeout_s} s")
+                    raise TimeoutError(
+                        f"budget record write not started within {timeout_s} s with no write in flight"
+                    )
                 self._cond.wait(min(remaining, _LIVENESS_POLL_S))
             else:
                 error = self._results.get(target)
@@ -200,6 +229,7 @@ class BudgetRecordWriter:
                 self._dirty = False
                 self._dirty_since_ns = None
                 self._inflight_since_ns = taken_since
+                self._in_flight = True
             start: int | None = None
             end: int | None = None
             error: BaseException | None = None
@@ -218,6 +248,7 @@ class BudgetRecordWriter:
                 clock_failed = True
             with self._cond:
                 self._inflight_since_ns = None
+                self._in_flight = False
                 if start is not None and end is not None:
                     self._durations.append((start, end - start, kind))
                 if error is None:
@@ -225,7 +256,8 @@ class BudgetRecordWriter:
                     if taken_since is not None and end is not None:
                         self._record_age_max_ns = max(self._record_age_max_ns, end - taken_since)
                 else:
-                    self._note_error_locked(error)
+                    if isinstance(error, Exception):  # M5: KeyboardInterrupt / SignalTerminated not counted
+                        self._note_error_locked(error)
                     self._keep_dirty_locked(taken_since if taken_since is not None else start)
                 self._completed_seq = seq
                 self._results[seq] = error

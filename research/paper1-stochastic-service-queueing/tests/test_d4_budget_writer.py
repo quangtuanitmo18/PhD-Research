@@ -202,19 +202,127 @@ def test_write_now_raises_the_error_of_its_write() -> None:
     assert writer.stats()["writer_errors"] == 1
 
 
-def test_write_now_times_out_loudly() -> None:
+def test_write_now_waits_for_a_write_in_flight_past_its_timeout() -> None:
+    """Fix round 1, I1 (note §3.3): a slow write in flight is waited for (bounded by that write), not
+    turned into a TimeoutError; a filesystem that stays down still blocks the synchronous caller."""
     release = threading.Event()
-    fake = FakeWrite(lambda _i: release.wait(3.0))
+    fake = FakeWrite(lambda i: release.wait(2.0) if i == 1 else None)
     writer = BudgetRecordWriter(fake, interval_s=0.05)
     writer.start()
     try:
         writer.mark_dirty()
         assert fake.started.wait(2.0)
-        with pytest.raises(TimeoutError):
-            writer.write_now(timeout_s=0.2)
+        t0 = time.monotonic()
+        writer.write_now(timeout_s=0.5)  # write 1 blocks ~2 s, then write 2 (ours) runs
+        waited = time.monotonic() - t0
     finally:
         release.set()
         writer.stop(final_write=False)
+    assert waited >= 1.0
+    assert len(fake.calls) == 2
+
+
+def test_write_now_times_out_loudly_on_a_stuck_hand_off() -> None:
+    """The timeout still applies when the thread is alive, nothing is in flight and our write never
+    starts (a genuinely stuck hand-off)."""
+    fake = FakeWrite()
+    writer = BudgetRecordWriter(fake, interval_s=0.05)
+    stuck = threading.Event()
+    writer._next_write_kind = lambda: (stuck.wait(5.0), None)[1]  # type: ignore[method-assign]
+    writer.start()
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(TimeoutError):
+            writer.write_now(timeout_s=0.2)
+        assert time.monotonic() - t0 < 2.0
+        assert fake.calls == []
+    finally:
+        stuck.set()
+        writer.stop(final_write=False)
+
+
+def test_finalizer_stop_never_blocks_on_the_condition() -> None:
+    """Fix round 1, M1: the GC finalizer may run on the writer thread while it holds ``_cond``."""
+    writer = BudgetRecordWriter(FakeWrite(), interval_s=0.05)
+    writer.start()
+    done = threading.Event()
+    with writer._cond:  # simulate the finalizer running while _cond is held
+        t = threading.Thread(target=lambda: (writer.request_stop_nowait(), done.set()))
+        t.start()
+        assert done.wait(1.0), "request_stop_nowait blocked on _cond"
+    t.join(1.0)
+    assert _wait_until(lambda: not (writer._thread and writer._thread.is_alive()), 3.0)
+
+
+def test_base_exception_in_caller_write_is_not_a_writer_error() -> None:
+    """Fix round 1, M5: KeyboardInterrupt (SignalTerminated) is re-raised, not counted."""
+    writer = BudgetRecordWriter(FakeWrite(lambda _i: (_ for _ in ()).throw(KeyboardInterrupt())), interval_s=0.05)
+    with pytest.raises(KeyboardInterrupt):
+        writer.write_now(timeout_s=1.0)  # never started: written in the caller
+    stats = writer.stats()
+    assert stats["writer_errors"] == 0 and stats["writer_error_first"] is None
+
+
+class _BadStr(Exception):
+    def __str__(self) -> str:
+        raise ValueError("no str")
+
+
+def test_error_whose_str_raises_is_counted_by_type_name() -> None:
+    """Fix round 1, P1: the bookkeeping never escapes, so write_now never waits on a lost sequence."""
+    fail = threading.Event()
+    fail.set()
+
+    def behaviour(_i: int) -> None:
+        if fail.is_set():
+            raise _BadStr()
+
+    fake = FakeWrite(behaviour)
+    writer = BudgetRecordWriter(fake, interval_s=10.0)
+    writer.start()
+    try:
+        with pytest.raises(_BadStr):
+            writer.write_now(timeout_s=2.0)
+        fail.clear()
+        writer.write_now(timeout_s=2.0)
+        assert writer.is_alive()
+    finally:
+        writer.stop(final_write=False)
+    stats = writer.stats()
+    assert stats["writer_errors"] == 1 and stats["writer_error_first"] == "_BadStr"
+
+
+def test_run_outer_except_counts_a_scheduling_clock_error() -> None:
+    """Parked P2: a clock error in the writer's scheduling (``_next_write_kind``, outside a write) is
+    counted, the thread survives and the next write succeeds."""
+    calls = {"writer_thread": 0}
+    raised = threading.Event()
+
+    def clock() -> int:
+        if threading.current_thread().name == "paper1-budget-writer":
+            calls["writer_thread"] += 1
+            # calls 1 and 2 time the first write; call 3 is _next_write_kind's scheduling read
+            if calls["writer_thread"] == 3 and not raised.is_set():
+                raised.set()
+                raise RuntimeError("scheduling clock broke")
+        return time.monotonic_ns()
+
+    fake = FakeWrite()
+    writer = BudgetRecordWriter(fake, interval_s=0.05, clock=clock)
+    writer.start()
+    try:
+        writer.mark_dirty()
+        assert _wait_until(lambda: fake.ok >= 1)
+        writer.mark_dirty()
+        assert _wait_until(raised.is_set)
+        assert _wait_until(lambda: fake.ok >= 2), "the write after the error never happened"
+        assert writer.is_alive()
+        stats = writer.stats()
+    finally:
+        writer.stop(final_write=False)
+    assert stats["writer_errors"] == 1
+    assert stats["writer_error_first"] == "RuntimeError: scheduling clock broke"
+    assert stats["writer_dead"] == 0
 
 
 def test_dead_writer_falls_back_to_caller() -> None:

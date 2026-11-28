@@ -217,8 +217,13 @@ def _register_unconfirmed_worker(
 def _has_active_unconfirmed_workers(
     campaign_id: str,
     campaign_dir: Path | None = None,
+    *,
+    key: str | None = None,
 ) -> bool:
-    key = _unconfirmed_worker_key(campaign_id, campaign_dir)
+    """``key``: a precomputed ``_unconfirmed_worker_key`` (the watchdog resolves its directory once, so
+    the per-request check does no filesystem I/O; D4 R-D4.1)."""
+    if key is None:
+        key = _unconfirmed_worker_key(campaign_id, campaign_dir)
     with _UNCONFIRMED_WORKERS_LOCK:
         live = [t for t in _ACTIVE_UNCONFIRMED_WORKERS.get(key, []) if t.is_alive()]
         _ACTIVE_UNCONFIRMED_WORKERS[key] = live
@@ -985,6 +990,8 @@ class BudgetWatchdog:
     ) -> None:
         self.campaign_id = validate_campaign_id(campaign_id)
         self.campaign_dir = Path(campaign_dir)
+        # D4 R-D4.1 (fix round 1, I2): resolved once here, never on the request path
+        self._unconfirmed_key = _unconfirmed_worker_key(self.campaign_id, self.campaign_dir)
         self.authorization_sha256 = require_sha256_hex(
             authorization_sha256,
             field_name="authorization_sha256",
@@ -1073,7 +1080,8 @@ class BudgetWatchdog:
         writer = BudgetRecordWriter(write_once, clock=time.perf_counter_ns, name="paper1-budget-writer")
         self._writer = writer
         writer.start()
-        weakref.finalize(self, writer.stop, final_write=False)
+        # Never blocks (fix round 1, M1): the GC may run this on the writer thread while it holds _cond.
+        weakref.finalize(self, writer.request_stop_nowait)
 
     def _init_authorization_scope(self) -> None:
         """Signed budget-scope note (2026-11-23), B1/B3: each authorization's cap counts only the time
@@ -1247,7 +1255,9 @@ class BudgetWatchdog:
                 self.unsafe_unconfirmed_stop
                 or not self.stop_confirmed
                 or not self.engine_quiescence_confirmed
-                or _has_active_unconfirmed_workers(self.campaign_id, self.campaign_dir)
+                or _has_active_unconfirmed_workers(
+                    self.campaign_id, self.campaign_dir, key=getattr(self, "_unconfirmed_key", None)
+                )
             ):
                 if not self.unsafe_unconfirmed_stop:
                     self.unconfirmed_stop_id = uuid.uuid4().hex  # R18: a stop first marked here
@@ -1652,8 +1662,10 @@ class BudgetWatchdog:
     def persist_soon(self) -> None:
         """D4 §3.1, deferred: mark the record dirty for the writer. Memory only, no I/O."""
         writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
-        if writer is None:
-            self.persist_now()  # no writer (a watchdog built without __init__): keep the old behaviour
+        if writer is None or writer.stop_requested:
+            # no writer (a watchdog built without __init__), or after close(): nobody would write a
+            # dirty record, so write it now in the caller (kind now_in_caller; fix round 1, M4)
+            self.persist_now()
             return
         writer.mark_dirty()
 
@@ -1930,10 +1942,11 @@ class BudgetWatchdog:
             rem_budget = self._authorization_remaining_seconds()
             if (eff_elapsed >= timeout_s - 1e-9 or rem_budget <= 1e-9) and not done.is_set():
                 uncredited = max(0.0, max(eff_elapsed, timeout_s) - clock_elapsed)
-                if uncredited > 0.0:
-                    self.cumulative_elapsed_seconds += uncredited
-                if rec_phase in self.phase_checks:
-                    self.phase_checks[rec_phase] = self.phase_checks.get(rec_phase, 0) + 1
+                with self._lock:  # D4 fix round 1, M2: never races the writer's merge (memory only)
+                    if uncredited > 0.0:
+                        self.cumulative_elapsed_seconds += uncredited
+                    if rec_phase in self.phase_checks:
+                        self.phase_checks[rec_phase] = self.phase_checks.get(rec_phase, 0) + 1
 
                 # 0. Persist quarantine BEFORE running any potentially blocking cleanup callback
                 token.cancel_event.set()
@@ -2118,11 +2131,12 @@ class BudgetWatchdog:
                     )
                     self._quarantine_lock_if_present(saved_lock)
                 else:
-                    self.stop_confirmed = True
-                    self.engine_quiescence_confirmed = True
-                    self.unsafe_unconfirmed_stop = False
-                    self.unconfirmed_stop_reason = None
-                    self.unconfirmed_stop_id = None
+                    with self._lock:  # D4 fix round 1, M2 (memory only)
+                        self.stop_confirmed = True
+                        self.engine_quiescence_confirmed = True
+                        self.unsafe_unconfirmed_stop = False
+                        self.unconfirmed_stop_reason = None
+                        self.unconfirmed_stop_id = None
                     self._clear_lock_quarantine_if_present(saved_lock)
 
                 self.persist()
@@ -6222,11 +6236,12 @@ class NvidiaRuntime:
         if bool(rep.get("lock_released", False)) and not _has_active_unconfirmed_workers(
             self.campaign_id, self.campaign_dir
         ):
-            self.watchdog.stop_confirmed = True
-            self.watchdog.engine_quiescence_confirmed = True
-            self.watchdog.unsafe_unconfirmed_stop = False
-            self.watchdog.unconfirmed_stop_reason = None
-            self.watchdog.unconfirmed_stop_id = None
+            with self.watchdog._lock:  # D4 fix round 1, M2: never races the writer's merge (memory only)
+                self.watchdog.stop_confirmed = True
+                self.watchdog.engine_quiescence_confirmed = True
+                self.watchdog.unsafe_unconfirmed_stop = False
+                self.watchdog.unconfirmed_stop_reason = None
+                self.watchdog.unconfirmed_stop_id = None
             self._halted_by_watchdog = False
             with suppress(OSError, ValueError):
                 if self.watchdog.usage_path.is_file():
@@ -8883,11 +8898,12 @@ class NvidiaRuntime:
                             ):
                                 engine_confirmed = True
                         if engine_confirmed:
-                            self.watchdog.stop_confirmed = True
-                            self.watchdog.engine_quiescence_confirmed = True
-                            self.watchdog.unsafe_unconfirmed_stop = False
-                            self.watchdog.unconfirmed_stop_reason = None
-                            self.watchdog.unconfirmed_stop_id = None
+                            with self.watchdog._lock:  # D4 fix round 1, M2 (memory only)
+                                self.watchdog.stop_confirmed = True
+                                self.watchdog.engine_quiescence_confirmed = True
+                                self.watchdog.unsafe_unconfirmed_stop = False
+                                self.watchdog.unconfirmed_stop_reason = None
+                                self.watchdog.unconfirmed_stop_id = None
                             self.watchdog._clear_lock_quarantine_if_present(saved_lock_ct)
                             self.watchdog.persist()
                     if request_was_sent and not engine_confirmed:

@@ -328,3 +328,61 @@ def test_close_is_idempotent_and_final(camp: Path) -> None:
     assert _usage(camp)["phase_checks"]["dispatch"] == 1
     wd.close()
     assert not wd._writer.is_alive()
+
+
+def test_persist_soon_after_close_writes_in_the_caller(camp: Path) -> None:
+    """Fix round 1, M4: after close() a deferred persist is written synchronously (now_in_caller), so the
+    record is never left dirty with no writer."""
+    clock = FakeMonotonicClock()
+    wd = _wd(camp, clock=clock)
+    wd.close()
+    wd.drain_writer_stats()
+    clock.advance(2.0)
+    wd.check_and_advance("dispatch")
+    usage = _usage(camp)
+    assert usage["phase_checks"]["dispatch"] == 1
+    assert usage["cumulative_elapsed_seconds"] == pytest.approx(2.0)
+    stats = wd.drain_writer_stats()
+    assert stats["by_kind"]["now_in_caller"]["count"] == 1
+    assert stats["writer_dead"] == 0
+
+
+def test_request_path_stop_check_does_not_resolve_the_campaign_dir(
+    camp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fix round 1, I2 (R-D4.1): require_stop_confirmed runs under the watchdog lock on every request;
+    the campaign directory is resolved once, at construction, not per call."""
+    wd = _wd(camp)
+    try:
+        calls: list[str] = []
+        real_realpath = os.path.realpath
+        real_resolve = Path.resolve
+
+        def realpath(p, *a, **k):  # type: ignore[no-untyped-def]
+            calls.append("realpath")
+            return real_realpath(p, *a, **k)
+
+        def resolve(self_path, *a, **k):  # type: ignore[no-untyped-def]
+            calls.append("resolve")
+            return real_resolve(self_path, *a, **k)
+
+        monkeypatch.setattr(os.path, "realpath", realpath)
+        monkeypatch.setattr(Path, "resolve", resolve)
+        for _ in range(200):
+            wd.require_stop_confirmed("request")
+        assert calls == []
+    finally:
+        monkeypatch.undo()
+        _close(wd)
+
+
+def test_watchdog_finalizer_uses_the_nonblocking_stop(camp: Path) -> None:
+    """Fix round 1, M1: a collected watchdog stops its writer through ``request_stop_nowait``."""
+    import gc
+
+    wd = _wd(camp)
+    writer = wd._writer
+    del wd
+    gc.collect()
+    assert writer.stop_requested
+    assert _wait_until(lambda: not (writer._thread and writer._thread.is_alive()), 3.0)
