@@ -1,0 +1,6 @@
+$ /opt/paper1-harness-venv/bin/python /opt/paper1/environment/nvidia/prepare-operator-inputs.py stage --campaign nvidia-campaign-v4-pilot --root /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns --scope qualify --release /opt/paper1/environment/nvidia/release.json --max-seconds 7200 --max-usd 5.0 --hourly-rate-usd 2.19 --output-dir /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-qualify
+rc=0
+--- stdout
+{"authorization_request_path": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-qualify/authorization.request.json", "campaign_id": "nvidia-campaign-v4-pilot", "manifest_sha256": "b651dadd10f378483faf47cb6c7e6e6e99df5092a08cc264755cbad20dddc7fb", "schema_version": "paper1-nvidia-prepared-stage-inputs-v1", "stage_manifest_path": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-qualify/stage-manifest.json", "stage_scope": "qualify"}
+
+--- stderr

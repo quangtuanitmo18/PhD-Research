@@ -1,0 +1,19 @@
+Warning: Permanently added '[213.173.105.85]:20873' (ED25519) to the list of known hosts.
+== C3 nofile soft 1024 hard 1048576
+== nproc 32
+== cpu.max 
+== memory.max 
+cat: /sys/fs/cgroup/cpu.max: No such file or directory
+cat: /sys/fs/cgroup/memory.max: No such file or directory
+MemTotal:       791806616 kB
+mfs#euro-3.runpod.net:9421  2.2P  1.7P  514T  78% /workspace
+/workspace mfs#euro-3.runpod.net:9421[/networkvolumes/9ckh1bfrlo] fuse   rw,nosuid,nodev,relatime,user_id=0,group_id=0,allow_other
+Linux 1ffdfe133643 6.8.0-138-generic #138~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Fri Aug  7 13:43:15 UTC  x86_64 x86_64 x86_64 GNU/Linux
+044b1fd7aa5bda3b09c6d10318c0e33663eaf62ec00e29777f31012bee712eeb  /opt/paper1/environment/nvidia/release.json
+== cpu.stat
+cat: /sys/fs/cgroup/cpu.stat: No such file or directory
+campaigns
+exports
+hf-cache
+logs
+== RUNPOD markers in PID1: 0

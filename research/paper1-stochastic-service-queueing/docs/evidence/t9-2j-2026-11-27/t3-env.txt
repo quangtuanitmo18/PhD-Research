@@ -1,0 +1,2 @@
+T3_PROJECT_ROOT=/opt/paper1
+T3_LOCAL_FAKE_HARDWARE=<unset>

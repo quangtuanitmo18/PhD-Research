@@ -1,0 +1,16 @@
+== cpu v1 quota -1 period 100000
+== cpu.stat v1 (before)
+nr_periods 0
+nr_throttled 0
+throttled_time 0
+nr_bursts 0
+burst_time 0
+155515541396
+platform x86_64 Linux 3.12.13 /opt/paper1-harness-venv/bin/python
+sleep mean 16 ms: overshoot median 0.072 ms p99 0.113 ms
+sleep mean 160 ms: overshoot median 0.097 ms p99 0.115 ms
+dispatch 6 rps x 1.3 s service, 362 requests, peak in flight 19: lag median 0.216 ms p99 0.642 ms; limit 8.33 ms
+dispatch 12 rps x 1.3 s service, 707 requests, peak in flight 29: lag median 0.252 ms p99 0.662 ms; limit 5.00 ms
+== cgroup probe test
+.........                                                                [100%]
+9 passed, 37 deselected in 3.29s
