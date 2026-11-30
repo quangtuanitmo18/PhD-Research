@@ -1,0 +1,14 @@
+== C8R6 verify-copy
+verify-copy rc=0
+RELEASE-OK
+  "descriptor_verified": true,
+  "verified_file_count": 99,
+/Users/quangtuan/paper1-results/rehearsal/t9-2k-dryrun-2026-11-30/extract/workload/manifest.json
+/Users/quangtuan/paper1-results/rehearsal/t9-2k-dryrun-2026-11-30/extract/workload/workloads/measurement-closed-inventory.jsonl
+/Users/quangtuan/paper1-results/rehearsal/t9-2k-dryrun-2026-11-30/extract/workload/workloads/measurement-open-skeleton.jsonl
+no-flag rc=2 (must be 2)
+ASSET_ROOT_NOT_CAMPAIGN_INVENTORY
+repo-root rc=2 (must be 2, ASSET_ROOT_NOT_CAMPAIGN_INVENTORY)
+report rc=0
+diagnostics rc=0
+report runs with budget_record: 0 of 0

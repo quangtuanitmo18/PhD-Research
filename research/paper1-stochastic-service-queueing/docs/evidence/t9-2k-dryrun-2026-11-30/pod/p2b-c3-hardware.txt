@@ -1,0 +1,22 @@
+== C3 nofile soft 1024 hard 1048576
+== nproc 10
+max 100000
+max
+MemTotal:        8126672 kB
+/run/host_mark/Users  461G  397G   65G  87% /workspace
+overlay               453G   38G  392G   9% /
+TARGET     SOURCE                                                                     FSTYPE
+/workspace /run/host_mark/Users[/quangtuan/paper1-builds/pass2k-2026-11-30/dryrun/ws] fakeowner
+TARGET SOURCE  FSTYPE
+/      overlay overlay
+Linux 0efa012a08fc 6.12.76-linuxkit #1 SMP Mon Mar 30 09:10:35 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff  /opt/paper1/environment/nvidia/release.json
+== RUNPOD markers in PID1: 0
+-rw-r--r-- 1 root root 46 Nov 30 17:10 /paper1-local-runner
+T9_LOCAL_DRYRUN
+campaigns
+exports
+hf-cache
+hf-weights
+logs
+ 17:19:56 up 1 min,  0 users,  load average: 0.29, 0.10, 0.03

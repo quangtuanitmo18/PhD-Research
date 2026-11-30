@@ -1,0 +1,5 @@
+$ /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.preflight_seam /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns /opt/paper1/environment/nvidia/release.json
+rc=0
+--- stdout
+
+--- stderr

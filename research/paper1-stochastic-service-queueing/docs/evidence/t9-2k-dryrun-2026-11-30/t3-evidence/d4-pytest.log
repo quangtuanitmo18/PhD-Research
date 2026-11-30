@@ -1,0 +1,52 @@
+..................................................F..................... [ 64%]
+........................................                                 [100%]
+=================================== FAILURES ===================================
+_____________________ test_slow_write_does_not_delay_sends _____________________
+
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_slow_write_does_not_delay0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ffffbe83fe0>
+
+    def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
+        """T-D4.1: with the write slowed by 100 ms, every request reaches its gate in time and no send has
+        the write-blocked signature (every platform); on Linux the dispatch lag p99 also stays below 1 ms in
+        every run (4.3, 4.6 and 6.7 req/s)."""
+        _slow_the_write(monkeypatch)
+        campaign_dir, chosen, _engine, collect = _collect_three_runs(tmp_path, attempts=110)
+        assert collect() == 0
+        report = {}
+        diagnostics: dict[str, dict[str, float | None]] = {}
+        for run_id in chosen:
+            outcome = _outcome(campaign_dir, run_id)
+            lags = _lags_ms(outcome)
+            assert len(lags) == 110
+            report[run_id] = (outcome["send_pacing"]["late_at_gate"], quantile_higher(lags, 0.99))
+            writes = _write_intervals(campaign_dir, run_id)
+            assert len(writes) >= 3, run_id  # the writer wrote during the run: the check below is not empty
+            origin = outcome["measurement_origin_ns"]
+            sends = [(int(o["request_index"]), origin + round(o["scheduled_offset_s"] * 1e9), int(o["client_send_ns"]))
+                     for o in outcome["observations"]]
+            diagnostics[run_id] = _lag_during_vs_outside_writes(sends, writes)
+            # non-vacuity: at least one send was due while a write was in progress, so the check had a case
+            assert any(start <= due <= end for _i, due, _s in sends for start, end in writes), run_id
+            blocked = _write_blocked_sends(sends, writes)
+            assert not blocked, (run_id, blocked)
+        print(f"T-D4.1 (late_at_gate, lag p99 ms) per run: {report}")  # recorded on every platform
+        print(f"T-D4.1 lag during vs outside writes (diagnostic only): {diagnostics}")
+        assert all(late == 0 for late, _p99 in report.values()), report
+        if LAG_P99_LIMIT_MS is not None:
+>           assert all(p99 < LAG_P99_LIMIT_MS for _late, p99 in report.values()), report
+E           AssertionError: {'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11': (0, 1.2120059999997466), 'nvidia-campaign-v4-pi...(0, 0.9863379999987956), 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11': (0, 1.0534220000008645)}
+E           assert False
+E            +  where False = all(<generator object test_slow_write_does_not_delay_sends.<locals>.<genexpr> at 0x7ffff810e5a0>)
+
+tests/test_d4_send_path.py:264: AssertionError
+----------------------------- Captured stdout call -----------------------------
+T-D4.1 (late_at_gate, lag p99 ms) per run: {'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11': (0, 1.2120059999997466), 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47': (0, 0.9863379999987956), 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11': (0, 1.0534220000008645)}
+T-D4.1 lag during vs outside writes (diagnostic only): {'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11': {'max_lag_ms_during_writes': 1.099881, 'sends_during_writes': 9, 'max_lag_ms_outside_writes': 1.242046}, 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47': {'max_lag_ms_during_writes': 0.951546, 'sends_during_writes': 8, 'max_lag_ms_outside_writes': 1.089672}, 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11': {'max_lag_ms_during_writes': 1.027087, 'sends_during_writes': 12, 'max_lag_ms_outside_writes': 1.082004}}
+----------------------------- Captured stderr call -----------------------------
+NO_ESTIMATE
+NO_TIMING_PRIOR
+NO_ESTIMATE
+=========================== short test summary info ============================
+FAILED tests/test_d4_send_path.py::test_slow_write_does_not_delay_sends - Ass...
+1 failed, 111 passed in 596.68s (0:09:56)

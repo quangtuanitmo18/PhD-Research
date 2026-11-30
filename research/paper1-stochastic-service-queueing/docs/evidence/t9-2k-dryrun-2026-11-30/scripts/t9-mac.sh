@@ -104,7 +104,7 @@ mac-steps)
   PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report-repo-root.json" --rehearsal 2>&1 | grep -o "ASSET_ROOT_NOT_CAMPAIGN_INVENTORY" | head -1; echo "repo-root rc=${PIPESTATUS[0]} (must be 2, ASSET_ROOT_NOT_CAMPAIGN_INVENTORY)"
   PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root "$R/extract/workload" --out "$R/report.json" --rehearsal > "$R/report.log" 2>&1; echo "report rc=$?"
   PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.diagnostics_v4 --campaign-dir "$R/extract" --asset-root "$R/extract/workload" --out "$R/diagnostics.json" --rehearsal > "$R/diagnostics.log" 2>&1; echo "diagnostics rc=$?"
-  "$PY_MAC" -c 'import json,sys; d=json.load(open(sys.argv[1])); b=[r.get("budget_record") for r in (d.get("runs") or []) if isinstance(r,dict)]; print("report runs with budget_record:", sum(1 for x in b if x), "of", len(b))' "$R/report.json" 2>&1
+  "$PY_MAC" -c 'import json,sys; d=json.load(open(sys.argv[1])); runs=d.get("runs") or {}; b={k: (v or {}).get("budget_record") for k, v in runs.items()}; print("report runs with budget_record:", sum(1 for x in b.values() if x), "of", len(b)); [print(" ", k, x) for k, x in sorted(b.items())]' "$R/report.json" 2>&1
   } 2>&1 | tee "$O"
   ;;
 *) echo "unknown step $STEP" >&2; exit 2 ;;
