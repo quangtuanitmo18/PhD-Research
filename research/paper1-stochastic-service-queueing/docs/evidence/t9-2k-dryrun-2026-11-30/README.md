@@ -140,3 +140,25 @@ D2 and D3 are fixed in the scripts after the run. The bundle for the pod T9 is m
 - The 60-min copy wait ending in `kill 1`: not reached, because the Mac copied at once.
 - The hard-cap path: not reached (the run ended in 3 h 54 min against a 14 h cap).
 - Pod creation, the template with registry credentials, and the image pull from Docker Hub: the image is not pushed.
+
+## Step 1 rerun for M2 (reviewer, 2026-11-30)
+
+Step 1 changed after the reviewer's M2:
+- `client_ceiling` runs three times per disk, interleaved;
+- the new `scripts/ceiling_compare.py` compares the medians and reports the spread;
+- the N7 tool runs once per disk.
+
+**How it was rerun.** In the same 2k container (restarted). Both scripts were copied over SSH, with matching SHA-256 on both sides (`step1-bench.sh` `a1b61c9d…`, `ceiling_compare.py` `1953f329…`). They ran as `run-t9.sh` calls them, with output to `/workspace/step1-try/out`. Run time 24 min, every rc 0. Results are in `step1-rerun-m2/`.
+
+| Closed loop | Network side: bind mount, 3 runs (median) | Container disk, 3 runs (median) | Median difference | Spread within a disk |
+|---|---|---|---|---|
+| 32 tokens | 403 / 346 / 342 (346) | 341 / 393 / 337 (341) | +1.5 % | 18 % / 16 % |
+| 1 024 tokens | 151 / 143 / 143 (143) | 147 / 161 / 145 (147) | −2.8 % | 6 % / 11 % |
+
+**Reading the result.**
+- `ceiling-compare.json` verdict: `WITHIN_5_PERCENT`.
+- Under emulation, the spread within one disk (6–18 %) is larger than the dry-run's single-run gap (−7.7 %), so that gap was within run-to-run noise.
+- `persist()` median per run: 0.60–0.64 ms on the network side and 0.22–0.23 ms on the container disk.
+- M2 is decided on the pod's network volume.
+
+The real step-1 time on the pod is to be measured; the sheet now expects about 20 min.

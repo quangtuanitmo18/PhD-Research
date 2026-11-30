@@ -739,7 +739,42 @@ Evidence: `docs/evidence/t9b-2j-2026-11-28/`.
    - The emulated dry-run result is accepted as an emulation baseline: 1.21 / 0.99 / 1.05 ms, 0 late sends, and lag during writes not above lag outside writes.
    - If the threshold fails on the pod: no rerun and no reinterpretation. Report the late sends, the lag during against outside writes, the pod's `lag_probe` baseline and the host load. The reviewer decides.
 
-**Before the rental:** a dry-run of this whole section in the image container on the Mac, every command with its exact flags and paths. The renting rule of 2026-11-30 applies. Dry-run of 2026-11-30: `docs/evidence/t9-2k-dryrun-2026-11-30/`.
+**Reviewer acceptance of the dry-run (2026-11-30)** as engineering evidence under emulation: image 2k, the in-image checks in both modes, the chain and the three scenarios, the Mac steps, and the fixes D1–D3. It does not replace T9. Push and T9 each wait for the researcher's approval.
+
+**Pod class.** If `cpu3g` at 32 vCPU is refused for capacity, a smaller class is allowed only if P2b shows at least 16 effective vCPU and 64 GB. Otherwise delete the pod at once and report.
+
+**Step 1 changed for M2 (fixed 2026-11-30, before any pod data):**
+- `client_ceiling` runs three times per disk, interleaved: network, container, network, container, network, container.
+- `ceiling_compare.py` writes `ceiling-compare.json`: per token count (32 and 1 024), each disk's runs, its median and spread, and the network-volume median against the container-disk median.
+- The N7 tool runs once per disk.
+- Step 1 now takes about 20 min, so the expected total is about 4.5 h. The caps are unchanged: checkpoint 6.5 h, hard cap 10 h.
+
+**T9 must show (reviewer, 2026-11-30):**
+- **M1.** N7 on the network volume: 0 late sends and lag p99 under 1 ms at 6.7 req/s. If it fails, the rule above applies: no rerun; the reviewer decides.
+- **M2.** Closed-loop ceiling, network volume against container disk, at 32 and at 1 024 tokens: three interleaved runs per disk, medians compared, spread reported. The acceptance is the signed 5 % on the medians.
+  - This procedure was fixed after the dry-run's single emulated runs (−7.7 % at 1 024 tokens, +3.7 % at 32) and before any pod data.
+  - If the medians still differ by more than 5 %: no rerun. Report where the time goes; the reviewer decides.
+- **M3.** The full chain and the three scenarios passed, not skipped; cap on the wire.
+- **M4.** For each estimate and each replicate:
+  - estimate duration against its limits;
+  - replicate differences;
+  - per replicate: `read_errors`, no `poller_join_timed_out`, `d16_at_stop` against the target, attempts used against needed, and the share of time at c = 16 (`d4-extract.json`, `per_replicate`).
+- **M5.** The R3 sweep and the T-D4 tests in the image, on native Linux.
+- **M6.**
+  - T6 stop tally, Linux unit tests and post-checks;
+  - `persist()` statistics on both disks (`ceiling-compare.json`, `persist`);
+  - `record_age_max_ms`;
+  - the `lag_probe` baseline.
+- **M7.** The Mac-side C8R6–C8R7. Every file of the pre-deletion checklist is copied and its SHA-256 checked before the pod is deleted.
+- **M8.** Any manual step outside the sheet is a finding.
+
+**Recorded for the DEV image (evidence only):** write `run-timings.json` on the unwinding path of an interrupted run where possible. In the dry-run, the runs ended by SIGTERM, SIGKILL and the `/metrics` fault had none.
+
+**After T9:** the evidence folder and the report to the reviewer. If T9 is green, the pilot-2 run table and budget caps go for review, with L1 as their first step.
+
+**Before the rental:** a dry-run of this whole section in the image container on the Mac, every command with its exact flags and paths. The renting rule of 2026-11-30 applies.
+- Dry-run of 2026-11-30: `docs/evidence/t9-2k-dryrun-2026-11-30/`.
+- The changed step 1 was run again in the same container (README there, "Step 1 rerun for M2").
 
 **Must-show at this T9:** the earlier list (T1–T6, cap on the wire, the Mac-side steps with the export copied before deletion), plus:
 - **Note §9 acceptance:**
