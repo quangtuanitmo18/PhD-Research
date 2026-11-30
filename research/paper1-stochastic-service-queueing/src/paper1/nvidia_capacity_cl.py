@@ -42,8 +42,10 @@ no time at k in the whole window), never for the halves.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 _ADMIT_KINDS = frozenset({"FIRST_SCHEDULED", "READMITTED"})
@@ -52,6 +54,10 @@ _TERMINAL_KINDS = frozenset({"COMPLETED", "CANCELLED", "FAILED"})
 _KNOWN_KINDS = _ADMIT_KINDS | _REMOVE_KINDS | {"QUEUED"}
 
 HALF_WINDOW_EMPTY = "HALF_WINDOW_EMPTY"
+
+
+class NeverAtKError(ValueError):
+    """The running count never reaches k: a capacity shortfall, not an unreplayable trace."""
 
 
 @dataclass(frozen=True)
@@ -179,7 +185,7 @@ def _window(steps: Sequence[_Step], k: int, skip: int, first_ns: int) -> tuple[i
             )
     last_at_k = max((idx for idx, step in enumerate(steps) if step.after >= k), default=None)
     if last_at_k is None:
-        raise ValueError(f"the running count never reaches k={k}")
+        raise NeverAtKError(f"the running count never reaches k={k}")
     if last_at_k == len(steps) - 1:
         raise ValueError(
             f"the running count does not drop below k={k} before the trace ends (no drain)"
@@ -270,3 +276,23 @@ def mu16_from_trace(
         halves_relative_diff=diff,
         halves_note=note,
     )
+
+
+def share_time_at_c(events: Sequence[Mapping[str, Any]], c: int) -> float:
+    """Share of the trace span (first to last event time) with running count >= c.
+
+    Uses the same event replay as ``mu16_from_trace``; 0.0 for a span of zero length.
+    """
+    if not _is_int(c) or c < 1:
+        raise ValueError(f"c must be a positive int, got {c!r}")
+    if not events:
+        raise ValueError("the admission trace is empty")
+    steps = _replay(events, sys.maxsize)
+    span = steps[-1].t_ns - steps[0].t_ns
+    if span <= 0:
+        return 0.0
+    at_c = 0
+    for prev, step in pairwise(steps):
+        if prev.after >= c:
+            at_c += step.t_ns - prev.t_ns
+    return at_c / span

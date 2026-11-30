@@ -332,7 +332,7 @@ def evaluate_replicate(
     request: QualificationRequest, result: QualificationRunResult, *, reuse_factor: float
 ) -> dict[str, Any]:
     """The replicate entry of ``capacity-<model>.json`` (reviewer R1, R2; ruling P10)."""
-    from paper1.nvidia_capacity_cl import mu16_from_trace
+    from paper1.nvidia_capacity_cl import NeverAtKError, mu16_from_trace, share_time_at_c
 
     attempted, completed = int(result.attempted), int(result.completed)
     ratio = completed / attempted if attempted > 0 else 0.0
@@ -361,33 +361,43 @@ def evaluate_replicate(
     if result.trace_events is None:
         entry["reason"] = f"{REASON_NO_TRACE}: {result.trace_problem or 'no admission-trace sidecar'}"
         return entry
+    est = None
+    replay_error: ValueError | None = None
     try:
         est = mu16_from_trace(
             result.trace_events, k=QUALIFICATION_K, skip_first_completions=QUALIFICATION_SKIP_COMPLETIONS
         )
     except ValueError as exc:
-        entry["reason"] = f"{REASON_TRACE}: {exc}"
-        return entry
-    entry.update({
-        "d16": int(est.d16),
-        "tau16_s": float(est.tau16_s),
-        "mu16_rps": float(est.mu16_rps),
-        "completions": int(est.completions),
-        "window_start_ns": int(est.window_start_ns),
-        "window_end_ns": int(est.window_end_ns),
-        "share_completions_at_k": float(est.share_completions_at_k),
-        "share_time_at_k": float(est.share_time_at_k),
-        "mu16_first_half_rps": _finite_or_none(est.mu16_first_half_rps),
-        "mu16_second_half_rps": _finite_or_none(est.mu16_second_half_rps),
-        "halves_relative_diff": _finite_or_none(est.halves_relative_diff),
-        "halves_note": est.halves_note,
-    })
+        replay_error = exc
+    if est is not None:
+        entry.update({
+            "d16": int(est.d16),
+            "tau16_s": float(est.tau16_s),
+            "mu16_rps": float(est.mu16_rps),
+            "completions": int(est.completions),
+            "window_start_ns": int(est.window_start_ns),
+            "window_end_ns": int(est.window_end_ns),
+            "share_completions_at_k": float(est.share_completions_at_k),
+            "share_time_at_k": float(est.share_time_at_k),
+            "mu16_first_half_rps": _finite_or_none(est.mu16_first_half_rps),
+            "mu16_second_half_rps": _finite_or_none(est.mu16_second_half_rps),
+            "halves_relative_diff": _finite_or_none(est.halves_relative_diff),
+            "halves_note": est.halves_note,
+        })
     if result.evidence_errors:
         entry["reason"] = f"{REASON_EVIDENCE}: " + ",".join(result.evidence_errors[:8])
-    elif est.d16 < request.qualification_completions:
-        entry["reason"] = REASON_D16_SHORT
     elif ratio < MIN_COMPLETION_RATIO:
         entry["reason"] = REASON_RATIO
+    elif isinstance(replay_error, NeverAtKError):
+        try:
+            entry["share_time_at_k"] = float(share_time_at_c(result.trace_events, QUALIFICATION_K))
+        except ValueError:
+            pass
+        entry["reason"] = REASON_D16_SHORT
+    elif replay_error is not None:
+        entry["reason"] = f"{REASON_TRACE}: {replay_error}"
+    elif est.d16 < request.qualification_completions:
+        entry["reason"] = REASON_D16_SHORT
     elif not math.isfinite(est.mu16_rps) or est.mu16_rps <= 0:
         entry["reason"] = f"{REASON_TRACE}: mu16 is not positive"
     else:
