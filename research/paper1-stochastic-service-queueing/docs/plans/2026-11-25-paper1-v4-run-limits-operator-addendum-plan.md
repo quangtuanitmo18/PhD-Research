@@ -305,6 +305,8 @@ PY
 
 Nếu lý do là `TRACE_UNREPLAYABLE` hoặc `D16_BELOW_TARGET` và `share_time_at_k` thấp, nghĩa là **client không giữ nổi k = 16**. Khi đó đây là giới hạn của bộ sinh tải, không phải số đo của server: dừng lại và báo cáo, không chạy lại.
 
+Sau D3, trường hợp T9-2j (tỷ lệ hoàn tất 0,95) có lý do `COMPLETION_RATIO_BELOW_099`; vẫn đọc `share_time_at_k` ở đó.
+
 **Ví dụ, T9 trên 2j:**
 - Trần khoảng 7–8 rps, do `persist()` (2 lần mỗi request, mỗi lần khoảng 55 ms) trên network volume.
 - Trên ổ cục bộ, mỗi lần chỉ mất 0,2–0,6 ms.

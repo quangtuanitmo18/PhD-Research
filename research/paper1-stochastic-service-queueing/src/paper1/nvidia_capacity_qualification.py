@@ -17,8 +17,13 @@ balances are the four L values (64, 256, 1 024, 4 096).
   come from the signed ``[capacity_qualification]`` table via the runtime config (R5).
 - A replicate is RESOLVED when the estimator runs, D16 >= n and the completion ratio of the run
   (completed / attempted; failed, cancelled and timed-out requests are not completions) is at
-  least 0.99. Otherwise it is UNRESOLVED with a ``reason``; an estimator that raises (an
-  unreplayable trace, a running count above k) gives ``TRACE_UNREPLAYABLE: <message>``.
+  least 0.99. Otherwise it is UNRESOLVED with the first ``reason`` in this order (D3, signed note
+  2026-11-28 section 10): no admission-trace sidecar; evidence errors; a completion ratio below 0.99
+  (``COMPLETION_RATIO_BELOW_099``); a running count that never reaches k (``NeverAtKError``:
+  ``D16_BELOW_TARGET``, a capacity shortfall); any other estimator error (an unreplayable trace, a
+  running count above k: ``TRACE_UNREPLAYABLE: <message>``); D16 < n (``D16_BELOW_TARGET``).
+  Whenever the estimator raised, ``share_time_at_k`` is still read from the trace with
+  ``share_time_at_c`` (None when that replay raises too), whatever the reason.
 - Two replicates: relative difference |a - b| / mean(a, b); above 0.05 the report is
   CAPACITY_REPLICATES_DISAGREE; above 0.03 the next qualification size is 3 200.
 
@@ -34,6 +39,7 @@ import math
 import random
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -384,15 +390,16 @@ def evaluate_replicate(
             "halves_relative_diff": _finite_or_none(est.halves_relative_diff),
             "halves_note": est.halves_note,
         })
+    if est is None:
+        # Final review item 6: whenever the replay failed, the share of time at k is still read from the
+        # trace (a separate replay with no cap on the running count); None when that replay raises too.
+        with suppress(ValueError):
+            entry["share_time_at_k"] = float(share_time_at_c(result.trace_events, QUALIFICATION_K))
     if result.evidence_errors:
         entry["reason"] = f"{REASON_EVIDENCE}: " + ",".join(result.evidence_errors[:8])
     elif ratio < MIN_COMPLETION_RATIO:
         entry["reason"] = REASON_RATIO
     elif isinstance(replay_error, NeverAtKError):
-        try:
-            entry["share_time_at_k"] = float(share_time_at_c(result.trace_events, QUALIFICATION_K))
-        except ValueError:
-            pass
         entry["reason"] = REASON_D16_SHORT
     elif replay_error is not None:
         entry["reason"] = f"{REASON_TRACE}: {replay_error}"

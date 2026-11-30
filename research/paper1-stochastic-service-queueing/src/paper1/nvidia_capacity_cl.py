@@ -16,7 +16,11 @@ That module is not in the release set, so the replay is restated here rather tha
 A qualification trace must be a complete, drained segment, so this module is stricter than the
 reference replay: the segment starts with nothing running, every request is QUEUED (once) before
 any other event, nothing follows a request's terminal event (COMPLETED, CANCELLED, FAILED), and the
-running count never exceeds k. Any violation raises ``ValueError``.
+running count never exceeds k. Any violation raises ``ValueError``. A running count that never
+reaches k raises its subclass ``NeverAtKError`` (a capacity shortfall, not an unreplayable trace).
+``share_time_at_c`` replays the same trace with no cap on the running count (``sys.maxsize`` as k),
+so it still gives the share of time at or above c for a trace that ``mu16_from_trace`` rejects for
+a count that never reaches k, a count above k, or a window that cannot be formed.
 
 Window (trace only, no client-side data):
 
@@ -37,7 +41,8 @@ time midpoint m = (start + end) // 2 into (start, m] and (m, end]; ``halves_rela
 estimate: if either half has no time with k running, the two half rates and their relative
 difference are ``None`` and ``halves_note`` is ``HALF_WINDOW_EMPTY`` (otherwise ``halves_note`` is
 ``None``). ``ValueError`` is raised only for an unreplayable trace or an unusable window (including
-no time at k in the whole window), never for the halves.
+no time at k in the whole window), never for the halves; ``NeverAtKError`` (a ``ValueError``) when the
+running count never reaches k at all.
 """
 
 from __future__ import annotations
