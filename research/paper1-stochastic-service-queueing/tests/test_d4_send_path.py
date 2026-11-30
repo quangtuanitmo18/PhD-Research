@@ -16,6 +16,7 @@ import asyncio
 import dataclasses
 import functools
 import json
+import statistics
 import sys
 import threading
 import time
@@ -401,8 +402,15 @@ def _closed_loop_throughput(tmp_path: Path) -> float:
 
 def test_closed_loop_ceiling_independent_of_write(tmp_path: Path, monkeypatch) -> None:
     """T-D4.5: closed loop k = 16; throughput with the write slowed to 100 ms is within 5 % of the
-    throughput with no slowdown."""
-    base = _closed_loop_throughput(tmp_path / "base")
-    _slow_the_write(monkeypatch)
-    slowed = _closed_loop_throughput(tmp_path / "slowed")
-    assert abs(slowed - base) <= 0.05 * base, {"base_req_s": base, "slowed_req_s": slowed}
+    throughput with no slowdown. Final review item 7 (ruling 2026-11-30): the runs are interleaved
+    (base, slowed, base, slowed) and the medians compared, so a drift of the machine between two
+    single runs is not read as an effect of the write; the 5 % threshold is unchanged."""
+    bases: list[float] = []
+    slows: list[float] = []
+    for i in range(2):
+        bases.append(_closed_loop_throughput(tmp_path / f"base{i}"))
+        with monkeypatch.context() as mp:
+            _slow_the_write(mp)
+            slows.append(_closed_loop_throughput(tmp_path / f"slowed{i}"))
+    base, slowed = statistics.median(bases), statistics.median(slows)
+    assert abs(slowed - base) <= 0.05 * base, {"base_req_s": bases, "slowed_req_s": slows}

@@ -435,10 +435,14 @@ SEND_TO_QUEUED_SLOW_MS: Final = 100.0
 
 def _budget_record(campaign_dir: Path, run_id: str) -> dict[str, Any]:
     """Information only (D4 note section 7): how stale the budget record got in this run.
-    run-timings.json v1 has no such field; a missing or unreadable file gives None, never a failure."""
+    run-timings.json v1 has no such field; a missing or unreadable file gives None, never a failure. A
+    symlink or a non-regular file is not read (as in ``_gaps``) and gives None too."""
     out: dict[str, Any] = {"run_timings_schema": None, "record_age_max_ms": None}
+    path = campaign_dir / "raw" / run_id / "run-timings.json"
+    if path.is_symlink() or not path.is_file():
+        return out
     try:
-        timings = json.loads((campaign_dir / "raw" / run_id / "run-timings.json").read_text(encoding="utf-8"))
+        timings = json.loads(path.read_text(encoding="utf-8"))
         out["run_timings_schema"] = timings.get("schema_version")
         age = (timings.get("persist") or {}).get("record_age_max_ms")
         if isinstance(age, (int, float)) and not isinstance(age, bool):

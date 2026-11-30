@@ -909,8 +909,10 @@ def test_rental1_measurement_report_unchanged() -> None:
     def strip(value: Any) -> Any:  # code hashes may differ between the export and this tree
         if isinstance(value, dict):
             # send_to_queued: by the signed uniform-cap amendment C2 (2026-11-25), a new per-run section
+            # budget_record: a new per-run information section by the signed D4 note §7 (2026-11-29)
             return {k: strip(v) for k, v in value.items()
-                    if "code_sha" not in k and "source_sha" not in k and k != "send_to_queued"}
+                    if "code_sha" not in k and "source_sha" not in k
+                    and k not in {"send_to_queued", "budget_record"}}
         if isinstance(value, list):
             return [strip(v) for v in value]
         return value

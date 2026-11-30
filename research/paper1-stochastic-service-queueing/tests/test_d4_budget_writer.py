@@ -6,6 +6,7 @@ of 40 s). Every wait is bounded and every writer is stopped in a ``finally``.
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -70,6 +71,7 @@ def test_mark_dirty_never_blocks() -> None:
 def test_writer_coalesces_and_respects_interval() -> None:
     fake = FakeWrite()
     writer = BudgetRecordWriter(fake, interval_s=0.2)
+    t0 = time.perf_counter()
     writer.start()
     try:
         for _ in range(100):
@@ -77,9 +79,12 @@ def test_writer_coalesces_and_respects_interval() -> None:
             time.sleep(0.01)
         time.sleep(0.3)
         stats = writer.stats()
+        elapsed = time.perf_counter() - t0
     finally:
         writer.stop(final_write=False)
-    assert 4 <= stats["writes"] <= 8, stats["writes"]
+    # final review item 7: the upper bound follows the measured elapsed time (a slow machine sleeps
+    # longer than 0.01 s per step), at most one write per interval plus the first
+    assert 4 <= stats["writes"] <= math.ceil(elapsed / 0.2) + 1, (stats["writes"], elapsed)
     assert stats["writes_coalesced"] > 0
     assert all(kind == "writer" for _s, _d, kind in stats["durations_ns"])
 

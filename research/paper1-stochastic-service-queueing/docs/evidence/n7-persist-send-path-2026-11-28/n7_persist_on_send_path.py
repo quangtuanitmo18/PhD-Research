@@ -1,14 +1,20 @@
-"""N7 (reviewer ruling 2026-11-28): does persist() delay open-loop sends?
+"""N7 (reviewer ruling 2026-11-28): does a budget-record write delay open-loop sends?
 
 The T9-2j bundle holds only the closed-loop capacity runs, so this runs the production
 `collect` path (lead-gate pacing, fake engine; the fixture of
 tests/test_nvidia_v4_send_pacing.py::test_open_loop_runs_are_paced_by_the_gate_and_sent_on_time)
-with BudgetWatchdog._persist_unmeasured slowed by a fixed delay held INSIDE the watchdog lock,
-as a slow campaign disk does (the write and rename take the time while the lock is held).
+with BudgetWatchdog._write_record_file slowed by a fixed delay, as a slow campaign disk does.
+Since D4 (signed note 2026-11-28, section 3.2) that method is step 4 of the write, the temporary
+file and the rename, and it runs OFF the watchdog lock (on the writer thread, or in a
+persist_now() caller); the delay is therefore taken without the watchdog lock, as the slow
+write itself is. (Before D4 the tool slowed BudgetWatchdog._persist_unmeasured inside the lock;
+that method no longer exists.)
 
 Delays: 0 (this Mac's disk), 55 ms (median measured on the T9 network volume, N1),
 110 ms and 250 ms (stress). Per run it reports hand-over-to-gate, gate slack, dispatch lag
-and the share of sends whose hand-over-to-gate interval overlaps a persist() call.
+and the share of sends whose hand-over-to-gate interval overlaps a record write. With
+run-timings v2 (D4), `persist.calls` are record WRITES (coalesced), not persist() calls, so
+v1 and v2 rows are not comparable call for call.
 Diagnostic only; nothing in src is changed (the delay is a monkeypatch in this process).
 
 Run from the Paper 1 root:
@@ -27,6 +33,7 @@ from paper1 import nvidia_runtime as runtime_mod
 from tests.test_nvidia_v4_send_pacing import _collect_three_runs
 
 ATTEMPTS = 110
+PATCH_TARGET = "_write_record_file"  # D4 section 3.2 step 4 (temporary file + rename)
 
 
 def q(xs: list[float], f: float) -> float:
@@ -78,14 +85,13 @@ def build_row(outcome: dict, timings: dict, delay_s: float, rc: int, run_id: str
 
 
 def run(delay_s: float, root: str | None = None) -> list[dict[str, object]]:
-    real = runtime_mod.BudgetWatchdog._persist_unmeasured
+    real = getattr(runtime_mod.BudgetWatchdog, PATCH_TARGET)
 
-    def slow(self):  # the delay is taken under the watchdog lock, as a slow disk write is
-        with self._lock:
-            time.sleep(delay_s)
-            return real(self)
+    def slow(self, snap):  # the delay is the slow write itself; no watchdog lock is taken (D4 3.2 step 4)
+        time.sleep(delay_s)
+        return real(self, snap)
 
-    runtime_mod.BudgetWatchdog._persist_unmeasured = slow
+    setattr(runtime_mod.BudgetWatchdog, PATCH_TARGET, slow)
     try:
         with tempfile.TemporaryDirectory(prefix="n7-", dir=root) as tmp:
             campaign_dir, chosen, _engine, collect = _collect_three_runs(Path(tmp).resolve(), attempts=ATTEMPTS)
@@ -98,7 +104,7 @@ def run(delay_s: float, root: str | None = None) -> list[dict[str, object]]:
                 rows.append(build_row(outcome, timings, delay_s, rc, run_id))
             return rows
     finally:
-        runtime_mod.BudgetWatchdog._persist_unmeasured = real
+        setattr(runtime_mod.BudgetWatchdog, PATCH_TARGET, real)
 
 
 def main() -> int:

@@ -66,3 +66,47 @@ def test_n7_tool_reads_v1_and_v2():
     assert row2["record_writes_per_request"] == 0.5
     assert "persist_calls_per_request" not in row2
     assert row2["record_age_max_ms"] == 1234.5
+
+
+def test_n7_tool_patch_target_exists_and_is_off_the_lock():
+    """The N7 tool slows BudgetWatchdog._write_record_file (note section 3.2 step 4); it must exist."""
+    from paper1 import nvidia_runtime as runtime_mod
+
+    mod = _n7()
+    assert mod.PATCH_TARGET == "_write_record_file"
+    assert callable(getattr(runtime_mod.BudgetWatchdog, mod.PATCH_TARGET))
+
+
+def test_n7_tool_smoke_run_at_delay_zero(tmp_path, monkeypatch):
+    """A tiny run(0.0) through the production collect path, so the tool cannot silently break again."""
+    from paper1 import nvidia_runtime as runtime_mod
+
+    mod = _n7()
+    monkeypatch.setattr(mod, "ATTEMPTS", 4)
+    real = runtime_mod.BudgetWatchdog._write_record_file
+    rows = mod.run(0.0, str(tmp_path))
+    assert runtime_mod.BudgetWatchdog._write_record_file is real  # restored
+    assert len(rows) == 3
+    for row in rows:
+        assert row["run_timings_schema"] == "paper1-nvidia-run-timings-v2"
+        assert row["collect_rc"] == 0
+        assert row["requests"] == 4
+
+
+def test_budget_record_ignores_a_symlinked_or_non_regular_run_timings(tmp_path):
+    """Final review item 8: like _gaps, the report never follows a symlink or reads a non-regular file."""
+    run_dir = tmp_path / "raw" / "r1"
+    run_dir.mkdir(parents=True)
+    target = tmp_path / "elsewhere.json"
+    target.write_text(json.dumps({"schema_version": "paper1-nvidia-run-timings-v2",
+                                  "persist": {"record_age_max_ms": 99.0}}), "utf-8")
+    none = {"run_timings_schema": None, "record_age_max_ms": None}
+    (run_dir / "run-timings.json").symlink_to(target)
+    assert report_mod._budget_record(tmp_path, "r1") == none
+    (run_dir / "run-timings.json").unlink()
+    (run_dir / "run-timings.json").mkdir()  # a directory, not a regular file
+    assert report_mod._budget_record(tmp_path, "r1") == none
+    (run_dir / "run-timings.json").rmdir()
+    (run_dir / "run-timings.json").write_text(target.read_text("utf-8"), "utf-8")
+    assert report_mod._budget_record(tmp_path, "r1") == {
+        "run_timings_schema": "paper1-nvidia-run-timings-v2", "record_age_max_ms": 99.0}
