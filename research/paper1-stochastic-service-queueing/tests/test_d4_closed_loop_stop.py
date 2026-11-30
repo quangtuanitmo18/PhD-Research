@@ -292,7 +292,7 @@ def test_close_does_not_hang_on_a_blocked_read(tmp_path: Path, monkeypatch, caps
     stop.close()
     elapsed = time.monotonic() - t0
     try:
-        assert elapsed < 1.0, elapsed
+        assert elapsed < 3.0, elapsed  # 0.2 s timeout; far below the 5 s default, tolerant to load
         assert stop.poller_join_timed_out is True
         assert calls == [calls[0]]  # no final read on the caller's thread
         assert "poller did not stop" in capsys.readouterr().err

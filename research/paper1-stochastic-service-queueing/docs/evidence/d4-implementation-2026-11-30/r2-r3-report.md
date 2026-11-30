@@ -181,3 +181,18 @@ Note 3 of the first round no longer applies: the closed-loop warm-up is now swep
 | Regression set (same files as round 1) | 229 passed, 0 failed (968.3 s) |
 | `ruff check` on the changed files | clean |
 | `git diff --check` | clean |
+
+## Review round 3 (b324bb3 approved; test-only hardening)
+
+| Item | Change | Red / result |
+|---|---|---|
+| 1. Exception-safe sweep | `SendPathSweep.__enter__` installs the patches in `_install()`. If any step fails, `_uninstall()` undoes everything installed so far and re-raises. `__exit__` calls `_uninstall()`, which runs the tracer's `__exit__` and then, in a `finally`, restores every other patch (lock factories, module-level locks, `submit`, `Thread.start`, the backend wraps). | New `test_the_sweep_restores_every_patch_when_the_tracer_fails[enter / exit]`: both red at b324bb3 (the patches stayed installed), green after |
+| 2. Blocked-read close test | `join_timeout_s` stays 0.2 s; the assertion is now `elapsed < 3.0 s` (far below the 5 s production default, tolerant to load) | green |
+| 3. Refill positive control | Not done as worded, because "the hand-over window has no injected hit" is false by construction. When the dispatcher reads right after `wait`, another attempt it already submitted may still be unsent, and the read lies inside that attempt's (submit, send) window. The hand-over window flags such reads correctly (33–40 of 60–66 per run). The sharper assertion used instead: the refill window catches injected reads that the hand-over window misses (set difference not empty: 26, 21, 29 in the three runs), and every hand-over hit is also a refill hit. | green |
+
+Runs:
+- `tests/test_d4_r3_sweep.py tests/test_d4_closed_loop_stop.py`, 3 times: 24 passed each time (128.8 / 128.0 / 128.3 s). The full R3 sweep is in each run: all 8 paths PASS.
+- Timing tests in the same runs:
+  - (b) medians within 5 %. Base 282.8/281.5, 281.0/282.8, 281.8/279.6 req/s; slowed 281.9/270.7, 279.1/279.8, 280.4/280.4 req/s. In run 1 the medians differ by 2.1 %.
+  - (c) attempts sent after the crossing 2/2/7, bound 22.
+- `ruff check` and `git diff --check`: clean.

@@ -313,11 +313,18 @@ def test_refill_window_catches_a_read_between_a_harvested_completion_and_the_nex
     warmup = [s for s in sweep.sends if _is_warmup(s.request_id)]
     with_refill = sweep.analyse("control refill", sends=warmup, refill=True)
     without = sweep.analyse("control hand-over only", sends=warmup)
-    injected = [e for e in with_refill.window_calls if e.call == "Path.read_text" and e.in_function("wait_then_read")]
-    print(f"refill control: flagged {len(injected)} with the refill window, "
-          f"{sum(1 for e in without.window_calls if e.in_function('wait_then_read'))} without")
+    injected = {(e.thread_id, e.t_ns) for e in with_refill.window_calls
+                if e.call == "Path.read_text" and e.in_function("wait_then_read")}
+    handover_hits = {(e.thread_id, e.t_ns) for e in without.window_calls if e.in_function("wait_then_read")}
+    only_refill = injected - handover_hits
+    print(f"refill control: flagged {len(injected)} with the refill window, {len(handover_hits)} by the hand-over "
+          f"window, {len(only_refill)} only by the refill window")
     assert injected and with_refill.verdict == "FAIL", with_refill.describe()
-    assert len([e for e in without.window_calls if e.in_function("wait_then_read")]) < len(injected)
+    # Review round 3, item 3 (sharpened): reads that only the refill window catches exist. The hand-over
+    # window cannot be required to have NO hit: a read on the dispatcher while another submitted attempt is
+    # still unsent lies inside that attempt's (submit, send) window, and is correctly flagged there too.
+    assert only_refill, (len(injected), len(handover_hits))
+    assert handover_hits <= injected  # the refill window only widens the dispatcher's windows
 
 
 def test_module_level_paper1_locks_are_tracked_during_the_sweep() -> None:
@@ -336,3 +343,43 @@ def test_module_level_paper1_locks_are_tracked_during_the_sweep() -> None:
         assert swapped[0].name == "nvidia_runtime._UNCONFIRMED_WORKERS_LOCK"
     assert (runtime_mod._UNCONFIRMED_WORKERS_LOCK, runtime_mod._LAUNCHER_LOCK_QUARANTINE_IO_LOCK,
             vllm_admission._ACTIVE_PATHS_LOCK) == originals
+
+
+def _patched_state() -> tuple[Any, ...]:
+    import concurrent.futures
+    import threading
+
+    from paper1 import nvidia_runtime as runtime_mod
+
+    return (threading.Lock, threading.RLock, threading.Thread.start, concurrent.futures.ThreadPoolExecutor.submit,
+            runtime_mod._UNCONFIRMED_WORKERS_LOCK, time.sleep)
+
+
+@pytest.mark.parametrize("where", ["enter", "exit"])
+def test_the_sweep_restores_every_patch_when_the_tracer_fails(where: str, monkeypatch) -> None:
+    """Review round 3, item 1: if the tracer fails on entry (part-way) or on exit, every patch of the
+    sweep (lock factories, module-level locks, submit, Thread.start, the tracer's own wraps) is undone."""
+    from tests.d4_tracer import BlockingCallTracer
+
+    before = _patched_state()
+    if where == "enter":
+        real_enter = BlockingCallTracer.__enter__
+
+        def failing_enter(self):
+            real_enter(self)  # every wrap is installed, then the entry fails
+            raise RuntimeError("tracer entry failed")
+
+        monkeypatch.setattr(BlockingCallTracer, "__enter__", failing_enter)
+        with pytest.raises(RuntimeError, match="entry failed"), SendPathSweep():
+            pass
+    else:
+        real_exit = BlockingCallTracer.__exit__
+
+        def failing_exit(self, *exc):
+            real_exit(self, *exc)
+            raise RuntimeError("tracer exit failed")
+
+        monkeypatch.setattr(BlockingCallTracer, "__exit__", failing_exit)
+        with pytest.raises(RuntimeError, match="exit failed"), SendPathSweep():
+            pass
+    assert _patched_state() == before

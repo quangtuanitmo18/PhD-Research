@@ -199,6 +199,30 @@ class SendPathSweep:
         setattr(owner, attr, value)
 
     def __enter__(self) -> Self:
+        """Install every patch; if any step fails, undo what was installed and re-raise (round 3)."""
+        try:
+            self._install()
+        except BaseException:
+            self._uninstall()
+            raise
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._uninstall()
+
+    def _uninstall(self) -> None:
+        """Undo every patch, the tracer's included, even if one step raises (the first error is re-raised)."""
+        try:
+            self.tracer.__exit__(None, None, None)  # restores what it installed; a no-op when nothing is
+        finally:
+            while self._restore:
+                owner, attr, original = self._restore.pop()
+                setattr(owner, attr, original)
+            while self._backends:
+                backend, real = self._backends.pop()
+                backend.generate = real
+
+    def _install(self) -> None:
         self.start_ns = time.perf_counter_ns()
         sweep = self
         real_lock, real_rlock = threading.Lock, threading.RLock
@@ -260,15 +284,6 @@ class SendPathSweep:
 
         self._patch(threading.Thread, "start", start)
         self.tracer.__enter__()
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self.tracer.__exit__(*exc)
-        while self._restore:
-            owner, attr, original = self._restore.pop()
-            setattr(owner, attr, original)
-        for backend, real in self._backends:
-            backend.generate = real
 
     # -- analysis ------------------------------------------------------------------------------------
 
