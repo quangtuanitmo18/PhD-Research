@@ -1,0 +1,453 @@
+"""D4 outcome O4 = (b) (signed note 2026-11-28, §2.2, §2.3 Q4 and X1; tests T-D4.8 (b) and T-D4.4).
+
+O4: a request times out at the client while it is still on the server, and the engine is then confirmed
+stopped within the cancel grace. Ruling (b): the run ends PARTIAL with reason
+``CLIENT_TIMEOUT_CONFIRMED_STOP`` (failure class B). The stop is made durable before the cleanup (mark,
+launcher-lock quarantine, ``persist_now()``), and the stop id minted at the mark is kept in the run's
+failure artifact. Run-limits L4 applies (the campaign goes on when the post-failure checks pass); L5 never
+reruns the run (measurement had started).
+
+T-D4.4 repeats the S1-S2 late-``stop_owned`` reproduction of
+``docs/evidence/f4-late-stop-owned-2026-11-27/README.md`` (the scratch scripts were not committed; this is
+a rebuild from the README): a late stop never clears an open unconfirmed stop, a fresh process refuses to
+resume without a resolution record, and ``resolve-unconfirmed-stop`` succeeds bound to the stop's id.
+
+In production no ``engine_quiescence_probe`` is passed; the "confirmation" stops the run's own server.
+The tests drive the confirmed branch through the in-process hook (a quiescence probe returning True).
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from paper1 import nvidia_runtime as nrt
+from paper1.nvidia_campaign import CampaignRunner
+from paper1.nvidia_contract import expand_runs, load_campaign
+from paper1.nvidia_runtime import (
+    BudgetWatchdog,
+    NvidiaRuntime,
+    default_converged_warmup_windows,
+)
+from tests.d4_tracer import BlockingCallTracer
+from tests.test_continue_after_local_failure import DONE_OK, _Campaign
+from tests.test_nvidia_evidence import _build_valid_upstream_and_main_manifest
+
+REASON = "CLIENT_TIMEOUT_CONFIRMED_STOP"
+O4_MARK = "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST"
+# Plan positions of two open-loop runs of one macroblock (main7b seed 11, RHO040 and RHO075).
+OPEN_LOOP_PAIR = (14, 16)
+TIMEOUT_IDX = 3  # the request of the first executed run that times out with the request on the server
+
+
+class _O4Collect:
+    """The production ``collect`` on the pilot fixture (two open-loop runs). In the first executed run,
+    request ``TIMEOUT_IDX`` is served by the fake engine, then its response is replaced by the client
+    timeout result with the request still on the server (``request_sent``, engine not confirmed): the
+    stream backend cannot produce it, as in the O3 test of ``test_d4_send_path``. The runtime's
+    quiescence probe (in-process hook) records the order and the disk state, and returns True."""
+
+    def __init__(self, tmp_path: Path, monkeypatch) -> None:
+        self.c = _Campaign(tmp_path, OPEN_LOOP_PAIR, monkeypatch)
+        self.manifest = self.c.pilot / "manifest"
+        self.events: list[tuple[str, int, int, Any]] = []  # (name, perf_counter_ns, thread id, detail)
+        self.handovers: list[tuple[int, int, int]] = []  # (execution position, req_idx, perf_counter_ns)
+        self.results: dict[str, dict[str, Any]] = {}
+        self.result_ns: dict[str, int] = {}
+        self.disk_at_cleanup: dict[str, Any] = {}
+        self.stop_id_at_mark: str | None = None
+        self.runtime: NvidiaRuntime | None = None
+        self._patch(monkeypatch)
+
+    def _event(self, name: str, detail: Any = None) -> None:
+        self.events.append((name, time.perf_counter_ns(), threading.get_ident(), detail))
+
+    def _patch(self, monkeypatch) -> None:
+        spy = self
+        c = self.c
+
+        def probe() -> bool:
+            spy._event("cleanup")
+            spy.disk_at_cleanup = {
+                "usage": json.loads((spy.manifest / "budget-usage.json").read_text("utf-8")),
+                "lock": json.loads((spy.manifest / "launcher.lock.json").read_text("utf-8")),
+            }
+            return True
+
+        real_build = NvidiaRuntime._build_stream_dispatcher
+
+        def build(rt):
+            spy.runtime = rt
+            rt._engine_quiescence_probe = probe  # in-process hook (production passes none)
+            dispatch = real_build(rt)
+
+            def dispatcher(run_plan, req_idx, timeout_s):
+                resp = dict(dispatch(run_plan, req_idx, timeout_s))
+                if len(c.order) == 1 and int(req_idx) == TIMEOUT_IDX:
+                    return {**resp, "completed": False, "transport_completed": False, "timed_out": True,
+                            "request_sent": True, "engine_stopped_confirmed": False}
+                return resp
+
+            return dispatcher
+
+        monkeypatch.setattr(NvidiaRuntime, "_build_stream_dispatcher", build)
+
+        real_mark = BudgetWatchdog.mark_unconfirmed_stop
+        real_quarantine = BudgetWatchdog._quarantine_lock_if_present
+        real_clear = BudgetWatchdog._clear_lock_quarantine_if_present
+        real_persist_now = BudgetWatchdog.persist_now
+
+        def mark(wd, reason, **kw):
+            spy._event("mark", reason)
+            out = real_mark(wd, reason, **kw)
+            if reason == O4_MARK and spy.stop_id_at_mark is None:
+                spy.stop_id_at_mark = wd.unconfirmed_stop_id
+            return out
+
+        def quarantine(wd, *a, **kw):
+            spy._event("quarantine")
+            return real_quarantine(wd, *a, **kw)
+
+        def clear(wd, *a, **kw):
+            spy._event("clear_quarantine")
+            return real_clear(wd, *a, **kw)
+
+        def persist_now(wd):
+            out = real_persist_now(wd)
+            spy._event("persist_now_returned")
+            return out
+
+        monkeypatch.setattr(BudgetWatchdog, "mark_unconfirmed_stop", mark)
+        monkeypatch.setattr(BudgetWatchdog, "_quarantine_lock_if_present", quarantine)
+        monkeypatch.setattr(BudgetWatchdog, "_clear_lock_quarantine_if_present", clear)
+        monkeypatch.setattr(BudgetWatchdog, "persist_now", persist_now)
+
+        real_submit = concurrent.futures.ThreadPoolExecutor.submit
+
+        def submit(pool, fn, /, *args, **kwargs):
+            if getattr(fn, "__name__", "") == "_execute_single_request":
+                # the dispatch loop's hand-over (its stamp is taken right before this call)
+                spy.handovers.append((len(c.order) - 1, int(args[0]), time.perf_counter_ns()))
+            return real_submit(pool, fn, *args, **kwargs)
+
+        monkeypatch.setattr(concurrent.futures.ThreadPoolExecutor, "submit", submit)
+
+        real_execute = NvidiaRuntime.execute_run
+
+        def execute_run(rt, run_plan, adapter_kind):
+            result = real_execute(rt, run_plan, adapter_kind)
+            spy.results[str(run_plan.run_id)] = dict(result)
+            spy.result_ns[str(run_plan.run_id)] = time.perf_counter_ns()
+            return result
+
+        monkeypatch.setattr(NvidiaRuntime, "execute_run", execute_run)
+
+    def locks(self):
+        rt = self.runtime
+        return [("watchdog", getattr(getattr(rt, "watchdog", None), "_lock", None))] if rt is not None else []
+
+    def detected(self) -> tuple[int, int]:
+        """(perf_counter_ns, thread id) of the O4 mark: the timeout seen with the request on the server."""
+        hits = [(t, tid) for name, t, tid, detail in self.events if name == "mark" and detail == O4_MARK]
+        assert hits, "the O4 branch was not reached"
+        return hits[0]
+
+
+def test_confirmed_client_timeout_ends_run_partial(tmp_path: Path, monkeypatch, capsys) -> None:
+    """T-D4.8 (b): a confirmed O4 ends the run PARTIAL with CLIENT_TIMEOUT_CONFIRMED_STOP; the stop is
+    durable (budget-usage.json, with its id) before the cleanup runs; the id is kept; no request is
+    handed over after the timeout is detected; no I/O runs under the watchdog lock on this abort path."""
+    o4 = _O4Collect(tmp_path, monkeypatch)
+    with BlockingCallTracer(o4.locks) as tracer:
+        o4.c.collect()
+    capsys.readouterr()
+    first = o4.c.order[0]
+    result = o4.results[first]
+
+    # the run ends PARTIAL with the new reason; the flags stay as the cleanup confirmed them
+    assert (result["status"], result["reason"]) == ("PARTIAL", REASON), (result.get("status"), result.get("reason"))
+    assert result["stop_confirmed"] is True and result["unsafe_unconfirmed_stop"] is False
+    assert result["timed_out_count"] == 1 and result["attempted_count"] < 12
+
+    # the stop was durable before the cleanup step ran, in this order: mark, quarantine, persist_now
+    t_detect, o4_thread = o4.detected()
+    o4_names = [name for name, t, tid, _d in o4.events if t >= t_detect and (tid == o4_thread or name == "cleanup")]
+    assert o4_names[:4] == ["mark", "quarantine", "persist_now_returned", "cleanup"], o4_names
+    stop_id = o4.stop_id_at_mark
+    assert type(stop_id) is str and stop_id
+    usage = o4.disk_at_cleanup["usage"]
+    assert (usage["stop_confirmed"], usage["unsafe_unconfirmed_stop"]) == (False, True)
+    assert (usage["unconfirmed_stop_reason"], usage["unconfirmed_stop_id"]) == (O4_MARK, stop_id)
+    assert o4.disk_at_cleanup["lock"]["unsafe_unconfirmed_stop"] is True
+
+    # the stop id is preserved in the run's failure artifact and result
+    assert result["confirmed_stop_id"] == stop_id
+    artifact = json.loads(Path(result["failure_artifact_path"]).read_text("utf-8"))
+    assert (artifact["status"], artifact["reason"], artifact["confirmed_stop_id"]) == ("PARTIAL", REASON, stop_id)
+    assert artifact["run_id"] == first and artifact["stop_confirmed"] is True
+
+    # no request of this run was handed over after the timeout was detected
+    late = [(idx, t - t_detect) for pos, idx, t in o4.handovers if pos == 0 and t > t_detect]
+    assert not late, late
+    assert any(pos == 0 for pos, _i, _t in o4.handovers)
+
+    # the abort path's I/O runs under state_lock at most, never under the watchdog lock
+    under = [e for e in tracer.snapshot() if t_detect <= e.t_ns <= o4.result_ns[first] and "watchdog" in e.held_locks]
+    assert not under, [f"{e.thread_name} {e.call} via {'<'.join(e.stack[:6])}" for e in under[:8]]
+
+
+def test_campaign_continues_after_confirmed_timeout_per_l4(tmp_path: Path, monkeypatch, capsys) -> None:
+    """X1: L4 applies (the checks pass, the server is restarted, the next run starts) and L5 never reruns
+    the run: its ledger entry is PARTIAL with CLIENT_TIMEOUT_CONFIRMED_STOP and it has one attempt."""
+    o4 = _O4Collect(tmp_path, monkeypatch)
+    rc = o4.c.collect()
+    err = capsys.readouterr().err
+    c = o4.c
+    assert rc == 2, err  # PARTIAL: one run ended PARTIAL
+    assert len(c.order) == 2 and c.order[0] != c.order[1], c.order  # the next run started, no rerun
+    assert c.status() == [("PARTIAL", REASON), DONE_OK]
+    ledger = c.ledger()
+    assert ledger["state"] == "PARTIAL" and ledger.get("stop_reason") is None
+    entry = ledger["runs"][c.order[0]]
+    attempts = entry.get("attempts")
+    # the ledger's convention (run-limits L5): no ``attempts`` list until a rerun begins = one attempt
+    assert attempts is None or len(attempts) == 1, attempts
+    assert c.order[0] not in ledger.get("rerun_order", [])
+    assert (c.pilot / "raw" / c.order[0] / "failure-artifact.json").is_file()
+    artifact = c.artifact(0)
+    assert artifact["reason"] == REASON
+    checks = artifact["post_failure_checks"]
+    assert checks["all_passed"] is True and checks["failure_reason"] == REASON
+    for name in ("lock_released", "no_process_references_campaign", "no_gpu_compute_process", "vllm_port_closed",
+                 "server_stop"):
+        assert checks[name]["passed"] is True, name
+    # the server is restarted for the next run although it is in the same (model, seed) macroblock
+    assert c.starts == [("main7b", 11), ("main7b", 11)]
+    assert ledger["stop_confirmed"] is True and ledger["unsafe_unconfirmed_stop"] is False
+
+
+# --- T-D4.4: the S1-S2 late stop_owned reproduction, repeated ----------------------------------------------
+
+S1_BUDGET_S = 0.3  # README: authorization of 0.3 s
+S1_GRACE_S = 0.3  # cancel_grace_s of 0.3 s
+S1_DISPATCH_SLEEP_S = 0.4  # the request worker has ended before the decision (0.3 + 0.3 s)
+
+
+def _s1_runner(campaigns_root: Path, campaign_id: str, release_path: Path) -> tuple[NvidiaRuntime, CampaignRunner]:
+    """The README's S1 setup: the real CampaignRunner with the real NvidiaRuntime on a v1 fixture campaign.
+    Also built by the fresh process of S2 (the manifests are deterministic per campaign id)."""
+    _q, _c, _f, main_manifest, approvals = _build_valid_upstream_and_main_manifest(campaign_id)
+    config = load_campaign(Path("configs/nvidia-campaign-v1.toml"))
+    run = replace(expand_runs(config)[0], attempt_budget=2, completion_target=2)
+    authorization = {"manifest_sha256": main_manifest["manifest_sha256"], "run_scope": campaign_id,
+                     "max_seconds": S1_BUDGET_S, "max_usd": 50.0}
+    rt = NvidiaRuntime(
+        campaign_id=campaign_id,
+        root_dir=campaigns_root,
+        release_manifest=release_path,
+        verified_manifest=main_manifest,
+        verified_approvals=approvals,
+        authorization=authorization,
+        request_dispatcher=lambda _r, _i, _t: (time.sleep(S1_DISPATCH_SLEEP_S), {"status": "ok", "completed": True})[1],
+        warmup_runner=lambda _r, _p, _t: {"warmup_completed": 200, "converged": True,
+                                          "windows": default_converged_warmup_windows()},
+        drain_probe=lambda _r, _t: {"active_after_drain": 0, "waiting_after_drain": 0, "drained": True},
+        cancel_grace_s=S1_GRACE_S,
+    )
+    runner = CampaignRunner(
+        campaign_id=campaign_id,
+        runs=[run],
+        root_dir=campaigns_root,
+        backend=rt,
+        hardware_fingerprint={"gpu_uuid": "GPU-1", "image_digest": "sha256:" + "a" * 64, "source_sha256": "b" * 64},
+        authorized_ceiling=authorization,
+        verified_manifest=main_manifest,
+        verified_approvals=approvals,
+        lambda_cap_by_model={"main7b": 9.5, "external3b": 15.5},
+    )
+    return rt, runner
+
+
+_S2_SCRIPT = r"""
+import json, sys
+from pathlib import Path
+from paper1 import nvidia_campaign as camp
+from paper1.nvidia_runtime import UnconfirmedStopError, stop_owned_campaign
+from tests.test_d4_o4_confirmed_timeout import _s1_runner
+
+root, campaign_id, release, proc = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
+cdir = root / campaign_id
+out = {}
+
+def resume(step):
+    try:
+        _rt, runner = _s1_runner(root, campaign_id, release)
+        out[step] = {"state": str(getattr(runner.resume_collection(), "value", None))}
+    except UnconfirmedStopError as exc:
+        out[step] = {"refused": "UnconfirmedStopError", "detail": str(exc)[:400]}
+    except Exception as exc:
+        out[step] = {"error": type(exc).__name__, "detail": str(exc)[:400]}
+
+def resolve(step):
+    try:
+        rec = camp.resolve_unconfirmed_stop(cdir, campaign_id, operator="T-D4.4 test operator",
+                                            gpu_probe=lambda: "", ports_probe=lambda: "22", runtime_cfg=None,
+                                            proc_root=proc, boot_id="boot-T")
+        out[step] = {"rc": 0, "unconfirmed_stop_id": rec.get("unconfirmed_stop_id")}
+    except camp.UnconfirmedStopResolutionRefused as exc:
+        out[step] = {"refused": exc.code}
+
+resume("1_resume")
+resolve("2_resolve")
+rep = stop_owned_campaign(cdir, campaign_id=campaign_id, term_timeout_s=0.5, kill_timeout_s=0.5)
+out["3_stop_owned"] = {"lock_released": bool(rep.get("lock_released")), "lock_exists": (cdir / "manifest" / "launcher.lock.json").exists()}
+resolve("4_resolve")
+resume("5_resume")
+print("S2-RESULT " + json.dumps(out, sort_keys=True))
+"""
+
+
+def _flags(payload: dict[str, Any]) -> tuple[Any, Any, Any]:
+    return payload.get("stop_confirmed"), payload.get("unsafe_unconfirmed_stop"), payload.get("unconfirmed_stop_id")
+
+
+
+def _s1_main(variant: str, campaigns_root: Path, campaign_id: str, release_path: Path) -> dict[str, Any]:
+    """S1 (README), run in its own process: the stubs are set on the classes and the module (the process
+    exits afterwards). The stop of owned processes waits on an event in the bounded helper, outlives the
+    cleanup deadline, then releases the launcher lock as the real function does. The late thread finishes
+    right after the final mark ("before"), or after ``resume_collection`` returned ("after"; then also
+    ``NvidiaRuntime.stop_owned`` for "direct6072")."""
+    release_stop, late_done = threading.Event(), threading.Event()
+    fired = {"before": False}
+
+    def late_stop_owned_campaign(campaign_dir, *, campaign_id, term_timeout_s=2.0, kill_timeout_s=2.0, **_kw):
+        if not release_stop.wait(10.0):
+            raise RuntimeError("the late stop was never released")
+        (Path(campaign_dir) / "manifest" / "launcher.lock.json").unlink(missing_ok=True)
+        return {"lock_released": True, "stopped_owned_pids": [4242], "terminated_via": "SIGTERM"}
+
+    real_late = NvidiaRuntime._stop_owned_on_watchdog_timeout
+    real_mark = BudgetWatchdog.mark_unconfirmed_stop
+
+    def stop_owned_on_timeout(self):
+        try:
+            return real_late(self)
+        finally:
+            late_done.set()
+
+    def mark(wd, reason, **kw):
+        out = real_mark(wd, reason, **kw)
+        if variant == "before" and not fired["before"] and str(reason).startswith("CLEANUP_DEADLINE_EXCEEDED"):
+            fired["before"] = True  # the final mark: the late thread finishes now, before quarantine and persist
+            release_stop.set()
+            late_done.wait(10.0)
+        return out
+
+    nrt.stop_owned_campaign = late_stop_owned_campaign
+    NvidiaRuntime._has_recorded_owned_processes = lambda self: True  # type: ignore[method-assign]
+    NvidiaRuntime._stop_owned_on_watchdog_timeout = stop_owned_on_timeout  # type: ignore[method-assign]
+    BudgetWatchdog.mark_unconfirmed_stop = mark  # type: ignore[method-assign]
+
+    rt, runner = _s1_runner(campaigns_root, campaign_id, release_path)
+    state = runner.resume_collection()
+    if variant != "before":
+        release_stop.set()
+    late_finished = late_done.wait(10.0)
+    if variant == "direct6072":
+        rt.stop_owned()  # the :6072 writer, after the decision
+    rt.watchdog.close()
+    return {"state": getattr(state, "value", str(state)), "fired_before": fired["before"],
+            "late_finished": late_finished}
+
+
+_S1_SCRIPT = r"""
+import json, sys
+from pathlib import Path
+from tests.test_d4_o4_confirmed_timeout import _s1_main
+
+out = _s1_main(sys.argv[1], Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
+print("S1-RESULT " + json.dumps(out, sort_keys=True))
+"""
+
+
+def _run_script(script: str, tag: str, *args: str) -> dict[str, Any]:
+    project = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
+           "PYTHONPATH": os.pathsep.join([str(project / "src"), str(project / "tests"), str(project)])}
+    done = subprocess.run([sys.executable, "-c", script, *args], cwd=project, env=env, capture_output=True,
+                          text=True, timeout=180, check=False)
+    lines = [ln for ln in done.stdout.splitlines() if ln.startswith(tag + " ")]
+    assert done.returncode == 0 and lines, (tag, done.returncode, done.stdout[-2000:], done.stderr[-4000:])
+    return json.loads(lines[-1][len(tag) + 1:])
+
+
+@pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
+def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -> None:
+    """T-D4.4 (README S1, S2), each in its own process, as in the README (S2's real ``stop-owned`` step
+    signals the lock's recorded owner, so S1's process must have exited). S1: a request preempted by the
+    budget; the late stop of owned processes finishes before the main thread's quarantine and persist,
+    after everything, or after everything followed by a direct ``NvidiaRuntime.stop_owned``. In each, the
+    stop id and the unconfirmed flags survive in budget-usage.json and the ledger. S2 (fresh process, on a
+    copy): resume refuses without a resolution record; resolve-unconfirmed-stop succeeds bound to the id."""
+    import hashlib
+
+    campaign_id = "p1-nv-d4-s1-" + variant.replace("6072", "")
+    campaigns_root = tmp_path / "campaigns"
+    sample = tmp_path / "sample_tracked.txt"
+    sample.write_text("paper1-release-fixture\n", encoding="utf-8")
+    release_path = tmp_path / "release.json"
+    release_path.write_text(json.dumps({"schema_version": "paper1-nvidia-release-v1", "release_id": "rel-test-v1",
+                                        "file_digests": {"sample_tracked.txt": hashlib.sha256(sample.read_bytes()).hexdigest()}},
+                                       indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    s1 = _run_script(_S1_SCRIPT, "S1-RESULT", variant, str(campaigns_root), campaign_id, str(release_path))
+    assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+    assert s1["fired_before"] is (variant == "before"), s1
+
+    # S1: the final state on disk
+    cdir = campaigns_root / campaign_id
+    usage = json.loads((cdir / "manifest" / "budget-usage.json").read_text("utf-8"))
+    ledger = json.loads((cdir / "manifest" / "campaign-ledger.json").read_text("utf-8"))
+    stop_id = usage.get("unconfirmed_stop_id")
+    assert type(stop_id) is str and stop_id
+    for payload in (usage, ledger, ledger["budget_usage"]):
+        assert _flags(payload) == (False, True, stop_id), (variant, _flags(payload))
+        assert str(payload["unconfirmed_stop_reason"]).startswith("CLEANUP_DEADLINE_EXCEEDED"), payload["unconfirmed_stop_reason"]
+    assert (ledger["state"], ledger.get("stop_reason")) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED")
+    lock_path = cdir / "manifest" / "launcher.lock.json"
+    if variant == "direct6072":
+        assert not lock_path.exists()  # the stub released it, as the real function does
+    else:
+        lock = json.loads(lock_path.read_text("utf-8"))
+        assert (lock["stop_confirmed"], lock["unsafe_unconfirmed_stop"]) == (False, True), lock
+
+    # S2: a fresh process on a copy of the final state
+    copy_root = tmp_path / "s2" / "campaigns"
+    shutil.copytree(campaigns_root, copy_root)
+    proc = tmp_path / "proc-empty"
+    proc.mkdir()
+    s2 = _run_script(_S2_SCRIPT, "S2-RESULT", str(copy_root), campaign_id, str(release_path), str(proc))
+    assert s2["1_resume"].get("refused") == "UnconfirmedStopError", s2["1_resume"]
+    assert "CLEANUP_DEADLINE_EXCEEDED" in s2["1_resume"]["detail"]
+    if variant == "direct6072":
+        assert s2["2_resolve"] == {"rc": 0, "unconfirmed_stop_id": stop_id}, s2
+        assert s2["4_resolve"] == {"refused": "ALREADY_RESOLVED"}, s2
+    else:
+        assert s2["2_resolve"] == {"refused": "LAUNCHER_LOCK_PRESENT"}, s2
+        assert s2["3_stop_owned"]["lock_exists"] is False, s2
+        assert s2["4_resolve"] == {"rc": 0, "unconfirmed_stop_id": stop_id}, s2
+    assert s2["5_resume"].get("refused") is None, s2["5_resume"]  # past the unconfirmed-stop gate
+    record = json.loads((copy_root / campaign_id / "manifest" / "unconfirmed-stop-resolutions" / "1.json").read_text("utf-8"))
+    assert record["unconfirmed_stop_id"] == stop_id

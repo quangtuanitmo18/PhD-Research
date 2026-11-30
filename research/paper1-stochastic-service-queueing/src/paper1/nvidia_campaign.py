@@ -1334,9 +1334,10 @@ class CampaignRunner:
         backend that cannot stop its own server, or a failed check: False, and the campaign stops as
         before L4.
         """
-        from paper1.nvidia_runtime import LOCAL_RUN_FAILURE_REASONS
+        from paper1.nvidia_runtime import LOCAL_RUN_FAILURE_REASONS, LOCAL_RUN_PARTIAL_REASONS
 
-        if reason not in LOCAL_RUN_FAILURE_REASONS:
+        # D4 note (signed 2026-11-28) §2.3 X1: CLIENT_TIMEOUT_CONFIRMED_STOP is class B and L4 applies.
+        if reason not in LOCAL_RUN_FAILURE_REASONS and reason not in LOCAL_RUN_PARTIAL_REASONS:
             return False
         stop_server = getattr(self.backend, "stop_server_after_local_failure", None)
         if not callable(stop_server):
@@ -1473,6 +1474,7 @@ class CampaignRunner:
         """Execute only PLANNED_NOT_STARTED runs; never replay COMPLETE, FAILED, PARTIAL, or STARTED."""
         from paper1.nvidia_evidence import load_consumed_authorizations, validate_authorization
         from paper1.nvidia_runtime import (
+            CLIENT_TIMEOUT_CONFIRMED_STOP,
             WARMUP_REASON_TIMEOUT,
             BudgetExceededError,
             DrainFailureError,
@@ -1923,6 +1925,16 @@ class CampaignRunner:
                     bundle_sha256=bundle_sha,
                     extra={"boot_id_end": end_boot},
                 )
+                if run_status is RunStatus.PARTIAL and reason == CLIENT_TIMEOUT_CONFIRMED_STOP:
+                    # D4 note (signed 2026-11-28) §2.3 ruling (b), X1: the run's server was stopped
+                    # mid-measurement (class B). Run-limits L4: go on when the post-failure checks pass. L5:
+                    # never rerun (not in RERUN_AUTOMATIC_REASONS; the run is PARTIAL with a bundle).
+                    action = self._after_local_failure(run, reason)
+                    if action == "continue":
+                        continue
+                    if action in {"breaker", "interrupted"}:
+                        return CampaignState.PARTIAL
+                    break
                 if (
                     run_status is RunStatus.FAILED
                     or reason == "BUDGET_CEILING_EXCEEDED"

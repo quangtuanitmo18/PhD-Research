@@ -1192,8 +1192,14 @@ class BudgetWatchdog:
         self,
         saved_lock: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Persist `unsafe_unconfirmed_stop = True` into `launcher.lock.json` before/after cleanup."""
+        """Persist `unsafe_unconfirmed_stop = True` into `launcher.lock.json` before/after cleanup.
+
+        D4 (note 2026-11-28 §2.2, Q4): the watchdog lock only for reading the flags (memory); the file I/O
+        runs outside it, serialized with the clear below by ``_LAUNCHER_LOCK_QUARANTINE_IO_LOCK``."""
         with self._lock:
+            quiescence_confirmed = bool(self.engine_quiescence_confirmed)
+            stop_reason = self.unconfirmed_stop_reason
+        with _LAUNCHER_LOCK_QUARANTINE_IO_LOCK:
             target_payload: dict[str, Any] | None = None
             if self.lock_path.is_file() and not self.lock_path.is_symlink():
                 with suppress(OSError, ValueError):
@@ -1206,9 +1212,9 @@ class BudgetWatchdog:
                 return None
             snapshot_before = dict(target_payload) if saved_lock is None else dict(saved_lock)
             target_payload["stop_confirmed"] = False
-            target_payload["engine_quiescence_confirmed"] = bool(self.engine_quiescence_confirmed)
+            target_payload["engine_quiescence_confirmed"] = quiescence_confirmed
             target_payload["unsafe_unconfirmed_stop"] = True
-            target_payload["unconfirmed_stop_reason"] = self.unconfirmed_stop_reason
+            target_payload["unconfirmed_stop_reason"] = stop_reason
             with suppress(OSError):
                 _write_atomic_json(self.lock_path, target_payload)
             return snapshot_before
@@ -1217,8 +1223,9 @@ class BudgetWatchdog:
         self,
         saved_lock: Mapping[str, Any] | None = None,
     ) -> None:
-        """Clear pre-cleanup quarantine markers on `launcher.lock.json` once stop is confirmed."""
-        with self._lock:
+        """Clear pre-cleanup quarantine markers on `launcher.lock.json` once stop is confirmed. File I/O only,
+        outside the watchdog lock (D4 note §2.2, Q4)."""
+        with _LAUNCHER_LOCK_QUARANTINE_IO_LOCK:
             if not self.lock_path.is_file() or self.lock_path.is_symlink():
                 return
             with suppress(OSError, ValueError):
@@ -2211,6 +2218,9 @@ CPU_ACCOUNTING_SCHEMA = "paper1-nvidia-cpu-accounting-v1"
 # D4 (note 2026-11-28 §7): v2 keeps every v1 key and adds the writer's evidence to the persist block.
 RUN_TIMINGS_SCHEMA = "paper1-nvidia-run-timings-v2"
 _PERSIST_TIMINGS_FALLBACK_LOCK = threading.Lock()
+# D4 (note 2026-11-28 §2.2, Q4): serializes the launcher-lock quarantine and its clear, whose file I/O no
+# longer runs under the watchdog lock.
+_LAUNCHER_LOCK_QUARANTINE_IO_LOCK = threading.Lock()
 PERSIST_TIMINGS_MAX = 100_000
 # D4 §3.1: the per-request phases whose record write is deferred to the writer (persist_soon).
 _DEFERRED_PERSIST_PHASES = frozenset({"dispatch", "await"})
@@ -4400,6 +4410,13 @@ LOCAL_RUN_FAILURE_REASONS: frozenset[str] = frozenset({
     "WARMUP_ENGINE_WARMTH_UNMEASURABLE",
     "DRAIN_FAILED_BEFORE_MEASUREMENT",
 })
+# D4 note (signed 2026-11-28) §2.3, ruling (b) and X1: a client timeout whose request was still on the server,
+# then confirmed stopped. Failure class B (the run's server was stopped mid-measurement), run PARTIAL. A label
+# only: it adds a reason code to the ledger and changes no data.
+CLIENT_TIMEOUT_CONFIRMED_STOP = "CLIENT_TIMEOUT_CONFIRMED_STOP"
+# Class B reasons of a run that ended PARTIAL after measurement started: run-limits L4 applies (the stop is
+# confirmed), L5 never reruns them (absent from RERUN_AUTOMATIC_REASONS).
+LOCAL_RUN_PARTIAL_REASONS: frozenset[str] = frozenset({CLIENT_TIMEOUT_CONFIRMED_STOP})
 
 
 # Run-limits record L4: how long stop_server_after_local_failure waits for a preempted phase's worker
@@ -8531,6 +8548,54 @@ class NvidiaRuntime:
                         "failure_artifact_path": str(fail_path),
                         "budget_usage": self.watchdog.snapshot(),
                     }
+                if kind == CLIENT_TIMEOUT_CONFIRMED_STOP:
+                    # D4 note §2.3 (b), X1: PARTIAL, class B, with a failure artifact. The stop flags are the
+                    # confirmed ones; the id of the stop (minted at the mark) is kept as confirmed_stop_id.
+                    confirmed_stop_id = early_return_state.get("confirmed_stop_id")
+                    fail_payload = {
+                        "schema_version": "paper1-nvidia-failure-artifact-v2",
+                        "campaign_id": self.campaign_id,
+                        "run_id": run_plan.run_id,
+                        "adapter_kind": adapter_kind,
+                        "status": "PARTIAL",
+                        "reason": CLIENT_TIMEOUT_CONFIRMED_STOP,
+                        "stop_confirmed": bool(self.watchdog.stop_confirmed),
+                        "engine_quiescence_confirmed": bool(self.watchdog.engine_quiescence_confirmed),
+                        "unsafe_unconfirmed_stop": bool(self.watchdog.unsafe_unconfirmed_stop),
+                        "unconfirmed_stop_reason": self.watchdog.unconfirmed_stop_reason,
+                        "confirmed_stop_id": confirmed_stop_id,
+                        "attempted_count": attempted_count,
+                        "completed_count": completed_count,
+                        "cancelled_count": cancelled_count,
+                        "timed_out_count": timed_out_count,
+                        "unsent_count": unsent_count,
+                        "unsent_reason": CLIENT_TIMEOUT_CONFIRMED_STOP,
+                        "observations": observations,
+                        "budget_usage": self.watchdog.snapshot(),
+                    }
+                    fail_path = self._write_run_artifact(
+                        run_plan, "failure-artifact.json", fail_payload
+                    )
+                    return {
+                        "run_id": run_plan.run_id,
+                        "status": "PARTIAL",
+                        "reason": CLIENT_TIMEOUT_CONFIRMED_STOP,
+                        "stop_confirmed": bool(self.watchdog.stop_confirmed),
+                        "engine_quiescence_confirmed": bool(self.watchdog.engine_quiescence_confirmed),
+                        "unsafe_unconfirmed_stop": bool(self.watchdog.unsafe_unconfirmed_stop),
+                        "unconfirmed_stop_reason": self.watchdog.unconfirmed_stop_reason,
+                        "confirmed_stop_id": confirmed_stop_id,
+                        "completed_count": completed_count,
+                        "attempted_count": attempted_count,
+                        "cancelled_count": cancelled_count,
+                        "timed_out_count": timed_out_count,
+                        "unsent_count": unsent_count,
+                        "unsent_reason": CLIENT_TIMEOUT_CONFIRMED_STOP,
+                        "regime_label": regime_label,
+                        "observations": observations,
+                        "failure_artifact_path": str(fail_path),
+                        "budget_usage": self.watchdog.snapshot(),
+                    }
                 if kind == "CLIENT_TIMEOUT_UNCONFIRMED":
                     partial_payload = {
                         "schema_version": "paper1-nvidia-partial-run-v2",
@@ -8865,13 +8930,20 @@ class NvidiaRuntime:
                     )
                     engine_confirmed = bool(resp.get("engine_stopped_confirmed", False))
                     if request_was_sent and not engine_confirmed:
+                        # O4 (D4 note 2026-11-28 §2.3, ruling (b)): the run ends here, the engine confirmed
+                        # stopped or not. abort_event first, so that no request is handed over after the
+                        # timeout is seen. The stop is durable before the cleanup (mark, quarantine,
+                        # persist_now). The I/O below runs under state_lock (an abort path, note §2.2),
+                        # never under the watchdog lock.
+                        abort_event.set()
                         self.watchdog.mark_unconfirmed_stop(
                             "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST",
                             worker_stopped=True,
                             engine_quiescent=False,
                         )
                         saved_lock_ct = self.watchdog._quarantine_lock_if_present()
-                        self.watchdog.persist()
+                        self.watchdog.persist_now()
+                        o4_stop_id = self.watchdog.unconfirmed_stop_id  # kept in the failure artifact
                         ct_deadline = time.monotonic() + (
                             float(self._cancel_grace_s)
                             if self._cancel_grace_s is not None
@@ -8910,22 +8982,28 @@ class NvidiaRuntime:
                                 self.watchdog.unconfirmed_stop_reason = None
                                 self.watchdog.unconfirmed_stop_id = None
                             self.watchdog._clear_lock_quarantine_if_present(saved_lock_ct)
-                            self.watchdog.persist()
-                    if request_was_sent and not engine_confirmed:
-                        self._halted_by_watchdog = True
-                        self.watchdog.mark_unconfirmed_stop(
-                            "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST",
-                            worker_stopped=True,
-                            engine_quiescent=False,
-                        )
-                        self.watchdog.persist()
-                        self._mark_lock_unconfirmed_stop()
-                        if not early_return_state or early_return_state.get("kind") in {
-                            "CAP_PRE_DISPATCH",
-                            "CAP_POST_DISPATCH",
-                        }:
-                            early_return_state["kind"] = "CLIENT_TIMEOUT_UNCONFIRMED"
-                        abort_event.set()
+                            self.watchdog.persist_now()
+                            # X1: PARTIAL, class B; the stop flags stay as the cleanup confirmed them
+                            if not early_return_state or early_return_state.get("kind") in {
+                                "CAP_PRE_DISPATCH",
+                                "CAP_POST_DISPATCH",
+                            }:
+                                early_return_state["kind"] = CLIENT_TIMEOUT_CONFIRMED_STOP
+                                early_return_state["confirmed_stop_id"] = o4_stop_id
+                        else:
+                            self._halted_by_watchdog = True
+                            self.watchdog.mark_unconfirmed_stop(
+                                "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST",
+                                worker_stopped=True,
+                                engine_quiescent=False,
+                            )
+                            self.watchdog.persist_now()
+                            self._mark_lock_unconfirmed_stop()
+                            if not early_return_state or early_return_state.get("kind") in {
+                                "CAP_PRE_DISPATCH",
+                                "CAP_POST_DISPATCH",
+                            }:
+                                early_return_state["kind"] = "CLIENT_TIMEOUT_UNCONFIRMED"
                     req_completed = False
                 else:
                     req_completed = bool(resp.get("completed", True))
