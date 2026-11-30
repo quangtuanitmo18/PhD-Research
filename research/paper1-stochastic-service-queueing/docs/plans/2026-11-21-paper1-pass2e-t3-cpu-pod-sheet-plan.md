@@ -675,3 +675,19 @@ Prompt text is never copied: the traces and JSON were checked to carry none (`"p
 **Before any rental:** a dry-run of the full scenario command in the 2j container on the Mac, not only step 1. The wrap-up's copy wait stays 60 min. The Mac copies as soon as `PACKED` appears.
 
 Evidence: `docs/evidence/t9b-2j-2026-11-28/`.
+
+## 16. T9 on the next image (D4 + D3 + R2; release ea14a2cf), prepared 2026-11-30, runs only after the researcher's "go"
+
+Image, template and caps are filled in after the build. **Before the rental:** a dry-run of this whole section in the image container on the Mac, every command with its exact flags and paths. The renting rule of 2026-11-30 applies.
+
+**Must-show at this T9:** the earlier list (T1–T6, cap on the wire, the Mac-side steps with the export copied before deletion), plus:
+- **Note §9 acceptance:**
+  - the N7 tool on the network volume: 0 late sends and dispatch lag p99 < 1 ms at 6.7 req/s (also at 4.3 and 4.6);
+  - the closed-loop ceiling on the network volume within 5 % of the container disk;
+  - `record_age_max_ms` per run;
+  - the full chain and the three estimate scenarios at their designed rate;
+  - cap on the wire, T6, and the Mac steps.
+- **The R3 sweep** (`tests/test_d4_r3_sweep.py`), run on Linux: all 8 paths.
+- **Per qualification replicate** (reviewer, 2026-11-30):
+  - the poller's read count and `live_stop.read_errors`, plus `poller_join_timed_out` if present;
+  - the share of time at c = 16, against the 0.62 of the 2j chain.
