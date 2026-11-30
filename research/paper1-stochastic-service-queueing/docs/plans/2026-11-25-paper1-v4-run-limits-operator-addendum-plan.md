@@ -343,3 +343,12 @@ cd /workspace/t3 && PYTHONPATH=/opt/paper1/src:/workspace/t3:/workspace/t3/tests
 3. `2 × (mức cao nhất dự kiến) × persist p99` không quá 0,25. Đây là biên gấp khoảng 2 lần so với mức N7 thấy bắt đầu trễ (khoảng 0,5).
 
 Không đạt điều nào: **dừng và báo cáo, không qualify**. Xoá `l1-probe` và `l1-lag` trước C-step tiếp theo. Các con số L1 được báo cáo trong bài.
+
+
+**Khi một run kết thúc `CLIENT_TIMEOUT_UNCONFIRMED` (errata D4, R1, 2026-11-30).**
+- Request bị client cắt ở 300 giây trong khi vẫn còn trên server. Trong production, việc dừng không thể xác nhận trong 50 ms, nên campaign dừng hẳn.
+- **Không resume.** Báo reviewer, kèm:
+  - λ / μ̂(16);
+  - admission trace (trace hàng đợi);
+  - thời gian của request bị cắt.
+- Chỉ chạy `resolve-unconfirmed-stop` khi reviewer đã đọc xong.
