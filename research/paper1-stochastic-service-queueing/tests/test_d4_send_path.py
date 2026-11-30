@@ -185,8 +185,6 @@ def test_write_blocked_signature_checker() -> None:
     assert _write_blocked_sends([inside, stalled], writes) == []
 
 
-
-
 def _write_intervals(campaign_dir: Path, run_id: str) -> list[tuple[int, int]]:
     """(start_ns, end_ns) of every record write in the run (run-timings ``persist.calls``: writer and
     persist_now writes, perf_counter_ns, the clock of client_send_ns)."""
@@ -225,7 +223,8 @@ def test_tracer_records_calls_and_the_locks_held(tmp_path: Path) -> None:
         (tmp_path / "a.txt").write_text("x", encoding="utf-8")  # Path.write_text -> Path.open: one event
         with lock:
             time.sleep(0)
-    assert [(e.call, e.held_locks) for e in tracer.snapshot()] == [
+    mine = [e for e in tracer.snapshot() if e.thread_id == threading.get_ident()]  # not a lingering writer
+    assert [(e.call, e.held_locks) for e in mine] == [
         ("Path.write_text", ()), ("time.sleep", ("state_lock",))]
     assert time.sleep is real_sleep and Path.write_text is real_write_text  # restored on exit
     before = len(tracer.snapshot())
@@ -253,6 +252,8 @@ def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
         sends = [(int(o["request_index"]), origin + round(o["scheduled_offset_s"] * 1e9), int(o["client_send_ns"]))
                  for o in outcome["observations"]]
         diagnostics[run_id] = _lag_during_vs_outside_writes(sends, writes)
+        # non-vacuity: at least one send was due while a write was in progress, so the check had a case
+        assert any(start <= due <= end for _i, due, _s in sends for start, end in writes), run_id
         blocked = _write_blocked_sends(sends, writes)
         assert not blocked, (run_id, blocked)
     print(f"T-D4.1 (late_at_gate, lag p99 ms) per run: {report}")  # recorded on every platform
