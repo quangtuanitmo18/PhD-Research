@@ -6,8 +6,9 @@ the call's name, and which of the watched locks the calling thread held (``RLock
 
 Wrapped: ``builtins.open``, ``os.open``, ``os.replace``, ``os.rename``, ``pathlib.Path.write_text``,
 ``Path.read_text``, ``Path.open``, ``subprocess.Popen.__init__``, ``time.sleep``,
-``socket.socket.connect``, and file-system metadata calls (``os.stat``, ``os.lstat``,
-``os.path.realpath``; writer review finding, Task 2).
+``socket.socket.connect``, file-system metadata calls (``os.stat``, ``os.lstat``,
+``os.path.realpath``; writer review finding, Task 2), and ``os.fsync``, ``os.unlink``, ``os.remove``,
+``os.mkdir``, ``os.makedirs``, ``os.listdir``, ``os.scandir`` (Task 3 review, M1).
 
 A call made inside another wrapped call (``Path.write_text`` -> ``Path.open``) is recorded once, as
 the outer call. The tracer itself does no I/O: the call stack is read from frames (``sys._getframe``),
@@ -64,6 +65,10 @@ class BlockingCallTracer:
         self._restore: list[tuple[Any, str, Any]] = []
 
     # -- recording -------------------------------------------------------------------------------
+
+    def held_locks_now(self) -> tuple[str, ...]:
+        """The watched locks the calling thread holds now (the check each recorded call gets)."""
+        return self._held()
 
     def _held(self) -> tuple[str, ...]:
         if self._locks is None:
@@ -125,6 +130,13 @@ class BlockingCallTracer:
             (os, "stat", "os.stat"),
             (os, "lstat", "os.lstat"),
             (os.path, "realpath", "os.path.realpath"),
+            (os, "fsync", "os.fsync"),
+            (os, "unlink", "os.unlink"),
+            (os, "remove", "os.remove"),
+            (os, "mkdir", "os.mkdir"),
+            (os, "makedirs", "os.makedirs"),
+            (os, "listdir", "os.listdir"),
+            (os, "scandir", "os.scandir"),
             (pathlib.Path, "write_text", "Path.write_text"),
             (pathlib.Path, "read_text", "Path.read_text"),
             (pathlib.Path, "open", "Path.open"),

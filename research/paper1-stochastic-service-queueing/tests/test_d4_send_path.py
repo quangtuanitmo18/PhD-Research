@@ -154,6 +154,43 @@ def _write_intervals(campaign_dir: Path, run_id: str) -> list[tuple[int, int]]:
     return [(int(start), int(start) + int(duration)) for start, duration in persist["calls"]]
 
 
+def _assert_tracer_live(tracer: BlockingCallTracer, spy: _RunSpy) -> None:
+    """Positive control (Task 3 review, I1): the tracer saw the run, and the lock check works on the
+    run's real locks, so an empty violation list is not an artefact of a dead tracer or hook."""
+    events = tracer.snapshot()
+    assert events, "the tracer recorded nothing"
+    assert any(e.call == "time.sleep" and e.in_function("wait_until_send_time") for e in events), \
+        "no gate wait was recorded"
+    writer_writes = [e for e in events if e.call in {"os.replace", "Path.write_text"}
+                     and e.thread_name.startswith("paper1-budget-writer")]
+    assert writer_writes, "no record write was recorded on the writer thread"
+    rt = spy.runtime
+    assert rt is not None and rt._state_lock_for_tests is not None, "the state_lock test hook is not set"
+    # no recorded call legitimately held a lock (that is the assertion of the tests), so the held-lock
+    # check is exercised directly on the run's own locks
+    assert tracer.held_locks_now() == ()
+    with rt._state_lock_for_tests:
+        assert tracer.held_locks_now() == ("state_lock",)
+    with rt.watchdog._lock:
+        assert tracer.held_locks_now() == ("watchdog",)
+
+
+def test_tracer_records_calls_and_the_locks_held(tmp_path: Path) -> None:
+    """Self-test of the tracer: a wrapped call is recorded once, with the lock its thread held."""
+    lock = threading.RLock()
+    real_sleep, real_write_text = time.sleep, Path.write_text
+    with BlockingCallTracer(lambda: [("state_lock", lock), ("absent", None)]) as tracer:
+        (tmp_path / "a.txt").write_text("x", encoding="utf-8")  # Path.write_text -> Path.open: one event
+        with lock:
+            time.sleep(0)
+    assert [(e.call, e.held_locks) for e in tracer.snapshot()] == [
+        ("Path.write_text", ()), ("time.sleep", ("state_lock",))]
+    assert time.sleep is real_sleep and Path.write_text is real_write_text  # restored on exit
+    before = len(tracer.snapshot())
+    time.sleep(0)
+    assert len(tracer.snapshot()) == before  # nothing recorded after exit
+
+
 def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
     """T-D4.1: with the write slowed by 100 ms, every request reaches its gate in time and no send that
     left 1 ms or more late was delayed while a record write was in progress (every platform); on Linux
@@ -193,6 +230,7 @@ def test_no_blocking_call_between_handover_and_send(tmp_path: Path, monkeypatch)
     spy = _RunSpy(monkeypatch)
     with BlockingCallTracer(spy.locks) as tracer:
         assert collect() == 0
+    _assert_tracer_live(tracer, spy)
     for run_id in chosen:
         found, checked = _window_violations(tracer, spy, campaign_dir, run_id)
         assert checked == 30
@@ -272,6 +310,7 @@ def test_outcomes_o2_o3_hold_no_lock_across_io(tmp_path: Path, monkeypatch) -> N
     argv = ["collect", "--campaign", PILOT, "--root", str(seeded.root), "--manifest", str(campaign_dir / "main.json")]
     with BlockingCallTracer(spy.locks) as tracer:
         cmds.campaign_main(argv, runtime_hooks=all_hooks)
+    _assert_tracer_live(tracer, spy)
     for run_id in (open_loop, fixed):
         result = spy.results[run_id]
         # the request loop went on to the last attempt: no outcome set abort_event
@@ -281,6 +320,7 @@ def test_outcomes_o2_o3_hold_no_lock_across_io(tmp_path: Path, monkeypatch) -> N
     # The short FIXED_LENGTH request is a completed request with a shortfall: the loop goes on (O2), and
     # after the loop the admission join does not qualify it (FIXED_LENGTH_SHORTFALL), so this run ends
     # FAILED there, as it does today. That is the evidence layer, after the request path.
+    # Pins current post-loop join behaviour; update if the join is relaxed (reported to the reviewer 2026-11-30).
     assert (spy.results[fixed]["status"], spy.results[fixed]["reason"]) == ("FAILED", "ADMISSION_TRACE_INVALID")
     # HTTP error and missing usage come back from the stream dispatcher as not completed (cancelled);
     # the short FIXED_LENGTH one is counted as such (on the NATURAL_EOS run it is a valid answer)
