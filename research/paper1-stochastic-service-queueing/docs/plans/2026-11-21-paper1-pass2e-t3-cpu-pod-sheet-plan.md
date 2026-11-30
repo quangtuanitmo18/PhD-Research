@@ -678,7 +678,60 @@ Evidence: `docs/evidence/t9b-2j-2026-11-28/`.
 
 ## 16. T9 on the next image (D4 + D3 + R2; release ea14a2cf), prepared 2026-11-30, runs only after the researcher's "go"
 
-Image, template and caps are filled in after the build. **Before the rental:** a dry-run of this whole section in the image container on the Mac, every command with its exact flags and paths. The renting rule of 2026-11-30 applies.
+**Image and release (filled 2026-11-30, after the build):**
+- Image 2k, built 2026-11-30 from `022787e`: manifest `sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528`. Release `ea14a2cf…24ff` (99 files), build code `b5ab83fe…`. Evidence: `docs/evidence/pass2k-build-2026-11/`.
+- **Not pushed yet.** The push, the registry read-back, `PUSH.md` and a template `paper1-harness-2k` follow the researcher's push approval; the template id is filled in then.
+- Pod and volume as in sections 13–14: `cpu3g`, 32 vCPU, Secure, EU-RO-1 first; a 200 GB STANDARD network volume at `/workspace`. Names `paper1-t9-2k-cpu` and `paper1-t9-2k-workspace`. Stock and price are read again at the "go".
+
+**One script set (`docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`).**
+- Every command this T9 sends to the pod is in these files, so the dry-run and the pod run execute the same text:
+  - `t9-mac.sh` (Mac driver, one subcommand per step);
+  - `run-t9.sh` and `after-t9.sh` (pod, in tmux);
+  - `step1-bench.sh`, `t9_d4_extract.py`, and `lag_probe.py` (byte-identical to earlier T9s).
+- The scripts travel inside the test bundle. The pod runs them from `/workspace/t3/docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`, and `p6` prints their SHA-256.
+- Mac side, with `T9_HOST`, `T9_PORT`, `T9_DIR`, `T9_NAME` set, the steps run in this order:
+  1. `bundle`, `p2b`, `p3`, `p4`, `p5`;
+  2. `p6`, with `T9_HARD_CAP_UTC` set to pod RUNNING + 10 h;
+  3. `status` (only after the chain's preflight, F1);
+  4. `copy`: waits for `PACKED`, copies the two archives and the rehearsal export, matches the SHA-256, then touches `COPIED`;
+  5. `mac-steps` (C8R6–C8R7);
+  6. then delete the pod and the volume, and read back that both are gone.
+
+**What `run-t9.sh` runs, in order:**
+1. Step 1: `client_ceiling` and the N7 tool on the network volume and on the container disk.
+2. The D4/D3 tests on Linux: the R3 sweep first, then every `test_d4_*` file and `test_d3_capacity_reason_order.py`.
+3. The T3 chain and the three scenarios under `--gate`, with `--basetemp=/workspace/t3-tmp` (§15.1).
+
+**What `after-t9.sh` runs:**
+- the §12 unit tests;
+- `t9_post_checks`;
+- the T6 tally;
+- the replicate diffs;
+- `t9_d4_extract.py`, which writes `d4-extract.json`;
+- packing, then a 60-min copy wait before `kill 1`.
+
+**Expected time and caps (inferred).**
+
+| Stage | Expected |
+|---|---|
+| P2b–P5 | 15 min |
+| Step 1 | 10 min |
+| D4/D3 tests | 15 min |
+| Chain | 140 min (as 2i/2j) |
+| Scenarios at their designed rate | 60 min |
+| Wrap-up | 15 min |
+| **Total** | **about 4.3 h** |
+
+- Checkpoint at 6.5 h (1.5×). Continue if the logs advance.
+- **Hard cap 10 h** from pod RUNNING. At 1.28 USD/h that is about 5.5 USD expected and 12.8 USD at the cap, plus a few cents for the volume.
+- Stop rule as in section 13: at the cap stop, never restart, and the result is INCONCLUSIVE.
+
+**Open item for the reviewer (found 2026-11-30): the poller's read count is not recorded.**
+- The bundle's `warmup_plan.live_stop` holds `d16_at_stop` and `read_errors`, and `poller_join_timed_out` only when it is true. It has no read counter (`nvidia_capacity_qualification.py:338-344`).
+- `d4-extract.json` therefore reports `read_errors` per replicate but no read count.
+- Recording the count is a `src` change: a new `live_stop` key, a re-cut, the gate, and a rebuild. So it is the reviewer's call: either accept T9 without it, or make that change first.
+
+**Before the rental:** a dry-run of this whole section in the image container on the Mac, every command with its exact flags and paths. The renting rule of 2026-11-30 applies. Dry-run of 2026-11-30: `docs/evidence/t9-2k-dryrun-2026-11-30/`.
 
 **Must-show at this T9:** the earlier list (T1–T6, cap on the wire, the Mac-side steps with the export copied before deletion), plus:
 - **Note §9 acceptance:**

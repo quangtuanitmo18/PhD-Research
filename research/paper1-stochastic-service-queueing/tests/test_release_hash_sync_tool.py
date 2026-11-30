@@ -140,3 +140,17 @@ def test_sync_tool_refuses_a_stale_file_count_pin_before_writing(monkeypatch) ->
     with pytest.raises(RuntimeError, match=rf"tracks {len(grown)} files.*nothing was written"):
         module.sync_release_hashes()
     assert written == []
+
+
+def test_the_operator_guide_pins_the_current_file_count() -> None:
+    """The operator guide's release-check lines (B3, C8R7) state the tracked-file count the operator
+    must see. B3 still said 92 at the 99-file re-cut (stale since the 93 cut of 2026-11-20); found while
+    updating the guide for image 2k, 2026-11-30."""
+    import re
+
+    from paper1.nvidia_release import REQUIRED_RELEASE_SOURCE_FILES
+
+    guide = ROOT / "docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md"
+    counts = [int(m) for m in re.findall(r'"verified_file_count": (\d+)', guide.read_text(encoding="utf-8"))]
+    assert len(counts) >= 2, counts  # B3 and C8R7
+    assert set(counts) == {len(REQUIRED_RELEASE_SOURCE_FILES)}, counts
