@@ -36,6 +36,39 @@ from paper1.nvidia_release import (
     verify_release_descriptor,
 )
 
+# Tests that pin the number of release-tracked files. The tool does not rewrite these counts:
+# a re-cut that adds a tracked file must also name it in the release-tracking test, which only a
+# person can do. So the tool refuses to run while any count pin differs from the tracked list
+# (2026-11-30: the 99-file re-cut left five pins at 98, and they failed only at the full gate).
+_FILE_COUNT_PIN = re.compile(
+    r'(?:verified_file_count"?\)?|len\(file_digests\)|REQUIRED_RELEASE_SOURCE_FILES\))\s*==\s*(\d+)\b'
+)
+
+
+def file_count_pins(repo_root: Path) -> list[tuple[str, int, int]]:
+    """Every literal file-count pin under ``tests/``, as (path, line, pinned count)."""
+    pins: list[tuple[str, int, int]] = []
+    for path in sorted((repo_root / "tests").rglob("*.py")):
+        rel = path.relative_to(repo_root).as_posix()
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            for match in _FILE_COUNT_PIN.finditer(line):
+                pins.append((rel, lineno, int(match.group(1))))
+    return pins
+
+
+def check_file_count_pins(repo_root: Path, expected: int) -> None:
+    """Refuse when no count pin is found or when any count pin differs from ``expected``."""
+    pins = file_count_pins(repo_root)
+    if not pins:
+        raise RuntimeError("no release file-count pin found under tests/; the pin pattern is stale")
+    stale = [f"{rel}:{lineno} pins {count}" for rel, lineno, count in pins if count != expected]
+    if stale:
+        raise RuntimeError(
+            f"the release tracks {expected} files but these file-count pins differ; update each one "
+            "and name the added files in test_the_release_tracks_*_files_and_the_added_ones_are_named, "
+            "then run this tool again (nothing was written): " + "; ".join(stale)
+        )
+
 
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
@@ -107,6 +140,9 @@ def sync_release_hashes() -> dict[str, str]:
 
     assert rel_path.is_file(), f"Missing release.json at {rel_path}"
     assert handoff_path.is_file(), f"Missing OPERATOR_HANDOFF.md at {handoff_path}"
+
+    # 0. Every file-count pin in the tests must match the tracked list before anything is written.
+    check_file_count_pins(REPO_ROOT, len(REQUIRED_RELEASE_SOURCE_FILES))
 
     rel_data = json.loads(rel_path.read_text(encoding="utf-8"))
 
