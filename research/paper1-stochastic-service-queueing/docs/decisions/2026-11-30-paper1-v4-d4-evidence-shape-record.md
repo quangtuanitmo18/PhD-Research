@@ -57,6 +57,40 @@ In v1, `persist.calls` were `persist()` calls (about two per request, each on th
 
 **(h) Pending ruling, not changed: file I/O under `next_idx_lock` in the qualification closed loop.** The closed-loop `TraceTailStop` (`src/paper1/nvidia_capacity_qualification.py:215-250`) reads the admission-trace segment on every slot claim, called under `next_idx_lock` (`:9235-9246`). That is file I/O between a completion and the next send, and on a network volume it could bias μ̂16 low. Pre-existing; not changed in this cut. **Ruling pending (researcher / reviewer).**
 
+## 3. Reviewer rulings of 2026-11-30 (R1, R2, R3) added before the acknowledgement
+
+**R1, production O4: no code change.**
+- Finding (b) is decided: a production O4 ends `CLIENT_TIMEOUT_UNCONFIRMED` and the campaign stops, fail-closed, until `resolve-unconfirmed-stop`. This is kept.
+- The signed note's X1 sentence "L4 continues with the next run" holds only when the stop is confirmed inside the cleanup deadline. That correction is in the erratum record `docs/decisions/2026-11-30-paper1-v4-d4-erratum-o4-and-closed-loop.md` §1, together with the corrected Methods sentence.
+- The operator addendum §11.6 now says: on `CLIENT_TIMEOUT_UNCONFIRMED` do not resume; report to the reviewer with λ / μ̂(16), the admission trace and the request's timings.
+
+**R2, finding (h): fixed in this cut** (`c8c14e2`, `b324bb3`; Category A; implements the signed R-D4.1 closed-loop clause). The erratum record §2 corrects the omission in note §1.3.
+- `TraceTailStop` no longer reads the trace on the slot-claim path. A poller thread reads the new tail of the admission-trace segment every `TRACE_POLL_INTERVAL_S` = 0.02 s, and the predicate under `next_idx_lock` reads two in-memory fields only.
+- The stop is late by at most one interval plus one read: about 0.1 extra attempts at the pilot's λ̂_cap (3.7–6.0 req/s). μ̂(16) is computed from the full trace after the run, so its definition is unchanged. The stop condition is unchanged.
+- Measured (Mac, fake engine, trace read slowed to 100 ms), qualification closed-loop ceiling:
+  - before: 9.4 req/s against 261 unslowed;
+  - after: about 280 against 280 (within 1 %).
+- **Evidence changes from R2:**
+  - **`live_stop.poller_join_timed_out: true`**, present only if the poller did not stop within `POLLER_JOIN_TIMEOUT_S` = 5 s at the run's end. The final read is then skipped and a warning goes to stderr. Normal bundles keep their keys.
+  - **`live_stop.read_errors`** now counts failed polls (one per 20 ms poll), not failed slot claims. A persistent trace problem therefore grows with run time rather than with attempts. It is still raised as before.
+
+**R3, sweep by running the guard, not by reading** (`edbf6db`, `b324bb3`; committed as `tests/test_d4_r3_sweep.py`, so it re-runs at the gate and at T9). Every production path with a send was run under the blocking-call tracer. The `paper1.*` module-level locks were swapped for tracked locks during the sweep, and a positive control per path asserts lock tracking is live.
+
+| Path | Sends | Blocking calls on the send path or under a send-path lock |
+|---|---|---|
+| collect, open loop | 90 | none |
+| collect, closed loop | 96 | none |
+| qualification, closed loop | 487 | before R2: 517 trace reads under `next_idx_lock`; after: none |
+| check probe | 134 | none |
+| DEADLINE-CAL | 1 100 | none |
+| warm-up, open loop | 100 | none |
+| warm-up, closed loop (K16 runs, refill window) | 100 | none |
+| rehearsal | 554 | none |
+
+- Only one lock is held across I/O: the budget writer's own `_write_lock`, which no send-path thread waits on.
+- The pacing waits of `dispatch_scheduled_requests` (check probe, DEADLINE-CAL) are intended waits until a scheduled send. They are not R-D4.1 findings; an abort waits at most one inter-arrival gap.
+- **Not covered:** the real HTTP backend and Linux. Both are T9 items, where the sweep runs again.
+
 ## Acknowledgement
 
 - [ ] The researcher acknowledges the evidence shape above before the release re-cut (in chat; no signature needed).
