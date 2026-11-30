@@ -143,3 +143,41 @@ Command, from `research/paper1-stochastic-service-queueing/`, Python 3.12 on mac
 
 Not verified: Linux; a real vLLM server and the real streaming backend; the full suite (not a gate in this
 cut).
+
+## Review round 2 (review of df08d45..edbf6db)
+
+All six items fixed. Red-before was run against `edbf6db`, before each change.
+
+| Item | Change | Red at edbf6db | After |
+|---|---|---|---|
+| 1. Signal during the final read | `_read_once` catches `Exception` only, so a `SignalTerminated` or `KeyboardInterrupt` during the final read in `close()` (caller's thread) propagates unchanged and keeps the 128 + n exit. The poller thread's `_run` keeps a `BaseException` catch, so the thread never dies silently. | `test_a_signal_during_the_final_read_propagates_unchanged`: DID NOT RAISE `SignalTerminated` (stored, later re-raised as `RuntimeError`) | PASS |
+| 2. Bounded join (signed note §3.3) | `close()` joins for at most `POLLER_JOIN_TIMEOUT_S = 5.0` s (constructor `join_timeout_s`). On timeout it skips the final read (a final read would race the poller still inside its read), sets `poller_join_timed_out = True` and writes a WARNING to stderr. `live_stop_record()` adds `"poller_join_timed_out": true` to `live_stop` only then, so a normal bundle keeps the keys `d16_at_stop` and `read_errors`. | `test_close_does_not_hang_on_a_blocked_read`: TypeError (no `join_timeout_s`); `test_live_stop_record_keeps_its_keys_on_a_normal_close`: AttributeError | PASS: `close()` returns within the 0.2 s test timeout while `_poll` is blocked on an Event; no final read on the caller's thread |
+| 3. Closed-loop warm-up | New path `warm-up-closed-loop`: a K16 collect run with the real `run_warmup`; `warmup_mode` closed_loop, 16 slots, `_execute_attempt` tasks; warm-up sends (`warmup-<run>-aNNNN`) only. Analyser: `analyse(refill=True)` opens the dispatcher's window at the latest completion of the analysed sends before the submit (the harvest-then-refill gap of `run_warmup`, `nvidia_runtime.py` ~:7715ff). Positive control: a file read injected on the dispatcher right after `concurrent.futures.wait` returns in `run_warmup`. | Path test and control: TypeError (no `refill`) | Path PASS: 100 sends, 200 windows, no window calls, no lock calls. Control flags 65 injected reads with the refill window, against 36–40 with the hand-over window alone. Nothing to fix in production. |
+| 4. Lock tracking live | `test_send_path_guard` asserts `result.send_path_locks` is not empty on every path | – (assertion added) | PASS on all 8 paths |
+| 5. Module-level locks | While the sweep is active, every module-level `_thread.lock` / `_thread.RLock` attribute of a loaded `paper1.*` module is swapped for a tracked lock named `module.ATTRIBUTE` and restored on exit. This covers `nvidia_runtime._UNCONFIRMED_WORKERS_LOCK`, `_LAUNCHER_LOCK_QUARANTINE_IO_LOCK`, `_PERSIST_TIMINGS_FALLBACK_LOCK` and the `vllm_admission` locks. | `test_module_level_paper1_locks_are_tracked_during_the_sweep`: assert False (untracked) | PASS. All 8 paths rerun: still PASS. `nvidia_runtime._UNCONFIRMED_WORKERS_LOCK` now appears among the send-path locks, with no wrapped call under it. The only lock held across I/O is still the budget writer's `_write_lock` (off path). |
+| 6. `read_errors` meaning | Documented in the `TraceTailStop` docstring and at the attribute: `read_errors` now counts failed polls (one per 20 ms interval, plus the final read), not failed claims. `poll_interval_s` is NOT added to `live_stop`, because it would change the key set of normal bundles. The interval is recorded here (0.02 s) and in the code constant. | – | documented |
+
+Updated sweep table (8 paths, module-level locks tracked):
+
+| Path | Sends | Findings | Verdict |
+|---|---|---|---|
+| collect open loop | 90 | none | PASS |
+| collect closed loop | 96 | none | PASS |
+| qualification closed loop | 487 | none | PASS |
+| check probe | 134 | none | PASS |
+| DEADLINE-CAL | 1100 | none | PASS |
+| warm-up (open loop) | 100 | none | PASS |
+| warm-up closed loop (new) | 100 | none | PASS |
+| rehearsal | 554 | none | PASS |
+
+Note 3 of the first round no longer applies: the closed-loop warm-up is now swept.
+
+### Round 2 test runs
+
+| Run | Result |
+|---|---|
+| `tests/test_d4_r3_sweep.py tests/test_d4_closed_loop_stop.py` | 22 passed (128.2 s) |
+| Timing tests (b) and (c), 3 times | all passed. (b) base 279.5/279.7, 282.3/279.8, 280.4/280.0 req/s; slowed 281.3/280.9, 279.6/279.1, 280.4/279.7 req/s. (c) rate 288.8/289.1/287.9 req/s; sent after the crossing 3/6/3; bound 22 |
+| Regression set (same files as round 1) | 229 passed, 0 failed (968.3 s) |
+| `ruff check` on the changed files | clean |
+| `git diff --check` | clean |

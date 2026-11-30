@@ -24,13 +24,20 @@ Sends are recorded by wrapping the fake engine's ``generate`` (``watch_backend``
 result's ``client_send_ns`` (the gate stamp, ``stamp_send``) and the completion its ``client_received_ns``,
 both ``time.perf_counter_ns()``, the tracer's clock.
 
+Closed-loop refill (``analyse(refill=True)``, review round 2 item 3): when a dispatcher refills a slot after
+harvesting a completion (the closed-loop warm-up of ``run_warmup``), its window opens at the latest
+completion of the analysed sends before the submit, not at the submit.
+
 Locks: while the sweep is active, ``threading.Lock()`` and ``threading.RLock()`` called from a ``paper1``
 module return a tracked re-entrant lock named after its creation site (module.function:line), which keeps
-the set of tracked locks each thread holds. A lock created before the sweep starts is not tracked.
+the set of tracked locks each thread holds. Module-level locks of loaded ``paper1`` modules (created at
+import, before the sweep) are swapped for tracked locks named ``module.ATTRIBUTE`` and restored on exit
+(review round 2 item 5). A lock held in an instance created before the sweep starts is not tracked.
 """
 
 from __future__ import annotations
 
+import _thread
 import concurrent.futures
 import sys
 import threading
@@ -47,6 +54,7 @@ INTENDED_WAITS = (
     ("time.sleep", "dispatch_scheduled_requests"),  # a dispatcher's pacing until the scheduled send
 )
 CLOSED_LOOP_TASKS = frozenset({"_closed_loop_worker"})
+_LOCK_TYPES = (type(_thread.allocate_lock()), type(_thread.RLock()))
 
 
 def _is_intended_wait(event: TraceEvent) -> bool:
@@ -208,6 +216,13 @@ class SendPathSweep:
 
         self._patch(threading, "Lock", factory(real_lock))
         self._patch(threading, "RLock", factory(real_rlock))
+        for module_name, module in list(sys.modules.items()):
+            if not module_name.startswith("paper1") or module is None:
+                continue
+            for attr, value in list(vars(module).items()):
+                if type(value) in _LOCK_TYPES:
+                    self._patch(module, attr, _TrackedLock(f"{module_name.rsplit('.', 1)[-1]}.{attr}",
+                                                           self.lock_attempts))
 
         real_submit = concurrent.futures.ThreadPoolExecutor.submit
 
@@ -288,7 +303,7 @@ class SendPathSweep:
             thread = spawn.parent if spawn is not None else None
         return carriers, None, None
 
-    def analyse(self, path: str, *, sends: Iterable[Send] | None = None) -> SweepResult:
+    def analyse(self, path: str, *, sends: Iterable[Send] | None = None, refill: bool = False) -> SweepResult:
         chosen = sorted(self.sends if sends is None else sends, key=lambda s: s.send_ns)
         chains = {id(s): self._chain(s) for s in chosen}
         all_chains = {id(s): self._chain(s) for s in self.sends}
@@ -310,7 +325,11 @@ class SendPathSweep:
                 start = max([v for v in (floor, max(prior, default=None)) if v is not None], default=self.start_ns)
                 windows.append((thread, start, s.send_ns))
             if submitter is not None:
-                windows.append((submitter[0], submitter[1], s.send_ns))
+                start = submitter[1]
+                if refill:  # the dispatcher refills after a harvested completion: from that completion
+                    start = max((c.recv_ns for c in chosen if c.recv_ns is not None and c.recv_ns < start),
+                                default=start)
+                windows.append((submitter[0], start, s.send_ns))
             if task_name in CLOSED_LOOP_TASKS and s.recv_ns is not None:
                 ends = [t for t in self.thread_ends.get(s.thread_id, []) if t >= s.recv_ns]
                 windows.append((s.thread_id, s.recv_ns, min(ends) if ends else s.recv_ns))

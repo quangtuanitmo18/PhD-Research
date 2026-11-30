@@ -237,3 +237,75 @@ def test_the_stop_rule_is_unchanged(tmp_path: Path) -> None:
         assert stop() is expected
         stop.close()
         assert stop.d16_at_stop == d16
+
+
+# ---- review round 2 (2026-11-30) -------------------------------------------------------------------
+
+
+def test_a_signal_during_the_final_read_propagates_unchanged(tmp_path: Path, monkeypatch) -> None:
+    """Item 1: the final read runs on the caller's thread; a terminating signal there must reach the
+    caller as itself (the controlled 128 + n exit), never be stored and re-raised as RuntimeError."""
+    from paper1.nvidia_runtime import SignalTerminated
+
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text("", encoding="utf-8")
+    real = cq.TraceTailStop._poll
+    caller = threading.get_ident()
+
+    def poll(self):
+        if threading.get_ident() == caller:
+            raise SignalTerminated(15)
+        return real(self)
+
+    monkeypatch.setattr(cq.TraceTailStop, "_poll", poll)
+    stop = cq.TraceTailStop(lambda: {"source_path": str(trace), "byte_offset": 0}, target=1, interval_s=0.005)
+    stop.start()
+    time.sleep(0.03)
+    with pytest.raises(SignalTerminated):
+        stop.close()
+    stop.raise_poller_error()  # nothing stored
+
+
+def test_close_does_not_hang_on_a_blocked_read(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Item 2 (signed note §3.3): the join is bounded; on timeout the final read is skipped (it would race
+    the poller still inside its read), the flag is set, a warning is written, and live_stop carries the
+    flag. A normal close keeps live_stop's key set unchanged."""
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text("", encoding="utf-8")
+    release = threading.Event()
+    entered = threading.Event()
+    real = cq.TraceTailStop._poll
+    calls: list[int] = []
+
+    def blocked(self):
+        calls.append(threading.get_ident())
+        entered.set()
+        release.wait(10.0)
+        return real(self)
+
+    monkeypatch.setattr(cq.TraceTailStop, "_poll", blocked)
+    stop = cq.TraceTailStop(lambda: {"source_path": str(trace), "byte_offset": 0}, target=1,
+                            join_timeout_s=0.2)
+    stop.start()
+    assert entered.wait(2.0)
+    t0 = time.monotonic()
+    stop.close()
+    elapsed = time.monotonic() - t0
+    try:
+        assert elapsed < 1.0, elapsed
+        assert stop.poller_join_timed_out is True
+        assert calls == [calls[0]]  # no final read on the caller's thread
+        assert "poller did not stop" in capsys.readouterr().err
+        assert cq.live_stop_record(stop) == {"d16_at_stop": 0, "read_errors": 0, "poller_join_timed_out": True}
+    finally:
+        release.set()
+
+
+def test_live_stop_record_keeps_its_keys_on_a_normal_close(tmp_path: Path) -> None:
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text("", encoding="utf-8")
+    stop = cq.TraceTailStop(lambda: {"source_path": str(trace), "byte_offset": 0}, target=1)
+    stop.start()
+    stop.close()
+    assert stop.poller_join_timed_out is False
+    assert set(cq.live_stop_record(stop)) == {"d16_at_stop", "read_errors"}

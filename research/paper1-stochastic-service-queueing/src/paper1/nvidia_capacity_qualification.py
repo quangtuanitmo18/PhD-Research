@@ -37,6 +37,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
@@ -59,6 +60,8 @@ QUALIFICATION_STAGE = "CAP-QUAL"
 # The stop is late by at most this plus one read: at mu_hat(16) of a few req/s (pilot 3.7-6.0) well under
 # one attempt, at the fake engine's 160-320 req/s about 3-7 attempts (D16 = n + at most 16 still holds).
 TRACE_POLL_INTERVAL_S = 0.02
+# Review round 2, item 2 (signed note §3.3: no unbounded wait): how long ``close`` waits for the poller.
+POLLER_JOIN_TIMEOUT_S = 5.0
 QUALIFICATION_DIRNAME = "capacity-cl"
 
 STATUS_RESOLVED = "RESOLVED"
@@ -230,20 +233,26 @@ class TraceTailStop:
     ``segment_mark`` returns the collector's mark of the run (``source_path``, ``byte_offset``) or
     None; before the mark exists, or without one, the predicate is false (the run then ends at its
     attempt budget). A read problem (OSError, ValueError, TypeError) is counted in ``read_errors`` and
-    keeps the run going, as before; any other error of the poller is raised by the next call of the
-    predicate (as it was raised by the predicate before) and by ``raise_poller_error``.
+    keeps the run going, as before; ``read_errors`` now counts failed polls (one per interval, plus the
+    final read), not failed claims. Any other error of the poller is raised by the next call of the
+    predicate (as it was raised by the predicate before) and by ``raise_poller_error``. On the caller's
+    thread (the final read in ``close``) only ``Exception`` is caught: a terminating signal there
+    propagates unchanged. ``close`` waits at most ``join_timeout_s`` for the poller; if it is still
+    reading then, the final read is skipped and ``poller_join_timed_out`` is set.
     """
 
     def __init__(self, segment_mark: Callable[[], Mapping[str, Any] | None], target: int, *,
-                 interval_s: float = TRACE_POLL_INTERVAL_S) -> None:
+                 interval_s: float = TRACE_POLL_INTERVAL_S, join_timeout_s: float = POLLER_JOIN_TIMEOUT_S) -> None:
         self._segment_mark = segment_mark
         self.target = int(target)
         self.interval_s = float(interval_s)
+        self.join_timeout_s = float(join_timeout_s)
+        self.poller_join_timed_out = False
         self.counter = LiveD16Counter()  # written by the poller only (or by ``close`` after the join)
         self._path: Path | None = None
         self._offset = 0
         self._partial = b""
-        self.read_errors = 0
+        self.read_errors = 0  # failed polls (per interval and the final read), not failed claims
         self._d16 = 0  # the published D16: one int, read by the predicate without a lock
         self.d16_at_stop = 0  # the D16 the last call of the predicate compared (live_stop.d16_at_stop)
         self._error: BaseException | None = None
@@ -269,18 +278,22 @@ class TraceTailStop:
                 self.counter.feed(json.loads(line))
 
     def _read_once(self) -> None:
+        """One poll; also the final read on the caller's thread, so a signal (BaseException) propagates."""
         try:
             self._poll()
         except (OSError, ValueError, TypeError):
             self.read_errors += 1
-        except BaseException as exc:  # noqa: BLE001 - surfaced by the predicate and raise_poller_error
+        except Exception as exc:  # noqa: BLE001 - surfaced by the predicate and raise_poller_error
             self._error = exc
         self._d16 = self.counter.d16
 
     def _run(self) -> None:
-        while self._error is None and not self._stop_event.is_set():
-            self._read_once()
-            self._stop_event.wait(self.interval_s)
+        try:
+            while self._error is None and not self._stop_event.is_set():
+                self._read_once()
+                self._stop_event.wait(self.interval_s)
+        except BaseException as exc:  # noqa: BLE001 - the poller thread must never die silently
+            self._error = exc
 
     def start(self) -> None:
         """Start the poller (once, with the run)."""
@@ -295,8 +308,17 @@ class TraceTailStop:
         if thread is None:
             return
         self._stop_event.set()
-        thread.join()
+        thread.join(self.join_timeout_s)
         self._thread = None
+        if thread.is_alive():
+            # still inside a read: a final read here would race it, so the published D16 stands
+            self.poller_join_timed_out = True
+            print(
+                f"WARNING: trace-tail stop poller did not stop within {self.join_timeout_s:g} s "
+                "(trace read blocked); final read skipped",
+                file=sys.stderr,
+            )
+            return
         if self._error is None:
             self._read_once()
 
@@ -311,6 +333,15 @@ class TraceTailStop:
         d16 = self._d16
         self.d16_at_stop = d16
         return d16 >= self.target
+
+
+def live_stop_record(stop: TraceTailStop) -> dict[str, Any]:
+    """``warmup_plan.live_stop`` of a qualification bundle: the keys it always had, plus
+    ``poller_join_timed_out`` only when the poller's join timed out (review round 2, item 2)."""
+    record: dict[str, Any] = {"d16_at_stop": stop.d16_at_stop, "read_errors": stop.read_errors}
+    if stop.poller_join_timed_out:
+        record["poller_join_timed_out"] = True
+    return record
 
 
 # ---- evaluation ----------------------------------------------------------------------------------
@@ -737,7 +768,7 @@ def run_qualification_replicate(
         "qualification_completions": int(request.qualification_completions),
         "attempt_budget": int(request.attempt_budget),
         "seed": int(request.seed),
-        "live_stop": {"d16_at_stop": stop.d16_at_stop, "read_errors": stop.read_errors},
+        "live_stop": live_stop_record(stop),
     }
     bundle_sha = write_run_bundle(
         out_dir, None, campaign_id=request.campaign_id, run=run_plan, outcome=outcome,

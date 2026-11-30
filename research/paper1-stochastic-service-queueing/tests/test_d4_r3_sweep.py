@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -178,6 +179,25 @@ def path_warmup(tmp_path: Path, sweep: SendPathSweep, _mp: Any) -> SweepResult:
     return sweep.analyse("warm-up", sends=warmup)
 
 
+def _is_warmup(request_id: str) -> bool:
+    """Warm-up request ids: ``<run>-warmup-NNNNN`` (open loop) or ``warmup-<run>-aNNNN`` (closed loop)."""
+    return "-warmup-" in request_id or request_id.startswith("warmup-")
+
+
+def _k16(runs: Any) -> list[str]:
+    return [next(r.run_id for r in runs if "-K16-" in str(r.run_id))]
+
+
+def path_warmup_closed_loop(tmp_path: Path, sweep: SendPathSweep, _mp: Any) -> SweepResult:
+    """Review round 2, item 3: the closed-loop warm-up of a K16 run (``run_warmup``, warmup_mode
+    closed_loop, 16 slots refilled by the dispatcher after each harvested completion)."""
+    _collect(tmp_path, sweep, _k16, attempts=12, real_warmup=True)
+    warmup = [s for s in sweep.sends if _is_warmup(s.request_id)]
+    assert warmup and len(warmup) < len(sweep.sends)
+    assert any(t.name == "_execute_attempt" for t in sweep.tasks)
+    return sweep.analyse("warm-up closed loop", sends=warmup, refill=True)
+
+
 def path_rehearsal(tmp_path: Path, sweep: SendPathSweep, _mp: Any) -> SweepResult:
     from paper1 import nvidia_rehearsal as rh
 
@@ -203,6 +223,7 @@ PATHS = {
     "check-probe": path_check_probe,
     "deadline-cal": path_deadline_cal,
     "warm-up": path_warmup,
+    "warm-up-closed-loop": path_warmup_closed_loop,
     "rehearsal": path_rehearsal,
 }
 
@@ -264,5 +285,54 @@ def test_send_path_guard(path: str, tmp_path: Path, monkeypatch) -> None:
     summary = result.describe()
     print(f"R3 sweep {path}: {json.dumps(summary, sort_keys=True)}")
     assert result.sends > 0 and result.windows_checked >= result.sends, summary
+    assert result.send_path_locks, summary  # lock tracking was live: the send path waited on tracked locks
     assert not result.window_calls, summary
     assert not result.lock_calls, summary
+
+
+def test_refill_window_catches_a_read_between_a_harvested_completion_and_the_next_send(
+        tmp_path: Path, monkeypatch) -> None:
+    """Positive control of the closed-loop warm-up refill window (review round 2, item 3): a file read
+    injected on the dispatcher right after ``wait`` returns a completed warm-up attempt (before the slot
+    is refilled) is flagged by the refill window; the hand-over window alone (submit -> send) misses it."""
+    import concurrent.futures
+
+    marker = tmp_path / "marker"
+    marker.write_text("x", encoding="utf-8")
+    real_wait = concurrent.futures.wait
+
+    def wait_then_read(*args: Any, **kwargs: Any) -> Any:
+        result = real_wait(*args, **kwargs)
+        if sys._getframe(1).f_code.co_name == "run_warmup":
+            marker.read_text(encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(concurrent.futures, "wait", wait_then_read)
+    sweep = SendPathSweep()
+    path_warmup_closed_loop(tmp_path / "run", sweep, monkeypatch)
+    warmup = [s for s in sweep.sends if _is_warmup(s.request_id)]
+    with_refill = sweep.analyse("control refill", sends=warmup, refill=True)
+    without = sweep.analyse("control hand-over only", sends=warmup)
+    injected = [e for e in with_refill.window_calls if e.call == "Path.read_text" and e.in_function("wait_then_read")]
+    print(f"refill control: flagged {len(injected)} with the refill window, "
+          f"{sum(1 for e in without.window_calls if e.in_function('wait_then_read'))} without")
+    assert injected and with_refill.verdict == "FAIL", with_refill.describe()
+    assert len([e for e in without.window_calls if e.in_function("wait_then_read")]) < len(injected)
+
+
+def test_module_level_paper1_locks_are_tracked_during_the_sweep() -> None:
+    """Review round 2, item 5: module-level locks of paper1 modules are swapped for tracked locks while
+    the sweep is active and restored afterwards."""
+    from paper1 import nvidia_runtime as runtime_mod
+    from paper1 import vllm_admission
+    from tests.d4_sweep import _TrackedLock
+
+    originals = (runtime_mod._UNCONFIRMED_WORKERS_LOCK, runtime_mod._LAUNCHER_LOCK_QUARANTINE_IO_LOCK,
+                 vllm_admission._ACTIVE_PATHS_LOCK)
+    with SendPathSweep():
+        swapped = (runtime_mod._UNCONFIRMED_WORKERS_LOCK, runtime_mod._LAUNCHER_LOCK_QUARANTINE_IO_LOCK,
+                   vllm_admission._ACTIVE_PATHS_LOCK)
+        assert all(isinstance(lock, _TrackedLock) for lock in swapped)
+        assert swapped[0].name == "nvidia_runtime._UNCONFIRMED_WORKERS_LOCK"
+    assert (runtime_mod._UNCONFIRMED_WORKERS_LOCK, runtime_mod._LAUNCHER_LOCK_QUARANTINE_IO_LOCK,
+            vllm_admission._ACTIVE_PATHS_LOCK) == originals
