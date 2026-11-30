@@ -8699,34 +8699,39 @@ class NvidiaRuntime:
             else None
         )
 
+        def _append_aborted_unsent(req_idx: int, sched_offset_s: float, req_start: float, marker: str) -> None:
+            """Caller holds state_lock. A request the run's abort stopped before it was sent: it stays counted
+            as attempted and is counted cancelled (attempted = completed + cancelled + timed out), with no
+            send stamp, so it never enters a lag or M4 computation. ``marker``: where it was stopped."""
+            nonlocal cancelled_count
+            now_err = self.watchdog.sync_clock()
+            cancelled_count += 1
+            observations.append(
+                {
+                    "request_index": req_idx,
+                    "request_id": f"{run_plan.run_id}-req-{req_idx}",
+                    "completed": False,
+                    "timed_out": False,
+                    "cancelled": True,
+                    "http_error": False,
+                    "request_sent": False,
+                    "client_send_ns": None,
+                    marker: True,
+                    "abort_reason": str(early_return_state.get("kind") or "ABORTED"),
+                    "elapsed_s": round(max(0.0, now_err - req_start), 6),
+                    "scheduled_offset_s": round(sched_offset_s, 6),
+                }
+            )
+            output_texts[id(observations[-1])] = None
+            worker_step_event.set()
+
         def _record_aborted_at_gate(req_idx: int, sched_offset_s: float, req_start: float) -> None:
             """Coordinator ruling (2026-11-30): a request still waiting at its send gate when the run was
-            aborted was never sent. It stays counted as attempted and is counted cancelled (attempted =
-            completed + cancelled + timed out), with no send stamp, so it never enters a lag or M4
-            computation; send_pacing.aborted_at_gate counts it. The run ends with its own abort kind."""
-            nonlocal cancelled_count
+            aborted was never sent; send_pacing.aborted_at_gate counts it. The run ends with its own abort
+            kind."""
             with state_lock:
-                now_err = self.watchdog.sync_clock()
-                cancelled_count += 1
                 gate_stats["aborted_at_gate"] += 1
-                observations.append(
-                    {
-                        "request_index": req_idx,
-                        "request_id": f"{run_plan.run_id}-req-{req_idx}",
-                        "completed": False,
-                        "timed_out": False,
-                        "cancelled": True,
-                        "http_error": False,
-                        "request_sent": False,
-                        "client_send_ns": None,
-                        "aborted_at_gate": True,
-                        "abort_reason": str(early_return_state.get("kind") or "ABORTED"),
-                        "elapsed_s": round(max(0.0, now_err - req_start), 6),
-                        "scheduled_offset_s": round(sched_offset_s, 6),
-                    }
-                )
-                output_texts[id(observations[-1])] = None
-                worker_step_event.set()
+                _append_aborted_unsent(req_idx, sched_offset_s, req_start, "aborted_at_gate")
 
         def _execute_single_request(
             req_idx: int,
@@ -8901,8 +8906,15 @@ class NvidiaRuntime:
                     abort_event.set()
                     worker_step_event.set()
                 return
-            except BudgetExceededError:
+            except BudgetExceededError as budget_exc:
                 with state_lock:
+                    if isinstance(budget_exc, UnconfirmedStopError) and early_return_state.get("kind"):
+                        # Review round 3, item 2: the stop check before the send met the transient
+                        # unconfirmed mark of an abort already under way (e.g. a confirmed O4's cleanup).
+                        # The request was never sent; the run keeps that abort's kind (no budget label).
+                        _append_aborted_unsent(req_idx, sched_offset_s, req_start, "aborted_at_stop_check")
+                        abort_event.set()
+                        return
                     now_err = self.watchdog.sync_clock()
                     self._halted_by_watchdog = True
                     self._mark_lock_unconfirmed_stop()
@@ -8978,6 +8990,8 @@ class NvidiaRuntime:
                         # persist_now). The I/O below runs under state_lock (an abort path, note §2.2),
                         # never under the watchdog lock.
                         abort_event.set()
+                        with self.watchdog._lock:  # memory only: was another stop already open?
+                            open_stop_before = bool(self.watchdog.unsafe_unconfirmed_stop)
                         self.watchdog.mark_unconfirmed_stop(
                             "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST",
                             worker_stopped=True,
@@ -9016,7 +9030,15 @@ class NvidiaRuntime:
                                 and bool(stop_res.get("stopped_owned_pids"))
                             ):
                                 engine_confirmed = True
-                        if engine_confirmed:
+                        # Review round 3, item 1 (R18, one stop one id): this O4's confirmation never clears a
+                        # stop that was open before its own mark (an earlier unconfirmed O4, a budget cleanup)
+                        # or that an earlier kind of this run records; that stop keeps its flags, id and
+                        # quarantine, and the run ends as an unconfirmed stop.
+                        keep_open_stop = open_stop_before or early_return_state.get("kind") in {
+                            "CLIENT_TIMEOUT_UNCONFIRMED",
+                            "BUDGET_DURING_AWAIT",
+                        }
+                        if engine_confirmed and not keep_open_stop:
                             with self.watchdog._lock:  # D4 fix round 1, M2 (memory only)
                                 self.watchdog.stop_confirmed = True
                                 self.watchdog.engine_quiescence_confirmed = True
@@ -9032,7 +9054,7 @@ class NvidiaRuntime:
                             }:
                                 early_return_state["kind"] = CLIENT_TIMEOUT_CONFIRMED_STOP
                                 early_return_state["confirmed_stop_id"] = o4_stop_id
-                        else:
+                        else:  # not confirmed, or confirmed while another stop is open (keep_open_stop)
                             self._halted_by_watchdog = True
                             self.watchdog.mark_unconfirmed_stop(
                                 "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST",

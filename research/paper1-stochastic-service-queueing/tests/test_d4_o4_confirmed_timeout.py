@@ -26,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -72,7 +73,7 @@ class _O4Collect:
                  timeout_positions: tuple[int, ...] = (0,), probe_answers: tuple[bool, ...] = (True,),
                  probe_sleep_s: float = PROBE_SLEEP_S, held_idx: int | None = None,
                  fault: str = "timeout", gate_occupied: bool = False, engine_cls: type | None = None,
-                 tamper_first_result: dict[str, Any] | None = None) -> None:
+                 tamper_first_result: dict[str, Any] | None = None, transient_idx: int | None = None) -> None:
         """``timeout_positions``: execution positions of the runs whose request ``TIMEOUT_IDX`` times out.
         ``probe_answers``: the probe's answer per call (the last one repeats). ``held_idx``: a request of
         the first run that the engine serves, then holds until the first cleanup ended, and that comes
@@ -86,6 +87,14 @@ class _O4Collect:
         self.fault = fault
         self.gate_occupied = gate_occupied
         self.tamper_first_result = tamper_first_result
+        # review round 3, item 2: request ``transient_idx`` of the first run has passed its admission (counted
+        # attempted) and waits, before run_with_timeout, until the O4 cleanup has started; its stop check then
+        # meets the O4's transient unconfirmed mark (UnconfirmedStopError). Request TIMEOUT_IDX times out only
+        # once that request is waiting.
+        self.transient_idx = transient_idx
+        self.transient_ready = threading.Event()
+        self.cleanup_started = threading.Event()
+        self.usage_after_persist: list[tuple[Any, Any, Any]] = []  # budget-usage.json flags after each persist_now
         self.timeout_positions = timeout_positions
         self.probe_answers = probe_answers
         self.probe_sleep_s = probe_sleep_s
@@ -113,6 +122,7 @@ class _O4Collect:
 
         def probe() -> bool:
             spy._event("cleanup")
+            spy.cleanup_started.set()
             answer = spy.probe_answers[min(spy.probe_calls, len(spy.probe_answers) - 1)]
             if spy.probe_calls == 0:
                 spy.disk_at_cleanup = {
@@ -139,6 +149,8 @@ class _O4Collect:
                 resp = dict(dispatch(run_plan, req_idx, timeout_s))
                 position = len(c.order) - 1
                 if position in spy.timeout_positions and int(req_idx) == TIMEOUT_IDX:
+                    if spy.transient_idx is not None and position == 0:
+                        assert spy.transient_ready.wait(10.0), "the transient request never got ready"
                     if spy.gate_occupied:
                         deadline = time.monotonic() + 10.0
                         while not spy.at_gate and time.monotonic() < deadline:
@@ -192,12 +204,28 @@ class _O4Collect:
         def persist_now(wd):
             out = real_persist_now(wd)
             spy._event("persist_now_returned")
+            with suppress(OSError, ValueError):
+                u = json.loads((spy.manifest / "budget-usage.json").read_text("utf-8"))
+                spy.usage_after_persist.append(
+                    (u.get("stop_confirmed"), u.get("unsafe_unconfirmed_stop"), u.get("unconfirmed_stop_id")))
             return out
 
         monkeypatch.setattr(BudgetWatchdog, "mark_unconfirmed_stop", mark)
         monkeypatch.setattr(BudgetWatchdog, "_quarantine_lock_if_present", quarantine)
         monkeypatch.setattr(BudgetWatchdog, "_clear_lock_quarantine_if_present", clear)
         monkeypatch.setattr(BudgetWatchdog, "persist_now", persist_now)
+
+        real_wrap = nrt._wrap_stage_callback
+
+        def wrap_stage_callback(cb, *prefix_args, coerce_dict=False):
+            # evaluated as run_with_timeout's argument, so this runs right before its stop check
+            if (spy.transient_idx is not None and len(prefix_args) == 2 and len(c.order) == 1
+                    and prefix_args[1] == spy.transient_idx):
+                spy.transient_ready.set()
+                assert spy.cleanup_started.wait(10.0), "the O4 cleanup never started"
+            return real_wrap(cb, *prefix_args, coerce_dict=coerce_dict)
+
+        monkeypatch.setattr(nrt, "_wrap_stage_callback", wrap_stage_callback)
 
         real_submit = concurrent.futures.ThreadPoolExecutor.submit
 
@@ -394,6 +422,67 @@ def test_second_unconfirmed_timeout_overrides_the_confirmed_kind(tmp_path: Path,
     ledger = c.ledger()
     assert (ledger["runs"][first]["status"], ledger["runs"][first]["reason"]) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED")
     assert (ledger["stop_confirmed"], ledger["unsafe_unconfirmed_stop"]) == (False, True)
+
+
+def test_confirmed_o4_after_an_unconfirmed_one_keeps_the_first_stop(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Review round 3, item 1 (the reverse order of M5; R18: one stop, one id). An unconfirmed O4 first
+    (probe False), then a held request's O4 that the probe confirms: the second must not clear the open
+    stop. Its flags, its id and the lock quarantine stay on disk throughout; the result, budget-usage.json
+    and the ledger carry the first stop's id; the campaign stops."""
+    o4 = _O4Collect(tmp_path, monkeypatch, probe_answers=(False, True), probe_sleep_s=0.0,
+                    held_idx=TIMEOUT_IDX - 1)
+    rc = o4.c.collect()
+    err = capsys.readouterr().err
+    c = o4.c
+    first = c.order[0]
+    result = o4.results[first]
+    stop_id = o4.stop_id_at_mark
+    assert type(stop_id) is str and stop_id
+    assert o4.probe_calls == 2 and result["timed_out_count"] == 2
+    # from the first mark on, every persisted record is the open stop with its first id
+    t_mark = o4.detected()[0]
+    first_persist = next(i for i, (name, t, _tid, _d) in enumerate(
+        [e for e in o4.events if e[0] == "persist_now_returned"]) if t > t_mark)
+    after = o4.usage_after_persist[first_persist:]
+    assert after and all(flags == (False, True, stop_id) for flags in after), after
+    assert not [e for e in o4.events if e[0] == "clear_quarantine"]
+    # the result follows the unconfirmed stop; the first id everywhere
+    assert (result["status"], result["reason"]) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED"), result.get("reason")
+    assert (result["stop_confirmed"], result["unsafe_unconfirmed_stop"]) == (False, True)
+    assert result["budget_usage"]["unconfirmed_stop_id"] == stop_id
+    usage = json.loads((o4.manifest / "budget-usage.json").read_text("utf-8"))
+    assert _flags(usage) == (False, True, stop_id)
+    ledger = c.ledger()
+    assert _flags(ledger) == (False, True, stop_id)
+    assert json.loads((o4.manifest / "launcher.lock.json").read_text("utf-8"))["unsafe_unconfirmed_stop"] is True
+    assert rc == 2, err
+    assert len(c.order) == 1, c.order
+
+
+def test_transient_stop_check_during_a_confirmed_o4_is_not_a_budget_stop(tmp_path: Path, monkeypatch,
+                                                                         capsys) -> None:
+    """Review round 3, item 2. A request admitted before the O4 reaches its stop check (run_with_timeout's
+    require_stop_confirmed) while the O4's cleanup holds the transient unconfirmed mark: UnconfirmedStopError.
+    It is recorded as an aborted, never-sent request and does not relabel the run: the run stays
+    CLIENT_TIMEOUT_CONFIRMED_STOP (not BUDGET_CEILING_EXCEEDED: the budget was not exceeded) and L4 goes on."""
+    transient = TIMEOUT_IDX + 1
+    o4 = _O4Collect(tmp_path, monkeypatch, transient_idx=transient)
+    rc = o4.c.collect()
+    err = capsys.readouterr().err
+    c = o4.c
+    first = c.order[0]
+    result = o4.results[first]
+    assert (result["status"], result["reason"]) == ("PARTIAL", REASON), (result.get("status"), result.get("reason"))
+    assert (result["stop_confirmed"], result["unsafe_unconfirmed_stop"]) == (True, False)
+    assert result["attempted_count"] == (result["completed_count"] + result["cancelled_count"]
+                                         + result["timed_out_count"]), result
+    obs = next(o for o in result["observations"] if o["request_index"] == transient)
+    assert (obs["completed"], obs["cancelled"], obs["timed_out"], obs["http_error"]) == (False, True, False, False)
+    assert obs["request_sent"] is False and obs["client_send_ns"] is None, obs
+    assert obs["aborted_at_stop_check"] is True and obs["abort_reason"] == REASON, obs
+    assert not obs.get("aborted_at_gate")
+    assert rc == 2, err
+    assert c.status() == [("PARTIAL", REASON), DONE_OK]
 
 
 def test_l4_path_only_while_the_stop_is_confirmed(tmp_path: Path, monkeypatch, capsys) -> None:
