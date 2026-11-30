@@ -38,10 +38,12 @@ scp_from_pod() {
 case "$STEP" in
 bundle)
   C=${T9_COMMIT:-$(git -C "$P1" rev-parse HEAD)}
+  TOP=$(git -C "$P1" rev-parse --show-toplevel)   # pathspecs of "<commit>:<dir>" resolve from the top level
   echo "$C" > "$T9_DIR/tests-commit.txt"
-  git -C "$P1" archive "$C:research/paper1-stochastic-service-queueing" tests analysis configs \
+  git -C "$TOP" archive --prefix= "$C:research/paper1-stochastic-service-queueing" tests analysis configs \
     docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh \
-    docs/evidence/n7-persist-send-path-2026-11-28/n7_persist_on_send_path.py "$SUB" | gzip -n > "$T9_DIR/t3-tests.tgz"
+    docs/evidence/n7-persist-send-path-2026-11-28/n7_persist_on_send_path.py "$SUB" | gzip -n > "$T9_DIR/t3-tests.tgz" \
+    || { echo "STOP: git archive failed"; exit 3; }
   git -C "$P1" show "$C:research/paper1-stochastic-service-queueing/docs/evidence/pass2k-build-2026-11/release-build-receipt.json" > "$T9_DIR/release-build-receipt.json"
   git -C "$P1" show "$C:research/paper1-stochastic-service-queueing/environment/nvidia/release.json" | shasum -a 256 | cut -c1-64 > "$T9_DIR/release-sha256.txt"
   (cd "$T9_DIR" && shasum -a 256 t3-tests.tgz release-build-receipt.json | tee bundle.sha256)
