@@ -93,4 +93,4 @@ In v1, `persist.calls` were `persist()` calls (about two per request, each on th
 
 ## Acknowledgement
 
-- [ ] The researcher acknowledges the evidence shape above before the release re-cut (in chat; no signature needed).
+- [x] **Acknowledged by the researcher in chat on 2026-11-30 ("xác nhận", Nguyen Quang Tuan (quangtuanitmo18)).** This covers the evidence shape above, including §3 (R1–R3). It answers the reviewer's acceptance of R1–R4 at `0ee2c10`.
