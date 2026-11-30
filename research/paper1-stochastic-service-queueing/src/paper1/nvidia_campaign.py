@@ -1925,10 +1925,16 @@ class CampaignRunner:
                     bundle_sha256=bundle_sha,
                     extra={"boot_id_end": end_boot},
                 )
-                if run_status is RunStatus.PARTIAL and reason == CLIENT_TIMEOUT_CONFIRMED_STOP:
+                if (
+                    run_status is RunStatus.PARTIAL
+                    and reason == CLIENT_TIMEOUT_CONFIRMED_STOP
+                    and self.watchdog.stop_confirmed
+                    and not self.watchdog.unsafe_unconfirmed_stop
+                ):
                     # D4 note (signed 2026-11-28) §2.3 ruling (b), X1: the run's server was stopped
                     # mid-measurement (class B). Run-limits L4: go on when the post-failure checks pass. L5:
-                    # never rerun (not in RERUN_AUTOMATIC_REASONS; the run is PARTIAL with a bundle).
+                    # never rerun (not in RERUN_AUTOMATIC_REASONS; the run is PARTIAL with a bundle). Only with
+                    # the stop confirmed: an unsafe flag goes to the stop below, never to the L4 checks.
                     action = self._after_local_failure(run, reason)
                     if action == "continue":
                         continue

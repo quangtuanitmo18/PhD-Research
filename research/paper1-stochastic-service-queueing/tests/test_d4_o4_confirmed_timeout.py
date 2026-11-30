@@ -49,6 +49,12 @@ O4_MARK = "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST"
 # Plan positions of two open-loop runs of one macroblock (main7b seed 11, RHO040 and RHO075).
 OPEN_LOOP_PAIR = (14, 16)
 TIMEOUT_IDX = 3  # the request of the first executed run that times out with the request on the server
+# Review M2: the probe (the cleanup) takes about one inter-arrival time, so that a request falls due during
+# it; abort_event set after the cleanup instead of at detection would then let that hand-over in. The
+# cleanup deadline is the cancel grace, set for these tests on the runtime (in-process hook, like the probe;
+# the production value is not changed here: reviewer ruling on I1 pending).
+PROBE_SLEEP_S = 0.3
+TEST_CANCEL_GRACE_S = 2.0
 
 
 class _O4Collect:
@@ -58,8 +64,22 @@ class _O4Collect:
     stream backend cannot produce it, as in the O3 test of ``test_d4_send_path``. The runtime's
     quiescence probe (in-process hook) records the order and the disk state, and returns True."""
 
-    def __init__(self, tmp_path: Path, monkeypatch) -> None:
-        self.c = _Campaign(tmp_path, OPEN_LOOP_PAIR, monkeypatch)
+    def __init__(self, tmp_path: Path, monkeypatch, *, picks: tuple[int, ...] = OPEN_LOOP_PAIR,
+                 timeout_positions: tuple[int, ...] = (0,), probe_answers: tuple[bool, ...] = (True,),
+                 probe_sleep_s: float = PROBE_SLEEP_S, held_idx: int | None = None) -> None:
+        """``timeout_positions``: execution positions of the runs whose request ``TIMEOUT_IDX`` times out.
+        ``probe_answers``: the probe's answer per call (the last one repeats). ``held_idx``: a request of
+        the first run that the engine serves, then holds until the first cleanup ended, and that comes
+        back as a second client timeout with the request on the server (review M5)."""
+        self.c = _Campaign(tmp_path, picks, monkeypatch)
+        self.timeout_positions = timeout_positions
+        self.probe_answers = probe_answers
+        self.probe_sleep_s = probe_sleep_s
+        self.held_idx = held_idx
+        self.first_cleanup_done = threading.Event()
+        self.probe_calls = 0
+        self.at_gate = 0  # requests waiting in wait_until_send_time now
+        self.gate_lock = threading.Lock()
         self.manifest = self.c.pilot / "manifest"
         self.events: list[tuple[str, int, int, Any]] = []  # (name, perf_counter_ns, thread id, detail)
         self.handovers: list[tuple[int, int, int]] = []  # (execution position, req_idx, perf_counter_ns)
@@ -79,29 +99,61 @@ class _O4Collect:
 
         def probe() -> bool:
             spy._event("cleanup")
-            spy.disk_at_cleanup = {
-                "usage": json.loads((spy.manifest / "budget-usage.json").read_text("utf-8")),
-                "lock": json.loads((spy.manifest / "launcher.lock.json").read_text("utf-8")),
-            }
-            return True
+            answer = spy.probe_answers[min(spy.probe_calls, len(spy.probe_answers) - 1)]
+            if spy.probe_calls == 0:
+                spy.disk_at_cleanup = {
+                    "usage": json.loads((spy.manifest / "budget-usage.json").read_text("utf-8")),
+                    "lock": json.loads((spy.manifest / "launcher.lock.json").read_text("utf-8")),
+                }
+            spy.probe_calls += 1
+            time.sleep(spy.probe_sleep_s)
+            spy._event("cleanup_end")
+            spy.first_cleanup_done.set()
+            return answer
 
         real_build = NvidiaRuntime._build_stream_dispatcher
 
         def build(rt):
             spy.runtime = rt
             rt._engine_quiescence_probe = probe  # in-process hook (production passes none)
+            rt._cancel_grace_s = TEST_CANCEL_GRACE_S  # the probe's deadline in these tests (see PROBE_SLEEP_S)
             dispatch = real_build(rt)
+            timed_out = {"completed": False, "transport_completed": False, "timed_out": True,
+                         "request_sent": True, "engine_stopped_confirmed": False}
 
             def dispatcher(run_plan, req_idx, timeout_s):
                 resp = dict(dispatch(run_plan, req_idx, timeout_s))
-                if len(c.order) == 1 and int(req_idx) == TIMEOUT_IDX:
-                    return {**resp, "completed": False, "transport_completed": False, "timed_out": True,
-                            "request_sent": True, "engine_stopped_confirmed": False}
+                position = len(c.order) - 1
+                if position in spy.timeout_positions and int(req_idx) == TIMEOUT_IDX:
+                    # Known defect, reported (task-4 fix report): a request waiting at its send gate when
+                    # abort_event is set raises SendAbortedError, which no handler in execute_run catches, so
+                    # collect fails. Any abort path has it; these tests are not about it, so the timeout is
+                    # returned only once no request is at the gate.
+                    deadline = time.monotonic() + 10.0
+                    while spy.at_gate and time.monotonic() < deadline:
+                        time.sleep(0.0005)
+                    return {**resp, **timed_out}
+                if position == 0 and spy.held_idx is not None and int(req_idx) == spy.held_idx:
+                    assert spy.first_cleanup_done.wait(10.0)
+                    return {**resp, **timed_out}
                 return resp
 
             return dispatcher
 
         monkeypatch.setattr(NvidiaRuntime, "_build_stream_dispatcher", build)
+
+        real_wait = nrt.wait_until_send_time
+
+        def wait_until_send_time(clock, target, abort_event):
+            with spy.gate_lock:
+                spy.at_gate += 1
+            try:
+                return real_wait(clock, target, abort_event)
+            finally:
+                with spy.gate_lock:
+                    spy.at_gate -= 1
+
+        monkeypatch.setattr(nrt, "wait_until_send_time", wait_until_send_time)
 
         real_mark = BudgetWatchdog.mark_unconfirmed_stop
         real_quarantine = BudgetWatchdog._quarantine_lock_if_present
@@ -164,6 +216,17 @@ class _O4Collect:
         return hits[0]
 
 
+def _schedule_offsets(rt: NvidiaRuntime | None, run_id: str) -> list[float]:
+    """The run's frozen measurement offsets (the forms ``execute_run`` reads)."""
+    assert rt is not None
+    sched = rt._concrete_schedules.get(run_id)
+    if hasattr(sched, "arrival_offsets_s"):
+        return [float(x) for x in sched.arrival_offsets_s]
+    if isinstance(sched, dict):
+        return [float(x) for x in sched["arrival_offsets_s"]]
+    return [float(x) for x in sched]
+
+
 def test_confirmed_client_timeout_ends_run_partial(tmp_path: Path, monkeypatch, capsys) -> None:
     """T-D4.8 (b): a confirmed O4 ends the run PARTIAL with CLIENT_TIMEOUT_CONFIRMED_STOP; the stop is
     durable (budget-usage.json, with its id) before the cleanup runs; the id is kept; no request is
@@ -200,7 +263,15 @@ def test_confirmed_client_timeout_ends_run_partial(tmp_path: Path, monkeypatch, 
     # no request of this run was handed over after the timeout was detected
     late = [(idx, t - t_detect) for pos, idx, t in o4.handovers if pos == 0 and t > t_detect]
     assert not late, late
-    assert any(pos == 0 for pos, _i, _t in o4.handovers)
+    # Review M2, non-vacuity: a hand-over fell due during the cleanup (hand-over times follow the frozen
+    # offsets, anchored at the timed-out request's own hand-over), so an abort set only after the cleanup
+    # would have let it in.
+    offsets = _schedule_offsets(o4.runtime, first)
+    t_anchor = next(t for pos, idx, t in o4.handovers if pos == 0 and idx == TIMEOUT_IDX)
+    t_cleanup_end = next(t for name, t, _tid, _d in o4.events if name == "cleanup_end")
+    due = [j for j in range(TIMEOUT_IDX + 1, min(len(offsets), 12))
+           if t_detect < t_anchor + (offsets[j] - offsets[TIMEOUT_IDX]) * 1e9 < t_cleanup_end]
+    assert due, ("no hand-over fell due during the cleanup", offsets[:12], (t_cleanup_end - t_detect) / 1e9)
 
     # the abort path's I/O runs under state_lock at most, never under the watchdog lock
     under = [e for e in tracer.snapshot() if t_detect <= e.t_ns <= o4.result_ns[first] and "watchdog" in e.held_locks]
@@ -235,6 +306,78 @@ def test_campaign_continues_after_confirmed_timeout_per_l4(tmp_path: Path, monke
     # the server is restarted for the next run although it is in the same (model, seed) macroblock
     assert c.starts == [("main7b", 11), ("main7b", 11)]
     assert ledger["stop_confirmed"] is True and ledger["unsafe_unconfirmed_stop"] is False
+
+
+def test_local_run_partial_reasons_pinned() -> None:
+    """Review M4: the class B reasons of a run that ended PARTIAL after measurement started (L4 applies,
+    L5 never reruns them)."""
+    from paper1.nvidia_campaign import RERUN_AUTOMATIC_REASONS
+    from paper1.nvidia_runtime import (
+        CLIENT_TIMEOUT_CONFIRMED_STOP,
+        LOCAL_RUN_FAILURE_REASONS,
+        LOCAL_RUN_PARTIAL_REASONS,
+    )
+
+    assert CLIENT_TIMEOUT_CONFIRMED_STOP == "CLIENT_TIMEOUT_CONFIRMED_STOP"
+    assert LOCAL_RUN_PARTIAL_REASONS == {"CLIENT_TIMEOUT_CONFIRMED_STOP"}
+    assert not LOCAL_RUN_PARTIAL_REASONS & RERUN_AUTOMATIC_REASONS
+    assert not LOCAL_RUN_PARTIAL_REASONS & LOCAL_RUN_FAILURE_REASONS
+
+
+def test_confirmed_timeouts_count_toward_the_consecutive_failure_breaker(tmp_path: Path, monkeypatch,
+                                                                          capsys) -> None:
+    """Review M4: a confirmed O4 counts as a local failure for the circuit breaker (run-limits L4): three
+    runs in a row that end CLIENT_TIMEOUT_CONFIRMED_STOP stop the campaign PARTIAL with
+    CONSECUTIVE_RUN_FAILURES, and the fourth run is not started."""
+    from paper1.nvidia_campaign import CONSECUTIVE_FAILURE_LIMIT
+
+    assert CONSECUTIVE_FAILURE_LIMIT == 3
+    # four open-loop runs of one macroblock (main7b seed 11: RHO040, RHO075, RHO092, BURST075)
+    o4 = _O4Collect(tmp_path, monkeypatch, picks=(14, 16, 18, 23), timeout_positions=(0, 1, 2), probe_sleep_s=0.0)
+    rc = o4.c.collect()
+    err = capsys.readouterr().err
+    c = o4.c
+    assert rc == 2, err
+    assert len(c.order) == 3, c.order
+    assert c.status() == [("PARTIAL", REASON)] * 3 + [("PLANNED_NOT_STARTED", None)]
+    ledger = c.ledger()
+    assert (ledger["state"], ledger["stop_reason"]) == ("PARTIAL", "CONSECUTIVE_RUN_FAILURES")
+    for pos in range(3):
+        assert c.artifact(pos)["post_failure_checks"]["all_passed"] is True, pos
+
+
+def test_second_unconfirmed_timeout_overrides_the_confirmed_kind(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Review M5: after a confirmed O4 has set abort_event, a request that was already in flight comes back
+    as a second client timeout with the request on the server, and that one is NOT confirmed. The run's
+    result follows the unconfirmed stop (CLIENT_TIMEOUT_UNCONFIRMED: reason BUDGET_CEILING_EXCEEDED,
+    flags unsafe), so the flags and the reason agree, and the campaign stops instead of continuing (L4)."""
+    o4 = _O4Collect(tmp_path, monkeypatch, probe_answers=(True, False), probe_sleep_s=0.0,
+                    held_idx=TIMEOUT_IDX - 1)
+    rc = o4.c.collect()
+    err = capsys.readouterr().err
+    c = o4.c
+    first = c.order[0]
+    result = o4.results[first]
+    # precondition: two O4 marks, the second after the first cleanup ended
+    marks = [t for name, t, _tid, detail in o4.events if name == "mark" and detail == O4_MARK]
+    t_first_end = next(t for name, t, _tid, _d in o4.events if name == "cleanup_end")
+    assert len(marks) >= 2 and marks[-1] > t_first_end, marks
+    assert o4.probe_calls == 2
+    assert result["timed_out_count"] == 2
+    # the unconfirmed timeout decides the result: reason and flags agree
+    assert (result["status"], result["reason"]) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED"), result.get("reason")
+    assert (result["stop_confirmed"], result["unsafe_unconfirmed_stop"]) == (False, True)
+    assert result["unconfirmed_stop_reason"] == O4_MARK
+    assert "confirmed_stop_id" not in result
+    partial = json.loads(Path(result["partial_artifact_path"]).read_text("utf-8"))
+    assert (partial["reason"], partial["unsafe_unconfirmed_stop"]) == ("BUDGET_CEILING_EXCEEDED", True)
+    assert not (c.pilot / "raw" / first / "failure-artifact.json").exists()
+    # the campaign stops: no L4 continuation over an unconfirmed stop
+    assert rc == 2, err
+    assert len(c.order) == 1, c.order
+    ledger = c.ledger()
+    assert (ledger["runs"][first]["status"], ledger["runs"][first]["reason"]) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED")
+    assert (ledger["stop_confirmed"], ledger["unsafe_unconfirmed_stop"]) == (False, True)
 
 
 # --- T-D4.4: the S1-S2 late stop_owned reproduction, repeated ----------------------------------------------
@@ -314,6 +457,13 @@ rep = stop_owned_campaign(cdir, campaign_id=campaign_id, term_timeout_s=0.5, kil
 out["3_stop_owned"] = {"lock_released": bool(rep.get("lock_released")), "lock_exists": (cdir / "manifest" / "launcher.lock.json").exists()}
 resolve("4_resolve")
 resume("5_resume")
+ledger = json.loads((cdir / "manifest" / "campaign-ledger.json").read_text("utf-8"))
+usage = json.loads((cdir / "manifest" / "budget-usage.json").read_text("utf-8"))
+out["5_after"] = {"ledger_state": ledger.get("state"), "ledger_stop_reason": ledger.get("stop_reason"),
+                  "usage_flags": [usage.get("stop_confirmed"), usage.get("unsafe_unconfirmed_stop"),
+                                  usage.get("unconfirmed_stop_id")],
+                  "ledger_flags": [ledger.get("stop_confirmed"), ledger.get("unsafe_unconfirmed_stop"),
+                                   ledger.get("unconfirmed_stop_id")]}
 print("S2-RESULT " + json.dumps(out, sort_keys=True))
 """
 
@@ -448,6 +598,14 @@ def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -> None:
         assert s2["2_resolve"] == {"refused": "LAUNCHER_LOCK_PRESENT"}, s2
         assert s2["3_stop_owned"]["lock_exists"] is False, s2
         assert s2["4_resolve"] == {"rc": 0, "unconfirmed_stop_id": stop_id}, s2
-    assert s2["5_resume"].get("refused") is None, s2["5_resume"]  # past the unconfirmed-stop gate
+    # Step 5 (review M3, README S2 table): the resume passes the unconfirmed-stop gate, then stops at
+    # stage_boundary on the fixture's 0.3 s budget (BudgetExceededError); budget-usage.json becomes confirmed
+    # with no id (U7) and the ledger keeps the flags and the id (U4, append only).
+    assert s2["5_resume"].get("refused") is None, s2["5_resume"]
+    assert s2["5_resume"].get("error") == "BudgetExceededError", s2["5_resume"]
+    assert "phase=stage_boundary" in s2["5_resume"]["detail"], s2["5_resume"]
+    assert s2["5_after"]["usage_flags"] == [True, False, None], s2["5_after"]
+    assert s2["5_after"]["ledger_flags"] == [False, True, stop_id], s2["5_after"]
+    assert (s2["5_after"]["ledger_state"], s2["5_after"]["ledger_stop_reason"]) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED")
     record = json.loads((copy_root / campaign_id / "manifest" / "unconfirmed-stop-resolutions" / "1.json").read_text("utf-8"))
     assert record["unconfirmed_stop_id"] == stop_id

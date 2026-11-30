@@ -8890,7 +8890,9 @@ class NvidiaRuntime:
                     if not early_return_state or early_return_state.get("kind") in {
                         "CAP_PRE_DISPATCH",
                         "CAP_POST_DISPATCH",
+                        CLIENT_TIMEOUT_CONFIRMED_STOP,  # an unconfirmed stop overrides a confirmed one (review M5)
                     }:
+                        early_return_state.pop("confirmed_stop_id", None)
                         early_return_state["kind"] = "BUDGET_DURING_AWAIT"
                     abort_event.set()
                     worker_step_event.set()
@@ -9002,7 +9004,11 @@ class NvidiaRuntime:
                             if not early_return_state or early_return_state.get("kind") in {
                                 "CAP_PRE_DISPATCH",
                                 "CAP_POST_DISPATCH",
+                                # review M5: a second, unconfirmed timeout after a confirmed one decides the
+                                # result, so that its reason agrees with the (unsafe) stop flags
+                                CLIENT_TIMEOUT_CONFIRMED_STOP,
                             }:
+                                early_return_state.pop("confirmed_stop_id", None)
                                 early_return_state["kind"] = "CLIENT_TIMEOUT_UNCONFIRMED"
                     req_completed = False
                 else:
