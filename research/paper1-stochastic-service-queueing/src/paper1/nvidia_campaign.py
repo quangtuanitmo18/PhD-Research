@@ -1015,10 +1015,13 @@ class CampaignRunner:
             raise ValueError(f"corrupted campaign ledger at {self.ledger_path}: root must be a JSON object")
         return loaded
 
-    def _stop_interrupted_worker(self) -> None:
-        """D-1: a signal cut the main thread's wait short; stop the run's worker before recording."""
+    def _stop_interrupted_worker(self, exc: BaseException | None = None) -> None:
+        """D-1: a signal cut the main thread's wait short; stop the run's worker before recording.
+
+        D4 regression fix (2026-11-30): ``exc`` (the interrupt) is handed on, so that a request it cancels
+        is recorded with the interrupt's reason; the call returns once the run's outermost worker ended."""
         interrupt = getattr(self.watchdog, "interrupt_active_worker", None)
-        if callable(interrupt) and not interrupt():
+        if callable(interrupt) and not (interrupt(interrupt=exc) if exc is not None else interrupt()):
             import sys
 
             sys.stderr.write("interrupted run: its worker did not stop within the grace period\n")
@@ -1291,7 +1294,12 @@ class CampaignRunner:
                 tmp.write_text(json.dumps(existing, indent=2, sort_keys=True) + "\n", encoding="utf-8")
                 tmp.replace(fail_path)
                 return
-        if fail_path.is_file() or partial_path.is_file():
+        if fail_path.is_file():
+            return
+        # D4 regression fix (2026-11-30), ruling 3: a run ended by a signal always gets its failure artifact
+        # with SIGNAL_TERMINATED, even when the run's worker wrote partial-observations.json first (that
+        # file is kept as it is). Every other reason keeps the partial as the run's only artifact.
+        if partial_path.is_file() and reason != "SIGNAL_TERMINATED":
             return
         run_dir.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -1448,7 +1456,7 @@ class CampaignRunner:
         except KeyboardInterrupt as exc:
             # Raised inside the loop's except-handler, it would escape resume_collection with the ledger
             # still COLLECTING: the sibling ``except KeyboardInterrupt`` branches do not see it.
-            self._stop_interrupted_worker()
+            self._stop_interrupted_worker(exc)
             self.watchdog.sync_clock()
             self.watchdog.persist()
             ledger = self._read_ledger()
@@ -1632,7 +1640,7 @@ class CampaignRunner:
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
                 except KeyboardInterrupt as exc:
-                    self._stop_interrupted_worker()
+                    self._stop_interrupted_worker(exc)
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
                     ledger = self._read_ledger()
@@ -1794,7 +1802,7 @@ class CampaignRunner:
                     self._write_ledger(ledger)
                     return CampaignState.PARTIAL
                 except KeyboardInterrupt as exc:
-                    self._stop_interrupted_worker()
+                    self._stop_interrupted_worker(exc)
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
                     reason = "SIGNAL_TERMINATED" if isinstance(exc, SignalTerminated) else "INTERRUPTED_DURING_COLLECTION"
@@ -1845,7 +1853,7 @@ class CampaignRunner:
                         self.watchdog.sync_clock()
                         self.watchdog.persist()
                 except KeyboardInterrupt as exc:
-                    self._stop_interrupted_worker()
+                    self._stop_interrupted_worker(exc)
                     self.watchdog.sync_clock()
                     self.watchdog.persist()
                     reason = "SIGNAL_TERMINATED" if isinstance(exc, SignalTerminated) else "INTERRUPTED_DURING_COLLECTION"

@@ -132,6 +132,13 @@ def received_terminating_signal() -> int | None:
     return _RECEIVED_TERMINATING_SIGNALS[0] if _RECEIVED_TERMINATING_SIGNALS else None
 
 
+def _interrupt_exception(signum: int | None) -> KeyboardInterrupt:
+    """D4 regression fix (2026-11-30): the exception a request cancelled by an interrupt raises. A
+    terminating signal gives SignalTerminated (recorded as SIGNAL_TERMINATED), anything else a plain
+    KeyboardInterrupt (INTERRUPTED_DURING_COLLECTION); never a BudgetExceededError."""
+    return SignalTerminated(signum) if signum is not None else KeyboardInterrupt()
+
+
 @contextmanager
 def terminating_signals_raise() -> Iterator[list[int]]:
     """Turn SIGTERM and SIGHUP into SignalTerminated for the duration of a command.
@@ -311,6 +318,10 @@ class WatchdogCancellationToken:
         self.engine_stopped_confirmed: bool = False
         self.cancel_callbacks_succeeded: bool = True
         self.cooperative_used: bool = False
+        # D4 regression fix: set by BudgetWatchdog.interrupt_active_worker BEFORE cancel_event, so that a
+        # cancellation it caused is told apart from a watchdog (budget) cancellation.
+        self.interrupted: bool = False
+        self.interrupt_signum: int | None = None
 
     def mark_cooperative_handler_bound(self) -> None:
         with self._lock:
@@ -1058,6 +1069,14 @@ class BudgetWatchdog:
         self._persist_timings_lock = threading.Lock()
         # D4 (signed note 2026-11-28, §3.2): the snapshot of the last completed write (persist_now's result)
         self._last_written_snapshot: dict[str, object] | None = None
+        # D4 regression fix (2026-11-30): the workers of run_with_timeout calls still running, outermost
+        # first. Before, one slot held the LAST one, so an interrupt waited on the innermost (per-request)
+        # worker, not on the run's. An entry leaves when its worker ends, or when the watchdog abandons a
+        # timed-out worker. Memory only, under its own lock (no file I/O under it).
+        self._active_workers: list[tuple[Any, ...]] = []
+        self._active_workers_lock = threading.Lock()
+        # (signum or None, ident of the interrupting thread) while an interrupted run's workers still run
+        self._pending_interrupt: tuple[int | None, int] | None = None
         self._closed = False
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
@@ -1906,6 +1925,7 @@ class BudgetWatchdog:
         cancel_grace_s: float | None = None,
     ) -> tuple[Any, float, float]:
         """Execute `fn` with bounded cancellation/stop/probe cleanup and pre-cleanup quarantine."""
+        self._refuse_if_interrupted()
         self.require_stop_confirmed(phase)
         timeout_s = self.effective_timeout(phase, nominal_timeout_s)
         start_t = self.sync_clock()
@@ -1913,6 +1933,8 @@ class BudgetWatchdog:
         done = threading.Event()
         token = WatchdogCancellationToken(phase=phase, timeout_s=timeout_s)
         box: dict[str, Any] = {}
+
+        entry = (token, done, fn, cancel_fn)
 
         def _worker() -> None:
             _WATCHDOG_TLS.current_token = token
@@ -1927,6 +1949,7 @@ class BudgetWatchdog:
                 box["error"] = exc
             finally:
                 _WATCHDOG_TLS.current_token = None
+                self._remove_active_worker(entry)  # before done: an interrupt waiting on it sees it gone
                 done.set()
 
         worker = threading.Thread(
@@ -1935,9 +1958,15 @@ class BudgetWatchdog:
             daemon=True,
         )
         # D-1: if a terminating signal interrupts the wait below, the caller's interrupt path stops this
-        # worker through interrupt_active_worker() (cooperative cancel + cancel_fn, bounded wait).
-        self._active_worker = (token, done, fn, cancel_fn)
-        worker.start()
+        # worker through interrupt_active_worker() (cooperative cancel + cancel_fn, bounded wait). The
+        # entry stays on the stack after a signal unwinds this call: the worker removes it when it ends.
+        with self._active_workers_lock:
+            self._active_workers.append(entry)
+        try:
+            worker.start()
+        except BaseException:
+            self._remove_active_worker(entry)
+            raise
 
         poll_quantum = min(0.005, max(0.0005, timeout_s / 25.0))
         rec_phase = check_phase or ("await" if phase == "request" else phase)
@@ -2147,6 +2176,9 @@ class BudgetWatchdog:
                     self._clear_lock_quarantine_if_present(saved_lock)
 
                 self.persist()
+                # the watchdog gives this worker up (stopped, or registered as unconfirmed above): an
+                # interrupt never waits on it
+                self._remove_active_worker(entry)
                 raise BudgetExceededError(
                     f"watchdog preempted hanging operation at phase={phase} after "
                     f"{max(eff_elapsed, timeout_s):.3f}s (ceiling={timeout_s:.3f}s, "
@@ -2160,8 +2192,12 @@ class BudgetWatchdog:
             wait_s = min(poll_quantum, max(0.0005, timeout_s - eff_elapsed))
             done.wait(timeout=wait_s)
 
-        self._active_worker = None
         worker.join(timeout=0.01)
+        if token.interrupted and ("cancelled" in box or "error" in box):
+            # ruling 2: a request the interrupt cancelled is interrupted, never a budget stop
+            self.sync_clock()
+            self.persist()
+            raise _interrupt_exception(token.interrupt_signum)
         if "cancelled" in box:
             self.sync_clock()
             self.persist()
@@ -2178,25 +2214,60 @@ class BudgetWatchdog:
             raise box["error"]
         return box.get("result"), timeout_s, start_t
 
-    def interrupt_active_worker(self, grace_s: float = 30.0) -> bool:
+    def _remove_active_worker(self, entry: tuple[Any, ...]) -> None:
+        with self._active_workers_lock:
+            self._active_workers = [e for e in self._active_workers if e is not entry]
+            if not self._active_workers:
+                self._pending_interrupt = None  # the interrupted run's workers have all ended
+
+    def _refuse_if_interrupted(self) -> None:
+        """While an interrupted run's workers still run, a new run_with_timeout from any thread other than
+        the interrupting one (the run's worker between two arrivals) raises the interrupt: nothing more is
+        sent. The interrupting thread's own cleanup calls are not refused."""
+        with self._active_workers_lock:
+            pending = self._pending_interrupt
+        if pending is not None and pending[1] != threading.get_ident():
+            raise _interrupt_exception(pending[0])
+
+    def interrupt_active_worker(
+        self,
+        grace_s: float = 30.0,
+        *,
+        interrupt: BaseException | None = None,
+    ) -> bool:
         """D-1 (2026-11-23): stop the worker of a run_with_timeout call whose wait a terminating signal
         (SignalTerminated) cut short. Before, the main thread unwound and marked the run PARTIAL while the
         worker went on dispatching requests until the process exited (T9 fixture: the trace grew by 30
         lines after collect returned). Cooperative cancel, the callable's own cancel and ``cancel_fn``
-        (transport abort), then a bounded wait. Returns True when no worker is left running."""
-        active = getattr(self, "_active_worker", None)
-        self._active_worker = None
-        if active is None:
-            return True
-        token, done, fn, cancel_fn = active
-        if done.is_set():
-            return True
-        token.cancel_event.set()
-        for cancel in (getattr(fn, "cancel", None), cancel_fn):
-            if callable(cancel):
-                with suppress(Exception):
-                    cancel()
-        return done.wait(max(0.0, float(grace_s)))
+        (transport abort), then a bounded wait.
+
+        D4 regression fix (2026-11-30): every active worker is cancelled, each token marked interrupted
+        first (its request then raises the interrupt, never a BudgetExceededError), and the wait is for
+        the OUTERMOST worker, the run's own, so its abort path (artifact writes) has finished when this
+        returns. ``interrupt`` is the exception that cut the wait (SignalTerminated or KeyboardInterrupt);
+        without it, a received terminating signal is used, else a KeyboardInterrupt. Returns True when the
+        outermost worker has ended."""
+        if interrupt is not None:
+            signum = getattr(interrupt, "signum", None) if isinstance(interrupt, SignalTerminated) else None
+        else:
+            signum = received_terminating_signal()
+        with self._active_workers_lock:
+            active = list(self._active_workers)
+            if not active:
+                return True
+            self._pending_interrupt = (signum, threading.get_ident())
+        for token, _done, _fn, _cancel_fn in active:
+            token.interrupt_signum = signum
+            token.interrupted = True  # before cancel_event: the worker's caller reads it after done
+        for token, done, fn, cancel_fn in reversed(active):  # innermost first
+            if done.is_set():
+                continue
+            token.cancel_event.set()
+            for cancel in (getattr(fn, "cancel", None), cancel_fn):
+                if callable(cancel):
+                    with suppress(Exception):
+                        cancel()
+        return active[0][1].wait(max(0.0, float(grace_s)))
 
 
 @contextmanager
