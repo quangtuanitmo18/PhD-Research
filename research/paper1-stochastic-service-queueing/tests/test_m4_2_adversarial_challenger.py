@@ -134,7 +134,7 @@ def test_adversarial_release_check_clean_baseline() -> None:
     rc, payload = _run_release_check_cli(rel_json)
     assert rc == 0
     assert payload.get("descriptor_verified") is True
-    assert payload.get("verified_file_count") == 98  # release cut for the signed uniform-cap amendment (2026-11-25): 98 with five new modules (2026-11-20: 93; P5 2026-11-16: 92; R18: 87)
+    assert payload.get("verified_file_count") == 99  # release re-cut for the signed D4 note (2026-11-30): 99 with budget_writer.py (2026-11-25: 98; 2026-11-20: 93; P5 2026-11-16: 92; R18: 87)
     assert payload.get("mismatched_files") == []
     assert payload.get("missing_files") == []
     assert payload.get("errors") == []
