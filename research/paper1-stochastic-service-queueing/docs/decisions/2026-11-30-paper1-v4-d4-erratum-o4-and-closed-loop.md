@@ -2,7 +2,7 @@
 
 **Status.**
 - This is an erratum record. It amends nothing silently: the signed note `docs/decisions/2026-11-28-paper1-v4-persist-off-send-path-note.md` (signed 2026-11-29) is not edited.
-- Reviewer rulings R1 and R2 of 2026-11-30, accepted by the researcher in chat on 2026-11-30.
+- Reviewer rulings R1 and R2 of 2026-11-30, relayed by the researcher in chat. The researcher's acknowledgement is asked together with the evidence-shape record.
 - R1 is a correction of fact; it needs no signature.
 - R2 is Category A: it implements the signed R-D4.1 and changes no estimator, split, threshold or source digest.
 
