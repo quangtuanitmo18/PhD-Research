@@ -79,6 +79,7 @@ _CHILD = textwrap.dedent("""
             while not state["writer_in_flight"] and time.monotonic() < end:
                 time.sleep(0.005)
             (marks / "now_waits").write_text(str(time.time()))
+            (marks / "in_write_now").write_text("1")  # main thread enters write_now just below
         return real_now(self)
 
     rt.BudgetWatchdog._write_record_file = slow_write
@@ -118,6 +119,7 @@ def _run_signal_case(tmp_path: Path, marker: str, extra_delay_s: float) -> tuple
         time.sleep(extra_delay_s)
         marked_at = (marks / marker).stat().st_mtime
         (tmp_path / "signal_at").write_text(str(time.time()))
+        (tmp_path / "signal_mono").write_text(repr(time.monotonic()))  # CLOCK_MONOTONIC is system-wide
         proc.send_signal(signal.SIGTERM)
         try:
             _out, err = proc.communicate(timeout=CHILD_LIMIT_S)
@@ -142,6 +144,9 @@ def _assert_final_flush(usage: Path, marked_at: float) -> None:
     record = json.loads(usage.read_text("utf-8"))
     assert record["cumulative_elapsed_seconds"] > 1.0
     assert not list(usage.parent.glob("budget-usage.tmp.*")), "a temporary record file was left behind"
+    # the flush ran after the signal: the record's last clock reading is not before the signal
+    signal_mono = float((usage.parents[5] / "signal_mono").read_text())
+    assert record["last_clock_reading"] >= signal_mono
 
 
 def test_sigterm_during_writer_write(tmp_path: Path) -> None:
@@ -160,6 +165,8 @@ def test_sigterm_during_writer_write(tmp_path: Path) -> None:
 
 def test_sigterm_during_persist_now_wait(tmp_path: Path) -> None:
     usage, _rc, marked_at = _run_signal_case(tmp_path, "now_waits", 0.1)
+    # the main thread was inside persist_now (waiting for the in-flight writer write) at the signal
+    assert (tmp_path / "marks" / "in_write_now").is_file()
     _assert_final_flush(usage, marked_at)
 
 
@@ -187,3 +194,29 @@ def test_signal_handler_never_writes(monkeypatch) -> None:
             raised = True
     assert raised and received == [int(signal.SIGTERM)]
     assert not [c for c in calls if c[1]]
+
+
+def test_close_still_flushes_when_sync_clock_raises(tmp_path: Path) -> None:
+    from paper1 import nvidia_commands as cmds
+
+    class _Clock:
+        def __init__(self) -> None:
+            self.t = 100.0
+
+        def __call__(self) -> float:
+            return self.t
+
+    clock = _Clock()
+    wd = rt.BudgetWatchdog(campaign_id="p1-nv-d4-sig", campaign_dir=tmp_path, authorization_sha256="e" * 64,
+                           max_seconds=86400.0, max_usd=1000.0, hourly_rate_usd=1.0, clock=clock)
+    try:
+        wd.check_and_advance("dispatch")
+        usage = wd.usage_path
+        before = json.loads(usage.read_text("utf-8")) if usage.is_file() else {}
+        wd.cumulative_elapsed_seconds += 5.0  # a dirty in-memory change only a final write can save
+        clock.t = 50.0  # backwards: sync_clock raises
+        cmds._close_watchdogs(wd)
+        after = json.loads(usage.read_text("utf-8"))
+        assert after["cumulative_elapsed_seconds"] >= before.get("cumulative_elapsed_seconds", 0.0) + 5.0
+    finally:
+        wd.close()

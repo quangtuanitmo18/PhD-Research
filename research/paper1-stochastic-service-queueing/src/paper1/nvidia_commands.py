@@ -1180,10 +1180,15 @@ def _close_watchdogs(*candidates: Any) -> None:
         if wd is None or id(wd) in seen or not callable(close):
             continue
         seen.add(id(wd))
+        sync = getattr(wd, "sync_clock", None)
         try:
-            sync = getattr(wd, "sync_clock", None)
             if callable(sync):
                 sync()  # the record carries the elapsed time up to the stop
+        except Exception as exc:  # noqa: BLE001
+            # a clock that cannot advance (backwards reading) must not lose the dirty record
+            print(f"budget clock sync before the final flush failed: {type(exc).__name__}: {str(exc)[:500]}",
+                  file=sys.stderr)
+        try:
             close()
         except Exception as exc:  # noqa: BLE001
             print(f"budget record final flush failed: {type(exc).__name__}: {str(exc)[:500]}", file=sys.stderr)
@@ -7287,6 +7292,8 @@ def _run_collect_cmd(
     if auth is None:
         return _refuse('collect', 'AUTH_IS_NONE', 'condition: auth is None')
     owned_servers: list[Any] = []
+    runner: Any = None
+    backend: Any = None
     # Run-limits record L4: the probes of the post-failure checks; an in-process test hook only.
     quiescence_probes: dict[str, Any] = dict(runtime_hooks.get("quiescence_probes") or {})
     try:
@@ -7756,8 +7763,8 @@ def _run_collect_cmd(
         _stop_owned_cli_servers(owned_servers)
         # the runner's watchdog and the backend's are one object in production; close each once
         _close_watchdogs(
-            getattr(locals().get("runner"), "watchdog", None),
-            getattr(locals().get("backend"), "watchdog", None),
+            getattr(runner, "watchdog", None),
+            getattr(backend, "watchdog", None),
         )
     if final_state is not CampaignState.CAPTURE_COMPLETE:
         return _refuse("collect", "CAMPAIGN_NOT_COMPLETE", f"final campaign state {getattr(final_state, 'value', final_state)}")
