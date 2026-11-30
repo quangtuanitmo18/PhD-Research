@@ -139,10 +139,9 @@ def _window_violations(tracer: BlockingCallTracer, spy: _RunSpy, campaign_dir: P
     return found, checked
 
 
-# Controller ruling (2026-11-29): macOS jitter; the D4 claim (the write never delays a send) is the causal
-# assertion; Linux keeps the signed 1 ms (note §8 T-D4.1, §9). The macOS bound is the signed pacing
-# test's (test_open_loop_runs_are_paced_by_the_gate_and_sent_on_time, decision record section 9).
-LAG_P99_LIMIT_MS = 2.0 if sys.platform == "darwin" else 1.0
+# Controller ruling (2026-11-29): macOS: the signed pacing test covers Mac lag; this test asserts the D4
+# claim only (the write never delays a send). Linux: signed p99 < 1 ms (note §8 T-D4.1, §9).
+LAG_P99_LIMIT_MS: float | None = None if sys.platform == "darwin" else 1.0
 LATE_SEND_MS = 1.0  # a send this late must not overlap a record write
 
 
@@ -156,9 +155,9 @@ def _write_intervals(campaign_dir: Path, run_id: str) -> list[tuple[int, int]]:
 
 
 def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
-    """T-D4.1: with the write slowed by 100 ms, every request reaches its gate in time, the dispatch
-    lag p99 stays below the limit in every run (4.3, 4.6 and 6.7 req/s), and no send that left 1 ms
-    or more late was delayed while a record write was in progress (on every platform)."""
+    """T-D4.1: with the write slowed by 100 ms, every request reaches its gate in time and no send that
+    left 1 ms or more late was delayed while a record write was in progress (every platform); on Linux
+    the dispatch lag p99 also stays below 1 ms in every run (4.3, 4.6 and 6.7 req/s)."""
     _slow_the_write(monkeypatch)
     campaign_dir, chosen, _engine, collect = _collect_three_runs(tmp_path, attempts=110)
     assert collect() == 0
@@ -180,7 +179,10 @@ def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
                 overlapping += [(o["request_index"], (sent_ns - due_ns) / 1e6) for start, end in writes
                                 if start <= sent_ns and due_ns <= end]
         assert not overlapping, (run_id, overlapping)
-    assert all(late == 0 and p99 < LAG_P99_LIMIT_MS for late, p99 in report.values()), report
+    print(f"T-D4.1 (late_at_gate, lag p99 ms) per run: {report}")  # recorded on every platform
+    assert all(late == 0 for late, _p99 in report.values()), report
+    if LAG_P99_LIMIT_MS is not None:
+        assert all(p99 < LAG_P99_LIMIT_MS for _late, p99 in report.values()), report
 
 
 def test_no_blocking_call_between_handover_and_send(tmp_path: Path, monkeypatch) -> None:
