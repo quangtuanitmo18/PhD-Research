@@ -8321,7 +8321,8 @@ class NvidiaRuntime:
         measurement_origin_ns: int | None = None
         # What the gates saw: requests that reached their gate after their scheduled send time
         # (prepared too late: sent late, never dropped) and the smallest slack at a gate.
-        gate_stats: dict[str, Any] = {"late_at_gate": 0, "min_gate_slack_s": None}
+        # aborted_at_gate (ruling 2026-11-30): requests whose gate wait ended in SendAbortedError (never sent).
+        gate_stats: dict[str, Any] = {"late_at_gate": 0, "min_gate_slack_s": None, "aborted_at_gate": 0}
         gate_stats_lock = threading.Lock()
         # Per request (diagnostic only): hand-over to the worker and arrival at / wait in the gate,
         # on the perf_counter_ns clock of client_send_ns.
@@ -8698,6 +8699,35 @@ class NvidiaRuntime:
             else None
         )
 
+        def _record_aborted_at_gate(req_idx: int, sched_offset_s: float, req_start: float) -> None:
+            """Coordinator ruling (2026-11-30): a request still waiting at its send gate when the run was
+            aborted was never sent. It stays counted as attempted and is counted cancelled (attempted =
+            completed + cancelled + timed out), with no send stamp, so it never enters a lag or M4
+            computation; send_pacing.aborted_at_gate counts it. The run ends with its own abort kind."""
+            nonlocal cancelled_count
+            with state_lock:
+                now_err = self.watchdog.sync_clock()
+                cancelled_count += 1
+                gate_stats["aborted_at_gate"] += 1
+                observations.append(
+                    {
+                        "request_index": req_idx,
+                        "request_id": f"{run_plan.run_id}-req-{req_idx}",
+                        "completed": False,
+                        "timed_out": False,
+                        "cancelled": True,
+                        "http_error": False,
+                        "request_sent": False,
+                        "client_send_ns": None,
+                        "aborted_at_gate": True,
+                        "abort_reason": str(early_return_state.get("kind") or "ABORTED"),
+                        "elapsed_s": round(max(0.0, now_err - req_start), 6),
+                        "scheduled_offset_s": round(sched_offset_s, 6),
+                    }
+                )
+                output_texts[id(observations[-1])] = None
+                worker_step_event.set()
+
         def _execute_single_request(
             req_idx: int,
             sched_offset_s: float,
@@ -8843,6 +8873,10 @@ class NvidiaRuntime:
                     abort_event.set()
                     worker_step_event.set()
                 return
+            except SendAbortedError:
+                # raised to the dispatcher by a backend that does not catch it (ruling 2026-11-30)
+                _record_aborted_at_gate(req_idx, sched_offset_s, req_start)
+                return
             except (ConnectionError, EOFError, BrokenPipeError) as exc:
                 with state_lock:
                     now_err = self.watchdog.sync_clock()
@@ -8900,6 +8934,12 @@ class NvidiaRuntime:
             finally:
                 with state_lock:
                     current_in_flight = max(0, current_in_flight - 1)
+
+            if resp.get("error_reason") == SendAbortedError.__name__ and not resp.get("completed", False):
+                # the production stream backend's catch-all turned the gate's SendAbortedError into a
+                # FAILED result with a fallback send stamp: the request was never sent (ruling 2026-11-30)
+                _record_aborted_at_gate(req_idx, sched_offset_s, req_start)
+                return
 
             with state_lock:
                 if "in_flight_count" in resp:
@@ -9193,13 +9233,29 @@ class NvidiaRuntime:
             if telemetry_thread is not None:
                 telemetry_thread.join(timeout=1.0)
 
+        def _send_pacing_block() -> dict[str, object]:
+            if not lead_gate_pacing:
+                return {"mode": SEND_PACING_DISPATCH_AT_TARGET}
+            return {
+                "mode": SEND_PACING_LEAD_GATE,
+                "lead_s": SEND_LEAD_S,
+                "coarse_margin_s": SEND_COARSE_MARGIN_S,
+                "step_s": SEND_STEP_S,
+                "spin_s": SEND_SPIN_S,
+                "late_at_gate": int(gate_stats["late_at_gate"]),
+                "min_gate_slack_s": gate_stats["min_gate_slack_s"],
+                "aborted_at_gate": int(gate_stats["aborted_at_gate"]),
+            }
+
         if keyboard_interrupt_holder:
             raise keyboard_interrupt_holder[0]
         if early_return_state:
             # every PARTIAL early return carries observations, so it gets the sidecar too
-            return _attach_output_text_evidence(
-                _build_early_return_dict(), observations, output_texts
-            )
+            early_result = _build_early_return_dict()
+            if is_v4_open_loop:
+                # ruling 2026-11-30: an aborted run reports its gate counts too (aborted_at_gate)
+                early_result["send_pacing"] = _send_pacing_block()
+            return _attach_output_text_evidence(early_result, observations, output_texts)
 
         observations.sort(key=lambda x: int(x.get("request_index", 0)))  # type: ignore[arg-type]
         self.watchdog.check_and_advance("stage_boundary")
@@ -9239,19 +9295,7 @@ class NvidiaRuntime:
             result_dict["measurement_schedule"] = _raw_evidence.measurement_schedule_evidence(
                 scheduled_offsets_s[:total_planned], source=measurement_schedule_source
             )
-            result_dict["send_pacing"] = (
-                {
-                    "mode": SEND_PACING_LEAD_GATE,
-                    "lead_s": SEND_LEAD_S,
-                    "coarse_margin_s": SEND_COARSE_MARGIN_S,
-                    "step_s": SEND_STEP_S,
-                    "spin_s": SEND_SPIN_S,
-                    "late_at_gate": int(gate_stats["late_at_gate"]),
-                    "min_gate_slack_s": gate_stats["min_gate_slack_s"],
-                }
-                if lead_gate_pacing
-                else {"mode": SEND_PACING_DISPATCH_AT_TARGET}
-            )
+            result_dict["send_pacing"] = _send_pacing_block()
         with suppress(Exception):
             boot_id_end = read_boot_id()
             self._write_run_artifact(

@@ -33,16 +33,20 @@ from typing import Any
 import pytest
 
 from paper1 import nvidia_runtime as nrt
+from paper1.backends.base import BackendResult
 from paper1.nvidia_campaign import CampaignRunner
 from paper1.nvidia_contract import expand_runs, load_campaign
 from paper1.nvidia_runtime import (
     BudgetWatchdog,
     NvidiaRuntime,
+    SendAbortedError,
     default_converged_warmup_windows,
 )
+from paper1.records import RequestStatus
 from tests.d4_tracer import BlockingCallTracer
 from tests.test_continue_after_local_failure import DONE_OK, _Campaign
 from tests.test_nvidia_evidence import _build_valid_upstream_and_main_manifest
+from tests.v4_pilot_collect_fixtures import FakeEngine
 
 REASON = "CLIENT_TIMEOUT_CONFIRMED_STOP"
 O4_MARK = "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST"
@@ -66,12 +70,22 @@ class _O4Collect:
 
     def __init__(self, tmp_path: Path, monkeypatch, *, picks: tuple[int, ...] = OPEN_LOOP_PAIR,
                  timeout_positions: tuple[int, ...] = (0,), probe_answers: tuple[bool, ...] = (True,),
-                 probe_sleep_s: float = PROBE_SLEEP_S, held_idx: int | None = None) -> None:
+                 probe_sleep_s: float = PROBE_SLEEP_S, held_idx: int | None = None,
+                 fault: str = "timeout", gate_occupied: bool = False, engine_cls: type | None = None,
+                 tamper_first_result: dict[str, Any] | None = None) -> None:
         """``timeout_positions``: execution positions of the runs whose request ``TIMEOUT_IDX`` times out.
         ``probe_answers``: the probe's answer per call (the last one repeats). ``held_idx``: a request of
         the first run that the engine serves, then holds until the first cleanup ended, and that comes
-        back as a second client timeout with the request on the server (review M5)."""
-        self.c = _Campaign(tmp_path, picks, monkeypatch)
+        back as a second client timeout with the request on the server (review M5). ``fault``: what
+        request ``TIMEOUT_IDX`` turns into ("timeout": O4; "disconnect": ConnectionError, the
+        CLIENT_DISCONNECTED abort). ``gate_occupied``: that fault comes back only once at least one later
+        request waits at its send gate, so the abort meets it there (SendAbortedError ruling).
+        ``tamper_first_result``: keys overwritten in the first run's result before the campaign sees it."""
+        self.c = _Campaign(tmp_path, picks, monkeypatch,
+                           **({"engine_cls": engine_cls} if engine_cls is not None else {}))
+        self.fault = fault
+        self.gate_occupied = gate_occupied
+        self.tamper_first_result = tamper_first_result
         self.timeout_positions = timeout_positions
         self.probe_answers = probe_answers
         self.probe_sleep_s = probe_sleep_s
@@ -125,13 +139,13 @@ class _O4Collect:
                 resp = dict(dispatch(run_plan, req_idx, timeout_s))
                 position = len(c.order) - 1
                 if position in spy.timeout_positions and int(req_idx) == TIMEOUT_IDX:
-                    # Known defect, reported (task-4 fix report): a request waiting at its send gate when
-                    # abort_event is set raises SendAbortedError, which no handler in execute_run catches, so
-                    # collect fails. Any abort path has it; these tests are not about it, so the timeout is
-                    # returned only once no request is at the gate.
-                    deadline = time.monotonic() + 10.0
-                    while spy.at_gate and time.monotonic() < deadline:
-                        time.sleep(0.0005)
+                    if spy.gate_occupied:
+                        deadline = time.monotonic() + 10.0
+                        while not spy.at_gate and time.monotonic() < deadline:
+                            time.sleep(0.0005)
+                        assert spy.at_gate, "no request reached its send gate"
+                    if spy.fault == "disconnect":
+                        raise ConnectionError("test: client disconnected")
                     return {**resp, **timed_out}
                 if position == 0 and spy.held_idx is not None and int(req_idx) == spy.held_idx:
                     assert spy.first_cleanup_done.wait(10.0)
@@ -199,6 +213,8 @@ class _O4Collect:
 
         def execute_run(rt, run_plan, adapter_kind):
             result = real_execute(rt, run_plan, adapter_kind)
+            if spy.tamper_first_result is not None and len(c.order) == 1:
+                result = {**result, **spy.tamper_first_result}
             spy.results[str(run_plan.run_id)] = dict(result)
             spy.result_ns[str(run_plan.run_id)] = time.perf_counter_ns()
             return result
@@ -378,6 +394,91 @@ def test_second_unconfirmed_timeout_overrides_the_confirmed_kind(tmp_path: Path,
     ledger = c.ledger()
     assert (ledger["runs"][first]["status"], ledger["runs"][first]["reason"]) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED")
     assert (ledger["stop_confirmed"], ledger["unsafe_unconfirmed_stop"]) == (False, True)
+
+
+def test_l4_path_only_while_the_stop_is_confirmed(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Review M5, campaign guard: a run that reaches the campaign with reason CLIENT_TIMEOUT_CONFIRMED_STOP
+    but unsafe stop flags (injected at the runtime/campaign boundary) does not go to the L4 checks: the
+    stop is marked unconfirmed and the campaign stops; the next run is not started."""
+    o4 = _O4Collect(tmp_path, monkeypatch, probe_sleep_s=0.0, tamper_first_result={
+        "stop_confirmed": False, "engine_quiescence_confirmed": False, "unsafe_unconfirmed_stop": True,
+        "unconfirmed_stop_reason": "TEST_INJECTED_UNSAFE"})
+    rc = o4.c.collect()
+    err = capsys.readouterr().err
+    c = o4.c
+    assert rc == 2, err
+    assert len(c.order) == 1, c.order
+    ledger = c.ledger()
+    assert (ledger["runs"][c.order[0]]["status"], ledger["runs"][c.order[0]]["reason"]) == ("PARTIAL", REASON)
+    assert (ledger["stop_confirmed"], ledger["unsafe_unconfirmed_stop"]) == (False, True)
+    assert "post_failure_checks" not in c.artifact(0)  # the L4 checks never ran
+    assert c.starts == [("main7b", 11)]
+
+
+# --- SendAbortedError ruling (coordinator, 2026-11-30): an abort meets a request waiting at its gate ------
+
+class _SwallowingEngine(FakeEngine):
+    """The production stream backend's shape: its catch-all turns the gate's SendAbortedError into a
+    FAILED result (error_type SendAbortedError, a fallback send stamp), instead of raising it."""
+
+    async def generate(self, spec: Any) -> BackendResult:  # type: ignore[override]
+        try:
+            return await super().generate(spec)
+        except SendAbortedError as exc:
+            return BackendResult(request_id=str(spec.request_id), content="", input_tokens=None,
+                                 output_tokens_actual=None, client_send_ns=time.perf_counter_ns(),
+                                 request_status=RequestStatus.FAILED, error_type=type(exc).__name__)
+
+
+def _assert_aborted_at_gate(o4: _O4Collect, reason: str, kind: str) -> None:
+    c = o4.c
+    first = c.order[0]
+    result = o4.results[first]
+    assert (result["status"], result["reason"]) == ("PARTIAL", reason), (result.get("status"), result.get("reason"))
+    aborted = int(result["send_pacing"]["aborted_at_gate"])
+    assert aborted >= 1, result["send_pacing"]
+    # the invariant: attempted = completed + cancelled + timed out
+    assert result["attempted_count"] == (result["completed_count"] + result["cancelled_count"]
+                                         + result["timed_out_count"]), result
+    gated = [o for o in result["observations"] if o.get("aborted_at_gate")]
+    assert len(gated) == aborted, gated
+    for obs in gated:
+        assert (obs["completed"], obs["cancelled"], obs["timed_out"], obs["http_error"]) == (False, True, False, False)
+        assert obs["request_sent"] is False and obs["client_send_ns"] is None, obs
+        assert obs["abort_reason"] == kind, obs
+    # the bundle carries the same block; collect returned and recorded the run
+    bundle = json.loads((c.pilot / "raw" / first / "bundle.json").read_text("utf-8"))
+    assert bundle["outcome"]["send_pacing"]["aborted_at_gate"] == aborted
+    ledger = c.ledger()
+    assert ledger["state"] != "COLLECTING", ledger["state"]
+    assert (ledger["runs"][first]["status"], ledger["runs"][first]["reason"]) == ("PARTIAL", reason)
+
+
+@pytest.mark.parametrize("engine_cls", [FakeEngine, _SwallowingEngine], ids=["raised", "swallowed"])
+def test_confirmed_o4_abort_meets_a_request_at_its_gate(engine_cls: type, tmp_path: Path, monkeypatch,
+                                                         capsys) -> None:
+    """An O4 abort while a request waits at its send gate: collect returns, the run ends PARTIAL with
+    CLIENT_TIMEOUT_CONFIRMED_STOP, the request is a cancelled, never-sent observation (no send stamp) counted
+    in ``send_pacing.aborted_at_gate``, and L4 goes on with the next run. Both shapes of the gate's error:
+    raised to the dispatcher (the rehearsal engine), or turned into a FAILED result (the production
+    stream backend's catch-all)."""
+    o4 = _O4Collect(tmp_path, monkeypatch, probe_sleep_s=0.0, gate_occupied=True, engine_cls=engine_cls)
+    rc = o4.c.collect()
+    err = capsys.readouterr().err
+    assert "SendAbortedError" not in err, err
+    _assert_aborted_at_gate(o4, REASON, REASON)
+    assert rc == 2, err
+    assert o4.c.status() == [("PARTIAL", REASON), DONE_OK]
+
+
+def test_client_disconnect_abort_meets_a_request_at_its_gate(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Another abort path (CLIENT_DISCONNECTED) with a request waiting at its gate: collect returns, the run
+    ends PARTIAL with its original reason, the request is counted aborted at the gate."""
+    o4 = _O4Collect(tmp_path, monkeypatch, probe_sleep_s=0.0, gate_occupied=True, fault="disconnect")
+    o4.c.collect()
+    err = capsys.readouterr().err
+    assert "SendAbortedError" not in err, err
+    _assert_aborted_at_gate(o4, "CLIENT_DISCONNECTED", "CLIENT_DISCONNECTED")
 
 
 # --- T-D4.4: the S1-S2 late stop_owned reproduction, repeated ----------------------------------------------
