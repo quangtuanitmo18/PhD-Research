@@ -6,7 +6,7 @@ Walks the given roots and prints one JSON document with:
   status, reason, ``share_time_at_k`` (time share at c = 16; the 2j chain read 0.62), stopped_early;
 - ``live_stop``: every ``qualification/capacity-cl/<model>/rep*/bundle.json``: the
   ``warmup_plan.live_stop`` block (``d16_at_stop``, ``read_errors``, ``poller_join_timed_out`` when
-  set). The bundle records no poller read count (see the T9 README);
+  set). No poller read count: dropped for this T9 by the reviewer (2026-11-30), recorded for the DEV image;
 - ``run_timings``: every ``run-timings.json``: schema and ``record_age_max_ms`` plus the writer's
   other counters (D4 note §9 item 3).
 
@@ -54,7 +54,8 @@ def _capacity(path: Path) -> dict[str, Any]:
         reps.append({k: rep.get(k) for k in (
             "replicate", "run_id", "status", "reason", "run_status", "run_reason",
             "share_time_at_k", "share_completions_at_k", "stopped_early", "completion_ratio",
-            "attempted_requests", "completed_requests", "mu16_rps",
+            "attempted_requests", "completed_requests", "mu16_rps", "attempt_budget",
+            "qualification_completions", "d16", "completions",
         )})
     keep = ("status", "reason", "reasons", "lambda_cap_hat_rps", "replicate_relative_diff", "_unreadable")
     out = {k: doc.get(k) for k in keep if isinstance(doc, dict) and k in doc}
@@ -82,6 +83,28 @@ def main(argv: list[str]) -> int:
             for key in WRITER_KEYS:
                 entry[key] = _find_key(doc, key)
             result["run_timings"][str(path)] = entry
+    # Reviewer ruling 2026-11-30 (poller read count dropped for this T9): per replicate, live_stop's
+    # read_errors, poller_join_timed_out (absent = did not time out), d16_at_stop against the target,
+    # attempts used against the attempts needed, and the share of time at c = 16.
+    per_replicate = []
+    for cap_path, cap in result["capacity"].items():
+        qual = Path(cap_path).parent
+        model = Path(cap_path).stem.removeprefix("capacity-")
+        for rep in cap.get("replicates") or []:
+            bundle = qual / "capacity-cl" / model / f"rep{rep.get('replicate')}" / "bundle.json"
+            live = result["live_stop"].get(str(bundle))
+            live = live if isinstance(live, dict) else {}
+            per_replicate.append({
+                "capacity": cap_path, "replicate": rep.get("replicate"), "status": rep.get("status"),
+                "reason": rep.get("reason"),
+                "read_errors": live.get("read_errors"),
+                "poller_join_timed_out": bool(live.get("poller_join_timed_out", False)),
+                "d16_at_stop": live.get("d16_at_stop"), "target": rep.get("qualification_completions"),
+                "attempts_used": rep.get("attempted_requests"), "attempt_budget": rep.get("attempt_budget"),
+                "completions": rep.get("completions"), "stopped_early": rep.get("stopped_early"),
+                "share_time_at_k": rep.get("share_time_at_k"),
+            })
+    result["per_replicate"] = per_replicate
     ages = [e["record_age_max_ms"] for e in result["run_timings"].values() if isinstance(e.get("record_age_max_ms"), (int, float))]
     result["summary"] = {
         "capacity_files": len(result["capacity"]),

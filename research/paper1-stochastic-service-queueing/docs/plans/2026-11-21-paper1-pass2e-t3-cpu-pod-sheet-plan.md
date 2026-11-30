@@ -726,10 +726,18 @@ Evidence: `docs/evidence/t9b-2j-2026-11-28/`.
 - **Hard cap 10 h** from pod RUNNING. At 1.28 USD/h that is about 5.5 USD expected and 12.8 USD at the cap, plus a few cents for the volume.
 - Stop rule as in section 13: at the cap stop, never restart, and the result is INCONCLUSIVE.
 
-**Open item for the reviewer (found 2026-11-30): the poller's read count is not recorded.**
-- The bundle's `warmup_plan.live_stop` holds `d16_at_stop` and `read_errors`, and `poller_join_timed_out` only when it is true. It has no read counter (`nvidia_capacity_qualification.py:338-344`).
-- `d4-extract.json` therefore reports `read_errors` per replicate but no read count.
-- Recording the count is a `src` change: a new `live_stop` key, a re-cut, the gate, and a rebuild. So it is the reviewer's call: either accept T9 without it, or make that change first.
+**Reviewer rulings of 2026-11-30 (relayed by the researcher):**
+1. **Poller read count: dropped for this T9; no source change.**
+   - Report instead, per qualification replicate (`d4-extract.json`, `per_replicate`):
+     - `live_stop.read_errors`;
+     - that `poller_join_timed_out` is absent;
+     - `d16_at_stop` against the target;
+     - the attempts used against the attempt budget and the completions;
+     - the share of time at c = 16.
+   - A read count in `live_stop` is recorded for the DEV image, as evidence only.
+2. **The p99 < 1 ms threshold** (`test_d4_send_path.py::test_slow_write_does_not_delay_sends`).
+   - The emulated dry-run result is accepted as an emulation baseline: 1.21 / 0.99 / 1.05 ms, 0 late sends, and lag during writes not above lag outside writes.
+   - If the threshold fails on the pod: no rerun and no reinterpretation. Report the late sends, the lag during against outside writes, the pod's `lag_probe` baseline and the host load. The reviewer decides.
 
 **Before the rental:** a dry-run of this whole section in the image container on the Mac, every command with its exact flags and paths. The renting rule of 2026-11-30 applies. Dry-run of 2026-11-30: `docs/evidence/t9-2k-dryrun-2026-11-30/`.
 
