@@ -334,6 +334,7 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "src/paper1/backends/__init__.py",
     "src/paper1/backends/base.py",
     "src/paper1/backends/openai_stream.py",
+    "src/paper1/budget_writer.py",
     "src/paper1/cli.py",
     "src/paper1/e0.py",
     "src/paper1/engine_event_artifacts.py",
