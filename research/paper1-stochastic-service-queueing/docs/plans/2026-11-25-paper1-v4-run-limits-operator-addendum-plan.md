@@ -310,6 +310,8 @@ Nếu lý do là `TRACE_UNREPLAYABLE` hoặc `D16_BELOW_TARGET` và `share_time_
 - Trên ổ cục bộ, mỗi lần chỉ mất 0,2–0,6 ms.
 - Bằng chứng: `docs/evidence/t9-2j-2026-11-27/`, `docs/evidence/n1-n2-client-ceiling-2026-11-28/`.
 
+**Ngưỡng tuổi bản ghi ngân sách.** Nếu `record_age_max_ms` của một run lớn hơn 30 000 ms thì đó là một phát hiện để báo cáo sau run, không phải lý do để dừng.
+
 **Pilot 2, bước L1 (siết lại theo ruling 2026-11-28 sau N7; trước qualify, trên pod A100; nằm trong bảng run).**
 
 Vì sao: N7 cho thấy `persist()` nằm **trên đường gửi** của vòng mở. Mỗi lần gửi tự persist một lần và còn phải chờ khoá watchdog. Khi persist khoảng 55 ms, request rời máy trễ, lag p99 158–869 ms. Khi persist ≤ 20 ms, lead 250 ms che được hết. (`docs/evidence/n7-persist-send-path-2026-11-28/`.)

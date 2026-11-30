@@ -34,6 +34,49 @@ def q(xs: list[float], f: float) -> float:
     return xs[min(len(xs) - 1, int(f * (len(xs) - 1) + 0.999999))]  # higher quantile
 
 
+def build_row(outcome: dict, timings: dict, delay_s: float, rc: int, run_id: str) -> dict[str, object]:
+    """One output row from a run's bundle outcome and run-timings.json (schema v1 or v2).
+
+    v1: `persist.calls` are persist() calls (about 2 per request), key `persist_calls_per_request`.
+    v2: `persist.calls` are record WRITES (coalesced, off the send path), key `record_writes_per_request`;
+    `persist_calls_per_request` is not given, as the count is no longer per request.
+    `record_age_max_ms` is the v2 staleness of the budget record (None for v1)."""
+    origin = outcome["measurement_origin_ns"]
+    obs = outcome["observations"]
+    lags = [(o["client_send_ns"] - origin) / 1e6 - 1000.0 * o["scheduled_offset_s"] for o in obs]
+    offs = sorted(o["scheduled_offset_s"] for o in obs)
+    gate = timings["gate"]["requests"]
+    persist = timings["persist"]
+    calls = [(s, s + d) for s, d in persist["calls"]]
+    durs = [d / 1e6 for _s, d in persist["calls"]]
+    h2g = [r["handover_to_gate_ns"] / 1e6 for r in gate if r["handover_to_gate_ns"] is not None]
+    overl = 0
+    for r in gate:
+        h, a = r["handover_ns"], r["gate_arrival_ns"]
+        if h is not None and any(s < a and e > h for s, e in calls):
+            overl += 1
+    pacing = outcome["send_pacing"]
+    v2 = timings.get("schema_version") == "paper1-nvidia-run-timings-v2"
+    per_request = round(len(durs) / len(obs), 2)
+    row: dict[str, object] = {
+        "delay_ms": round(delay_s * 1000), "collect_rc": rc, "run_id": run_id,
+        "requests": len(obs), "mean_rate_req_s": round((len(offs) - 1) / (offs[-1] - offs[0]), 2),
+        "run_timings_schema": timings.get("schema_version"),
+        "record_age_max_ms": persist.get("record_age_max_ms") if v2 else None,
+    }
+    row["record_writes_per_request" if v2 else "persist_calls_per_request"] = per_request
+    row.update({
+        "persist_ms_median": round(q(durs, 0.5), 2), "persist_ms_p99": round(q(durs, 0.99), 2),
+        "handover_to_gate_ms": {"median": round(q(h2g, .5), 2), "p99": round(q(h2g, .99), 2),
+                                "max": round(max(h2g), 2)},
+        "late_at_gate": pacing["late_at_gate"], "min_gate_slack_ms": round(1000 * pacing["min_gate_slack_s"], 2),
+        "dispatch_lag_ms": {"median": round(q(lags, .5), 3), "p99": round(q(lags, .99), 3),
+                            "max": round(max(lags), 3)},
+        "share_handover_to_gate_overlapping_persist": round(overl / len(gate), 3),
+    })
+    return row
+
+
 def run(delay_s: float, root: str | None = None) -> list[dict[str, object]]:
     real = runtime_mod.BudgetWatchdog._persist_unmeasured
 
@@ -52,32 +95,7 @@ def run(delay_s: float, root: str | None = None) -> list[dict[str, object]]:
                 rdir = campaign_dir / "raw" / run_id
                 outcome = json.loads((rdir / "bundle.json").read_text("utf-8"))["outcome"]
                 timings = json.loads((rdir / "run-timings.json").read_text("utf-8"))
-                origin = outcome["measurement_origin_ns"]
-                obs = outcome["observations"]
-                lags = [(o["client_send_ns"] - origin) / 1e6 - 1000.0 * o["scheduled_offset_s"] for o in obs]
-                offs = sorted(o["scheduled_offset_s"] for o in obs)
-                gate = timings["gate"]["requests"]
-                calls = [(s, s + d) for s, d in timings["persist"]["calls"]]
-                durs = [d / 1e6 for _s, d in timings["persist"]["calls"]]
-                h2g = [r["handover_to_gate_ns"] / 1e6 for r in gate if r["handover_to_gate_ns"] is not None]
-                overl = 0
-                for r in gate:
-                    h, a = r["handover_ns"], r["gate_arrival_ns"]
-                    if h is not None and any(s < a and e > h for s, e in calls):
-                        overl += 1
-                pacing = outcome["send_pacing"]
-                rows.append({
-                    "delay_ms": round(delay_s * 1000), "collect_rc": rc, "run_id": run_id,
-                    "requests": len(obs), "mean_rate_req_s": round((len(offs) - 1) / (offs[-1] - offs[0]), 2),
-                    "persist_calls_per_request": round(len(durs) / len(obs), 2),
-                    "persist_ms_median": round(q(durs, 0.5), 2), "persist_ms_p99": round(q(durs, 0.99), 2),
-                    "handover_to_gate_ms": {"median": round(q(h2g, .5), 2), "p99": round(q(h2g, .99), 2),
-                                            "max": round(max(h2g), 2)},
-                    "late_at_gate": pacing["late_at_gate"], "min_gate_slack_ms": round(1000 * pacing["min_gate_slack_s"], 2),
-                    "dispatch_lag_ms": {"median": round(q(lags, .5), 3), "p99": round(q(lags, .99), 3),
-                                        "max": round(max(lags), 3)},
-                    "share_handover_to_gate_overlapping_persist": round(overl / len(gate), 3),
-                })
+                rows.append(build_row(outcome, timings, delay_s, rc, run_id))
             return rows
     finally:
         runtime_mod.BudgetWatchdog._persist_unmeasured = real

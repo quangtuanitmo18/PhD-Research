@@ -433,6 +433,21 @@ def _warmup_per_token(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[str,
 SEND_TO_QUEUED_SLOW_MS: Final = 100.0
 
 
+def _budget_record(campaign_dir: Path, run_id: str) -> dict[str, Any]:
+    """Information only (D4 note section 7): how stale the budget record got in this run.
+    run-timings.json v1 has no such field; a missing or unreadable file gives None, never a failure."""
+    out: dict[str, Any] = {"run_timings_schema": None, "record_age_max_ms": None}
+    try:
+        timings = json.loads((campaign_dir / "raw" / run_id / "run-timings.json").read_text(encoding="utf-8"))
+        out["run_timings_schema"] = timings.get("schema_version")
+        age = (timings.get("persist") or {}).get("record_age_max_ms")
+        if isinstance(age, (int, float)) and not isinstance(age, bool):
+            out["record_age_max_ms"] = age
+    except (OSError, ValueError, AttributeError):
+        pass
+    return out
+
+
 def _send_to_queued(raw: RunRawFields, t_ms_by_attempt: Mapping[int, float | None]) -> dict[str, Any]:
     """Send-to-QUEUED gap of one run (signed amendment C2): reported only, never a check outcome.
 
@@ -499,6 +514,7 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
             "checks": checks,
         }
         if run_id in raws:
+            runs[run_id]["budget_record"] = _budget_record(campaign_dir, run_id)
             runs[run_id]["send_to_queued"] = _send_to_queued(
                 raws[run_id], {r.attempt_index: r.t_ms for r in by_run[run_id]})
     campaign_rows = [*_m8(loaded, by_run, asset_root), *_sampler_pair(loaded, raws, ledger_runs)]
