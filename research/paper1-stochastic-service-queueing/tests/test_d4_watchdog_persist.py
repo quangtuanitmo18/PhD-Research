@@ -386,3 +386,76 @@ def test_watchdog_finalizer_uses_the_nonblocking_stop(camp: Path) -> None:
     gc.collect()
     assert writer.stop_requested
     assert _wait_until(lambda: not (writer._thread and writer._thread.is_alive()), 3.0)
+
+
+def test_clear_after_checks_survives_a_writer_reload_of_the_old_ledger(
+    camp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Final review item 2: a writer reload that read the ledger BEFORE the L4 clear wrote it must not
+    re-set the unsafe flags after the clear. The ledger is cleared first, the in-flight writes are
+    drained, and only then is memory cleared (and written again). Memory and budget-usage.json both
+    end confirmed."""
+    from types import SimpleNamespace
+
+    from paper1.nvidia_campaign import CampaignRunner
+
+    wd = _wd(camp)
+    release = threading.Event()
+    try:
+        wd.mark_unconfirmed_stop("LOCAL_FAILURE_STOP")
+        usage = wd.persist()
+        _ledger_with_flag(camp, usage)
+        ledger_path = camp / "manifest" / "campaign-ledger.json"
+        old_ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        real_load = BudgetWatchdog._load_persisted_elapsed_seconds
+        real_read = BudgetWatchdog._read_ledger_once_per_version
+        armed, entered = threading.Event(), threading.Event()
+        paused: list[threading.Thread] = []
+
+        def read_once(self):  # type: ignore[no-untyped-def]
+            if paused and threading.current_thread() is paused[0]:
+                return old_ledger  # this reload read the ledger before the clear replaced it
+            return real_read(self)
+
+        def load(self, **kw):  # type: ignore[no-untyped-def]
+            if armed.is_set() and threading.current_thread() is not threading.main_thread():
+                armed.clear()
+                paused.append(threading.current_thread())
+                entered.set()
+                release.wait(5.0)
+                try:
+                    return real_load(self, **kw)
+                finally:
+                    paused.clear()
+            return real_load(self, **kw)
+
+        monkeypatch.setattr(BudgetWatchdog, "_load_persisted_elapsed_seconds", load)
+        monkeypatch.setattr(BudgetWatchdog, "_read_ledger_once_per_version", read_once)
+        armed.set()
+        wd.persist_soon()  # a deferred write: the writer thread's reload pauses with the old ledger
+        assert entered.wait(3.0)
+
+        def releaser() -> None:
+            # release once memory is cleared, or after 0.3 s (a clear that first drains the in-flight write)
+            _wait_until(lambda: wd.unsafe_unconfirmed_stop is False, 0.3)
+            release.set()
+
+        t = threading.Thread(target=releaser, daemon=True)
+        t.start()
+        ns = SimpleNamespace(watchdog=wd, ledger_path=ledger_path)
+        ns._read_ledger = lambda: CampaignRunner._read_ledger(ns)
+        CampaignRunner._clear_stop_flags_after_checks(
+            ns, SimpleNamespace(run_id="r-clear", split="TRAIN"), "WARMUP_TIMEOUT")
+        t.join(3.0)
+        wd.persist_now()  # one more write after the clear: still confirmed
+        assert (wd.unsafe_unconfirmed_stop, wd.stop_confirmed, wd.engine_quiescence_confirmed) == (False, True, True)
+        after = _usage(camp)
+        assert (after["unsafe_unconfirmed_stop"], after["stop_confirmed"], after["engine_quiescence_confirmed"]) == (
+            False, True, True)
+        assert after["unconfirmed_stop_id"] is None
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        assert ledger["unsafe_unconfirmed_stop"] is False
+        assert ledger["local_failure_stop_clearances"][0]["unconfirmed_stop_id"] == usage["unconfirmed_stop_id"]
+    finally:
+        release.set()
+        _close(wd)

@@ -1296,10 +1296,11 @@ class CampaignRunner:
                 return
         if fail_path.is_file():
             return
-        # D4 regression fix (2026-11-30), ruling 3: a run ended by a signal always gets its failure artifact
-        # with SIGNAL_TERMINATED, even when the run's worker wrote partial-observations.json first (that
-        # file is kept as it is). Every other reason keeps the partial as the run's only artifact.
-        if partial_path.is_file() and reason != "SIGNAL_TERMINATED":
+        # D4 regression fix (2026-11-30), ruling 3: a run ended by a signal (SIGNAL_TERMINATED) or by a
+        # Ctrl-C (INTERRUPTED_DURING_COLLECTION; final review item 5) always gets its failure artifact with
+        # that reason, even when the run's worker wrote partial-observations.json first (that file is kept
+        # as it is). Every other reason keeps the partial as the run's only artifact.
+        if partial_path.is_file() and reason not in {"SIGNAL_TERMINATED", "INTERRUPTED_DURING_COLLECTION"}:
             return
         run_dir.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -1400,24 +1401,22 @@ class CampaignRunner:
         """Run-limits record L4 (and L9: "a new unsafe stop needs a new resolution, or the L4 checks"):
         the post-failure checks passed, so a stop the failure left unconfirmed is confirmed.
 
-        The watchdog reloads the ledger on every persist and re-quarantines itself while the ledger
-        records the flag, so the ledger is cleared first, then the watchdog and the launcher lock. The
-        cleared stop stays in the ledger as history (``local_failure_stop_clearances``); the checks are
-        in the run's failure artifact.
+        The watchdog reloads the ledger on every write and re-quarantines itself while the ledger
+        records the flag, so the ledger is cleared first. Final review item 2 (D4, 2026-11-30): a writer
+        reload that read the OLD ledger before that write could re-set the flags after an in-memory clear,
+        so the order is: read the flags (memory, under the watchdog lock) and the ledger (file, outside
+        it); write the cleared ledger; ``persist_now()`` (drains every write that may have reloaded the
+        old ledger); clear the flags in memory under the watchdog lock; ``persist_now()`` (the record
+        now reloads the cleared ledger); then the launcher lock. The cleared stop stays in the ledger as
+        history (``local_failure_stop_clearances``); the checks are in the run's failure artifact.
         """
         wd = self.watchdog
-        # D4 (note 2026-11-28 §3.2): memory only under the watchdog lock, so the clear never races the
-        # writer's merge; the persist below runs after the lock is released.
+        # D4 (note 2026-11-28 §3.2): memory only under the watchdog lock; every file I/O runs outside it.
         with wd._lock:
             was_unconfirmed = bool(wd.unsafe_unconfirmed_stop or not wd.stop_confirmed
                                    or not wd.engine_quiescence_confirmed)
             prior_reason = wd.unconfirmed_stop_reason
             prior_id = wd.unconfirmed_stop_id
-            wd.stop_confirmed = True
-            wd.engine_quiescence_confirmed = True
-            wd.unsafe_unconfirmed_stop = False
-            wd.unconfirmed_stop_reason = None
-            wd.unconfirmed_stop_id = None  # ruling R18 on L9: cleared with the flags
         ledger = self._read_ledger()
         if was_unconfirmed or ledger_records_unconfirmed_stop(ledger):
             split_val = getattr(run.split, "value", str(run.split))
@@ -1441,7 +1440,14 @@ class CampaignRunner:
         tmp = self.ledger_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(self.ledger_path)
-        wd.persist()
+        wd.persist_now()  # drains the writes that may have reloaded the old ledger
+        with wd._lock:
+            wd.stop_confirmed = True
+            wd.engine_quiescence_confirmed = True
+            wd.unsafe_unconfirmed_stop = False
+            wd.unconfirmed_stop_reason = None
+            wd.unconfirmed_stop_id = None  # ruling R18 on L9: cleared with the flags
+        wd.persist_now()  # every later write reloads the cleared ledger
         wd._clear_lock_quarantine_if_present()
 
     def _after_local_failure(self, run: RunPlan, reason: str) -> str:

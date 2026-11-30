@@ -799,3 +799,18 @@ def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -> None:
     assert (s2["5_after"]["ledger_state"], s2["5_after"]["ledger_stop_reason"]) == ("PARTIAL", "BUDGET_CEILING_EXCEEDED")
     record = json.loads((copy_root / campaign_id / "manifest" / "unconfirmed-stop-resolutions" / "1.json").read_text("utf-8"))
     assert record["unconfirmed_stop_id"] == stop_id
+
+
+def test_complete_bundles_keep_the_pre_d4_send_pacing_block(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Final review item 10 (ruling 2026-11-30): ``send_pacing.aborted_at_gate`` is emitted only in an
+    aborted run's result; a COMPLETE run's send_pacing block has exactly the keys it had before D4, so
+    COMPLETE bundles stay schema-identical."""
+    o4 = _O4Collect(tmp_path, monkeypatch, probe_sleep_s=0.0, gate_occupied=True)
+    o4.c.collect()
+    capsys.readouterr()
+    first, second = o4.c.order[0], o4.c.order[1]
+    assert "aborted_at_gate" in o4.results[first]["send_pacing"]
+    bundle = json.loads((o4.c.pilot / "raw" / second / "bundle.json").read_text("utf-8"))
+    assert bundle["outcome"]["status"] == "COMPLETE"
+    assert set(bundle["outcome"]["send_pacing"]) == {
+        "mode", "lead_s", "coarse_margin_s", "step_s", "spin_s", "late_at_gate", "min_gate_slack_s"}

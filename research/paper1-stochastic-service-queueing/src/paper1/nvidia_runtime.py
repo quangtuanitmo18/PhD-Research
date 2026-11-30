@@ -1925,7 +1925,6 @@ class BudgetWatchdog:
         cancel_grace_s: float | None = None,
     ) -> tuple[Any, float, float]:
         """Execute `fn` with bounded cancellation/stop/probe cleanup and pre-cleanup quarantine."""
-        self._refuse_if_interrupted()
         self.require_stop_confirmed(phase)
         timeout_s = self.effective_timeout(phase, nominal_timeout_s)
         start_t = self.sync_clock()
@@ -1960,7 +1959,10 @@ class BudgetWatchdog:
         # D-1: if a terminating signal interrupts the wait below, the caller's interrupt path stops this
         # worker through interrupt_active_worker() (cooperative cancel + cancel_fn, bounded wait). The
         # entry stays on the stack after a signal unwinds this call: the worker removes it when it ends.
+        # Final review item 3 (2026-11-30): the refusal check and the push are one step under the stack
+        # lock, so an interrupt either sees this entry (and cancels it) or this call refuses.
         with self._active_workers_lock:
+            self._refuse_if_interrupted_locked()
             self._active_workers.append(entry)
         try:
             worker.start()
@@ -2150,35 +2152,38 @@ class BudgetWatchdog:
                 else:
                     engine_quiescent = True
 
-                if cleanup_timed_out or not worker_stopped or not engine_quiescent:
-                    if worker.is_alive():
-                        _inject_async_cancellation(worker)
-                        _register_unconfirmed_worker(self.campaign_id, worker, self.campaign_dir)
-                    if cleanup_timed_out:
-                        reason = f"CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_{phase.upper()}"
-                    elif not worker_stopped:
-                        reason = f"WORKER_NOT_STOPPED_AT_PHASE_{phase.upper()}"
+                # the watchdog gives this worker up (stopped, or registered as unconfirmed below): an
+                # interrupt never waits on it. Final review item 4: removed from the stack even when the
+                # stop mark or the record write raises.
+                try:
+                    if cleanup_timed_out or not worker_stopped or not engine_quiescent:
+                        if worker.is_alive():
+                            _inject_async_cancellation(worker)
+                            _register_unconfirmed_worker(self.campaign_id, worker, self.campaign_dir)
+                        if cleanup_timed_out:
+                            reason = f"CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_{phase.upper()}"
+                        elif not worker_stopped:
+                            reason = f"WORKER_NOT_STOPPED_AT_PHASE_{phase.upper()}"
+                        else:
+                            reason = f"IN_FLIGHT_SERVER_REQUEST_NOT_CONFIRMED_STOPPED_AT_PHASE_{phase.upper()}"
+                        self.mark_unconfirmed_stop(
+                            reason,
+                            worker_stopped=worker_stopped,
+                            engine_quiescent=engine_quiescent,
+                        )
+                        self._quarantine_lock_if_present(saved_lock)
                     else:
-                        reason = f"IN_FLIGHT_SERVER_REQUEST_NOT_CONFIRMED_STOPPED_AT_PHASE_{phase.upper()}"
-                    self.mark_unconfirmed_stop(
-                        reason,
-                        worker_stopped=worker_stopped,
-                        engine_quiescent=engine_quiescent,
-                    )
-                    self._quarantine_lock_if_present(saved_lock)
-                else:
-                    with self._lock:  # D4 fix round 1, M2 (memory only)
-                        self.stop_confirmed = True
-                        self.engine_quiescence_confirmed = True
-                        self.unsafe_unconfirmed_stop = False
-                        self.unconfirmed_stop_reason = None
-                        self.unconfirmed_stop_id = None
-                    self._clear_lock_quarantine_if_present(saved_lock)
+                        with self._lock:  # D4 fix round 1, M2 (memory only)
+                            self.stop_confirmed = True
+                            self.engine_quiescence_confirmed = True
+                            self.unsafe_unconfirmed_stop = False
+                            self.unconfirmed_stop_reason = None
+                            self.unconfirmed_stop_id = None
+                        self._clear_lock_quarantine_if_present(saved_lock)
 
-                self.persist()
-                # the watchdog gives this worker up (stopped, or registered as unconfirmed above): an
-                # interrupt never waits on it
-                self._remove_active_worker(entry)
+                    self.persist()
+                finally:
+                    self._remove_active_worker(entry)
                 raise BudgetExceededError(
                     f"watchdog preempted hanging operation at phase={phase} after "
                     f"{max(eff_elapsed, timeout_s):.3f}s (ceiling={timeout_s:.3f}s, "
@@ -2220,12 +2225,12 @@ class BudgetWatchdog:
             if not self._active_workers:
                 self._pending_interrupt = None  # the interrupted run's workers have all ended
 
-    def _refuse_if_interrupted(self) -> None:
+    def _refuse_if_interrupted_locked(self) -> None:
         """While an interrupted run's workers still run, a new run_with_timeout from any thread other than
         the interrupting one (the run's worker between two arrivals) raises the interrupt: nothing more is
-        sent. The interrupting thread's own cleanup calls are not refused."""
-        with self._active_workers_lock:
-            pending = self._pending_interrupt
+        sent. The interrupting thread's own cleanup calls are not refused. The caller holds
+        ``_active_workers_lock`` and pushes its entry in the same critical section (final review item 3)."""
+        pending = self._pending_interrupt
         if pending is not None and pending[1] != threading.get_ident():
             raise _interrupt_exception(pending[0])
 
@@ -9326,10 +9331,10 @@ class NvidiaRuntime:
             if telemetry_thread is not None:
                 telemetry_thread.join(timeout=1.0)
 
-        def _send_pacing_block() -> dict[str, object]:
+        def _send_pacing_block(*, aborted: bool) -> dict[str, object]:
             if not lead_gate_pacing:
                 return {"mode": SEND_PACING_DISPATCH_AT_TARGET}
-            return {
+            block: dict[str, object] = {
                 "mode": SEND_PACING_LEAD_GATE,
                 "lead_s": SEND_LEAD_S,
                 "coarse_margin_s": SEND_COARSE_MARGIN_S,
@@ -9337,8 +9342,12 @@ class NvidiaRuntime:
                 "spin_s": SEND_SPIN_S,
                 "late_at_gate": int(gate_stats["late_at_gate"]),
                 "min_gate_slack_s": gate_stats["min_gate_slack_s"],
-                "aborted_at_gate": int(gate_stats["aborted_at_gate"]),
             }
+            # Final review item 10 (ruling 2026-11-30): aborted_at_gate only in an aborted (early-return)
+            # result, so a completed run's block keeps its pre-D4 keys. A non-zero count is never dropped.
+            if aborted or int(gate_stats["aborted_at_gate"]):
+                block["aborted_at_gate"] = int(gate_stats["aborted_at_gate"])
+            return block
 
         if keyboard_interrupt_holder:
             raise keyboard_interrupt_holder[0]
@@ -9347,7 +9356,7 @@ class NvidiaRuntime:
             early_result = _build_early_return_dict()
             if is_v4_open_loop:
                 # ruling 2026-11-30: an aborted run reports its gate counts too (aborted_at_gate)
-                early_result["send_pacing"] = _send_pacing_block()
+                early_result["send_pacing"] = _send_pacing_block(aborted=True)
             return _attach_output_text_evidence(early_result, observations, output_texts)
 
         observations.sort(key=lambda x: int(x.get("request_index", 0)))  # type: ignore[arg-type]
@@ -9388,7 +9397,7 @@ class NvidiaRuntime:
             result_dict["measurement_schedule"] = _raw_evidence.measurement_schedule_evidence(
                 scheduled_offsets_s[:total_planned], source=measurement_schedule_source
             )
-            result_dict["send_pacing"] = _send_pacing_block()
+            result_dict["send_pacing"] = _send_pacing_block(aborted=False)
         with suppress(Exception):
             boot_id_end = read_boot_id()
             self._write_run_artifact(

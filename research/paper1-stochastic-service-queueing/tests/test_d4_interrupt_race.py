@@ -378,3 +378,226 @@ def test_collect_signal_with_the_worker_winning_the_race_still_leaves_the_signal
     ledger = json.loads((camp / "manifest" / "campaign-ledger.json").read_text())
     assert (ledger["runs"][second]["status"], ledger["runs"][second]["reason"]) == ("PARTIAL", "SIGNAL_TERMINATED")
     assert ledger["runs"][third]["status"] == "COMPLETE", (rc2, ledger["runs"][third])
+
+
+# ---------------------------------------------------------------- final review items 3 and 4 (stack integrity)
+
+
+def _wait_for(predicate, timeout_s: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.005)
+    return predicate()
+
+
+def test_an_interrupt_between_the_checks_and_the_push_refuses_the_request(tmp_path: Path, monkeypatch) -> None:
+    """Final review item 3: the refusal check and the push on the stack are one step under
+    _active_workers_lock. An interrupt that lands after this call's stop checks (here inside
+    require_stop_confirmed) and before the push must still refuse the request: nothing is sent."""
+    monkeypatch.setattr(rt, "_RECEIVED_TERMINATING_SIGNALS", [signal.SIGTERM])
+    wd = _watchdog(tmp_path)
+    outer_started = threading.Event()
+    sent: list[int] = []
+    events: list[Any] = []
+    interrupter: list[threading.Thread] = []
+    real_require = rt.BudgetWatchdog.require_stop_confirmed
+
+    def require(self, phase, *a, **kw):  # type: ignore[no-untyped-def]
+        out = real_require(self, phase, *a, **kw)
+        if phase == "request" and not interrupter:
+            th, _errs = _in_thread(lambda: wd.interrupt_active_worker(grace_s=5.0))
+            interrupter.append(th)
+            assert _wait_for(lambda: wd._pending_interrupt is not None)
+        return out
+
+    monkeypatch.setattr(rt.BudgetWatchdog, "require_stop_confirmed", require)
+
+    def request(_timeout_s: float) -> dict:
+        sent.append(1)
+        return {}
+
+    def outer(_timeout_s: float) -> dict:
+        outer_started.set()
+        try:
+            wd.run_with_timeout("request", request, check_phase="await")
+        except BaseException as exc:  # noqa: BLE001
+            events.append(type(exc))
+        return {}
+
+    try:
+        caller, _errs = _in_thread(lambda: wd.run_with_timeout("stage_boundary", outer))
+        assert outer_started.wait(5.0)
+        caller.join(5.0)
+        assert interrupter
+        interrupter[0].join(5.0)
+        assert sent == [] and events == [rt.SignalTerminated], (sent, events)
+        assert wd._active_workers == [] and wd._pending_interrupt is None
+    finally:
+        wd.close()
+
+
+def test_a_failed_persist_on_the_timeout_branch_still_takes_the_worker_off_the_stack(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Final review item 4: on the timeout branch the watchdog gives the worker up even when the
+    record write after the stop mark raises; the entry never stays on the stack (an interrupt would
+    otherwise wait on a worker the watchdog already gave up, and the pending interrupt never clears)."""
+    monkeypatch.setattr(rt, "_RECEIVED_TERMINATING_SIGNALS", [])
+    wd = _watchdog(tmp_path)
+    real_persist = wd.persist
+
+    def persist():  # type: ignore[no-untyped-def]
+        reason = wd.unconfirmed_stop_reason or ""
+        if reason and not reason.startswith("CLEANUP_IN_PROGRESS"):
+            raise OSError("simulated record write failure after the stop mark")
+        return real_persist()
+
+    def ignores_cancel(_timeout_s: float) -> dict:
+        time.sleep(1.0)  # one C call: no cooperative cancel, the async injection waits for it
+        return {}
+
+    monkeypatch.setattr(wd, "persist", persist)
+    try:
+        with pytest.raises(OSError, match="simulated"):
+            wd.run_with_timeout("request", ignores_cancel, nominal_timeout_s=0.05, check_phase="await")
+        assert wd._active_workers == []
+    finally:
+        monkeypatch.setattr(wd, "persist", real_persist)
+        time.sleep(1.1)  # let the sleeping worker end before the watchdog closes
+        wd.close()
+
+
+# ---------------------------------------------------------------- final review item 5 (ruling 3 for Ctrl-C)
+
+
+def test_a_keyboard_interrupted_run_gets_its_failure_artifact_even_when_a_partial_exists(tmp_path: Path) -> None:
+    """Ruling 3 extended (final review item 5): INTERRUPTED_DURING_COLLECTION, like SIGNAL_TERMINATED,
+    always gets its failure artifact; the partial is kept as it is."""
+    runner = _fake_runner(tmp_path)
+    run_dir = tmp_path / "raw" / "r-ctrl-c"
+    run_dir.mkdir(parents=True)
+    partial = run_dir / "partial-observations.json"
+    partial.write_text('{"reason": "BUDGET_CEILING_EXCEEDED"}\n', encoding="utf-8")
+    before = partial.read_bytes()
+    CampaignRunner._ensure_failure_artifact(runner, _run("r-ctrl-c"), "INTERRUPTED_DURING_COLLECTION")
+    artifact = json.loads((run_dir / "failure-artifact.json").read_text("utf-8"))
+    assert artifact["reason"] == "INTERRUPTED_DURING_COLLECTION" and artifact["status"] == "PARTIAL"
+    assert partial.read_bytes() == before
+
+
+def test_collect_keyboard_interrupt_with_the_worker_winning_leaves_the_interrupt_artifact(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Campaign level (final review item 5): a Ctrl-C (KeyboardInterrupt in the main thread) during the
+    second run of a production collect, with the main thread's interrupt path slowed so that the run's
+    worker finishes first. The run is PARTIAL with INTERRUPTED_DURING_COLLECTION and its failure artifact
+    says so; no budget partial."""
+    import _thread
+
+    from paper1 import nvidia_commands as cmds
+    from tests.v4_pilot_collect_fixtures import (
+        ATTEMPTS,
+        PILOT,
+        FakeEngine,
+        SamplerLog,
+        collect_hooks,
+        seat_and_freeze,
+    )
+
+    seeded, camp, _toml, runs, hooks, trace = seat_and_freeze(tmp_path, attempts=ATTEMPTS)
+    chosen = [r.run_id for r in runs][:3]
+    cfg_path = camp / "manifest" / "runtime-config.json"
+    cfg = json.loads(cfg_path.read_text("utf-8"))
+    cfg["run_ids"] = chosen
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+    original = FakeEngine.generate
+    order: list[str] = []
+    sent: list[str] = []
+
+    async def generate(self, spec):
+        run_id = next(c for c in chosen if str(spec.request_id).startswith(c))
+        if run_id not in order:
+            order.append(run_id)
+        if len(order) == 2 and not sent:
+            sent.append(str(spec.request_id))
+            _thread.interrupt_main()  # Ctrl-C: KeyboardInterrupt in the main thread
+        return await original(self, spec)
+
+    real_ensure = CampaignRunner._ensure_failure_artifact
+
+    def slow_ensure(self, run, reason, *a, **kw):
+        if reason == "INTERRUPTED_DURING_COLLECTION":
+            time.sleep(SLOW_MAIN_S)
+        return real_ensure(self, run, reason, *a, **kw)
+
+    monkeypatch.setattr(rt, "_RECEIVED_TERMINATING_SIGNALS", [])
+    monkeypatch.setattr(FakeEngine, "generate", generate)
+    monkeypatch.setattr(CampaignRunner, "_ensure_failure_artifact", slow_ensure)
+    argv = ["collect", "--campaign", PILOT, "--root", str(seeded.root), "--manifest", str(camp / "main.json")]
+    rc = cmds.campaign_main(argv, runtime_hooks=collect_hooks(seeded, camp, runs, hooks, FakeEngine(trace), SamplerLog()))
+    assert sent and rc != 0
+    first, second = order
+    ledger = json.loads((camp / "manifest" / "campaign-ledger.json").read_text())
+    assert ledger["runs"][first]["status"] == "COMPLETE"
+    assert (ledger["runs"][second]["status"], ledger["runs"][second]["reason"]) == (
+        "PARTIAL", "INTERRUPTED_DURING_COLLECTION")
+    assert ledger["state"] == "PARTIAL"
+    run_dir = camp / "raw" / second
+    artifact = json.loads((run_dir / "failure-artifact.json").read_text())
+    assert artifact["reason"] == "INTERRUPTED_DURING_COLLECTION"
+    partial = run_dir / "partial-observations.json"
+    assert not partial.exists() or json.loads(partial.read_text())["reason"] != "BUDGET_CEILING_EXCEEDED"
+
+
+def test_an_interrupt_with_two_pool_requests_in_flight_cancels_both_and_records_every_observation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Final review item 5 (M4): a closed-loop run with two pool requests in flight. The interrupt
+    cancels both (each raises the interrupt, neither is a budget stop), no worker removes another's
+    stack entry, the interrupt returns only once the run's OUTERMOST worker is done (its artifact is on
+    disk by then), and the final failure artifact holds every observation."""
+    monkeypatch.setattr(rt, "_RECEIVED_TERMINATING_SIGNALS", [signal.SIGTERM])
+    in_flight: set[int] = set()
+    lock = threading.Lock()
+    both = threading.Event()
+    sent: list[int] = []
+
+    def dispatcher(_run: Any, idx: int, _timeout_s: float, cancel_token: rt.WatchdogCancellationToken) -> dict:
+        with lock:
+            sent.append(idx)
+        if idx < 2:
+            return {"status": "ok", "completed": True}
+        with lock:
+            in_flight.add(idx)
+            if len(in_flight) >= 2:
+                both.set()
+        cancel_token.wait(10.0)
+        return {"status": "ok", "completed": True}
+
+    runtime, run = _runtime(tmp_path, dispatcher)
+    run = replace(run, client_concurrency=2, attempt_budget=6, completion_target=6)
+    wd = runtime.watchdog
+    caller, errs = _in_thread(
+        lambda: wd.run_with_timeout("stage_boundary", lambda _t: runtime.execute_run(run, "closed_loop"))
+    )
+    try:
+        assert both.wait(10.0)
+        assert len(wd._active_workers) == 3  # the run's worker and the two pool requests
+        assert wd.interrupt_active_worker(grace_s=10.0) is True
+        fails = _run_files(runtime, "failure-artifact.json")  # the outermost worker has finished
+        assert len(fails) == 1
+        caller.join(10.0)
+        assert [type(e) for e in errs] == [rt.SignalTerminated], errs
+        assert sorted(sent) == [0, 1, 2, 3]  # nothing sent after the interrupt
+        artifact = json.loads(fails[0].read_text("utf-8"))
+        assert artifact["reason"] == "SIGNAL_TERMINATED"
+        assert artifact["completed_count"] == 2 and artifact["cancelled_count"] == 2
+        assert sorted(o["request_index"] for o in artifact["observations"]) == [0, 1, 2, 3]
+        assert all(o["cancelled"] for o in artifact["observations"] if o["request_index"] >= 2)
+        assert _run_files(runtime, "partial-observations.json") == []
+        assert wd._active_workers == [] and wd._pending_interrupt is None
+        assert not wd.unsafe_unconfirmed_stop and wd.stop_confirmed
+    finally:
+        wd.close()
