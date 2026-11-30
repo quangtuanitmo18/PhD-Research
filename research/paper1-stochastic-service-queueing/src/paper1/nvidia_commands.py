@@ -1168,6 +1168,27 @@ def _bill_interrupted_stage(watchdog: Any) -> None:
         print(f"budget persist on interrupt failed: {type(exc).__name__}: {str(exc)[:500]}", file=sys.stderr)
 
 
+def _close_watchdogs(*candidates: Any) -> None:
+    """D4 §3.4: the final flush of the budget record, on the unwinding path (never from a signal handler).
+
+    ``close()`` is a last ``persist_now()`` that waits for a write in flight, then stops the writer. It
+    is idempotent; each distinct watchdog is closed once. A failure here is reported and never replaces
+    the command's own result or interrupt. Call it only for watchdogs this command owns."""
+    seen: set[int] = set()
+    for wd in candidates:
+        close = getattr(wd, "close", None)
+        if wd is None or id(wd) in seen or not callable(close):
+            continue
+        seen.add(id(wd))
+        try:
+            sync = getattr(wd, "sync_clock", None)
+            if callable(sync):
+                sync()  # the record carries the elapsed time up to the stop
+            close()
+        except Exception as exc:  # noqa: BLE001
+            print(f"budget record final flush failed: {type(exc).__name__}: {str(exc)[:500]}", file=sys.stderr)
+
+
 def _stop_owned_cli_servers(owned: list[Any]) -> None:
     """Stop every server of the lifecycle managers this command created, on any exit.
 
@@ -3925,6 +3946,7 @@ def _run_qualify_cmd(
         raise
     finally:
         _stop_owned_cli_servers(owned_servers)
+        _close_watchdogs(watchdog)
     return 0
 
 
@@ -5036,6 +5058,7 @@ def _run_estimate_cmd(
         raise
     finally:
         _stop_owned_cli_servers(owned_servers)
+        _close_watchdogs(watchdog)
     return 0
 
 
@@ -7731,6 +7754,11 @@ def _run_collect_cmd(
         return 2
     finally:
         _stop_owned_cli_servers(owned_servers)
+        # the runner's watchdog and the backend's are one object in production; close each once
+        _close_watchdogs(
+            getattr(locals().get("runner"), "watchdog", None),
+            getattr(locals().get("backend"), "watchdog", None),
+        )
     if final_state is not CampaignState.CAPTURE_COMPLETE:
         return _refuse("collect", "CAMPAIGN_NOT_COMPLETE", f"final campaign state {getattr(final_state, 'value', final_state)}")
     return 0
