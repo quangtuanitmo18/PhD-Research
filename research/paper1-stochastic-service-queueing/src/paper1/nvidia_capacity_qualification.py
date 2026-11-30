@@ -55,6 +55,10 @@ REPLICATE_RESIZE_ABOVE = 0.03
 QUALIFICATION_COMPLETIONS_RESIZED = 3200
 CAPACITY_METHOD = "CLOSED_LOOP_MU16"
 QUALIFICATION_STAGE = "CAP-QUAL"
+# D4 R2 (erratum 2026-11-30 §2): how often the poller of the closed-loop stop reads the trace segment.
+# The stop is late by at most this plus one read: at mu_hat(16) of a few req/s (pilot 3.7-6.0) well under
+# one attempt, at the fake engine's 160-320 req/s about 3-7 attempts (D16 = n + at most 16 still holds).
+TRACE_POLL_INTERVAL_S = 0.02
 QUALIFICATION_DIRNAME = "capacity-cl"
 
 STATUS_RESOLVED = "RESOLVED"
@@ -213,24 +217,41 @@ class LiveD16Counter:
 
 
 class TraceTailStop:
-    """Stop predicate: reads the run's trace segment as it grows and is true once D16 >= target.
+    """Stop predicate: true once the live D16 of the run's trace segment is at least ``target``.
+
+    D4 R2 (erratum 2026-11-30 §2, the closed-loop clause of R-D4.1): the predicate is called under the
+    runtime's ``next_idx_lock`` before each slot claims its next attempt, between a completion and the
+    next send, so it reads memory only. A poller thread (``start``) reads the segment as it grows every
+    ``interval_s`` and publishes D16; ``close`` stops and joins it and reads the segment a last time.
+    The stop is therefore late by at most one interval plus one read: a few extra attempts at
+    mu_hat(16). The rule is unchanged (D16 >= target, ``LiveD16Counter`` semantics), and mu_hat(16) is
+    still computed from the full trace after the run.
 
     ``segment_mark`` returns the collector's mark of the run (``source_path``, ``byte_offset``) or
-    None; before the mark exists, or without one, the predicate is false (the run then ends at
-    its attempt budget). Thread-safe; never raises (a read problem keeps the run going).
+    None; before the mark exists, or without one, the predicate is false (the run then ends at its
+    attempt budget). A read problem (OSError, ValueError, TypeError) is counted in ``read_errors`` and
+    keeps the run going, as before; any other error of the poller is raised by the next call of the
+    predicate (as it was raised by the predicate before) and by ``raise_poller_error``.
     """
 
-    def __init__(self, segment_mark: Callable[[], Mapping[str, Any] | None], target: int) -> None:
+    def __init__(self, segment_mark: Callable[[], Mapping[str, Any] | None], target: int, *,
+                 interval_s: float = TRACE_POLL_INTERVAL_S) -> None:
         self._segment_mark = segment_mark
         self.target = int(target)
-        self.counter = LiveD16Counter()
-        self._lock = threading.Lock()
+        self.interval_s = float(interval_s)
+        self.counter = LiveD16Counter()  # written by the poller only (or by ``close`` after the join)
         self._path: Path | None = None
         self._offset = 0
         self._partial = b""
         self.read_errors = 0
+        self._d16 = 0  # the published D16: one int, read by the predicate without a lock
+        self.d16_at_stop = 0  # the D16 the last call of the predicate compared (live_stop.d16_at_stop)
+        self._error: BaseException | None = None
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
 
     def _poll(self) -> None:
+        """One read of the segment from the last offset (the poller's file I/O)."""
         if self._path is None:
             mark = self._segment_mark()
             if not mark or "source_path" not in mark:
@@ -247,13 +268,49 @@ class TraceTailStop:
             if line.strip():
                 self.counter.feed(json.loads(line))
 
+    def _read_once(self) -> None:
+        try:
+            self._poll()
+        except (OSError, ValueError, TypeError):
+            self.read_errors += 1
+        except BaseException as exc:  # noqa: BLE001 - surfaced by the predicate and raise_poller_error
+            self._error = exc
+        self._d16 = self.counter.d16
+
+    def _run(self) -> None:
+        while self._error is None and not self._stop_event.is_set():
+            self._read_once()
+            self._stop_event.wait(self.interval_s)
+
+    def start(self) -> None:
+        """Start the poller (once, with the run)."""
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._run, name="paper1-trace-tail-stop", daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        """Stop and join the poller, then read the segment a last time (nothing is missed). Idempotent."""
+        thread = self._thread
+        if thread is None:
+            return
+        self._stop_event.set()
+        thread.join()
+        self._thread = None
+        if self._error is None:
+            self._read_once()
+
+    def raise_poller_error(self) -> None:
+        """Raise the poller's error, if any (after the run, so that none goes unseen)."""
+        if self._error is not None:
+            raise RuntimeError(f"trace-tail stop poller failed: {self._error!r}") from self._error
+
     def __call__(self) -> bool:
-        with self._lock:
-            try:
-                self._poll()
-            except (OSError, ValueError, TypeError):
-                self.read_errors += 1
-            return self.counter.d16 >= self.target
+        if self._error is not None:
+            self.raise_poller_error()
+        d16 = self._d16
+        self.d16_at_stop = d16
+        return d16 >= self.target
 
 
 # ---- evaluation ----------------------------------------------------------------------------------
@@ -667,7 +724,12 @@ def run_qualification_replicate(
     )
     runtime.set_closed_loop_stop(run_id, stop)
     drain_evidence = runtime.drain_queue(run_id)
-    outcome = runtime.execute_run(run_plan, "closed_loop")
+    stop.start()  # D4 R2: the trace is read by the poller, never on the slot path
+    try:
+        outcome = runtime.execute_run(run_plan, "closed_loop")
+    finally:
+        stop.close()
+    stop.raise_poller_error()
     warmup_plan = {
         "stage": QUALIFICATION_STAGE,
         "warmup": "NONE",
@@ -675,7 +737,7 @@ def run_qualification_replicate(
         "qualification_completions": int(request.qualification_completions),
         "attempt_budget": int(request.attempt_budget),
         "seed": int(request.seed),
-        "live_stop": {"d16_at_stop": stop.counter.d16, "read_errors": stop.read_errors},
+        "live_stop": {"d16_at_stop": stop.d16_at_stop, "read_errors": stop.read_errors},
     }
     bundle_sha = write_run_bundle(
         out_dir, None, campaign_id=request.campaign_id, run=run_plan, outcome=outcome,
