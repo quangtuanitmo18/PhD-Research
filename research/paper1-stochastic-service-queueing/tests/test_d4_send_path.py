@@ -16,6 +16,7 @@ import asyncio
 import dataclasses
 import functools
 import json
+import sys
 import threading
 import time
 from pathlib import Path
@@ -138,9 +139,26 @@ def _window_violations(tracer: BlockingCallTracer, spy: _RunSpy, campaign_dir: P
     return found, checked
 
 
+# Controller ruling (2026-11-29): macOS jitter; the D4 claim (the write never delays a send) is the causal
+# assertion; Linux keeps the signed 1 ms (note §8 T-D4.1, §9). The macOS bound is the signed pacing
+# test's (test_open_loop_runs_are_paced_by_the_gate_and_sent_on_time, decision record section 9).
+LAG_P99_LIMIT_MS = 2.0 if sys.platform == "darwin" else 1.0
+LATE_SEND_MS = 1.0  # a send this late must not overlap a record write
+
+
+def _write_intervals(campaign_dir: Path, run_id: str) -> list[tuple[int, int]]:
+    """(start_ns, end_ns) of every record write in the run (run-timings ``persist.calls``: writer and
+    persist_now writes, perf_counter_ns, the clock of client_send_ns)."""
+    timings = json.loads((campaign_dir / "raw" / run_id / "run-timings.json").read_text("utf-8"))
+    persist = timings["persist"]
+    assert persist["dropped_count"] == 0, run_id
+    return [(int(start), int(start) + int(duration)) for start, duration in persist["calls"]]
+
+
 def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
-    """T-D4.1: with the write slowed by 100 ms, every request reaches its gate in time and the
-    dispatch lag p99 stays below 1 ms, in every run (4.3, 4.6 and 6.7 req/s)."""
+    """T-D4.1: with the write slowed by 100 ms, every request reaches its gate in time, the dispatch
+    lag p99 stays below the limit in every run (4.3, 4.6 and 6.7 req/s), and no send that left 1 ms
+    or more late was delayed while a record write was in progress (on every platform)."""
     _slow_the_write(monkeypatch)
     campaign_dir, chosen, _engine, collect = _collect_three_runs(tmp_path, attempts=110)
     assert collect() == 0
@@ -150,7 +168,19 @@ def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
         lags = _lags_ms(outcome)
         assert len(lags) == 110
         report[run_id] = (outcome["send_pacing"]["late_at_gate"], quantile_higher(lags, 0.99))
-    assert all(late == 0 and p99 < 1.0 for late, p99 in report.values()), report
+        writes = _write_intervals(campaign_dir, run_id)
+        assert len(writes) >= 3, run_id  # the writer wrote during the run: the check below is not empty
+        origin = outcome["measurement_origin_ns"]
+        overlapping = []
+        for o in outcome["observations"]:
+            due_ns = origin + round(o["scheduled_offset_s"] * 1e9)
+            sent_ns = int(o["client_send_ns"])
+            if (sent_ns - due_ns) / 1e6 >= LATE_SEND_MS:
+                # the delay [due, sent] of a late send overlaps a write
+                overlapping += [(o["request_index"], (sent_ns - due_ns) / 1e6) for start, end in writes
+                                if start <= sent_ns and due_ns <= end]
+        assert not overlapping, (run_id, overlapping)
+    assert all(late == 0 and p99 < LAG_P99_LIMIT_MS for late, p99 in report.values()), report
 
 
 def test_no_blocking_call_between_handover_and_send(tmp_path: Path, monkeypatch) -> None:
@@ -269,7 +299,7 @@ class _ServiceTimeEngine(FakeEngine):
 
 
 def _closed_loop_throughput(tmp_path: Path) -> float:
-    seeded, campaign_dir, _toml, runs, hooks, trace_path = seat_and_freeze(tmp_path, attempts=320)
+    seeded, campaign_dir, _toml, runs, hooks, trace_path = seat_and_freeze(tmp_path, attempts=960)
     k16 = next(r.run_id for r in runs if "-K16-" in str(r.run_id))
     config_path = campaign_dir / "manifest" / "runtime-config.json"
     config = json.loads(config_path.read_text("utf-8"))
@@ -280,7 +310,7 @@ def _closed_loop_throughput(tmp_path: Path) -> float:
     argv = ["collect", "--campaign", PILOT, "--root", str(seeded.root), "--manifest", str(campaign_dir / "main.json")]
     assert cmds.campaign_main(argv, runtime_hooks=all_hooks) == 0
     observations = _outcome(campaign_dir, k16)["observations"]
-    assert len(observations) == 320 and all(o["completed"] for o in observations)
+    assert len(observations) == 960 and all(o["completed"] for o in observations)
     span_s = (max(int(o["completion_ns"]) for o in observations)
               - min(int(o["client_send_ns"]) for o in observations)) / 1e9
     return len(observations) / span_s
