@@ -142,7 +142,49 @@ def _window_violations(tracer: BlockingCallTracer, spy: _RunSpy, campaign_dir: P
 # Controller ruling (2026-11-29): macOS: the signed pacing test covers Mac lag; this test asserts the D4
 # claim only (the write never delays a send). Linux: signed p99 < 1 ms (note §8 T-D4.1, §9).
 LAG_P99_LIMIT_MS: float | None = None if sys.platform == "darwin" else 1.0
-LATE_SEND_MS = 1.0  # a send this late must not overlap a record write
+# Controller ruling (2026-11-30): blocked-send signature. A send that a record write blocked leaves right
+# when that write ends; a send that merely happens during a write is not evidence (writes cover about 10 %
+# of a run, and 1-14 ms jitter late sends occur outside writes too: the 1.172 ms send of request 66 that
+# fell inside the slowed write's sleep, 2026-11-30, failed the earlier any-overlap check by chance).
+BLOCKED_MIN_LAG_MS = 20.0
+BLOCKED_AFTER_END_NS = 5_000_000
+
+
+def _write_blocked_sends(sends: list[tuple[int, int, int]], writes: list[tuple[int, int]]) -> list[tuple[int, float]]:
+    """``(request_index, lag_ms)`` of sends with the write-blocked signature: lag >= 20 ms and the send
+    stamp within 5 ms after the end of a write that began before the send's scheduled time
+    (write_start <= scheduled <= write_end <= sent <= write_end + 5 ms). ``sends`` are
+    ``(request_index, scheduled_ns, sent_ns)``; ``writes`` are ``(start_ns, end_ns)``."""
+    flagged: list[tuple[int, float]] = []
+    for idx, due_ns, sent_ns in sends:
+        lag_ms = (sent_ns - due_ns) / 1e6
+        if lag_ms >= BLOCKED_MIN_LAG_MS and any(
+            start <= due_ns <= end <= sent_ns <= end + BLOCKED_AFTER_END_NS for start, end in writes
+        ):
+            flagged.append((idx, lag_ms))
+    return flagged
+
+
+def _lag_during_vs_outside_writes(sends: list[tuple[int, int, int]],
+                                  writes: list[tuple[int, int]]) -> dict[str, float | None]:
+    """Diagnostic only: the largest lag of sends stamped during a write and outside every write."""
+    during = [(s - d) / 1e6 for _i, d, s in sends if any(a <= s <= b for a, b in writes)]
+    outside = [(s - d) / 1e6 for _i, d, s in sends if not any(a <= s <= b for a, b in writes)]
+    return {"max_lag_ms_during_writes": max(during, default=None), "sends_during_writes": len(during),
+            "max_lag_ms_outside_writes": max(outside, default=None)}
+
+
+def test_write_blocked_signature_checker() -> None:
+    """Self-test of the T-D4.1 checker on synthetic data (ruling 2026-11-30)."""
+    ms = 1_000_000
+    writes = [(1_000 * ms, 1_110 * ms)]  # one 110 ms write
+    blocked = (1, 1_051 * ms, 1_111 * ms)  # due during the write, left 1 ms after its end: lag 60 ms
+    inside = (2, 1_060 * ms, 1_060 * ms + 1_200_000)  # left during the write, 1.2 ms late
+    stalled = (3, 2_000 * ms, 2_127 * ms)  # 127 ms late, no write ends near it
+    assert _write_blocked_sends([blocked, inside, stalled], writes) == [(1, 60.0)]
+    assert _write_blocked_sends([inside, stalled], writes) == []
+
+
 
 
 def _write_intervals(campaign_dir: Path, run_id: str) -> list[tuple[int, int]]:
@@ -192,13 +234,14 @@ def test_tracer_records_calls_and_the_locks_held(tmp_path: Path) -> None:
 
 
 def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
-    """T-D4.1: with the write slowed by 100 ms, every request reaches its gate in time and no send that
-    left 1 ms or more late was delayed while a record write was in progress (every platform); on Linux
-    the dispatch lag p99 also stays below 1 ms in every run (4.3, 4.6 and 6.7 req/s)."""
+    """T-D4.1: with the write slowed by 100 ms, every request reaches its gate in time and no send has
+    the write-blocked signature (every platform); on Linux the dispatch lag p99 also stays below 1 ms in
+    every run (4.3, 4.6 and 6.7 req/s)."""
     _slow_the_write(monkeypatch)
     campaign_dir, chosen, _engine, collect = _collect_three_runs(tmp_path, attempts=110)
     assert collect() == 0
     report = {}
+    diagnostics: dict[str, dict[str, float | None]] = {}
     for run_id in chosen:
         outcome = _outcome(campaign_dir, run_id)
         lags = _lags_ms(outcome)
@@ -207,16 +250,13 @@ def test_slow_write_does_not_delay_sends(tmp_path: Path, monkeypatch) -> None:
         writes = _write_intervals(campaign_dir, run_id)
         assert len(writes) >= 3, run_id  # the writer wrote during the run: the check below is not empty
         origin = outcome["measurement_origin_ns"]
-        overlapping = []
-        for o in outcome["observations"]:
-            due_ns = origin + round(o["scheduled_offset_s"] * 1e9)
-            sent_ns = int(o["client_send_ns"])
-            if (sent_ns - due_ns) / 1e6 >= LATE_SEND_MS:
-                # the delay [due, sent] of a late send overlaps a write
-                overlapping += [(o["request_index"], (sent_ns - due_ns) / 1e6) for start, end in writes
-                                if start <= sent_ns and due_ns <= end]
-        assert not overlapping, (run_id, overlapping)
+        sends = [(int(o["request_index"]), origin + round(o["scheduled_offset_s"] * 1e9), int(o["client_send_ns"]))
+                 for o in outcome["observations"]]
+        diagnostics[run_id] = _lag_during_vs_outside_writes(sends, writes)
+        blocked = _write_blocked_sends(sends, writes)
+        assert not blocked, (run_id, blocked)
     print(f"T-D4.1 (late_at_gate, lag p99 ms) per run: {report}")  # recorded on every platform
+    print(f"T-D4.1 lag during vs outside writes (diagnostic only): {diagnostics}")
     assert all(late == 0 for late, _p99 in report.values()), report
     if LAG_P99_LIMIT_MS is not None:
         assert all(p99 < LAG_P99_LIMIT_MS for _late, p99 in report.values()), report
