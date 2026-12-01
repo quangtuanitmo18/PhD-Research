@@ -12,14 +12,14 @@
 
 ## Giá trị hiện hành (đọc ở đây trước; thêm 2026-11-24 sau T9 trên 2h)
 
-`src` đóng băng cho pilot: image 2k là image của ngày thuê (cập nhật 2026-11-30, build 2k cho D4 + D3 + R2; **chưa push**: push, đọc lại digest trên registry và tạo template `paper1-harness-2k` là một bước duyệt riêng, rồi mới điền id template). Đổi `src` nào cũng phải build lại, rồi T8 và
+`src` đóng băng cho pilot: image 2k là image của ngày thuê (cập nhật 2026-11-30, build 2k cho D4 + D3 + R2; push 2026-12-01, `docs/evidence/pass2k-build-2026-11/PUSH.md`). Đổi `src` nào cũng phải build lại, rồi T8 và
 T9. Bảng này là nguồn duy nhất; giá trị cũ ở phụ lục "Lịch sử image", chỉ để tra.
 
 | Mục | Giá trị |
 |---|---|
-| Image | `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528` (pass 2k, build 2026-11-30; image manifest, không phải index; repo Docker Hub Private; **chưa push** — sau push, digest đọc lại trên registry phải bằng giá trị này, ghi ở `docs/evidence/pass2k-build-2026-11/PUSH.md`) |
+| Image | `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528` (pass 2k, build 2026-11-30; image manifest, không phải index; repo Docker Hub Private; push 2026-12-01, digest trên registry bằng giá trị này: `docs/evidence/pass2k-build-2026-11/PUSH.md`) |
 | Release (`shasum -a 256 environment/nvidia/release.json`, C0, C8R7, C12) | `ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff` (99 tệp, thêm `budget_writer.py`; nhánh `feature/paper1-v4-run-limits`, worktree `paper1-v4-run-limits`) |
-| Template Runpod | **tạo khi push 2k** (tên `paper1-harness-2k`; điền id sau khi đọc lại). Cũ: `sy54lcl3fo` = 2j, `ek99e8rcua` = 2i, `iqohd78gsq` = 2h, giữ lại để tra |
+| Template Runpod | id `w2dkxotzfs`, tên `paper1-harness-2k` (tạo 2026-12-01, đọc lại). Cũ: `sy54lcl3fo` = 2j, `ek99e8rcua` = 2i, `iqohd78gsq` = 2h, giữ lại để tra |
 | Chuỗi người ký (mọi file ký) | `Nguyen Quang Tuan (quangtuanitmo18)` |
 | SHA hàm ký `/workspace/p1-sign-helpers.sh` (C4) | `ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8` |
 | Trần qualify (C6) | 7200 s / 5 USD |
@@ -57,7 +57,7 @@ username `tuanquang1811`, password = token. Không dán token vào chat.
 
 | Ô | Giá trị |
 |---|---|
-| Name | `paper1-harness-2k` (id điền khi tạo, sau push 2k; template cũ ở phụ lục "Lịch sử image") |
+| Name | `paper1-harness-2k` (id `w2dkxotzfs`; template cũ ở phụ lục "Lịch sử image") |
 | Visibility / Compute type | Private / NVIDIA GPU |
 | Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528` (pass 2k; các image cũ ở phụ lục "Lịch sử image") |
 | Registry credentials | mục ở A2 |
@@ -227,7 +227,7 @@ cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/res
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
 0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
 `gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
-chat**: `templateId` <id của `paper1-harness-2k`, điền khi tạo> (image `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528`, pass 2k), `cloud` SECURE,
+chat**: `templateId` `w2dkxotzfs` (`paper1-harness-2k`, image `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528`, pass 2k), `cloud` SECURE,
 `gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
 có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
 giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.
@@ -748,9 +748,9 @@ riêng (`id_rsa`), không dán nội dung prompt.
 - **Build 2j (2026-11-27), đã điền:** C0 release `044b1fd7…2eeb` (98 tệp); C1 template `sy54lcl3fo`
   (`paper1-harness-2j`), image `tuanquang1811/paper1-nvidia-harness@sha256:4def3ac2…a53ad`; B6 biên
   nhận `docs/evidence/pass2j-build-2026-11/release-build-receipt.json`.
-- **Build 2k (2026-11-30), đã điền (chưa push):** C0 release `ea14a2cf…24ff` (99 tệp); image
+- **Build 2k (2026-11-30, push 2026-12-01), đã điền:** C0 release `ea14a2cf…24ff` (99 tệp); image
   `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0…9528`; B6 biên nhận
-  `docs/evidence/pass2k-build-2026-11/release-build-receipt.json`; C1 template điền khi tạo sau push.
+  `docs/evidence/pass2k-build-2026-11/release-build-receipt.json`; C1 template `w2dkxotzfs` (`paper1-harness-2k`).
 - **Không thuê A100 trước khi T9 (pod CPU) xanh** (quyết định 2026-11-22).
 - **Stop "không xác nhận"** (note `2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md`, U1–U7, ký
   2026-11-21): bước mới C8R3b (diễn tập) và đoạn mới ở C11 (pilot), lệnh `resolve-unconfirmed-stop` trước
@@ -775,7 +775,7 @@ mỗi image: `paper1-harness-2c` → `2d` (2026-11-20) → `2e` → `2f` (2026-1
 | 2h | `66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` | `f054e2a9…be2c` | 2026-11-27 | `docs/evidence/pass2h-build-2026-11/` (template `iqohd78gsq` giữ tên `paper1-harness-2h`) |
 | 2i | `2aa33e4ddce48d0eb79dd33295d888685d37aefec8bb99b04d1cbd4feffabe7d` | `83dd821e…15ff3` | 2026-11-27 | `docs/evidence/pass2i-build-2026-11/` (template `ek99e8rcua` = `paper1-harness-2i`) |
 | 2j | `4def3ac2ca776d6678c7a24f4d39e9062c9ee27e23e7421faf1ea02d8c9a53ad` | `044b1fd7…2eeb` | 2026-11-30 | `docs/evidence/pass2j-build-2026-11/` (template `sy54lcl3fo` = `paper1-harness-2j`) |
-| **2k (hiện hành, chưa push)** | `ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528` | `ea14a2cf…24ff` | — | `docs/evidence/pass2k-build-2026-11/` (template tạo khi push) |
+| **2k (hiện hành)** | `ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528` | `ea14a2cf…24ff` | — | `docs/evidence/pass2k-build-2026-11/` (template `w2dkxotzfs` = `paper1-harness-2k`) |
 
 Khác: dòng `C0_RELEASE=` ở C8R7 còn `8ab788a6…` của 2g đến 2026-11-24 (pin cũ, bắt được ở T9 trên 2h, O1).
 

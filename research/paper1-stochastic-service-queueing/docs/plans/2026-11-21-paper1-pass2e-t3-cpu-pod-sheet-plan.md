@@ -680,7 +680,7 @@ Evidence: `docs/evidence/t9b-2j-2026-11-28/`.
 
 **Image and release (filled 2026-11-30, after the build):**
 - Image 2k, built 2026-11-30 from `022787e`: manifest `sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528`. Release `ea14a2cf…24ff` (99 files), build code `b5ab83fe…`. Evidence: `docs/evidence/pass2k-build-2026-11/`.
-- **Not pushed yet.** The push, the registry read-back, `PUSH.md` and a template `paper1-harness-2k` follow the researcher's push approval; the template id is filled in then.
+- **Pushed 2026-12-01** (`docs/evidence/pass2k-build-2026-11/PUSH.md`): the registry digest equals the build. Template **`w2dkxotzfs`** = `paper1-harness-2k`.
 - Pod and volume as in sections 13–14: `cpu3g`, 32 vCPU, Secure, EU-RO-1 first; a 200 GB STANDARD network volume at `/workspace`. Names `paper1-t9-2k-cpu` and `paper1-t9-2k-workspace`. Stock and price are read again at the "go".
 
 **One script set (`docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`).**
