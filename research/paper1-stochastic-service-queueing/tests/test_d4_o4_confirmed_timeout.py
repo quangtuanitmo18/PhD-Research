@@ -733,6 +733,9 @@ def _run_script(script: str, tag: str, *args: str) -> dict[str, Any]:
     return json.loads(lines[-1][len(tag) + 1:])
 
 
+# K5 (2026-12-02): local disk. On a slow disk the 0.3 s budget is spent by the synchronous writes before the
+# first request, the stop is confirmed at stage_boundary and the late stop is never set up (K2).
+@pytest.mark.basetemp_disk("local")
 @pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
 def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -> None:
     """T-D4.4 (README S1, S2), each in its own process, as in the README (S2's real ``stop-owned`` step

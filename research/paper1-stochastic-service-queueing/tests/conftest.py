@@ -29,6 +29,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "slow: long T3 chain test; deselected in routine runs, required at gates")
+    config.addinivalue_line("markers", "basetemp_disk(kind): the disk tmp_path must be on; 'local' is probed "
+                                       "before the test (tests/basetemp_disk.py, K5 of 2026-12-02)")
     if config.getoption("--gate"):
         os.environ[GATE_ENV] = "1"
 
@@ -76,3 +78,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if deselected:
         config.hook.pytest_deselected(items=deselected)
         items[:] = keep
+
+
+@pytest.fixture(autouse=True)
+def _basetemp_disk_check(request: pytest.FixtureRequest) -> None:
+    """K5 (2026-12-02): a test marked ``basetemp_disk("local")`` fails in setup, with the measured persist
+    time, when its tmp_path is on a slow disk (tests/basetemp_disk.py)."""
+    marker = request.node.get_closest_marker("basetemp_disk")
+    if marker is None:
+        return
+    from tests import basetemp_disk
+
+    kind = marker.args[0] if marker.args else None
+    if kind != basetemp_disk.LOCAL:
+        raise ValueError(f"basetemp_disk marker: unknown kind {kind!r}")
+    problem = basetemp_disk.local_disk_problem(request.getfixturevalue("tmp_path"))
+    if problem is not None:
+        pytest.fail(problem, pytrace=False)

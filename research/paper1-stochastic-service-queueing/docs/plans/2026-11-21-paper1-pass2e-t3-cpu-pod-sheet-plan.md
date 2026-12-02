@@ -787,3 +787,21 @@ Evidence: `docs/evidence/t9b-2j-2026-11-28/`.
 - **Per qualification replicate** (reviewer, 2026-11-30):
   - the poller's read count and `live_stop.read_errors`, plus `poller_join_timed_out` if present;
   - the share of time at c = 16, against the 0.62 of the 2j chain.
+
+### 16.1 The basetemp disk of every step (K5, reviewer ruling of 2026-12-02)
+
+T9 on image 2k ran the D4/D3 tests with `--basetemp=/workspace/t3-tmp-d4`, on the network volume. That choice was the script's; the sheet did not name it. Five tests failed there (T9 M5). K1–K4 (`docs/evidence/k1-k5-2026-12-02/`) showed that these five assume a fast `tmp_path`. They now carry `@pytest.mark.basetemp_disk("local")`. A probe in `tests/conftest.py` fails them in setup, with the measured persist time, when `tmp_path` is slower than 20 ms per persist (`tests/basetemp_disk.py`).
+
+| Step | Where (T9 script) | `--basetemp` | Disk | Need |
+|---|---|---|---|---|
+| p5: cgroup and mount probe tests | `t9-mac.sh p5` | `/workspace/t3-tmp-probe` | network volume | none; it probes `/workspace` on purpose |
+| 1: N7 tool and `client_ceiling` | `step1-bench.sh` | `/workspace/t9-disk`, `/root/t9-disk` | both | both by design (M1, M2) |
+| 2: D4/D3 tests | `run-t9.sh` | was `/workspace/t3-tmp-d4`; **next run: `/root/t3-tmp-d4`** | **container disk** | five tests need a local disk (marker); the other tests passed on both disks |
+| 3: T3 chain and three scenarios, `--gate` | `run-t9.sh` | `/workspace/t3-tmp` | network volume | by design: the campaign is on `/workspace` as the preflight requires; N3 sizes the fake service time from that ceiling (§15.1) |
+| after-T9 unit tests | `after-t9.sh` | `/workspace/t3-tmp-unit` | network volume | none (passed on it in T9) |
+| post-checks | `after-t9.sh` | `/workspace/t3-tmp` | network volume | reads step 3's output where it is |
+
+Rules from now on:
+- Every pytest step in a sheet names its `--basetemp` and the disk under it.
+- A test that needs a local disk carries the marker. On a slow disk it fails in setup with the measured value, never with another signature.
+- The T9 scripts under `docs/evidence/t9-2k-dryrun-2026-11-30/scripts/` are evidence and stay unchanged. The next script set (the pilot-2 rental-day dry-run, run-table item 8) uses `/root/t3-tmp-d4` for step 2.

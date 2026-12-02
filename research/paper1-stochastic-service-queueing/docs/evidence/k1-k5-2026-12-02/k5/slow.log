@@ -1,0 +1,19 @@
+.......EEEEE                                                             [100%]
+==================================== ERRORS ====================================
+________ ERROR at setup of test_late_stop_owned_s1_s2_repeated[before] _________
+this test needs its basetemp on a local disk (@pytest.mark.basetemp_disk('local')): a persist in /slow/bt-k5/test_late_stop_owned_s1_s2_rep0 took 110.1 ms (median of 3), above 20 ms. Run it with --basetemp on the container disk (e.g. /root/...), not on a network volume; see tests/basetemp_disk.py
+_________ ERROR at setup of test_late_stop_owned_s1_s2_repeated[after] _________
+this test needs its basetemp on a local disk (@pytest.mark.basetemp_disk('local')): a persist in /slow/bt-k5/test_late_stop_owned_s1_s2_rep1 took 109.1 ms (median of 3), above 20 ms. Run it with --basetemp on the container disk (e.g. /root/...), not on a network volume; see tests/basetemp_disk.py
+______ ERROR at setup of test_late_stop_owned_s1_s2_repeated[direct6072] _______
+this test needs its basetemp on a local disk (@pytest.mark.basetemp_disk('local')): a persist in /slow/bt-k5/test_late_stop_owned_s1_s2_rep2 took 110.0 ms (median of 3), above 20 ms. Run it with --basetemp on the container disk (e.g. /root/...), not on a network volume; see tests/basetemp_disk.py
+_ ERROR at setup of test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded _
+this test needs its basetemp on a local disk (@pytest.mark.basetemp_disk('local')): a persist in /slow/bt-k5/test_execute_run_genuine_ceili0 took 109.0 ms (median of 3), above 20 ms. Run it with --basetemp on the container disk (e.g. /root/...), not on a network volume; see tests/basetemp_disk.py
+______ ERROR at setup of test_the_stop_fires_late_by_at_most_the_interval ______
+this test needs its basetemp on a local disk (@pytest.mark.basetemp_disk('local')): a persist in /slow/bt-k5/test_the_stop_fires_late_by_at0 took 110.2 ms (median of 3), above 20 ms. Run it with --basetemp on the container disk (e.g. /root/...), not on a network volume; see tests/basetemp_disk.py
+=========================== short test summary info ============================
+ERROR tests/test_d4_o4_confirmed_timeout.py::test_late_stop_owned_s1_s2_repeated[before]
+ERROR tests/test_d4_o4_confirmed_timeout.py::test_late_stop_owned_s1_s2_repeated[after]
+ERROR tests/test_d4_o4_confirmed_timeout.py::test_late_stop_owned_s1_s2_repeated[direct6072]
+ERROR tests/test_d4_interrupt_race.py::test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded
+ERROR tests/test_d4_closed_loop_stop.py::test_the_stop_fires_late_by_at_most_the_interval
+7 passed, 5 errors in 4.47s

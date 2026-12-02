@@ -113,6 +113,9 @@ def _crossing_ns(rep_dir: Path, target: int) -> int:
     raise AssertionError("the live D16 never reached the target in the run's trace")
 
 
+# K5 (2026-12-02): local disk. The fake engine appends its admission trace to tmp_path under its own lock on
+# every request; on a slow disk that bounds the fake server, not the client (K4).
+@pytest.mark.basetemp_disk("local")
 def test_the_stop_fires_late_by_at_most_the_interval(tmp_path: Path) -> None:
     """(c): the run stops at D16 = n (not at its budget); the attempts sent after the moment the live D16
     reached n are at most interval x observed rate, plus one claim in progress per slot (k = 16)."""

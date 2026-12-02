@@ -252,6 +252,9 @@ def test_execute_run_interrupted_mid_request_leaves_a_signal_failure_artifact_an
         wd.close()
 
 
+# K5 (2026-12-02): local disk. The 0.10 s budget is smaller than the synchronous writes before the first
+# request on a slow disk (launcher lock with fsync, budget records): the ceiling is crossed at stage_boundary (K3).
+@pytest.mark.basetemp_disk("local")
 def test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded(
     tmp_path: Path, monkeypatch
 ) -> None:

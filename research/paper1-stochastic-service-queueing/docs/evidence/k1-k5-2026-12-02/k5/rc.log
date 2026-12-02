@@ -1,0 +1,3 @@
+slow rc=1 7 passed, 5 errors in 4.47s
+fast rc=0 12 passed in 12.55s
+done

@@ -1,0 +1,14 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_ test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded _
+tests/k3_ceiling_scratch.py:266: in test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded
+    outcome = runtime.execute_run(run, "sequential_s0")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_runtime.py:8320: in execute_run
+    self.watchdog.check_and_advance("stage_boundary")
+/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_runtime.py:1828: in check_and_advance
+    raise exceeded
+E   paper1.nvidia_runtime.BudgetExceededError: campaign max_seconds ceiling (0.1s) exceeded at phase=stage_boundary: elapsed=0.146s under this authorization (campaign cumulative 0.146s)
+=========================== short test summary info ============================
+FAILED tests/k3_ceiling_scratch.py::test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded
+1 failed in 1.30s

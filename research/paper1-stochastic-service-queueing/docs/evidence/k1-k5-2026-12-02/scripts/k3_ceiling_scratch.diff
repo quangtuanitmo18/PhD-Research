@@ -1,0 +1,11 @@
+--- tests/test_d4_interrupt_race.py (T9 bundle ee4f660d)
++++ tests/k3_ceiling_scratch.py (scratch, not committed to tests/)
+@@ -261,7 +261,7 @@
+         cancel_token.wait(5.0)
+         return {"status": "ok", "completed": True}
+ 
+-    runtime, run = _runtime(tmp_path, dispatcher, max_seconds=0.10)
++    runtime, run = _runtime(tmp_path, dispatcher, max_seconds=float(__import__("os").environ.get("K3_MAX_S", "0.10")))
+     try:
+         outcome = runtime.execute_run(run, "sequential_s0")
+         assert outcome["status"] == "PARTIAL" and outcome["reason"] == "BUDGET_CEILING_EXCEEDED"
