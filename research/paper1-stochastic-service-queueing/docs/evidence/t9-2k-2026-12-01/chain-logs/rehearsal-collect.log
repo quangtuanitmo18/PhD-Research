@@ -1,0 +1,6 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl collect --campaign nvidia-campaign-v4-pilot --root /workspace/rehearsal --manifest /workspace/rehearsal/nvidia-campaign-v4-pilot/manifest/main-authorization.json --release /opt/paper1/environment/nvidia/release.json
+rc=0
+--- stdout
+
+--- stderr
+REHEARSAL_L7_NOT_APPLIED: no frozen warm-up timeouts; rehearsal uses the 4 base runs

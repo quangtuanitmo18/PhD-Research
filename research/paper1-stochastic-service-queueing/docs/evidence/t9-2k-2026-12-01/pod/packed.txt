@@ -1,0 +1,9 @@
+647b2f3b43a3e4bbf863d1cb31fc935ef23a0456d735d62be9bc693cad94fb7d  /workspace/t9-evidence.tgz
+f8b5f2553db20c2fad4764f33b3af5727e8acf8c1df6d676bf7fb3a990bd9ab6  /workspace/t9-traces.tgz
+2026-12-01T19:01:12Z started; hard cap 2026-12-02T04:52:30Z
+2026-12-01T23:58:17Z run finished: d4 rc=1 main rc=0
+2026-12-01T23:58:29Z unit tests rc=0
+2026-12-01T23:58:33Z post-checks rc=0
+2026-12-01T23:58:35Z T6 tally rc=0
+2026-12-01T23:58:43Z D4 extract rc=0
+2026-12-01T23:58:59Z packed evidence files=730 trace files=119

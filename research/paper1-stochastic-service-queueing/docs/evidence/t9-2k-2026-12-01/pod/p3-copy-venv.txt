@@ -1,0 +1,22 @@
+ee4f660d097a96615f2c8290bb77eca88ae9905ff45a1f99c9a825f82a2d4e9b  t3-tests.tgz
+758ce476982c00d9246d74c0c7e1c51dbab04b140c38b1291f9f6ef3d2e562b9  release-build-receipt.json
+analysis
+configs
+docs
+tests
+Activate with: source t3-venv/bin/activate
+ + iniconfig==2.3.1
+ + packaging==26.4
+ + pluggy==1.7.0
+ + pygments==2.21.0
+ + pytest==9.1.1
+pytest 9.1.1 paper1 /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+pytest in harness venv: False
+total 34
+-rwxrwxr-x 1 root root  4173 Dec  1 16:25 after-t9.sh
+-rw-rw-r-- 1 root root  3034 Dec  1 16:25 ceiling_compare.py
+-rw-rw-r-- 1 root root  1377 Dec  1 16:25 lag_probe.py
+-rwxrwxr-x 1 root root  2753 Dec  1 16:25 run-t9.sh
+-rwxrwxr-x 1 root root  1905 Dec  1 16:25 step1-bench.sh
+-rwxrwxr-x 1 root root 12884 Dec  1 16:25 t9-mac.sh
+-rw-rw-r-- 1 root root  6528 Dec  1 16:25 t9_d4_extract.py

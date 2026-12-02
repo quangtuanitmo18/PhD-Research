@@ -1,0 +1,5 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl estimate --campaign nvidia-campaign-v4-pilot --root /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns --authorization /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/estimate-authorization.json --release /opt/paper1/environment/nvidia/release.json
+rc=0
+--- stdout
+
+--- stderr

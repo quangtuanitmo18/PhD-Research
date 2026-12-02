@@ -1,0 +1,4 @@
+TARGET     SOURCE                                               FSTYPE OPTIONS
+/workspace mfs#euro.runpod.net:9421[/networkvolumes/4gjb5ywi0r] fuse   rw,nosuid,nodev,relatime,user_id=0,group_id=0,allow_other
+Filesystem                Size  Used Avail Use% Mounted on
+mfs#euro.runpod.net:9421  2.3P  1.7P  605T  74% /workspace

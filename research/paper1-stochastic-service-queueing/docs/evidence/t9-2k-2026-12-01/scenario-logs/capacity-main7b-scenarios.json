@@ -1,0 +1,112 @@
+{
+  "bracket_rps": null,
+  "config_sha256": "f30b6be7c8348b8c7a265a7684bd11ba6a6db4fd142098bf6ee66bf5aa63cf75",
+  "evidence_sha256": "b1007fd3389c6de19d48840bee4d1afcbe408266c4de57e6f1e5a32f8b2fbf66",
+  "lambda_cap_hat_rps": 5.574815323398958,
+  "method": "CLOSED_LOOP_MU16",
+  "model_id": "main7b",
+  "next_qualification_completions": 1600,
+  "probe_count": 1,
+  "probes": [
+    {
+      "completion_ratio": 0.9995289684408856,
+      "observation": {
+        "attempted_requests": 2123,
+        "completed_requests": 2122,
+        "dispatch_lag_p99_s": 0.0004118933493959531,
+        "model_or_server_errors": 1,
+        "rate_rps": 4.459852258719167,
+        "resource_samples_count": 480,
+        "safety_cap_reached": false,
+        "window_mean_q": [
+          0.6666666666666666,
+          0.20833333333333334,
+          0.35833333333333334,
+          0.6666666666666666
+        ]
+      },
+      "passed": false,
+      "queue_slope_per_s": 0.00012499999999999998,
+      "rate_rps": 4.459852258719167,
+      "reasons": [
+        "MODEL_OR_SERVER_ERROR"
+      ]
+    }
+  ],
+  "qualification_completions": 1600,
+  "raw_file_inventory": {
+    "qualification/capacity-cl/main7b/rep1/bundle.json": "f5e68a1cc6b5c34fc71bf55f532b573b328aaa729e47486f61bec04dc9f0f76d",
+    "qualification/capacity-cl/main7b/rep2/bundle.json": "8bde2a81aab07f3fbb1ef3a46f0787b2302b38825fc4a5c98c5d73dce423045c",
+    "qualification/capacity-main7b.jsonl": "a54b0ecf3fb8176a5201379bcafe595f2852cf765aa8b72db9ab95c9758d8069",
+    "qualification/e0-external3b.json": "e4790a66f531b342ec8b44e014fb50d77e54c4fedc7e8a9d74696632577d7b6a",
+    "qualification/e0-main7b.json": "9efe9494e8f9674285f1a711555a1ab8a016992f1d0a648b8f32ae5d2821d3e0",
+    "qualification/overhead-raw.jsonl": "a54b0ecf3fb8176a5201379bcafe595f2852cf765aa8b72db9ab95c9758d8069",
+    "qualification/state-external3b.json": "da1d54ac3beb4836dbb21245b28510a69425b9bc08e4f12c037f44d1b1236732",
+    "qualification/state-main7b.json": "da1d54ac3beb4836dbb21245b28510a69425b9bc08e4f12c037f44d1b1236732"
+  },
+  "replicate_relative_diff": 0.0013399882993503892,
+  "replicates": [
+    {
+      "attempt_budget": 3432,
+      "attempted_requests": 1736,
+      "completed_requests": 1736,
+      "completion_ratio": 1.0,
+      "completions": 1621,
+      "d16": 1601,
+      "evidence_sha256": "f5e68a1cc6b5c34fc71bf55f532b573b328aaa729e47486f61bec04dc9f0f76d",
+      "halves_note": null,
+      "halves_relative_diff": 0.005773322319413031,
+      "mu16_first_half_rps": 5.587158238125716,
+      "mu16_rps": 5.571080229746761,
+      "mu16_second_half_rps": 5.554994618239733,
+      "qualification_completions": 1600,
+      "reason": null,
+      "replicate": 1,
+      "reuse_factor": 1.682171,
+      "run_id": "nvidia-campaign-v4-pilot-main7b-CAP-QUAL-rep1-seed1101",
+      "run_reason": "OK",
+      "run_status": "COMPLETE",
+      "seed": 1101,
+      "share_completions_at_k": 0.9876619370758791,
+      "share_time_at_k": 0.9842328692499626,
+      "status": "RESOLVED",
+      "stopped_early": true,
+      "tau16_s": 287.37694198900004,
+      "window_end_ns": 1347442254494054,
+      "window_start_ns": 1347150273855155
+    },
+    {
+      "attempt_budget": 3432,
+      "attempted_requests": 1737,
+      "completed_requests": 1737,
+      "completion_ratio": 1.0,
+      "completions": 1622,
+      "d16": 1601,
+      "evidence_sha256": "8bde2a81aab07f3fbb1ef3a46f0787b2302b38825fc4a5c98c5d73dce423045c",
+      "halves_note": null,
+      "halves_relative_diff": 0.0008189606537181064,
+      "mu16_first_half_rps": 5.5808342320767474,
+      "mu16_rps": 5.578550417051155,
+      "mu16_second_half_rps": 5.576265619182855,
+      "qualification_completions": 1600,
+      "reason": null,
+      "replicate": 2,
+      "reuse_factor": 1.686047,
+      "run_id": "nvidia-campaign-v4-pilot-main7b-CAP-QUAL-rep2-seed1102",
+      "run_reason": "OK",
+      "run_status": "COMPLETE",
+      "seed": 1102,
+      "share_completions_at_k": 0.9870530209617756,
+      "share_time_at_k": 0.9835189557506517,
+      "status": "RESOLVED",
+      "stopped_early": true,
+      "tau16_s": 286.992118079,
+      "window_end_ns": 1347759046302481,
+      "window_start_ns": 1347467244994127
+    }
+  ],
+  "runtime_sha256": "a54b0ecf3fb8176a5201379bcafe595f2852cf765aa8b72db9ab95c9758d8069",
+  "schema_version": "paper1-nvidia-capacity-v3",
+  "source_sha256": "b5ab83fe5a0350a0668f6663f8d17d1eb1c5a9f3bba721cbd35e97c28c887277",
+  "status": "RESOLVED"
+}
