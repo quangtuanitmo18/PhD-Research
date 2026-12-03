@@ -28,7 +28,8 @@
 #      P2_BALANCE=<usd> on the command line in the dry-run only: outside it P2_BALANCE and P2_SUPERVISOR_CONFIRM
 #      are refused, B2); never read by a tool. Any read <= 10 USD is the whole-rental stop.
 # Dry-run switches (refused by the pod scripts on a pod): P2_DRYRUN_ROOT (another campaign root), P2_PRACTICE=1
-#      (typing session: the real prompts are asked, the pod still writes the test signer).# Env: P2_HOST, P2_PORT (ssh), P2_DIR (local folder for this rental), P2_NAME (rehearsal results name under
+#      (typing session: the real prompts are asked, the pod still writes the test signer).
+# Env: P2_HOST, P2_PORT (ssh), P2_DIR (local folder for this rental), P2_NAME (rehearsal results name under
 #      ~/paper1-results/rehearsal/), P2_RESULTS (pilot results name under ~/paper1-results/, default
 #      nvidia-campaign-v4-pilot-pilot2), P2_BACKUP (C12 second copy), P2_KNOWN_HOSTS, P2_COMMIT (bundle).
 set -uo pipefail
@@ -244,7 +245,7 @@ c8r7)
 c8r8)
   R=$HOME/paper1-results/rehearsal/${P2_NAME:?set P2_NAME}
   { echo "== pod facts (read after the rehearsal; collect has not started)"
-    ssh_pod "grep -h '^PILOT-UNCHANGED' /workspace/p2-logs/c8r-r5.log; ls /workspace/campaigns/$CAMPAIGN/qualification/preflight-failure.json 2>&1 | tail -1; grep -l NVIDIA_SMI_TIMEOUT /workspace/p2-logs/*.log 2>/dev/null | head -3; grep -h 'REHEARSAL_L7_NOT_APPLIED\|BUDGET_CEILING_EXCEEDED' /workspace/p2-logs/c8r-r3.log | head -2"
+    ssh_pod "grep -h '^PILOT-UNCHANGED' /workspace/p2-logs/c8r-r5.log; ls ${P2_DRYRUN_ROOT:-/workspace/campaigns}/$CAMPAIGN/qualification/preflight-failure.json 2>&1 | tail -1; grep -l NVIDIA_SMI_TIMEOUT /workspace/p2-logs/*.log 2>/dev/null | head -3; grep -h 'REHEARSAL_L7_NOT_APPLIED\|BUDGET_CEILING_EXCEEDED' /workspace/p2-logs/c8r-r3.log | head -2"
     echo "== the extract and the Mac files"
     "$PY_MAC" "$HERE/p2_checks.py" gonogo "$R/extract" "$R"; } 2>&1 | tee "$P2_DIR/c8r8-gonogo.txt"
   [ "${PIPESTATUS[0]}" = 0 ] || exit 3
