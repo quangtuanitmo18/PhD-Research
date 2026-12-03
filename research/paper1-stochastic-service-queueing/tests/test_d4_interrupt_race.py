@@ -252,8 +252,13 @@ def test_execute_run_interrupted_mid_request_leaves_a_signal_failure_artifact_an
         wd.close()
 
 
-# K5 (2026-12-02): local disk. The 0.10 s budget is smaller than the synchronous writes before the first
-# request on a slow disk (launcher lock with fsync, budget records): the ceiling is crossed at stage_boundary (K3).
+# K5 (2026-12-02): local disk. The former 0.10 s budget was smaller than the synchronous writes before the first
+# request on a slow disk (launcher lock with fsync, budget records: 0.146 s in K3), so the ceiling was crossed at
+# stage_boundary, not during the await. Budget 0.6 s (ruling of 2026-12-03; K3: passes on the slow disk); the
+# dispatcher still waits 5 s, so the ceiling is still crossed during the await. The marker stays, as ruled.
+CEILING_DURING_AWAIT_BUDGET_S = 0.6
+
+
 @pytest.mark.basetemp_disk("local")
 def test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded(
     tmp_path: Path, monkeypatch
@@ -264,7 +269,7 @@ def test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_e
         cancel_token.wait(5.0)
         return {"status": "ok", "completed": True}
 
-    runtime, run = _runtime(tmp_path, dispatcher, max_seconds=0.10)
+    runtime, run = _runtime(tmp_path, dispatcher, max_seconds=CEILING_DURING_AWAIT_BUDGET_S)
     try:
         outcome = runtime.execute_run(run, "sequential_s0")
         assert outcome["status"] == "PARTIAL" and outcome["reason"] == "BUDGET_CEILING_EXCEEDED"

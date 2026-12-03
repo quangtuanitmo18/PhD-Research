@@ -572,9 +572,12 @@ def test_client_disconnect_abort_meets_a_request_at_its_gate(tmp_path: Path, mon
 
 # --- T-D4.4: the S1-S2 late stop_owned reproduction, repeated ----------------------------------------------
 
-S1_BUDGET_S = 0.3  # README: authorization of 0.3 s
-S1_GRACE_S = 0.3  # cancel_grace_s of 0.3 s
-S1_DISPATCH_SLEEP_S = 0.4  # the request worker has ended before the decision (0.3 + 0.3 s)
+# Reviewer ruling 2026-12-03 (K2): the README timings x 3 (0.3 / 0.3 / 0.4 s), so that the synchronous writes
+# before the first request (about 0.1-0.15 s on a slow disk) do not spend the budget before the late stop is set
+# up. The ratios are the README's; on a slow disk (K1-K5 shim) all three variants pass with these values.
+S1_BUDGET_S = 0.9  # README: authorization of 0.3 s, x 3
+S1_GRACE_S = 0.9  # cancel_grace_s of 0.3 s, x 3
+S1_DISPATCH_SLEEP_S = 1.2  # the request worker has ended before the decision (budget + grace); 0.4 s x 3
 
 
 def _s1_runner(campaigns_root: Path, campaign_id: str, release_path: Path) -> tuple[NvidiaRuntime, CampaignRunner]:
@@ -733,8 +736,9 @@ def _run_script(script: str, tag: str, *args: str) -> dict[str, Any]:
     return json.loads(lines[-1][len(tag) + 1:])
 
 
-# K5 (2026-12-02): local disk. On a slow disk the 0.3 s budget is spent by the synchronous writes before the
-# first request, the stop is confirmed at stage_boundary and the late stop is never set up (K2).
+# K5 (2026-12-02): local disk. With the README's 0.3 s budget, a slow disk spent it in the synchronous writes
+# before the first request, the stop was confirmed at stage_boundary and the late stop was never set up (K2).
+# The timings are now x 3 (ruling of 2026-12-03); the marker stays, as ruled.
 @pytest.mark.basetemp_disk("local")
 @pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
 def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -> None:

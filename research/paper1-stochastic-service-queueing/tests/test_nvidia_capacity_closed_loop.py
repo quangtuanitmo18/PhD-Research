@@ -714,6 +714,15 @@ class ConcurrentFakeEngine:
     a service time later: uniform in 0.2-1.8 x ``service_s``, drawn from the request index (a
     constant time would let the 16 slots complete in waves; the index makes both replicates see
     the same sequence). The running set of every event is the engine's at that step.
+
+    The trace is written by one writer thread, as the real admission collector does (reviewer ruling of
+    2026-12-03, after K4 of docs/evidence/k1-k5-2026-12-02): under the engine lock an event only gets its
+    ``event_seq`` and is queued, so a slow disk under ``trace_path`` no longer serialises the 16 slots on file
+    I/O (K4: 43 req/s with open/append/close under the lock, 295 req/s with a writer). The event order and the
+    seq numbers are those of the lock, as before. ``generate`` returns as soon as its COMPLETED event is queued,
+    as with the real collector, whose trace lags the response by the writer's flush. Waiting for the event to
+    reach disk would leave the slot outside the running set for one flush on a slow disk, so c = 16 would
+    almost never be reached (found 2026-12-03: D16 19 of 1 032 on the K1 slow-disk shim).
     """
 
     honours_send_gate = True
@@ -729,6 +738,10 @@ class ConcurrentFakeEngine:
         self._running: list[str] = []
         self._ids: dict[str, str] = {}
         self.max_running = 0
+        self._trace_cv = threading.Condition()
+        self._pending: list[str] = []
+        self._writer = threading.Thread(target=self._write_trace, name="fake-engine-trace-writer", daemon=True)
+        self._writer.start()
 
     def get_observed_response_id(self, request_id: str) -> str | None:
         with self._lock:
@@ -739,10 +752,23 @@ class ConcurrentFakeEngine:
         return self._last_ns
 
     def _write(self, rows: list[dict[str, Any]]) -> None:
-        with self.trace_path.open("a", encoding="utf-8", newline="") as handle:
-            for row in rows:
-                handle.write(json.dumps({**row, "event_seq": self._seq}, sort_keys=True) + "\n")
-                self._seq += 1
+        """Queue ``rows`` for the writer thread (called under ``self._lock``, which fixes their order and seq)."""
+        lines = []
+        for row in rows:
+            lines.append(json.dumps({**row, "event_seq": self._seq}, sort_keys=True) + "\n")
+            self._seq += 1
+        with self._trace_cv:
+            self._pending.extend(lines)
+            self._trace_cv.notify_all()
+
+    def _write_trace(self) -> None:
+        """The writer thread: appends every queued batch, in queue order."""
+        while True:
+            with self._trace_cv:
+                self._trace_cv.wait_for(lambda: bool(self._pending))
+                batch, self._pending = self._pending, []
+            with self.trace_path.open("a", encoding="utf-8", newline="") as handle:
+                handle.write("".join(batch))
 
     async def generate(self, spec: Any) -> BackendResult:
         request_id = str(spec.request_id)

@@ -1,0 +1,5 @@
+.....................................................ss................. [ 96%]
+...                                                                      [100%]
+=========================== short test summary info ============================
+SKIPPED [2] tests/test_nvidia_capacity_closed_loop.py:927: rental-1 export not present: /root/paper1-results/nvidia-campaign-v4-pilot-rental1
+73 passed, 2 skipped in 172.13s (0:02:52)
