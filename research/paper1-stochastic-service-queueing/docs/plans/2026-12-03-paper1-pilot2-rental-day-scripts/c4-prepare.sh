@@ -15,7 +15,7 @@ if [ "$P2_DRYRUN" = 1 ]; then  # dry-run substitution: the HF cache is an APFS c
   for spec in "Qwen/Qwen2.5-7B-Instruct $REV7B" "Qwen/Qwen2.5-3B-Instruct $REV3B"; do
     set -- $spec
     HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 hf download "$1" --revision "$2" --cache-dir "${PAPER1_REMOTE_HF_HOME}" --dry-run > "$P2_LOGS/c4-hf-dry-run-${1##*/}.txt" 2>&1
-    head -3 "$P2_LOGS/c4-hf-dry-run-${1##*/}.txt"
+    grep -h "Will download" "$P2_LOGS/c4-hf-dry-run-${1##*/}.txt"
     grep -q "Will download 0 files" "$P2_LOGS/c4-hf-dry-run-${1##*/}.txt" || p2_stop "dry-run: hf download would fetch files for $1 (no download allowed)"
   done
 fi

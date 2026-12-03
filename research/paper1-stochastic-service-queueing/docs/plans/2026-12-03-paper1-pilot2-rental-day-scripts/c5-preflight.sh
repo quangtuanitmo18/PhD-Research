@@ -22,10 +22,10 @@ rc = json.load(open(os.path.join(camp, "manifest", "runtime-config.json")))
 txt = json.dumps(rc)
 print("schema_version", d.get("schema_version"))
 print("clock_domain_id", rc.get("clock_domain_id"))
-for k in ("request_timeout_s", "stream_inactivity_timeout_s", "max_num_seqs"):
-    import re
-    m = re.search(r'"%s": ([0-9.]+)' % k, txt)
-    print(k, m.group(1) if m else None)
+import re
+print("timeouts", sorted(set(re.findall(r'"([a-z_]*timeout[a-z_]*)": ([0-9.]+)', txt))))
+m = re.search(r'"max_num_seqs": ([0-9.]+)', txt)
+print("max_num_seqs", m.group(1) if m else None)
 sm = os.path.join(camp, "manifest", "source-manifests.json")
 print("source-manifests.json", os.path.isfile(sm))
 ok = rc.get("clock_domain_id") == "paper1-host-monotonic" and os.path.isfile(sm)

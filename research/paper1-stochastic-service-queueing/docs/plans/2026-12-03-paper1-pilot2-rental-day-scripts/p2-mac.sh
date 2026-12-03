@@ -136,7 +136,7 @@ l1) pod l1-check.sh ;;
 c6-prepare) spend; pod c6-qualify.sh prepare ;;
 c6-sign) caps; confirm_and_sign "SIGN qualify ${P2_QUALIFY_S} s ${P2_QUALIFY_USD} USD rate ${P2_RATE}" c6-qualify.sh sign ;;
 c6-run) pod_tmux c6 c6-qualify.sh run ;;
-kv) ssh_pod 'cat /workspace/p2-logs/c6-kv.txt 2>/dev/null || echo "no KV reading yet"' | tee "$P2_DIR/pod/kv.out" ;;
+kv) ssh_pod 'if [ -s /workspace/p2-logs/c6-kv.txt ]; then cat /workspace/p2-logs/c6-kv.txt; else echo "no KV reading yet (the watcher reads the first vLLM logs every 30 s for 30 min)"; fi' | tee "$P2_DIR/pod/kv.out" ;;
 c7-prepare) spend; pod c7-estimate.sh prepare ;;
 c7-sign) caps; confirm_and_sign "SIGN estimate ${P2_ESTIMATE_S} s ${P2_ESTIMATE_USD} USD rate ${P2_RATE}" c7-estimate.sh sign ;;
 c7-run) pod_tmux c7 c7-estimate.sh run ;;
