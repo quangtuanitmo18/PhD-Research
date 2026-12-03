@@ -333,9 +333,17 @@ cd /workspace/t3 && PYTHONPATH=/workspace/t3 /opt/paper1-harness-venv/bin/python
 ```
 d. Dispatch lag **qua đường gửi của harness** (collect thật, lead-gate, fake engine, campaign trên chính ổ đó; 3 run × 110 request ở 4,3–6,7 req/s):
 ```bash
-cd /workspace/t3 && PYTHONPATH=/opt/paper1/src:/workspace/t3:/workspace/t3/tests /opt/paper1-harness-venv/bin/python docs/evidence/n7-persist-send-path-2026-11-28/n7_persist_on_send_path.py --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}/l1-lag" 0 > /workspace/l1/lag.jsonl
+cd /workspace/t3 && PYTHONPATH=/opt/paper1/src:/workspace/t3:/workspace/t3/tests /workspace/t3-venv/bin/python docs/evidence/n7-persist-send-path-2026-11-28/n7_persist_on_send_path.py --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}/l1-lag" 0 > /workspace/l1/lag.jsonl
 ```
+   **Sửa 2026-12-03 (ruling thứ hai của người rà, 2026-12-03):** công cụ N7 import `pytest`, mà venv của harness
+   (`/opt/paper1-harness-venv`) không có pytest, nên lệnh cũ hỏng khi chạy đúng như ghi (dry-run pilot 2, điểm 2).
+   Lệnh ở trên giờ chạy bằng `/workspace/t3-venv/bin/python`, như bước 1 của T9 và như `l1-check.sh` của bộ script
+   pilot 2. Ngày thuê pilot 2 chỉ chạy lệnh từ bộ script đó; mục này là văn bản tham chiếu.
    Nếu mức request/giây vòng mở cao nhất dự kiến cho cả hai model vượt 6,7: báo cáo; công cụ này chưa đo tới mức đó.
+
+**Pilot 2:** tiêu chí chấp nhận là §1 của bảng run bản 2 trở đi (ruling 2026-12-03 số 3: bỏ điều kiện 3; trần client qua
+đường harness được tính; cả hai trần ở 1 024 token ≥ 10 req/s; ở (d) 0 lần gửi trễ và lag p99 trong M4, p99 trên 1 ms
+được báo cáo). Ba điều kiện dưới đây là bản ruling 2026-11-28, giữ làm lịch sử.
 
 **Chấp nhận (cả ba điều kiện):**
 1. Trần (`harness_ceiling_requests_per_s`, cùng số chunk/giây) ít nhất gấp 3 lần mức request/giây và chunk/giây cao nhất dự kiến.

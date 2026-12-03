@@ -1,7 +1,7 @@
-# Paper 1, campaign v4: pilot 2 run table, stage caps and stop rules — DRAFT, revision 2
+# Paper 1, campaign v4: pilot 2 run table, stage caps and stop rules — DRAFT, revision 3
 
-- **Status: DRAFT revision 2 for the reviewer. Not signed. Nothing here is authorised.** The caps are signed only after the reviewer has read this revision and the dry-run report (§9).
-- **Date:** revision 1 on 2026-12-02 (commit `647d1c0`); revision 2 on 2026-12-03.
+- **Status: DRAFT revision 3 for the reviewer. Not signed. Nothing here is authorised.** The caps are signed only after the reviewer has confirmed this revision and the reruns of §9 (D4).
+- **Date:** revision 1 on 2026-12-02 (commit `647d1c0`); revision 2 on 2026-12-03 (`4a4467e`); revision 3 on 2026-12-03.
 - **Class:** B. This record sets:
   - the pilot-2 run table (the signed 26-run table, unchanged);
   - the stage caps;
@@ -9,7 +9,7 @@
   - the L1 acceptance;
   - the day plan.
   It changes no estimator, split, analysis threshold or source digest.
-- **Spec:** the reviewer's ruling "K1–K5 AND THE PILOT-2 RUN TABLE DRAFT", 2026-12-03, relayed by the researcher. §10 maps each ruling to the section that applies it.
+- **Spec:** the reviewer's ruling "K1–K5 AND THE PILOT-2 RUN TABLE DRAFT", 2026-12-03, and the second ruling of the same day, "PILOT-2 REVISION 2, RENTAL-DAY SHEET AND DRY-RUN", both relayed by the researcher. §10 maps each ruling to the section that applies it.
 - **Data that exist now:**
   - the rental-1 pilot (TRAIN seed 11 and SELECTION seed 47, at the old caps);
   - the step-2 natural-length probe (no queueing);
@@ -17,6 +17,20 @@
   - K1–K5 (local, `docs/evidence/k1-k5-2026-12-02/`).
   - No queueing data at M* = 1 024 exist, and no DEV or FINAL data.
 - **Every duration is a planning number** derived from the sources in §0. None was measured at M*.
+
+## What changed from revision 2
+
+Only the edits of the second ruling of 2026-12-03 (§10.2). Nothing else changed.
+
+1. **Balance rules (§7.3 rules 1, 5, 6; A2).** The researcher reads the balance on RunPod and types it into the script; the computed spend is a lower bound.
+   - C0: balance ≥ max(70 USD, 32 h × the rate read at C0).
+   - Sign 4: balance ≥ 19 h × rate, else no C9.
+   - At any read: balance ≤ 10 USD is the whole-rental stop.
+2. **Pre-collect snapshot (§4, §8 row 10b; A1):** a safety copy of the campaign directory to the Mac between Sign 4 and C9.
+3. **KV line (§7.4 rule 2; A3):** read at the first vLLM start of qualify with the researcher present; no line found is a visible STOP-AND-READ.
+4. **Supervisor statement (§8 row 0, Sign 3; A5).**
+5. **Reruns before signing (§9 D4; A4)**, and a full `--gate` at HEAD.
+6. **Open points of revision 2 ruled (§11).** The script set is the only source of commands on the day; the guide is reference text.
 
 ## What changed from revision 1
 
@@ -153,6 +167,13 @@ Unchanged from revision 1.
 | Rehearsal (C8R1–C8R7) | The 4 base cells of REH: OPEN-DEV RHO092, NOSAMPLER RHO092, PILOT-E6 BURST075, CL-MIX1-3B K04. L7 is not applied without a prior | about 1 800 s including the Mac copy (inferred) | the go/no-go table reads `attempts`, `rerun_order`, `rehearsal_selection.l7_applied = false` (ADD §9) | stopped by its cap = INCONCLUSIVE; no PARTIAL run is rerun |
 | Export the rehearsal; on the Mac, `verify-copy`, report and diagnostics (C8R6–C8R7) | Mac side, before C9 | included above | `COPY_VERIFIED`, `RELEASE-OK`, negative checks rc 2 | stop before collect |
 
+**Pre-collect snapshot (A1, revision 3).** Between Sign 4 and C9, with no paper1 process running:
+- tar the campaign directory (qualification, estimate and freeze outputs; no weights) to a path outside it;
+- copy it to the Mac and compare SHA-256 on both sides;
+- read-only on the campaign directory.
+
+It is a safety copy, labelled so (`SAFETY_COPY_NOT_EXPORT`), not a replacement for C10–C12. Reason: the pod has no network volume (§7.3), and nothing leaves it for 9–10 h of collect. Without it, a pod lost overnight also loses qualify and estimate (about 7 h and 16 USD).
+
 ## 5. collect: the signed 26-run table
 
 Each row is `(100 + attempts) ÷ rate + 60 s`, with the rates of §0.3:
@@ -237,12 +258,14 @@ Collect's checkpoint at 1.5 × (50 800 s) is below its hard cap (56 000 s), so t
 - Also documented (RP): a default spend limit of 80 USD/h, which does not bind here. Low-balance e-mail notifications are an optional account setting the researcher may turn on.
 
 **Rules.**
-1. **No rental below a balance of 70 USD.**
+1. **No rental below a balance of max(70 USD, 32 h × the rate read at C0)** (revision 3, A2).
    - The expected cost is 38–41 USD. 70 USD covers 1.5 × the slow case (about 62 USD) plus an export reserve.
-   - Read the balance at C0, on the day.
+   - At 2.19 USD/h, 32 h × rate = 70.08 USD, so the minimum is **70.1 USD**; at a higher rate it rises with the rate.
+   - The researcher reads the balance on RunPod at C0, on the day, and types it into `p2-mac.sh c0`; the script refuses below the minimum.
 2. **Whole-rental stop at 60 USD spent**, watched by the researcher.
    - BS B5 (b) would need code and is not done now. BS B5 (a) does not bound this rental, because the sum of the hard caps (about 69 USD at 2.19 USD/h) is above the stop.
    - Spent = hourly rate × hours since the pod was created. It is read at every sign point and at every unattended check (§8).
+   - This figure is a **lower bound**: it leaves out the disk charge and any other line on the bill. The balance read on RunPod is what counts (rules 5 and 6).
    - At 2.19 USD/h, 60 USD is reached **27.4 h after pod creation**.
    - At the stop:
      1. stop the running stage (SIGTERM; billed at its elapsed time, RL L8.4);
@@ -253,16 +276,21 @@ Collect's checkpoint at 1.5 × (50 800 s) is below its hard cap (56 000 s), so t
    - Plan up to C8 = setup 4 526 + L1 1 200 + qualify 9 780 + estimate 9 150 = **24 656 s**.
    - The limit is therefore **32 053 s ≈ 8 h 54 min after pod creation**.
    - Elapsed time is counted from the pod creation time recorded at C1.
-4. Where the rules bind (arithmetic at 2.19 USD/h, not measured):
+5. **Balance at Sign 4 (revision 3, A2).** Before the "go" for C9, the researcher reads the balance on RunPod and types it in. It must be **≥ 19 h × rate**: 56 000 s (the collect cap) + 4 800 s (C10–C13) + 2 h reserve = 68 000 s ≈ 18.9 h, rounded up to 19 h. At 2.19 USD/h that is **41.6 USD**.
+   - Otherwise: **no C9.** Export what exists, copy, `verify-copy`, terminate (C10–C13).
+   - Arithmetic, not measured: starting from 70.1 USD with the stages before C9 on plan (about 7.6 h, about 16.6 USD of compute plus disk), the balance at Sign 4 is about 53 USD, which passes.
+6. **Balance ≤ 10 USD at any read** (C0, each sign point, each unattended check) **is the whole-rental stop**, with the same actions as rule 2 (revision 3, A2). The researcher types the balance at each read; the script stops at ≤ 10 USD.
+   - Starting from 70 USD, rules 2 and 6 meet: 60 USD spent leaves 10 USD. With a larger starting balance, rule 2 binds first; with charges the computed spend misses, rule 6 does.
+7. Where the rules bind (arithmetic at 2.19 USD/h, not measured):
    - Every stage on plan and collect running to its full 56 000 s authorization gives 7.5 h + 15.6 h + 0.7 h export ≈ 23.8 h ≈ 52 USD. That is below the stop.
    - So the 60 USD stop binds only when the stages before collect overrun, and rule 3 catches most of those overruns first.
 
 ### 7.4 Stop rules
 
-Unchanged from revision 1 (§7.4, rules 1–14), with two edits: rule 1 now refers to the L1 acceptance of §1, and rule 12 is the whole-rental stop of §7.3.
+Unchanged from revision 1 (§7.4, rules 1–14), with these edits: rule 1 refers to the L1 acceptance of §1; rule 12 is the whole-rental stop of §7.3; revision 3 edits rules 2 and 12 and adds rule 15.
 
 1. **L1 not met** (§1, L1-c or L1-d): stop; no qualify (ADD §11.6).
-2. **KV cache below 104 000 tokens** at C5: stop and ask before qualify (CHK §4).
+2. **KV cache below 104 000 tokens** at the first vLLM start of qualify (revision 3; the researcher is present): stop qualify and ask (CHK §4). Preflight at C5 starts no vLLM, so the line cannot be read there. **No line found within the watch window is a visible STOP-AND-READ** for the researcher, never a silent pass (A3).
 3. **qualify** writes any failure record: stop and report (RT1 §4).
 4. **`UNRESOLVED`** capacity: stop.
    - Copy `estimate-failure.json`, `capacity-<m>.json` and the replicate bundles.
@@ -281,12 +309,13 @@ Unchanged from revision 1 (§7.4, rules 1–14), with two edits: rule 1 now refe
     - Never restart a running stage over a cap.
     - An overrun found at the final check is kept, and the next authorization covers it (RL L8; ADD §2).
     - A rehearsal stopped by its cap is INCONCLUSIVE (ADD §9).
-12. **Whole-rental stop at 60 USD spent** (§7.3 rule 2): stop the running stage and go straight to C10–C12. Terminate only after `COPY_VERIFIED`.
+12. **Whole-rental stop at 60 USD spent, or at a balance ≤ 10 USD** (§7.3 rules 2 and 6): stop the running stage and go straight to C10–C12. Terminate only after `COPY_VERIFIED`.
 13. **During collect:** no `rsync`, `tail -f` or `paper1ctl status` on the campaign directory from another session. A process that refers to the directory at the moment a run fails makes the quiescence checks fail (ADD §7).
 14. **Not stops (reported after the run):**
     - `record_age_max_ms` above 30 000 ms (D4 §7);
     - an M4 FAIL on a run (DR4 §4: "fix before DEV");
     - a SAMPLER_PAIR INCONCLUSIVE (RT1 §3).
+15. **Balance at Sign 4 below 19 h × rate** (§7.3 rule 5; revision 3): no C9; C10–C13.
 
 ## 8. Day plan
 
@@ -302,22 +331,23 @@ Checks during an unattended stage are read-only and never touch the campaign dir
 
 | # | Elapsed (central) | Step | Who | Boundary |
 |---|---|---|---|---|
-| 0 | before | C0: balance ≥ 70 USD; stock read; the Mac's `release.json` = `ea14a2cf…`; supervisor e-mail sent | Present | **Sign 0: "tạo"** (the MCP create) |
+| 0 | before | C0: balance ≥ max(70 USD, 32 h × rate), typed in; stock read; the Mac's `release.json` = `ea14a2cf…`; the researcher confirms that the supervisor e-mail was sent (A5) | Present | **Sign 0: "tạo"** (the MCP create) |
 | 1 | 0:00–0:05 | C1: pod created; start time, data center and price recorded | Present | — |
 | 2 | 0:05–0:15 | C2–C3: SSH and host checks (`probe_vcpu` ≥ 16, RAM ≥ 64 GB, `nofile` hard ≥ 2 304, `cpu.max`) | Present | a failure → terminate (no paper1 data yet) |
 | 3 | 0:15–1:00 | C4: weights, assets, receipt, sign helpers, tests bundle | **Unattended** (about 40 min) | — |
-| 4 | 1:00–1:15 | C5: init, preflight, KV cache line | Present | read `preflight.json` and the KV line |
+| 4 | 1:00–1:15 | C5: init, preflight | Present | read `preflight.json` |
 | 5 | 1:15–1:35 | C4b: L1 a–e | Present | **Sign 1: L1 accepted (§1); qualify authorization signed** |
-| 6 | 1:35–4:18 | C6: qualify (checkpoint 4 h 05 min after its start) | **Unattended** | — |
+| 6 | 1:35–4:18 | C6: qualify (checkpoint 4 h 05 min after its start). **The KV line is read at the first vLLM start, about 1:35–1:45, with the researcher present** (revision 3) | Present for the KV line, then **Unattended** | KV < 104 000 tokens or no line: stop qualify and read (rule 2) |
 | 7 | 4:18–4:25 | Read the qualify result | Present | **Sign 2: estimate authorization** |
 | 8 | 4:25–6:58 (7:20) | C7: estimate | **Unattended** | — |
-| 9 | 6:58–7:05 | Read `estimate.json`. Checks: collect ETA ≤ 39 200 s and ≤ 24.5 USD; **the 1.3 × check (elapsed ≤ 8:54)**; spend | Present | **Sign 3: operator cost approval (56 000 s / 35 USD), human approvals, main authorization; freeze** |
-| 10 | 7:05–7:35 | C8R1–C8R7: rehearsal, export, Mac verify, report, go/no-go table | Present (the Mac steps need the researcher's Mac) | **Sign 4: "go" for C9** |
-| 11 | 7:35–17:00 (18:00) | C9: collect | **Unattended** (overnight) | — |
-| 12 | 17:00–17:40 (18:00–18:40) | C10–C13: stop-owned, export, copy, `verify-copy`, terminate | Present | **Terminate only after `COPY_VERIFIED`** |
+| 9 | 6:58–7:05 | Read `estimate.json`. Checks: collect ETA ≤ 39 200 s and ≤ 24.5 USD; **the 1.3 × check (elapsed ≤ 8:54)**; spend; balance typed | Present | **Sign 3: operator cost approval (56 000 s / 35 USD), human approvals, main authorization; freeze.** The two Sign-3b statements are typed by the researcher, true as typed; the script suggests no wording (A5) |
+| 10 | 7:05–7:35 | C8R1–C8R7: rehearsal, export, Mac verify, report, go/no-go table; balance typed | Present (the Mac steps need the researcher's Mac) | **Sign 4: "go" for C9, only with balance ≥ 19 h × rate** (§7.3 rule 5) |
+| 10b | 7:35–7:50 | Pre-collect snapshot (§4, A1): tar, copy to the Mac, SHA-256 on both sides | Present | SHA differs: copy again before C9 |
+| 11 | 7:50–17:15 (18:15) | C9: collect | **Unattended** (overnight) | — |
+| 12 | 17:15–17:55 (18:15–18:55) | C10–C13: stop-owned, export, copy, `verify-copy`, terminate | Present | **Terminate only after `COPY_VERIFIED`** |
 
-- **Presence:** about 1 h 35 min at the keyboard before collect, in four blocks (0:00–0:15, 1:00–1:35, 4:18–4:25, 6:58–7:35), then 40 min at the end.
-- **Suggested start:** about 12:00–13:00 local time. Collect then starts at about 19:30–20:30 and ends at about 05:00–07:30 the next morning (central to slow). Export runs in the morning.
+- **Presence:** about 2 h at the keyboard before collect, in four blocks (0:00–0:15, 1:00–1:45, 4:18–4:25, 6:58–7:50), then 40 min at the end. Revision 3 adds about 25 min: the KV line at the start of qualify (about 10 min) and the snapshot (about 15 min, inferred; its real duration depends on the size of the campaign directory and the pod's upload speed, not measured).
+- **Suggested start:** about 12:00–13:00 local time. Collect then starts at about 19:50–20:50 and ends at about 05:15–07:45 the next morning (central to slow). Export runs in the morning.
 - **Latest points if the stages run slow:** Sign 3 must come no later than 8:54 elapsed (§7.3 rule 3). The 60 USD stop is 27.4 h after creation.
 
 ## 9. Before the rental: the rental-day sheet and its dry-run (D0–D3)
@@ -327,11 +357,15 @@ Checks during an unattended stage are read-only and never touch the campaign dir
 | D0 | The pilot-2 rental-day sheet as one script set: every command from C0 to C13, L1 a–e, the sign steps and the Mac-side steps. The pod and the dry-run execute the same text | Mac: `docs/plans/2026-12-03-paper1-pilot2-rental-day-sheet-plan.md` and its scripts | reviewed before the dry-run |
 | D1 | Dry-run of every pod command, with its exact flags and paths, in the image-2k container against the T3 fake vLLM, as for T9 (`docs/evidence/t9-2k-dryrun-2026-11-30/`) | Mac, image 2k container | every step's rc as expected. M8 rule: any manual step is a finding |
 | D2 | Mac-side steps on the dry-run export: `verify-copy`, report, diagnostics, `timing-prior` | Mac | rc 0; the negative checks rc 2 |
+| D4 (revision 3) | The additions A1–A5 in the script set, each dry-run with its negative checks; the final-text reruns at HEAD (c4, c5; c8 prepare, sign-cost, sign, freeze on a copy of the scratch campaign; c5-retry with a forced first failure); the KV parser on a real rental-1 vLLM line (pass) and on the same line edited below 104 000 (stop); the watcher run once to its final line; one full `pytest --gate` at HEAD on the Mac | Mac, image 2k container | every rc as expected; the gate fails only the 15 baseline ids. Evidence in a new bundle |
+| D5 (revision 3) | The Mac prompts (the typed phrases and the two statements) typed once by the researcher against the dry-run container. Nothing is signed with the researcher's name on scratch data | Mac | the researcher's report |
 | D3 | The renting rule of 2026-11-30 (SHEET §16) | — | the researcher's "go" |
 
-Cost: 0 USD. The dry-run report goes to the reviewer with this revision. The caps of §7.2 are signed after that (ruling, "REVISION 2").
+Cost: 0 USD. The dry-run report went to the reviewer with revision 2. Revision 3, the D4 reruns and the D5 typing session go to the reviewer next. The caps of §7.2 are signed after the reviewer has confirmed them (second ruling of 2026-12-03).
 
 ## 10. Rulings of 2026-12-03 and where they are applied
+
+### 10.1 First ruling ("K1–K5 AND THE PILOT-2 RUN TABLE DRAFT")
 
 | Ruling | Text (short) | Applied in |
 |---|---|---|
@@ -348,7 +382,26 @@ Cost: 0 USD. The dry-run report goes to the reviewer with this revision. The cap
 | 10 | Guide current-values table updated to the signed AMD B3 values before the rental | GUIDE "Giá trị hiện hành" (2026-12-03) |
 | 11 | Collect 56 000 s / 35 USD; qualify 19 800 s; estimate 21 600 s / 14 USD; the others as in revision 1 §7.2 | §7.2 |
 
+### 10.2 Second ruling ("PILOT-2 REVISION 2, RENTAL-DAY SHEET AND DRY-RUN")
+
+| Item | Text (short) | Applied in |
+|---|---|---|
+| KV line | Read at the first vLLM start of qualify, researcher present; below 104 000 tokens → stop qualify and ask | §7.4 rule 2; §8 row 6 |
+| L1-d | Runs with the t3-venv; ADD §11.6 (d) corrected | ADD §11.6 (d) (2026-12-03); §1 |
+| Commands | On the day the script set is the only source of commands; the guide is reference text | §9 D0; GUIDE header |
+| Qualify USD | 19 800 ÷ 3 600 × rate, rounded up to 0.1 USD | §7.2 (open point 1 closed) |
+| 1.3 × check | Made once, at C8 | §7.3 rule 3 (open point 2 closed) |
+| Rule 13 | Overrides the guide's "copy `raw/` during collect" | §7.4 rule 13 (open point 3 closed) |
+| A1 | Pre-collect snapshot between Sign 4 and C9 | §4; §8 row 10b |
+| A2 | Balance typed by the researcher: C0 ≥ max(70, 32 h × rate); Sign 4 ≥ 19 h × rate; ≤ 10 USD at any read is the whole-rental stop | §7.3 rules 1, 5, 6; §7.4 rules 12, 15; §8 |
+| A3 | KV parser tested on a real rental-1 line; no line → STOP-AND-READ; watcher run to its final line once | §7.4 rule 2; §9 D4 |
+| A4 | Final-text reruns at HEAD; the researcher types the Mac prompts once on the container | §9 D4, D5 |
+| A5 | C0 keeps "supervisor e-mail sent" as a condition the researcher confirms; the Sign-3b statement must be true as typed; no suggested wording | §8 rows 0 and 9 |
+| ALSO | One full `--gate` at HEAD; keep the dry-run container and scratch until A4 is done | §9 D4 |
+
 ## 11. Open points for the reviewer (new in revision 2)
+
+Revision 3: points 1–3 are ruled (§10.2). Point 4 stands as information. Point 5 stands, with one addition: the snapshot's duration (§8 row 10b).
 
 1. **USD cap for qualify.** Ruling 11 gives qualify 19 800 s without a USD value.
    - This revision proposes 12.1 USD: the cost of 19 800 s at 2.19 USD/h, rounded up. At that rate the time cap then binds before the USD cap.

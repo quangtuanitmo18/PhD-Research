@@ -12,6 +12,8 @@
 
 ## Giá trị hiện hành (đọc ở đây trước; thêm 2026-11-24 sau T9 trên 2h)
 
+**Pilot 2 (ruling thứ hai, 2026-12-03):** ngày thuê pilot 2 chỉ chạy lệnh từ bộ script `docs/plans/2026-12-03-paper1-pilot2-rental-day-scripts/` (sheet `docs/plans/2026-12-03-paper1-pilot2-rental-day-sheet-plan.md`); tài liệu này là văn bản tham chiếu. Bảng run và luật ở bản 3 (chưa ký).
+
 **Cập nhật 2026-12-03 (ruling sau K1–K5, số 10):** các trần dưới đây theo AMD B3 (ký 2026-11-25) và ruling 2026-12-03; bảng run, trần và lịch ngày thuê pilot 2 ở `docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md` (bản 2, chưa ký). Dòng đầu tài liệu "có chép `raw/` về Mac định kỳ trong lúc `collect` chạy" **không còn áp dụng**: luật dừng 13 (addendum §7) cấm mọi tiến trình chạm thư mục campaign trong lúc collect; chỉ chép ở C10.
 
 `src` đóng băng cho pilot: image 2k là image của ngày thuê (cập nhật 2026-11-30, build 2k cho D4 + D3 + R2; push 2026-12-01, `docs/evidence/pass2k-build-2026-11/PUSH.md`). Đổi `src` nào cũng phải build lại, rồi T8 và
