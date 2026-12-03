@@ -1,7 +1,9 @@
 # Paper 1, pilot 2: the rental-day sheet as one script set (D0)
 
 - **Date:** 2026-12-03. **Status:** for the reviewer, with the dry-run report (D1–D2, every step run; findings D-1 to D-8 fixed in the scripts;
-  `docs/evidence/pilot2-rental-day-dryrun-2026-12-03/`). Nothing here authorises a rental (D3 is the researcher's "go").
+  `docs/evidence/pilot2-rental-day-dryrun-2026-12-03/`), and the additions A1–A5 of the reviewer's second ruling of
+  2026-12-03 (`docs/evidence/pilot2-rev3-additions-2026-12-03/`). Nothing here authorises a rental (D3 is the
+  researcher's "go"). **On the day the script set is the only source of commands; the GUIDE is reference text** (ruling).
 - **Values:** run table revision 2 (`docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md`, DRAFT, not signed):
   §1 L1 acceptance, §7.2 caps, §7.3 whole-rental rule, §7.4 stop rules, §8 day plan. Commands: GUIDE stage B/C
   (`docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md`), ADD §11.6 (L1), CHK (what to paste).
@@ -36,7 +38,15 @@
 | Sign 1 (qualify) | `SIGN qualify 19800 s <USD> USD rate <rate>` |
 | Sign 2 (estimate) | `SIGN estimate 21600 s 14 USD rate <rate>` |
 | Sign 3a (cost approval) | `APPROVE collect 56000 s 35 USD rate <rate>` |
-| Sign 3b (approvals + main authorization) | two statements (researcher approval; supervisor statement, true), then `SIGN main 56000 s 35 USD rate <rate>` |
+| Sign 3b (approvals + main authorization) | two statements in the researcher's own words (the supervisor statement must be true as typed; the script suggests no wording), then `SIGN main 56000 s 35 USD rate <rate>` |
+| Sign 4 (go for C9) | `GO collect 56000 s 35 USD rate <rate>` |
+
+**Balance (ruling A2).** The researcher reads the balance on the RunPod billing page and types it when a step asks
+(`RunPod balance now…>`, or `P2_BALANCE=<usd>` on the command line); no tool reads it. Rules (`p2_checks.py balance`):
+C0 needs ≥ max(70 USD, 32 h × the rate listed at C0); Sign 4 needs ≥ 19 h × rate (56 000 s + 4 800 s + 2 h), otherwise no
+C9 (`c10` export what exists, `c12`, `c13`); at any read (C0, every sign step, `spend`, `status`) a balance ≤ 10 USD is the
+whole-rental stop with the actions of the 60 USD rule. Every read is logged in `$P2_DIR/balance-reads.log`. The
+computed-spend rule (60 USD on rate × hours) stays alongside.
 
 ## 2. Day order (revision 2 §8), commands, acceptance and stop rules
 
@@ -44,7 +54,7 @@ Elapsed = from pod creation (C1), central plan. "Spend" = `p2-mac.sh spend` (rea
 
 | # | Elapsed | Step and command | Who | Acceptance (verdict `OK`) | Stop rule |
 |---|---|---|---|---|---|
-| 0 | before | C0 `p2-mac.sh c0` | Present | `RELEASE-OK` (`ea14a2cf…`); researcher: balance ≥ 70 USD, A100 SXM stock read, supervisor e-mail sent | balance < 70 USD: no rental (§7.3 r1). **Sign 0: "tạo"** |
+| 0 | before | C0 `p2-mac.sh c0 <rate listed now>` | Present | `RELEASE-OK` (`ea14a2cf…`); typed balance ≥ max(70, 32 × rate); typed `supervisor e-mail sent` (A5); A100 SXM stock read | balance below the rule or ≤ 10 USD, or e-mail not confirmed: no rental. **Sign 0: "tạo"** |
 | 1 | 0:00 | C1 (MCP create, printed by `p2-mac.sh c1`), then `p2-mac.sh c1 <rate> <created-utc> <dc>` | Present | `c1.env` written; caps printed | — |
 | 1b | 0:02 | `p2-mac.sh bundle` (from the commit of this sheet), `p2-mac.sh c2` (SSH; B6: receipt, sign helpers, tests bundle; SHA on both sides) | Present | `SHA OK` ×3 | SHA mismatch: copy again |
 | 2 | 0:05 | C3 `p2-mac.sh c3` | Present | A100-SXM4-80GB, driver ≥ 550, `probe_vcpu` ≥ 16, `ram_gb` ≥ 64, `nofile` hard ≥ 2 304, release `ea14a2cf` | any row: terminate (C13), new pod |
@@ -52,12 +62,13 @@ Elapsed = from pod creation (C1), central plan. "Spend" = `p2-mac.sh spend` (rea
 | 4 | 1:00 | C5 `p2-mac.sh c5` (tmux; the Mac makes no SSH connection for 420 s) | Present | init rc 0 with D1–D5 values, `source-manifests.json`; preflight rc 0 | `FOREIGN_LISTENER_DETECTED` with sshd owner: `p2-mac.sh c5-retry` once; else C11 |
 | 5 | 1:15 | C4b L1 a–e `p2-mac.sh l1` | Present | §1: at 1 024 tokens closed loop ≥ 10 req/s and highest OK open-loop rate ≥ 10 req/s; L1-d `late_at_gate` 0 and lag p99 < 5 ms in all 3 runs (p99 > 1 ms reported); persist, `harness_ceiling` and L1-a reported; `l1-probe`, `l1-lag` deleted | stop rule 1: no qualify |
 | 5b | 1:30 | `p2-mac.sh c6-prepare`, `p2-mac.sh c6-sign` | Present | request = qualify, 19 800 s, USD, rate | **Sign 1** |
-| 6 | 1:35 | C6 `p2-mac.sh c6-run`; a few minutes later `p2-mac.sh kv` | **Unattended** (checkpoint 4 h 05 min after start) | qualify rc 0, `QUALIFIED`; KV line ≥ 104 000 tokens for each logged start | rule 2 (KV): stop and ask; rule 3: paste `qualification-failure.json`, C11 |
+| 6 | 1:35 | C6 `p2-mac.sh c6-run`; the researcher stays until `p2-mac.sh kv` shows the first KV line (rc 0), a STOP or a `STOP-AND-READ` (30 min window) | **Unattended** (checkpoint 4 h 05 min after start) | qualify rc 0, `QUALIFIED`; KV line ≥ 104 000 tokens for each logged start | rule 2 (KV): stop and ask; rule 3: paste `qualification-failure.json`, C11 |
 | 7 | 4:18 | `p2-mac.sh wait c6`; `c7-prepare`, `c7-sign` | Present | request = estimate, 21 600 s, 14 USD, rate | **Sign 2** |
 | 8 | 4:25 | C7 `p2-mac.sh c7-run`, `wait c7` | **Unattended** | estimate rc 0; capacity `RESOLVED` for both models | rules 4–6: no rerun, paste `estimate-failure.json`, `capacity-*.json`, `c7-cpu.stat` |
 | 9 | 6:58 | `p2-mac.sh c7-check`; `c8-prepare`; `c8-sign-cost`; `c8-sign`; `c8-freeze` | Present | ETA ≤ min(39 200 s, 24.5 USD ÷ rate × 3 600 s) and ≤ 24.5 USD; **elapsed ≤ 32 053 s** (1.3 × plan); spend < 60 USD; 26 candidate runs; freeze rc 0; feasibility report read | over ETA: stop before freeze; over 1.3 ×: the script refuses the cost approval, report. **Sign 3** |
 | 10 | 7:05 | C8R1–C8R5 `p2-mac.sh c8r1`, `c8r2`, `c8r3`, (`c8r3b`), `c8r4`, `c8r5`; Mac C8R6–C8R9 `c8r6`, `c8r7`, `c8r8`, `c8r9` | Present | GUIDE C8R8 table (`c8r8` prints every row; `l7_applied` false, `attempts`, `rerun_order` read); `PILOT-UNCHANGED`; `COPY_VERIFIED`; negatives rc 2; report, diagnostics rc 0 | code-path failure: no-go (C11 no-go branch); cap stop: INCONCLUSIVE, never rerun. **Sign 4: "go"** (note committed) |
-| 11 | 7:35 | C9 `p2-mac.sh c9-check`, `c9-run`; then `status` / `spend` every few hours | **Unattended** (overnight) | collect rc 0 (rc 2 `CAMPAIGN_NOT_COMPLETE` with a PARTIAL run is O2), verify rc 0 | rules 7–11, 13; spend ≥ 60 USD: stop the stage (SIGTERM in tmux) and go to C10–C12 |
+| 10b | 7:30 | **Sign 4** `p2-mac.sh sign4` (typed balance ≥ 19 × rate, typed go); **A1** `p2-mac.sh c8s-snapshot` (no paper1 process; pod tar of the campaign directory to `/workspace/snapshots/`, copy to `~/paper1-results/<results>/pre-collect-snapshot-<UTC>/` with `SAFETY_COPY_NOT_EXPORT`, SHA-256 equal on both sides; tar size and Mac free space printed) | Present | `OK sign4`; `OK c8s-snapshot` | balance < 19 × rate: no C9 (`c10`, `c12`, `c13`); a paper1 process running or SHA differs: no C9 until fixed. A safety copy, not an export |
+| 11 | 7:35 | C9 `p2-mac.sh c9-check`, `c9-run` (refused without `sign4` and `c8s-snapshot`); then `status` / `spend` every few hours | **Unattended** (overnight) | collect rc 0 (rc 2 `CAMPAIGN_NOT_COMPLETE` with a PARTIAL run is O2), verify rc 0 | rules 7–11, 13; spend ≥ 60 USD: stop the stage (SIGTERM in tmux) and go to C10–C12 |
 | 12 | 17:00 | C10 `p2-mac.sh c10`; C12 `p2-mac.sh c12`; C13 `p2-mac.sh c13` | Present | export rc 0 (`archive_sha256`); Mac free space; `COPY_VERIFIED`; Mac, backup and pod digests equal | terminate only after `OK c12` |
 | — | after | D2 `p2-mac.sh post` | Mac | report, diagnostics and `timing-prior` rc 0 on the pilot export | — |
 
@@ -72,7 +83,8 @@ campaign directory during collect; no copy until C10 (the GUIDE header's running
   This figure is the pod's hourly rate × hours only. It leaves out the disk charge and any other line on the bill, so it
   is a lower bound. The 60 USD stop is watched by the researcher on the RunPod balance (ruling 2026-12-03 no. 2); the
   balance read wins when the two differ.
-- `c8-main.sh prepare`, `sign-cost` and `sign` refuse (STOP, nothing written) when elapsed > 32 053 s.
+- `c8-main.sh prepare`, `sign-cost` and `sign` refuse (STOP, nothing written) when elapsed > 32 053 s (checked once, at C8).
+- The typed balance (above): ≤ 10 USD at any read → the same actions as the 60 USD stop; Sign 4 below 19 × rate → no C9.
 - At the 60 USD stop: SIGTERM the running stage in its tmux window (RL L8.4), then `c10`, `c12`, `c13`.
 
 ## 4. Error branch (C11)
@@ -98,6 +110,9 @@ No-go at C8R9: `p2-mac.sh c10 nvidia-campaign-v4-pilot-frozen-001`, then `c12 nv
 5. **GUIDE C8 "read `candidate-main.json` (26 runs)":** the file has no run list (it binds the caps, the rate, the
    capacities and the 11 open-loop schedules). `c8-main.sh sign-cost` prints those fields and the contract's run table
    (`V4_PILOT_RUNS` 26, `V4_PILOT_COMPLETIONS` 17 300) instead (dry-run finding D-7).
+6. **KV line (ruling: agreed).** Read at the first vLLM start of qualify with the researcher present. The watcher writes
+   `WAITING` while it looks, `OK`/`STOP` when it reads a line, and `STOP-AND-READ` (rc 3, shown by `status` and `kv`)
+   when 30 min pass without a line; never a silent pass.
 
 ## 6. Dry-run substitutions (the only differences between the pod and the dry-run)
 
@@ -115,10 +130,21 @@ Switched by one guard in `p2-lib.sh` (and `p2-mac.sh` asks the pod the same ques
 | C9 collect | `paper1ctl collect` (26 runs) | `tests.t3_fake_vllm.reduced_collect`: 3 runs (7B OPEN-DEV RHO040, 7B CL-MIX1 K04, 3B OPEN-DEV RHO075; seed 11), budget 22, target 20 |
 | C1, C13, C0 balance/stock | RunPod MCP / console | not exercisable locally (printed action); C1 time = the container's start |
 | results names | `nvidia-campaign-v4-pilot-pilot2` | `…-p2-dryrun-2026-12-03`; rehearsal `p2-dryrun-2026-12-03` |
+| campaign root (rev. 3 reruns, typing session) | `/workspace/campaigns` | `P2_DRYRUN_ROOT=/workspace/campaigns-a4` (pod scripts refuse it outside the dry-run) |
+| forced preflight failure (c5-retry test) | — | one-shot file `/workspace/P2_DRYRUN_FORCE_PREFLIGHT_FAIL`: preflight once without `T3_LOCAL_FAKE_HARDWARE` |
+| KV watch window | 1 800 s | `P2_DRYRUN_KV_WINDOW_S` (only for the fixture checks of A3) |
+| typing session | — | `P2_PRACTICE=1`: the real prompts are asked and the phrases checked, the pod writes the test signer, the two statements are not sent; `practice-save` / `practice-restore` reset a throw-away root |
+| balance | read on RunPod and typed | typed practice values (`P2_BALANCE=` in the scripted runs) |
+
+## 6b. Typing session (A4)
+
+The researcher types every prompt once against the dry-run container before the rental:
+`docs/evidence/pilot2-rev3-additions-2026-12-03/TYPING-SESSION.md` (commands, prompts, what to paste back).
 
 ## 7. Files
 
 `p2-mac.sh` (Mac driver), `p2-lib.sh` (pod session, logging, guard, substitutions), `p2-tmux.sh`, `c3-host.sh`,
 `c4-prepare.sh`, `c5-preflight.sh`, `l1-check.sh`, `c6-qualify.sh`, `c7-estimate.sh`, `c8-main.sh`,
-`c8r-rehearsal.sh`, `c9-collect.sh`, `c10-export.sh`, `c11-error.sh`, `p2_checks.py` (caps, spend, L1, KV, ETA,
-pre-C9 and the C8R8 reader; standard library only).
+`c8r-rehearsal.sh`, `c8s-snapshot.sh` (A1), `c9-collect.sh`, `c10-export.sh`, `c11-error.sh`, `practice-restore.sh`
+(typing session, dry-run only), `p2_checks.py` (caps, spend, balance, L1, KV, ETA, pre-C9 and the C8R8 reader;
+standard library only).

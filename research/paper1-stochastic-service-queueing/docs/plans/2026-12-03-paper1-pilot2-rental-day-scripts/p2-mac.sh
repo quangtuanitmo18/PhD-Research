@@ -94,8 +94,9 @@ confirm_and_sign() {  # confirm_and_sign <phrase> <script> <sub>: the researcher
 wait_rc() {  # wait_rc <session> [first wait s]: poll the rc file every 60 s (nothing else is read)
   sleep "${2:-0}"
   until ssh_pod "test -f /workspace/p2-logs/$1.rc" 2>/dev/null; do sleep 60; done
-  echo "$1 rc=$(ssh_pod "cat /workspace/p2-logs/$1.rc")"
+  local rc; rc=$(ssh_pod "cat /workspace/p2-logs/$1.rc"); echo "$1 rc=$rc"
   ssh_pod "f=\$(ls -t /workspace/p2-logs/$1*.log | head -1); echo \"== \$f\"; grep -E '^(OK|STOP)' \"\$f\" | tail -1"
+  return "${rc:-2}"
 }
 
 case "$STEP" in
@@ -261,8 +262,9 @@ c9-run)
   [ -f "$P2_DIR/snapshot.ok" ] || { echo "STOP: c9-run: no pre-collect snapshot (p2-mac.sh c8s-snapshot)"; exit 3; }
   spend; pod_tmux c9 c9-collect.sh run ;;
 status)  # read-only; never the campaign directory (stop rule 13)
-  spend; balance_gate any
+  spend; balance_gate any; brc=$?
   ssh_pod 'tmux ls 2>&1; for f in $(ls -t /workspace/p2-logs/*.log | head -2); do echo "== $f"; tail -n 4 "$f"; done; [ -s /workspace/p2-logs/c6-kv.txt ] && echo "== KV: $(tail -n 1 /workspace/p2-logs/c6-kv.txt)"; ls /workspace/p2-logs/*.rc 2>/dev/null | while read -r r; do echo "$(basename "$r") $(cat "$r")"; done'
+  [ "$brc" = 0 ] || { echo "STOP: status: the whole-rental stop applies (balance above): stop the running stage, then c10, c12, c13"; exit 3; }
   ;;
 spend) spend; balance_gate any ;;
 practice-save|practice-restore)  # typing session only

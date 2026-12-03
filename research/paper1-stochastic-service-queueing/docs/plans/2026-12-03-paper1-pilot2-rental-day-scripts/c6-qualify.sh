@@ -61,11 +61,11 @@ kv-watch)  # read-only: the first vLLM logs of qualify, for the KV cache line (r
     if [ "$rc" = 0 ]; then { date -u +%FT%TZ; cat "$out.tmp"; } > "$out"; rm -f "$out.tmp"; echo 0 > "$rcf"; exit 0; fi
     if grep -q "^STOP: KV: below" "$out.tmp"; then
       { date -u +%FT%TZ; cat "$out.tmp"; echo "STOP: KV: stop qualify now (Ctrl-C in tmux c6, or kill <qualify pid>) and ask"; } > "$out"
-      rm -f "$out.tmp"; echo 3 > "$rcf"; exit 0
+      rm -f "$out.tmp"; echo 3 > "$rcf"; exit 3
     fi
-    { date -u +%FT%TZ; echo "WAITING: KV: $(tail -1 "$out.tmp")"; } > "$out"; rm -f "$out.tmp"
+    { date -u +%FT%TZ; echo "WAITING: KV: $(tail -1 "$out.tmp" | sed 's/^STOP: KV: //')"; } > "$out"; rm -f "$out.tmp"
   done
   echo "$(date -u +%FT%TZ) STOP-AND-READ: KV: no 'GPU KV cache size' line in the vLLM logs within ${window} s of qualify start; read the first vLLM log of qualify by hand: below 104 000 tokens, or no line -> stop qualify and ask" >> "$out"
-  echo 3 > "$rcf" ;;
+  echo 3 > "$rcf"; exit 3 ;;
 *) p2_stop "unknown sub-step $sub" ;;
 esac

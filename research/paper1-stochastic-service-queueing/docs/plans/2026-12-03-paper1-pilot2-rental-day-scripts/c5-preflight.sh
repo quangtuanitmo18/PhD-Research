@@ -50,4 +50,5 @@ if [ "$rc" != 0 ]; then
     && p2_stop "preflight rc=$rc FOREIGN_LISTENER_DETECTED: if owner_known false or the owner is sshd, rerun once (p2-mac.sh c5-retry); else C11; paste c5-preflight.json"
   p2_stop "preflight rc=$rc; paste /workspace/p2-logs/c5-preflight.json and c5-preflight.out; go to C11"
 fi
-p2_ok "init rc 0 (D1-D5 values, source-manifests.json), preflight rc 0; read c5-preflight.json"
+if [ "$mode" = first ]; then p2_ok "init rc 0 (D1-D5 values, source-manifests.json), preflight rc 0; read c5-preflight.json"; fi
+p2_ok "preflight rc 0 (retry; init ran in the first attempt); read c5-preflight.json"
