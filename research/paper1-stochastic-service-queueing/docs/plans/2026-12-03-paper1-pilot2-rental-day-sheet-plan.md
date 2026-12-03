@@ -85,6 +85,7 @@ campaign directory during collect; no copy until C10 (the GUIDE header's running
   balance read wins when the two differ.
 - `c8-main.sh prepare`, `sign-cost` and `sign` refuse (STOP, nothing written) when elapsed > 32 053 s (checked once, at C8).
 - The typed balance (above): ≤ 10 USD at any read → the same actions as the 60 USD stop; Sign 4 below 19 × rate → no C9.
+- **No prefill on a pod (B2).** `P2_BALANCE` and `P2_SUPERVISOR_CONFIRM` are dry-run switches: outside the dry-run guard (and before the pod exists, at C0) `p2-mac.sh` stops with `STOP: <variable> is set … Run: unset <variable>`. On the day both are typed when asked.
 - At the 60 USD stop: SIGTERM the running stage in its tmux window (RL L8.4), then `c10`, `c12`, `c13`.
 
 ## 4. Error branch (C11)
@@ -93,6 +94,8 @@ campaign directory during collect; no copy until C10 (the GUIDE header's running
 (`c9-run`, same signed authorization) or `c11-incident` + `c11-incident-copy` (SHA must match) → `c12` → `c13`.
 `c11-resolve` after an unconfirmed stop (after the reviewer has read the evidence for `CLIENT_TIMEOUT_UNCONFIRMED`).
 No-go at C8R9: `p2-mac.sh c10 nvidia-campaign-v4-pilot-frozen-001`, then `c12 nvidia-campaign-v4-pilot-frozen-001`.
+
+**Pod restart or reboot (stop rule 16, third ruling of 2026-12-03, B3).** After a restart the campaign refuses to continue (`clock session changed across restart … failing closed`; seen in the dry-run as O-1). Do not work around it: `c11-stop`, `c11-incident` + `c11-incident-copy`, then `c10` (export what exists), `c12`, `c13`. No new `init` on that rental without the reviewer.
 
 ## 5. Deviations from the GUIDE text (for the reviewer)
 

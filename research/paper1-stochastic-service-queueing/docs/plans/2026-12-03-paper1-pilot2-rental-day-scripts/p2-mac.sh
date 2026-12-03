@@ -25,7 +25,8 @@
 #   wait <session> [first-wait-s]             wait for an unattended stage's rc file
 #   practice-save <state> | practice-restore <state>   typing session only (dry-run container, P2_PRACTICE=1)
 # Balance (ruling A2): read on the RunPod billing page by the researcher and typed when asked (or given as
-#      P2_BALANCE=<usd> on the command line); never read by a tool. Any read <= 10 USD is the whole-rental stop.
+#      P2_BALANCE=<usd> on the command line in the dry-run only: outside it P2_BALANCE and P2_SUPERVISOR_CONFIRM
+#      are refused, B2); never read by a tool. Any read <= 10 USD is the whole-rental stop.
 # Dry-run switches (refused by the pod scripts on a pod): P2_DRYRUN_ROOT (another campaign root), P2_PRACTICE=1
 #      (typing session: the real prompts are asked, the pod still writes the test signer).# Env: P2_HOST, P2_PORT (ssh), P2_DIR (local folder for this rental), P2_NAME (rehearsal results name under
 #      ~/paper1-results/rehearsal/), P2_RESULTS (pilot results name under ~/paper1-results/, default
@@ -76,6 +77,20 @@ practice_mode() {  # the typing session: real prompts against the dry-run contai
   dryrun_pod || { echo "STOP: P2_PRACTICE=1 is only for the local dry-run container"; exit 3; }
   return 0
 }
+no_prefill() {  # ruling 2026-12-03 (third) B2: outside the dry-run container the balance and the supervisor
+  # confirmation are always typed. A prefilled variable is a dry-run switch: accepted only when the target answers
+  # the dry-run guard; on a pod, or before one exists (C0, no P2_HOST), it is refused with a STOP naming it.
+  local v
+  for v in P2_BALANCE P2_SUPERVISOR_CONFIRM; do
+    [ -n "${!v:-}" ] || continue
+    if [ -n "${P2_HOST:-}" ] && [ -n "${P2_PORT:-}" ] && dryrun_pod; then
+      echo "dry-run substitution: $v prefilled"
+    else
+      echo "STOP: $v is set; on a pod the balance and the supervisor confirmation are typed when asked. Run: unset $v"
+      exit 3
+    fi
+  done
+}
 ask_phrase() {  # ask_phrase <phrase>: sets TYPED; real pod or practice mode only
   echo "Sign as $SIGNER. Read the request above, then type exactly:"; echo "  $1"
   read -r -p "> " TYPED
@@ -103,6 +118,8 @@ wait_rc() {  # wait_rc <session> [first wait s]: poll the rc file every 60 s (no
   ssh_pod "f=\$(ls -t /workspace/p2-logs/$1*.log | head -1); echo \"== \$f\"; grep -E '^(OK|STOP)' \"\$f\" | tail -1"
   return "${rc:-2}"
 }
+
+no_prefill
 
 case "$STEP" in
 c0)

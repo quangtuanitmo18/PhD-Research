@@ -287,7 +287,7 @@ Collect's checkpoint at 1.5 × (50 800 s) is below its hard cap (56 000 s), so t
 
 ### 7.4 Stop rules
 
-Unchanged from revision 1 (§7.4, rules 1–14), with these edits: rule 1 refers to the L1 acceptance of §1; rule 12 is the whole-rental stop of §7.3; revision 3 edits rules 2 and 12 and adds rule 15.
+Unchanged from revision 1 (§7.4, rules 1–14), with these edits: rule 1 refers to the L1 acceptance of §1; rule 12 is the whole-rental stop of §7.3; revision 3 edits rules 2 and 12 and adds rule 15; the third ruling of 2026-12-03 adds rule 16.
 
 1. **L1 not met** (§1, L1-c or L1-d): stop; no qualify (ADD §11.6).
 2. **KV cache below 104 000 tokens** at the first vLLM start of qualify (revision 3; the researcher is present): stop qualify and ask (CHK §4). Preflight at C5 starts no vLLM, so the line cannot be read there. **No line found within the watch window is a visible STOP-AND-READ** for the researcher, never a silent pass (A3).
@@ -316,6 +316,7 @@ Unchanged from revision 1 (§7.4, rules 1–14), with these edits: rule 1 refers
     - an M4 FAIL on a run (DR4 §4: "fix before DEV");
     - a SAMPLER_PAIR INCONCLUSIVE (RT1 §3).
 15. **Balance at Sign 4 below 19 h × rate** (§7.3 rule 5; revision 3): no C9; C10–C13.
+16. **Pod restart or reboot during the rental** (third ruling of 2026-12-03, B3). After a restart the campaign refuses to continue with a fail-closed clock-session error (`clock session changed across restart … failing closed`). This was observed in the dry-run after the Docker restart (O-1, `docs/evidence/pilot2-rev3-additions-2026-12-03/README.md`). It is correct behaviour; do not work around it. Action: C11 (`c11-stop`, then `c11-incident` and `c11-incident-copy`), then export what exists (C10), copy and `verify-copy` (C12), terminate (C13). No new `init` on that rental without the reviewer.
 
 ## 8. Day plan
 
@@ -398,6 +399,15 @@ Cost: 0 USD. The dry-run report went to the reviewer with revision 2. Revision 3
 | A4 | Final-text reruns at HEAD; the researcher types the Mac prompts once on the container | §9 D4, D5 |
 | A5 | C0 keeps "supervisor e-mail sent" as a condition the researcher confirms; the Sign-3b statement must be true as typed; no suggested wording | §8 rows 0 and 9 |
 | ALSO | One full `--gate` at HEAD; keep the dry-run container and scratch until A4 is done | §9 D4 |
+
+### 10.3 Third ruling ("PILOT-2 REVISION 3 AND A1–A5")
+
+| Item | Text (short) | Applied in |
+|---|---|---|
+| B1 | Final-text tail run at HEAD: c8r1–c8r9, sign4, c8s-snapshot, c9-check, c9-run, status during C9, c10, c12, post, c13 | §9 D4 |
+| B2 | Outside the dry-run guard `P2_BALANCE` and `P2_SUPERVISOR_CONFIRM` are refused; on a pod both are typed | sheet §3; `p2-mac.sh` |
+| B3 | Stop rule 16: pod restart or reboot → C11, export, copy, verify, terminate; no new init without the reviewer | §7.4 rule 16; sheet §4 |
+| B4 | The researcher's typing session (D5) is not run at the same time as B1 | §9 D5 |
 
 ## 11. Open points for the reviewer (new in revision 2)
 
