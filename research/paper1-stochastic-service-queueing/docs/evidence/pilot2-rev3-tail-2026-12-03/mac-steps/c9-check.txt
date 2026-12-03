@@ -1,0 +1,10 @@
+rate 2.19 USD/h; C1 2026-12-03T17:35:48Z; now 2026-12-03T17:46:15Z
+elapsed since C1: 627 s (0.17 h); spend = rate x hours = 0.38 USD
+60 USD stop at 2026-12-04T20:59:38Z (27.22 h from now)
+1.3 x plan to C8: elapsed 627 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.38 USD spent, below the 60 USD stop
+== c9-collect-check start 2026-12-03T17:46:16Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+collect authorization used so far: 0 s, 0.00 USD; remaining 56000 s, 35.00 USD; campaign cumulative 3.743075 USD
+collect ETA 13656 s, expected 8.31 USD; limits 0.7 x remaining = 39200 s, 24.50 USD
+OK pre-C9: ETA and cost within 0.7 x the remaining collect authorization

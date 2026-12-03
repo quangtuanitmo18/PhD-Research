@@ -1,0 +1,15 @@
+== c8s-snapshot start 2026-12-03T17:46:09Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+== paper1 processes (there must be none)
+none
+no server running on /tmp/tmux-0/default
+$ tar -cf /workspace/snapshots/pre-collect-20261203T174609Z.tar -C /workspace/campaigns-a4b nvidia-campaign-v4-pilot
+8cb3716eb4a75c1e70775e0959878dcb42eada810bf307a7b0978fe5296bde78  /workspace/snapshots/pre-collect-20261203T174609Z.tar
+files: 280; tar size: 370M; campaign dir: 358M
+/run/host_mark/Users  461G  410G   52G  89% /workspace
+OK c8s-snapshot: safety copy (not an export) at /workspace/snapshots/pre-collect-20261203T174609Z.tar; next p2-mac.sh copies it and compares SHA-256
+pod 8cb3716eb4a75c1e70775e0959878dcb42eada810bf307a7b0978fe5296bde78
+mac 8cb3716eb4a75c1e70775e0959878dcb42eada810bf307a7b0978fe5296bde78
+tar size 357M
+/dev/disk3s5   460Gi   368Gi    51Gi    88%    2.0M  534M    0%   /System/Volumes/Data
+OK c8s-snapshot: safety copy at /Users/quangtuan/paper1-results/nvidia-campaign-v4-pilot-p2-dryrun-tail-2026-12-03/pre-collect-snapshot-20261203T174609Z (SHA-256 match); next c9-check, c9-run

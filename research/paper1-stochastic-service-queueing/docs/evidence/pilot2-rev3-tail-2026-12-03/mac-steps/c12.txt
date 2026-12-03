@@ -1,0 +1,15 @@
+161ab43d5b09a9724689947a491b8e7615da9411
+ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff  environment/nvidia/release.json
+  "descriptor_verified": true,
+  "verified_file_count": 99,
+/dev/disk3s5   460Gi   368Gi    51Gi    88%    2.0M  533M    0%   /System/Volumes/Data
+  "schema_version": "paper1-nvidia-copy-receipt-v2",
+  "source_campaign_state": "CAPTURE_COMPLETE",
+  "source_ledger_sha256": "4ec4c0609c29592aa87ee5ef480c7f8ac0823e445e3f42b7baa9c8b07fcb4eb7",
+  "state": "COPY_VERIFIED"
+}
+verify-copy rc=0
+mac 404ecb7bf7435ad1c1c0824dd71496462ebbd8813aaa7010fe6ea3bb4efccaef
+backup 404ecb7bf7435ad1c1c0824dd71496462ebbd8813aaa7010fe6ea3bb4efccaef
+pod archive_sha256 404ecb7bf7435ad1c1c0824dd71496462ebbd8813aaa7010fe6ea3bb4efccaef
+OK c12: COPY_VERIFIED; the backup and the pod's archive_sha256 match; C13 may terminate

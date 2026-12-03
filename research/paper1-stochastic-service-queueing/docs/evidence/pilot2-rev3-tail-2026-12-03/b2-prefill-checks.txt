@@ -1,0 +1,38 @@
+guard moved aside: P2_LOCAL_DRYRUN.aside-b2
+### N1 real mode (guard aside): P2_BALANCE=80 spend
+STOP: P2_BALANCE is set; on a pod the balance and the supervisor confirmation are typed when asked. Run: unset P2_BALANCE
+rc=3
+### N2 real mode (guard aside): P2_SUPERVISOR_CONFIRM set, c0 2.19
+STOP: P2_SUPERVISOR_CONFIRM is set; on a pod the balance and the supervisor confirmation are typed when asked. Run: unset P2_SUPERVISOR_CONFIRM
+rc=3
+### N3 real mode (guard aside): P2_BALANCE=80 c0 2.19
+STOP: P2_BALANCE is set; on a pod the balance and the supervisor confirmation are typed when asked. Run: unset P2_BALANCE
+rc=3
+### N4 no pod yet (no P2_HOST, as at C0): P2_BALANCE=80 P2_SUPERVISOR_CONFIRM set, c0 2.19
+STOP: P2_BALANCE is set; on a pod the balance and the supervisor confirmation are typed when asked. Run: unset P2_BALANCE
+rc=3
+guard restored: P2_LOCAL_DRYRUN
+### P1 dry-run guard present: P2_BALANCE=80 spend
+dry-run substitution: P2_BALANCE prefilled
+rate 2.19 USD/h; C1 2026-12-03T15:25:59Z; now 2026-12-03T17:33:37Z
+elapsed since C1: 7658 s (2.13 h); spend = rate x hours = 4.66 USD
+60 USD stop at 2026-12-04T18:49:49Z (25.27 h from now)
+1.3 x plan to C8: elapsed 7658 s against 32053 s (within; binds only at Sign 3)
+OK spend: 4.66 USD spent, below the 60 USD stop
+balance typed 80 USD; rate 2.19 USD/h; rule any
+OK balance: 80 USD above the 10 USD stop
+rc=0
+### P2 dry-run guard present: P2_BALANCE=80 P2_SUPERVISOR_CONFIRM set, c0 2.19
+dry-run substitution: P2_BALANCE prefilled
+dry-run substitution: P2_SUPERVISOR_CONFIRM prefilled
+f50053959ffdea3fbbd0250d97638e93e6a681d4
+ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff  environment/nvidia/release.json
+RELEASE-OK (pass 2k)
+balance typed 80 USD; rate 2.19 USD/h; rule c0
+OK balance: C0 needs >= max(70, 32 x 2.19) = 70.08 USD; typed 80
+Researcher actions before Sign 0 (record them in the rental note):
+  1. Auto-pay off; low-balance e-mail on if wanted.
+  2. A100 SXM stock (Secure) read through the RunPod MCP (list/get GPU types) or console.runpod.io/deploy?gpu=A100+SXM.
+  3. Mac free space for ~/paper1-results (df -h ~): 52Gi free.
+OK c0: release ea14a2cf on the Mac, balance rule met, supervisor e-mail confirmed; Sign 0 is the researcher's "tạo" in chat
+rc=0

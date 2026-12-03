@@ -1,0 +1,4 @@
+== c8r-r5 start 2026-12-03T17:46:03Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+PILOT-UNCHANGED
+OK c8r-r5: PILOT-UNCHANGED

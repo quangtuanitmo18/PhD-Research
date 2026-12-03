@@ -1,0 +1,11 @@
+== c8r-r4 start 2026-12-03T17:46:00Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+$ paper1ctl verify --campaign nvidia-campaign-v4-pilot --root /workspace/rehearsal --measurement-only
+verify rc=0
+$ paper1ctl export --campaign nvidia-campaign-v4-pilot --root /workspace/rehearsal --destination /workspace/rehearsal/exports/rehearsal-001
+{"archive_path": "/workspace/rehearsal/exports/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar", "archive_sha256": "42e4bb9d595fdf2dfde4c8a23dd69c36665a73e5936b3c5e6cbba9bbe712f71f", "campaign_id": "nvidia-campaign-v4-pilot", "schema_version": "paper1-nvidia-export-result-v1", "sums_path": "/workspace/rehearsal/exports/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.SHA256SUMS"}
+export rc=0
+total 102984
+-rw-r--r-- 1 root root       105 Dec  3 17:46 nvidia-campaign-v4-pilot-REHEARSAL.SHA256SUMS
+-rw-r--r-- 1 root root 105451520 Dec  3 17:46 nvidia-campaign-v4-pilot-REHEARSAL.tar
+OK c8r-r4: verify rc 0, export rc 0: nvidia-campaign-v4-pilot-REHEARSAL.tar and .SHA256SUMS

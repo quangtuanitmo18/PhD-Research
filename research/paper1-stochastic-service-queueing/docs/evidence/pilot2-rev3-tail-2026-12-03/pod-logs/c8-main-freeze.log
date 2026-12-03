@@ -1,0 +1,18 @@
+== c8-main-freeze start 2026-12-03T17:18:00Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ paper1ctl freeze --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns-a4b --approvals /workspace/campaigns-a4b/nvidia-campaign-v4-pilot/manifest/human-approvals.json
+NO_TIMING_PRIOR
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.
+freeze rc=0
+{'timing': 'NONE', 'eta_upper_seconds': 13656.00464029938, 'expected_total_seconds': 13656.00464029938, 'expected_total_usd': 8.307402822848788, 'share_of_max_seconds': 0.24385722571963178, 'share_of_max_usd': 0.23735436636710822, 'bound_sourced_runs': [], 'warnings': None}
+OK c8-main-freeze: freeze rc 0; read the feasibility report above (ADD §4); next the rehearsal C8R1
+== c8-main-freeze start 2026-12-03T17:36:01Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ paper1ctl freeze --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns-a4b --approvals /workspace/campaigns-a4b/nvidia-campaign-v4-pilot/manifest/human-approvals.json
+NO_TIMING_PRIOR
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.
+freeze rc=0
+{'timing': 'NONE', 'eta_upper_seconds': 13656.00464029938, 'expected_total_seconds': 13656.00464029938, 'expected_total_usd': 8.307402822848788, 'share_of_max_seconds': 0.24385722571963178, 'share_of_max_usd': 0.23735436636710822, 'bound_sourced_runs': [], 'warnings': None}
+OK c8-main-freeze: freeze rc 0; read the feasibility report above (ADD §4); next the rehearsal C8R1

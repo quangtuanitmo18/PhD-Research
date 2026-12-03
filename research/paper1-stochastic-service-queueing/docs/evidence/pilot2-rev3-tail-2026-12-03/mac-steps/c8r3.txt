@@ -1,0 +1,5 @@
+c8r-r3: 1 windows (created Thu Dec  3 17:37:55 2026)
+OK tmux: c8r-r3 started 2026-12-03T17:37:55Z (c8r-rehearsal.sh r3)
+c8r-r3 rc=0
+== /workspace/p2-logs/c8r-r3.log
+OK c8r-r3: rehearsal collect rc 0, stop-owned rc 0
