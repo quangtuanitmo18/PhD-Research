@@ -35,7 +35,7 @@ sign)
 run)
   [ -f "$AUTH" ] || p2_stop "no signed $AUTH"
   p2_fake_engine qualify
-  ( bash "$P2_S/c6-qualify.sh" kv-watch > /dev/null 2>&1 & )
+  setsid nohup bash "$P2_S/c6-qualify.sh" kv-watch > /dev/null 2>&1 < /dev/null &  # survives the end of the tmux session
   p2_run paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "$AUTH"; rc=$?
   echo "qualify rc=$rc"
   F="${PAPER1_CAMPAIGN_DIR}/qualification/qualification-failure.json"
@@ -43,15 +43,17 @@ run)
   /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("status", d.get("status"), "main_allowed", d.get("main_allowed"))' "${PAPER1_CAMPAIGN_DIR}/qualification/qualification-report.json"
   p2_ok "qualify rc 0; read qualification-report.json; then Sign 2 (estimate)" ;;
 kv-watch)  # read-only: the first vLLM logs of qualify, for the KV cache line (rev. 2 §2; CHK §4)
-  out="$P2_LOGS/c6-kv.txt"; : > "$out"
+  out="$P2_LOGS/c6-kv.txt"; echo "watching ${PAPER1_CAMPAIGN_DIR}/logs/vllm since $(date -u +%FT%TZ)" > "$out"
   for _ in $(seq 1 60); do
     sleep 30
     logs=$(ls "${PAPER1_CAMPAIGN_DIR}"/logs/vllm/*.log 2>/dev/null)
     [ -n "$logs" ] || continue
     # shellcheck disable=SC2086
-    /usr/bin/python3 "$P2_S/p2_checks.py" kv $logs > "$out.tmp" 2>&1 && { mv "$out.tmp" "$out"; exit 0; }
-    grep -q "^STOP: KV: below" "$out.tmp" && { mv "$out.tmp" "$out"; exit 0; }
+    /usr/bin/python3 "$P2_S/p2_checks.py" kv $logs > "$out.tmp" 2>&1; rc=$?
+    { date -u +%FT%TZ; cat "$out.tmp"; } > "$out"; rm -f "$out.tmp"
+    [ "$rc" = 0 ] && exit 0
+    grep -q "^STOP: KV: below" "$out" && exit 0
   done
-  [ -f "$out.tmp" ] && mv "$out.tmp" "$out"; echo "no KV line within 30 min of qualify start" >> "$out" ;;
+  echo "STOP: KV: no 'GPU KV cache size' line within 30 min of qualify start; read the first vLLM log by hand and ask" >> "$out" ;;
 *) p2_stop "unknown sub-step $sub" ;;
 esac

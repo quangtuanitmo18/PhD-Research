@@ -42,8 +42,11 @@ P
   p2_fake_engine qualify
   p2_run python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --cost-approval "$COST" --output-dir "$OUT" || p2_stop "candidate-main rc=$?; paste this log"
   cat "$OUT/approvals.request.json"
-  /usr/bin/python3 -c 'import json,sys,glob,os; p=[x for x in glob.glob(os.path.join(sys.argv[1],"**","candidate-main.json"),recursive=True)]; d=json.load(open(p[0])) if p else {}; runs=d.get("runs") or d.get("run_ids") or []; print("candidate-main.json", p[0] if p else None, "runs", len(runs))' "${PAPER1_CAMPAIGN_DIR}"
-  p2_ok "cost approval written and candidate-main ready; read approvals.request.json (26 runs), then p2-mac.sh c8-sign" ;;
+  # candidate-main.json carries no run list (found in the dry-run, D-7): print what it binds, and the run table of
+  # the contract the release pins (26 runs, 17 300 completions)
+  /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("candidate-main.json:", {k: d.get(k) for k in ("schema_version","contract_mode","max_seconds","max_usd","hourly_rate_usd")}, "capacities_rps", d["scenario_freeze"].get("capacities_rps"), "open-loop schedules", len(d["scenario_freeze"].get("schedules") or {}))' "$OUT/candidate-main.json"
+  /opt/paper1-harness-venv/bin/python -c 'from paper1.nvidia_contract import V4_PILOT_RUNS, V4_PILOT_COMPLETIONS; print("contract run table: runs", V4_PILOT_RUNS, "completions", V4_PILOT_COMPLETIONS)' 2>&1 | grep -v PyTorch
+  p2_ok "cost approval written and candidate-main ready; read approvals.request.json and the lines above (26 runs), then p2-mac.sh c8-sign" ;;
 sign)
   elapsed_check
   p2_helpers
