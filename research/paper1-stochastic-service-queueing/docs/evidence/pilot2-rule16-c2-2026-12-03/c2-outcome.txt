@@ -1,0 +1,56 @@
+== before restart 2026-12-03T18:39:27Z
+{'clock_session_id': 'linux_btime:1796311386', 'last_clock_reading': 8979.813502, 'cumulative_elapsed_seconds': 8327.712276}
+a5fb3263-cdf0-44d7-bcfc-9dbd0aa5204e
+ 18:39:27 up  3:16,  0 users,  load average: 0.13, 0.09, 0.22
+== docker restart p1-p2-dryrun
+p1-p2-dryrun
+ssh-up
+ 18:39:33 up  3:16,  0 users,  load average: 0.12, 0.09, 0.22
+boot_id now: a5fb3263-cdf0-44d7-bcfc-9dbd0aa5204e
+/paper1-local-runner
+/workspace/P2_LOCAL_DRYRUN
+== observation: docker restart kept boot_id and btime (clock session unchanged); restarting the Docker Desktop VM (kernel reboot), as in O-1 2026-12-03T18:39:57Z
+== after Docker Desktop VM restart 2026-12-03T18:49:36Z
+boot_id: 7efaf6d8-c4f7-4b5f-accc-b277a558e2f0
+btime 1796323764
+ 18:49:37 up 0 min,  0 users,  load average: 0.00, 0.00, 0.00
+/paper1-local-runner
+/workspace/P2_LOCAL_DRYRUN
+nvidia-campaign-v4-pilot
+### step 1: resume (C11 step 2 = c9-run) after the restart
+c9-run rc=0
+wait c9 rc=3
+collect rc=2 2026-12-03T18:50:34Z
+verify rc=0
+ledger state CAPTURE_COMPLETE {'COMPLETE': 3} stop_reason None
+STOP: c9-collect-run: collect rc=2: read the ledger (O2-O4); 'collect failed: ...' or a FAILED run -> C11 tree; paste c9-collect-run.log, campaign-ledger.json, budget-usage.json
+### c11-stop
+c11-stop rc=0
+stop-owned rc=0
+OK c11-stop: stop-owned rc 0 and port 8000 free; paste this log for the C11 decision (resume once, or incident copy)
+### c11-incident
+c11-incident rc=0
+verify rc=0
+OK c11-incident: incident copy /workspace/exports/incident-20261203.tar; copy it with p2-mac.sh c11-incident-copy (SHA must match), then C12 backup and C13
+### c11-incident-copy
+c11-incident-copy rc=0
+OK c11-incident-copy: SHA match at /Users/quangtuan/paper1-results/nvidia-campaign-v4-pilot-p2-dryrun-c2-2026-12-03/incident-20261203
+### c10
+c10 rc=0
+stop-owned rc=0
+{"archive_path": "/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.tar", "archive_sha256": "782a07934707105f30340aa389243a6bc91788c48e5972bd35675d554c4ceda5", "campaign_id": "nvidia-campaig
+export rc=0
+"archive_sha256": "782a07934707105f30340aa389243a6bc91788c48e5972bd35675d554c4ceda5"
+-rw-r--r-- 1 root root        95 Dec  3 18:51 nvidia-campaign-v4-pilot.SHA256SUMS
+OK c10-export: export rc 0 at /workspace/exports/nvidia-campaign-v4-pilot-export-001; on the Mac check df -h (> 3 x the export size) before C12
+### c12
+c12 rc=0
+  "source_ledger_sha256": "4ec4c0609c29592aa87ee5ef480c7f8ac0823e445e3f42b7baa9c8b07fcb4eb7",
+  "state": "COPY_VERIFIED"
+verify-copy rc=0
+pod archive_sha256 782a07934707105f30340aa389243a6bc91788c48e5972bd35675d554c4ceda5
+OK c12: COPY_VERIFIED; the backup and the pod's archive_sha256 match; C13 may terminate
+persisted clock_session_id: linux_btime:1796311386
+current btime line: btime 1796323764
+PROBE: refused: ValueError: clock session changed across restart ('linux_btime:1796311386' -> 'linux_btime:1796323764'); failing closed because uncheckpointed elapsed time cannot be verified
+probe rc=4

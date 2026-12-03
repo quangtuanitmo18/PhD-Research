@@ -48,6 +48,8 @@ C9 (`c10` export what exists, `c12`, `c13`); at any read (C0, every sign step, `
 whole-rental stop with the actions of the 60 USD rule. Every read is logged in `$P2_DIR/balance-reads.log`. The
 computed-spend rule (60 USD on rate × hours) stays alongside.
 
+**Real-pod rule (fourth ruling of 2026-12-03, C1).** On a real pod the balance, the sign phrases, the two Sign-3b statements and the Sign-4 go are typed by the researcher in person. No `expect`, pipe or other automation answers these prompts outside the dry-run guard. Claude Code may run the non-sign steps.
+
 ## 2. Day order (revision 2 §8), commands, acceptance and stop rules
 
 Elapsed = from pod creation (C1), central plan. "Spend" = `p2-mac.sh spend` (read at every sign point and unattended check).
@@ -95,7 +97,7 @@ campaign directory during collect; no copy until C10 (the GUIDE header's running
 `c11-resolve` after an unconfirmed stop (after the reviewer has read the evidence for `CLIENT_TIMEOUT_UNCONFIRMED`).
 No-go at C8R9: `p2-mac.sh c10 nvidia-campaign-v4-pilot-frozen-001`, then `c12 nvidia-campaign-v4-pilot-frozen-001`.
 
-**Pod restart or reboot (stop rule 16, third ruling of 2026-12-03, B3).** After a restart the campaign refuses to continue (`clock session changed across restart … failing closed`; seen in the dry-run as O-1). Do not work around it: `c11-stop`, `c11-incident` + `c11-incident-copy`, then `c10` (export what exists), `c12`, `c13`. No new `init` on that rental without the reviewer.
+**Pod restart or reboot (stop rule 16, third ruling of 2026-12-03, B3).** After a host reboot every budgeted stage refuses (`clock session changed across restart … failing closed`; O-1, and C2 of the fourth ruling); export, copy and verify still work (C2, `docs/evidence/pilot2-rule16-c2-2026-12-03/`). A container-only restart keeps the clock session. For either, do not work around it: `c11-stop`, `c11-incident` + `c11-incident-copy`, then `c10` (export what exists), `c12`, `c13`. No new `init` on that rental without the reviewer.
 
 ## 5. Deviations from the GUIDE text (for the reviewer)
 
@@ -141,6 +143,7 @@ Switched by one guard in `p2-lib.sh` (and `p2-mac.sh` asks the pod the same ques
 
 ## 6b. Typing session (A4)
 
+Ruled 2026-12-03 (fourth): the session run by `expect` on a pty (`docs/evidence/pilot2-typing-session-tty-2026-12-03/`) is accepted as a check of the mechanism; on the day the researcher types (real-pod rule, §1).
 The researcher types every prompt once against the dry-run container before the rental:
 `docs/evidence/pilot2-rev3-additions-2026-12-03/TYPING-SESSION.md` (commands, prompts, what to paste back).
 

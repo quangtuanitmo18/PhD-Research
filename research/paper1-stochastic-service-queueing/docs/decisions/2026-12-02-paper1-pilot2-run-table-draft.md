@@ -1,6 +1,6 @@
-# Paper 1, campaign v4: pilot 2 run table, stage caps and stop rules — DRAFT, revision 3
+# Paper 1, campaign v4: pilot 2 run table, stage caps and stop rules — revision 3, SIGNED
 
-- **Status: DRAFT revision 3 for the reviewer. Not signed. Nothing here is authorised.** The caps are signed only after the reviewer has confirmed this revision and the reruns of §9 (D4).
+- **Status: revision 3, SIGNED 2026-12-03** (sign-off at the end). The reviewer confirmed it in the fourth ruling of 2026-12-03, with C1 (§8 real-pod rule) and rule 16 carrying the C2 outcome (§7.4). The researcher signed the caps of §7.2. Signing authorizes no spend: each stage still needs its own signed authorization on the day, and the rental itself needs the researcher's go (Sign 0).
 - **Date:** revision 1 on 2026-12-02 (commit `647d1c0`); revision 2 on 2026-12-03 (`4a4467e`); revision 3 on 2026-12-03.
 - **Class:** B. This record sets:
   - the pilot-2 run table (the signed 26-run table, unchanged);
@@ -316,7 +316,9 @@ Unchanged from revision 1 (§7.4, rules 1–14), with these edits: rule 1 refers
     - an M4 FAIL on a run (DR4 §4: "fix before DEV");
     - a SAMPLER_PAIR INCONCLUSIVE (RT1 §3).
 15. **Balance at Sign 4 below 19 h × rate** (§7.3 rule 5; revision 3): no C9; C10–C13.
-16. **Pod restart or reboot during the rental** (third ruling of 2026-12-03, B3). After a restart the campaign refuses to continue with a fail-closed clock-session error (`clock session changed across restart … failing closed`). This was observed in the dry-run after the Docker restart (O-1, `docs/evidence/pilot2-rev3-additions-2026-12-03/README.md`). It is correct behaviour; do not work around it. Action: C11 (`c11-stop`, then `c11-incident` and `c11-incident-copy`), then export what exists (C10), copy and `verify-copy` (C12), terminate (C13). No new `init` on that rental without the reviewer.
+16. **Pod restart or reboot during the rental** (third ruling of 2026-12-03, B3; outcome from C2 of the fourth ruling). After a host reboot every budgeted stage refuses with a fail-closed clock-session error (`clock session changed across restart … failing closed`), first seen as O-1 (`docs/evidence/pilot2-rev3-additions-2026-12-03/README.md`). It is correct behaviour; do not work around it. Action, for any restart or reboot: C11 (`c11-stop`, then `c11-incident` and `c11-incident-copy`), then export what exists (C10), copy and `verify-copy` (C12), terminate (C13). No new `init` on that rental without the reviewer.
+    - **C2 outcome (executed once, 2026-12-03, `docs/evidence/pilot2-rule16-c2-2026-12-03/`):** on the kept B1 campaign after a Docker Desktop VM restart (host `btime` 1796311386 → 1796323764), the production budget watchdog opened on a copy refused with the clock-session error. `c11-stop`, `c11-incident`, `c11-incident-copy` (SHA equal), `c10` (export rc 0) and `c12` (`COPY_VERIFIED`) all returned rc 0. **Export works after a reboot**, so "export what exists" stands; the incident tar and the pre-collect snapshot are additional copies, not the path.
+    - A container-only restart (`docker restart`) kept the host `btime` and boot id (observed), so the clock session does not change and, by the code (`_resolve_clock_session_id`: `linux_btime`), no stage would refuse; no budgeted stage was run after it. A RunPod pod restart that keeps the host would behave the same; the action above applies to it as well.
 
 ## 8. Day plan
 
@@ -324,6 +326,8 @@ Times are elapsed from pod creation (C1), on the central plan; slow figures are 
 - **Sign**: the researcher signs or says "go" in person.
 - **Present**: the researcher is at the keyboard.
 - **Unattended**: the stage runs in `tmux` on the pod, and the researcher may sleep or be away.
+
+**Real-pod rule (fourth ruling of 2026-12-03, C1).** On a real pod the balance, the sign phrases, the two Sign-3b statements and the Sign-4 go are typed by the researcher in person. No `expect`, pipe or other automation answers these prompts outside the dry-run guard. Claude Code may run the non-sign steps.
 
 Checks during an unattended stage are read-only and never touch the campaign directory (stop rule 13). They read only:
 - the elapsed time and the spend (rate × hours, §7.3);
@@ -409,6 +413,13 @@ Cost: 0 USD. The dry-run report went to the reviewer with revision 2. Revision 3
 | B3 | Stop rule 16: pod restart or reboot → C11, export, copy, verify, terminate; no new init without the reviewer | §7.4 rule 16; sheet §4 |
 | B4 | The researcher's typing session (D5) is not run at the same time as B1 | §9 D5 |
 
+### 10.4 Fourth ruling ("PILOT-2 — reviewer ruling, 2026-12-03 (fourth)")
+
+| Item | Text (short) | Applied in |
+|---|---|---|
+| C1 | On a real pod the balance, sign phrases, Sign-3b statements and Sign-4 go are typed by the researcher in person; no automation outside the dry-run guard | §8 (real-pod rule); sheet §1 |
+| C2 | Rule 16's action executed once on the kept B1 campaign after a container restart; rule 16 carries the outcome | §7.4 rule 16 |
+
 ## 11. Open points for the reviewer (new in revision 2)
 
 Revision 3: points 1–3 are ruled (§10.2). Point 4 stands as information. Point 5 stands, with one addition: the snapshot's duration (§8 row 10b).
@@ -436,5 +447,5 @@ Revision 3: points 1–3 are ruled (§10.2). Point 4 stands as information. Poin
 
 | Role | Name | Date | Choice |
 |---|---|---|---|
-| Reviewer | | | |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Reviewer | reviewer ruling "PILOT-2 — reviewer ruling, 2026-12-03 (fourth)", relayed by the researcher | 2026-12-03 | Confirmed for signature: revision 3 with C1 and rule 16 carrying the C2 outcome |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-03 | Signed in chat ("3 kí"): revision 3 and its caps (§7.2) |
