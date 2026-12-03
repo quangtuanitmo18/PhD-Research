@@ -42,7 +42,12 @@ C0_RELEASE=ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff
 CAMPAIGN=nvidia-campaign-v4-pilot
 SIGNER="Nguyen Quang Tuan (quangtuanitmo18)"
 
-ssh_pod() {
+ssh_pod() {  # never reads the Mac's stdin (-n), so typed or piped answers are left for the prompts (D-14)
+  ssh -n -x -a -o ClearAllForwardings=yes -o StrictHostKeyChecking=accept-new \
+    -o UserKnownHostsFile="${P2_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}" -o ConnectTimeout=20 \
+    -o ServerAliveInterval=30 -o BatchMode=yes -p "${P2_PORT:?}" -i "$HOME/.ssh/id_rsa" "root@${P2_HOST:?}" "$@"
+}
+ssh_pod_in() {  # the same, for the copies that send a file on stdin (GUIDE B6 style: cat > file)
   ssh -x -a -o ClearAllForwardings=yes -o StrictHostKeyChecking=accept-new \
     -o UserKnownHostsFile="${P2_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}" -o ConnectTimeout=20 \
     -o ServerAliveInterval=30 -o BatchMode=yes -p "${P2_PORT:?}" -i "$HOME/.ssh/id_rsa" "root@${P2_HOST:?}" "$@"
@@ -149,9 +154,9 @@ bundle)
   ;;
 c2)
   ssh_pod 'echo "ssh ok $(hostname) $(date -u +%FT%TZ)"' || { echo "STOP: c2: no SSH (GUIDE B0'); check the Connect tab"; exit 3; }
-  ssh_pod 'cat > /workspace/release-build-receipt.json' < "$P2_DIR/release-build-receipt.json" || exit 3
-  ssh_pod 'cat > /workspace/p1-sign-helpers.sh' < "$P2_DIR/p1-sign-helpers.sh" || exit 3
-  ssh_pod 'cat > /workspace/p2-tests.tgz' < "$P2_DIR/p2-tests.tgz" || exit 3
+  ssh_pod_in 'cat > /workspace/release-build-receipt.json' < "$P2_DIR/release-build-receipt.json" || exit 3
+  ssh_pod_in 'cat > /workspace/p1-sign-helpers.sh' < "$P2_DIR/p1-sign-helpers.sh" || exit 3
+  ssh_pod_in 'cat > /workspace/p2-tests.tgz' < "$P2_DIR/p2-tests.tgz" || exit 3
   ssh_pod 'cd /workspace && sha256sum p2-tests.tgz release-build-receipt.json p1-sign-helpers.sh && mkdir -p t3 p2-logs && tar -xzf p2-tests.tgz -C t3 && ls t3' > "$P2_DIR/pod/c2-copy.txt" 2>&1
   cat "$P2_DIR/pod/c2-copy.txt"; ok=1
   for f in p2-tests.tgz release-build-receipt.json p1-sign-helpers.sh; do
@@ -185,7 +190,7 @@ c8-sign)
     if practice_mode; then
       echo "PRACTICE: both statements typed (${#R} and ${#SV} characters); not sent to the container (it writes the test statements)"
     else
-      printf '%s\n%s\n' "$R" "$SV" | ssh_pod 'cat > /workspace/p2-logs/c8-statements.txt'
+      printf '%s\n%s\n' "$R" "$SV" | ssh_pod_in 'cat > /workspace/p2-logs/c8-statements.txt'
     fi
   fi
   confirm_and_sign "SIGN main ${P2_COLLECT_S} s ${P2_COLLECT_USD} USD rate ${P2_RATE}" c8-main.sh sign ;;

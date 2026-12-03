@@ -130,7 +130,7 @@ Switched by one guard in `p2-lib.sh` (and `p2-mac.sh` asks the pod the same ques
 | C9 collect | `paper1ctl collect` (26 runs) | `tests.t3_fake_vllm.reduced_collect`: 3 runs (7B OPEN-DEV RHO040, 7B CL-MIX1 K04, 3B OPEN-DEV RHO075; seed 11), budget 22, target 20 |
 | C1, C13, C0 balance/stock | RunPod MCP / console | not exercisable locally (printed action); C1 time = the container's start |
 | results names | `nvidia-campaign-v4-pilot-pilot2` | `…-p2-dryrun-2026-12-03`; rehearsal `p2-dryrun-2026-12-03` |
-| campaign root (rev. 3 reruns, typing session) | `/workspace/campaigns` | `P2_DRYRUN_ROOT=/workspace/campaigns-a4` (pod scripts refuse it outside the dry-run) |
+| campaign root (rev. 3 reruns, typing session) | `/workspace/campaigns` | `P2_DRYRUN_ROOT=/workspace/campaigns-a4b` (pod scripts refuse it outside the dry-run) |
 | forced preflight failure (c5-retry test) | — | one-shot file `/workspace/P2_DRYRUN_FORCE_PREFLIGHT_FAIL`: preflight once without `T3_LOCAL_FAKE_HARDWARE` |
 | KV watch window | 1 800 s | `P2_DRYRUN_KV_WINDOW_S` (only for the fixture checks of A3) |
 | typing session | — | `P2_PRACTICE=1`: the real prompts are asked and the phrases checked, the pod writes the test signer, the two statements are not sent; `practice-save` / `practice-restore` reset a throw-away root |
