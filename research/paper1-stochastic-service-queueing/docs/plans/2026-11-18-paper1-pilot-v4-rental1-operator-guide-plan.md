@@ -12,6 +12,8 @@
 
 ## Giá trị hiện hành (đọc ở đây trước; thêm 2026-11-24 sau T9 trên 2h)
 
+**Cập nhật 2026-12-03 (ruling sau K1–K5, số 10):** các trần dưới đây theo AMD B3 (ký 2026-11-25) và ruling 2026-12-03; bảng run, trần và lịch ngày thuê pilot 2 ở `docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md` (bản 2, chưa ký). Dòng đầu tài liệu "có chép `raw/` về Mac định kỳ trong lúc `collect` chạy" **không còn áp dụng**: luật dừng 13 (addendum §7) cấm mọi tiến trình chạm thư mục campaign trong lúc collect; chỉ chép ở C10.
+
 `src` đóng băng cho pilot: image 2k là image của ngày thuê (cập nhật 2026-11-30, build 2k cho D4 + D3 + R2; push 2026-12-01, `docs/evidence/pass2k-build-2026-11/PUSH.md`). Đổi `src` nào cũng phải build lại, rồi T8 và
 T9. Bảng này là nguồn duy nhất; giá trị cũ ở phụ lục "Lịch sử image", chỉ để tra.
 
@@ -22,12 +24,12 @@ T9. Bảng này là nguồn duy nhất; giá trị cũ ở phụ lục "Lịch s
 | Template Runpod | id `w2dkxotzfs`, tên `paper1-harness-2k` (tạo 2026-12-01, đọc lại). Cũ: `sy54lcl3fo` = 2j, `ek99e8rcua` = 2i, `iqohd78gsq` = 2h, giữ lại để tra |
 | Chuỗi người ký (mọi file ký) | `Nguyen Quang Tuan (quangtuanitmo18)` |
 | SHA hàm ký `/workspace/p1-sign-helpers.sh` (C4) | `ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8` |
-| Trần qualify (C6) | 7200 s / 5 USD |
-| Trần estimate (C7) | 14 400 s / 10 USD |
-| Trần collect pilot (C8 chấp thuận chi phí, C9; D4b) | 86 400 s / 55 USD; kiểm trước C9: ETA ≤ min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s) |
-| Trần collect diễn tập (C8R3; code tự ép) | 2700 s / 2 USD |
-| Trần cả lần thuê (anh tự theo dõi; diễn tập tính vào đây) | 36 giờ / 85 USD |
-| Số dư Runpod trước khi tạo pod (A1, C0) | **ít nhất 90 USD** (trần 85 USD cộng biên) |
+| Trần qualify (C6) | **19 800 s / 12,1 USD** ở 2,19 USD/giờ (USD = 19 800 s × `<giá>`, làm tròn lên 0,1; AMD B3: ít nhất 1,5 × 9 900 s; ruling 2026-12-03 số 11). **Chưa ký**: ký sau bản 2 của bảng run pilot 2 và báo cáo dry-run |
+| Trần estimate (C7) | **21 600 s / 14 USD** (AMD B3 tối thiểu, đã ký 2026-11-25; ruling 2026-12-03 số 11) |
+| Trần collect pilot (C8 chấp thuận chi phí, C9; D4b) | **56 000 s / 35 USD** (ruling 2026-12-03 số 11; **chưa ký**). Kiểm ở C7 và trước C9: ETA ≤ min(39 200 s, 24,5 USD ÷ `<giá>` × 3 600 s) (0,7 × 56 000 s và 0,7 × 35 USD) |
+| Trần collect diễn tập (C8R3; code tự ép) | **15 600 s / 10 USD** (AMD B3; `src/paper1/nvidia_rehearsal.py:37-38` trong image 2k) |
+| Trần cả lần thuê (anh tự theo dõi; diễn tập tính vào đây) | **Dừng khi đã tiêu 60 USD** (= `<giá>` × số giờ kể từ C1; ở 2,19 USD/giờ là 27,4 giờ): dừng stage đang chạy, export, chép, `verify-copy`, rồi mới Terminate. **Trước khi ký collect (C8):** nếu thời gian đã dùng quá 1,3 × kế hoạch (24 656 s → quá 32 053 s ≈ 8 giờ 54 phút sau C1) thì dừng và báo cáo, không ký (ruling 2026-12-03 số 2) |
+| Số dư Runpod trước khi tạo pod (A1, C0) | **ít nhất 70 USD** (ruling 2026-12-03 số 2). Số dư về 0 thì RunPod dừng mọi pod; pod không có network volume (như pod pilot) bị **terminate, mất dữ liệu** (docs RunPod, đọc 2026-12-03) |
 | Giá/giờ `<giá>` | giá niêm yết của pod lúc tạo (ghi ở C1); khai ở mỗi `stage` (`--hourly-rate-usd`) và trong chấp thuận chi phí C8 |
 | Giới hạn file mở (C3) | `ulimit -Hn` ít nhất 2304 (hoặc `unlimited`); thấp hơn → Terminate, tạo pod khác |
 | GPU (C1, C3) | `NVIDIA A100-SXM4-80GB` × 1, `minVcpuCountPerGpu` 20, Secure; `probe_vcpu` ít nhất 16, `ram_gb` ít nhất 64 |
