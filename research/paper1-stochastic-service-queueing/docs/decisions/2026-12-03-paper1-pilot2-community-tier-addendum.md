@@ -25,12 +25,14 @@ The rate is the one read at C0 for rule 1, and the one recorded at C1 for every 
 
 | Rule (revision 3) | Revision 3 (fixed) | This addendum | At 2.19 USD/h (Secure) | At 1.39 USD/h (Community, read 2026-12-03) |
 |---|---|---|---|---|
-| §7.3 rule 1: C0 balance | ≥ max(70 USD, 32 h × rate) | ≥ **30 h × rate** | 65.70 | **41.70** |
+| §7.3 rule 1: C0 balance | ≥ max(70 USD, 32 h × rate) | ≥ **19 h × rate** | 41.61 | **26.41** |
 | §7.3 rule 2, §7.4 rule 12: whole-rental stop on spend | 60 USD spent | **27.4 h × rate** spent | 60.006 | **38.086** |
 | §7.3 rule 6, §7.4 rule 12: whole-rental stop on a typed balance | ≤ 10 USD | ≤ **4.6 h × rate** | 10.074 | **6.394** |
 | §7.3 rule 5, §7.4 rule 15: Sign 4 balance | ≥ 19 h × rate | unchanged | 41.61 | **26.41** |
 
-**C0 at 30 h, not 32 h.** The first draft had 32 h. On 2026-12-03 the researcher reported in chat that the reviewer agreed to lower it ("reviewer đồng ý hạ ròi"), after Claude Code proposed 30 h: at 1.39 USD/h this is 41.70 USD, which the balance read that day (41.80 USD) meets.
+**C0 at 19 h × rate (researcher, 2026-12-03).** The researcher then lowered C0 to 19 h × rate in chat ("hạ c0 và sign4 luôn"), so that the Secure balance of 41.80 USD passes C0 at 2.19 USD/h (41.61). C0 now equals the Sign 4 amount, so **the researcher must top up before Sign 4**: after about 7.5 h (about 17 USD at 2.19) the balance is about 25 USD, below 41.61, and Sign 4 refuses (no C9; the stages before collect are paid but give no collect data; nothing is lost, the export path stays). The reviewer's agreement covered 30 h; 19 h is the researcher's decision, reported to the reviewer with this draft. The researcher also asked to lower Sign 4; that is **not** applied (see the open points).
+
+**Earlier: C0 at 30 h, not 32 h.** The first draft had 32 h. On 2026-12-03 the researcher reported in chat that the reviewer agreed to lower it ("reviewer đồng ý hạ ròi"), after Claude Code proposed 30 h: at 1.39 USD/h this is 41.70 USD, which the balance read that day (41.80 USD) meets.
 - Consequence: starting from exactly 30 h × rate, the balance stop (≤ 4.6 h × rate left) binds after 25.4 h of spend, before the spend stop at 27.4 h. The central plan is about 18–19 h, so both stops lie well beyond it.
 
 The stage caps of revision 3 §7.2 are unchanged:
@@ -47,7 +49,7 @@ The 1.3 × plan check at C8 (32 053 s) is unchanged.
 ## c. Stock rule
 
 - Before Sign 0 the researcher (or Claude Code, read-only) checks Community A100 SXM stock 2–3 times a day for 3 days.
-- If no Community A100 SXM can be created in that time, pilot 2 falls back to **Secure Cloud**, with the same scaled rules. At 2.19 USD/h these give a C0 balance of 65.70 USD.
+- If no Community A100 SXM can be created in that time, pilot 2 falls back to **Secure Cloud**, with the same scaled rules. At 2.19 USD/h these give a C0 balance of 41.61 USD.
 - The fallback needs no new signature. It is recorded in the rental note, and `P2_TIER=SECURE` is set at C0 and C1.
 
 ## d. Host loss
@@ -100,15 +102,15 @@ A host that fails it stops at C5, at a cost of about 1–2 USD at 1.39. Two plac
 
 ## Checks of the scripts (item 4)
 
-`p2_checks.py` was run at 2.19 and 1.39 USD/h, each rule just below and at its threshold, plus bad input: 19 cases, all as expected. The log for the 30 h C0 rule is in `docs/evidence/pilot2-tier-c0-30h-checks-2026-12-03/`; the first run, with 32 h, is in `docs/evidence/pilot2-tier-addendum-checks-2026-12-03/`.
+`p2_checks.py` was run at 2.19 and 1.39 USD/h, each rule just below and at its threshold, plus bad input: 19 cases, all as expected. The log for the 19 h C0 rule is in `docs/evidence/pilot2-tier-c0-19h-checks-2026-12-03/`; earlier runs: 32 h in `docs/evidence/pilot2-tier-addendum-checks-2026-12-03/`, 30 h in `docs/evidence/pilot2-tier-c0-30h-checks-2026-12-03/`.
 
 Cases at 1.39 USD/h:
-- C0: 41.69 refused, 41.70 passes, and today's balance 41.80 passes;
+- C0: 26.40 refused, 26.41 passes;
 - Sign 4: 26.40 refused (no C9), 26.41 passes;
 - balance stop: 6.39 gives the whole-rental stop, 6.40 passes;
 - spend: at 98 639 s it passes, at 98 640 s (27.4 h) it stops.
 
-Cases at 2.19 USD/h: the same edges at 65.70, 41.61, 10.074 and 60.006.
+Cases at 2.19 USD/h: the same edges at 41.61 (C0 and Sign 4), 10.074 and 60.006; today's balance 41.80 passes C0.
 
 Mac driver:
 - `c0` without `P2_TIER` is refused;
@@ -129,6 +131,7 @@ Mac driver:
    - The script set needs direct TCP SSH: `rsync` and `scp` do not work through the proxy.
    - If the created pod shows no direct `22/tcp` mapping within about 10 minutes, the action is: terminate at once (a few minutes of billing), then create again or wait. This is not yet written as a rule.
 4. **Stock.** At the read, Community had no A100 SXM. Item c governs.
+5. **Sign 4 lowered? Not applied.** The researcher asked to lower Sign 4 as well. The tier ruling keeps it ("Sign 4 balance >= 19 h x rate (unchanged)"). It is the rule that keeps collect from running into a zero balance overnight: collect and export need about 10.7–11.6 h at the slow and central plans, and a pod without a network volume is terminated at zero balance, with the collect data on it. Lowering it needs the reviewer.
 
 ## Sign-off
 

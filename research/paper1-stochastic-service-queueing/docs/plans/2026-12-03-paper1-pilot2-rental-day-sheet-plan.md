@@ -43,12 +43,12 @@
 
 **Balance (ruling A2).** The researcher reads the balance on the RunPod billing page and types it when a step asks
 (`RunPod balance now…>`, or `P2_BALANCE=<usd>` on the command line); no tool reads it. Rules (`p2_checks.py balance`):
-C0 needs ≥ 30 h × the rate listed at C0; Sign 4 needs ≥ 19 h × rate (56 000 s + 4 800 s + 2 h), otherwise no
+C0 needs ≥ 19 h × the rate listed at C0 (the same amount as Sign 4: top up before Sign 4); Sign 4 needs ≥ 19 h × rate (56 000 s + 4 800 s + 2 h), otherwise no
 C9 (`c10` export what exists, `c12`, `c13`); at any read (C0, every sign step, `spend`, `status`) a balance ≤ 4.6 h × rate is
 the whole-rental stop with the actions of the spend stop. Every read is logged in `$P2_DIR/balance-reads.log`. The
 computed-spend rule (stop at 27.4 h × rate on rate × hours) stays alongside. These hour counts come from the tier addendum
 (`docs/decisions/2026-12-03-paper1-pilot2-community-tier-addendum.md`, DRAFT until signed); at 2.19 USD/h they give the
-values 65.70 (C0), 60.006, 10.074 and 41.61 USD; at 1.39 USD/h (Community) 41.70, 38.086, 6.394 and 26.41 USD.
+values 41.61 (C0), 60.006, 10.074 and 41.61 USD; at 1.39 USD/h (Community) 26.41, 38.086, 6.394 and 26.41 USD.
 
 **Tier (tier addendum).** `P2_TIER=COMMUNITY` (pilot 2) or `SECURE` (fallback) is required by `c0` and `c1`; `c1` records it
 with the data center and the host id (`machineId` from get-pod) in `c1.env` as conditions of the measurement.
@@ -61,7 +61,7 @@ Elapsed = from pod creation (C1), central plan. "Spend" = `p2-mac.sh spend` (rea
 
 | # | Elapsed | Step and command | Who | Acceptance (verdict `OK`) | Stop rule |
 |---|---|---|---|---|---|
-| 0 | before | C0 `p2-mac.sh c0 <rate listed now>` | Present | `RELEASE-OK` (`ea14a2cf…`); `P2_TIER` set; typed balance ≥ 30 × rate; typed `supervisor e-mail sent` (A5); A100 SXM stock read for that tier | balance below the rule or ≤ 4.6 h × rate, or e-mail not confirmed: no rental. **Sign 0: "tạo"** |
+| 0 | before | C0 `p2-mac.sh c0 <rate listed now>` | Present | `RELEASE-OK` (`ea14a2cf…`); `P2_TIER` set; typed balance ≥ 19 × rate; typed `supervisor e-mail sent` (A5); A100 SXM stock read for that tier | balance below the rule or ≤ 4.6 h × rate, or e-mail not confirmed: no rental. **Sign 0: "tạo"** |
 | 1 | 0:00 | C1 (MCP create, printed by `p2-mac.sh c1`), then `p2-mac.sh c1 <rate> <created-utc> <dc>` | Present | `c1.env` written; caps printed | — |
 | 1b | 0:02 | `p2-mac.sh bundle` (from the commit of this sheet), `p2-mac.sh c2` (SSH; B6: receipt, sign helpers, tests bundle; SHA on both sides) | Present | `SHA OK` ×3 | SHA mismatch: copy again |
 | 2 | 0:05 | C3 `p2-mac.sh c3` | Present | A100-SXM4-80GB, driver ≥ 550, `probe_vcpu` ≥ 16, `ram_gb` ≥ 64, `nofile` hard ≥ 2 304, release `ea14a2cf` | any row: terminate (C13), new pod |

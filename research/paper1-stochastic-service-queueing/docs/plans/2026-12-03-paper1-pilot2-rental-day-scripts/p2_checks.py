@@ -32,7 +32,8 @@ ESTIMATE_S, ESTIMATE_USD = 21600, Decimal("14")
 COLLECT_S, COLLECT_USD = 56000, Decimal("35")
 ETA_SHARE = Decimal("0.7")
 # §7.3 whole-rental rule, scaled with the rate (tier addendum, ruling 2026-12-03 "tier", item 3b): at 2.19 USD/h the
-# hour counts below give 65.7 (C0, 30 h, lowered by the reviewer 2026-12-03), 60, 10 and 41.6 USD
+# hour counts below give 41.6 (C0, 19 h: 32 h in the first draft, 30 h, then 19 h by the researcher 2026-12-03), 60,
+# 10 and 41.6 USD
 STOP_SPENT_HOURS = Decimal("27.4")
 PLAN_TO_C8_S = 4526 + 1200 + 9780 + 9150  # setup + L1 + qualify + estimate = 24 656 s
 PLAN_FACTOR = Decimal("1.3")
@@ -45,7 +46,7 @@ L1_LAG_P99_REPORT_MS = 1.0
 KV_MIN_TOKENS = 104000
 # reviewer ruling 2026-12-03 (second), A2: balance read on RunPod by the researcher and typed in; scaled with the
 # rate by the tier addendum (no fixed USD floor)
-BALANCE_C0_HOURS = Decimal("30")  # 32 h in the first draft; the reviewer agreed to 30 h (2026-12-03)
+BALANCE_C0_HOURS = Decimal("19")  # 32 h first draft -> 30 h (reviewer) -> 19 h (researcher, 2026-12-03): C0 = Sign 4
 BALANCE_SIGN4_HOURS = Decimal("19")  # 56 000 s collect + 4 800 s export/copy + 2 h, rounded
 BALANCE_STOP_HOURS = Decimal("4.6")
 
@@ -206,7 +207,7 @@ def cmd_kv(*paths: str) -> int:
 
 
 def cmd_balance(rule: str, usd_s: str, rate_s: str) -> int:
-    """A2, scaled by the tier addendum: C0 needs balance >= 30 h x rate; Sign 4 needs >= 19 h x rate; any read
+    """A2, scaled by the tier addendum: C0 needs balance >= 19 h x rate; Sign 4 needs >= 19 h x rate; any read
     <= 4.6 h x rate is the whole-rental stop (the actions of the spend stop). The balance is typed by the researcher,
     never read by a tool."""
     rate = _rate(rate_s)

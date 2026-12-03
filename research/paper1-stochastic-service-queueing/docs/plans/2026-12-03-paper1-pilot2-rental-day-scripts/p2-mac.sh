@@ -5,7 +5,7 @@
 # non-interactive SSH; each pod script opens its own operator session (GUIDE B1/C4) and logs to /workspace/p2-logs/.
 #
 # Usage: p2-mac.sh <step> [args]         (steps in day order; the sheet gives acceptance and stop rules)
-#   c0 <rate listed now>    Mac release check; typed balance >= 30 h x rate; typed "supervisor e-mail sent" (needs P2_TIER)
+#   c0 <rate listed now>    Mac release check; typed balance >= 19 h x rate; typed "supervisor e-mail sent" (needs P2_TIER)
 #   c1 <rate> <created-utc> [<data center>] [<host id>]   records the C1 values (with P2_TIER) in $P2_DIR/c1.env;
 #                           prints the MCP create request
 #   bundle                  tests bundle (tests, analysis, configs, sign helper, N7 tool, lag_probe, these scripts)
