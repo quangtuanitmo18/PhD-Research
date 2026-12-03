@@ -69,6 +69,9 @@ campaign directory during collect; no copy until C10 (the GUIDE header's running
 
 - `p2-mac.sh spend`: elapsed since C1, spend = rate × hours, the time of the 60 USD stop, and the 1.3 × plan figure.
   Its verdict is `STOP` at ≥ 60 USD. Every sign step prints it first and refuses to continue at the stop.
+  This figure is the pod's hourly rate × hours only. It leaves out the disk charge and any other line on the bill, so it
+  is a lower bound. The 60 USD stop is watched by the researcher on the RunPod balance (ruling 2026-12-03 no. 2); the
+  balance read wins when the two differ.
 - `c8-main.sh prepare`, `sign-cost` and `sign` refuse (STOP, nothing written) when elapsed > 32 053 s.
 - At the 60 USD stop: SIGTERM the running stage in its tmux window (RL L8.4), then `c10`, `c12`, `c13`.
 

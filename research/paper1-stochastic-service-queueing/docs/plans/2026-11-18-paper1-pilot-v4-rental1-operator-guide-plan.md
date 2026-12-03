@@ -299,15 +299,15 @@ Dán `preflight.json`. Có lỗi → dừng, sang C11.
 (`--hourly-rate-usd`) và trong chấp thuận chi phí (C8), được ký cùng, và sổ ngân sách dùng đúng số này
 (note D4). Không có giá → `stage` và `collect` từ chối.
 
-**C6 [Pod] O07 — qualify (trần 2 giờ / 5 USD):**
+**C6 [Pod] O07 — qualify (pilot 2: trần 19 800 s / `<usd_qualify>` = ⌈19 800 ÷ 3 600 × `<giá>`, 0,1⌉ USD, bản 2 §7.2, chưa ký; lần thuê 1 dùng 7 200 s / 5 USD). Ngày thuê pilot 2 chạy bằng `p2-mac.sh c6-*` của bộ script `docs/plans/2026-12-03-paper1-pilot2-rental-day-scripts/`; khối lệnh dưới đây là cùng lệnh, viết tay:**
 
 ```bash
-python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 7200 --max-usd 5.0 --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 19800 --max-usd <usd_qualify> --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify"
 python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="qualify", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-qualify" / "stage-manifest.json")'
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json"
 ```
 
-Đọc: `stage_scope` là `qualify`, `max_seconds` 7200, `max_usd` 5, `hourly_rate_usd` đúng `<giá>`. Rồi ký và chạy:
+Đọc: `stage_scope` là `qualify`, `max_seconds` 19800, `max_usd` `<usd_qualify>` (2,19 USD/giờ → 12,1), `hourly_rate_usd` đúng `<giá>`. Rồi ký và chạy:
 
 ```bash
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
@@ -318,10 +318,10 @@ paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAM
 (từ 2026-11-21 nó ghi đủ các cận C/B, B/A theo model × burst và 72 hàng đo: biết trượt bao xa), rồi C11
 (giữ bằng chứng lỗi), không sang estimate.
 
-**C7 [Pod] O08 — estimate (trần 4 giờ / 10 USD):**
+**C7 [Pod] O08 — estimate (pilot 2: trần 21 600 s / 14 USD, ruling 2026-12-03 số 11; lần thuê 1 dùng 14 400 s / 10 USD; script `p2-mac.sh c7-*`):**
 
 ```bash
-python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 14400 --max-usd 10.0 --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 21600 --max-usd 14.0 --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate"
 python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="estimate", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-estimate" / "stage-manifest.json")'
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json"
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
@@ -352,7 +352,7 @@ python3 - <<'P'
 import json, os
 path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
 payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
-           "max_seconds": 86400.0, "max_usd": 55.0, "hourly_rate_usd": <giá>, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
+           "max_seconds": 56000.0, "max_usd": 35.0, "hourly_rate_usd": <giá>, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
 with open(path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 print(path)
@@ -517,12 +517,12 @@ trị đọc được, kết luận GO / NO-GO / INCONCLUSIVE. Commit và push, 
 **Kiểm trước C9 (đề xuất của người rà, 2026-11-20).** Một run bị trần cắt giữa chừng thành `PARTIAL` và
 **không bao giờ được chạy lại** (test `test_rehearsal_resume_after_the_cap`). Vì vậy, từ output của O08
 (C7), đọc ETA và chi phí dự kiến của collect pilot. Chỉ chạy C9 khi cả hai **≤ khoảng 70 %** của **phần
-ngân sách còn lại của authorization collect** (note ngân sách B4, ký 2026-11-23). Theo B1, trần collect
-86 400 s / 55 USD (D4b) chỉ tính thời gian chạy dưới authorization collect, nên **trước lần collect đầu
-tiên** phần còn lại là đủ 86 400 s / 55 USD, tức ETA ≤ **min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s)**.
-Nếu đã có collect chạy dưới authorization này (ví dụ resume), dùng `remaining_seconds` và
+ngân sách còn lại của authorization collect** (note ngân sách B4, ký 2026-11-23). Theo B1, trần collect chỉ tính thời gian chạy dưới authorization collect. **Pilot 2 (bản 2 §7.2, chưa ký):**
+trần collect 56 000 s / 35 USD, nên **trước lần collect đầu tiên** ETA ≤ **min(39 200 s, 24,5 USD ÷ `<giá>` × 3 600 s)**
+(script `p2_checks.py pre-c9`). Nếu đã có collect chạy dưới authorization này (ví dụ resume), dùng `remaining_seconds` và
 `by_authorization` trong `manifest/budget-usage.json`: ETA ≤ 0,7 × phần còn lại. Ở 2,19 USD/giờ:
-38,5 ÷ 2,19 ≈ 17,6 giờ, nên **giới hạn thời gian 16,8 giờ chạm trước**, đúng mục đích của D4b. Ghi kèm
+24,5 ÷ 2,19 ≈ 11,2 giờ = 40 274 s, nên **giới hạn thời gian 39 200 s chạm trước**. (Lần thuê 1: 86 400 s / 55 USD, ETA ≤
+min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s).) Ghi kèm
 **chi phí cộng dồn của cả campaign** lúc C9 (hàm ký in ra, hoặc `cumulative_estimated_usd`) để luôn thấy
 tổng của lần thuê. Không đạt → **dừng, hỏi anh**, không chạy C9.
 
