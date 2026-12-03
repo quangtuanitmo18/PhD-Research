@@ -66,6 +66,7 @@ c1_env() {  # the values recorded at C1 (rate, creation time)
   # shellcheck disable=SC1091
   source "$P2_DIR/c1.env"
   ENVS="P2_RATE=$P2_RATE P2_C1_EPOCH=$P2_C1_EPOCH${P2_DRYRUN_ROOT:+ P2_DRYRUN_CAMPAIGN_ROOT=$P2_DRYRUN_ROOT}${P2_PRACTICE:+ P2_PRACTICE=$P2_PRACTICE}"
+  if [ "${P2_DELEGATED:-}" = 1 ]; then ENVS="$ENVS P2_SIGNER_DELEGATE=$(printf %q "$P2_SIGNER_DELEGATE")"; fi
 }
 pod() { c1_env; ssh_pod "$ENVS bash $S/$1 ${2:-}" 2>&1 | tee "$P2_DIR/pod/${1%.sh}${2:+-$2}.out"; return "${PIPESTATUS[0]}"; }
 pod_tmux() { c1_env; ssh_pod "$ENVS bash $S/p2-tmux.sh $1 $2 ${3:-}" 2>&1 | tee -a "$P2_DIR/pod/tmux-$1.out"; }
@@ -84,12 +85,18 @@ practice_mode() {  # the typing session: real prompts against the dry-run contai
   dryrun_pod || { echo "STOP: P2_PRACTICE=1 is only for the local dry-run container"; exit 3; }
   return 0
 }
+delegated() {  # delegated signing (researcher in chat 2026-12-03): Claude Code answers the sign prompts, and the
+  # signer written on the pod is P2_SIGNER_DELEGATE, never the researcher's bare name
+  [ "${P2_DELEGATED:-}" = 1 ] || return 1
+  case "${P2_SIGNER_DELEGATE:-}" in *delegated*) return 0;; *) echo "STOP: P2_DELEGATED=1 needs P2_SIGNER_DELEGATE naming the delegation"; exit 3;; esac
+}
 no_prefill() {  # ruling 2026-12-03 (third) B2: outside the dry-run container the balance and the supervisor
   # confirmation are always typed. A prefilled variable is a dry-run switch: accepted only when the target answers
   # the dry-run guard; on a pod, or before one exists (C0, no P2_HOST), it is refused with a STOP naming it.
   local v
   for v in P2_BALANCE P2_SUPERVISOR_CONFIRM; do
     [ -n "${!v:-}" ] || continue
+    if [ "$v" = P2_BALANCE ] && delegated; then echo "delegated: balance $P2_BALANCE given by Claude Code (read on RunPod)"; continue; fi
     if [ -n "${P2_HOST:-}" ] && [ -n "${P2_PORT:-}" ] && dryrun_pod; then
       echo "dry-run substitution: $v prefilled"
     else
@@ -99,6 +106,7 @@ no_prefill() {  # ruling 2026-12-03 (third) B2: outside the dry-run container th
   done
 }
 ask_phrase() {  # ask_phrase <phrase>: sets TYPED; real pod or practice mode only
+  if delegated; then echo "DELEGATED: entered by Claude Code for $P2_SIGNER_DELEGATE: $1"; TYPED=$1; return 0; fi
   echo "Sign as $SIGNER. Read the request above, then type exactly:"; echo "  $1"
   read -r -p "> " TYPED
   [ "$TYPED" = "$1" ] || { echo "STOP: typed text differs; nothing signed"; exit 3; }
@@ -211,8 +219,11 @@ c8-sign-cost) caps; confirm_and_sign "APPROVE collect ${P2_COLLECT_S} s ${P2_COL
 c8-sign)
   caps
   if practice_mode || ! dryrun_pod; then
+    if delegated; then R=${P2_STATEMENT_RESEARCHER:-}; SV=${P2_STATEMENT_SUPERVISOR:-}; echo "DELEGATED statements (${#R} and ${#SV} characters)"
+    else
     echo "Two statements for human-approvals.json, in your own words. The supervisor statement must be true as typed."
     read -r -p "researcher approval> " R; read -r -p "supervisor statement> " SV
+    fi
     [ -n "$R" ] && [ -n "$SV" ] || { echo "STOP: both statements are required"; exit 3; }
     if practice_mode; then
       echo "PRACTICE: both statements typed (${#R} and ${#SV} characters); not sent to the container (it writes the test statements)"

@@ -10,7 +10,9 @@ set -o pipefail
 P2_LOGS=/workspace/p2-logs
 P2_T3=/workspace/t3
 P2_S=$P2_T3/docs/plans/2026-12-03-paper1-pilot2-rental-day-scripts
-P2_SIGNER_REAL="Nguyen Quang Tuan (quangtuanitmo18)"
+# Delegated signing (researcher in chat 2026-12-03, reviewer approval reported by the researcher): when the Mac passes
+# P2_SIGNER_DELEGATE, that string is the signer, so the record names who actually signed.
+P2_SIGNER_REAL="${P2_SIGNER_DELEGATE:-Nguyen Quang Tuan (quangtuanitmo18)}"
 P2_HELPERS_SHA=ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8
 P2_RELEASE_SHA=ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff
 REV7B=a09a35458c702b33eeacc393d103063234e8bc28
