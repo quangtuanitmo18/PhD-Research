@@ -1,6 +1,7 @@
-# Paper 1, pilot 2: addendum to run table revision 3 — Community Cloud tier and balance rules scaled with the rate — DRAFT
+# Paper 1, pilot 2: addendum to run table revision 3 — Community Cloud tier and balance rules scaled with the rate — SIGNED
 
-- **Status: DRAFT for the reviewer. Not signed.** Until it is signed, run table revision 3 (`2026-12-02-paper1-pilot2-run-table-draft.md`, signed 2026-12-03) applies unchanged, and no pod is created.
+- **Status: SIGNED 2026-12-03** (sign-off at the end), with C0 at 19 h × rate and Sign 4 unchanged. It amends run table revision 3 (`2026-12-02-paper1-pilot2-run-table-draft.md`, signed 2026-12-03) where section b says so; everything else in revision 3 applies.
+- **Tier on the day: Secure.** The researcher chose Secure at once on 2026-12-03 ("kiếm cái secured thuê đi"), without the 3-day Community wait of item c; Community had no A100 SXM stock at two reads that day. The tier is recorded as a condition of the measurement (item a).
 - **Date:** 2026-12-03.
 - **Class:** B. It changes the whole-rental and balance thresholds of revision 3 §7.3 and §7.4, and it adds the cloud tier as a recorded condition of the measurement. It changes no estimator, split, analysis threshold, source digest, run table, stage cap or image.
 - **Spec:** reviewer ruling "REVIEWER RULING, 2026-12-03 (tier)", relayed by the researcher. The researcher's words in chat: "sửa ngưỡng thấp xuống tôi nghĩ chọn được community thì nhanh thôi".
@@ -137,5 +138,5 @@ Mac driver:
 
 | Role | Name | Date | Choice |
 |---|---|---|---|
-| Reviewer | | | |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Reviewer | reviewer ruling "2026-12-03 (tier)"; signature reported by the researcher in chat ("reviewer kí rồi") | 2026-12-03 | Signed |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-03 | Signed in chat ("kí oke mọi thứ rồi"): this addendum, C0 = 19 h × rate, Sign 4 unchanged, Secure on the day |
