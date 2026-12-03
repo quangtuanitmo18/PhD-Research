@@ -154,7 +154,7 @@ c8-sign)
   confirm_and_sign "SIGN main ${P2_COLLECT_S} s ${P2_COLLECT_USD} USD rate ${P2_RATE}" c8-main.sh sign ;;
 c8-freeze) pod c8-main.sh freeze ;;
 c8r1|c8r2|c8r3b|c8r4|c8r5) pod c8r-rehearsal.sh "r${STEP#c8r}" ;;
-c8r3) pod_tmux c8r3 c8r-rehearsal.sh r3; wait_rc c8r3 60 ;;
+c8r3) pod_tmux c8r-r3 c8r-rehearsal.sh r3; wait_rc c8r-r3 60 ;;
 c8r6)
   R=$HOME/paper1-results/rehearsal/${P2_NAME:?set P2_NAME}; mkdir -p "$R/rehearsal-001" "$R/receipts"
   rsync -a -e "$(RSYNC_SSH)" "root@$P2_HOST:/workspace/rehearsal/exports/rehearsal-001/" "$R/rehearsal-001/" || { echo "STOP: c8r6: rsync failed"; exit 3; }
