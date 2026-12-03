@@ -43,10 +43,15 @@
 
 **Balance (ruling A2).** The researcher reads the balance on the RunPod billing page and types it when a step asks
 (`RunPod balance now…>`, or `P2_BALANCE=<usd>` on the command line); no tool reads it. Rules (`p2_checks.py balance`):
-C0 needs ≥ max(70 USD, 32 h × the rate listed at C0); Sign 4 needs ≥ 19 h × rate (56 000 s + 4 800 s + 2 h), otherwise no
-C9 (`c10` export what exists, `c12`, `c13`); at any read (C0, every sign step, `spend`, `status`) a balance ≤ 10 USD is the
-whole-rental stop with the actions of the 60 USD rule. Every read is logged in `$P2_DIR/balance-reads.log`. The
-computed-spend rule (60 USD on rate × hours) stays alongside.
+C0 needs ≥ 32 h × the rate listed at C0; Sign 4 needs ≥ 19 h × rate (56 000 s + 4 800 s + 2 h), otherwise no
+C9 (`c10` export what exists, `c12`, `c13`); at any read (C0, every sign step, `spend`, `status`) a balance ≤ 4.6 h × rate is
+the whole-rental stop with the actions of the spend stop. Every read is logged in `$P2_DIR/balance-reads.log`. The
+computed-spend rule (stop at 27.4 h × rate on rate × hours) stays alongside. These hour counts come from the tier addendum
+(`docs/decisions/2026-12-03-paper1-pilot2-community-tier-addendum.md`, DRAFT until signed); at 2.19 USD/h they give the
+earlier fixed values 70.08, 60.006, 10.074 and 41.61 USD; at 1.39 USD/h (Community) 44.48, 38.086, 6.394 and 26.41 USD.
+
+**Tier (tier addendum).** `P2_TIER=COMMUNITY` (pilot 2) or `SECURE` (fallback) is required by `c0` and `c1`; `c1` records it
+with the data center and the host id (`machineId` from get-pod) in `c1.env` as conditions of the measurement.
 
 **Real-pod rule (fourth ruling of 2026-12-03, C1).** On a real pod the balance, the sign phrases, the two Sign-3b statements and the Sign-4 go are typed by the researcher in person. No `expect`, pipe or other automation answers these prompts outside the dry-run guard. Claude Code may run the non-sign steps.
 
@@ -56,7 +61,7 @@ Elapsed = from pod creation (C1), central plan. "Spend" = `p2-mac.sh spend` (rea
 
 | # | Elapsed | Step and command | Who | Acceptance (verdict `OK`) | Stop rule |
 |---|---|---|---|---|---|
-| 0 | before | C0 `p2-mac.sh c0 <rate listed now>` | Present | `RELEASE-OK` (`ea14a2cf…`); typed balance ≥ max(70, 32 × rate); typed `supervisor e-mail sent` (A5); A100 SXM stock read | balance below the rule or ≤ 10 USD, or e-mail not confirmed: no rental. **Sign 0: "tạo"** |
+| 0 | before | C0 `p2-mac.sh c0 <rate listed now>` | Present | `RELEASE-OK` (`ea14a2cf…`); `P2_TIER` set; typed balance ≥ 32 × rate; typed `supervisor e-mail sent` (A5); A100 SXM stock read for that tier | balance below the rule or ≤ 4.6 h × rate, or e-mail not confirmed: no rental. **Sign 0: "tạo"** |
 | 1 | 0:00 | C1 (MCP create, printed by `p2-mac.sh c1`), then `p2-mac.sh c1 <rate> <created-utc> <dc>` | Present | `c1.env` written; caps printed | — |
 | 1b | 0:02 | `p2-mac.sh bundle` (from the commit of this sheet), `p2-mac.sh c2` (SSH; B6: receipt, sign helpers, tests bundle; SHA on both sides) | Present | `SHA OK` ×3 | SHA mismatch: copy again |
 | 2 | 0:05 | C3 `p2-mac.sh c3` | Present | A100-SXM4-80GB, driver ≥ 550, `probe_vcpu` ≥ 16, `ram_gb` ≥ 64, `nofile` hard ≥ 2 304, release `ea14a2cf` | any row: terminate (C13), new pod |
@@ -80,15 +85,15 @@ campaign directory during collect; no copy until C10 (the GUIDE header's running
 
 ## 3. Whole-rental guard (§7.3)
 
-- `p2-mac.sh spend`: elapsed since C1, spend = rate × hours, the time of the 60 USD stop, and the 1.3 × plan figure.
-  Its verdict is `STOP` at ≥ 60 USD. Every sign step prints it first and refuses to continue at the stop.
+- `p2-mac.sh spend`: elapsed since C1, spend = rate × hours, the time of the whole-rental stop (27.4 h × rate), and the
+  1.3 × plan figure. Its verdict is `STOP` at ≥ 27.4 h × rate. Every sign step prints it first and refuses to continue at the stop.
   This figure is the pod's hourly rate × hours only. It leaves out the disk charge and any other line on the bill, so it
-  is a lower bound. The 60 USD stop is watched by the researcher on the RunPod balance (ruling 2026-12-03 no. 2); the
+  is a lower bound. The whole-rental stop is watched by the researcher on the RunPod balance (ruling 2026-12-03 no. 2); the
   balance read wins when the two differ.
 - `c8-main.sh prepare`, `sign-cost` and `sign` refuse (STOP, nothing written) when elapsed > 32 053 s (checked once, at C8).
-- The typed balance (above): ≤ 10 USD at any read → the same actions as the 60 USD stop; Sign 4 below 19 × rate → no C9.
+- The typed balance (above): ≤ 4.6 h × rate at any read → the same actions as the spend stop; Sign 4 below 19 × rate → no C9.
 - **No prefill on a pod (B2).** `P2_BALANCE` and `P2_SUPERVISOR_CONFIRM` are dry-run switches: outside the dry-run guard (and before the pod exists, at C0) `p2-mac.sh` stops with `STOP: <variable> is set … Run: unset <variable>`. On the day both are typed when asked.
-- At the 60 USD stop: SIGTERM the running stage in its tmux window (RL L8.4), then `c10`, `c12`, `c13`.
+- At the whole-rental stop: SIGTERM the running stage in its tmux window (RL L8.4), then `c10`, `c12`, `c13`.
 
 ## 4. Error branch (C11)
 

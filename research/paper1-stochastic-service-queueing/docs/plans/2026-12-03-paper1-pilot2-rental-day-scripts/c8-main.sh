@@ -22,7 +22,7 @@ elapsed_check() {
 case "$sub" in
 prepare)
   elapsed_check
-  /usr/bin/python3 "$P2_S/p2_checks.py" spend "$P2_RATE" "$P2_C1_EPOCH" || p2_stop "60 USD whole-rental stop reached"
+  /usr/bin/python3 "$P2_S/p2_checks.py" spend "$P2_RATE" "$P2_C1_EPOCH" || p2_stop "whole-rental stop reached (27.4 h x rate spent)"
   /usr/bin/python3 "$P2_S/p2_checks.py" eta "${PAPER1_CAMPAIGN_DIR}/estimate.json" "$P2_RATE" || p2_stop "collect ETA over 0.7 x the authorization; stop and ask before freeze"
   [ ! -e "$COST" ] || p2_stop "$COST exists already (open(..., 'x') would refuse); paste its content"
   echo "cost approval to sign: max_seconds ${P2_COLLECT_S}.0, max_usd ${P2_COLLECT_USD}.0, hourly_rate_usd ${P2_RATE}, approved_by '$(p2_signer)'"

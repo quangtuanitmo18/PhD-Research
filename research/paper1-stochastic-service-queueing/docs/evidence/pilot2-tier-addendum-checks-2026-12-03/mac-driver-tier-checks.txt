@@ -1,0 +1,23 @@
+STOP: set P2_TIER=COMMUNITY or P2_TIER=SECURE (tier addendum)
+c0 without P2_TIER rc=3
+STOP: set P2_TIER=COMMUNITY or P2_TIER=SECURE (tier addendum)
+c1 with P2_TIER=CLOUDX rc=3
+P2_RATE=1.39
+P2_C1_EPOCH=1796472000
+P2_C1_UTC=2026-12-05T12:00:00Z
+P2_DC=US-XX-1
+P2_TIER=COMMUNITY
+P2_HOST_ID=host-abc
+  templateId w2dkxotzfs (paper1-harness-2k, image ...@sha256:ff1e9ef0...9528), cloud COMMUNITY,
+  Record the creation time, the data center, the host id (machineId from get-pod) and the listed price per hour,
+P2_RATE=1.39
+P2_QUALIFY_S=19800
+P2_QUALIFY_USD=7.7
+P2_ESTIMATE_S=21600
+P2_ESTIMATE_USD=14
+P2_COLLECT_S=56000
+P2_COLLECT_USD=35
+P2_ETA_LIMIT_S=39200
+P2_ELAPSED_LIMIT_S=32053
+OK c1: rate 1.39 USD/h, C1 2026-12-05T12:00:00Z (US-XX-1); qualify USD = 7.7 (read before Sign 1)
+c1 COMMUNITY rc=0

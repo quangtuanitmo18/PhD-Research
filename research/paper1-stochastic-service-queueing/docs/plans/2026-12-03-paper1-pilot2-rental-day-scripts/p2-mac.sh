@@ -5,8 +5,9 @@
 # non-interactive SSH; each pod script opens its own operator session (GUIDE B1/C4) and logs to /workspace/p2-logs/.
 #
 # Usage: p2-mac.sh <step> [args]         (steps in day order; the sheet gives acceptance and stop rules)
-#   c0 <rate listed now>    Mac release check; typed balance >= max(70, 32 h x rate); typed "supervisor e-mail sent"
-#   c1 <rate> <created-utc> [<data center>]   records the C1 values in $P2_DIR/c1.env; prints the MCP create request
+#   c0 <rate listed now>    Mac release check; typed balance >= 32 h x rate; typed "supervisor e-mail sent" (needs P2_TIER)
+#   c1 <rate> <created-utc> [<data center>] [<host id>]   records the C1 values (with P2_TIER) in $P2_DIR/c1.env;
+#                           prints the MCP create request
 #   bundle                  tests bundle (tests, analysis, configs, sign helper, N7 tool, lag_probe, these scripts)
 #   c2                      SSH check; B6: receipt, sign helpers, bundle copied, SHA-checked, extracted to /workspace/t3
 #   c3                      host checks                         c4 / wait c4      preparation (unattended)
@@ -26,7 +27,9 @@
 #   practice-save <state> | practice-restore <state>   typing session only (dry-run container, P2_PRACTICE=1)
 # Balance (ruling A2): read on the RunPod billing page by the researcher and typed when asked (or given as
 #      P2_BALANCE=<usd> on the command line in the dry-run only: outside it P2_BALANCE and P2_SUPERVISOR_CONFIRM
-#      are refused, B2); never read by a tool. Any read <= 10 USD is the whole-rental stop.
+#      are refused, B2); never read by a tool. Any read <= 4.6 h x rate is the whole-rental stop (tier addendum).
+# Tier (tier addendum): P2_TIER=COMMUNITY (pilot 2) or SECURE (fallback after 3 days without Community stock); it is
+#      recorded at C1 with the data center and the host id as conditions of the measurement.
 # Dry-run switches (refused by the pod scripts on a pod): P2_DRYRUN_ROOT (another campaign root), P2_PRACTICE=1
 #      (typing session: the real prompts are asked, the pod still writes the test signer).
 # Env: P2_HOST, P2_PORT (ssh), P2_DIR (local folder for this rental), P2_NAME (rehearsal results name under
@@ -42,6 +45,9 @@ S=/workspace/t3/$SUB                                # the same scripts on the po
 PY_MAC=/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python
 C0_RELEASE=ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff
 CAMPAIGN=nvidia-campaign-v4-pilot
+need_tier() {  # tier addendum: the cloud tier is named explicitly, never defaulted
+  case "${P2_TIER:-}" in COMMUNITY|SECURE) ;; *) echo "STOP: set P2_TIER=COMMUNITY or P2_TIER=SECURE (tier addendum)"; exit 3;; esac
+}
 SIGNER="Nguyen Quang Tuan (quangtuanitmo18)"
 
 ssh_pod() {  # never reads the Mac's stdin (-n), so typed or piped answers are left for the prompts (D-14)
@@ -125,6 +131,7 @@ no_prefill
 case "$STEP" in
 c0)
   RATE0=${1:?the hourly rate listed now for the A100 SXM pod (USD/h)}
+  need_tier
   cd "$P1" || exit 2
   { git rev-parse HEAD; shasum -a 256 environment/nvidia/release.json; } | tee "$P2_DIR/c0.txt"
   grep -q "^${C0_RELEASE} " "$P2_DIR/c0.txt" && echo "RELEASE-OK (pass 2k)" || { echo "STOP: c0: the Mac's release.json is not ${C0_RELEASE:0:8}"; exit 3; }
@@ -136,21 +143,23 @@ c0)
   cat <<EOT
 Researcher actions before Sign 0 (record them in the rental note):
   1. Auto-pay off; low-balance e-mail on if wanted.
-  2. A100 SXM stock (Secure) read through the RunPod MCP (list/get GPU types) or console.runpod.io/deploy?gpu=A100+SXM.
+  2. A100 SXM stock (${P2_TIER}) read through the RunPod MCP (get-gpu-type with cloud ${P2_TIER}) or the console.
   3. Mac free space for ~/paper1-results (df -h ~): $(df -h ~ | tail -1 | awk '{print $4}') free.
 OK c0: release ${C0_RELEASE:0:8} on the Mac, balance rule met, supervisor e-mail confirmed; Sign 0 is the researcher's "tạo" in chat
 EOT
   ;;
 c1)
   RATE=${1:?rate in USD/h as listed at creation}; CREATED=${2:?pod creation time UTC, e.g. 2026-12-05T12:03:00Z}; DC=${3:-unknown}
+  HOSTID=${4:-unknown}; need_tier
   EPOCH=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$CREATED" +%s) || { echo "STOP: bad time $CREATED"; exit 2; }
-  printf 'P2_RATE=%s\nP2_C1_EPOCH=%s\nP2_C1_UTC=%s\nP2_DC=%s\n' "$RATE" "$EPOCH" "$CREATED" "$DC" > "$P2_DIR/c1.env"
+  printf 'P2_RATE=%s\nP2_C1_EPOCH=%s\nP2_C1_UTC=%s\nP2_DC=%s\nP2_TIER=%s\nP2_HOST_ID=%s\n' "$RATE" "$EPOCH" "$CREATED" "$DC" "$P2_TIER" "$HOSTID" > "$P2_DIR/c1.env"
   cat "$P2_DIR/c1.env"
   cat <<EOT
 C1 action (Claude Code through the RunPod MCP, only after the researcher's "tạo"): create-pod with
-  templateId w2dkxotzfs (paper1-harness-2k, image ...@sha256:ff1e9ef0...9528), cloud SECURE,
+  templateId w2dkxotzfs (paper1-harness-2k, image ...@sha256:ff1e9ef0...9528), cloud ${P2_TIER},
   gpu {"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}, a data center with stock, no network volume.
-  Record the creation time, the data center and the listed price per hour, then run this step with them.
+  Record the creation time, the data center, the host id (machineId from get-pod) and the listed price per hour,
+  then run this step with them; they are conditions of the measurement (tier addendum).
 EOT
   "$PY_MAC" "$HERE/p2_checks.py" caps "$RATE" | tee "$P2_DIR/caps.txt"
   echo "OK c1: rate $RATE USD/h, C1 $CREATED ($DC); qualify USD = $(grep QUALIFY_USD "$P2_DIR/caps.txt" | cut -d= -f2) (read before Sign 1)"

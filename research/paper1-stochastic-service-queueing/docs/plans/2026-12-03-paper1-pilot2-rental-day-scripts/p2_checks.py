@@ -4,10 +4,11 @@ Runs on the pod (the image's Python) and on the Mac (the project venv). It never
 directory and never prints prompt text. Every subcommand prints its values and a last line
 ``OK <what>: ...`` or ``STOP: <what>: ...``; rc 0 = OK, rc 3 = STOP, rc 2 = bad input.
 
-Values: run table revision 2 (docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md) §1, §7.2, §7.3.
+Values: run table revision 3 (docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md) §1, §7.2, §7.3, with the
+balance and spend rules scaled by the tier addendum (docs/decisions/2026-12-03-paper1-pilot2-community-tier-addendum.md).
 
     caps <rate>                                  the stage caps at this rate (§7.2), shell-sourceable lines
-    spend <rate> <c1_epoch> [<now_epoch>]        whole-rental guard (§7.3): elapsed, spend, 60 USD, 1.3 x plan
+    spend <rate> <c1_epoch> [<now_epoch>]        whole-rental guard (§7.3): elapsed, spend, 27.4 h x rate, 1.3 x plan
     l1 <ceiling.json> <lag.jsonl>                L1-c and L1-d acceptance (§1)
     kv <file> [...]                              the vLLM "GPU KV cache size" line, >= 104 000 tokens (§2)
     balance <c0|sign4|any> <usd> <rate>          the balance the researcher read on RunPod and typed (ruling A2)
@@ -30,8 +31,9 @@ QUALIFY_S = 19800
 ESTIMATE_S, ESTIMATE_USD = 21600, Decimal("14")
 COLLECT_S, COLLECT_USD = 56000, Decimal("35")
 ETA_SHARE = Decimal("0.7")
-# §7.3 whole-rental rule
-STOP_SPENT_USD = Decimal("60")
+# §7.3 whole-rental rule, scaled with the rate (tier addendum, ruling 2026-12-03 "tier", item 3b): at 2.19 USD/h the
+# hour counts below reproduce the earlier fixed values 70, 60, 10 and 41.6 USD
+STOP_SPENT_HOURS = Decimal("27.4")
 PLAN_TO_C8_S = 4526 + 1200 + 9780 + 9150  # setup + L1 + qualify + estimate = 24 656 s
 PLAN_FACTOR = Decimal("1.3")
 ELAPSED_LIMIT_S = 32053  # 1.3 x 24 656 = 32 052.8, the limit written in §7.3 rule 3
@@ -41,11 +43,21 @@ L1_LAG_P99_LIMIT_MS = 5.0
 L1_LAG_P99_REPORT_MS = 1.0
 # §2 KV cache
 KV_MIN_TOKENS = 104000
-# reviewer ruling 2026-12-03 (second), A2: balance read on RunPod by the researcher and typed in
-BALANCE_C0_FLOOR_USD = Decimal("70")
+# reviewer ruling 2026-12-03 (second), A2: balance read on RunPod by the researcher and typed in; scaled with the
+# rate by the tier addendum (no fixed USD floor)
 BALANCE_C0_HOURS = Decimal("32")
 BALANCE_SIGN4_HOURS = Decimal("19")  # 56 000 s collect + 4 800 s export/copy + 2 h, rounded
-BALANCE_STOP_USD = Decimal("10")
+BALANCE_STOP_HOURS = Decimal("4.6")
+
+
+def stop_spent_usd(rate: Decimal) -> Decimal:
+    """Whole-rental stop: 27.4 h x rate spent (60.006 USD at 2.19)."""
+    return STOP_SPENT_HOURS * rate
+
+
+def balance_stop_usd(rate: Decimal) -> Decimal:
+    """Whole-rental stop on a typed balance: <= 4.6 h x rate (10.074 USD at 2.19)."""
+    return BALANCE_STOP_HOURS * rate
 
 
 def _rate(text: str) -> Decimal:
@@ -89,18 +101,20 @@ def cmd_spend(rate_s: str, c1_s: str, now_s: str | None = None) -> int:
     now = int(now_s) if now_s else int(time.time())
     elapsed = now - c1
     spend = rate * Decimal(elapsed) / 3600
-    t60 = c1 + int(STOP_SPENT_USD / rate * 3600)
+    stop_usd = stop_spent_usd(rate)
+    t60 = c1 + int(stop_usd / rate * 3600)
     print(f"rate {rate} USD/h; C1 {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(c1))}; "
           f"now {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now))}")
-    print(f"elapsed since C1: {elapsed} s ({elapsed / 3600:.2f} h); spend = rate x hours = {spend:.2f} USD")
-    print(f"60 USD stop at {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t60))} "
+    print(f"elapsed since C1: {elapsed} s ({elapsed / 3600:.2f} h); spend = rate x hours = {spend:.3f} USD")
+    print(f"whole-rental stop ({STOP_SPENT_HOURS} h x rate = {stop_usd} USD) at "
+          f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t60))} "
           f"({(t60 - now) / 3600:.2f} h from now)")
     print(f"1.3 x plan to C8: elapsed {elapsed} s against {ELAPSED_LIMIT_S} s "
           f"({'within' if elapsed <= ELAPSED_LIMIT_S else 'OVER'}; binds only at Sign 3)")
-    if spend >= STOP_SPENT_USD:
-        return done(False, "spend", f"{spend:.2f} USD >= 60 USD: stop the running stage, then C10-C12, terminate "
-                                     "after COPY_VERIFIED (§7.3 rule 2; stop rule 12)")
-    return done(True, "spend", f"{spend:.2f} USD spent, below the 60 USD stop")
+    if spend >= stop_usd:
+        return done(False, "spend", f"{spend:.3f} USD >= {stop_usd} USD ({STOP_SPENT_HOURS} h x rate): stop the "
+                                     "running stage, then C10-C12, terminate after COPY_VERIFIED (§7.3 rule 2; stop rule 12)")
+    return done(True, "spend", f"{spend:.3f} USD spent, below the whole-rental stop at {stop_usd} USD")
 
 
 def cmd_elapsed(c1_s: str, now_s: str | None = None) -> int:
@@ -192,8 +206,9 @@ def cmd_kv(*paths: str) -> int:
 
 
 def cmd_balance(rule: str, usd_s: str, rate_s: str) -> int:
-    """A2: C0 needs balance >= max(70, 32 h x rate); Sign 4 needs >= 19 h x rate; any read <= 10 USD is the
-    whole-rental stop (the actions of the 60 USD rule). The balance is typed by the researcher, never read by a tool."""
+    """A2, scaled by the tier addendum: C0 needs balance >= 32 h x rate; Sign 4 needs >= 19 h x rate; any read
+    <= 4.6 h x rate is the whole-rental stop (the actions of the spend stop). The balance is typed by the researcher,
+    never read by a tool."""
     rate = _rate(rate_s)
     try:
         usd = Decimal(usd_s)
@@ -202,19 +217,21 @@ def cmd_balance(rule: str, usd_s: str, rate_s: str) -> int:
     if not usd.is_finite():
         return done(False, "balance", f"not a number: {usd_s!r}")
     print(f"balance typed {usd} USD; rate {rate} USD/h; rule {rule}")
-    if usd <= BALANCE_STOP_USD:
-        return done(False, "balance", f"{usd} USD <= {BALANCE_STOP_USD} USD: whole-rental stop (same actions as the 60 USD "
-                                      "rule): stop the running stage, then c10, c12, c13 after COPY_VERIFIED")
+    low = balance_stop_usd(rate)
+    if usd <= low:
+        return done(False, "balance", f"{usd} USD <= {BALANCE_STOP_HOURS} x {rate} = {low} USD: whole-rental stop "
+                                      "(same actions as the spend stop): stop the running stage, then c10, c12, c13 "
+                                      "after COPY_VERIFIED")
     if rule == "c0":
-        need = max(BALANCE_C0_FLOOR_USD, BALANCE_C0_HOURS * rate)
-        return done(usd >= need, "balance", f"C0 needs >= max(70, 32 x {rate}) = {need:.2f} USD; typed {usd}"
+        need = BALANCE_C0_HOURS * rate
+        return done(usd >= need, "balance", f"C0 needs >= 32 x {rate} = {need:.2f} USD; typed {usd}"
                     + ("" if usd >= need else ": no rental"))
     if rule == "sign4":
         need = BALANCE_SIGN4_HOURS * rate
         return done(usd >= need, "balance", f"Sign 4 needs >= 19 x {rate} = {need:.2f} USD; typed {usd}"
                     + ("" if usd >= need else ": no C9: run c10 (export what exists), c12, c13"))
     if rule == "any":
-        return done(True, "balance", f"{usd} USD above the {BALANCE_STOP_USD} USD stop")
+        return done(True, "balance", f"{usd} USD above the whole-rental stop at {low} USD")
     return done(False, "balance", f"unknown rule {rule!r}")
 
 
