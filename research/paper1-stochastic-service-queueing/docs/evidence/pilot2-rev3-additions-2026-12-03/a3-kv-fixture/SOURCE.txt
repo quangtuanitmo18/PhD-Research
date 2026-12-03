@@ -1,0 +1,2 @@
+source: /Users/quangtuan/paper1-results/nvidia-campaign-v4-pilot-rental1/running-copy/logs/vllm/main7b-A-20261124T133509Z-f5e879.log (line 1 of the grep, copied verbatim; carries no prompt text)
+stop case: the same line with 1,046,448 edited to 103,999
