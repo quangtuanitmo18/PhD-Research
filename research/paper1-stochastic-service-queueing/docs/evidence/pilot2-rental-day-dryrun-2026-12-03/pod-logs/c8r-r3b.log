@@ -1,0 +1,3 @@
+== c8r-r3b start 2026-12-03T12:01:08Z host 09ae1548af75 dryrun=1
+ledger unsafe_unconfirmed_stop: False
+OK c8r-r3b: NOTHING_TO_DO: no unconfirmed stop in the rehearsal ledger

@@ -1,0 +1,21 @@
+rate 2.19 USD/h; C1 2026-12-03T09:37:30Z; now 2026-12-03T10:03:12Z
+elapsed since C1: 1542 s (0.43 h); spend = rate x hours = 0.94 USD
+60 USD stop at 2026-12-04T13:01:20Z (26.97 h from now)
+1.3 x plan to C8: elapsed 1542 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.94 USD spent, below the 60 USD stop
+dry-run: no typed confirmation; the pod signs with the test signer
+== c6-qualify-sign start 2026-12-03T10:03:13Z host 09ae1548af75 dryrun=1
+ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8  /workspace/p1-sign-helpers.sh
+typed confirmation: not asked (dry-run substitution)
+campaign cost so far: none recorded yet (no manifest/budget-usage.json)
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "stage_scope": "qualify",
+  "manifest_sha256": "642369d2938c7ca06c0731f7c44bdee04df537e2d2f1374be261c1dd3b35a9ae",
+  "max_seconds": 19800.0,
+  "max_usd": 12.1,
+  "hourly_rate_usd": 2.19,
+  "authorized_by": "T3 chain test (not a researcher signature)"
+}
+OK c6-qualify-sign: qualify authorization signed: /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/qualify-authorization.json
+rc=0

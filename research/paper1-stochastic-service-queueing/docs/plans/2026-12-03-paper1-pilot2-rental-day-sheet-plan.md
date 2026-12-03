@@ -1,6 +1,6 @@
 # Paper 1, pilot 2: the rental-day sheet as one script set (D0)
 
-- **Date:** 2026-12-03. **Status:** for the reviewer, with the dry-run report (D1–D2,
+- **Date:** 2026-12-03. **Status:** for the reviewer, with the dry-run report (D1–D2, every step run; findings D-1 to D-8 fixed in the scripts;
   `docs/evidence/pilot2-rental-day-dryrun-2026-12-03/`). Nothing here authorises a rental (D3 is the researcher's "go").
 - **Values:** run table revision 2 (`docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md`, DRAFT, not signed):
   §1 L1 acceptance, §7.2 caps, §7.3 whole-rental rule, §7.4 stop rules, §8 day plan. Commands: GUIDE stage B/C
@@ -92,6 +92,9 @@ No-go at C8R9: `p2-mac.sh c10 nvidia-campaign-v4-pilot-frozen-001`, then `c12 nv
    next to the campaign and deletes them.
 4. **B6 copies (receipt, sign helpers, tests bundle) happen at C2**, before C3, so that C3 runs from the bundle. A C3
    failure terminates the pod anyway.
+5. **GUIDE C8 "read `candidate-main.json` (26 runs)":** the file has no run list (it binds the caps, the rate, the
+   capacities and the 11 open-loop schedules). `c8-main.sh sign-cost` prints those fields and the contract's run table
+   (`V4_PILOT_RUNS` 26, `V4_PILOT_COMPLETIONS` 17 300) instead (dry-run finding D-7).
 
 ## 6. Dry-run substitutions (the only differences between the pod and the dry-run)
 

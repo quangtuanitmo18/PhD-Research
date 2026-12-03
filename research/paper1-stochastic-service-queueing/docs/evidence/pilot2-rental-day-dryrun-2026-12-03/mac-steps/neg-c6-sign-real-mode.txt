@@ -1,0 +1,9 @@
+== c6-qualify-sign start 2026-12-03T10:03:09Z host 09ae1548af75 dryrun=0
+ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8  /workspace/p1-sign-helpers.sh
+STOP: c6-qualify-sign: typed confirmation missing or different; the researcher types exactly: SIGN qualify 19800 s 12.1 USD rate 2.19
+rc=3
+== c6-qualify-sign start 2026-12-03T10:03:09Z host 09ae1548af75 dryrun=0
+ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8  /workspace/p1-sign-helpers.sh
+STOP: c6-qualify-sign: typed confirmation missing or different; the researcher types exactly: SIGN qualify 19800 s 12.1 USD rate 2.19
+rc=3
+ls: cannot access '/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/qualify-authorization.json': No such file or directory

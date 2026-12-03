@@ -1,0 +1,4 @@
+c7 rc=0
+== /workspace/p2-logs/c7-estimate-run.log
+OK c7-estimate-run: estimate rc 0, estimate.json written; next p2-mac.sh c7-check
+rc=0

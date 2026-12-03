@@ -1,0 +1,14 @@
+RELEASE-OK
+  "descriptor_verified": true,
+  "verified_file_count": 99,
+/Users/quangtuan/paper1-results/rehearsal/p2-dryrun-2026-12-03/extract/workload/manifest.json
+/Users/quangtuan/paper1-results/rehearsal/p2-dryrun-2026-12-03/extract/workload/workloads/measurement-closed-inventory.jsonl
+/Users/quangtuan/paper1-results/rehearsal/p2-dryrun-2026-12-03/extract/workload/workloads/measurement-open-skeleton.jsonl
+no-flag rc=2 (must be 2)
+REHEARSAL_DATA_WITHOUT_FLAG
+repo-root rc=2 (must be 2, ASSET_ROOT_NOT_CAMPAIGN_INVENTORY)
+ASSET_ROOT_NOT_CAMPAIGN_INVENTORY
+report rc=0
+diagnostics rc=0
+OK c8r7: RELEASE-OK, release-check true/99, negatives rc 2, report and diagnostics rc 0
+rc=0

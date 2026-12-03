@@ -1,0 +1,63 @@
+== c4-prepare start 2026-12-03T09:45:09Z host 09ae1548af75 dryrun=1
+== B1
+nvidia-campaign-v4-pilot /opt/paper1/environment/nvidia/release.json /workspace/models/qwen2.5-v1
+== B2
+10
+               total        used        free      shared  buff/cache   available
+Mem:               7           0           6           0           0           7
+/run/host_mark/Users  461G  405G   56G  88% /workspace
+/opt/paper1-harness-venv/bin/paper1ctl
+/opt/paper1-harness-venv/bin/hf
+== B3
+$ paper1ctl release-check --release /opt/paper1/environment/nvidia/release.json --descriptor-only --offline
+{
+  "build_code_sha256": "b5ab83fe5a0350a0668f6663f8d17d1eb1c5a9f3bba721cbd35e97c28c887277",
+  "built_image_digest_status": "PENDING_DOCKER_DAEMON_BUILD",
+  "descriptor_verified": true,
+  "digest_pulls_recorded": false,
+  "errors": [],
+  "mismatched_files": [],
+  "missing_files": [],
+  "pending_gates": [],
+  "qualification_status": "PENDING_GPU_QUALIFICATION",
+  "release_descriptor_sha256": "ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff",
+  "release_ready": true,
+  "schema_version": "paper1-nvidia-release-v2",
+  "v3_release_ready": false,
+  "verified_file_count": 99,
+  "workload_assets_v2_status": "ASSETS_BUILT"
+}
+== B4 weights
+[90mHint: A new version of huggingface_hub (2.5.0) is available! You are using version 1.33.0.[0m
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+[dry-run] Fetching 14 files:   0%|          | 0/14 [00:00<?, ?it/s][dry-run] Fetching 14 files: 100%|██████████| 14/14 [00:00<00:00, 806.53it/s]
+[dry-run] Fetching 12 files:   0%|          | 0/12 [00:00<?, ?it/s][dry-run] Fetching 12 files: 100%|██████████| 12/12 [00:00<00:00, 869.90it/s]
+[dry-run] Will download 0 files (out of 12) totalling 0.0.
+FILE                             SIZE
+$ env HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 hf download Qwen/Qwen2.5-7B-Instruct --revision a09a35458c702b33eeacc393d103063234e8bc28 --cache-dir /workspace/hf-cache
+$ env HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 hf download Qwen/Qwen2.5-3B-Instruct --revision aa8e72537993ba99e69dfaafa59ed015b17504d1 --cache-dir /workspace/hf-cache
+hf download 7b rc=0 3b rc=0 seconds=2
+20G	/workspace/hf-cache
+models--Qwen--Qwen2.5-3B-Instruct
+models--Qwen--Qwen2.5-7B-Instruct
+== B4b REVISION files
+702c40b80a5694beb1133a629ea4f546e9c05e439e9b6a8a76261dab65eadec7  /workspace/hf-cache/models--Qwen--Qwen2.5-3B-Instruct/snapshots/aa8e72537993ba99e69dfaafa59ed015b17504d1/REVISION
+0ea063ddef3204a922d1b540c91f02e2fe28ca711ea9d26b2a2fb2874fb07a76  /workspace/hf-cache/models--Qwen--Qwen2.5-7B-Instruct/snapshots/a09a35458c702b33eeacc393d103063234e8bc28/REVISION
+== B5 O04 prepare-assets
+$ paper1ctl prepare-assets --release /opt/paper1/environment/nvidia/release.json --asset-root /workspace/models/qwen2.5-v1 --hf-cache /workspace/hf-cache --require-full-weights
+prepare-assets rc=0 seconds=79
+{'verified': True, 'full_weights_ready': True, 'execution_ready': True, 'errors': []}
+== B7 O05 and the sign helpers
+$ paper1ctl release-check --release /opt/paper1/environment/nvidia/release.json --receipt /workspace/release-build-receipt.json --require-full-weights --asset-root /workspace/models/qwen2.5-v1 --offline
+  "errors": [],
+  "pending_gates": [],
+  "release_ready": true,
+ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8  /workspace/p1-sign-helpers.sh
+== tests venv for L1 (as T9 p3)
+Activate with: source /workspace/t3-venv/bin/activate
+ + iniconfig==2.3.1
+ + packaging==26.4
+ + pluggy==1.7.0
+ + pygments==2.21.0
+ + pytest==9.1.1
+OK c4-prepare: B3, B4 (rc 0/0), B4b, B5 verified, B7 release_ready, sign helpers ab8eeefa, t3-venv with pytest

@@ -1,0 +1,3 @@
+draft written: /Users/quangtuan/paper1-builds/p2-dryrun-2026-12-03/mac/c8r9-gonogo-note-draft.md
+OK c8r9: copy the draft to docs/evidence/stage-c-rehearsal-<date>/README.md, fill the decision, commit (and push if the researcher says so) before c9-run
+rc=0

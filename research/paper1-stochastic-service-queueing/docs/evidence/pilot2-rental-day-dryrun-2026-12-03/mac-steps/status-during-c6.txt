@@ -1,0 +1,15 @@
+rate 2.19 USD/h; C1 2026-12-03T09:37:30Z; now 2026-12-03T10:03:19Z
+elapsed since C1: 1549 s (0.43 h); spend = rate x hours = 0.94 USD
+60 USD stop at 2026-12-04T13:01:20Z (26.97 h from now)
+1.3 x plan to C8: elapsed 1549 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.94 USD spent, below the 60 USD stop
+c6: 1 windows (created Thu Dec  3 10:03:14 2026)
+== /workspace/p2-logs/c6-qualify-kv-watch.log
+== c6-qualify-kv-watch start 2026-12-03T10:03:14Z host 09ae1548af75 dryrun=1
+== /workspace/p2-logs/c6-qualify-run.log
+== c6-qualify-run start 2026-12-03T10:03:14Z host 09ae1548af75 dryrun=1
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ paper1ctl qualify --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --authorization /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/qualify-authorization.json
+c4.rc 0
+c5.rc 0
+rc=0

@@ -1,0 +1,8 @@
+== c9-collect-run start 2026-12-03T12:01:28Z host 09ae1548af75 dryrun=1
+dry-run substitution: fake vLLM (service 200 ms + 10 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ env PYTHONPATH=/workspace/t3:/workspace/t3/tests/t3_fake_vllm/site /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.reduced_collect /workspace/campaigns /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/main-authorization.json /opt/paper1/environment/nvidia/release.json nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11,nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11,nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11 22 20
+collect rc=0 2026-12-03T12:08:00Z
+$ paper1ctl verify --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --measurement-only
+verify rc=0
+ledger state CAPTURE_COMPLETE {'COMPLETE': 3} stop_reason None
+OK c9-collect-run: collect rc 0, verify rc 0; next C10

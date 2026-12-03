@@ -1,0 +1,20 @@
+[90mHint: A new version of huggingface_hub (2.5.0) is available! You are using version 1.33.0.[0m
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+[dry-run] Fetching 14 files:   0%|          | 0/14 [00:00<?, ?it/s][dry-run] Fetching 14 files: 100%|██████████| 14/14 [00:00<00:00, 806.53it/s]
+[dry-run] Will download 0 files (out of 14) totalling 0.0.
+FILE                             SIZE
+-------------------------------- ----
+.gitattributes                   -   
+LICENSE                          -   
+README.md                        -   
+config.json                      -   
+generation_config.json           -   
+merges.txt                       -   
+model-00001-of-00004.safetensors -   
+model-00002-of-00004.safetensors -   
+model-00003-of-00004.safetensors -   
+model-00004-of-00004.safetensors -   
+model.safetensors.index.json     -   
+tokenizer.json                   -   
+tokenizer_config.json            -   
+vocab.json                       -   

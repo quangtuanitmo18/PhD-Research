@@ -1,0 +1,25 @@
+rate 2.19 USD/h; C1 2026-12-03T09:37:30Z; now 2026-12-03T10:02:55Z
+elapsed since C1: 1525 s (0.42 h); spend = rate x hours = 0.93 USD
+60 USD stop at 2026-12-04T13:01:20Z (26.97 h from now)
+1.3 x plan to C8: elapsed 1525 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.93 USD spent, below the 60 USD stop
+== c6-qualify-prepare start 2026-12-03T10:02:55Z host 09ae1548af75 dryrun=1
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+qualify cap: 19800 s / 12.1 USD at 2.19 USD/h (rev. 2 §7.2: USD = ceil(19 800 / 3 600 x rate, 0.1))
+$ python3 /opt/paper1/environment/nvidia/prepare-operator-inputs.py stage --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --scope qualify --release /opt/paper1/environment/nvidia/release.json --max-seconds 19800 --max-usd 12.1 --hourly-rate-usd 2.19 --output-dir /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-qualify
+{"authorization_request_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-qualify/authorization.request.json", "campaign_id": "nvidia-campaign-v4-pilot", "manifest_sha256": "642369d2938c7ca06c0731f7c44bdee04df537e2d2f1374be261c1dd3b35a9ae", "schema_version": "paper1-nvidia-prepared-stage-inputs-v1", "stage_manifest_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-qualify/stage-manifest.json", "stage_scope": "qualify"}
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "hourly_rate_usd": 2.19,
+  "manifest_sha256": "642369d2938c7ca06c0731f7c44bdee04df537e2d2f1374be261c1dd3b35a9ae",
+  "max_seconds": 19800.0,
+  "max_usd": 12.1,
+  "request_status": "UNSIGNED_HUMAN_CHECKPOINT_REQUIRED",
+  "run_scope": "nvidia-campaign-v4-pilot",
+  "schema_version": "paper1-nvidia-authorization-request-v1",
+  "stage_scope": "qualify",
+  "target_schema_version": "paper1-nvidia-authorization-v1"
+}
+read: stage_scope qualify max_seconds 19800.0 max_usd 12.1 hourly_rate_usd 2.19 -> as above
+OK c6-qualify-prepare: request ready for Sign 1: qualify 19800 s / 12.1 USD at 2.19 USD/h; sign with p2-mac.sh c6-sign
+rc=0

@@ -1,0 +1,37 @@
+rate 2.19 USD/h; C1 2026-12-03T09:37:30Z; now 2026-12-03T11:49:15Z
+elapsed since C1: 7905 s (2.20 h); spend = rate x hours = 4.81 USD
+60 USD stop at 2026-12-04T13:01:20Z (25.20 h from now)
+1.3 x plan to C8: elapsed 7905 s against 32053 s (within; binds only at Sign 3)
+OK spend: 4.81 USD spent, below the 60 USD stop
+dry-run: no typed confirmation; the pod signs with the test signer
+== c8-main-sign start 2026-12-03T11:49:16Z host 09ae1548af75 dryrun=1
+OK 1.3x-plan: elapsed since C1 7906 s, limit 32053 s (1.3 x 24656 s)
+ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8  /workspace/p1-sign-helpers.sh
+dry-run substitution: test approval statements
+typed confirmation: not asked (dry-run substitution)
+campaign cost so far: 6132 s, 3.73 USD (all authorizations, from /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/budget-usage.json)
+  authorization 0f4142b0a292: 874 s, 0.53 USD
+  authorization 96bf7bf1ef03: 5258 s, 3.20 USD
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "manifest_sha256": "b058742bb91aca287d4eebb266e027f85fd0922e713ca54277fd7375aa9a317e",
+  "max_seconds": 56000.0,
+  "max_usd": 35.0,
+  "hourly_rate_usd": 2.19,
+  "researcher_approval": "T3 chain test (not a researcher signature)",
+  "supervisor_approval": "T3 chain test (no supervisor approval exists for this test campaign)"
+}
+campaign cost so far: 6132 s, 3.73 USD (all authorizations, from /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/budget-usage.json)
+  authorization 0f4142b0a292: 874 s, 0.53 USD
+  authorization 96bf7bf1ef03: 5258 s, 3.20 USD
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "stage_scope": "main",
+  "manifest_sha256": "b058742bb91aca287d4eebb266e027f85fd0922e713ca54277fd7375aa9a317e",
+  "max_seconds": 56000.0,
+  "max_usd": 35.0,
+  "hourly_rate_usd": 2.19,
+  "authorized_by": "T3 chain test (not a researcher signature)"
+}
+OK c8-main-sign: human-approvals.json and main-authorization.json signed; next p2-mac.sh c8-freeze
+rc=0

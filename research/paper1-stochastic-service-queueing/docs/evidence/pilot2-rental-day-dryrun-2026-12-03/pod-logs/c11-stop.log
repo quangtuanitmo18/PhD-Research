@@ -1,0 +1,7 @@
+== c11-stop start 2026-12-03T12:09:01Z host 09ae1548af75 dryrun=1
+$ paper1ctl stop-owned --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns
+{"lifecycle_servers": {"failed": [], "port": 8000, "port_free": true, "port_holders_after": [], "stopped": []}}
+stop-owned rc=0
+port 8000 free: True
+== last 80 lines of /workspace/campaigns/nvidia-campaign-v4-pilot/logs/vllm/external3b-C-20261203T120649Z-770dab.log
+OK c11-stop: stop-owned rc 0 and port 8000 free; paste this log for the C11 decision (resume once, or incident copy)

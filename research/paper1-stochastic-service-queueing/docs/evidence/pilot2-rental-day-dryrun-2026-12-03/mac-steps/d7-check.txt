@@ -1,0 +1,2 @@
+candidate-main.json: {'schema_version': 'paper1-nvidia-main-manifest-v2', 'contract_mode': 'PILOT_ONLY', 'max_seconds': 56000.0, 'max_usd': 35.0, 'hourly_rate_usd': 2.19} capacities_rps {'external3b': 2.9448843040598445, 'main7b': 3.017727413959383} open-loop schedules 11
+contract run table: runs 26 completions 17300

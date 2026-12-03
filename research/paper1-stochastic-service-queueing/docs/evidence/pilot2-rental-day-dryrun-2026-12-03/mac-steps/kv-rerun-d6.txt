@@ -1,0 +1,5 @@
+== kv-watch rerun after D-6 (standalone, setsid nohup, on the qualify+estimate logs)
+2026-12-03T11:52:26Z
+STOP: KV: no 'GPU KV cache size' line in 72 vLLM log(s) yet
+pids 58882 58885  killed by PID before the rehearsal (the 30-min final line not exercised)
+the orphaned tee and sleep children were killed by PID too (58886, 58901)

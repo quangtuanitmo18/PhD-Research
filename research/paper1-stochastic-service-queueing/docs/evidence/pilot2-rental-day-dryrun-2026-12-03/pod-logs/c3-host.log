@@ -1,0 +1,11 @@
+== c3-host start 2026-12-03T09:45:04Z host 09ae1548af75 dryrun=1
+/workspace/t3/docs/plans/2026-12-03-paper1-pilot2-rental-day-scripts/c3-host.sh: line 9: nvidia-smi: command not found
+               total        used        free      shared  buff/cache   available
+Mem:               7           0           6           0           0           7
+/run/host_mark/Users  461G  405G   56G  88% /workspace
+probe_vcpu 10 ram_gb 7.75
+nofile soft 1024 hard 1048576
+cpu.max: max 100000
+ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff  /opt/paper1/environment/nvidia/release.json
+dry-run: no GPU and a 10 vCPU / 8 GB Docker VM; the GPU, vCPU and RAM rows are not exercisable locally (expected STOP rows below)
+STOP: c3-host: GPU name has no A100-SXM4-80GB;driver '' < 550;probe_vcpu '10' < 16;ram_gb '7.75' < 64; terminate the pod (C13) and create another; paste /workspace/p2-logs/c3-host.log

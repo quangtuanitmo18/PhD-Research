@@ -1,0 +1,2 @@
+  "descriptor_verified": true,
+  "verified_file_count": 99,

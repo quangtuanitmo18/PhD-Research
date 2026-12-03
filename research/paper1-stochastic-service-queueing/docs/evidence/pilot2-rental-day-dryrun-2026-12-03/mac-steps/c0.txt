@@ -1,0 +1,4 @@
+4a4467ec72a45a8df661645840ef549b89c56596
+shasum: environment/nvidia/release.json: No such file or directory
+STOP: c0: the Mac's release.json is not ea14a2cf
+rc=3

@@ -1,0 +1,4 @@
+pod 701285573a90ba2c7602debd3a53f8a291f135daf88d38122f1d301e99cfcfc8
+mac 701285573a90ba2c7602debd3a53f8a291f135daf88d38122f1d301e99cfcfc8
+OK c11-incident-copy: SHA match at /Users/quangtuan/paper1-results/nvidia-campaign-v4-pilot-p2-dryrun-2026-12-03/incident-20261203
+rc=0

@@ -1,0 +1,35 @@
+== l1 start 2026-12-03T09:55:28Z host 09ae1548af75 dryrun=1
+== L1-a storage of the campaign directory (recorded as a condition of the measurement)
+TARGET     SOURCE                                                                 FSTYPE    OPTIONS
+/workspace /run/host_mark/Users[/quangtuan/paper1-builds/p2-dryrun-2026-12-03/ws] fakeowner rw,nosuid,nodev,relatime,fakeowner
+Filesystem            Size  Used Avail Use% Mounted on
+/run/host_mark/Users  461G  428G   34G  93% /workspace
+== L1-b, L1-c persist() and the client ceiling (32 and 1 024 tokens)
+$ env PYTHONPATH=/workspace/t3 /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.client_ceiling --workdir /tmp/l1 --campaign-dir /workspace/campaigns/l1-probe --tokens 32 1024
+client_ceiling rc=0 seconds=212
+== L1-d dispatch lag through the harness send path (3 runs x 110 requests)
+$ env PYTHONPATH=/opt/paper1/src:/workspace/t3:/workspace/t3/tests /workspace/t3-venv/bin/python docs/evidence/n7-persist-send-path-2026-11-28/n7_persist_on_send_path.py --root /workspace/campaigns/l1-lag 0
+n7 rc=0 seconds=72
+== L1-e lag_probe baseline (AMD D3), reported
+platform x86_64 Linux 3.12.13 /opt/paper1-harness-venv/bin/python
+sleep mean 16 ms: overshoot median 3.030 ms p99 10.889 ms
+sleep mean 160 ms: overshoot median 5.313 ms p99 10.802 ms
+dispatch 6 rps x 1.3 s service, 362 requests, peak in flight 19: lag median 5.110 ms p99 11.515 ms; limit 8.33 ms
+dispatch 12 rps x 1.3 s service, 707 requests, peak in flight 30: lag median 5.019 ms p99 11.272 ms; limit 5.00 ms
+== delete l1-probe and l1-lag (ADD §11.6)
+nvidia-campaign-v4-pilot
+dry-run: amd64 under emulation on the Mac; an L1 miss here is an emulation effect, not a script defect
+L1-b persist (reported only): median 0.646 ms, p99 1.607 ms, max 3.56 ms, 200 calls on /workspace/campaigns/l1-probe
+L1-c client at 32 tokens: closed loop 347.46 req/s, 11118.7 chunks/s; highest OK open-loop rate 256.0 req/s
+L1-c client at 1024 tokens: closed loop 142.23 req/s, 145639.1 chunks/s; highest OK open-loop rate 64.0 req/s
+L1-c harness_ceiling_requests_per_s (reported only) closed_loop 32 tokens: 347.46
+L1-c harness_ceiling_requests_per_s (reported only) open_loop 32 tokens: 256.0
+L1-c harness_ceiling_requests_per_s (reported only) closed_loop 1024 tokens: 142.23
+L1-c harness_ceiling_requests_per_s (reported only) open_loop 1024 tokens: 64.0
+L1-d ain7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11: rate 4.61 req/s, collect_rc 0, late_at_gate 0, lag p99 1.421 ms, record_age_max_ms 1002.134333, persist p99 7.39 ms
+REPORT: L1-d lag p99 1.421 ms > 1.0 ms (reported, not a stop)
+L1-d ain7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47: rate 4.27 req/s, collect_rc 0, late_at_gate 0, lag p99 1.255 ms, record_age_max_ms 982.987542, persist p99 7.93 ms
+REPORT: L1-d lag p99 1.255 ms > 1.0 ms (reported, not a stop)
+L1-d ain7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11: rate 6.73 req/s, collect_rc 0, late_at_gate 0, lag p99 1.206 ms, record_age_max_ms 1001.577709, persist p99 10.6 ms
+REPORT: L1-d lag p99 1.206 ms > 1.0 ms (reported, not a stop)
+OK L1: closed loop 142.23 req/s and open loop 64.0 req/s at 1 024 tokens (>= 10); late_at_gate 0 and lag p99 < 5 ms in all 3 runs

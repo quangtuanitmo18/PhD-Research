@@ -1,0 +1,6 @@
+== c6-qualify-run start 2026-12-03T10:03:14Z host 09ae1548af75 dryrun=1
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ paper1ctl qualify --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --authorization /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/qualify-authorization.json
+qualify rc=0
+status QUALIFIED main_allowed True
+OK c6-qualify-run: qualify rc 0; read qualification-report.json; then Sign 2 (estimate)
