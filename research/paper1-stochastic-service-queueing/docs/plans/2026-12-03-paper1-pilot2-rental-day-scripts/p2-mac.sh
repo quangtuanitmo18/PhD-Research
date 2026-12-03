@@ -152,7 +152,7 @@ c1)
   RATE=${1:?rate in USD/h as listed at creation}; CREATED=${2:?pod creation time UTC, e.g. 2026-12-05T12:03:00Z}; DC=${3:-unknown}
   HOSTID=${4:-unknown}; need_tier
   EPOCH=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$CREATED" +%s) || { echo "STOP: bad time $CREATED"; exit 2; }
-  printf 'P2_RATE=%s\nP2_C1_EPOCH=%s\nP2_C1_UTC=%s\nP2_DC=%s\nP2_TIER=%s\nP2_HOST_ID=%s\n' "$RATE" "$EPOCH" "$CREATED" "$DC" "$P2_TIER" "$HOSTID" > "$P2_DIR/c1.env"
+  printf 'P2_RATE=%q\nP2_C1_EPOCH=%q\nP2_C1_UTC=%q\nP2_DC=%q\nP2_TIER=%q\nP2_HOST_ID=%q\n' "$RATE" "$EPOCH" "$CREATED" "$DC" "$P2_TIER" "$HOSTID" > "$P2_DIR/c1.env"
   cat "$P2_DIR/c1.env"
   cat <<EOT
 C1 action (Claude Code through the RunPod MCP, only after the researcher's "tạo"): create-pod with
