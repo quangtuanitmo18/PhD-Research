@@ -1,0 +1,23 @@
+== rate 2.19 (Secure, read 2026-12-03)
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py balance c0 65.69 2.19  -> STOP: balance: C0 needs >= 30 x 2.19 = 65.70 USD; typed 65.69: no rental
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py balance c0 65.70 2.19  -> OK balance: C0 needs >= 30 x 2.19 = 65.70 USD; typed 65.70
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py balance sign4 41.60 2.19  -> STOP: balance: Sign 4 needs >= 19 x 2.19 = 41.61 USD; typed 41.60: no C9: run c10 (export what exists), c12, c13
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py balance sign4 41.61 2.19  -> OK balance: Sign 4 needs >= 19 x 2.19 = 41.61 USD; typed 41.61
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py balance any 10.07 2.19  -> STOP: balance: 10.07 USD <= 4.6 x 2.19 = 10.074 USD: whole-rental stop (same actions as the spend stop): stop the running stage, then c10, c12, c13 after COPY_VERIFIED
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py balance any 10.08 2.19  -> OK balance: 10.08 USD above the whole-rental stop at 10.074 USD
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py spend 2.19 1796000000 1796098639  -> OK spend: 60.005 USD spent, below the whole-rental stop at 60.006 USD
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py spend 2.19 1796000000 1796098640  -> STOP: spend: 60.006 USD >= 60.006 USD (27.4 h x rate): stop the running stage, then C10-C12, terminate after COPY_VERIFIED (§7.3 rule 2; stop rule 12)
+== rate 1.39 (Community, read 2026-12-03)
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py balance c0 41.69 1.39  -> STOP: balance: C0 needs >= 30 x 1.39 = 41.70 USD; typed 41.69: no rental
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py balance c0 41.70 1.39  -> OK balance: C0 needs >= 30 x 1.39 = 41.70 USD; typed 41.70
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py balance c0 41.80 1.39  -> OK balance: C0 needs >= 30 x 1.39 = 41.70 USD; typed 41.80
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py balance sign4 26.40 1.39  -> STOP: balance: Sign 4 needs >= 19 x 1.39 = 26.41 USD; typed 26.40: no C9: run c10 (export what exists), c12, c13
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py balance sign4 26.41 1.39  -> OK balance: Sign 4 needs >= 19 x 1.39 = 26.41 USD; typed 26.41
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py balance any 6.39 1.39  -> STOP: balance: 6.39 USD <= 4.6 x 1.39 = 6.394 USD: whole-rental stop (same actions as the spend stop): stop the running stage, then c10, c12, c13 after COPY_VERIFIED
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py balance any 6.40 1.39  -> OK balance: 6.40 USD above the whole-rental stop at 6.394 USD
+[AS-EXPECTED] rc=0 (expect 0)  p2_checks.py spend 1.39 1796000000 1796098639  -> OK spend: 38.086 USD spent, below the whole-rental stop at 38.086 USD
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py spend 1.39 1796000000 1796098640  -> STOP: spend: 38.086 USD >= 38.086 USD (27.4 h x rate): stop the running stage, then C10-C12, terminate after COPY_VERIFIED (§7.3 rule 2; stop rule 12)
+== bad input
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py balance c0 abc 1.39  -> STOP: balance: not a number: 'abc'
+[AS-EXPECTED] rc=3 (expect 3)  p2_checks.py balance c0  1.39  -> STOP: balance: not a number: ''
+UNEXPECTED count: 0

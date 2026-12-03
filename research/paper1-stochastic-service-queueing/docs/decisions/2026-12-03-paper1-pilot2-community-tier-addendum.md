@@ -25,10 +25,13 @@ The rate is the one read at C0 for rule 1, and the one recorded at C1 for every 
 
 | Rule (revision 3) | Revision 3 (fixed) | This addendum | At 2.19 USD/h (Secure) | At 1.39 USD/h (Community, read 2026-12-03) |
 |---|---|---|---|---|
-| §7.3 rule 1: C0 balance | ≥ max(70 USD, 32 h × rate) | ≥ **32 h × rate** | 70.08 | **44.48** |
+| §7.3 rule 1: C0 balance | ≥ max(70 USD, 32 h × rate) | ≥ **30 h × rate** | 65.70 | **41.70** |
 | §7.3 rule 2, §7.4 rule 12: whole-rental stop on spend | 60 USD spent | **27.4 h × rate** spent | 60.006 | **38.086** |
 | §7.3 rule 6, §7.4 rule 12: whole-rental stop on a typed balance | ≤ 10 USD | ≤ **4.6 h × rate** | 10.074 | **6.394** |
 | §7.3 rule 5, §7.4 rule 15: Sign 4 balance | ≥ 19 h × rate | unchanged | 41.61 | **26.41** |
+
+**C0 at 30 h, not 32 h.** The first draft had 32 h. On 2026-12-03 the researcher reported in chat that the reviewer agreed to lower it ("reviewer đồng ý hạ ròi"), after Claude Code proposed 30 h: at 1.39 USD/h this is 41.70 USD, which the balance read that day (41.80 USD) meets.
+- Consequence: starting from exactly 30 h × rate, the balance stop (≤ 4.6 h × rate left) binds after 25.4 h of spend, before the spend stop at 27.4 h. The central plan is about 18–19 h, so both stops lie well beyond it.
 
 The stage caps of revision 3 §7.2 are unchanged:
 - qualify: 19 800 s and ceil(19 800 ÷ 3 600 × rate, 0.1) USD, which is 7.7 USD at 1.39;
@@ -44,7 +47,7 @@ The 1.3 × plan check at C8 (32 053 s) is unchanged.
 ## c. Stock rule
 
 - Before Sign 0 the researcher (or Claude Code, read-only) checks Community A100 SXM stock 2–3 times a day for 3 days.
-- If no Community A100 SXM can be created in that time, pilot 2 falls back to **Secure Cloud**, with the same scaled rules. At 2.19 USD/h these give a C0 balance of 70.08 USD.
+- If no Community A100 SXM can be created in that time, pilot 2 falls back to **Secure Cloud**, with the same scaled rules. At 2.19 USD/h these give a C0 balance of 65.70 USD.
 - The fallback needs no new signature. It is recorded in the rental note, and `P2_TIER=SECURE` is set at C0 and C1.
 
 ## d. Host loss
@@ -97,15 +100,15 @@ A host that fails it stops at C5, at a cost of about 1–2 USD at 1.39. Two plac
 
 ## Checks of the scripts (item 4)
 
-`p2_checks.py` was run at 2.19 and 1.39 USD/h, each rule just below and at its threshold, plus bad input: 19 cases, all as expected. The log is in `docs/evidence/pilot2-tier-addendum-checks-2026-12-03/`.
+`p2_checks.py` was run at 2.19 and 1.39 USD/h, each rule just below and at its threshold, plus bad input: 19 cases, all as expected. The log for the 30 h C0 rule is in `docs/evidence/pilot2-tier-c0-30h-checks-2026-12-03/`; the first run, with 32 h, is in `docs/evidence/pilot2-tier-addendum-checks-2026-12-03/`.
 
 Cases at 1.39 USD/h:
-- C0: 44.47 refused, 44.48 passes, and today's balance 41.80 is refused;
+- C0: 41.69 refused, 41.70 passes, and today's balance 41.80 passes;
 - Sign 4: 26.40 refused (no C9), 26.41 passes;
 - balance stop: 6.39 gives the whole-rental stop, 6.40 passes;
 - spend: at 98 639 s it passes, at 98 640 s (27.4 h) it stops.
 
-Cases at 2.19 USD/h: the same edges at 70.08, 41.61, 10.074 and 60.006.
+Cases at 2.19 USD/h: the same edges at 65.70, 41.61, 10.074 and 60.006.
 
 Mac driver:
 - `c0` without `P2_TIER` is refused;
