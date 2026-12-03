@@ -7,6 +7,6 @@ S=$(cd "$(dirname "$0")" && pwd)
 mkdir -p /workspace/p2-logs
 tmux has-session -t "$name" 2>/dev/null && { echo "STOP: tmux session $name exists already"; exit 3; }
 rm -f "/workspace/p2-logs/$name.rc"
-tmux new-session -d -s "$name" "P2_RATE='${P2_RATE:-}' P2_C1_EPOCH='${P2_C1_EPOCH:-}' bash $S/$script $sub; echo \$? > /workspace/p2-logs/$name.rc"
+tmux new-session -d -s "$name" "P2_RATE='${P2_RATE:-}' P2_C1_EPOCH='${P2_C1_EPOCH:-}' P2_DRYRUN_CAMPAIGN_ROOT='${P2_DRYRUN_CAMPAIGN_ROOT:-}' P2_PRACTICE='${P2_PRACTICE:-}' bash $S/$script $sub; echo \$? > /workspace/p2-logs/$name.rc"
 tmux ls
 echo "OK tmux: $name started $(date -u +%FT%TZ) ($script $sub)"

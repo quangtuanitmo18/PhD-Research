@@ -34,6 +34,13 @@ p2_session() {  # GUIDE B1 + C4: every pod step opens its shell this way
   # shellcheck disable=SC1091
   source /etc/profile.d/paper1-env.sh
   export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+  if [ -n "${P2_DRYRUN_CAMPAIGN_ROOT:-}" ] || [ "${P2_PRACTICE:-}" = 1 ]; then  # dry-run switches only
+    [ "$P2_DRYRUN" = 1 ] || p2_stop "P2_DRYRUN_CAMPAIGN_ROOT / P2_PRACTICE are dry-run switches; refused here"
+  fi
+  if [ -n "${P2_DRYRUN_CAMPAIGN_ROOT:-}" ]; then
+    export PAPER1_REMOTE_CAMPAIGN_ROOT="$P2_DRYRUN_CAMPAIGN_ROOT"
+    echo "dry-run substitution: campaign root ${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+  fi
   cd /opt/paper1 && source environment/nvidia/session.env || p2_stop "session.env failed to source"
   export PAPER1_CAMPAIGN_DIR="${PAPER1_REMOTE_CAMPAIGN_ROOT}/${PAPER1_CAMPAIGN_ID}"
   [ -n "${PAPER1_RELEASE_MANIFEST:-}" ] || p2_stop "PAPER1_RELEASE_MANIFEST empty after session.env"
@@ -57,10 +64,10 @@ p2_need_rate() {  # the hourly rate recorded at C1, given by the Mac driver (P2_
 
 p2_signer() { if [ "$P2_DRYRUN" = 1 ]; then echo "T3 chain test (not a researcher signature)"; else echo "$P2_SIGNER_REAL"; fi; }
 
-p2_confirm() {  # p2_confirm "<exact phrase>": the researcher's typed confirmation (real pod only)
-  if [ "$P2_DRYRUN" = 1 ]; then echo "typed confirmation: not asked (dry-run substitution)"; return 0; fi
+p2_confirm() {  # p2_confirm "<exact phrase>": the researcher's typed confirmation (real pod; practice mode in the dry-run)
+  if [ "$P2_DRYRUN" = 1 ] && [ "${P2_PRACTICE:-}" != 1 ]; then echo "typed confirmation: not asked (dry-run substitution)"; return 0; fi
   [ "${P2_CONFIRM:-}" = "$1" ] || p2_stop "typed confirmation missing or different; the researcher types exactly: $1"
-  echo "typed confirmation: matched"
+  if [ "$P2_DRYRUN" = 1 ]; then echo "typed confirmation: matched (practice mode: the test signer is written)"; else echo "typed confirmation: matched"; fi
 }
 
 # ---- dry-run substitutions (only under the guard) -------------------------------------------------------

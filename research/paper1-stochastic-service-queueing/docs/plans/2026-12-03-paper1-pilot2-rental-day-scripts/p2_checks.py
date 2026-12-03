@@ -10,6 +10,7 @@ Values: run table revision 2 (docs/decisions/2026-12-02-paper1-pilot2-run-table-
     spend <rate> <c1_epoch> [<now_epoch>]        whole-rental guard (§7.3): elapsed, spend, 60 USD, 1.3 x plan
     l1 <ceiling.json> <lag.jsonl>                L1-c and L1-d acceptance (§1)
     kv <file> [...]                              the vLLM "GPU KV cache size" line, >= 104 000 tokens (§2)
+    balance <c0|sign4|any> <usd> <rate>          the balance the researcher read on RunPod and typed (ruling A2)
     eta <estimate.json> <rate>                   C7 check: collect ETA <= min(39 200 s, 24.5 USD / rate x 3 600 s)
     pre-c9 <estimate.json> <rate> <campaign_dir> pre-C9 check: ETA <= 0.7 x the remaining collect authorization
     gonogo <extract> <results_dir>               C8R8 table on the Mac (rehearsal export), reading only
@@ -40,6 +41,11 @@ L1_LAG_P99_LIMIT_MS = 5.0
 L1_LAG_P99_REPORT_MS = 1.0
 # §2 KV cache
 KV_MIN_TOKENS = 104000
+# reviewer ruling 2026-12-03 (second), A2: balance read on RunPod by the researcher and typed in
+BALANCE_C0_FLOOR_USD = Decimal("70")
+BALANCE_C0_HOURS = Decimal("32")
+BALANCE_SIGN4_HOURS = Decimal("19")  # 56 000 s collect + 4 800 s export/copy + 2 h, rounded
+BALANCE_STOP_USD = Decimal("10")
 
 
 def _rate(text: str) -> Decimal:
@@ -183,6 +189,33 @@ def cmd_kv(*paths: str) -> int:
     if low:
         return done(False, "KV", f"below {KV_MIN_TOKENS} tokens: {', '.join(low)}; stop and ask (stop rule 2)")
     return done(True, "KV", f"every logged start has >= {KV_MIN_TOKENS} tokens")
+
+
+def cmd_balance(rule: str, usd_s: str, rate_s: str) -> int:
+    """A2: C0 needs balance >= max(70, 32 h x rate); Sign 4 needs >= 19 h x rate; any read <= 10 USD is the
+    whole-rental stop (the actions of the 60 USD rule). The balance is typed by the researcher, never read by a tool."""
+    rate = _rate(rate_s)
+    try:
+        usd = Decimal(usd_s)
+    except ArithmeticError:
+        return done(False, "balance", f"not a number: {usd_s!r}")
+    if not usd.is_finite():
+        return done(False, "balance", f"not a number: {usd_s!r}")
+    print(f"balance typed {usd} USD; rate {rate} USD/h; rule {rule}")
+    if usd <= BALANCE_STOP_USD:
+        return done(False, "balance", f"{usd} USD <= {BALANCE_STOP_USD} USD: whole-rental stop (same actions as the 60 USD "
+                                      "rule): stop the running stage, then c10, c12, c13 after COPY_VERIFIED")
+    if rule == "c0":
+        need = max(BALANCE_C0_FLOOR_USD, BALANCE_C0_HOURS * rate)
+        return done(usd >= need, "balance", f"C0 needs >= max(70, 32 x {rate}) = {need:.2f} USD; typed {usd}"
+                    + ("" if usd >= need else ": no rental"))
+    if rule == "sign4":
+        need = BALANCE_SIGN4_HOURS * rate
+        return done(usd >= need, "balance", f"Sign 4 needs >= 19 x {rate} = {need:.2f} USD; typed {usd}"
+                    + ("" if usd >= need else ": no C9: run c10 (export what exists), c12, c13"))
+    if rule == "any":
+        return done(True, "balance", f"{usd} USD above the {BALANCE_STOP_USD} USD stop")
+    return done(False, "balance", f"unknown rule {rule!r}")
 
 
 def _eta(estimate_path: str) -> dict:
@@ -364,7 +397,7 @@ def main(argv: list[str]) -> int:
         return 2
     cmd, args = argv[0], argv[1:]
     table = {"caps": cmd_caps, "spend": cmd_spend, "elapsed": cmd_elapsed, "l1": cmd_l1, "kv": cmd_kv,
-             "eta": cmd_eta, "pre-c9": cmd_pre_c9, "gonogo": cmd_gonogo}
+             "eta": cmd_eta, "pre-c9": cmd_pre_c9, "gonogo": cmd_gonogo, "balance": cmd_balance}
     if cmd not in table:
         print(f"unknown subcommand {cmd}", file=sys.stderr)
         return 2

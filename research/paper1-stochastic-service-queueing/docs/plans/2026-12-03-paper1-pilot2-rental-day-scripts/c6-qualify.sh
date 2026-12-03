@@ -42,18 +42,30 @@ run)
   [ "$rc" = 0 ] || p2_stop "qualify rc=$rc (stop rule 3); paste ${F} (cp to /workspace/p2-logs/), then C11"
   /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("status", d.get("status"), "main_allowed", d.get("main_allowed"))' "${PAPER1_CAMPAIGN_DIR}/qualification/qualification-report.json"
   p2_ok "qualify rc 0; read qualification-report.json; then Sign 2 (estimate)" ;;
-kv-watch)  # read-only: the first vLLM logs of qualify, for the KV cache line (rev. 2 §2; CHK §4)
-  out="$P2_LOGS/c6-kv.txt"; echo "watching ${PAPER1_CAMPAIGN_DIR}/logs/vllm since $(date -u +%FT%TZ)" > "$out"
-  for _ in $(seq 1 60); do
+kv-watch)  # read-only: the first vLLM logs of qualify, for the KV cache line (ruling 2026-12-03: read at the first vLLM
+           # start of qualify, researcher present; below 104 000 tokens -> stop qualify and ask). Never a silent pass:
+           # WAITING while it looks, OK or STOP when a line is read, STOP-AND-READ when the window ends without a line.
+  out="$P2_LOGS/c6-kv.txt"; rcf="$P2_LOGS/c6-kv.rc"; rm -f "$rcf"
+  window=1800
+  if [ "$P2_DRYRUN" = 1 ] && [ -n "${P2_DRYRUN_KV_WINDOW_S:-}" ]; then
+    window=$P2_DRYRUN_KV_WINDOW_S; echo "dry-run substitution: KV watch window ${window} s"
+  fi
+  echo "$(date -u +%FT%TZ) WAITING: KV: watching ${PAPER1_CAMPAIGN_DIR}/logs/vllm for ${window} s" > "$out"
+  t_end=$(( $(date +%s) + window ))
+  while [ "$(date +%s)" -lt "$t_end" ]; do
     sleep 30
     logs=$(ls "${PAPER1_CAMPAIGN_DIR}"/logs/vllm/*.log 2>/dev/null)
     [ -n "$logs" ] || continue
     # shellcheck disable=SC2086
     /usr/bin/python3 "$P2_S/p2_checks.py" kv $logs > "$out.tmp" 2>&1; rc=$?
-    { date -u +%FT%TZ; cat "$out.tmp"; } > "$out"; rm -f "$out.tmp"
-    [ "$rc" = 0 ] && exit 0
-    grep -q "^STOP: KV: below" "$out" && exit 0
+    if [ "$rc" = 0 ]; then { date -u +%FT%TZ; cat "$out.tmp"; } > "$out"; rm -f "$out.tmp"; echo 0 > "$rcf"; exit 0; fi
+    if grep -q "^STOP: KV: below" "$out.tmp"; then
+      { date -u +%FT%TZ; cat "$out.tmp"; echo "STOP: KV: stop qualify now (Ctrl-C in tmux c6, or kill <qualify pid>) and ask"; } > "$out"
+      rm -f "$out.tmp"; echo 3 > "$rcf"; exit 0
+    fi
+    { date -u +%FT%TZ; echo "WAITING: KV: $(tail -1 "$out.tmp")"; } > "$out"; rm -f "$out.tmp"
   done
-  echo "STOP: KV: no 'GPU KV cache size' line within 30 min of qualify start; read the first vLLM log by hand and ask" >> "$out" ;;
+  echo "$(date -u +%FT%TZ) STOP-AND-READ: KV: no 'GPU KV cache size' line in the vLLM logs within ${window} s of qualify start; read the first vLLM log of qualify by hand: below 104 000 tokens, or no line -> stop qualify and ask" >> "$out"
+  echo 3 > "$rcf" ;;
 *) p2_stop "unknown sub-step $sub" ;;
 esac

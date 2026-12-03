@@ -5,7 +5,7 @@
 # non-interactive SSH; each pod script opens its own operator session (GUIDE B1/C4) and logs to /workspace/p2-logs/.
 #
 # Usage: p2-mac.sh <step> [args]         (steps in day order; the sheet gives acceptance and stop rules)
-#   c0                      Mac release check; prints the researcher's C0 actions (balance >= 70 USD, stock, e-mail)
+#   c0 <rate listed now>    Mac release check; typed balance >= max(70, 32 h x rate); typed "supervisor e-mail sent"
 #   c1 <rate> <created-utc> [<data center>]   records the C1 values in $P2_DIR/c1.env; prints the MCP create request
 #   bundle                  tests bundle (tests, analysis, configs, sign helper, N7 tool, lag_probe, these scripts)
 #   c2                      SSH check; B6: receipt, sign helpers, bundle copied, SHA-checked, extracted to /workspace/t3
@@ -15,13 +15,19 @@
 #   c6-prepare | c6-sign | c6-run | kv        qualify (Sign 1), unattended run, KV line of the first vLLM log
 #   c7-prepare | c7-sign | c7-run | c7-check  estimate (Sign 2), unattended run, ETA check
 #   c8-prepare | c8-sign-cost | c8-sign | c8-freeze   Sign 3 (1.3 x plan check, cost approval, approvals, freeze)
-#   c8r1 c8r2 c8r3 c8r3b c8r4 c8r5            rehearsal on the pod;   c8r6 c8r7 c8r8 c8r9   rehearsal on the Mac (Sign 4)
-#   c9-check | c9-run       pre-C9 check; collect (unattended)
-#   status | spend          read-only: tmux + /workspace/p2-logs only | elapsed and spend since C1 (local)
+#   c8r1 c8r2 c8r3 c8r3b c8r4 c8r5            rehearsal on the pod;   c8r6 c8r7 c8r8 c8r9   rehearsal on the Mac
+#   sign4                   Sign 4, the go for C9: typed balance >= 19 h x rate, typed phrase
+#   c8s-snapshot            pre-collect safety snapshot (A1): pod tar, copy to the Mac, SHA-256 on both sides
+#   c9-check | c9-run       pre-C9 check; collect (unattended; refused without sign4 and c8s-snapshot)
+#   status | spend          read-only: tmux + /workspace/p2-logs only | elapsed and spend since C1; both take a typed balance
 #   c10 [name]              stop-owned + export;  c11-stop | c11-resolve | c11-incident | c11-incident-copy (error branch)
 #   c12                     copy, verify-copy, backup;   c13   terminate (printed action);   post   D2 steps on the export
 #   wait <session> [first-wait-s]             wait for an unattended stage's rc file
-# Env: P2_HOST, P2_PORT (ssh), P2_DIR (local folder for this rental), P2_NAME (rehearsal results name under
+#   practice-save <state> | practice-restore <state>   typing session only (dry-run container, P2_PRACTICE=1)
+# Balance (ruling A2): read on the RunPod billing page by the researcher and typed when asked (or given as
+#      P2_BALANCE=<usd> on the command line); never read by a tool. Any read <= 10 USD is the whole-rental stop.
+# Dry-run switches (refused by the pod scripts on a pod): P2_DRYRUN_ROOT (another campaign root), P2_PRACTICE=1
+#      (typing session: the real prompts are asked, the pod still writes the test signer).# Env: P2_HOST, P2_PORT (ssh), P2_DIR (local folder for this rental), P2_NAME (rehearsal results name under
 #      ~/paper1-results/rehearsal/), P2_RESULTS (pilot results name under ~/paper1-results/, default
 #      nvidia-campaign-v4-pilot-pilot2), P2_BACKUP (C12 second copy), P2_KNOWN_HOSTS, P2_COMMIT (bundle).
 set -uo pipefail
@@ -46,22 +52,41 @@ c1_env() {  # the values recorded at C1 (rate, creation time)
   [ -f "$P2_DIR/c1.env" ] || { echo "STOP: no $P2_DIR/c1.env: run p2-mac.sh c1 first"; exit 3; }
   # shellcheck disable=SC1091
   source "$P2_DIR/c1.env"
-  ENVS="P2_RATE=$P2_RATE P2_C1_EPOCH=$P2_C1_EPOCH"
+  ENVS="P2_RATE=$P2_RATE P2_C1_EPOCH=$P2_C1_EPOCH${P2_DRYRUN_ROOT:+ P2_DRYRUN_CAMPAIGN_ROOT=$P2_DRYRUN_ROOT}${P2_PRACTICE:+ P2_PRACTICE=$P2_PRACTICE}"
 }
 pod() { c1_env; ssh_pod "$ENVS bash $S/$1 ${2:-}" 2>&1 | tee "$P2_DIR/pod/${1%.sh}${2:+-$2}.out"; return "${PIPESTATUS[0]}"; }
 pod_tmux() { c1_env; ssh_pod "$ENVS bash $S/p2-tmux.sh $1 $2 ${3:-}" 2>&1 | tee -a "$P2_DIR/pod/tmux-$1.out"; }
 dryrun_pod() { ssh_pod 'test -e /paper1-local-runner && test -e /workspace/P2_LOCAL_DRYRUN' 2>/dev/null; }
 spend() { c1_env; "$PY_MAC" "$HERE/p2_checks.py" spend "$P2_RATE" "$P2_C1_EPOCH"; }
 caps() { c1_env; eval "$("$PY_MAC" "$HERE/p2_checks.py" caps "$P2_RATE")"; }
-confirm_and_sign() {  # confirm_and_sign <phrase> <script> <sub>: the researcher types the phrase (real pod only)
+balance_gate() {  # balance_gate <c0|sign4|any> [rate]: the balance the researcher read on RunPod, typed (ruling A2)
+  local rule=$1 rate=${2:-} b=${P2_BALANCE:-}
+  if [ -z "$rate" ]; then c1_env; rate=$P2_RATE; fi
+  [ -n "$b" ] || read -r -p "RunPod balance now, in USD, as shown on the billing page> " b
+  echo "$(date -u +%FT%TZ) step $STEP rule $rule balance '$b' rate $rate" >> "$P2_DIR/balance-reads.log"
+  "$PY_MAC" "$HERE/p2_checks.py" balance "$rule" "$b" "$rate"
+}
+practice_mode() {  # the typing session: real prompts against the dry-run container only
+  [ "${P2_PRACTICE:-}" = 1 ] || return 1
+  dryrun_pod || { echo "STOP: P2_PRACTICE=1 is only for the local dry-run container"; exit 3; }
+  return 0
+}
+ask_phrase() {  # ask_phrase <phrase>: sets TYPED; real pod or practice mode only
+  echo "Sign as $SIGNER. Read the request above, then type exactly:"; echo "  $1"
+  read -r -p "> " TYPED
+  [ "$TYPED" = "$1" ] || { echo "STOP: typed text differs; nothing signed"; exit 3; }
+}
+confirm_and_sign() {  # confirm_and_sign <phrase> <script> <sub>: the researcher types the phrase (real pod; practice mode)
   local phrase=$1 typed=""
   spend || { echo "STOP: the whole-rental stop applies; do not sign"; exit 3; }
-  if dryrun_pod; then
+  balance_gate any || { echo "STOP: the balance rule applies; do not sign"; exit 3; }
+  if practice_mode; then
+    echo "PRACTICE (dry-run container): the prompt is real; the pod writes the test signer, never your name"
+    ask_phrase "$phrase"; typed=$TYPED
+  elif dryrun_pod; then
     echo "dry-run: no typed confirmation; the pod signs with the test signer"
   else
-    echo "Sign as $SIGNER. Read the request above, then type exactly:"; echo "  $phrase"
-    read -r -p "> " typed
-    [ "$typed" = "$phrase" ] || { echo "STOP: typed text differs; nothing signed"; exit 3; }
+    ask_phrase "$phrase"; typed=$TYPED
   fi
   c1_env; ssh_pod "$ENVS P2_CONFIRM=$(printf %q "$typed") bash $S/$2 $3" 2>&1 | tee "$P2_DIR/pod/${2%.sh}-$3.out"
   return "${PIPESTATUS[0]}"
@@ -75,16 +100,21 @@ wait_rc() {  # wait_rc <session> [first wait s]: poll the rc file every 60 s (no
 
 case "$STEP" in
 c0)
+  RATE0=${1:?the hourly rate listed now for the A100 SXM pod (USD/h)}
   cd "$P1" || exit 2
   { git rev-parse HEAD; shasum -a 256 environment/nvidia/release.json; } | tee "$P2_DIR/c0.txt"
   grep -q "^${C0_RELEASE} " "$P2_DIR/c0.txt" && echo "RELEASE-OK (pass 2k)" || { echo "STOP: c0: the Mac's release.json is not ${C0_RELEASE:0:8}"; exit 3; }
+  balance_gate c0 "$RATE0" || { echo "STOP: c0: no rental (balance rule A2)"; exit 3; }
+  SV=${P2_SUPERVISOR_CONFIRM:-}
+  [ -n "$SV" ] || read -r -p 'Supervisor e-mail: type exactly "supervisor e-mail sent" if it has been sent> ' SV
+  [ "$SV" = "supervisor e-mail sent" ] || { echo "STOP: c0: the supervisor e-mail is not confirmed as sent; no rental"; exit 3; }
+  echo "$(date -u +%FT%TZ) supervisor e-mail confirmed sent by the researcher (typed)" >> "$P2_DIR/c0.txt"
   cat <<EOT
-Researcher actions before Sign 0 (not scriptable here; record the answers in the rental note):
-  1. RunPod balance >= 70 USD on the day (rev. 2 §7.3 rule 1); auto-pay off; low-balance e-mail on if wanted.
+Researcher actions before Sign 0 (record them in the rental note):
+  1. Auto-pay off; low-balance e-mail on if wanted.
   2. A100 SXM stock (Secure) read through the RunPod MCP (list/get GPU types) or console.runpod.io/deploy?gpu=A100+SXM.
-  3. The supervisor e-mail is sent; the C8 supervisor statement must be true.
-  4. Mac free space for ~/paper1-results (df -h ~): $(df -h ~ | tail -1 | awk '{print $4}') free.
-OK c0: release ${C0_RELEASE:0:8} on the Mac; Sign 0 is the researcher's "tạo" in chat
+  3. Mac free space for ~/paper1-results (df -h ~): $(df -h ~ | tail -1 | awk '{print $4}') free.
+OK c0: release ${C0_RELEASE:0:8} on the Mac, balance rule met, supervisor e-mail confirmed; Sign 0 is the researcher's "tạo" in chat
 EOT
   ;;
 c1)
@@ -136,7 +166,9 @@ l1) pod l1-check.sh ;;
 c6-prepare) spend; pod c6-qualify.sh prepare ;;
 c6-sign) caps; confirm_and_sign "SIGN qualify ${P2_QUALIFY_S} s ${P2_QUALIFY_USD} USD rate ${P2_RATE}" c6-qualify.sh sign ;;
 c6-run) pod_tmux c6 c6-qualify.sh run ;;
-kv) ssh_pod 'if [ -s /workspace/p2-logs/c6-kv.txt ]; then cat /workspace/p2-logs/c6-kv.txt; else echo "no KV reading yet (the watcher reads the first vLLM logs every 30 s for 30 min)"; fi' | tee "$P2_DIR/pod/kv.out" ;;
+kv)  # rc 0 only on an OK reading; WAITING or no file -> rc 4; STOP / STOP-AND-READ -> rc 3
+  ssh_pod 'if [ -s /workspace/p2-logs/c6-kv.txt ]; then cat /workspace/p2-logs/c6-kv.txt; else echo "WAITING: KV: no reading yet (the watcher starts with c6-run)"; fi; echo "kv.rc $(cat /workspace/p2-logs/c6-kv.rc 2>/dev/null || echo none)"' | tee "$P2_DIR/pod/kv.out"
+  if grep -q "^kv.rc 0" "$P2_DIR/pod/kv.out"; then exit 0; elif grep -q "^kv.rc 3" "$P2_DIR/pod/kv.out"; then exit 3; else exit 4; fi ;;
 c7-prepare) spend; pod c7-estimate.sh prepare ;;
 c7-sign) caps; confirm_and_sign "SIGN estimate ${P2_ESTIMATE_S} s ${P2_ESTIMATE_USD} USD rate ${P2_RATE}" c7-estimate.sh sign ;;
 c7-run) pod_tmux c7 c7-estimate.sh run ;;
@@ -145,11 +177,15 @@ c8-prepare) spend; pod c8-main.sh prepare ;;
 c8-sign-cost) caps; confirm_and_sign "APPROVE collect ${P2_COLLECT_S} s ${P2_COLLECT_USD} USD rate ${P2_RATE}" c8-main.sh sign-cost ;;
 c8-sign)
   caps
-  if ! dryrun_pod; then
-    echo "Two statements for human-approvals.json (your words; the supervisor one must be true, see the e-mail)."
+  if practice_mode || ! dryrun_pod; then
+    echo "Two statements for human-approvals.json, in your own words. The supervisor statement must be true as typed."
     read -r -p "researcher approval> " R; read -r -p "supervisor statement> " SV
     [ -n "$R" ] && [ -n "$SV" ] || { echo "STOP: both statements are required"; exit 3; }
-    printf '%s\n%s\n' "$R" "$SV" | ssh_pod 'cat > /workspace/p2-logs/c8-statements.txt'
+    if practice_mode; then
+      echo "PRACTICE: both statements typed (${#R} and ${#SV} characters); not sent to the container (it writes the test statements)"
+    else
+      printf '%s\n%s\n' "$R" "$SV" | ssh_pod 'cat > /workspace/p2-logs/c8-statements.txt'
+    fi
   fi
   confirm_and_sign "SIGN main ${P2_COLLECT_S} s ${P2_COLLECT_USD} USD rate ${P2_RATE}" c8-main.sh sign ;;
 c8-freeze) pod c8-main.sh freeze ;;
@@ -199,13 +235,39 @@ c8r9)
   echo "draft written: $N"
   echo "OK c8r9: copy the draft to docs/evidence/stage-c-rehearsal-<date>/README.md, fill the decision, commit (and push if the researcher says so) before c9-run"
   ;;
+sign4)  # Sign 4: the go for C9 (after c8r9); ruling A2: balance >= 19 h x rate, else no C9
+  caps
+  spend || { echo "STOP: sign4: the whole-rental stop applies; no C9: run c10, c12, c13"; exit 3; }
+  balance_gate sign4 || { echo "STOP: sign4: no C9: run c10 (export what exists), c12, c13"; exit 3; }
+  if practice_mode || ! dryrun_pod; then ask_phrase "GO collect ${P2_COLLECT_S} s ${P2_COLLECT_USD} USD rate ${P2_RATE}"; else echo "dry-run: no typed go"; fi
+  date -u +%FT%TZ > "$P2_DIR/sign4.ok"
+  echo "OK sign4: go for C9 recorded ($P2_DIR/sign4.ok); next p2-mac.sh c8s-snapshot, then c9-check and c9-run" ;;
+c8s-snapshot)  # A1: safety copy of the campaign directory before collect (not an export)
+  [ -f "$P2_DIR/sign4.ok" ] || { echo "STOP: c8s-snapshot: Sign 4 first (p2-mac.sh sign4)"; exit 3; }
+  pod c8s-snapshot.sh || exit 3
+  T=$(ssh_pod 'cat /workspace/p2-logs/c8s-snapshot.path'); POD_SHA=$(ssh_pod 'cut -c1-64 /workspace/p2-logs/c8s-snapshot.sha256')
+  UTC=$(basename "$T" .tar); UTC=${UTC#pre-collect-}
+  X=$HOME/paper1-results/${P2_RESULTS:-$CAMPAIGN-pilot2}/pre-collect-snapshot-$UTC; mkdir -p "$X"
+  rsync -a -e "$(RSYNC_SSH)" "root@$P2_HOST:$T" "$X/" || { echo "STOP: c8s-snapshot: rsync failed; copy again before C9"; exit 3; }
+  printf 'Safety copy of the campaign directory before collect (ruling A1). NOT an export: C10-C12 are still required.\n' > "$X/SAFETY_COPY_NOT_EXPORT"
+  MAC_SHA=$(shasum -a 256 "$X/$(basename "$T")" | cut -c1-64)
+  echo "pod $POD_SHA"; echo "mac $MAC_SHA"; ls -lh "$X/$(basename "$T")" | awk '{print "tar size " $5}'; df -h ~ | tail -1
+  [ "$POD_SHA" = "$MAC_SHA" ] || { echo "STOP: c8s-snapshot: SHA-256 differs; copy again before C9"; exit 3; }
+  echo "$MAC_SHA $X" > "$P2_DIR/snapshot.ok"
+  echo "OK c8s-snapshot: safety copy at $X (SHA-256 match); next c9-check, c9-run" ;;
 c9-check) spend; pod c9-collect.sh check ;;
-c9-run) spend; pod_tmux c9 c9-collect.sh run ;;
+c9-run)
+  [ -f "$P2_DIR/sign4.ok" ] || { echo "STOP: c9-run: no Sign 4 (p2-mac.sh sign4)"; exit 3; }
+  [ -f "$P2_DIR/snapshot.ok" ] || { echo "STOP: c9-run: no pre-collect snapshot (p2-mac.sh c8s-snapshot)"; exit 3; }
+  spend; pod_tmux c9 c9-collect.sh run ;;
 status)  # read-only; never the campaign directory (stop rule 13)
-  spend
-  ssh_pod 'tmux ls 2>&1; for f in $(ls -t /workspace/p2-logs/*.log | head -2); do echo "== $f"; tail -n 4 "$f"; done; ls /workspace/p2-logs/*.rc 2>/dev/null | while read -r r; do echo "$(basename "$r") $(cat "$r")"; done'
+  spend; balance_gate any
+  ssh_pod 'tmux ls 2>&1; for f in $(ls -t /workspace/p2-logs/*.log | head -2); do echo "== $f"; tail -n 4 "$f"; done; [ -s /workspace/p2-logs/c6-kv.txt ] && echo "== KV: $(tail -n 1 /workspace/p2-logs/c6-kv.txt)"; ls /workspace/p2-logs/*.rc 2>/dev/null | while read -r r; do echo "$(basename "$r") $(cat "$r")"; done'
   ;;
-spend) spend ;;
+spend) spend; balance_gate any ;;
+practice-save|practice-restore)  # typing session only
+  [ "${P2_PRACTICE:-}" = 1 ] && practice_mode || { echo "STOP: $STEP needs P2_PRACTICE=1 and the dry-run container"; exit 3; }
+  c1_env; ssh_pod "$ENVS bash $S/practice-restore.sh ${STEP#practice-} ${1:?state}" 2>&1 | tee "$P2_DIR/pod/$STEP-$1.out"; exit "${PIPESTATUS[0]}" ;;
 wait) wait_rc "${1:?session}" "${2:-0}" ;;
 c10) pod c10-export.sh "${1:-}"; echo "== Mac free space before C12 (needs > 3 x the export size)"; df -h ~ | tail -1 ;;
 c11-stop) pod c11-error.sh stop ;;

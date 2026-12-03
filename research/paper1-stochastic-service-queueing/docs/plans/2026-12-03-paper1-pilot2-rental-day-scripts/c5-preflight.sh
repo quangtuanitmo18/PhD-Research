@@ -33,6 +33,11 @@ sys.exit(0 if ok else 1)
 P
 fi
 if [ "$P2_DRYRUN" = 1 ]; then  # dry-run substitution: preflight through the probe seam (fake GPU probes, local fake hardware)
+  if [ -e /workspace/P2_DRYRUN_FORCE_PREFLIGHT_FAIL ]; then  # dry-run only, one shot: exercises c5-retry
+    mv /workspace/P2_DRYRUN_FORCE_PREFLIGHT_FAIL /workspace/P2_DRYRUN_FORCE_PREFLIGHT_FAIL.used
+    unset T3_LOCAL_FAKE_HARDWARE
+    echo "dry-run substitution: forced preflight failure, once (T3_LOCAL_FAKE_HARDWARE unset: the Docker VM's real vCPU/RAM/disk answers)"
+  fi
   p2_run env PYTHONPATH="$P2_T3" /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.preflight_seam "${PAPER1_REMOTE_CAMPAIGN_ROOT}" "${PAPER1_RELEASE_MANIFEST}" > "$P2_LOGS/c5-preflight.out" 2>&1; rc=$?
 else
   p2_run paper1ctl preflight --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}" > "$P2_LOGS/c5-preflight.out" 2>&1; rc=$?
