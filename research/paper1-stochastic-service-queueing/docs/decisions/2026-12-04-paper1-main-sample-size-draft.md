@@ -1,6 +1,6 @@
 # Paper 1 decision record (DRAFT, revision 4): main-campaign sample sizes after pilot 2 (2026-12-04)
 
-- **Status:** DRAFT revision 4, not signed. Category B: it changes n, seeds, floors and run tables of signed records.
+- **Status:** DRAFT revision 4, **accepted by the reviewer with the closing rulings of §6D.12 (2026-12-04)**; awaiting the researcher's signature. Category B: it changes n, seeds, floors and run tables of signed records.
   - Order: this draft → the reviewer → the researcher's signing phrase → code. **No code, config, image or pod** follows from this file before the signature.
   - **Nothing is signed until the erratum is complete** (`docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4): the delegation is ratified (2026-12-04); the C0 rule and the supervisor e-mail date are still open.
   - Per DR-4 R4.11, the sample-size record is signed after the pilot and before DEV.
@@ -813,6 +813,54 @@ All code below comes after signature: this record, and the b4 record for item 16
 
 **Critical path:** signatures → 1–10 (with 11 if ready) → tests → release cut → image → T9 (12) → standing authorization → rental. Items 13–17 run in parallel on the Mac and must be done before the analysis code hash is frozen and S11 runs. Item 18 is due before the rental.
 
+### 6D.12 Closing rulings on revision 4 (reviewer, 2026-12-04)
+
+**Source.** The reviewer's ruling on revision 4 (`616690c`, `d6935b1`), relayed by the researcher in chat on 2026-12-04, in English: "Revision 4 is accepted. No revision 5. Write the closing rulings below in as §6D.12, update §10, then the researcher signs." Where 6D.1–6D.11 differ from this section, this section governs. Still no code before the signature.
+
+**1. Safety copies (6D.7): mechanism M1 accepted.**
+- a. **Spool write failure:** fail-open for the run, with the alarm. It never changes a run's status. If no unit has been pulled for 12 h of collection, the floor action of §6C applies.
+- b. **Pulls during a measured window:** allowed, with `rsync --bwlimit` and `nice`.
+  - Interval about every 2 h, not 30–60 min.
+  - Every pull's start and end time is logged.
+  - The L1 test with a pull in progress is required. If it is outside the spread, pulls run only between runs.
+  - The reproducibility package reports the share of requests that overlap a pull.
+- c. **Pod lost before the final export:** the verified spool units are the evidence of the runs they hold (offline `verify-spool`, ledger-chain check). The loss is reported as a deviation. Any continuation follows R4.12 and the host-change marking of 6D.9.
+- d. **FINAL spool inventories** are never printed or tabulated before the opening.
+
+With pulls every 2 h, the bound of 6D.7 becomes: the run in progress (≤ about 2.4 h) + up to 2 h + the transfer, so **≤ about 5 h** of data held only on the pod. That is still inside 12 h.
+
+**2. End of rental (6D.9): option A.**
+- Levels stay fixed; the last top-up is 53 USD.
+- Auto-pay is switched off only when the balance ≥ the remaining expected cost + 33 USD.
+- **Expected leftover: about 26–33 USD of Runpod credit**, which cannot be withdrawn and is kept for the next rental.
+- The missed-read rule (6D.9, measure 4) is accepted.
+
+**3. G3 (6D.5): root cause accepted as tested.**
+- F1, F3 and F4 are Category A.
+- **F2 is not done in this campaign.**
+- The "still inferred" items are settled at the first server stop at qualify. An unsealed receipt there stops the campaign before DEV.
+
+**4. G5 (6D.2 c), clarified by the reviewer** (the reviewer's correction of the reviewer's own wording):
+- **A G5 PASS freezes M3 normally, whenever it arrives.**
+- The fallback (M3 descriptive, H2 not tested) applies only to a G5 INCONCLUSIVE whose outcome arrives after the pod is released.
+- The pod may wait **at most 2 h after S6** for a G5 outcome that is in progress.
+- The extra OPEN-DEV collection (about 6.3 h, cap 8.2 h) **must fit inside the whole-rental cap of 174.6 h**; otherwise it is not run. Checked before it starts: rental hours so far + 8.2 h + the export reserve ≤ 174.6 h. The balance rule of §6C applies throughout.
+- **Its seeds and amendment are written before DEV and shown to the reviewer.**
+
+**5. FINAL statistics (6D.2 b):** the error-tail filter is accepted. Added:
+- the 3-hourly progress line is built **from the spool listing only**: unit count, elapsed time, balance;
+- during FINAL the operator session opens **no vLLM log, no drain-evidence file and no bundle content**.
+
+**6. b4 record: not signable yet.** Before signature, on the prototype (outside `analysis/main/`):
+- a. timing under the v4 analysis contract at the fitted shapes, for the freeze selection and for FINAL scoring, with the 91 h and the b4 figures restated from it;
+- b. shapes below k = 1.2, down to the fit bounds (gamma 0.25, weibull 0.64), against brute force and the exact value;
+- c. the gamma large-y fix, re-validated;
+- d. a count, per family, of the rows that fell back to the current routine.
+
+Then the revised b4 record goes to the reviewer. **The weibull defect of the current routine goes into the reproducibility package whichever routine is used.** If b4 is not adopted, it is a stated limitation, not a fix.
+
+**7. The ordered list of 6D.11** (18 items) and its order are accepted. Item 11 (PB2) stays droppable.
+
 ## 7. Time, cost, caps and balance (revision 2; superseded for the rental by §6A.6)
 
 Basis: the bottom-up model of evidence §3, revision 2 run table, 2.19 USD/h. It reproduces pilot-2 collect within 0.5 %.
@@ -880,16 +928,20 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 
 ## 10. Open points
 
-Revision 4 closes the points of revision 3 by ruling (§6D). Still open:
+Revision 4 is accepted with the closing rulings of 6D.12. Still open:
 
-1. **The b4 record** (`2026-12-04-paper1-crps-b4-record.md`): it must be signed before the analysis code hash is frozen (before S11), or the current routine stays and H2 falls back as in 6D.2 c.
-2. **Points for the reviewer in 6D:** 6D.7 (spool failure rule; pulls during a measured window; spool as evidence after pod loss) and 6D.9 (the end-of-rental conflict between the fixed floor and the last top-up or auto-pay switch-off, options A and B).
-3. **S11** on the frozen chain before DEV (gate A3).
-4. **Second physical copy of the pilot-2 data:** deferred by the researcher on 2026-12-04 ("dữ liệu pilot2 cứ để đay đã ko cần cắm ngoài": keep it here for now, no external disk). The data and a backup stay on the same internal disk, read-only, so a single-disk risk remains, accepted by the researcher. If a copy is made later, check the export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`.
-5. **For the researcher:**
-   - whether to enable Runpod auto-pay (6D.9; his own console action);
-   - the two missing erratum lines (6D.10).
-6. **Image and pod checks** of 6D.5: whether vLLM 0.25.0 has a shutdown timeout; the first server stop at qualify must give a sealed receipt.
+1. **The researcher:**
+   - the two missing erratum lines: the C0 rule in his own words, and the date the supervisor e-mail was sent, or that it has not been sent;
+   - whether to enable Runpod auto-pay (6D.9, 6D.12 item 2; his own console action);
+   - his signature of this record.
+2. **The b4 record** (`2026-12-04-paper1-crps-b4-record.md`): checks a–d of 6D.12 item 6, then the revised record to the reviewer, then signatures. All of this must happen before the analysis code hash is frozen (before S11). Otherwise b4 is not adopted.
+3. **Before DEV:**
+   - the G5 extra-collection seeds and amendment, written and shown to the reviewer (6D.12 item 4);
+   - S11 on the frozen chain (gate A3).
+4. **On the pod:**
+   - the first server stop at qualify must give a sealed receipt (6D.12 item 3);
+   - the L1 test with a spool pull in progress (6D.12 item 1 b).
+5. **Second physical copy of the pilot-2 data:** deferred by the researcher on 2026-12-04 ("dữ liệu pilot2 cứ để đay đã ko cần cắm ngoài": keep it here for now, no external disk). The data and its backup stay on the same internal disk, read-only, so a single-disk risk remains; the researcher accepted it. If a copy is made later, check the export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`.
 
 ## 11. Changes
 
@@ -897,7 +949,7 @@ Revision 4 closes the points of revision 3 by ruling (§6D). Still open:
 
 | § | Revision 3 | Revision 4 |
 |---|---|---|
-| status | revision 3 | revision 4 |
+| status | revision 3 | revision 4; accepted with the closing rulings of 6D.12 |
 | 6A.1 row WP5 G5, 6A.5 row G5 | G5 collection on a new host with requalification | superseded by 6D.2 c: same pod only, after FINAL and S6 |
 | 6A.6, 7 | stage balance checks | replaced by §6C and 6D.9; caps stay |
 | 6D | — | new: the ruling written in. MF receipt binds the sealed-final inventory digest; FINAL-statistic leak check (one script leak, silenced); G5 dependency on b4; §6A.9 accepted; b4 separate record; G3 root cause by test (vLLM's timeout-0 force kill) and fix (Category A); G4, G5; safety copies (per-run spool, ≤ about 4 h pod-only); PB2 rule replaced by the reviewer; balance rule amendments and the end-of-rental finding; reads when the Mac sleeps; the erratum question; the ordered code-work list |
@@ -936,5 +988,5 @@ Revision 4 closes the points of revision 3 by ruling (§6D). Still open:
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+| Reviewer | (reviewer) | 2026-12-04 | "Revision 4 accepted with the closing rulings of §6D.12, 2026-12-04." (relayed by the researcher in chat, 2026-12-04) |
 | Researcher (only after the erratum line is typed) | Nguyen Quang Tuan (quangtuanitmo18) | | |
