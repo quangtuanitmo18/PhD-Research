@@ -342,12 +342,23 @@ def test_estimate_above_target_falls_back(monkeypatch):
     assert dataclasses.replace(res, routine_id="current") == ps.crps_mixture(c, p, 0.7)
 
 
-def test_tighter_policy_tightens_b4_target():
-    tight = ps.CrpsPolicy(abs_tol_s=1e-9, rel_tol=1e-8, selection_abs_cap_s=1e-9)
+@pytest.mark.parametrize("abs_tol,cap,expected", [(1e-10, 1e-8, 1e-10), (1e-8, 1e-9, 1e-9)])
+@pytest.mark.parametrize("for_selection", [True, False])
+def test_b4_target_is_min_of_abs_tol_and_selection_cap(monkeypatch, abs_tol, cap, expected, for_selection):
+    real = ps.crps_b4
+    seen: list[float] = []
+
+    def _spy(*a, **k):
+        seen.append(k["target_abs_s"])
+        return real(*a, **k)
+    monkeypatch.setattr(ps, "crps_b4", _spy)
+    policy = ps.CrpsPolicy(abs_tol_s=abs_tol, selection_abs_cap_s=cap)
     c, p = _scale_mix("gamma", 2.0)
-    res = ps.crps_mixture_dispatch(c, p, 0.7, policy=tight, for_selection=True,
+    res = ps.crps_mixture_dispatch(c, p, 0.7, policy=policy, for_selection=for_selection,
                                    implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
-    assert res.error_estimate_s <= 1e-9
+    assert seen == [expected]
+    assert res.routine_id == "b4"
+    assert res.error_estimate_s <= expected
 
 
 _VALID_C, _VALID_P = _scale_mix("gamma", 2.0, n=3)
