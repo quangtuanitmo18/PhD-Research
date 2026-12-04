@@ -431,3 +431,22 @@ e4bf7353e3ebebde77aa3c107d8f678fdb43a715a6fdd3cced588bfad22e56fd  outputs/final-
 85d83d324f2a36a56760839f9d820e774a7224142b898aab9aafe12340e3af51  outputs/safety-copy-design.md
 fee163d5447ad7ebc94cd36d750347041439acd35fdf9805ab441dd3623c7534  crps-b4/VALIDATION-R4.md
 ```
+
+## 17. b4 pre-signature checks (reviewer's closing ruling, §6D.12 item 6)
+
+- **`crps-b4/VALIDATION-R5.md`, `crps-b4/*_r5.py`, `crps-b4/outputs-r5/`** (a subagent of this session):
+  - the v4-contract timing of all 13 variants for selection and FINAL;
+  - shapes down to the fit clamps;
+  - the gamma large-y fix;
+  - fallback counts (0 of 2 020);
+  - the family list and the 3B question, from code.
+- File digests of the new b4 files are inside `VALIDATION-R5.md`. The earlier b4 files are unchanged.
+- The main session re-checked:
+  - the freeze and FINAL hours from the raw timing files (98.5 h, 357.6 h, 237.0 h);
+  - the family-list code lines and DR-2 `:144-150`;
+  - DR-4 `:41-42` (3B seeds to TRAIN);
+  - the fallback counts in `outputs-r5/summary_r5.json`.
+
+```
+d3dd4192633b046acd230508dd760c4235e5f299d6749b8f7ef4aa4bfa0c2c16  crps-b4/VALIDATION-R5.md
+```
