@@ -359,3 +359,50 @@ The `crps-b4/` files are listed in `crps-b4/README.md`; only that README is list
 c87a306b0ecc2f7feea4736a2081cb1c0f2c80dce86241ff2803aa260032f3ac  outputs/sealed-final-conflicts.md
 a2855320d7be5f998f19b330a81aecc0cb8c39cf87edd2bcc599b2feb237973a  crps-b4/README.md
 ```
+
+## 13. Revision 3, second commit: Paper B provisions (reviewer addition, 2026-12-04)
+
+Draft record §6A.9 and §6B. No GPU time, no source change, no FINAL row read.
+
+### 13.1 PB1 retention audit — `outputs/pb1-retention-audit.md`
+
+- Read-only, by a subagent of this session at `3fc7548`: the item table, caps and drops, storage arithmetic and gaps G1–G8, each tagged measured / read / inferred.
+- The pilot-2 extract (`~/paper1-results/nvidia-campaign-v4-pilot-pilot2/analysis-extract-001/`, read-only) was read for counts, sizes and field names only; no prompt or output text was printed.
+- Checked by the main session: the vLLM log cap (`src/paper1/nvidia_runtime.py:2398-2399`), the KV row clock (`src/paper1/nvidia_commands.py:8378`), the `runs/` mirror of every bundle (`src/paper1/nvidia_campaign.py:568-582`, `:1984-1990`), and the 33 admission receipts on the extract (all `flush_status IN_PROGRESS`, `complete false`, `captured_count 0`, `trace_sha256 null`; no non-empty `.confirmed.json`).
+- A note on the audit's "figures do not add up": the brief gave 112 runs / about 336 000 completions (the contract count) next to DEV 54 + FINAL 62 runs (which include the 4 S6 runs). 116 runs / 342 422 completions is the count with S6. The audit projected with 342 550; the difference is below 0.1 %.
+
+### 13.2 PB2 storage — `scripts/pb2_storage_estimate.py`, `outputs/pb2-storage-estimate.txt`
+
+- Pilot-2 extract: 19 030 completions, 12 212 067 output tokens (641.7 per completion); median `mean_itl_ms` 14.40.
+- Simulated encoding (one chunk per token, gaps = sampled `mean_itl_ms` × lognormal(0, 0.3), int64 deltas + cumulative counts, zlib 6): 6.03 bytes per chunk (16.0 raw). Campaign: 220 M chunks, 1.32 GB compressed (3.52 GB raw).
+
+### 13.3 PB2 client A/B — `scripts/pb2_chunk_timing_bench.py`, `outputs/pb2-chunk-timing-ab.json`
+
+The harness's own client against the T3 fake vLLM server (the step-L1 tool `tests/t3_fake_vllm/client_ceiling.py`), four arms patched at runtime (no source change): `base`; `wrap` (an extra pass-through async generator, the cost of the patching method only); `rec` (per-chunk recording, buffers kept in memory, encoded after the arm); `rec_writer` (as `rec`, plus a writer thread encoding during the run). 3 reps, arm order reversed on odd reps, 15 s closed loops at 1 024 and 32 tokens (k = 16), open-loop doubling sweeps at 1 024 and 32 tokens (7.5 s per step, OK = achieved ≥ 95 % and lag p99 < 50 ms, one retry).
+
+Machine: this Mac (M4, 10 cores), load average 1.4–3.3 at the arm starts.
+
+| Arm | closed 1 024 tok, req/s (3 reps) | mean | closed 32 tok, req/s | open OK 1 024 / 32 | lag p99 @ 16 req/s, 1 024 tok, ms |
+|---|---|---|---|---|---|
+| base | 243.7, 256.7, 257.6 | 252.7 | 691.8, 554.3, 546.0 | 128 / 256 | 10.9, 10.6, 13.0 |
+| wrap | 248.0, 246.0, 253.7 | 249.2 | 566.4, 528.9, 553.9 | 128 / 512, 256, 256 | 13.3, 12.0, 11.9 |
+| rec | 237.2, 237.8, 238.6 | 237.9 | 548.1, 555.8, 531.7 | 128 / 512, 256, 256 | 12.9, 12.4, 12.4 |
+| rec_writer | 236.0, 234.7, 236.8 | 235.8 | 554.9, 543.9, 527.0 | 128 / 256 | 12.6, 11.1, 13.7 |
+
+- `rec` against `base`: −5.9 % on the closed-loop 1 024-token ceiling, all reps below the lowest base rep. The wrapper alone: −1.4 % (within the spread).
+- Open-loop ceilings and dispatch lag at matched rates: within the spread. One 99 ms lag spike in `rec` (rep 2, 64 req/s), whose retry passed. Every arm needed the retry at 256 req/s (1 024 tokens), as base did.
+- Run-end encoding of the kept buffers (`rec`): 4.9–5.3 s per about 10.5 M chunks. The writer arm's file: 3.0 bytes per chunk on the fake server's uniform timing (the jittered estimate of §13.2, 6.0, is the one used for storage).
+- Under the ruled adoption rule this is a drop (draft §6B.2), with the caveats stated there.
+- The scratch work directory (fake-server log, the writer's file) was not kept.
+
+## 14. File digests (SHA-256, revision 3 second commit)
+
+`ruff check` on the two PB2 scripts reports only RUF100 (unused `noqa` directives); left as is so that the hashes match the code that produced the outputs.
+
+```
+2bdc61a3918be04fdda0f4da6a55795e5ff39e8e3d8c498a2c2d7d1b6b8b9ca1  scripts/pb2_chunk_timing_bench.py
+631c1b7b618221d2f841f12c1bac05970fcd7d357f3ec1f95974e46f23668b2c  scripts/pb2_storage_estimate.py
+34968ecb14fc026b72733824c66a0394ab64a7e49efbcf1a0252f716ce847871  outputs/pb1-retention-audit.md
+874ffc36e42e3123677e59a073a920c03c74ab4b7cf79dc227a67b513746247a  outputs/pb2-chunk-timing-ab.json
+685322d5fafe34febf0043b29a22b1e2ea2d95d501cbffd3032d6a2c590049f9  outputs/pb2-storage-estimate.txt
+```

@@ -56,3 +56,23 @@ Revision 1 is `78705fd`, revision 2 is `68bc7e2`; revision 3 is the commit that 
 - b4 on real rows, small shapes, other caps, the oracle and `FIXED_LENGTH` paths, the rho families; the root cause of the weibull bias.
 - The FINAL CRPS projection on real rows, and E5 scored with the 3B kernel.
 - No tests were run, because no code under `src/`, `analysis/`, `tests/` or `configs/` changed.
+
+## Addition: Paper B provisions PB1–PB3 (second commit of revision 3)
+
+**Verdict.** PB1: the export keeps everything a dynamic-sharing model needs, and nothing is dropped at FINAL scale. Three gaps should be fixed, one of which also concerns Paper 1. PB2: feasible, but **dropped under the ruled adoption rule** on the Mac evidence. PB3: written as withdrawn. No GPU time, no source change.
+
+| Item | Draft | Evidence |
+|---|---|---|
+| PB1 retention, two copies | §6B.1 (item table, storage, gaps G1–G8; two copies required after the rental) | `outputs/pb1-retention-audit.md` (README §13.1) |
+| PB2 feasibility: where in src, R-D4.1, storage, ceiling and lag, size and risk, adoption rule | §6B.2 | `scripts/pb2_storage_estimate.py`, `outputs/pb2-storage-estimate.txt`, `scripts/pb2_chunk_timing_bench.py`, `outputs/pb2-chunk-timing-ab.json` (README §13.2–§13.3) |
+| PB3 no reserve FINAL seed | §6B.3 | — |
+
+**Findings to decide on:**
+1. **The session admission traces are never sealed (G3, also Paper 1).** All 33 receipts in pilot 2 are the initial `IN_PROGRESS`, `captured_count 0`, no-SHA snapshot (checked on the extract). The raw-evidence spec's receipt anchor does not exist in practice; completeness rests on `event_seq` contiguity, which held. Proposed: seal each trace after server stop, plus the segment-equals-slice export check.
+2. **FINAL data outside `sealed-final/` (G7), a correction to §6A:** the `runs/<run>/observations.json` mirror of every bundle, and the FINAL runs' session traces, vLLM logs and KV files under `logs/`. §6A.9 proposes how to seal them (Category B, with C1–C5).
+3. **vLLM log cap 20 MiB per server start (G4):** the about 38 h E3 block may truncate; no report check sees it.
+4. **KV rows carry wall-clock time only (G5):** add a monotonic stamp.
+5. **PB2:** the recording costs −5.9 % on the closed-loop L1 ceiling (237.9 against 252.7 req/s, all reps below base). Lag and open-loop ceilings are unchanged. By the rule as written it is dropped. The reviewer may weigh the caveats in §6B.2: it is a stand-in, the ceiling is about 25× the campaign's rate, and a criterion at the operating point would pass. Changing the rule is the reviewer's call.
+6. Storage: campaign data about 8.4–10.3 GB (PB2 would add about 1.3 GB); peak on the pod about 21 GB of 200 GB.
+
+**Not verified:** the cause of the unsealed receipts (SIGTERM bypassing `Scheduler.shutdown`, inferred); the main-campaign server-session lengths (for G4); PB2 on the pod with real code; one SSE chunk per token on the real vLLM (inferred).

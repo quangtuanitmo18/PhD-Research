@@ -4,9 +4,9 @@
   - Order: this draft → the reviewer → the researcher's signing phrase → code. **No code, config, image or pod** follows from this file before the signature.
   - **Nothing is signed until the erratum is complete** (`docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4): the delegation is ratified (2026-12-04); the C0 rule and the supervisor e-mail date are still open.
   - Per DR-4 R4.11, the sample-size record is signed after the pilot and before DEV.
-- **Revision 1:** commit `78705fd`. **Revision 2:** commit `68bc7e2`.
-- **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). **Revision 3** adds decision (e), sealed FINAL (§6A), as ruled on 2026-12-04, and recomputes time and cost without a pod-billed freeze. The changes are listed in §11.
-- **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/` (README §1–§9). The planning harness is accepted by the reviewer as planning evidence. Pilot data are PILOT_ONLY: nothing frozen is fitted or tuned on them.
+- **Revision 1:** commit `78705fd`. **Revision 2:** commit `68bc7e2`. **Revision 3:** commit `3fc7548` (§6A), then the Paper B addition (§6B).
+- **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). **Revision 3** adds decision (e), sealed FINAL (§6A), as ruled on 2026-12-04, and recomputes time and cost without a pod-billed freeze. Its second commit adds the reviewer's Paper B provisions PB1–PB3 (§6B, no extra GPU time) and the correction of §6A.9. The changes are listed in §11.
+- **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/` (README §1–§14). The planning harness is accepted by the reviewer as planning evidence. Pilot data are PILOT_ONLY: nothing frozen is fitted or tuned on them.
 - **Unchanged:** hypotheses H1–H4, the six E3 loads, the frozen tolerances (mean 0.10, p95 0.15, p99 0.20, deadline 0.05), both models, E6.
 
 ## 1. Why
@@ -400,6 +400,125 @@ Against the in-pool times of §6 the speed-ups are 440–1 730×. The current ro
 
 Under (e) none of this is on the critical path: the 91 h freeze runs on the Mac at no GPU cost.
 
+### 6A.9 Correction from the PB1 audit: FINAL data that sits outside `sealed-final/`
+
+The retention audit of §6B (evidence `outputs/pb1-retention-audit.md`, gap G7) found FINAL-derived data that §6A.1–6A.3 did not list. Read by the main session at `nvidia_campaign.py:568-582` and `:1984-1990`:
+- every run bundle is written twice: to `sealed-final/<run>/` (or `raw/<run>/`) and as a mirror under `runs/<run>/`, which includes `observations.json` (S, W, T, N per request). The mirror of a FINAL run is outside the seal;
+- the session admission traces (`logs/admission/`, one per server start, not per split), the vLLM logs (`logs/vllm/`) and the KV sampler files (`logs/kv-sampler/<run>.jsonl`) of FINAL runs are under `logs/`;
+- the pilot `post` step extracts the whole archive on the Mac (`p2-mac.sh:357`, as the audit reads it).
+
+So under (e), "sealed" must cover these too. Proposed (code after signature, Category B with the C1–C5 change):
+- no `runs/` mirror for FINAL runs, or the mirror written under `sealed-final/`;
+- FINAL runs' KV sampler files under `sealed-final/<run>/`;
+- a server restart at the DEV/FINAL boundary, so that no session trace or vLLM log mixes DEV and FINAL, and the FINAL ones are moved under the seal;
+- on the Mac, extract with `--exclude sealed-final` (and the FINAL logs) until FINAL is opened; the analysis gate of §6A.3 then reads FINAL only from the sealed archive.
+
+Until then, the operations allowed by §6A.2 apply to these files as well: no statistic of S, W, T or N from `runs/<FINAL run>/` or from FINAL logs before opening.
+
+## 6B. Provisions for Paper B (reviewer addition to revision 3, 2026-12-04; no extra GPU time)
+
+**Context, as ruled.** Paper B models how a request's speed changes while other requests join and leave the batch after its admission. Its FINAL is the sealed VAULT-B prompt partition. It may reuse Paper A's data, FINAL included, as TRAIN / SELECTION. Its design follows Paper A's FINAL outcomes, so **no VAULT-B measurement is made in this campaign, and the vault stays sealed.**
+
+### 6B.1 PB1: retention
+
+Evidence: `outputs/pb1-retention-audit.md`. It was produced read-only by a subagent of this session at `3fc7548`. The main session re-checked the items marked "checked" below.
+
+**What the export keeps per run** (pilot 2, measured on the extract: 26 runs, 19 030 completions):
+
+| Item | Kept | Pilot 2 |
+|---|---|---|
+| admission events (QUEUED, FIRST_SCHEDULED, COMPLETED) with `running_ids`, `waiting_ids`, `preempted_ids`, monotonic ns | per-run segment in `<raw|sealed-final>/<run>/evidence/admission-trace.jsonl`, and the session trace in `logs/admission/` | 57 090 events = 3 × 19 030; every segment byte-equal to its slice of the session trace and to its `bundle.json` digest; `event_seq` contiguous |
+| client send, first-token and completion times | `observations.json` | 19 030 of 19 030 |
+| input and output token counts, server metrics (`mean_itl_ms` and others) | `observations.json` | 19 030 of 19 030 |
+| prompt ids | `observations.json` | 19 030 of 19 030 |
+| output text | `evidence/output-text.jsonl.gz` | 19 030 records, all `STREAM_CONTENT` |
+| vLLM logs | `logs/vllm/`, **capped at 20 MiB per server start** | under the cap |
+| KV sampler | `logs/kv-sampler/<run>.jsonl`, 1 Hz, **wall-clock ns only** | present |
+
+**FINAL path:** FINAL bundles go to `sealed-final/<run>/` through the same writers. The export packs `raw`, `logs`, `manifest`, `qualification`, `sealed-final` and `runs` with no size cap, rotation or sampling (`nvidia_campaign.py:2063-2070`). **Nothing found is dropped at FINAL scale**, with two exceptions that can bite.
+
+**Storage:** about 24.5 KB per completion at the pilot-2 mix, about 30 KB at ρ 0.92. That gives FINAL 6.3–7.7 GB and the campaign 8.4–10.3 GB. The export tar is staged on the same disk, so the peak is about 21 GB of data against the 200 GB pod disk. Not a constraint.
+
+**Gaps.** None needs GPU time. Code changes after signature:
+
+| # | Gap | Effect | Proposed |
+|---|---|---|---|
+| G3 | **The session admission traces are never sealed.** In pilot 2 all 33 receipts are the initial snapshot: `flush_status IN_PROGRESS`, `complete false`, `captured_count 0`, `trace_sha256 null` (checked by the main session on the extract). The 33 `.confirmed.json` markers are empty. The trace is closed only by `Scheduler.shutdown`; the servers are stopped by SIGTERM / SIGKILL (inferred cause, not tested). | `dropped_count` is never attested. Completeness rests on `event_seq` contiguity and 3 events per request, which held in pilot 2. **This also concerns Paper 1** (the raw-evidence spec's receipt anchor, `docs/plans/2026-11-09-nvidia-raw-evidence-persistence-spec.md:520-522`, does not exist in practice). | Seal each session trace after server stop (receipt from the file: line count, contiguity, SHA-256), and add the export-time check that each segment equals its session slice (the spec's open follow-up; it passed 26 of 26 by hand). Category A if it only implements the spec; the record for it decides. |
+| G4 | **vLLM log cap 20 MiB per server start** (`nvidia_runtime.py:2398-2399`, checked); no report check looks for the truncation marker. | At pilot rates (0.55–0.9 MB/h) a session longer than about 23–38 h truncates. The E3 block (about 38 h) may. | Roll over to further parts instead of truncating, or raise the cap to ≥ 200 MiB; add a report check. |
+| G5 | **KV sampler rows carry `time.time_ns()` only** (`nvidia_commands.py:8378`, checked). | Cannot be joined exactly to the monotonic engine and client times. | Add `t_mono_ns = time.monotonic_ns()` per row; keep 1 Hz. |
+| G7 | FINAL data outside `sealed-final/` | see §6A.9 | see §6A.9 |
+| G1 | no per-chunk client times | see PB2 | see PB2 |
+| G2 | no per-scheduler-step events (step times, tokens per step, prefill progress) | per-step service rate against batch composition cannot be fitted | optional STEP event per `schedule()` call; size it first, as it can exceed the admission trace. Category B. **Not proposed for this campaign**: it touches the vLLM patch on the measurement path. |
+| G6 | warm-up requests appear in `running_ids` of a segment, but their own events are only in the session trace | reconstruction must read the session trace | document it; or record the in-flight ids at the segment mark |
+| G8 | output token ids are not kept, only text and counts | re-tokenizing may not round-trip | optional, low priority |
+
+**Two physical copies after the rental:** written into the rental plan as a requirement, not deferred (unlike the pilot-2 second copy, §10 point 3). The Mac has 85 GiB free; the tar, an extract and a backup come to about 30 GB.
+
+### 6B.2 PB2: per-chunk token timing (feasibility; evidence only)
+
+**Today** only the first-token and completion times are recorded (`backends/openai_stream.py:231-270`). The audit confirmed that no per-chunk time is stored anywhere.
+
+**Where it would go** (inferred from reading, at `3fc7548`):
+
+| Step | Where | Change |
+|---|---|---|
+| record | `src/paper1/backends/openai_stream.py:266-269`, the loop that already stamps the first token | append `perf_counter_ns()` and the cumulative token count per content chunk to two `array('q')` buffers on the request's own thread; no I/O, no lock |
+| carry | `src/paper1/backends/base.py:53-69` (`BackendResult`) | one optional field |
+| keep | `src/paper1/nvidia_runtime.py:8059-8070` (request worker) | keep the buffers per observation in memory, as `output_texts` is kept (`:8978`, `:9011`, `:9227`) |
+| write | `src/paper1/nvidia_runtime.py:5284-5333`, beside `_attach_output_text_evidence` | build a `chunk-times` sidecar **at run end**, delta-encoded and compressed, in `evidence/` |
+| verify | `src/paper1/nvidia_raw_evidence.py` (encoder/decoder and verify, after the output-text pattern `:65-150`, `:429-447`, `:740-750`) | optional sidecar: absent in old bundles is not an error |
+| export | none | `evidence/` is already packed; FINAL ones land under `sealed-final/` |
+
+Size: about 150–250 lines of source plus tests (sidecar round trip, verify with and without it, the request path, the client-ceiling arm). It is pod code, so it enters the next release cut, a new image and its T9.
+
+**R-D4.1:** nothing is added between a completion and the next send except appending two integers per chunk on the request's own thread; the sidecar is written at run end, off the request path. This is closer to R-D4.1 than the "writer thread after completion" of the ruling, and the benchmark below measured both.
+
+**Storage** (`scripts/pb2_storage_estimate.py`, `outputs/pb2-storage-estimate.txt`): pilot 2 has 641.7 output tokens per completion. With one SSE chunk per token (vLLM streams one per step; inferred) and int64 receive-time deltas plus cumulative counts, compressed with zlib, a jittered simulation gives 6.0 bytes per chunk (16.0 raw):
+
+| Scope | Chunks | Raw | Compressed |
+|---|---|---|---|
+| DEV | 56 M | 0.89 GB | 0.33 GB |
+| FINAL | 164 M | 2.63 GB | 0.99 GB |
+| Campaign | 220 M | 3.52 GB | 1.32 GB |
+| Largest run (10 333 completions) | 6.6 M | 106 MB in memory | 40 MB sidecar |
+
+That adds about 15 % to the campaign's 8.4–10.3 GB. Not a constraint on disk or copy.
+
+**Measured effect on the client ceiling and dispatch lag** (`scripts/pb2_chunk_timing_bench.py`, `outputs/pb2-chunk-timing-ab.json`):
+
+Setup: the harness's own client (`OpenAIStreamingBackend`, vLLM mode, HTTP SSE) against the T3 fake vLLM server with the step-L1 tool, on this Mac (M4, 10 cores, load average 1.4–3.3). Four arms, patched at runtime with no source change:
+- `base`;
+- `wrap`: one extra pass-through async generator, the cost of the patching method alone;
+- `rec`: recording per chunk, buffers kept in memory, encoded after the arm (the proposed shape);
+- `rec_writer`: as `rec`, with a writer thread encoding during the run.
+
+3 reps, arm order reversed on the middle rep. Results:
+
+| Measure | base | wrap | rec | rec_writer |
+|---|---|---|---|---|
+| **closed loop k = 16, 1 024 tokens, req/s (the L1 ceiling)** | 243.7 / 256.7 / 257.6 | 248.0 / 246.0 / 253.7 | **237.2 / 237.8 / 238.6** | 236.0 / 234.7 / 236.8 |
+| closed loop, 32 tokens, req/s | 691.8 / 554.3 / 546.0 | 566.4 / 528.9 / 553.9 | 548.1 / 555.8 / 531.7 | 554.9 / 543.9 / 527.0 |
+| open loop, highest OK rate, 1 024 / 32 tokens | 128 / 256 (all reps) | 128 / 512, 256, 256 | 128 / 512, 256, 256 | 128 / 256 (all reps) |
+| dispatch lag p99 at 16 req/s, 1 024 tokens, ms | 10.9 / 10.6 / 13.0 | 13.3 / 12.0 / 11.9 | 12.9 / 12.4 / 12.4 | 12.6 / 11.1 / 13.7 |
+| dispatch lag p99 at 64 req/s, 1 024 tokens, ms | 13.7 / 14.7 / 15.1 | 14.2 / 15.2 / 14.3 | 15.9 / 15.3 / **99.1, retry passed** | 14.6 / 13.7 / 12.7 |
+| client latency median, 1 024 tokens, ms | 4.0 / 3.9 / 3.8 | 4.0 / 3.9 / 3.9 | 4.1 / 4.1 / 4.1 | 4.2 / 4.2 / 4.2 |
+
+**Reading:**
+- The L1 ceiling (closed loop, 1 024 tokens) is **not unchanged**. `rec` averages 237.9 req/s against 252.7 for `base` (−5.9 %), and all three `rec` reps lie below the lowest `base` rep (243.7). The wrapper alone costs −1.4 %, within the spread, so most of the drop is the recording: about 0.2 µs of client CPU per chunk, or about +0.2 ms per 1 024-token request.
+- Dispatch lag and the open-loop ceiling are unchanged within the spread. The one exception is a single 99 ms lag spike in `rec` at 64 req/s, whose retry passed. Every arm, `base` included, needed the retry at 256 req/s.
+- The run-end encoding costs about 5 s per 10 M chunks (after the arm, off the window); the largest main run has 6.6 M chunks.
+
+**Verdict under the ruled adoption rule ("only if the ceiling and lag are unchanged within their run-to-run spread; otherwise it is dropped"): on this evidence PB2 is dropped**, because the closed-loop ceiling moved by more than its spread. This record applies the rule as written.
+
+Caveats the reviewer may weigh. None of them changes the verdict without a new ruling:
+- It is a stand-in: `rec` loops over the chunk's choices a second time to count tokens, which production code would do in the loop that already runs. It ran on the Mac (arm64) with a fake server, not on the pod at L1 with the real code. A real implementation could cost less.
+- The criterion tests the ceiling at about 240 req/s, while the campaign runs at about 3–10 req/s. L1's own pass rule is "ceiling ≥ 3 × planned rate", which `rec` still meets by a wide margin. If the reviewer prefers a criterion at the operating point (dispatch lag p99 at 3 × the planned rate, and the per-request client overhead), the evidence above passes it. That is a change of the rule and the reviewer's call; this record does not make it.
+- If PB2 is reconsidered, the decisive test is L1 on the pod with the real code, with and without the recording, before any campaign run. It would ride the image that the (e) change C13 needs anyway.
+
+### 6B.3 PB3
+
+No reserve FINAL seed for Paper B on Paper A prompts. That idea is withdrawn: a paper's FINAL comes only from its own vault. Nothing in this record reserves FINAL data for Paper B.
+
 ## 7. Time, cost, caps and balance (revision 2; superseded for the rental by §6A.6)
 
 Basis: the bottom-up model of evidence §3, revision 2 run table, 2.19 USD/h. It reproduces pilot-2 collect within 0.5 %.
@@ -464,6 +583,9 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 | (e): `analysis/preregistered/campaign_rows.py` / `analysis/adapter/final_bundles.py` (FINAL gate) | add the O2 deadline check and the 3B-receipt binding for E5; log the single opening; optionally bind the sealed-final inventory digest |
 | (e): new CLI for `analysis/preregistered/coverage_gates_v4.coverage_report` with a v4 row adapter; SCV₁ for H1b | pre-FINAL gate |
 | (e) tests: `tests/test_nvidia_v4_execution_gates.py:57, :105, :135`; `tests/test_nvidia_v4_dev_7b_copy_check.py:115, :164, :170`; `tests/test_nvidia_remediation_audit.py:3951` | follow the signed (e) record |
+| (e), §6A.9: `src/paper1/nvidia_campaign.py:568-582`, `:1984-1990` (`runs/` mirror of FINAL runs); `src/paper1/nvidia_commands.py:8378` area (KV file path of FINAL runs); server restart at the DEV/FINAL boundary; Mac extract excluding `sealed-final` | keep FINAL-derived data under the seal |
+| Paper B, §6B.1: admission session-trace receipt after server stop and the segment-equals-slice export check (G3); vLLM log roll-over and report check (G4, `src/paper1/nvidia_runtime.py:2398-2421`); `t_mono_ns` in KV rows (G5, `src/paper1/nvidia_commands.py:8378`) | retention for Paper B; G3 also for Paper 1 |
+| Paper B, §6B.2 (dropped under the ruled rule; only if the reviewer rules otherwise): `src/paper1/backends/openai_stream.py:266-269`, `backends/base.py:53-69`, `nvidia_runtime.py:5284-5333`, `:8059-8070`, `nvidia_raw_evidence.py` | per-chunk timing sidecar |
 
 ## 10. Open points
 
@@ -473,7 +595,8 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
    - open: whether `paper1ctl collect` / `status` prints any FINAL statistic (6A.2).
 2. S11 on the frozen chain before DEV (gate A3).
 3. Second physical copy of the pilot-2 data: **deferred by the researcher on 2026-12-04** ("dữ liệu pilot2 cứ để đay đã ko cần cắm ngoài": keep it here for now, no external disk). The data and a backup stay on the same internal disk, read-only. That leaves a single-disk risk, accepted by the researcher. If a copy is made later, check the export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`.
-4. The erratum: the delegation is ratified (researcher, chat, 2026-12-04). Still missing: the C0 rule in his own words and the date of the supervisor e-mail.
+4. Paper B (§6B): PB2 is dropped under its rule on the Mac evidence (closed-loop ceiling −5.9 %); a rule at the operating point, or an L1 test on the pod with real code, is the reviewer's call; the G3 receipt fix (it also concerns Paper 1's raw-evidence anchor); G4, G5; two physical copies after the rental (required).
+5. The erratum: the delegation is ratified (researcher, chat, 2026-12-04). Still missing: the C0 rule in his own words and the date of the supervisor e-mail.
 
 ## 11. Changes
 
@@ -481,12 +604,14 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 
 | § | Revision 2 | Revision 3 |
 |---|---|---|
-| status | revision 2 | revision 3; adds (e) |
+| status | revision 2 | revision 3; adds (e) and the Paper B provisions |
 | 6 | options (a)–(d), none chosen | not taken; (e) applies; 91 h = Mac freeze time |
 | 6A | — | new: conflicts (records, code C1–C13), definition of "opened" and allowed operations, seal mechanics, pre-FINAL gate rehearsed (2 s + 58 s on pilot 2; about 5 min at DEV), post-FINAL failure cases, time and cost (120.2 h, 263 USD; caps 174.6 h, 382 USD; balance before DEV 162.1 USD, before FINAL 202.8 USD), FINAL CRPS projection, b4 prototype |
 | 7 | the rental table | kept for the record; superseded by 6A.6 |
 | 9 | pins of revision 2 | plus the (e) pins of 6A.1 |
 | 10 | open point 1: freeze strategy | open point 1: (e) prerequisites |
+| 6A.9 | — | addition (PB1 audit): FINAL data outside `sealed-final/` (`runs/` mirror, logs) and how to seal it |
+| 6B | — | addition (reviewer, Paper B): PB1 retention audit and gaps G1–G8; PB2 per-chunk timing feasibility, storage and A/B benchmark (dropped under the ruled rule: closed-loop ceiling −5.9 %); PB3 reserve seed withdrawn |
 
 **Revision 1 → revision 2 (78705fd → 68bc7e2):**
 

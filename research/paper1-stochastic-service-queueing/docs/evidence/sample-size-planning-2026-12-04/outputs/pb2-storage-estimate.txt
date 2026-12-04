@@ -1,0 +1,7 @@
+pilot-2 completions 19030, output tokens 12212067, mean 641.7 per completion
+mean_itl_ms median 14.40 over 19030 requests
+simulated bytes per chunk: raw 16.00, zlib 6.03
+DEV: 86550 completions x 642 tokens = 56 M chunks; raw 0.89 GB, zlib 0.33 GB
+FINAL: 255872 completions x 642 tokens = 164 M chunks; raw 2.63 GB, zlib 0.99 GB
+campaign: 342422 completions x 642 tokens = 220 M chunks; raw 3.52 GB, zlib 1.32 GB
+largest run (10 333 completions): 6.6 M chunks; in memory as int64 pairs 106 MB; sidecar zlib 40 MB
