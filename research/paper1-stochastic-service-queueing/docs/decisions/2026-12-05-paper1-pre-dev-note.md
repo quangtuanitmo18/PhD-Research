@@ -1,6 +1,6 @@
 # Paper 1 decision note (DRAFT): four points before DEV: G5 under v4, the C3 checks, S6 pairing, seeds (2026-12-05)
 
-- **Status:** DRAFT, for the reviewer first, then the researcher's signature. **Category B.** It reads signed procedure (WP5 G5 under DR-4) and fixes pre-registered seeds. It changes no estimator, threshold or tolerance.
+- **Status:** DRAFT, **accepted by the reviewer with the two additions of 2026-12-05** (§4); awaiting the researcher's signature. **Category B.** It reads signed procedure (WP5 G5 under DR-4) and fixes pre-registered seeds. It changes no estimator, threshold or tolerance.
 - **Trigger:** the reviewer's ruling on the code index plan, item A (`docs/plans/2026-12-05-paper1-main-campaign-code-index-plan.md` §6).
 - **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/outputs/pre-dev-note-research.md`, written by a read-only subagent at `90f79bc`. It holds every quotation below, verbatim with path:line, tagged read or inferred.
 - **Order:** reviewer → researcher's signature → code (plans C and D) → DEV. **It blocks plan D tasks 4 and 10, and plan A1 task 6.**
@@ -98,17 +98,19 @@ Earlier campaigns keep today's behaviour: the reading is keyed to the v4 contrac
 
 None of these seeds is used anywhere else. The seeds used elsewhere are 11, 29, 47, 61, 79, 83, 89, 97, 103, 107, 1101 and 1102. Seed 113 appears only in the unsigned 2026-12-05 plans. 127, 131 and 137 have no hit as a seed. 109 and 114 are skipped because tests use them as invalid values. The grep is in research §4.1.
 
-**Open point, not settled by any signed text** (WP5 `:104` "done once", `:129-130` one re-sign):
-- When the extra collection runs, does the second G5 use **the 3 new seeds alone**, or **all 6 SELECTION seeds pooled** (47, 61, 79, 127, 131, 137)?
-- **Recommended: pooled**, declared now.
-  - An INCONCLUSIVE G5 comes from interval width. A second test on 3 new seeds at the same size has the same width, and would most likely be INCONCLUSIVE again.
-  - Pooling is fixed here, before any DEV number exists, so it does not choose on data.
-  - WP5's one-re-sign limit is kept: G5 is re-evaluated once, on the pooled set.
-  - The reviewer decides.
+**Second G5: pooled (ruled by the reviewer, 2026-12-05).** If the extra collection runs, the second G5 uses all six SELECTION seeds: 47, 61, 79, 127, 131 and 137. These rules are declared now, before any DEV number exists:
+- A first G5 = **FAIL is final**. No extra collection follows it.
+- Only a first G5 = **INCONCLUSIVE** leads to the extra collection (WP5 §4 `:126`, inside the whole-rental cap, 6D.12 item 4).
+- The pooled G5 is **evaluated once, and its outcome is final**. INCONCLUSIVE again means M3 is descriptive and H2 is reported as not tested.
+- This is a **two-look design** at the G5 gate. It does not affect the confirmatory tests: G5 only decides whether M3 enters the test set, and H1–H4 are tested on FINAL with their signed procedures. WP5's limit of one re-sign is kept (`:129-130`).
+
+**The extra rows are used for G5 only (ruled).** The rows of seeds 127, 131 and 137 are not used for family selection, for μ̂(c), for H3, or for any fit. Family selection keeps the OPEN-DEV SELECTION rows of seeds 47, 61 and 79 (b4 record §8 point 2), and so does H3.
+
+**For the manuscript's limitations:** the extra runs are new arrival schedules over the same SELECTION prompts, and every FINAL run likewise serves the same FINAL prompt cells. Inference is therefore conditional on the prompt set, in SELECTION and in FINAL. One sentence in the limitations states this.
 
 ## 5. Sign-off
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+| Reviewer | (reviewer) | 2026-12-05 | "Pre-DEV note accepted with the two additions of 2026-12-05." (relayed by the researcher in chat, 2026-12-05) |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
