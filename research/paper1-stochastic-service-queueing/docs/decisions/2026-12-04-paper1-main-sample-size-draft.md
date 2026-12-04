@@ -2,7 +2,7 @@
 
 - **Status:** DRAFT revision 2, not signed. Category B: it changes n, seeds, floors and run tables of signed records.
   - Order: this draft → the reviewer → the researcher's signing phrase → code. **No code, config, image or pod** follows from this file before the signature.
-  - **Nothing is signed until the researcher has typed his own line in the erratum** `docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4.
+  - **Nothing is signed until the erratum is complete** (`docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4): the delegation is ratified (2026-12-04); the C0 rule and the supervisor e-mail date are still open.
   - Per DR-4 R4.11, the sample-size record is signed after the pilot and before DEV.
 - **Revision 1:** commit `78705fd`.
 - **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). The changes are listed in §11.
@@ -220,8 +220,8 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 
 1. **Freeze-wait strategy, (a)–(d) of §6.** It decides about 200 USD and whether R4.12 requalification can happen between DEV and FINAL.
 2. S11 on the frozen chain before DEV (gate A3).
-3. Second physical copy of the pilot-2 data: the researcher's action (export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`).
-4. The researcher's line in the erratum. Nothing is signed before it.
+3. Second physical copy of the pilot-2 data: **deferred by the researcher on 2026-12-04** ("dữ liệu pilot2 cứ để đay đã ko cần cắm ngoài": keep it here for now, no external disk). The data and a backup stay on the same internal disk, read-only. That leaves a single-disk risk, accepted by the researcher. If a copy is made later, check the export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`.
+4. The erratum: the delegation is ratified (researcher, chat, 2026-12-04). Still missing: the C0 rule in his own words and the date of the supervisor e-mail.
 
 ## 11. Changes from revision 1 (78705fd)
 
