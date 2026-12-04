@@ -406,3 +406,12 @@ Machine: this Mac (M4, 10 cores), load average 1.4–3.3 at the arm starts.
 874ffc36e42e3123677e59a073a920c03c74ab4b7cf79dc227a67b513746247a  outputs/pb2-chunk-timing-ab.json
 685322d5fafe34febf0043b29a22b1e2ea2d95d501cbffd3032d6a2c590049f9  outputs/pb2-storage-estimate.txt
 ```
+
+## 15. Revision 3, third commit: rolling balance rule (draft §6C)
+
+- `outputs/runpod-balance-autopay-check.md`: read-only Runpod reads of 2026-12-04 (balance 35.52 USD, prepaid; auto-pay and low-balance notification exist; at 0 USD a pod without a network volume is terminated with its data). No setting was changed.
+- The floor-margin check of draft §6C point 4 uses the per-stage run counts and seconds of `outputs/cost-main-by-stage.json` (longest planned runs about 2.4–2.5 h).
+
+```
+3fe848b5a2edbf387c83624e3765812cea8d492550fab054a12b18cd3f297a86  outputs/runpod-balance-autopay-check.md
+```

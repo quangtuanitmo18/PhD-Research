@@ -5,7 +5,7 @@
   - **Nothing is signed until the erratum is complete** (`docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4): the delegation is ratified (2026-12-04); the C0 rule and the supervisor e-mail date are still open.
   - Per DR-4 R4.11, the sample-size record is signed after the pilot and before DEV.
 - **Revision 1:** commit `78705fd`. **Revision 2:** commit `68bc7e2`. **Revision 3:** commit `3fc7548` (§6A), then the Paper B addition (§6B).
-- **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). **Revision 3** adds decision (e), sealed FINAL (§6A), as ruled on 2026-12-04, and recomputes time and cost without a pod-billed freeze. Its second commit adds the reviewer's Paper B provisions PB1–PB3 (§6B, no extra GPU time) and the correction of §6A.9. The changes are listed in §11.
+- **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). **Revision 3** adds decision (e), sealed FINAL (§6A), as ruled on 2026-12-04, and recomputes time and cost without a pod-billed freeze. Its second commit adds the reviewer's Paper B provisions PB1–PB3 (§6B, no extra GPU time) and the correction of §6A.9; its third adds the rolling balance rule (§6C). The changes are listed in §11.
 - **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/` (README §1–§14). The planning harness is accepted by the reviewer as planning evidence. Pilot data are PILOT_ONLY: nothing frozen is fitted or tuned on them.
 - **Unchanged:** hypotheses H1–H4, the six E3 loads, the frozen tolerances (mean 0.10, p95 0.15, p99 0.20, deadline 0.05), both models, E6.
 
@@ -326,7 +326,7 @@ These replace §7 for the rental.
 | export reserve | 3.0 | 6.6 |
 | **Whole rental** | **174.6** | **≈ 382 USD** |
 
-**Balance checks per stage (ruled):**
+**Balance checks per stage (ruled; superseded for the rental by the rolling rule of §6C, point 1, if the reviewer confirms):**
 - **Before DEV:** the caps up to and including DEV, 74.0 h, so **≈ 162.1 USD**.
 - **Before FINAL:** the FINAL cap plus the export reserve, 92.6 h, so **≈ 202.8 USD**.
   - If top-ups run, they are checked before them, with their cap added: 98.6 h, ≈ 216.0 USD.
@@ -519,6 +519,51 @@ Caveats the reviewer may weigh. None of them changes the verdict without a new r
 
 No reserve FINAL seed for Paper B on Paper A prompts. That idea is withdrawn: a paper's FINAL comes only from its own vault. Nothing in this record reserves FINAL data for Paper B.
 
+## 6C. Balance and progress: rolling top-ups (reviewer, 2026-12-04; for the standing authorization)
+
+**Source.** The reviewer's rule as the researcher relayed it in chat on 2026-12-04, in Vietnamese. The reviewer's English block "balance and progress" was not pasted to Claude Code; this section is transcribed from the relayed text and needs the reviewer's check. It takes effect only with the researcher's signature of this record, and then enters the standing authorization.
+
+**Rule** (at 2.19 USD/h):
+
+| When | Balance | Equals |
+|---|---|---|
+| at pod creation | **≥ 79 USD** | 36 h of rental |
+| during the rental | **must not fall below 53 USD**. Claude Code reads the balance **every 3 h** and tells the researcher when it is close to this level. | 24 h |
+| floor | **at 26 USD without a top-up, Claude Code stops at the end of the current run, then exports and copies the data** | 12 h |
+
+**Planned top-ups.** The plan assumes a rental of about 120 h and about 26.5 USD left before it, after the image check on a CPU pod.
+
+| When | Top-up | Balance after |
+|---|---|---|
+| before pod creation | 53 USD | 79 USD |
+| at about 12 h | 53 USD | 105 USD |
+| at about 36 h | 53 USD | 105 USD |
+| at about 60 h | 53 USD | 105 USD |
+| at about 84 h (last) | 35 USD | about 88 USD |
+
+Total about 247 USD, with about 10 USD left at the end. Alternative: twice the amount every two days.
+- Checked: 26.5 + 53 = 79.5; after 12 h, 79.5 − 26.3 = 53.2, so the 53 level is reached at about 12 h. Each later 24 h step costs 52.6 USD. At 84 h, 52.5 + 35 = 87.5; after 36 h more, 87.5 − 78.8 = 8.7 USD. The table holds.
+- Balance read on 2026-12-04: **35.52 USD** (evidence `outputs/runpod-balance-autopay-check.md`). The 26.5 USD premise assumes about 9 USD for the CPU-pod image check.
+
+**Checks and points for the reviewer** (Claude Code's reading; they change nothing until ruled):
+
+1. **This replaces the stage balance checks of §6A.6 and §7** (162.1 USD before DEV, 202.8 USD before FINAL). Those assumed a stage's whole cap was in the account at its start; under this rule the account holds 79–105 USD at any time. The stage **spend caps** (hours and USD) of §6A.6 stay. Stated here so that both are not read as binding; the reviewer should confirm.
+2. **Why the floor matters more than the plan says.** Per Runpod's billing documentation, at 0 USD all running pods stop, and **a pod without a network volume is terminated with its data unrecoverable.** The main pod has no network volume. A missed floor therefore loses every run not yet exported and copied, not just time.
+3. **Read interval against the alert level.** With reads every 3 h (6.6 USD apart), a read can land up to 6.6 USD below 53. Proposed: alert at the first read below **53 + 6.6 ≈ 60 USD**, so the alert is never late. In the same way, the floor action starts at the first read at or below **26 + 6.6 ≈ 33 USD**.
+4. **Floor margin, checked.** The longest planned runs take about 2.4–2.5 h (K01 at k = 1, E3 at ρ 0.85; cost model, evidence `outputs/cost-main-by-stage.json`), about 3.2 h at their 1.3× cap. From 26 USD: read lag ≤ 6.6 USD, plus finishing the run ≤ 7.0 USD, plus export, copy and terminate about 1 h (2.2 USD), leaves about 10 USD above 0. It holds, but only if the reads happen. If the Mac sleeps or the session ends, nothing reads the balance. Hence point 5.
+5. **"Campaign cannot continue on another machine"** is stronger than the signed rules. Under R4.12 and §6A.5, a new host may continue after E0 + CAP-CAL requalification (about 5 h, about 11 USD) within 5 % of the DEV λ̂_cap. If it fails, the campaign cannot be continued as one.
+6. **Export during FINAL** is not in the rule. Under (e) FINAL is exported only at the end, about 69 h of collection. An intermediate export and copy after each E3 block would bound the loss if the floor is ever missed. Proposed, not decided. It would need the export to handle a partial `sealed-final/` (not checked).
+
+**Runpod auto-pay** (asked by the reviewer; evidence `outputs/runpod-balance-autopay-check.md`, read-only):
+- **It exists.** In the console Billing page, with a saved card, you set a threshold and an amount, and Runpod charges the card when the balance nears the threshold. **At most one charge per hour.** It **turns itself off after 10 consecutive declined charges**.
+- A separate **low-balance notification** sends a daily e-mail below a chosen threshold.
+- Setting either is the researcher's own action in the console. Claude Code cannot add a card or change billing settings.
+- Suggested settings if he enables it (proposal):
+  - top up to 79 USD by hand before creation;
+  - auto-pay **threshold 60 USD, amount 55 USD**, so the balance moves between about 60 and 115 USD and never reaches the 53 alert level while auto-pay works;
+  - a low-balance notification at **53 USD** as a second channel.
+- With auto-pay working, the planned top-up table above is not needed. The 3-hourly reads and the floor rule stay, because auto-pay can fail on a declined card.
+
 ## 7. Time, cost, caps and balance (revision 2; superseded for the rental by §6A.6)
 
 Basis: the bottom-up model of evidence §3, revision 2 run table, 2.19 USD/h. It reproduces pilot-2 collect within 0.5 %.
@@ -596,7 +641,8 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 2. S11 on the frozen chain before DEV (gate A3).
 3. Second physical copy of the pilot-2 data: **deferred by the researcher on 2026-12-04** ("dữ liệu pilot2 cứ để đay đã ko cần cắm ngoài": keep it here for now, no external disk). The data and a backup stay on the same internal disk, read-only. That leaves a single-disk risk, accepted by the researcher. If a copy is made later, check the export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`.
 4. Paper B (§6B): PB2 is dropped under its rule on the Mac evidence (closed-loop ceiling −5.9 %); a rule at the operating point, or an L1 test on the pod with real code, is the reviewer's call; the G3 receipt fix (it also concerns Paper 1's raw-evidence anchor); G4, G5; two physical copies after the rental (required).
-5. The erratum: the delegation is ratified (researcher, chat, 2026-12-04). Still missing: the C0 rule in his own words and the date of the supervisor e-mail.
+5. Balance (§6C): the reviewer to check the transcription, confirm that the rolling rule replaces the stage balance checks, and rule on points 3–6; the researcher to decide on Runpod auto-pay.
+6. The erratum: the delegation is ratified (researcher, chat, 2026-12-04). Still missing: the C0 rule in his own words and the date of the supervisor e-mail.
 
 ## 11. Changes
 
@@ -612,6 +658,7 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 | 10 | open point 1: freeze strategy | open point 1: (e) prerequisites |
 | 6A.9 | — | addition (PB1 audit): FINAL data outside `sealed-final/` (`runs/` mirror, logs) and how to seal it |
 | 6B | — | addition (reviewer, Paper B): PB1 retention audit and gaps G1–G8; PB2 per-chunk timing feasibility, storage and A/B benchmark (dropped under the ruled rule: closed-loop ceiling −5.9 %); PB3 reserve seed withdrawn |
+| 6C | — | addition (reviewer, relayed): rolling balance rule (79 / 53 / 26 USD), top-up plan, checks, Runpod auto-pay facts |
 
 **Revision 1 → revision 2 (78705fd → 68bc7e2):**
 

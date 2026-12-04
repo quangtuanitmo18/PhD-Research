@@ -76,3 +76,24 @@ Revision 1 is `78705fd`, revision 2 is `68bc7e2`; revision 3 is the commit that 
 6. Storage: campaign data about 8.4–10.3 GB (PB2 would add about 1.3 GB); peak on the pod about 21 GB of 200 GB.
 
 **Not verified:** the cause of the unsealed receipts (SIGTERM bypassing `Scheduler.shutdown`, inferred); the main-campaign server-session lengths (for G4); PB2 on the pod with real code; one SSE chunk per token on the real vLLM (inferred).
+
+## Addition: rolling balance rule (third commit of revision 3)
+
+**Verdict.** The rule (79 USD at creation, 53 USD running level with 3-hourly reads, 26 USD floor → stop at the end of the run, export, copy) and the top-up plan are written into draft §6C. The arithmetic of the plan holds. Your English "balance and progress" block was not pasted to Claude Code: §6C is transcribed from the researcher's relay and needs your check.
+
+**Runpod auto-pay exists** (read-only, `outputs/runpod-balance-autopay-check.md`):
+- threshold and amount on a saved card, at most one charge per hour;
+- it turns off after 10 consecutive declines;
+- a separate daily low-balance e-mail exists.
+
+Enabling it is the researcher's action. Suggested: threshold 60 USD, amount 55 USD, e-mail at 53 USD. The 3-hourly reads and the floor stay.
+
+**Points for your ruling** (draft §6C, 1–6):
+1. The rolling rule replaces the stage balance checks of §6A.6 (162.1 USD before DEV, 202.8 USD before FINAL); the stage spend caps stay. Please confirm.
+2. At 0 USD Runpod terminates a pod without a network volume and its data is lost. The floor protects data, not only time.
+3. With 3-hourly reads, alert at about 60 USD and start the floor action at about 33 USD, so neither is late.
+4. Floor margin checked: about 10 USD left after read lag, the longest run (about 3.2 h at cap) and the export. It depends on the reads actually happening.
+5. "Cannot continue on another machine" is stronger than R4.12 / §6A.5, which allow a requalified host within 5 %.
+6. Proposed: an intermediate export and copy during FINAL (after each E3 block), not decided.
+
+Balance read on 2026-12-04: 35.52 USD.
