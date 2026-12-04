@@ -1,6 +1,6 @@
 # Paper 1 decision record (DRAFT): a faster online CRPS routine, option b4 (2026-12-04)
 
-- **Status:** DRAFT revision 2, not signed. Revision 2 adds the four pre-signature checks of the reviewer's closing ruling on the sample-size draft (§6D.12 item 6: v4 timing, shapes down to the fit bounds, the gamma large-y fix, fallback counts) and the 3B question (§4.8). **Category B:** it changes the numerical routine behind the online CRPS used for family selection (DEV → model freeze) and for FINAL scoring. The CRPS itself, its definition and its tolerance are unchanged.
+- **Status:** revision 2, **accepted by the reviewer for the researcher's signature with the four points of §8 (2026-12-04)**; not yet signed by the researcher. Revision 2 adds the four pre-signature checks of the reviewer's closing ruling on the sample-size draft (§6D.12 item 6: v4 timing, shapes down to the fit bounds, the gamma large-y fix, fallback counts) and the 3B question (§4.8). **Category B:** it changes the numerical routine behind the online CRPS used for family selection (DEV → model freeze) and for FINAL scoring. The CRPS itself, its definition and its tolerance are unchanged.
 - **Trigger:** reviewer ruling on the sample-size draft revision 3, item 4 (2026-12-04): "write a separate Category B record now, in parallel … b4 is adopted only if that record is signed before the analysis code hash is frozen (before S11). Otherwise the current routine stays and item 2c's fallback applies."
 - **Amends:** `docs/decisions/2026-11-13-paper1-crps-runtime.md`, where b4 was marked "not now" (sign-off row "b2 / b4"). That record defined b4 narrowly ("a faster quadrature for lognormal mixtures, fixed Gauss–Legendre on the log scale"); this record covers all four families with a different rule (§2).
 - **Order:** this draft → reviewer → the researcher's signature → code (in `analysis/main/`, guardrail 4) → tests → the analysis code hash frozen before S11.
@@ -9,13 +9,12 @@
 ## 1. Why
 
 - Under decision (e), the model freeze runs on the Mac after FINAL collection. Measured under the **v4 analysis contract** (§4.8; this replaces the v1-contract figures of 91 h and 31–209 h in sample-size draft §6 and §6A.7), the online CRPS family selection at M = 1 024 over the 10 000 SELECTION rows with the current routine `analysis/main/probability_scores.crps_mixture` (8 workers) takes:
-  - **98 h** for the 4 families of the code;
-  - **346 h** for the 12 kernels of signed DR-2 R4.3 / R4.4;
-  - **358 h** for those 12 plus token_linear.
+  - **about 156 h for the 12 kernels that signed DR-2 R4.3 / R4.4 fix, on the 4 500 OPEN-DEV SELECTION rows that R4.4 point 1 fixes** (§8 points 1–2). This is the figure of record.
+  - For reference only: 98 h (4 families, 10 000 rows), 346 h (12 kernels, 10 000 rows), 358 h (13 variants, 10 000 rows); §4.8.
 
   FINAL scoring of the winner and B0 over about 29 000 rows takes 35–237 h, depending on the winner.
 - The WP5 G5 outcome needs that selection step. Under the ruling (draft §6D.2 c), the extra OPEN-DEV collection after an INCONCLUSIVE G5 is allowed only on the same pod, after FINAL and S6. So G5 must be known while FINAL is collected (about 70 h). With the current routine it is not, and H2 would be reported as not tested.
-- b4 brings the selection step to **0.57 h, 2.04 h or 2.09 h** for the three family sets (single process), and FINAL scoring to 0.15–1.06 h. No row fell back to the current routine (§4.8). **Under DR-2's candidate set the current routine needs about 15 days for the freeze alone, so b4 is what makes H2 testable in practice.**
+- b4 brings the selection step to **about 0.92 h** (12 kernels, 4 500 rows, single process), and FINAL scoring to 0.15–1.06 h. No row fell back to the current routine (§4.8). **With the current routine the freeze alone (about 156 h) is longer than DEV export plus FINAL collection plus S6 (about 70 h), so b4 is what makes H2 testable in practice.**
 
 ## 2. The routine
 
@@ -101,7 +100,7 @@ Evidence: `crps-b4/README.md` (first benchmark) and `crps-b4/VALIDATION-R4.md` (
 - The only list fixed in code is the 4 families `token_linear`, `lognormal`, `gamma`, `weibull`: the default of the inner `select_service_family` (`:2042`), and the rehearsal (`analysis/rehearsal/pipeline.py:41`).
 - The signed DR-2 R4.3 / R4.4 (`docs/decisions/2026-11-14-paper1-dr2-model-set.md:144-150`) widens the candidate set to {lognormal, gamma, Weibull} × [ln(1+Q_adm)] × [ln ρ_nom], which is 12 kernels. Whether token_linear is also a candidate is not stated in code.
 - FINAL scores the winner and B0 = token_linear (`evaluate.py:1359`, `service_model.py:598`).
-- **So the list the v4 freeze will score is set by the S10 wiring, under DR-2.** The three cases are shown below; the reviewer and the researcher fix the list when S10 is written.
+- **Ruled (§8 point 1):** the list is not a choice. Signed DR-2 R4.3 / R4.4 fixes it at the 12 kernels, and S10 implements exactly that. The three cases below are kept as measured.
 - *Main session:* re-read `service_model.py:1924-1931`, `:2040-2044`, `pipeline.py:39-42` and DR-2 `:144-150`.
 
 *(a) Timing under the v4 analysis contract* (`v4_contract()`, `service_model.py:1943`).
@@ -122,7 +121,7 @@ Evidence: `crps-b4/README.md` (first benchmark) and `crps-b4/VALIDATION-R4.md` (
 | weibull variants | 59–60 h | 0.59–0.60 h |
 | gamma variants | 225–237 h | 1.02–1.06 h |
 
-- The 10 000 SELECTION rows are 20 SELECTION runs × 500 rows (b3) in the revision-2 design: OPEN-DEV 9, CL-MIX1 K02–K12 8, K16 2 and K01 1. This is inferred from the run table, not measured.
+- The tables count 10 000 SELECTION rows: 20 SELECTION runs × 500 rows (b3) in the revision-2 design, from OPEN-DEV 9, CL-MIX1 K02–K12 8, K16 2 and K01 1. **That count is corrected in §8 point 2**: the family comparison uses the 4 500 OPEN-DEV SELECTION rows only.
 - *Main session:* recomputed 98.5 h, 357.6 h and 237.0 h from the raw timing files.
 - The figures are upper bounds for a given list, because families that fail mean preservation are not CRPS-scored.
 
@@ -161,14 +160,52 @@ Evidence: `crps-b4/README.md` (first benchmark) and `crps-b4/VALIDATION-R4.md` (
 |---|---|
 | `analysis/main/probability_scores.py` | b4 routine beside `crps_mixture`, with the round-off term and the gamma large-y scaling of revision 2; dispatch rule; per-row routine id; cache key with routine id |
 | `analysis/main/service_model.py` (`score_service_observation`) | pass the dispatch through; no change to the mixture |
-| tests (new) | b4 against the current routine on fixed synthetic rows of all four families (tolerance 1e-8 s, the selection cap); b4 against a brute-force reference on a smaller set; determinism (two processes, bit-identical); fallback on every uncovered path of §3; error estimate ≥ actual error on the edge cases (y = 0, far tails); cache-key separation |
-| reproducibility package | the routine, its error budget, the note of §5 |
+| tests (new; reference as ruled in §8 point 3) | **b4 against brute force and the exact closed form** (two identical components) on all families and down to the fit clamps (gamma k = 0.25, weibull k = 0.6413), tolerance 1e-8 s; error estimate ≥ actual error on the edge cases (y = 0 to 10⁶ s); determinism (two processes, bit-identical); fallback on every uncovered path of §3; cache-key separation. **b4 against the current routine only at shapes where the current routine is itself within the cap** (token_linear, lognormal, gamma at the fitted shapes), because elsewhere the current routine misses the cap (§5) and the test would fail with b4 correct. |
+| reports (§8 point 4) | the count of fallback rows per family in every selection and FINAL report, flagged if non-zero |
+| reproducibility package | the routine, its error budget, the note of §5, and the descriptive cross-check on real DEV SELECTION rows (§8 point 4) |
 
 The analysis code hash is frozen only after these tests pass, before S11.
 
-## 8. Sign-off
+## 8. Reviewer's ruling on revision 2 (2026-12-04): four points
+
+**Source.** Relayed by the researcher in chat on 2026-12-04, in English: "Accepted for the researcher's signature once the four points below are written in. No further review, unless point 2 contradicts my reading; then report before signature."
+
+**1. Family list (ruled).** It is not a choice.
+- Signed DR-2 R4.3 / R4.4 fixes it: the v4 freeze scores the 12 kernels {lognormal, gamma, Weibull} × [ln(1+Q_adm)] × [ln ρ_nom]. S10 implements exactly this.
+- token_linear is B0. It is scored where a signed rule requires it: in FINAL, winner + B0.
+- **D8 quoted:** methodology revisions `docs/decisions/2026-11-01-paper1-methodology-revisions.md:32`, "D8 — Family-specific estimation. Same criterion for every parametric family …: Lognormal …, Gamma GLM …, Weibull AFT …. Selection by CRPS on SELECTION is unchanged."
+- DR-2 R4.3 (`2026-11-14-paper1-dr2-model-set.md:144-146`): "Family ∈ {lognormal, gamma, Weibull}, fitted on TRAIN, chosen by CRPS on SELECTION (D8, unchanged)."
+- Neither text lists token_linear among the candidates. In code it is the separate baseline, `_BASELINE_B0_FAMILY = "token_linear"` (`analysis/main/service_model.py:598`), scored beside the winner in FINAL (`evaluate.py:1359`). **B0 is not a selection candidate.**
+
+**2. Row set: the reviewer's reading is confirmed. No contradiction, so no report before signature.**
+- **Records.**
+  - DR-2 R4.4 point 1, signed 2026-11-14 (`dr2-model-set.md:152-154`): "candidates with ln ρ_nom are fitted on OPEN-DEV TRAIN rows only; all candidates are compared on the same OPEN-DEV SELECTION rows, so the CRPS comparison is paired."
+  - DR-4 (`2026-11-14-paper1-dr4-campaign-v4.md:39`) gives OPEN-DEV the purpose "M3 fit/selection; WP5 G2–G6; μ̂(c)", with seeds 47, 61, 79 → SELECTION.
+- **Code.** `select_service_family_v4` scores whatever `selection` rows its caller passes (`service_model.py:1924-1931`). No code filters them, and no v4 caller exists yet. So the row set is fixed by the records, and S10 must pass the OPEN-DEV SELECTION rows only. Nothing in code contradicts it.
+- **Rows:** 3 loads × 3 SELECTION seeds = 9 OPEN-DEV SELECTION runs × 500 (b3) = **4 500 rows**.
+- **Freeze times restated for 4 500 rows** (same per-row means as §4.8):
+
+  | Family set | Current routine, 8 workers | b4, 1 process |
+  |---|---|---|
+  | **12 DR-2 kernels (of record)** | 997.6 × 4 500 / 8 / 3 600 = **156 h** | 0.734 × 4 500 / 3 600 = **0.92 h** |
+  | 4 families (reference) | 44 h | 0.26 h |
+
+  The reviewer's figures (about 156 h, about 0.9 h) are confirmed. The conclusion on H2 stands: 156 h is longer than the about 70 h of DEV export, FINAL collection and S6.
+- **What the CL-MIX1 SELECTION rows are used for** (DR-4 `:38`): μ̂(c), with OPEN-DEV; S₀ for L0 from k = 1; C_adm coverage for M3. Also the non-blocking R3.7 side check of the hazard, which is evaluated on SELECTION (`2026-11-14-paper1-dr3-workload-label-free-mix1.md:73-76`; a log score, not the family CRPS). They are not used in the family comparison.
+- **Note for S10:** the sample-size draft §2 says K01 SELECTION is "kept so that the M3 selection and the R3.7 side check keep c = 1 rows". Under R4.4 point 1, "M3 selection" there can only mean M3 support and coverage (C_adm), not the family CRPS. The draft's §6 count of 10 000 rows overstates the family-selection rows; this record's 4 500 rows is the figure of record.
+
+**3. Tests (ruled; written in §7).** The reference for b4 is brute force and the exact closed form, on all families and down to the fit clamps. The comparison with the current routine is kept only where the current routine is itself within the cap, because elsewhere it misses the cap (§5) and the test would fail with b4 correct.
+
+**4. Reporting (ruled; written in §7).**
+- Rows that fall back to the current routine are counted per family in every report, and a non-zero count is flagged.
+- One descriptive cross-check goes into the reproducibility package: about 50 real DEV SELECTION rows, scored by both routines, with the largest difference reported.
+- **b4's values are the values of record; the cross-check changes no selection.** It reads DEV SELECTION rows only, after DEV, never FINAL.
+
+**Separate from b4 (not blocking):** the 3B manifest needs a `SelectionReport`, but 3B has no selection (DR-2 R4.6 keeps the 7B family). How the 3B manifest refers to the 7B report, and its category, is proposed in the S10 plan.
+
+## 9. Sign-off
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+| Reviewer | (reviewer) | 2026-12-04 | "b4 record revision 2 accepted with the four points of 2026-12-04." (relayed by the researcher in chat, 2026-12-04) |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
