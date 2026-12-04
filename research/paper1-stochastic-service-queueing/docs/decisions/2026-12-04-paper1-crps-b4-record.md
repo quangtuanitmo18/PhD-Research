@@ -209,3 +209,63 @@ The analysis code hash is frozen only after these tests pass, before S11.
 |---|---|---|---|
 | Reviewer | (reviewer) | 2026-12-04 | "b4 record revision 2 accepted with the four points of 2026-12-04." (relayed by the researcher in chat, 2026-12-04) |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-05 | "đã kí và gửi email" (chat), then "Cả hai bản ghi" in a chat question (the sample-size record and this record) |
+
+## Appended amendment A1 (DRAFT, 2026-12-05): the round-off term of the error budget
+
+- **Status:** DRAFT. **Category B** (a change to §2's error budget). For the reviewer, then the researcher's signature. The signed text above is unchanged and is read through this amendment once it is signed.
+- **Trigger:** the reviewer's ruling of 2026-12-05: "fix the estimate, not the requirement".
+- **Finding** (plan B Task 2, branch `feature/paper1-main-campaign-code` commit `fe5d84a`):
+  - At large y, b4's `error_estimate_s` under-bounds its own round-off. At weibull k = 0.6413, y = 1 000 s, the error against a 60-digit value is 4.05e-12 s, while the estimate is 1.87e-12 s.
+  - This contradicts §4.5, §4.8 c and §7 ("error estimate ≥ actual error on the edge cases").
+  - Two test combinations are `xfail(strict)` until this amendment lands.
+- **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/crps-b4/roundoff-study/` (README, table, script, outputs, SHA-256 values).
+
+### A1.1 Study (60-digit Decimal reference)
+
+**What was run:**
+- **Cases:** 13 family/shape rows × 14 values of y, so 182 cases.
+  - Shapes: token_linear (lognormal σ 0.15); lognormal σ 0.05, 0.15, 0.5, 2.0; gamma k 0.25, 1.0, 72.2, 400; weibull k 0.6413, 1.2, 8.3, 25.65. These are the fitted shapes plus both fit clamps.
+  - y ∈ {1e-9, 1e-6, 1e-3, 0.1, 0.7, 2, 10, 30, 100, 300, 1 000, 3 000, 1e4} s, plus the earlier point.
+  - Mixtures are built as the tests build them (`_scale_mix`, 16 components).
+- **Reference:** the formula ∫₀^y F² + ∫_y^∞ S², with no dropped term, using Gauss–Legendre-20 at 80 digits.
+  - Truncation is at most 6.4e-37.
+  - Halving every panel changes the value by at most 2e-30.
+
+**Results:**
+- **The current 16 · ulp term fails in 4 of 182 cases, all weibull:**
+  - k = 0.6413 at y = 10, 100 and 1 000 (error / estimate = 1.26, 2.68, 2.16);
+  - k = 1.2 at y = 30 (2.59).
+- **Lognormal σ = 0.5 at y = 30**, the case not checked before: error 1.28e-14 s, already covered by the current estimate.
+- **Required multiplier:** the largest multiplier needed so that estimate ≥ 4 × |error| is 193.2. **The smallest power of two meeting it is m = 256.** 128 is not enough.
+  - Worst case: weibull 0.6413 at y = 100, with |error| 6.94e-13 s against a new estimate of 3.67e-12 s, a margin of 5.3.
+  - Every other case has a margin of at least 5.9.
+- **Values do not change.** The round-off term enters only the estimate and the refine/raise decision (`probability_scores.py:1499-1512`), never `value_s`. A copy of `crps_b4` with m as a parameter gave bit-identical values and the same refinement counts in all 182 cases at m = 256.
+
+### A1.2 Amendment (to §2, error budget)
+
+- The round-off term becomes **256 · ulp(max(|value|, y, 1))**, replacing 16 · ulp. Nothing else in §2 changes.
+- **Fallback point:**
+  - With m = 256, the non-quadrature part alone exceeds 1e-8 s from **y = 2^18 = 262 144 s**, the same for every row. Above that point `crps_b4` raises and the dispatch falls back to the current routine.
+  - Campaign service times are at most about 100 s: the cap M = 1 024 × about 15 ms gives about 15–40 s.
+  - So no campaign row falls back because of the new term. At service times under 100 s the new term is at most about 3.6e-12 s.
+- **The scorer id changes** from `paper1-crps-scorer-v3-b4` to **`paper1-crps-scorer-v3-b4-r1`**, so that no resume-cache row or manifest written with the old estimate is reused. The old id is refused at manifest load, since no manifest with it was ever frozen.
+- **Tests:**
+  - the two `xfail(strict)` combinations become ordinary tests;
+  - a test asserts that every value is bitwise unchanged on the existing grids, and that only `error_estimate_s` grows;
+  - a test asserts the fallback at y = 2^18 s.
+- **Reports** (reviewer, on Claude Code's decision 6): oracle-scored rows get a label of their own in the routine counts, **`"oracle_closed_form"`**, instead of `"current"`. A non-zero `"current"` count can then only mean an uncovered mixture or a one-component case, and is not misread as a fallback. `"current_after_b4_fallback"` is unchanged.
+
+### A1.3 Stated limits
+
+- m = 256 is an **empirical constant** on this grid of synthetic mixtures, not a derived bound.
+  - The error it covers is floating-point round-off; it does not shrink with smaller panels.
+  - It scales with the upper end of the support e^B rather than with y (at most 35.6 ulp on that scale).
+- A scale built on max(|value|, y, e^B, 1) would be more principled. **It is not proposed here.** It is a question for the reviewer.
+- Not tested: real fitted campaign mixtures, and y between 1e5 s and the fallback point. The ~50-row descriptive cross-check on real DEV SELECTION rows (§8 point 4) will report the largest b4-versus-current difference, but not the estimate's margin.
+
+### A1.4 Sign-off
+
+| Role | Name | Date | Words used |
+|---|---|---|---|
+| Reviewer | | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
