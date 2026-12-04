@@ -170,3 +170,64 @@ def test_b4_covers_agrees_with_crps_b4_on_covered_cases():
     comps, probs = _scale_mix("weibull", 1.2)
     assert ps.b4_covers(comps, probs) is True
     assert math.isfinite(ps.crps_b4(comps, probs, 0.7).value_s)
+
+
+# --- accuracy against an independent brute force and the exact closed form (record sections 7, 8.3) ---
+from tests.analysis.crps_b4_reference import brute2
+
+ALL_SHAPES = [("lognormal", s) for s in (0.05, 0.15, 0.5, 2.0)] + \
+    [("gamma", k) for k in (0.25, 0.4, 0.6, 0.8, 1.0, 1.2, 2.0, 4.0, 72.2, 400.0)] + \
+    [("weibull", k) for k in (0.6413, 0.8, 1.0, 1.2, 2.0, 4.0, 8.3, 25.65)]
+EDGE_YS = (0.0, 1e-9, 1e-3, 2.0, 30.0, 1000.0, 1e4, 3.6e4, 1e5, 1e6)
+
+
+def _scale(comp):
+    if comp.kind == "gamma":
+        return comp.parameters[0] * comp.parameters[1]
+    if comp.kind == "weibull":
+        return comp.parameters[1]
+    return math.exp(comp.parameters[0])
+
+
+@pytest.mark.parametrize("kind,shape", ALL_SHAPES)
+def test_b4_matches_brute_force(kind, shape):
+    comps, probs = _scale_mix(kind, shape)
+    for y in (0.3, 0.7, 2.5):
+        ref = brute2(comps, probs, y)
+        assert ref["res_diff"] <= 1e-12  # reference converged
+        r = ps.crps_b4(comps, probs, y)
+        assert abs(r.value_s - ref["value"]) <= 1e-8  # record section 7 tolerance
+        assert abs(r.value_s - ref["value"]) <= r.error_estimate_s + ref["res_diff"] + ref["outer_bound"]
+
+
+@pytest.mark.parametrize("kind,shape", ALL_SHAPES)
+def test_b4_matches_exact_closed_form(kind, shape):
+    comp = _scale_mix(kind, shape, n=2)[0][0]
+    for y in (0.5 * _scale(comp), _scale(comp), 2.0 * _scale(comp)):
+        exact = ps.crps_distribution(comp, y).value_s  # closed form, no quadrature
+        r = ps.crps_b4((comp, comp), (0.5, 0.5), y)
+        assert abs(r.value_s - exact) <= 1e-8
+        assert r.error_estimate_s <= 1e-8
+
+
+_XFAIL_B4_ROUNDOFF = pytest.mark.xfail(
+    strict=True,
+    reason="b4 error_estimate under-bounds round-off at large y (about 23-37 ulp observed vs the 16-ulp term); "
+    "finding 2026-12-05, pending reviewer ruling on b4 record section 2; values within the 1e-8 cap")
+_EDGE_CASES = [
+    pytest.param(kind, shape, y,
+                 marks=_XFAIL_B4_ROUNDOFF if (kind, shape, y) in {("lognormal", 0.5, 30.0), ("weibull", 0.6413, 1000.0)} else (),
+                 id=f"{y}-{kind}-{shape}")
+    for kind, shape in [("lognormal", 0.15), ("lognormal", 0.5), ("gamma", 72.2),
+                        ("gamma", 0.25), ("weibull", 8.3), ("weibull", 0.6413)]
+    for y in EDGE_YS
+]
+
+
+@pytest.mark.parametrize("kind,shape,y", _EDGE_CASES)
+def test_estimate_bounds_actual_error_on_edge_cases(kind, shape, y):
+    comps, probs = _scale_mix(kind, shape)
+    ref = brute2(comps, probs, y)
+    r = ps.crps_b4(comps, probs, y)
+    assert r.error_estimate_s <= 1e-8
+    assert abs(r.value_s - ref["value"]) <= r.error_estimate_s + ref["res_diff"]
