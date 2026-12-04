@@ -1,0 +1,15 @@
+== c10-export start 2026-12-04T10:17:12Z host bcb315f68489 dryrun=0
+$ paper1ctl stop-owned --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns
+{"lifecycle_servers": {"failed": [], "port": 8000, "port_free": true, "port_holders_after": [], "stopped": []}}
+stop-owned rc=0
+$ paper1ctl export --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --destination /workspace/exports/nvidia-campaign-v4-pilot-export-001
+{"archive_path": "/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.tar", "archive_sha256": "a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f", "campaign_id": "nvidia-campaign-v4-pilot", "schema_version": "paper1-nvidia-export-result-v1", "sums_path": "/workspace/exports/nvidia-campaign-v4-pilot-export-001/nvidia-campaign-v4-pilot.SHA256SUMS"}
+export rc=0
+"archive_sha256": "a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f"
+614M	/workspace/exports/nvidia-campaign-v4-pilot-export-001
+total 625871
+-rw-rw-rw- 1 root root        95 Dec  4 10:17 nvidia-campaign-v4-pilot.SHA256SUMS
+-rw-rw-rw- 1 root root 640890880 Dec  4 10:17 nvidia-campaign-v4-pilot.tar
+OK c10-export: export rc 0 at /workspace/exports/nvidia-campaign-v4-pilot-export-001; on the Mac check df -h (> 3 x the export size) before C12
+== Mac free space before C12 (needs > 3 x the export size)
+/dev/disk3s5   460Gi   364Gi    56Gi    87%    2.0M  583M    0%   /System/Volumes/Data

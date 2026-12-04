@@ -1,0 +1,8 @@
+report rc=0
+diagnostics rc=0
+report with --rehearsal on the pilot rc=2 (expected 2)
+timing-prior rc=0
+  "schema_version": "paper1-nvidia-timing-prior-v2",
+  "source_archive_sha256": "a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f"
+}
+OK post: report, diagnostics and timing-prior rc 0
