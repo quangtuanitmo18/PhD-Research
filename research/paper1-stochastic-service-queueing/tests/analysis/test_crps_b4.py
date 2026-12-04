@@ -395,3 +395,193 @@ def test_b4_agrees_with_current_where_current_meets_its_cap(kind, shape):
     for y in (0.3, 0.7, 2.5):
         cur = ps.crps_mixture(c, p, y, for_selection=True)
         assert abs(ps.crps_b4(c, p, y).value_s - cur.value_s) <= 1e-8
+
+
+# --- b4 in the parallel / persisted path (record section 2; section 7 "determinism") ---
+B4 = ps.CRPS_IMPLEMENTATION_VERSION_B4
+
+# One source for the task list, run in this process and in the two-process determinism test.
+_B4_TASKS_SRC = '''
+import math
+from analysis.main.probability_scores import DistributionSpec
+
+
+def b4_tasks():
+    """6 gamma k=2.0, 3 weibull k=8.3, 3 lognormal sigma=0.5 scale mixtures, distinct y."""
+    spec = [("gamma", 2.0)] * 6 + [("weibull", 8.3)] * 3 + [("lognormal", 0.5)] * 3
+    out = []
+    for i, (kind, shape) in enumerate(spec):
+        centre = -0.3 + 0.1 * i
+        mus = [centre + 1.2 * (j / 15 - 0.5) for j in range(16)]
+        raw = [math.exp(-0.15 * j) for j in range(16)]
+        tot = math.fsum(raw)
+        probs = tuple(w / tot for w in raw)
+        if kind == "lognormal":
+            comps = tuple(DistributionSpec(kind, (mu, shape)) for mu in mus)
+        else:
+            comps = tuple(DistributionSpec(kind, (shape, math.exp(mu))) for mu in mus)
+        out.append((comps, probs, 0.4 + 0.13 * i))
+    return out
+'''
+_b4_ns: dict = {}
+exec(_B4_TASKS_SRC, _b4_ns)  # noqa: S102 - fixed source above, shared with the subprocess test
+_b4_tasks = _b4_ns["b4_tasks"]
+
+
+@pytest.fixture
+def _no_crps_env(monkeypatch):
+    monkeypatch.delenv(ps.CRPS_WORKERS_ENV, raising=False)
+    monkeypatch.delenv(ps.CRPS_CACHE_DIR_ENV, raising=False)
+
+
+def _hexes(results):
+    return [(r.value_s.hex(), r.error_estimate_s.hex(), r.routine_id) for r in results]
+
+
+def test_b4_tasks_are_scored_by_b4():
+    assert [ps.crps_mixture_dispatch(c, p, y, implementation=B4).routine_id
+            for c, p, y in _b4_tasks()] == ["b4"] * 12
+
+
+def test_many_b4_serial_equals_dispatch(_no_crps_env):
+    tasks = _b4_tasks()
+    assert ps.crps_mixture_many(tasks, implementation=B4) == [
+        ps.crps_mixture_dispatch(c, p, y, implementation=B4) for c, p, y in tasks]
+
+
+def test_many_b4_pool_is_bit_identical(_no_crps_env):
+    par = ps.crps_mixture_many(_b4_tasks(), workers=3, implementation=B4)
+    ser = ps.crps_mixture_many(_b4_tasks(), workers=1, implementation=B4)
+    assert _hexes(par) == _hexes(ser)
+    assert par == ser
+
+
+_TWO_PROCESS_CODE = (
+    "import os, sys\n"
+    "sys.path[:0] = [os.path.join(os.getcwd(), 'src'), os.getcwd()]  # -I drops PYTHONPATH and cwd\n"
+    + _B4_TASKS_SRC
+    + '''
+import json
+import analysis.main.probability_scores as ps
+
+tasks = b4_tasks()
+order = list(range(len(tasks)))
+if sys.argv[1] == "reversed":
+    order.reverse()
+res = ps.crps_mixture_many([tasks[i] for i in order], workers=1, implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+out = dict(zip(order, ([r.value_s.hex(), r.error_estimate_s.hex(), r.routine_id] for r in res)))
+print(json.dumps([out[i] for i in range(len(tasks))]))
+'''
+)
+
+
+def test_b4_bit_identical_across_two_processes(_no_crps_env):
+    import json
+    import os
+    import subprocess
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PAPER1_")}
+    env.update(PYTHONPATH="src:.", PYTHONDONTWRITEBYTECODE="1")
+    outs = []
+    for order in ("forward", "reversed"):
+        proc = subprocess.run([sys.executable, "-I", "-B", "-c", _TWO_PROCESS_CODE, order], cwd=PAPER1,
+                              env=env, capture_output=True, text=True, check=True, timeout=600)
+        outs.append([tuple(row) for row in json.loads(proc.stdout)])
+    in_process = _hexes(ps.crps_mixture_many(_b4_tasks(), implementation=B4))
+    assert outs[0] == in_process
+    assert outs[1] == in_process
+    assert [h[2] for h in in_process] == ["b4"] * 12
+
+
+def test_store_never_mixes_implementations(tmp_path, _no_crps_env):
+    import json
+
+    t = _b4_tasks()[:3]
+    v2 = ps.crps_mixture_many(t, cache_dir=str(tmp_path))
+    b4 = ps.crps_mixture_many(t, cache_dir=str(tmp_path), implementation=B4)
+    assert [r.routine_id for r in b4] == ["b4"] * 3 and [r.routine_id for r in v2] == ["current"] * 3
+    keys = [json.loads(line)["key"] for line in (tmp_path / "crps-results.jsonl").read_text().splitlines()]
+    assert len(set(keys)) == 6
+    assert ps.crps_mixture_many(t, cache_dir=str(tmp_path)) == v2
+    assert ps.crps_mixture_many(t, cache_dir=str(tmp_path), implementation=B4) == b4
+    assert len((tmp_path / "crps-results.jsonl").read_text().splitlines()) == 6  # nothing recomputed
+
+
+def test_store_reverse_order_is_also_clean(tmp_path, _no_crps_env):
+    t = _b4_tasks()[:3]
+    b4 = ps.crps_mixture_many(t, cache_dir=str(tmp_path), implementation=B4)
+    v2 = ps.crps_mixture_many(t, cache_dir=str(tmp_path))
+    assert [r.routine_id for r in b4] == ["b4"] * 3 and [r.routine_id for r in v2] == ["current"] * 3
+    assert v2 == [ps.crps_mixture(c, p, y) for c, p, y in t]
+
+
+# Captured at 8161fa5 (whose _crps_task_key and CrpsPolicy are textually identical to 63302b6) by
+# calling _crps_task_key on this task with the default policy, and cross-checked by loading the
+# 63302b6 probability_scores.py from `git show` and calling its _crps_task_key: same digest.
+_V2_KEY_TASK = ((DistributionSpec("gamma", (2.0, 1.0)), DistributionSpec("gamma", (2.0, 1.5)),
+                 DistributionSpec("gamma", (2.0, 2.25))), (0.5, 0.3, 0.2), 0.7)
+V2_KEY_PIN_63302B6 = {
+    False: "6865988bcb0b0894b0449814d27a2dd4d893e6ed1ac4cb21d128abe80a5ac890",
+    True: "03bcce3d2a74d2d91599761015727d1f37930ee1d2922c8b23ae196e4c88b052",
+}
+
+
+@pytest.mark.parametrize("for_selection", [False, True])
+def test_v2_task_key_unchanged(for_selection):
+    c, p, y = _V2_KEY_TASK
+    pol = ps.CrpsPolicy()
+    assert ps._crps_task_key(c, p, y, pol, for_selection) == V2_KEY_PIN_63302B6[for_selection]
+    assert ps._crps_task_key(c, p, y, pol, for_selection, ps.CRPS_IMPLEMENTATION_VERSION) == \
+        V2_KEY_PIN_63302B6[for_selection]
+    assert ps._crps_task_key(c, p, y, pol, for_selection, B4) != V2_KEY_PIN_63302B6[for_selection]
+
+
+def test_b4_task_key_payload():
+    import hashlib
+    import json
+    from dataclasses import asdict
+
+    c, p, y = _V2_KEY_TASK
+    pol = ps.CrpsPolicy()
+    payload = {"schema": "paper1-crps-task-v2", "components": [asdict(x) for x in c],
+               "probabilities": list(p), "y_obs": y, "policy": asdict(pol), "for_selection": False,
+               "implementation": B4}
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    assert ps._CRPS_TASK_SCHEMA_B4 == "paper1-crps-task-v2"
+    assert ps._crps_task_key(c, p, y, pol, False, B4) == hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def test_unknown_implementation_is_refused_by_many(_no_crps_env):
+    with pytest.raises(ValueError, match="unknown CRPS implementation"):
+        ps.crps_mixture_many(_b4_tasks()[:1], implementation="x")
+
+
+def test_old_store_line_loads_as_current(tmp_path, monkeypatch, _no_crps_env):
+    import json
+
+    c, p, y = _V2_KEY_TASK
+    res = dataclasses.asdict(ps.crps_mixture(c, p, y))
+    del res["routine_id"]  # a line written before routine_id existed
+    line = {"key": V2_KEY_PIN_63302B6[False], "result": res}
+    (tmp_path / "crps-results.jsonl").write_text(json.dumps(line, sort_keys=True, allow_nan=False) + "\n")
+
+    def _boom(*_a, **_k):
+        raise AssertionError("recomputed a stored row")
+
+    monkeypatch.setattr(ps, "crps_mixture", _boom)
+    out = ps.crps_mixture_many([_V2_KEY_TASK], cache_dir=str(tmp_path))
+    assert out[0].routine_id == "current"
+    assert dataclasses.asdict(out[0]) == {**res, "routine_id": "current"}
+
+
+def test_b4_resume_does_not_recompute(tmp_path, monkeypatch, _no_crps_env):
+    tasks = _b4_tasks()
+    first = ps.crps_mixture_many(tasks, cache_dir=str(tmp_path), implementation=B4)
+    assert len((tmp_path / "crps-results.jsonl").read_text().splitlines()) == 12
+
+    def _boom(*_a, **_k):
+        raise AssertionError("recomputed a stored row")
+
+    monkeypatch.setattr(ps, "crps_b4", _boom)
+    monkeypatch.setattr(ps, "crps_mixture", _boom)
+    assert ps.crps_mixture_many(tasks, cache_dir=str(tmp_path), implementation=B4) == first

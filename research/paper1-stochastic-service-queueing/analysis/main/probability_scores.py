@@ -1519,12 +1519,19 @@ def crps_b4(
 # per row so an interrupted run resumes. Bit-identical to the serial loop: every row is computed by
 # the unchanged function on the same inputs. Configured at run time only (never part of a frozen
 # manifest): PAPER1_CRPS_WORKERS (default 1, serial) and PAPER1_CRPS_CACHE_DIR (default off).
+#
+# b4 (signed record docs/decisions/2026-12-04-paper1-crps-b4-record.md, section 2): every row goes
+# through crps_mixture_dispatch with the run's implementation id. The id is part of the resume key,
+# so one store never mixes implementations: v2 keys keep schema "paper1-crps-task-v1" and the same
+# fields (byte-identical, so pre-b4 stores still resume); b4 keys use "paper1-crps-task-v2" and add
+# "implementation". A stored line without routine_id is a pre-b4 v2 line and loads as "current".
 # ---------------------------------------------------------------------------------------------
 
 CRPS_WORKERS_ENV = "PAPER1_CRPS_WORKERS"
 CRPS_CACHE_DIR_ENV = "PAPER1_CRPS_CACHE_DIR"
 _CRPS_STORE_NAME = "crps-results.jsonl"
 _CRPS_TASK_SCHEMA = "paper1-crps-task-v1"
+_CRPS_TASK_SCHEMA_B4 = "paper1-crps-task-v2"
 
 
 def crps_parallel_settings() -> tuple[int, str | None]:
@@ -1546,12 +1553,14 @@ def crps_parallel_enabled() -> bool:
 
 def _crps_task_key(
     components: Sequence[DistributionSpec], probabilities: Sequence[float], y_obs: float,
-    policy: CrpsPolicy, for_selection: bool,
+    policy: CrpsPolicy, for_selection: bool, implementation: str = CRPS_IMPLEMENTATION_VERSION,
 ) -> str:
     import hashlib
     import json
     from dataclasses import asdict
 
+    if implementation not in CRPS_IMPLEMENTATIONS:
+        raise ValueError(f"unknown CRPS implementation {implementation!r}")
     payload = {
         "schema": _CRPS_TASK_SCHEMA,
         "components": [asdict(c) for c in components],
@@ -1560,17 +1569,23 @@ def _crps_task_key(
         "policy": asdict(policy),
         "for_selection": bool(for_selection),
     }
+    if implementation != CRPS_IMPLEMENTATION_VERSION:  # v2 payload stays byte-identical
+        payload["schema"] = _CRPS_TASK_SCHEMA_B4
+        payload["implementation"] = implementation
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _crps_chunk(args: tuple[list[tuple[int, tuple, tuple, float]], CrpsPolicy, bool]) -> list[tuple[int, object]]:
+def _crps_chunk(
+    args: tuple[list[tuple[int, tuple, tuple, float]], CrpsPolicy, bool, str],
+) -> list[tuple[int, object]]:
     """Worker: compute a chunk; returns (index, CrpsResult or the raised exception)."""
-    chunk, policy, for_selection = args
+    chunk, policy, for_selection, implementation = args
     out: list[tuple[int, object]] = []
     for idx, comps, probs, y in chunk:
         try:
-            out.append((idx, crps_mixture(comps, probs, y, policy=policy, for_selection=for_selection)))
+            out.append((idx, crps_mixture_dispatch(comps, probs, y, policy=policy, for_selection=for_selection,
+                                                   implementation=implementation)))
         except Exception as exc:  # noqa: BLE001 - re-raised in the parent, in input order
             out.append((idx, exc))
     return out
@@ -1618,12 +1633,18 @@ def crps_mixture_many(
     for_selection: bool = False,
     workers: int | None = None,
     cache_dir: str | None = None,
+    implementation: str = CRPS_IMPLEMENTATION_VERSION,
 ) -> list[CrpsResult]:
-    """``[crps_mixture(c, p, y, policy=policy, for_selection=for_selection) for c, p, y in tasks]``.
+    """``[crps_mixture_dispatch(c, p, y, policy=policy, for_selection=for_selection,
+    implementation=implementation) for c, p, y in tasks]``; for the default (v2) implementation
+    that is exactly ``crps_mixture``.
 
     Same results in the same order; the first failing task (by input order) re-raises its error.
-    ``workers`` / ``cache_dir`` default to :func:`crps_parallel_settings`.
+    ``workers`` / ``cache_dir`` default to :func:`crps_parallel_settings`. The implementation id is
+    part of the resume key (see :func:`_crps_task_key`).
     """
+    if implementation not in CRPS_IMPLEMENTATIONS:
+        raise ValueError(f"unknown CRPS implementation {implementation!r}")
     env_workers, env_cache = crps_parallel_settings()
     workers = env_workers if workers is None else int(workers)
     cache_dir = env_cache if cache_dir is None else cache_dir
@@ -1633,7 +1654,7 @@ def crps_mixture_many(
     keys: list[str] = []
     try:
         if store is not None:
-            keys = [_crps_task_key(c, p, y, policy, for_selection) for c, p, y in tasks]
+            keys = [_crps_task_key(c, p, y, policy, for_selection, implementation) for c, p, y in tasks]
             for i, k in enumerate(keys):
                 if k in store.results:
                     results[i] = store.results[k]
@@ -1648,7 +1669,8 @@ def crps_mixture_many(
             for i in todo:
                 c, p, y = tasks[i]
                 try:
-                    _record(i, crps_mixture(c, p, y, policy=policy, for_selection=for_selection))
+                    _record(i, crps_mixture_dispatch(c, p, y, policy=policy, for_selection=for_selection,
+                                                     implementation=implementation))
                 except Exception as exc:  # noqa: BLE001 - re-raised below, as the serial loop would
                     results[i] = exc
                     break  # serial order: nothing after the first failure is computed
@@ -1662,7 +1684,7 @@ def crps_mixture_many(
                 for j in range(0, len(todo), size)
             ]
             with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
-                futures = [pool.submit(_crps_chunk, (chunk, policy, for_selection)) for chunk in chunks]
+                futures = [pool.submit(_crps_chunk, (chunk, policy, for_selection, implementation)) for chunk in chunks]
                 for fut in as_completed(futures):
                     for idx, value in fut.result():
                         _record(idx, value)
