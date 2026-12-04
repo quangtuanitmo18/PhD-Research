@@ -1,11 +1,11 @@
-# Paper 1 decision record (DRAFT, revision 2): main-campaign sample sizes after pilot 2 (2026-12-04)
+# Paper 1 decision record (DRAFT, revision 3): main-campaign sample sizes after pilot 2 (2026-12-04)
 
-- **Status:** DRAFT revision 2, not signed. Category B: it changes n, seeds, floors and run tables of signed records.
+- **Status:** DRAFT revision 3, not signed. Category B: it changes n, seeds, floors and run tables of signed records.
   - Order: this draft → the reviewer → the researcher's signing phrase → code. **No code, config, image or pod** follows from this file before the signature.
   - **Nothing is signed until the erratum is complete** (`docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4): the delegation is ratified (2026-12-04); the C0 rule and the supervisor e-mail date are still open.
   - Per DR-4 R4.11, the sample-size record is signed after the pilot and before DEV.
-- **Revision 1:** commit `78705fd`.
-- **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). The changes are listed in §11.
+- **Revision 1:** commit `78705fd`. **Revision 2:** commit `68bc7e2`.
+- **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). **Revision 3** adds decision (e), sealed FINAL (§6A), as ruled on 2026-12-04, and recomputes time and cost without a pod-billed freeze. The changes are listed in §11.
 - **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/` (README §1–§9). The planning harness is accepted by the reviewer as planning evidence. Pilot data are PILOT_ONLY: nothing frozen is fitted or tuned on them.
 - **Unchanged:** hypotheses H1–H4, the six E3 loads, the frozen tolerances (mean 0.10, p95 0.15, p99 0.20, deadline 0.05), both models, E6.
 
@@ -131,6 +131,8 @@ Totals:
 
 ## 6. Freeze wait, rehearsed (ruled: "state the expected wait from that, not 6 h assumed")
 
+**Revision 3:** the rental no longer waits for the freeze. Decision (e) of §6A applies, and options (a)–(d) below are not taken. The 91 h stays the expected Mac time of the freeze.
+
 The parts of the freeze that exist as frozen code were rehearsed on this Mac with planning data (evidence §8, `scripts/freeze_bench.py`): an M4 with 10 cores, 8 workers, the v4 output cap M* = 1 024, synthetic rehearsal truth.
 
 | Part | Measured | At DEV size |
@@ -155,7 +157,250 @@ What this means for the rental: a pod held idle through the freeze costs about *
 | (c) run the CRPS selection on a rented many-core CPU machine | the pod still waits, but for less time: hours, if the machine is ≥ 64 cores | a new billable resource, and the code must run there (no source change). Not measured. |
 | (d) a smaller b3 subsample, for example 192 rows per run | ≈ 37 h | changes the signed b3 (Category B). The CRPS record measured P(same winner) 0.976 at 192 rows under a misspecified truth. |
 
-## 7. Time, cost, caps and balance (brief Part 6, recomputed for revision 2)
+## 6A. Decision (e): sealed FINAL (reviewer ruling, 2026-12-04; revision 3)
+
+**Decision (e), as ruled.**
+- FINAL collection does not depend on the frozen models: loads, seeds, sizes and schedules are fixed before DEV.
+- So FINAL is collected directly after DEV on the same pod.
+- FINAL stays unread by any model analysis until the model manifest is frozen.
+- The freeze then runs on the Mac at no GPU cost, however long it takes; about 91 h by §6.
+- Options (a)–(d) of §6 are not taken.
+
+The conflict table, with `path:line`, is in evidence `outputs/sealed-final-conflicts.md`. It was read-only at `14006f2`. The code gates C1, C3 and `open_final_gate` were re-read by the main session.
+
+### 6A.1 Conflicts: rules and code that tie FINAL collection to the model freeze
+
+**Records (signed files are not edited; each sentence is read through this record once signed):**
+
+| Record | Says today | Under (e), read as |
+|---|---|---|
+| DR-1 common rules `:24`, `:184`; DR-2 Q2 `:47`; DR-4 §11 `:260` | "FINAL is opened once" | unchanged; "opened" is defined in 6A.2 |
+| DR-1 H1b `:81` | the prediction is "written into the freeze record before FINAL" | "…before FINAL is **opened**". Better: SCV₁ (TRAIN CL-MIX1 k = 1, seeds 11, 29) is computed in the pre-FINAL gate (6A.4) and its predicted sign written down **before FINAL is collected**. That needs a few lines of code; H1b has none today. |
+| DR-2 R4.6 `:165-168` | 3B parameters frozen "before E5 FINAL-3B is **run**" | "…before E5 FINAL-3B is **opened**" |
+| DR-4 R4.12 `:205-213` | "Preferred: DEV, **freeze** and FINAL on one rented host" | "DEV and FINAL in one rental, without release"; the 5 % λ̂_cap requalification applies only if the pod is lost between DEV and FINAL |
+| DR-4 §5 `:118-119` (top-ups "only before the freeze, never FINAL") | — | top-ups run **before FINAL collection** (6A.4); after FINAL collection there are none (6A.5) |
+| WP5 G5 = INCONCLUSIVE `:126` ("one additional OPEN-DEV collection may be planned") | — | under (e) that collection would follow FINAL collection on a new host. **Rule proposed:** it is allowed only with an E0 + CAP-CAL requalification within 5 % of the DEV λ̂_cap; FINAL stays unread; otherwise M3 stays descriptive (6A.5) |
+| Deadline-grid binding O2 `:110-117` | the frozen deadlines are checked against the FINAL grid **at collect** | checked at the analysis gate when FINAL is opened (code below) |
+| Order A, chat decision 2026-11-15 (`docs/plans/2026-11-15-paper1-v4-s6-contract-plan.md:223-227`) and code comments `nvidia_commands.py:5375-5377`, `:7047-7048` | 7B MF → DEV 3B → 3B MF → one FINAL scenario freeze | **replaced by (e).** The new pod order is in the table below. "7B MF signed before any 3B fit" is kept on the Mac. |
+| Sample-size draft §6 options (a)–(d) | — | superseded by (e) |
+
+New pod order under (e):
+
+| # | Step |
+|---|---|
+| 1 | qualify, estimate (CAP-CAL, DEADLINE-CAL, 7B) |
+| 2 | scenario freeze (SF) dev, then collect DEV-7B |
+| 3 | estimate 3B, SF dev-3b, then collect DEV-3B |
+| 4 | DEV export and copy, then the pre-FINAL gate on the Mac (6A.4), then top-ups if any |
+| 5 | FINAL SF (equal to the DEV SFs, existing check C8) |
+| 6 | collect E3, E6, E5 |
+| 7 | S6 closing check |
+| 8 | export, `COPY_VERIFIED`, release |
+
+Then, on the Mac: 7B MF (signed), then 3B θ fit, then 3B MF (signed), then FINAL is opened.
+
+The 2026-10-13 runbook §10 (`:281-283`) already described a same-session sealed-FINAL workflow. It is precedent, not authority.
+
+**Code that blocks (e) today (`src/paper1/`, guardrail 4; Category B; then a new image):**
+
+| # | Where | What it does | Change under (e) |
+|---|---|---|---|
+| C1 | `nvidia_commands.py:6908-6931` (candidate main manifest) | a FINAL scenario freeze needs a verified 7B model-freeze bundle | removed from the pod side |
+| C2 | `nvidia_evidence.py:2118-2131`, `:1854-1869` | the FINAL main manifest must carry `model_freeze_receipt_sha256` and the MF evidence | optional or removed for FINAL |
+| C3 | `nvidia_commands.py:7441-7466` | FINAL collect re-verifies the MF and the O2 deadline equality | removed from collect; O2 moves to the analysis gate |
+| C4 | `nvidia_commands.py:7035-7056` | the 3B MF receipt is sealed into the FINAL manifest | removed; the 3B receipt is bound on the analysis side |
+| C5 | `nvidia_commands.py:5633-5662`, `nvidia_contract.py:1360-1368` | E5 runs are refused without the 3B receipt | removed; same binding on the analysis side |
+| C12 | `tests/test_nvidia_v4_execution_gates.py:57, :105, :135`; `tests/test_nvidia_v4_dev_7b_copy_check.py:115, :164, :170`; `tests/test_nvidia_remediation_audit.py:3951` | pin today's order | change after signature |
+| C13 | the image | C1–C5 are pod code | **a new image build and its T9 cycle** (billable; approval). It can ride the rebuild already needed for the sample-size code of §9. |
+
+- Kept unchanged, because they are the (e) invariants:
+  - C6: FINAL only from a SIGNED sample-size config;
+  - C7: no scenario freeze once FINAL artefacts exist;
+  - C8: the FINAL SF equals the DEV calibrations;
+  - C10: FINAL runs are written to `sealed-final/`, and the release excludes it.
+- Not a shortcut: the FULL_STUDY `nvidia-campaign-v4-main` campaign skips the MF checks, but it always refuses E5 and skips the DEV-equality check.
+- Inferred, not verified: under today's order A, `evaluate_final` needs the FINAL schedule hashes inside the frozen MF bundle (`analysis/main/evaluate.py:374-378`), while those hashes come from the FINAL SF, which needs the MF. That is a cycle. Under (e) it disappears, because the FINAL SF exists before the MF. One fixture test would confirm it.
+
+### 6A.2 Definition of "opened", and what may touch sealed data
+
+**FINAL is opened** when any FINAL row is read by an analysis that involves a model, a fit, a selection or a hypothesis. FINAL is opened once, after the 7B and 3B model manifests are frozen and their receipts verified.
+
+**Allowed on sealed FINAL data:**
+
+| Operation | Allowed | Shows only |
+|---|---|---|
+| collect-side verification on the pod (`paper1ctl verify`, capture status) | yes | schema, ids, counts, status, timestamps, drain, errors |
+| measurement checks M1–M9 per run | yes, as PASS / FAIL / NOT_COMPUTED with counts | no S, W, T, N statistics (no means, quantiles or CDFs) |
+| export, copy, `verify-copy`, SHA-256 of the archive and inventory | yes | digests and sizes |
+| backup and second copy | yes | — |
+| any statistic of S, W, T or N; any fit, score, selection, verdict, figure | **no**, until opened | — |
+
+Today `measurement_report_v4` and `diagnostics_v4` read TRAIN and SELECTION only. No tool runs M1–M9 on FINAL runs yet; a FINAL-mode measurement report that prints only outcomes and counts would be new code, and is optional. Not verified: whether `paper1ctl collect` or `status` prints any FINAL outcome statistic in its logs. It must be checked before FINAL, and silenced if it does.
+
+### 6A.3 Seal mechanics
+
+1. After the FINAL export, the FINAL archive is copied and verified (`COPY_VERIFIED`), and its SHA-256 and the `sealed-final/` inventory digest are recorded in the rental record.
+2. The model-freeze record (7B, and 3B) cites that SHA-256 and states that no FINAL row was read before the freeze.
+   - Proposed: the MF receipt **commits to the sealed-final inventory digest**, so that the data opened are provably the data sealed.
+3. The analysis refuses FINAL without the frozen manifest. **It already does:**
+   - `load_rows` reads FINAL only through `open_final_gate` (`analysis/preregistered/campaign_rows.py:73-82`, `:276-281`), which verifies the frozen bundle and the receipt digest;
+   - every fit calls `require_split` (`analysis/main/length_model.py:23-37`), which raises on any FINAL row;
+   - the adapter checks the FINAL schedule hashes before reading FINAL (`analysis/adapter/final_bundles.py:61-95`);
+   - `evaluate_final_from_files` loads the frozen bundle first (`analysis/main/evaluate.py:3838-3850`).
+
+   **Missing on the analysis side:** the O2 deadline check and the 3B-receipt binding for E5. Both are on the pod today (C3, C5) and must move to the analysis gate before the pod checks are removed.
+4. Opening is logged once, with the time, the receipts and the archive SHA. A second opening is refused or recorded as such.
+
+### 6A.4 Fast pre-FINAL gate (rehearsed)
+
+Purpose: run every DEV check whose failure would need more DEV data, while the pod still exists, and run the top-ups **before FINAL starts**.
+
+| Check | Tool today | Rehearsal |
+|---|---|---|
+| M1–M5, M7–M9, KV-sampler pair | `python -m analysis.preregistered.measurement_report_v4` | pilot 2 (26 runs): **2 s** |
+| μ̂(c) precision R2.6, capacity consistency R2.7, M6 trajectory gate, G, τ̂ | `python -m analysis.preregistered.diagnostics_v4` | pilot 2: **58 s** |
+| C_adm coverage, R3.12 distinct prompts, R3.8 hazard support | `analysis.preregistered.coverage_gates_v4.coverage_report`: library, **no CLI, no v4 row adapter** | 64 000 synthetic TRAIN rows: **0.02 s** |
+| H1b SCV₁ (predicted sign written before FINAL) | none | — |
+| WP5 G1–G7 | no gate-evaluation entry point | — |
+
+Evidence: `outputs/pre-final-gate-timing.txt`. Projected to DEV (54 runs, 86 550 completions), the computing part takes about 5 minutes (cap 15 minutes).
+
+The pod waits for:
+1. the DEV export and copy (DEV is about 4.6 times pilot 2, so a few GB; minutes);
+2. the gate;
+3. the reading.
+
+Expected pod idle is **about 0.5 h**, with a cap of 2 h. Top-ups, if a gate fails, follow DR-4 §5: at most one per gate and cell (`MAX_TOP_UPS_PER_GATE_AND_CELL = 1`).
+
+| Top-up | Size | Time |
+|---|---|---|
+| OPEN-DEV TRAIN seed | 2 000 | ≤ about 1 h |
+| CL-MIX1 TRAIN seed | at the cell's size | ≤ about 2.5 h |
+
+Expected 0 h; cap 6 h.
+
+Needed before (e) can run, all of it code after signature:
+- a coverage-gate CLI with a v4 row adapter;
+- SCV₁ for H1b;
+- top-up campaign ids. The v4-dev seeds are fixed (`nvidia_contract.py:1072-1074`), so a top-up needs a new campaign id and config.
+
+### 6A.5 What can still go wrong after FINAL is collected, and what the record says then
+
+| Event (found on the Mac, FINAL sealed) | What the record says |
+|---|---|
+| M3 not qualified (no eligible kernel, `select_service_family_v4` step 3) or WP5 not `FROZEN_WP5` | M3 is descriptive only; **H2 is not tested** (reported as "not tested", never as rejected); L1 and L1-const are scored as planned |
+| WP5 G5 INCONCLUSIVE | the extra OPEN-DEV collection of WP5 `:126` needs a new rental and host. Allowed only with requalification within 5 % of the DEV λ̂_cap. Otherwise M3 stays descriptive. FINAL stays unread either way. |
+| R2.7 capacity inconsistency or an R2.6 failure missed by the gate | stated as a limitation of L1 / L1-const at the affected levels; no new FINAL |
+| a measurement check fails on a FINAL run (M1, M5, M9) | the run's verdict contribution follows the signed check consequences (DR-4 §4); no rerun of FINAL |
+| a defect in the frozen chain found after opening | the fix is reported and both results are shown; no model is refitted on FINAL (DR-1 `:132`) |
+| the 3B MF fails to freeze | E5 / Table 4 is reported as not evaluated; the 7B results stand |
+| the pod is lost during FINAL | runs already collected stay sealed. A new host requalifies within 5 % (R4.12), and the missing FINAL runs are collected from the same schedules. |
+
+Nothing in this table reads FINAL to decide what to do.
+
+### 6A.6 Time, cost, caps and balance under (e)
+
+These replace §7 for the rental.
+
+| Part | Expected h |
+|---|---|
+| Setup, qualify, estimate, rehearsal (pilot-2 actuals) | 6.2 |
+| DEV collect (7B and 3B) | 43.6 |
+| DEV export and copy, pre-FINAL gate (pod idle) | 0.5 |
+| Top-ups | 0 (contingent) |
+| FINAL collect (E3 58.4, E5 5.9, E6 3.4, S6 1.2) | 68.9 |
+| FINAL export, copy, verify, terminate | 1.0 |
+| **Total** | **≈ 120.2 h ≈ 263 USD** at 2.19 USD/h |
+| Model freeze and FINAL scoring | on the Mac, no GPU cost (6A.7) |
+
+| Stage | Cap h | Cap USD |
+|---|---|---|
+| setup C1–C5 | 2.5 | 5.5 |
+| qualify | 5.2 | 11.4 |
+| estimate | 5.3 | 11.6 |
+| rehearsal (code) | 4.33 | 9.5 |
+| DEV collect | 56.7 | 124.2 |
+| DEV export and pre-FINAL gate | 2.0 | 4.4 |
+| top-ups | 6.0 | 13.1 |
+| FINAL collect | 89.6 | 196.2 |
+| export reserve | 3.0 | 6.6 |
+| **Whole rental** | **174.6** | **≈ 382 USD** |
+
+**Balance checks per stage (ruled):**
+- **Before DEV:** the caps up to and including DEV, 74.0 h, so **≈ 162.1 USD**.
+- **Before FINAL:** the FINAL cap plus the export reserve, 92.6 h, so **≈ 202.8 USD**.
+  - If top-ups run, they are checked before them, with their cap added: 98.6 h, ≈ 216.0 USD.
+- Practical consequence: the expected spend before FINAL is about 50.3 h, ≈ 110 USD. To pass the before-FINAL check without a mid-rental top-up, the starting balance must be **≈ 313 USD** (110 + 202.8), and ≈ 369 USD if every stage before FINAL, the gate included, runs to its cap.
+
+### 6A.7 FINAL online CRPS on the Mac at M = 1 024 (projection; off the critical path)
+
+Rows: b3 scores at most 500 rows per run.
+
+| Stage | Runs | Rows |
+|---|---|---|
+| E3 | 40 | 20 000 |
+| E5 | 12 | 6 000 |
+| E6 | 6 | 3 000 |
+| **Total** | 58 | **≈ 29 000** |
+
+FINAL scores the winner and B0, and B0 is `token_linear` (`analysis/main/service_model.py:598`). Per-row cost is from the freeze bench (pool of 8; evidence §8).
+
+| Winning family | Winner alone | Winner + B0 |
+|---|---|---|
+| gamma | 178 h | **209 h** |
+| lognormal | 32 h | 63 h |
+| weibull | 23 h | 53 h |
+| token_linear (= B0) | 31 h | 31 h |
+
+Not verified: real rows, E5 scored with the 3B kernel at the same cost, and the Duan or round-6 extra passes.
+
+### 6A.8 Faster CRPS prototype (option b4; off the critical path; no adoption)
+
+Evidence: `crps-b4/` (README with method, error budget, reproduce commands and SHA-256 of every file). The code lives outside `analysis/main/`; nothing under `src/`, `analysis/`, `tests/` or `configs/` changed.
+
+**Method.**
+- CRPS = ∫F² + ∫S², in t = log s, on a fixed composite Gauss–Kronrod 7/15 grid, with a breakpoint at log y.
+- Every online mixture is a scale mixture (one shape; the scale varies with N). So each component is the same base CDF shifted in log s. Only the components whose CDF is not yet 0 or 1 at a node are evaluated (truncation 1e-17); the parts outside the support are added in closed form.
+- Gamma uses a cubic-Hermite table of P(k, e^v), checked at every cell midpoint (largest error 3.5e-14).
+- Error budget per row: Σ|K15 − G7| + the current routine's tail bound + truncation + table term, against the 1e-8 s selection cap. The largest budget seen was 4.1e-12 s (gamma).
+
+**Result** (synthetic rehearsal rows built exactly as `scripts/freeze_bench.py` builds them, M = 1 024, 100 rows per family; the current routine is `crps_mixture(..., for_selection=True)`; no pilot or FINAL row is read):
+
+| Family | Current, s per row (single process, 4 rows) | b4, s per row | Speed-up | Largest abs difference | Current error estimate, largest |
+|---|---|---|---|---|---|
+| token_linear | 19.2 | 0.019 | ≈ 1 000× | 3.5e-13 s | 3.7e-12 s |
+| lognormal | 20.3 | 0.019 | ≈ 1 050× | 3.5e-13 s | 3.5e-12 s |
+| weibull | 13.7 | 0.054 | ≈ 250× | **3.7e-10 s** | 3.0e-11 s |
+| gamma | 105.2 | 0.109 | ≈ 970× | 5.6e-13 s | 3.4e-11 s |
+
+Against the in-pool times of §6 the speed-ups are 440–1 730×. The current routine failed on no row.
+
+**Checked by the main session** (scratchpad script, not part of the evidence):
+- b4 re-run on 12 rows per family: bit-identical to the stored values; same per-row times.
+- Current routine re-run on row 3: token_linear differs from b4 by 3.46e-13 s (19.1 s per row); weibull by 3.657e-10 s (13.7 s per row).
+- Largest differences recomputed from the raw row files: equal to the table.
+- File SHA-256 values match the `crps-b4/README.md` table.
+
+**Finding: the current routine is biased on weibull.**
+- Its weibull value is higher than b4 on every one of the 100 rows, by 0.85 to 3.66 × 10⁻¹⁰ s (median 1.85 × 10⁻¹⁰ s). That is up to 12× its own error estimate.
+- A brute-force check (production CDFs, no windowing, fine grid) on the 10 worst rows agrees with b4 to ≤ 1e-15 s. The current routine is the one that is off.
+- The bias is 27× below the 1e-8 s cap and about 10⁻⁹ of a typical CRPS (≈ 0.3 s), so it cannot change a family ranking. But the current routine's error estimate is not a bound for weibull. Root cause not looked for. It is reported here; no change to `analysis/main/` is proposed by this record.
+
+**What b4 would change** (projection only, single process, same synthetic rows):
+
+| Step | Current (§6, §6A.7) | With b4 |
+|---|---|---|
+| Freeze family selection, 10 000 SELECTION rows × 4 families | ≈ 91 h (pool of 8) | ≈ 0.56 h single process |
+| FINAL scoring, 29 000 rows, winner + B0 | 31–209 h (pool of 8) | 0.15–1.0 h single process (gamma winner: ≈ 1.0 h) |
+
+**No adoption.** b4 is option b4 of the 2026-11-13 CRPS runtime record (`docs/decisions/2026-11-13-paper1-crps-runtime.md:85`, marked "not now"). That record defines b4 for lognormal mixtures with a fixed Gauss–Legendre rule; the prototype is wider (all four families, Gauss–Kronrod 7/15), because the ruling asks for every family. Adopting it changes the estimator code path of a signed selection step: Category B, with its own record, tests against the current routine, and sign-off. Before any adoption:
+- b4's error estimate needs the roundoff term that the current routine has (16 · ulp); at y = 1 000 b4 reports 2e-14 s against an actual 6.8e-13 s;
+- small shapes (weibull or gamma k near 1), other caps, the oracle and `FIXED_LENGTH` paths, the rho families and mixed-shape mixtures must be covered (b4 raises `NotImplementedError` on the last; it has no fallback);
+- real rows, and determinism across machines.
+
+Under (e) none of this is on the critical path: the 91 h freeze runs on the Mac at no GPU cost.
+
+## 7. Time, cost, caps and balance (revision 2; superseded for the rental by §6A.6)
 
 Basis: the bottom-up model of evidence §3, revision 2 run table, 2.19 USD/h. It reproduces pilot-2 collect within 0.5 %.
 
@@ -215,15 +460,35 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 | `analysis/preregistered/measurement_report_v4.py:246-276`, `:570-575` or the export | M8 Category A fix |
 | tests: `tests/test_nvidia_contract_v4_rules.py:35-37`, `:57-76`, `:159-160`, `:187-209`; `tests/test_uniform_output_cap.py:49`, `:60`; `tests/test_nvidia_release_v4_campaigns.py:40`; `tests/analysis/test_v4_sample_size_and_gates.py` (10 333 × 6 pins, floors); `tests/test_nvidia_v4_execution_gates.py:94-95`; `tests/test_nvidia_workload_v4.py:329-343` (re-run on the new plans) | follow the signed record, citing it |
 | records, one line each (signed files not edited): the E6 reuse note ("at least 11 000" → "at least 5 500"), DR-5 wording for q = 8 | — |
+| (e), revision 3: `src/paper1/nvidia_commands.py:6908-6931` (C1), `:7441-7466` (C3), `:7035-7056` (C4), `:5633-5662` (C5); `src/paper1/nvidia_evidence.py:2118-2131`, `:1854-1869` (C2); `src/paper1/nvidia_contract.py:1360-1368` (C5), `:1072-1074` (top-up campaign ids) | remove the model-freeze dependence of the FINAL scenario freeze and collect; then a new image (C13) |
+| (e): `analysis/preregistered/campaign_rows.py` / `analysis/adapter/final_bundles.py` (FINAL gate) | add the O2 deadline check and the 3B-receipt binding for E5; log the single opening; optionally bind the sealed-final inventory digest |
+| (e): new CLI for `analysis/preregistered/coverage_gates_v4.coverage_report` with a v4 row adapter; SCV₁ for H1b | pre-FINAL gate |
+| (e) tests: `tests/test_nvidia_v4_execution_gates.py:57, :105, :135`; `tests/test_nvidia_v4_dev_7b_copy_check.py:115, :164, :170`; `tests/test_nvidia_remediation_audit.py:3951` | follow the signed (e) record |
 
 ## 10. Open points
 
-1. **Freeze-wait strategy, (a)–(d) of §6.** It decides about 200 USD and whether R4.12 requalification can happen between DEV and FINAL.
+1. **Decision (e), sealed FINAL (§6A).** It needs a signed record replacing order A, the code changes C1–C5 and C12, a new image (C13), a coverage-gate CLI, SCV₁ for H1b, top-up campaign ids, and the O2 and 3B-receipt checks on the analysis side.
+   - Open: whether the MF receipt commits to the sealed-final inventory digest (6A.3);
+   - open: the host rule for a post-FINAL WP5 G5 collection (6A.1, proposed);
+   - open: whether `paper1ctl collect` / `status` prints any FINAL statistic (6A.2).
 2. S11 on the frozen chain before DEV (gate A3).
 3. Second physical copy of the pilot-2 data: **deferred by the researcher on 2026-12-04** ("dữ liệu pilot2 cứ để đay đã ko cần cắm ngoài": keep it here for now, no external disk). The data and a backup stay on the same internal disk, read-only. That leaves a single-disk risk, accepted by the researcher. If a copy is made later, check the export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`.
 4. The erratum: the delegation is ratified (researcher, chat, 2026-12-04). Still missing: the C0 rule in his own words and the date of the supervisor e-mail.
 
-## 11. Changes from revision 1 (78705fd)
+## 11. Changes
+
+**Revision 2 → revision 3:**
+
+| § | Revision 2 | Revision 3 |
+|---|---|---|
+| status | revision 2 | revision 3; adds (e) |
+| 6 | options (a)–(d), none chosen | not taken; (e) applies; 91 h = Mac freeze time |
+| 6A | — | new: conflicts (records, code C1–C13), definition of "opened" and allowed operations, seal mechanics, pre-FINAL gate rehearsed (2 s + 58 s on pilot 2; about 5 min at DEV), post-FINAL failure cases, time and cost (120.2 h, 263 USD; caps 174.6 h, 382 USD; balance before DEV 162.1 USD, before FINAL 202.8 USD), FINAL CRPS projection, b4 prototype |
+| 7 | the rental table | kept for the record; superseded by 6A.6 |
+| 9 | pins of revision 2 | plus the (e) pins of 6A.1 |
+| 10 | open point 1: freeze strategy | open point 1: (e) prerequisites |
+
+**Revision 1 → revision 2 (78705fd → 68bc7e2):**
 
 | § | Revision 1 | Revision 2 |
 |---|---|---|

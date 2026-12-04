@@ -322,3 +322,40 @@ Planning world, closed loop k = 16, 40 runs of 10 000 completions:
 | Total collect | 116 | 342 422 | 112.5 |
 
 The whole-rental figures are in the draft record §7.
+
+## 11. Revision 3 (reviewer ruling of 2026-12-04, decision (e) "sealed FINAL")
+
+Draft record §6A. Still no FINAL row read and no source file changed.
+
+### 11.1 Conflict check — `outputs/sealed-final-conflicts.md`
+
+- Read-only, by a subagent of this session at `14006f2`. The main session re-read the code gates C1 (`src/paper1/nvidia_commands.py:6908-6931`), C3 (`:7441-7466`) and `open_final_gate` (`analysis/preregistered/campaign_rows.py:73-82`). The other rows are as the subagent read them; the file's header says so.
+- Result: the signed records mostly say "before FINAL is opened"; four places need rewording. The pod code blocks (e) today (C1–C5, a new image needed). The analysis-side FINAL guard already has the shape (e) needs, except the O2 deadline check and the 3B-receipt binding.
+
+### 11.2 Pre-FINAL gate rehearsal — `outputs/pre-final-gate-timing.txt`
+
+- On the pilot-2 extract (26 runs, read-only): `measurement_report_v4` 2 s, `diagnostics_v4` 58 s. `coverage_report` on 64 000 synthetic TRAIN rows: 0.02 s (library only; no CLI, no v4 row adapter).
+- Projection to DEV (about 4.6× pilot 2): about 5 min of computing; cap 15 min. The outputs went to the session scratchpad and were not kept.
+
+### 11.3 FINAL online CRPS projection (draft §6A.7)
+
+- Arithmetic on the freeze bench of §8, no new run: b3 rows at most 500 per run, E3 40 runs, E5 12, E6 6, so about 29 000 rows; per-row in-pool cost / 8 workers.
+- Winner + B0 (`token_linear`): gamma 209 h, lognormal 63 h, weibull 53 h, token_linear 31 h.
+
+### 11.4 Faster CRPS prototype b4 — `crps-b4/`
+
+- Built by a subagent of this session; method, error budget, results, reproduce commands and the SHA-256 of every file are in `crps-b4/README.md`. Synthetic rehearsal rows only (the same generator as `scripts/freeze_bench.py`), M = 1 024, 100 rows per family.
+- Speed-up against the current `crps_mixture` (single process): token_linear ≈ 1 000×, lognormal ≈ 1 050×, weibull ≈ 250×, gamma ≈ 970×. Largest absolute differences: 3.5e-13, 3.5e-13, 3.7e-10 and 5.6e-13 s.
+- The weibull difference is a bias of the current routine (0.85–3.66 × 10⁻¹⁰ s, always positive; up to 12× its own error estimate), confirmed by a brute-force check on 10 rows (`outputs/weibull_arbiter.json`).
+- Checked by the main session with a scratchpad script (not kept here): b4 re-run on 12 rows per family is bit-identical to `outputs/proto_rows.json`; the current routine re-run on row 3 gives the same differences (token_linear 3.46e-13 s, weibull 3.657e-10 s); the largest differences recomputed from the raw row files match `outputs/summary.json`; the file hashes match the table in `crps-b4/README.md`.
+- No adoption (Category B). Not verified: see `crps-b4/README.md`.
+
+## 12. File digests (SHA-256, revision 3 additions)
+
+The `crps-b4/` files are listed in `crps-b4/README.md`; only that README is listed here.
+
+```
+4f6a1f856f3c878d895278977756a2588802db85f8da6f54a388a74c7671012a  outputs/pre-final-gate-timing.txt
+c87a306b0ecc2f7feea4736a2081cb1c0f2c80dce86241ff2803aa260032f3ac  outputs/sealed-final-conflicts.md
+a2855320d7be5f998f19b330a81aecc0cb8c39cf87edd2bcc599b2feb237973a  crps-b4/README.md
+```

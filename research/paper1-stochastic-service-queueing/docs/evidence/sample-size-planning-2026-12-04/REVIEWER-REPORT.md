@@ -1,80 +1,58 @@
-# Report for the reviewer: sample-size draft, revision 2 (2026-12-04)
+# Report for the reviewer: sample-size draft, revision 3 (2026-12-04)
 
-**Verdict.** Revision 2 writes every decision of the ruling into the draft. It is not signed, and no code was changed.
+**Verdict.** Revision 3 writes decision (e), sealed FINAL, into the draft as a new §6A and checks it as the ruling asked. It is not signed, and no code was changed. Everything else in revision 2 is unchanged.
 
-One new finding needs a decision before the standing authorization: **the freeze wait, rehearsed as ruled, is about 91 h on this Mac, not 6 h.**
-- The time is online CRPS family selection at M* = 1 024 over about 10 000 SELECTION rows; gamma is about 68 % of it.
-- With the pod waiting through the freeze (option (a)), the rental is about 211 h and 462 USD.
-- Without a pod-billed freeze it is about 120 h and 263 USD.
-- The draft lists four options, (a)–(d), in §6 and chooses none.
+**(e) is compatible with the signed records but blocked by pod code today.**
+- Four record sentences need rewording: DR-1 H1b, DR-2 R4.6, DR-4 R4.12, DR-4 §5.
+- Five pod-side gates in `src/paper1/` (C1–C5) refuse a FINAL scenario freeze or FINAL collect without a verified model freeze. Removing them is Category B, guardrail 4, and needs a new image with its T9 cycle (billable; approval).
+- The analysis side already refuses FINAL without a frozen manifest. Missing there: the O2 deadline check and the 3B-receipt binding for E5, which are on the pod today and must move before the pod checks go.
 
-Revision 1 is commit `78705fd`; revision 2 is the commit that adds this file.
+**Rental under (e):** about 120.2 h ≈ 263 USD expected; caps 174.6 h ≈ 382 USD. Balance check before DEV 162.1 USD; before FINAL 202.8 USD (216.0 USD with top-ups). Without a mid-rental top-up the starting balance must be about 313 USD.
+
+Revision 1 is `78705fd`, revision 2 is `68bc7e2`; revision 3 is the commit that adds this file.
 
 ## Ruling items and where they are written
 
-| Ruling item | Draft revision 2 |
-|---|---|
-| 1 B1: option (a), floors 1 000 at 0.20–0.60, 0.75 out of `tail_cells` at 5 000, with the half-widths cited | §4 |
-| 2 S4: 8 × 10 333, remainder unused | §2, §4 |
-| 3 H2 at 0.85: declaration with 0.044 | §5, declaration 3 |
-| 4 μ̂(16): K16 TRAIN 11, 29 × 10 000; about 16 000 at c = 16; ±1.55 % | §2, §5 |
-| 5 S5 scope: TRAIN only at 10 000, SELECTION K16 at 1 000 | §2 |
-| 6 S6: paired seeds and protocol, opening value as reference, own path, descriptive, 5 % reported only, standing authorization, plan compares (i) and (ii) | §5 |
-| 7 The whole-rental cap replaces the 110 GPU-h figure | §7 |
-| 8 A2: S3 adopted | §3 |
-| 9 S11 gate at 1.5 × the planning half-width | §3, A3 |
-| 10 Second copy: the researcher's action | §10 |
-| B2 replacement of rules 2 and 7; q = 8; seeds 103 and 107 activated | §4 |
-| B3: Wald interval; uniform speed factor on every model; closing ratio; labels to the reproducibility package and one sentence; A-1 unchanged; batch-means SE beside it | §5 |
-| S1: K01 TRAIN 11, 29 × 1 000; SELECTION 47 × 800; 61 removed | §2 |
-| M8: keep, Category A fix | §8 |
-| Freeze wait rehearsed, expected value stated | §6: about 91 h |
-| Balance figures per stage | §7: before DEV 162.1 USD (421.2 USD with option (a)); before FINAL 202.8 USD |
-| Part 6 recomputed; pins listed again | §7, §9 |
+| Ruling item | Draft revision 3 | Evidence |
+|---|---|---|
+| 1 Conflict check: rules and code that tie FINAL collection to the freeze | §6A.1 (records table, code C1–C13, new pod order) | `outputs/sealed-final-conflicts.md` (README §11.1) |
+| 2 Definition of "opened"; operations allowed on sealed data | §6A.2 | — |
+| 3 Seal mechanics: SHA recorded, MF record cites it, analysis refuses FINAL without a frozen manifest | §6A.3 (it already does; O2 and 3B binding missing) | README §11.1 |
+| 4 Fast pre-FINAL gate, rehearsed and timed; top-ups before FINAL | §6A.4: 2 s + 58 s on pilot 2, about 5 min at DEV, pod idle about 0.5 h (cap 2 h), top-ups cap 6 h | `outputs/pre-final-gate-timing.txt` (README §11.2) |
+| 5 What can go wrong after FINAL is collected | §6A.5 | — |
+| 6 Time, cost, caps, the two balance figures without a pod-billed freeze | §6A.6 | — |
+| 7 Mac time for FINAL CRPS at M = 1 024, winner + B0, per family | §6A.7: gamma 209 h, lognormal 63 h, weibull 53 h, token_linear 31 h | README §11.3 |
+| 8 b4 prototype outside `analysis/main`: speed, largest abs difference on ≥ 100 rows per family; no adoption | §6A.8 | `crps-b4/` (README §11.4) |
+| Unchanged: the Wald interval for S7 with the batch-means SE beside it | §5 (not touched) | — |
 
-## New numbers in revision 2
+## New findings in revision 3
 
-**μ̂(16):**
-- About 16 000 completions at c = 16 in TRAIN, so the Wald relative SE is 0.79 % and the 95 % interval ±1.55 %.
-- Batch-means SE in the planning world: 0.47 % per run of 10 000, against Wald 1.00 % and a true spread of 0.50 %. There is no server noise in that world.
+1. **b4 is 250–1 050× faster than the current CRPS routine**, single process, on synthetic rows at M = 1 024 (100 rows per family). The largest differences are 3.5e-13 to 5.6e-13 s for three families. With b4 the freeze step would take about 0.56 h instead of 91 h. Not adopted: it is Category B, and it lacks a roundoff term in its error estimate and coverage of small shapes, other caps and mixed-shape mixtures.
+2. **The current routine is biased on weibull** by 0.85–3.66 × 10⁻¹⁰ s, always upward, up to 12× its own error estimate. A brute-force check on 10 rows sides with b4. The bias is 27× below the 1e-8 s cap and cannot change a family ranking, but the current error estimate is not a bound for weibull. Root cause not looked for; no change proposed.
+3. **Order A has a cycle (inferred):** the frozen MF bundle needs the FINAL schedule hashes, which come from the FINAL scenario freeze, which needs the MF. (e) removes it. One fixture test would confirm it.
+4. **Pre-FINAL gate gaps:** no coverage-gate CLI or v4 row adapter, no SCV₁ code for H1b, and a top-up needs a new campaign id because the v4-dev seeds are fixed.
 
-**Time and cost (2.19 USD/h):**
+## Decisions for the reviewer and the researcher
 
-| Part | Hours |
-|---|---|
-| DEV collect | 43.6 |
-| FINAL collect | 68.9 |
-| Setup to rehearsal | 6.2 |
-| Exports | 1.4 |
-| Freeze, option-dependent | 0 to 91 |
+- Whether the MF receipt commits to the sealed-final inventory digest (§6A.3, proposed).
+- The host rule for a WP5 G5 collection after FINAL: requalification within 5 % of the DEV λ̂_cap, else M3 descriptive (§6A.1, proposed).
+- Whether `paper1ctl collect` / `status` prints any FINAL outcome statistic; it must be checked before FINAL (§6A.2).
 
-Contract count: 112 runs, 335 878 completions; the 4 S6 runs are added on top.
+## Diff summary, revision 2 → revision 3
 
-**Caps:**
-
-| Stage | Cap |
-|---|---|
-| DEV collect | 56.7 h |
-| FINAL collect | 89.6 h |
-| Freeze, option (a) | 118.3 h |
-| Whole rental | 166.6 h / 365 USD without a pod-billed freeze; 284.9 h / 624 USD with option (a) |
-
-## Diff summary, revision 1 → revision 2
-
-- **Draft record:** fully rewritten as revision 2; §11 of the draft gives the section-by-section changes.
+- **Draft record:** title and status; §6 note (options (a)–(d) not taken); new §6A; §9 (e) pins; §10 open point 1 replaced; §11 change table.
 - **Evidence, new:**
-  - `scripts/freeze_bench.py`, `outputs/freeze-bench.json` (README §8);
-  - `scripts/mu16_se.py`, `outputs/mu16-se.txt` (README §9).
-- **Evidence, changed:**
-  - `scripts/cost_model.py` (revision-2 run table; E1 P05 at 250 as in the contract), with `outputs/cost-model.txt` and `outputs/cost-main-by-stage.json` regenerated (README §10);
-  - README §6 digests;
-  - this report.
-- **Unchanged:** the erratum. Its researcher line is still empty.
+  - `outputs/sealed-final-conflicts.md`, `outputs/pre-final-gate-timing.txt`;
+  - `crps-b4/` (prototype, bench, edge-case and weibull checks, outputs, its own README with SHA-256 values);
+  - README §11 and §12 (revision-3 digests).
+- **Evidence, unchanged:** every revision-2 file; the §6 digests were re-checked and still match.
+- **Unchanged:** the erratum. Still missing there: the C0 rule in the researcher's own words and the date of the supervisor e-mail.
 
 ## Not verified
 
-- The v4 freeze glue and S11 (neither exists).
-- The CRPS cost on real rows (synthetic truth here).
-- The batch-means SE on the real host.
-- Option (c) of §6 (not measured).
-- No tests were run, because no code changed.
+- Any of the code changes C1–C5, the analysis-side O2 and 3B checks, the coverage CLI or SCV₁: none exists.
+- The order-A cycle (inferred from reading, no test).
+- Whether collect or status logs print FINAL statistics.
+- b4 on real rows, small shapes, other caps, the oracle and `FIXED_LENGTH` paths, the rho families; the root cause of the weibull bias.
+- The FINAL CRPS projection on real rows, and E5 scored with the 3B kernel.
+- No tests were run, because no code under `src/`, `analysis/`, `tests/` or `configs/` changed.

@@ -1,0 +1,18 @@
+phase 1 done
+single {'value_s': 0.2975239192516676, 'error_estimate_s': 2.9290922377197906e-12, 'evaluations': 58410, 'family': 'token_linear', 'row': 0, 'seconds': 19.079515042016283}
+single {'value_s': 0.30741430876583004, 'error_estimate_s': 2.558290279341252e-12, 'evaluations': 58406, 'family': 'token_linear', 'row': 1, 'seconds': 19.188816625159234}
+single {'value_s': 0.38619441812578764, 'error_estimate_s': 2.5897004250413453e-12, 'evaluations': 58406, 'family': 'token_linear', 'row': 2, 'seconds': 19.27246474986896}
+single {'value_s': 0.3309469814629428, 'error_estimate_s': 2.488024572785211e-12, 'evaluations': 58406, 'family': 'token_linear', 'row': 3, 'seconds': 19.30817733402364}
+single {'value_s': 0.29733242397345233, 'error_estimate_s': 3.417198959116512e-12, 'evaluations': 58454, 'family': 'lognormal', 'row': 0, 'seconds': 20.248918790835887}
+single {'value_s': 0.3071761898747907, 'error_estimate_s': 3.3523871842625e-12, 'evaluations': 58434, 'family': 'lognormal', 'row': 1, 'seconds': 20.31790899997577}
+single {'value_s': 0.3859604983250945, 'error_estimate_s': 3.2767651920915516e-12, 'evaluations': 58434, 'family': 'lognormal', 'row': 2, 'seconds': 20.314421500079334}
+single {'value_s': 0.33056536994583013, 'error_estimate_s': 3.187018982327623e-12, 'evaluations': 58434, 'family': 'lognormal', 'row': 3, 'seconds': 20.290904500056058}
+single {'value_s': 0.2973585825314192, 'error_estimate_s': 1.86179736947029e-11, 'evaluations': 47185, 'family': 'gamma', 'row': 0, 'seconds': 105.21522375009954}
+single {'value_s': 0.30725246514453447, 'error_estimate_s': 2.1844131296564437e-11, 'evaluations': 47177, 'family': 'gamma', 'row': 1, 'seconds': 105.17140208301134}
+single {'value_s': 0.386081437598971, 'error_estimate_s': 2.5163123767622536e-11, 'evaluations': 47181, 'family': 'gamma', 'row': 2, 'seconds': 105.0988731670659}
+single {'value_s': 0.33078153770184593, 'error_estimate_s': 3.352636100847207e-11, 'evaluations': 47177, 'family': 'gamma', 'row': 3, 'seconds': 105.15443045808934}
+single {'value_s': 0.29396780286057017, 'error_estimate_s': 8.03928994675163e-12, 'evaluations': 58378, 'family': 'weibull', 'row': 0, 'seconds': 13.729017917066813}
+single {'value_s': 0.30424545694217225, 'error_estimate_s': 1.1693177206526353e-11, 'evaluations': 58378, 'family': 'weibull', 'row': 1, 'seconds': 13.720380416838452}
+single {'value_s': 0.38313065255359957, 'error_estimate_s': 1.882117967864217e-11, 'evaluations': 58378, 'family': 'weibull', 'row': 2, 'seconds': 13.739202250028029}
+single {'value_s': 0.32925351510678325, 'error_estimate_s': 2.9657403821889026e-11, 'evaluations': 58378, 'family': 'weibull', 'row': 3, 'seconds': 13.72640641592443}
+done 3415.5826721191406
