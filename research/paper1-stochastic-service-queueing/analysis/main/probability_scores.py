@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bisect
+import dataclasses
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -11,6 +12,12 @@ if TYPE_CHECKING:
 
 CRPS_POLICY_SCHEMA_VERSION = "paper1-crps-policy-v1"
 CRPS_IMPLEMENTATION_VERSION = "paper1-crps-scorer-v2"
+CRPS_IMPLEMENTATION_VERSION_B4 = "paper1-crps-scorer-v3-b4"
+CRPS_IMPLEMENTATIONS: tuple[str, ...] = (CRPS_IMPLEMENTATION_VERSION, CRPS_IMPLEMENTATION_VERSION_B4)
+# Per-row routine id (b4 record section 3; binding across plans).
+CRPS_ROUTINE_CURRENT = "current"
+CRPS_ROUTINE_B4 = "b4"
+CRPS_ROUTINE_FALLBACK = "current_after_b4_fallback"
 
 SUPPORTED_DISTRIBUTION_KINDS: tuple[str, ...] = (
     "point",
@@ -221,6 +228,7 @@ class CrpsResult:
     evaluations: int
     converged: bool
     policy_version: str = CRPS_POLICY_SCHEMA_VERSION
+    routine_id: str = CRPS_ROUTINE_CURRENT
 
 
 def normal_cdf(z: float) -> float:
@@ -756,15 +764,13 @@ def _adaptive_simpson_panels(
     return (total_integral, total_error_est, eval_count)
 
 
-def crps_mixture(
+def _mixture_active_pairs(
     components: Sequence[DistributionSpec],
     probabilities: Sequence[float],
     y_obs: float,
-    *,
-    policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
-    for_selection: bool = False,
-) -> CrpsResult:
-    """Compute CRPS for the mixture distribution F(s) = sum_N p_N F_N(s) (§4.3, §4.4)."""
+    policy: CrpsPolicy,
+) -> tuple[float, list[tuple[DistributionSpec, float]]]:
+    """Validation of crps_mixture (moved verbatim): returns (y_val, active (component, weight) pairs)."""
     if not isinstance(policy, CrpsPolicy):
         raise TypeError(f"policy must be a CrpsPolicy, got {type(policy)!r}")
     if not components or len(components) != len(probabilities):
@@ -797,6 +803,19 @@ def crps_mixture(
     ]
     if not active_pairs:
         raise ValueError("mixture must contain at least one positive probability weight")
+    return y_val, active_pairs
+
+
+def crps_mixture(
+    components: Sequence[DistributionSpec],
+    probabilities: Sequence[float],
+    y_obs: float,
+    *,
+    policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+    for_selection: bool = False,
+) -> CrpsResult:
+    """Compute CRPS for the mixture distribution F(s) = sum_N p_N F_N(s) (§4.3, §4.4)."""
+    y_val, active_pairs = _mixture_active_pairs(components, probabilities, y_obs, policy)
 
     if len(active_pairs) == 1:
         single_res = crps_distribution(active_pairs[0][0], y_val, policy=policy)
@@ -923,6 +942,43 @@ def crps_mixture(
         converged=True,
         policy_version=policy.schema_version,
     )
+
+
+def crps_mixture_dispatch(
+    components: Sequence[DistributionSpec],
+    probabilities: Sequence[float],
+    y_obs: float,
+    *,
+    policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+    for_selection: bool = False,
+    implementation: str = CRPS_IMPLEMENTATION_VERSION,
+) -> CrpsResult:
+    """Per-row CRPS under the signed dispatch rule (b4 record sections 2 "Dispatch rule", 3).
+
+    implementation == CRPS_IMPLEMENTATION_VERSION: exactly crps_mixture (routine id "current").
+    implementation == CRPS_IMPLEMENTATION_VERSION_B4: b4 if it covers the mixture and its error
+    estimate is <= min(abs_tol_s, selection_abs_cap_s) (routine id "b4"); an uncovered mixture goes
+    to crps_mixture (routine id "current"); a b4 failure or an estimate above the target falls back
+    to crps_mixture (routine id "current_after_b4_fallback"). Invalid input raises as crps_mixture.
+    """
+    if implementation == CRPS_IMPLEMENTATION_VERSION:
+        return crps_mixture(components, probabilities, y_obs, policy=policy, for_selection=for_selection)
+    if implementation != CRPS_IMPLEMENTATION_VERSION_B4:
+        raise ValueError(f"unknown CRPS implementation {implementation!r}")
+    y_val, active = _mixture_active_pairs(components, probabilities, y_obs, policy)
+    if not b4_covers([c for c, _ in active], [w for _, w in active]):
+        return crps_mixture(components, probabilities, y_obs, policy=policy, for_selection=for_selection)
+    target = min(policy.abs_tol_s, policy.selection_abs_cap_s)
+    try:
+        r = crps_b4(components, probabilities, y_val, target_abs_s=target)  # module-global lookup
+    except (CrpsNumericalError, ArithmeticError, ValueError):
+        r = None
+    if r is None or not (r.error_estimate_s <= target):
+        res = crps_mixture(components, probabilities, y_obs, policy=policy, for_selection=for_selection)
+        return dataclasses.replace(res, routine_id=CRPS_ROUTINE_FALLBACK)
+    return CrpsResult(value_s=r.value_s, method=B4_METHOD, error_estimate_s=r.error_estimate_s,
+                      tail_bound_s=r.tail_bound_s, upper_s=r.upper_s, evaluations=r.component_evals,
+                      converged=True, policy_version=policy.schema_version, routine_id=CRPS_ROUTINE_B4)
 
 
 def crps_from_cdf(
@@ -1109,7 +1165,7 @@ def crps_from_cdf(
 # the tail term is doubled when y >= e^B." If the total exceeds the target (selection cap 1e-8) the
 # panel width is halved (at most B4_MAX_REFINE times); if the non-quadrature part alone exceeds
 # the target, or refinement is exhausted, B4BudgetExceeded is raised (the caller falls back).
-# Nothing in this module calls crps_b4; dispatch is added separately (record section 3).
+# crps_b4 is called only by crps_mixture_dispatch (record section 3).
 # ---------------------------------------------------------------------------------------------
 
 B4_TRUNC_EPS = 1e-17

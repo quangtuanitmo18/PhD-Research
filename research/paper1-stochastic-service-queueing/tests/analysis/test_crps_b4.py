@@ -6,10 +6,12 @@ loaded by path and pinned by its SHA-256 (VALIDATION-R5.md:314). Synthetic mixtu
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import hashlib
 import importlib.util
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -231,3 +233,154 @@ def test_estimate_bounds_actual_error_on_edge_cases(kind, shape, y):
     r = ps.crps_b4(comps, probs, y)
     assert r.error_estimate_s <= 1e-8
     assert abs(r.value_s - ref["value"]) <= r.error_estimate_s + ref["res_diff"]
+
+
+# --- routine id and the dispatch rule (record sections 2 "Dispatch rule", 3) ---
+# captured at 63302b6 before the b4 dispatch refactor
+# (value_s.hex(), error_estimate_s.hex()) of crps_mixture(_scale_mix(kind, shape), y=0.7, for_selection)
+CURRENT_PIN_63302B6 = {
+    ("lognormal", 0.15, True): ("0x1.245231144c11bp-4", "0x1.00446fdc81b4ep-32"),
+    ("lognormal", 0.15, False): ("0x1.245231144c11bp-4", "0x1.00446fdc81b4ep-32"),
+    ("lognormal", 0.5, True): ("0x1.f033d9647e8a2p-4", "0x1.7829b0c37344bp-33"),
+    ("lognormal", 0.5, False): ("0x1.f033d9647e8a2p-4", "0x1.7829b0c37344bp-33"),
+    ("gamma", 2.0, True): ("0x1.a4d540d9dc787p-2", "0x1.a94bed5af197cp-32"),
+    ("gamma", 2.0, False): ("0x1.a4d540d9dc787p-2", "0x1.a94bed5af197cp-32"),
+    ("gamma", 72.2, True): ("0x1.7c453af732288p+5", "0x1.686231e8819eap-30"),
+    ("gamma", 72.2, False): ("0x1.7c453af732288p+5", "0x1.686231e8819eap-30"),
+    ("weibull", 1.2, True): ("0x1.34871a9166ffep-3", "0x1.a614be69aab54p-32"),
+    ("weibull", 1.2, False): ("0x1.34871a9166ffep-3", "0x1.a614be69aab54p-32"),
+    ("weibull", 8.3, True): ("0x1.01af435ffba28p-4", "0x1.6a4a23b85d62dp-32"),
+    ("weibull", 8.3, False): ("0x1.01af435ffba28p-4", "0x1.6a4a23b85d62dp-32"),
+}
+
+
+@pytest.mark.parametrize("kind,shape,for_selection", sorted(CURRENT_PIN_63302B6))
+def test_current_routine_unchanged_by_refactor(kind, shape, for_selection):
+    c, p = _scale_mix(kind, shape)
+    r = ps.crps_mixture(c, p, 0.7, for_selection=for_selection)
+    assert (r.value_s.hex(), r.error_estimate_s.hex()) == CURRENT_PIN_63302B6[(kind, shape, for_selection)]
+
+
+def test_v2_implementation_is_exactly_crps_mixture():
+    for kind, shape in SHAPES[:6]:
+        c, p = _scale_mix(kind, shape)
+        assert ps.crps_mixture_dispatch(c, p, 0.7) == ps.crps_mixture(c, p, 0.7)
+
+
+def test_implementation_and_routine_constants():
+    assert ps.CRPS_IMPLEMENTATION_VERSION == "paper1-crps-scorer-v2"
+    assert ps.CRPS_IMPLEMENTATION_VERSION_B4 == "paper1-crps-scorer-v3-b4"
+    assert ps.CRPS_IMPLEMENTATIONS == ("paper1-crps-scorer-v2", "paper1-crps-scorer-v3-b4")
+    assert (ps.CRPS_ROUTINE_CURRENT, ps.CRPS_ROUTINE_B4, ps.CRPS_ROUTINE_FALLBACK) == (
+        "current", "b4", "current_after_b4_fallback")
+    names = [f.name for f in dataclasses.fields(ps.CrpsResult)]
+    assert names[-1] == "routine_id"
+    assert ps.crps_mixture(*_scale_mix("gamma", 2.0), 0.7).routine_id == "current"
+
+
+@pytest.mark.parametrize("for_selection", [True, False])
+def test_covered_mixture_uses_b4(for_selection):
+    c, p = _scale_mix("gamma", 2.0)
+    res = ps.crps_mixture_dispatch(c, p, 0.7, for_selection=for_selection,
+                                   implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    b4 = ps.crps_b4(c, p, 0.7)
+    assert (res.routine_id, res.method) == ("b4", ps.B4_METHOD)
+    assert res.value_s.hex() == b4.value_s.hex() and res.error_estimate_s == b4.error_estimate_s
+    assert res.error_estimate_s <= 1e-8 and res.upper_s == b4.upper_s
+
+
+UNCOVERED = {
+    "single_component": ([_g(2.0, 1.0)], [1.0]),
+    "mixed_kind": ([_g(2.0, 1.0), _w(2.0, 3.0)], [0.5, 0.5]),
+    "mixed_shape": ([_g(2.0, 1.0), _g(2.5, 3.0)], [0.5, 0.5]),
+    "lognormal_sigma0": ([_ln(0.0, 0.0), _ln(1.0, 0.0)], [0.5, 0.5]),
+    "point_empirical": ([DistributionSpec("point", (1.0,)),
+                         DistributionSpec("empirical", (), (0.5, 2.0), (0.5, 0.5))], [0.5, 0.5]),
+}
+
+
+@pytest.mark.parametrize("case", ["single_component", "mixed_kind", "mixed_shape", "lognormal_sigma0",
+                                  "point_empirical"])
+def test_uncovered_paths_use_current_routine(case):  # record section 3 table
+    c, p = UNCOVERED[case]
+    res = ps.crps_mixture_dispatch(c, p, 0.7, implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    assert res == ps.crps_mixture(c, p, 0.7) and res.routine_id == "current"
+
+
+def test_b4_failure_falls_back_and_is_marked(monkeypatch):
+    def _fail(*a, **k):
+        raise ps.B4BudgetExceeded("forced")
+    monkeypatch.setattr(ps, "crps_b4", _fail)
+    c, p = _scale_mix("weibull", 8.3)
+    res = ps.crps_mixture_dispatch(c, p, 0.7, for_selection=True,
+                                   implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    assert res.routine_id == "current_after_b4_fallback"
+    assert dataclasses.replace(res, routine_id="current") == ps.crps_mixture(c, p, 0.7, for_selection=True)
+
+
+@pytest.mark.parametrize("exc", [OverflowError, ZeroDivisionError, ValueError])
+def test_numerical_exceptions_inside_b4_fall_back(monkeypatch, exc):
+    def _fail(*a, **k):
+        raise exc("forced")
+    monkeypatch.setattr(ps, "crps_b4", _fail)
+    c, p = _scale_mix("weibull", 8.3)
+    res = ps.crps_mixture_dispatch(c, p, 0.7, for_selection=True,
+                                   implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    assert res.routine_id == "current_after_b4_fallback"
+    assert dataclasses.replace(res, routine_id="current") == ps.crps_mixture(c, p, 0.7, for_selection=True)
+
+
+def test_estimate_above_target_falls_back(monkeypatch):
+    real = ps.crps_b4
+
+    def _loose(*a, **k):
+        return dataclasses.replace(real(*a, **k), error_estimate_s=2e-8)
+    monkeypatch.setattr(ps, "crps_b4", _loose)
+    c, p = _scale_mix("gamma", 2.0)
+    res = ps.crps_mixture_dispatch(c, p, 0.7, implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    assert res.routine_id == "current_after_b4_fallback"
+    assert dataclasses.replace(res, routine_id="current") == ps.crps_mixture(c, p, 0.7)
+
+
+def test_tighter_policy_tightens_b4_target():
+    tight = ps.CrpsPolicy(abs_tol_s=1e-9, rel_tol=1e-8, selection_abs_cap_s=1e-9)
+    c, p = _scale_mix("gamma", 2.0)
+    res = ps.crps_mixture_dispatch(c, p, 0.7, policy=tight, for_selection=True,
+                                   implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    assert res.error_estimate_s <= 1e-9
+
+
+_VALID_C, _VALID_P = _scale_mix("gamma", 2.0, n=3)
+INVALID_INPUTS = [
+    pytest.param((_VALID_C, _VALID_P, float("nan")), id="y-nan"),
+    pytest.param((_VALID_C, _VALID_P, -0.1), id="y-negative"),
+    pytest.param((_VALID_C, [0.3, 0.3, 0.3], 0.7), id="probs-not-summing-to-1"),
+    pytest.param((_VALID_C, [1.2, -0.1, -0.1], 0.7), id="negative-prob"),
+    pytest.param((_VALID_C, [0.5, 0.5], 0.7), id="length-mismatch"),
+    pytest.param(([], [], 0.7), id="empty"),
+    pytest.param(([_g(2.0, 1.0), (2.0, 3.0)], [0.5, 0.5], 0.7), id="non-DistributionSpec"),
+]
+
+
+@pytest.mark.parametrize("bad", INVALID_INPUTS)
+def test_invalid_inputs_raise_like_crps_mixture(bad):
+    with pytest.raises(Exception) as cur:  # the exception type is taken from crps_mixture
+        ps.crps_mixture(*bad)
+    with pytest.raises(type(cur.value), match=re.escape(str(cur.value))):
+        ps.crps_mixture_dispatch(*bad, implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+
+
+def test_unknown_implementation_is_refused():
+    with pytest.raises(ValueError, match="unknown CRPS implementation"):
+        ps.crps_mixture_dispatch(*_scale_mix("gamma", 2.0), 0.7, implementation="x")
+
+
+# Record section 7: comparison with the current routine ONLY where it meets its cap
+# (token_linear = lognormal sigma 0.15, lognormal, gamma at fitted shapes; section 5 excludes weibull
+#  and small gamma shapes).
+@pytest.mark.parametrize("kind,shape", [("lognormal", 0.15), ("lognormal", 0.5), ("gamma", 72.2)])
+def test_b4_agrees_with_current_where_current_meets_its_cap(kind, shape):
+    c, p = _scale_mix(kind, shape)
+    for y in (0.3, 0.7, 2.5):
+        cur = ps.crps_mixture(c, p, y, for_selection=True)
+        assert abs(ps.crps_b4(c, p, y).value_s - cur.value_s) <= 1e-8
