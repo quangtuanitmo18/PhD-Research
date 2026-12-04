@@ -1,0 +1,157 @@
+"""b4 CRPS wiring into selection (b4 record sections 3, 7, 8.4): v4 selection scores with b4 by
+default, the selection report counts routines and fallback rows per family, legacy selection is
+unchanged. Synthetic data only."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+
+import pytest
+
+import analysis.main.probability_scores as ps
+import analysis.main.service_model as sm
+from analysis.main.length_model import fit_length, v4_contract
+from tests.analysis.t8_fixtures import make_t8_selection_fixture
+from tests.analysis.test_v4_feature_sets import _service_rows
+
+FAMILIES = ("lognormal", "gamma", "weibull")
+SEL_RUNS = 4  # the mean-preservation t interval needs at least the decision minimum of runs
+SEL_PER_RUN = 8
+N_SCORED_ROWS = SEL_RUNS * SEL_PER_RUN  # below the b3 cap of 500 rows per run: every row scored
+
+
+@pytest.fixture(autouse=True)
+def _no_env(monkeypatch):
+    monkeypatch.delenv(ps.CRPS_WORKERS_ENV, raising=False)
+    monkeypatch.delenv(ps.CRPS_CACHE_DIR_ENV, raising=False)
+
+
+@pytest.fixture(scope="module")
+def v4_data():
+    cfg = v4_contract()
+    # sigma = 0.03 keeps all three kernels inside the mean-preservation band (MEAN_ELIGIBLE path)
+    train = _service_rows("TRAIN", 4, 300, 21, sigma=0.03)
+    sel = _service_rows("SELECTION", SEL_RUNS, SEL_PER_RUN, 22, sigma=0.03)
+    lm = fit_length(train, cfg)
+    return cfg, train, sel, lm
+
+
+def _select_v4(v4_data, **kw):
+    cfg, train, sel, lm = v4_data
+    report, _ = sm.select_service_family_v4(train, sel, families=FAMILIES, contract=cfg,
+                                            length_model=lm, **kw)
+    assert report is not None
+    return report
+
+
+def test_v4_selection_defaults_to_b4_and_counts_rows(v4_data):
+    report = _select_v4(v4_data)
+    assert report.crps_implementation_version == ps.CRPS_IMPLEMENTATION_VERSION_B4
+    assert set(report.numerical_diagnostics_by_family) == set(report.mean_crps_by_family)
+    for d in report.numerical_diagnostics_by_family.values():
+        assert ps.B4_METHOD in d["methods"]
+        assert set(d["crps_routine_counts"]) == {"b4", "current", "current_after_b4_fallback"}
+        assert sum(d["crps_routine_counts"].values()) == N_SCORED_ROWS
+        assert d["crps_routine_counts"]["b4"] == N_SCORED_ROWS
+        assert d["crps_fallback_rows"] == 0 and d["crps_fallback_flagged"] is False
+    payload = sm._selection_report_to_payload(report)
+    assert payload["crps_implementation_version"] == ps.CRPS_IMPLEMENTATION_VERSION_B4
+    back = sm._selection_report_from_payload(json.loads(json.dumps(payload)))
+    assert back.numerical_diagnostics_by_family == report.numerical_diagnostics_by_family
+
+
+def test_fallback_rows_are_counted_and_flagged(v4_data, monkeypatch):
+    real_b4 = ps.crps_b4
+
+    def fake_b4(components, probabilities, y_obs, **kw):
+        if components[0].kind == "gamma":
+            raise ps.B4BudgetExceeded("forced for the test")
+        return real_b4(components, probabilities, y_obs, **kw)
+
+    monkeypatch.setattr(ps, "crps_b4", fake_b4)
+    report = _select_v4(v4_data)
+    diag = report.numerical_diagnostics_by_family
+    assert set(diag) == set(FAMILIES)
+    assert diag["gamma"]["crps_fallback_rows"] == N_SCORED_ROWS
+    assert diag["gamma"]["crps_fallback_flagged"] is True
+    assert diag["gamma"]["crps_routine_counts"] == {
+        "b4": 0, "current": 0, "current_after_b4_fallback": N_SCORED_ROWS}
+    assert ps.B4_METHOD not in diag["gamma"]["methods"]
+    for fam in ("lognormal", "weibull"):
+        assert diag[fam]["crps_fallback_rows"] == 0
+        assert diag[fam]["crps_fallback_flagged"] is False
+
+
+def test_b4_selection_parallel_equals_serial(v4_data, monkeypatch, tmp_path):
+    serial = _select_v4(v4_data)
+    monkeypatch.setenv(ps.CRPS_WORKERS_ENV, "3")
+    monkeypatch.setenv(ps.CRPS_CACHE_DIR_ENV, str(tmp_path / "crps"))
+    parallel = _select_v4(v4_data)
+    assert dict(parallel.mean_crps_by_family) == dict(serial.mean_crps_by_family)
+    assert dict(parallel.per_run_crps_by_family) == dict(serial.per_run_crps_by_family)
+    assert parallel.numerical_diagnostics_by_family == serial.numerical_diagnostics_by_family
+    assert (tmp_path / "crps" / "crps-results.jsonl").is_file()
+    resumed = _select_v4(v4_data)  # second pass reads the resume store
+    assert resumed.numerical_diagnostics_by_family == serial.numerical_diagnostics_by_family
+
+
+def test_round6_retry_fires_for_b4_rows(v4_data, monkeypatch):
+    calls = {"n": 0}
+
+    def crosses_once(mean_val, err_val):
+        calls["n"] += 1
+        return calls["n"] == 1
+
+    seen_caps: list[float] = []
+    real_dispatch = sm.crps_mixture_dispatch
+
+    def spy(components, probabilities, y_obs, **kw):
+        seen_caps.append(kw["policy"].selection_abs_cap_s)
+        assert kw["implementation"] == ps.CRPS_IMPLEMENTATION_VERSION_B4
+        return real_dispatch(components, probabilities, y_obs, **kw)
+
+    monkeypatch.setattr(sm, "_crosses_round6_boundary", crosses_once)
+    monkeypatch.setattr(sm, "crps_mixture_dispatch", spy)
+    report = _select_v4(v4_data)
+    assert report is not None
+    assert 1e-9 in seen_caps and 1e-8 in seen_caps
+    assert seen_caps.count(1e-9) == N_SCORED_ROWS  # one retry batch, first family only
+
+
+def test_legacy_selection_diag_keys_unchanged():
+    train, sel, lm = make_t8_selection_fixture()
+    report = sm.select_service_family(train, sel, families=("lognormal",), length_model=lm)
+    assert report.crps_implementation_version == "paper1-crps-scorer-v2"
+    assert set(report.numerical_diagnostics_by_family["lognormal"]) == {
+        "methods", "max_error_estimate_s", "max_tail_bound_s", "total_evaluations", "converged",
+        "policy_version"}
+
+
+def test_payload_rejects_unknown_crps_implementation():
+    train, sel, lm = make_t8_selection_fixture()
+    report = sm.select_service_family(train, sel, families=("lognormal",), length_model=lm)
+    bad = dataclasses.replace(report, crps_implementation_version="paper1-crps-scorer-x")
+    with pytest.raises(sm.ManifestIntegrityError, match="crps_implementation_version"):
+        sm._selection_report_to_payload(bad)
+    payload = sm._selection_report_to_payload(report)
+    with pytest.raises(sm.ManifestIntegrityError, match="crps_implementation_version"):
+        sm._selection_report_from_payload({**payload, "crps_implementation_version": "x"})
+
+
+def test_score_service_observation_passes_the_dispatch(v4_data):
+    cfg, train, sel, lm = v4_data
+    model = sm.fit_service(train, "lognormal", cfg)
+    row = sel[0]
+    b4 = sm.score_service_observation(model, row, length_model=lm,
+                                      crps_implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    assert b4.routine_id == ps.CRPS_ROUTINE_B4
+    assert b4.method == ps.B4_METHOD
+    default = sm.score_service_observation(model, row, length_model=lm)
+    x = {"input_tokens": int(row["input_tokens"]), "task_class": "", "generation_mode": "NATURAL_EOS",
+         "rho_target": row.get("rho_target")}
+    specs, probs = sm.online_mixture_components(
+        model, lm, {**x, "task_class": str(row.get("task_class", sm.default_task_class(model.task_classes)))},
+        {"c_adm": int(row["c_adm"]), "q_adm": int(row.get("q_adm", 0))}, int(row["output_max_tokens"]))
+    assert default == ps.crps_mixture(specs, probs, float(row["service_s"]), policy=ps.CrpsPolicy())
+    assert default.routine_id == ps.CRPS_ROUTINE_CURRENT

@@ -199,11 +199,12 @@ def injected_score_failure(monkeypatch: object, *, family: str) -> Iterator[dict
         *,
         length_model: LengthModel | None,
         policy: CrpsPolicy,
+        **kwargs: object,
     ) -> tuple[dict[str, float], float, dict[str, object]]:
         if model.family == family:
             state["calls"] += 1
             raise CrpsNumericalError(f"injected numerical scorer failure for family={family}")
-        return orig_fn(model, by_run, length_model=length_model, policy=policy)
+        return orig_fn(model, by_run, length_model=length_model, policy=policy, **kwargs)
 
     monkeypatch.setattr(sm, "_score_fitted_family_on_selection", _wrapped)  # type: ignore[attr-defined]
     yield state

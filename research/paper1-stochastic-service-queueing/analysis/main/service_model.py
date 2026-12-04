@@ -33,8 +33,14 @@ from analysis.main.length_model import (
     v4_contract,
 )
 from analysis.main.probability_scores import (
+    B4_METHOD,
     CRPS_IMPLEMENTATION_VERSION,
+    CRPS_IMPLEMENTATION_VERSION_B4,
+    CRPS_IMPLEMENTATIONS,
     CRPS_POLICY_SCHEMA_VERSION,
+    CRPS_ROUTINE_B4,
+    CRPS_ROUTINE_CURRENT,
+    CRPS_ROUTINE_FALLBACK,
     CrpsNumericalError,
     CrpsPolicy,
     CrpsResult,
@@ -43,6 +49,7 @@ from analysis.main.probability_scores import (
     crps_distribution,
     crps_from_cdf,
     crps_mixture,
+    crps_mixture_dispatch,
     crps_mixture_many,
     crps_parallel_enabled,
     crps_subsample_block,
@@ -1632,8 +1639,13 @@ def score_service_observation(
     length_model: LengthModel | None = None,
     policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
     for_selection: bool = False,
+    crps_implementation: str = CRPS_IMPLEMENTATION_VERSION,
 ) -> CrpsResult:
-    """Score a single observation using oracle law (length_model=None) or online mixture (length_model!=None)."""
+    """Score a single observation using oracle law (length_model=None) or online mixture (length_model!=None).
+
+    ``crps_implementation`` selects the online-mixture routine (b4 record section 3); the oracle
+    branch is unchanged.
+    """
     s_obs = _require_strict_float(row.get("service_s"), "service_s")
     if s_obs <= 0.0:
         raise ValueError(f"observed service_s must be > 0, got {s_obs}")
@@ -1650,7 +1662,10 @@ def score_service_observation(
     if length_model is not None:
         m_cap = validate_output_token_count(row["output_max_tokens"], cap=True)
         specs, probs = online_mixture_components(model, length_model, x, z, m_cap)
-        return crps_mixture(specs, probs, s_obs, policy=policy, for_selection=for_selection)
+        return crps_mixture_dispatch(
+            specs, probs, s_obs, policy=policy, for_selection=for_selection,
+            implementation=crps_implementation,
+        )
 
     n_obs = validate_output_token_count(row["output_tokens"])
     spec = service_distribution_spec(model, x, z, n_obs)
@@ -1668,6 +1683,7 @@ def _score_fitted_family_on_selection(
     *,
     length_model: LengthModel | None,
     policy: CrpsPolicy,
+    implementation: str = CRPS_IMPLEMENTATION_VERSION,
 ) -> tuple[dict[str, float], float, dict[str, object]]:
     run_scores: dict[str, float] = {}
     run_row_vals: dict[str, list[float]] = {}
@@ -1675,6 +1691,10 @@ def _score_fitted_family_on_selection(
     max_tail_bound = 0.0
     total_evals = 0
     methods_seen: set[str] = set()
+    # b4 record section 8.4: rows scored per routine (after the b3 subsample), reported under b4 only.
+    routine_counts: dict[str, int] = {
+        CRPS_ROUTINE_B4: 0, CRPS_ROUTINE_CURRENT: 0, CRPS_ROUTINE_FALLBACK: 0,
+    }
 
     model_uses_rho = family_parts(model.family)[1]
 
@@ -1735,7 +1755,11 @@ def _score_fitted_family_on_selection(
                 pre_keys.append(ok)
                 pre_tasks.append((tuple(specs_p), tuple(probs_p), s_pre))
         for ok, res_p in zip(
-            pre_keys, crps_mixture_many(pre_tasks, policy=policy, for_selection=True), strict=True
+            pre_keys,
+            crps_mixture_many(
+                pre_tasks, policy=policy, for_selection=True, implementation=implementation
+            ),
+            strict=True,
         ):
             crps_obs_cache[ok] = res_p
 
@@ -1769,7 +1793,10 @@ def _score_fitted_family_on_selection(
                         cached_mix = online_mixture_components(model, length_model, x, z, m_cap)
                         online_cache[cache_key] = cached_mix
                     specs, probs = cached_mix
-                    res = crps_mixture(specs, probs, s_obs, policy=policy, for_selection=True)
+                    res = crps_mixture_dispatch(
+                        specs, probs, s_obs, policy=policy, for_selection=True,
+                        implementation=implementation,
+                    )
                     crps_obs_cache[obs_key] = res
             else:
                 n_obs = validate_output_token_count(row["output_tokens"])
@@ -1792,6 +1819,7 @@ def _score_fitted_family_on_selection(
             max_tail_bound = max(max_tail_bound, res.tail_bound_s)
             total_evals += res.evaluations
             methods_seen.add(res.method)
+            routine_counts[res.routine_id] += 1
         run_scores[run_id] = math.fsum(row_vals) / len(row_vals)
         run_row_vals[run_id] = row_vals
 
@@ -1804,6 +1832,12 @@ def _score_fitted_family_on_selection(
         "converged": True,
         "policy_version": policy.schema_version,
     }
+    if implementation == CRPS_IMPLEMENTATION_VERSION_B4:
+        # Present only under the b4 implementation id, so legacy reports are unchanged.
+        fallback_rows = routine_counts[CRPS_ROUTINE_FALLBACK]
+        diag["crps_routine_counts"] = dict(routine_counts)
+        diag["crps_fallback_rows"] = int(fallback_rows)
+        diag["crps_fallback_flagged"] = fallback_rows > 0
     if any(k is not None for k in keep_by_run.values()):
         # Present only when at least one run was subsampled, so earlier reports are unchanged.
         diag["online_crps_subsample"] = crps_subsample_block(
@@ -1929,6 +1963,7 @@ def select_service_family_v4(
     contract: AnalysisContract | None = None,
     length_model: LengthModel | None = None,
     crps_policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+    crps_implementation: str = CRPS_IMPLEMENTATION_VERSION_B4,
 ) -> tuple[SelectionReport | None, dict[str, object]]:
     """CRPS selection restricted to mean-preserving kernels (pre-declared rule, spec v4 S5).
 
@@ -1972,6 +2007,7 @@ def select_service_family_v4(
         report = select_service_family(
             train, selection, families=eligible, contract=cfg,
             length_model=length_model, crps_policy=crps_policy,
+            crps_implementation=crps_implementation,
         )
         record.update(status=MEAN_ELIGIBLE, eligible_families=list(eligible),
                       winning_family=report.winning_family, mean_scale=None)
@@ -2001,7 +2037,8 @@ def select_service_family_v4(
     diagnostics: dict[str, dict[str, object]] = {}
     for fam in eligible_after:
         per_run[fam], mean_crps[fam], diagnostics[fam] = _score_fitted_family_on_selection(
-            corrected[fam], by_run, length_model=length_model, policy=crps_policy
+            corrected[fam], by_run, length_model=length_model, policy=crps_policy,
+            implementation=crps_implementation,
         )
     order_index = {fam: idx for idx, fam in enumerate(eligible_after)}
     best = min(
@@ -2017,7 +2054,7 @@ def select_service_family_v4(
         candidate_order=eligible_after,
         scoring_mode="ONLINE" if length_model is not None else "ORACLE",
         crps_policy=crps_policy,
-        crps_implementation_version=CRPS_IMPLEMENTATION_VERSION,
+        crps_implementation_version=crps_implementation,
         numerical_diagnostics_by_family=diagnostics,
         tie_break_policy="round_6_then_complexity_rank_then_candidate_order",
         aggregation_policy="mean_within_run_then_equal_run_mean",
@@ -2043,6 +2080,7 @@ def select_service_family(
     contract: AnalysisContract | None = None,
     length_model: LengthModel | None = None,
     crps_policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
+    crps_implementation: str = CRPS_IMPLEMENTATION_VERSION,
 ) -> SelectionReport:
     """Fit candidate service families on TRAIN and select by mean per-run CRPS on SELECTION."""
     cfg = contract or AnalysisContract()
@@ -2082,6 +2120,7 @@ def select_service_family(
                 by_run,
                 length_model=length_model,
                 policy=crps_policy,
+                implementation=crps_implementation,
             )
         except (CrpsNumericalError, UnsupportedTailContractError) as exc:
             raise CrpsNumericalError(
@@ -2089,7 +2128,7 @@ def select_service_family(
             ) from exc
 
         if (
-            "adaptive_simpson_mixture" in fam_diag["methods"]
+            {"adaptive_simpson_mixture", B4_METHOD} & set(fam_diag["methods"])
             and _crosses_round6_boundary(fam_mean, float(fam_diag["max_error_estimate_s"]))
         ):
             tighter_policy = CrpsPolicy(
@@ -2107,6 +2146,7 @@ def select_service_family(
                     by_run,
                     length_model=length_model,
                     policy=tighter_policy,
+                    implementation=crps_implementation,
                 )
             except (CrpsNumericalError, UnsupportedTailContractError) as exc:
                 raise CrpsNumericalError(
@@ -2140,7 +2180,7 @@ def select_service_family(
         candidate_order=candidate_order,
         scoring_mode=scoring_mode,
         crps_policy=crps_policy,
-        crps_implementation_version=CRPS_IMPLEMENTATION_VERSION,
+        crps_implementation_version=crps_implementation,
         numerical_diagnostics_by_family=diagnostics,
         tie_break_policy="round_6_then_complexity_rank_then_candidate_order",
         aggregation_policy="mean_within_run_then_equal_run_mean",
@@ -2595,6 +2635,10 @@ def _selection_report_to_payload(report: SelectionReport) -> dict[str, object]:
         )
     if not isinstance(report.crps_policy, CrpsPolicy):
         raise ManifestIntegrityError("selection_report.crps_policy must be a CrpsPolicy")
+    if report.crps_implementation_version not in CRPS_IMPLEMENTATIONS:
+        raise ManifestIntegrityError(
+            f"unsupported crps_implementation_version: {report.crps_implementation_version!r}"
+        )
     if report.tie_break_policy != "round_6_then_complexity_rank_then_candidate_order":
         raise ManifestIntegrityError(f"unsupported tie_break_policy: {report.tie_break_policy!r}")
     if report.aggregation_policy != "mean_within_run_then_equal_run_mean":
@@ -4089,6 +4133,7 @@ def load_frozen_model_bundle(
 
 __all__ = [
     "CRPS_IMPLEMENTATION_VERSION",
+    "CRPS_IMPLEMENTATION_VERSION_B4",
     "CRPS_POLICY_SCHEMA_VERSION",
     "DEPENDENCY_LOCK_RELPATH",
     "FROZEN_MANIFEST_SCHEMA_V1",
@@ -4121,6 +4166,7 @@ __all__ = [
     "crps_distribution",
     "crps_from_cdf",
     "crps_mixture",
+    "crps_mixture_dispatch",
     "distribution_moments",
     "distribution_quantile",
     "fit_s0",
