@@ -1,6 +1,6 @@
-# Paper 1 decision record (DRAFT): a faster online CRPS routine, option b4 (2026-12-04)
+# Paper 1 decision record (SIGNED): a faster online CRPS routine, option b4 (2026-12-04)
 
-- **Status:** revision 2, **accepted by the reviewer for the researcher's signature with the four points of §8 (2026-12-04)**; not yet signed by the researcher. Revision 2 adds the four pre-signature checks of the reviewer's closing ruling on the sample-size draft (§6D.12 item 6: v4 timing, shapes down to the fit bounds, the gamma large-y fix, fallback counts) and the 3B question (§4.8). **Category B:** it changes the numerical routine behind the online CRPS used for family selection (DEV → model freeze) and for FINAL scoring. The CRPS itself, its definition and its tolerance are unchanged.
+- **Status:** **SIGNED** revision 2 with the four points of §8. Reviewer acceptance 2026-12-04; researcher's signature 2026-12-05 (§9). It was signed before the analysis code hash was frozen (no v4 analysis hash exists yet), so the adoption condition of the sample-size record §6D.4 holds. The signed text is this file at the commit that records the signature. Revision 2 adds the four pre-signature checks of the reviewer's closing ruling on the sample-size draft (§6D.12 item 6: v4 timing, shapes down to the fit bounds, the gamma large-y fix, fallback counts) and the 3B question (§4.8). **Category B:** it changes the numerical routine behind the online CRPS used for family selection (DEV → model freeze) and for FINAL scoring. The CRPS itself, its definition and its tolerance are unchanged.
 - **Trigger:** reviewer ruling on the sample-size draft revision 3, item 4 (2026-12-04): "write a separate Category B record now, in parallel … b4 is adopted only if that record is signed before the analysis code hash is frozen (before S11). Otherwise the current routine stays and item 2c's fallback applies."
 - **Amends:** `docs/decisions/2026-11-13-paper1-crps-runtime.md`, where b4 was marked "not now" (sign-off row "b2 / b4"). That record defined b4 narrowly ("a faster quadrature for lognormal mixtures, fixed Gauss–Legendre on the log scale"); this record covers all four families with a different rule (§2).
 - **Order:** this draft → reviewer → the researcher's signature → code (in `analysis/main/`, guardrail 4) → tests → the analysis code hash frozen before S11.
@@ -208,4 +208,4 @@ The analysis code hash is frozen only after these tests pass, before S11.
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (reviewer) | 2026-12-04 | "b4 record revision 2 accepted with the four points of 2026-12-04." (relayed by the researcher in chat, 2026-12-04) |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-05 | "đã kí và gửi email" (chat), then "Cả hai bản ghi" in a chat question (the sample-size record and this record) |

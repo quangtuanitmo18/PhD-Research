@@ -1,6 +1,6 @@
 # Paper 1 erratum: pilot-2 delegated signing and the lowered C0 rule were the researcher's decisions (2026-12-04)
 
-- **Status:** DRAFT. Ratification of the delegation typed by the researcher in chat on 2026-12-04 (§4). Still open before it counts in full: the C0 rule in his own words, and the date of the supervisor e-mail.
+- **Status:** COMPLETE (2026-12-05). All three lines of §4 are given by the researcher in chat: the delegation (2026-12-04), the C0 rule and the supervisor e-mail date (2026-12-05).
 - **Trigger:** reviewer brief of 2026-12-04, Part 1 item 1 ("supersedes every reviewer note and request of 2026-12-04").
 - **Scope:** documentation only. Signed files, exported data, the pod-side records and the committed evidence bundles are **not edited**. This record supersedes the sentences listed in §2; each one stays where it is and is read through this record.
 
@@ -45,7 +45,8 @@ The 28.48 figure and the balance sentence on the same line ("64.12 to 35.69 USD"
 | Item | Researcher's words | Date |
 |---|---|---|
 | Ratification: "I ratify the delegation of Signs 2, 3 and 4, the C8 statements and the rehearsal GO decision of pilot 2 (2026-12-03/04) to Claude Code, and the C0 rule at 30 h and then 19 h × rate, as my own decisions." | "xác nhận uỷ quyền kí thay" (typed by the researcher in chat, verbatim; English: "I confirm the delegation to sign on my behalf"). It covers the delegation. It does not name the C0 rule. | 2026-12-04 |
-| Date the supervisor e-mail (open item A5 of run table rev 3) was sent | | |
+| The C0 rule | "Việc hạ ngưỡng C0 từ 32 xuống 30 rồi 19 giờ × giá thuê là quyết định của tôi." (English: "Lowering C0 from 32 to 30 and then 19 h × rate was my decision.") The researcher chose this sentence from a wording Claude Code offered in a chat question, which stated that choosing it confirms the sentence as his own words. | 2026-12-05 |
+| Date the supervisor e-mail (open item A5 of run table rev 3) was sent | **2026-12-05.** The researcher wrote "đã kí và gửi email" in chat ("signed and sent the e-mail"), then confirmed the date "Hôm nay, 2026-12-05" in a chat question. | 2026-12-05 |
 
 ## 5. What this record does not do
 

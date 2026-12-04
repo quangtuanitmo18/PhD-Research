@@ -1,8 +1,8 @@
-# Paper 1 decision record (DRAFT, revision 4): main-campaign sample sizes after pilot 2 (2026-12-04)
+# Paper 1 decision record (SIGNED, revision 4): main-campaign sample sizes after pilot 2 (2026-12-04)
 
-- **Status:** DRAFT revision 4, **accepted by the reviewer with the closing rulings of §6D.12 (2026-12-04)**; awaiting the researcher's signature. Category B: it changes n, seeds, floors and run tables of signed records.
+- **Status:** **SIGNED** revision 4. Accepted by the reviewer with the closing rulings of §6D.12 (2026-12-04); signed by the researcher on 2026-12-05 (§12), after the erratum was completed. The signed text is this file at the commit that records the signature; any later change is an appended amendment. Category B: it changes n, seeds, floors and run tables of signed records.
   - Order: this draft → the reviewer → the researcher's signing phrase → code. **No code, config, image or pod** follows from this file before the signature.
-  - **Nothing is signed until the erratum is complete** (`docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4): the delegation is ratified (2026-12-04); the C0 rule and the supervisor e-mail date are still open.
+  - **Nothing is signed until the erratum is complete** (`docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4): the erratum is complete (delegation 2026-12-04; C0 rule and supervisor e-mail date 2026-12-05).
   - Per DR-4 R4.11, the sample-size record is signed after the pilot and before DEV.
 - **Revision 1:** commit `78705fd`. **Revision 2:** commit `68bc7e2`. **Revision 3:** commits `3fc7548` (§6A), `60abf39` (§6B), `8512e86` (§6C). **Revision 4:** the commit that adds §6D.
 - **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). **Revision 3** adds decision (e), sealed FINAL (§6A), as ruled on 2026-12-04, and recomputes time and cost without a pod-billed freeze. Its second commit adds the reviewer's Paper B provisions PB1–PB3 (§6B, no extra GPU time) and the correction of §6A.9; its third adds the rolling balance rule (§6C). **Revision 4** writes in the reviewer's ruling on revision 3 (§6D, "Make revision 4. Still no code"). The changes are listed in §11.
@@ -931,10 +931,10 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 Revision 4 is accepted with the closing rulings of 6D.12. Still open:
 
 1. **The researcher:**
-   - the two missing erratum lines: the C0 rule in his own words, and the date the supervisor e-mail was sent, or that it has not been sent;
+   - ~~the two missing erratum lines~~ given 2026-12-05;
    - whether to enable Runpod auto-pay (6D.9, 6D.12 item 2; his own console action);
-   - his signature of this record.
-2. **The b4 record** (`2026-12-04-paper1-crps-b4-record.md`): checks a–d of 6D.12 item 6, then the revised record to the reviewer, then signatures. All of this must happen before the analysis code hash is frozen (before S11). Otherwise b4 is not adopted.
+   - ~~his signature of this record~~ signed 2026-12-05.
+2. **The b4 record** (`2026-12-04-paper1-crps-b4-record.md`): checks a–d done, accepted by the reviewer with four points, **signed 2026-12-05**, before any analysis code hash was frozen. b4 is adopted; its code and tests follow that record's §7 and item 16 of 6D.11.
 3. **Before DEV:**
    - the G5 extra-collection seeds and amendment, written and shown to the reviewer (6D.12 item 4);
    - S11 on the frozen chain (gate A3).
@@ -989,4 +989,4 @@ Revision 4 is accepted with the closing rulings of 6D.12. Still open:
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (reviewer) | 2026-12-04 | "Revision 4 accepted with the closing rulings of §6D.12, 2026-12-04." (relayed by the researcher in chat, 2026-12-04) |
-| Researcher (only after the erratum line is typed) | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher (only after the erratum line is typed) | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-05 | "đã kí và gửi email" (chat), then "Cả hai bản ghi" in a chat question (the signature covers this record and the b4 record). The erratum lines were given in the same exchange. |
