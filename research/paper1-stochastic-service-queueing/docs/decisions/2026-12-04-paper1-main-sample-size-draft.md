@@ -990,3 +990,12 @@ Revision 4 is accepted with the closing rulings of 6D.12. Still open:
 |---|---|---|---|
 | Reviewer | (reviewer) | 2026-12-04 | "Revision 4 accepted with the closing rulings of §6D.12, 2026-12-04." (relayed by the researcher in chat, 2026-12-04) |
 | Researcher (only after the erratum line is typed) | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-05 | "đã kí và gửi email" (chat), then "Cả hai bản ghi" in a chat question (the signature covers this record and the b4 record). The erratum lines were given in the same exchange. |
+
+## Appended note, 2026-12-05 (after signature; it changes no signed text)
+
+**Runpod auto-pay: not enabled.** The researcher's decision in chat on 2026-12-05: "ko bật auto-pay" ("auto-pay not enabled").
+
+Per 6D.9 and 6D.12 item 2, the binding balance rule applies:
+- the researcher tops up by hand at the clock times of the §6C table, with the last top-up at 53 USD (option A);
+- the 3-hourly balance reads are the second line, with the missed-read rule;
+- Runpod's low-balance e-mail at 53 USD is recommended as an independent channel. Setting it is the researcher's console action.
