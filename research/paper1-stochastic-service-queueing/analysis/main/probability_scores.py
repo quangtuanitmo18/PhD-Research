@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -1078,6 +1079,382 @@ def crps_from_cdf(
             f"crps_from_cdf error {total_err:.3e} exceeds target tolerance {eps_target:.3e}"
         )
     return float(interior_val)
+
+
+# ---------------------------------------------------------------------------------------------
+# Option b4 (signed record docs/decisions/2026-12-04-paper1-crps-b4-record.md, section 2): a fast
+# online CRPS for scale mixtures. Port of the prototype of record
+# docs/evidence/sample-size-planning-2026-12-04/crps-b4/crps_b4_r5.py (sha256 cde8c66c...8274),
+# operation for operation, so every value is bit-identical to the prototype.
+#
+# Record section 2, what is computed: CRPS(F, y) = int_0^y F(s)^2 ds + int_y^inf (1 - F(s))^2 ds,
+# for the online mixture F = sum_N p_N F_N built by online_mixture_components, exactly as now.
+#
+# Record section 2, how:
+# - "The integral is taken in t = log s, on a fixed composite Gauss-Kronrod 7/15 grid, with a
+#   breakpoint at log y. Panel width is 0.5 x the base distribution's log-scale half-width."
+# - Every online mixture of the families is a scale mixture: one shape, the scale varying with N,
+#   so every component is the same base CDF G shifted in log s (lognormal G(v) = Phi(v / sigma);
+#   gamma G(v) = P(k, e^v); weibull G(v) = 1 - exp(-e^{k v})). At each node only the components
+#   whose CDF is not yet 0 or 1 (truncation 1e-17) are evaluated; the parts outside the support
+#   [e^A, e^B] are added in closed form.
+# - Gamma uses a cubic-Hermite table of P(k, e^v), checked at every cell midpoint (target 1e-13).
+#
+# Record section 2, error budget per row (returned as error_estimate_s, like the current routine):
+#   quad  = sum over panels of |K15 - G7|;
+#   tail  = the current routine's tail bound sum_n p_n E[X_n 1{X_n > e^B}], doubled when y >= e^B;
+#   trunc = 4e-17 * e^B;   table = 2 * eps_tab * e^B (gamma only; eps_tab = 4 x measured midpoint
+#   error);   roundoff = 16 * ulp(max(|value|, y, 1)).
+# "Gamma large-y term (fixed in revision 2): the table and truncation terms are scaled by e^B, and
+# the tail term is doubled when y >= e^B." If the total exceeds the target (selection cap 1e-8) the
+# panel width is halved (at most B4_MAX_REFINE times); if the non-quadrature part alone exceeds
+# the target, or refinement is exhausted, B4BudgetExceeded is raised (the caller falls back).
+# Nothing in this module calls crps_b4; dispatch is added separately (record section 3).
+# ---------------------------------------------------------------------------------------------
+
+B4_TRUNC_EPS = 1e-17
+B4_PANEL_C = 0.5
+B4_MAX_REFINE = 4
+B4_TABLE_TOL = 1e-13
+B4_METHOD = "b4_gk7_15_log_scale_mixture"
+
+
+class B4BudgetExceeded(CrpsNumericalError):
+    """Raised when the b4 error budget cannot meet the target (the caller falls back)."""
+
+
+# Gauss-Kronrod 7/15 on [-1, 1] (QUADPACK qk15). Kronrod abscissae xgk[0..7] (xgk[7] = 0),
+# Kronrod weights wgk, Gauss-7 weights wg for xgk[1], xgk[3], xgk[5], xgk[7].
+_B4_XGK = (0.991455371120812639206854697526329, 0.949107912342758524526189684047851,
+           0.864864423359769072789712788640926, 0.741531185599394439863864773280788,
+           0.586087235467691130294144845693013, 0.405845151377397166906606412076961,
+           0.207784955007898467600689403773245, 0.000000000000000000000000000000000)
+_B4_WGK = (0.022935322010529224963732008058970, 0.063092092629978553290700663189204,
+           0.104790010322250183839876322541518, 0.140653259715525918745189590510238,
+           0.169004726639267902826583426598550, 0.190350578064785409913256402421014,
+           0.204432940075298892414161999234649, 0.209482141084727828012999174891714)
+_B4_WG = (0.129484966168869693270611432679082, 0.279705391489276667901467771423780,
+          0.381830050505118944950369775488975, 0.417959183673469387755102040816327)
+# node list on [-1,1] with (kronrod weight, gauss weight)
+_B4_NODES: tuple[tuple[float, float, float], ...] = tuple(
+    [(-_B4_XGK[i], _B4_WGK[i], (_B4_WG[i // 2] if i % 2 == 1 else 0.0)) for i in range(7)]
+    + [(0.0, _B4_WGK[7], _B4_WG[3])]
+    + [(_B4_XGK[i], _B4_WGK[i], (_B4_WG[i // 2] if i % 2 == 1 else 0.0)) for i in range(6, -1, -1)]
+)
+
+
+def b4_gk15_selfcheck() -> float:
+    """Max abs error of K15 on x^d (d <= 22) and G7 on x^d (d <= 13) over [-1, 1]."""
+    worst = 0.0
+    for d in range(23):
+        exact = 0.0 if d % 2 else 2.0 / (d + 1)
+        k = math.fsum(wk * x**d for x, wk, _ in _B4_NODES)
+        worst = max(worst, abs(k - exact))
+        if d <= 13:
+            g = math.fsum(wg * x**d for x, _, wg in _B4_NODES)
+            worst = max(worst, abs(g - exact))
+    return worst
+
+
+@dataclass(frozen=True, slots=True)
+class _B4GammaTable:
+    k: float
+    v0: float
+    h: float
+    vals: tuple[float, ...]
+    slopes: tuple[float, ...]  # dG/dv * h
+    v_lo: float
+    v_hi: float
+    max_mid_err: float
+    halfwidth: float
+
+
+# Keyed by the float shape k; the table is a pure function of k, so cache order cannot change a value.
+_B4_GAMMA_CACHE: dict[float, _B4GammaTable] = {}
+
+
+def _b4_gamma_dens_v(k: float, v: float, lg: float) -> float:
+    # dG/dv = x^k e^{-x} / Gamma(k), x = e^v
+    x = math.exp(v)
+    a = k * v - x - lg
+    return math.exp(a) if a > -745.0 else 0.0
+
+
+def _b4_gamma_table(k: float) -> _B4GammaTable:
+    tab = _B4_GAMMA_CACHE.get(k)
+    if tab is not None:
+        return tab
+    lg = math.lgamma(k)
+    # window in v = log(x): find where P < eps (left) and Q < eps (right)
+    v_med = math.log(max(k - 1.0 / 3.0, 1e-3))
+    step = 0.05
+    v_lo = v_med
+    while regularized_gamma_pq(k, math.exp(v_lo))[0] > B4_TRUNC_EPS:
+        v_lo -= step
+    v_hi = v_med
+    while regularized_gamma_pq(k, math.exp(v_hi))[1] > B4_TRUNC_EPS:
+        v_hi += step
+    w = _b4_quantile_halfwidth(lambda v: regularized_gamma_pq(k, math.exp(v))[0], v_lo, v_hi)
+    h = w / 256.0
+    while True:
+        n = math.ceil((v_hi - v_lo) / h) + 1
+        vs = [v_lo + i * h for i in range(n)]
+        vals = [regularized_gamma_pq(k, math.exp(v))[0] for v in vs]
+        slopes = [_b4_gamma_dens_v(k, v, lg) * h for v in vs]
+        worst = 0.0
+        for i in range(n - 1):
+            vm = vs[i] + 0.5 * h
+            exact = regularized_gamma_pq(k, math.exp(vm))[0]
+            approx = 0.5 * (vals[i] + vals[i + 1]) + 0.125 * (slopes[i] - slopes[i + 1])
+            worst = max(worst, abs(approx - exact))
+        if worst <= B4_TABLE_TOL or h < w / 8192.0:
+            break
+        h *= 0.5
+    tab = _B4GammaTable(k, v_lo, h, tuple(vals), tuple(slopes), v_lo, vs[-1], worst, w)
+    _B4_GAMMA_CACHE[k] = tab
+    return tab
+
+
+def _b4_quantile_halfwidth(cdf: Callable[[float], float], lo: float, hi: float) -> float:
+    def q(p: float) -> float:
+        a, b = lo, hi
+        for _ in range(80):
+            m = 0.5 * (a + b)
+            if cdf(m) < p:
+                a = m
+            else:
+                b = m
+        return 0.5 * (a + b)
+
+    return 0.5 * (q(0.8413447460685429) - q(0.15865525393145707))
+
+
+@dataclass(frozen=True, slots=True)
+class B4Result:
+    value_s: float
+    error_estimate_s: float
+    quad_err_s: float
+    tail_bound_s: float
+    trunc_bound_s: float
+    table_bound_s: float
+    roundoff_s: float
+    upper_s: float  # e^B, the upper end of the windowed support
+    panels: int
+    nodes: int
+    component_evals: int
+    refinements: int
+    h: float
+
+
+def b4_covers(components: Sequence[DistributionSpec], probabilities: Sequence[float]) -> bool:
+    """True when crps_b4 covers the mixture: the checks of the prototype's _prepare
+    (crps_b4_r5.py:202-219) plus at least two positive weights. Never raises."""
+    if len(components) != len(probabilities):
+        return False
+    pairs = [(c, float(p)) for c, p in zip(components, probabilities, strict=True) if p > 0.0]
+    if len(pairs) < 2:
+        return False
+    tot = math.fsum(p for _, p in pairs)
+    if abs(tot - 1.0) > 1e-12:
+        return False
+    kind = pairs[0][0].kind
+    if kind not in ("lognormal", "gamma", "weibull"):
+        return False
+    shape_idx = 1 if kind == "lognormal" else 0
+    shape = pairs[0][0].parameters[shape_idx]
+    for c, _ in pairs:
+        if c.kind != kind or c.parameters[shape_idx] != shape:
+            return False
+    return not (kind == "lognormal" and shape <= 0.0)
+
+
+def _b4_prepare(components: Sequence[DistributionSpec], probabilities: Sequence[float]):
+    pairs = [(c, float(p)) for c, p in zip(components, probabilities, strict=True) if p > 0.0]
+    if not pairs:
+        raise ValueError("no positive weight")
+    tot = math.fsum(p for _, p in pairs)
+    if abs(tot - 1.0) > 1e-12:
+        raise ValueError(f"probabilities must sum to 1 within 1e-12, got {tot!r}")
+    kind = pairs[0][0].kind
+    if kind not in ("lognormal", "gamma", "weibull"):
+        raise NotImplementedError(f"b4 covers lognormal/gamma/weibull, got {kind}")
+    shape_idx = 1 if kind == "lognormal" else 0
+    shape = pairs[0][0].parameters[shape_idx]
+    for c, _ in pairs:
+        if c.kind != kind or c.parameters[shape_idx] != shape:
+            raise NotImplementedError("b4 requires a common family and shape (scale mixture)")
+    if kind == "lognormal":
+        if shape <= 0.0:
+            raise NotImplementedError("sigma = 0 not covered")
+        locs = [c.parameters[0] for c, _ in pairs]
+    else:
+        locs = [math.log(c.parameters[1]) for c, _ in pairs]
+    order = sorted(range(len(pairs)), key=lambda i: locs[i])
+    m = [locs[i] for i in order]
+    p = [pairs[i][1] / tot for i in order]
+    comps = [pairs[i][0] for i in order]
+    prefix = [0.0]
+    for pv in p:
+        prefix.append(prefix[-1] + pv)
+    # exact-ish suffix masses (avoid 1 - prefix cancellation)
+    suffix = [0.0] * (len(p) + 1)
+    for i in range(len(p) - 1, -1, -1):
+        suffix[i] = suffix[i + 1] + p[i]
+    return kind, shape, m, p, comps, prefix, suffix
+
+
+def crps_b4(
+    components: Sequence[DistributionSpec],
+    probabilities: Sequence[float],
+    y_obs: float,
+    *,
+    target_abs_s: float = 1e-8,
+    panel_c: float = B4_PANEL_C,
+) -> B4Result:
+    """b4 online CRPS of a scale mixture (record section 2). Raises B4BudgetExceeded when the
+    error budget exceeds target_abs_s; ValueError / NotImplementedError on uncovered input."""
+    y = float(y_obs)
+    if not math.isfinite(y) or y < 0.0:
+        raise ValueError(f"y_obs must be finite and >= 0, got {y_obs!r}")
+    kind, shape, m, p, comps, prefix, suffix = _b4_prepare(components, probabilities)
+
+    table_eps = 0.0
+    if kind == "lognormal":
+        sig = shape
+        v_lo, v_hi = -8.5 * sig, 8.5 * sig  # 0.5 erfc(8.5 / sqrt2) = 9.5e-18
+        w = sig
+        inv = 1.0 / (sig * _SQRT2)
+
+        def window_sum(t: float, i0: int, i1: int, upper: bool) -> float:
+            erfc = math.erfc
+            acc = 0.0
+            if upper:  # sum p (1 - G)
+                for i in range(i0, i1):
+                    acc += p[i] * erfc((t - m[i]) * inv)
+            else:
+                for i in range(i0, i1):
+                    acc += p[i] * erfc((m[i] - t) * inv)
+            return 0.5 * acc
+    elif kind == "weibull":
+        kw = shape
+        v_lo = math.log(B4_TRUNC_EPS) / kw  # 1 - exp(-e^{kv}) <= e^{kv} <= 1e-17
+        v_hi = math.log(-math.log(B4_TRUNC_EPS)) / kw  # exp(-e^{kv}) <= 1e-17
+        w = _b4_quantile_halfwidth(lambda v: -math.expm1(-math.exp(kw * v)), v_lo, v_hi)
+
+        def window_sum(t: float, i0: int, i1: int, upper: bool) -> float:
+            exp, expm1 = math.exp, math.expm1
+            acc = 0.0
+            if upper:
+                for i in range(i0, i1):
+                    acc += p[i] * exp(-exp(kw * (t - m[i])))
+            else:
+                for i in range(i0, i1):
+                    acc += p[i] * -expm1(-exp(kw * (t - m[i])))
+            return acc
+    else:  # gamma
+        tab = _b4_gamma_table(shape)
+        v_lo, v_hi, w = tab.v_lo, tab.v_hi, tab.halfwidth
+        table_eps = 4.0 * tab.max_mid_err
+        v0, hinv, vals, sl = tab.v0, 1.0 / tab.h, tab.vals, tab.slopes
+        nlast = len(vals) - 1
+
+        def window_sum(t: float, i0: int, i1: int, upper: bool) -> float:
+            acc = 0.0
+            for i in range(i0, i1):
+                u = (t - m[i] - v0) * hinv
+                j = int(u)
+                if j >= nlast:
+                    g = 1.0
+                elif j < 0:
+                    g = 0.0
+                else:
+                    s_ = u - j
+                    s2 = s_ * s_
+                    s3 = s2 * s_
+                    g = ((2 * s3 - 3 * s2 + 1) * vals[j] + (s3 - 2 * s2 + s_) * sl[j]
+                         + (-2 * s3 + 3 * s2) * vals[j + 1] + (s3 - s2) * sl[j + 1])
+                acc += p[i] * g
+            if upper:
+                return (suffix[i0] - suffix[i1]) - acc
+            return acc
+
+    a_sup = m[0] + v_lo
+    b_sup = m[-1] + v_hi
+    e_a, e_b = math.exp(a_sup), math.exp(b_sup)
+
+    evals = 0
+
+    def integrand(t: float, upper: bool) -> float:
+        nonlocal evals
+        # components with t - m_i > v_hi -> G = 1 ; t - m_i < v_lo -> G = 0
+        i0 = bisect.bisect_left(m, t - v_hi)  # m[i] < t - v_hi for i < i0
+        i1 = bisect.bisect_right(m, t - v_lo)  # m[i] > t - v_lo for i >= i1
+        evals += i1 - i0
+        if upper:
+            sf = suffix[i1] + window_sum(t, i0, i1, True)
+            sf = min(1.0, max(0.0, sf))
+            return math.exp(t) * sf * sf
+        cdf = prefix[i0] + window_sum(t, i0, i1, False)
+        cdf = min(1.0, max(0.0, cdf))
+        return math.exp(t) * cdf * cdf
+
+    def integrate(lo: float, hi: float, upper: bool, h: float) -> tuple[float, float, int]:
+        if hi <= lo:
+            return 0.0, 0.0, 0
+        npan = max(1, math.ceil((hi - lo) / h))
+        hp = (hi - lo) / npan
+        tot_k = 0.0
+        tot_e = 0.0
+        for j in range(npan):
+            a = lo + j * hp
+            c = a + 0.5 * hp
+            r = 0.5 * hp
+            sk = 0.0
+            sg = 0.0
+            for x, wk, wg in _B4_NODES:
+                f = integrand(c + r * x, upper)
+                sk += wk * f
+                sg += wg * f
+            tot_k += r * sk
+            tot_e += r * abs(sk - sg)
+        return tot_k, tot_e, npan
+
+    tail_raw = math.fsum(pv * distribution_tail_first_moment(c, e_b) for c, pv in zip(comps, p, strict=True))
+    tail = tail_raw if y < e_b else 2.0 * tail_raw
+    trunc = 4.0 * B4_TRUNC_EPS * e_b  # F error <= 1e-17 per point on [e^A, e^B] and on (y, e^A)
+    table_b = 2.0 * table_eps * e_b  # table used only on [e^A, e^B]
+
+    h = panel_c * w
+    for refine in range(B4_MAX_REFINE + 1):
+        evals = 0
+        if y <= e_a:
+            closed = e_a - y
+            vk, ve, np_ = integrate(a_sup, b_sup, True, h)
+        elif y >= e_b:
+            closed = y - e_b
+            vk, ve, np_ = integrate(a_sup, b_sup, False, h)
+        else:
+            ly = math.log(y)
+            closed = 0.0
+            v1, e1, n1 = integrate(a_sup, ly, False, h)
+            v2, e2, n2 = integrate(ly, b_sup, True, h)
+            vk, ve, np_ = v1 + v2, e1 + e2, n1 + n2
+        roundoff = 16.0 * math.ulp(max(abs(closed + vk), y, 1.0))
+        fixed_err = tail + trunc + table_b + roundoff
+        total_err = ve + fixed_err
+        if total_err <= target_abs_s:
+            break
+        if fixed_err > target_abs_s:
+            raise B4BudgetExceeded(f"b4 non-quadrature budget {fixed_err:.3e} > target {target_abs_s:.3e}")
+        h *= 0.5
+    else:
+        raise B4BudgetExceeded(f"b4 error budget {total_err:.3e} > target {target_abs_s:.3e} after refinement")
+    value = closed + vk
+    if not math.isfinite(value) or not math.isfinite(total_err):
+        raise B4BudgetExceeded(f"b4 produced a non-finite value {value!r} or error estimate {total_err!r}")
+    return B4Result(value_s=value, error_estimate_s=total_err, quad_err_s=ve, tail_bound_s=tail,
+                    trunc_bound_s=trunc, table_bound_s=table_b, roundoff_s=roundoff, upper_s=e_b,
+                    panels=np_, nodes=15 * np_, component_evals=evals, refinements=refine, h=h)
 
 
 # ---------------------------------------------------------------------------------------------

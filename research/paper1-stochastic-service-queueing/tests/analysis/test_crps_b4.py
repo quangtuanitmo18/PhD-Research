@@ -1,0 +1,172 @@
+"""b4 online CRPS routine (signed record docs/decisions/2026-12-04-paper1-crps-b4-record.md, §2).
+
+The production port in analysis.main.probability_scores must be bit-identical to the signed
+prototype of record (docs/evidence/sample-size-planning-2026-12-04/crps-b4/crps_b4_r5.py), which is
+loaded by path and pinned by its SHA-256 (VALIDATION-R5.md:314). Synthetic mixtures only.
+"""
+from __future__ import annotations
+
+import functools
+import hashlib
+import importlib.util
+import math
+import sys
+from pathlib import Path
+
+import pytest
+
+import analysis.main.probability_scores as ps
+from analysis.main.probability_scores import DistributionSpec
+
+PAPER1 = Path(__file__).resolve().parents[2]
+PROTO = PAPER1 / "docs/evidence/sample-size-planning-2026-12-04/crps-b4/crps_b4_r5.py"
+PROTO_SHA = "cde8c66c4a5b46da2e4b12de19fb0ff2227f1bbec399970e51c5b791bc4b8274"  # VALIDATION-R5.md:314
+
+
+@functools.cache
+def _load_proto():
+    spec = importlib.util.spec_from_file_location("crps_b4_r5_proto", PROTO)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    # dataclasses resolves string annotations through sys.modules[cls.__module__]
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _scale_mix(kind, shape, n=16, centre=0.0, spread=1.2, seed=7):
+    """n components, common shape, log-locations centre + spread*(j/(n-1) - 0.5),
+    weights proportional to exp(-0.15 j). lognormal: (mu_j, shape); gamma/weibull: (shape, exp(mu_j)).
+    `seed` is kept for the call shape of the plan; the mixture is deterministic."""
+    del seed
+    mus = [centre + spread * (j / (n - 1) - 0.5) for j in range(n)]
+    raw = [math.exp(-0.15 * j) for j in range(n)]
+    tot = math.fsum(raw)
+    probs = [w / tot for w in raw]
+    if kind == "lognormal":
+        comps = [DistributionSpec("lognormal", (mu, shape)) for mu in mus]
+    else:
+        comps = [DistributionSpec(kind, (shape, math.exp(mu))) for mu in mus]
+    return comps, probs
+
+
+SHAPES = [("lognormal", s) for s in (0.05, 0.15, 0.5, 2.0)] + \
+         [("gamma", k) for k in (0.25, 1.0, 72.2, 400.0)] + \
+         [("weibull", k) for k in (0.6413, 1.2, 8.3, 25.65)]
+YS = (0.0, 1e-3, 0.7, 30.0, 1e6)
+
+
+def test_prototype_file_is_the_signed_one():
+    assert hashlib.sha256(PROTO.read_bytes()).hexdigest() == PROTO_SHA
+
+
+@pytest.mark.parametrize("kind,shape", SHAPES)
+def test_port_is_bit_identical_to_prototype(kind, shape):
+    proto = _load_proto()
+    comps, probs = _scale_mix(kind, shape)
+    for y in YS:
+        try:
+            p = proto.crps_b4(comps, probs, y)
+        except RuntimeError:
+            with pytest.raises(ps.B4BudgetExceeded):
+                ps.crps_b4(comps, probs, y)
+            continue
+        r = ps.crps_b4(comps, probs, y)
+        for f in ("value_s", "error_estimate_s", "quad_err_s", "tail_bound_s",
+                  "trunc_bound_s", "table_bound_s", "roundoff_s", "h"):
+            assert getattr(r, f).hex() == getattr(p, f).hex(), (kind, shape, y, f)
+        assert (r.panels, r.component_evals, r.refinements) == (p.panels, p.component_evals, p.refinements)
+        assert r.nodes == p.nodes
+
+
+@pytest.mark.parametrize("kind,shape", SHAPES)
+def test_port_parity_on_refinement_and_raise_paths(kind, shape):
+    """The default grid never refines on SHAPES x YS; wide panels force the halving loop, and a
+    1e-11 target forces the non-quadrature raise on some shapes. Both must match the prototype."""
+    proto = _load_proto()
+    comps, probs = _scale_mix(kind, shape)
+    for kw in ({"panel_c": 8.0}, {"target_abs_s": 1e-11}):
+        try:
+            p = proto.crps_b4(comps, probs, 0.7, **kw)
+        except RuntimeError as exc:
+            with pytest.raises(ps.B4BudgetExceeded) as got:
+                ps.crps_b4(comps, probs, 0.7, **kw)
+            assert str(got.value) == str(exc)
+            continue
+        r = ps.crps_b4(comps, probs, 0.7, **kw)
+        for f in ("value_s", "error_estimate_s", "quad_err_s", "roundoff_s", "h"):
+            assert getattr(r, f).hex() == getattr(p, f).hex(), (kind, shape, kw, f)
+        assert (r.panels, r.component_evals, r.refinements) == (p.panels, p.component_evals, p.refinements)
+        if "panel_c" in kw:
+            assert r.refinements >= 1
+
+
+def test_gk15_selfcheck():
+    assert ps.b4_gk15_selfcheck() <= 1e-15
+
+
+def test_budget_terms_follow_record_section_2():
+    comps, probs = _scale_mix("gamma", 2.0)
+    r_in = ps.crps_b4(comps, probs, 0.7)
+    e_b = r_in.upper_s
+    assert r_in.trunc_bound_s == 4.0 * 1e-17 * e_b
+    assert r_in.table_bound_s > 0.0 and r_in.table_bound_s <= 2.0 * 4.0 * 1e-13 * e_b
+    assert r_in.roundoff_s == 16.0 * math.ulp(max(abs(r_in.value_s), 0.7, 1.0))
+    r_big = ps.crps_b4(comps, probs, 2.0 * e_b)  # y >= e^B: tail term doubled
+    assert r_big.tail_bound_s == 2.0 * r_in.tail_bound_s
+    ln_c, ln_p = _scale_mix("lognormal", 0.5)
+    assert ps.crps_b4(ln_c, ln_p, 0.7).table_bound_s == 0.0
+
+
+def test_unreachable_target_raises_budget_exceeded():
+    comps, probs = _scale_mix("weibull", 2.0)
+    with pytest.raises(ps.B4BudgetExceeded):
+        ps.crps_b4(comps, probs, 0.7, target_abs_s=1e-20)
+
+
+def test_budget_exceeded_is_a_crps_numerical_error():
+    assert issubclass(ps.B4BudgetExceeded, ps.CrpsNumericalError)
+
+
+def _ln(mu, sigma):
+    return DistributionSpec("lognormal", (mu, sigma))
+
+
+def _g(k, theta):
+    return DistributionSpec("gamma", (k, theta))
+
+
+def _w(k, lam):
+    return DistributionSpec("weibull", (k, lam))
+
+
+_COVERS_CASES = [
+    pytest.param(([_ln(0.0, 0.5), _ln(1.0, 0.5)], [0.4, 0.6]), True, id="lognormal-two"),
+    pytest.param(([_g(2.0, 1.0), _g(2.0, 3.0)], [0.5, 0.5]), True, id="gamma-two"),
+    pytest.param(([_w(1.2, 1.0), _w(1.2, 2.0), _w(1.2, 4.0)], [0.2, 0.3, 0.5]), True,
+                 id="weibull-three"),
+    pytest.param(([_g(2.0, 1.0), _g(2.0, 3.0), _w(1.2, 1.0)], [0.5, 0.5, 0.0]), True,
+                 id="zero-weight-other-kind-ignored"),
+    pytest.param(([_g(2.0, 1.0), _g(2.0, 3.0)], [1.0, 0.0]), False, id="single-positive"),
+    pytest.param(([_g(2.0, 1.0)], [1.0]), False, id="single-component"),
+    pytest.param(([_g(2.0, 1.0), _w(2.0, 3.0)], [0.5, 0.5]), False, id="mixed-kind"),
+    pytest.param(([_g(2.0, 1.0), _g(2.5, 3.0)], [0.5, 0.5]), False, id="mixed-shape"),
+    pytest.param(([_ln(0.0, 0.0), _ln(1.0, 0.0)], [0.5, 0.5]), False, id="lognormal-sigma-0"),
+    pytest.param(([DistributionSpec("point", (1.0,)), DistributionSpec("point", (2.0,))],
+                  [0.5, 0.5]), False, id="point"),
+    pytest.param(([DistributionSpec("empirical", (), (1.0, 2.0), (0.5, 0.5)),
+                   DistributionSpec("empirical", (), (3.0,), (1.0,))], [0.5, 0.5]), False,
+                 id="empirical"),
+]
+
+
+@pytest.mark.parametrize("comps_probs,expected", _COVERS_CASES)
+def test_b4_covers(comps_probs, expected):
+    comps, probs = comps_probs
+    assert ps.b4_covers(comps, probs) is expected
+
+
+def test_b4_covers_agrees_with_crps_b4_on_covered_cases():
+    comps, probs = _scale_mix("weibull", 1.2)
+    assert ps.b4_covers(comps, probs) is True
+    assert math.isfinite(ps.crps_b4(comps, probs, 0.7).value_s)
