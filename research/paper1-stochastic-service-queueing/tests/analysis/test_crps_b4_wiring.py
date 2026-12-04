@@ -121,6 +121,49 @@ def test_round6_retry_fires_for_b4_rows(v4_data, monkeypatch):
     assert seen_caps.count(1e-9) == N_SCORED_ROWS  # one retry batch, first family only
 
 
+def _no_fit(*a, **k):
+    raise AssertionError("fitted before the CRPS implementation was validated")
+
+
+def test_v4_selection_unknown_crps_implementation_raises(v4_data, monkeypatch):
+    cfg, train, sel, lm = v4_data
+    monkeypatch.setattr(sm, "fit_service", _no_fit)
+    with pytest.raises(ValueError, match="unknown CRPS implementation"):
+        sm.select_service_family_v4(train, sel, families=FAMILIES, contract=cfg, length_model=lm,
+                                    crps_implementation="paper1-crps-scorer-x")
+
+
+def test_selection_unknown_crps_implementation_raises(monkeypatch):
+    train, sel, lm = make_t8_selection_fixture()
+    monkeypatch.setattr(sm, "fit_service", _no_fit)
+    with pytest.raises(ValueError, match="unknown CRPS implementation"):
+        sm.select_service_family(train, sel, families=("lognormal",), length_model=lm,
+                                 crps_implementation="paper1-crps-scorer-x")
+
+
+def test_v4_smearing_branch_scores_with_b4(v4_data, monkeypatch):
+    """Force MEAN_ELIGIBLE_AFTER_SMEARING: the uncorrected checks fail, the corrected ones pass."""
+    real_check = sm.mean_preservation_check
+    calls = {"n": 0}
+
+    def check(model, selection):
+        calls["n"] += 1
+        res = real_check(model, selection)
+        return {**res, "eligible": calls["n"] > len(FAMILIES)}
+
+    monkeypatch.setattr(sm, "mean_preservation_check", check)
+    cfg, train, sel, lm = v4_data
+    report, record = sm.select_service_family_v4(train, sel, families=FAMILIES, contract=cfg,
+                                                 length_model=lm)
+    assert record["status"] == sm.MEAN_ELIGIBLE_AFTER_SMEARING
+    assert report is not None and report.scoring_mode == "ONLINE"
+    assert report.crps_implementation_version == ps.CRPS_IMPLEMENTATION_VERSION_B4
+    assert set(report.numerical_diagnostics_by_family) == set(FAMILIES)
+    for d in report.numerical_diagnostics_by_family.values():
+        assert set(d["crps_routine_counts"]) == set(ROUTINES)
+        assert sum(d["crps_routine_counts"].values()) == N_SCORED_ROWS
+
+
 def test_legacy_selection_diag_keys_unchanged():
     train, sel, lm = make_t8_selection_fixture()
     report = sm.select_service_family(train, sel, families=("lognormal",), length_model=lm)
@@ -258,3 +301,35 @@ def test_legacy_final_report_has_no_routine_keys(monkeypatch):
     for key in ("crps_routine_counts_by_role", "crps_fallback_rows_by_family", "crps_fallback_flagged"):
         assert key not in vs
     assert "online_crps_routine_counts" not in json.dumps(chain.report.strata, default=str)
+
+
+def _fallback_counts(chain) -> dict:
+    vs = chain.report.validation_scope
+    counts = {k: vs[k] for k in ("crps_fallback_flagged", "crps_fallback_rows_by_family",
+                                 "crps_routine_counts_by_role")}
+    counts["strata"] = {name: st["service_evaluation"]["online_crps_routine_counts"]
+                        for name, st in chain.report.strata.items()}
+    return counts
+
+
+def test_final_fallback_counts_through_the_prefill_path(b4_chain, monkeypatch, tmp_path):
+    """Serial, in-process prefill (cache dir set, one worker, so the crps_b4 patch reaches it): the
+    forced fallback is counted as in the plain serial run, stored with its routine id, and a resume
+    from the same store gives the same counts."""
+    winner = b4_chain.selection_report.winning_family
+    serial = _fallback_counts(_b4_chain(monkeypatch, fail_kind=winner))
+    assert serial["crps_fallback_flagged"] is True
+    monkeypatch.setenv(ps.CRPS_WORKERS_ENV, "1")
+    monkeypatch.setenv(ps.CRPS_CACHE_DIR_ENV, str(tmp_path))
+    chain = _b4_chain(monkeypatch, fail_kind=winner)
+    assert chain.selection_report.winning_family == winner
+    assert _fallback_counts(chain) == serial
+    store = tmp_path / "crps-results.jsonl"
+    lines = store.read_text(encoding="utf-8").splitlines()
+    assert lines
+    assert any('"routine_id": "current_after_b4_fallback"' in ln for ln in lines)
+    n_fallback = sum(json.loads(ln)["result"]["routine_id"] == ps.CRPS_ROUTINE_FALLBACK for ln in lines)
+    assert n_fallback > 0
+    resumed = _b4_chain(monkeypatch, fail_kind=winner)  # second pass reads the same store
+    assert _fallback_counts(resumed) == serial
+    assert store.read_text(encoding="utf-8").splitlines() == lines  # nothing recomputed

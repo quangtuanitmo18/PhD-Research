@@ -226,12 +226,22 @@ _EDGE_CASES = [
 ]
 
 
+_EDGE_COMBOS = [(kind, shape, y) for kind, shape, y in (p.values for p in _EDGE_CASES)]
+
+
+@pytest.mark.parametrize("kind,shape,y", _EDGE_COMBOS, ids=[p.id for p in _EDGE_CASES])
+def test_estimate_within_selection_cap_on_edge_cases(kind, shape, y):
+    """No xfail: the estimate stays within the 1e-8 selection cap on every edge combination."""
+    comps, probs = _scale_mix(kind, shape)
+    r = ps.crps_b4(comps, probs, y)
+    assert r.error_estimate_s <= 1e-8
+
+
 @pytest.mark.parametrize("kind,shape,y", _EDGE_CASES)
 def test_estimate_bounds_actual_error_on_edge_cases(kind, shape, y):
     comps, probs = _scale_mix(kind, shape)
     ref = brute2(comps, probs, y)
     r = ps.crps_b4(comps, probs, y)
-    assert r.error_estimate_s <= 1e-8
     assert abs(r.value_s - ref["value"]) <= r.error_estimate_s + ref["res_diff"]
 
 

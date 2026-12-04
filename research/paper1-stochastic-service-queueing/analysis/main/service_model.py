@@ -1975,6 +1975,8 @@ def select_service_family_v4(
        only and excluded from H2) and the report is ``None``.
     The second element is the record to store in the freeze receipt.
     """
+    if crps_implementation not in CRPS_IMPLEMENTATIONS:
+        raise ValueError(f"unknown CRPS implementation {crps_implementation!r}")
     cfg = contract or v4_contract()
     require_v4_contract(cfg, caller="select_service_family_v4")
     if not families:
@@ -2083,6 +2085,8 @@ def select_service_family(
     crps_implementation: str = CRPS_IMPLEMENTATION_VERSION,
 ) -> SelectionReport:
     """Fit candidate service families on TRAIN and select by mean per-run CRPS on SELECTION."""
+    if crps_implementation not in CRPS_IMPLEMENTATIONS:
+        raise ValueError(f"unknown CRPS implementation {crps_implementation!r}")
     cfg = contract or AnalysisContract()
     if not selection:
         raise ValueError("selection records must not be empty")

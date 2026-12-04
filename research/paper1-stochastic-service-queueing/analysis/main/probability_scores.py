@@ -1304,7 +1304,8 @@ class B4Result:
 
 def b4_covers(components: Sequence[DistributionSpec], probabilities: Sequence[float]) -> bool:
     """True when crps_b4 covers the mixture: the checks of the prototype's _prepare
-    (crps_b4_r5.py:202-219) plus at least two positive weights. Never raises."""
+    (crps_b4_r5.py:202-219) plus at least two positive weights. Never raises on validated
+    DistributionSpec input with numeric weights."""
     if len(components) != len(probabilities):
         return False
     pairs = [(c, float(p)) for c, p in zip(components, probabilities, strict=True) if p > 0.0]

@@ -2,8 +2,11 @@
 
 Descriptive only: it is run, if at all, on about 50 real DEV SELECTION rows after DEV, for the
 reproducibility package. It never reads FINAL rows (``require_split`` refuses them), never feeds
-selection, writes no files and is not imported from ``analysis/main``. The b4 values are the values
-of record; the current routine is shown beside them and its failures are recorded as text.
+selection, writes no files and is not imported from ``analysis/main``. The b4 side is computed as
+production computes it (``crps_mixture_dispatch`` under the b4 id, for selection), so it is the value
+of record: a mixture b4 does not cover (one component, as for FIXED_LENGTH rows) gets the current
+closed form, and a b4 failure falls back to the current routine; each row records its routine id.
+The current routine is shown beside it. A failure on either side is recorded as text, never raised.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from analysis.main.service_model import (
     validate_output_token_count,
 )
 
-CROSSCHECK_SCHEMA_VERSION = "paper1-crps-b4-crosscheck-v1"
+CROSSCHECK_SCHEMA_VERSION = "paper1-crps-b4-crosscheck-v2"
 _DEFAULT_POLICY = CrpsPolicy()
 
 
@@ -40,7 +43,6 @@ def crps_b4_crosscheck(
         key=lambda r: ps.crps_subsample_rank(str(r["run_id"]), str(r["request_id"])),
     )[: max(0, int(max_rows))]
     uses_rho = family_parts(model.family)[1]
-    target = min(policy.abs_tol_s, policy.selection_abs_cap_s)
 
     out_rows: list[dict[str, Any]] = []
     for row in chosen:
@@ -55,24 +57,34 @@ def crps_b4_crosscheck(
         cap = validate_output_token_count(row["output_max_tokens"], cap=True)
         y = float(row["service_s"])
         specs, probs = online_mixture_components(model, length_model, x, z, cap)
-        b4 = ps.crps_b4(specs, probs, y, target_abs_s=target)
         entry: dict[str, Any] = {
             "run_id": row["run_id"],
             "request_id": row["request_id"],
-            "b4_value_s": b4.value_s,
-            "b4_error_estimate_s": b4.error_estimate_s,
+            "routine_id": None,
+            "b4_value_s": None,
+            "b4_error_estimate_s": None,
+            "b4_error": None,
             "current_value_s": None,
             "current_error_estimate_s": None,
             "current_error": None,
             "abs_diff_s": None,
         }
         try:
+            rec = ps.crps_mixture_dispatch(specs, probs, y, policy=policy, for_selection=True,
+                                           implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+            entry["routine_id"] = rec.routine_id
+            entry["b4_value_s"] = rec.value_s
+            entry["b4_error_estimate_s"] = rec.error_estimate_s
+        except Exception as exc:  # noqa: BLE001 - recorded as text, never raised (descriptive tool)
+            entry["b4_error"] = f"{type(exc).__name__}: {exc}"
+        try:
             cur = ps.crps_mixture(specs, probs, y, policy=policy, for_selection=True)
             entry["current_value_s"] = cur.value_s
             entry["current_error_estimate_s"] = cur.error_estimate_s
-            entry["abs_diff_s"] = abs(b4.value_s - cur.value_s)
         except Exception as exc:  # noqa: BLE001 - recorded as text, never raised (descriptive tool)
             entry["current_error"] = f"{type(exc).__name__}: {exc}"
+        if entry["b4_value_s"] is not None and entry["current_value_s"] is not None:
+            entry["abs_diff_s"] = abs(entry["b4_value_s"] - entry["current_value_s"])
         out_rows.append(entry)
 
     diffs = [r["abs_diff_s"] for r in out_rows if r["abs_diff_s"] is not None]
