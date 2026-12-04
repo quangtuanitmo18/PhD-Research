@@ -1,0 +1,21 @@
+{
+ "cap": 1024,
+ "fit_length_s": 0.7031637500040233,
+ "fit_service_s": {
+  "gamma": 0.021526291966438293,
+  "lognormal": 0.005444999784231186,
+  "token_linear": 0.005594874965026975,
+  "weibull": 0.19900929206050932
+ },
+ "per_row_in_pool_s": {
+  "gamma": 177.09820869535906,
+  "lognormal": 32.02857544523431,
+  "token_linear": 30.61502419524186,
+  "weibull": 22.39162648706406
+ },
+ "pool_wall_per_row_all_families_s": 32.92521719634533,
+ "pool_wall_s": 526.8034751415253,
+ "rows_per_family": 16,
+ "train_rows": 1920,
+ "workers": 8
+}

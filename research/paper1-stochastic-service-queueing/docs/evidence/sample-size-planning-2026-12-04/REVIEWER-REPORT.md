@@ -1,74 +1,80 @@
-# Report for the reviewer: brief of 2026-12-04 (main-campaign sample size)
+# Report for the reviewer: sample-size draft, revision 2 (2026-12-04)
 
-**Verdict.** The design S1–S7 is drafted, not signed. It cannot be adopted as written, for two reasons:
-- S2 and S3 fall below floors that the signed rules and `analysis/main/` pin. As written, they make p99 INCONCLUSIVE by construction at 0.20–0.75, so no model can be shown adequate at those four loads.
-- S4, S6 and S7 each need a rule that does not exist yet.
+**Verdict.** Revision 2 writes every decision of the ruling into the draft. It is not signed, and no code was changed.
 
-The adoption tests A1 and A2 pass on the planning evidence, A2 close to its bar.
+One new finding needs a decision before the standing authorization: **the freeze wait, rehearsed as ruled, is about 91 h on this Mac, not 6 h.**
+- The time is online CRPS family selection at M* = 1 024 over about 10 000 SELECTION rows; gamma is about 68 % of it.
+- With the pod waiting through the freeze (option (a)), the rental is about 211 h and 462 USD.
+- Without a pod-billed freeze it is about 120 h and 263 USD.
+- The draft lists four options, (a)–(d), in §6 and chooses none.
 
-Cost: central 121 h, about 266 USD, at 2.19 USD/h. This agrees with the advisor's 122 h and 267 USD.
+Revision 1 is commit `78705fd`; revision 2 is the commit that adds this file.
 
-Deliverables:
-- `docs/decisions/2026-12-04-paper1-main-sample-size-draft.md`: the draft record, with the adoption rules, the conflicts, the numbers for S4–S7, cost, M8 and open points.
-- `docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md`: Part 1 item 1, plus a bill correction.
-- `docs/evidence/sample-size-planning-2026-12-04/`: the README with the tables and the scripts, `outputs/conflict-check.md` (the full `path:line` table), and digests.
+## Ruling items and where they are written
 
-## Part 1, housekeeping
+| Ruling item | Draft revision 2 |
+|---|---|
+| 1 B1: option (a), floors 1 000 at 0.20–0.60, 0.75 out of `tail_cells` at 5 000, with the half-widths cited | §4 |
+| 2 S4: 8 × 10 333, remainder unused | §2, §4 |
+| 3 H2 at 0.85: declaration with 0.044 | §5, declaration 3 |
+| 4 μ̂(16): K16 TRAIN 11, 29 × 10 000; about 16 000 at c = 16; ±1.55 % | §2, §5 |
+| 5 S5 scope: TRAIN only at 10 000, SELECTION K16 at 1 000 | §2 |
+| 6 S6: paired seeds and protocol, opening value as reference, own path, descriptive, 5 % reported only, standing authorization, plan compares (i) and (ii) | §5 |
+| 7 The whole-rental cap replaces the 110 GPU-h figure | §7 |
+| 8 A2: S3 adopted | §3 |
+| 9 S11 gate at 1.5 × the planning half-width | §3, A3 |
+| 10 Second copy: the researcher's action | §10 |
+| B2 replacement of rules 2 and 7; q = 8; seeds 103 and 107 activated | §4 |
+| B3: Wald interval; uniform speed factor on every model; closing ratio; labels to the reproducibility package and one sentence; A-1 unchanged; batch-means SE beside it | §5 |
+| S1: K01 TRAIN 11, 29 × 1 000; SELECTION 47 × 800; 61 removed | §2 |
+| M8: keep, Category A fix | §8 |
+| Freeze wait rehearsed, expected value stated | §6: about 91 h |
+| Balance figures per stage | §7: before DEV 162.1 USD (421.2 USD with option (a)); before FINAL 202.8 USD |
+| Part 6 recomputed; pins listed again | §7, §9 |
 
-| Item | Done | Where / what remains |
-|---|---|---|
-| 1 Erratum | drafted | Lines E1–E8 superseded, nothing edited. **The researcher's own line (ratification, date of the supervisor e-mail) is empty: he must type it.** The same record corrects the pilot-2 bill from 28.48 to **30.65 USD** (GPU 30.10, disk 0.55, 50 510 s); 28.48 was a read taken before the last hour was booked. |
-| 2 Read-only and second copy | read-only: done (`chmod -R a-w` on the data and the backup). **Second physical copy: not done.** No external disk was attached. | Export SHA-256 to check: `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f` |
-| 3 Host comparison | done | Per-token decode time at c = 1 differs by 2–3 % between the pilot hosts (pilot 2 faster; one pilot-1 run 6 %); step-2 probe 11.87 ms/token. Consistent with the reviewer's reading that G moved with the cap and the estimator. |
-| 4 Actual against estimated | done | Open-loop runs 1.05×. Closed-loop and sequential runs 7.8× (the estimator divides by λ̂_cap at k = 16 and ignores warm-up, which was 23 % of collect). The upper factor 1.5 hid it, so the overrun showed as 1.22×. |
+## New numbers in revision 2
 
-## Part 3, conflicts (detail in the draft §4)
+**μ̂(16):**
+- About 16 000 completions at c = 16 in TRAIN, so the Wald relative SE is 0.79 % and the 95 % interval ±1.55 %.
+- Batch-means SE in the planning world: 0.47 % per run of 10 000, against Wald 1.00 % and a true spread of 0.50 %. There is no server noise in that world.
 
-Blocking:
-- **B1 (S2, S3) — floors.** Recommendation: amend the floors. p99 half-widths at 1 000 are ≤ 0.084 and at 0.75 / 5 000 ≤ 0.081, against a 0.20 tolerance.
-- **B2 (S4) — addendum rules 2 and 7.** These force six seeds when 0.92 is `TAU_UNSTABLE`.
-- **B3 (S7) — no defined interval for μ̂(16).** The G erratum forbids inventing one; a definition is proposed.
-- **B4 (S6) — not runnable with today's code.** `estimate` is refused after the freeze.
+**Time and cost (2.19 USD/h):**
 
-Non-blocking: S1 has zero margin at D₁ from K01 alone, the scope of S5 is open, the flags must be written into the record, the new figure goes to the reproducibility package, and the E6 note needs one line.
+| Part | Hours |
+|---|---|
+| DEV collect | 43.6 |
+| FINAL collect | 68.9 |
+| Setup to rehearsal | 6.2 |
+| Exports | 1.4 |
+| Freeze, option-dependent | 0 to 91 |
 
-M8: **keep.** It needs no runs, only a Category A export or report fix.
+Contract count: 112 runs, 335 878 completions; the 4 S6 runs are added on top.
 
-## Part 4, numbers (detail in the evidence README §4)
+**Caps:**
 
-Not S11. The frozen v4 chain does not exist; this is a planning harness that uses the frozen `simulate_lps_once`, `run_metrics` and tolerances. World validated on pilot 2: mean T at 0.92 within 3 %, W correlation 0.988.
+| Stage | Cap |
+|---|---|
+| DEV collect | 56.7 h |
+| FINAL collect | 89.6 h |
+| Freeze, option (a) | 118.3 h |
+| Whole rental | 166.6 h / 365 USD without a pod-billed freeze; 284.9 h / 624 USD with option (a) |
 
-Half-widths with the schedule held fixed:
+## Diff summary, revision 1 → revision 2
 
-| Load | 6 seeds | 8 seeds |
-|---|---|---|
-| 0.20–0.60, n = 1 000 | ≤ 0.028 on e_ET, e_p95, P(T ≤ d₀) | |
-| 0.75, n = 5 000, e_p99 | L1 0.081, M3-online 0.024 | |
-| 0.92, n = 10 333, e_p99 | L1 0.245, M3-online 0.096 | L1 0.195, M3-online 0.076 |
-
-Without a fixed schedule the 0.92 half-widths are 3 to 50 times larger.
-
-H2 at 0.85, eight seeds: half-width 0.044, against the world's effect of 0.035.
-
-Error per 1 % error in μ(16), at 0.92: 5–7 pp for +1 %, 6–12 pp for −1 %. μ̂(16) relative SE with S5 is about 1.6 %, so most 0.92 verdicts would be `CAPACITY_SENSITIVE`.
-
-Advisor's numbers:
-- the 0.98 correlation is reproduced (0.988);
-- 11 / 9 % matches M3-online (9.6 / 7.6 %), not L1 (24.5 / 19.5 %);
-- 5 pp per 1 % holds for an overestimate only.
-
-## Part 6, time and cost (detail in the draft §6)
-
-- 121 h, range 113–138 h; 266 USD, range 247–303 USD.
-- DEV collect 38.9 h; FINAL collect 68.9 h; freeze wait 6 h assumed.
-- Proposed caps: DEV 50.6 h, FINAL 89.6 h, whole rental 160 h / 350 USD.
-- The modelled collect (107.8 h) is 2 % under the 110 GPU-h ceiling of step-3 §E.
+- **Draft record:** fully rewritten as revision 2; §11 of the draft gives the section-by-section changes.
+- **Evidence, new:**
+  - `scripts/freeze_bench.py`, `outputs/freeze-bench.json` (README §8);
+  - `scripts/mu16_se.py`, `outputs/mu16-se.txt` (README §9).
+- **Evidence, changed:**
+  - `scripts/cost_model.py` (revision-2 run table; E1 P05 at 250 as in the contract), with `outputs/cost-model.txt` and `outputs/cost-main-by-stage.json` regenerated (README §10);
+  - README §6 digests;
+  - this report.
+- **Unchanged:** the erratum. Its researcher line is still empty.
 
 ## Not verified
 
-- The frozen chain (it does not exist).
-- M3 as fitted in production.
-- Host drift.
-- 3B in the planning world.
-- Coverage top-ups.
-- No test was run, because no code changed.
+- The v4 freeze glue and S11 (neither exists).
+- The CRPS cost on real rows (synthetic truth here).
+- The batch-means SE on the real host.
+- Option (c) of §6 (not measured).
+- No tests were run, because no code changed.

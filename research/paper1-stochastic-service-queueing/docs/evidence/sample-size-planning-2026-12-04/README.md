@@ -250,21 +250,25 @@ At 0.92 the shift is about 5–7 pp per +1 % and 6–12 pp per −1 %. The advis
 - R = 40 replications, not 200. The Monte Carlo error is included in the per-run SD, so the half-widths are slightly pessimistic for that reason.
 - 3B (E5) was not simulated.
 
-## 6. File digests (SHA-256)
+## 6. File digests (SHA-256, revision 2)
 
 ```
-52269d4376967f9055c44dd6ff1f532687969e1974c1429ef1c5516eeba1ef5b  scripts/cost_model.py
+ef75a5521df3c87df05e07d6e6769ed79c4d26e14fbe87f48b7d44168a86c428  scripts/cost_model.py
+21201989f04ff7e437990aa3d239d17b27de8d632e037af5a0378cf9ae9fda2d  scripts/freeze_bench.py
 049a1b7c2d58b2cc8b238ca9ee52de69dfe9a54c1a8b04cdbd8f59cf8e42dc02  scripts/host_compare.py
+3831f350a5f6f85dba484ffdfe064176d15a013b38b8fabc689cb89fa26fae71  scripts/mu16_se.py
 e327aaa282859a6cbd047dd6de8f2fd71981d8f6fbd0c588532173dd4d4d1420  scripts/pilot_replay.py
 28f8c64f84f624dc4738710324968000db77290ec69f87ee9c6aa8c9b7cf7518  scripts/s11_planning.py
-9928d50beded27f3448e17e483e3f3e15f6be5c88f2420ea66f0f4e10098247e  outputs/cost-main-by-stage.json
-5bb154404af8770dce20669fe3b8b18ba36cf87c228e4710287736b2e36be526  outputs/cost-model.txt
+5dd7d909b24c98c76cc5798fef509ee81d7392795802105505df4f139b3f9365  outputs/conflict-check.md
+c9c28a380c6190326848f2ea8d0b3a21a4afd66358b77c171ff2520e5651f38b  outputs/cost-main-by-stage.json
+6f2ce85b9a63e7d4acd617dcdc80f74dce8f711b512a1e6a52db6346ade63cf9  outputs/cost-model.txt
+10b604a9f21ebf0fe69eaee6e86d4dc4cddca9b5076aadbe149007d9e109ea8c  outputs/freeze-bench.json
 068862203c994d548042bec8477532e06876d0a24684147c11e3dbc7a70b7c25  outputs/host-compare.txt
+83f2f4ee9f6790ee8b7fe292bb0a18a75d4f3b1147c220adb8b1a9f6acfd08ef  outputs/mu16-se.txt
 81a956566f6d6945dcc9c1376d262a01191487292bbed88720b274269744fd99  outputs/p2-actual-vs-est.md
 ee62d6ab126e99cacfa5c3cb599a5787ddde8c024345605721272fbc8647a5a0  outputs/pilot-replay.txt
 c46fa4a40dac5343b8b41919539f618ea235f0b491ab5b8411388c6a57bb8a02  outputs/s11-planning-full.json
 330696804a50fea8a544df330abd4580fd3d531bd3c58ecbe6a54e916a7d3930  outputs/world-cal-pilot2.json
-5dd7d909b24c98c76cc5798fef509ee81d7392795802105505df4f139b3f9365  outputs/conflict-check.md
 ```
 
 ## 7. Reproduce
@@ -277,3 +281,44 @@ python -I docs/evidence/sample-size-planning-2026-12-04/scripts/s11_planning.py 
 ```
 
 `host_compare.py` and `pilot_replay.py` read the pilot data under `~/paper1-results/`, which is read-only since 2026-12-04.
+
+## 8. Revision 2 (reviewer ruling of 2026-12-04): freeze-step rehearsal — `scripts/freeze_bench.py`, `outputs/freeze-bench.json`
+
+Timed on this Mac (M4, 10 cores, 8 workers, load average about 2), synthetic rehearsal truth, v4 output cap M* = 1 024. Only frozen code was timed (`fit_length`, `fit_service`, `score_service_observation` for selection); the v4 glue (S10 wiring) does not exist.
+
+- `fit_length` on 1 920 TRAIN rows: 0.70 s. `fit_service`: 0.005–0.20 s per family.
+- Online CRPS per SELECTION row, in a pool of 8 (16 rows per family): gamma 177 s, lognormal 32 s, token_linear 31 s, weibull 22 s.
+  - That is 262 s of CPU per row for all four families, and 32.9 s of wall time per row.
+  - A first run with 4 rows per family gave 222 s; the gamma cost varies most.
+- DEV SELECTION rows under b3 (at most 500 per run): 10 000. **Family selection: about 91 h of wall time.** With 192 rows per run: about 37 h.
+- These are lower bounds for that step: a Duan-corrected second pass or the round-6 re-score can add up to one more pass.
+
+## 9. Revision 2: precision of μ̂(16) — `scripts/mu16_se.py`, `outputs/mu16-se.txt`
+
+Planning world, closed loop k = 16, 40 runs of 10 000 completions:
+
+| Measure | Value |
+|---|---|
+| true relative SD per run | 0.50 % |
+| Wald 1/√D | 1.00 % |
+| batch means (20 equal-time batches) | 0.47 % |
+
+- With D = 16 000 (two TRAIN runs of 10 000 with real ramp and gaps), Wald gives 0.79 % and a 95 % half-width of 1.55 %.
+- The world has no server noise, so on the real host the batch-means SE will be larger than here.
+
+## 10. Revision 2: cost model update
+
+`scripts/cost_model.py` now carries the revision-2 run table:
+- K01: TRAIN 2 × 1 000 + SELECTION 1 × 800;
+- K16: TRAIN 2 × 10 000 + SELECTION 2 × 1 000;
+- E1 P05 at 250, as in the contract (A4).
+
+`outputs/cost-model.txt` and `outputs/cost-main-by-stage.json` were regenerated. The table in §3 is revision 1; the revision-2 figures are:
+
+| Part | Runs | Completions | Hours |
+|---|---|---|---|
+| DEV collect | 54 | 86 550 | 43.6 |
+| FINAL collect | 62 | 255 872 | 68.9 |
+| Total collect | 116 | 342 422 | 112.5 |
+
+The whole-rental figures are in the draft record §7.

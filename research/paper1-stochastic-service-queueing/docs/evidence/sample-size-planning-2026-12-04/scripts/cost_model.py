@@ -1,4 +1,5 @@
-"""Bottom-up time/cost model for the Paper 1 main campaign, calibrated on pilot-2 per-run wall times.
+"""Revision 2 (reviewer ruling 2026-12-04): K01 TRAIN 11, 29 x 1 000 + SELECTION 47 x 800; K16 TRAIN 11, 29 x 10 000, SELECTION 47, 61 x 1 000.
+Bottom-up time/cost model for the Paper 1 main campaign, calibrated on pilot-2 per-run wall times.
 Planning arithmetic only; reads PILOT_ONLY timing, fits nothing frozen."""
 import json, sys
 LCAP = {'7b': 1.5254128320078224, '3b': 2.4228144171366797}
@@ -36,10 +37,10 @@ for ov in (0, 20, 40):
     print('pilot-2 predicted collect s, ov', ov, round(sum(t for _, t, _ in table(ov, pilot))), 'measured 29411')
 OV = float(sys.argv[1]) if len(sys.argv) > 1 else 20.0
 main = [
- ('E1-min','e1','7b','P02',1,500),('E1-min','e1','7b','P03',1,500),('E1-min','e1','7b','P04',1,500),('E1-min','e1','7b','P05',1,500),
- ('CL-MIX1 K01 (S1)','closed','7b',1,2,800),
+ ('E1-min','e1','7b','P02',1,500),('E1-min','e1','7b','P03',1,500),('E1-min','e1','7b','P04',1,500),('E1-min','e1','7b','P05',1,250),
+ ('CL-MIX1 K01 (S1 rev 2)','closed','7b',1,2,1000),('CL-MIX1 K01 (S1 rev 2)','closed','7b',1,1,800),
  ('CL-MIX1 K02-K12','closed','7b',2,4,1000),('CL-MIX1 K02-K12','closed','7b',4,4,1000),('CL-MIX1 K02-K12','closed','7b',8,4,1000),('CL-MIX1 K02-K12','closed','7b',12,4,1000),
- ('CL-MIX1 K16 (S5)','closed','7b',16,4,2500),
+ ('CL-MIX1 K16 (S5 rev 2)','closed','7b',16,2,10000),('CL-MIX1 K16 (S5 rev 2)','closed','7b',16,2,1000),
  ('OPEN-DEV','open','7b',0.40,5,2000),('OPEN-DEV','open','7b',0.75,5,2000),('OPEN-DEV','open','7b',0.92,5,2000),
  ('CL-MIX1-3B','closed','3b',1,2,1000),('CL-MIX1-3B','closed','3b',2,2,1000),('CL-MIX1-3B','closed','3b',4,2,1000),('CL-MIX1-3B','closed','3b',8,2,1000),('CL-MIX1-3B','closed','3b',16,2,1000),
  ('OPEN-DEV-3B','open','3b',0.75,2,2000),
