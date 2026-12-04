@@ -119,3 +119,48 @@ Not planned here:
 - None of the plans has been executed.
 - The findings marked "checked" were read in code; none was run.
 - The line numbers in the plans were verified by their writers at `63302b6` and drift as tasks land.
+
+## 6. Reviewer ruling on this index (2026-12-05; binding for executors)
+
+**Source.** Relayed by the researcher in chat on 2026-12-05, in English: "Plan B (b4) may start now, subagent-driven as proposed. The other plans follow the order of §2, with the rulings below." Where §1–§5 differ, this section governs.
+
+**A. One short Category B note before DEV.** It is drafted by Claude Code (`docs/decisions/2026-12-05-paper1-pre-dev-note.md`) and sent to the reviewer first, then signed by the researcher. It holds exactly:
+1. **WP5 G5 under v4:**
+   - DR-4 governs: OPEN-DEV is ORDINARY at every split;
+   - in SELECTION adequacy no OPEN-DEV cell is a tail cell, and p99 is NOT_TAIL_CELL at 0.40, 0.75 and 0.92;
+   - the "at least one tail open cell" requirement does not apply;
+   - G5 judges the remaining §16 metrics at the three loads, over the region 0.40–0.92;
+   - M3's p99 is judged on FINAL only.
+
+   The note quotes the signed lines it relies on, and reports any signed text that fixes another region instead of choosing. **It blocks D tasks 4 and 10.**
+2. **C3 removal:**
+   - the provenance checks (source phase DEVELOPMENT, no pilot run ids, `shared_calibration_config_sha256`) move to the analysis gate and are **required before FINAL is opened**: the gate refuses without them;
+   - "model must be adequate" is dropped as a gate, §6A.5 applies, and the adequacy status is written in the receipt;
+   - A1 task 6 may proceed once this is in plan C or D.
+3. **S6 pairing:** seed 1101 is paired. The closing check runs with replicates = 2; the second is unpaired and descriptive. This clarifies §5.
+4. **Seeds:** the top-up seed and the G5 extra-collection seeds are all unused anywhere (not 11, 29, 47, 61, 79, 83, 89, 97, 103, 107, 1101, 1102), with the pool partition they draw from. The workload-asset plan follows this note.
+
+**B. Category A, confirmed** (no signature needed; each commit cites the signed line):
+- **Point 3 → plan A2:** the "stop after the current run" file in the spool directory.
+  - The file carries a fixed token and a reason.
+  - The stop is logged in the ledger as a **planned stop, not a failure**.
+  - The campaign stays exportable.
+  - It is tested.
+- **Point 5 → plan D task 6:** the 3B manifest carries the 7B SelectionReport, with `scoring_mode = "CARRIED_FROM_7B"`.
+- **Point 6 → plan D task 8:** the E5 adapter follows DR-2 R4.6. The commit quotes the signed rule for the E5 deadline grid.
+- **Point 7 → plan D task 2:** `train_rho` for the six `_rho` kernels. In addition:
+  - the SelectionReport lists **all 12 kernels with a status**;
+  - a kernel that raises for a programming reason is an **error**, not an "ordinary failure";
+  - S11 must show the 12 kernels scored, or excluded with a stated reason.
+- **Point 8 → plan D task 3:** `rho_target` in FINAL scoring, and caches keyed by load.
+
+**C. §4.2, one objection, which replaces the A2 answer.**
+- Export **never refuses** to copy data out because of an evidence defect. It exports, marks the archive with the defect, and the report check fails visibly.
+- The stop at qualify (6D.12 item 3) stays.
+- All other §4.2 answers are accepted.
+- The timed pre-FINAL run on the pilot-2 extract is approved: engineering timing only, PILOT_ONLY, outputs not kept.
+- For D's fit set (CL-MIX1 + OPEN-DEV NATURAL_EOS TRAIN, without E1), the commit cites the signed line.
+
+**D. S11, plan D task 16, added output:** the probability that G5 = PASS in the planning world WP at the signed sizes, per load and overall. **If it is below 0.8, stop and report to the reviewer before DEV**, with the option of collecting the G5 extra seeds inside DEV (about 6.3 h ≈ 14 USD).
+
+**Effect on the order of §2:** unchanged. B starts now. C tasks 4–7 gain the three provenance checks, so A1 task 6 waits for them. D tasks 4 and 10 wait for the signed pre-DEV note.
