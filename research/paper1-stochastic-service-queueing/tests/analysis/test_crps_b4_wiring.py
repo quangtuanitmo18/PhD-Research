@@ -1,10 +1,12 @@
-"""b4 CRPS wiring into selection (b4 record sections 3, 7, 8.4): v4 selection scores with b4 by
-default, the selection report counts routines and fallback rows per family, legacy selection is
-unchanged. Synthetic data only."""
+"""b4 CRPS wiring into selection and FINAL (b4 record sections 3, 7, 8.4): v4 selection scores with
+b4 by default, the selection report counts routines and fallback rows per family, FINAL online CRPS
+follows the frozen routine and reports routine and fallback counts per role, legacy selection and
+FINAL reports are unchanged. Synthetic data only."""
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 
 import pytest
@@ -155,3 +157,104 @@ def test_score_service_observation_passes_the_dispatch(v4_data):
         {"c_adm": int(row["c_adm"]), "q_adm": int(row.get("q_adm", 0))}, int(row["output_max_tokens"]))
     assert default == ps.crps_mixture(specs, probs, float(row["service_s"]), policy=ps.CrpsPolicy())
     assert default.routine_id == ps.CRPS_ROUTINE_CURRENT
+
+
+# --- Task 6: FINAL online CRPS follows the frozen routine (b4 record sections 3, 8.4) ---------------
+
+_ORIG_SELECT = sm.select_service_family
+ROUTINES = (ps.CRPS_ROUTINE_B4, ps.CRPS_ROUTINE_CURRENT, ps.CRPS_ROUTINE_FALLBACK)
+
+
+def _b4_chain(monkeypatch, *, b4: bool = True, fail_kind: str | None = None):
+    """Rehearsal chain with selection (and so the frozen manifest) under the b4 id; analysis/rehearsal
+    is not edited. ``fail_kind`` forces crps_b4 to fail for mixtures of that kernel kind."""
+    from analysis.rehearsal import pipeline as pl
+
+    if b4:
+        monkeypatch.setattr(sm, "select_service_family", functools.partial(
+            _ORIG_SELECT, crps_implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4))
+    if fail_kind is not None:
+        real_b4 = ps.crps_b4
+
+        def fake_b4(components, probabilities, y_obs, **kw):
+            if components[0].kind == fail_kind:
+                raise ps.B4BudgetExceeded("forced for the test")
+            return real_b4(components, probabilities, y_obs, **kw)
+
+        monkeypatch.setattr(ps, "crps_b4", fake_b4)
+    cfg = dataclasses.replace(pl.TINY, rows=(("MIX1", 0.75),), final_records=30,
+                              final_marks=((64, 32), (256, 128)))
+    return pl.run_chain(cfg)
+
+
+def _n_online_rows(chain) -> int:
+    """Completed FINAL records; every one is online-scored (each run is below the b3 cap of 500)."""
+    return sum(1 for b in chain.bundles for r in b["records"] if r.get("completed", True))
+
+
+@pytest.fixture(scope="module")
+def b4_chain():
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv(ps.CRPS_WORKERS_ENV, raising=False)
+        mp.delenv(ps.CRPS_CACHE_DIR_ENV, raising=False)
+        return _b4_chain(mp)
+
+
+def test_final_uses_manifest_routine(b4_chain):
+    sel, rep = b4_chain.selection_report, b4_chain.report
+    vs = rep.validation_scope
+    assert vs["crps_implementation_version"] == ps.CRPS_IMPLEMENTATION_VERSION_B4
+    w = vs["crps_routine_counts_by_role"]["winner"]
+    assert w["family"] == sel.winning_family and w["b4"] > 0
+    assert sum(w[k] for k in ROUTINES) == _n_online_rows(b4_chain)
+    b0 = vs["crps_routine_counts_by_role"]["b0"]
+    assert b0["family"] == "token_linear"
+    assert sum(b0[k] for k in ROUTINES) == _n_online_rows(b4_chain)
+    assert vs["crps_fallback_flagged"] is False
+    assert set(vs["crps_fallback_rows_by_family"]) == {sel.winning_family, "token_linear"}
+    assert all(v == 0 for v in vs["crps_fallback_rows_by_family"].values())
+    assert rep.strata
+    for stratum in rep.strata.values():
+        se = stratum["service_evaluation"]
+        c = se["online_crps_routine_counts"]
+        assert c["winner"]["family"] == sel.winning_family
+        assert sum(c["winner"][k] for k in ROUTINES) == se["completed_attempts"] > 0
+        if se.get("b0_status") == "FROZEN":
+            assert c["b0"]["family"] == "token_linear"
+            assert sum(c["b0"][k] for k in ROUTINES) == se["completed_attempts"]
+
+
+def test_final_fallback_is_flagged(b4_chain, monkeypatch):
+    winner = b4_chain.selection_report.winning_family
+    assert winner in ("lognormal", "gamma")  # TINY families; the family name is the kernel kind
+    chain = _b4_chain(monkeypatch, fail_kind=winner)
+    sel, rep = chain.selection_report, chain.report
+    assert sel.winning_family == winner
+    vs = rep.validation_scope
+    assert vs["crps_fallback_flagged"] is True
+    assert vs["crps_fallback_rows_by_family"][sel.winning_family] > 0
+    w = vs["crps_routine_counts_by_role"]["winner"]
+    assert w["b4"] == 0
+    assert w[ps.CRPS_ROUTINE_FALLBACK] == vs["crps_fallback_rows_by_family"][sel.winning_family]
+    for stratum in rep.strata.values():
+        assert stratum["service_evaluation"]["online_crps_routine_counts"]["winner"]["b4"] == 0
+
+
+def test_final_counts_identical_with_b1(b4_chain, monkeypatch, tmp_path):
+    monkeypatch.setenv(ps.CRPS_WORKERS_ENV, "3")
+    monkeypatch.setenv(ps.CRPS_CACHE_DIR_ENV, str(tmp_path / "crps"))
+    chain = _b4_chain(monkeypatch)
+    dump = lambda r: json.dumps(r.strata, sort_keys=True, default=str)
+    assert dump(chain.report) == dump(b4_chain.report)
+    for key in ("crps_routine_counts_by_role", "crps_fallback_rows_by_family", "crps_fallback_flagged"):
+        assert chain.report.validation_scope[key] == b4_chain.report.validation_scope[key]
+    assert (tmp_path / "crps" / "crps-results.jsonl").is_file()
+
+
+def test_legacy_final_report_has_no_routine_keys(monkeypatch):
+    chain = _b4_chain(monkeypatch, b4=False)
+    vs = chain.report.validation_scope
+    assert vs["crps_implementation_version"] == ps.CRPS_IMPLEMENTATION_VERSION
+    for key in ("crps_routine_counts_by_role", "crps_fallback_rows_by_family", "crps_fallback_flagged"):
+        assert key not in vs
+    assert "online_crps_routine_counts" not in json.dumps(chain.report.strata, default=str)

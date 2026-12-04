@@ -15,6 +15,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from analysis.main.length_model import normalize_task_class, pmf
 from analysis.main.probability_scores import (
+    CRPS_IMPLEMENTATION_VERSION_B4,
+    CRPS_ROUTINE_B4,
+    CRPS_ROUTINE_CURRENT,
+    CRPS_ROUTINE_FALLBACK,
     crps_parallel_enabled,
     crps_subsample_block,
     crps_subsample_mean,
@@ -1215,10 +1219,14 @@ def _prefill_online_crps(
     length_model: LengthModel,
     policy: Any,
     cache: dict[tuple[Any, ...], float],
+    *,
+    implementation: str,
+    routines: dict[tuple[Any, ...], str],
 ) -> None:
     """D-R5 b1: fill an online-CRPS cache with the keys the FINAL loops use, in parallel or from the
-    resume store. Values equal score_service_observation(..., length_model=...).value_s exactly;
-    records the loops would reject are left to them."""
+    resume store. Values equal score_service_observation(..., length_model=...,
+    crps_implementation=implementation).value_s exactly; records the loops would reject are left to
+    them. ``routines`` receives the routine id of each filled key (b4 record section 8.4)."""
     from analysis.main.probability_scores import crps_mixture_many
 
     keys: list[tuple[Any, ...]] = []
@@ -1260,8 +1268,10 @@ def _prefill_online_crps(
             seen.add(key)
             keys.append(key)
             tasks.append((tuple(specs), tuple(probs), s_obs))
-    for key, res in zip(keys, crps_mixture_many(tasks, policy=policy, for_selection=False), strict=True):
+    results = crps_mixture_many(tasks, policy=policy, for_selection=False, implementation=implementation)
+    for key, res in zip(keys, results, strict=True):
         cache[key] = res.value_s
+        routines[key] = res.routine_id
 
 
 def evaluate_final(
@@ -1297,6 +1307,10 @@ def evaluate_final(
             )
     effective_deadlines = frozen_deadlines
     crps_policy = frozen_manifest.freeze_context.crps_policy
+    # b4 record section 3: FINAL online CRPS uses the routine the freeze used. Routine and fallback
+    # counts are reported only under the b4 id, so legacy FINAL reports stay byte-identical.
+    crps_impl = frozen_manifest.selection_report.crps_implementation_version
+    report_crps_routines = crps_impl == CRPS_IMPLEMENTATION_VERSION_B4
 
     q_val_status = str(
         frozen_manifest.freeze_context.evaluation_policy.get(
@@ -1352,6 +1366,7 @@ def evaluate_final(
     online_cov_q_cache: dict[tuple[Any, ...], tuple[float, float, float, float]] = {}
     ora_crps_cache: dict[tuple[Any, ...], float] = {}
     onl_crps_cache: dict[tuple[Any, ...], float] = {}
+    onl_crps_routine: dict[tuple[Any, ...], str] = {}
     s0_mom_cache: dict[tuple[Any, ...], tuple[float, float]] = {}
     # D-R3 (decision record 2026-11-13, signed option (a)): baseline B0 scored on FINAL beside the
     # winner. Reported quantities only (Figure R2 panel (a)); v3 reports only, so the pre-T10 v2
@@ -1359,12 +1374,18 @@ def evaluate_final(
     b0_model = frozen_manifest.baseline_service_model if is_t10_uncertainty_frozen else None
     b0_ora_crps_cache: dict[tuple[Any, ...], float] = {}
     b0_onl_crps_cache: dict[tuple[Any, ...], float] = {}
+    b0_onl_crps_routine: dict[tuple[Any, ...], str] = {}
     if crps_parallel_enabled():
         _prefill_online_crps(final_bundles, frozen_manifest.service_model,
-                             frozen_manifest.length_model, crps_policy, onl_crps_cache)
+                             frozen_manifest.length_model, crps_policy, onl_crps_cache,
+                             implementation=crps_impl, routines=onl_crps_routine)
         if b0_model is not None:
             _prefill_online_crps(final_bundles, b0_model, frozen_manifest.length_model,
-                                 crps_policy, b0_onl_crps_cache)
+                                 crps_policy, b0_onl_crps_cache,
+                                 implementation=crps_impl, routines=b0_onl_crps_routine)
+    # b4 record section 8.4: online rows per routine, summed over strata, per role.
+    routine_totals_winner = {CRPS_ROUTINE_B4: 0, CRPS_ROUTINE_CURRENT: 0, CRPS_ROUTINE_FALLBACK: 0}
+    routine_totals_b0 = dict(routine_totals_winner)
 
     stratum_groups: dict[tuple[Any, ...], list[tuple[Mapping[str, Any], QueueScenario, str, bool, bool]]] = {}
     seen_final_run_ids: set[str] = set()
@@ -1529,12 +1550,15 @@ def evaluate_final(
             if g_keep is None or rec.get("request_id") in g_keep:
                 onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_obs)
                 if onl_c_key not in onl_crps_cache:
-                    onl_crps_cache[onl_c_key] = score_service_observation(
+                    res_onl = score_service_observation(
                         frozen_manifest.service_model,
                         row_for_scoring,
                         length_model=frozen_manifest.length_model,
                         policy=crps_policy,
-                    ).value_s
+                        crps_implementation=crps_impl,
+                    )
+                    onl_crps_cache[onl_c_key] = res_onl.value_s
+                    onl_crps_routine[onl_c_key] = res_onl.routine_id
                 online_crps_vals.append(onl_crps_cache[onl_c_key])
                 g_onl_run.append(onl_crps_cache[onl_c_key])
 
@@ -1580,6 +1604,8 @@ def evaluate_final(
         onl_crps_list: list[float] = []
         b0_ora_crps_list: list[float] = []
         b0_onl_crps_list: list[float] = []
+        s_routines_winner = {CRPS_ROUTINE_B4: 0, CRPS_ROUTINE_CURRENT: 0, CRPS_ROUTINE_FALLBACK: 0}
+        s_routines_b0 = dict(s_routines_winner)
         s_onl_by_run: dict[str, list[float]] = {}
         s_b0_onl_by_run: dict[str, list[float]] = {}
         s_elig_by_run: dict[str, int] = {}
@@ -1714,13 +1740,17 @@ def evaluate_final(
                 onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_val)
                 if s_onl_scored:
                     if onl_c_key not in onl_crps_cache:
-                        onl_crps_cache[onl_c_key] = score_service_observation(
+                        res_onl = score_service_observation(
                             frozen_manifest.service_model,
                             row_for_scoring,
                             length_model=frozen_manifest.length_model,
                             policy=crps_policy,
-                        ).value_s
+                            crps_implementation=crps_impl,
+                        )
+                        onl_crps_cache[onl_c_key] = res_onl.value_s
+                        onl_crps_routine[onl_c_key] = res_onl.routine_id
                     onl_crps_list.append(onl_crps_cache[onl_c_key])
+                    s_routines_winner[onl_crps_routine[onl_c_key]] += 1
                     s_onl_run.append(onl_crps_cache[onl_c_key])
 
                 if b0_model is not None:
@@ -1734,13 +1764,17 @@ def evaluate_final(
                     b0_ora_crps_list.append(b0_ora_crps_cache[ora_c_key])
                     if s_onl_scored:
                         if onl_c_key not in b0_onl_crps_cache:
-                            b0_onl_crps_cache[onl_c_key] = score_service_observation(
+                            res_b0_onl = score_service_observation(
                                 b0_model,
                                 row_for_scoring,
                                 length_model=frozen_manifest.length_model,
                                 policy=crps_policy,
-                            ).value_s
+                                crps_implementation=crps_impl,
+                            )
+                            b0_onl_crps_cache[onl_c_key] = res_b0_onl.value_s
+                            b0_onl_crps_routine[onl_c_key] = res_b0_onl.routine_id
                         b0_onl_crps_list.append(b0_onl_crps_cache[onl_c_key])
+                        s_routines_b0[b0_onl_crps_routine[onl_c_key]] += 1
                         s_b0_onl_run.append(b0_onl_crps_cache[onl_c_key])
 
                 ora_key = (lin, norm_tc, gmode, cadm, qadm, n_tok)
@@ -1960,6 +1994,18 @@ def evaluate_final(
                 service_eval_entry["b0_online_crps_subsample"] = crps_subsample_block(
                     s_b0_onl_by_run, s_elig_by_run, s_elig_by_run, label="final|b0"
                 )
+        if report_crps_routines:
+            # b4 record section 8.4: online rows per routine for this stratum; b4 id only.
+            service_eval_entry["online_crps_routine_counts"] = {
+                "winner": {"family": frozen_manifest.winning_family, **s_routines_winner},
+                "b0": (
+                    {"family": b0_model.family, **s_routines_b0} if b0_model is not None else None
+                ),
+            }
+            for rid, n_rows in s_routines_winner.items():
+                routine_totals_winner[rid] += n_rows
+            for rid, n_rows in s_routines_b0.items():
+                routine_totals_b0[rid] += n_rows
         if s_any_subsampled:
             # Present only when a run of this stratum was subsampled; earlier reports are unchanged.
             service_eval_entry["online_crps_subsample"] = crps_subsample_block(
@@ -3243,6 +3289,22 @@ def evaluate_final(
         "bootstrap_scope": bootstrap_scope_str,
         "scientific_acceptance": False,
     }
+    if report_crps_routines:
+        # b4 record section 8.4: routine counts per role and fallback rows per family (winner and
+        # B0; summed when they share a family); any fallback row flags the report.
+        fallback_by_family: dict[str, int] = {
+            frozen_manifest.winning_family: routine_totals_winner[CRPS_ROUTINE_FALLBACK]
+        }
+        if b0_model is not None:
+            fallback_by_family[b0_model.family] = (
+                fallback_by_family.get(b0_model.family, 0) + routine_totals_b0[CRPS_ROUTINE_FALLBACK]
+            )
+        validation_scope["crps_routine_counts_by_role"] = {
+            "winner": {"family": frozen_manifest.winning_family, **routine_totals_winner},
+            "b0": {"family": b0_model.family, **routine_totals_b0} if b0_model is not None else None,
+        }
+        validation_scope["crps_fallback_rows_by_family"] = fallback_by_family
+        validation_scope["crps_fallback_flagged"] = any(v > 0 for v in fallback_by_family.values())
     if is_t10_uncertainty_frozen:
         sel_prov_map = (
             frozen_manifest.freeze_context.selection_provenance
