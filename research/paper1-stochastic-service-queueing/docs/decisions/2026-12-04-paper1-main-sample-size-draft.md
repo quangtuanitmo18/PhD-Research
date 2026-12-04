@@ -1,12 +1,12 @@
-# Paper 1 decision record (DRAFT, revision 3): main-campaign sample sizes after pilot 2 (2026-12-04)
+# Paper 1 decision record (DRAFT, revision 4): main-campaign sample sizes after pilot 2 (2026-12-04)
 
-- **Status:** DRAFT revision 3, not signed. Category B: it changes n, seeds, floors and run tables of signed records.
+- **Status:** DRAFT revision 4, not signed. Category B: it changes n, seeds, floors and run tables of signed records.
   - Order: this draft → the reviewer → the researcher's signing phrase → code. **No code, config, image or pod** follows from this file before the signature.
   - **Nothing is signed until the erratum is complete** (`docs/decisions/2026-12-04-paper1-pilot2-delegation-erratum.md` §4): the delegation is ratified (2026-12-04); the C0 rule and the supervisor e-mail date are still open.
   - Per DR-4 R4.11, the sample-size record is signed after the pilot and before DEV.
-- **Revision 1:** commit `78705fd`. **Revision 2:** commit `68bc7e2`. **Revision 3:** commit `3fc7548` (§6A), then the Paper B addition (§6B).
-- **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). **Revision 3** adds decision (e), sealed FINAL (§6A), as ruled on 2026-12-04, and recomputes time and cost without a pod-billed freeze. Its second commit adds the reviewer's Paper B provisions PB1–PB3 (§6B, no extra GPU time) and the correction of §6A.9; its third adds the rolling balance rule (§6C). The changes are listed in §11.
-- **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/` (README §1–§14). The planning harness is accepted by the reviewer as planning evidence. Pilot data are PILOT_ONLY: nothing frozen is fitted or tuned on them.
+- **Revision 1:** commit `78705fd`. **Revision 2:** commit `68bc7e2`. **Revision 3:** commits `3fc7548` (§6A), `60abf39` (§6B), `8512e86` (§6C). **Revision 4:** the commit that adds §6D.
+- **Revision 2** applies the reviewer ruling of 2026-12-04 ("Make revision 2 with the decisions below. Still no code"). **Revision 3** adds decision (e), sealed FINAL (§6A), as ruled on 2026-12-04, and recomputes time and cost without a pod-billed freeze. Its second commit adds the reviewer's Paper B provisions PB1–PB3 (§6B, no extra GPU time) and the correction of §6A.9; its third adds the rolling balance rule (§6C). **Revision 4** writes in the reviewer's ruling on revision 3 (§6D, "Make revision 4. Still no code"). The changes are listed in §11.
+- **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/` (README §1–§16). The planning harness is accepted by the reviewer as planning evidence. Pilot data are PILOT_ONLY: nothing frozen is fitted or tuned on them.
 - **Unchanged:** hypotheses H1–H4, the six E3 loads, the frozen tolerances (mean 0.10, p95 0.15, p99 0.20, deadline 0.05), both models, E6.
 
 ## 1. Why
@@ -179,7 +179,7 @@ The conflict table, with `path:line`, is in evidence `outputs/sealed-final-confl
 | DR-2 R4.6 `:165-168` | 3B parameters frozen "before E5 FINAL-3B is **run**" | "…before E5 FINAL-3B is **opened**" |
 | DR-4 R4.12 `:205-213` | "Preferred: DEV, **freeze** and FINAL on one rented host" | "DEV and FINAL in one rental, without release"; the 5 % λ̂_cap requalification applies only if the pod is lost between DEV and FINAL |
 | DR-4 §5 `:118-119` (top-ups "only before the freeze, never FINAL") | — | top-ups run **before FINAL collection** (6A.4); after FINAL collection there are none (6A.5) |
-| WP5 G5 = INCONCLUSIVE `:126` ("one additional OPEN-DEV collection may be planned") | — | under (e) that collection would follow FINAL collection on a new host. **Rule proposed:** it is allowed only with an E0 + CAP-CAL requalification within 5 % of the DEV λ̂_cap; FINAL stays unread; otherwise M3 stays descriptive (6A.5) |
+| WP5 G5 = INCONCLUSIVE `:126` ("one additional OPEN-DEV collection may be planned") | — | **Superseded by 6D.2 c (same pod only).** Revision 3 read: under (e) that collection would follow FINAL collection on a new host. **Rule proposed:** it is allowed only with an E0 + CAP-CAL requalification within 5 % of the DEV λ̂_cap; FINAL stays unread; otherwise M3 stays descriptive (6A.5) |
 | Deadline-grid binding O2 `:110-117` | the frozen deadlines are checked against the FINAL grid **at collect** | checked at the analysis gate when FINAL is opened (code below) |
 | Order A, chat decision 2026-11-15 (`docs/plans/2026-11-15-paper1-v4-s6-contract-plan.md:223-227`) and code comments `nvidia_commands.py:5375-5377`, `:7047-7048` | 7B MF → DEV 3B → 3B MF → one FINAL scenario freeze | **replaced by (e).** The new pod order is in the table below. "7B MF signed before any 3B fit" is kept on the Mac. |
 | Sample-size draft §6 options (a)–(d) | — | superseded by (e) |
@@ -289,7 +289,7 @@ Needed before (e) can run, all of it code after signature:
 | Event (found on the Mac, FINAL sealed) | What the record says |
 |---|---|
 | M3 not qualified (no eligible kernel, `select_service_family_v4` step 3) or WP5 not `FROZEN_WP5` | M3 is descriptive only; **H2 is not tested** (reported as "not tested", never as rejected); L1 and L1-const are scored as planned |
-| WP5 G5 INCONCLUSIVE | the extra OPEN-DEV collection of WP5 `:126` needs a new rental and host. Allowed only with requalification within 5 % of the DEV λ̂_cap. Otherwise M3 stays descriptive. FINAL stays unread either way. |
+| WP5 G5 INCONCLUSIVE | **Superseded by 6D.2 c (same pod only, after FINAL and S6; otherwise H2 not tested).** Revision 3 read: the extra OPEN-DEV collection of WP5 `:126` needs a new rental and host. Allowed only with requalification within 5 % of the DEV λ̂_cap. Otherwise M3 stays descriptive. FINAL stays unread either way. |
 | R2.7 capacity inconsistency or an R2.6 failure missed by the gate | stated as a limitation of L1 / L1-const at the affected levels; no new FINAL |
 | a measurement check fails on a FINAL run (M1, M5, M9) | the run's verdict contribution follows the signed check consequences (DR-4 §4); no rerun of FINAL |
 | a defect in the frozen chain found after opening | the fix is reported and both results are shown; no model is refitted on FINAL (DR-1 `:132`) |
@@ -326,11 +326,7 @@ These replace §7 for the rental.
 | export reserve | 3.0 | 6.6 |
 | **Whole rental** | **174.6** | **≈ 382 USD** |
 
-**Balance checks per stage (ruled; superseded for the rental by the rolling rule of §6C, point 1, if the reviewer confirms):**
-- **Before DEV:** the caps up to and including DEV, 74.0 h, so **≈ 162.1 USD**.
-- **Before FINAL:** the FINAL cap plus the export reserve, 92.6 h, so **≈ 202.8 USD**.
-  - If top-ups run, they are checked before them, with their cap added: 98.6 h, ≈ 216.0 USD.
-- Practical consequence: the expected spend before FINAL is about 50.3 h, ≈ 110 USD. To pass the before-FINAL check without a mid-rental top-up, the starting balance must be **≈ 313 USD** (110 + 202.8), and ≈ 369 USD if every stage before FINAL, the gate included, runs to its cap.
+**Balance checks per stage: replaced (revision 4, ruling item 9).** The only binding balance rule is the rolling rule of §6C with the amendments of 6D.9. The figures that stood here (≈ 162.1 USD before DEV; ≈ 202.8 USD before FINAL, ≈ 216.0 USD with top-ups; a starting balance of ≈ 313 USD) are kept in the history of this file and no longer bind. The stage spend caps in the table above stay.
 
 ### 6A.7 FINAL online CRPS on the Mac at M = 1 024 (projection; off the critical path)
 
@@ -564,6 +560,259 @@ Total about 247 USD, with about 10 USD left at the end. Alternative: twice the a
   - a low-balance notification at **53 USD** as a second channel.
 - With auto-pay working, the planned top-up table above is not needed. The 3-hourly reads and the floor rule stay, because auto-pay can fail on a declined card.
 
+## 6D. Revision 4: the reviewer's ruling on revision 3, written in
+
+**Source.** The reviewer's ruling on revision 3 (`3fc7548` + `60abf39`), relayed by the researcher in chat on 2026-12-04, in English: "Make revision 4. Still no code. Revision 3 is accepted in substance." Each item below is written as ruled; where Claude Code adds a finding or a proposal, it is marked. Sections 6A–6C stay as they are, read through this section where it changes them.
+
+### 6D.1 Decision (e) stays (item 1)
+
+Accepted: C1–C5, C12, C13, the pre-FINAL gate (§6A.4), and moving the O2 deadline check and the 3B-receipt binding to the analysis gate (§6A.3).
+
+### 6D.2 Open points of §10.1 (item 2)
+
+**a. The model-freeze receipt MUST commit to the sealed-final inventory digest** (ruled). The 7B and 3B MF receipts carry the SHA-256 of the sealed-final inventory recorded in §6A.3 step 1. The analysis gate refuses to open FINAL unless the inventory digest of the archive being opened equals the one in both receipts.
+
+**b. FINAL statistics in collect, status and logs.** Evidence: `outputs/final-stat-leak-check.md` (read-only, a subagent of this session). The main session re-read `status` (`nvidia_commands.py:8912-8918`) and `c11-error.sh:17-21`. Pilot 2 has no FINAL run, so the FINAL verdict rests on reading the code plus pilot 2's DEV-type runs.
+
+**What prints what today:**
+- **`paper1ctl collect` prints nothing per run.** In pilot 2 it wrote no line over 26 runs and 29 411 s (measured). Its console sites are refusal codes, error texts, the signal notice and one budget line (`nvidia_commands.py:907`, `:1104`, `:1148`, `:7760`).
+  - The budget line gives the stage's total elapsed time. It is kept: run-limits L8.3 needs it. It is an elapsed time, not an outcome statistic.
+- **`status`, `verify`, `export`, `verify-copy` and `timing-prior`** show state, digests and counts only. `status` prints `"final_outcomes_exposed": false`.
+
+**One console leak, found:**
+- On a run failure, the rental-day script `c11-error.sh:19-20` (and rental-1 guide `:626`) prints the last 80 lines of the vLLM log.
+- These include vLLM's periodic stats lines: generation tokens/s, running and waiting counts, KV usage. That is an outcome statistic.
+- **Silenced (proposed, script only; it is not pod code):**
+  - the tail is filtered to error lines;
+  - for a failed FINAL run, only `reason`, `status` and `post_failure_checks` from the failure artifact are pasted.
+
+**Stored, not printed (outside `sealed-final/` today; covered by §6A.9 / 6D.3):**
+- the `runs/` mirror, which includes `drain-evidence.json`. That file holds vLLM's cumulative request-duration sum and count, so a mean latency.
+- **Borderline:**
+  - achieved arrival rate, dispatch lag, drain time and per-run wall time: shown only as PASS / FAIL or counts for FINAL runs;
+  - per-member sizes in `export-inventory.json`: the size of `output-text.jsonl.gz` tracks total output tokens. Used only for SHA checks, never tabulated.
+
+**c. WP5 G5 = INCONCLUSIVE under (e)** (ruled):
+- The one additional OPEN-DEV collection of WP5 §4 (`:126`; new seeds, same cells, versioned as an amendment) is allowed **only on the same pod, after FINAL and S6, before the pod is released, with FINAL still sealed.**
+- It is never run on another host.
+- If the G5 outcome is not known by the end of FINAL collection, M3 stays descriptive and **H2 is reported as not tested**.
+
+**Explicit dependency on item 4 (b4):** G5 needs the SELECTION adequacy report of the frozen Q1-state chain, and that needs the M3 kernel and the service family. With the current CRPS routine, the family-selection step alone takes about 91 h on the Mac (§6), which is longer than DEV export plus FINAL collection plus S6, about 70 h. So without b4, G5 is not known in time, and the fallback above applies. With b4 that step takes about 0.6 h, and G5 can be known during FINAL collection.
+
+Size, for the standing authorization (Claude Code's estimate): the OPEN-DEV SELECTION part is 9 of its 15 runs, about 6.3 h. Cap 1.3 × = 8.2 h, about 18 USD. Its seeds and the amendment are written before DEV, so that nothing is chosen after seeing G5.
+
+Rows 182 of §6A.1 and 292 of §6A.5 (G5 on a new host with requalification) are **superseded** by this item.
+
+### 6D.3 §6A.9 accepted (item 3)
+
+Accepted as proposed, Category B with C1–C5:
+- no FINAL mirror outside the seal, or the mirror under the seal;
+- KV files of FINAL runs under `sealed-final/<run>/`;
+- a server restart at the DEV/FINAL boundary;
+- Mac extraction with `sealed-final` excluded until opening.
+
+### 6D.4 CRPS b4 (item 4)
+
+A separate Category B record is drafted in parallel: `docs/decisions/2026-12-04-paper1-crps-b4-record.md` (DRAFT). **What the validation shows:**
+- b4 agrees with brute force on all four families at M = 1 024 (60 of 60 rows, ≤ 2.7e-15 s).
+- It is deterministic across processes and pool orders.
+- With the round-off term, its error estimate bounds its error on every edge case.
+- Its paths cover every multi-component online mixture of v4. The one-component cases stay with the current routine's closed form.
+
+**New finding, disclosed in the b4 record §5 (it strengthens the ruled disclosure):**
+- **The current routine's weibull error can exceed the 1e-8 s selection cap without raising.** Against an exact closed form it is off by +2.1 × 10⁻⁸ s at k = 1.2, while it reports 2.5 × 10⁻⁹ s. The main session re-ran this check: same output.
+- At the fitted shape (k = 8.3) the error is 3.7 × 10⁻⁹ s, within the cap but 3× its estimate.
+- An offset of this size cannot change a family ranking (typical CRPS ≈ 0.3 s). But the current routine does not meet the cap it states for weibull.
+- **If b4 is adopted,** b4 replaces that path for every v4 mixture.
+- **If not,** the defect stays in the frozen chain. It needs its own defect record (a fix changes `analysis/main/` values, so Category B), or a stated limitation in the reproducibility package.
+
+**Caveat on two earlier numbers:** the 100-row b4 benchmark and the 91 h freeze projection (§6) both used the v1 `AnalysisContract()`. A v4-contract timing at the fitted shapes is part of the b4 record's open work.
+
+**Adoption rule (ruled):** b4 is adopted only if that record is signed **before the analysis code hash is frozen (before S11)**. Otherwise the current routine stays, and the fallback of 6D.2 c applies.
+
+### 6D.5 G3: unsealed session admission-trace receipts (item 5)
+
+**Ruled:**
+- find the root cause by test;
+- fix it in the new image, so that every session trace is sealed after server stop (line count, `event_seq` contiguity, SHA-256);
+- add a report check that fails visibly on an unsealed receipt;
+- T9 must show sealed receipts.
+
+**Pilot-2 completeness (stated as ruled, also for the reproducibility package):** the pilot-2 session receipts are unsealed. Completeness of the pilot-2 admission data rests on `event_seq` contiguity and on three events per request (QUEUED, FIRST_SCHEDULED, COMPLETED). Both hold for all 19 030 requests, and every per-run segment is byte-equal to its slice of the session trace (evidence `outputs/pb1-retention-audit.md`).
+
+**Root cause, by test:** Evidence: `g3-receipt/README.md` (a subagent of this session; tests run on this Mac with the real collector module, no GPU).
+
+**Root cause.** vLLM 0.25.0 kills its own EngineCore process before the patch's `Scheduler.shutdown` hook runs, so `collector.close()` never commits:
+- On SIGTERM, the API server stops the engine client with `mode=abort timeout=0s`.
+- Its process manager then force-kills the remaining process.
+- The collector rewrites its receipt only at three points: the claim at server start, a health failure, and `close()` (`src/paper1/vllm_admission.py:1068-1071`, `:956-973`, `:1612-1693`). So the start-up snapshot stays on disk.
+- This corrects the earlier inference: the killer is vLLM's own timeout-0 process manager, not the harness's SIGTERM → SIGKILL. The harness never reached its SIGKILL.
+
+**Verified by running:**
+- All real-vLLM Condition C sessions on disk are unsealed: 89 sessions, from pilot 2, rental 1, the rehearsals and stage C.
+- The main session re-checked the pilot-2 vLLM logs:
+  - 75 of 76 contain `stopping engine client mode=abort timeout=0s` and `force killing remaining processes count=1`;
+  - 74 show `EngineCore: request processing complete; starting resource teardown`, then `exiting busy loop`, and nothing after.
+- The real collector, stopped by an emulated API server that force-kills its engine child after 0 s, reproduces the pilot receipt field for field in 10 of 10 runs. A clean close, or a 10 s timeout, gives `COMPLETE` with the receipt SHA equal to the file SHA in 20 of 20.
+- The T3 fake server runs in one process and calls `close()` on SIGTERM. That is why T3 and T9 never showed the defect.
+
+**Still inferred** (no vLLM source here):
+- that "force killing" is SIGKILL;
+- that `Scheduler.shutdown` lies after the point where the kill lands;
+- whether vLLM 0.25.0 has a shutdown-timeout option.
+
+One pod check settles them: `vllm serve --help`, then one C-server stop with debug logging. It can ride the first server stop of the next rental's qualify step, or T9 if T9 runs real vLLM. It needs no separate billable run.
+
+**Fix (proposed; the code comes after signature):**
+
+| # | Change | Category |
+|---|---|---|
+| F1 | After each Condition C server stops, the harness seals the trace from the file into a `.seal.json`: line count, `event_seq` contiguous from 0, one terminal event per request, SHA-256 of the file | A |
+| F3 | A post-stop check and an export / report check that **fail visibly** on an unsealed session, plus the segment-equals-slice check the spec leaves open (`docs/plans/2026-11-09-nvidia-raw-evidence-persistence-spec.md:527-528`) | A |
+| F4 | Split the T3 fake server into an API-server process and an engine process with the same stop path, so that T3 and T9 reproduce production. **T9 must show sealed receipts on this split server**; a single-process fake would pass without testing anything. | A (test fixture) |
+| F2 | Give EngineCore time to close, through a vLLM shutdown timeout if 0.25.0 has one, or the patch | not B, but it touches the signed serving contract (expected flags) and the patch. Explicit approval and T9 needed. **Optional**: F1 and F3 suffice. |
+
+**Category A, and why.** F1 and F3 restore what the signed spec already requires: "The final trace file of each server start stays in `logs/admission/`, and its receipt SHA-256 covers that file" (spec `:520-522`). They change no estimator, split, threshold, source digest or measured value; they only add a seal and a check.
+
+One limit, stated: a seal written from the file cannot attest the collector's in-memory `dropped_count`. It does not need to. An overflow makes the collector write a health-failure receipt and raise (`vllm_admission.py:2074-2094`, PB1 audit), and every pilot-2 receipt still shows the start-up snapshot, so no overflow occurred. With contiguous `event_seq` and three events per request, that covers what `dropped_count` would attest.
+
+**The first real-vLLM check:** the first server stop at qualify on the A100 must produce a sealed receipt, or the campaign stops before DEV.
+
+### 6D.6 G4, G5, G2, G8, G6 (item 6)
+
+- **G4:** the vLLM log rolls over to further parts instead of truncating (or the cap is raised to ≥ 200 MiB), and a report check looks for the truncation marker.
+- **G5:** every KV-sampler row gets `t_mono_ns`.
+- **G2 and G8:** not in this campaign.
+- **G6:** documented only. Paper B reconstruction reads the session trace for warm-up requests that appear in a segment's `running_ids`.
+
+### 6D.7 Safety copies (item 7, new requirement)
+
+**Ruled:** at no time may more than 12 h of collected data exist only on the pod, in DEV and in FINAL. FINAL copies stay sealed on the Mac: they are stored with SHA-256, not extracted and not read. The mechanism must not break stop rule 13.
+
+This item reverses the trade-off of the operator addendum ADD §7, ruling R15 (`docs/plans/2026-11-25-paper1-v4-run-limits-operator-addendum-plan.md:115-123`): "rely on the final export; no mid-way copy". The wording of stop rule 13 stays: no `rsync`, `tail -f` or `status` on the campaign directory from another session during collect (`docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md:313`).
+
+Evidence: `outputs/safety-copy-design.md` (a subagent of this session). The main session re-read the export refusal at `nvidia_campaign.py:2655-2690`.
+
+**Today's export cannot meet the rule:**
+- it refuses a `COLLECTING` campaign, or one with a launcher lock or a stop fence;
+- it always packs the whole campaign, with no run subset;
+- it puts `sealed-final/` in the same tar as `raw/`;
+- collect has no clean stop between runs.
+
+**Proposed mechanism, M1: a per-run spool written by collect itself.**
+- **Pod side.** After each run reaches a terminal ledger status, and after its bundle, its verification and the ledger write, collect writes one unit to `/workspace/spool/`, **outside the campaign directory**: `<seq>-<run_id>.tar`, `.sha256` and `.inventory.json`. It writes `.part`, then fsync, then renames.
+  - Members: the run's bundle; its `runs/` mirror while one exists; its KV file; its failure artifact; a ledger and budget snapshot; and byte-range segments of the open session files (admission trace, vLLM log) from the last spooled offset.
+  - FINAL units are marked `sealed: true`.
+- **Mac side.** A `spool-pull` (rsync of the spool path only) every 30–60 min. Each tar's SHA-256 is checked and the file is made read-only. A receipt line is appended.
+  - **FINAL units are stored and never extracted.** Only the SHA is checked, and the inventory is never tabulated.
+  - DEV units may be extracted for the pre-FINAL gate.
+  - The DEV and final exports stay the evidence of record.
+  - After `COPY_VERIFIED`, every spool member's SHA is checked against the final export inventory, by hashing, not extracting.
+- **Stop rule 13 and R-D4.1:**
+  - The writer is collect itself, so no foreign process touches the campaign directory.
+  - The pull's server-side `rsync` names only the spool path. That it passes the L4 process scan (`nvidia_campaign.py:2365-2400`) is inferred from rsync's argv; it is to be tested.
+  - The write runs on the collect thread between runs: after the D4 writer has drained, before the next warm-up. So it is never in a measured window or on a request path.
+- **The 12 h bound.** Pod-only data is at most the run in progress (longest planned run about 2.4 h), plus the time to the next pull (≤ 1 h), plus the transfer (≤ 1 min). So **≤ about 4 h**.
+
+**Cost:**
+
+| | Value |
+|---|---|
+| Unit size | DEV about 39 MB per run on average; FINAL about 101 MB; largest about 312 MB (E3 ρ 0.92, high) |
+| Data per 12 h | FINAL 1.1–1.3 GB on average; up to about 2 GB in short stages |
+| Pod time to write | ≥ 77 MB/s measured (pilot-2 C8S snapshot): about 4 s for the largest unit, about 3 min for the campaign (≈ 0.1 USD) |
+| Transfer | about 10 MB/s measured (pilot-2 copy of 641 MB in ≤ 64 s): about 31 s for the largest unit, about 2.7 min per 12 h of E3 at ρ 0.85/0.92 |
+| Pod disk | + 2.6 GB (DEV) + 7.7 GB (FINAL, high) on 200 GB |
+| Mac disk | archive plus spool plus backup plus a DEV extract: about 42–52 GB at the high figure. 86 GiB free today (`df`, 2026-12-04). The spool folder is kept outside the folder the backup copies, and the free-space check rises from about 3 × to about 5 × the export size. |
+
+**Points for the ruling** (Claude Code's proposals):
+1. **Spool write fails:** fail-open for the run, with an alarm (`spool-errors.jsonl` and a count in `status`). If no unit has been pulled for 12 h of collection, the floor action of §6C applies (stop at the end of the current run, export, copy). Stopping at the first failure would cost more than the risk.
+2. **Pull during a measured window:** the pull reads the same network file system the campaign writes to. Proposed: allowed, with `rsync --bwlimit` and `nice`, and tested once with the PB2 method on the pod. The L1 dispatch-lag check is run with a pull in progress, and the result must be within the spread of a run without one; if not, pulls only between runs.
+3. **Pod lost before the final export:** the spool units become the evidence of the runs they hold. That needs an offline `verify-spool` (the verify-copy checks per unit, plus the ledger-chain check) and this sentence in the record.
+
+Rejected: M2 (stop collect at a run boundary and export, about 1 h of pod time per export, plus a new stop switch) and an external snapshot process during collect (it breaks rule 13).
+
+### 6D.8 PB2: the adoption rule replaced by the reviewer (item 8)
+
+**Reviewer rule change, recorded as such.** The reviewer replaces the reviewer's own adoption rule of the PB2 addition **after seeing the result** (the closed-loop ceiling fell 5.9 %, §6B.2).
+
+**Reason (as ruled):** the old rule tested the client at about 240 req/s, while the campaign runs at 3–10 req/s. It is an engineering rule, not a signed criterion of Paper 1.
+
+**New rule**, all with the real code:
+- a. the signed L1 thresholds (ceiling and dispatch-lag limits) are met with recording ON;
+- b. dispatch lag at 3 × the planned rate is within the run-to-run spread of recording OFF. The 64 req/s arm is repeated enough times to say whether the 99 ms spike of §6B.2 is related;
+- c. a failure in recording or in the sidecar never fails or delays a request (tested by injection);
+- d. with the flag OFF, observations are identical to today's;
+- e. peak memory and sidecar size are measured on a fake run of 10 333 requests;
+- f. **kill switch:** L1 on the A100 pod runs with the flag ON. If it fails, the flag goes OFF, L1 is rerun, and the campaign proceeds without chunk timing. No human decision is needed.
+
+PB2 is the lowest-priority item. If it delays the image, it is dropped, and the record says so.
+
+### 6D.9 Balance (item 9)
+
+**One binding rule.** The rolling rule of §6C replaces the stage balance checks of §6A.6 and §7; those lines are struck through there. The stage spend caps stay. Accepted from Claude Code's points:
+- alert at the **first read below about 60 USD**;
+- floor action at the **first read at or below about 33 USD** (stop at the end of the current run, export, copy).
+
+**Host change (point 5):** R4.12 governs; a new host may continue after requalification within 5 % of the DEV λ̂_cap. Added as ruled:
+- verdicts at 0.85 and 0.92 from runs after a host change are **marked**, and they fall under S7 (§5);
+- per the reviewer, a 1 % capacity error moves the 0.85/0.92 errors by 5–12 percentage points, so a host change is allowed but to be avoided.
+
+**Point 6** is answered by 6D.7.
+
+**Auto-pay (ruled as a recommendation to the researcher):**
+- threshold 60 USD, amount 55 USD, low-balance e-mail at 53 USD;
+- switched off when the remaining expected cost is below the balance;
+- without auto-pay, the researcher tops up at the clock times of the §6C table, and the 3-hourly reads are the second line.
+
+**Finding (Claude Code), for the reviewer.** The fixed floor and the end of the rental conflict.
+- In the §6C plan the balance after the last top-up is about 87.5 USD at 84 h and falls to about 9 USD at 120 h. It would cross the 60 USD alert at about 96 h and the 33 USD floor action at about 108 h, so the floor rule would stop the campaign about 12 h before its end.
+- Auto-pay switched off "when the remaining expected cost is below the balance" does the same: the balance then runs toward 0 and crosses 33 USD.
+- Two consistent ways out; choosing is the reviewer's call:
+  - **(A) Recommended:** keep the levels fixed. Make the last top-up 53 USD, like the others. Switch auto-pay off only when the balance ≥ remaining expected cost + 33 USD. The rental ends with about 26–33 USD left. Credits are not lost: they stay for the next rental, though they are non-refundable. Simple to apply and to check.
+  - **(B)** Taper the levels in the last day: alert at 2.19 × min(24 h, remaining h) + 6.6 USD, floor action at 2.19 × min(12 h, remaining h) + 6.6 USD. Less money left over, but the rule is harder to apply by hand and easier to get wrong.
+
+**If the Mac sleeps or the session ends** (asked):
+- The 3-hourly reads are made by Claude Code in the operator session on the Mac (Runpod MCP `get-balance`). They stop if the Mac sleeps, loses the network, or the session ends. Nothing on the pod reads the balance: that would need a Runpod API key on the pod, which is not proposed.
+- Measures, in order:
+  1. auto-pay, or the clock-time top-ups, as the first line;
+  2. Runpod's low-balance e-mail at 53 USD, which does not depend on the Mac;
+  3. the Mac kept awake for the whole rental (`caffeinate -ims`, as in pilot 2, plus the app's keep-awake), on mains power;
+  4. each read is logged with its time. If the gap since the last read exceeds 3 h, the next read applies the floor action at 26 + 2.19 × (hours since the last read) USD, not at 33 USD;
+  5. the safety copies of 6D.7 bound any loss to at most 12 h of data.
+- Not proposed: a cloud scheduled agent that reads the balance. Whether the Runpod connector works there is not verified.
+
+### 6D.10 Erratum (item 10)
+
+The researcher is asked once, in chat, for the two missing lines: the C0 rule in his own words, and the date the supervisor e-mail was sent. Claude Code does not write them for him.
+
+### 6D.11 Ordered list of code work before the campaign (item 11)
+
+All code below comes after signature: this record, and the b4 record for item 16. Category A means it restores or implements a signed rule and changes no estimator, split, threshold or source digest. Category B means it changes one of these, or a signed procedure. "Blocks the image" means it is pod code, a config or an asset in the release cut, so the image and its T9 cannot be built without it. The order is the order of work.
+
+| # | Work | Where | Cat. | Record | Blocks image |
+|---|---|---|---|---|---|
+| 1 | Sample-size run tables, floors, seeds, E3 sizes, K01 / K16 cells, S6 | `nvidia_contract.py`, `configs/nvidia-campaign-v4-*.toml`, `analysis/preregistered/sample_size_open_loop.py`, `analysis/main/uncertainty.py`, `evaluation_v4.py`; tests of §9 | B | this record (§2–§5, §9) | yes (pod contract and configs); the analysis part does not |
+| 2 | (e): remove the model-freeze dependence of the FINAL scenario freeze and collect (C1–C5); tests C12 | `nvidia_commands.py`, `nvidia_evidence.py`, `nvidia_contract.py` | B | this record (§6A, 6D.1) | yes |
+| 3 | §6A.9 seal: no FINAL `runs/` mirror outside the seal; FINAL KV files under `sealed-final/<run>/`; server restart at the DEV/FINAL boundary | `nvidia_campaign.py:568-582`, `:1984-1990`; `nvidia_commands.py` KV path; campaign sequencing | B (with 2) | this record (6D.3) | yes |
+| 4 | Top-up campaign ids and configs (DR-4 §5) | `nvidia_contract.py:1072-1074`, configs | B | this record (§6A.4) | yes |
+| 5 | G3: seal each session trace after server stop (F1); visible post-stop and export check, and the segment-equals-slice check (F3) | `nvidia_runtime.py` server stop, `vllm_admission.py`, export / report | **A** (restores the spec's anchor, 6D.5) | this record (6D.5) | yes |
+| 6 | G3: split the T3 fake server into API and engine processes (F4), so that T9 shows sealed receipts | `tests/t3_fake_vllm/` | A (test fixture) | this record (6D.5) | yes (T9 acceptance) |
+| 7 | Safety copies M1: per-run spool written by collect, `collect --spool-dir`, `verify-spool` | `nvidia_campaign.py`, new `nvidia_spool.py`, `nvidia_commands.py`; tests | B (reverses ADD §7 / R15; touches the collect loop) | this record (6D.7) | yes |
+| 8 | G4: vLLM log roll-over (or cap ≥ 200 MiB) plus a report check for the marker | `nvidia_runtime.py:2398-2421`, measurement report | A | this record (6D.6) | yes |
+| 9 | G5: `t_mono_ns` in every KV-sampler row | `nvidia_commands.py:8378` | A | this record (6D.6) | yes |
+| 10 | M8: export copies the slice manifest, or the report verifies it by path | export or `measurement_report_v4.py` | A | this record (§8) | yes if in the export; no if in the report |
+| 11 | PB2 per-chunk timing, flag and kill switch, tests a–e of 6D.8 | `backends/openai_stream.py`, `backends/base.py`, `nvidia_runtime.py`, `nvidia_raw_evidence.py` | B | this record (6D.8) | **no: lowest priority; it rides the image only if ready, else it is dropped and the record says so** |
+| 12 | Release cut, image build, T9 (C13). T9 must show: sealed admission receipts on the split fake server, spool units with a clean L4 scan, KV `t_mono_ns`, vLLM roll-over | release, image | — | approval (billable) | — (this is the image) |
+| 13 | Analysis FINAL gate: O2 deadline check; 3B-receipt binding for E5; the MF receipt commits to the sealed-final inventory digest; the single opening logged | `analysis/preregistered/campaign_rows.py`, `analysis/adapter/final_bundles.py`, MF receipt writer | B | this record (§6A.3, 6D.2 a) | no; before the analysis code hash is frozen |
+| 14 | Pre-FINAL gate tooling: coverage-gate CLI with a v4 row adapter; SCV₁ for H1b; a WP5 G1–G7 evaluation entry point | `analysis/preregistered/` | A (implements signed gates) | this record (§6A.4) | no; needed before the rental (it runs between DEV and FINAL) |
+| 15 | S7 wrapper (perturbation, labels, the host-change marking of 6D.9); batch-means SE of μ̂(16) | new analysis wrapper | B | this record (§5, 6D.9) | no; before FINAL is opened |
+| 16 | CRPS b4 with its dispatch rule, round-off term, per-row routine id, cache-key separation, tests | `analysis/main/probability_scores.py`, `service_model.py` | B | **separate record** `2026-12-04-paper1-crps-b4-record.md` | no; must be signed and merged **before the analysis code hash is frozen (before S11)**, else not adopted |
+| 17 | v4 freeze glue (S10 wiring), then S11 on the frozen chain (gate A3) | analysis | per the existing plan | existing plan; this record (A3) | no; before DEV |
+| 18 | Rental and Mac scripts: FINAL-safe error tail (6D.2 b); `spool-pull`, the spool age in `status`, free-space check about 5 ×; the balance-read log with the missed-read floor rule (6D.9) | `docs/plans/…rental-day-scripts/` (new copies for the main rental) | A | this record | no; before the rental |
+
+**Critical path:** signatures → 1–10 (with 11 if ready) → tests → release cut → image → T9 (12) → standing authorization → rental. Items 13–17 run in parallel on the Mac and must be done before the analysis code hash is frozen and S11 runs. Item 18 is due before the rental.
+
 ## 7. Time, cost, caps and balance (revision 2; superseded for the rental by §6A.6)
 
 Basis: the bottom-up model of evidence §3, revision 2 run table, 2.19 USD/h. It reproduces pilot-2 collect within 0.5 %.
@@ -595,10 +844,7 @@ Basis: the bottom-up model of evidence §3, revision 2 run table, 2.19 USD/h. It
 - The reviewer ruled that the 110 GPU-h figure was the advisor's guard on the whole rental and that the whole-rental cap of the standing authorization replaces it.
 - Sum of the caps: **166.6 h ≈ 365 USD without a pod-billed freeze**, or **284.9 h ≈ 624 USD with option (a)**.
 
-**Balance checks per stage (ruled):**
-- **Before DEV:** the caps up to and including DEV: 2.5 + 5.2 + 5.3 + 4.33 + 56.7 = **74.0 h ≈ 162.1 USD**.
-  - With option (a), the freeze-wait cap (259.1 USD) must also be covered at this check, because the freeze runs between the two checks: **421.2 USD**.
-- **Before FINAL:** the FINAL cap plus an export reserve: 89.6 + 3.0 = **92.6 h ≈ 202.8 USD**.
+**Balance checks per stage: replaced** by the rolling rule of §6C and 6D.9 (revision 4, ruling item 9). The caps above stay.
 
 The estimator's ETA (`paper1ctl estimate`) understates closed-loop and sequential runs about 7.8× and ignores warm-up (evidence §2). It must not be the only check against these caps.
 
@@ -634,17 +880,28 @@ No runs are needed. M8 can then be computed for pilots 1 and 2. An "across loads
 
 ## 10. Open points
 
-1. **Decision (e), sealed FINAL (§6A).** It needs a signed record replacing order A, the code changes C1–C5 and C12, a new image (C13), a coverage-gate CLI, SCV₁ for H1b, top-up campaign ids, and the O2 and 3B-receipt checks on the analysis side.
-   - Open: whether the MF receipt commits to the sealed-final inventory digest (6A.3);
-   - open: the host rule for a post-FINAL WP5 G5 collection (6A.1, proposed);
-   - open: whether `paper1ctl collect` / `status` prints any FINAL statistic (6A.2).
-2. S11 on the frozen chain before DEV (gate A3).
-3. Second physical copy of the pilot-2 data: **deferred by the researcher on 2026-12-04** ("dữ liệu pilot2 cứ để đay đã ko cần cắm ngoài": keep it here for now, no external disk). The data and a backup stay on the same internal disk, read-only. That leaves a single-disk risk, accepted by the researcher. If a copy is made later, check the export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`.
-4. Paper B (§6B): PB2 is dropped under its rule on the Mac evidence (closed-loop ceiling −5.9 %); a rule at the operating point, or an L1 test on the pod with real code, is the reviewer's call; the G3 receipt fix (it also concerns Paper 1's raw-evidence anchor); G4, G5; two physical copies after the rental (required).
-5. Balance (§6C): the reviewer to check the transcription, confirm that the rolling rule replaces the stage balance checks, and rule on points 3–6; the researcher to decide on Runpod auto-pay.
-6. The erratum: the delegation is ratified (researcher, chat, 2026-12-04). Still missing: the C0 rule in his own words and the date of the supervisor e-mail.
+Revision 4 closes the points of revision 3 by ruling (§6D). Still open:
+
+1. **The b4 record** (`2026-12-04-paper1-crps-b4-record.md`): it must be signed before the analysis code hash is frozen (before S11), or the current routine stays and H2 falls back as in 6D.2 c.
+2. **Points for the reviewer in 6D:** 6D.7 (spool failure rule; pulls during a measured window; spool as evidence after pod loss) and 6D.9 (the end-of-rental conflict between the fixed floor and the last top-up or auto-pay switch-off, options A and B).
+3. **S11** on the frozen chain before DEV (gate A3).
+4. **Second physical copy of the pilot-2 data:** deferred by the researcher on 2026-12-04 ("dữ liệu pilot2 cứ để đay đã ko cần cắm ngoài": keep it here for now, no external disk). The data and a backup stay on the same internal disk, read-only, so a single-disk risk remains, accepted by the researcher. If a copy is made later, check the export SHA-256 `a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f`.
+5. **For the researcher:**
+   - whether to enable Runpod auto-pay (6D.9; his own console action);
+   - the two missing erratum lines (6D.10).
+6. **Image and pod checks** of 6D.5: whether vLLM 0.25.0 has a shutdown timeout; the first server stop at qualify must give a sealed receipt.
 
 ## 11. Changes
+
+**Revision 3 → revision 4 (reviewer ruling on `3fc7548` + `60abf39`):**
+
+| § | Revision 3 | Revision 4 |
+|---|---|---|
+| status | revision 3 | revision 4 |
+| 6A.1 row WP5 G5, 6A.5 row G5 | G5 collection on a new host with requalification | superseded by 6D.2 c: same pod only, after FINAL and S6 |
+| 6A.6, 7 | stage balance checks | replaced by §6C and 6D.9; caps stay |
+| 6D | — | new: the ruling written in. MF receipt binds the sealed-final inventory digest; FINAL-statistic leak check (one script leak, silenced); G5 dependency on b4; §6A.9 accepted; b4 separate record; G3 root cause by test (vLLM's timeout-0 force kill) and fix (Category A); G4, G5; safety copies (per-run spool, ≤ about 4 h pod-only); PB2 rule replaced by the reviewer; balance rule amendments and the end-of-rental finding; reads when the Mac sleeps; the erratum question; the ordered code-work list |
+| 10 | revision-3 open points | revision-4 open points |
 
 **Revision 2 → revision 3:**
 

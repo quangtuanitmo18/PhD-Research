@@ -1,0 +1,9 @@
+pilot receipts: 33; distinct field sets (paths ignored): 1
+  x33: {"captured_count": 0, "clock_domain_id": "paper1-host-monotonic", "complete": false, "dropped_count": 0, "enabled": true, "flush_status": "IN_PROGRESS", "healthy": true, "instrumentation_version": "paper1-vllm-0.25.0-admission-v2", "overflowed": false, "persisted_count": 0, "schema_version": "paper1-vllm-admission-receipt-v2", "success": false, "trace_sha256": null, "write_error": null}
+repro A_single_default: identical to pilot receipt fields = True
+repro C_split_t0: identical to pilot receipt fields = True
+repro B_single_handler: identical to pilot receipt fields = False
+repro E_split_t10: identical to pilot receipt fields = False
+pilot traces: 33; contiguous event_seq AND 0-byte confirm marker AND confirm mtime==receipt mtime (+-1 s) AND receipt mtime <= trace mtime: 33/33
+events per external_request_id across all traces: {3: 34492}
+trace mtime - receipt mtime (s): min 2, median 110, max 14349

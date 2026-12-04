@@ -415,3 +415,19 @@ Machine: this Mac (M4, 10 cores), load average 1.4–3.3 at the arm starts.
 ```
 3fe848b5a2edbf387c83624e3765812cea8d492550fab054a12b18cd3f297a86  outputs/runpod-balance-autopay-check.md
 ```
+
+## 16. Revision 4 (reviewer ruling on revision 3): evidence
+
+Draft record §6D; b4 record `docs/decisions/2026-12-04-paper1-crps-b4-record.md`. No source change, no GPU, no FINAL row read.
+
+- **`g3-receipt/`** (item 5): G3 root cause found by test. vLLM 0.25.0's timeout-0 force kill of EngineCore prevents `collector.close()`. The real collector, stopped by an emulated API server, reproduces the pilot receipts in 10 of 10 runs; a clean close gives `COMPLETE` in 20 of 20. The main session re-checked the pilot-2 vLLM logs: 75 of 76 contain `mode=abort timeout=0s` and `force killing remaining processes count=1`; teardown starts and nothing follows. File digests are inside `g3-receipt/README.md`.
+- **`outputs/final-stat-leak-check.md`** (item 2b): `collect` prints nothing per run; `status`, `verify`, `export` and `verify-copy` print state and counts only. One leak: the error tail of `c11-error.sh`. The main session re-read `status` and the script.
+- **`outputs/safety-copy-design.md`** (item 7): per-run spool written by collect (M1), cost and size. The main session re-read the export refusal (`nvidia_campaign.py:2655-2690`). Mac free space was 86 GiB on 2026-12-04 (`df`); the 56 GiB in the design file is the C12 reading of pilot 2.
+- **`crps-b4/VALIDATION-R4.md`, `crps-b4/*_r4.py`, `crps-b4/outputs-r4/`** (item 4): brute force on all four families; an exact closed-form check; determinism; the round-off term; coverage; small shapes. The main session re-ran `closed_form_arbiter_r4.py`: its output is identical to the stored JSON, including +2.1e-8 s at weibull k = 1.2. Digests of the new b4 files are inside `VALIDATION-R4.md`; the original b4 files are unchanged.
+
+```
+0efefb4a5960d232b95d311030f13f451df94d9a2c29b78ddefa8b01ed73a71c  g3-receipt/README.md
+e4bf7353e3ebebde77aa3c107d8f678fdb43a715a6fdd3cced588bfad22e56fd  outputs/final-stat-leak-check.md
+85d83d324f2a36a56760839f9d820e774a7224142b898aab9aafe12340e3af51  outputs/safety-copy-design.md
+fee163d5447ad7ebc94cd36d750347041439acd35fdf9805ab441dd3623c7534  crps-b4/VALIDATION-R4.md
+```

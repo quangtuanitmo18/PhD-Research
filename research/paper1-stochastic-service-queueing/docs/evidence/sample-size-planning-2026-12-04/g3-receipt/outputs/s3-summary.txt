@@ -1,0 +1,100 @@
+== A_single_default (reps=10)
+   server_returncode: -15 x6, 0 x4
+   harness_escalated_to_sigkill: false x10
+   log_force_kill: false x10
+   log_engine_busy_loop_exit: false x10
+   log_scheduler_shutdown_start: false x10
+   log_scheduler_shutdown_complete: false x10
+   receipt_flush_status: "IN_PROGRESS" x10
+   receipt_captured_count: 0 x10
+   receipt_trace_sha256_set: false x10
+   receipt_sha_equals_file_sha: null x10
+   confirm_marker_bytes: 0 x10
+   abort_marker_exists: false x10
+   tmp_leftovers: [] x10
+   trace_lines: 60 x10
+   trace_event_seq_contiguous: true x10
+   trace_events_per_request: [3] x10
+   trace_requests: 20 x10
+   harness_receipt_is_final: false x10
+   verify_collector_trace_success: false x10
+== B_single_handler (reps=10)
+   server_returncode: 0 x10
+   harness_escalated_to_sigkill: false x10
+   log_force_kill: false x10
+   log_engine_busy_loop_exit: true x10
+   log_scheduler_shutdown_start: true x10
+   log_scheduler_shutdown_complete: true x10
+   receipt_flush_status: "COMPLETE" x10
+   receipt_captured_count: 60 x10
+   receipt_trace_sha256_set: true x10
+   receipt_sha_equals_file_sha: true x10
+   confirm_marker_bytes: 833 x10
+   abort_marker_exists: false x10
+   tmp_leftovers: [] x10
+   trace_lines: 60 x10
+   trace_event_seq_contiguous: true x10
+   trace_events_per_request: [3] x10
+   trace_requests: 20 x10
+   harness_receipt_is_final: true x10
+   verify_collector_trace_success: true x10
+== C_split_t0 (reps=10)
+   server_returncode: 0 x10
+   harness_escalated_to_sigkill: false x10
+   log_force_kill: true x10
+   log_engine_busy_loop_exit: true x10
+   log_scheduler_shutdown_start: false x10
+   log_scheduler_shutdown_complete: false x10
+   receipt_flush_status: "IN_PROGRESS" x10
+   receipt_captured_count: 0 x10
+   receipt_trace_sha256_set: false x10
+   receipt_sha_equals_file_sha: null x10
+   confirm_marker_bytes: 0 x10
+   abort_marker_exists: false x10
+   tmp_leftovers: [] x10
+   trace_lines: 60 x10
+   trace_event_seq_contiguous: true x10
+   trace_events_per_request: [3] x10
+   trace_requests: 20 x10
+   harness_receipt_is_final: false x10
+   verify_collector_trace_success: false x10
+== D_split_t0_fast (reps=10)
+   server_returncode: 0 x10
+   harness_escalated_to_sigkill: false x10
+   log_force_kill: false x1, true x9
+   log_engine_busy_loop_exit: true x10
+   log_scheduler_shutdown_start: true x10
+   log_scheduler_shutdown_complete: false x2, true x8
+   receipt_flush_status: "COMPLETE" x8, "IN_PROGRESS" x2
+   receipt_captured_count: 0 x2, 60 x8
+   receipt_trace_sha256_set: false x2, true x8
+   receipt_sha_equals_file_sha: null x2, true x8
+   confirm_marker_bytes: 0 x2, 831 x8
+   abort_marker_exists: false x10
+   tmp_leftovers: [] x10
+   trace_lines: 60 x10
+   trace_event_seq_contiguous: true x10
+   trace_events_per_request: [3] x10
+   trace_requests: 20 x10
+   harness_receipt_is_final: false x2, true x8
+   verify_collector_trace_success: false x2, true x8
+== E_split_t10 (reps=10)
+   server_returncode: 0 x10
+   harness_escalated_to_sigkill: false x10
+   log_force_kill: false x10
+   log_engine_busy_loop_exit: true x10
+   log_scheduler_shutdown_start: true x10
+   log_scheduler_shutdown_complete: true x10
+   receipt_flush_status: "COMPLETE" x10
+   receipt_captured_count: 60 x10
+   receipt_trace_sha256_set: true x10
+   receipt_sha_equals_file_sha: true x10
+   confirm_marker_bytes: 823 x10
+   abort_marker_exists: false x10
+   tmp_leftovers: [] x10
+   trace_lines: 60 x10
+   trace_event_seq_contiguous: true x10
+   trace_events_per_request: [3] x10
+   trace_requests: 20 x10
+   harness_receipt_is_final: true x10
+   verify_collector_trace_success: true x10

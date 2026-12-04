@@ -1,0 +1,27 @@
+dir	receipts	C_logs	real	abort0	forcekill	ec_sigterm	ec_busy	ec_done	sched_done
+~/paper1-results/nvidia-campaign-v4-pilot-p2-dryrun-2026-12-03/analysis-extract-001/logs/admission	{'COMPLETE': 32}	32	0	0	0	0	0	0	0
+~/paper1-results/nvidia-campaign-v4-pilot-p2-dryrun-tail-2026-12-03/analysis-extract-001/logs/admission	{'COMPLETE': 32}	32	0	0	0	0	0	0	0
+~/paper1-results/nvidia-campaign-v4-pilot-pilot2/analysis-extract-001/logs/admission	{'IN_PROGRESS': 33}	33	33	33	33	33	32	0	0
+~/paper1-results/nvidia-campaign-v4-pilot-rental1/analysis-extract-001/logs/admission	{'IN_PROGRESS': 48}	48	48	48	48	48	48	0	0
+~/paper1-results/nvidia-campaign-v4-pilot-rental1/running-copy/logs/admission	{'IN_PROGRESS': 43}	43	43	43	43	43	43	0	0
+~/paper1-results/rehearsal/extract/logs/admission	{'IN_PROGRESS': 2}	2	2	2	2	2	2	0	0
+~/paper1-results/rehearsal/n4-local-2026-11-28/extract/logs/admission	{'COMPLETE': 2}	2	0	0	0	0	0	0	0
+~/paper1-results/rehearsal/p2-dryrun-2026-12-03/extract/logs/admission	{'COMPLETE': 2}	2	0	0	0	0	0	0	0
+~/paper1-results/rehearsal/p2-dryrun-tail-2026-12-03/extract/logs/admission	{'COMPLETE': 2}	2	0	0	0	0	0	0	0
+~/paper1-results/rehearsal/pilot2-rehearsal-20261203/extract/logs/admission	{'IN_PROGRESS': 2}	2	2	2	2	2	2	0	0
+~/paper1-results/rehearsal/t9-2g-2026-11-23/extract/logs/admission	{'COMPLETE': 2}	2	0	0	0	0	0	0	0
+~/paper1-results/rehearsal/t9-2h-2026-11-24/extract/logs/admission	{'COMPLETE': 2}	2	0	0	0	0	0	0	0
+~/paper1-results/rehearsal/t9-2k-2026-12-01/extract/logs/admission	{'COMPLETE': 2}	2	0	0	0	0	0	0	0
+~/paper1-results/rehearsal/t9-2k-dryrun-2026-11-30/extract/logs/admission	{'COMPLETE': 2}	2	0	0	0	0	0	0	0
+~/paper1-results/stage-c-attempt3-2026-11-20/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'IN_PROGRESS': 4}	4	4	2	2	2	2	0	0
+~/paper1-results/t3-cpu-pod-2026-11-22/x/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'COMPLETE': 29, 'IN_PROGRESS': 1}	30	0	0	0	0	0	0	0
+~/paper1-results/t3-cpu-pod-2026-11-22/x/t3-tmp-run2/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'INCOMPLETE': 1}	1	0	0	0	0	0	0	0
+~/paper1-results/t3-cpu-pod-2026-11-22/x/t3-tmp-run2/test_production_qualify_on_the0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'INCOMPLETE': 1}	1	0	0	0	0	0	0	0
+~/paper1-results/t3-cpu-pod-2026-11-22/x/t3-tmp-run3/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'COMPLETE': 29}	29	0	0	0	0	0	0	0
+~/paper1-results/t3-cpu-pod-2026-11-22/x/t3-tmp-run3/test_production_qualify_on_the0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'COMPLETE': 28}	28	0	0	0	0	0	0	0
+~/paper1-results/t9-2h-2026-11-24/x/rehearsal/nvidia-campaign-v4-pilot/logs/admission	{'COMPLETE': 2}	2	0	0	0	0	0	0	0
+~/paper1-results/t9-2h-2026-11-24/x/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'COMPLETE': 35, 'INCOMPLETE': 1}	36	0	0	0	0	0	0	0
+~/paper1-results/t9-2h-2026-11-24/x/t3-tmp/test_production_qualify_on_the0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'COMPLETE': 28}	28	0	0	0	0	0	0	0
+~/paper1-results/t9-rerun-2026-11-23/x/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'COMPLETE': 33}	33	0	0	0	0	0	0	0
+~/paper1-results/t9-rerun-2026-11-23/x/t3-tmp-qualify/test_production_qualify_on_the0/t3/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'COMPLETE': 3, 'INCOMPLETE': 1}	4	0	0	0	0	0	0	0
+../../../evidence/stage-c-attempt3-2026-11/raw/campaigns/nvidia-campaign-v4-pilot/logs/admission	{'IN_PROGRESS': 4}	4	4	2	2	2	2	0	0
