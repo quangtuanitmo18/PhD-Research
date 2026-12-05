@@ -1,6 +1,6 @@
 # Paper 1 decision note (DRAFT): four points before DEV: G5 under v4, the C3 checks, S6 pairing, seeds (2026-12-05)
 
-- **Status:** DRAFT, **accepted by the reviewer with the two additions of 2026-12-05** (§4); awaiting the researcher's signature. **Category B.** It reads signed procedure (WP5 G5 under DR-4) and fixes pre-registered seeds. It changes no estimator, threshold or tolerance.
+- **Status:** **SIGNED** 2026-12-05 (reviewer acceptance with the two additions of 2026-12-05, §4; researcher's signature §5). **Category B.** It reads signed procedure (WP5 G5 under DR-4) and fixes pre-registered seeds. It changes no estimator, threshold or tolerance.
 - **Trigger:** the reviewer's ruling on the code index plan, item A (`docs/plans/2026-12-05-paper1-main-campaign-code-index-plan.md` §6).
 - **Evidence:** `docs/evidence/sample-size-planning-2026-12-04/outputs/pre-dev-note-research.md`, written by a read-only subagent at `90f79bc`. It holds every quotation below, verbatim with path:line, tagged read or inferred.
 - **Order:** reviewer → researcher's signature → code (plans C and D) → DEV. **It blocks plan D tasks 4 and 10, and plan A1 task 6.**
@@ -113,4 +113,4 @@ None of these seeds is used anywhere else. The seeds used elsewhere are 11, 29, 
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (reviewer) | 2026-12-05 | "Pre-DEV note accepted with the two additions of 2026-12-05." (relayed by the researcher in chat, 2026-12-05) |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-05 | "kí hết" (in chat, 2026-12-05, after the reviewer acceptance was recorded) |

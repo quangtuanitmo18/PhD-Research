@@ -212,7 +212,7 @@ The analysis code hash is frozen only after these tests pass, before S11.
 
 ## Appended amendment A1 (DRAFT, 2026-12-05): the round-off term of the error budget
 
-- **Status:** DRAFT. **Category B** (a change to §2's error budget). For the reviewer, then the researcher's signature. The signed text above is unchanged and is read through this amendment once it is signed.
+- **Status:** **SIGNED** 2026-12-05 (reviewer and researcher, A1.4). **Category B** (a change to §2's error budget). The signed text above is unchanged and is read through this amendment once it is signed.
 - **Trigger:** the reviewer's ruling of 2026-12-05: "fix the estimate, not the requirement".
 - **Finding** (plan B Task 2, branch `feature/paper1-main-campaign-code` commit `fe5d84a`):
   - At large y, b4's `error_estimate_s` under-bounds its own round-off. At weibull k = 0.6413, y = 1 000 s, the error against a 60-digit value is 4.05e-12 s, while the estimate is 1.87e-12 s.
@@ -270,4 +270,4 @@ Reviewer's notes with the acceptance (2026-12-05): m = 256 stays an empirical co
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (reviewer) | 2026-12-05 | "Amendment A1 accepted, 2026-12-05." (relayed by the researcher in chat, 2026-12-05) |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-05 | "kí hết" (in chat, 2026-12-05, after the reviewer acceptance was recorded) |
