@@ -2396,7 +2396,9 @@ def _cpu_accounting_delta(start: Mapping[str, Any], end: Mapping[str, Any]) -> d
 
 # vLLM server output (2026-11-20, audit item 2): written under <campaign>/logs/vllm/, capped.
 # Request and output logging stay off (FORBIDDEN_SERVING_FLAGS), so no prompt text is written.
-VLLM_LOG_CAP_BYTES = 20 * 1024 * 1024
+# Cap 256 MiB (sample-size record 6D.6, G4): about 280 h at the PB1 rate, longer than the rental.
+VLLM_LOG_CAP_BYTES = 256 * 1024 * 1024
+VLLM_LOG_TRUNCATION_MARKER = b"[paper1: vLLM log truncated at "
 
 
 def _pump_capped_log(stream: Any, log_path: Path, cap_bytes: int) -> None:
@@ -2416,7 +2418,7 @@ def _pump_capped_log(stream: Any, log_path: Path, cap_bytes: int) -> None:
                     fh.flush()
                     written += len(chunk)
                 elif not truncated:
-                    fh.write(f"\n[paper1: vLLM log truncated at {cap_bytes} bytes]\n".encode())
+                    fh.write(b"\n" + VLLM_LOG_TRUNCATION_MARKER + f"{cap_bytes} bytes]\n".encode())
                     fh.flush()
                     truncated = True
     except (OSError, ValueError):

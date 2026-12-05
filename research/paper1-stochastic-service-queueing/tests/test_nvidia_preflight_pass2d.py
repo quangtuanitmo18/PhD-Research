@@ -593,6 +593,14 @@ def test_vllm_log_is_capped(tmp_path: Path, monkeypatch) -> None:
     data = next(logdir.glob("main7b-C-*.log")).read_bytes()
     assert len(data) < 64 + 200
     assert b"[paper1: vLLM log truncated at 64 bytes" in data
+    assert rt_module.VLLM_LOG_TRUNCATION_MARKER in data
+
+
+def test_vllm_log_cap_is_at_least_200_mib_6d6_g4() -> None:
+    """Sample-size record 6D.6, G4: the cap is 256 MiB (at least 200 MiB), the marker is named."""
+    assert rt_module.VLLM_LOG_CAP_BYTES == 256 * 1024 * 1024
+    assert rt_module.VLLM_LOG_CAP_BYTES >= 200 * 1024 * 1024
+    assert rt_module.VLLM_LOG_TRUNCATION_MARKER == b"[paper1: vLLM log truncated at "
 
 
 def test_runtime_config_writer_sets_600_s_vllm_startup() -> None:
