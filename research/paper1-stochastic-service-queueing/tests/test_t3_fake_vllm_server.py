@@ -33,13 +33,15 @@ SIGNED_FLAGS = [
 ]
 
 
-def _launch(tmp_path: Path, port: int, flags: list[str], *, admission: bool = True) -> subprocess.Popen:
+def _launch(tmp_path: Path, port: int, flags: list[str], *, admission: bool = True,
+            engine_timeout_s: str = "0") -> subprocess.Popen:
     record = tmp_path / "record"
     env = fake_env(record, extra={
         "PAPER1_ADMISSION_ENABLED": "1" if admission else "0",
         "PAPER1_ADMISSION_LOG_PATH": str(tmp_path / "trace.jsonl"),
         "PAPER1_CLOCK_DOMAIN_ID": CLOCK,
         "FAKE_VLLM_BASE_MS": "20", "FAKE_VLLM_PER_TOKEN_MS": "1",
+        "FAKE_VLLM_ENGINE_SHUTDOWN_TIMEOUT_S": engine_timeout_s,
     })
     cmd = [env["PAPER1_UPSTREAM_PYTHON"], "-m", "vllm.entrypoints.openai.api_server",
            "--model", str(tmp_path), "--served-model-name", "main7b", "--host", "127.0.0.1",
@@ -78,7 +80,10 @@ def _chat(port: int, rid: str, max_tokens: int) -> dict:
 
 def test_a_burst_is_queued_fcfs_and_the_trace_passes_the_harness_validation(tmp_path: Path) -> None:
     port = free_port()
-    proc = _launch(tmp_path, port, SIGNED_FLAGS)
+    # Sample-size record §6D.5 F4: the split fake's default 0 s engine stop leaves the collector receipt
+    # IN_PROGRESS (the harness seals it, see the F4 tests below); this test reads the trace through the
+    # collector's own completeness check, so the engine is given a 10 s stop (scenario E of the G3 receipt).
+    proc = _launch(tmp_path, port, SIGNED_FLAGS, engine_timeout_s="10")
     try:
         _wait_healthy(port, proc)
         with ThreadPoolExecutor(max_workers=32) as pool:
@@ -200,3 +205,86 @@ def test_a_mid_stream_stall_is_recorded_as_timed_out(tmp_path: Path) -> None:
     assert result.request_status is Status.TIMED_OUT, (result.request_status, result.error_type)
     assert result.error_type in {"TimeoutError", "APITimeoutError"}, result.error_type
     assert ok.request_status is Status.COMPLETED and ok.output_tokens_actual == 8
+
+
+# ---- sample-size record 2026-12-04 §6D.5 F4: the fake is split into API server + engine process ----
+
+def _run_split_session(tmp_path: Path, extra_env: dict[str, str] | None = None):
+    """Launch the fake as the lifecycle does (own session), send 20 requests, stop it with the real
+    lifecycle stop path; returns (trace, manager, server_pid, record_dir)."""
+    from paper1 import nvidia_runtime as rt
+
+    port = free_port()
+    record = tmp_path / "record"
+    campaign = tmp_path / "campaign"
+    trace = campaign / "logs" / "admission" / "admission-main7b-c.jsonl"
+    trace.parent.mkdir(parents=True)
+    env = fake_env(record, extra={
+        "PAPER1_ADMISSION_ENABLED": "1", "PAPER1_ADMISSION_LOG_PATH": str(trace),
+        "PAPER1_CLOCK_DOMAIN_ID": CLOCK, "FAKE_VLLM_BASE_MS": "5", "FAKE_VLLM_PER_TOKEN_MS": "0.2",
+        **(extra_env or {}),
+    })
+    cmd = [env["PAPER1_UPSTREAM_PYTHON"], "-m", "vllm.entrypoints.openai.api_server", "--model", str(tmp_path),
+           "--served-model-name", "main7b", "--host", "127.0.0.1", "--port", str(port), *SIGNED_FLAGS]
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    try:
+        _wait_healthy(port, proc)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(lambda i: _chat(port, f"f4-req-{i:03d}", 8), range(20)))
+        mgr = rt.SingleGpuServerLifecycleManager(
+            campaign, {"term_timeout_s": 20.0, "kill_timeout_s": 5.0, "port_release_timeout_s": 5.0}, port=port,
+        )
+        mgr.active_proc = proc
+        mgr.active_pid = proc.pid
+        mgr.active_pgid = rt.get_process_pgid(proc.pid) or proc.pid
+        mgr.active_start_identity = rt.get_process_start_identity(proc.pid)
+        mgr.running_processes = ["main7b-C"]
+        mgr.port_bound = True
+        mgr.active_admission_log_path = str(trace)
+        mgr._terminate_owned_process_and_release_port("main7b-C", stop_mode="drain")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    return trace, mgr, proc.pid, record
+
+
+def test_split_fake_reproduces_the_unsealed_receipt_and_the_harness_seals_it_6d5_f4(tmp_path: Path) -> None:
+    import hashlib
+
+    from paper1.vllm_admission import (
+        collector_confirm_marker_path,
+        collector_receipt_path,
+        load_admission_seal,
+    )
+
+    trace, mgr, _pid, _record = _run_split_session(tmp_path)
+    receipt = json.loads(collector_receipt_path(trace).read_text())
+    assert receipt["flush_status"] == "IN_PROGRESS"
+    assert receipt["trace_sha256"] is None
+    assert collector_confirm_marker_path(trace).stat().st_size == 0
+    seal = load_admission_seal(trace)
+    assert seal is not None and seal["status"] == "SEALED"
+    assert seal["requests"] == 20
+    assert seal["trace_sha256"] == hashlib.sha256(trace.read_bytes()).hexdigest()
+    assert mgr.admission_seal_errors == []
+
+
+def test_split_fake_with_a_10_s_engine_timeout_closes_the_collector(tmp_path: Path) -> None:
+    import hashlib
+
+    from paper1.vllm_admission import collector_receipt_path
+
+    trace, _mgr, _pid, _record = _run_split_session(tmp_path, {"FAKE_VLLM_ENGINE_SHUTDOWN_TIMEOUT_S": "10"})
+    receipt = json.loads(collector_receipt_path(trace).read_text())
+    assert receipt["flush_status"] == "COMPLETE"
+    assert receipt["trace_sha256"] == hashlib.sha256(trace.read_bytes()).hexdigest()
+
+
+def test_the_engine_runs_in_its_own_process(tmp_path: Path) -> None:
+    _trace, _mgr, server_pid, record = _run_split_session(tmp_path)
+    engines = [json.loads(p.read_text()) for p in record.glob("engine-*.json")]
+    assert len(engines) == 1
+    assert engines[0]["pid"] != server_pid
+    assert engines[0]["server_pid"] == server_pid

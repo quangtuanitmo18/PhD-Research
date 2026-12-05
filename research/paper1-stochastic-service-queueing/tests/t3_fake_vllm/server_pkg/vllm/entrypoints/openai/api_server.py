@@ -12,6 +12,10 @@ Started by the real lifecycle manager as ``<upstream python> -m vllm.entrypoints
 * with ``PAPER1_ADMISSION_ENABLED=1`` drives the real ``paper1.vllm_admission`` collector through
   the same hooks the admission patch calls (enqueue, schedule decision, natural completion,
   close), so the trace, receipt and confirmation files are written by the harness's own code.
+  Since sample-size record 6D.5 F4 the collector lives in a separate engine process
+  (``vllm.v1.engine.fake_core``) that this server spawns and stops as vLLM 0.25.0 does: SIGTERM, wait
+  FAKE_VLLM_ENGINE_SHUTDOWN_TIMEOUT_S (default 0), then SIGKILL; FAKE_VLLM_ENGINE_TEARDOWN_S (0.2) is
+  the engine's teardown before its collector close. There is no single-process mode.
 
 Numbers from this server mean nothing; it exists so that every code path of the rental day runs.
 
@@ -38,6 +42,7 @@ import json
 import os
 import secrets
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -135,6 +140,82 @@ class Request:
 
     def get_finished_reason(self) -> str:
         return self.finish
+
+
+def _snapshot(req: Any) -> dict[str, Any]:
+    return {
+        "request_id": req.request_id, "external_req_id": req.external_req_id, "status": req.status.name,
+        "events": [[e.type.name, e.timestamp] for e in req.events], "finish": req.finish,
+    }
+
+
+class EngineHookProxy:
+    """The three collector hooks the Scheduler calls, sent to the engine process as JSON lines.
+
+    Sample-size record 6D.5 F4: on the pod the collector lives in the EngineCore process, not in the
+    API server. A write to a dead engine is dropped (the server is stopping or the engine was killed).
+    """
+
+    def __init__(self, proc: subprocess.Popen) -> None:
+        self.proc = proc
+        self._lock = threading.Lock()
+
+    def _send(self, hook: str, reqs: Any, running_reqs: Any, waiting_reqs: Any, **extra: Any) -> None:
+        msg = {"hook": hook, "reqs": [_snapshot(r) for r in reqs],
+               "running": [r.request_id for r in running_reqs], "waiting": [r.request_id for r in waiting_reqs],
+               **extra}
+        data = (json.dumps(msg) + "\n").encode()
+        with self._lock, suppress(OSError, ValueError):
+            self.proc.stdin.write(data)
+            self.proc.stdin.flush()
+            self.proc.stdout.readline()  # the engine's ack: the event is recorded before we go on
+
+    def record_enqueued_request(self, *, request: Any, running_reqs: Any, waiting_reqs: Any, **_kw: Any) -> None:
+        self._send("enqueue", [request], running_reqs, waiting_reqs)
+
+    def record_schedule_decision(
+        self, *, scheduled_new_reqs: Any, running_reqs: Any, waiting_reqs: Any, scheduled_timestamp: float,
+        **_kw: Any,
+    ) -> None:
+        self._send("schedule", scheduled_new_reqs, running_reqs, waiting_reqs, ts=scheduled_timestamp)
+
+    def record_natural_completions(
+        self, *, stopped_running_reqs: Any, engine_core_outputs: Any, running_reqs: Any, waiting_reqs: Any,
+        **_kw: Any,
+    ) -> None:
+        self._send("complete", stopped_running_reqs, running_reqs, waiting_reqs, ts=engine_core_outputs[0].timestamp)
+
+
+def _spawn_engine() -> subprocess.Popen:
+    """vLLM 0.25.0 shape: the engine is a child in the server's process group (no new session)."""
+    # The fake package must come first in the child too: on Linux the T3 sitecustomize only puts it on
+    # the server's sys.path, not on PYTHONPATH (and the image has a real ``vllm`` that would win).
+    pkg_root = str(Path(__file__).resolve().parents[3])
+    env = os.environ.copy()
+    env["PYTHONPATH"] = pkg_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "vllm.v1.engine.fake_core"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,
+    )
+    ready = proc.stdout.readline() if proc.stdout is not None else b""
+    if ready.strip() != b"ready":
+        raise SystemExit(f"fake vllm: the engine process did not start (rc={proc.poll()})")
+    return proc
+
+
+def _stop_engine(proc: subprocess.Popen) -> None:
+    """The 0.25.0 stop path (g3-receipt/README.md:128-132): SIGTERM, wait the timeout, then SIGKILL."""
+    timeout_s = float(os.environ.get("FAKE_VLLM_ENGINE_SHUTDOWN_TIMEOUT_S", "0"))
+    print(f"stopping engine client mode=abort timeout={timeout_s:g}s", file=sys.stderr, flush=True)
+    if proc.poll() is None:
+        with suppress(OSError):
+            proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            print("force killing remaining processes count=1", file=sys.stderr, flush=True)
+            with suppress(OSError):
+                proc.kill()
+            proc.wait()
 
 
 class Scheduler:
@@ -292,16 +373,8 @@ def _record_launch(argv: list[str]) -> None:
 def main(argv: list[str]) -> int:
     flags = _parse_flags(argv)
     _record_launch(argv)
-    collector = None
-    if os.environ.get("PAPER1_ADMISSION_ENABLED") == "1":
-        from paper1.vllm_admission import maybe_collector_from_env
-
-        collector = maybe_collector_from_env()
-        if collector is not None and collector.enabled:
-            collector.start_writer()
-            collector.check_health()
-        else:
-            collector = None
+    engine = _spawn_engine()
+    collector = EngineHookProxy(engine)
     scheduler = Scheduler(collector)
     tokens = _token_table()
     served = flags["--served-model-name"]
@@ -457,9 +530,7 @@ def main(argv: list[str]) -> int:
     try:
         httpd.serve_forever(poll_interval=0.05)
     finally:
-        running, waiting = scheduler.counts()
-        if collector is not None:
-            collector.close(mark_incomplete=bool(running or waiting))
+        _stop_engine(engine)
         record_dir = os.environ.get("FAKE_VLLM_RECORD_DIR", "")
         if record_dir:
             (Path(record_dir) / f"server-{os.getpid()}.pid").unlink(missing_ok=True)
