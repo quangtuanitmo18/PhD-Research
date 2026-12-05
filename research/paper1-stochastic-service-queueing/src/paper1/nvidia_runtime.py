@@ -5817,7 +5817,7 @@ class NvidiaRuntime:
         self.server_lifecycle = server_lifecycle
         self.campaign_dir = _resolve_unique_campaign_dir(base_dir, self.campaign_id)
         self.root_dir = self.campaign_dir
-        if stage_scope not in {"qualify", "estimate", "main"}:
+        if stage_scope not in {"qualify", "estimate", "closing", "main"}:  # closing: S6, sample-size record §5
             raise ValueError(f"unsupported stage_scope: {stage_scope!r}")
         self.stage_scope = stage_scope
 

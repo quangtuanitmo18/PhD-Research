@@ -82,3 +82,60 @@ def test_closing_report_flags_a_drift_above_5pct_and_keeps_unresolved() -> None:
     # the resolved closing replicate of seed 1101 is still paired with the opening
     assert [p["seed"] for p in rep["paired"]] == [1101]
     assert rep["paired"][0]["relative_change"] == pytest.approx(-0.01)
+
+
+# ---- Task 3: the ``closing`` stage scope in evidence and export ------------------------------------
+
+
+def test_closing_stage_manifest_and_authorization_round_trip() -> None:
+    from paper1.nvidia_evidence import (
+        build_stage_manifest,
+        validate_authorization,
+        verify_manifest_integrity,
+    )
+
+    cid = "nvidia-campaign-v4-final"
+    stage = build_stage_manifest(
+        campaign_id=cid, stage_scope="closing", source_sha256="1" * 64, config_sha256="2" * 64,
+        runtime_sha256="3" * 64, max_seconds=3600.0, max_usd=15.0,
+    )
+    assert stage["stage_scope"] == "closing"
+    assert verify_manifest_integrity(stage, campaign_id=cid, expected_stage_scope="closing") == stage["manifest_sha256"]
+    with pytest.raises(ValueError, match="stage_scope mismatch"):
+        verify_manifest_integrity(stage, campaign_id=cid, expected_stage_scope="estimate")
+    with pytest.raises(ValueError, match="stage_scope must be"):
+        build_stage_manifest(campaign_id=cid, stage_scope="final", source_sha256="1" * 64,
+                             config_sha256="2" * 64, runtime_sha256="3" * 64, max_seconds=1.0, max_usd=1.0)
+
+    auth = {"schema_version": "paper1-nvidia-authorization-v1", "manifest_sha256": stage["manifest_sha256"],
+            "run_scope": cid, "stage_scope": "closing", "max_seconds": 3600.0, "max_usd": 15.0}
+    validated = validate_authorization(auth, manifest_sha256=stage["manifest_sha256"], run_scope=cid,
+                                       expected_stage_scope="closing")
+    assert validated["stage_scope"] == "closing"
+    with pytest.raises(ValueError, match="cannot substitute for main authorization"):
+        validate_authorization(auth, manifest_sha256=stage["manifest_sha256"], run_scope=cid,
+                               expected_stage_scope="main")
+
+
+def test_export_packs_closing_dir(tmp_path) -> None:
+    import tarfile
+    from pathlib import Path
+
+    from paper1.nvidia_campaign import export_campaign_archive
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from tests.test_nvidia_campaign import FakeBackend, _make_test_runner
+
+    runner = _make_test_runner(
+        campaign_id="p1-nv-20261015T120000Z-closing", root_dir=tmp_path / "campaign",
+        runs=expand_runs(load_campaign(Path("configs/nvidia-campaign-v1.toml")))[:2], backend=FakeBackend(),
+    )
+    runner.initialize_ledger()
+    runner.resume_collection()
+    closing = Path(runner.root_dir) / "closing"
+    closing.mkdir()
+    (closing / "capacity-closing-main7b.json").write_text('{"schema": "paper1-nvidia-closing-capacity-v1"}\n',
+                                                         encoding="utf-8")
+    archive_path, _sums = export_campaign_archive(runner.root_dir, tmp_path / "export")
+    with tarfile.open(archive_path) as tf:
+        names = tf.getnames()
+    assert any(name.endswith("closing/capacity-closing-main7b.json") for name in names), names

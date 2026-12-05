@@ -145,10 +145,10 @@ def validate_authorization(
         )
 
     actual_stage_scope = payload.get("stage_scope")
-    if actual_stage_scope is not None and actual_stage_scope not in {"qualify", "estimate", "main"}:
+    if actual_stage_scope is not None and actual_stage_scope not in {"qualify", "estimate", "closing", "main"}:
         raise ValueError(f"invalid authorization stage_scope: {actual_stage_scope!r}")
     if expected_stage_scope is not None:
-        if expected_stage_scope not in {"qualify", "estimate", "main"}:
+        if expected_stage_scope not in {"qualify", "estimate", "closing", "main"}:
             raise ValueError(f"invalid expected_stage_scope: {expected_stage_scope!r}")
         if expected_stage_scope == "main":
             if actual_stage_scope not in (None, "main"):
@@ -1730,10 +1730,11 @@ def build_stage_manifest(
     max_usd: float,
     stage_scope: str = "qualify",
 ) -> dict[str, object]:
-    """Construct a stage manifest scoped strictly to qualification or calibration."""
+    """Construct a stage manifest scoped strictly to qualification, calibration or the S6 closing
+    capacity check (``closing``, sample-size record 2026-12-04 §5)."""
     cid = validate_campaign_id(campaign_id)
-    if stage_scope not in {"qualify", "estimate"}:
-        raise ValueError(f"stage_scope must be 'qualify' or 'estimate' (got {stage_scope!r})")
+    if stage_scope not in {"qualify", "estimate", "closing"}:
+        raise ValueError(f"stage_scope must be 'qualify', 'estimate' or 'closing' (got {stage_scope!r})")
     src_sha = require_sha256_hex(source_sha256, field_name="source_sha256")
     cfg_sha = require_sha256_hex(config_sha256, field_name="config_sha256")
     rt_sha = require_sha256_hex(runtime_sha256, field_name="runtime_sha256")
@@ -1789,8 +1790,10 @@ def verify_manifest_integrity(
 
     if schema_ver == "paper1-nvidia-stage-manifest-v2":
         stage_scope = manifest.get("stage_scope")
-        if stage_scope not in {"qualify", "estimate"}:
-            raise ValueError(f"stage manifest missing valid stage_scope ('qualify' or 'estimate'): {stage_scope!r}")
+        if stage_scope not in {"qualify", "estimate", "closing"}:
+            raise ValueError(
+                f"stage manifest missing valid stage_scope ('qualify', 'estimate' or 'closing'): {stage_scope!r}"
+            )
         if expected_stage_scope is not None and stage_scope != expected_stage_scope:
             raise ValueError(
                 f"stage manifest stage_scope mismatch: expected {expected_stage_scope!r}, got {stage_scope!r}"

@@ -2067,6 +2067,7 @@ _ALLOWED_EXPORT_SUBDIRS = (
     "qualification",
     "sealed-final",
     "runs",
+    "closing",  # S6 closing capacity check (sample-size record 2026-12-04 §5)
 )
 _ALLOWED_EXPORT_ROOT_FILES = (
     "preflight.json",
