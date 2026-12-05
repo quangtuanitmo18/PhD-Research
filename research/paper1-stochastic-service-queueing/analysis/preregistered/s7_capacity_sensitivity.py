@@ -1,0 +1,238 @@
+"""S7 capacity sensitivity (signed sample-size record 2026-12-04, §5 S5-S7, 6D.9; item 15 of 6D.11).
+
+Part 1: the Wald interval of mu_hat(16), mu_hat(16) (1 +- 1.96 / sqrt(D16)), which ignores serial
+dependence and server noise, and the batch-means SE reported beside it (descriptive; method of
+``docs/evidence/sample-size-planning-2026-12-04/scripts/mu16_se.py``). mu_hat(16) comes from the
+TRAIN runs of the mu stages through ``estimate_mu`` (DR-2 R2.5); nothing here reads SELECTION or
+FINAL rows. ``analysis.main.service_rate`` is used read-only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import bisect
+import json
+import math
+import statistics
+import sys
+from collections.abc import Collection, Mapping, Sequence
+from pathlib import Path
+from typing import Any, Final
+
+from analysis.main.service_rate import (
+    TrajectoryIntegrityError,
+    Window,
+    _replay,
+    estimate_mu,
+    occupancy_counts,
+    running_trajectory,
+)
+from analysis.preregistered import diagnostics_v4
+
+K16: Final = 16
+BATCHES_DEFAULT: Final = 20
+Z95: Final = 1.96
+WALD_NOTE: Final = "Wald; ignores serial dependence and server noise (sample-size record §5 S7)"
+COMPUTED, NOT_COMPUTED = "COMPUTED", "NOT_COMPUTED"
+SCHEMA_MU16: Final = "paper1-s7-mu16-v1"
+
+
+def mu16_wald_interval(d16: int, mu16: float) -> dict[str, Any]:
+    """mu_hat(16) (1 +- 1.96 / sqrt(D16)) and the two speed factors of S7 (§5 S5, S7)."""
+    if isinstance(d16, bool) or not isinstance(d16, int) or d16 < 1:
+        raise ValueError(f"D16 must be a positive int, got {d16!r}")
+    if isinstance(mu16, bool) or not isinstance(mu16, (int, float)) or not math.isfinite(mu16) or mu16 <= 0:
+        raise ValueError(f"mu_hat(16) must be finite and positive, got {mu16!r}")
+    h = Z95 / math.sqrt(d16)
+    return {
+        "mu_hat": float(mu16),
+        "d16": d16,
+        "rel_half_width": h,
+        "lower": float(mu16) * (1.0 - h),
+        "upper": float(mu16) * (1.0 + h),
+        "factors": {"wald_lower": 1.0 - h, "wald_upper": 1.0 + h},
+        "note": WALD_NOTE,
+    }
+
+
+def _deaths_with_cumulative_time(
+    events: Sequence[Mapping[str, Any]], window: Window, initial_ids: Collection[str], k: int
+) -> tuple[list[float], float]:
+    """Cumulative c = k time (from this run's window start) at each death attributed to c = k,
+    attributed exactly as ``occupancy_counts`` does, and the run's total c = k time."""
+    segments = running_trajectory(events, window, initial_running_ids=initial_ids)
+    starts = [s for s, _e, _c in segments]
+    cum_at_start: list[float] = []
+    total = 0.0
+    for start_s, end_s, count in segments:
+        if count > k:
+            raise TrajectoryIntegrityError(f"running count {count} exceeds K={k}")
+        cum_at_start.append(total)
+        if count == k:
+            total += end_s - start_s
+    times: list[float] = []
+    for t_ns, before, _after, step_deaths in _replay(events, known_ids=None, initial_running_ids=initial_ids):
+        if not step_deaths or not (window.start_ns < t_ns <= window.end_ns):
+            continue
+        if before > k:
+            raise TrajectoryIntegrityError(f"running count {before} exceeds K={k}")
+        if before != k:
+            continue
+        t_rel = (t_ns - window.start_ns) * 1e-9
+        i = max(bisect.bisect_right(starts, t_rel) - 1, 0)
+        start_s, end_s, count = segments[i]
+        cum = cum_at_start[i] + (min(t_rel, end_s) - start_s if count == k else 0.0)
+        times.extend([cum] * step_deaths)
+    return times, total
+
+
+def mu16_batch_means(
+    runs: Sequence[tuple[Sequence[Mapping[str, Any]], Window, Collection[str]]],
+    *,
+    k: int = K16,
+    batches: int = BATCHES_DEFAULT,
+) -> dict[str, Any]:
+    """Batch-means relative SE of mu_hat(k) over equal-time batches of the concatenated c = k time.
+
+    Runs are taken in the given order. Batch b covers cumulative c = k time [b tau/B, (b+1) tau/B);
+    a death goes to the batch of its cumulative time, clamped to B - 1.
+    rel_se = stdev(D_b / (tau/B)) / sqrt(B) / (D / tau). Descriptive only (§5 S5, S7).
+    """
+    if isinstance(batches, bool) or not isinstance(batches, int) or batches < 2:
+        raise ValueError(f"batches must be an int >= 2, got {batches!r}")
+    death_times: list[float] = []
+    offset = 0.0
+    for events, window, initial_ids in runs:
+        times, total = _deaths_with_cumulative_time(events, window, initial_ids, k)
+        death_times.extend(offset + t for t in times)
+        offset += total
+    d, tau = len(death_times), offset
+    out: dict[str, Any] = {"d16": d, "tau16_s": tau, "mu_hat_raw": None, "rel_se_batch_means": None,
+                           "batch_counts": None, "batches": batches, "k": k, "role": "DESCRIPTIVE"}
+    if d == 0 or tau <= 0.0:
+        out["reason"] = f"no death or no time at c = {k}"
+        return out
+    width = tau / batches
+    counts = [0] * batches
+    for t in death_times:
+        counts[min(max(int(t / width), 0), batches - 1)] += 1
+    mu = d / tau
+    rates = [c / width for c in counts]
+    out.update(mu_hat_raw=mu, batch_counts=counts,
+               rel_se_batch_means=statistics.stdev(rates) / math.sqrt(batches) / mu)
+    return out
+
+
+def mu16_from_traces(
+    traces: Sequence[tuple[str, Sequence[Mapping[str, Any]], Window, Collection[str]]],
+    *,
+    k: int = K16,
+    batches: int = BATCHES_DEFAULT,
+) -> dict[str, Any]:
+    """Both blocks from TRAIN traces (run_id, events, window, initial running ids), in the given order.
+
+    A run that fails the reconstruction gate (R2.2) contributes nothing and is listed. The Wald
+    interval uses ``estimate_mu`` (mu_hat(k) = used[k-1], D_k); it is not computed when the
+    estimate is not qualified.
+    """
+    counted, accepted, rejected = [], [], []
+    for run_id, events, window, initial_ids in traces:
+        try:
+            counts = occupancy_counts(events, window, k, initial_running_ids=initial_ids)
+            _deaths_with_cumulative_time(events, window, initial_ids, k)
+        except (TrajectoryIntegrityError, KeyError, TypeError, ValueError) as exc:
+            rejected.append({"run_id": run_id, "reason": f"reconstruction gate: {exc}"})
+            continue
+        counted.append({"run_id": run_id, "split": "TRAIN", "counts": counts})
+        accepted.append((events, window, initial_ids))
+    if not counted:
+        reason = "no run passed the reconstruction gate"
+        return {"status": NOT_COMPUTED, "reason": reason, "runs": [], "rejected_runs": rejected,
+                "wald": {"status": NOT_COMPUTED, "reason": reason},
+                "batch_means": {"status": NOT_COMPUTED, "reason": reason, "role": "DESCRIPTIVE"}}
+    estimate = estimate_mu(counted, k)
+    d_k, mu_k = estimate.completions[k - 1], estimate.used[k - 1]
+    if estimate.status != "QUALIFIED" or mu_k is None or d_k < 1:
+        wald: dict[str, Any] = {"status": NOT_COMPUTED, "d16": d_k,
+                                "reason": f"mu_hat({k}) not qualified: {estimate.reason}"}
+    else:
+        wald = {"status": COMPUTED, **mu16_wald_interval(d_k, float(mu_k))}
+    return {
+        "status": COMPUTED,
+        "reason": f"{len(counted)} TRAIN run(s); estimate {estimate.status}",
+        "runs": [r["run_id"] for r in counted],
+        "rejected_runs": rejected,
+        "estimate_status": estimate.status,
+        "wald": wald,
+        "batch_means": mu16_batch_means(accepted, k=k, batches=batches),
+    }
+
+
+def mu16_section(campaign_dir: Path, asset_root: Path, *, model_id: str = "main7b") -> dict[str, Any]:
+    """mu_hat(16): Wald interval and batch-means SE from the TRAIN runs of ``diagnostics_v4.MU_STAGES``."""
+    from analysis.preregistered.campaign_rows import load_rows
+    from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
+
+    campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
+    loaded = load_rows(campaign_dir, asset_root, splits=("TRAIN",))
+    raws = read_raw_fields(campaign_dir, loaded)
+    run_ids = sorted(
+        run_id for run_id in loaded.used_runs
+        if str(loaded.run_meta[run_id].get("model_id")) == model_id
+        and str(loaded.run_meta[run_id].get("stage")).removesuffix("-3B") in diagnostics_v4.MU_STAGES
+    )
+    traces, missing = [], []
+    for run_id in run_ids:
+        raw = raws[run_id]
+        if raw.trace_events is None:
+            missing.append({"run_id": run_id, "reason": str(raw.trace_problem)})
+            continue
+        try:
+            window = diagnostics_v4.run_window(raw)
+        except TrajectoryIntegrityError as exc:
+            missing.append({"run_id": run_id, "reason": f"reconstruction gate: {exc}"})
+            continue
+        traces.append((run_id, raw.trace_events, window, raw.initial_running_ids))
+    body = mu16_from_traces(traces)
+    body["rejected_runs"] = missing + body["rejected_runs"]
+    return {
+        "schema_version": SCHEMA_MU16,
+        "model_id": model_id,
+        "stages": list(diagnostics_v4.MU_STAGES),
+        "splits_read": ["TRAIN"],
+        "ledger_sha256": loaded.ledger_sha256,
+        **body,
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="S7 capacity sensitivity: mu_hat(16) interval and batch-means SE.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    mu16 = sub.add_parser("mu16", help="Wald interval and batch-means SE of mu_hat(16) (TRAIN runs)")
+    mu16.add_argument("--campaign-dir", type=Path, required=True)
+    mu16.add_argument("--asset-root", type=Path, required=True)
+    mu16.add_argument("--out", type=Path, required=True)
+    mu16.add_argument("--model-id", default="main7b")
+    args = parser.parse_args(argv)
+    if args.out.exists():
+        print(f"refusing to overwrite {args.out}", file=sys.stderr)
+        return 2
+    from analysis.preregistered.campaign_rows import AssetRootMismatchError, check_asset_root
+    from paper1.nvidia_rehearsal import RehearsalError, analysis_guard
+
+    try:
+        analysis_guard(args.campaign_dir, rehearsal_flag=False, out=args.out)
+        check_asset_root(args.campaign_dir, args.asset_root)
+    except (RehearsalError, AssetRootMismatchError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    report = mu16_section(args.campaign_dir, args.asset_root, model_id=args.model_id)
+    with args.out.open("x", encoding="utf-8") as handle:
+        handle.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    print(json.dumps({"out": str(args.out), "status": report["status"], "wald": report["wald"].get("status")},
+                     sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
