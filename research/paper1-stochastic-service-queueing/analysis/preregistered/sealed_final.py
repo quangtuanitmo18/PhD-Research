@@ -10,10 +10,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import tarfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +83,70 @@ def verify_extracted_sealed_tree(campaign_dir: Path, inventory: Mapping[str, Any
             raise ValueError(f"sealed-final member missing or not a regular file: {rel}")
         if path.stat().st_size != int(meta["size_bytes"]) or _sha256_file(path) != str(meta["sha256"]):
             raise ValueError(f"sealed-final member differs from the inventory: {rel}")
+
+
+class FinalAlreadyOpenedError(ValueError):
+    """The sealed FINAL tree was already opened and this opening is not an allowed reopening."""
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _read_log(log: Path) -> list[dict[str, Any]]:
+    if not log.exists():
+        return []
+    lines = []
+    for text in log.read_text(encoding="utf-8").splitlines():
+        if not text.strip():
+            continue
+        line = json.loads(text)
+        if not isinstance(line, dict) or line.get("event") not in {"OPENED", "REOPENED"}:
+            raise ValueError(f"{log}: malformed opening log line")
+        lines.append(line)
+    return lines
+
+
+def record_opening(
+    log: Path,
+    binding: Mapping[str, str | None],
+    *,
+    reason: str | None,
+    now: Callable[[], str] = utc_now,
+) -> str:
+    """Append one line to the append-only JSON-lines opening log (record §6A.3); returns the event.
+
+    The first opening is ``OPENED``. A later opening needs the identical binding and a non-empty
+    ``reason`` and is ``REOPENED``; otherwise :class:`FinalAlreadyOpenedError` is raised and
+    nothing is written.
+    """
+    log = Path(log)
+    previous = _read_log(log)
+    if previous:
+        first = previous[0]
+        if any(first.get(key) != value for key, value in binding.items()):
+            raise FinalAlreadyOpenedError(
+                f"{log}: sealed FINAL already opened with a different binding; refused"
+            )
+        if not (isinstance(reason, str) and reason.strip()):
+            raise FinalAlreadyOpenedError(
+                f"{log}: sealed FINAL already opened; a reopening needs a non-empty reason"
+            )
+        event = "REOPENED"
+    else:
+        event = "OPENED"
+    line = {
+        "event": event,
+        "time_utc": now(),
+        **dict(binding),
+        "external3b_status": "BOUND" if binding.get("external3b_receipt_sha256") else "NOT_FROZEN",
+        "reason": reason,
+    }
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    return event
 
 
 def _digest_command(archive: Path, receipt_path: Path) -> str:

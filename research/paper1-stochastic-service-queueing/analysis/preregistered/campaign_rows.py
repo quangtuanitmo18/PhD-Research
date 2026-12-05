@@ -32,9 +32,11 @@ import hashlib
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Final
+
+from analysis.preregistered import sealed_final
 
 LEDGER: Final = Path("manifest") / "campaign-ledger.json"
 RAW_DIR: Final = "raw"
@@ -54,17 +56,20 @@ class FinalGate:
     Only :func:`open_final_gate` creates a usable gate; :func:`load_rows` refuses FINAL without one.
     """
 
-    __slots__ = ("_ok", "manifest_sha256", "receipt_sha256", "schedule_hashes")
+    __slots__ = ("_ok", "manifest_sha256", "receipt_sha256", "schedule_hashes", "sealed")
 
     def __init__(
         self, manifest_sha256: str, receipt_sha256: str, _ok: object,
         schedule_hashes: Mapping[str, str] | None = None,
+        sealed: SealedBinding | None = None,
     ) -> None:
         self.manifest_sha256 = manifest_sha256
         self.receipt_sha256 = receipt_sha256
         self._ok = _ok
         # the frozen QueuePolicy.final_schedule_sha256_by_run; callers bind it to their campaign
         self.schedule_hashes = dict(schedule_hashes or {})
+        # set only by open_sealed_final_gate (v4 campaigns, sample-size record §6A.3)
+        self.sealed = sealed
 
 
 _GATE_TOKEN: Final = object()
@@ -80,6 +85,157 @@ def open_final_gate(manifest_path: Path, receipt_path: Path, *, expected_receipt
     policy = (manifest.freeze_context.evaluation_policy or {}) if manifest.freeze_context else {}
     hashes = (policy.get("queue_policy") or {}).get("final_schedule_sha256_by_run") or {}
     return FinalGate(manifest_sha, expected_receipt_sha256, _GATE_TOKEN, hashes)
+
+
+V4_CAMPAIGN_PREFIX: Final = "nvidia-campaign-v4"
+EXPORT_INVENTORY: Final = Path("manifest") / "export-inventory.json"
+E5_NOT_OPENED_REASON: Final = "E5 not opened: no verified 3B model freeze (sample-size record §6A.5)"
+
+
+@dataclass(frozen=True)
+class FrozenBinding:
+    manifest_path: Path
+    receipt_path: Path
+    expected_receipt_sha256: str
+
+
+@dataclass(frozen=True)
+class SealedBinding:
+    """What a sealed FINAL opening bound (written to the opening log, sample-size record §6A.3)."""
+
+    campaign_id: str
+    archive_sha256: str
+    export_inventory_sha256: str
+    sealed_final_inventory_sha256: str
+    main7b_receipt_sha256: str
+    main7b_manifest_sha256: str
+    external3b_receipt_sha256: str | None
+    external3b_manifest_sha256: str | None
+
+
+def _load_bound_freeze(binding: FrozenBinding, digest: str, label: str) -> tuple[Any, str]:
+    """``load_frozen_model_bundle`` plus the 6D.2 a rule: a v2 receipt committing to ``digest``."""
+    from analysis.main.service_model import MODEL_FREEZE_RECEIPT_SCHEMA_V2, load_frozen_model_bundle
+
+    manifest, manifest_sha = load_frozen_model_bundle(
+        Path(binding.manifest_path), Path(binding.receipt_path),
+        expected_receipt_sha256=binding.expected_receipt_sha256,
+    )
+    receipt = _read_json(Path(binding.receipt_path))
+    if (
+        receipt.get("schema_version") != MODEL_FREEZE_RECEIPT_SCHEMA_V2
+        or receipt.get("sealed_final_inventory_sha256") != digest
+    ):
+        raise ValueError(f"{label} model freeze receipt does not commit to this sealed-final inventory (6D.2 a)")
+    return manifest, manifest_sha
+
+
+def _check_o2(manifest: Any, freeze: Any, model_id: str) -> None:
+    """O2 (deadline-grid binding), as ``src/paper1/nvidia_evidence._verify_frozen_deadlines``.
+
+    ``deadline_source.scenario_freeze_sha256`` is provenance only and is not compared.
+    """
+    from analysis.adapter.common import frozen_deadlines_s
+
+    policy = (manifest.freeze_context.evaluation_policy if manifest.freeze_context else None)
+    if not isinstance(policy, Mapping):
+        raise ValueError("frozen manifest has no evaluation_policy (deadline-grid binding O2)")  # noqa: TRY004
+    expected = frozen_deadlines_s(freeze, model_id)
+    actual = tuple(float(d) for d in policy.get("deadlines_s") or ())
+    if actual != expected:
+        raise ValueError(
+            f"frozen evaluation deadlines_s {actual} != calibration grid of {model_id!r} "
+            f"converted to seconds {expected} (deadline-grid binding O2)"
+        )
+    source = policy.get("deadline_source")
+    if isinstance(source, Mapping):
+        if str(source.get("model_id")) != model_id:
+            raise ValueError("frozen deadline_source model_id differs from the evaluated model (O2)")
+        grid = source.get("deadline_grid_ms")
+        if not isinstance(grid, (list, tuple)):
+            raise ValueError("frozen deadline_source deadline_grid_ms must be a list (O2)")  # noqa: TRY004
+        if tuple(float(v) for v in grid) != tuple(float(v) for v in freeze.deadline_grids[model_id]):
+            raise ValueError(
+                f"frozen deadline_source deadline_grid_ms differs from this campaign's {model_id!r} "
+                "calibration grid (deadline-grid binding O2)"
+            )
+
+
+def open_sealed_final_gate(
+    campaign_dir: Path,
+    *,
+    copy_receipt: Path,
+    freeze: Any,
+    main7b: FrozenBinding,
+    external3b: FrozenBinding | None,
+    external3b_not_frozen: bool = False,
+    opening_log: Path,
+    reopen_reason: str | None = None,
+    now: Callable[[], str] = sealed_final.utc_now,
+) -> FinalGate:
+    """The v4 sealed FINAL gate (sample-size record 2026-12-04 §6A.2-6A.3, §6D.2 a).
+
+    Every check runs before the opening is logged; a refused opening writes no log line. Further
+    checks go before the ``record_opening`` call, which stays last.
+    """
+    campaign_dir = Path(campaign_dir)
+    # 1. a v4 campaign and its COPY_VERIFIED receipt
+    ledger = _read_json(campaign_dir / LEDGER)
+    campaign_id = ledger.get("campaign_id")
+    if not (isinstance(campaign_id, str) and campaign_id.startswith(V4_CAMPAIGN_PREFIX)):
+        raise ValueError(f"sealed FINAL gate needs a {V4_CAMPAIGN_PREFIX} campaign, got {campaign_id!r}")
+    check_receipt(copy_receipt, campaign_dir, campaign_id)
+    receipt = _read_json(Path(copy_receipt))
+    # 2. the export inventory the receipt names, of this ledger
+    inventory_path = campaign_dir / EXPORT_INVENTORY
+    export_sha = _sha256(inventory_path)
+    if receipt.get("export_inventory_sha256") != export_sha:
+        raise ValueError(f"{copy_receipt}: export_inventory_sha256 does not match {inventory_path}")
+    inventory = _read_json(inventory_path)
+    if inventory.get("campaign_id") != campaign_id:
+        raise ValueError(f"{inventory_path}: campaign_id differs from the ledger")
+    if inventory.get("source_ledger_sha256") != _sha256(campaign_dir / LEDGER):
+        raise ValueError(f"{inventory_path}: source_ledger_sha256 does not match the ledger")
+    archive_sha = receipt.get("archive_sha256")
+    if not (isinstance(archive_sha, str) and len(archive_sha) == 64):
+        raise ValueError(f"{copy_receipt}: no archive_sha256")
+    # 3. the sealed-final inventory digest D
+    digest = sealed_final.sealed_final_inventory_sha256(inventory)
+    # 4. 7B freeze committed to D
+    m7_manifest, m7_sha = _load_bound_freeze(main7b, digest, "main7b")
+    # 5. O2 on the 7B frozen deadlines
+    _check_o2(m7_manifest, freeze, "main7b")
+    # 6. 3B freeze committed to D, or declared not frozen
+    m3_sha: str | None = None
+    m3_receipt: str | None = None
+    if external3b is None:
+        if not external3b_not_frozen:
+            raise ValueError("no 3B model freeze given and external3b_not_frozen not declared")
+    else:
+        if external3b_not_frozen:
+            raise ValueError("a 3B model freeze is given but external3b_not_frozen is declared")
+        _m3_manifest, m3_sha = _load_bound_freeze(external3b, digest, "external3b (3B)")
+        m3_receipt = external3b.expected_receipt_sha256
+    # 7. the extracted sealed-final tree equals the inventory
+    sealed_final.verify_extracted_sealed_tree(campaign_dir, inventory)
+    # (later checks go here, before the opening is logged)
+    binding = SealedBinding(
+        campaign_id=campaign_id,
+        archive_sha256=archive_sha,
+        export_inventory_sha256=export_sha,
+        sealed_final_inventory_sha256=digest,
+        main7b_receipt_sha256=main7b.expected_receipt_sha256,
+        main7b_manifest_sha256=m7_sha,
+        external3b_receipt_sha256=m3_receipt,
+        external3b_manifest_sha256=m3_sha,
+    )
+    # 8. the single logged opening: always last
+    sealed_final.record_opening(
+        Path(opening_log), asdict(binding), reason=reopen_reason, now=now
+    )
+    policy = (m7_manifest.freeze_context.evaluation_policy or {}) if m7_manifest.freeze_context else {}
+    hashes = (policy.get("queue_policy") or {}).get("final_schedule_sha256_by_run") or {}
+    return FinalGate(m7_sha, main7b.expected_receipt_sha256, _GATE_TOKEN, hashes, sealed=binding)
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +274,8 @@ class CampaignRows:
     rows: list[MeasurementRow] = field(default_factory=list)
     used_runs: list[str] = field(default_factory=list)
     excluded: list[dict[str, str]] = field(default_factory=list)
+    # runs the sealed gate does not open (E5 without a verified 3B freeze, record §6A.5)
+    not_opened: list[dict[str, str]] = field(default_factory=list)
     skipped_other_splits: int = 0
     ledger_sha256: str = ""
     asset_manifest_sha256: str = ""
@@ -284,6 +442,12 @@ def load_rows(
     campaign_dir = Path(campaign_dir)
     ledger = _read_json(campaign_dir / LEDGER)
     result = CampaignRows(ledger_sha256=_sha256(campaign_dir / LEDGER))
+    sealed = final_gate.sealed if sub_dir == FINAL_DIR and final_gate is not None else None
+    if sub_dir == FINAL_DIR:
+        ledger_cid = ledger.get("campaign_id")
+        is_v4 = isinstance(ledger_cid, str) and ledger_cid.startswith(V4_CAMPAIGN_PREFIX)
+        if (is_v4 or sealed is not None) and (sealed is None or sealed.campaign_id != ledger_cid):
+            raise ForbiddenSplitError("v4 FINAL needs the sealed-final gate (open_sealed_final_gate)")
     selected: dict[str, dict[str, Any]] = {}
     for run_id, entry in sorted(ledger["runs"].items()):
         split = _split(entry.get("split"))
@@ -291,6 +455,9 @@ def load_rows(
             result.skipped_other_splits += 1
             continue
         if not run_filter(entry):
+            continue
+        if sealed is not None and sealed.external3b_receipt_sha256 is None and entry.get("stage") == "E5":
+            result.not_opened.append({"run_id": run_id, "reason": E5_NOT_OPENED_REASON})
             continue
         if entry.get("status") != "COMPLETE":
             result.excluded.append({"run_id": run_id, "reason": f"ledger status {entry.get('status')}"})
