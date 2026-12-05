@@ -30,6 +30,7 @@ import hashlib
 import io
 import json
 import os
+import stat
 import tarfile
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -41,6 +42,11 @@ SPOOL_UNIT_SCHEMA = "paper1-spool-unit-v1"
 SPOOL_INDEX_NAME = "spool-index.json"
 SPOOL_ERRORS_NAME = "spool-errors.jsonl"
 STOP_AFTER_RUN_NAME = "STOP_AFTER_RUN"
+# A stop request is a file with this token on its first line and the operator's reason after it; a bare
+# ``touch`` (empty file), a wrong token, a missing reason or a symlink is reported invalid and ignored.
+STOP_AFTER_RUN_TOKEN = "P1-STOP-AFTER-RUN-V1"
+STOP_AFTER_RUN_REASON_CODE = "OPERATOR_STOP_AFTER_RUN"
+_STOP_REASON_MAX = 500
 UNIT_INVENTORY_MEMBER = "spool-inventory.json"
 DEFAULT_SESSION_DIRS = ("logs/admission", "logs/vllm")
 
@@ -508,6 +514,60 @@ def _apply_inventory(index: dict[str, Any], inv: Mapping[str, Any]) -> None:
     index["files"].update(inv.get("whole_sources") or {})
 
 
+def read_stop_request(spool_dir: Path) -> dict[str, object]:
+    """The stop-after-run request in ``spool_dir``: ``{"state": "absent"|"valid"|"invalid", ...}``.
+    lstat only; a symlink or any non-regular file is invalid. A valid file has the fixed token on its first
+    line and a non-empty printable reason after it (the reason is the operator's own text)."""
+    path = Path(spool_dir) / STOP_AFTER_RUN_NAME
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return {"state": "absent"}
+    except OSError:
+        return {"state": "invalid", "problem": "UNREADABLE"}
+    if not stat.S_ISREG(st.st_mode):
+        return {"state": "invalid", "problem": "NOT_A_REGULAR_FILE"}
+    if st.st_size > 4096:
+        return {"state": "invalid", "problem": "TOO_LARGE"}
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            raw = os.read(fd, 4097)
+        finally:
+            os.close(fd)
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {"state": "invalid", "problem": "UNREADABLE"}
+    first, _, rest = text.partition("\n")
+    if first.strip() != STOP_AFTER_RUN_TOKEN:
+        return {"state": "invalid", "problem": "WRONG_OR_MISSING_TOKEN"}
+    reason = " ".join(rest.split())
+    if not reason:
+        return {"state": "invalid", "problem": "MISSING_REASON"}
+    if not reason.isprintable():
+        return {"state": "invalid", "problem": "REASON_NOT_PRINTABLE"}
+    return {"state": "valid", "reason": reason[:_STOP_REASON_MAX]}
+
+
+def consume_stop_request(spool_dir: Path, *, now: float | None = None) -> str | None:
+    """Rename the stop file to ``STOP_AFTER_RUN.consumed-<UTC>`` in the same directory so that a resume does
+    not stop at once. Returns the new name, or None when the rename failed."""
+    spool_dir = Path(spool_dir)
+    stamp = datetime.fromtimestamp(time.time() if now is None else now, UTC).strftime("%Y%m%dT%H%M%SZ")
+    src = spool_dir / STOP_AFTER_RUN_NAME
+    for n in range(100):
+        name = f"{STOP_AFTER_RUN_NAME}.consumed-{stamp}" + ("" if n == 0 else f"-{n}")
+        dst = spool_dir / name
+        if os.path.lexists(dst):
+            continue
+        try:
+            os.rename(src, dst)
+        except OSError:
+            return None
+        return name
+    return None
+
+
 def spool_status(spool_dir: Path, *, now: float) -> dict[str, object]:
     """Counts and age only: the number of units, the age of the newest one, the alarm count, and whether a
     stop-after-run request is present. No name, size or digest of any unit is returned."""
@@ -523,6 +583,8 @@ def spool_status(spool_dir: Path, *, now: float) -> dict[str, object]:
         "newest_unit_age_s": None if newest is None else max(0.0, now - newest),
         "spool_errors": errors,
         "stop_after_run_requested": os.path.lexists(spool_dir / STOP_AFTER_RUN_NAME),
+        # "absent", "valid", or "invalid" (a bare touch, wrong token, no reason or a symlink: collect ignores it)
+        "stop_after_run": str(read_stop_request(spool_dir)["state"]),
     }
 
 

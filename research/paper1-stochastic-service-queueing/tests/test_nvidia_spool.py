@@ -291,7 +291,7 @@ def test_spool_status_prints_counts_and_age_only(tmp_path: Path) -> None:
     t.add_run("r1")
     t.writer().spool_pending()
     status = spool_status(t.spool, now=os.path.getmtime(t.spool / "0001-r1.tar") + 30.0)
-    assert set(status) == {"units", "newest_unit_age_s", "spool_errors", "stop_after_run_requested"}
+    assert set(status) == {"units", "newest_unit_age_s", "spool_errors", "stop_after_run_requested", "stop_after_run"}
     assert status["units"] == 1
     assert status["newest_unit_age_s"] == pytest.approx(30.0)
     assert status["spool_errors"] == 0
@@ -434,7 +434,7 @@ def test_spool_status_cli_prints_json_rc_0(tmp_path: Path, capsys: pytest.Captur
     t = _built(tmp_path)
     assert campaign_main(["spool-status", "--spool-dir", str(t.spool)]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert set(out) == {"units", "newest_unit_age_s", "spool_errors", "stop_after_run_requested"}
+    assert set(out) == {"units", "newest_unit_age_s", "spool_errors", "stop_after_run_requested", "stop_after_run"}
     assert out["units"] == 3
 
 

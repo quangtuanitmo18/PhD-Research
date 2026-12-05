@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import random
+import sys
 import tarfile
 import time
 from dataclasses import dataclass
@@ -1621,6 +1622,8 @@ class CampaignRunner:
 
                 try:
                     self._spool_between_runs()
+                    if self._operator_stop_after_run_requested():
+                        return CampaignState.PARTIAL
                     self.watchdog.check_and_advance("stage_boundary")
                     macroblock = (run.model_id, run.replicate_seed)
                     if macroblock != self._current_macroblock:
@@ -1995,6 +1998,50 @@ class CampaignRunner:
             return
         with contextlib.suppress(Exception):
             self._spool_between_runs()
+
+    def _operator_stop_after_run_requested(self) -> bool:
+        """Between runs only (the previous run is committed and spooled; the next is still PLANNED_NOT_STARTED).
+        A valid ``<spool_dir>/STOP_AFTER_RUN`` (fixed token + reason) is a PLANNED stop: the ledger records
+        state PARTIAL, stop_reason OPERATOR_STOP_AFTER_RUN and the operator's reason, the file is renamed to
+        ``STOP_AFTER_RUN.consumed-<UTC>`` so a resume does not stop at once, and the campaign stays
+        exportable and resumable. An invalid file (bare touch, wrong token, symlink) is ignored here and
+        shown by ``spool-status``; one warning per collect invocation."""
+        import datetime
+
+        from paper1.nvidia_spool import (
+            STOP_AFTER_RUN_REASON_CODE,
+            consume_stop_request,
+            read_stop_request,
+        )
+
+        spool_dir = getattr(self.spool, "spool_dir", None)
+        if spool_dir is None:
+            return False
+        request = read_stop_request(spool_dir)
+        if request["state"] == "invalid":
+            if not getattr(self, "_stop_invalid_warned", False):
+                self._stop_invalid_warned = True
+                print(
+                    f"STOP_AFTER_RUN is present but invalid ({request.get('problem')}): ignored, collect continues",
+                    file=sys.stderr,
+                )
+            return False
+        if request["state"] != "valid":
+            return False
+        consumed_as = consume_stop_request(spool_dir)
+        self.watchdog.sync_clock()
+        self.watchdog.persist()
+        ledger = self._read_ledger()
+        ledger["state"] = CampaignState.PARTIAL.value
+        ledger["stop_reason"] = STOP_AFTER_RUN_REASON_CODE
+        ledger["planned_stop"] = {
+            "code": STOP_AFTER_RUN_REASON_CODE,
+            "operator_reason": request["reason"],
+            "utc": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+            "consumed_as": consumed_as,
+        }
+        self._write_ledger(ledger)
+        return True
 
     def _spool_between_runs(self) -> None:
         """Write the spool units due now (sample-size record 6D.7). Called between runs, never inside one:

@@ -190,7 +190,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_col.add_argument("--release", type=Path, default=None)
     p_col.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
     # Sample-size record 6D.7: safety-copy spool (one tar unit per terminal run), outside the campaign root.
-    p_col.add_argument("--spool-dir", type=Path, default=None)
+    p_col.add_argument(
+        "--spool-dir", type=Path, default=None,
+        help="safety-copy spool directory outside the campaign root (required for main campaigns). "
+             "The operator stop request <spool-dir>/STOP_AFTER_RUN (first line P1-STOP-AFTER-RUN-V1, then the "
+             "reason) is checked between runs only and is not available without --spool-dir.",
+    )
 
     p_stat = sub.add_parser("status")
     p_stat.add_argument("--campaign", type=str, required=True)
@@ -7699,7 +7704,8 @@ def _run_collect_cmd(
             return _refuse('collect', 'SPOOL_DIR_REFUSED', str(exc))
     elif args.campaign.startswith(_SPOOL_REQUIRED_CAMPAIGN_PREFIXES) and not getattr(args, "_paper1_rehearsal", False):
         return _refuse('collect', 'SPOOL_DIR_REQUIRED',
-                       'a main campaign (dev, final or main) runs with --spool-dir at all times (sample-size record 6D.7)')
+                       'a main campaign (dev, final or main) runs with --spool-dir at all times (sample-size record 6D.7); '
+                       'the STOP_AFTER_RUN stop request is not available without --spool-dir')
     rt_cfg_col = _load_production_runtime_config(campaign_dir)
     if not _verify_execution_assets_ready(
         campaign_dir,

@@ -175,3 +175,78 @@ def test_the_final_spool_copy_is_skipped_and_recorded_after_a_terminating_signal
     rec = json.loads((runner.root_dir / "logs" / "spool-errors.jsonl").read_text().splitlines()[0])
     assert rec["error_type"] == "SpoolSkipped"
     assert rec["message"] == "TERMINATING_SIGNAL_RECEIVED"
+
+
+# ---- Task 14: operator stop after the current run (sample-size record 6C; reviewer ruling) ----
+
+STOP_TOKEN = "P1-STOP-AFTER-RUN-V1"
+
+
+def _stop_backend(tmp_path: Path, after_run_index: int, content: str | None = None) -> FakeBackend:
+    stop_path = tmp_path / "spool" / CID / "STOP_AFTER_RUN"
+
+    class StopAfter(FakeBackend):
+        def execute_run(self, run_plan: Any, adapter_kind: str) -> dict[str, object]:
+            result = super().execute_run(run_plan, adapter_kind)
+            if len(self.started_run_ids) == after_run_index:
+                stop_path.parent.mkdir(parents=True, exist_ok=True)
+                stop_path.write_text(content if content is not None else f"{STOP_TOKEN}\nrental ends at the hour\n")
+            return result
+
+    return StopAfter()
+
+
+def test_a_stop_file_ends_collect_after_the_current_run(tmp_path: Path) -> None:
+    runner = _runner(tmp_path, "s1", _stop_backend(tmp_path, 2))
+    runner.spool = _spool(runner, tmp_path)
+    assert runner.resume_collection() is CampaignState.PARTIAL
+    ledger = _ledger(runner)
+    assert ledger["state"] == "PARTIAL"
+    assert ledger["stop_reason"] == "OPERATOR_STOP_AFTER_RUN"
+    assert ledger["planned_stop"]["code"] == "OPERATOR_STOP_AFTER_RUN"
+    assert ledger["planned_stop"]["operator_reason"] == "rental ends at the hour"
+    statuses = [v["status"] for v in ledger["runs"].values()]
+    assert statuses == ["COMPLETE", "COMPLETE", "PLANNED_NOT_STARTED", "PLANNED_NOT_STARTED"]
+    spool_dir = tmp_path / "spool" / CID
+    assert len(list(spool_dir.glob("*.tar"))) == 2
+    # consumed: renamed, so a resume does not stop at once
+    assert not (spool_dir / "STOP_AFTER_RUN").exists()
+    assert len(list(spool_dir.glob("STOP_AFTER_RUN.consumed-*"))) == 1
+    runner.backend = FakeBackend()
+    assert runner.resume_collection() is CampaignState.CAPTURE_COMPLETE
+    assert [v["status"] for v in _ledger(runner)["runs"].values()] == ["COMPLETE"] * 4
+
+
+@pytest.mark.parametrize("content", ["", f"{STOP_TOKEN}\n", "wrong-token\nreason\n", "reason only\n"])
+def test_a_bare_or_wrong_stop_file_is_invalid_and_collect_keeps_running(tmp_path: Path, content: str) -> None:
+    from paper1.nvidia_spool import spool_status
+
+    runner = _runner(tmp_path, "s2", _stop_backend(tmp_path, 1, content))
+    runner.spool = _spool(runner, tmp_path)
+    assert runner.resume_collection() is CampaignState.CAPTURE_COMPLETE
+    spool_dir = tmp_path / "spool" / CID
+    assert (spool_dir / "STOP_AFTER_RUN").exists()
+    assert spool_status(spool_dir, now=0.0)["stop_after_run"] == "invalid"
+    assert "stop_reason" not in _ledger(runner)
+
+
+def test_a_symlinked_stop_file_is_refused(tmp_path: Path) -> None:
+    from paper1.nvidia_spool import read_stop_request
+
+    d = tmp_path / "spool" / CID
+    d.mkdir(parents=True)
+    target = tmp_path / "real"
+    target.write_text(f"{STOP_TOKEN}\nwhy\n")
+    (d / "STOP_AFTER_RUN").symlink_to(target)
+    assert read_stop_request(d)["state"] == "invalid"
+    assert read_stop_request(tmp_path)["state"] == "absent"
+
+
+def test_collect_help_says_the_stop_file_needs_spool_dir(capsys: pytest.CaptureFixture[str]) -> None:
+    from paper1.nvidia_commands import _build_parser
+
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args(["collect", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "STOP_AFTER_RUN" in help_text
+    assert "not available without --spool-dir" in help_text
