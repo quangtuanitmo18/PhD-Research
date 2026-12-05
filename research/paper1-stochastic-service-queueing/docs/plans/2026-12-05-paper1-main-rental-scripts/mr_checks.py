@@ -1,0 +1,229 @@
+"""Main-rental checks (plan A2 Task 16; sample-size record 6D.2 b, 6D.9, 6D.12 items 1, 2, 5).
+
+Pure functions plus a small CLI used by mr-error.sh (pod) and mr-mac.sh (Mac). Nothing here reads a prompt,
+an output text, a unit's contents or anything under the sealed-final directory of a campaign. Spool units are
+only hashed; their member names and sizes are never read or printed.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+RATE_USD_PER_H = Decimal("2.19")  # 6D.9: Secure A100 SXM rate used by the missed-read floor
+CREATION_MIN_USD = 79  # 6D.9: balance at pod creation must be at least 79 USD
+ALERT_BELOW_USD = 60  # 6D.9: alert below 60 USD
+FLOOR_AT_OR_BELOW_USD = 33  # 6D.9: floor action at or below 33 USD
+MISSED_READ_GAP_H = 3  # 6D.12 item 2: a gap above 3 h between reads raises the floor
+MISSED_READ_BASE_USD = 26  # 6D.12 item 2: floor = 26 + rate x hours since the previous read
+SPOOL_FLOOR_H = 12  # 6D.12 item 1 a: no pulled unit for 12 h of collection -> floor action
+FREE_SPACE_FACTOR = 5  # 6D.7 / 6D.11 item 18: free space at least 5 x the export size
+
+_KEEP = re.compile(r"ERROR|CRITICAL|Traceback|Exception|Error|OOM|out of memory|CUDA|shutdown|Shutting down|killed")
+_DROP = re.compile(r"throughput|KV cache usage|Prefix cache hit rate")  # final-stat-leak-check.md section 4 S1
+_SEALED_PREFIXES = ("nvidia-campaign-v4-final", "nvidia-campaign-v4-main")
+_FLOOR_ALARM = (
+    "FLOOR ACTION: write STOP_AFTER_RUN (token line + reason) on the spool path, or stop per section 6C; "
+    "then export and copy. Do not wait for the next pull."
+)
+
+
+def error_tail(lines: Iterable[str], limit: int = 80) -> list[str]:
+    kept = [ln.rstrip("\n") for ln in lines if _KEEP.search(ln) and not _DROP.search(ln)]
+    return kept[-limit:]
+
+
+def is_sealed_campaign(campaign_id: str) -> bool:
+    return campaign_id.startswith(_SEALED_PREFIXES)
+
+
+def failure_keys(campaign_dir: Path) -> list[dict]:
+    """Per failed run: run_id, status, reason, post_failure_checks (name -> passed). Never the detail.
+
+    A failure artifact under the sealed-final directory is not opened (6D.12 item 5): the ledger supplies
+    status and reason and the checks are reported as empty."""
+    campaign_dir = Path(campaign_dir)
+    ledger = json.loads((campaign_dir / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
+    out: list[dict] = []
+    for run_id, entry in sorted(ledger.get("runs", {}).items()):
+        rel = entry.get("failure_artifact")
+        attempts = entry.get("attempts")
+        if rel is None and isinstance(attempts, list) and attempts and isinstance(attempts[-1], dict):
+            rel = attempts[-1].get("failure_artifact")
+        if not rel:
+            continue
+        status, reason, checks = entry.get("status"), entry.get("reason"), {}
+        if not str(rel).startswith("sealed-final/"):
+            art = json.loads((campaign_dir / rel).read_text(encoding="utf-8"))
+            status, reason = art.get("status", status), art.get("reason", reason)
+            raw = art.get("post_failure_checks") or {}
+            checks = {k: (v.get("passed") if isinstance(v, dict) else v) for k, v in raw.items()}
+        out.append({"run_id": run_id, "status": status, "reason": reason, "post_failure_checks": checks})
+    return out
+
+
+def balance_verdict(usd: Decimal, read_utc: datetime, prev_read_utc: datetime | None) -> tuple[str, Decimal]:
+    level = Decimal(FLOOR_AT_OR_BELOW_USD)
+    if prev_read_utc is not None:
+        gap_h = Decimal(str((read_utc - prev_read_utc).total_seconds())) / Decimal(3600)
+        if gap_h > MISSED_READ_GAP_H:
+            level = Decimal(MISSED_READ_BASE_USD) + RATE_USD_PER_H * gap_h
+    if usd <= level:
+        return "FLOOR", level
+    if usd < ALERT_BELOW_USD:
+        return "ALERT", level
+    return "OK", level
+
+
+def creation_ok(usd: Decimal) -> bool:
+    return usd >= CREATION_MIN_USD
+
+
+def spool_verdict(last_unit_utc: datetime | None, collect_start_utc: datetime, now: datetime) -> str:
+    ref = collect_start_utc if last_unit_utc is None else max(last_unit_utc, collect_start_utc)
+    return "FLOOR" if now - ref >= timedelta(hours=SPOOL_FLOOR_H) else "OK"
+
+
+def free_space_ok(free_bytes: int, export_bytes: int) -> bool:
+    return free_bytes >= FREE_SPACE_FACTOR * export_bytes
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    if not Path(path).is_file():
+        return []
+    return [json.loads(x) for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def _sha(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _utc_iso(ts: datetime) -> str:
+    return ts.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse(ts: str) -> datetime:
+    return datetime.fromisoformat(ts)
+
+
+def ingest_spool(spool_dir: Path, receipts: Path, now: datetime) -> dict:
+    """Check each complete unit's SHA, make its three files read-only, record it. Never extracts a tar and
+    never reads a size or a member name; only the one key ``sealed`` of the sidecar is used."""
+    spool_dir, receipts = Path(spool_dir), Path(receipts)
+    known = {r["name"] for r in _read_jsonl(receipts)}
+    new, bad = 0, []
+    for tar in sorted(spool_dir.glob("*.tar")):
+        name = tar.name[: -len(".tar")]
+        sha_f, inv_f = spool_dir / f"{name}.sha256", spool_dir / f"{name}.inventory.json"
+        if name in known or not sha_f.is_file() or not inv_f.is_file():
+            continue
+        want = sha_f.read_text(encoding="utf-8").split()[0]
+        got = _sha(tar)
+        if got != want:
+            bad.append(name)
+            continue
+        for p in (tar, sha_f, inv_f):
+            p.chmod(p.stat().st_mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+        sealed = bool(json.loads(inv_f.read_text(encoding="utf-8")).get("sealed"))
+        with open(receipts, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"name": name, "sha256": got, "received_utc": _utc_iso(now), "sealed": sealed},
+                               sort_keys=True) + "\n")
+        new += 1
+    return {"new_units": new, "bad_units": bad}
+
+
+def progress_line(campaign: str, receipts: Path, balance_log: Path, collect_start_utc: datetime, now: datetime) -> str:
+    units = _read_jsonl(receipts)
+    reads = _read_jsonl(balance_log)
+    last_unit = max((_parse(u["received_utc"]) for u in units), default=None)
+    elapsed_h = (now - collect_start_utc).total_seconds() / 3600
+    if reads:
+        last = reads[-1]
+        usd = Decimal(str(last["usd"]))
+        # the newest read is judged against its own age (missed-read rule)
+        bal, _ = balance_verdict(usd, now, _parse(last["utc"]))
+        bal_usd, bal_age = str(last["usd"]), f"{(now - _parse(last['utc'])).total_seconds() / 3600:.1f}"
+    else:
+        bal, bal_usd, bal_age = "ALERT", "none", "none"
+    unit_age = "none" if last_unit is None else f"{(now - last_unit).total_seconds() / 3600:.1f}"
+    return (
+        f"PROGRESS {_utc_iso(now)} campaign={campaign} units={len(units)} elapsed_h={elapsed_h:.1f} "
+        f"balance_usd={bal_usd} balance_read_age_h={bal_age} last_unit_age_h={unit_age} balance={bal} "
+        f"spool={spool_verdict(last_unit, collect_start_utc, now)}"
+    )
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def main(argv: list[str]) -> int:
+    cmd, args = (argv[0] if argv else ""), argv[1:]
+    if cmd == "error-tail":
+        with open(args[0], encoding="utf-8", errors="replace") as f:
+            for ln in error_tail(f):
+                print(ln)
+        return 0
+    if cmd == "failure-keys":
+        print(json.dumps(failure_keys(Path(args[0])), indent=2, sort_keys=True))
+        return 0
+    if cmd == "balance":
+        usd, log = Decimal(args[0]), Path(args[1])
+        reads = _read_jsonl(log)
+        now = _now()
+        verdict, level = balance_verdict(usd, now, _parse(reads[-1]["utc"]) if reads else None)
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"utc": _utc_iso(now), "usd": str(usd), "source": "operator"}) + "\n")
+        print(f"BALANCE {verdict} usd={usd} floor_level={level.quantize(Decimal('0.01'))}")
+        if verdict == "FLOOR":
+            print(_FLOOR_ALARM)
+            return 3
+        return 4 if verdict == "ALERT" else 0
+    if cmd == "creation":
+        ok = creation_ok(Decimal(args[0]))
+        print(f"CREATION {'OK' if ok else 'STOP'}: balance {args[0]} USD, minimum {CREATION_MIN_USD}")
+        return 0 if ok else 3
+    if cmd == "ingest":
+        res = ingest_spool(Path(args[0]), Path(args[1]), _now())
+        print(json.dumps(res, sort_keys=True))
+        return 5 if res["bad_units"] else 0
+    if cmd == "progress":
+        print(progress_line(args[0], Path(args[1]), Path(args[2]), _parse(args[3]), _now()))
+        return 0
+    if cmd == "pull-log":
+        log, start, end, rc, new = args[:5]
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"start_utc": start, "end_utc": end, "rc": int(rc), "new_units": int(new)}) + "\n")
+        return 0
+    if cmd == "pull-age":  # <pull_log> <collect_start_utc>: floor alarm when no successful pull for 12 h
+        log, start = Path(args[0]), _parse(args[1])
+        ok = [_parse(r["end_utc"]) for r in _read_jsonl(log) if r.get("rc") == 0]
+        ref = max([start, *ok])
+        if _now() - ref >= timedelta(hours=SPOOL_FLOOR_H):
+            print("NO SUCCESSFUL PULL FOR 12 H. " + _FLOOR_ALARM)
+            return 3
+        return 0
+    if cmd == "free-space":
+        st = os.statvfs(args[0])
+        free, need = st.f_bavail * st.f_frsize, int(args[1])
+        ok = free_space_ok(free, need)
+        print(f"FREE-SPACE {'OK' if ok else 'STOP'}: free {free} bytes, need {FREE_SPACE_FACTOR} x {need}")
+        return 0 if ok else 3
+    print("usage: mr_checks.py error-tail|failure-keys|balance|creation|ingest|progress|pull-log|pull-age|free-space ...",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
