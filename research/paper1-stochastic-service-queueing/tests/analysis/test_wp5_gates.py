@@ -135,3 +135,132 @@ def test_a_run_without_a_trace_is_rejected_and_g2_is_not_evaluated(tmp_path: Pat
     g2 = w.dev_wp5_inputs(campaign, assets)["g2"]
     assert [r["run_id"] for r in g2["rejected_runs"]] == ["od-092-s47"]
     assert g2["outcome"] == "NOT_EVALUATED"
+
+
+# --- Task 11: G1-G7 evaluation entry point and the §4 decision ---------------------------------
+
+ALL_PASS = {g: "PASS" for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7")}
+
+
+@pytest.mark.parametrize(("outcomes", "decision"), [
+    ({**ALL_PASS, "G4": "NOT_EVALUATED", "G2": "FAIL"}, "INCOMPLETE"),
+    ({**ALL_PASS, "G2": "FAIL", "G5": "FAIL"}, "UNSUPPORTED_SUPPORT_OR_TELEMETRY"),
+    ({**ALL_PASS, "G5": "FAIL", "G6": "FAIL"}, "UNSUPPORTED_G5_FAIL_OPEN_MODEL_B_GATE_RECORD"),
+    ({**ALL_PASS, "G5": "INCONCLUSIVE"}, "NOT_FROZEN_G5_INCONCLUSIVE"),
+    ({**ALL_PASS, "G6": "FAIL", "G7": "FAIL"}, "NOT_FROZEN_G6"),
+    ({**ALL_PASS, "G7": "FAIL"}, "NOT_FROZEN_G4_OR_G7"),
+    (ALL_PASS, "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"),
+])
+def test_decision_table(outcomes, decision):
+    out = w.wp5_decision(outcomes)
+    assert out["decision"] == decision
+    assert out["decision"] != "FROZEN_WP5"
+
+
+def test_decision_details():
+    inc = w.wp5_decision({**ALL_PASS, "G4": "NOT_EVALUATED", "G7": "NOT_EVALUATED"})
+    assert inc["missing_gates"] == ["G4", "G7"]
+    assert w.wp5_decision({"G1": "PASS"})["missing_gates"] == ["G2", "G3", "G4", "G5", "G6", "G7"]
+    action = w.wp5_decision({**ALL_PASS, "G5": "INCONCLUSIVE"})["action"]
+    for part in ("6D.2 c", "6D.12 item 4", "same pod", "after FINAL and S6", "174.6 h", "H2"):
+        assert part in action
+    assert "re-sign" in w.wp5_decision(ALL_PASS)["action"]
+    with pytest.raises(ValueError, match="outcome"):
+        w.wp5_decision({**ALL_PASS, "G3": "MAYBE"})
+
+
+def test_another_inconclusive_gate_is_never_eligible():
+    out = w.wp5_decision({**ALL_PASS, "G6": "INCONCLUSIVE"})
+    assert out["decision"] != "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"
+
+
+def _report(path: Path, decision: str, abstraction: str = "Q1-state") -> str:
+    path.write_text(json.dumps({"schema_version": "paper1-selection-adequacy-v1", "pipeline_abstraction": abstraction,
+                                "adequacy_decision": decision}))
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(("decision", "outcome"), [
+    ("ADEQUATE_IN_DECLARED_REGION", "PASS"), ("NOT_ADEQUATE", "FAIL"),
+    ("INCONCLUSIVE", "INCONCLUSIVE"), ("DIAGNOSTIC_ONLY_NOT_PREDICTIVE", "NOT_EVALUATED"),
+])
+def test_g5_mapping_and_sha_check(tmp_path: Path, decision, outcome):
+    path = tmp_path / "sel.json"
+    sha = _report(path, decision)
+    g5 = w.g5_from_selection_report(path, sha)
+    assert g5["outcome"] == outcome and g5["report_sha256"] == sha
+    assert "verify_selection_adequacy_report" in g5["note"]
+    with pytest.raises(ValueError, match="SHA-256"):
+        w.g5_from_selection_report(path, "0" * 64)
+    serial = tmp_path / "serial.json"
+    sha2 = _report(serial, decision, abstraction="Q1-serial")
+    with pytest.raises(ValueError, match="Q1-state"):
+        w.g5_from_selection_report(serial, sha2)
+
+
+def test_g5_unknown_decision_is_refused(tmp_path: Path):
+    path = tmp_path / "sel.json"
+    with pytest.raises(ValueError, match="adequacy_decision"):
+        w.g5_from_selection_report(path, _report(path, "GOOD"))
+
+
+def _attest(path: Path, gate: str, outcome: str = "PASS") -> Path:
+    path.write_text(json.dumps({"gate": gate, "outcome": outcome, "evidence": ["qualification/x.json"], "note": "n"}))
+    return path
+
+
+def test_attested_gate(tmp_path: Path):
+    path = _attest(tmp_path / "g1.json", "G1")
+    out = w.attested_gate("G1", path)
+    assert out["outcome"] == "PASS" and out["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert out["evidence"] == ["qualification/x.json"]
+    with pytest.raises(ValueError, match="gate"):
+        w.attested_gate("G4", path)
+    with pytest.raises(ValueError, match="outcome"):
+        w.attested_gate("G6", _attest(tmp_path / "g6.json", "G6", "OK"))
+
+
+@pytest.mark.parametrize(("support", "dry_run", "outcome"), [
+    (3, "PASS", "PASS"), (0, "PASS", "FAIL"), (2, "FAIL", "FAIL"), (2, "INCONCLUSIVE", "INCONCLUSIVE"),
+    (2, None, "NOT_EVALUATED"), (0, None, "FAIL"),
+])
+def test_g3_outcome(support, dry_run, outcome):
+    assert w.g3_outcome({"max_supported_c_adm": support}, dry_run) == outcome
+
+
+def test_cli_without_inputs_is_incomplete(tmp_path: Path, capsys) -> None:
+    campaign, assets = _dev_tree(tmp_path)
+    out = tmp_path / "wp5.json"
+    argv = ["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out)]
+    assert w.main(argv) == 1
+    body = json.loads(out.read_text("utf-8"))
+    assert body["decision"]["decision"] == "INCOMPLETE"
+    assert body["outcomes"]["G2"] == "PASS" and body["outcomes"]["G1"] == "NOT_EVALUATED"
+    assert body["outcomes"]["G3"] == "NOT_EVALUATED"
+    assert w.main(argv) == 2
+    assert "refusing to overwrite" in capsys.readouterr().err
+
+
+def test_cli_with_every_input_is_eligible(tmp_path: Path) -> None:
+    campaign, assets = _dev_tree(tmp_path)
+    sel = tmp_path / "sel.json"
+    sha = _report(sel, "ADEQUATE_IN_DECLARED_REGION")
+    argv = ["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(tmp_path / "wp5.json"),
+            "--selection-adequacy-report", str(sel), "--expected-selection-adequacy-sha256", sha]
+    for flag, gate in (("--g1", "G1"), ("--g3-dry-run", "G3"), ("--g4", "G4"), ("--g6", "G6"), ("--g7", "G7")):
+        argv += [flag, str(_attest(tmp_path / f"{gate}.json", gate))]
+    assert w.main(argv) == 0
+    body = json.loads((tmp_path / "wp5.json").read_text("utf-8"))
+    assert body["decision"]["decision"] == "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"
+    assert body["gates"]["G2"]["k_origin"] == "ESTIMATED"  # the re-sign carries K_est (WP5 §3 G2)
+
+
+def test_cli_refuses_a_report_without_its_sha(tmp_path: Path) -> None:
+    campaign, assets = _dev_tree(tmp_path)
+    sel = tmp_path / "sel.json"
+    _report(sel, "ADEQUATE_IN_DECLARED_REGION")
+    out = tmp_path / "wp5.json"
+    argv = ["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out),
+            "--selection-adequacy-report", str(sel)]
+    assert w.main(argv) == 2 and not out.exists()
+    assert w.main([*argv, "--expected-selection-adequacy-sha256", "0" * 64]) == 2 and not out.exists()

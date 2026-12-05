@@ -9,6 +9,11 @@
 - **G3 support** (rule F3): the largest c such that every level 1..c has at least ``N_MIN`` completed
   NATURAL_EOS TRAIN rows (the rows of ``coverage_gates_v4.coverage_rows``).
 
+- **G1-G7 entry point** (``main``): G2 and G3 support from DEV data as above; G5 from the SELECTION
+  adequacy report (``g5_from_selection_report``); G1, the G3 dry run, G4, G6 and G7 from attested gate
+  files (``attested_gate``). ``wp5_decision`` applies WP5 §4 and never sets ``FROZEN_WP5``: an eligible
+  contract is frozen only after the record is re-signed with values.
+
 Thresholds are the signed values (WP5 record §3, chosen 2026-11-11); nothing here changes them. Rows are
 read through ``campaign_rows.load_rows`` with TRAIN and SELECTION only; ``sealed-final/`` is never opened
 and nothing is fitted. Gate outcomes are one of ``PASS``, ``FAIL``, ``INCONCLUSIVE``, ``NOT_EVALUATED``.
@@ -16,6 +21,10 @@ and nothing is fitted. Gate outcomes are one of ``PASS``, ``FAIL``, ``INCONCLUSI
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
+import sys
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
@@ -176,3 +185,201 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         "ledger_sha256": loaded.ledger_sha256,
         "asset_manifest_sha256": loaded.asset_manifest_sha256,
     }
+
+
+# --- G1-G7 evaluation entry point and the §4 decision (WP5 record §3-§4; item 14) -------------
+
+GATES: Final = ("G1", "G2", "G3", "G4", "G5", "G6", "G7")
+# attested files name their gate; the G3 dry-run file names "G3" (its support part comes from DEV rows)
+ATTESTED_GATES: Final = ("G1", "G3", "G4", "G6", "G7")
+G5_ABSTRACTION: Final = "Q1-state"
+G5_OUTCOME_OF_DECISION: Final = {
+    "ADEQUATE_IN_DECLARED_REGION": PASS,
+    "NOT_ADEQUATE": FAIL,
+    "INCONCLUSIVE": INCONCLUSIVE,
+    "DIAGNOSTIC_ONLY_NOT_PREDICTIVE": NOT_EVALUATED,
+}
+G5_NOTE: Final = (
+    "outcome read from the report whose SHA-256 was given; the full statistical re-verification is done at "
+    "the freeze with analysis.main.evaluate.verify_selection_adequacy_report"
+)
+INCOMPLETE: Final = "INCOMPLETE"
+UNSUPPORTED_SUPPORT_OR_TELEMETRY: Final = "UNSUPPORTED_SUPPORT_OR_TELEMETRY"
+UNSUPPORTED_G5_FAIL: Final = "UNSUPPORTED_G5_FAIL_OPEN_MODEL_B_GATE_RECORD"
+NOT_FROZEN_G5_INCONCLUSIVE: Final = "NOT_FROZEN_G5_INCONCLUSIVE"
+NOT_FROZEN_G6: Final = "NOT_FROZEN_G6"
+NOT_FROZEN_G4_OR_G7: Final = "NOT_FROZEN_G4_OR_G7"
+NOT_FROZEN_GATE_INCONCLUSIVE: Final = "NOT_FROZEN_GATE_INCONCLUSIVE"
+ELIGIBLE: Final = "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"
+_ACTIONS: Final = {
+    INCOMPLETE: "evaluate the missing gates; no decision before every gate has an outcome",
+    UNSUPPORTED_SUPPORT_OR_TELEMETRY: (
+        "status stays UNSUPPORTED; Q1-serial remains the baseline; the failing gate is reported as a limitation of "
+        "measurement or support, not as evidence against request-level modelling; the Model B gate is not "
+        "evaluated on this basis (WP5 record §4)"
+    ),
+    UNSUPPORTED_G5_FAIL: (
+        "status stays UNSUPPORTED for FINAL; open a separate Model B gate record (design §16) with the "
+        "pre-declared primary improvement metric (WP5 record §4)"
+    ),
+    NOT_FROZEN_G5_INCONCLUSIVE: (
+        "not frozen. Sample-size record 2026-12-04 6D.2 c and 6D.12 item 4: one additional OPEN-DEV collection "
+        "(new seeds, same cells; seeds and amendment written before DEV) only on the same pod, after FINAL and S6, "
+        "before the pod is released, with FINAL still sealed; never on another host; it must fit inside the "
+        "whole-rental cap of 174.6 h (rental hours so far + 8.2 h + the export reserve); the pod waits at most 2 h "
+        "after S6 for a G5 outcome in progress; otherwise M3 stays descriptive and H2 is reported as not tested. "
+        "FINAL is never used to resolve G5"
+    ),
+    NOT_FROZEN_G6: "not frozen; investigate finite-window and drift semantics; report (WP5 record §4)",
+    NOT_FROZEN_G4_OR_G7: "not frozen; G4 (reduction) or G7 (blocking records) must pass before the freeze",
+    NOT_FROZEN_GATE_INCONCLUSIVE: "not frozen; a gate other than G5 is INCONCLUSIVE; report it",
+    ELIGIBLE: (
+        "eligible only: fill F2-F5, F11, F15, F16, compute F17, and re-sign the WP5 record with the values and the "
+        "code commit; status becomes FROZEN_WP5 only through that re-sign, never here"
+    ),
+}
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def g5_from_selection_report(report_path: Path, expected_sha256: str) -> dict[str, Any]:
+    """G5 from a SELECTION adequacy report of the Q1-state pipeline, bound by its SHA-256."""
+    path = Path(report_path)
+    data = path.read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    if sha != expected_sha256:
+        raise ValueError(f"{path}: SHA-256 {sha} does not match the expected {expected_sha256}")
+    report = json.loads(data)
+    if not isinstance(report, Mapping):
+        raise ValueError(f"{path}: not a JSON object")  # noqa: TRY004 (malformed file)
+    if report.get("pipeline_abstraction") != G5_ABSTRACTION:
+        raise ValueError(f"{path}: pipeline_abstraction {report.get('pipeline_abstraction')!r}, expected 'Q1-state'")
+    decision = report.get("adequacy_decision")
+    if decision not in G5_OUTCOME_OF_DECISION:
+        raise ValueError(f"{path}: unknown adequacy_decision {decision!r}")
+    return {"gate": "G5", "outcome": G5_OUTCOME_OF_DECISION[decision], "adequacy_decision": decision,
+            "report_path": str(path), "report_sha256": sha, "note": G5_NOTE}
+
+
+def attested_gate(gate: str, path: Path) -> dict[str, Any]:
+    """An attested gate file ``{"gate", "outcome", "evidence": [...], "note"}`` with its SHA-256."""
+    path = Path(path)
+    sha = _file_sha256(path)
+    body = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(body, Mapping):
+        raise ValueError(f"{path}: not a JSON object")  # noqa: TRY004 (malformed file)
+    if body.get("gate") != gate:
+        raise ValueError(f"{path}: gate {body.get('gate')!r}, expected {gate!r}")
+    if body.get("outcome") not in OUTCOMES:
+        raise ValueError(f"{path}: outcome {body.get('outcome')!r} is not one of {list(OUTCOMES)}")
+    evidence = body.get("evidence")
+    if not isinstance(evidence, list):
+        raise ValueError(f"{path}: evidence must be a list")  # noqa: TRY004 (malformed file)
+    return {"gate": gate, "outcome": body["outcome"], "evidence": list(evidence), "note": body.get("note"),
+            "path": str(path), "sha256": sha}
+
+
+def g3_outcome(support: Mapping[str, Any], dry_run_outcome: str | None) -> str:
+    """G3: FAIL without support at level 1; otherwise the attested dry run's outcome (PASS only if it passed)."""
+    if int(support["max_supported_c_adm"]) < 1:
+        return FAIL
+    if dry_run_outcome is None:
+        return NOT_EVALUATED
+    if dry_run_outcome not in OUTCOMES:
+        raise ValueError(f"G3 dry-run outcome {dry_run_outcome!r} is not one of {list(OUTCOMES)}")
+    return dry_run_outcome
+
+
+def wp5_decision(outcomes: Mapping[str, str]) -> dict[str, Any]:
+    """WP5 record §4, in order; a gate without an outcome is NOT_EVALUATED. Never ``FROZEN_WP5``."""
+    full = {g: outcomes.get(g, NOT_EVALUATED) for g in GATES}
+    bad = {g: o for g, o in full.items() if o not in OUTCOMES}
+    if bad:
+        raise ValueError(f"unknown gate outcome {bad}; allowed {list(OUTCOMES)}")
+    missing = [g for g in GATES if full[g] == NOT_EVALUATED]
+    inconclusive = [g for g in GATES if full[g] == INCONCLUSIVE and g != "G5"]
+    if missing:
+        decision = INCOMPLETE
+    elif FAIL in (full["G1"], full["G2"], full["G3"]):
+        decision = UNSUPPORTED_SUPPORT_OR_TELEMETRY
+    elif full["G5"] == FAIL:
+        decision = UNSUPPORTED_G5_FAIL
+    elif full["G5"] == INCONCLUSIVE:
+        decision = NOT_FROZEN_G5_INCONCLUSIVE
+    elif full["G6"] == FAIL:
+        decision = NOT_FROZEN_G6
+    elif FAIL in (full["G4"], full["G7"]):
+        decision = NOT_FROZEN_G4_OR_G7
+    elif all(o == PASS for o in full.values()):
+        decision = ELIGIBLE
+    else:
+        decision = NOT_FROZEN_GATE_INCONCLUSIVE
+    return {"decision": decision, "outcomes": full, "missing_gates": missing,
+            "inconclusive_gates": inconclusive if decision == NOT_FROZEN_GATE_INCONCLUSIVE else [],
+            "action": _ACTIONS[decision], "record": WP5_RECORD, "status_set": None}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="WP5 G1-G7 evaluation and the section 4 decision (pre-FINAL gate).")
+    parser.add_argument("--campaign-dir", type=Path, required=True)
+    parser.add_argument("--asset-root", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--selection-adequacy-report", type=Path, default=None)
+    parser.add_argument("--expected-selection-adequacy-sha256", default=None)
+    for flag in ("--g1", "--g3-dry-run", "--g4", "--g6", "--g7"):
+        parser.add_argument(flag, type=Path, default=None)
+    args = parser.parse_args(argv)
+    if args.out.exists() or args.out.is_symlink():
+        print(f"refusing to overwrite {args.out}", file=sys.stderr)
+        return 2
+    from analysis.preregistered.campaign_rows import AssetRootMismatchError, check_asset_root
+
+    gates: dict[str, Any] = {}
+    try:
+        check_asset_root(args.campaign_dir, args.asset_root)
+        if (args.selection_adequacy_report is None) != (args.expected_selection_adequacy_sha256 is None):
+            raise ValueError("--selection-adequacy-report and --expected-selection-adequacy-sha256 go together")
+        if args.selection_adequacy_report is not None:
+            gates["G5"] = g5_from_selection_report(args.selection_adequacy_report,
+                                                   args.expected_selection_adequacy_sha256)
+        attested = {"G1": args.g1, "G3": args.g3_dry_run, "G4": args.g4, "G6": args.g6, "G7": args.g7}
+        for gate, path in attested.items():
+            if path is not None:
+                gates["G3_DRY_RUN" if gate == "G3" else gate] = attested_gate(gate, path)
+    except (AssetRootMismatchError, ValueError, OSError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    dev = dev_wp5_inputs(args.campaign_dir, args.asset_root)
+    gates["G2"] = dev["g2"]
+    dry = gates.get("G3_DRY_RUN")
+    gates["G3"] = {"gate": "G3", "support": dev["g3_support"], "dry_run": dry,
+                   "outcome": g3_outcome(dev["g3_support"], None if dry is None else dry["outcome"])}
+    gates.pop("G3_DRY_RUN", None)
+    for gate in GATES:
+        gates.setdefault(gate, {"gate": gate, "outcome": NOT_EVALUATED, "reason": "no input given"})
+    outcomes = {g: str(gates[g]["outcome"]) for g in GATES}
+    decision = wp5_decision(outcomes)
+    report = {
+        "schema_version": "paper1-wp5-gates-v1",
+        "record": WP5_RECORD,
+        "ledger_sha256": dev["ledger_sha256"],
+        "asset_manifest_sha256": dev["asset_manifest_sha256"],
+        "gates": {g: gates[g] for g in GATES},
+        "outcomes": outcomes,
+        "decision": decision,
+    }
+    from paper1.nvidia_raw_evidence import write_once
+
+    try:
+        write_once(args.out, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    except FileExistsError:
+        print(f"refusing to overwrite {args.out}", file=sys.stderr)
+        return 2
+    print(json.dumps({"out": str(args.out), "decision": decision["decision"], "outcomes": outcomes}, sort_keys=True))
+    return 0 if decision["decision"] == ELIGIBLE else 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
