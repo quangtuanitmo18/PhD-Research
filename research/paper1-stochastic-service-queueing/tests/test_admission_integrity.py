@@ -308,6 +308,31 @@ def test_export_marks_an_unsealed_session_and_still_exports(tmp_path: Path) -> N
     assert _exported_inventory(archive)["admission_evidence_defects"] == []
 
 
+def test_export_records_vllm_truncation_flags_by_existence_only(tmp_path: Path) -> None:
+    """A2 final review I4 (ruling): export lists each ``<log>.truncated`` flag of logs/vllm and of
+    sealed-final/logs/vllm in the inventory; a FINAL log is never opened (its content here has no marker)."""
+    runner = _exportable_runner(tmp_path)
+    root = Path(runner.root_dir)
+    exported = export_campaign_archive(runner.root_dir, tmp_path / "export-0")[0]
+    assert _exported_inventory(exported)["vllm_log_truncations"] == []
+    dev = root / "logs" / "vllm"
+    final = root / "sealed-final" / "logs" / "vllm"
+    for d in (dev, final):
+        d.mkdir(parents=True, exist_ok=True)
+    (dev / "main7b-C-1.log").write_bytes(b"x\n")
+    (dev / "main7b-C-1.log.truncated").write_bytes(b"")
+    (dev / "main7b-C-2.log").write_bytes(b"y\n")
+    (final / "main7b-C-3.log").write_bytes(b"no marker in here\n")
+    (final / "main7b-C-3.log.truncated").write_bytes(b"")
+
+    archive, _sums = export_campaign_archive(runner.root_dir, tmp_path / "export")
+
+    assert _exported_inventory(archive)["vllm_log_truncations"] == [
+        "logs/vllm/main7b-C-1.log",
+        "sealed-final/logs/vllm/main7b-C-3.log",
+    ]
+
+
 def test_export_marks_a_failed_seal(tmp_path: Path) -> None:
     runner = _exportable_runner(tmp_path)
     trace = _session(

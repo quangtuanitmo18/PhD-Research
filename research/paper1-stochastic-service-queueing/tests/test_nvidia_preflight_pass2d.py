@@ -596,6 +596,38 @@ def test_vllm_log_is_capped(tmp_path: Path, monkeypatch) -> None:
     assert rt_module.VLLM_LOG_TRUNCATION_MARKER in data
 
 
+def test_a_truncated_vllm_log_leaves_an_empty_flag_file(tmp_path: Path, monkeypatch) -> None:
+    """A2 final review I4 (ruling): truncation also creates an empty sibling ``<log>.truncated`` (DEV path)."""
+    monkeypatch.setattr(rt_module, "VLLM_LOG_CAP_BYTES", 64)
+    _seen, logdir = _start(tmp_path, monkeypatch, {})
+    log = next(logdir.glob("main7b-C-*.log"))
+    flag = log.with_name(log.name + ".truncated")
+    for _ in range(100):
+        if flag.exists():
+            break
+        import time as _t
+
+        _t.sleep(0.02)
+    assert flag.is_file() and flag.stat().st_size == 0
+
+
+def test_an_untruncated_vllm_log_has_no_flag_file(tmp_path: Path, monkeypatch) -> None:
+    _seen, logdir = _start(tmp_path, monkeypatch, {})
+    assert not list(logdir.glob("*.truncated"))
+
+
+def test_the_flag_file_is_written_next_to_a_final_log(tmp_path: Path) -> None:
+    """FINAL path: the pump writes the flag next to a sealed-final/logs/vllm log; nothing else is needed."""
+    log = tmp_path / "sealed-final" / "logs" / "vllm" / "main7b-C-1.log"
+    log.parent.mkdir(parents=True)
+    rt_module._pump_capped_log(io.BytesIO(b"aaaa\n" * 10), log, 16)
+    assert (log.parent / "main7b-C-1.log.truncated").is_file()
+    assert (log.parent / "main7b-C-1.log.truncated").stat().st_size == 0
+    small = log.with_name("main7b-C-2.log")
+    rt_module._pump_capped_log(io.BytesIO(b"aaaa\n"), small, 16)
+    assert not small.with_name(small.name + ".truncated").exists()
+
+
 def test_vllm_log_cap_is_at_least_200_mib_6d6_g4() -> None:
     """Sample-size record 6D.6, G4: the cap is 256 MiB (at least 200 MiB), the marker is named."""
     assert rt_module.VLLM_LOG_CAP_BYTES == 256 * 1024 * 1024

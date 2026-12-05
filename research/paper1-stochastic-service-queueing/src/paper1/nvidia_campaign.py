@@ -3088,6 +3088,24 @@ def _verify_export_workload_chain(campaign_root: Path, snapshots: Mapping[str, M
             )
 
 
+def vllm_log_truncations(campaign_root: Path) -> list[str]:
+    """Campaign-relative paths of the vLLM logs that carry a ``<log>.truncated`` flag, in ``logs/vllm`` and in
+    ``sealed-final/logs/vllm`` (sample-size record 6D.6 G4; A2 final review I4). Existence check only: no log
+    and no flag is opened, so no FINAL content is read."""
+    from paper1.nvidia_runtime import VLLM_LOG_TRUNCATED_SUFFIX
+
+    found: list[str] = []
+    for sub in ("logs/vllm", SEALED_FINAL_VLLM_LOG_SUBDIR):
+        log_dir = Path(campaign_root) / sub
+        if not log_dir.is_dir() or log_dir.is_symlink():
+            continue
+        for flag in sorted(log_dir.iterdir()):
+            name = flag.name
+            if name.endswith(".log" + VLLM_LOG_TRUNCATED_SUFFIX) and flag.is_file() and not flag.is_symlink():
+                found.append(f"{sub}/{name[: -len(VLLM_LOG_TRUNCATED_SUFFIX)]}")
+    return found
+
+
 def export_campaign_archive(
     campaign_root: Path, export_dir: Path, *, rehearsal: bool = False
 ) -> tuple[Path, Path]:
@@ -3139,6 +3157,8 @@ def export_campaign_archive(
     # session seal, segment not equal to its slice) never refuses the export. It is recorded here, in
     # the inventory the archive digest covers, and the report-side check fails visibly on it.
     admission_defects = _raw_evidence.admission_integrity_problems(campaign_root, ledger)
+    # A2 final review I4 (ruling, 6D.6 G4): truncated vLLM logs, FINAL included, by flag existence only.
+    vllm_truncations = vllm_log_truncations(campaign_root)
 
     inventory_payload = {
         "schema_version": "paper1-nvidia-export-inventory-v1",
@@ -3146,6 +3166,7 @@ def export_campaign_archive(
         "source_ledger_sha256": ledger_sha,
         "source_campaign_state": source_state,
         "admission_evidence_defects": admission_defects,
+        "vllm_log_truncations": vllm_truncations,
         "files": {
             rel: {
                 "sha256": str(meta["sha256"]),

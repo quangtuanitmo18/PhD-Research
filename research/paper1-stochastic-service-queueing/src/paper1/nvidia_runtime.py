@@ -2399,6 +2399,9 @@ def _cpu_accounting_delta(start: Mapping[str, Any], end: Mapping[str, Any]) -> d
 # Cap 256 MiB (sample-size record 6D.6, G4): about 280 h at the PB1 rate, longer than the rental.
 VLLM_LOG_CAP_BYTES = 256 * 1024 * 1024
 VLLM_LOG_TRUNCATION_MARKER = b"[paper1: vLLM log truncated at "
+# A2 final review I4 (ruling): a truncated log also gets an empty sibling ``<log>.truncated``, so export can
+# record a FINAL truncation by an existence check, without opening a sealed-final/ log.
+VLLM_LOG_TRUNCATED_SUFFIX = ".truncated"
 
 
 def _pump_capped_log(stream: Any, log_path: Path, cap_bytes: int) -> None:
@@ -2421,6 +2424,10 @@ def _pump_capped_log(stream: Any, log_path: Path, cap_bytes: int) -> None:
                     fh.write(b"\n" + VLLM_LOG_TRUNCATION_MARKER + f"{cap_bytes} bytes]\n".encode())
                     fh.flush()
                     truncated = True
+                    try:
+                        log_path.with_name(log_path.name + VLLM_LOG_TRUNCATED_SUFFIX).touch(exist_ok=True)
+                    except OSError:
+                        pass  # the marker in the log stays; draining must go on
     except (OSError, ValueError):
         return
 

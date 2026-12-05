@@ -557,6 +557,7 @@ def _evidence_integrity(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[st
                 if status not in _ADMISSION_SESSION_OK]
     failures += segment_problems
     failures += [f"VLLM_LOG_TRUNCATED:{name}" for name in truncated]
+    recorded: list[str] = []
     inventory = campaign_dir / EXPORT_INVENTORY
     if inventory.is_file():
         try:
@@ -570,11 +571,19 @@ def _evidence_integrity(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[st
             failures.append("EXPORT_INVENTORY_PRE_A2_NO_ADMISSION_KEY")
         else:
             failures.append("EXPORT_INVENTORY_UNREADABLE")
+        # 6D.6 G4 for FINAL (A2 final review I4): export records truncation flags by existence, FINAL
+        # included; a DEV log the local scan already lists is not repeated. sealed-final/ is never opened.
+        recorded_raw = payload.get("vllm_log_truncations") if isinstance(payload, Mapping) else None
+        if isinstance(recorded_raw, list):
+            recorded = [str(r) for r in recorded_raw]
+            local = {f"{VLLM_LOG_DIR.as_posix()}/{name}" for name in truncated}
+            failures += [f"VLLM_LOG_TRUNCATED:{r}" for r in recorded if r not in local]
     return {
         "role": "INTEGRITY (sample-size record 6D.5 F3, 6D.6 G4)",
         "admission_sessions": sessions,
         "segment_problems": segment_problems,
         "vllm_logs_truncated": truncated,
+        "vllm_log_truncations_recorded": recorded,
         "failures": failures,
     }
 

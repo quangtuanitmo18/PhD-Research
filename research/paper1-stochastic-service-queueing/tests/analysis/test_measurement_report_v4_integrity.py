@@ -151,3 +151,20 @@ def test_segments_on_an_extract_dir_use_the_ledger_campaign_id(tmp_path: Path) -
     runs = {"run-1": {"run_id": "run-1", "split": "TRAIN", "status": "COMPLETE"}}
     section = rep._evidence_integrity(root, runs, {"run-1"}, campaign_id=CAMPAIGN_ID)
     assert section["segment_problems"] == []
+
+
+def test_a_recorded_final_vllm_truncation_fails_g4_visibly(tmp_path: Path) -> None:
+    """A2 final review I4: the report reads FINAL truncation from the export inventory (sealed-final/ is never
+    opened); a DEV entry the local scan already lists is not repeated."""
+    log_dir = tmp_path / "logs" / "vllm"
+    log_dir.mkdir(parents=True)
+    (log_dir / "main7b-C.log").write_bytes(b"line\n" + VLLM_LOG_TRUNCATION_MARKER + b"268435456 bytes]\n")
+    inv = tmp_path / "manifest" / "export-inventory.json"
+    inv.parent.mkdir()
+    inv.write_text(json.dumps({"admission_evidence_defects": [], "vllm_log_truncations": [
+        "logs/vllm/main7b-C.log", "sealed-final/logs/vllm/main7b-F.log"]}), encoding="utf-8")
+    section = rep._evidence_integrity(tmp_path, {}, set())
+    assert section["failures"] == ["VLLM_LOG_TRUNCATED:main7b-C.log",
+                                   "VLLM_LOG_TRUNCATED:sealed-final/logs/vllm/main7b-F.log"]
+    assert section["vllm_log_truncations_recorded"] == ["logs/vllm/main7b-C.log",
+                                                         "sealed-final/logs/vllm/main7b-F.log"]
