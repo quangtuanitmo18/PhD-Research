@@ -5792,6 +5792,41 @@ def v4_freeze_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = No
     return None
 
 
+def v4_final_session_paths(campaign_dir: Path) -> dict[str, str]:
+    """The server-session log dirs of a v4 FINAL collect, under the seal (sample-size record 2026-12-04
+    §6A.9, 6D.3): written there from the start, so nothing is moved after a stop or a crash."""
+    from paper1.nvidia_campaign import (
+        SEALED_FINAL_ADMISSION_LOG_SUBDIR,
+        SEALED_FINAL_VLLM_LOG_SUBDIR,
+    )
+
+    return {
+        "admission_log_dir": str(Path(campaign_dir) / SEALED_FINAL_ADMISSION_LOG_SUBDIR),
+        "vllm_log_dir": str(Path(campaign_dir) / SEALED_FINAL_VLLM_LOG_SUBDIR),
+    }
+
+
+def v4_collect_session_refusal(
+    campaign_id: str, contract_mode: str | None, owned_lifecycle: bool, hooks_injected: bool
+) -> str | None:
+    """Sample-size record 2026-12-04 §6A.9, 6D.3: no server session mixes FINAL with other runs.
+
+    The v4 FULL_STUDY campaign is never collected (DEV and FINAL are separate campaigns), and a v4 FINAL
+    collect starts its own server: it must own its lifecycle manager (stopped on exit by
+    ``_stop_owned_cli_servers``), unless a test backend is injected.
+    """
+    if not is_v4_campaign(campaign_id):
+        return None
+    if str(campaign_id) == "nvidia-campaign-v4-main":
+        return (
+            "collect refused: campaign v4 FULL_STUDY is never collected; DEV and FINAL run in separate "
+            "campaigns so that no server session mixes them (sample-size record 6A.9)"
+        )
+    if contract_mode == "FINAL" and not owned_lifecycle and not hooks_injected:
+        return "collect refused: a v4 FINAL collect starts its own server (sample-size record 6A.9, 6D.3)"
+    return None
+
+
 DEV_SCENARIO_FREEZE_PATH_KEY = "dev_scenario_freeze_path"
 DEV3B_SCENARIO_FREEZE_PATH_KEY = "dev3b_scenario_freeze_path"
 _PER_MODEL_FREEZE_KEYS = (
@@ -7763,11 +7798,26 @@ def _run_collect_cmd(
                     ),
                 )
 
+        v4_final_collect = is_v4_campaign(args.campaign) and manifest_contract_mode == "FINAL"
+        if v4_final_collect:
+            # Sample-size record 2026-12-04 §6A.9: the FINAL session logs go under the seal from the
+            # start (also on a resumed collect), set before the lifecycle manager reads them.
+            rt_cfg.update(v4_final_session_paths(campaign_dir))
+        hooks_injected = runtime_hooks.get("backend") is not None or runtime_hooks.get("request_dispatcher") is not None
         cli_lifecycle = (
             _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, owned_out=owned_servers)
-            if rt_cfg and runtime_hooks.get("backend") is None and runtime_hooks.get("request_dispatcher") is None
+            if rt_cfg and not hooks_injected
             else None
         )
+        session_refusal = v4_collect_session_refusal(
+            args.campaign,
+            str(manifest_contract_mode) if manifest_contract_mode is not None else None,
+            cli_lifecycle is not None and any(cli_lifecycle is m for m in owned_servers),
+            hooks_injected,
+        )
+        if session_refusal is not None:
+            print(session_refusal, file=sys.stderr)
+            return 2
 
         runs = runtime_hooks.get("runs")
         cfg = None

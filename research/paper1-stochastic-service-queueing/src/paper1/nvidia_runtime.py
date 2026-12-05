@@ -3991,7 +3991,7 @@ class SingleGpuServerLifecycleManager:
             spawned_start_id = handle.start_identity
             health_timeout = eff_timeout
         elif bool(self.runtime_cfg.get("require_spawn", True)):
-            vllm_log_dir = self.campaign_dir / "logs" / "vllm"
+            vllm_log_dir = self._vllm_log_dir()
             vllm_log_path: Path | None = None
             with suppress(OSError):
                 vllm_log_dir.mkdir(parents=True, exist_ok=True)
@@ -4070,7 +4070,7 @@ class SingleGpuServerLifecycleManager:
             proc_alive = False
 
         _append_startup_event(
-            self.campaign_dir / "logs" / "vllm",
+            self._vllm_log_dir(),
             {
                 "server": server_tag,
                 "model_id": model_id,
@@ -4140,6 +4140,12 @@ class SingleGpuServerLifecycleManager:
         if configured:
             return str(configured)
         return f"http://127.0.0.1:{self.port}/v1"
+
+    def _vllm_log_dir(self) -> Path:
+        """``runtime_cfg["vllm_log_dir"]`` when set (a v4 FINAL collect: under ``sealed-final/logs/``,
+        sample-size record 2026-12-04 §6A.9), else ``<campaign>/logs/vllm``."""
+        configured = self.runtime_cfg.get("vllm_log_dir")
+        return Path(str(configured)) if configured else self.campaign_dir / "logs" / "vllm"
 
     def _build_server_command(
         self, model_id: str, condition: str = "C"

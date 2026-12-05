@@ -2063,6 +2063,13 @@ _FORBIDDEN_EXPORT_NAMES = frozenset(
         "known_hosts",
     }
 )
+# Sample-size record 2026-12-04 §6A.9 and 6D.3: the server-session files of a v4 FINAL collect (the
+# admission traces and the vLLM logs of the servers it starts) are written under the seal from the
+# start, relative to the campaign directory. Readers of FINAL session traces (plan A2, F1/F3) look here.
+SEALED_FINAL_ADMISSION_LOG_SUBDIR = "sealed-final/logs/admission"
+SEALED_FINAL_VLLM_LOG_SUBDIR = "sealed-final/logs/vllm"
+SEALED_FINAL_LOG_SUBDIRS = (SEALED_FINAL_ADMISSION_LOG_SUBDIR, SEALED_FINAL_VLLM_LOG_SUBDIR)
+
 _ALLOWED_EXPORT_SUBDIRS = (
     "raw",
     "logs",

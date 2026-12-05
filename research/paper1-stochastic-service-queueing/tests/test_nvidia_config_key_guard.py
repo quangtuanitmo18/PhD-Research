@@ -161,6 +161,9 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     "proc_root": (HOOK, ""),
     "verify_proc_cmdline": (HOOK, ""),
     "require_spawn": (HOOK, "default True"),
+    # sample-size record 2026-12-04 §6A.9: set in memory by a v4 FINAL collect (v4_final_session_paths);
+    # refused in an on-disk v4 runtime-config (RUNTIME_CONFIG_KEY_NOT_ALLOWED)
+    "vllm_log_dir": (HOOK, "v4 FINAL collect: sealed-final/logs/vllm; absent -> logs/vllm"),
 }
 
 

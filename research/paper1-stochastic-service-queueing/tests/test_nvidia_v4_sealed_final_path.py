@@ -184,3 +184,124 @@ def test_verify_accepts_a_final_run_dir_holding_its_kv_file(tmp_path: Path, monk
     assert receipt["state"] == CampaignState.COPY_VERIFIED.value
     assert receipt["completed_runs"] == 2
 
+
+# ---- Task 8: session level ----------------------------------------------------------------------------
+
+V4_MAIN_ID = "nvidia-campaign-v4-main"
+
+
+class _PipeProc:
+    """A vLLM process stand-in for the production spawn branch (tests/test_nvidia_preflight_pass2d.py)."""
+
+    _next_pid = 53000
+
+    def __init__(self, cmd: Any, **kwargs: Any) -> None:
+        import io
+
+        _PipeProc._next_pid += 1
+        self.pid = _PipeProc._next_pid
+        self.stdout = io.BytesIO(b"INFO Application startup complete.\n")
+        self._rc: int | None = None
+
+    def poll(self) -> int | None:
+        return self._rc
+
+    def terminate(self) -> None:
+        self._rc = 0
+
+    def kill(self) -> None:
+        self._rc = -9
+
+    def wait(self, timeout: float | None = None) -> int:
+        self._rc = 0
+        return 0
+
+
+def _start_owned_server(camp_dir: Path, rt_cfg: dict[str, Any], monkeypatch: Any) -> Any:
+    """Start one Condition C server through the collect path (``_ensure_cli_lifecycle_manager``) with
+    the production spawn branch and a fake process (tests/test_nvidia_preflight_pass2d.py fakes)."""
+    import time
+
+    from paper1 import nvidia_runtime as rt_mod
+
+    monkeypatch.setattr("subprocess.Popen", _PipeProc)
+    monkeypatch.setattr(rt_mod, "is_process_alive", lambda _pid: True)
+    monkeypatch.setattr(rt_mod, "get_process_start_identity", lambda _pid: None)
+    monkeypatch.setattr(rt_mod.SingleGpuServerLifecycleManager, "_verify_spawned_process_cmdline",
+                        lambda *_a: None)
+    monkeypatch.setattr(rt_mod.SingleGpuServerLifecycleManager, "wait_healthy", lambda self, timeout_s: True)
+    owned: list[Any] = []
+    mgr = cmds._ensure_cli_lifecycle_manager(rt_cfg, camp_dir, owned_out=owned)
+    assert owned == [mgr]
+    mgr.start_server("main7b", "C")
+    for _ in range(100):
+        if list(camp_dir.rglob("main7b-C-*.log")):
+            break
+        time.sleep(0.02)
+    return mgr
+
+
+def test_v4_final_session_paths_are_under_the_seal(tmp_path: Path) -> None:
+    camp_dir = tmp_path / V4_FINAL_ID
+    assert cmds.v4_final_session_paths(camp_dir) == {
+        "admission_log_dir": str(camp_dir / "sealed-final" / "logs" / "admission"),
+        "vllm_log_dir": str(camp_dir / "sealed-final" / "logs" / "vllm"),
+    }
+    from paper1.nvidia_campaign import SEALED_FINAL_LOG_SUBDIRS
+
+    assert SEALED_FINAL_LOG_SUBDIRS == ("sealed-final/logs/admission", "sealed-final/logs/vllm")
+    assert sorted(Path(p).relative_to(camp_dir).as_posix()
+                  for p in cmds.v4_final_session_paths(camp_dir).values()) == list(SEALED_FINAL_LOG_SUBDIRS)
+
+
+def test_v4_final_collect_writes_server_logs_under_the_seal(tmp_path: Path, monkeypatch: Any) -> None:
+    camp_dir = tmp_path / V4_FINAL_ID
+    camp_dir.mkdir()
+    # init writes admission_log_dir = logs/admission; the FINAL collect overrides it in memory
+    rt_cfg: dict[str, Any] = {"single_gpu_lifecycle": True, "admission_log_dir": str(camp_dir / "logs" / "admission")}
+    rt_cfg.update(cmds.v4_final_session_paths(camp_dir))
+    mgr = _start_owned_server(camp_dir, rt_cfg, monkeypatch)
+    sealed = camp_dir / "sealed-final" / "logs"
+    assert Path(mgr.active_admission_log_path).parent == sealed / "admission"
+    assert list((sealed / "vllm").glob("main7b-C-*.log"))
+    assert (sealed / "vllm" / "startup-events.jsonl").is_file()
+    assert not (camp_dir / "logs" / "vllm").exists()
+    assert not (camp_dir / "logs" / "admission").exists()
+
+
+def test_dev_collect_keeps_logs_under_logs(tmp_path: Path, monkeypatch: Any) -> None:
+    camp_dir = tmp_path / "nvidia-campaign-v4-dev"
+    camp_dir.mkdir()
+    mgr = _start_owned_server(camp_dir, {"single_gpu_lifecycle": True}, monkeypatch)
+    assert Path(mgr.active_admission_log_path).parent == camp_dir / "logs" / "admission"
+    assert list((camp_dir / "logs" / "vllm").glob("main7b-C-*.log"))
+    assert (camp_dir / "logs" / "vllm" / "startup-events.jsonl").is_file()
+    assert not (camp_dir / "sealed-final").exists()
+
+
+def test_freeze_is_refused_once_a_final_session_log_exists(tmp_path: Path) -> None:
+    """Plan Review Focus 3: a FINAL collect that started a server has files under the seal before
+    any bundle exists; the scenario freeze is refused on that alone."""
+    camp = tmp_path / V4_FINAL_ID
+    (camp / "sealed-final/logs/admission").mkdir(parents=True)
+    (camp / "sealed-final/logs/vllm").mkdir(parents=True)
+    assert cmds.v4_freeze_refusal(camp, V4_FINAL_ID) is None
+    (camp / "sealed-final/logs/admission/c-main7b-1.jsonl").write_text("")
+    assert "sealed-final/logs/admission/c-main7b-1.jsonl" in cmds.v4_freeze_refusal(camp, V4_FINAL_ID)
+
+
+def test_v4_main_collect_and_an_external_server_final_collect_are_refused() -> None:
+    assert cmds.v4_collect_session_refusal(V4_MAIN_ID, "FULL_STUDY", True, False) == (
+        "collect refused: campaign v4 FULL_STUDY is never collected; DEV and FINAL run in separate "
+        "campaigns so that no server session mixes them (sample-size record 6A.9)"
+    )
+    assert cmds.v4_collect_session_refusal(V4_MAIN_ID, None, False, True) is not None
+    external = "collect refused: a v4 FINAL collect starts its own server (sample-size record 6A.9, 6D.3)"
+    assert cmds.v4_collect_session_refusal(V4_FINAL_ID, "FINAL", False, False) == external
+    # the FINAL collect that owns its lifecycle manager, or a test backend, is not refused
+    assert cmds.v4_collect_session_refusal(V4_FINAL_ID, "FINAL", True, False) is None
+    assert cmds.v4_collect_session_refusal(V4_FINAL_ID, "FINAL", False, True) is None
+    # DEV may use an external server; earlier campaigns are not gated
+    assert cmds.v4_collect_session_refusal("nvidia-campaign-v4-dev", "DEVELOPMENT", False, False) is None
+    assert cmds.v4_collect_session_refusal("nvidia-campaign-v3-final", "FINAL", False, False) is None
+    assert cmds.v4_collect_session_refusal("nvidia-campaign-v2-main", "FULL_STUDY", False, False) is None
