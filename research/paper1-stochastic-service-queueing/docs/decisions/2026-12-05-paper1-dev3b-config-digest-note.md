@@ -48,3 +48,37 @@ conflicting {attr} between main7b and external3b capacity reports
 |---|---|---|---|
 | Reviewer | | | |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+
+## 5. Appended (2026-12-05): reviewer's conditions, and what condition 1 found — STOP AND REPORT
+
+**Reviewer ruling (relayed by the researcher in chat, 2026-12-05):** option A accepted with three conditions to be written into this note before signature; "no further review unless condition 1 shows a weakened guarantee". Proposed sign-off words: "Config-digest note accepted, option A, with the three conditions of 2026-12-05."
+1. State what each of `source_sha256`, `config_sha256`, `runtime_sha256` hashes; the fix must not weaken any same-release, same-image or same-host guarantee between a model's DEV calibration and its FINAL runs; campaign-independent parts of `runtime_sha256` must stay equal across both capacity reports and FINAL; if that cannot be shown, stop and report.
+2. Exactly two allowed config digests, read from the release descriptor (7B ← v4-dev, 3B ← v4-dev-3b); the freeze record keeps both, per model.
+3. Tests: swapped digests refused (both directions); a report from any other contract (e.g. pilot) refused; `source_sha256` mismatch still refused.
+
+**Condition 1, answered from the code** (read-only research at `6dbb2a5`; "read" = seen in code, "inferred" = reasoned, not run on data; paths under `research/paper1-stochastic-service-queueing/`):
+
+| Digest | What it hashes | Where |
+|---|---|---|
+| `source_sha256` | the release `build_code_sha256`: sha256 over sorted `relpath:digest` of all tracked files, which include all five v4 configs | `src/paper1/nvidia_release.py:765-769`, `:412-416`; taken in `environment/nvidia/prepare-operator-inputs.py:192-202` (read) |
+| `config_sha256` | sha256 of the campaign's own contract TOML (v4 falls through to `file_digests["configs/<cid>.toml"]`, kept equal to `phase_campaigns_v4[cid].contract_sha256`) | `prepare-operator-inputs.py:205-248`; `nvidia_release.py:2930-2954`, `:3657-3668` (read) |
+| `runtime_sha256` | `PreflightReport.evidence_sha256` = canonical hash of the whole preflight payload | `src/paper1/nvidia_evidence.py:604-663` (read) |
+
+- **`runtime_sha256` mixes stable and per-capture parts.** Stable: `release_id`, `image_digest`, `gpu_uuid`, `gpu_name`, `gpu_total_memory_mib`, `mig_mode`, `driver_version`, `cuda_runtime_version`, `torch_version`, `vllm_version`, `harness_python_version`, `vllm_cli_help_sha256`, `effective_serving_config_sha256`, `observed_model_revisions`, `host_cpu` (and counts). Per capture or campaign-specific: `gpu_temperature_c`, `nvidia_smi_sha256` (includes the temperature), free disk, listening ports, foreign GPU pids, and `sanitized_log_sha256` (tail of the first log in `<campaign_dir>/logs`, `src/paper1/nvidia_qualification.py:1855-1891`). **So two campaigns on the same pod, image and release get different `runtime_sha256` by construction** (read, conclusion inferred).
+- **Config half of option A: safe.** `source_sha256` equality pins both contract digests through one release; the campaign-independent `compute_shared_calibration_config_sha256` (`src/paper1/nvidia_contract.py:1736-1750`) is identical for v4-dev, v4-dev-3b, v4-final and v4-main (`9b6c4059260e4463…`, computed read-only); and C8 already binds each FINAL copy to the exact DEV report bytes through `capacity_evidence_sha256` (`nvidia_evidence.py:782-805`; `src/paper1/nvidia_commands.py:5908-6000`).
+- **Runtime half of option A, as worded: cannot be shown safe.** `runtime_sha256` has no signed counterpart to equal, so "allow a different runtime digest per model" would drop the only runtime binding. **Condition 1 therefore triggers: stop and report.**
+
+**Pre-existing gaps found on the way (not caused by option A):**
+1. **Same host is not enforced anywhere today.** DR-4 R4.12's host-change check `host_identity_evidence` (`src/paper1/nvidia_calibration.py:442-468`) is never called (only named in a docstring, `nvidia_commands.py:5922`).
+2. **The FINAL shared-calibration reuse check is in effect a no-op in v4.** `_verify_cli_shared_calibration_reuse` (`nvidia_commands.py:6886-7025`) looks for `source-calibration-fingerprint.json`, then `source-preflight-report.json`, then a hard-coded sibling `nvidia-campaign-v2-dev` (`:6938-6943`); with none present it compares FINAL's preflight with itself and passes (read; v4 consequence inferred). If a DEV preflight is supplied, it requires equal `runtime_sha256` (`nvidia_evidence.py:1047`) and fails by construction.
+3. **A fourth refusal the note missed: `raw_file_inventory` key conflicts.** Both capacity reports carry their own campaign's `qualification/overhead-raw.jsonl`, `e0-*.json`, `state-*.json` with different digests, and the freeze (`nvidia_calibration.py:577-587`) and the candidate merge (`nvidia_commands.py:7170-7184`) refuse conflicting keys. This would still refuse after the three digests are fixed (inferred).
+4. **`build_main_manifest` provenance** accepts config only in `{cfg, shared_cal, source_qual}` and runtime only by strict equality (`nvidia_evidence.py:966-981`, `:2171-2198`), and collect re-verifies the same (`:1952-2026`). The freeze record holds one value per digest (`nvidia_calibration.py:574-576`), so per-model digests change its payload and `freeze_sha256`.
+
+**Proposed option A′ (for the reviewer; not signable yet):**
+- **Config:** as option A, with conditions 2 and 3 (two allowed contract digests from `phase_campaigns_v4` of the release descriptor; both recorded per model; swapped/other-contract refused; source mismatch refused).
+- **Runtime:** do not compare `runtime_sha256` across campaigns. Instead, the freeze and FINAL take verified copies of the DEV and DEV-3B `qualification/preflight-report.json` (each checked: its `evidence_sha256` equals that capacity report's `runtime_sha256`), and require the stable preflight fields listed above to be equal across both DEV preflights and the FINAL preflight. A `gpu_uuid`/host difference is allowed only with R4.12 host evidence (`host_identity_evidence`, which then gets called). No new report field; a new input file per DEV campaign, following the existing `source-preflight-report.json` convention.
+- **`raw_file_inventory`:** namespace each capacity report's inventory by its source campaign (or key the merge per model), so equal keys from two campaigns do not collide.
+- **Reuse check:** replace the hard-coded `nvidia-campaign-v2-dev` lookup with the v4 DEV/DEV-3B preflight copies above, so the check is no longer a no-op.
+- This makes the same-release/same-image/same-host guarantee **stronger than today** (today only same release is enforced, transitively). It is a larger change than option A: freeze, `build_main_manifest`, collect re-verification and the reuse check, plus tests. It must land before the image.
+
+**Sign-off:** not signable until the reviewer rules on A′.
