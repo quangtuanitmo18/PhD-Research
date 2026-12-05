@@ -4,16 +4,28 @@ data. FINAL rows are refused; SELECTION rows are refused for the TRAIN gates.
 
 Row keys: ``split``, ``mark`` (the MIX1 mark, e.g. ``"1024x1024"``), ``prompt_id``, ``c_adm``,
 ``generation_mode``, ``output_tokens``, ``output_max_tokens``.
+
+CLI (sample-size record 2026-12-04 §6A.4, item 14): ``python -m analysis.preregistered.coverage_gates_v4
+--campaign-dir C --asset-root A --out R [--model-id M] [--rehearsal]`` reads TRAIN rows only through
+``campaign_rows.load_rows`` (``sealed-final/`` is never opened), writes the report once and exits 0 when
+every gate passes, 1 when a gate fails and 2 on refusal.
 """
 
 from __future__ import annotations
 
+import argparse
+import json
+import sys
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from typing import Any, Final
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
 
 from analysis.main.length_model import require_split
 from analysis.main.service_rate import CL_LEVELS, ServiceRateEstimate
+
+if TYPE_CHECKING:
+    from analysis.preregistered.campaign_rows import CampaignRows
 
 SCHEMA: Final = "p1-coverage-gates-v4"
 # Signed uniform-cap amendment A1 (2026-11-25): one output cap for all four MIX1 marks.
@@ -107,3 +119,95 @@ def coverage_report(
         gates.append(slice_cell_gate(prompts_by_cell))
     return {"schema": SCHEMA, "split": "TRAIN", "max_top_ups_per_gate_and_cell": MAX_TOP_UPS_PER_GATE_AND_CELL,
             "gates": gates, "all_passed": all(g["passed"] for g in gates)}
+
+
+COVERAGE_L_BINS: Final = (64, 256, 1024, 4096)
+
+
+def coverage_rows(loaded: CampaignRows, *, model_id: str = "main7b") -> list[dict[str, object]]:
+    """v4 row adapter: completed TRAIN rows of ``model_id`` with a MIX1 L bin and a recorded ``C_adm``."""
+    out: list[dict[str, object]] = []
+    for row in loaded.rows:
+        if row.split != "TRAIN" or row.request_status != "COMPLETED" or row.c_adm is None:
+            continue
+        if row.l_bin not in COVERAGE_L_BINS:
+            continue
+        if loaded.run_meta.get(row.run_id, {}).get("model_id") != model_id:
+            continue
+        out.append({
+            "split": row.split,
+            "mark": f"{row.l_bin}x{row.output_tokens_max}",
+            "prompt_id": row.prompt_id,
+            "c_adm": row.c_adm,
+            "generation_mode": row.generation_mode,
+            "output_tokens": row.output_tokens_actual,
+            "output_max_tokens": row.output_tokens_max,
+        })
+    return out
+
+
+def build_coverage_report(campaign_dir: Path, asset_root: Path, *, model_id: str = "main7b") -> dict[str, object]:
+    """The coverage report of a campaign tree's TRAIN rows (FINAL and SELECTION are never read)."""
+    from analysis.preregistered.campaign_rows import load_rows
+
+    loaded = load_rows(Path(campaign_dir), Path(asset_root), splits=["TRAIN"])
+    rows = coverage_rows(loaded, model_id=model_id)
+    report = coverage_report(rows)
+    report.update({
+        "ledger_sha256": loaded.ledger_sha256,
+        "asset_manifest_sha256": loaded.asset_manifest_sha256,
+        "model_id": model_id,
+        "rows_used": len(rows),
+    })
+    return report
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Coverage gates of campaign v4 on TRAIN rows (pre-FINAL gate).")
+    parser.add_argument("--campaign-dir", type=Path, required=True)
+    parser.add_argument("--asset-root", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--model-id", default="main7b")
+    parser.add_argument(
+        "--rehearsal", action="store_true",
+        help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
+    )
+    args = parser.parse_args(argv)
+    if args.out.exists() or args.out.is_symlink():
+        print(f"refusing to overwrite {args.out}", file=sys.stderr)
+        return 2
+    from analysis.preregistered.campaign_rows import (
+        AssetRootMismatchError,
+        allow_rehearsal_data,
+        check_asset_root,
+    )
+    from paper1.nvidia_rehearsal import RehearsalError, analysis_guard
+
+    try:
+        analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
+        check_asset_root(args.campaign_dir, args.asset_root)
+    except (RehearsalError, AssetRootMismatchError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    if args.rehearsal:
+        with allow_rehearsal_data():
+            report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id)
+        report["rehearsal"] = True
+        report["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision"
+    else:
+        report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id)
+    from paper1.nvidia_raw_evidence import write_once
+
+    try:
+        write_once(args.out, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    except FileExistsError:
+        print(f"refusing to overwrite {args.out}", file=sys.stderr)
+        return 2
+    gates: list[dict[str, Any]] = list(report["gates"])  # type: ignore[call-overload]
+    print(json.dumps({"out": str(args.out), "all_passed": report["all_passed"], "rows_used": report["rows_used"],
+                      "failing_gates": [g["gate"] for g in gates if not g["passed"]]}, sort_keys=True))
+    return 0 if report["all_passed"] else 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
