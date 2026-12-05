@@ -3052,6 +3052,14 @@ def stop_lifecycle_servers(campaign_dir: Path, *, port: int, term_timeout_s: flo
     return report
 
 
+def _seal_left_over_admission_sessions(cdir: Path) -> None:
+    """Seal the campaign's unsealed session traces with ``stop_mode="stop_owned"``; never raises."""
+    from paper1.nvidia_raw_evidence import seal_unsealed_admission_sessions
+
+    with suppress(Exception):
+        seal_unsealed_admission_sessions(cdir, stop_mode="stop_owned")
+
+
 def stop_owned_campaign(
     campaign_dir: Path,
     *,
@@ -3100,6 +3108,8 @@ def stop_owned_campaign(
                 reg_data["status"] = "STOPPED"
                 _write_atomic_json(owned_reg_path, reg_data)
         cdir.mkdir(parents=True, exist_ok=True)
+        # §6D.5 F1: nothing runs, so every left-over Condition C session can be sealed now.
+        _seal_left_over_admission_sessions(cdir)
         report_empty: dict[str, object] = {
             "schema_version": STOP_OWNED_SCHEMA_V2,
             "campaign_id": cid,
@@ -3269,6 +3279,8 @@ def stop_owned_campaign(
                     _write_atomic_json(owned_reg_path, reg_data)
             with suppress(FileNotFoundError):
                 stop_fence_path.unlink()
+        # §6D.5 F1: every target is confirmed dead; seal the left-over Condition C sessions.
+        _seal_left_over_admission_sessions(cdir)
     except BaseException:
         with suppress(FileNotFoundError):
             stop_fence_path.unlink()
@@ -3593,9 +3605,10 @@ def condition_c_admission_log_path_for_start(log_dir: Path, model_id: str) -> Pa
     reuses an existing one, so every Condition C start (qualify blocks, then ``collect``) needs
     a fresh file: ``admission-{model_id}-c.jsonl`` for the first start, then
     ``admission-{model_id}-c-2.jsonl``, ``-3``, ... A name counts as used when the trace or any
-    of its receipt/abort/confirm sidecars exists (I-1, v13).
+    of its receipt/abort/confirm sidecars or its harness seal (§6D.5 F1) exists (I-1, v13).
     """
     from paper1.vllm_admission import (
+        admission_seal_path,
         collector_abort_marker_path,
         collector_confirm_marker_path,
         collector_receipt_path,
@@ -3610,6 +3623,8 @@ def condition_c_admission_log_path_for_start(log_dir: Path, model_id: str) -> Pa
             collector_receipt_path(cand),
             collector_abort_marker_path(cand),
             collector_confirm_marker_path(cand),
+            # Sample-size record §6D.5 F1: the harness seal sibling claims the name too.
+            admission_seal_path(cand),
         )
         if not any(os.path.lexists(p) for p in claimed):
             return cand
@@ -3649,6 +3664,10 @@ class SingleGpuServerLifecycleManager:
         # Condition C trace file of the running server (None when its condition writes none);
         # the admission readers resolve the trace from here (I-1, v13).
         self.active_admission_log_path: str | None = None
+        # Sample-size record §6D.5 F1: the harness seal written after the last confirmed server stop,
+        # and every seal error so far (a seal error never fails a stop).
+        self.last_admission_seal: dict[str, object] | None = None
+        self.admission_seal_errors: list[str] = []
         self.running_processes: list[str] = []
         self.port_bound: bool = False
         self.quiescent_drained: bool = True
@@ -3769,6 +3788,7 @@ class SingleGpuServerLifecycleManager:
         *,
         term_timeout_s: float = 5.0,
         kill_timeout_s: float = 5.0,
+        stop_mode: str = "no_drain",
     ) -> None:
         eff_term_timeout = float(self.runtime_cfg.get("term_timeout_s", term_timeout_s))
         eff_kill_timeout = float(self.runtime_cfg.get("kill_timeout_s", kill_timeout_s))
@@ -3837,6 +3857,9 @@ class SingleGpuServerLifecycleManager:
             if hasattr(self.active_proc, "poll") and self.active_proc.poll() is None:
                 raise ProcessStopError(f"failed to stop server process handle for {server_label}")
 
+        # The process group is confirmed dead here: seal the Condition C session trace (§6D.5 F1).
+        self._seal_active_admission_trace(stop_mode)
+
         if self.active_proc is not None and hasattr(self.active_proc, "wait"):
             with suppress(Exception):
                 self.active_proc.wait(timeout=1.0)
@@ -3862,6 +3885,24 @@ class SingleGpuServerLifecycleManager:
         self._unhealthy_startup_retained = False
         self.transition_log.append(f"port_released port={self.port}")
 
+    def _seal_active_admission_trace(self, stop_mode: str) -> None:
+        """Seal the running server's Condition C trace from the file (§6D.5 F1); never raises."""
+        log_path = self.active_admission_log_path
+        if not log_path:
+            return
+        from paper1.vllm_admission import seal_trace_from_file
+
+        name = Path(log_path).name
+        try:
+            seal = seal_trace_from_file(Path(log_path), stop_mode=stop_mode)
+        except Exception as exc:  # noqa: BLE001 - a seal error is reported, never raised from a stop
+            self.last_admission_seal = None
+            self.admission_seal_errors.append(f"{name}:{type(exc).__name__}")
+            self.transition_log.append(f"admission_seal_error trace={name} error={type(exc).__name__}")
+            return
+        self.last_admission_seal = seal
+        self.transition_log.append(f"admission_seal status={seal['status']} trace={name}")
+
     def stop_without_drain(self, term_timeout_s: float = 5.0, kill_timeout_s: float = 5.0) -> None:
         """Run-limits record L4, ruling R14: after a local run failure, terminate the server (SIGTERM, then
         SIGKILL within the term/kill timeouts) WITHOUT the quiesce/drain wait, confirm the port is released
@@ -3883,6 +3924,7 @@ class SingleGpuServerLifecycleManager:
                 prior,
                 term_timeout_s=term_timeout_s,
                 kill_timeout_s=kill_timeout_s,
+                stop_mode="no_drain",
             )
         self.active_condition = None
         self.active_model = None
@@ -3901,6 +3943,8 @@ class SingleGpuServerLifecycleManager:
                 else f"{self.active_model or 'server'}-{self.active_condition or 'unknown'}"
             )
             drain_error: DrainFailureError | None = None
+            # §6D.5 F1: a server retained after an unhealthy start-up is stopped without a drain.
+            seal_mode = "startup_failure" if self._unhealthy_startup_retained else "drain"
             if not self._unhealthy_startup_retained:
                 self.transition_log.append(f"drain_quiescence server={prior}")
                 drain_timeout = float(self.runtime_cfg.get("drain_timeout_s", 30.0))
@@ -3915,6 +3959,7 @@ class SingleGpuServerLifecycleManager:
                 prior,
                 term_timeout_s=term_timeout_s,
                 kill_timeout_s=kill_timeout_s,
+                stop_mode="drain_failed" if drain_error is not None else seal_mode,
             )
             if drain_error is not None:
                 raise drain_error
@@ -4044,7 +4089,7 @@ class SingleGpuServerLifecycleManager:
                 self._verify_spawned_process_cmdline(spawned_pid)
             except BaseException:
                 with suppress(ProcessStopError):
-                    self._terminate_owned_process_and_release_port(server_tag)
+                    self._terminate_owned_process_and_release_port(server_tag, stop_mode="startup_failure")
                 raise
 
         startup_t0 = time.monotonic()
@@ -4054,7 +4099,7 @@ class SingleGpuServerLifecycleManager:
             if spawned_proc is not None or spawned_pid is not None:
                 self._unhealthy_startup_retained = True
                 with suppress(ProcessStopError):
-                    self._terminate_owned_process_and_release_port(server_tag)
+                    self._terminate_owned_process_and_release_port(server_tag, stop_mode="startup_failure")
             raise
 
         proc_alive = True
@@ -4090,7 +4135,7 @@ class SingleGpuServerLifecycleManager:
             if spawned_proc is not None or spawned_pid is not None:
                 self._unhealthy_startup_retained = True
                 try:
-                    self._terminate_owned_process_and_release_port(server_tag)
+                    self._terminate_owned_process_and_release_port(server_tag, stop_mode="startup_failure")
                 except ProcessStopError as stop_exc:
                     raise ProcessStopError(
                         f"server {server_tag} failed readiness verification on {self.get_base_url()} "
