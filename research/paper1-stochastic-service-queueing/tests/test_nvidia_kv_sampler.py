@@ -46,6 +46,28 @@ def test_sampler_writes_one_row_per_tick_and_records_failed_scrapes(tmp_path: Pa
     assert all(r["schema"] == "paper1-kv-sample-v1" and r["t_unix_ns"] > 0 for r in rows)
 
 
+def test_every_kv_row_has_a_monotonic_stamp_6d6_g5(tmp_path: Path) -> None:
+    """Sample-size record 6D.6, G5: every row, the error row included, carries t_mono_ns."""
+    calls = {"n": 0}
+
+    def fetch(url: str):
+        calls["n"] += 1
+        if calls["n"] > 2:
+            raise OSError("connection refused")
+        return {"vllm:kv_cache_usage_perc": 0.2, "running": 1.0, "waiting": 0.0}
+
+    ticks = iter([False, False, False, True])
+    out = tmp_path / "kv.jsonl"
+    run_kv_sampler("http://x/v1", out, fetch=fetch, sleep=lambda _s: None,
+                   max_seconds=None, should_stop=lambda: next(ticks))
+    rows = _rows(out)
+    assert len(rows) == 3 and rows[2]["error"] == "OSError"
+    assert all(type(r["t_mono_ns"]) is int for r in rows)
+    stamps = [r["t_mono_ns"] for r in rows]
+    assert stamps == sorted(stamps)
+    assert all(r["schema"] == "paper1-kv-sample-v1" for r in rows)
+
+
 def test_sampler_refuses_more_than_1_hz_and_an_existing_file(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="at least 1.0 s"):
         run_kv_sampler("http://x", tmp_path / "a.jsonl", interval_s=0.5, should_stop=lambda: True)

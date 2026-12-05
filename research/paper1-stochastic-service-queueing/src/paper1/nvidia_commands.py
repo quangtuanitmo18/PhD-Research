@@ -8691,8 +8691,9 @@ def run_kv_sampler(
 ) -> int:
     """Append one JSON line per sample to ``out_path`` until stopped; return the sample count.
 
-    Each line: ``{"schema", "t_unix_ns", "kv_cache_usage_perc", "running", "waiting"}`` or, when
-    the scrape fails, ``{"schema", "t_unix_ns", "error"}`` (the failure is recorded, sampling
+    Each line: ``{"schema", "t_unix_ns", "t_mono_ns", "kv_cache_usage_perc", "running",
+    "waiting"}`` or, when the scrape fails, ``{"schema", "t_unix_ns", "t_mono_ns", "error"}``
+    (``t_mono_ns`` is the monotonic stamp of sample-size record 6D.6, G5; the failure is recorded, sampling
     goes on). ``interval_s`` below one second is refused (the signed rule is at most 1 Hz);
     ``out_path`` must not exist. The loop ends on SIGTERM / SIGINT (the launcher's stop), on
     ``should_stop()`` or after ``max_seconds``.
@@ -8725,7 +8726,11 @@ def run_kv_sampler(
     try:
         with out_path.open("x", encoding="utf-8") as handle:
             while not stopped["flag"] and not (should_stop is not None and should_stop()):
-                row: dict[str, Any] = {"schema": KV_SAMPLER_SCHEMA, "t_unix_ns": time.time_ns()}
+                row: dict[str, Any] = {
+                    "schema": KV_SAMPLER_SCHEMA,
+                    "t_unix_ns": time.time_ns(),
+                    "t_mono_ns": time.monotonic_ns(),
+                }
                 try:
                     metrics = fetch(url)
                     kv = metrics.get(VLLM_KV_CACHE_USAGE_METRIC)
