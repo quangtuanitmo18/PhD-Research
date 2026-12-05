@@ -92,6 +92,8 @@ CLOSING_REPLICATES = 2
 CLOSING_REPORT_SCHEMA = "paper1-nvidia-closing-capacity-v1"
 CLOSING_REPORT_ABOVE = 0.05
 CLOSING_ACTION = "NONE_DESCRIPTIVE"
+# the paired seed of the headline drift: the opening (DEV, replicates = 1) has seed 1101 only
+CLOSING_PAIRED_SEED = QUALIFICATION_SEEDS[0]
 S6_OPENING_CAMPAIGN = {"main7b": "nvidia-campaign-v4-dev", "external3b": "nvidia-campaign-v4-dev-3b"}
 
 
@@ -710,10 +712,14 @@ def build_closing_check_report(
     """The S6 closing capacity report ``closing/capacity-closing-<model>.json`` (sample-size record §5).
 
     Pure. ``opening`` is the opening capacity report (``paper1-nvidia-capacity-v3`` dict). ``paired``
-    lists each seed with a positive mu_hat(16) in both the opening and the closing replicates;
-    ``relative_change`` is (closing - opening) / opening of lambda_cap_hat, None when either is
-    unresolved. ``reported_above_5pct`` is |relative_change| > 0.05; ``action`` is always
-    ``NONE_DESCRIPTIVE``: the check is reported, never acted on.
+    lists each seed with a positive mu_hat(16) in both the opening and a RESOLVED closing replicate.
+
+    sample-size record 2026-12-04 §5 S6 (paired; seed 1101 is the only opening replicate): the
+    headline ``relative_change`` is the paired difference of seed 1101, (closing mu16 - opening mu16)
+    / opening mu16, None when that pair is missing; ``reported_above_5pct`` is |relative_change| > 0.05.
+    ``relative_change_lambda_vs_opening`` is descriptive only: the closing lambda_cap_hat (mean of the
+    two replicates) against the opening lambda_cap_hat, None when either is unresolved. ``action`` is
+    always ``NONE_DESCRIPTIVE``: the check is reported, never acted on.
     """
     opening_reps = [
         {"seed": int(rep["seed"]), "mu16_rps": rep.get("mu16_rps")}
@@ -732,7 +738,9 @@ def build_closing_check_report(
                        "relative_change": (c_mu - o_mu) / o_mu})
     status = str(aggregate["status"])
     closing_lam = _positive_or_none(aggregate.get("lambda_cap_hat_rps"))
-    relative_change = (
+    # sample-size record 2026-12-04 §5 S6 (paired; seed 1101 is the only opening replicate)
+    headline = next((p["relative_change"] for p in paired if p["seed"] == CLOSING_PAIRED_SEED), None)
+    lambda_change = (
         (closing_lam - opening_lam) / opening_lam
         if opening_lam is not None and closing_lam is not None and status != STATUS_UNRESOLVED
         else None
@@ -751,8 +759,10 @@ def build_closing_check_report(
                     "replicates": opening_reps},
         "closing": {"replicates": [dict(e) for e in entries], "aggregate": dict(aggregate)},
         "paired": paired,
-        "relative_change": relative_change,
-        "reported_above_5pct": relative_change is not None and abs(relative_change) > CLOSING_REPORT_ABOVE,
+        "paired_seed": CLOSING_PAIRED_SEED,
+        "relative_change": headline,
+        "reported_above_5pct": headline is not None and abs(headline) > CLOSING_REPORT_ABOVE,
+        "relative_change_lambda_vs_opening": lambda_change,
         "action": CLOSING_ACTION,
         "status": status,
     }

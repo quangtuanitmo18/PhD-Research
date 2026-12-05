@@ -5163,6 +5163,10 @@ def _run_closing_check_cmd(
     order, with the qualification runner of estimate under the stage scope ``closing``. Everything is
     written under ``closing/``; the qualification files are never touched. The report compares the
     closing value with the opening value; a difference above 5 % is reported, never acted on (exit 0).
+
+    Every model of the campaign must have finished its FINAL runs (and every model's server must be
+    healthy) before either model's closing runs start. This is stricter than §5's per-model wording
+    ("after that model's last FINAL run") and follows the §6A order: S6 runs once, at the end of FINAL.
     """
     import time
 
@@ -5220,9 +5224,19 @@ def _run_closing_check_cmd(
         else:
             opening_id = cq.S6_OPENING_CAMPAIGN[model_id]
             opening_dir = resolve_campaign_dir(args.root, opening_id)
+            # Review M1 (batch 2): the opening campaign's own runtime config only; never the environment
+            # variable fallback of _load_production_runtime_config, never None.
+            opening_rt_path = opening_dir / "manifest" / "runtime-config.json"
+            try:
+                if opening_rt_path.is_symlink() or not opening_rt_path.is_file():
+                    raise ValueError(f"no runtime config {opening_rt_path}")
+                opening_rt = json.loads(opening_rt_path.read_text(encoding="utf-8"))
+                if not isinstance(opening_rt, dict):
+                    raise ValueError(f"{opening_rt_path} is not a JSON object")  # noqa: TRY004
+            except (OSError, ValueError) as exc:
+                return _refuse("closing-check", "CLOSING_POOL_MISMATCH", f"{model_id}: opening campaign: {exc}")
             probe = _LiveCapProbe(
-                model_id, "", runtime_cfg=_load_production_runtime_config(opening_dir),
-                campaign_dir=opening_dir, label_free_campaign_id=opening_id,
+                model_id, "", runtime_cfg=opening_rt, campaign_dir=opening_dir, label_free_campaign_id=opening_id,
             )
         try:
             pool = tuple(probe.prompt_pool())
@@ -5277,18 +5291,29 @@ def _run_closing_check_cmd(
         switcher = (
             rt_cfg.get("server_switcher") or rt_cfg.get("lifecycle_manager") or rt_cfg.get("condition_switch_hook")
         )
+
+        def _server_url(model_id: str) -> Any:
+            if switcher is not None and hasattr(switcher, "switch_model"):
+                return switcher.switch_model(model_id)
+            if callable(switcher):
+                return switcher(model_id, "C")
+            return _resolve_model_base_url(rt_cfg, model_id)
+
+        # Review I1 (batch 2): every model's server is health-checked before the first replicate of any
+        # model, so that a refusal writes nothing. Checked in reverse order: with a single-GPU switcher
+        # the last server started is the first model's, which the loop below then reuses.
+        for model_id in reversed(models):
+            b_url = _server_url(model_id)
+            if b_url and not _check_http_health(b_url):
+                return _refuse("closing-check", "SERVER_NOT_HEALTHY", f"{model_id}: {b_url} (before any replicate)")
         written: list[str] = []
         for model_id in models:
             watchdog.check_and_advance("stage_boundary")
             _probe, pool = pools[model_id]
-            if switcher is not None and hasattr(switcher, "switch_model"):
-                b_url = switcher.switch_model(model_id)
-            elif callable(switcher):
-                b_url = switcher(model_id, "C")
-            else:
-                b_url = _resolve_model_base_url(rt_cfg, model_id)
+            b_url = _server_url(model_id)
             if b_url and not _check_http_health(b_url):
-                return _refuse("closing-check", "SERVER_NOT_HEALTHY", f"{model_id}: {b_url}")
+                # lost after the pre-check: a stage failure (servers stopped in finally), not a refusal
+                raise RuntimeError(f"SERVER_NOT_HEALTHY: {model_id}: {b_url} (after the pre-check)")
             q_runner = runtime_hooks.get("capacity_qualification_runner")
             if not callable(q_runner):
                 q_runner = _make_qualification_runner(

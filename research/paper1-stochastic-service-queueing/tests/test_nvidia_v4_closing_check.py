@@ -52,7 +52,10 @@ def test_closing_report_pairs_seed_1101_and_never_acts() -> None:
     assert rep["paired"][0]["opening_mu16_rps"] == pytest.approx(10.0)
     assert rep["paired"][0]["closing_mu16_rps"] == pytest.approx(10.6)
     assert rep["paired"][0]["relative_change"] == pytest.approx(0.06)
-    assert rep["relative_change"] == pytest.approx(0.05) and rep["reported_above_5pct"] is False
+    # sample-size record 2026-12-04 §5 S6 (paired; seed 1101 is the only opening replicate)
+    assert rep["paired_seed"] == 1101
+    assert rep["relative_change"] == pytest.approx(0.06) and rep["reported_above_5pct"] is True
+    assert rep["relative_change_lambda_vs_opening"] == pytest.approx(0.05)  # descriptive only
     assert rep["action"] == "NONE_DESCRIPTIVE" and rep["protocol"]["seeds"] == [1101, 1102]
     assert rep["protocol"] == {"k": 16, "seeds": [1101, 1102], "qualification_completions": 1600,
                                "method": "CLOSED_LOOP_MU16", "pool_split": "TRAIN"}
@@ -62,6 +65,26 @@ def test_closing_report_pairs_seed_1101_and_never_acts() -> None:
     assert rep["status"] == cq.STATUS_RESOLVED
 
 
+def test_closing_report_headline_is_the_seed_1101_pair() -> None:
+    """sample-size record 2026-12-04 §5 S6 (paired; seed 1101 is the only opening replicate): the 5 % flag
+    follows the 1101 pair, not the two-replicate lambda_cap_hat."""
+    opening = _opening_dict(mu=[10.0])
+    entries = [_entry(1, 1101, 10.4), _entry(2, 1102, 11.0)]  # pair +4 %, lambda +7 %
+    agg = cq.aggregate_replicates(entries, qualification_completions=1600)
+    rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
+                                        entries=entries, aggregate=agg, qualification_completions=1600)
+    assert rep["relative_change"] == pytest.approx(0.04) and rep["reported_above_5pct"] is False
+    assert rep["relative_change_lambda_vs_opening"] == pytest.approx(0.07)
+    assert rep["action"] == "NONE_DESCRIPTIVE"
+
+    no_pair = [_entry(1, 1101, None, status=cq.STATUS_UNRESOLVED), _entry(2, 1102, 9.0)]
+    agg = cq.aggregate_replicates(no_pair, qualification_completions=1600)
+    rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
+                                        entries=no_pair, aggregate=agg, qualification_completions=1600)
+    assert rep["paired"] == [] and rep["relative_change"] is None and rep["reported_above_5pct"] is False
+    assert rep["relative_change_lambda_vs_opening"] is None and rep["status"] == cq.STATUS_UNRESOLVED
+
+
 def test_closing_report_flags_a_drift_above_5pct_and_keeps_unresolved() -> None:
     opening = _opening_dict(mu=[10.0])
     entries = [_entry(1, 1101, 9.4), _entry(2, 1102, 9.4)]
@@ -69,6 +92,7 @@ def test_closing_report_flags_a_drift_above_5pct_and_keeps_unresolved() -> None:
     rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
                                         entries=entries, aggregate=agg, qualification_completions=1600)
     assert rep["relative_change"] == pytest.approx(-0.06)
+    assert rep["relative_change_lambda_vs_opening"] == pytest.approx(-0.06)
     assert rep["reported_above_5pct"] is True
     assert rep["action"] == "NONE_DESCRIPTIVE"  # reported, never acted on (§5)
 
@@ -77,11 +101,12 @@ def test_closing_report_flags_a_drift_above_5pct_and_keeps_unresolved() -> None:
     rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
                                         entries=unresolved, aggregate=agg, qualification_completions=1600)
     assert rep["status"] == cq.STATUS_UNRESOLVED
-    assert rep["relative_change"] is None and rep["reported_above_5pct"] is False
+    assert rep["relative_change_lambda_vs_opening"] is None
     assert rep["action"] == "NONE_DESCRIPTIVE"
-    # the resolved closing replicate of seed 1101 is still paired with the opening
+    # the resolved closing replicate of seed 1101 is still paired with the opening: the headline stands
     assert [p["seed"] for p in rep["paired"]] == [1101]
     assert rep["paired"][0]["relative_change"] == pytest.approx(-0.01)
+    assert rep["relative_change"] == pytest.approx(-0.01) and rep["reported_above_5pct"] is False
 
 
 # ---- Task 3: the ``closing`` stage scope in evidence and export ------------------------------------
@@ -411,3 +436,53 @@ def test_closing_check_real_path_writes_run_bundles_under_closing(tmp_path, caps
     assert _tree(camp / "qualification") == before
     assert (_tree(camp / "sealed-final") if (camp / "sealed-final").exists() else {}) == sealed_before
     assert not (camp / "manifest" / "launcher.lock.json").exists()
+
+
+def test_closing_check_health_checks_every_model_before_writing(tmp_path, monkeypatch, capsys) -> None:
+    """Review I1 (batch 2): an unhealthy 3B server refuses before any replicate; nothing is written."""
+    from paper1 import nvidia_commands as cmds
+    from tests.test_nvidia_capacity_closed_loop import _SyntheticRunner
+
+    class _Switcher:
+        def __init__(self) -> None:
+            self.switched: list[str] = []
+
+        def switch_model(self, model_id: str) -> str:
+            self.switched.append(model_id)
+            return f"http://127.0.0.1:8000/{model_id}"
+
+        def drain_and_stop(self) -> None:
+            pass
+
+    monkeypatch.setattr(cmds, "_check_http_health", lambda url, *a, **k: not str(url).endswith("external3b"))
+    seeded, camp, toml, auth = _seat_final(tmp_path)
+    runner, switcher = _SyntheticRunner(), _Switcher()
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=runner,
+                        server_switcher=switcher) == 2
+    assert "SERVER_NOT_HEALTHY" in capsys.readouterr().err
+    assert not runner.requests and not (camp / "closing").exists()
+
+    # healthy: the pre-check ends on the first model's server, which the first replicate reuses
+    monkeypatch.setattr(cmds, "_check_http_health", lambda url, *a, **k: True)
+    switcher = _Switcher()
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=_SyntheticRunner(),
+                        server_switcher=switcher) == 0
+    assert switcher.switched == ["external3b", "main7b", "main7b", "external3b"]
+
+
+def test_closing_check_refuses_without_the_opening_runtime_config(tmp_path, capsys, monkeypatch) -> None:
+    """Review M1 (batch 2): the live pool needs the opening campaign's own runtime config; no fallback to
+    PAPER1_NVIDIA_RUNTIME_CONFIG or to None."""
+    from tests.test_nvidia_capacity_closed_loop import _PoolRunner, _SyntheticRunner
+
+    seeded, camp, toml, auth = _seat_final(tmp_path)
+    decoy = tmp_path / "env-runtime-config.json"
+    decoy.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("PAPER1_NVIDIA_RUNTIME_CONFIG", str(decoy))
+    runner = _SyntheticRunner()
+    # 7B keeps the hook pool; 3B takes the live pool of nvidia-campaign-v4-dev-3b, which is not on this root
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=runner,
+                        capacity_runners={"main7b": _PoolRunner()}) == 2
+    err = capsys.readouterr().err
+    assert "CLOSING_POOL_MISMATCH" in err and "nvidia-campaign-v4-dev-3b" in err and "runtime-config.json" in err
+    assert not runner.requests and not (camp / "closing").exists()
