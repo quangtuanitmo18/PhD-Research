@@ -52,12 +52,13 @@ collect-start) utc > "$MR_DIR/collect-start.utc"; echo "collect start $(cat "$MR
 spool-pull)
   start=$(utc)
   mkdir -p "$MR_SPOOL_LOCAL"
+  # --no-perms: rsync keeps the read-only mode that ingest set on received units (A2 final review m5)
   if mr_is_sealed; then : > "$MR_SPOOL_LOCAL/SEALED_DO_NOT_EXTRACT"; fi
   if [ "${MR_DRYRUN:-0}" = 1 ]; then
-    echo "DRYRUN nice -n 19 rsync -a --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit=$MR_BWLIMIT_KBPS root@HOST:$MR_SPOOL_REMOTE/ $MR_SPOOL_LOCAL/"
+    echo "DRYRUN nice -n 19 rsync -a --no-perms --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit=$MR_BWLIMIT_KBPS root@HOST:$MR_SPOOL_REMOTE/ $MR_SPOOL_LOCAL/"
     rc=0
   else
-    nice -n 19 rsync -a --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit="$MR_BWLIMIT_KBPS" \
+    nice -n 19 rsync -a --no-perms --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit="$MR_BWLIMIT_KBPS" \
       --rsync-path="nice -n 19 rsync" -e "$(RSYNC_SSH)" \
       "root@${MR_HOST:?}:/workspace/spool/$MR_CAMPAIGN_ID/" "$MR_SPOOL_LOCAL/"
     rc=$?

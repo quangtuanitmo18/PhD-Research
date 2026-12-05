@@ -151,6 +151,29 @@ def test_ingest_spool(tmp_path):
     assert again["new_units"] == 0
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="chmod does not block root")
+def test_ingest_reapplies_read_only_to_known_units(tmp_path):
+    """A2 final review m5: a later pull must not leave an ingested unit writable."""
+    d = tmp_path / "sp"
+    d.mkdir()
+    _unit(d, "0001-r1", True)
+    rec = tmp_path / "receipts.jsonl"
+    mr.ingest_spool(d, rec, T)
+    for ext in (".tar", ".sha256", ".inventory.json"):
+        (d / f"0001-r1{ext}").chmod(0o644)  # what rsync -p would restore from the pod
+    assert mr.ingest_spool(d, rec, T)["new_units"] == 0
+    for ext in (".tar", ".sha256", ".inventory.json"):
+        assert not os.stat(d / f"0001-r1{ext}").st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)
+
+
+def test_mac_pull_does_not_restore_pod_permissions():
+    t = _text("mr-mac.sh")
+    start = t.index("spool-pull)")
+    body = t[start:t.index(";;", start)]
+    rsync_lines = [ln for ln in body.splitlines() if "rsync -a" in ln]
+    assert len(rsync_lines) == 2 and all("--no-perms" in ln for ln in rsync_lines)
+
+
 def test_progress_line_has_no_size(tmp_path):
     rec = tmp_path / "r.jsonl"
     rec.write_text(json.dumps({"name": "0001-r1", "sha256": "a", "received_utc": (T - 2 * H).isoformat(), "sealed": True}) + "\n")

@@ -125,6 +125,13 @@ def _parse(ts: str) -> datetime:
     return datetime.fromisoformat(ts)
 
 
+def _read_only(paths: Iterable[Path]) -> None:
+    for p in paths:
+        mode = p.stat().st_mode
+        if mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
+            p.chmod(mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+
+
 def ingest_spool(spool_dir: Path, receipts: Path, now: datetime) -> dict:
     """Check each complete unit's SHA, make its three files read-only, record it. Never extracts a tar and
     never reads a size or a member name; only the one key ``sealed`` of the sidecar is used."""
@@ -134,15 +141,18 @@ def ingest_spool(spool_dir: Path, receipts: Path, now: datetime) -> dict:
     for tar in sorted(spool_dir.glob("*.tar")):
         name = tar.name[: -len(".tar")]
         sha_f, inv_f = spool_dir / f"{name}.sha256", spool_dir / f"{name}.inventory.json"
-        if name in known or not sha_f.is_file() or not inv_f.is_file():
+        if name in known:
+            # A2 final review m5: a later pull must not leave an ingested unit writable.
+            _read_only(p for p in (tar, sha_f, inv_f) if p.is_file() and not p.is_symlink())
+            continue
+        if not sha_f.is_file() or not inv_f.is_file():
             continue
         want = sha_f.read_text(encoding="utf-8").split()[0]
         got = _sha(tar)
         if got != want:
             bad.append(name)
             continue
-        for p in (tar, sha_f, inv_f):
-            p.chmod(p.stat().st_mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+        _read_only((tar, sha_f, inv_f))
         sealed = bool(json.loads(inv_f.read_text(encoding="utf-8")).get("sealed"))
         with open(receipts, "a", encoding="utf-8") as f:
             f.write(json.dumps({"name": name, "sha256": got, "received_utc": _utc_iso(now), "sealed": sealed},
