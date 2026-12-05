@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 
 import pytest
 
@@ -131,3 +132,103 @@ def test_mu16_command_writes_once(tree, tmp_path, capsys):
     assert body["runs"] == [CL1, RHO040]
     capsys.readouterr()
     assert s7.main(argv) == 2 and "refusing to overwrite" in capsys.readouterr().err
+
+
+# --- Task 13: perturbation, verdict recomputation, labels, host-change marks (§5 S7, 6D.9) ---
+
+OFFSETS = (0.002, -0.002, 0.001, -0.001, 0.002, -0.002, 0.0015, -0.0015)
+
+
+def _m(mean: float, p95: float, p99: float, prob: float, *, n: int = 10000, unresolved: float = 0.0) -> dict:
+    # the shape of tests/analysis/test_v4_evaluation.py::_m
+    return {"mean_total_s": mean, "p95_total_s": p95, "p99_total_s": p99, "deadline_prob": prob,
+            "n_completed": n, "unresolved_share": unresolved}
+
+
+def _runs(cell):
+    return [f"{cell}-seed{101 + i}" for i in range(8)]
+
+
+MEAS = {cell: {r: _m(1.0 + o, 2.0 + o, 3.0 + o, 0.9 + o) for r, o in zip(_runs(cell), OFFSETS, strict=True)}
+        for cell in s7.S7_CELLS}
+
+
+def _pred(mean):
+    return {"mean_total_s": mean, "p95_total_s": 2.0, "p99_total_s": 3.0, "deadline_prob": 0.9,
+            "mc_se": dict.fromkeys(("mean", "p95", "p99", "deadline"), 0.0)}
+
+
+def _fake_predictions(f):
+    return {cell: {"L1": {r: _pred(1.095 / f) for r in _runs(cell)},
+                   "M3-online": {r: _pred(1.0 / f ** 0.01) for r in _runs(cell)}}
+            for cell in s7.S7_CELLS}
+
+
+def _primary():
+    return {cell: {model: dict.fromkeys(("mean", "p95", "p99", "deadline"), "PASS") for model in ("L1", "M3-online")}
+            for cell in s7.S7_CELLS}
+
+
+def test_labels_and_factors():
+    calls = []
+    def predict(f): calls.append(f); return _fake_predictions(f)  # noqa: E704
+    rep = s7.s7_report(measured=MEAS, predict=predict, primary_verdicts=_primary(),
+                       wald=s7.mu16_wald_interval(16000, 1.5), s6_ratio=0.97)
+    assert calls == [1.0, pytest.approx(1 - 1.96 / math.sqrt(16000)), pytest.approx(1 + 1.96 / math.sqrt(16000)), 0.97]
+    assert rep["labels"]["E3:0.92"]["L1"]["mean"] == "CAPACITY_SENSITIVE"
+    assert rep["labels"]["E3:0.92"]["M3-online"]["mean"] == "ROBUST"
+    assert rep["primary_verdicts_changed"] is False and rep["a1_unchanged"] is True
+    # extra checks of the fixture design
+    assert rep["factors"] == {"wald_lower": pytest.approx(1 - 1.96 / math.sqrt(16000)),
+                              "wald_upper": pytest.approx(1 + 1.96 / math.sqrt(16000)), "s6_ratio": 0.97}
+    assert "s6_ratio_status" not in rep
+    assert rep["verdicts_by_factor"]["wald_lower"]["E3:0.92"]["L1"]["mean"] in ("FAIL", "INCONCLUSIVE")
+    assert rep["verdicts_by_factor"]["wald_upper"]["E3:0.92"]["L1"]["mean"] == "PASS"
+    assert all(rep["labels"][c]["L1"][m] == "ROBUST" for c in s7.S7_CELLS for m in ("p95", "p99", "deadline"))
+    assert rep["primary_verdicts"] == _primary()
+    assert rep["stationary_lambda_max_recomputed"] is False and rep["batch_means"] is None
+    assert rep["wald"]["d16"] == 16000
+
+
+def test_s7_refuses_when_f1_does_not_reproduce_the_primary_verdicts():
+    bad = _primary(); bad["E3:0.92"]["L1"]["mean"] = "FAIL"
+    with pytest.raises(ValueError, match="f = 1"):
+        s7.s7_report(measured=MEAS, predict=_fake_predictions, primary_verdicts=bad,
+                     wald=s7.mu16_wald_interval(16000, 1.5), s6_ratio=None)
+
+
+def test_no_s6_ratio_and_host_change_marking():
+    rep = s7.s7_report(measured=MEAS, predict=_fake_predictions, primary_verdicts=_primary(),
+                       wald=s7.mu16_wald_interval(16000, 1.5), s6_ratio=None,
+                       host_changed_run_ids={"E3:0.92-seed103"})
+    assert rep["s6_ratio_status"] == "S6_RATIO_NOT_AVAILABLE" and "s6_ratio" not in rep["factors"]
+    assert rep["host_change"]["E3:0.92"] == {"marked": True, "runs": ["E3:0.92-seed103"]}
+    assert rep["host_change"]["E3:0.85"]["marked"] is False
+
+
+def test_perturbation_helpers():
+    assert s7.perturbed_rates((1.0, 2.0), 1.01) == (1.01, 2.02)
+    assert s7.perturbed_kernel(lambda *a: 2.0, 1.25)(None, 1, 0, random.Random(0)) == 1.6
+    assert s7.s6_capacity_ratio(10.0, 9.7) == pytest.approx(0.97)
+
+
+def test_perturbed_kernel_keeps_the_rng_stream():
+    base = lambda _i, _c, _q, rng: rng.expovariate(1.0)
+    a, b = random.Random(7), random.Random(7)
+    scaled = s7.perturbed_kernel(base, 2.0)
+    assert [scaled(0, 1, 0, a) for _ in range(5)] == pytest.approx([base(0, 1, 0, b) / 2.0 for _ in range(5)])
+
+
+def test_perturbed_l1_const_rates_scale_mu_k():
+    from analysis.main.queue_models import l1_const_rates
+    rates = (1.0, 1.8, 2.4, 3.0)
+    assert l1_const_rates(s7.perturbed_rates(rates, 0.9)[-1], 4) == pytest.approx(
+        s7.perturbed_rates(l1_const_rates(rates[-1], 4), 0.9))
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, math.nan, math.inf, True])
+def test_perturbation_refuses_bad_factors(bad):
+    with pytest.raises(ValueError):
+        s7.perturbed_rates((1.0,), bad)
+    with pytest.raises(ValueError):
+        s7.perturbed_kernel(lambda *a: 1.0, bad)

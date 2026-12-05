@@ -5,6 +5,14 @@ dependence and server noise, and the batch-means SE reported beside it (descript
 ``docs/evidence/sample-size-planning-2026-12-04/scripts/mu16_se.py``). mu_hat(16) comes from the
 TRAIN runs of the mu stages through ``estimate_mu`` (DR-2 R2.5); nothing here reads SELECTION or
 FINAL rows. ``analysis.main.service_rate`` is used read-only.
+
+Part 2: the perturbation. A uniform speed factor f is applied to every model (all mu_hat(c) of L1
+and L1-const; every service time drawn from the M3 kernel, online and oracle, divided by f). The
+verdicts at E3 0.85 and 0.92 are recomputed at both Wald ends and at the S6 closing-to-opening
+capacity ratio, and each is labelled ROBUST or CAPACITY_SENSITIVE. Verdicts from runs after a
+host change are marked (6D.9). A-1 is unchanged, the primary verdict is never changed by S7, and
+the stationary lambda_max is not recomputed. ``s7_report`` is called by the FINAL evaluation glue
+(item 17), which owns ``predict``.
 """
 
 from __future__ import annotations
@@ -15,10 +23,11 @@ import json
 import math
 import statistics
 import sys
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
+from analysis.main.evaluation_v4 import evaluate_metric, p99_completion_floor
 from analysis.main.service_rate import (
     TrajectoryIntegrityError,
     Window,
@@ -27,6 +36,7 @@ from analysis.main.service_rate import (
     occupancy_counts,
     running_trajectory,
 )
+from analysis.main.uncertainty import UncertaintyPolicy
 from analysis.preregistered import diagnostics_v4
 
 K16: Final = 16
@@ -35,6 +45,12 @@ Z95: Final = 1.96
 WALD_NOTE: Final = "Wald; ignores serial dependence and server noise (sample-size record §5 S7)"
 COMPUTED, NOT_COMPUTED = "COMPUTED", "NOT_COMPUTED"
 SCHEMA_MU16: Final = "paper1-s7-mu16-v1"
+SCHEMA_S7: Final = "paper1-s7-capacity-sensitivity-v1"
+S7_CELLS: Final = ("E3:0.85", "E3:0.92")
+ROBUST: Final = "ROBUST"
+CAPACITY_SENSITIVE: Final = "CAPACITY_SENSITIVE"
+S6_RATIO_NOT_AVAILABLE: Final = "S6_RATIO_NOT_AVAILABLE"
+S7_SENSITIVITY_BLOCK: Final = {"status": "NOT_COMPUTED_S7_PERTURBATION"}
 
 
 def mu16_wald_interval(d16: int, mu16: float) -> dict[str, Any]:
@@ -203,6 +219,120 @@ def mu16_section(campaign_dir: Path, asset_root: Path, *, model_id: str = "main7
         "ledger_sha256": loaded.ledger_sha256,
         **body,
     }
+
+
+def _check_factor(f: float) -> float:
+    if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(f) or f <= 0:
+        raise ValueError(f"speed factor must be finite and positive, got {f!r}")
+    return float(f)
+
+
+def perturbed_rates(rates: Sequence[float], f: float) -> tuple[float, ...]:
+    """f * mu_hat(c) for every c (L1; L1-const takes the scaled mu_hat(K) via ``l1_const_rates``)."""
+    f = _check_factor(f)
+    return tuple(f * float(r) for r in rates)
+
+
+def perturbed_kernel(kernel: Callable[..., float], f: float) -> Callable[..., float]:
+    """The M3 kernel with every drawn duration divided by f; same arguments, same rng stream."""
+    f = _check_factor(f)
+
+    def scaled(*args: Any, **kwargs: Any) -> float:
+        return float(kernel(*args, **kwargs)) / f
+
+    return scaled
+
+
+def s6_capacity_ratio(opening_rps: float, closing_rps: float) -> float:
+    """S6 closing-to-opening capacity ratio (closing / opening). The caller chooses the pairing."""
+    return _check_factor(closing_rps) / _check_factor(opening_rps)
+
+
+def _verdicts(
+    measured: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    predicted: Mapping[str, Mapping[str, Mapping[str, Mapping[str, Any]]]],
+    shape: Mapping[str, Mapping[str, Mapping[str, str]]],
+    policy: UncertaintyPolicy | None,
+) -> dict[str, dict[str, dict[str, str]]]:
+    out: dict[str, dict[str, dict[str, str]]] = {}
+    for cell in S7_CELLS:
+        floor = p99_completion_floor(cell, policy)
+        out[cell] = {}
+        for model, metrics in shape[cell].items():
+            if model not in predicted.get(cell, {}):
+                raise ValueError(f"S7: the prediction has no model {model!r} in cell {cell}")
+            out[cell][model] = {
+                metric: str(evaluate_metric(
+                    measured[cell], predicted[cell][model], metric, policy=policy, final_cell=True,
+                    p99_min_completions=floor, sensitivity=dict(S7_SENSITIVITY_BLOCK),
+                )["verdict"])
+                for metric in metrics
+            }
+    return out
+
+
+def s7_report(
+    *,
+    measured: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    predict: Callable[[float], Mapping[str, Mapping[str, Mapping[str, Mapping[str, Any]]]]],
+    primary_verdicts: Mapping[str, Mapping[str, Mapping[str, str]]],
+    wald: Mapping[str, Any],
+    s6_ratio: float | None,
+    host_changed_run_ids: Collection[str] = (),
+    batch_means: Mapping[str, Any] | None = None,
+    policy: UncertaintyPolicy | None = None,
+) -> dict[str, Any]:
+    """S7 at E3 0.85 and 0.92: verdicts at f = 1 (must equal the primary ones), at both Wald ends
+    and at the S6 ratio; labels ROBUST / CAPACITY_SENSITIVE; host-change marks (§5 S7, 6D.9)."""
+    for cell in S7_CELLS:
+        if cell not in primary_verdicts or cell not in measured:
+            raise ValueError(f"S7: cell {cell} is missing from the primary verdicts or the measured runs")
+    factors: dict[str, float] = {
+        "wald_lower": _check_factor(wald["factors"]["wald_lower"]),
+        "wald_upper": _check_factor(wald["factors"]["wald_upper"]),
+    }
+    if s6_ratio is not None:
+        factors["s6_ratio"] = _check_factor(s6_ratio)
+    primary = {cell: {model: {metric: str(v) for metric, v in metrics.items()}
+                      for model, metrics in primary_verdicts[cell].items()} for cell in S7_CELLS}
+    reproduced = _verdicts(measured, predict(1.0), primary, policy)
+    if reproduced != primary:
+        raise ValueError("S7: f = 1 does not reproduce the primary verdicts")
+    by_factor = {name: _verdicts(measured, predict(f), primary, policy) for name, f in factors.items()}
+    labels = {
+        cell: {
+            model: {
+                metric: ROBUST if all(by_factor[name][cell][model][metric] == verdict for name in factors)
+                else CAPACITY_SENSITIVE
+                for metric, verdict in metrics.items()
+            }
+            for model, metrics in primary[cell].items()
+        }
+        for cell in S7_CELLS
+    }
+    host_changed = set(host_changed_run_ids)
+    host_change = {}
+    for cell in S7_CELLS:
+        runs = sorted(host_changed & set(measured[cell]))
+        host_change[cell] = {"marked": bool(runs), "runs": runs}
+    report: dict[str, Any] = {
+        "schema_version": SCHEMA_S7,
+        "cells": list(S7_CELLS),
+        "factors": factors,
+        "primary_verdicts": primary,
+        "verdicts_by_factor": by_factor,
+        "labels": labels,
+        "host_change": host_change,
+        "primary_verdicts_changed": False,
+        "a1_unchanged": True,
+        "stationary_lambda_max_recomputed": False,
+        "wald": dict(wald),
+        "batch_means": dict(batch_means) if batch_means is not None else None,
+        "note": "uniform speed factor on every model; labels go to the reproducibility package (§5 S7)",
+    }
+    if s6_ratio is None:
+        report["s6_ratio_status"] = S6_RATIO_NOT_AVAILABLE
+    return report
 
 
 def main(argv: Sequence[str] | None = None) -> int:
