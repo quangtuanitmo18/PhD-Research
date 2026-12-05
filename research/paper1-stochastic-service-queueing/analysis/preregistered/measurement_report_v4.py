@@ -35,7 +35,7 @@ import hashlib
 import json
 import statistics
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -503,6 +503,80 @@ def _send_to_queued(raw: RunRawFields, t_ms_by_attempt: Mapping[int, float | Non
     return section
 
 
+VLLM_LOG_DIR: Final = Path("logs") / "vllm"
+EXPORT_INVENTORY: Final = Path("manifest") / "export-inventory.json"
+_ADMISSION_SESSION_OK: Final = frozenset({"COLLECTOR_FINAL", "SEALED"})
+
+
+def _vllm_logs_truncated(campaign_dir: Path) -> list[str]:
+    """Names of ``logs/vllm/*.log`` that carry the harness truncation marker (streamed, never printed)."""
+    from paper1.nvidia_runtime import VLLM_LOG_TRUNCATION_MARKER
+
+    log_dir = campaign_dir / VLLM_LOG_DIR
+    if not log_dir.is_dir():
+        return []
+    marker, keep = VLLM_LOG_TRUNCATION_MARKER, len(VLLM_LOG_TRUNCATION_MARKER) - 1
+    found: list[str] = []
+    for path in sorted(log_dir.glob("*.log")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        tail = b""
+        with path.open("rb") as fh:
+            while chunk := fh.read(1 << 20):
+                if marker in (window := tail + chunk):
+                    found.append(path.name)
+                    break
+                tail = window[-keep:]
+    return found
+
+
+def _evidence_integrity(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[str, Any]],
+                        run_ids: Collection[str]) -> dict[str, Any]:
+    """Seal, segment and truncation rows (sample-size record 6D.5 F3, 6D.6 G4).
+
+    Failures are visible, never blocking: pilot trees are unsealed by history and must still produce a
+    report. ``sealed-final/`` is never opened. Bytes and names only; nothing from a session is parsed.
+    """
+    from paper1.nvidia_raw_evidence import (
+        admission_segment_problems,
+        admission_session_label,
+        admission_session_status,
+        admission_session_traces,
+    )
+
+    campaign_dir = Path(campaign_dir)
+    sessions = {
+        admission_session_label(campaign_dir, trace): admission_session_status(trace)
+        for trace in admission_session_traces(campaign_dir, include_sealed_final=False)
+    }
+    segment_problems = admission_segment_problems(campaign_dir, ledger_runs, run_ids=set(run_ids))
+    truncated = _vllm_logs_truncated(campaign_dir)
+    failures = [f"ADMISSION_SESSION_{status}:{name}" for name, status in sessions.items()
+                if status not in _ADMISSION_SESSION_OK]
+    failures += segment_problems
+    failures += [f"VLLM_LOG_TRUNCATED:{name}" for name in truncated]
+    inventory = campaign_dir / EXPORT_INVENTORY
+    if inventory.is_file():
+        try:
+            payload = json.loads(inventory.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None
+        defects = payload.get("admission_evidence_defects") if isinstance(payload, Mapping) else None
+        if isinstance(defects, list):
+            failures += [f"EXPORT_INVENTORY_ADMISSION_DEFECT:{d}" for d in defects]
+        elif isinstance(payload, Mapping) and defects is None:
+            failures.append("EXPORT_INVENTORY_PRE_A2_NO_ADMISSION_KEY")
+        else:
+            failures.append("EXPORT_INVENTORY_UNREADABLE")
+    return {
+        "role": "INTEGRITY (sample-size record 6D.5 F3, 6D.6 G4)",
+        "admission_sessions": sessions,
+        "segment_problems": segment_problems,
+        "vllm_logs_truncated": truncated,
+        "failures": failures,
+    }
+
+
 def build_report(campaign_dir: Path, asset_root: Path, *, slice_manifest: Path | None = None) -> dict[str, Any]:
     """The measurement-checks report of the TRAIN and SELECTION runs of a campaign tree."""
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
@@ -553,6 +627,7 @@ def build_report(campaign_dir: Path, asset_root: Path, *, slice_manifest: Path |
     campaign_rows = [*_m8(loaded, by_run, manifest_path), *_sampler_pair(loaded, raws, ledger_runs)]
     if {c["check"] for c in campaign_rows} != set(CAMPAIGN_CHECKS):
         raise RuntimeError("a campaign-level check has no row")
+    integrity = _evidence_integrity(campaign_dir, ledger_runs, set(loaded.used_runs))
     every = [c for body in runs.values() for c in body["checks"]] + campaign_rows
     return {
         "schema_version": SCHEMA,
@@ -567,9 +642,11 @@ def build_report(campaign_dir: Path, asset_root: Path, *, slice_manifest: Path |
         "timeouts": _timeouts(loaded),
         "warmup_per_token": _warmup_per_token(campaign_dir, ledger_runs),
         "gaps": _gaps(ledger_runs, ledger, campaign_dir),
+        "evidence_integrity": integrity,
         "summary": {
             "runs": len(runs),
             "rows": len(every),
+            "integrity_failures": integrity["failures"],
             "outcomes": {name: sum(1 for c in every if c["outcome"] == name) for name in (PASS, FAIL, NOT_COMPUTED)},
             "blocking_failures": sorted(
                 [f"{run_id}:{c['check']}" for run_id, body in runs.items() for c in body["checks"] if c["blocking"]]
@@ -622,7 +699,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     summary = report["summary"]
     print(json.dumps({"out": str(args.out), **summary["outcomes"],
-                      "blocking_failures": len(summary["blocking_failures"])}, sort_keys=True))
+                      "blocking_failures": len(summary["blocking_failures"]),
+                      "integrity_failures": len(summary["integrity_failures"])}, sort_keys=True))
     return 1 if summary["blocking_failures"] else 0
 
 

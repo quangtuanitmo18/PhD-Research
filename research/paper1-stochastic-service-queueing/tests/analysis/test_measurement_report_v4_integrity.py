@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from analysis.preregistered import measurement_report_v4 as rep
+from paper1.nvidia_raw_evidence import admission_session_label
+from paper1.nvidia_runtime import VLLM_LOG_TRUNCATION_MARKER
 
 SLICE_BODY = json.dumps({"repeat_subset": {}}).encode()
 
@@ -66,3 +68,71 @@ def test_no_manifest_anywhere_gives_none(tmp_path: Path) -> None:
     root = _asset_root(tmp_path, bound_sha=None)
     assert rep.resolve_slice_manifest(root, None) is None
 
+
+# ---- Task 10: evidence_integrity (sample-size record 6D.5 F3, 6D.6 G4) ----
+
+def _session(campaign: Path, *, name: str = "admission-main7b-c.jsonl", sub: str = "logs/admission",
+             receipt: dict | None = None) -> Path:
+    trace = campaign / sub / name
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    trace.write_bytes(b"")
+    receipt_file = trace.with_name(f"{trace.name}.receipt.json")
+    receipt_file.write_text(json.dumps(receipt or {"flush_status": "IN_PROGRESS"}), encoding="utf-8")
+    return trace
+
+
+def test_an_unsealed_session_is_a_visible_integrity_failure(tmp_path: Path) -> None:
+    trace = _session(tmp_path)
+    section = rep._evidence_integrity(tmp_path, {}, set())
+    code = f"ADMISSION_SESSION_UNSEALED:{admission_session_label(tmp_path, trace)}"
+    assert code in section["failures"]
+    assert section["admission_sessions"] == {"logs/admission/admission-main7b-c.jsonl": "UNSEALED"}
+    assert section["role"].startswith("INTEGRITY")
+
+
+def test_a_sealed_session_passes(tmp_path: Path) -> None:
+    from paper1.vllm_admission import seal_trace_from_file
+
+    trace = _session(tmp_path)
+    seal_trace_from_file(trace, stop_mode="drain")
+    section = rep._evidence_integrity(tmp_path, {}, set())
+    assert section["admission_sessions"] == {"logs/admission/admission-main7b-c.jsonl": "SEALED"}
+    assert section["failures"] == []
+
+
+def test_a_truncated_vllm_log_is_listed(tmp_path: Path) -> None:
+    log_dir = tmp_path / "logs" / "vllm"
+    log_dir.mkdir(parents=True)
+    (log_dir / "main7b-C.log").write_bytes(b"line\n" + VLLM_LOG_TRUNCATION_MARKER + b"268435456 bytes]\n")
+    (log_dir / "other.log").write_bytes(b"fine\n")
+    section = rep._evidence_integrity(tmp_path, {}, set())
+    assert section["vllm_logs_truncated"] == ["main7b-C.log"]
+    assert "VLLM_LOG_TRUNCATED:main7b-C.log" in section["failures"]
+
+
+def test_a_clean_tree_has_no_integrity_failure(tmp_path: Path) -> None:
+    section = rep._evidence_integrity(tmp_path, {}, set())
+    assert section["failures"] == []
+    assert section["admission_sessions"] == {}
+    assert section["vllm_logs_truncated"] == []
+    assert section["segment_problems"] == []
+
+
+def test_sealed_final_is_not_listed(tmp_path: Path) -> None:
+    _session(tmp_path, sub="sealed-final/logs/admission", name="admission-final-c.jsonl")
+    section = rep._evidence_integrity(tmp_path, {}, set())
+    assert section["admission_sessions"] == {}
+    assert section["failures"] == []
+
+
+def test_an_export_inventory_defect_is_reported_and_a_pre_a2_inventory_is_named(tmp_path: Path) -> None:
+    inv = tmp_path / "manifest" / "export-inventory.json"
+    inv.parent.mkdir()
+    inv.write_text(json.dumps({"admission_evidence_defects": ["ADMISSION_SEGMENT_MISMATCH:run-1"]}), encoding="utf-8")
+    section = rep._evidence_integrity(tmp_path, {}, set())
+    assert "EXPORT_INVENTORY_ADMISSION_DEFECT:ADMISSION_SEGMENT_MISMATCH:run-1" in section["failures"]
+    inv.write_text(json.dumps({"other": 1}), encoding="utf-8")
+    section = rep._evidence_integrity(tmp_path, {}, set())
+    assert section["failures"] == ["EXPORT_INVENTORY_PRE_A2_NO_ADMISSION_KEY"]
+    inv.write_text(json.dumps({"admission_evidence_defects": []}), encoding="utf-8")
+    assert rep._evidence_integrity(tmp_path, {}, set())["failures"] == []
