@@ -84,6 +84,16 @@ CAPACITY_QUALIFICATION_CONFIG_INVALID = "CAPACITY_QUALIFICATION_CONFIG_INVALID"
 CAPACITY_QUALIFICATION_BUDGET_FACTOR = 2.0
 RUNTIME_KEYS = ("capacity_qualification_replicates", "capacity_qualification_completions")
 
+# S6 closing capacity check (signed sample-size record 2026-12-04 §5, form (i)): two closed-loop k = 16
+# replicates per model after its last FINAL run, under ``closing/`` only, compared with the opening value
+# (the DEV capacity report the FINAL campaign binds). A difference above 5 % is reported, never acted on.
+CLOSING_DIRNAME = "closing"
+CLOSING_REPLICATES = 2
+CLOSING_REPORT_SCHEMA = "paper1-nvidia-closing-capacity-v1"
+CLOSING_REPORT_ABOVE = 0.05
+CLOSING_ACTION = "NONE_DESCRIPTIVE"
+S6_OPENING_CAMPAIGN = {"main7b": "nvidia-campaign-v4-dev", "external3b": "nvidia-campaign-v4-dev-3b"}
+
 
 class CapacityQualificationConfigError(ValueError):
     """The runtime config has no signed replicate count or D16 target (``..._MISSING``), or a value
@@ -679,6 +689,73 @@ def with_check_probe(report: Any, evaluation: Any) -> Any:
     probes = (*report.probes, evaluation)
     provisional = replace(report, probes=probes, probe_count=len(probes), evidence_sha256="")
     return replace(provisional, evidence_sha256=canonical_sha256(capacity_report_payload(provisional)))
+
+
+def _positive_or_none(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def build_closing_check_report(
+    *,
+    model_id: str,
+    opening: Mapping[str, Any],
+    opening_sha256: str,
+    entries: Sequence[Mapping[str, Any]],
+    aggregate: Mapping[str, Any],
+    qualification_completions: int,
+) -> dict[str, Any]:
+    """The S6 closing capacity report ``closing/capacity-closing-<model>.json`` (sample-size record §5).
+
+    Pure. ``opening`` is the opening capacity report (``paper1-nvidia-capacity-v3`` dict). ``paired``
+    lists each seed with a positive mu_hat(16) in both the opening and the closing replicates;
+    ``relative_change`` is (closing - opening) / opening of lambda_cap_hat, None when either is
+    unresolved. ``reported_above_5pct`` is |relative_change| > 0.05; ``action`` is always
+    ``NONE_DESCRIPTIVE``: the check is reported, never acted on.
+    """
+    opening_reps = [
+        {"seed": int(rep["seed"]), "mu16_rps": rep.get("mu16_rps")}
+        for rep in opening.get("replicates") or () if isinstance(rep, Mapping) and "seed" in rep
+    ]
+    opening_lam = _positive_or_none(opening.get("lambda_cap_hat_rps"))
+    opening_by_seed = {rep["seed"]: _positive_or_none(rep["mu16_rps"]) for rep in opening_reps}
+    paired: list[dict[str, Any]] = []
+    for entry in entries:
+        seed = int(entry["seed"])
+        o_mu = opening_by_seed.get(seed)
+        c_mu = _positive_or_none(entry.get("mu16_rps")) if entry.get("status") == STATUS_RESOLVED else None
+        if o_mu is None or c_mu is None:
+            continue
+        paired.append({"seed": seed, "opening_mu16_rps": o_mu, "closing_mu16_rps": c_mu,
+                       "relative_change": (c_mu - o_mu) / o_mu})
+    status = str(aggregate["status"])
+    closing_lam = _positive_or_none(aggregate.get("lambda_cap_hat_rps"))
+    relative_change = (
+        (closing_lam - opening_lam) / opening_lam
+        if opening_lam is not None and closing_lam is not None and status != STATUS_UNRESOLVED
+        else None
+    )
+    return {
+        "schema": CLOSING_REPORT_SCHEMA,
+        "model_id": str(model_id),
+        "protocol": {
+            "k": QUALIFICATION_K,
+            "seeds": list(QUALIFICATION_SEEDS[:CLOSING_REPLICATES]),
+            "qualification_completions": int(qualification_completions),
+            "method": CAPACITY_METHOD,
+            "pool_split": "TRAIN",
+        },
+        "opening": {"capacity_sha256": str(opening_sha256), "lambda_cap_hat_rps": opening_lam,
+                    "replicates": opening_reps},
+        "closing": {"replicates": [dict(e) for e in entries], "aggregate": dict(aggregate)},
+        "paired": paired,
+        "relative_change": relative_change,
+        "reported_above_5pct": relative_change is not None and abs(relative_change) > CLOSING_REPORT_ABOVE,
+        "action": CLOSING_ACTION,
+        "status": status,
+    }
 
 
 # ---- the real closed-loop run --------------------------------------------------------------------
