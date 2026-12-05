@@ -56,12 +56,18 @@ class FinalGate:
     Only :func:`open_final_gate` creates a usable gate; :func:`load_rows` refuses FINAL without one.
     """
 
-    __slots__ = ("_ok", "manifest_sha256", "receipt_sha256", "schedule_hashes", "sealed")
+    __slots__ = (
+        "_ok", "manifest_sha256", "opening_event", "opening_line_sha256", "opening_time_utc",
+        "receipt_sha256", "schedule_hashes", "sealed",
+    )
 
     def __init__(
         self, manifest_sha256: str, receipt_sha256: str, _ok: object,
         schedule_hashes: Mapping[str, str] | None = None,
         sealed: SealedBinding | None = None,
+        opening_event: str | None = None,
+        opening_time_utc: str | None = None,
+        opening_line_sha256: str | None = None,
     ) -> None:
         self.manifest_sha256 = manifest_sha256
         self.receipt_sha256 = receipt_sha256
@@ -70,6 +76,10 @@ class FinalGate:
         self.schedule_hashes = dict(schedule_hashes or {})
         # set only by open_sealed_final_gate (v4 campaigns, sample-size record §6A.3)
         self.sealed = sealed
+        # the opening-log line this gate wrote (event, time, sha256 of the line bytes); v3: None
+        self.opening_event = opening_event
+        self.opening_time_utc = opening_time_utc
+        self.opening_line_sha256 = opening_line_sha256
 
 
 _GATE_TOKEN: Final = object()
@@ -187,7 +197,8 @@ def open_sealed_final_gate(
     """The v4 sealed FINAL gate (sample-size record 2026-12-04 §6A.2-6A.3, §6D.2 a).
 
     Every check runs before the opening is logged; a refused opening writes no log line. Further
-    checks go before the ``record_opening`` call, which stays last.
+    checks go before the ``record_opening_line`` call, which stays last. The log is the one fixed
+    path ``sealed_final.opening_log_path(campaign_dir, campaign_id)``; any other ``opening_log`` is refused.
     """
     campaign_dir = Path(campaign_dir)
     # 1. a v4 campaign and its COPY_VERIFIED receipt
@@ -195,6 +206,10 @@ def open_sealed_final_gate(
     campaign_id = ledger.get("campaign_id")
     if not (isinstance(campaign_id, str) and campaign_id.startswith(V4_CAMPAIGN_PREFIX)):
         raise ValueError(f"sealed FINAL gate needs a {V4_CAMPAIGN_PREFIX} campaign, got {campaign_id!r}")
+    # the one opening log of this campaign (record §6A.3 step 4); any other path is refused
+    log_path = sealed_final.opening_log_path(campaign_dir, campaign_id)
+    if Path(opening_log).resolve() != log_path:
+        raise ValueError(f"opening log must be {log_path} (one fixed log per campaign, record §6A.3)")
     check_receipt(copy_receipt, campaign_dir, campaign_id)
     receipt = _read_json(Path(copy_receipt))
     # 2. the export inventory the receipt names, of this ledger
@@ -249,12 +264,14 @@ def open_sealed_final_gate(
         external3b_manifest_sha256=m3_sha,
     )
     # 8. the single logged opening: always last
-    sealed_final.record_opening(
-        Path(opening_log), asdict(binding), reason=reopen_reason, now=now
-    )
+    opening = sealed_final.record_opening_line(log_path, asdict(binding), reason=reopen_reason, now=now)
     policy = (m7_manifest.freeze_context.evaluation_policy or {}) if m7_manifest.freeze_context else {}
     hashes = (policy.get("queue_policy") or {}).get("final_schedule_sha256_by_run") or {}
-    return FinalGate(m7_sha, main7b.expected_receipt_sha256, _GATE_TOKEN, hashes, sealed=binding)
+    return FinalGate(
+        m7_sha, main7b.expected_receipt_sha256, _GATE_TOKEN, hashes, sealed=binding,
+        opening_event=opening.event, opening_time_utc=opening.time_utc,
+        opening_line_sha256=opening.line_sha256,
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -416,6 +416,7 @@ def test_final_bundles_skip_e5_without_3b(v4_tree):
     assert [r["run_id"] for r in report["runs_not_opened"]] == [V4_E5]
     assert {b["stage"] for b in bundles} == {"E3"}
     assert report["runs_excluded"] == [] and report["sealed"]["external3b_receipt_sha256"] is None
+    assert report["opening"] is None  # a hand-built gate wrote no opening-log line
 
 
 def test_final_bundles_with_3b_include_e5(v4_tree):
@@ -427,7 +428,7 @@ def test_final_bundles_with_3b_include_e5(v4_tree):
     assert report["sealed"]["sealed_final_inventory_sha256"] == FIXTURE_DIGEST
 
 
-def test_cli_v4_final_requires_opening_log(v4_tree, tmp_path, clean):
+def test_cli_v4_final_requires_opening_log(v4_tree, tmp_path, clean, capsys):
     campaign, assets, _plans, _freeze = v4_tree
     rc = write_receipt(tmp_path / "rc.json", campaign, V4_CID)
     (tmp_path / "m.json").write_text("{}")
@@ -436,3 +437,119 @@ def test_cli_v4_final_requires_opening_log(v4_tree, tmp_path, clean):
                 "--frozen-manifest", str(tmp_path / "m.json"), "--freeze-receipt", str(tmp_path / "r.json"),
                 "--expected-freeze-receipt-sha256", "0" * 64, "--external3b-not-frozen"]) == 2
     assert not (tmp_path / "o").exists()
+    assert "--opening-log" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- v4 end to end through the CLI (final review)
+
+
+def _v4_frozen(pilot, out, *, hashes, deadlines, digest, mc_replications):
+    """A real v2 frozen bundle over the pilot fit, bound to this v4 campaign's FINAL schedules."""
+    import analysis.main.service_model as sm
+    from analysis.main.length_model import AnalysisContract, fit_length
+    from analysis.main.uncertainty import UncertaintyPolicy
+
+    campaign, assets, plans = pilot
+    train, _ = mr.model_rows(campaign, assets, splits=["TRAIN"], plans=plans)
+    selection, _ = mr.model_rows(campaign, assets, splits=["SELECTION"], plans=plans)
+    c = AnalysisContract()
+    lm = fit_length(train, c)
+    sel = sm.select_service_family(train, selection, families=("lognormal",), contract=c, length_model=lm)
+    s0 = sm.fit_s0(train, winning_family=sel.winning_family, contract=c, length_model=lm,
+                   policy=sm.S0Policy(min_rows_per_mode=30))
+    qp = sm.QueuePolicy(mc_replications=mc_replications, final_schedule_sha256_by_run=hashes)
+    src, lock = sm.compute_analysis_source_digests()
+    ctx = sm.FreezeContext(
+        feature_policy=sm.build_default_feature_policy(c, c),
+        selection_provenance={"train_split_sha256": mr.split_sha256(train),
+                              "selection_split_sha256": mr.split_sha256(selection),
+                              "train_run_ids": sorted({r["run_id"] for r in train}),
+                              "selection_run_ids": sorted({r["run_id"] for r in selection}),
+                              "evidence_kind": "OFFLINE_SYNTHETIC"},
+        source_file_digests=src, dependency_lock_sha256=lock,
+        evaluation_policy=sm.build_t10_evaluation_policy(deadlines_s=deadlines, queue_policy=qp,
+                                                         uncertainty_policy=UncertaintyPolicy()),
+        s0_identity=sm.s0_identity_payload(s0), crps_policy=sel.crps_policy,
+    )
+    manifest = sm.freeze_models({"length": lm, "service": sel.winning_model}, sel, freeze_context=ctx)
+    return sm.write_frozen_model_bundle(manifest, out, sealed_final_inventory_sha256=digest)
+
+
+@pytest.fixture
+def v4_sealed(pilot, v4_tree, tmp_path, monkeypatch, clean):
+    """Synthetic v4 campaign: export inventory, copy receipt, v2 receipts over distinct 7B/3B manifests."""
+    import hashlib
+
+    import analysis.adapter.__main__ as m
+    from analysis.adapter.common import frozen_deadlines_s
+    from analysis.preregistered import sealed_final as sf
+    from tests.analysis.campaign_fixture import write_export_inventory
+
+    campaign, assets, plans, freeze = v4_tree
+    inv_path = write_export_inventory(campaign, V4_CID)
+    rc = write_receipt(tmp_path / "copy-receipt.json", campaign, V4_CID,
+                       export_inventory_sha256=hashlib.sha256(inv_path.read_bytes()).hexdigest(),
+                       archive_sha256="a" * 64)
+    digest = sf.sealed_final_inventory_sha256(json.loads(inv_path.read_text()))
+    by_run, _ = cr.inventory_rows(assets, list(plans))
+    hashes = sc.final_schedule_hashes(plans, by_run, freeze)
+    deadlines = frozen_deadlines_s(freeze, "main7b")
+    m7 = _v4_frozen(pilot, tmp_path / "frozen-7b", hashes=hashes, deadlines=deadlines, digest=digest,
+                    mc_replications=5)
+    m3 = _v4_frozen(pilot, tmp_path / "frozen-3b", hashes=hashes, deadlines=deadlines, digest=digest,
+                    mc_replications=6)
+    assert m3["manifest_sha256"] != m7["manifest_sha256"] and m3["receipt_sha256"] != m7["receipt_sha256"]
+    # the real v4 config plans 54 FINAL runs; this synthetic campaign holds two of them
+    monkeypatch.setattr(m, "run_plans", lambda _cfg: dict(plans))
+    log = sf.opening_log_path(campaign, V4_CID)
+
+    def argv(out, *extra, opening_log=log):
+        return ["final-bundles", *_common(campaign, assets, V4_CFG, out), "--receipt", str(rc),
+                "--frozen-manifest", str(m7["manifest_path"]), "--freeze-receipt", str(m7["receipt_path"]),
+                "--expected-freeze-receipt-sha256", str(m7["receipt_sha256"]),
+                "--frozen-manifest-3b", str(m3["manifest_path"]), "--freeze-receipt-3b", str(m3["receipt_path"]),
+                "--expected-freeze-receipt-3b-sha256", str(m3["receipt_sha256"]),
+                "--opening-log", str(opening_log), *extra]
+
+    return {"argv": argv, "log": log, "digest": digest, "m7": m7, "m3": m3}
+
+
+def test_cli_v4_final_end_to_end_opens_once(v4_sealed, tmp_path):
+    import hashlib
+
+    v = v4_sealed
+    out = tmp_path / "out"
+    assert cli(v["argv"](out)) == 0
+    man = json.loads((out / "manifest.json").read_text())
+    report = man["report"]
+    assert report["sealed"]["sealed_final_inventory_sha256"] == v["digest"]
+    assert report["sealed"]["main7b_receipt_sha256"] == v["m7"]["receipt_sha256"]
+    assert report["sealed"]["main7b_manifest_sha256"] == v["m7"]["manifest_sha256"]
+    assert report["sealed"]["external3b_receipt_sha256"] == v["m3"]["receipt_sha256"]
+    assert report["sealed"]["external3b_manifest_sha256"] == v["m3"]["manifest_sha256"]
+    (line,) = [json.loads(x) for x in v["log"].read_text().splitlines()]
+    assert line["event"] == "OPENED" and line["external3b_status"] == "BOUND"
+    assert report["opening"] == {"event": "OPENED", "time_utc": line["time_utc"],
+                                 "line_sha256": hashlib.sha256(v["log"].read_bytes()).hexdigest()}
+    assert report["runs_not_opened"] == [] and sorted(report["runs_used"]) == sorted([V4_E3, V4_E5])
+    assert set(man["outputs"]) == {"final/e3-final.json", "final/e5-final.json"}
+    (e5,) = json.loads((out / "final" / "e5-final.json").read_text())
+    assert e5["transfer_mode"] == "ZERO_SHOT"
+    # a second run without --reopen-reason is refused and writes nothing
+    assert cli(v["argv"](tmp_path / "out2")) == 2
+    assert not (tmp_path / "out2").exists()
+    assert len(v["log"].read_text().splitlines()) == 1
+
+
+def test_cli_v4_existing_out_does_not_consume_an_opening(v4_sealed, tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    assert cli(v4_sealed["argv"](out)) == 2
+    assert not v4_sealed["log"].exists()
+
+
+def test_cli_v4_opening_log_must_be_the_fixed_path(v4_sealed, tmp_path, capsys):
+    other = tmp_path / "elsewhere.jsonl"
+    assert cli(v4_sealed["argv"](tmp_path / "out", opening_log=other)) == 2
+    assert "--opening-log must be" in capsys.readouterr().err
+    assert not other.exists() and not v4_sealed["log"].exists() and not (tmp_path / "out").exists()

@@ -67,35 +67,50 @@ def v4_final(tmp_path_factory):
                            m7=_binding(m7), m3=_binding(m3), run_ids=[E3, E5])
 
 
-def _kw(v4_final, log, **over):
+def _copy_campaign(v4_final, tmp_path) -> Path:
+    """A per-test copy, so each test has its own fixed opening log next to its campaign."""
+    dst = tmp_path / "campaign"
+    shutil.copytree(v4_final.campaign, dst)
+    return dst
+
+
+@pytest.fixture
+def camp(v4_final, tmp_path):
+    return _copy_campaign(v4_final, tmp_path)
+
+
+def _log(campaign) -> Path:
+    return sf.opening_log_path(campaign, CID)
+
+
+def _kw(v4_final, campaign, **over):
     kw = {"copy_receipt": v4_final.receipt, "freeze": v4_final.freeze, "main7b": v4_final.m7,
-          "external3b": v4_final.m3, "opening_log": log, "now": lambda: NOW}
+          "external3b": v4_final.m3, "opening_log": _log(campaign), "now": lambda: NOW}
     kw.update(over)
     return kw
 
 
-def test_sealed_gate_opens_once_and_binds_both_receipts(v4_final, tmp_path):
-    log = tmp_path / "opening.jsonl"
-    kw = {"copy_receipt": v4_final.receipt, "freeze": v4_final.freeze, "main7b": v4_final.m7,
-          "external3b": v4_final.m3, "opening_log": log, "now": lambda: "2027-01-01T00:00:00+00:00"}
-    gate = cr.open_sealed_final_gate(v4_final.campaign, **kw)
+def test_sealed_gate_opens_once_and_binds_both_receipts(v4_final, camp):
+    log = _log(camp)
+    kw = _kw(v4_final, camp)
+    gate = cr.open_sealed_final_gate(camp, **kw)
     assert gate.sealed.sealed_final_inventory_sha256 == v4_final.digest
     assert gate.sealed.external3b_receipt_sha256 == v4_final.m3.expected_receipt_sha256
     assert [json.loads(x)["event"] for x in log.read_text().splitlines()] == ["OPENED"]
     with pytest.raises(sf.FinalAlreadyOpenedError, match="reason"):
-        cr.open_sealed_final_gate(v4_final.campaign, **kw)
-    cr.open_sealed_final_gate(v4_final.campaign, **kw, reopen_reason="adapter rerun after a disk-full error")
+        cr.open_sealed_final_gate(camp, **kw)
+    cr.open_sealed_final_gate(camp, **kw, reopen_reason="adapter rerun after a disk-full error")
     assert [json.loads(x)["event"] for x in log.read_text().splitlines()] == ["OPENED", "REOPENED"]
     with pytest.raises(sf.FinalAlreadyOpenedError, match="binding"):
-        cr.open_sealed_final_gate(v4_final.campaign, **{**kw, "external3b": None},
+        cr.open_sealed_final_gate(camp, **{**kw, "external3b": None},
                                   external3b_not_frozen=True, reopen_reason="x")
-    rows = cr.load_rows(v4_final.campaign, v4_final.assets, splits=["FINAL"], final_gate=gate)
+    rows = cr.load_rows(camp, v4_final.assets, splits=["FINAL"], final_gate=gate)
     assert rows.used_runs == sorted(v4_final.run_ids) and rows.not_opened == []
 
 
-def test_opening_log_line_fields(v4_final, tmp_path):
-    log = tmp_path / "opening.jsonl"
-    gate = cr.open_sealed_final_gate(v4_final.campaign, **_kw(v4_final, log))
+def test_opening_log_line_fields(v4_final, camp):
+    log = _log(camp)
+    gate = cr.open_sealed_final_gate(camp, **_kw(v4_final, camp))
     (line,) = [json.loads(x) for x in log.read_text().splitlines()]
     assert line["event"] == "OPENED" and line["time_utc"] == NOW and line["reason"] is None
     assert line["external3b_status"] == "BOUND"
@@ -105,73 +120,82 @@ def test_opening_log_line_fields(v4_final, tmp_path):
     assert line["main7b_receipt_sha256"] == v4_final.m7.expected_receipt_sha256
     assert line["main7b_manifest_sha256"] == gate.manifest_sha256 == gate.sealed.main7b_manifest_sha256
     assert gate.receipt_sha256 == v4_final.m7.expected_receipt_sha256
+    # I1: the gate carries the event, time and the sha256 of the exact line it wrote
+    assert (gate.opening_event, gate.opening_time_utc) == ("OPENED", NOW)
+    assert gate.opening_line_sha256 == hashlib.sha256(log.read_bytes()).hexdigest()
 
 
-def _copy_campaign(v4_final, tmp_path) -> Path:
-    dst = tmp_path / "campaign"
-    shutil.copytree(v4_final.campaign, dst)
-    return dst
+def test_second_opening_via_another_log_path_refused(v4_final, camp, tmp_path):
+    cr.open_sealed_final_gate(camp, **_kw(v4_final, camp))
+    other = tmp_path / "another-opening-log.jsonl"
+    for path in (other, camp / f"{CID}.final-opening-log.jsonl"):
+        with pytest.raises(ValueError, match="opening log must be"):
+            cr.open_sealed_final_gate(camp, **_kw(v4_final, camp, opening_log=path), reopen_reason="x")
+        assert not path.exists()
+    assert [json.loads(x)["event"] for x in _log(camp).read_text().splitlines()] == ["OPENED"]
 
 
-def _case_v1_receipt(v, tmp):
+def _case_v1_receipt(v, tmp, campaign):
     w = sm.write_frozen_model_bundle(v.manifest, tmp / "v1")
-    return v.campaign, {"main7b": _binding(w)}, "6D.2 a"
+    return {"main7b": _binding(w)}, "6D.2 a"
 
 
-def _case_zero_digest(v, tmp):
+def _case_zero_digest(v, tmp, campaign):
     w = sm.write_frozen_model_bundle(v.manifest, tmp / "v2zero", sealed_final_inventory_sha256="0" * 64)
-    return v.campaign, {"main7b": _binding(w)}, "6D.2 a"
+    return {"main7b": _binding(w)}, "6D.2 a"
 
 
-def _case_o2(v, tmp):
+def _case_o2(v, tmp, campaign):
     manifest, _ = make_t8_freeze_fixture(families=("lognormal",), deadlines_s=(0.5, 1.0, 2.0))
     w = sm.write_frozen_model_bundle(manifest, tmp / "o2", sealed_final_inventory_sha256=v.digest)
-    return v.campaign, {"main7b": _binding(w)}, "O2"
+    return {"main7b": _binding(w)}, "O2"
 
 
-def _case_tampered(v, tmp):
-    campaign = _copy_campaign(v, tmp)
+def _case_tampered(v, tmp, campaign):
     path = campaign / "sealed-final" / E3 / "bundle.json"
     path.write_bytes(path.read_bytes() + b" ")
-    return campaign, {}, "differs from the inventory"
+    return {}, "differs from the inventory"
 
 
-def _case_extra_file(v, tmp):
-    campaign = _copy_campaign(v, tmp)
+def _case_extra_file(v, tmp, campaign):
     (campaign / "sealed-final" / E3 / "extra.json").write_text("{}")
-    return campaign, {}, "not in the inventory"
+    return {}, "not in the inventory"
 
 
-def _case_receipt_inventory(v, tmp):
-    receipt = write_receipt(tmp / "receipt.json", v.campaign, CID, export_inventory_sha256="b" * 64,
+def _case_receipt_inventory(v, tmp, campaign):
+    receipt = write_receipt(tmp / "receipt.json", campaign, CID, export_inventory_sha256="b" * 64,
                             archive_sha256="a" * 64)
-    return v.campaign, {"copy_receipt": receipt}, "export_inventory_sha256"
+    return {"copy_receipt": receipt}, "export_inventory_sha256"
 
 
-def _case_no_3b_declaration(v, tmp):
-    return v.campaign, {"external3b": None}, "3B"
+def _case_no_3b_declaration(v, tmp, campaign):
+    return {"external3b": None}, "3B"
 
 
-def _case_7b_bundle_as_3b(v, tmp):
+def _case_7b_bundle_as_3b(v, tmp, campaign):
     # the 7B manifest written again to another directory: other paths, same manifest and receipt SHA-256
     w = sm.write_frozen_model_bundle(v.manifest, tmp / "7b-as-3b", sealed_final_inventory_sha256=v.digest)
-    return v.campaign, {"external3b": _binding(w)}, "7B/3B"
+    return {"external3b": _binding(w)}, "7B/3B"
 
 
-def _case_same_receipt_for_both(v, tmp):
-    return v.campaign, {"external3b": v.m7}, "7B/3B"
+def _case_same_receipt_for_both(v, tmp, campaign):
+    return {"external3b": v.m7}, "7B/3B"
+
+
+def _case_foreign_log_path(v, tmp, campaign):
+    return {"opening_log": tmp / "opening.jsonl"}, "opening log must be"
 
 
 @pytest.mark.parametrize("case", [_case_v1_receipt, _case_zero_digest, _case_o2, _case_tampered,
                                   _case_extra_file, _case_receipt_inventory, _case_no_3b_declaration,
-                                  _case_7b_bundle_as_3b, _case_same_receipt_for_both],
+                                  _case_7b_bundle_as_3b, _case_same_receipt_for_both, _case_foreign_log_path],
                          ids=lambda f: f.__name__[len("_case_"):])
-def test_refused_openings_write_no_log_line(v4_final, tmp_path, case):
-    log = tmp_path / "opening.jsonl"
-    campaign, over, match = case(v4_final, tmp_path)
+def test_refused_openings_write_no_log_line(v4_final, camp, tmp_path, case):
+    over, match = case(v4_final, tmp_path, camp)
     with pytest.raises(ValueError, match=match):
-        cr.open_sealed_final_gate(campaign, **_kw(v4_final, log, **over))
-    assert not log.exists()
+        cr.open_sealed_final_gate(camp, **_kw(v4_final, camp, **over))
+    assert not _log(camp).exists()
+    assert not (tmp_path / "opening.jsonl").exists()
 
 
 def test_v4_final_refused_through_the_v3_gate(v4_final, monkeypatch):
@@ -185,16 +209,15 @@ def test_v4_final_refused_through_the_v3_gate(v4_final, monkeypatch):
     assert not any("sealed-final" in p for p in opened)
 
 
-def test_e5_not_opened_without_3b(v4_final, tmp_path, monkeypatch):
-    log = tmp_path / "opening.jsonl"
-    gate = cr.open_sealed_final_gate(v4_final.campaign,
-                                     **_kw(v4_final, log, external3b=None), external3b_not_frozen=True)
+def test_e5_not_opened_without_3b(v4_final, camp, monkeypatch):
+    log = _log(camp)
+    gate = cr.open_sealed_final_gate(camp, **_kw(v4_final, camp, external3b=None), external3b_not_frozen=True)
     assert gate.sealed.external3b_receipt_sha256 is None
     assert json.loads(log.read_text().splitlines()[0])["external3b_status"] == "NOT_FROZEN"
     opened = []
     real = cr._read_json
     monkeypatch.setattr(cr, "_read_json", lambda p: (opened.append(str(p)), real(p))[1])
-    rows = cr.load_rows(v4_final.campaign, v4_final.assets, splits=["FINAL"], final_gate=gate)
+    rows = cr.load_rows(camp, v4_final.assets, splits=["FINAL"], final_gate=gate)
     assert rows.used_runs == [E3]
     assert rows.not_opened == [
         {"run_id": E5, "reason": "E5 not opened: no verified 3B model freeze (sample-size record §6A.5)"}
@@ -203,9 +226,11 @@ def test_e5_not_opened_without_3b(v4_final, tmp_path, monkeypatch):
     assert {r.run_id for r in rows.rows} == {E3}
 
 
-def test_sealed_gate_for_another_campaign_refused(v4_final, tmp_path):
-    gate = cr.open_sealed_final_gate(v4_final.campaign, **_kw(v4_final, tmp_path / "opening.jsonl"))
-    ledger_path = _copy_campaign(v4_final, tmp_path) / "manifest" / "campaign-ledger.json"
+def test_sealed_gate_for_another_campaign_refused(v4_final, camp, tmp_path):
+    gate = cr.open_sealed_final_gate(camp, **_kw(v4_final, camp))
+    other = tmp_path / "other"
+    shutil.copytree(v4_final.campaign, other)
+    ledger_path = other / "manifest" / "campaign-ledger.json"
     ledger = json.loads(ledger_path.read_text())
     ledger["campaign_id"] = "nvidia-campaign-v4-other"
     ledger_path.write_text(json.dumps(ledger))
@@ -213,16 +238,15 @@ def test_sealed_gate_for_another_campaign_refused(v4_final, tmp_path):
         cr.load_rows(ledger_path.parent.parent, v4_final.assets, splits=["FINAL"], final_gate=gate)
 
 
-def test_external3b_with_not_frozen_declaration_refused(v4_final, tmp_path):
-    log = tmp_path / "opening.jsonl"
+def test_external3b_with_not_frozen_declaration_refused(v4_final, camp):
     with pytest.raises(ValueError, match="3B"):
-        cr.open_sealed_final_gate(v4_final.campaign, **_kw(v4_final, log), external3b_not_frozen=True)
-    assert not log.exists()
+        cr.open_sealed_final_gate(camp, **_kw(v4_final, camp), external3b_not_frozen=True)
+    assert not _log(camp).exists()
 
 
-def test_load_rows_refuses_a_ledger_other_than_the_verified_one(v4_final, tmp_path, monkeypatch):
-    gate = cr.open_sealed_final_gate(v4_final.campaign, **_kw(v4_final, tmp_path / "opening.jsonl"))
-    campaign = _copy_campaign(v4_final, tmp_path)
+def test_load_rows_refuses_a_ledger_other_than_the_verified_one(v4_final, camp, monkeypatch):
+    gate = cr.open_sealed_final_gate(camp, **_kw(v4_final, camp))
+    campaign = camp
     ledger_path = campaign / "manifest" / "campaign-ledger.json"
     ledger = json.loads(ledger_path.read_text())
     ledger["note"] = "edited after the opening"  # same campaign_id, different bytes

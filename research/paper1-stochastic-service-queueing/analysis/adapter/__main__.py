@@ -43,10 +43,15 @@ def _campaign_id(config: Path) -> str:
         return str(tomllib.load(handle)["campaign_id"])
 
 
-def _new_dir(out: Path) -> Path:
+def _refuse_existing(out: Path) -> None:
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(f"{out} exists; adapter outputs are written once")
+
+
+def _new_dir(out: Path) -> Path:
+    out = Path(out)
+    _refuse_existing(out)
     out.mkdir(parents=True)
     return out
 
@@ -111,7 +116,9 @@ def cmd_final_bundles(args: argparse.Namespace) -> dict[str, Any]:
         open_final_gate,
         open_sealed_final_gate,
     )
+    from analysis.preregistered.sealed_final import opening_log_path
 
+    _refuse_existing(args.out)  # before the gate: a refused --out never consumes an opening
     state = _code_state(args.repo_root)
     asset_sha = _check_assets(args.asset_root, args.expected_asset_manifest_sha256)
     campaign_id = _campaign_id(args.campaign_config)
@@ -120,6 +127,9 @@ def cmd_final_bundles(args: argparse.Namespace) -> dict[str, Any]:
         # v4 FINAL opens only through the sealed gate (sample-size record §6A.3)
         if args.opening_log is None:
             raise ValueError("a v4 FINAL opening needs --opening-log (sample-size record §6A.3)")
+        fixed_log = opening_log_path(args.campaign, campaign_id)
+        if Path(args.opening_log).resolve() != fixed_log:
+            raise ValueError(f"--opening-log must be {fixed_log} (one fixed log per campaign, record §6A.3)")
         three = (args.frozen_manifest_3b, args.freeze_receipt_3b, args.expected_freeze_receipt_3b_sha256)
         if any(x is not None for x in three) and not all(x is not None for x in three):
             raise ValueError("--frozen-manifest-3b, --freeze-receipt-3b and --expected-freeze-receipt-3b-sha256 go together")

@@ -165,6 +165,12 @@ def final_bundles(
         "runs_excluded": loaded.excluded,
         "runs_not_opened": loaded.not_opened,
         "sealed": None if getattr(gate, "sealed", None) is None else dataclasses.asdict(gate.sealed),
+        # the opening-log line the sealed gate wrote (record §6A.3 step 4); None for v3 gates
+        "opening": None if getattr(gate, "opening_event", None) is None else {
+            "event": gate.opening_event,
+            "time_utc": gate.opening_time_utc,
+            "line_sha256": gate.opening_line_sha256,
+        },
         "runs": report_runs,
         "deadlines_s": deadlines,
         "ledger_sha256": loaded.ledger_sha256,
