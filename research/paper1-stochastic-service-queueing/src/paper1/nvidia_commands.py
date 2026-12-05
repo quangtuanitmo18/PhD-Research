@@ -211,6 +211,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p_vcopy.add_argument("--sums", type=Path, default=None)
     p_vcopy.add_argument("--receipt-out", type=Path, default=None)
 
+    # Sample-size record 6D.7 / 6D.12 item 1: the safety-copy spool. Neither command takes --root or
+    # --campaign, so neither argv names the campaign (stop rule 13).
+    p_sstat = sub.add_parser("spool-status")
+    p_sstat.add_argument("--spool-dir", type=Path, required=True)
+    p_sver = sub.add_parser("verify-spool")
+    p_sver.add_argument("--spool-dir", type=Path, required=True)
+    p_sver.add_argument("--receipt-out", type=Path, required=True)
+    p_sver.add_argument("--archive", type=Path, default=None)
+    p_sver.add_argument("--sums", type=Path, default=None)
+
     # Run-limits record (L2/L6): timing prior from an earlier campaign's export, warm-up data only.
     p_tprior = sub.add_parser("timing-prior")
     p_tprior.add_argument("--archive", type=Path, required=True)
@@ -7627,6 +7637,33 @@ def _run_freeze_cmd(
     return 0
 
 
+def _run_spool_cmd(cmd: str, args: argparse.Namespace) -> int:
+    """``spool-status`` and ``verify-spool``: counts, ages and problem codes only, never a unit's contents."""
+    from paper1.nvidia_release import _atomic_write_no_replace, _has_symlink_in_path
+    from paper1.nvidia_spool import spool_status, verify_spool
+
+    spool_dir = Path(args.spool_dir)
+    if _has_symlink_in_path(spool_dir) or not spool_dir.is_dir():
+        return _refuse(cmd, "SPOOL_DIR_NOT_A_DIRECTORY", "the spool directory is absent or reached through a symlink")
+    if cmd == "spool-status":
+        sys.stdout.write(json.dumps(spool_status(spool_dir, now=time.time()), indent=2, sort_keys=True) + "\n")
+        return 0
+    if (args.archive is None) != (args.sums is None):
+        return _refuse(cmd, "ARCHIVE_AND_SUMS_TOGETHER", "--archive and --sums are given together or not at all")
+    receipt_out = Path(args.receipt_out)
+    spool_r = spool_dir.resolve()
+    receipt_r = receipt_out.resolve()
+    if receipt_r == spool_r or spool_r in receipt_r.parents:
+        return _refuse(cmd, "RECEIPT_INSIDE_SPOOL_DIR", "the receipt is written outside the spool directory")
+    if _has_symlink_in_path(receipt_out) or os.path.lexists(receipt_out):
+        return _refuse(cmd, "RECEIPT_PATH_UNUSABLE", "the receipt path exists or is reached through a symlink")
+    receipt = verify_spool(spool_dir, archive=args.archive, sums=args.sums)
+    payload = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    _atomic_write_no_replace(receipt_out, payload)
+    sys.stdout.write(payload.decode("utf-8"))
+    return 0 if receipt["status"] == "SPOOL_VERIFIED" else 1
+
+
 _SPOOL_REQUIRED_CAMPAIGN_PREFIXES = (
     "nvidia-campaign-v4-dev",
     "nvidia-campaign-v4-final",
@@ -9444,6 +9481,9 @@ def campaign_main(
             }
             sys.stdout.write(json.dumps(err_payload, sort_keys=True) + "\n")
             return _refuse('paper1ctl', 'EXCEPTION_COMPETINGLAUNCHERERROR_FILENOTFOUNDERROR_FILEEXIST', f"{type(exc).__name__}: {exc}")
+
+    if cmd in {"spool-status", "verify-spool"}:
+        return _run_spool_cmd(cmd, args)
 
     if cmd == "verify-copy":
         import tarfile

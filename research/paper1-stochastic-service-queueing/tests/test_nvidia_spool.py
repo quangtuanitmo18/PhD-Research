@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from paper1.nvidia_campaign import _process_references_campaign
+from paper1.nvidia_commands import campaign_main
 from paper1.nvidia_spool import (
     SPOOL_ERRORS_NAME,
     SPOOL_INDEX_NAME,
@@ -21,9 +22,11 @@ from paper1.nvidia_spool import (
     SpoolWriter,
     spool_status,
     validate_spool_dir,
+    verify_spool,
 )
 
 CID = "nvidia-campaign-v4-main-synthetic"
+CID_RUNNER = "p1-nv-20261015T120000Z-spool"
 
 
 def _sha(data: bytes) -> str:
@@ -289,3 +292,172 @@ def test_spool_status_prints_counts_and_age_only(tmp_path: Path) -> None:
     assert status["newest_unit_age_s"] == pytest.approx(30.0)
     assert status["spool_errors"] == 0
     assert status["stop_after_run_requested"] is False
+
+
+# ---- Task 13: verify_spool, spool-status and verify-spool CLI ----
+
+
+def _built(tmp_path: Path, runs: tuple[str, ...] = ("r1", "r2"), *, closing: bool = True) -> Tree:
+    t = Tree(tmp_path)
+    (t.root / "logs" / "vllm" / "v.log").write_bytes(b"a\nb\n")
+    w = t.writer()
+    for rid in runs:
+        t.add_run(rid)
+        w.spool_pending()
+    if closing:
+        w.spool_pending(closing=True)
+    return t
+
+
+def test_verify_spool_accepts_units_written_by_the_writer(tmp_path: Path) -> None:
+    t = _built(tmp_path)
+    receipt = verify_spool(t.spool)
+    assert receipt["schema_version"] == "paper1-spool-verify-v1"
+    assert receipt["status"] == "SPOOL_VERIFIED"
+    assert (receipt["units"], receipt["sealed_units"], receipt["problems"]) == (3, 0, [])
+    assert receipt["export_cross_check"] is None
+
+
+def test_a_flipped_byte_in_a_unit_is_found(tmp_path: Path) -> None:
+    t = _built(tmp_path)
+    tar_path = t.spool / "0002-r2.tar"
+    data = bytearray(tar_path.read_bytes())
+    data[data.index(b'"run": "r2"') + 2] ^= 0x01
+    tar_path.write_bytes(bytes(data))
+    receipt = verify_spool(t.spool)
+    assert receipt["status"] == "SPOOL_INVALID"
+    assert receipt["problems"]
+    assert {"TAR_SHA:2", "MEMBER_DIGEST:2"} <= set(receipt["problems"])
+    assert all(str(p).rsplit(":", 1)[1] in {"2", "3"} for p in receipt["problems"])  # 3: the chain
+    assert '"r2"' not in json.dumps(receipt)
+
+
+def test_a_gap_in_seq_is_found(tmp_path: Path) -> None:
+    t = _built(tmp_path)
+    for p in t.spool.glob("0002-r2.*"):
+        p.unlink()
+    receipt = verify_spool(t.spool)
+    assert receipt["status"] == "SPOOL_INVALID"
+    assert "SEQ_GAP:2" in receipt["problems"]
+
+
+def test_the_ledger_chain_catches_a_rewritten_bundle_digest(tmp_path: Path) -> None:
+    t = Tree(tmp_path)
+    t.add_run("r1")
+    t.runs["r1"]["bundle_sha256"] = "0" * 64
+    t.write_ledger()
+    t.writer().spool_pending()
+    receipt = verify_spool(t.spool)
+    assert receipt["status"] == "SPOOL_INVALID"
+    assert "LEDGER_CHAIN:1" in receipt["problems"]
+
+
+def test_a_rerun_chains_on_the_latest_unit(tmp_path: Path) -> None:
+    t = Tree(tmp_path)
+    t.add_run("r1", status="FAILED", attempts=1)
+    w = t.writer()
+    w.spool_pending()
+    t.add_run("r1", status="COMPLETE", attempts=2)
+    w.spool_pending(closing=True)
+    receipt = verify_spool(t.spool)
+    assert receipt["problems"] == []
+    assert receipt["status"] == "SPOOL_VERIFIED"
+
+
+def test_export_cross_check_matches_run_files_and_session_prefixes(tmp_path: Path) -> None:
+    from paper1.nvidia_campaign import export_campaign_archive
+    from tests.test_nvidia_spool_collect import _runner, _spool
+
+    runner = _runner(tmp_path, "cx")
+    log = runner.root_dir / "logs" / "vllm" / "v.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_bytes(b"one\ntwo\n")
+    runner.spool = _spool(runner, tmp_path)
+    runner.resume_collection()
+    with log.open("ab") as handle:
+        handle.write(b"three\npartial")
+    runner.spool.spool_pending(closing=True)
+    archive, sums = export_campaign_archive(runner.root_dir, tmp_path / "export")
+
+    receipt = verify_spool(tmp_path / "spool" / CID_RUNNER, archive=archive, sums=sums)
+    assert receipt["problems"] == []
+    assert receipt["status"] == "SPOOL_VERIFIED"
+    check = receipt["export_cross_check"]
+    assert check["mismatches"] == []
+    assert check["members_checked"] >= 5
+
+    # A spooled run file that differs from the export is found (by unit seq only).
+    evil = tmp_path / "evil-spool"
+    import shutil
+    shutil.copytree(tmp_path / "spool" / CID_RUNNER, evil)
+    unit = min(evil.glob("0001-*.tar"))
+    inv = json.loads(unit.with_name(unit.name[:-4] + ".inventory.json").read_text())
+    bundle_name = next(n for n in inv["members"] if n.endswith("/bundle.json"))
+    # Rebuild the unit with another bundle byte; the unit itself stays self-consistent.
+    import hashlib
+    import io
+    with tarfile.open(unit) as src:
+        members = {m.name: src.extractfile(m).read() for m in src.getmembers()}
+    members[bundle_name] = members[bundle_name] + b" "
+    inv["members"][bundle_name] = {"sha256": hashlib.sha256(members[bundle_name]).hexdigest(),
+                                   "size_bytes": len(members[bundle_name])}
+    inv_bytes = (json.dumps(inv, indent=2, sort_keys=True) + "\n").encode()
+    members["spool-inventory.json"] = inv_bytes
+    with tarfile.open(unit, "w") as out:
+        for name, data in members.items():
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            out.addfile(ti, io.BytesIO(data))
+    unit.with_name(unit.name[:-4] + ".inventory.json").write_bytes(inv_bytes)
+    unit.with_name(unit.name[:-4] + ".sha256").write_text(
+        f"{hashlib.sha256(unit.read_bytes()).hexdigest()}  {unit.name}\n")
+    bad = verify_spool(evil, archive=archive, sums=sums)
+    assert bad["status"] == "SPOOL_INVALID"
+    assert any(str(p).endswith(":1") for p in bad["export_cross_check"]["mismatches"])
+
+
+def test_verify_spool_output_has_no_sizes_or_member_names(tmp_path: Path) -> None:
+    t = _built(tmp_path)
+    text = json.dumps(verify_spool(t.spool))
+    inv = json.loads((t.spool / "0001-r1.inventory.json").read_bytes())
+    assert "size_bytes" not in text
+    assert not any(name in text for name in inv["members"])
+    assert '"r1"' not in text and "r1.tar" not in text
+    assert "sha256" not in text
+
+
+def test_spool_status_cli_prints_json_rc_0(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    t = _built(tmp_path)
+    assert campaign_main(["spool-status", "--spool-dir", str(t.spool)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert set(out) == {"units", "newest_unit_age_s", "spool_errors", "stop_after_run_requested"}
+    assert out["units"] == 3
+
+
+def test_verify_spool_cli_rc_0_1_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    t = _built(tmp_path)
+    receipt = tmp_path / "receipts" / "r.json"
+    assert campaign_main(["verify-spool", "--spool-dir", str(t.spool), "--receipt-out", str(receipt)]) == 0
+    assert json.loads(receipt.read_text())["status"] == "SPOOL_VERIFIED"
+    assert json.loads(capsys.readouterr().out)["status"] == "SPOOL_VERIFIED"
+
+    tar_path = t.spool / "0001-r1.tar"
+    data = bytearray(tar_path.read_bytes())
+    data[data.index(b'"run": "r1"') + 2] ^= 0x01
+    tar_path.write_bytes(bytes(data))
+    rc = campaign_main(["verify-spool", "--spool-dir", str(t.spool), "--receipt-out", str(tmp_path / "r2.json")])
+    assert rc == 1
+    assert json.loads((tmp_path / "r2.json").read_text())["status"] == "SPOOL_INVALID"
+    capsys.readouterr()
+
+    rc = campaign_main(["verify-spool", "--spool-dir", str(t.spool), "--receipt-out", str(t.spool / "inside.json")])
+    assert rc == 2
+    assert "verify-spool refused" in capsys.readouterr().err
+    assert not (t.spool / "inside.json").exists()
+
+    rc = campaign_main(["verify-spool", "--spool-dir", str(tmp_path / "absent"), "--receipt-out", str(tmp_path / "r3.json")])
+    assert rc == 2
+    capsys.readouterr()
+    rc = campaign_main(["verify-spool", "--spool-dir", str(t.spool), "--receipt-out", str(tmp_path / "r4.json"),
+                        "--archive", str(tmp_path / "x.tar")])
+    assert rc == 2  # --archive needs --sums

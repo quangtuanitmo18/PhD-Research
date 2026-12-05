@@ -502,3 +502,208 @@ def spool_status(spool_dir: Path, *, now: float) -> dict[str, object]:
         "spool_errors": errors,
         "stop_after_run_requested": (spool_dir / STOP_AFTER_RUN_NAME).exists(),
     }
+
+
+# ---- offline verification (plan A2 Task 13) ----
+
+_VERIFY_SCHEMA = "paper1-spool-verify-v1"
+_EXPORT_COMPARED_TOPS = ("raw/", "sealed-final/", "runs/", "logs/kv-sampler/")
+
+
+def _stream_member(tf: tarfile.TarFile, member: tarfile.TarInfo, hasher: Any | None = None) -> tuple[str, int]:
+    stream = tf.extractfile(member)
+    if stream is None:
+        raise ValueError("non-regular member")
+    sha = hashlib.sha256()
+    total = 0
+    for chunk in iter(lambda: stream.read(_CHUNK), b""):
+        sha.update(chunk)
+        if hasher is not None:
+            hasher.update(chunk)
+        total += len(chunk)
+    return sha.hexdigest(), total
+
+
+def _bundle_run(member_name: str) -> str | None:
+    parts = member_name.split("/")
+    if len(parts) == 3 and parts[0] in ("raw", "sealed-final") and parts[2] == "bundle.json":
+        return parts[1]
+    return None
+
+
+def verify_spool(
+    spool_dir: Path, *, archive: Path | None = None, sums: Path | None = None
+) -> dict[str, object]:
+    """Verify every unit of a spool offline (streaming, nothing extracted to disk). The result holds counts
+    and problem codes only; a code names its unit by seq (``CODE:<seq>``), never by member, file or run."""
+    spool_dir = Path(spool_dir)
+    problems: list[str] = []
+    units = sorted(
+        (seq, p)
+        for p in spool_dir.glob("*.tar")
+        if (seq := _unit_seq(p.name)) is not None
+    )
+    sealed_units = 0
+    # Per source: expected next offset and running hash of the concatenated segments (seq order).
+    seg_next: dict[str, int] = {}
+    seg_hash: dict[str, Any] = {}
+    seg_last_seq: dict[str, int] = {}
+    latest_member: dict[str, tuple[int, str]] = {}  # compared member -> (seq, sha) of the latest unit
+    latest_bundle: dict[str, tuple[int, str]] = {}  # run -> (seq, bundle sha) of the latest unit with one
+    last_ledger: dict[str, Any] | None = None
+    expected_seq = 1
+    for seq, tar_path in units:
+        while expected_seq < seq:
+            problems.append(f"SEQ_GAP:{expected_seq}")
+            expected_seq += 1
+        expected_seq = seq + 1
+        stem = tar_path.name[: -len(".tar")]
+        if not tar_path.name.startswith(f"{seq:04d}-"):
+            problems.append(f"SEQ_NAME:{seq}")
+        sha_file = tar_path.with_name(stem + ".sha256")
+        tar_sha = _file_sha256(tar_path)
+        try:
+            if sha_file.read_text(encoding="utf-8").split() != [tar_sha, tar_path.name]:
+                problems.append(f"TAR_SHA:{seq}")
+        except OSError:
+            problems.append(f"SHA_FILE:{seq}")
+        try:
+            digests: dict[str, tuple[str, int]] = {}
+            inv_bytes: bytes | None = None
+            ledger_bytes: bytes | None = None
+            with tarfile.open(tar_path, "r:") as tf:
+                for member in tf:
+                    if not member.isfile():
+                        problems.append(f"MEMBER_TYPE:{seq}")
+                        continue
+                    if member.name == UNIT_INVENTORY_MEMBER:
+                        inv_bytes = tf.extractfile(member).read()  # type: ignore[union-attr]
+                        continue
+                    hasher = None
+                    if member.name.startswith("segments/") and "@" in member.name:
+                        # The running hash of a source's segments, in seq order (export cross-check).
+                        source = member.name[len("segments/"):].rsplit("@", 1)[0]
+                        hasher = seg_hash.setdefault(source, hashlib.sha256())
+                    digests[member.name] = _stream_member(tf, member, hasher)
+                    if member.name == _LEDGER_REL:
+                        ledger_bytes = tf.extractfile(member).read()  # type: ignore[union-attr]
+            if inv_bytes is None:
+                problems.append(f"INVENTORY_MISSING:{seq}")
+                continue
+            inv = json.loads(inv_bytes)
+            try:
+                if tar_path.with_name(stem + ".inventory.json").read_bytes() != inv_bytes:
+                    problems.append(f"SIDECAR:{seq}")
+            except OSError:
+                problems.append(f"SIDECAR:{seq}")
+            if int(inv.get("seq", -1)) != seq:
+                problems.append(f"SEQ_NAME:{seq}")
+            if inv.get("sealed") is True:
+                sealed_units += 1
+            declared = inv.get("members") or {}
+            if set(declared) != set(digests):
+                problems.append(f"MEMBER_SET:{seq}")
+            if any(
+                name in digests
+                and (digests[name][0] != meta.get("sha256") or digests[name][1] != meta.get("size_bytes"))
+                for name, meta in declared.items()
+            ):
+                problems.append(f"MEMBER_DIGEST:{seq}")
+            # Segments: contiguous per source from offset 0.
+            for seg in sorted((inv.get("segments") or {}).values(), key=lambda v: v["offset"]):
+                source, offset, length = seg["source"], int(seg["offset"]), int(seg["length"])
+                if offset != seg_next.get(source, 0):
+                    problems.append(f"SEGMENT_GAP:{seq}")
+                seg_next[source] = offset + length
+                seg_last_seq[source] = seq
+            # Run-file digests for the export cross-check and the ledger chain.
+            for name, (sha, _size) in digests.items():
+                if name.startswith(_EXPORT_COMPARED_TOPS):
+                    latest_member[name] = (seq, sha)
+            ledger_runs: dict[str, Any] = {}
+            if ledger_bytes is not None:
+                ledger_runs = (json.loads(ledger_bytes).get("runs") or {})
+                last_ledger = {"seq": seq, "runs": ledger_runs}
+            run_id = inv.get("run_id")
+            if run_id is not None:
+                for name, (sha, _size) in digests.items():
+                    if _bundle_run(name) == run_id:
+                        latest_bundle[run_id] = (seq, sha)
+                        entry = ledger_runs.get(run_id)
+                        if type(entry) is not dict or entry.get("bundle_sha256") != sha:
+                            problems.append(f"LEDGER_CHAIN:{seq}")
+        except (tarfile.TarError, OSError, ValueError, KeyError, TypeError) as exc:
+            del exc
+            problems.append(f"UNIT_UNREADABLE:{seq}")
+    if last_ledger is not None:
+        for run_id, entry in last_ledger["runs"].items():
+            bundle = entry.get("bundle_sha256") if type(entry) is dict else None
+            if bundle is not None and run_id in latest_bundle and latest_bundle[run_id][1] != bundle:
+                problems.append(f"LEDGER_CHAIN:{last_ledger['seq']}")
+    cross: dict[str, object] | None = None
+    if archive is not None:
+        cross = _export_cross_check(archive, sums, latest_member, seg_hash, seg_next, seg_last_seq)
+    problems = sorted(set(problems), key=lambda c: (int(c.rsplit(":", 1)[1]) if ":" in c else 0, c))
+    invalid = bool(problems) or (cross is not None and bool(cross["mismatches"]))
+    return {
+        "schema_version": _VERIFY_SCHEMA,
+        "status": "SPOOL_INVALID" if invalid else "SPOOL_VERIFIED",
+        "units": len(units),
+        "sealed_units": sealed_units,
+        "problems": problems,
+        "export_cross_check": cross,
+    }
+
+
+def _export_cross_check(
+    archive: Path,
+    sums: Path | None,
+    latest_member: Mapping[str, tuple[int, str]],
+    seg_hash: Mapping[str, Any],
+    seg_total: Mapping[str, int],
+    seg_last_seq: Mapping[str, int],
+) -> dict[str, object]:
+    """Compare the spool with an export archive: every run file against the export's digest, and per session
+    source the SHA-256 of the concatenated segments against that of the same-length prefix of the export's
+    file. Mutable snapshots (ledger, budget, receipts, seals) are not compared. Codes carry seq only."""
+    from paper1.nvidia_campaign import verify_archive_against_sums
+
+    mismatches: list[str] = []
+    checked = 0
+    if sums is None:
+        return {"members_checked": 0, "mismatches": ["EXPORT_SUMS_REQUIRED:0"]}
+    try:
+        verify_archive_against_sums(Path(archive), Path(sums))
+        with tarfile.open(Path(archive), "r:") as tf:
+            inv_member = tf.extractfile("manifest/export-inventory.json")
+            if inv_member is None:
+                raise ValueError("no export inventory")
+            files = json.loads(inv_member.read()).get("files") or {}
+            for name, (seq, sha) in sorted(latest_member.items()):
+                checked += 1
+                if (files.get(name) or {}).get("sha256") != sha:
+                    mismatches.append(f"EXPORT_MEMBER:{seq}")
+            for source in sorted(seg_hash):
+                checked += 1
+                total = int(seg_total.get(source, 0))
+                seq = seg_last_seq.get(source, 0)
+                try:
+                    stream = tf.extractfile(source)
+                except KeyError:
+                    stream = None
+                if stream is None:
+                    mismatches.append(f"EXPORT_SESSION:{seq}")
+                    continue
+                prefix = hashlib.sha256()
+                left = total
+                while left > 0:
+                    chunk = stream.read(min(_CHUNK, left))
+                    if not chunk:
+                        break
+                    prefix.update(chunk)
+                    left -= len(chunk)
+                if left > 0 or prefix.hexdigest() != seg_hash[source].hexdigest():
+                    mismatches.append(f"EXPORT_SESSION:{seq}")
+    except (OSError, ValueError, KeyError, tarfile.TarError):
+        mismatches.append("EXPORT_UNVERIFIED:0")
+    return {"members_checked": checked, "mismatches": sorted(set(mismatches))}
