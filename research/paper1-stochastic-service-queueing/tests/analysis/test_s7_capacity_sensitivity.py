@@ -232,3 +232,93 @@ def test_perturbation_refuses_bad_factors(bad):
         s7.perturbed_rates((1.0,), bad)
     with pytest.raises(ValueError):
         s7.perturbed_kernel(lambda *a: 1.0, bad)
+
+
+# --- fix round 1 (review batch-x2-review.md: I1, M1-M5) ---
+
+WALD = s7.mu16_wald_interval(16000, 1.5)
+
+
+def test_s7_report_is_not_computed_when_mu16_is_not_qualified():
+    calls = []
+    not_qualified = {"status": "NOT_COMPUTED", "d16": 30, "reason": "mu_hat(16) not qualified: level c=K=16 fails"}
+    rep = s7.s7_report(measured=MEAS, predict=lambda f: calls.append(f), primary_verdicts=_primary(),
+                       wald=not_qualified, s6_ratio=0.97)
+    assert rep["status"] == "NOT_COMPUTED" and "not qualified" in rep["reason"]
+    assert rep["labels"] is None and calls == []
+    assert rep["primary_verdicts_changed"] is False and rep["a1_unchanged"] is True
+    assert s7.s7_report(measured=MEAS, predict=_fake_predictions, primary_verdicts=_primary(),
+                        wald=WALD, s6_ratio=None)["status"] == "COMPUTED"
+
+
+def test_host_change_ids_without_an_s7_run_are_listed_not_marked():
+    rep = s7.s7_report(measured=MEAS, predict=_fake_predictions, primary_verdicts=_primary(), wald=WALD,
+                       s6_ratio=None, host_changed_run_ids={"E3:0.85-seed101", "E5:0.92-seed101", "seed103"})
+    assert rep["host_change"]["E3:0.85"] == {"marked": True, "runs": ["E3:0.85-seed101"]}
+    assert rep["host_change"]["E3:0.92"]["marked"] is False
+    assert rep["unmatched_host_changed_run_ids"] == ["E5:0.92-seed101", "seed103"]
+
+
+def test_a_verdict_blocked_by_a_data_flag_is_qualified_not_assessed():
+    # p99 at E3:0.92 below the 10 000 floor: INCONCLUSIVE (INSUFFICIENT_COMPLETIONS) at every f
+    meas = {**MEAS, "E3:0.92": {r: {**m, "n_completed": 5000} for r, m in MEAS["E3:0.92"].items()}}
+    primary = _primary()
+    for model in ("L1", "M3-online"):
+        primary["E3:0.92"][model]["p99"] = "INCONCLUSIVE"
+    rep = s7.s7_report(measured=meas, predict=_fake_predictions, primary_verdicts=primary, wald=WALD, s6_ratio=0.97)
+    assert rep["labels"]["E3:0.92"]["L1"]["p99"] == "ROBUST"  # record §5 S7: same verdict at every perturbation
+    assert rep["label_qualifiers"]["E3:0.92"]["L1"]["p99"] == {
+        "qualifier": "NOT_ASSESSED", "f_independent_flags": ["INSUFFICIENT_COMPLETIONS"]}
+    assert rep["label_qualifiers"]["E3:0.92"]["L1"]["mean"] is None
+    assert rep["label_qualifiers"]["E3:0.85"]["L1"]["p99"] is None
+
+
+@pytest.mark.parametrize("factors", [{"wald_lower": 1.01, "wald_upper": 1.02},
+                                     {"wald_lower": 0.98, "wald_upper": 0.99},
+                                     {"wald_lower": 1.0, "wald_upper": 1.02}])
+def test_s7_refuses_wald_factors_that_do_not_bracket_one(factors):
+    with pytest.raises(ValueError, match="wald_lower < 1 < wald_upper"):
+        s7.s7_report(measured=MEAS, predict=_fake_predictions, primary_verdicts=_primary(),
+                     wald={**WALD, "factors": factors}, s6_ratio=None)
+
+
+def test_mu16_section_refuses_a_run_without_raw_fields(tree, monkeypatch):
+    from analysis.preregistered import raw_bundle_fields_v4
+
+    real = raw_bundle_fields_v4.read_raw_fields
+    monkeypatch.setattr(raw_bundle_fields_v4, "read_raw_fields",
+                        lambda cd, loaded: {k: v for k, v in real(cd, loaded).items() if k != RHO040})
+    section = s7.mu16_section(tree.campaign_dir, tree.asset_root)
+    assert section["runs"] == [CL1]
+    assert {"run_id": RHO040, "reason": "no raw fields for this run"} in section["rejected_runs"]
+
+
+def _run_of(steps, end_s):
+    """16 running at t = 0; each step is (t_s, "swap") (completion plus admission) or (t_s, "drop")."""
+    running = [f"r{i}" for i in range(16)]; init = list(running); ev = []; nxt = 16
+    for t, kind in steps:
+        ns = round(t * 1e9)
+        out = running.pop(0)
+        ev.append({"monotonic_ns": ns, "event_kind": "COMPLETED", "engine_request_id": out,
+                   "clock_domain_id": "d", "running_ids": list(running)})
+        if kind == "swap":
+            new = f"r{nxt}"; nxt += 1; running.append(new)
+            ev.append({"monotonic_ns": ns, "event_kind": "FIRST_SCHEDULED", "engine_request_id": new,
+                       "clock_domain_id": "d", "running_ids": list(running)})
+    return ev, Window(start_ns=0, end_ns=round(end_s * 1e9)), init
+
+
+def test_wald_centre_is_the_pava_value_and_the_half_width_uses_raw_d16():
+    # c = 16 at 100 rps for 1 600 swaps, one drop, then c = 15 at 200 rps: PAVA pools 15 and 16
+    steps = [(0.005 + 0.01 * i, "swap") for i in range(1600)] + [(16.005, "drop")]
+    steps += [(16.005 + 0.005 * (j + 1), "swap") for j in range(300)]
+    ev, win, init = _run_of(steps, 17.505)
+    out = s7.mu16_from_traces([("run-a", ev, win, init)])
+    wald = out["wald"]
+    assert wald["status"] == "COMPUTED" and wald["isotonic_changed"] is True
+    assert wald["d16"] == 1601
+    assert wald["mu_hat_raw"] == pytest.approx(1601 / 16.005)
+    assert wald["mu_hat"] == pytest.approx(1901 / 17.505)  # isotonic (used) value, the record's mu_hat(16)
+    assert wald["rel_half_width"] == pytest.approx(1.96 / math.sqrt(1601))  # raw D16 (record §5 S7)
+    assert wald["half_width_basis"] == "D16 at c = 16 (sample-size record §5 S7)"
+    assert out["batch_means"]["d16"] == wald["d16"]

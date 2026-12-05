@@ -51,6 +51,10 @@ ROBUST: Final = "ROBUST"
 CAPACITY_SENSITIVE: Final = "CAPACITY_SENSITIVE"
 S6_RATIO_NOT_AVAILABLE: Final = "S6_RATIO_NOT_AVAILABLE"
 S7_SENSITIVITY_BLOCK: Final = {"status": "NOT_COMPUTED_S7_PERTURBATION"}
+NOT_ASSESSED: Final = "NOT_ASSESSED"
+# Blocking flags that come from the measured runs alone, so no speed factor can change them.
+F_INDEPENDENT_FLAGS: Final = ("INSUFFICIENT_CLUSTERS", "INSUFFICIENT_COMPLETIONS", "CENSORED_TAIL", "CENSORED_MEAN")
+HALF_WIDTH_BASIS: Final = "D16 at c = 16 (sample-size record §5 S7)"
 
 
 def mu16_wald_interval(d16: int, mu16: float) -> dict[str, Any]:
@@ -172,7 +176,12 @@ def mu16_from_traces(
         wald: dict[str, Any] = {"status": NOT_COMPUTED, "d16": d_k,
                                 "reason": f"mu_hat({k}) not qualified: {estimate.reason}"}
     else:
-        wald = {"status": COMPUTED, **mu16_wald_interval(d_k, float(mu_k))}
+        # Record §5 S7: mu_hat(16) (1 +- 1.96 / sqrt(D16)). The centre is the value used by the
+        # queue models (the isotonic one); the half-width uses D16 of level 16 alone, also when
+        # PAVA pooled level 16 with lower levels. The raw D16 / tau16 is reported beside it.
+        wald = {"status": COMPUTED, **mu16_wald_interval(d_k, float(mu_k)),
+                "mu_hat_raw": estimate.raw[k - 1], "isotonic_changed": estimate.isotonic_changed,
+                "half_width_basis": HALF_WIDTH_BASIS}
     return {
         "status": COMPUTED,
         "reason": f"{len(counted)} TRAIN run(s); estimate {estimate.status}",
@@ -199,6 +208,9 @@ def mu16_section(campaign_dir: Path, asset_root: Path, *, model_id: str = "main7
     )
     traces, missing = [], []
     for run_id in run_ids:
+        if run_id not in raws:
+            missing.append({"run_id": run_id, "reason": "no raw fields for this run"})
+            continue
         raw = raws[run_id]
         if raw.trace_events is None:
             missing.append({"run_id": run_id, "reason": str(raw.trace_problem)})
@@ -253,6 +265,7 @@ def _verdicts(
     predicted: Mapping[str, Mapping[str, Mapping[str, Mapping[str, Any]]]],
     shape: Mapping[str, Mapping[str, Mapping[str, str]]],
     policy: UncertaintyPolicy | None,
+    flags_out: dict[str, dict[str, dict[str, list[str]]]] | None = None,
 ) -> dict[str, dict[str, dict[str, str]]]:
     out: dict[str, dict[str, dict[str, str]]] = {}
     for cell in S7_CELLS:
@@ -261,13 +274,15 @@ def _verdicts(
         for model, metrics in shape[cell].items():
             if model not in predicted.get(cell, {}):
                 raise ValueError(f"S7: the prediction has no model {model!r} in cell {cell}")
-            out[cell][model] = {
-                metric: str(evaluate_metric(
+            out[cell][model] = {}
+            for metric in metrics:
+                row = evaluate_metric(
                     measured[cell], predicted[cell][model], metric, policy=policy, final_cell=True,
                     p99_min_completions=floor, sensitivity=dict(S7_SENSITIVITY_BLOCK),
-                )["verdict"])
-                for metric in metrics
-            }
+                )
+                out[cell][model][metric] = str(row["verdict"])
+                if flags_out is not None:
+                    flags_out.setdefault(cell, {}).setdefault(model, {})[metric] = list(row["flags"])
     return out
 
 
@@ -287,15 +302,40 @@ def s7_report(
     for cell in S7_CELLS:
         if cell not in primary_verdicts or cell not in measured:
             raise ValueError(f"S7: cell {cell} is missing from the primary verdicts or the measured runs")
+    host_changed = set(host_changed_run_ids)
+    host_change = {}
+    for cell in S7_CELLS:
+        runs = sorted(host_changed & set(measured[cell]))
+        host_change[cell] = {"marked": bool(runs), "runs": runs}
+    matched = {r for body in host_change.values() for r in body["runs"]}
+    primary = {cell: {model: {metric: str(v) for metric, v in metrics.items()}
+                      for model, metrics in primary_verdicts[cell].items()} for cell in S7_CELLS}
+    common: dict[str, Any] = {
+        "schema_version": SCHEMA_S7,
+        "cells": list(S7_CELLS),
+        "primary_verdicts": primary,
+        "host_change": host_change,
+        # ids of host-changed runs that are no run of an S7 cell: listed, never marked (6D.9)
+        "unmatched_host_changed_run_ids": sorted(host_changed - matched),
+        "primary_verdicts_changed": False,
+        "a1_unchanged": True,
+        "stationary_lambda_max_recomputed": False,
+        "wald": dict(wald),
+        "batch_means": dict(batch_means) if batch_means is not None else None,
+    }
+    if wald.get("status", COMPUTED) != COMPUTED or not isinstance(wald.get("factors"), Mapping):
+        return {**common, "status": NOT_COMPUTED, "labels": None, "label_qualifiers": None,
+                "reason": f"S7 not computed: no Wald interval of mu_hat(16) ({wald.get('reason', 'no factors')})"}
     factors: dict[str, float] = {
         "wald_lower": _check_factor(wald["factors"]["wald_lower"]),
         "wald_upper": _check_factor(wald["factors"]["wald_upper"]),
     }
+    if not factors["wald_lower"] < 1.0 < factors["wald_upper"]:
+        raise ValueError(f"S7: the Wald factors must satisfy wald_lower < 1 < wald_upper, got {factors}")
     if s6_ratio is not None:
         factors["s6_ratio"] = _check_factor(s6_ratio)
-    primary = {cell: {model: {metric: str(v) for metric, v in metrics.items()}
-                      for model, metrics in primary_verdicts[cell].items()} for cell in S7_CELLS}
-    reproduced = _verdicts(measured, predict(1.0), primary, policy)
+    flags_at_one: dict[str, dict[str, dict[str, list[str]]]] = {}
+    reproduced = _verdicts(measured, predict(1.0), primary, policy, flags_at_one)
     if reproduced != primary:
         raise ValueError("S7: f = 1 does not reproduce the primary verdicts")
     by_factor = {name: _verdicts(measured, predict(f), primary, policy) for name, f in factors.items()}
@@ -310,24 +350,27 @@ def s7_report(
         }
         for cell in S7_CELLS
     }
-    host_changed = set(host_changed_run_ids)
-    host_change = {}
+    # Record §5 S7 defines the two labels only. A verdict that is INCONCLUSIVE at f = 1 because of
+    # a flag of the measured runs alone keeps its record label and gets a NOT_ASSESSED qualifier,
+    # so that it is never counted as a robust result.
+    qualifiers: dict[str, dict[str, dict[str, Any]]] = {}
     for cell in S7_CELLS:
-        runs = sorted(host_changed & set(measured[cell]))
-        host_change[cell] = {"marked": bool(runs), "runs": runs}
+        qualifiers[cell] = {}
+        for model, metrics in primary[cell].items():
+            qualifiers[cell][model] = {}
+            for metric, verdict in metrics.items():
+                blocked = [f for f in flags_at_one[cell][model][metric] if f in F_INDEPENDENT_FLAGS]
+                qualifiers[cell][model][metric] = (
+                    {"qualifier": NOT_ASSESSED, "f_independent_flags": blocked}
+                    if verdict == "INCONCLUSIVE" and blocked else None
+                )
     report: dict[str, Any] = {
-        "schema_version": SCHEMA_S7,
-        "cells": list(S7_CELLS),
+        **common,
+        "status": COMPUTED,
         "factors": factors,
-        "primary_verdicts": primary,
         "verdicts_by_factor": by_factor,
         "labels": labels,
-        "host_change": host_change,
-        "primary_verdicts_changed": False,
-        "a1_unchanged": True,
-        "stationary_lambda_max_recomputed": False,
-        "wald": dict(wald),
-        "batch_means": dict(batch_means) if batch_means is not None else None,
+        "label_qualifiers": qualifiers,
         "note": "uniform speed factor on every model; labels go to the reproducibility package (§5 S7)",
     }
     if s6_ratio is None:
