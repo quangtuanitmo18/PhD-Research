@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+
 P1 = Path(__file__).resolve().parents[1]
 SCRIPTS = P1 / "docs" / "plans" / "2026-12-05-paper1-main-rental-scripts"
 
@@ -135,3 +137,47 @@ def test_cli_balance_floor_exit_code(tmp_path):
     assert json.loads(log.read_text().splitlines()[0])["usd"] == "30"
     r = subprocess.run(["python3", str(SCRIPTS / "mr_checks.py"), "balance", "50", str(log)], capture_output=True, text=True, check=False)
     assert r.returncode == 4
+
+
+# ---- Task 17: static script checks ----
+
+def _text(name):
+    return (SCRIPTS / name).read_text()
+
+
+@pytest.mark.parametrize("name", ["mr-lib.sh", "mr-error.sh", "mr-mac.sh"])
+def test_bash_syntax(name):
+    assert subprocess.run(["bash", "-n", str(SCRIPTS / name)], check=False).returncode == 0
+
+
+def test_mac_pull_names_only_the_spool_path():
+    t = _text("mr-mac.sh")
+    start = t.index("spool-pull)")
+    body = t[start:t.index(";;", start)]
+    for needle in ("/workspace/spool/", "--bwlimit", "nice -n 19", '--rsync-path="nice -n 19 rsync"', "STOP_AFTER_RUN"):
+        assert needle in body
+    assert "/workspace/campaigns" not in t
+
+
+def test_error_script_prints_no_vllm_line_for_a_sealed_campaign(tmp_path):
+    log = tmp_path / "v.log"
+    log.write_text("ERROR boom\nTraceback x\nINFO throughput 1\n")
+    script = f'source "{SCRIPTS}/mr-error.sh" --functions-only; mr_error_tail_or_nothing "{log}"'
+    env = {**os.environ, "MR_CAMPAIGN_ID": "nvidia-campaign-v4-final", "MR_CHECKS": str(SCRIPTS / "mr_checks.py")}
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False, env=env)
+    assert r.returncode == 0 and r.stdout == ""
+    env["MR_CAMPAIGN_ID"] = "nvidia-campaign-v4-dev"
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False, env=env)
+    assert r.stdout.splitlines() == ["ERROR boom", "Traceback x"]
+
+
+def test_no_pilot2_script_changed():
+    r = subprocess.run(["git", "diff", "--quiet", "63302b6", "--",
+                        "docs/plans/2026-12-03-paper1-pilot2-rental-day-scripts"], cwd=P1, check=False)
+    assert r.returncode == 0
+
+
+def test_mac_script_never_prints_final_inventories_or_pkill():
+    t = _text("mr-mac.sh") + _text("mr-error.sh") + _text("mr-lib.sh")
+    assert "pkill" not in t
+    assert "sealed-final" not in t

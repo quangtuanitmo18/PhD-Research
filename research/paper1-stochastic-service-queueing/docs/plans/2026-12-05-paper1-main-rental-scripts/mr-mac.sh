@@ -1,0 +1,94 @@
+#!/bin/bash
+# Main-rental, Mac side (plan A2 Task 17; sample-size record 6D.7, 6D.9, 6D.11 item 18, 6D.12 items 1, 2, 5).
+#   mr-mac.sh collect-start            record the collection start (UTC) in $MR_DIR
+#   mr-mac.sh spool-pull               pull the spool about every 2 h (rsync --bwlimit under nice), ingest, log the pull
+#   mr-mac.sh progress                 every 3 h, with the balance read: ONE line from the spool listing and the balance log
+#   mr-mac.sh balance <usd>            log a balance read, print the verdict; exit 3 FLOOR, 4 ALERT
+#   mr-mac.sh creation <usd>           pod-creation balance check (at least 79 USD)
+#   mr-mac.sh free-space [bytes]       free Mac disk against 5 x the export size (default 10.3 GB, PB1 high figure)
+#   mr-mac.sh stop-owned               paper1ctl stop-owned on the pod: run BEFORE export (seals leftover sessions)
+#   mr-mac.sh error-stop               mr-error.sh stop on the pod
+#   mr-mac.sh verify-spool [archive sums]   paper1ctl verify-spool from the repo; receipt in $MR_DIR/receipts/
+#   mr-mac.sh stop-after-run [reason]  write STOP_AFTER_RUN (token line + reason) on the pod spool path
+# A FINAL spool's member names and sizes are never printed: counts and pass/fail only. A leftover SEAL_FAILED session
+# blocks qualify for the life of that campaign. MR_DRYRUN=1 prints the remote commands instead of running them.
+HERE=$(cd "$(dirname "$0")" && pwd)
+P1=$(cd "$HERE/../../.." && pwd)
+: "${MR_DIR:?set MR_DIR (local folder of this rental)}"
+: "${MR_CAMPAIGN_ID:?set MR_CAMPAIGN_ID}"
+mkdir -p "$MR_DIR/receipts"
+MR_BWLIMIT_KBPS=${MR_BWLIMIT_KBPS:-4000}  # about 40 % of the 10 MB/s measured in pilot 2
+MR_PY=${MR_PY:-/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python}
+CHK="$MR_PY $HERE/mr_checks.py"
+MR_SPOOL_REMOTE="/workspace/spool/$MR_CAMPAIGN_ID"
+MR_SPOOL_LOCAL="$HOME/paper1-results/spool/$MR_CAMPAIGN_ID"  # outside every results folder that the C12 cp -R backs up
+SUB=docs/plans/2026-12-05-paper1-main-rental-scripts
+S=/workspace/t3/$SUB
+[[ "$MR_CAMPAIGN_ID" =~ ^nvidia-campaign-v4-(dev|dev-3b|final|main)([-a-z0-9]*)?$ ]] || { echo "STOP: bad MR_CAMPAIGN_ID"; exit 3; }
+
+ssh_pod() {  # never reads the Mac's stdin (-n)
+  if [ "${MR_DRYRUN:-0}" = 1 ]; then echo "DRYRUN ssh_pod $*"; return 0; fi
+  ssh -n -x -a -o ClearAllForwardings=yes -o StrictHostKeyChecking=accept-new \
+    -o UserKnownHostsFile="${MR_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}" -o ConnectTimeout=20 \
+    -o ServerAliveInterval=30 -o BatchMode=yes -p "${MR_PORT:?}" -i "$HOME/.ssh/id_rsa" "root@${MR_HOST:?}" "$@"
+}
+RSYNC_SSH() { echo "ssh -o UserKnownHostsFile=${MR_KNOWN_HOSTS:-$HOME/.ssh/known_hosts} -o BatchMode=yes -p ${MR_PORT:-0} -i $HOME/.ssh/id_rsa"; }
+mr_is_sealed() { case "$MR_CAMPAIGN_ID" in nvidia-campaign-v4-final*|nvidia-campaign-v4-main*) return 0 ;; *) return 1 ;; esac; }
+utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+collect_start() { cat "$MR_DIR/collect-start.utc" 2>/dev/null || { echo "STOP: run collect-start first" >&2; exit 3; }; }
+
+floor_action() {
+  cat <<'MSG'
+FLOOR ACTION (sample-size record 6C): stop at the end of the current run, then export and copy.
+  1. mr-mac.sh stop-after-run "<reason>"   (writes the token line and the reason; never a bare touch)
+  2. wait for the run to end, then mr-mac.sh stop-owned, export, copy, verify.
+MSG
+}
+
+cmd=${1:?usage: see header}; shift
+case "$cmd" in
+collect-start) utc > "$MR_DIR/collect-start.utc"; echo "collect start $(cat "$MR_DIR/collect-start.utc")" ;;
+spool-pull)
+  start=$(utc)
+  mkdir -p "$MR_SPOOL_LOCAL"
+  if mr_is_sealed; then : > "$MR_SPOOL_LOCAL/SEALED_DO_NOT_EXTRACT"; fi
+  if [ "${MR_DRYRUN:-0}" = 1 ]; then
+    echo "DRYRUN nice -n 19 rsync -a --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit=$MR_BWLIMIT_KBPS root@HOST:$MR_SPOOL_REMOTE/ $MR_SPOOL_LOCAL/"
+    rc=0
+  else
+    nice -n 19 rsync -a --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit="$MR_BWLIMIT_KBPS" \
+      --rsync-path="nice -n 19 rsync" -e "$(RSYNC_SSH)" \
+      "root@${MR_HOST:?}:/workspace/spool/$MR_CAMPAIGN_ID/" "$MR_SPOOL_LOCAL/"
+    rc=$?
+  fi
+  end=$(utc)
+  ing=$($CHK ingest "$MR_SPOOL_LOCAL" "$MR_DIR/spool-receipts.jsonl"); irc=$?
+  new=$(printf '%s' "$ing" | "$MR_PY" -c 'import json,sys; print(json.load(sys.stdin)["new_units"])')
+  $CHK pull-log "$MR_DIR/spool-pulls.jsonl" "$start" "$end" "$rc" "$new"
+  echo "pull rc=$rc start=$start end=$end new_units=$new"
+  [ "$irc" = 0 ] || echo "WARNING: a unit failed its SHA check (names: $(printf '%s' "$ing" | "$MR_PY" -c 'import json,sys; print(",".join(json.load(sys.stdin)["bad_units"]))')); pull again"
+  $CHK pull-age "$MR_DIR/spool-pulls.jsonl" "$(collect_start)" || floor_action
+  [ "$rc" = 0 ] || { echo "STOP: pull rc=$rc"; exit 3; } ;;
+progress) $CHK progress "$MR_CAMPAIGN_ID" "$MR_DIR/spool-receipts.jsonl" "$MR_DIR/balance-reads.jsonl" "$(collect_start)" ;;
+balance)
+  $CHK balance "${1:?usd}" "$MR_DIR/balance-reads.jsonl"; rc=$?
+  [ "$rc" = 3 ] && floor_action
+  exit "$rc" ;;
+creation) $CHK creation "${1:?usd}" ;;
+free-space) $CHK free-space "$HOME" "${1:-10300000000}" ;;
+stop-owned)
+  ssh_pod "MR_CAMPAIGN_ID=$MR_CAMPAIGN_ID bash -c 'source $S/mr-lib.sh; mr_start stop-owned; mr_session; mr_run paper1ctl stop-owned --campaign \"\$PAPER1_CAMPAIGN_ID\" --root \"\$PAPER1_REMOTE_CAMPAIGN_ROOT\"'" ;;
+error-stop) ssh_pod "MR_CAMPAIGN_ID=$MR_CAMPAIGN_ID bash $S/mr-error.sh stop" ;;
+verify-spool)
+  [ "$#" = 0 ] || [ "$#" = 2 ] || { echo "STOP: give an archive and its sums together, or neither"; exit 3; }
+  rcpt="$MR_DIR/receipts/spool-verify-$(date -u +%Y%m%dT%H%M%SZ).json"
+  extra=(); [ "$#" = 2 ] && extra=(--archive "$1" --sums "$2")
+  (cd "$P1" && PYTHONPATH=src "$MR_PY" -m paper1.nvidia_commands verify-spool --spool-dir "$MR_SPOOL_LOCAL" --receipt-out "$rcpt" "${extra[@]}" > "$rcpt.stdout" 2>&1); rc=$?
+  # pass/fail only: the receipt stays in its file
+  if [ -f "$rcpt" ]; then "$MR_PY" -c 'import json,sys; print("verify-spool status:", json.load(open(sys.argv[1])).get("status"))' "$rcpt"; fi
+  echo "verify-spool rc=$rc receipt=$rcpt"; exit "$rc" ;;
+stop-after-run)
+  reason=$(printf '%s' "${1:-operator stop}" | tr -d '\n' | cut -c1-500)
+  ssh_pod "umask 077; d=$MR_SPOOL_REMOTE; printf 'P1-STOP-AFTER-RUN-V1\\n%s\\n' $(printf %q "$reason") > \$d/STOP_AFTER_RUN.tmp.\$\$ && mv \$d/STOP_AFTER_RUN.tmp.\$\$ \$d/STOP_AFTER_RUN && echo stop-after-run written" ;;
+*) echo "unknown subcommand $cmd (see the header)"; exit 2 ;;
+esac
