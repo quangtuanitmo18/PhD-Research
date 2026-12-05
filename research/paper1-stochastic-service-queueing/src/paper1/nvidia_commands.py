@@ -7696,10 +7696,11 @@ def _run_collect_cmd(
     spool_dir_arg = getattr(args, "spool_dir", None)
     spool_dir: Path | None = None
     if spool_dir_arg is not None:
-        from paper1.nvidia_spool import SpoolDirRefused, validate_spool_dir
+        from paper1.nvidia_spool import SpoolDirRefused, check_spool_index, validate_spool_dir
 
         try:
             spool_dir = validate_spool_dir(Path(spool_dir_arg), campaign_dir)
+            check_spool_index(spool_dir, campaign_dir, args.campaign)  # A2 final review m1
         except SpoolDirRefused as exc:
             return _refuse('collect', 'SPOOL_DIR_REFUSED', str(exc))
     elif args.campaign.startswith(_SPOOL_REQUIRED_CAMPAIGN_PREFIXES) and not getattr(args, "_paper1_rehearsal", False):

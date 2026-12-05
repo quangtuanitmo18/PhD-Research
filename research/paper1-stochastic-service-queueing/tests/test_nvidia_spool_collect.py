@@ -119,6 +119,34 @@ def test_collect_refuses_a_spool_dir_inside_the_campaign_root(
     assert not (root / "spool").exists()
 
 
+@pytest.mark.parametrize("index_body", ["{not json", '{"schema_version": "paper1-spool-index-v1", "campaign_id": "other"}'])
+def test_collect_refuses_a_bad_spool_index_before_servers_start(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], index_body: str
+) -> None:
+    """A2 final review m1: an existing spool index that does not load is refused at collect start, before any
+    server starts (otherwise every later unit is lost to one persistent failure)."""
+    campaign = "nvidia-campaign-v4-main-synthetic"
+    (tmp_path / "campaigns" / campaign).mkdir(parents=True)
+    spool = tmp_path / "spool" / campaign
+    spool.mkdir(parents=True)
+    (spool / "spool-index.json").write_text(index_body)
+    rc = campaign_main(_collect_argv(tmp_path, campaign, "--spool-dir", str(spool)))
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "collect refused: SPOOL_DIR_REFUSED" in err
+    assert "SPOOL_INDEX_INVALID" in err
+
+
+def test_a_good_spool_index_passes_the_start_check(tmp_path: Path) -> None:
+    from paper1.nvidia_spool import check_spool_index
+
+    runner = _runner(tmp_path, "ok")
+    runner.spool = _spool(runner, tmp_path)
+    runner.resume_collection()
+    check_spool_index(tmp_path / "spool" / CID, runner.root_dir, CID)  # no exception
+    check_spool_index(tmp_path / "empty-spool", runner.root_dir, CID)  # no index yet: fine
+
+
 def test_collect_requires_a_spool_dir_for_a_main_campaign_id(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

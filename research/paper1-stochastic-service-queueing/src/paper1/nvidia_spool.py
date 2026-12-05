@@ -110,6 +110,16 @@ def validate_spool_dir(spool_dir: Path, campaign_root: Path) -> Path:
     return spool_dir
 
 
+def check_spool_index(spool_dir: Path, campaign_root: Path, campaign_id: str) -> None:
+    """Load the spool index as the writer will (replaying unrecorded units); refuse when it does not load or
+    belongs to another campaign (A2 final review m1). Collect runs this before any server starts, so one
+    persistent index failure cannot silently cost every later unit. The refusal carries the error type only."""
+    try:
+        SpoolWriter(Path(spool_dir), Path(campaign_root), campaign_id, sealed=False)._load_index()
+    except Exception as exc:  # noqa: BLE001 - any failure to load is a refusal
+        raise SpoolDirRefused("SPOOL_INDEX_INVALID", type(exc).__name__) from None
+
+
 def _validate_member_name(name: str) -> None:
     """The rules of ``nvidia_campaign._validate_relative_member_name`` without its top-directory list."""
     if (
