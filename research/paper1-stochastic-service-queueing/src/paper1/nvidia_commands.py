@@ -3914,6 +3914,17 @@ def _run_qualify_cmd(
 
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()
+            # Sample-size record §6D.5 F3 and 6D.12 item 3: every Condition C session must be final or
+            # sealed after the first server stop; otherwise the campaign stops here, before DEV.
+            unsealed = _qualify_post_stop_admission_check(campaign_dir)
+            if unsealed:
+                _write_qualification_failure(
+                    campaign_dir,
+                    ("ADMISSION_SESSION_UNSEALED",),
+                    detail="; ".join(unsealed),
+                    invalidate=attempt_started,
+                )
+                return 2
 
         budget_overrun = _stage_end_budget_check(watchdog, "qualify")
 
@@ -3960,6 +3971,18 @@ def _run_qualify_cmd(
         _stop_owned_cli_servers(owned_servers)
         _close_watchdogs(watchdog)
     return 0
+
+
+def _qualify_post_stop_admission_check(campaign_dir: Path) -> tuple[str, ...]:
+    """``"<trace>:<status>"`` for each session trace that is neither COLLECTOR_FINAL nor SEALED."""
+    from paper1.nvidia_raw_evidence import admission_session_status, admission_session_traces
+
+    found: list[str] = []
+    for trace in admission_session_traces(Path(campaign_dir)):
+        status = admission_session_status(trace)
+        if status not in {"COLLECTOR_FINAL", "SEALED"}:
+            found.append(f"{trace.name}:{status}")
+    return tuple(found)
 
 
 QUALIFICATION_FAILURE_NAME = "qualification-failure.json"

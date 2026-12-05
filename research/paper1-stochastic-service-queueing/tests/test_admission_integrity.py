@@ -292,3 +292,32 @@ def test_export_marks_a_failed_seal(tmp_path: Path) -> None:
     assert _exported_inventory(archive)["admission_evidence_defects"] == [
         "ADMISSION_SESSION_SEAL_FAILED:admission-main7b-c.jsonl"
     ]
+
+
+# --- Task 7: the visible post-stop check in qualify (6D.12 item 3) ------------------------------------
+
+
+def test_qualify_refuses_when_a_session_is_not_sealed(tmp_path: Path) -> None:
+    from paper1.nvidia_commands import _qualify_post_stop_admission_check
+
+    root = _campaign(tmp_path)
+    good = _session(root, "logs/admission", "admission-main7b-c.jsonl")
+    seal_trace_from_file(good, stop_mode="drain")
+    bad = _session(root, "logs/admission", "admission-main7b-c-2.jsonl", _trace_bytes()[:-1])
+    seal_trace_from_file(bad, stop_mode="drain")
+
+    assert _qualify_post_stop_admission_check(root) == ("admission-main7b-c-2.jsonl:SEAL_FAILED",)
+
+    bad.write_bytes(_trace_bytes())
+    Path(f"{bad}.seal.json").unlink()
+    seal_trace_from_file(bad, stop_mode="drain")
+    assert _qualify_post_stop_admission_check(root) == ()
+
+
+def test_qualify_check_reports_an_unsealed_session(tmp_path: Path) -> None:
+    from paper1.nvidia_commands import _qualify_post_stop_admission_check
+
+    root = _campaign(tmp_path)
+    _session(root, "logs/admission", "admission-main7b-c.jsonl")
+
+    assert _qualify_post_stop_admission_check(root) == ("admission-main7b-c.jsonl:UNSEALED",)
