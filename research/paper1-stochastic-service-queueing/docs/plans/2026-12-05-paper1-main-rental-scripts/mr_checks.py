@@ -151,7 +151,16 @@ def ingest_spool(spool_dir: Path, receipts: Path, now: datetime) -> dict:
     return {"new_units": new, "bad_units": bad}
 
 
-def progress_line(campaign: str, receipts: Path, balance_log: Path, collect_start_utc: datetime, now: datetime) -> str:
+def spool_error_count(path: Path | None) -> int:
+    """Lines of the pulled spool-errors.jsonl (A2 final review I5). Lines are counted, never parsed or printed."""
+    if path is None or not Path(path).is_file():
+        return 0
+    with open(path, "rb") as f:
+        return sum(1 for ln in f if ln.strip())
+
+
+def progress_line(campaign: str, receipts: Path, balance_log: Path, collect_start_utc: datetime, now: datetime,
+                  *, spool_errors: Path | None = None) -> str:
     units = _read_jsonl(receipts)
     reads = _read_jsonl(balance_log)
     last_unit = max((_parse(u["received_utc"]) for u in units), default=None)
@@ -168,7 +177,7 @@ def progress_line(campaign: str, receipts: Path, balance_log: Path, collect_star
     return (
         f"PROGRESS {_utc_iso(now)} campaign={campaign} units={len(units)} elapsed_h={elapsed_h:.1f} "
         f"balance_usd={bal_usd} balance_read_age_h={bal_age} last_unit_age_h={unit_age} balance={bal} "
-        f"spool={spool_verdict(last_unit, collect_start_utc, now)}"
+        f"spool={spool_verdict(last_unit, collect_start_utc, now)} spool_errors={spool_error_count(spool_errors)}"
     )
 
 
@@ -207,7 +216,8 @@ def main(argv: list[str]) -> int:
         print(json.dumps(res, sort_keys=True))
         return 5 if res["bad_units"] else 0
     if cmd == "progress":
-        print(progress_line(args[0], Path(args[1]), Path(args[2]), _parse(args[3]), _now()))
+        errs = Path(args[4]) if len(args) > 4 else None
+        print(progress_line(args[0], Path(args[1]), Path(args[2]), _parse(args[3]), _now(), spool_errors=errs))
         return 0
     if cmd == "pull-log":
         log, start, end, rc, new = args[:5]

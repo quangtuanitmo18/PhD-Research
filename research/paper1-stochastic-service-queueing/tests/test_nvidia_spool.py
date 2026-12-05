@@ -197,6 +197,30 @@ def test_a_final_campaign_marks_every_unit_sealed(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="chmod does not block root")
+def test_an_alarm_prints_one_stderr_line_with_the_error_type_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A2 final review I5: the operator console sees the alarm; no message text and no path is printed."""
+    t = Tree(tmp_path)
+    t.add_run("r1", split="FINAL")
+    t.spool.chmod(0o500)
+    try:
+        w = t.writer(sealed=True)
+        capsys.readouterr()
+        assert w.spool_pending() == []
+    finally:
+        t.spool.chmod(0o700)
+    out = capsys.readouterr()
+    assert out.out == ""
+    lines = out.err.splitlines()
+    assert len(lines) == 1
+    rec = json.loads((t.root / "logs" / SPOOL_ERRORS_NAME).read_text().splitlines()[0])
+    assert rec["error_type"] in lines[0] and lines[0].startswith("SPOOL ALARM")
+    assert rec["message"] not in lines[0]
+    assert "/" not in lines[0] and "sealed-final" not in lines[0] and "r1" not in lines[0]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="chmod does not block root")
 def test_a_write_failure_is_fail_open_with_an_alarm(tmp_path: Path) -> None:
     t = Tree(tmp_path)
     t.add_run("r1")

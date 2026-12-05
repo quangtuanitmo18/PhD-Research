@@ -3,6 +3,7 @@
 #   mr-mac.sh collect-start            record the collection start (UTC) in $MR_DIR
 #   mr-mac.sh spool-pull               pull the spool about every 2 h (rsync --bwlimit under nice), ingest, log the pull
 #   mr-mac.sh progress                 every 3 h, with the balance read: ONE line from the spool listing and the balance log
+#                                      (spool_errors = line count of the pulled spool-errors.jsonl; above 0 means units are missing)
 #   mr-mac.sh balance <usd>            log a balance read, print the verdict; exit 3 FLOOR, 4 ALERT
 #   mr-mac.sh creation <usd>           pod-creation balance check (at least 79 USD)
 #   mr-mac.sh free-space [bytes]       free Mac disk against 5 x the export size (default 10.3 GB, PB1 high figure)
@@ -69,7 +70,7 @@ spool-pull)
   [ "$irc" = 0 ] || echo "WARNING: a unit failed its SHA check (names: $(printf '%s' "$ing" | "$MR_PY" -c 'import json,sys; print(",".join(json.load(sys.stdin)["bad_units"]))')); pull again"
   $CHK pull-age "$MR_DIR/spool-pulls.jsonl" "$(collect_start)" || floor_action
   [ "$rc" = 0 ] || { echo "STOP: pull rc=$rc"; exit 3; } ;;
-progress) $CHK progress "$MR_CAMPAIGN_ID" "$MR_DIR/spool-receipts.jsonl" "$MR_DIR/balance-reads.jsonl" "$(collect_start)" ;;
+progress) $CHK progress "$MR_CAMPAIGN_ID" "$MR_DIR/spool-receipts.jsonl" "$MR_DIR/balance-reads.jsonl" "$(collect_start)" "$MR_SPOOL_LOCAL/spool-errors.jsonl" ;;
 balance)
   $CHK balance "${1:?usd}" "$MR_DIR/balance-reads.jsonl"; rc=$?
   [ "$rc" = 3 ] && floor_action

@@ -163,6 +163,27 @@ def test_progress_line_has_no_size(tmp_path):
     assert "size" not in line.lower()
 
 
+def test_progress_line_counts_spool_errors(tmp_path):
+    """A2 final review I5: the progress line counts the lines of the pulled spool-errors.jsonl (no content)."""
+    rec, bal = tmp_path / "r.jsonl", tmp_path / "b.jsonl"
+    rec.write_text("")
+    bal.write_text(json.dumps({"utc": (T - H).isoformat(), "usd": "70", "source": "op"}) + "\n")
+    errs = tmp_path / "spool-errors.jsonl"
+    assert "spool_errors=0" in mr.progress_line("c", rec, bal, T - H, T, spool_errors=errs)
+    errs.write_text('{"error_type": "OSError", "message": "secret path"}\n' * 3)
+    line = mr.progress_line("c", rec, bal, T - H, T, spool_errors=errs)
+    assert "spool_errors=3" in line and "secret" not in line and "OSError" not in line
+    r = subprocess.run(["python3", str(SCRIPTS / "mr_checks.py"), "progress", "c", str(rec), str(bal),
+                        (T - H).isoformat(), str(errs)], capture_output=True, text=True, check=False)
+    assert r.returncode == 0 and "spool_errors=3" in r.stdout
+
+
+def test_mac_progress_passes_the_pulled_spool_errors_file():
+    t = _text("mr-mac.sh")
+    line = next(ln for ln in t.splitlines() if ln.startswith("progress)"))
+    assert '"$MR_SPOOL_LOCAL/spool-errors.jsonl"' in line
+
+
 def test_cli_balance_floor_exit_code(tmp_path):
     log = tmp_path / "b.jsonl"
     r = subprocess.run(["python3", str(SCRIPTS / "mr_checks.py"), "balance", "30", str(log)], capture_output=True, text=True, check=False)

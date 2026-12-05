@@ -31,6 +31,7 @@ import io
 import json
 import os
 import stat
+import sys
 import tarfile
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -252,6 +253,14 @@ class SpoolWriter:
                 with target.open("a", encoding="utf-8") as handle:
                     handle.write(line)
                     handle.flush()
+        # A2 final review I5: one console line for the operator, with the error type only (no message text,
+        # no run id, no path: a FINAL file name never reaches the console).
+        with contextlib.suppress(Exception):
+            print(
+                f"SPOOL ALARM: {type(exc).__name__} (counted in {SPOOL_ERRORS_NAME}; collection continues)",
+                file=sys.stderr,
+                flush=True,
+            )
 
     # ---- index ----
 
