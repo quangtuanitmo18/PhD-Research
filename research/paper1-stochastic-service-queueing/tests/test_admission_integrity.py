@@ -8,6 +8,9 @@ import json
 import tarfile
 from pathlib import Path
 
+import paper1.nvidia_qualification as qual
+import paper1.nvidia_runtime as rt
+from paper1 import nvidia_commands as cmds
 from paper1.nvidia_campaign import (
     SEALED_FINAL_ADMISSION_LOG_SUBDIR,
     export_campaign_archive,
@@ -29,6 +32,8 @@ from paper1.vllm_admission import (
     seal_trace_from_file,
 )
 from tests.test_nvidia_campaign import FakeBackend, _make_test_runner
+from tests.test_nvidia_patch_evidence_gaps import _qualify
+from tests.test_nvidia_v4_freeze_estimate_e2e import DEV, _Seeded
 
 CAMPAIGN_ID = "main-v4-synthetic"
 
@@ -343,8 +348,6 @@ def test_the_same_trace_name_in_logs_and_sealed_final_is_told_apart(tmp_path: Pa
 
 
 def _cli_export(runner, dest: Path) -> int:
-    from paper1 import nvidia_commands as cmds
-
     root_dir = Path(runner.root_dir)
     return cmds.campaign_main(
         ["export", "--campaign", root_dir.name, "--root", str(root_dir.parent), "--destination", str(dest)],
@@ -398,12 +401,6 @@ class _StoppingManager:
 
 
 def _qualify_with_stopping_manager(tmp_path: Path, monkeypatch, *, cb_ratio: float):
-    import paper1.nvidia_qualification as qual
-    import paper1.nvidia_runtime as rt
-    from paper1 import nvidia_commands as cmds
-    from tests.test_nvidia_patch_evidence_gaps import _qualify
-    from tests.test_nvidia_v4_freeze_estimate_e2e import DEV, _Seeded
-
     fixture = qual.make_overhead_fixture(cb_ratio=cb_ratio, ba_ratio=1.00)
     report = qual.run_qualification(fixture.config, fixture.backend)
     monkeypatch.setattr(rt, "SingleGpuServerLifecycleManager", _StoppingManager)

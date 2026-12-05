@@ -239,3 +239,30 @@ def test_no_seal_returns_none(tmp_path: Path) -> None:
     _write_trace(trace, _trace_lines())
 
     assert load_admission_seal(trace) is None
+
+
+def test_a_crash_mid_write_leaves_no_seal_and_no_temp_file(tmp_path: Path, monkeypatch) -> None:
+    # Review m3: the seal is published atomically, so a crash never leaves a truncated seal that
+    # would block a later seal for good.
+    trace = _trace_path(tmp_path)
+    _write_trace(trace, _trace_lines())
+    real_fsync = os.fsync
+    calls = {"n": 0}
+
+    def failing_fsync(fd: int) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("synthetic crash during the seal write")
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+    with pytest.raises(OSError):
+        seal_trace_from_file(trace, stop_mode="drain")
+    monkeypatch.setattr(os, "fsync", real_fsync)
+
+    assert not admission_seal_path(trace).exists()
+    assert sorted(p.name for p in trace.parent.iterdir()) == [trace.name]
+    assert seal_trace_from_file(trace, stop_mode="drain")["status"] == "SEALED"
+    assert sorted(p.name for p in trace.parent.iterdir()) == sorted(
+        [trace.name, admission_seal_path(trace).name]
+    )

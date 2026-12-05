@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import enum
 import errno
@@ -550,18 +551,27 @@ def seal_trace_from_file(
         "utc": utc,
     }
     body = (json.dumps(payload, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    # Review m3: write a temp sibling, fsync it, then publish with link() - atomic and no-replace, so a
+    # crash never leaves a truncated seal and a concurrent seal still loses with FileExistsError.
+    # (link() rather than os.replace(): replace would overwrite a seal written in between.)
+    tmp_file = seal_file.with_name(f".{seal_file.name}.tmp-{os.getpid()}-{threading.get_ident()}")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
-    fd = os.open(seal_file, flags, 0o644)
     try:
-        view = memoryview(body)
-        while view:
-            written = os.write(fd, view)
-            view = view[written:]
-        os.fsync(fd)
+        fd = os.open(tmp_file, flags, 0o644)
+        try:
+            view = memoryview(body)
+            while view:
+                written = os.write(fd, view)
+                view = view[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.link(tmp_file, seal_file, follow_symlinks=False)
     finally:
-        os.close(fd)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp_file)
     try:
         dir_fd = _open_directory(seal_file.parent)
     except (OSError, ValueError):

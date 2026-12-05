@@ -11,10 +11,12 @@ import json
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
+from paper1 import nvidia_raw_evidence as raw_evidence
 from paper1 import nvidia_runtime as rt
 from paper1.nvidia_raw_evidence import admission_session_status
 from paper1.vllm_admission import (
@@ -24,6 +26,8 @@ from paper1.vllm_admission import (
     collector_receipt_path,
     load_admission_seal,
 )
+from tests.test_nvidia_evidence import _build_valid_upstream_and_main_manifest
+from tests.test_nvidia_runtime import _make_valid_release_file
 
 CAMPAIGN_ID = "main-v4-seal-test"
 
@@ -88,8 +92,6 @@ def _manager_with_server(tmp_path: Path, procs: list, *, admission: bool = True)
         start_new_session=True,
     )
     procs.append(proc)
-    import time
-
     t0 = time.monotonic()
     while not ready.exists():
         assert proc.poll() is None and time.monotonic() - t0 < 30
@@ -216,3 +218,86 @@ def test_a_seal_file_claims_the_trace_name(tmp_path: Path) -> None:
     (log_dir / "admission-main7b-c.jsonl.seal.json").write_text("{}", encoding="utf-8")
 
     assert rt.condition_c_admission_log_path_for_start(log_dir, "main7b") == log_dir / "admission-main7b-c-2.jsonl"
+
+
+def test_a_retried_stop_keeps_the_seal_record(tmp_path: Path, procs: list, monkeypatch) -> None:
+    # Review m2: a port-release failure raises with the trace still active; the retried stop must not
+    # turn the existing seal into a seal error or drop last_admission_seal.
+    mgr, trace, proc = _manager_with_server(tmp_path, procs)
+    answers = iter([False, True])
+    monkeypatch.setattr(mgr, "_wait_for_port_release", lambda *_a, **_k: next(answers))
+
+    with pytest.raises(rt.ProcessStopError):
+        mgr._terminate_owned_process_and_release_port("main7b-C", stop_mode="drain")
+    first = mgr.last_admission_seal
+    assert first is not None and first["status"] == "SEALED"
+
+    mgr._terminate_owned_process_and_release_port("main7b-C", stop_mode="drain")
+
+    assert proc.poll() is not None
+    assert mgr.last_admission_seal == first
+    assert mgr.admission_seal_errors == []
+    assert sum(line.startswith("admission_seal") for line in mgr.transition_log) == 1
+    assert load_admission_seal(trace) == first
+
+
+def test_stop_owned_seals_under_the_lock_after_killing_owned_processes(tmp_path: Path) -> None:
+    # Review m1 and m5: the non-empty stop-owned path seals the left-over session after its owned
+    # processes are dead and before the launcher lock is released.
+    campaign_id = "p1-nv-seal-stop-owned"
+    campaigns_root = tmp_path / "campaigns"
+    _q, _c, _f, main_manifest, approvals = _build_valid_upstream_and_main_manifest(campaign_id)
+    runtime = rt.NvidiaRuntime(
+        campaign_id=campaign_id,
+        root_dir=campaigns_root,
+        release_manifest=_make_valid_release_file(tmp_path),
+        verified_manifest=main_manifest,
+        verified_approvals=approvals,
+        authorization={
+            "manifest_sha256": main_manifest["manifest_sha256"],
+            "run_scope": campaign_id,
+            "max_seconds": 3600.0,
+            "max_usd": 50.0,
+        },
+        term_timeout_s=0.5,
+        kill_timeout_s=1.0,
+    )
+    campaign = campaigns_root / campaign_id
+    trace = campaign / "logs" / "admission" / "admission-main7b-c.jsonl"
+    trace.parent.mkdir(parents=True)
+    collector_receipt_path(trace).write_text(json.dumps({"flush_status": "IN_PROGRESS"}), encoding="utf-8")
+    source = tmp_path / "synthetic-trace.bin"
+    source.write_bytes(_trace_bytes())
+    ready = tmp_path / "ready"
+    handle = runtime.spawn_owned_process(
+        [sys.executable, "-c", _CHILD, str(trace), str(source), str(ready)],
+        role="synthetic_server",
+        cwd=tmp_path,
+    )
+    t0 = time.monotonic()
+    while not ready.exists():
+        assert time.monotonic() - t0 < 30
+        time.sleep(0.01)
+
+    lock_path = campaign / "manifest" / "launcher.lock.json"
+    seen: dict[str, object] = {}
+    original = raw_evidence.seal_unsealed_admission_sessions
+
+    def spy(root, *, stop_mode):
+        seen["lock_present"] = lock_path.exists()
+        seen["owned_alive"] = rt.is_process_alive(handle.pid)
+        return original(root, stop_mode=stop_mode)
+
+    raw_evidence.seal_unsealed_admission_sessions = spy
+    try:
+        report = rt.stop_owned_campaign(campaign, campaign_id=campaign_id)
+    finally:
+        raw_evidence.seal_unsealed_admission_sessions = original
+
+    assert handle.pid in report["stopped_owned_pids"]
+    assert seen == {"lock_present": True, "owned_alive": False}
+    assert not lock_path.exists()
+    seal = load_admission_seal(trace)
+    assert seal is not None
+    assert seal["status"] == "SEALED"
+    assert seal["stop_mode"] == "stop_owned"

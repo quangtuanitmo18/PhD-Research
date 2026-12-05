@@ -3269,6 +3269,9 @@ def stop_owned_campaign(
                         "launcher lock retained"
                     )
 
+            # §6D.5 F1 (review m1): every target is confirmed dead; seal the left-over Condition C
+            # sessions while the lock and fence still keep a new launcher out.
+            _seal_left_over_admission_sessions(cdir)
             if lock_path.exists() or lock_path.is_symlink():
                 lock_path.unlink()
             if owned_reg_path.is_file() and not owned_reg_path.is_symlink():
@@ -3279,8 +3282,6 @@ def stop_owned_campaign(
                     _write_atomic_json(owned_reg_path, reg_data)
             with suppress(FileNotFoundError):
                 stop_fence_path.unlink()
-        # §6D.5 F1: every target is confirmed dead; seal the left-over Condition C sessions.
-        _seal_left_over_admission_sessions(cdir)
     except BaseException:
         with suppress(FileNotFoundError):
             stop_fence_path.unlink()
@@ -3668,6 +3669,7 @@ class SingleGpuServerLifecycleManager:
         # and every seal error so far (a seal error never fails a stop).
         self.last_admission_seal: dict[str, object] | None = None
         self.admission_seal_errors: list[str] = []
+        self._sealed_admission_log_path: str | None = None
         self.running_processes: list[str] = []
         self.port_bound: bool = False
         self.quiescent_drained: bool = True
@@ -3890,6 +3892,9 @@ class SingleGpuServerLifecycleManager:
         log_path = self.active_admission_log_path
         if not log_path:
             return
+        if log_path == self._sealed_admission_log_path and self.last_admission_seal is not None:
+            # Review m2: a stop retried after a port-release failure keeps the seal it already wrote.
+            return
         from paper1.vllm_admission import seal_trace_from_file
 
         name = Path(log_path).name
@@ -3901,6 +3906,7 @@ class SingleGpuServerLifecycleManager:
             self.transition_log.append(f"admission_seal_error trace={name} error={type(exc).__name__}")
             return
         self.last_admission_seal = seal
+        self._sealed_admission_log_path = log_path
         self.transition_log.append(f"admission_seal status={seal['status']} trace={name}")
 
     def stop_without_drain(self, term_timeout_s: float = 5.0, kill_timeout_s: float = 5.0) -> None:
