@@ -19,11 +19,12 @@ def test_constants() -> None:
     assert (w.PASS, w.FAIL, w.INCONCLUSIVE, w.NOT_EVALUATED) == ("PASS", "FAIL", "INCONCLUSIVE", "NOT_EVALUATED")
 
 
-def _e(t, kind, rid, running, dec=None):
+def _e(t, kind, rid, running, dec=None, waiting=()):
     """A trace event; ``dec`` is the collector's decision_id (set on FIRST_SCHEDULED/READMITTED only,
-    ``src/paper1/vllm_admission.py`` record_schedule_decision; QUEUED, PREEMPTED, COMPLETED carry None)."""
+    ``src/paper1/vllm_admission.py`` record_schedule_decision; QUEUED, PREEMPTED, COMPLETED carry None).
+    ``waiting`` is the event's ``waiting_ids``: on a decision event, the scheduler's post-step waiting queue."""
     return {"monotonic_ns": t, "event_kind": kind, "engine_request_id": rid, "running_ids": list(running),
-            "decision_id": dec}
+            "waiting_ids": list(waiting), "decision_id": dec}
 
 
 def test_k_semantics_by_hand_k2():
@@ -31,7 +32,7 @@ def test_k_semantics_by_hand_k2():
     # decision is a non-null decision_id; enqueue (QUEUED) and PREEMPTED/COMPLETED events are not decisions.
     # The brief's version counted every timestamp group (7 decisions, 2 blocked), which is the wrong reading.
     ev = [_e(1, "QUEUED", "a", []), _e(1, "QUEUED", "b", []),
-          _e(2, "FIRST_SCHEDULED", "a", ["a"], "dec-1"),          # 1 running < 2, b waits -> blocked
+          _e(2, "FIRST_SCHEDULED", "a", ["a"], "dec-1", ["b"]),   # 1 running < 2, b waits -> blocked
           _e(3, "FIRST_SCHEDULED", "b", ["a", "b"], "dec-2"),
           _e(4, "QUEUED", "c", ["a", "b"]),                       # not a decision
           _e(5, "COMPLETED", "a", ["b"]), _e(5, "FIRST_SCHEDULED", "c", ["b", "c"], "dec-3"),
@@ -52,12 +53,38 @@ def test_k_semantics_light_load_has_no_blocked_decision():
 
 
 def test_k_semantics_a_decision_split_by_an_enqueue_is_one_decision():
-    # the collector appends the events of one decision in a loop; another thread's QUEUED may fall between
+    # the collector appends the events of one decision in a loop; another thread's QUEUED may fall between.
+    # Fix round 2 (re-review N-1, WP5 §3 "leave a request waiting"): the waiting set is the decision's own
+    # waiting_ids. c was enqueued after the scheduler's snapshot, so it does not wait at dec-1: 0 blocked
+    # (round 1 replayed QUEUED events and counted 1, the over-count of failure mode 2).
     ev = [_e(1, "QUEUED", "a", []), _e(1, "QUEUED", "b", []),
           _e(2, "FIRST_SCHEDULED", "a", ["a", "b"], "dec-1"), _e(2, "QUEUED", "c", ["a"]),
           _e(2, "FIRST_SCHEDULED", "b", ["a", "b"], "dec-1"),
           _e(3, "FIRST_SCHEDULED", "c", ["a", "b", "c"], "dec-2")]
-    assert w.k_semantics(ev, k=4) == {"decisions": 2, "blocked_decisions": 1, "max_running": 3}
+    assert w.k_semantics(ev, k=4) == {"decisions": 2, "blocked_decisions": 0, "max_running": 3}
+
+
+def test_k_semantics_counts_a_request_waiting_since_before_the_trace():
+    # N-1 failure mode 1: w was waiting when the trace started (no QUEUED in the trace) and is still waiting
+    ev = [_e(5, "FIRST_SCHEDULED", "a", ["a"], "dec-1", ["w"]), _e(9, "FIRST_SCHEDULED", "w", ["a", "w"], "dec-2")]
+    assert w.k_semantics(ev, k=4) == {"decisions": 2, "blocked_decisions": 1, "max_running": 2}
+
+
+def test_k_semantics_a_lost_leave_event_does_not_drift():
+    # N-1 failure mode 3: z leaves the queue without an event in the trace; later decisions do not see it
+    ev = [_e(1, "QUEUED", "z", [])]
+    for i in range(5):
+        ev += [_e(10 + 10 * i, "QUEUED", f"r{i}", []),
+               _e(11 + 10 * i, "FIRST_SCHEDULED", f"r{i}", [f"r{i}"], f"dec-{i}"),
+               _e(15 + 10 * i, "COMPLETED", f"r{i}", [])]
+    assert w.k_semantics(ev) == {"decisions": 5, "blocked_decisions": 0, "max_running": 1}
+
+
+def test_k_semantics_refuses_a_decision_without_waiting_ids():
+    event = _e(1, "FIRST_SCHEDULED", "a", ["a"], "dec-1")
+    del event["waiting_ids"]
+    with pytest.raises(ValueError, match="waiting_ids"):
+        w.k_semantics([event])
 
 
 def test_k_semantics_refuses_a_queued_event_without_an_id():
@@ -137,7 +164,7 @@ def _add_trace(campaign: Path, run_id: str, events: list[dict], preemptions: lis
 # x and y queue together; the first decision schedules x only, y waits with 1 < 16 running -> blocked
 # (WP5 §3: scheduler decisions only; fix round 1, ruling C-1)
 TRACE = [_e(1, "QUEUED", "x", []), _e(1, "QUEUED", "y", []),
-         _e(2, "FIRST_SCHEDULED", "x", ["x"], "dec-1"),
+         _e(2, "FIRST_SCHEDULED", "x", ["x"], "dec-1", ["y"]),
          _e(3, "FIRST_SCHEDULED", "y", ["x", "y"], "dec-2"),
          _e(4, "COMPLETED", "x", ["y"]), _e(5, "COMPLETED", "y", [])]
 G2_SEEDS = {11: "TRAIN", 29: "TRAIN", 47: "SELECTION", 61: "SELECTION", 79: "SELECTION"}
@@ -189,6 +216,17 @@ def test_a_run_without_a_trace_is_rejected_and_g2_is_not_evaluated(tmp_path: Pat
     campaign, assets = _dev_tree(tmp_path, untraced=frozenset({"od-RHO092-s47"}))
     g2 = w.dev_wp5_inputs(campaign, assets)["g2"]
     assert [r["run_id"] for r in g2["rejected_runs"]] == ["od-RHO092-s47"]
+    assert g2["outcome"] == "NOT_EVALUATED"
+
+
+def test_a_run_whose_decisions_lack_waiting_ids_is_rejected(tmp_path: Path) -> None:
+    # fix round 2 (N-1): without the scheduler's waiting_ids the run cannot be evaluated; G2 is not PASS
+    campaign, assets = _dev_tree(tmp_path, untraced=frozenset({"od-RHO040-s29"}))
+    old = [{k: v for k, v in e.items() if k != "waiting_ids"} for e in TRACE]
+    _add_trace(campaign, "od-RHO040-s29", old, [0, 0, 0])
+    g2 = w.dev_wp5_inputs(campaign, assets)["g2"]
+    assert [r["run_id"] for r in g2["rejected_runs"]] == ["od-RHO040-s29"]
+    assert "waiting_ids" in g2["rejected_runs"][0]["reason"]
     assert g2["outcome"] == "NOT_EVALUATED"
 
 

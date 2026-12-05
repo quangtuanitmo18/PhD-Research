@@ -42,8 +42,6 @@ MAIN_MODEL: Final = "main7b"
 # NOT_EVALUATED (review m-4). Extra seeds (top-ups) are included.
 G2_EXPECTED_CELLS: Final = ("RHO040", "RHO075", "RHO092")
 G2_EXPECTED_SEEDS: Final = (11, 29, 47, 61, 79)
-_JOIN_WAITING: Final = frozenset({"QUEUED", "PREEMPTED"})
-_LEAVE_WAITING: Final = frozenset({"FIRST_SCHEDULED", "READMITTED", "COMPLETED", "CANCELLED", "FAILED"})
 
 
 def k_semantics(
@@ -56,10 +54,13 @@ def k_semantics(
     step (``src/paper1/vllm_admission.py`` ``record_schedule_decision``); QUEUED (enqueue), PREEMPTED and
     terminal events carry ``None`` and are not decisions. The events of one decision need not be
     consecutive (another thread's QUEUED may fall between them); the decision is evaluated at its last
-    event, with the running set of that event. The waiting set, replayed over every event in trace order,
-    gains QUEUED and PREEMPTED ids and loses FIRST_SCHEDULED, READMITTED, COMPLETED, CANCELLED and FAILED
-    ids. A decision is blocked when, after it, a request waits while fewer than ``k`` run. The initial
-    running set counts toward ``max_running``.
+    event. The running and waiting sets after a decision are that event's own ``running_ids`` and
+    ``waiting_ids`` (fix round 2, re-review N-1): the scheduler's post-step snapshot, which the trace
+    validator checks (unique, disjoint). Nothing is replayed, so a request waiting since before the trace,
+    a request enqueued after the snapshot, or a lost leave event cannot shift the count. A decision event
+    without a ``waiting_ids`` list raises ``ValueError`` (the run cannot be evaluated). A decision is
+    blocked when, after it, a request waits while fewer than ``k`` run. The initial running set counts
+    toward ``max_running``.
 
     Limitation (from the collector): a scheduling step that admits nothing writes no event, so it cannot be
     counted; the blocked fraction is over the steps that admitted at least one request.
@@ -75,28 +76,22 @@ def k_semantics(
         previous = t_ns
         if event.get("event_kind") == "QUEUED" and event.get("engine_request_id") is None:
             raise ValueError(f"event {i}: QUEUED event without engine_request_id")
-        running = event.get("running_ids")
-        if not isinstance(running, Sequence) or isinstance(running, str):
-            raise ValueError(f"event {i}: running_ids must be a list")  # noqa: TRY004 (malformed trace)
         decision_id = event.get("decision_id")
-        if decision_id is not None:
-            last_index[str(decision_id)] = i
-    closing = set(last_index.values())
-    waiting: set[str] = set()
+        if decision_id is None:
+            continue
+        for key in ("running_ids", "waiting_ids"):
+            value = event.get(key)
+            if not isinstance(value, Sequence) or isinstance(value, str):
+                raise ValueError(f"event {i}: decision event without a {key} list")  # noqa: TRY004 (malformed trace)
+        last_index[str(decision_id)] = i
     max_running = len(set(initial_running_ids))
     blocked = 0
-    for i, event in enumerate(events):
-        kind = event.get("event_kind")
-        rid = event.get("engine_request_id")
-        if kind in _JOIN_WAITING:
-            waiting.add(str(rid))
-        elif kind in _LEAVE_WAITING and rid is not None:
-            waiting.discard(str(rid))
-        if i in closing:
-            running_count = len(set(event["running_ids"]))
-            max_running = max(max_running, running_count)
-            if waiting and running_count < k:
-                blocked += 1
+    for i in sorted(last_index.values()):
+        event = events[i]
+        running_count = len(set(event["running_ids"]))
+        max_running = max(max_running, running_count)
+        if set(event["waiting_ids"]) and running_count < k:
+            blocked += 1
     return {"decisions": len(last_index), "blocked_decisions": blocked, "max_running": max_running}
 
 
