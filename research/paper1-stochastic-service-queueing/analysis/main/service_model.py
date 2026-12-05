@@ -70,6 +70,8 @@ if TYPE_CHECKING:
 FROZEN_MANIFEST_SCHEMA_V1 = "paper1-frozen-model-manifest-v1"
 FROZEN_MANIFEST_SCHEMA_V2 = "paper1-frozen-model-manifest-v2"
 MODEL_FREEZE_RECEIPT_SCHEMA_V1 = "paper1-model-freeze-receipt-v1"
+# sample-size record 2026-12-04 §6D.2 a: v2 = v1 keys + sealed_final_inventory_sha256.
+MODEL_FREEZE_RECEIPT_SCHEMA_V2 = "paper1-model-freeze-receipt-v2"
 S0_ELIGIBILITY_SCHEMA = "paper1-s0-eligibility-v1"
 S0_POLICY_SCHEMA_VERSION = "paper1-s0-policy-v1"
 QUEUE_POLICY_SCHEMA_VERSION = "paper1-queue-policy-v1"
@@ -3893,8 +3895,23 @@ def _fsync_directory(directory: Path) -> None:
         os.close(fd)
 
 
-def write_frozen_model_bundle(manifest: ModelManifest, output_dir: Path) -> dict[str, object]:
-    """Atomically publish manifest.json and freeze-receipt.json into a new output_dir without overwrite."""
+def write_frozen_model_bundle(
+    manifest: ModelManifest,
+    output_dir: Path,
+    *,
+    sealed_final_inventory_sha256: str | None = None,
+) -> dict[str, object]:
+    """Atomically publish manifest.json and freeze-receipt.json into a new output_dir without overwrite.
+
+    Without ``sealed_final_inventory_sha256`` the receipt is v1 (byte-identical to earlier
+    releases). With it the receipt is v2: the v1 keys plus ``sealed_final_inventory_sha256``,
+    covered by ``receipt_sha256`` (sample-size record 2026-12-04 §6D.2 a).
+    """
+    sealed_digest: str | None = None
+    if sealed_final_inventory_sha256 is not None:
+        sealed_digest = _require_hex64(
+            sealed_final_inventory_sha256, "sealed_final_inventory_sha256"
+        )
     if not isinstance(output_dir, Path):
         output_dir = Path(output_dir)
     verify_model_manifest(manifest, manifest.manifest_sha256)
@@ -3939,6 +3956,9 @@ def write_frozen_model_bundle(manifest: ModelManifest, output_dir: Path) -> dict
         "units": str(manifest.freeze_context.evaluation_policy["units"]),
         "winning_family": manifest.winning_family,
     }
+    if sealed_digest is not None:
+        receipt_core["schema_version"] = MODEL_FREEZE_RECEIPT_SCHEMA_V2
+        receipt_core["sealed_final_inventory_sha256"] = sealed_digest
     receipt_sha256 = _canonical_payload_sha256(receipt_core)
     receipt_full = {
         **receipt_core,
@@ -4012,13 +4032,22 @@ def load_frozen_model_bundle(
         "winning_family",
         "receipt_sha256",
     }
-    if set(receipt_obj.keys()) != expected_receipt_keys:
+    receipt_keys = set(receipt_obj.keys())
+    if receipt_keys == expected_receipt_keys:
+        expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V1
+    elif receipt_keys == expected_receipt_keys | {"sealed_final_inventory_sha256"}:
+        expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V2
+    else:
         raise ManifestIntegrityError(
             f"freeze-receipt.json keys mismatch: {sorted(receipt_obj.keys())}"
         )
-    if receipt_obj["schema_version"] != MODEL_FREEZE_RECEIPT_SCHEMA_V1:
+    if receipt_obj["schema_version"] != expected_receipt_schema:
         raise ManifestIntegrityError(
             f"unsupported freeze receipt schema_version: {receipt_obj['schema_version']!r}"
+        )
+    if expected_receipt_schema == MODEL_FREEZE_RECEIPT_SCHEMA_V2:
+        _require_hex64(
+            receipt_obj["sealed_final_inventory_sha256"], "receipt.sealed_final_inventory_sha256"
         )
     if receipt_obj["manifest_schema_version"] != FROZEN_MANIFEST_SCHEMA_V2:
         raise ManifestIntegrityError(
@@ -4143,6 +4172,7 @@ __all__ = [
     "FROZEN_MANIFEST_SCHEMA_V1",
     "FROZEN_MANIFEST_SCHEMA_V2",
     "MODEL_FREEZE_RECEIPT_SCHEMA_V1",
+    "MODEL_FREEZE_RECEIPT_SCHEMA_V2",
     "QUEUE_POLICY_SCHEMA_VERSION",
     "REQUIRED_ANALYSIS_SOURCE_FILES",
     "S0_POLICY_SCHEMA_VERSION",
