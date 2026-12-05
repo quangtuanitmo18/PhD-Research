@@ -430,7 +430,7 @@ def reduced_pilot_collect_argv(root: Path) -> list[str]:
     camp = root / CAMPAIGN_ID
     return [str(HARNESS_VENV / "bin" / "python"), "-m", "tests.t3_fake_vllm.reduced_collect", str(root),
             str(camp / "manifest" / "main-authorization.json"), str(RELEASE), ",".join(pilot_run_ids()),
-            str(PILOT_ATTEMPT_BUDGET), str(PILOT_COMPLETION_TARGET)]
+            str(PILOT_ATTEMPT_BUDGET), str(PILOT_COMPLETION_TARGET), str(root.parent / "spool" / CAMPAIGN_ID)]
 
 
 def reduced_pilot_env(env: dict[str, str]) -> dict[str, str]:

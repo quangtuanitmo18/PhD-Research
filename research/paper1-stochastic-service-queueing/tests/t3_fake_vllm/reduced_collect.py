@@ -1,7 +1,7 @@
 """T3 stage 5: the reduced pilot collect (T3 plan §6 Q2(a)).
 
 Usage: python -m tests.t3_fake_vllm.reduced_collect <root> <main-authorization.json> <release.json>
-       <run_id,run_id,...> <attempt_budget> <completion_target>
+       <run_id,run_id,...> <attempt_budget> <completion_target> [spool_dir]
 
 Production ``collect`` on the real (frozen) pilot campaign, in-process with exactly one hook set: the
 target-override test hook (``test_allow_target_overrides`` with ``run_ids`` and the two overrides).
@@ -17,7 +17,8 @@ from paper1 import nvidia_commands as cmds
 
 
 def main(argv: list[str]) -> int:
-    root, manifest, release, run_ids, budget, target = argv
+    root, manifest, release, run_ids, budget, target, *rest = argv
+    spool = ["--spool-dir", rest[0]] if rest else []
     hooks = {
         "test_allow_target_overrides": True,
         "runtime_config": {
@@ -28,7 +29,7 @@ def main(argv: list[str]) -> int:
     }
     return cmds.campaign_main(
         ["collect", "--campaign", "nvidia-campaign-v4-pilot", "--root", root, "--manifest", manifest,
-         "--release", release],
+         "--release", release, *spool],
         runtime_hooks=hooks,
     )
 

@@ -88,6 +88,91 @@ def _export_members(tar_path: Path) -> tuple[bool, dict]:
     return ok, rec
 
 
+# ---- evidence-integrity post-checks (plan A2 Task 15; sample-size record 6D.5-6D.7, 6D.11 item 12) ----
+
+_TERMINAL = ("COMPLETE", "PARTIAL", "FAILED")
+_LOG_CAP_MIN_BYTES = 200 * 1024 * 1024
+
+
+def g3_sealed(camp: Path) -> tuple[bool, dict]:
+    """G3: every Condition C session (logs/ and sealed-final/logs/) is SEALED or COLLECTOR_FINAL and at
+    least one .seal.json exists. Counts and campaign-relative names only."""
+    from paper1.nvidia_raw_evidence import (
+        admission_session_label,
+        admission_session_status,
+        admission_session_traces,
+    )
+
+    traces = admission_session_traces(camp)
+    bad = []
+    for trace in traces:
+        status = admission_session_status(trace)
+        if status not in {"COLLECTOR_FINAL", "SEALED"}:
+            bad.append(f"{admission_session_label(camp, trace)}:{status}")
+    seal_files = sum(1 for _ in Path(camp).rglob("*.seal.json"))
+    rec = {"sessions": len(traces), "not_sealed": bad, "seal_files": seal_files}
+    return bool(traces) and not bad and seal_files >= 1, rec
+
+
+def g5_mono(camp: Path) -> tuple[bool, dict]:
+    """G5: every row of logs/kv-sampler/*.jsonl (error rows included) carries an integer t_mono_ns."""
+    rows = missing = 0
+    for path in sorted((Path(camp) / "logs" / "kv-sampler").glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            rows += 1
+            try:
+                value = json.loads(line).get("t_mono_ns")
+            except (ValueError, AttributeError):
+                value = None
+            if type(value) is not int:
+                missing += 1
+    return rows > 0 and missing == 0, {"rows": rows, "rows_without_t_mono_ns": missing}
+
+
+def g4_cap(camp: Path) -> tuple[bool, dict]:
+    """G4: the vLLM log cap is at least 200 MiB and no log under logs/vllm carries the truncation marker."""
+    from paper1.nvidia_runtime import VLLM_LOG_CAP_BYTES, VLLM_LOG_TRUNCATION_MARKER
+
+    truncated = 0
+    logs = 0
+    keep = len(VLLM_LOG_TRUNCATION_MARKER) - 1
+    for path in sorted((Path(camp) / "logs" / "vllm").glob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        logs += 1
+        tail = b""
+        with path.open("rb") as fh:
+            while chunk := fh.read(1 << 20):
+                if VLLM_LOG_TRUNCATION_MARKER in tail + chunk:
+                    truncated += 1
+                    break
+                tail = (tail + chunk)[-keep:] if keep else b""
+    rec = {"cap_bytes": VLLM_LOG_CAP_BYTES, "logs": logs, "truncated_logs": truncated}
+    return VLLM_LOG_CAP_BYTES >= _LOG_CAP_MIN_BYTES and truncated == 0, rec
+
+
+def m1_spool(spool_dir: Path, ledger: dict) -> tuple[bool, dict]:
+    """M1: the spool verifies, every terminal run has a unit, there is one _close unit, and no run was
+    failed by the L4 post-failure scan (POST_FAILURE_CHECKS_FAILED)."""
+    from paper1.nvidia_spool import verify_spool
+
+    spool_dir = Path(spool_dir)
+    status = str(verify_spool(spool_dir).get("status"))
+    unit_runs: list[object] = []
+    for inv in sorted(spool_dir.glob("*.inventory.json")):
+        unit_runs.append(json.loads(inv.read_text(encoding="utf-8")).get("run_id"))
+    terminal = [rid for rid, r in ledger["runs"].items() if r.get("status") in _TERMINAL]
+    without_unit = [rid for rid in terminal if rid not in unit_runs]
+    close_units = sum(1 for r in unit_runs if r is None)
+    l4 = [rid for rid, r in ledger["runs"].items()
+          if str(r.get("reason") or "").startswith("POST_FAILURE_CHECKS_FAILED")]
+    rec = {"verify_status": status, "units": len(unit_runs), "runs_without_unit": without_unit,
+           "close_units": close_units, "post_failure_checks_failed": l4}
+    return status == "SPOOL_VERIFIED" and not without_unit and close_units == 1 and not l4, rec
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--basetemp", type=Path, required=True)
@@ -146,6 +231,16 @@ def main(argv: list[str] | None = None) -> int:
     ok, rec = _export_members(args.rehearsal_root / "exports" / "rehearsal-001" / f"{CAMPAIGN_ID}-REHEARSAL.tar")
     out["rehearsal_export"] = rec
     checks["rehearsal export holds the workload manifest and inventories, chained to the freeze pin"] = ok
+
+    spool_dir = camp.parents[1] / "spool" / CAMPAIGN_ID
+    for label, (passed, rec_) in (
+        ("G3: every Condition C session is sealed", g3_sealed(camp)),
+        ("G5: every KV row has t_mono_ns", g5_mono(camp)),
+        ("G4: vLLM log cap >= 200 MiB and no truncation marker", g4_cap(camp)),
+        ("M1: spool units verify and the L4 scan stayed clean", m1_spool(spool_dir, ledger)),
+    ):
+        checks[label] = passed
+        out.setdefault("evidence_integrity", {})[label] = rec_
 
     out["checks"] = checks
     args.out.write_text(json.dumps(out, indent=2, default=str) + "\n", encoding="utf-8")
