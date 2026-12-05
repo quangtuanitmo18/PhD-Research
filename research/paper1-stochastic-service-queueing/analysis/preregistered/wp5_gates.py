@@ -142,50 +142,76 @@ def blocked_state_time(events: Sequence[Mapping[str, Any]], *, k: int = K_CONFIG
     (the state before the trace is unknown); the last is right-censored when the last event leaves the
     blocked state in force. Quantiles are linear interpolation (type 7).
 
-    As in ``k_semantics``, a non-int ``monotonic_ns`` or a clock going backwards raises ``ValueError``; here
-    every event (not only decision events) must carry ``running_ids`` and ``waiting_ids`` lists, else
-    ``ValueError``. ``episode_durations_ns`` lists the episodes in time order (for pooling).
+    Reviewer ruling 2026-12-05: the descriptive statistic never rejects a run. Events are ordered by the
+    collector's ``event_seq`` (``src/paper1/vllm_admission.py`` serializer) when every event carries an int
+    one (``ordering`` EVENT_SEQ), else by file order (FILE_ORDER); the sort is stable. PREEMPTED uses vLLM's
+    clock, so ``monotonic_ns`` can step backwards: such an interval is clipped to zero and counted in
+    ``negative_intervals_clipped``. An event without an int ``monotonic_ns`` is dropped (``events_without_clock``).
+    An event without ``running_ids``/``waiting_ids`` lists keeps its time point but its own interval is neither
+    blocked nor unblocked, it is skipped and counted (``events_without_state``); it ends any open episode.
+    ``window_ns`` is the sum of the clipped intervals (equal to last minus first when the clock is monotonic),
+    so the share never exceeds 1. ``episode_durations_ns`` lists the episodes in time order (for pooling).
     """
+    rows = list(events)
+    seqs = [e.get("event_seq") for e in rows]
+    by_seq = bool(rows) and all(isinstance(q, int) and not isinstance(q, bool) for q in seqs)
+    if by_seq:
+        rows.sort(key=lambda e: e["event_seq"])
     times: list[int] = []
-    blocked_flags: list[bool] = []
-    for i, event in enumerate(events):
+    blocked_flags: list[bool | None] = []  # None: the event carries no usable state
+    without_clock = 0
+    for event in rows:
         t_ns = event.get("monotonic_ns")
         if isinstance(t_ns, bool) or not isinstance(t_ns, int):
-            raise ValueError(f"event {i}: monotonic_ns must be an int, got {t_ns!r}")  # noqa: TRY004 (malformed trace)
-        if times and t_ns < times[-1]:
-            raise ValueError(f"event {i}: monotonic_ns goes backwards")
-        for key in ("running_ids", "waiting_ids"):
-            value = event.get(key)
-            if not isinstance(value, Sequence) or isinstance(value, str):
-                raise ValueError(f"event {i}: event without a {key} list")  # noqa: TRY004 (malformed trace)
-        times.append(t_ns)
-        blocked_flags.append(bool(set(event["waiting_ids"])) and len(set(event["running_ids"])) < k)
-    episodes: list[list[int]] = []  # [start_ns, end_ns]
-    zero_length = 0
-    for i in range(len(times) - 1):
-        if not blocked_flags[i]:
+            without_clock += 1
             continue
-        start, end = times[i], times[i + 1]
-        if end == start:
-            zero_length += 1
-        elif episodes and episodes[-1][1] == start:
-            episodes[-1][1] = end
-        else:
-            episodes.append([start, end])
+        running, waiting = event.get("running_ids"), event.get("waiting_ids")
+        usable = all(isinstance(v, Sequence) and not isinstance(v, str) for v in (running, waiting))
+        times.append(t_ns)
+        blocked_flags.append((bool(set(waiting)) and len(set(running)) < k) if usable else None)
+    durations: list[int] = []
+    zero_length = negative = 0
+    open_ns = 0  # length of the episode in progress
+    offset = 0  # clipped time since the first event
+    first_start: int | None = None
+    last_end: int | None = None
+    for i in range(len(times) - 1):
+        raw = times[i + 1] - times[i]
+        dur = max(raw, 0)
+        negative += raw < 0
+        flag = blocked_flags[i]
+        if dur == 0:
+            if flag:
+                zero_length += 1
+            continue
+        if flag:
+            if open_ns == 0 and first_start is None:
+                first_start = offset
+            open_ns += dur
+            last_end = offset + dur
+        elif open_ns:
+            durations.append(open_ns)
+            open_ns = 0
+        offset += dur
+    if open_ns:
+        durations.append(open_ns)
     if blocked_flags and blocked_flags[-1]:
         zero_length += 1
-    durations = [end - start for start, end in episodes]
-    window_ns = times[-1] - times[0] if times else 0
+    window_ns = offset
     blocked_ns = sum(durations)
     return {
         "gate": False, "k": k, "window": BLOCKED_STATE_WINDOW, "events": len(times),
+        "ordering": "EVENT_SEQ" if by_seq else "FILE_ORDER",
+        "negative_intervals_clipped": negative, "events_without_clock": without_clock,
+        "events_without_state": sum(f is None for f in blocked_flags),
         "window_start_ns": times[0] if times else None, "window_end_ns": times[-1] if times else None,
         "window_ns": window_ns, "blocked_ns": blocked_ns,
         "blocked_time_share": blocked_ns / window_ns if window_ns > 0 else None,
         **_episode_summary(durations),
         "zero_length_blocked_states": zero_length,
-        "first_episode_left_censored": bool(episodes) and episodes[0][0] == times[0],
-        "last_episode_right_censored": bool(episodes) and episodes[-1][1] == times[-1] and blocked_flags[-1],
+        "first_episode_left_censored": first_start == 0,
+        "last_episode_right_censored": bool(durations) and open_ns > 0 and last_end == window_ns
+        and bool(blocked_flags[-1]),
         "episode_durations_ns": durations,
     }
 
@@ -308,11 +334,7 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         cell = str(meta.get("cell_id"))
         cells.setdefault(cell, []).append(entry)
         runs[run_id] = {"cell_id": cell, "split": split_of.get(run_id), "seed": seed_of.get(run_id), **entry}
-        try:
-            occupancy = blocked_state_time(raw.trace_events)
-        except ValueError as exc:
-            blocked_time_rejected.append({"run_id": run_id, "reason": f"admission trace: {exc}"})
-            continue
+        occupancy = blocked_state_time(raw.trace_events)  # never rejects (reviewer ruling 2026-12-05)
         blocked_time_cells.setdefault(cell, []).append(occupancy)
         blocked_time[run_id] = {"cell_id": cell, **{k: v for k, v in occupancy.items() if k != "episode_durations_ns"}}
     g2 = g2_k_semantics(cells)
@@ -332,7 +354,7 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         "runs": blocked_time,
         "by_cell": {c: pool_blocked_state_time(v) for c, v in sorted(blocked_time_cells.items())},
         "all_cells": pool_blocked_state_time([s for v in blocked_time_cells.values() for s in v]),
-        "rejected_runs": blocked_time_rejected,
+        "rejected_runs": blocked_time_rejected,  # always empty: the statistic never rejects a run
     }
     train = coverage_rows(loaded, model_id=MAIN_MODEL)
     k_cap = g2["K"] if isinstance(g2.get("K"), int) and not isinstance(g2.get("K"), bool) else K_CONFIGURED

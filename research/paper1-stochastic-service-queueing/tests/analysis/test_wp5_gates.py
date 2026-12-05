@@ -457,18 +457,49 @@ def test_blocked_state_time_open_at_the_window_end_and_an_empty_window():
     assert w.blocked_state_time([])["blocked_time_share"] is None
 
 
+# reviewer ruling 2026-12-05: descriptive statistic never rejects a run
+def _seq(events):
+    return [{**e, "event_seq": i} for i, e in enumerate(events)]
+
+
 @pytest.mark.parametrize("key", ["running_ids", "waiting_ids"])
-def test_blocked_state_time_refuses_an_event_without_its_state(key):
-    # unlike k_semantics, every event carries the state here, not only decision events
+def test_blocked_state_time_skips_an_event_without_its_state(key):
+    # reviewer ruling 2026-12-05: descriptive statistic never rejects a run; the event's interval is skipped, counted
     event = _e(3, "COMPLETED", "a", [])
     del event[key]
-    with pytest.raises(ValueError, match=key):
-        w.blocked_state_time([_e(1, "QUEUED", "a", [], waiting=["a"]), event])
+    out = w.blocked_state_time([_e(1, "QUEUED", "a", [], waiting=["a"]), event, _e(5, "COMPLETED", "a", [])], k=2)
+    assert out["events_without_state"] == 1 and out["blocked_ns"] == 2 and out["window_ns"] == 4
+    assert out["blocked_time_share"] == pytest.approx(0.5)
 
 
-def test_blocked_state_time_refuses_a_backward_clock():
-    with pytest.raises(ValueError, match="backwards"):
-        w.blocked_state_time([_e(5, "QUEUED", "a", [], waiting=["a"]), _e(4, "QUEUED", "b", [], waiting=["a", "b"])])
+def test_blocked_state_time_skips_an_event_without_an_int_clock():
+    out = w.blocked_state_time([_e(0, "QUEUED", "a", [], waiting=["a"]), _e(None, "QUEUED", "b", [], waiting=["a"]),
+                                _e(10, "COMPLETED", "a", [])], k=2)
+    assert out["events_without_clock"] == 1 and out["events"] == 2 and out["blocked_ns"] == 10
+
+
+def test_blocked_state_time_backward_clock_is_clipped_not_rejected():
+    # reviewer ruling 2026-12-05: descriptive statistic never rejects a run
+    out = w.blocked_state_time([_e(5, "QUEUED", "a", [], waiting=["a"]), _e(4, "QUEUED", "b", [], waiting=["a", "b"]),
+                                _e(14, "COMPLETED", "a", [])], k=2)
+    assert out["negative_intervals_clipped"] == 1 and out["ordering"] == "FILE_ORDER"
+    assert out["blocked_ns"] == 10 and out["window_ns"] == 10 and out["blocked_time_share"] == 1.0
+
+
+def test_blocked_state_time_orders_by_event_seq_and_clips_a_preempted_step_back():
+    # PREEMPTED uses vLLM's float clock, so its monotonic_ns can step backwards; event_seq is the true order
+    ev = _seq([_e(0, "QUEUED", "a", [], waiting=["a"]),            # blocked [0, 10)
+               _e(10, "FIRST_SCHEDULED", "a", ["a"], "d1"),        # unblocked [10, 20)
+               _e(20, "PREEMPTED", "a", [], waiting=["a"]),        # blocked, then clock steps back
+               _e(15, "QUEUED", "b", [], waiting=["a", "b"]),      # [20, 15) clipped to 0
+               _e(40, "COMPLETED", "a", [])])                      # blocked [15, 40): 25
+    out = w.blocked_state_time(ev, k=2)  # no exception
+    assert out["ordering"] == "EVENT_SEQ" and out["negative_intervals_clipped"] == 1
+    assert out["blocked_ns"] == 10 + 0 + 25
+    assert out["window_ns"] == 10 + 10 + 0 + 25 and out["blocked_time_share"] == pytest.approx(35 / 45)
+    # event_seq decides the order, not the file order
+    shuffled = [ev[1], ev[0], ev[2], ev[3], ev[4]]
+    assert w.blocked_state_time(shuffled, k=2) == out
 
 
 def test_pool_blocked_state_time():
@@ -502,7 +533,8 @@ def test_dev_inputs_carry_the_basis_label_and_the_descriptive_block(tmp_path: Pa
     assert w.g2_k_semantics({})["decision_basis"] == "ADMITTING_STEPS_ONLY"
 
 
-def test_a_run_rejected_by_the_descriptive_statistic_changes_no_verdict(tmp_path: Path) -> None:
+def test_a_run_with_an_event_missing_its_state_is_not_rejected_by_the_descriptive_statistic(tmp_path: Path) -> None:
+    # reviewer ruling 2026-12-05: descriptive statistic never rejects a run; G2 (b) is unchanged
     campaign, assets = _dev_tree(tmp_path, untraced=frozenset({"od-RHO040-s29"}))
     trace = [dict(e) for e in TRACE]
     del trace[4]["waiting_ids"]  # a COMPLETED event: not a decision, so k_semantics accepts the run
@@ -510,6 +542,5 @@ def test_a_run_rejected_by_the_descriptive_statistic_changes_no_verdict(tmp_path
     g2 = w.dev_wp5_inputs(campaign, assets)["g2"]
     assert g2["rejected_runs"] == [] and g2["outcome"] == "PASS"
     desc = g2["blocked_state_time_descriptive"]
-    assert [r["run_id"] for r in desc["rejected_runs"]] == ["od-RHO040-s29"]
-    assert "waiting_ids" in desc["rejected_runs"][0]["reason"]
-    assert "od-RHO040-s29" not in desc["runs"] and desc["by_cell"]["RHO040"]["runs"] == 4
+    assert desc["rejected_runs"] == []
+    assert desc["runs"]["od-RHO040-s29"]["events_without_state"] == 1 and desc["by_cell"]["RHO040"]["runs"] == 5
