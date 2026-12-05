@@ -265,7 +265,9 @@ The analysis code hash is frozen only after these tests pass, before S11.
 
 ### A1.4 Sign-off
 
+Reviewer's notes with the acceptance (2026-12-05): m = 256 stays an empirical constant, as stated; the e^B scale is not required. Optional and descriptive: in the DEV cross-check of §8 point 4, compute the 60-digit reference for up to 10 real rows and report the smallest estimate/|error| margin, if it runs in under an hour; it changes nothing. After the researcher's signature, the two `xfail(strict)` marks in `tests/analysis/test_crps_b4.py` are converted at once, because that file is not on the signed STRICT_XFAIL_ALLOWLIST.
+
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+| Reviewer | (reviewer) | 2026-12-05 | "Amendment A1 accepted, 2026-12-05." (relayed by the researcher in chat, 2026-12-05) |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
