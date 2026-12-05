@@ -44,28 +44,36 @@ def is_sealed_campaign(campaign_id: str) -> bool:
     return campaign_id.startswith(_SEALED_PREFIXES)
 
 
-def failure_keys(campaign_dir: Path) -> list[dict]:
-    """Per failed run: run_id, status, reason, post_failure_checks (name -> passed). Never the detail.
+_FAILED_STATUSES = ("PARTIAL", "FAILED")
 
-    A failure artifact under the sealed-final directory is not opened (6D.12 item 5): the ledger supplies
-    status and reason and the checks are reported as empty."""
+
+def failure_keys(campaign_dir: Path) -> list[dict]:
+    """Per PARTIAL or FAILED run: run_id, status, reason, post_failure_checks (name -> passed). Never the detail.
+
+    Status and reason come from the ledger. The failure artifact is where the harness writes it
+    (src/paper1/nvidia_campaign.py): ``<raw|sealed-final>/<run_id>/failure-artifact.json`` by the run's split, or
+    the last ``attempts[]`` entry's ``failure_artifact`` after an L5 rerun; the ledger has no top-level
+    ``failure_artifact`` key. A failure artifact under the sealed-final directory is not opened (6D.12 item 5):
+    its checks are reported as empty."""
     campaign_dir = Path(campaign_dir)
     ledger = json.loads((campaign_dir / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
     out: list[dict] = []
     for run_id, entry in sorted(ledger.get("runs", {}).items()):
-        rel = entry.get("failure_artifact")
-        attempts = entry.get("attempts")
-        if rel is None and isinstance(attempts, list) and attempts and isinstance(attempts[-1], dict):
-            rel = attempts[-1].get("failure_artifact")
-        if not rel:
+        if not isinstance(entry, dict) or entry.get("status") not in _FAILED_STATUSES:
             continue
-        status, reason, checks = entry.get("status"), entry.get("reason"), {}
-        if not str(rel).startswith("sealed-final/"):
-            art = json.loads((campaign_dir / rel).read_text(encoding="utf-8"))
-            status, reason = art.get("status", status), art.get("reason", reason)
-            raw = art.get("post_failure_checks") or {}
-            checks = {k: (v.get("passed") if isinstance(v, dict) else v) for k, v in raw.items()}
-        out.append({"run_id": run_id, "status": status, "reason": reason, "post_failure_checks": checks})
+        root = "sealed-final" if entry.get("split") == "FINAL" else "raw"
+        attempts = entry.get("attempts")
+        last = attempts[-1] if isinstance(attempts, list) and attempts and isinstance(attempts[-1], dict) else {}
+        rel = str(last.get("failure_artifact") or f"{root}/{run_id}/failure-artifact.json")
+        checks: dict = {}
+        if root != "sealed-final" and not rel.startswith("sealed-final/"):
+            path = campaign_dir / rel
+            if path.is_file() and not path.is_symlink():
+                art = json.loads(path.read_text(encoding="utf-8"))
+                raw = art.get("post_failure_checks") or {}
+                checks = {k: (v.get("passed") if isinstance(v, dict) else v) for k, v in raw.items()}
+        out.append({"run_id": run_id, "status": entry.get("status"), "reason": entry.get("reason"),
+                    "post_failure_checks": checks})
     return out
 
 

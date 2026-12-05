@@ -72,25 +72,58 @@ def test_sealed_campaign_ids():
     assert not mr.is_sealed_campaign("nvidia-campaign-v4-dev")
 
 
+def _ledger_runner(tmp_path):
+    """A real CampaignRunner ledger (final review I1: the fixture is built by the harness writers, not by hand)."""
+    import dataclasses
+
+    from paper1.nvidia_contract import Split, expand_runs, load_campaign
+    from tests.test_nvidia_campaign import FakeBackend, _make_test_runner
+
+    runs = expand_runs(load_campaign(P1 / "configs" / "nvidia-campaign-v1.toml"))[:4]
+    runs = [dataclasses.replace(r, split=s) for r, s in zip(runs, (Split.TRAIN, Split.TRAIN, Split.FINAL, Split.TRAIN), strict=True)]
+    runner = _make_test_runner(campaign_id="p1-nv-20261015T120000Z-keys", root_dir=tmp_path / "c", runs=runs,
+                               backend=FakeBackend())
+    runner.initialize_ledger()
+    return runner, runs
+
+
 def test_failure_keys_only(tmp_path):
-    camp = tmp_path / "c"
-    (camp / "manifest").mkdir(parents=True)
-    (camp / "raw" / "r1").mkdir(parents=True)
-    (camp / "raw" / "r1" / "failure-artifact.json").write_text(json.dumps({
-        "run_id": "r1", "status": "PARTIAL", "reason": "X", "detail": {"secret": "text"},
-        "post_failure_checks": {"gpu_free": True, "port": False}}))
-    (camp / "manifest" / "campaign-ledger.json").write_text(json.dumps({"runs": {
-        "r1": {"status": "PARTIAL", "reason": "X", "failure_artifact": "raw/r1/failure-artifact.json"},
-        "r2": {"status": "COMPLETE", "failure_artifact": None},
-        "r3": {"status": "PARTIAL", "reason": "Y", "failure_artifact": "sealed-final/r3/failure-artifact.json"},
-    }}))
+    from paper1.nvidia_campaign import RunStatus
+
+    runner, runs = _ledger_runner(tmp_path)
+    dev, done, final, rerun = runs
+    # A DEV run that failed on its first attempt: the ledger has no attempts[] and no failure_artifact key.
+    runner._ensure_failure_artifact(dev, "POST_FAILURE_CHECKS_FAILED", {"secret": "text"})
+    runner._ensure_failure_artifact(dev, "POST_FAILURE_CHECKS_FAILED", post_failure_checks={
+        "gpu_free": {"passed": True, "detail": "x"}, "port": {"passed": False}, "all_passed": False})
+    runner.record_terminal_or_started_state(dev.run_id, RunStatus.PARTIAL, reason="POST_FAILURE_CHECKS_FAILED")
+    runner.record_terminal_or_started_state(done.run_id, RunStatus.COMPLETE, reason="OK")
+    # A FINAL failure: its artifact is under sealed-final/ and must not be opened.
+    runner._ensure_failure_artifact(final, "WARMUP_TIMEOUT", post_failure_checks={"port": {"passed": True}})
+    runner.record_terminal_or_started_state(final.run_id, RunStatus.FAILED, reason="WARMUP_TIMEOUT")
+    # An L5 rerun whose second attempt failed again: the last attempt's artifact is used.
+    runner._ensure_failure_artifact(rerun, "WARMUP_TIMEOUT", post_failure_checks={"port": {"passed": True}})
+    runner.record_terminal_or_started_state(rerun.run_id, RunStatus.FAILED, reason="WARMUP_TIMEOUT")
+    runner._begin_rerun(rerun)
+    runner._ensure_failure_artifact(rerun, "WARMUP_TIMEOUT", post_failure_checks={"port": {"passed": False}})
+    runner.record_terminal_or_started_state(rerun.run_id, RunStatus.FAILED, reason="WARMUP_TIMEOUT")
+    camp = runner.root_dir
+    ledger = json.loads((camp / "manifest" / "campaign-ledger.json").read_text())
+    assert "failure_artifact" not in ledger["runs"][dev.run_id]  # the real shape (nvidia_campaign.py writers)
+
+    # Nothing under sealed-final/ is opened (6D.12 item 5): a read of this file would fail to parse.
+    sealed_art = camp / "sealed-final" / final.run_id / "failure-artifact.json"
+    assert sealed_art.is_file()
+    sealed_art.write_text("not json: never read")
     keys = mr.failure_keys(camp)
-    assert [k["run_id"] for k in keys] == ["r1", "r3"]
-    assert keys[0] == {"run_id": "r1", "status": "PARTIAL", "reason": "X",
-                       "post_failure_checks": {"gpu_free": True, "port": False}}
-    assert all("detail" not in k for k in keys)
-    # nothing under sealed-final/ is opened: the ledger supplies status and reason
-    assert keys[1]["post_failure_checks"] == {}
+    by_id = {k["run_id"]: k for k in keys}
+    assert sorted(by_id) == sorted([dev.run_id, final.run_id, rerun.run_id])
+    assert by_id[dev.run_id] == {"run_id": dev.run_id, "status": "PARTIAL", "reason": "POST_FAILURE_CHECKS_FAILED",
+                                 "post_failure_checks": {"gpu_free": True, "port": False, "all_passed": False}}
+    assert by_id[final.run_id] == {"run_id": final.run_id, "status": "FAILED", "reason": "WARMUP_TIMEOUT",
+                                   "post_failure_checks": {}}
+    assert by_id[rerun.run_id]["post_failure_checks"] == {"port": False}
+    assert all("detail" not in k and "secret" not in json.dumps(k) for k in keys)
 
 
 def _unit(d: Path, name: str, sealed: bool, bad: bool = False):
