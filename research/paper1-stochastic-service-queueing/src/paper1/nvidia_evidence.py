@@ -1150,6 +1150,22 @@ _EXPECTED_FROZEN_MODEL_MANIFEST_KEYS = frozenset(
 _OPTIONAL_FROZEN_MODEL_MANIFEST_KEYS = frozenset({"baseline_service_model"})
 
 
+V4_CAMPAIGN_ID_PREFIX = "nvidia-campaign-v4"
+V4_FINAL_NO_MODEL_FREEZE = (
+    "a campaign v4 FINAL manifest carries no model freeze (sample-size record §6A.1 C2)"
+)
+_MODEL_FREEZE_MANIFEST_KEYS = (
+    "model_freeze_receipt_sha256",
+    "model_freeze_evidence",
+    "model_freeze_receipt_sha256_external3b",
+)
+
+
+def is_v4_campaign_id(campaign_id: str) -> bool:
+    """True for a campaign v4 id (decision (e) of the sample-size record is scoped to v4)."""
+    return str(campaign_id).startswith(V4_CAMPAIGN_ID_PREFIX)
+
+
 def resolve_final_model_freeze_paths(
     campaign_dir: Path,
     hooks: Mapping[str, Any] | None = None,
@@ -1816,12 +1832,17 @@ def verify_manifest_integrity(
             or manifest.get("model_freeze_evidence") is not None
         ):
             raise ValueError("PILOT_ONLY manifest must not carry a model_freeze_receipt_sha256")
-        if manifest.get("model_freeze_receipt_sha256_external3b") is not None:
-            if contract_mode != "FINAL":
-                raise ValueError("model_freeze_receipt_sha256_external3b belongs to a FINAL manifest only")
-            require_sha256_hex(
-                manifest.get("model_freeze_receipt_sha256_external3b"),
-                field_name="manifest.model_freeze_receipt_sha256_external3b",
+        v4_final = contract_mode == "FINAL" and is_v4_campaign_id(cid)
+        if v4_final:
+            # Sample-size record 2026-12-04 §6A.1 C2 (decision (e)): the model freezes are bound
+            # on the analysis side; a v4 FINAL manifest carrying any model-freeze key is refused.
+            carried = [key for key in _MODEL_FREEZE_MANIFEST_KEYS if key in manifest]
+            if carried:
+                raise ValueError(f"{V4_FINAL_NO_MODEL_FREEZE}: {', '.join(carried)}")
+        elif "model_freeze_receipt_sha256_external3b" in manifest:
+            # §6A.1 C4: the 3B receipt is no longer sealed into any main manifest.
+            raise ValueError(
+                "model_freeze_receipt_sha256_external3b is not a main-manifest key (sample-size record §6A.1 C4)"
             )
         shared_cal_cfg_sha: set[str] = set()
         shared_cal_hex: str | None = None
@@ -1853,7 +1874,7 @@ def verify_manifest_integrity(
                 raise ValueError(
                     f"invalid calibration_reuse_verdict.reuse_mode: {cal_verdict.get('reuse_mode')!r}"
                 )
-        if contract_mode == "FINAL":
+        if contract_mode == "FINAL" and not v4_final:
             rec_sha = require_sha256_hex(
                 manifest.get("model_freeze_receipt_sha256"),
                 field_name="manifest.model_freeze_receipt_sha256 (required for FINAL phase)",
@@ -2035,14 +2056,13 @@ def build_main_manifest(
     model_freeze_receipt_sha256: str | None = None,
     model_freeze_evidence: Mapping[str, object] | None = None,
     calibration_reuse_verdict: Mapping[str, object] | None = None,
-    model_freeze_receipt_sha256_external3b: str | None = None,
     hourly_rate_usd: float | None = None,
 ) -> dict[str, object]:
     """Recompute all upstream evidence digests, enforce cross-report provenance, and build v2 main manifest.
 
-    ``model_freeze_receipt_sha256_external3b`` (campaign v4, FINAL only) seals the digest of the
-    3B model-freeze receipt, so that E5 runs can be refused at collect unless that exact receipt
-    is present. The key is absent from every manifest that does not pass it.
+    A campaign v4 FINAL manifest carries no model freeze (sample-size record 2026-12-04 §6A.1
+    C2, C4; decision (e)): the 7B and 3B model-freeze receipts are bound to the sealed inventory
+    on the analysis side. FINAL manifests of earlier campaigns still require the 7B model freeze.
     """
     cid = validate_campaign_id(campaign_id)
     qual_sha = verify_qualification_report(qualification_report)
@@ -2118,7 +2138,11 @@ def build_main_manifest(
     ):
         raise ValueError("PILOT_ONLY manifest must not carry a model_freeze_receipt_sha256")
     clean_freeze_ev: dict[str, object] | None = None
-    if contract_mode == "FINAL":
+    v4_final = contract_mode == "FINAL" and is_v4_campaign_id(cid)
+    if v4_final:
+        if model_freeze_receipt_sha256 is not None or model_freeze_evidence is not None:
+            raise ValueError(V4_FINAL_NO_MODEL_FREEZE)
+    elif contract_mode == "FINAL":
         rec_sha = require_sha256_hex(
             model_freeze_receipt_sha256,
             field_name="model_freeze_receipt_sha256 (required for FINAL phase)",
@@ -2208,13 +2232,6 @@ def build_main_manifest(
         body["model_freeze_receipt_sha256"] = model_freeze_receipt_sha256
     if clean_freeze_ev is not None:
         body["model_freeze_evidence"] = clean_freeze_ev
-    if model_freeze_receipt_sha256_external3b is not None:
-        if contract_mode != "FINAL":
-            raise ValueError("model_freeze_receipt_sha256_external3b belongs to a FINAL manifest only")
-        body["model_freeze_receipt_sha256_external3b"] = require_sha256_hex(
-            model_freeze_receipt_sha256_external3b,
-            field_name="model_freeze_receipt_sha256_external3b",
-        )
     if hourly_rate_usd is not None:
         # Note D4 (signed 2026-11-20): the pod's listed price, sealed into the signed manifest.
         body["hourly_rate_usd"] = require_positive_finite_number(hourly_rate_usd, field_name="hourly_rate_usd")

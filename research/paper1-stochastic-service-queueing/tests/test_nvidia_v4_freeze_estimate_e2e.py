@@ -193,3 +193,132 @@ def test_estimate_refuses_a_campaign_v4_with_final_runs(seeded: _Seeded, capsys)
         assert {k: v for k, v in after.items() if "watchdog" not in k and "budget" not in k} == {
             k: v for k, v in before.items() if "watchdog" not in k and "budget" not in k
         }
+
+
+FINAL = "nvidia-campaign-v4-final"
+SKEL_FINAL = [
+    {"run_id": f"{FINAL}-main7b-E3-RHO020-NATURAL_EOS-seed11", "model_id": "main7b", "stage": "E3",
+     "rho_nominal": 0.20, "unit_arrival_offsets_s": [0.5, 1.5, 3.0], "skeleton_sha256": "c" * 64},
+    {"run_id": f"{FINAL}-external3b-E5-MIX040-NATURAL_EOS-seed11", "model_id": "external3b", "stage": "E5",
+     "rho_nominal": 0.40, "unit_arrival_offsets_s": [0.5, 1.5, 3.0], "skeleton_sha256": "d" * 64},
+]
+MODEL_FREEZE_KEYS = (
+    "model_freeze_receipt_sha256", "model_freeze_evidence", "model_freeze_receipt_sha256_external3b",
+)
+
+
+def _seat_v4_final(seeded: _Seeded) -> tuple[Path, Path]:
+    """A FINAL directory whose two DEV scenario freezes (7B DEV, 3B calibration) are built from
+    the same calibration files as its own, copied in and named by its runtime config: the inputs
+    of C8 (FINAL freeze equals the DEV calibration), which decision (e) keeps.
+
+    The fixture stamps each campaign's own config digest into its capacity reports, so DEV and
+    DEV-3B directories seated separately cannot share one calibration; the DEV freezes are made
+    here with ``freeze_rates_and_deadlines`` from the FINAL directory's (verbatim) files.
+    """
+    final_dir, final_toml = seeded.seat(FINAL)
+    qual = final_dir / "qualification"
+    caps = {m: cal.capacity_report_from_dict(json.loads((qual / f"capacity-{m}.json").read_text(encoding="utf-8")))
+            for m in ("main7b", "external3b")}
+    dls = {m: cal.deadline_calibration_from_dict(
+        json.loads((qual / f"deadline-cal-{m}.json").read_text(encoding="utf-8"))) for m in ("main7b", "external3b")}
+    for name, key, skeletons in (
+        ("dev-scenario-freeze.json", cmds.DEV_SCENARIO_FREEZE_PATH_KEY, SKEL_7B),
+        ("dev3b-scenario-freeze.json", cmds.DEV3B_SCENARIO_FREEZE_PATH_KEY, SKEL_3B),
+    ):
+        dev_freeze = cal.freeze_rates_and_deadlines(
+            capacities=caps, deadline_calibrations=dls,
+            skeletons=[cal.skeleton_schedule_from_dict(s) for s in skeletons],
+            operator_cost_approved=True, include_deadline_quantiles=True,
+            raw_file_inventory=cmds.v4_capacity_workload_inventory(qual, ("main7b", "external3b")),
+        )
+        (final_dir / "manifest" / name).write_text(json.dumps(cal.scenario_freeze_to_dict(dev_freeze)), encoding="utf-8")
+    (final_dir / "manifest" / "runtime-config.json").write_text(json.dumps({
+        cmds.DEV_SCENARIO_FREEZE_PATH_KEY: "manifest/dev-scenario-freeze.json",
+        cmds.DEV3B_SCENARIO_FREEZE_PATH_KEY: "manifest/dev3b-scenario-freeze.json",
+    }), encoding="utf-8")
+    return final_dir, final_toml
+
+
+def test_v4_final_freeze_needs_no_model_freeze_and_seals_none(seeded: _Seeded, monkeypatch) -> None:
+    """Sample-size record 2026-12-04 §6A.1 C1, C4 (decision (e)): the FINAL scenario freeze of a
+    campaign v4 resolves no model-freeze bundle and seals no model-freeze receipt (7B or 3B)."""
+    final_dir, final_toml = _seat_v4_final(seeded)
+
+    def boom(*_a, **_k):
+        raise AssertionError("model freeze resolved for a v4 FINAL freeze")
+
+    monkeypatch.setattr("paper1.nvidia_evidence.resolve_final_model_freeze_paths", boom)
+    manifest = seeded.candidate(final_dir, final_toml, SKEL_FINAL)
+    assert manifest["contract_mode"] == "FINAL"
+    for key in MODEL_FREEZE_KEYS:
+        assert key not in manifest
+
+
+def test_v4_final_freeze_refuses_a_runtime_config_model_freeze_receipt(seeded: _Seeded) -> None:
+    """Sample-size record 2026-12-04 §6A.1 C1: a v4 FINAL freeze given a model-freeze receipt is refused."""
+    final_dir, final_toml = _seat_v4_final(seeded)
+    rt_path = final_dir / "manifest" / "runtime-config.json"
+    rt = json.loads(rt_path.read_text(encoding="utf-8"))
+    rt_path.write_text(json.dumps({**rt, "model_freeze_receipt_sha256": "a" * 64}), encoding="utf-8")
+    with pytest.raises(ValueError, match="carries no model freeze"):
+        seeded.candidate(final_dir, final_toml, SKEL_FINAL)
+
+
+def test_v4_final_manifest_with_stale_model_freeze_fields_is_refused(seeded: _Seeded) -> None:
+    """Sample-size record 2026-12-04 §6A.1 C2: a v4 FINAL manifest carrying any model-freeze key is refused."""
+    from paper1.nvidia_evidence import canonical_sha256, verify_manifest_integrity
+
+    final_dir, final_toml = _seat_v4_final(seeded)
+    manifest = seeded.candidate(final_dir, final_toml, SKEL_FINAL)
+    body = {k: v for k, v in manifest.items() if k != "manifest_sha256"}
+    verify_manifest_integrity({**body, "manifest_sha256": canonical_sha256(body)}, campaign_id=FINAL)  # the clean one passes
+    for key, value in (
+        ("model_freeze_receipt_sha256", "a" * 64),
+        ("model_freeze_evidence", {"receipt_sha256": "a" * 64}),
+        ("model_freeze_receipt_sha256_external3b", "b" * 64),
+    ):
+        stale = {**body, key: value}
+        with pytest.raises(ValueError, match="carries no model freeze"):
+            verify_manifest_integrity({**stale, "manifest_sha256": canonical_sha256(stale)}, campaign_id=FINAL)
+
+
+def test_v2_final_manifest_still_requires_the_model_freeze(seeded: _Seeded) -> None:
+    """Decision (e) is scoped to campaign v4: a v2 FINAL manifest without a model freeze is refused as before."""
+    from paper1.nvidia_evidence import (
+        build_main_manifest,
+        canonical_sha256,
+        verify_manifest_integrity,
+    )
+    from paper1.nvidia_qualification import qualification_report_from_dict
+
+    final_dir, final_toml = _seat_v4_final(seeded)
+    manifest, freeze, _ = cmds.prepare_candidate_main_manifest(
+        final_dir, campaign_id=FINAL, max_seconds=3600.0, max_usd=25.0,
+        runtime_hooks={"campaign_config_path": str(final_toml), "skeletons": SKEL_FINAL}, hourly_rate_usd=1.99,
+    )
+    q_rep = qualification_report_from_dict(
+        json.loads((final_dir / "qualification" / "qualification-report.json").read_text(encoding="utf-8"))
+    )
+    caps = {
+        m: cal.capacity_report_from_dict(
+            json.loads((final_dir / "qualification" / f"capacity-{m}.json").read_text(encoding="utf-8"))
+        )
+        for m in ("main7b", "external3b")
+    }
+    common = {
+        "qualification_report": q_rep, "capacity_reports": caps, "scenario_freeze": freeze,
+        "source_sha256": str(manifest["source_sha256"]), "config_sha256": str(manifest["config_sha256"]),
+        "runtime_sha256": str(manifest["runtime_sha256"]), "raw_file_inventory": manifest["raw_file_inventory"],
+        "max_seconds": 3600.0, "max_usd": 25.0, "contract_mode": "FINAL",
+    }
+    with pytest.raises(ValueError, match="required for FINAL phase"):
+        build_main_manifest(campaign_id="nvidia-campaign-v2-final", **common)
+    with pytest.raises(ValueError, match="carries no model freeze"):
+        build_main_manifest(campaign_id=FINAL, model_freeze_receipt_sha256="a" * 64, **common)
+    # the integrity check keeps refusing a v2/v3 FINAL manifest that has no model freeze
+    body = {k: v for k, v in manifest.items() if k != "manifest_sha256"}
+    v3 = "nvidia-campaign-v3-final"
+    v3_body = {**body, "campaign_id": v3, "run_scope": v3}
+    with pytest.raises(ValueError, match="required for FINAL phase"):
+        verify_manifest_integrity({**v3_body, "manifest_sha256": canonical_sha256(v3_body)}, campaign_id=v3)

@@ -5670,8 +5670,11 @@ def _load_verified_asset_manifest(
 
 # ---------------------------------------------------------------------------------------------
 # Campaign v4 execution gates (spec v4 S6; decisions of 2026-11-15). They only refuse: nothing
-# on the request path changes. Order of work they enforce: every calibration and both model
-# freezes precede the one FINAL scenario freeze, which precedes every FINAL run.
+# on the request path changes. Order of work they enforce (order (e), sample-size record
+# 2026-12-04 §6A.1, replacing order A): every calibration precedes the one FINAL scenario
+# freeze, which precedes every FINAL run. The model freezes are no longer an input of the FINAL
+# scenario freeze or of its main manifest (C1, C2, C4); the 7B and 3B model-freeze receipts are
+# bound to the sealed inventory on the analysis side when FINAL is opened.
 # ---------------------------------------------------------------------------------------------
 
 V4_CAMPAIGN_ID_PREFIX = "nvidia-campaign-v4"
@@ -7206,12 +7209,21 @@ def prepare_candidate_main_manifest(
             rt_cfg.get("model_freeze_receipt_sha256") if isinstance(rt_cfg, Mapping) else None
         )
         model_freeze_evidence: dict[str, object] | None = None
-        if contract_mode == "FINAL":
+        v4_final = contract_mode == "FINAL" and is_v4_campaign(campaign_id, phase_cfg)
+        if v4_final:
+            # Sample-size record 2026-12-04 §6A.1 C1 (decision (e)): the FINAL scenario freeze of
+            # a campaign v4 resolves no model-freeze bundle; a receipt named for it is refused.
+            if model_freeze_raw is not None:
+                raise ValueError(
+                    "a campaign v4 FINAL manifest carries no model freeze (sample-size record §6A.1 C2); "
+                    "remove model_freeze_receipt_sha256 from the runtime config and approvals"
+                )
+            model_freeze_receipt_sha256: str | None = None
+        elif contract_mode == "FINAL":
             combined_hooks = {**dict(rt_cfg), **dict(hooks)}
             m_path, r_path = resolve_final_model_freeze_paths(
                 campaign_dir,
                 hooks=combined_hooks,
-                allow_sibling_fallback=not is_v4_campaign(campaign_id, phase_cfg),
             )
             model_freeze_evidence = verify_final_model_freeze_bundle(
                 manifest_path=m_path,
@@ -7221,9 +7233,7 @@ def prepare_candidate_main_manifest(
                     str(model_freeze_raw) if model_freeze_raw is not None else None
                 ),
             )
-            model_freeze_receipt_sha256: str | None = str(
-                model_freeze_evidence["receipt_sha256"]
-            )
+            model_freeze_receipt_sha256 = str(model_freeze_evidence["receipt_sha256"])
         elif model_freeze_raw is not None:
             model_freeze_receipt_sha256 = str(model_freeze_raw)
         else:
@@ -7329,7 +7339,6 @@ def prepare_candidate_main_manifest(
             )
             if equality_refusal is not None:
                 raise ValueError(equality_refusal)
-        external3b_receipt_sha256: str | None = None
         if (
             contract_mode == "FINAL"
             and phase_cfg is not None
@@ -7341,16 +7350,9 @@ def prepare_candidate_main_manifest(
             )
             if copy_refusal is not None:
                 raise ValueError(copy_refusal)
-            # Order of work for campaign v4: the 3B model freeze exists before the one FINAL
-            # scenario freeze; its receipt digest is sealed here and re-checked at collect.
-            r3_path = external3b_receipt_path(campaign_dir, hooks, rt_cfg if isinstance(rt_cfg, Mapping) else None)
-            if r3_path is None or not r3_path.is_file():
-                raise ValueError(
-                    f"campaign v4 FINAL freeze needs {EXTERNAL3B_RECEIPT_PATH_KEY} (3B model-freeze receipt)"
-                )
-            external3b_receipt_sha256 = hashlib.sha256(r3_path.read_bytes()).hexdigest()
+            # Sample-size record 2026-12-04 §6A.1 C4 (decision (e)): the 3B model-freeze receipt
+            # is no longer sealed here; it is bound on the analysis side when FINAL is opened.
         main_manifest = build_main_manifest(
-            model_freeze_receipt_sha256_external3b=external3b_receipt_sha256,
             campaign_id=campaign_id,
             qualification_report=q_rep,
             capacity_reports=cap_reports_map,

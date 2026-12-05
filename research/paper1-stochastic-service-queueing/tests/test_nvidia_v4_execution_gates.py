@@ -1,7 +1,8 @@
 """Spec v4 S6 step 5b: campaign v4 execution gates in estimate / freeze / collect.
 
-They only refuse. Decisions of 2026-11-15 (order A): every calibration and both model freezes
-precede the one FINAL scenario freeze, which precedes every FINAL run.
+They only refuse. Order (e) of the sample-size record 2026-12-04 §6A.1 (replacing order A of
+2026-11-15): every calibration precedes the one FINAL scenario freeze, which precedes every FINAL
+run; the model freezes are not an input of the v4 FINAL scenario freeze (C1, C2, C4).
 """
 
 from __future__ import annotations
@@ -138,7 +139,25 @@ def test_gate_ii_e5_runs_need_the_sealed_3b_receipt(tmp_path: Path) -> None:
     assert cmds.v4_e5_receipt_refusal(_dir(tmp_path, V3_FINAL), V3_FINAL, None, v3_runs, {}, {}, {}) is None
 
 
-def test_v4_does_not_fall_back_to_a_sibling_v2_dev_freeze_bundle(tmp_path: Path) -> None:
+def test_v4_final_never_resolves_a_model_freeze_bundle(tmp_path: Path, monkeypatch) -> None:
+    """Sample-size record 2026-12-04 §6A.1 C1, C12: the v4 FINAL candidate manifest resolves no
+    model-freeze bundle; the resolver itself (still used by v2/v3 FINAL) keeps its behaviour."""
+    from tests.test_nvidia_v4_freeze_estimate_e2e import SKEL_FINAL, _seat_v4_final, _Seeded
+
+    seeded = _Seeded(tmp_path / "seeded")
+    final_dir, final_toml = _seat_v4_final(seeded)
+
+    def boom(*_a, **_k):
+        raise AssertionError("model freeze resolved for a v4 FINAL freeze")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("paper1.nvidia_evidence.resolve_final_model_freeze_paths", boom)
+        manifest, _freeze, _ = cmds.prepare_candidate_main_manifest(
+            final_dir, campaign_id=V4_FINAL, max_seconds=3600.0, max_usd=25.0, hourly_rate_usd=1.99,
+            runtime_hooks={"campaign_config_path": str(final_toml), "skeletons": SKEL_FINAL},
+        )
+    assert manifest["contract_mode"] == "FINAL" and "model_freeze_receipt_sha256" not in manifest
+
     camp = _dir(tmp_path, V4_FINAL)
     sibling = tmp_path / "nvidia-campaign-v2-dev" / "manifest" / "frozen-models-main7b"
     sibling.mkdir(parents=True)
