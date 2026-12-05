@@ -118,7 +118,7 @@ def record_opening(
 
     The first opening is ``OPENED``. A later opening needs the identical binding and a non-empty
     ``reason`` and is ``REOPENED``; otherwise :class:`FinalAlreadyOpenedError` is raised and
-    nothing is written.
+    nothing is written. Single operator; no concurrent openings.
     """
     log = Path(log)
     previous = _read_log(log)

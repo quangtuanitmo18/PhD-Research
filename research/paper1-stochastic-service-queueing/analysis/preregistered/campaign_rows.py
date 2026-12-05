@@ -104,6 +104,7 @@ class SealedBinding:
     """What a sealed FINAL opening bound (written to the opening log, sample-size record §6A.3)."""
 
     campaign_id: str
+    source_ledger_sha256: str
     archive_sha256: str
     export_inventory_sha256: str
     sealed_final_inventory_sha256: str
@@ -111,6 +112,16 @@ class SealedBinding:
     main7b_manifest_sha256: str
     external3b_receipt_sha256: str | None
     external3b_manifest_sha256: str | None
+
+
+def _check_deadline_source_model(manifest: Any, model_id: str, label: str) -> None:
+    """A recorded ``deadline_source`` must name the model this freeze is bound as."""
+    policy = (manifest.freeze_context.evaluation_policy if manifest.freeze_context else None) or {}
+    source = policy.get("deadline_source") if isinstance(policy, Mapping) else None
+    if isinstance(source, Mapping) and str(source.get("model_id")) != model_id:
+        raise ValueError(
+            f"{label} model freeze deadline_source names model {source.get('model_id')!r}, expected {model_id!r}"
+        )
 
 
 def _load_bound_freeze(binding: FrozenBinding, digest: str, label: str) -> tuple[Any, str]:
@@ -194,7 +205,8 @@ def open_sealed_final_gate(
     inventory = _read_json(inventory_path)
     if inventory.get("campaign_id") != campaign_id:
         raise ValueError(f"{inventory_path}: campaign_id differs from the ledger")
-    if inventory.get("source_ledger_sha256") != _sha256(campaign_dir / LEDGER):
+    ledger_sha = _sha256(campaign_dir / LEDGER)
+    if inventory.get("source_ledger_sha256") != ledger_sha:
         raise ValueError(f"{inventory_path}: source_ledger_sha256 does not match the ledger")
     archive_sha = receipt.get("archive_sha256")
     if not (isinstance(archive_sha, str) and len(archive_sha) == 64):
@@ -203,6 +215,7 @@ def open_sealed_final_gate(
     digest = sealed_final.sealed_final_inventory_sha256(inventory)
     # 4. 7B freeze committed to D
     m7_manifest, m7_sha = _load_bound_freeze(main7b, digest, "main7b")
+    _check_deadline_source_model(m7_manifest, "main7b", "main7b (7B)")
     # 5. O2 on the 7B frozen deadlines
     _check_o2(m7_manifest, freeze, "main7b")
     # 6. 3B freeze committed to D, or declared not frozen
@@ -214,13 +227,19 @@ def open_sealed_final_gate(
     else:
         if external3b_not_frozen:
             raise ValueError("a 3B model freeze is given but external3b_not_frozen is declared")
-        _m3_manifest, m3_sha = _load_bound_freeze(external3b, digest, "external3b (3B)")
+        if external3b.expected_receipt_sha256 == main7b.expected_receipt_sha256:
+            raise ValueError("the 3B model freeze receipt is the 7B one (7B/3B freeze swap refused)")
+        m3_manifest, m3_sha = _load_bound_freeze(external3b, digest, "external3b (3B)")
+        if m3_sha == m7_sha:
+            raise ValueError("the 3B frozen manifest is the 7B one (7B/3B freeze swap refused)")
+        _check_deadline_source_model(m3_manifest, "external3b", "external3b (3B)")
         m3_receipt = external3b.expected_receipt_sha256
     # 7. the extracted sealed-final tree equals the inventory
     sealed_final.verify_extracted_sealed_tree(campaign_dir, inventory)
     # (later checks go here, before the opening is logged)
     binding = SealedBinding(
         campaign_id=campaign_id,
+        source_ledger_sha256=ledger_sha,
         archive_sha256=archive_sha,
         export_inventory_sha256=export_sha,
         sealed_final_inventory_sha256=digest,
@@ -448,6 +467,8 @@ def load_rows(
         is_v4 = isinstance(ledger_cid, str) and ledger_cid.startswith(V4_CAMPAIGN_PREFIX)
         if (is_v4 or sealed is not None) and (sealed is None or sealed.campaign_id != ledger_cid):
             raise ForbiddenSplitError("v4 FINAL needs the sealed-final gate (open_sealed_final_gate)")
+        if sealed is not None and sealed.source_ledger_sha256 != result.ledger_sha256:
+            raise ForbiddenSplitError("campaign ledger differs from the one the sealed-final gate verified")
     selected: dict[str, dict[str, Any]] = {}
     for run_id, entry in sorted(ledger["runs"].items()):
         split = _split(entry.get("split"))

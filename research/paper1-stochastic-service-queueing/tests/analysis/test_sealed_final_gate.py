@@ -57,7 +57,11 @@ def v4_final(tmp_path_factory):
     digest = sf.sealed_final_inventory_sha256(json.loads(inv_path.read_text()))
     manifest, _ = make_t8_freeze_fixture(families=("lognormal",), deadlines_s=(1.0, 2.0, 2.5, 5.0))
     m7 = sm.write_frozen_model_bundle(manifest, root / "frozen-main7b", sealed_final_inventory_sha256=digest)
-    m3 = sm.write_frozen_model_bundle(manifest, root / "frozen-external3b", sealed_final_inventory_sha256=digest)
+    # a distinct manifest for 3B (Task 6 review), so the two receipts differ
+    manifest3, _ = make_t8_freeze_fixture(families=("gamma",), deadlines_s=(1.0, 2.0, 2.5, 5.0))
+    m3 = sm.write_frozen_model_bundle(manifest3, root / "frozen-external3b", sealed_final_inventory_sha256=digest)
+    assert m3["receipt_sha256"] != m7["receipt_sha256"]
+    assert m3["manifest_sha256"] != m7["manifest_sha256"]
     return SimpleNamespace(root=root, campaign=campaign, assets=assets, receipt=receipt,
                            freeze=load_scenario_freeze(campaign), manifest=manifest, digest=digest,
                            m7=_binding(m7), m3=_binding(m3), run_ids=[E3, E5])
@@ -96,6 +100,8 @@ def test_opening_log_line_fields(v4_final, tmp_path):
     assert line["event"] == "OPENED" and line["time_utc"] == NOW and line["reason"] is None
     assert line["external3b_status"] == "BOUND"
     assert line["campaign_id"] == CID and line["archive_sha256"] == "a" * 64
+    ledger_sha = hashlib.sha256((v4_final.campaign / "manifest" / "campaign-ledger.json").read_bytes()).hexdigest()
+    assert line["source_ledger_sha256"] == ledger_sha == gate.sealed.source_ledger_sha256
     assert line["main7b_receipt_sha256"] == v4_final.m7.expected_receipt_sha256
     assert line["main7b_manifest_sha256"] == gate.manifest_sha256 == gate.sealed.main7b_manifest_sha256
     assert gate.receipt_sha256 == v4_final.m7.expected_receipt_sha256
@@ -146,8 +152,19 @@ def _case_no_3b_declaration(v, tmp):
     return v.campaign, {"external3b": None}, "3B"
 
 
+def _case_7b_bundle_as_3b(v, tmp):
+    # the 7B manifest written again to another directory: other paths, same manifest and receipt SHA-256
+    w = sm.write_frozen_model_bundle(v.manifest, tmp / "7b-as-3b", sealed_final_inventory_sha256=v.digest)
+    return v.campaign, {"external3b": _binding(w)}, "7B/3B"
+
+
+def _case_same_receipt_for_both(v, tmp):
+    return v.campaign, {"external3b": v.m7}, "7B/3B"
+
+
 @pytest.mark.parametrize("case", [_case_v1_receipt, _case_zero_digest, _case_o2, _case_tampered,
-                                  _case_extra_file, _case_receipt_inventory, _case_no_3b_declaration],
+                                  _case_extra_file, _case_receipt_inventory, _case_no_3b_declaration,
+                                  _case_7b_bundle_as_3b, _case_same_receipt_for_both],
                          ids=lambda f: f.__name__[len("_case_"):])
 def test_refused_openings_write_no_log_line(v4_final, tmp_path, case):
     log = tmp_path / "opening.jsonl"
@@ -201,3 +218,29 @@ def test_external3b_with_not_frozen_declaration_refused(v4_final, tmp_path):
     with pytest.raises(ValueError, match="3B"):
         cr.open_sealed_final_gate(v4_final.campaign, **_kw(v4_final, log), external3b_not_frozen=True)
     assert not log.exists()
+
+
+def test_load_rows_refuses_a_ledger_other_than_the_verified_one(v4_final, tmp_path, monkeypatch):
+    gate = cr.open_sealed_final_gate(v4_final.campaign, **_kw(v4_final, tmp_path / "opening.jsonl"))
+    campaign = _copy_campaign(v4_final, tmp_path)
+    ledger_path = campaign / "manifest" / "campaign-ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    ledger["note"] = "edited after the opening"  # same campaign_id, different bytes
+    ledger_path.write_text(json.dumps(ledger))
+    opened = []
+    real = cr._read_json
+    monkeypatch.setattr(cr, "_read_json", lambda p: (opened.append(str(p)), real(p))[1])
+    with pytest.raises(cr.ForbiddenSplitError, match="ledger differs"):
+        cr.load_rows(campaign, v4_final.assets, splits=["FINAL"], final_gate=gate)
+    assert not any("sealed-final" in p for p in opened)
+
+
+@pytest.mark.parametrize(("model_id", "ok"), [("external3b", True), ("main7b", False)])
+def test_3b_deadline_source_must_name_external3b(model_id, ok):
+    policy = {"deadlines_s": [1.0], "deadline_source": {"model_id": model_id, "deadline_grid_ms": [1000.0]}}
+    manifest = SimpleNamespace(freeze_context=SimpleNamespace(evaluation_policy=policy))
+    if ok:
+        cr._check_deadline_source_model(manifest, "external3b", "external3b (3B)")
+    else:
+        with pytest.raises(ValueError, match="3B"):
+            cr._check_deadline_source_model(manifest, "external3b", "external3b (3B)")
