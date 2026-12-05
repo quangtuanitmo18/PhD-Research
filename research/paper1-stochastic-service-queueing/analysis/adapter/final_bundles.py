@@ -16,6 +16,7 @@ the evaluator would otherwise default is written explicitly.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -86,7 +87,8 @@ def final_bundles(
 
     design_hashes = _bind_gate(gate, plans, asset_root, freeze)  # before any FINAL file is read
     loaded = load_rows(campaign_dir, asset_root, splits=["FINAL"], final_gate=gate)
-    planned_final = {rid for rid, p in plans.items() if plan_field(p, "split") == "FINAL"}
+    not_opened = {e["run_id"] for e in loaded.not_opened}  # E5 without a bound 3B freeze (record §6A.5)
+    planned_final = {rid for rid, p in plans.items() if plan_field(p, "split") == "FINAL"} - not_opened
     accounted = set(loaded.used_runs) | {e["run_id"] for e in loaded.excluded}
     for rid in sorted(planned_final - accounted):
         loaded.excluded.append({"run_id": rid, "reason": "planned FINAL run absent from the ledger"})
@@ -161,6 +163,8 @@ def final_bundles(
         "freeze_gate": {"manifest_sha256": gate.manifest_sha256, "receipt_sha256": gate.receipt_sha256},
         "runs_used": loaded.used_runs,
         "runs_excluded": loaded.excluded,
+        "runs_not_opened": loaded.not_opened,
+        "sealed": None if getattr(gate, "sealed", None) is None else dataclasses.asdict(gate.sealed),
         "runs": report_runs,
         "deadlines_s": deadlines,
         "ledger_sha256": loaded.ledger_sha256,

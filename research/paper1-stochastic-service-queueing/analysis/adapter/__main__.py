@@ -104,13 +104,35 @@ def cmd_model_rows(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_final_bundles(args: argparse.Namespace) -> dict[str, Any]:
     from analysis.adapter.final_bundles import final_bundles
-    from analysis.preregistered.campaign_rows import check_receipt, open_final_gate
+    from analysis.preregistered.campaign_rows import (
+        V4_CAMPAIGN_PREFIX,
+        FrozenBinding,
+        check_receipt,
+        open_final_gate,
+        open_sealed_final_gate,
+    )
 
     state = _code_state(args.repo_root)
     asset_sha = _check_assets(args.asset_root, args.expected_asset_manifest_sha256)
-    receipt_sha = check_receipt(args.receipt, args.campaign, _campaign_id(args.campaign_config))
-    gate = open_final_gate(args.frozen_manifest, args.freeze_receipt,
-                           expected_receipt_sha256=args.expected_freeze_receipt_sha256)
+    campaign_id = _campaign_id(args.campaign_config)
+    receipt_sha = check_receipt(args.receipt, args.campaign, campaign_id)
+    if campaign_id.startswith(V4_CAMPAIGN_PREFIX):
+        # v4 FINAL opens only through the sealed gate (sample-size record §6A.3)
+        if args.opening_log is None:
+            raise ValueError("a v4 FINAL opening needs --opening-log (sample-size record §6A.3)")
+        three = (args.frozen_manifest_3b, args.freeze_receipt_3b, args.expected_freeze_receipt_3b_sha256)
+        if any(x is not None for x in three) and not all(x is not None for x in three):
+            raise ValueError("--frozen-manifest-3b, --freeze-receipt-3b and --expected-freeze-receipt-3b-sha256 go together")
+        external3b = None if three[0] is None else FrozenBinding(Path(three[0]), Path(three[1]), str(three[2]))
+        gate = open_sealed_final_gate(
+            args.campaign, copy_receipt=args.receipt, freeze=load_scenario_freeze(args.campaign),
+            main7b=FrozenBinding(Path(args.frozen_manifest), Path(args.freeze_receipt),
+                                 args.expected_freeze_receipt_sha256),
+            external3b=external3b, external3b_not_frozen=args.external3b_not_frozen,
+            opening_log=args.opening_log, reopen_reason=args.reopen_reason)
+    else:
+        gate = open_final_gate(args.frozen_manifest, args.freeze_receipt,
+                               expected_receipt_sha256=args.expected_freeze_receipt_sha256)
     plans = run_plans(args.campaign_config)
     bundles, report = final_bundles(args.campaign, args.asset_root, gate=gate, plans=plans,
                                     freeze=load_scenario_freeze(args.campaign),
@@ -151,6 +173,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     f.add_argument("--freeze-receipt", type=Path, required=True)
     f.add_argument("--expected-freeze-receipt-sha256", required=True)
     f.add_argument("--allow-excluded-runs", action="store_true")
+    f.add_argument("--frozen-manifest-3b", type=Path)
+    f.add_argument("--freeze-receipt-3b", type=Path)
+    f.add_argument("--expected-freeze-receipt-3b-sha256")
+    f.add_argument("--external3b-not-frozen", action="store_true")
+    f.add_argument("--opening-log", type=Path)  # required for a v4 config
+    f.add_argument("--reopen-reason")
     args = parser.parse_args(argv)
     args.argv = argv
     handler = {"schedule-hashes": cmd_schedule_hashes, "model-rows": cmd_model_rows,

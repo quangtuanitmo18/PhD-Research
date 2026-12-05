@@ -368,3 +368,71 @@ def test_planned_final_run_missing_from_ledger_is_accounted(final_tree):
     led.write_text(json.dumps(body))
     with pytest.raises(ValueError, match="absent from the ledger"):
         fb.final_bundles(campaign, assets, gate=gate, plans=plans, freeze=freeze)
+
+
+# ---------------------------------------------------------------- v4 sealed gate (record §6A.3, §6A.5)
+
+V4_CFG = REPO / "configs" / "nvidia-campaign-v4-final.toml"
+V4_CID = "nvidia-campaign-v4-final"
+V4_E3 = f"{V4_CID}-main7b-E3-RHO020-NATURAL_EOS-seed11"
+V4_E5 = f"{V4_CID}-external3b-E5-MIX040-NATURAL_EOS-seed11"
+FIXTURE_DIGEST = "d" * 64
+
+
+@pytest.fixture
+def v4_tree(tmp_path):
+    offs = [round(0.5 * i, 6) for i in range(6)]
+    runs = [
+        RunSpec(V4_E3, "RHO020", "FINAL", 11, "NATURAL_EOS", _attempts(11, 6, "NATURAL_EOS"), stage="E3",
+                arrivals_s=offs),
+        RunSpec(V4_E5, "MIX040", "FINAL", 11, "NATURAL_EOS", _attempts(12, 6, "NATURAL_EOS"), stage="E5",
+                model_id="external3b", arrivals_s=offs),
+    ]
+    campaign, assets = build_campaign(tmp_path / "v4", runs, campaign_id=V4_CID)
+    write_scenario_freeze(campaign, {V4_E3: (offs, 2.0), V4_E5: (offs, 2.0)})
+    plans = {k: v for k, v in run_plans(V4_CFG).items() if k in (V4_E3, V4_E5)}
+    return campaign, assets, plans, load_scenario_freeze(campaign)
+
+
+def _v4_gate(campaign, plans, assets, freeze, *, with_3b):
+    import hashlib
+
+    by_run, _ = cr.inventory_rows(assets, list(plans))
+    sealed = cr.SealedBinding(
+        campaign_id=V4_CID,
+        source_ledger_sha256=hashlib.sha256((campaign / "manifest" / "campaign-ledger.json").read_bytes()).hexdigest(),
+        archive_sha256="a" * 64, export_inventory_sha256="b" * 64, sealed_final_inventory_sha256=FIXTURE_DIGEST,
+        main7b_receipt_sha256="1" * 64, main7b_manifest_sha256="2" * 64,
+        external3b_receipt_sha256="3" * 64 if with_3b else None,
+        external3b_manifest_sha256="4" * 64 if with_3b else None)
+    return cr.FinalGate("2" * 64, "1" * 64, cr._GATE_TOKEN, sc.final_schedule_hashes(plans, by_run, freeze),
+                        sealed=sealed)
+
+
+def test_final_bundles_skip_e5_without_3b(v4_tree):
+    campaign, assets, plans, freeze = v4_tree
+    gate = _v4_gate(campaign, plans, assets, freeze, with_3b=False)
+    bundles, report = fb.final_bundles(campaign, assets, gate=gate, plans=plans, freeze=freeze)
+    assert [r["run_id"] for r in report["runs_not_opened"]] == [V4_E5]
+    assert {b["stage"] for b in bundles} == {"E3"}
+    assert report["runs_excluded"] == [] and report["sealed"]["external3b_receipt_sha256"] is None
+
+
+def test_final_bundles_with_3b_include_e5(v4_tree):
+    campaign, assets, plans, freeze = v4_tree
+    gate = _v4_gate(campaign, plans, assets, freeze, with_3b=True)
+    bundles, report = fb.final_bundles(campaign, assets, gate=gate, plans=plans, freeze=freeze)
+    e5 = next(b for b in bundles if b["stage"] == "E5")
+    assert e5["transfer_mode"] == "ZERO_SHOT" and report["runs_not_opened"] == []
+    assert report["sealed"]["sealed_final_inventory_sha256"] == FIXTURE_DIGEST
+
+
+def test_cli_v4_final_requires_opening_log(v4_tree, tmp_path, clean):
+    campaign, assets, _plans, _freeze = v4_tree
+    rc = write_receipt(tmp_path / "rc.json", campaign, V4_CID)
+    (tmp_path / "m.json").write_text("{}")
+    (tmp_path / "r.json").write_text("{}")
+    assert cli(["final-bundles", *_common(campaign, assets, V4_CFG, tmp_path / "o"), "--receipt", str(rc),
+                "--frozen-manifest", str(tmp_path / "m.json"), "--freeze-receipt", str(tmp_path / "r.json"),
+                "--expected-freeze-receipt-sha256", "0" * 64, "--external3b-not-frozen"]) == 2
+    assert not (tmp_path / "o").exists()
