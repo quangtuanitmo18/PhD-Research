@@ -34,12 +34,16 @@ class RunSpec:
 CLOCK0 = 12345.678  # raw perf_counter origin of the client clock (arbitrary, as in the runner)
 
 
-def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
+def build_campaign(
+    root: Path, runs: Sequence[RunSpec], campaign_id: str | None = None
+) -> tuple[Path, Path]:
     campaign = root / "campaign"
     assets = root / "assets"
     (campaign / "manifest").mkdir(parents=True)
     (assets / "workloads").mkdir(parents=True)
     ledger = {"runs": {}}
+    if campaign_id is not None:
+        ledger["campaign_id"] = campaign_id
     inventory = []
     for run in runs:
         ledger["runs"][run.run_id] = {
@@ -132,7 +136,14 @@ def build_campaign(root: Path, runs: Sequence[RunSpec]) -> tuple[Path, Path]:
     return campaign, assets
 
 
-def write_receipt(path: Path, campaign: Path, campaign_id: str, state: str = "COPY_VERIFIED") -> Path:
+def write_receipt(
+    path: Path,
+    campaign: Path,
+    campaign_id: str,
+    state: str = "COPY_VERIFIED",
+    export_inventory_sha256: str | None = None,
+    archive_sha256: str | None = None,
+) -> Path:
     ledger = campaign / "manifest" / "campaign-ledger.json"
     body = {
         "schema_version": "paper1-nvidia-copy-receipt-v2",
@@ -140,8 +151,35 @@ def write_receipt(path: Path, campaign: Path, campaign_id: str, state: str = "CO
         "source_ledger_sha256": hashlib.sha256(ledger.read_bytes()).hexdigest(),
         "state": state,
     }
+    if export_inventory_sha256 is not None:
+        body["export_inventory_sha256"] = export_inventory_sha256
+    if archive_sha256 is not None:
+        body["archive_sha256"] = archive_sha256
     path.write_text(json.dumps(body), encoding="utf-8")
     return path
+
+
+def write_export_inventory(campaign: Path, campaign_id: str) -> Path:
+    """manifest/export-inventory.json over every file under the campaign except itself."""
+    target = campaign / "manifest" / "export-inventory.json"
+    files = {}
+    for f in sorted(campaign.rglob("*")):
+        if f.is_file() and f != target:
+            data = f.read_bytes()
+            files[f.relative_to(campaign).as_posix()] = {
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size_bytes": len(data),
+            }
+    ledger = campaign / "manifest" / "campaign-ledger.json"
+    body = {
+        "schema_version": "paper1-nvidia-export-inventory-v1",
+        "campaign_id": campaign_id,
+        "source_ledger_sha256": hashlib.sha256(ledger.read_bytes()).hexdigest(),
+        "source_campaign_state": "COLLECTED",
+        "files": files,
+    }
+    target.write_text(json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return target
 
 
 def rehash_assets(assets: Path) -> None:
