@@ -139,3 +139,275 @@ def test_export_packs_closing_dir(tmp_path) -> None:
     with tarfile.open(archive_path) as tf:
         names = tf.getnames()
     assert any(name.endswith("closing/capacity-closing-main7b.json") for name in names), names
+
+
+# ---- Task 4: ``paper1ctl closing-check`` ---------------------------------------------------------
+
+FINAL = "nvidia-campaign-v4-final"
+MODELS = ("main7b", "external3b")
+
+
+def _tree(directory) -> dict[str, str]:
+    import hashlib
+
+    return {p.relative_to(directory).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(directory.rglob("*")) if p.is_file()}
+
+
+def _write_json(path, payload) -> None:
+    import json
+
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _rt(camp, *, replicates: int = 2, completions: int = 1600) -> None:
+    _write_json(camp / "manifest" / "runtime-config.json", {
+        "capacity_qualification_replicates": replicates, "capacity_qualification_completions": completions})
+
+
+def _main_budget_usage(camp, elapsed_s: float) -> dict[str, Any]:
+    """The budget usage the FINAL collect left behind: ``elapsed_s`` under the main authorization.
+
+    The watchdog of a campaign directory is cumulative (run-limits record L8.3): the closing check's
+    watchdog starts from it, so the closing authorization must cover it."""
+    import json
+    import time
+
+    from paper1.nvidia_runtime import BudgetWatchdog
+
+    usage = camp / "manifest" / "budget-usage.json"
+    if not usage.is_file():
+        watchdog = BudgetWatchdog(campaign_id=FINAL, campaign_dir=camp, authorization_sha256="e" * 64,
+                                  max_seconds=10 * elapsed_s + 3600.0, max_usd=10_000.0, clock=time.monotonic)
+        watchdog.check_and_advance("stage_boundary")
+        watchdog.persist()
+        loaded = json.loads(usage.read_text(encoding="utf-8"))
+        for key in ("cumulative_elapsed_seconds", "billed_seconds"):
+            loaded[key] = float(elapsed_s)  # the collect's elapsed time, as persisted by its watchdog
+        loaded.pop("cumulative_estimated_usd", None)
+        usage.write_text(json.dumps(loaded, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    loaded = json.loads(usage.read_text(encoding="utf-8"))
+    return {k: loaded[k] for k in ("campaign_id", "cumulative_elapsed_seconds", "last_clock_reading",
+                                   "clock_session_id") if k in loaded}
+
+
+def _ledger_status(camp, status: str, *, model_id: str | None = None, elapsed_s: float = 120.0) -> None:
+    from pathlib import Path
+
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from tests.operator_workflow_fixtures import REPO_ROOT
+
+    runs = expand_runs(load_campaign(Path(REPO_ROOT / "configs" / f"{FINAL}.toml")))
+    last = {r.model_id: r.run_id for r in runs}  # the last run of each model
+    entries = {
+        r.run_id: {"run_id": r.run_id, "model_id": r.model_id, "split": r.split.value, "stage": r.stage,
+                   "status": status if r.run_id == last[model_id or r.model_id] else "COMPLETE",
+                   "bundle_sha256": None, "reason": None}
+        for r in runs
+    }
+    _write_json(camp / "manifest" / "campaign-ledger.json",
+                {"campaign_id": FINAL, "state": "CAPTURE_COMPLETE", "authorization_sha256": "e" * 64,
+                 "budget_usage": _main_budget_usage(camp, elapsed_s),
+                 "runs": entries})  # the main authorization of the FINAL collect, consumed
+
+
+def _workload(camp, fingerprint: dict, *, model_id: str = "main7b") -> None:
+    _write_json(camp / "qualification" / f"capacity-workload-{model_id}.json",
+                {"schema_version": "paper1-cap-cal-evidence-v2", "model_id": model_id, "workload": fingerprint})
+
+
+def _opening(camp, *, completions: int = 1600, model_id: str = "main7b", mu: float = 320.0) -> None:
+    _write_json(camp / "qualification" / f"capacity-{model_id}.json",
+                _opening_dict(mu=[mu], completions=completions, model_id=model_id))
+
+
+def _seat_final(tmp_path, *, stage_scope: str = "closing", campaign_id: str = FINAL):
+    from paper1.nvidia_evidence import build_stage_manifest
+    from tests.test_nvidia_capacity_closed_loop import _PoolRunner
+    from tests.test_nvidia_v4_freeze_estimate_e2e import _Seeded
+    from tests.v4_installed_vllm_fixture import write_stage_authorization
+
+    seeded = _Seeded(tmp_path)
+    camp, toml = seeded.seat(campaign_id)
+    _rt(camp)
+    fingerprint = _PoolRunner().workload_fingerprint
+    for model_id in MODELS:
+        _opening(camp, model_id=model_id)
+        _workload(camp, fingerprint, model_id=model_id)
+    if campaign_id == FINAL:
+        _ledger_status(camp, "COMPLETE")
+    stage = build_stage_manifest(
+        campaign_id=campaign_id, stage_scope=stage_scope, source_sha256=seeded.fix.source_sha256,
+        config_sha256=seeded.fix.config_sha256, runtime_sha256=seeded.fix.runtime_sha256,
+        max_seconds=3600.0, max_usd=15.0,
+    )
+    auth = seeded.tmp / f"{stage_scope}-authorisation-{campaign_id}.json"
+    write_stage_authorization(camp, stage, auth)
+    return seeded, camp, toml, auth
+
+
+def _run_closing(seeded, camp, toml, auth, **hooks: Any) -> int:
+    from paper1 import nvidia_commands as cmds
+    from tests.test_nvidia_capacity_closed_loop import _PoolRunner
+
+    all_hooks = {"capacity_runners": {m: _PoolRunner() for m in MODELS}, "campaign_config_path": str(toml),
+                 "release_manifest": seeded.fix.release_path, **hooks}
+    return cmds.campaign_main(
+        ["closing-check", "--campaign", camp.name, "--root", str(seeded.root), "--authorization", str(auth)],
+        runtime_hooks=all_hooks,
+    )
+
+
+def test_closing_check_writes_only_under_closing_and_pairs_with_the_opening(tmp_path, capsys) -> None:
+    import json
+
+    from tests.test_nvidia_capacity_closed_loop import _SyntheticRunner
+
+    seeded, camp, toml, auth = _seat_final(tmp_path)
+    before = _tree(camp / "qualification")
+    runner = _SyntheticRunner()
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=runner) == 0
+    out = capsys.readouterr().out.split()
+    assert out == ["CLOSING_CHECK_WRITTEN", "closing/capacity-closing-main7b.json",
+                   "CLOSING_CHECK_WRITTEN", "closing/capacity-closing-external3b.json"]
+    rep = json.loads((camp / "closing" / "capacity-closing-main7b.json").read_text(encoding="utf-8"))
+    assert rep["schema"] == "paper1-nvidia-closing-capacity-v1" and rep["protocol"]["seeds"] == [1101, 1102]
+    assert rep["status"] == "RESOLVED" and rep["action"] == "NONE_DESCRIPTIVE"
+    assert [p["seed"] for p in rep["paired"]] == [1101]  # the opening has one replicate (seed 1101)
+    assert rep["opening"]["capacity_sha256"] == hashlib_sha256(camp / "qualification" / "capacity-main7b.json")
+    assert [(r.model_id, r.seed) for r in runner.requests] == [
+        ("main7b", 1101), ("main7b", 1102), ("external3b", 1101), ("external3b", 1102)]
+    assert all(r.out_dir.is_relative_to(camp / "closing") for r in runner.requests)
+    assert all(r.qualification_completions == 1600 for r in runner.requests)
+    assert all(row["prompt_id"].startswith("p-") for r in runner.requests for row in r.prompts)  # the TRAIN pool
+    assert _tree(camp / "qualification") == before
+    # a second attempt keeps the evidence of the first one
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=_SyntheticRunner()) == 0
+    kept = sorted(p.name for p in (camp / "closing" / "capacity-cl").iterdir())
+    assert "main7b" in kept and any(name.startswith("main7b") and name != "main7b" for name in kept)
+
+
+def test_closing_check_reports_a_drift_above_5pct_and_still_exits_0(tmp_path, capsys) -> None:
+    import json
+
+    from tests.test_nvidia_capacity_closed_loop import _SyntheticRunner
+
+    seeded, camp, toml, auth = _seat_final(tmp_path)
+    _opening(camp, mu=100.0)  # the synthetic closing value is far above it
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=_SyntheticRunner()) == 0
+    rep = json.loads((camp / "closing" / "capacity-closing-main7b.json").read_text(encoding="utf-8"))
+    assert rep["reported_above_5pct"] is True and rep["action"] == "NONE_DESCRIPTIVE"
+
+
+def hashlib_sha256(path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(("edit", "code"), [
+    (lambda c: _ledger_status(c, "PLANNED_NOT_STARTED"), "CLOSING_BEFORE_LAST_FINAL_RUN"),
+    (lambda c: _ledger_status(c, "STARTED", model_id="external3b"), "CLOSING_BEFORE_LAST_FINAL_RUN"),
+    (lambda c: (c / "manifest" / "launcher.lock.json").write_text("{}", encoding="utf-8"),
+     "CLOSING_BEFORE_LAST_FINAL_RUN"),
+    (lambda c: _workload(c, {"schema_version": "other"}), "CLOSING_POOL_MISMATCH"),
+    (lambda c: _rt(c, replicates=1), "CLOSING_REPLICATES_NOT_2"),
+    (lambda c: _opening(c, completions=3200), "CLOSING_OPENING_INVALID"),
+    (lambda c: (c / "qualification" / "capacity-external3b.json").unlink(), "CLOSING_OPENING_INVALID"),
+], ids=["ledger-planned", "ledger-started-3b", "launcher-lock", "pool", "replicates", "opening-n", "opening-missing"])
+def test_closing_check_refusals_write_nothing(tmp_path, edit, code, capsys) -> None:
+    from tests.test_nvidia_capacity_closed_loop import _SyntheticRunner
+
+    seeded, camp, toml, auth = _seat_final(tmp_path)
+    edit(camp)
+    runner = _SyntheticRunner()
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=runner) == 2
+    assert not (camp / "closing").exists() and not runner.requests
+    assert code in capsys.readouterr().err
+
+
+def test_closing_check_refuses_a_dev_campaign_and_a_main_authorization(tmp_path, capsys) -> None:
+    from tests.test_nvidia_capacity_closed_loop import _SyntheticRunner
+
+    seeded, camp, toml, auth = _seat_final(tmp_path, campaign_id="nvidia-campaign-v4-dev")
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=_SyntheticRunner()) == 2
+    assert "CLOSING_NOT_V4_FINAL" in capsys.readouterr().err
+    assert not (camp / "closing").exists()
+
+    # an estimate stage authorization is not a closing one
+    seeded, camp, toml, auth = _seat_final(tmp_path / "estimate", stage_scope="estimate")
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=_SyntheticRunner()) == 2
+    assert "AUTH_IS_NONE" in capsys.readouterr().err
+    assert not (camp / "closing").exists()
+
+
+def test_closing_check_is_in_the_open_file_and_rehearsal_guards() -> None:
+    from paper1 import nvidia_commands as cmds
+
+    assert "closing-check" in cmds.OPEN_FILE_GATED_COMMANDS
+    assert "closing-check" in cmds._REHEARSAL_REFUSED_COMMANDS
+    assert "closing-check" in cmds._REHEARSAL_GUARDED_COMMANDS
+
+
+def test_qualification_runner_takes_the_closing_stage_scope() -> None:
+    import inspect
+
+    from paper1 import nvidia_commands as cmds
+
+    params = inspect.signature(cmds._make_qualification_runner).parameters
+    assert params["stage_scope"].default == "estimate"
+
+
+def test_closing_check_budget_counts_only_the_closing_authorization(tmp_path) -> None:
+    """The FINAL directory keeps the collect's elapsed time; by the signed budget-scope note (2026-11-23,
+    B1/B3) the closing authorization's cap counts only the time spent under it, so a collect that ran
+    longer than the closing cap does not stop the closing check."""
+    import json
+
+    from tests.test_nvidia_capacity_closed_loop import _SyntheticRunner
+
+    seeded, camp, toml, auth = _seat_final(tmp_path)
+    for name in ("budget-usage.json", "campaign-ledger.json"):
+        (camp / "manifest" / name).unlink()
+    _ledger_status(camp, "COMPLETE", elapsed_s=7200.0)  # more than the closing authorization's 3 600 s
+    assert _run_closing(seeded, camp, toml, auth, capacity_qualification_runner=_SyntheticRunner()) == 0
+    usage = json.loads((camp / "manifest" / "budget-usage.json").read_text(encoding="utf-8"))
+    assert usage["cumulative_elapsed_seconds"] >= 7200.0  # the campaign cumulative is still recorded
+
+
+def test_closing_check_real_path_writes_run_bundles_under_closing(tmp_path, capsys) -> None:
+    """The real closed-loop path (``NvidiaRuntime`` with stage scope ``closing``) on the concurrent fake
+    engine: the replicate bundles go to ``closing/capacity-cl/<model>/rep<r>/``, nothing else changes."""
+    import json
+
+    from paper1 import nvidia_raw_evidence as raw_evidence
+    from tests.test_nvidia_capacity_closed_loop import CLOCK, ConcurrentFakeEngine, _drain_runner
+
+    seeded, camp, toml, auth = _seat_final(tmp_path)
+    trace = tmp_path / "condition-c-admission.jsonl"
+    _write_json(camp / "manifest" / "runtime-config.json", {
+        "capacity_qualification_replicates": 2, "capacity_qualification_completions": 150,
+        "clock_domain_id": CLOCK, "client_clock_domain_id": CLOCK, "c_admission_log_path": str(trace),
+        "a_source_manifest": {"core.py": "a" * 64}, "b_source_manifest": {"core.py": "b" * 64},
+        "c_source_manifest": {"core.py": "b" * 64},
+    })
+    for model_id in MODELS:
+        _opening(camp, completions=150, model_id=model_id)
+    before = _tree(camp / "qualification")
+    sealed_before = _tree(camp / "sealed-final") if (camp / "sealed-final").exists() else {}
+    engine = ConcurrentFakeEngine(trace, service_s=0.06)
+    code = _run_closing(seeded, camp, toml, auth, capacity_qualification_backends={m: engine for m in MODELS},
+                        drain_runner=_drain_runner, client_clock_domain_probe=lambda: CLOCK)
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert engine.max_running == 16
+    for model_id in MODELS:
+        rep = json.loads((camp / "closing" / f"capacity-closing-{model_id}.json").read_text(encoding="utf-8"))
+        assert [r["seed"] for r in rep["closing"]["replicates"]] == [1101, 1102]
+        for index in (1, 2):
+            rep_dir = camp / "closing" / "capacity-cl" / model_id / f"rep{index}"
+            assert (rep_dir / "bundle.json").is_file() and (rep_dir / "evidence" / "admission-trace.jsonl").is_file()
+            assert raw_evidence.verify_run_evidence(rep_dir).ok
+    assert _tree(camp / "qualification") == before
+    assert (_tree(camp / "sealed-final") if (camp / "sealed-final").exists() else {}) == sealed_before
+    assert not (camp / "manifest" / "launcher.lock.json").exists()

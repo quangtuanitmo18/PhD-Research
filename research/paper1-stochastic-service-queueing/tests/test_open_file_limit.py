@@ -45,7 +45,8 @@ def test_the_cli_entry_point_raises_and_gates() -> None:
 
     src = inspect.getsource(cmds.campaign_main)
     assert "raise_open_file_limit()" in src and "_open_file_limit_gate(cmd, args, hooks)" in src
-    assert cmds.OPEN_FILE_GATED_COMMANDS == {"qualify", "estimate", "collect"}
+    # closing-check: the S6 closing capacity check, sample-size record 2026-12-04 §5
+    assert cmds.OPEN_FILE_GATED_COMMANDS == {"qualify", "estimate", "collect", "closing-check"}
     assert cmds.required_open_files(512) == 2304
 
 

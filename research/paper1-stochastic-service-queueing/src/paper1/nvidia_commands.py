@@ -169,6 +169,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_est.add_argument("--authorization", type=Path, default=None)
     p_est.add_argument("--release", type=Path, default=None)  # as collect; required for a v4 campaign (X1)
 
+    # S6 closing capacity check (signed sample-size record 2026-12-04 §5, form (i)): writes only under closing/
+    p_close = sub.add_parser("closing-check")
+    p_close.add_argument("--campaign", type=str, required=True)
+    p_close.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+    p_close.add_argument("--authorization", type=Path, default=None)
+    p_close.add_argument("--release", type=Path, default=None)
+
     p_frz = sub.add_parser("freeze")
     p_frz.add_argument("--campaign", type=str, required=True)
     p_frz.add_argument("--approvals", type=Path, required=True)
@@ -4352,11 +4359,13 @@ def _make_qualification_runner(
     model_id: str,
     base_url: str | None,
     limits: Mapping[str, Any],
+    stage_scope: str = "estimate",
 ) -> Callable[[Any], Any]:
     """The production runner of one qualification replicate: the real ``NvidiaRuntime`` closed
-    loop (``stage_scope`` estimate, the estimate watchdog), the production admission collector
-    and the bundle writer of ``collect``. Hooks replace only the boundaries (engine backend,
-    drain probe, release manifest, collector, client clock probe)."""
+    loop (``stage_scope`` estimate, or closing for the S6 closing check of sample-size record §5;
+    the stage's watchdog), the production admission collector and the bundle writer of ``collect``.
+    Hooks replace only the boundaries (engine backend, drain probe, release manifest, collector,
+    client clock probe)."""
     from paper1 import nvidia_capacity_qualification as cq
     from paper1.backends.openai_stream import OpenAIStreamingBackend
     from paper1.nvidia_runtime import NvidiaRuntime, resolve_lifecycle_port
@@ -4394,7 +4403,7 @@ def _make_qualification_runner(
             campaign_dir=campaign_dir,
             release_manifest=release,  # resolved once by resolve_stage_release, as collect (X1)
             authorization=authorization,
-            stage_scope="estimate",
+            stage_scope=stage_scope,
             stream_backend=backend,
             drain_runner=drain,
             workload_bundles={run_id: {"prompts": list(request.prompts), "generation_mode": "NATURAL_EOS"}},
@@ -5057,6 +5066,269 @@ def _run_estimate_cmd(
             estimate_summary=partial if isinstance(partial, Mapping) else None,
         )
         print(f"estimate failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:  # SignalTerminated included (L8.4)
+        _bill_interrupted_stage(watchdog)
+        raise
+    finally:
+        _stop_owned_cli_servers(owned_servers)
+        _close_watchdogs(watchdog)
+    return 0
+
+
+_CLOSING_TERMINAL_RUN_STATUSES = frozenset({"COMPLETE", "PARTIAL", "FAILED"})
+
+
+def _closing_check_preconditions(
+    campaign_dir: Path, campaign_id: str, cfg: Any, models: Sequence[str]
+) -> tuple[str, str] | None:
+    """S6 step 4: every ledger entry of each model is terminal and no launcher lock is held.
+
+    Returns ``(code, detail)`` of the refusal, or None."""
+    lock = campaign_dir / "manifest" / "launcher.lock.json"
+    if os.path.lexists(lock):
+        return "CLOSING_BEFORE_LAST_FINAL_RUN", f"{lock} exists: a launcher may still be running"
+    ledger_path = campaign_dir / "manifest" / "campaign-ledger.json"
+    if ledger_path.is_symlink() or not ledger_path.is_file():
+        return "CLOSING_BEFORE_LAST_FINAL_RUN", f"no campaign ledger at {ledger_path}"
+    try:
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return "CLOSING_BEFORE_LAST_FINAL_RUN", f"{ledger_path}: {type(exc).__name__}"
+    runs = ledger.get("runs") if isinstance(ledger, dict) else None
+    if not isinstance(runs, Mapping) or ledger.get("campaign_id") != campaign_id:
+        return "CLOSING_BEFORE_LAST_FINAL_RUN", f"{ledger_path} is not the ledger of {campaign_id}"
+    from paper1.nvidia_contract import expand_runs
+
+    for model_id in models:
+        planned = [r.run_id for r in expand_runs(cfg) if r.model_id == model_id]
+        for run_id in planned:
+            entry = runs.get(run_id)
+            status = entry.get("status") if isinstance(entry, Mapping) else None
+            if status not in _CLOSING_TERMINAL_RUN_STATUSES:
+                return "CLOSING_BEFORE_LAST_FINAL_RUN", f"{model_id}: run {run_id} is {status!r}, not terminal"
+        for run_id, entry in runs.items():
+            if isinstance(entry, Mapping) and entry.get("model_id") == model_id and (
+                entry.get("status") not in _CLOSING_TERMINAL_RUN_STATUSES
+            ):
+                return "CLOSING_BEFORE_LAST_FINAL_RUN", f"{model_id}: run {run_id} is {entry.get('status')!r}"
+    return None
+
+
+def _closing_opening(qual_dir: Path, model_id: str, completions: int) -> tuple[dict[str, Any], str] | str:
+    """S6 step 5: the opening capacity report (the verbatim DEV copy bound by C8) and its file SHA-256,
+    or the refusal detail."""
+    from paper1 import nvidia_capacity_qualification as cq
+    from paper1.nvidia_calibration import CAPACITY_SCHEMA_V3, capacity_report_from_dict
+
+    path = qual_dir / f"capacity-{model_id}.json"
+    if path.is_symlink() or not path.is_file():
+        return f"no opening report {path}"
+    raw = path.read_bytes()
+    try:
+        opening = json.loads(raw)
+        capacity_report_from_dict(opening)  # the evidence digest of the opening is verified
+    except (KeyError, TypeError, ValueError) as exc:
+        return f"{path}: {type(exc).__name__}: {str(exc)[:300]}"
+    if not isinstance(opening, dict) or opening.get("schema_version") != CAPACITY_SCHEMA_V3:
+        return f"{path}: not a {CAPACITY_SCHEMA_V3} report"
+    if opening.get("status") != cq.STATUS_RESOLVED:
+        return f"{path}: status {opening.get('status')!r}, not RESOLVED"
+    if opening.get("qualification_completions") != completions:
+        return (
+            f"{path}: qualification_completions {opening.get('qualification_completions')!r} "
+            f"differs from the closing check's {completions}"
+        )
+    return opening, hashlib.sha256(raw).hexdigest()
+
+
+def _write_closing_report(closing_dir: Path, model_id: str, report: Mapping[str, Any]) -> str:
+    """``closing/capacity-closing-<model>.json``, strict JSON, sorted keys; returns its relative path."""
+    closing_dir.mkdir(parents=True, exist_ok=True)
+    name = f"capacity-closing-{model_id}.json"
+    (closing_dir / name).write_text(
+        json.dumps(_json_safe(dict(report)), indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"
+    )
+    return f"{closing_dir.name}/{name}"
+
+
+def _run_closing_check_cmd(
+    args: argparse.Namespace,
+    runtime_hooks: Mapping[str, Any],
+) -> int:
+    """``paper1ctl closing-check``: the S6 closing capacity check (signed sample-size record 2026-12-04 §5).
+
+    Form (i): after the last FINAL run of each model, two closed-loop k = 16 replicates (seeds 1101 and
+    1102) on the label-free CAP-CAL TRAIN pool of the opening (DEV) campaign, in the mark-balanced
+    order, with the qualification runner of estimate under the stage scope ``closing``. Everything is
+    written under ``closing/``; the qualification files are never touched. The report compares the
+    closing value with the opening value; a difference above 5 % is reported, never acted on (exit 0).
+    """
+    import time
+
+    from paper1 import nvidia_capacity_qualification as cq
+    from paper1.nvidia_contract import ContractMode, expand_runs
+    from paper1.nvidia_evidence import canonical_sha256
+    from paper1.nvidia_runtime import BudgetExceededError, BudgetWatchdog
+
+    campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    rt_loaded = _load_production_runtime_config(campaign_dir)
+    rt_cfg: dict[str, Any] = dict(rt_loaded) if isinstance(rt_loaded, Mapping) else {}
+    cfg, _ = _resolve_campaign_toml_and_config(campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg)
+    # 1. a campaign v4 with the FINAL contract mode
+    if cfg is None or not is_v4_campaign(args.campaign, cfg) or cfg.contract_mode is not ContractMode.FINAL:
+        return _refuse(
+            "closing-check", "CLOSING_NOT_V4_FINAL",
+            f"{args.campaign}: the closing check runs in a campaign v4 with contract mode FINAL "
+            f"(got {getattr(cfg, 'contract_mode', None)!r})",
+        )
+    # 2. a stage authorization with stage_scope closing
+    auth = _require_valid_manifest_authorization(
+        args.authorization, expected_scope=args.campaign, campaign_dir=campaign_dir, stage_scope="closing"
+    )
+    if auth is None:
+        return _refuse("closing-check", "AUTH_IS_NONE", "no valid stage authorization with stage_scope 'closing'")
+    # 3. the signed [capacity_qualification] table of the FINAL campaign: two replicates
+    try:
+        replicates, completions = cq.capacity_qualification_from_runtime_config(rt_cfg)
+    except cq.CapacityQualificationConfigError as exc:
+        return _refuse("closing-check", "CLOSING_REPLICATES_NOT_2", str(exc))
+    if replicates != cq.CLOSING_REPLICATES:
+        return _refuse(
+            "closing-check", "CLOSING_REPLICATES_NOT_2",
+            f"capacity_qualification_replicates is {replicates}, the closing check takes {cq.CLOSING_REPLICATES}",
+        )
+    models = tuple(m for m in ("main7b", "external3b") if any(r.model_id == m for r in expand_runs(cfg)))
+    # 4. after the model's last FINAL run
+    refusal = _closing_check_preconditions(campaign_dir, args.campaign, cfg, models)
+    if refusal is not None:
+        return _refuse("closing-check", *refusal)
+    # 5. the opening value
+    qual_dir = campaign_dir / "qualification"
+    openings: dict[str, tuple[dict[str, Any], str]] = {}
+    for model_id in models:
+        opened = _closing_opening(qual_dir, model_id, completions)
+        if isinstance(opened, str):
+            return _refuse("closing-check", "CLOSING_OPENING_INVALID", f"{model_id}: {opened}")
+        openings[model_id] = opened
+    # 6. the TRAIN pool of the opening campaign, the one the opening value was measured on
+    capacity_runners = runtime_hooks.get("capacity_runners")
+    pools: dict[str, tuple[Any, tuple[dict[str, Any], ...]]] = {}
+    for model_id in models:
+        if isinstance(capacity_runners, Mapping) and model_id in capacity_runners:
+            probe = capacity_runners[model_id]
+        else:
+            opening_id = cq.S6_OPENING_CAMPAIGN[model_id]
+            opening_dir = resolve_campaign_dir(args.root, opening_id)
+            probe = _LiveCapProbe(
+                model_id, "", runtime_cfg=_load_production_runtime_config(opening_dir),
+                campaign_dir=opening_dir, label_free_campaign_id=opening_id,
+            )
+        try:
+            pool = tuple(probe.prompt_pool())
+            workload_path = qual_dir / f"capacity-workload-{model_id}.json"
+            opening_workload = json.loads(workload_path.read_text(encoding="utf-8"))["workload"]
+            matches = canonical_sha256(dict(probe.workload_fingerprint)) == canonical_sha256(opening_workload)
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            return _refuse("closing-check", "CLOSING_POOL_MISMATCH", f"{model_id}: {type(exc).__name__}: {str(exc)[:300]}")
+        if not matches:
+            return _refuse(
+                "closing-check", "CLOSING_POOL_MISMATCH",
+                f"{model_id}: the pool's workload fingerprint differs from qualification/capacity-workload-{model_id}.json",
+            )
+        if any(str(row.get("split")) != "TRAIN" for row in pool):
+            return _refuse("closing-check", "CLOSING_POOL_MISMATCH", f"{model_id}: a pool row is not TRAIN")
+        pools[model_id] = (probe, pool)
+
+    try:
+        est_release = resolve_stage_release(
+            "closing-check", campaign_dir, args.campaign, runtime_hooks, getattr(args, "release", None)
+        )
+    except StageReleaseRefused as refused:
+        return _refuse("closing-check", refused.code, refused.detail)
+
+    closing_dir = campaign_dir / cq.CLOSING_DIRNAME
+    owned_servers: list[Any] = []
+    watchdog: Any = None
+    try:
+        validate_v4_runtime_config(rt_cfg, campaign_dir)
+        watchdog = BudgetWatchdog(
+            campaign_id=args.campaign,
+            campaign_dir=campaign_dir,
+            authorization_sha256=str(auth["authorization_sha256"]),
+            max_seconds=float(auth["max_seconds"]),
+            max_usd=float(auth["max_usd"]),
+            hourly_rate_usd=authorized_hourly_rate(auth, args.campaign),
+            clock=runtime_hooks.get("watchdog_clock") or time.monotonic,
+        )
+        watchdog.check_and_advance("stage_boundary")
+        if isinstance(runtime_hooks.get("runtime_config"), Mapping):
+            rt_cfg.update(runtime_hooks["runtime_config"])
+        for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
+            if sw_key in runtime_hooks and sw_key not in rt_cfg:
+                rt_cfg[sw_key] = runtime_hooks[sw_key]
+        if not isinstance(capacity_runners, Mapping) and rt_cfg:
+            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, watchdog=watchdog, owned_out=owned_servers)
+        limits = {
+            "request_timeout_s": int(cfg.limits.request_timeout_s),
+            "drain_timeout_s": int(cfg.limits.drain_timeout_s),
+            "outstanding_cap": int(cfg.limits.outstanding_cap),
+        }
+        switcher = (
+            rt_cfg.get("server_switcher") or rt_cfg.get("lifecycle_manager") or rt_cfg.get("condition_switch_hook")
+        )
+        written: list[str] = []
+        for model_id in models:
+            watchdog.check_and_advance("stage_boundary")
+            _probe, pool = pools[model_id]
+            if switcher is not None and hasattr(switcher, "switch_model"):
+                b_url = switcher.switch_model(model_id)
+            elif callable(switcher):
+                b_url = switcher(model_id, "C")
+            else:
+                b_url = _resolve_model_base_url(rt_cfg, model_id)
+            if b_url and not _check_http_health(b_url):
+                return _refuse("closing-check", "SERVER_NOT_HEALTHY", f"{model_id}: {b_url}")
+            q_runner = runtime_hooks.get("capacity_qualification_runner")
+            if not callable(q_runner):
+                q_runner = _make_qualification_runner(
+                    campaign_id=args.campaign, campaign_dir=campaign_dir, release=est_release.release,
+                    authorization=Path(args.authorization), rt_cfg=rt_cfg, runtime_hooks=runtime_hooks,
+                    watchdog=watchdog, model_id=model_id, base_url=b_url or None, limits=limits,
+                    stage_scope="closing",
+                )
+            model_dir = closing_dir / cq.QUALIFICATION_DIRNAME / model_id
+            if os.path.lexists(model_dir):
+                # an earlier closing-check attempt: its evidence is kept, never overwritten
+                model_dir.replace(_superseded_name(model_dir))
+            opening, opening_sha = openings[model_id]
+            try:
+                entries, aggregate = cq.run_qualification(
+                    campaign_id=args.campaign, model_id=model_id, pool=pool, replicates=cq.CLOSING_REPLICATES,
+                    qualification_completions=completions, qual_dir=closing_dir, runner=q_runner,
+                )
+            except cq.QualificationStopped as stopped:
+                # evidence first: the UNRESOLVED closing report, then the stop signal reaches the handler
+                rel = _write_closing_report(closing_dir, model_id, cq.build_closing_check_report(
+                    model_id=model_id, opening=opening, opening_sha256=opening_sha, entries=stopped.entries,
+                    aggregate=stopped.aggregate, qualification_completions=completions,
+                ))
+                print(f"CLOSING_CHECK_STOPPED ({model_id}): {rel} written UNRESOLVED", file=sys.stderr)
+                raise stopped.signal from None
+            report = cq.build_closing_check_report(
+                model_id=model_id, opening=opening, opening_sha256=opening_sha, entries=entries,
+                aggregate=aggregate, qualification_completions=completions,
+            )
+            written.append(_write_closing_report(closing_dir, model_id, report))
+        if switcher is not None and hasattr(switcher, "drain_and_stop"):
+            switcher.drain_and_stop()
+        budget_overrun = _stage_end_budget_check(watchdog, "closing-check")
+        if budget_overrun is not None:
+            _report_budget_overrun_kept("closing-check", budget_overrun)
+        for rel in written:
+            print(f"CLOSING_CHECK_WRITTEN {rel}")
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError) as exc:
+        print(f"closing-check failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:  # SignalTerminated included (L8.4)
         _bill_interrupted_stage(watchdog)
@@ -8585,10 +8857,11 @@ def recount_pool(
 
 
 _REHEARSAL_GUARDED_COMMANDS = frozenset(
-    {"preflight", "qualify", "estimate", "freeze", "collect", "verify", "export", "status", "stop-owned"}
+    {"preflight", "qualify", "estimate", "freeze", "collect", "verify", "export", "status", "stop-owned",
+     "closing-check"}
 )
 # Option A (decision 2026-11-20, §9.2): a rehearsal campaign only collects (then verify/export).
-_REHEARSAL_REFUSED_COMMANDS = frozenset({"preflight", "qualify", "estimate", "freeze"})
+_REHEARSAL_REFUSED_COMMANDS = frozenset({"preflight", "qualify", "estimate", "freeze", "closing-check"})
 
 
 def _rehearsal_root(hooks: Mapping[str, Any]) -> Path:
@@ -8637,7 +8910,7 @@ def _rehearsal_guard(cmd: str, args: argparse.Namespace, hooks: Mapping[str, Any
 OPEN_FILE_SOFT_LIMIT_TARGET = 65536
 OPEN_FILE_DESCRIPTORS_PER_REQUEST = 4
 OPEN_FILE_MARGIN = 256
-OPEN_FILE_GATED_COMMANDS = frozenset({"qualify", "estimate", "collect"})
+OPEN_FILE_GATED_COMMANDS = frozenset({"qualify", "estimate", "collect", "closing-check"})
 
 
 def raise_open_file_limit(target: int = OPEN_FILE_SOFT_LIMIT_TARGET) -> tuple[int, int] | None:
@@ -8889,6 +9162,9 @@ def campaign_main(
 
     if cmd == "estimate":
         return _with_terminating_signals("estimate", lambda: _run_estimate_cmd(args, hooks))
+
+    if cmd == "closing-check":
+        return _with_terminating_signals("closing-check", lambda: _run_closing_check_cmd(args, hooks))
 
     if cmd == "freeze":
         return _run_freeze_cmd(args, hooks)
