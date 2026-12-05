@@ -53,7 +53,8 @@ def test_v4_selection_defaults_to_b4_and_counts_rows(v4_data):
     assert set(report.numerical_diagnostics_by_family) == set(report.mean_crps_by_family)
     for d in report.numerical_diagnostics_by_family.values():
         assert ps.B4_METHOD in d["methods"]
-        assert set(d["crps_routine_counts"]) == {"b4", "current", "current_after_b4_fallback"}
+        assert set(d["crps_routine_counts"]) == {
+            "b4", "current", "current_after_b4_fallback", "oracle_closed_form"}  # b4 record amendment A1.2 (signed 2026-12-05): oracle_closed_form label
         assert sum(d["crps_routine_counts"].values()) == N_SCORED_ROWS
         assert d["crps_routine_counts"]["b4"] == N_SCORED_ROWS
         assert d["crps_fallback_rows"] == 0 and d["crps_fallback_flagged"] is False
@@ -78,7 +79,8 @@ def test_fallback_rows_are_counted_and_flagged(v4_data, monkeypatch):
     assert diag["gamma"]["crps_fallback_rows"] == N_SCORED_ROWS
     assert diag["gamma"]["crps_fallback_flagged"] is True
     assert diag["gamma"]["crps_routine_counts"] == {
-        "b4": 0, "current": 0, "current_after_b4_fallback": N_SCORED_ROWS}
+        "b4": 0, "current": 0, "current_after_b4_fallback": N_SCORED_ROWS,
+        "oracle_closed_form": 0}  # b4 record amendment A1.2 (signed 2026-12-05): oracle_closed_form label
     assert ps.B4_METHOD not in diag["gamma"]["methods"]
     for fam in ("lognormal", "weibull"):
         assert diag[fam]["crps_fallback_rows"] == 0
@@ -160,7 +162,7 @@ def test_v4_smearing_branch_scores_with_b4(v4_data, monkeypatch):
     assert report.crps_implementation_version == ps.CRPS_IMPLEMENTATION_VERSION_B4
     assert set(report.numerical_diagnostics_by_family) == set(FAMILIES)
     for d in report.numerical_diagnostics_by_family.values():
-        assert set(d["crps_routine_counts"]) == set(ROUTINES)
+        assert set(d["crps_routine_counts"]) == {*ROUTINES, ps.CRPS_ROUTINE_ORACLE}  # b4 record amendment A1.2 (signed 2026-12-05): oracle_closed_form label
         assert sum(d["crps_routine_counts"].values()) == N_SCORED_ROWS
 
 
@@ -182,6 +184,36 @@ def test_payload_rejects_unknown_crps_implementation():
     payload = sm._selection_report_to_payload(report)
     with pytest.raises(sm.ManifestIntegrityError, match="crps_implementation_version"):
         sm._selection_report_from_payload({**payload, "crps_implementation_version": "x"})
+
+
+def test_a1_oracle_rows_are_counted_as_oracle_closed_form():
+    """b4 record amendment A1.2 (signed 2026-12-05): ORACLE-mode rows (closed form, no mixture) are
+    counted as "oracle_closed_form", never as "current"; values are unchanged by the label."""
+    train, sel, _lm = make_t8_selection_fixture()
+    b4 = sm.select_service_family(train, sel, families=("lognormal",), length_model=None,
+                                  crps_implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    v2 = sm.select_service_family(train, sel, families=("lognormal",), length_model=None)
+    assert b4.scoring_mode == "ORACLE"
+    counts = b4.numerical_diagnostics_by_family["lognormal"]["crps_routine_counts"]
+    assert counts["current"] == 0 and counts["b4"] == 0 and counts["current_after_b4_fallback"] == 0
+    assert counts["oracle_closed_form"] == len(sel)
+    assert dict(b4.mean_crps_by_family) == dict(v2.mean_crps_by_family)
+
+
+def test_a1_manifest_refuses_old_scorer_id():
+    """b4 record amendment A1.2 (signed 2026-12-05): no manifest with the pre-A1 id was ever frozen;
+    it is refused at load with a message naming the amendment."""
+    train, sel, lm = make_t8_selection_fixture()
+    report = sm.select_service_family(train, sel, families=("lognormal",), length_model=lm,
+                                      crps_implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    payload = sm._selection_report_to_payload(report)
+    assert payload["crps_implementation_version"] == "paper1-crps-scorer-v3-b4-r1"
+    old = {**json.loads(json.dumps(payload)), "crps_implementation_version": "paper1-crps-scorer-v3-b4"}
+    with pytest.raises(sm.ManifestIntegrityError, match="crps_implementation_version.*amendment A1"):
+        sm._selection_report_from_payload(old)
+    with pytest.raises(ValueError, match="unknown CRPS implementation.*amendment A1"):
+        sm.select_service_family(train, sel, families=("lognormal",), length_model=lm,
+                                 crps_implementation="paper1-crps-scorer-v3-b4")
 
 
 def test_score_service_observation_passes_the_dispatch(v4_data):

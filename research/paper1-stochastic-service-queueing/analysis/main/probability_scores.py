@@ -12,12 +12,31 @@ if TYPE_CHECKING:
 
 CRPS_POLICY_SCHEMA_VERSION = "paper1-crps-policy-v1"
 CRPS_IMPLEMENTATION_VERSION = "paper1-crps-scorer-v2"
-CRPS_IMPLEMENTATION_VERSION_B4 = "paper1-crps-scorer-v3-b4"
+# b4 record amendment A1.2 (signed 2026-12-05): the round-off term became 256 * ulp, so the b4 id
+# became "-r1"; the pre-A1 id is retired and refused (no manifest with it was ever frozen).
+CRPS_IMPLEMENTATION_VERSION_B4 = "paper1-crps-scorer-v3-b4-r1"
 CRPS_IMPLEMENTATIONS: tuple[str, ...] = (CRPS_IMPLEMENTATION_VERSION, CRPS_IMPLEMENTATION_VERSION_B4)
+CRPS_IMPLEMENTATIONS_RETIRED: Mapping[str, str] = {
+    "paper1-crps-scorer-v3-b4": (
+        "retired by b4 record amendment A1 (signed 2026-12-05): its error estimate used the 16-ulp "
+        "round-off term; use 'paper1-crps-scorer-v3-b4-r1'"
+    ),
+}
 # Per-row routine id (b4 record section 3; binding across plans).
 CRPS_ROUTINE_CURRENT = "current"
 CRPS_ROUTINE_B4 = "b4"
 CRPS_ROUTINE_FALLBACK = "current_after_b4_fallback"
+# Routine-count label of ORACLE-mode rows (closed form at the realised N; amendment A1.2).
+CRPS_ROUTINE_ORACLE = "oracle_closed_form"
+# Round-off multiplier of the b4 error budget (amendment A1.2; empirical constant, A1.3).
+B4_ROUNDOFF_ULPS = 256.0
+
+
+def unknown_crps_implementation_message(implementation: object) -> str:
+    """Error text for an implementation id outside CRPS_IMPLEMENTATIONS; names a retired id's reason."""
+    msg = f"unknown CRPS implementation {implementation!r}"
+    reason = CRPS_IMPLEMENTATIONS_RETIRED.get(implementation) if isinstance(implementation, str) else None
+    return f"{msg} ({reason})" if reason else msg
 
 SUPPORTED_DISTRIBUTION_KINDS: tuple[str, ...] = (
     "point",
@@ -964,7 +983,7 @@ def crps_mixture_dispatch(
     if implementation == CRPS_IMPLEMENTATION_VERSION:
         return crps_mixture(components, probabilities, y_obs, policy=policy, for_selection=for_selection)
     if implementation != CRPS_IMPLEMENTATION_VERSION_B4:
-        raise ValueError(f"unknown CRPS implementation {implementation!r}")
+        raise ValueError(unknown_crps_implementation_message(implementation))
     y_val, active = _mixture_active_pairs(components, probabilities, y_obs, policy)
     if not b4_covers([c for c, _ in active], [w for _, w in active]):
         return crps_mixture(components, probabilities, y_obs, policy=policy, for_selection=for_selection)
@@ -1496,7 +1515,7 @@ def crps_b4(
             v1, e1, n1 = integrate(a_sup, ly, False, h)
             v2, e2, n2 = integrate(ly, b_sup, True, h)
             vk, ve, np_ = v1 + v2, e1 + e2, n1 + n2
-        roundoff = 16.0 * math.ulp(max(abs(closed + vk), y, 1.0))
+        roundoff = B4_ROUNDOFF_ULPS * math.ulp(max(abs(closed + vk), y, 1.0))  # amendment A1.2
         fixed_err = tail + trunc + table_b + roundoff
         total_err = ve + fixed_err
         if total_err <= target_abs_s:
@@ -1561,7 +1580,7 @@ def _crps_task_key(
     from dataclasses import asdict
 
     if implementation not in CRPS_IMPLEMENTATIONS:
-        raise ValueError(f"unknown CRPS implementation {implementation!r}")
+        raise ValueError(unknown_crps_implementation_message(implementation))
     payload = {
         "schema": _CRPS_TASK_SCHEMA,
         "components": [asdict(c) for c in components],
@@ -1645,7 +1664,7 @@ def crps_mixture_many(
     part of the resume key (see :func:`_crps_task_key`).
     """
     if implementation not in CRPS_IMPLEMENTATIONS:
-        raise ValueError(f"unknown CRPS implementation {implementation!r}")
+        raise ValueError(unknown_crps_implementation_message(implementation))
     env_workers, env_cache = crps_parallel_settings()
     workers = env_workers if workers is None else int(workers)
     cache_dir = env_cache if cache_dir is None else cache_dir

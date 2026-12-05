@@ -37,10 +37,12 @@ from analysis.main.probability_scores import (
     CRPS_IMPLEMENTATION_VERSION,
     CRPS_IMPLEMENTATION_VERSION_B4,
     CRPS_IMPLEMENTATIONS,
+    CRPS_IMPLEMENTATIONS_RETIRED,
     CRPS_POLICY_SCHEMA_VERSION,
     CRPS_ROUTINE_B4,
     CRPS_ROUTINE_CURRENT,
     CRPS_ROUTINE_FALLBACK,
+    CRPS_ROUTINE_ORACLE,
     CrpsNumericalError,
     CrpsPolicy,
     CrpsResult,
@@ -56,6 +58,7 @@ from analysis.main.probability_scores import (
     crps_subsample_request_ids,
     distribution_cdf,
     regularized_gamma_pq,
+    unknown_crps_implementation_message,
 )
 from analysis.main.uncertainty import UncertaintyPolicy
 
@@ -1694,8 +1697,9 @@ def _score_fitted_family_on_selection(
     total_evals = 0
     methods_seen: set[str] = set()
     # b4 record section 8.4: rows scored per routine (after the b3 subsample), reported under b4 only.
+    # Amendment A1.2 (signed 2026-12-05): ORACLE-mode rows count as CRPS_ROUTINE_ORACLE, not "current".
     routine_counts: dict[str, int] = {
-        CRPS_ROUTINE_B4: 0, CRPS_ROUTINE_CURRENT: 0, CRPS_ROUTINE_FALLBACK: 0,
+        CRPS_ROUTINE_B4: 0, CRPS_ROUTINE_CURRENT: 0, CRPS_ROUTINE_FALLBACK: 0, CRPS_ROUTINE_ORACLE: 0,
     }
 
     model_uses_rho = family_parts(model.family)[1]
@@ -1821,7 +1825,7 @@ def _score_fitted_family_on_selection(
             max_tail_bound = max(max_tail_bound, res.tail_bound_s)
             total_evals += res.evaluations
             methods_seen.add(res.method)
-            routine_counts[res.routine_id] += 1
+            routine_counts[res.routine_id if length_model is not None else CRPS_ROUTINE_ORACLE] += 1
         run_scores[run_id] = math.fsum(row_vals) / len(row_vals)
         run_row_vals[run_id] = row_vals
 
@@ -1978,7 +1982,7 @@ def select_service_family_v4(
     The second element is the record to store in the freeze receipt.
     """
     if crps_implementation not in CRPS_IMPLEMENTATIONS:
-        raise ValueError(f"unknown CRPS implementation {crps_implementation!r}")
+        raise ValueError(unknown_crps_implementation_message(crps_implementation))
     cfg = contract or v4_contract()
     require_v4_contract(cfg, caller="select_service_family_v4")
     if not families:
@@ -2088,7 +2092,7 @@ def select_service_family(
 ) -> SelectionReport:
     """Fit candidate service families on TRAIN and select by mean per-run CRPS on SELECTION."""
     if crps_implementation not in CRPS_IMPLEMENTATIONS:
-        raise ValueError(f"unknown CRPS implementation {crps_implementation!r}")
+        raise ValueError(unknown_crps_implementation_message(crps_implementation))
     cfg = contract or AnalysisContract()
     if not selection:
         raise ValueError("selection records must not be empty")
@@ -2642,8 +2646,10 @@ def _selection_report_to_payload(report: SelectionReport) -> dict[str, object]:
     if not isinstance(report.crps_policy, CrpsPolicy):
         raise ManifestIntegrityError("selection_report.crps_policy must be a CrpsPolicy")
     if report.crps_implementation_version not in CRPS_IMPLEMENTATIONS:
+        retired = CRPS_IMPLEMENTATIONS_RETIRED.get(report.crps_implementation_version)
         raise ManifestIntegrityError(
             f"unsupported crps_implementation_version: {report.crps_implementation_version!r}"
+            + (f" ({retired})" if retired else "")
         )
     if report.tie_break_policy != "round_6_then_complexity_rank_then_candidate_order":
         raise ManifestIntegrityError(f"unsupported tie_break_policy: {report.tie_break_policy!r}")

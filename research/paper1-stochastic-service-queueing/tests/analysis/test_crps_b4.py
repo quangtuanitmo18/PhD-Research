@@ -62,23 +62,46 @@ def test_prototype_file_is_the_signed_one():
     assert hashlib.sha256(PROTO.read_bytes()).hexdigest() == PROTO_SHA
 
 
+# b4 record amendment A1.2 (signed 2026-12-05): the round-off term is 256 * ulp(max(|value|, y, 1)),
+# replacing the prototype's 16 * ulp. Every other field stays bit-identical to the prototype; the
+# round-off term is exactly 16 times the prototype's (a power-of-two scaling), the error estimate is
+# the prototype's budget sum with that term, and from y = 2^18 s the port raises (fallback point).
+A1_ROUNDOFF_MULT = 256.0
+A1_FALLBACK_Y = 2.0 ** 18
+
+
+def _a1_expected_estimate(p) -> float:
+    """The prototype's error budget, re-summed in production order with the A1.2 round-off term."""
+    fixed = p.tail_bound_s + p.trunc_bound_s + p.table_bound_s + 16.0 * p.roundoff_s
+    return p.quad_err_s + fixed
+
+
+def _assert_a1_parity(r, p, ctx) -> None:
+    for f in ("value_s", "quad_err_s", "tail_bound_s", "trunc_bound_s", "table_bound_s", "h"):
+        assert getattr(r, f).hex() == getattr(p, f).hex(), (*ctx, f)
+    assert r.roundoff_s.hex() == (16.0 * p.roundoff_s).hex(), ctx  # 256 / 16, amendment A1.2
+    assert r.error_estimate_s.hex() == _a1_expected_estimate(p).hex(), ctx  # amendment A1.2
+    assert r.error_estimate_s > p.error_estimate_s, ctx
+    assert (r.panels, r.component_evals, r.refinements) == (p.panels, p.component_evals, p.refinements)
+    assert r.nodes == p.nodes
+
+
 @pytest.mark.parametrize("kind,shape", SHAPES)
 def test_port_is_bit_identical_to_prototype(kind, shape):
     proto = _load_proto()
     comps, probs = _scale_mix(kind, shape)
     for y in YS:
+        if y >= A1_FALLBACK_Y:  # b4 record amendment A1.2 (signed 2026-12-05): fallback point 2^18 s
+            with pytest.raises(ps.B4BudgetExceeded):
+                ps.crps_b4(comps, probs, y)
+            continue
         try:
             p = proto.crps_b4(comps, probs, y)
         except RuntimeError:
             with pytest.raises(ps.B4BudgetExceeded):
                 ps.crps_b4(comps, probs, y)
             continue
-        r = ps.crps_b4(comps, probs, y)
-        for f in ("value_s", "error_estimate_s", "quad_err_s", "tail_bound_s",
-                  "trunc_bound_s", "table_bound_s", "roundoff_s", "h"):
-            assert getattr(r, f).hex() == getattr(p, f).hex(), (kind, shape, y, f)
-        assert (r.panels, r.component_evals, r.refinements) == (p.panels, p.component_evals, p.refinements)
-        assert r.nodes == p.nodes
+        _assert_a1_parity(ps.crps_b4(comps, probs, y), p, (kind, shape, y))
 
 
 @pytest.mark.parametrize("kind,shape", SHAPES)
@@ -91,14 +114,14 @@ def test_port_parity_on_refinement_and_raise_paths(kind, shape):
         try:
             p = proto.crps_b4(comps, probs, 0.7, **kw)
         except RuntimeError as exc:
+            # b4 record amendment A1.2 (signed 2026-12-05): the message prints the budget, which now
+            # carries the 256-ulp round-off term, so only the raise and its kind of budget are compared.
             with pytest.raises(ps.B4BudgetExceeded) as got:
                 ps.crps_b4(comps, probs, 0.7, **kw)
-            assert str(got.value) == str(exc)
+            assert str(got.value).split(" budget ")[0] == str(exc).split(" budget ")[0]
             continue
         r = ps.crps_b4(comps, probs, 0.7, **kw)
-        for f in ("value_s", "error_estimate_s", "quad_err_s", "roundoff_s", "h"):
-            assert getattr(r, f).hex() == getattr(p, f).hex(), (kind, shape, kw, f)
-        assert (r.panels, r.component_evals, r.refinements) == (p.panels, p.component_evals, p.refinements)
+        _assert_a1_parity(r, p, (kind, shape, kw))
         if "panel_c" in kw:
             assert r.refinements >= 1
 
@@ -113,7 +136,8 @@ def test_budget_terms_follow_record_section_2():
     e_b = r_in.upper_s
     assert r_in.trunc_bound_s == 4.0 * 1e-17 * e_b
     assert r_in.table_bound_s > 0.0 and r_in.table_bound_s <= 2.0 * 4.0 * 1e-13 * e_b
-    assert r_in.roundoff_s == 16.0 * math.ulp(max(abs(r_in.value_s), 0.7, 1.0))
+    # b4 record amendment A1.2 (signed 2026-12-05): 256 * ulp, replacing 16 * ulp
+    assert r_in.roundoff_s == 256.0 * math.ulp(max(abs(r_in.value_s), 0.7, 1.0))
     r_big = ps.crps_b4(comps, probs, 2.0 * e_b)  # y >= e^B: tail term doubled
     assert r_big.tail_bound_s == 2.0 * r_in.tail_bound_s
     ln_c, ln_p = _scale_mix("lognormal", 0.5)
@@ -212,37 +236,99 @@ def test_b4_matches_exact_closed_form(kind, shape):
         assert r.error_estimate_s <= 1e-8
 
 
-_XFAIL_B4_ROUNDOFF = pytest.mark.xfail(
-    strict=True,
-    reason="b4 error_estimate under-bounds round-off at large y (about 23-37 ulp observed vs the 16-ulp term); "
-    "finding 2026-12-05, pending reviewer ruling on b4 record section 2; values within the 1e-8 cap")
+# b4 record amendment A1.2 (signed 2026-12-05): the two former strict expected-failure combinations
+# (lognormal 0.5 at y = 30, weibull 0.6413 at y = 1000) are ordinary cases; y = 1e6 lies above the
+# fallback point 2^18 s, where crps_b4 raises and the dispatch falls back to the current routine.
 _EDGE_CASES = [
-    pytest.param(kind, shape, y,
-                 marks=_XFAIL_B4_ROUNDOFF if (kind, shape, y) in {("lognormal", 0.5, 30.0), ("weibull", 0.6413, 1000.0)} else (),
-                 id=f"{y}-{kind}-{shape}")
+    (kind, shape, y)
     for kind, shape in [("lognormal", 0.15), ("lognormal", 0.5), ("gamma", 72.2),
                         ("gamma", 0.25), ("weibull", 8.3), ("weibull", 0.6413)]
     for y in EDGE_YS
 ]
+_EDGE_IDS = [f"{y}-{kind}-{shape}" for kind, shape, y in _EDGE_CASES]
 
 
-_EDGE_COMBOS = [(kind, shape, y) for kind, shape, y in (p.values for p in _EDGE_CASES)]
-
-
-@pytest.mark.parametrize("kind,shape,y", _EDGE_COMBOS, ids=[p.id for p in _EDGE_CASES])
+@pytest.mark.parametrize("kind,shape,y", _EDGE_CASES, ids=_EDGE_IDS)
 def test_estimate_within_selection_cap_on_edge_cases(kind, shape, y):
-    """No xfail: the estimate stays within the 1e-8 selection cap on every edge combination."""
+    """The estimate stays within the 1e-8 selection cap on every edge combination below 2^18 s."""
     comps, probs = _scale_mix(kind, shape)
+    if y >= A1_FALLBACK_Y:  # b4 record amendment A1.2 (signed 2026-12-05)
+        with pytest.raises(ps.B4BudgetExceeded):
+            ps.crps_b4(comps, probs, y)
+        return
     r = ps.crps_b4(comps, probs, y)
     assert r.error_estimate_s <= 1e-8
 
 
-@pytest.mark.parametrize("kind,shape,y", _EDGE_CASES)
+@pytest.mark.parametrize("kind,shape,y", _EDGE_CASES, ids=_EDGE_IDS)
 def test_estimate_bounds_actual_error_on_edge_cases(kind, shape, y):
     comps, probs = _scale_mix(kind, shape)
+    if y >= A1_FALLBACK_Y:  # b4 record amendment A1.2 (signed 2026-12-05)
+        with pytest.raises(ps.B4BudgetExceeded):
+            ps.crps_b4(comps, probs, y)
+        return
     ref = brute2(comps, probs, y)
     r = ps.crps_b4(comps, probs, y)
     assert abs(r.value_s - ref["value"]) <= r.error_estimate_s + ref["res_diff"]
+
+
+# --- amendment A1 (signed 2026-12-05): values unchanged, estimate grows, fallback at 2^18 s ---
+_A1_YS = tuple(sorted({*YS, *EDGE_YS, 0.3, 2.5, 1e-6, 0.1, 10.0, 100.0, 300.0, 3000.0}))
+
+
+@pytest.mark.parametrize("kind,shape", ALL_SHAPES)
+def test_a1_values_bitwise_unchanged_only_estimate_grows(kind, shape):
+    """Against the signed prototype (the pre-A1 production, bit-identical to it before A1): on the
+    existing grids every value_s, every other budget term, the grid and the refinement count are
+    bitwise unchanged; only roundoff_s (x16) and error_estimate_s grow. y >= 2^18 s raises."""
+    proto = _load_proto()
+    comps, probs = _scale_mix(kind, shape)
+    checked = 0
+    for y in _A1_YS:
+        if y >= A1_FALLBACK_Y:
+            with pytest.raises(ps.B4BudgetExceeded):
+                ps.crps_b4(comps, probs, y)
+            continue
+        try:
+            p = proto.crps_b4(comps, probs, y)
+        except RuntimeError:
+            with pytest.raises(ps.B4BudgetExceeded):
+                ps.crps_b4(comps, probs, y)
+            continue
+        _assert_a1_parity(ps.crps_b4(comps, probs, y), p, (kind, shape, y))
+        checked += 1
+    assert checked >= len([y for y in _A1_YS if y < A1_FALLBACK_Y]) - 1
+
+
+@pytest.mark.parametrize("kind,shape", SHAPES)
+def test_a1_fallback_point_is_2_pow_18(kind, shape):
+    """Amendment A1.2: from y = 2^18 s the non-quadrature part alone exceeds 1e-8 s, crps_b4 raises."""
+    comps, probs = _scale_mix(kind, shape)
+    for y in (A1_FALLBACK_Y, 1e6):
+        with pytest.raises(ps.B4BudgetExceeded, match="non-quadrature budget"):
+            ps.crps_b4(comps, probs, y)
+    assert ps.crps_b4(comps, probs, 1e5).error_estimate_s <= 1e-8  # study grid point below 2^18
+
+
+def test_a1_fallback_dispatches_to_current_at_2_pow_18():
+    c, p = _scale_mix("gamma", 2.0)
+    res = ps.crps_mixture_dispatch(c, p, A1_FALLBACK_Y, for_selection=True,
+                                   implementation=ps.CRPS_IMPLEMENTATION_VERSION_B4)
+    assert res.routine_id == "current_after_b4_fallback"
+    cur = ps.crps_mixture(c, p, A1_FALLBACK_Y, for_selection=True)
+    assert dataclasses.replace(res, routine_id="current") == cur
+
+
+def test_a1_old_scorer_id_is_refused():
+    old = "paper1-crps-scorer-v3-b4"
+    assert old not in ps.CRPS_IMPLEMENTATIONS
+    for call in (
+        lambda: ps.crps_mixture_dispatch(*_scale_mix("gamma", 2.0), 0.7, implementation=old),
+        lambda: ps.crps_mixture_many(_b4_tasks()[:1], implementation=old),
+        lambda: ps._crps_task_key(*_V2_KEY_TASK, ps.CrpsPolicy(), False, old),
+    ):
+        with pytest.raises(ValueError, match="unknown CRPS implementation.*amendment A1"):
+            call()
 
 
 # --- routine id and the dispatch rule (record sections 2 "Dispatch rule", 3) ---
@@ -279,10 +365,12 @@ def test_v2_implementation_is_exactly_crps_mixture():
 
 def test_implementation_and_routine_constants():
     assert ps.CRPS_IMPLEMENTATION_VERSION == "paper1-crps-scorer-v2"
-    assert ps.CRPS_IMPLEMENTATION_VERSION_B4 == "paper1-crps-scorer-v3-b4"
-    assert ps.CRPS_IMPLEMENTATIONS == ("paper1-crps-scorer-v2", "paper1-crps-scorer-v3-b4")
+    # b4 record amendment A1.2 (signed 2026-12-05): scorer id -r1, oracle rows get their own label
+    assert ps.CRPS_IMPLEMENTATION_VERSION_B4 == "paper1-crps-scorer-v3-b4-r1"
+    assert ps.CRPS_IMPLEMENTATIONS == ("paper1-crps-scorer-v2", "paper1-crps-scorer-v3-b4-r1")
     assert (ps.CRPS_ROUTINE_CURRENT, ps.CRPS_ROUTINE_B4, ps.CRPS_ROUTINE_FALLBACK) == (
         "current", "b4", "current_after_b4_fallback")
+    assert ps.CRPS_ROUTINE_ORACLE == "oracle_closed_form"
     names = [f.name for f in dataclasses.fields(ps.CrpsResult)]
     assert names[-1] == "routine_id"
     assert ps.crps_mixture(*_scale_mix("gamma", 2.0), 0.7).routine_id == "current"
