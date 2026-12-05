@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from analysis.main.uncertainty import hyndman_fan_type7_quantile
+from analysis.preregistered import sealed_final
 
 STAGE: Final = "CL-MIX1"
 CELL: Final = "K01"
@@ -32,6 +33,10 @@ REPETITIONS = 2000
 SEED_LABEL: Final = "20261013|H1b-SCV1"
 RULE_RECORD: Final = "docs/decisions/2026-11-14-paper1-dr1-scope-questions-hypotheses.md"
 METHOD: Final = "REQUEST_BOOTSTRAP_PERCENTILE_HF7"
+WRITTEN_BEFORE_FINAL_ASSERTED_BY: Final = (
+    "operator sequence of the pre-FINAL gate (sample-size record 2026-12-04 §6A.4): run between the DEV export "
+    "and the FINAL collection; not proven by this code"
+)
 OVER, UNDER, NOT_APPLICABLE = (
     "L1_OVER_PREDICTS_P99_AT_0_92", "L1_UNDER_PREDICTS_P99_AT_0_92", "NOT_APPLICABLE",
 )
@@ -103,6 +108,9 @@ def h1b_from_campaign(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         "asset_manifest_sha256": loaded.asset_manifest_sha256,
         "run_ids": sorted(run_ids),
         "written_before_final_collection": True,
+        # review m-1: the claim is checkable against the FINAL collection start recorded in the ledger
+        "computed_at_utc": sealed_final.utc_now(),
+        "written_before_final_asserted_by": WRITTEN_BEFORE_FINAL_ASSERTED_BY,
     }
 
 
@@ -111,13 +119,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--campaign-dir", type=Path, required=True)
     parser.add_argument("--asset-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--rehearsal", action="store_true",
+        help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
+    )
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         print(f"refusing to overwrite {args.out}", file=sys.stderr)
         return 2
+    from analysis.preregistered.campaign_rows import allow_rehearsal_data, check_asset_root
+    from paper1.nvidia_rehearsal import RehearsalError, analysis_guard
+
     try:
-        result = h1b_from_campaign(args.campaign_dir, args.asset_root)
-    except ValueError as exc:
+        analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)  # review m-5
+        check_asset_root(args.campaign_dir, args.asset_root)
+        if args.rehearsal:
+            with allow_rehearsal_data():
+                result = h1b_from_campaign(args.campaign_dir, args.asset_root)
+            result["rehearsal"] = True
+            result["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision"
+        else:
+            result = h1b_from_campaign(args.campaign_dir, args.asset_root)
+    except (RehearsalError, ValueError, OSError, KeyError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
     from paper1.nvidia_raw_evidence import write_once

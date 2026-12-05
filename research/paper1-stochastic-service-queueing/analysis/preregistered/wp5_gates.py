@@ -38,6 +38,10 @@ PASS, FAIL, INCONCLUSIVE, NOT_EVALUATED = "PASS", "FAIL", "INCONCLUSIVE", "NOT_E
 OUTCOMES: Final = (PASS, FAIL, INCONCLUSIVE, NOT_EVALUATED)
 OPEN_DEV_STAGE: Final = "OPEN-DEV"
 MAIN_MODEL: Final = "main7b"
+# WP5 §3 G2: "all DEV open-loop cells (RHO040/075/092, seeds 11/29/47/61/79)"; a missing one leaves G2
+# NOT_EVALUATED (review m-4). Extra seeds (top-ups) are included.
+G2_EXPECTED_CELLS: Final = ("RHO040", "RHO075", "RHO092")
+G2_EXPECTED_SEEDS: Final = (11, 29, 47, 61, 79)
 _JOIN_WAITING: Final = frozenset({"QUEUED", "PREEMPTED"})
 _LEAVE_WAITING: Final = frozenset({"FIRST_SCHEDULED", "READMITTED", "COMPLETED", "CANCELLED", "FAILED"})
 
@@ -47,47 +51,53 @@ def k_semantics(
 ) -> dict[str, int]:
     """Scheduler decisions, blocked decisions and the largest running set of one admission trace.
 
-    A decision is a maximal run of consecutive events with equal ``monotonic_ns``; the running set
-    after it is the group's last ``running_ids``. The waiting set gains QUEUED and PREEMPTED ids and
-    loses FIRST_SCHEDULED, READMITTED, COMPLETED, CANCELLED and FAILED ids. A decision is blocked when,
-    after the group, a request waits while fewer than ``k`` run. The initial running set counts toward
-    ``max_running``.
+    WP5 §3 G2 (b) counts **scheduler decisions** (fix round 1, ruling C-1): a decision is one non-null
+    ``decision_id``. The collector sets it on the FIRST_SCHEDULED / READMITTED events of one scheduling
+    step (``src/paper1/vllm_admission.py`` ``record_schedule_decision``); QUEUED (enqueue), PREEMPTED and
+    terminal events carry ``None`` and are not decisions. The events of one decision need not be
+    consecutive (another thread's QUEUED may fall between them); the decision is evaluated at its last
+    event, with the running set of that event. The waiting set, replayed over every event in trace order,
+    gains QUEUED and PREEMPTED ids and loses FIRST_SCHEDULED, READMITTED, COMPLETED, CANCELLED and FAILED
+    ids. A decision is blocked when, after it, a request waits while fewer than ``k`` run. The initial
+    running set counts toward ``max_running``.
+
+    Limitation (from the collector): a scheduling step that admits nothing writes no event, so it cannot be
+    counted; the blocked fraction is over the steps that admitted at least one request.
     """
-    waiting: set[str] = set()
-    running_count = len(set(initial_running_ids))
-    max_running = running_count
-    decisions = blocked = 0
+    last_index: dict[str, int] = {}
     previous: int | None = None
-    i, n = 0, len(events)
-    while i < n:
-        t_ns = events[i].get("monotonic_ns")
+    for i, event in enumerate(events):
+        t_ns = event.get("monotonic_ns")
         if isinstance(t_ns, bool) or not isinstance(t_ns, int):
             raise ValueError(f"event {i}: monotonic_ns must be an int, got {t_ns!r}")  # noqa: TRY004 (malformed trace)
         if previous is not None and t_ns < previous:
             raise ValueError(f"event {i}: monotonic_ns goes backwards")
         previous = t_ns
-        j = i
-        while j < n and events[j].get("monotonic_ns") == t_ns:
-            event = events[j]
-            kind = event.get("event_kind")
-            rid = event.get("engine_request_id")
-            if kind == "QUEUED" and rid is None:
-                raise ValueError(f"event {j}: QUEUED event without engine_request_id")
-            running = event.get("running_ids")
-            if not isinstance(running, Sequence) or isinstance(running, str):
-                raise ValueError(f"event {j}: running_ids must be a list")  # noqa: TRY004 (malformed trace)
-            if kind in _JOIN_WAITING:
-                waiting.add(str(rid))
-            elif kind in _LEAVE_WAITING and rid is not None:
-                waiting.discard(str(rid))
-            running_count = len(set(running))
-            j += 1
-        decisions += 1
-        max_running = max(max_running, running_count)
-        if waiting and running_count < k:
-            blocked += 1
-        i = j
-    return {"decisions": decisions, "blocked_decisions": blocked, "max_running": max_running}
+        if event.get("event_kind") == "QUEUED" and event.get("engine_request_id") is None:
+            raise ValueError(f"event {i}: QUEUED event without engine_request_id")
+        running = event.get("running_ids")
+        if not isinstance(running, Sequence) or isinstance(running, str):
+            raise ValueError(f"event {i}: running_ids must be a list")  # noqa: TRY004 (malformed trace)
+        decision_id = event.get("decision_id")
+        if decision_id is not None:
+            last_index[str(decision_id)] = i
+    closing = set(last_index.values())
+    waiting: set[str] = set()
+    max_running = len(set(initial_running_ids))
+    blocked = 0
+    for i, event in enumerate(events):
+        kind = event.get("event_kind")
+        rid = event.get("engine_request_id")
+        if kind in _JOIN_WAITING:
+            waiting.add(str(rid))
+        elif kind in _LEAVE_WAITING and rid is not None:
+            waiting.discard(str(rid))
+        if i in closing:
+            running_count = len(set(event["running_ids"]))
+            max_running = max(max_running, running_count)
+            if waiting and running_count < k:
+                blocked += 1
+    return {"decisions": len(last_index), "blocked_decisions": blocked, "max_running": max_running}
 
 
 def g2_k_semantics(cells: Mapping[str, Sequence[Mapping[str, int]]]) -> dict[str, Any]:
@@ -124,19 +134,35 @@ def g2_k_semantics(cells: Mapping[str, Sequence[Mapping[str, int]]]) -> dict[str
     }
 
 
-def g3_support(train_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Rule F3: the largest c with at least ``N_MIN`` completed NATURAL_EOS TRAIN rows at every level 1..c."""
+G3_SUPPORT_BASIS: Final = "ALL_MIX1_TRAIN_ROWS_PROVISIONAL"
+G3_SUPPORT_ROWS: Final = (
+    "all completed NATURAL_EOS TRAIN rows of main7b with an L bin in {64, 256, 1024, 4096} and a recorded C_adm"
+)
+G3_SUPPORT_NOTE: Final = (
+    "provisional upper bound: WP5 F3 is computed on the rows actually used to fit the SELECTION-winning "
+    "admission-online kernel, which does not exist at the pre-FINAL gate; F3 is recomputed on those rows at "
+    "the re-sign (review I-3)"
+)
+
+
+def g3_support(train_rows: Sequence[Mapping[str, Any]], *, k: int = K_CONFIGURED) -> dict[str, Any]:
+    """Rule F3: the largest c <= ``k`` with at least ``N_MIN`` completed NATURAL_EOS TRAIN rows at every level 1..c.
+
+    A row without ``generation_mode`` is excluded. The value is labelled provisional (``G3_SUPPORT_NOTE``).
+    """
     counts: dict[int, int] = dict.fromkeys(range(1, K_CONFIGURED + 1), 0)
     for row in train_rows:
-        if str(row.get("generation_mode", "NATURAL_EOS")) != "NATURAL_EOS" or row.get("c_adm") is None:
+        if row.get("generation_mode") != "NATURAL_EOS" or row.get("c_adm") is None:
             continue
         level = int(row["c_adm"])
         counts[level] = counts.get(level, 0) + 1
     supported = 0
-    while counts.get(supported + 1, 0) >= N_MIN:
+    while supported < k and counts.get(supported + 1, 0) >= N_MIN:
         supported += 1
     return {"max_supported_c_adm": supported, "counts": dict(sorted(counts.items())), "n_min": N_MIN,
-            "rule": "WP5 record F3 (contiguous coverage)"}
+            "k_cap": k, "rule": "WP5 record F3 (contiguous coverage, at most K)",
+            "support_basis": G3_SUPPORT_BASIS, "provisional": True, "rows": G3_SUPPORT_ROWS,
+            "note": G3_SUPPORT_NOTE}
 
 
 def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
@@ -149,6 +175,7 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
     loaded = load_rows(campaign_dir, asset_root, splits=["TRAIN", "SELECTION"])
     raws = read_raw_fields(campaign_dir, loaded)
     split_of = {row.run_id: row.split for row in loaded.rows}
+    seed_of = {row.run_id: row.seed for row in loaded.rows}
     cells: dict[str, list[dict[str, int]]] = {}
     runs: dict[str, dict[str, Any]] = {}
     rejected: list[dict[str, str]] = []
@@ -171,17 +198,23 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         entry = {**summary, "attempts": raw.request_rows, "preempted_attempts": raw.preempted_rows}
         cell = str(meta.get("cell_id"))
         cells.setdefault(cell, []).append(entry)
-        runs[run_id] = {"cell_id": cell, "split": split_of.get(run_id), **entry}
+        runs[run_id] = {"cell_id": cell, "split": split_of.get(run_id), "seed": seed_of.get(run_id), **entry}
     g2 = g2_k_semantics(cells)
+    present = {(r["cell_id"], r["seed"]) for r in runs.values()}
+    missing = [f"{c}|{s}" for c in G2_EXPECTED_CELLS for s in G2_EXPECTED_SEEDS if (c, s) not in present]
     if rejected:
         g2 = {**g2, "outcome": NOT_EVALUATED, "reason": "an OPEN-DEV run could not be evaluated"}
+    elif missing:
+        g2 = {**g2, "outcome": NOT_EVALUATED, "reason": "an expected OPEN-DEV cell/seed is not evaluated (WP5 §3 G2)"}
     g2["runs"] = runs
     g2["rejected_runs"] = rejected
+    g2["missing_cells_or_seeds"] = missing
     g2["excluded_runs"] = list(loaded.excluded)
     train = coverage_rows(loaded, model_id=MAIN_MODEL)
+    k_cap = g2["K"] if isinstance(g2.get("K"), int) and not isinstance(g2.get("K"), bool) else K_CONFIGURED
     return {
         "g2": g2,
-        "g3_support": g3_support(train),
+        "g3_support": g3_support(train, k=k_cap),
         "ledger_sha256": loaded.ledger_sha256,
         "asset_manifest_sha256": loaded.asset_manifest_sha256,
     }
@@ -219,8 +252,9 @@ _ACTIONS: Final = {
         "evaluated on this basis (WP5 record §4)"
     ),
     UNSUPPORTED_G5_FAIL: (
-        "status stays UNSUPPORTED for FINAL; open a separate Model B gate record (design §16) with the "
-        "pre-declared primary improvement metric (WP5 record §4)"
+        "status stays UNSUPPORTED for FINAL; with G1-G3 passing, open a separate Model B gate record (design §16) "
+        "with the pre-declared primary improvement metric, on a G5 FAIL on repeated seeds or adjacent regimes "
+        "(WP5 record §4)"
     ),
     NOT_FROZEN_G5_INCONCLUSIVE: (
         "not frozen. Sample-size record 2026-12-04 6D.2 c and 6D.12 item 4: one additional OPEN-DEV collection "
@@ -232,7 +266,10 @@ _ACTIONS: Final = {
     ),
     NOT_FROZEN_G6: "not frozen; investigate finite-window and drift semantics; report (WP5 record §4)",
     NOT_FROZEN_G4_OR_G7: "not frozen; G4 (reduction) or G7 (blocking records) must pass before the freeze",
-    NOT_FROZEN_GATE_INCONCLUSIVE: "not frozen; a gate other than G5 is INCONCLUSIVE; report it",
+    NOT_FROZEN_GATE_INCONCLUSIVE: (
+        "not frozen; a gate other than G5 is INCONCLUSIVE; a G5 FAIL or INCONCLUSIVE is read only with G1-G3 "
+        "passing (WP5 record §4); report it"
+    ),
     ELIGIBLE: (
         "eligible only: fill F2-F5, F11, F15, F16, compute F17, and re-sign the WP5 record with the values and the "
         "code commit; status becomes FROZEN_WP5 only through that re-sign, never here"
@@ -300,13 +337,15 @@ def wp5_decision(outcomes: Mapping[str, str]) -> dict[str, Any]:
         raise ValueError(f"unknown gate outcome {bad}; allowed {list(OUTCOMES)}")
     missing = [g for g in GATES if full[g] == NOT_EVALUATED]
     inconclusive = [g for g in GATES if full[g] == INCONCLUSIVE and g != "G5"]
+    support_ok = all(full[g] == PASS for g in ("G1", "G2", "G3"))
     if missing:
         decision = INCOMPLETE
     elif FAIL in (full["G1"], full["G2"], full["G3"]):
         decision = UNSUPPORTED_SUPPORT_OR_TELEMETRY
-    elif full["G5"] == FAIL:
+    # WP5 §4 :125 "with G1-G3 passing" (review I-1): the G5 rows are read only when G1-G3 all PASS
+    elif support_ok and full["G5"] == FAIL:
         decision = UNSUPPORTED_G5_FAIL
-    elif full["G5"] == INCONCLUSIVE:
+    elif support_ok and full["G5"] == INCONCLUSIVE:
         decision = NOT_FROZEN_G5_INCONCLUSIVE
     elif full["G6"] == FAIL:
         decision = NOT_FROZEN_G6
@@ -318,6 +357,7 @@ def wp5_decision(outcomes: Mapping[str, str]) -> dict[str, Any]:
         decision = NOT_FROZEN_GATE_INCONCLUSIVE
     return {"decision": decision, "outcomes": full, "missing_gates": missing,
             "inconclusive_gates": inconclusive if decision == NOT_FROZEN_GATE_INCONCLUSIVE else [],
+            "not_passing_gates": [g for g in GATES if full[g] != PASS],
             "action": _ACTIONS[decision], "record": WP5_RECORD, "status_set": None}
 
 
@@ -330,14 +370,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--expected-selection-adequacy-sha256", default=None)
     for flag in ("--g1", "--g3-dry-run", "--g4", "--g6", "--g7"):
         parser.add_argument(flag, type=Path, default=None)
+    parser.add_argument(
+        "--rehearsal", action="store_true",
+        help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
+    )
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         print(f"refusing to overwrite {args.out}", file=sys.stderr)
         return 2
-    from analysis.preregistered.campaign_rows import AssetRootMismatchError, check_asset_root
+    from analysis.preregistered.campaign_rows import (
+        AssetRootMismatchError,
+        allow_rehearsal_data,
+        check_asset_root,
+    )
+    from paper1.nvidia_rehearsal import RehearsalError, analysis_guard
 
     gates: dict[str, Any] = {}
     try:
+        analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
         check_asset_root(args.campaign_dir, args.asset_root)
         if (args.selection_adequacy_report is None) != (args.expected_selection_adequacy_sha256 is None):
             raise ValueError("--selection-adequacy-report and --expected-selection-adequacy-sha256 go together")
@@ -348,10 +398,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         for gate, path in attested.items():
             if path is not None:
                 gates["G3_DRY_RUN" if gate == "G3" else gate] = attested_gate(gate, path)
-    except (AssetRootMismatchError, ValueError, OSError) as exc:
+    except (RehearsalError, AssetRootMismatchError, ValueError, OSError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
-    dev = dev_wp5_inputs(args.campaign_dir, args.asset_root)
+    # a load or integrity refusal after the guards is exit 2, never a decision (review I-2)
+    try:
+        if args.rehearsal:
+            with allow_rehearsal_data():
+                dev = dev_wp5_inputs(args.campaign_dir, args.asset_root)
+        else:
+            dev = dev_wp5_inputs(args.campaign_dir, args.asset_root)
+    except (ValueError, OSError, KeyError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
     gates["G2"] = dev["g2"]
     dry = gates.get("G3_DRY_RUN")
     gates["G3"] = {"gate": "G3", "support": dev["g3_support"], "dry_run": dry,
@@ -370,6 +429,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "outcomes": outcomes,
         "decision": decision,
     }
+    if args.rehearsal:
+        report["rehearsal"] = True
+        report["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision"
     from paper1.nvidia_raw_evidence import write_once
 
     try:

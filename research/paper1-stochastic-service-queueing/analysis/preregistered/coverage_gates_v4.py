@@ -189,13 +189,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (RehearsalError, AssetRootMismatchError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
-    if args.rehearsal:
-        with allow_rehearsal_data():
+    # a load or integrity refusal after the guards is exit 2, never a gate failure (review I-2)
+    try:
+        if args.rehearsal:
+            with allow_rehearsal_data():
+                report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id)
+        else:
             report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id)
+    except (ValueError, OSError, KeyError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    if args.rehearsal:
         report["rehearsal"] = True
         report["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision"
-    else:
-        report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id)
     from paper1.nvidia_raw_evidence import write_once
 
     try:

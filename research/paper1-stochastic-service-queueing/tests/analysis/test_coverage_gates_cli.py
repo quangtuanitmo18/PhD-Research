@@ -76,3 +76,13 @@ def test_sealed_final_never_read(tmp_path: Path, monkeypatch) -> None:
     report = cg.build_coverage_report(campaign, assets)
     assert seen and not any("sealed-final" in p for p in seen)
     assert report["rows_used"] == 100
+
+
+def test_cli_load_error_after_the_guards_exits_2(tmp_path: Path, capsys) -> None:
+    # review I-2: a corrupt bundle is a refusal (2), never a gate failure (1) that would plan a top-up
+    campaign, assets = _tree(tmp_path)
+    bundle = campaign / "raw" / "k01-s11" / "bundle.json"
+    bundle.write_text(bundle.read_text() + " ")
+    out = tmp_path / "coverage.json"
+    assert cg.main(["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out)]) == 2
+    assert not out.exists() and "refused" in capsys.readouterr().err

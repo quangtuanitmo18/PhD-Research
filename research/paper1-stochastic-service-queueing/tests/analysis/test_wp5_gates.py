@@ -19,19 +19,45 @@ def test_constants() -> None:
     assert (w.PASS, w.FAIL, w.INCONCLUSIVE, w.NOT_EVALUATED) == ("PASS", "FAIL", "INCONCLUSIVE", "NOT_EVALUATED")
 
 
-def _e(t, kind, rid, running):
-    return {"monotonic_ns": t, "event_kind": kind, "engine_request_id": rid, "running_ids": list(running)}
+def _e(t, kind, rid, running, dec=None):
+    """A trace event; ``dec`` is the collector's decision_id (set on FIRST_SCHEDULED/READMITTED only,
+    ``src/paper1/vllm_admission.py`` record_schedule_decision; QUEUED, PREEMPTED, COMPLETED carry None)."""
+    return {"monotonic_ns": t, "event_kind": kind, "engine_request_id": rid, "running_ids": list(running),
+            "decision_id": dec}
 
 
 def test_k_semantics_by_hand_k2():
-    ev = [_e(1, "QUEUED", "a", []), _e(1, "FIRST_SCHEDULED", "a", ["a"]),
-          _e(2, "QUEUED", "b", ["a"]),                       # 1 running < 2, b waits -> blocked
-          _e(3, "FIRST_SCHEDULED", "b", ["a", "b"]),
-          _e(4, "QUEUED", "c", ["a", "b"]),                  # full -> not blocked
-          _e(5, "COMPLETED", "a", ["b"]), _e(5, "FIRST_SCHEDULED", "c", ["b", "c"]),
-          _e(6, "PREEMPTED", "b", ["c"]),                    # 1 running, b waits -> blocked
-          _e(7, "READMITTED", "b", ["c", "b"])]
-    assert w.k_semantics(ev, k=2) == {"decisions": 7, "blocked_decisions": 2, "max_running": 2}
+    # WP5 §3: scheduler decisions only. Fix round 1, ruling C-1 (controller, approved 2026-12-05): a
+    # decision is a non-null decision_id; enqueue (QUEUED) and PREEMPTED/COMPLETED events are not decisions.
+    # The brief's version counted every timestamp group (7 decisions, 2 blocked), which is the wrong reading.
+    ev = [_e(1, "QUEUED", "a", []), _e(1, "QUEUED", "b", []),
+          _e(2, "FIRST_SCHEDULED", "a", ["a"], "dec-1"),          # 1 running < 2, b waits -> blocked
+          _e(3, "FIRST_SCHEDULED", "b", ["a", "b"], "dec-2"),
+          _e(4, "QUEUED", "c", ["a", "b"]),                       # not a decision
+          _e(5, "COMPLETED", "a", ["b"]), _e(5, "FIRST_SCHEDULED", "c", ["b", "c"], "dec-3"),
+          _e(6, "PREEMPTED", "b", ["c"]),                         # not a decision
+          _e(7, "READMITTED", "b", ["c", "b"], "dec-4")]
+    assert w.k_semantics(ev, k=2) == {"decisions": 4, "blocked_decisions": 1, "max_running": 2}
+
+
+def test_k_semantics_light_load_has_no_blocked_decision():
+    # WP5 §3: scheduler decisions only. Arrivals that find a free slot are scheduled at the next step;
+    # nothing waits for a slot, so 0 blocked (the timestamp-group reading gave 10 of 30, 33 %).
+    ev = []
+    for i in range(10):
+        t = 1000 * i
+        ev += [_e(t, "QUEUED", f"r{i}", []), _e(t + 5, "FIRST_SCHEDULED", f"r{i}", [f"r{i}"], f"dec-{i}"),
+               _e(t + 50, "COMPLETED", f"r{i}", [])]
+    assert w.k_semantics(ev) == {"decisions": 10, "blocked_decisions": 0, "max_running": 1}
+
+
+def test_k_semantics_a_decision_split_by_an_enqueue_is_one_decision():
+    # the collector appends the events of one decision in a loop; another thread's QUEUED may fall between
+    ev = [_e(1, "QUEUED", "a", []), _e(1, "QUEUED", "b", []),
+          _e(2, "FIRST_SCHEDULED", "a", ["a", "b"], "dec-1"), _e(2, "QUEUED", "c", ["a"]),
+          _e(2, "FIRST_SCHEDULED", "b", ["a", "b"], "dec-1"),
+          _e(3, "FIRST_SCHEDULED", "c", ["a", "b", "c"], "dec-2")]
+    assert w.k_semantics(ev, k=4) == {"decisions": 2, "blocked_decisions": 1, "max_running": 3}
 
 
 def test_k_semantics_refuses_a_queued_event_without_an_id():
@@ -73,6 +99,21 @@ def test_g3_support_counts_natural_eos_only_and_zero_without_level_one():
     assert out["max_supported_c_adm"] == 0 and out["counts"][1] == 0 and out["counts"][2] == 100
 
 
+def test_g3_support_excludes_rows_without_a_generation_mode():
+    # review m-3: a missing mode is excluded, not taken as NATURAL_EOS
+    assert w.g3_support([{"c_adm": 1}] * 100)["max_supported_c_adm"] == 0
+
+
+def test_g3_support_is_capped_at_k_and_labelled_provisional():
+    rows = [{"c_adm": c, "generation_mode": "NATURAL_EOS"} for c in range(1, 18) for _ in range(100)]
+    assert w.g3_support(rows)["max_supported_c_adm"] == 16      # review m-2: F3 "must be <= K"
+    out = w.g3_support(rows, k=12)
+    assert out["max_supported_c_adm"] == 12 and out["k_cap"] == 12
+    # review I-3: WP5 F3 is computed on the winning kernel's rows; at the pre-FINAL gate it is an upper bound
+    assert out["support_basis"] == "ALL_MIX1_TRAIN_ROWS_PROVISIONAL" and out["provisional"] is True
+    assert "re-sign" in out["note"]
+
+
 # --- dev_wp5_inputs on a synthetic campaign ---------------------------------------------------
 
 def _open_attempts(prefix: str) -> list[tuple]:
@@ -93,26 +134,38 @@ def _add_trace(campaign: Path, run_id: str, events: list[dict], preemptions: lis
     rehash_bundle(campaign, run_id)
 
 
-TRACE = [_e(1, "QUEUED", "x", []), _e(1, "FIRST_SCHEDULED", "x", ["x"]),
-         _e(2, "QUEUED", "y", ["x"]),                    # blocked (1 < 16 running, y waits)
-         _e(3, "FIRST_SCHEDULED", "y", ["x", "y"]),
+# x and y queue together; the first decision schedules x only, y waits with 1 < 16 running -> blocked
+# (WP5 §3: scheduler decisions only; fix round 1, ruling C-1)
+TRACE = [_e(1, "QUEUED", "x", []), _e(1, "QUEUED", "y", []),
+         _e(2, "FIRST_SCHEDULED", "x", ["x"], "dec-1"),
+         _e(3, "FIRST_SCHEDULED", "y", ["x", "y"], "dec-2"),
          _e(4, "COMPLETED", "x", ["y"]), _e(5, "COMPLETED", "y", [])]
+G2_SEEDS = {11: "TRAIN", 29: "TRAIN", 47: "SELECTION", 61: "SELECTION", 79: "SELECTION"}
 
 
-def _dev_tree(tmp_path: Path, *, traced_selection: bool = True) -> tuple[Path, Path]:
+def _od(cell: str, seed: int) -> str:
+    return f"od-{cell}-s{seed}"
+
+
+def _dev_tree(tmp_path: Path, *, untraced: frozenset[str] = frozenset(),
+              skip: frozenset[str] = frozenset()) -> tuple[Path, Path]:
+    """Every expected OPEN-DEV run of WP5 §3 G2 (RHO040/075/092 x seeds 11/29/47/61/79) of main7b."""
     cl = [(f"k-{i}", "F1", 64, 1024, 100 + i, "stop", 100.0) for i in range(100)]
-    runs = [
-        RunSpec("cl-k01-s11", "K01", "TRAIN", 11, "NATURAL_EOS", cl, stage="CL-MIX1"),
-        RunSpec("od-040-s11", "RHO040", "TRAIN", 11, "NATURAL_EOS", _open_attempts("a"), stage="OPEN-DEV"),
-        RunSpec("od-092-s47", "RHO092", "SELECTION", 47, "NATURAL_EOS", _open_attempts("b"), stage="OPEN-DEV"),
+    runs = [RunSpec("cl-k01-s11", "K01", "TRAIN", 11, "NATURAL_EOS", cl, stage="CL-MIX1")]
+    for cell in ("RHO040", "RHO075", "RHO092"):
+        for seed, split in G2_SEEDS.items():
+            if _od(cell, seed) not in skip:
+                runs.append(RunSpec(_od(cell, seed), cell, split, seed, "NATURAL_EOS",
+                                    _open_attempts(_od(cell, seed)), stage="OPEN-DEV"))
+    runs += [
         RunSpec("od-040-3b", "RHO040", "TRAIN", 11, "NATURAL_EOS", _open_attempts("c"), stage="OPEN-DEV",
                 model_id="external3b"),
         RunSpec("od-040-s83", "RHO040", "FINAL", 83, "NATURAL_EOS", _open_attempts("f"), stage="OPEN-DEV"),
     ]
     campaign, assets = build_campaign(tmp_path, runs)
-    _add_trace(campaign, "od-040-s11", TRACE, [0, 0, 0])
-    if traced_selection:
-        _add_trace(campaign, "od-092-s47", TRACE, [0, 1, 0])
+    for run in runs:
+        if run.stage == "OPEN-DEV" and run.model_id == "main7b" and run.split != "FINAL" and run.run_id not in untraced:
+            _add_trace(campaign, run.run_id, TRACE, [0, 1, 0] if run.cell_id == "RHO092" else [0, 0, 0])
     return campaign, assets
 
 
@@ -120,20 +173,30 @@ def test_dev_inputs_from_a_campaign(tmp_path: Path) -> None:
     campaign, assets = _dev_tree(tmp_path)
     out = w.dev_wp5_inputs(campaign, assets)
     g2 = out["g2"]
-    assert g2["rejected_runs"] == []
-    assert sorted(g2["runs"]) == ["od-040-s11", "od-092-s47"]  # main7b OPEN-DEV, TRAIN and SELECTION
-    assert g2["runs"]["od-040-s11"] == {"cell_id": "RHO040", "split": "TRAIN", "max_running": 2, "decisions": 5,
-                                        "blocked_decisions": 1, "attempts": 3, "preempted_attempts": 0}
+    assert g2["rejected_runs"] == [] and g2["missing_cells_or_seeds"] == []
+    assert len(g2["runs"]) == 15  # main7b OPEN-DEV, TRAIN and SELECTION; no 3B, no FINAL
+    assert g2["runs"]["od-RHO040-s11"] == {"cell_id": "RHO040", "split": "TRAIN", "seed": 11, "max_running": 2,
+                                           "decisions": 2, "blocked_decisions": 1, "attempts": 3,
+                                           "preempted_attempts": 0}
     assert g2["outcome"] == "PASS"
-    assert g2["k_origin"] == "ESTIMATED" and g2["K"] == 2  # 2 of 10 decisions blocked > 0.05
-    assert g2["out_of_scope_cells"] == ["RHO092"]  # 1 of 3 attempts preempted > 0.01
+    assert g2["k_origin"] == "ESTIMATED" and g2["K"] == 2  # 15 of 30 decisions blocked > 0.05
+    assert g2["out_of_scope_cells"] == ["RHO092"]  # 5 of 15 attempts preempted > 0.01
     assert out["g3_support"]["max_supported_c_adm"] == 1
+    assert out["g3_support"]["k_cap"] == 2  # capped at the G2 K (review m-2)
 
 
 def test_a_run_without_a_trace_is_rejected_and_g2_is_not_evaluated(tmp_path: Path) -> None:
-    campaign, assets = _dev_tree(tmp_path, traced_selection=False)
+    campaign, assets = _dev_tree(tmp_path, untraced=frozenset({"od-RHO092-s47"}))
     g2 = w.dev_wp5_inputs(campaign, assets)["g2"]
-    assert [r["run_id"] for r in g2["rejected_runs"]] == ["od-092-s47"]
+    assert [r["run_id"] for r in g2["rejected_runs"]] == ["od-RHO092-s47"]
+    assert g2["outcome"] == "NOT_EVALUATED"
+
+
+def test_a_missing_expected_cell_or_seed_is_not_evaluated(tmp_path: Path) -> None:
+    # review m-4: WP5 §3 G2 names all DEV open-loop cells RHO040/075/092 and seeds 11/29/47/61/79
+    campaign, assets = _dev_tree(tmp_path, skip=frozenset({"od-RHO075-s61"}))
+    g2 = w.dev_wp5_inputs(campaign, assets)["g2"]
+    assert g2["missing_cells_or_seeds"] == ["RHO075|61"]
     assert g2["outcome"] == "NOT_EVALUATED"
 
 
@@ -146,6 +209,9 @@ ALL_PASS = {g: "PASS" for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7")}
     ({**ALL_PASS, "G4": "NOT_EVALUATED", "G2": "FAIL"}, "INCOMPLETE"),
     ({**ALL_PASS, "G2": "FAIL", "G5": "FAIL"}, "UNSUPPORTED_SUPPORT_OR_TELEMETRY"),
     ({**ALL_PASS, "G5": "FAIL", "G6": "FAIL"}, "UNSUPPORTED_G5_FAIL_OPEN_MODEL_B_GATE_RECORD"),
+    # review I-1, WP5 §4 :125 "with G1-G3 passing": a non-PASS G1-G3 never opens the Model B path
+    ({**ALL_PASS, "G3": "INCONCLUSIVE", "G5": "FAIL"}, "NOT_FROZEN_GATE_INCONCLUSIVE"),
+    ({**ALL_PASS, "G1": "INCONCLUSIVE", "G5": "INCONCLUSIVE"}, "NOT_FROZEN_GATE_INCONCLUSIVE"),
     ({**ALL_PASS, "G5": "INCONCLUSIVE"}, "NOT_FROZEN_G5_INCONCLUSIVE"),
     ({**ALL_PASS, "G6": "FAIL", "G7": "FAIL"}, "NOT_FROZEN_G6"),
     ({**ALL_PASS, "G7": "FAIL"}, "NOT_FROZEN_G4_OR_G7"),
@@ -165,6 +231,7 @@ def test_decision_details():
     for part in ("6D.2 c", "6D.12 item 4", "same pod", "after FINAL and S6", "174.6 h", "H2"):
         assert part in action
     assert "re-sign" in w.wp5_decision(ALL_PASS)["action"]
+    assert "repeated seeds or adjacent regimes" in w.wp5_decision({**ALL_PASS, "G5": "FAIL"})["action"]
     with pytest.raises(ValueError, match="outcome"):
         w.wp5_decision({**ALL_PASS, "G3": "MAYBE"})
 
@@ -264,3 +331,26 @@ def test_cli_refuses_a_report_without_its_sha(tmp_path: Path) -> None:
             "--selection-adequacy-report", str(sel)]
     assert w.main(argv) == 2 and not out.exists()
     assert w.main([*argv, "--expected-selection-adequacy-sha256", "0" * 64]) == 2 and not out.exists()
+
+
+def _corrupt_bundle(campaign: Path, run_id: str) -> None:
+    path = campaign / "raw" / run_id / "bundle.json"
+    path.write_text(path.read_text() + " ")  # ledger SHA-256 no longer matches
+
+
+def test_cli_load_error_after_the_guards_exits_2(tmp_path: Path, capsys) -> None:
+    # review I-2: a refused or unreadable input is exit 2 (refusal), never 1 (a decision)
+    campaign, assets = _dev_tree(tmp_path)
+    _corrupt_bundle(campaign, "od-RHO040-s11")
+    out = tmp_path / "wp5.json"
+    assert w.main(["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out)]) == 2
+    assert not out.exists() and "refused" in capsys.readouterr().err
+
+
+def test_cli_refuses_rehearsal_data_without_the_flag(tmp_path: Path) -> None:
+    # review m-5: analysis_guard, as in the coverage CLI
+    campaign, assets = _dev_tree(tmp_path)
+    (campaign / "REHEARSAL_NOT_EVIDENCE").write_text("rehearsal\n")
+    out = tmp_path / "wp5.json"
+    assert w.main(["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out)]) == 2
+    assert not out.exists()

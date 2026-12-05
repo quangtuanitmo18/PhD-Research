@@ -92,3 +92,22 @@ def test_cli_writes_once_and_prints_only_direction_and_interval(tmp_path: Path, 
     assert body["direction"] == printed["direction"] and body["ci95"] == printed["ci95"]
     assert body["rule_record"] == h.RULE_RECORD
     assert h.main(argv) == 2
+
+
+def test_written_before_final_claim_is_timestamped_and_attributed(tmp_path: Path, monkeypatch) -> None:
+    # review m-1: the claim can be checked against the FINAL collection start in the ledger
+    campaign, assets = _tree(tmp_path)
+    monkeypatch.setattr(h, "REPETITIONS", 50)
+    out = h.h1b_from_campaign(campaign, assets)
+    assert out["written_before_final_collection"] is True
+    assert out["computed_at_utc"].endswith("+00:00") and "T" in out["computed_at_utc"]  # sealed_final.utc_now
+    assert "§6A.4" in out["written_before_final_asserted_by"]
+
+
+def test_cli_refusals_exit_2(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(h, "REPETITIONS", 50)
+    campaign, assets = _tree(tmp_path)
+    (campaign / "REHEARSAL_NOT_EVIDENCE").write_text("rehearsal\n")  # review m-5: analysis_guard
+    out = tmp_path / "h1b.json"
+    assert h.main(["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out)]) == 2
+    assert not out.exists()
