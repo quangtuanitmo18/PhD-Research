@@ -23,6 +23,7 @@ conflicting {attr} between main7b and external3b capacity reports
 **Consequence:**
 - Under the signed pod order (sample-size record §6A.1), the **DEV-3B scenario freeze** (step 3) holds a verbatim copy of the 7B report next to the 3B report, so it refuses.
 - The **FINAL scenario freeze** holds both copies, so it refuses too.
+- The A1 end-of-plan review confirmed the `config_sha256` conflict from the code (`prepare-operator-inputs.py:205-240` takes each campaign's own file digest). It also notes that `runtime_sha256` comes from each campaign's own stage manifest or preflight evidence (`src/paper1/nvidia_commands.py:3835-3838`), so it probably conflicts in the same loop. **The fix must cover all three attributes**: source, config and runtime.
 - Inferred, not run: `build_main_manifest` provenance (`src/paper1/nvidia_evidence.py:972-980`) would also refuse a capacity report whose config is neither the FINAL digest nor an allowed one. `runtime_sha256` would also differ unless every campaign shares one preflight digest.
 
 **Why the tests did not catch it:** the test fixtures seat both models in one directory under that directory's own digest. Plan A1 batch 3 had to build its DEV freezes from the FINAL directory's own files to get past this.
