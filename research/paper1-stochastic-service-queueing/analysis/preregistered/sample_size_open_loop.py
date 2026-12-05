@@ -9,8 +9,11 @@ Rule source: ``docs/decisions/2026-11-14-paper1-dr4-campaign-v4.md`` (pinned by
   moving-block bootstrap of the pilot long run (block length ceil(2 tau), :data:`K_DRAWS` draws of
   length n, p99 by Hyndman-Fan type 7, (q0.975 - q0.025) / 2 over the pilot p99). A load without
   a long pilot run uses the nearest pilot load at or above it.
-- R4.8: per load, n = the smallest candidate with half-width <= 10 %, never below the floor
-  (10 000 in the tail cells 0.75 and 0.92, 2 000 elsewhere).
+- R4.8: per load, n = the smallest candidate with half-width <= 10 %, never below the floor.
+  The floors are those of the sample-size record (``docs/decisions/2026-12-04-paper1-main-sample-size-draft.md``
+  section 4 B1, pinned by :data:`SAMPLE_SIZE_RECORD_SHA256`), which replace the floor clauses of
+  DR-4 R4.8 and of addendum rules 1, 3 and 6: 1 000 at 0.20, 0.40 and 0.60; 5 000 at 0.75 (no
+  longer a tail cell); 2 000 at 0.85; 10 000 at 0.92, the only E3 tail cell.
 - Rule 7 of the addendum: at 0.85 and 0.92 the pair selected by R4.8b replaces the R4.8 value,
   the total counts the actual seeds, and a split under the cap returns both loads to six seeds.
 - R4.8b: at 0.85 and 0.92, the projected per-seed t half-width t_{0.975; s-1} SE_run / sqrt(s) for
@@ -25,8 +28,10 @@ floor(n^(2/3)); the larger value is used and both are reported; if the long-batc
 1.5 times the short-batch value the run is flagged ``TAU_UNSTABLE``. What a flag does to n is
 fixed by the signed addendum ``docs/decisions/2026-11-15-paper1-dr4-r46-allocation-addendum.md``
 (pinned by :data:`ALLOCATION_ADDENDUM_SHA256`; see :func:`allocate`): flagged source at 0.75 ->
-the loads 0.20-0.75 stay at their floors; flagged source at 0.92 -> 0.85 and 0.92 split the
-remainder under the cap equally, subject to their floors.
+the loads 0.20-0.75 stay at their floors. Flagged source at 0.92: addendum rules 2 and 7 are
+replaced by sample-size record section 4 B2 -> 0.85 and 0.92 take 8 seeds x 10 333 (reserve seeds
+103 and 107 activated), the loads below are lowered to their floors as far as the cap needs, and
+the remainder under the cap is not used (never split).
 
 Interpretations fixed here (not stated in the records): each batch-means value is half the ratio
 batch_length * var(batch means) / var(series), floored at 0.5 (an uncorrelated series);
@@ -63,10 +68,36 @@ TARGET_HALF_WIDTH: Final = 0.10
 K_DRAWS: Final = 2000
 SEED: Final = 20261114
 E3_LOADS: Final = (0.20, 0.40, 0.60, 0.75, 0.85, 0.92)
-TAIL_LOADS: Final = (0.75, 0.92)
-FLOOR_TAIL: Final = 10000
-FLOOR_OTHER: Final = 2000
+SAMPLE_SIZE_RECORD: Final = "docs/decisions/2026-12-04-paper1-main-sample-size-draft.md"
+SAMPLE_SIZE_RECORD_SHA256: Final = "3933d6e756e7b9c611a9be027e42a4061bc74969baffec102503bb178e2c1c97"
+# sample-size record 2026-12-04 §4 B1: ordinary floor 1 000 at 0.20-0.60, 2 000 elsewhere;
+# 0.75 leaves the tail cells (floor 5 000); 0.92 is the only E3 tail cell (10 000)
+FLOORS_BY_LOAD: Final[Mapping[float, int]] = {0.20: 1000, 0.40: 1000, 0.60: 1000, 0.75: 5000, 0.85: 2000, 0.92: 10000}
+TAIL_LOADS: Final = (0.92,)
+TAIL_GROUP_LOAD: Final = 0.75  # rule 6 step (ii): the load below the top pair lowered after 0.20-0.60
 FINAL_SEEDS: Final = 6
+FINAL_SEED_IDS: Final = (11, 29, 47, 83, 89, 97)
+RESERVE_SEED_IDS: Final = (103, 107)
+# sample-size record 2026-12-04 §4 B2: TAU_UNSTABLE at 0.92 -> 0.85 and 0.92 take 8 seeds x 10 333
+B2_SEEDS: Final = 8
+B2_N_PER_RUN: Final = 10_333
+B2_FLAG: Final = "B2_EIGHT_SEEDS_AT_0_85_AND_0_92"
+# sample-size record 2026-12-04 §5: the declarations written before FINAL
+DECLARATIONS_BEFORE_FINAL: Final = (
+    {"id": "TAU_UNSTABLE_AT_TOP_LOAD",
+     "statement": "the pilot tau at 0.92 is unstable in both pilots"},
+    {"id": "P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE",
+     "statement": "p99 at 0.92 may come out INCONCLUSIVE",
+     "planning_half_width_l1_e_p99_at_0_92": 0.195, "seeds": 8},
+    {"id": "H2_AT_0_85_MAY_BE_REJECTED_FOR_PRECISION",
+     "statement": "if the interval of the H2 contrast at 0.85 contains 0, the paper reports the "
+                  "interval and this planning half-width; there is no design change",
+     "planning_half_width_h2_at_0_85": 0.044, "seeds": 8},
+    {"id": "WINDOWED_MEAN_WAIT_FIGURE_AT_0_92",
+     "statement": "one descriptive figure at 0.92: windowed mean waiting time against time, "
+                  "measured and each model on the same schedule",
+     "placement": "reproducibility package unless A-1 is amended"},
+)
 RESERVE_SEED_LOADS: Final = (0.85, 0.92)
 SEED_OPTIONS: Final = (6, 8)
 E3_TOTAL_CAP: Final = 220000
@@ -85,6 +116,15 @@ def check_allocation_addendum(path: Path) -> str:
     if digest != ALLOCATION_ADDENDUM_SHA256:
         raise ValueError(
             f"{path}: SHA-256 {digest} is not the signed R4.6 addendum {ALLOCATION_ADDENDUM_SHA256}"
+        )
+    return digest
+
+
+def check_sample_size_record(path: Path) -> str:
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != SAMPLE_SIZE_RECORD_SHA256:
+        raise ValueError(
+            f"{path}: SHA-256 {digest} is not the signed sample-size record {SAMPLE_SIZE_RECORD_SHA256}"
         )
     return digest
 
@@ -184,7 +224,11 @@ def source_load(load: float, pilot_loads: Sequence[float]) -> float:
 
 
 def floor_for(load: float) -> int:
-    return FLOOR_TAIL if any(abs(load - t) < 1e-9 for t in TAIL_LOADS) else FLOOR_OTHER
+    """Per-run floor of an E3 load (sample-size record 2026-12-04 §4 B1)."""
+    for known, floor in FLOORS_BY_LOAD.items():
+        if abs(load - known) < 1e-9:
+            return floor
+    raise ValueError(f"load {load} is not an E3 load {E3_LOADS}")
 
 
 def choose_n(load: float, projection: Mapping[int, Mapping[str, float]]) -> dict[str, object]:
@@ -243,8 +287,13 @@ def allocate(
     3. otherwise, if the total exceeds the cap (rule 6): 0.20-0.60 go to their floors; if still
        exceeded, 0.75 goes to its floor; if still exceeded, 0.85 and 0.92 split R.
     A split gives each floor(R / 2); if that is below the 0.92 floor, 0.92 takes its floor and
-    0.85 the rest. The floors total 168 000, below the cap, so a result always exists and 0.92
+    0.85 the rest. The floors total 120 000, below the cap, so a result always exists and 0.92
     is never below its tail floor.
+
+    Step 2 is replaced by sample-size record 2026-12-04 section 4 B2: if the tau source of 0.92 is
+    ``TAU_UNSTABLE``, 0.85 and 0.92 take :data:`B2_SEEDS` seeds x :data:`B2_N_PER_RUN` (any
+    ``seed_choices`` are ignored), 0.20-0.60 and then 0.75 go to their floors only while the total
+    exceeds the cap (B1 floors with B2: 213 328), and the remainder under the cap is not used.
     """
     out = {load: int(n) for load, n in chosen.items()}
     flags: list[str] = []
@@ -252,8 +301,9 @@ def allocate(
     top = max(out)
     pair = [load for load in sorted(out) if source_load(load, pilot_loads) == source_load(top, pilot_loads)]
     lower = [load for load in sorted(out) if load not in pair]
-    low_group = [load for load in lower if floor_for(load) != FLOOR_TAIL]
-    tail_group = [load for load in lower if floor_for(load) == FLOOR_TAIL]
+    # groups by load, not by floor (B1: 0.75 is no longer a tail cell but is still lowered second)
+    low_group = [load for load in lower if load < TAIL_GROUP_LOAD - 1e-9]
+    tail_group = [load for load in lower if load not in low_group]
     held = [load for load in lower if source_load(load, pilot_loads) in unstable]
     for load in held:
         out[load] = floor_for(load)
@@ -265,8 +315,6 @@ def allocate(
             raise ValueError(f"invalid R4.8b pair at load {load}: seeds={n_seeds}, n={n_runs}")
         out[load] = int(n_runs)
         seeds_by_load[load] = int(n_seeds)
-    need = sum(floor_for(load) for load in pair)
-
     def remainder() -> int:
         return (E3_TOTAL_CAP - seeds * sum(out[load] for load in lower)) // seeds
 
@@ -297,11 +345,17 @@ def allocate(
         flags.append("P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE")
 
     split_done = False
+    b2_applied = False
     if source_load(top, pilot_loads) in unstable:
+        # sample-size record 2026-12-04 §4 B2 replaces addendum rules 2 and 7: never split
         flags.append("TAU_UNSTABLE_AT_TOP_LOAD")
-        lower_until(lambda: remainder() >= need)
-        split()
-        split_done = True
+        for load in pair:
+            out[load] = B2_N_PER_RUN
+            seeds_by_load[load] = B2_SEEDS
+        flags.append(B2_FLAG)
+        lower_until(lambda: total() <= E3_TOTAL_CAP)
+        flags.append("P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE")
+        b2_applied = True
     elif total() > E3_TOTAL_CAP:
         flags.append("CAP_RULE_6_APPLIED")
         lower_until(lambda: total() <= E3_TOTAL_CAP)
@@ -313,8 +367,15 @@ def allocate(
         "seeds_by_load": seeds_by_load,
         "total_completions": total(),
         "cap": E3_TOTAL_CAP,
+        "remainder_unused": E3_TOTAL_CAP - total(),
+        "seed_ids_by_load": {
+            load: FINAL_SEED_IDS + (RESERVE_SEED_IDS if seeds_by_load[load] == B2_SEEDS else ())
+            for load in out
+        },
         "held_at_floor_tau_unstable": held,
-        "r4_8b_applicable_at": [] if split_done else [load for load in RESERVE_SEED_LOADS if load in out],
+        "r4_8b_applicable_at": (
+            [] if split_done or b2_applied else [load for load in RESERVE_SEED_LOADS if load in out]
+        ),
         "flags": flags,
     }
 
@@ -358,13 +419,21 @@ def compute(pilot_runs: Mapping[float, Sequence[float]], *, draws: int = K_DRAWS
             [HELD_AT_FLOOR] if load in allocation["held_at_floor_tau_unstable"] else []  # type: ignore[operator]
         )
         if load in RESERVE_SEED_LOADS and load not in allocation["r4_8b_applicable_at"]:  # type: ignore[operator]
-            entry["r4_8b"] = {"applied": False, "reason": "remainder split under the cap (addendum rules 2 and 6)"}
+            reason = (
+                "sample-size record B2: 8 seeds x 10 333 at 0.85 and 0.92 (replaces addendum rules 2 and 7)"
+                if B2_FLAG in allocation["flags"]  # type: ignore[operator]
+                else "remainder split under the cap (addendum rule 6)"
+            )
+            entry["r4_8b"] = {"applied": False, "reason": reason}
     return {
         "schema": SCHEMA, "rules_record": RULES_RECORD, "rules_record_sha256": SIGNED_RECORD_SHA256,
         "iact": {f"{load:g}": v for load, v in iact.items()}, "per_load": per_load,
         "batch_note": BATCH_NOTE, "batch_note_sha256": BATCH_NOTE_SHA256,
         "allocation_addendum": ALLOCATION_ADDENDUM,
         "allocation_addendum_sha256": ALLOCATION_ADDENDUM_SHA256,
+        "sample_size_record": SAMPLE_SIZE_RECORD,
+        "sample_size_record_sha256": SAMPLE_SIZE_RECORD_SHA256,
+        "declarations_before_final": [dict(d) for d in DECLARATIONS_BEFORE_FINAL],
         "cap": allocation,
         "final_e3_sizes": final_e3_sizes_record(allocation),
     }
