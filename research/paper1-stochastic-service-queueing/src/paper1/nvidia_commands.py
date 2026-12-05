@@ -189,6 +189,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_col.add_argument("--manifest", type=Path, required=True)
     p_col.add_argument("--release", type=Path, default=None)
     p_col.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+    # Sample-size record 6D.7: safety-copy spool (one tar unit per terminal run), outside the campaign root.
+    p_col.add_argument("--spool-dir", type=Path, default=None)
 
     p_stat = sub.add_parser("status")
     p_stat.add_argument("--campaign", type=str, required=True)
@@ -7625,6 +7627,13 @@ def _run_freeze_cmd(
     return 0
 
 
+_SPOOL_REQUIRED_CAMPAIGN_PREFIXES = (
+    "nvidia-campaign-v4-dev",
+    "nvidia-campaign-v4-final",
+    "nvidia-campaign-v4-main",
+)
+
+
 def _run_collect_cmd(
     args: argparse.Namespace,
     runtime_hooks: Mapping[str, Any],
@@ -7642,6 +7651,18 @@ def _run_collect_cmd(
     from paper1.nvidia_runtime import NvidiaRuntime, resolve_lifecycle_port
 
     campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    spool_dir_arg = getattr(args, "spool_dir", None)
+    spool_dir: Path | None = None
+    if spool_dir_arg is not None:
+        from paper1.nvidia_spool import SpoolDirRefused, validate_spool_dir
+
+        try:
+            spool_dir = validate_spool_dir(Path(spool_dir_arg), campaign_dir)
+        except SpoolDirRefused as exc:
+            return _refuse('collect', 'SPOOL_DIR_REFUSED', str(exc))
+    elif args.campaign.startswith(_SPOOL_REQUIRED_CAMPAIGN_PREFIXES) and not getattr(args, "_paper1_rehearsal", False):
+        return _refuse('collect', 'SPOOL_DIR_REQUIRED',
+                       'a main campaign (dev, final or main) runs with --spool-dir at all times (sample-size record 6D.7)')
     rt_cfg_col = _load_production_runtime_config(campaign_dir)
     if not _verify_execution_assets_ready(
         campaign_dir,
@@ -8136,9 +8157,19 @@ def _run_collect_cmd(
             runner.quiescence_probes = quiescence_probes  # in-process test hook; production probes otherwise
         if rehearsal_selection is not None:
             runner.rehearsal_selection = rehearsal_selection  # final review I1: kept in the rehearsal ledger
+        if spool_dir is not None:
+            from paper1.nvidia_spool import SpoolWriter
+
+            runner.spool = SpoolWriter(
+                spool_dir, campaign_dir, args.campaign,
+                sealed=any(getattr(r.split, "value", r.split) == "FINAL" for r in runs),
+            )
         final_state = runner.resume_collection()
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()
+        if runner.spool is not None:
+            # The last seal and the session tails are copied now that the servers are stopped.
+            runner.spool.spool_pending(closing=True)
     except Exception as exc:  # noqa: BLE001
         print(f"collect failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 2

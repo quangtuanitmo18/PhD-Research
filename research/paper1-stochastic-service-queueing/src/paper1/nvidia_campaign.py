@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -622,6 +623,9 @@ class CampaignRunner:
         self.campaign_id = validate_campaign_id(campaign_id)
         self.root_dir = resolve_campaign_dir(Path(root_dir), self.campaign_id)
         self.rehearsal = bool(rehearsal)
+        # Sample-size record 6D.7: the safety-copy spool writer (``nvidia_spool.SpoolWriter``), set by collect
+        # when ``--spool-dir`` is given. None: no spool.
+        self.spool: Any = None
         # Final review I1: the collect command's rehearsal selection ({"l7_applied", "run_ids"}), written to
         # the rehearsal ledger on entering COLLECTING. None for a real campaign.
         self.rehearsal_selection: dict[str, Any] | None = None
@@ -1616,6 +1620,7 @@ class CampaignRunner:
                     return CampaignState.PARTIAL
 
                 try:
+                    self._spool_between_runs()
                     self.watchdog.check_and_advance("stage_boundary")
                     macroblock = (run.model_id, run.replicate_seed)
                     if macroblock != self._current_macroblock:
@@ -1970,7 +1975,17 @@ class CampaignRunner:
 
             return self._finalize_campaign_state()
         finally:
+            # A last unit for runs committed since the previous call; the closing unit is written by collect.
+            with contextlib.suppress(Exception):
+                self._spool_between_runs()
             self.release_lock()
+
+    def _spool_between_runs(self) -> None:
+        """Write the spool units due now (sample-size record 6D.7). Called between runs, never inside one:
+        the previous run is committed, its writers are drained and its KV sampler is stopped. Fail-open:
+        ``SpoolWriter.spool_pending`` raises an alarm instead of an exception and never touches a run status."""
+        if self.spool is not None:
+            self.spool.spool_pending()
 
     def _commit_run_bundle(
         self,
