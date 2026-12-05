@@ -7998,6 +7998,7 @@ def _run_collect_cmd(
                 backend,
                 url=str(kv_sampler_url),
                 out_dir=campaign_dir / "logs" / KV_SAMPLER_DIRNAME,
+                sealed_root=campaign_dir / "sealed-final",  # sample-size record 2026-12-04 §6A.9
                 launcher=runtime_hooks.get("kv_sampler_launcher"),
             )
 
@@ -8704,7 +8705,10 @@ class KvSampledBackend:
     Runs of a stage in ``V4_KV_SAMPLER_OFF_STAGES`` are executed without a sampler (the
     "sampler off" member of the pilot's pair). Every other attribute is the wrapped backend's.
     The sampler writes ``<out_dir>/<run_id>.jsonl``; a second attempt of the same run writes
-    ``<run_id>.attempt<k>.jsonl``. Stopping the sampler never changes the run's outcome.
+    ``<run_id>.attempt<k>.jsonl``. With ``sealed_root`` set, a FINAL run's sampler writes
+    ``<sealed_root>/<run_id>/kv-sampler.jsonl``, then ``kv-sampler.attempt<k>.jsonl`` (sample-size
+    record 2026-12-04 §6A.9: no FINAL file outside ``sealed-final/``). Stopping the sampler never
+    changes the run's outcome.
     """
 
     def __init__(
@@ -8713,11 +8717,13 @@ class KvSampledBackend:
         *,
         url: str,
         out_dir: Path,
+        sealed_root: Path | None = None,
         launcher: Callable[[Sequence[str]], Any] | None = None,
     ) -> None:
         object.__setattr__(self, "_kv_inner", inner)
         object.__setattr__(self, "_kv_url", url)
         object.__setattr__(self, "_kv_out_dir", Path(out_dir))
+        object.__setattr__(self, "_kv_sealed_root", None if sealed_root is None else Path(sealed_root))
         object.__setattr__(self, "_kv_launcher", launcher)
 
     def __getattr__(self, name: str) -> Any:
@@ -8726,12 +8732,18 @@ class KvSampledBackend:
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(object.__getattribute__(self, "_kv_inner"), name, value)
 
-    def _sample_path(self, run_id: str) -> Path:
-        out_dir: Path = object.__getattribute__(self, "_kv_out_dir")
-        path = out_dir / f"{run_id}.jsonl"
+    def _sample_path(self, run: Any) -> Path:
+        run_id = str(run.run_id)
+        split = getattr(run, "split", None)
+        sealed_root: Path | None = object.__getattribute__(self, "_kv_sealed_root")
+        if sealed_root is not None and str(getattr(split, "value", split)) == "FINAL":
+            out_dir, stem = sealed_root / run_id, "kv-sampler"
+        else:
+            out_dir, stem = object.__getattribute__(self, "_kv_out_dir"), run_id
+        path = out_dir / f"{stem}.jsonl"
         attempt = 2
         while os.path.lexists(path):
-            path = out_dir / f"{run_id}.attempt{attempt}.jsonl"
+            path = out_dir / f"{stem}.attempt{attempt}.jsonl"
             attempt += 1
         return path
 
@@ -8743,7 +8755,7 @@ class KvSampledBackend:
         inner = object.__getattribute__(self, "_kv_inner")
         if str(getattr(run, "stage", "")) in V4_KV_SAMPLER_OFF_STAGES:
             return inner.execute_run(run, *args, **kwargs)
-        path = self._sample_path(str(run.run_id))
+        path = self._sample_path(run)
         path.parent.mkdir(parents=True, exist_ok=True)
         argv = [
             sys.executable, "-m", "paper1.nvidia_commands", "kv-sample",

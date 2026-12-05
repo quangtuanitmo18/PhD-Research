@@ -1982,9 +1982,12 @@ class CampaignRunner:
         warmup_evidence: Mapping[str, Any] | None = None,
     ) -> str:
         target_root = "sealed-final" if run.split == "FINAL" else "raw"
+        # Sample-size record 2026-12-04 §6A.9: a FINAL run of a v4 campaign has no runs/ mirror, so no
+        # FINAL value exists outside sealed-final/.
+        sealed_only = self.campaign_id.startswith("nvidia-campaign-v4") and run.split == "FINAL"
         return write_run_bundle(
             self.root_dir / target_root / run.run_id,
-            self.root_dir / "runs" / run.run_id,
+            None if sealed_only else self.root_dir / "runs" / run.run_id,
             campaign_id=self.campaign_id,
             run=run,
             outcome=outcome,
