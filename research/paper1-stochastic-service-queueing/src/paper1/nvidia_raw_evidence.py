@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 import zlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1055,3 +1055,101 @@ def seal_unsealed_admission_sessions(campaign_root: Path, *, stop_mode: str) -> 
             continue
         sealed.append(trace.name)
     return sealed
+
+
+_SEGMENT_SIDECAR = ("evidence", "admission-trace.jsonl")
+
+
+def _campaign_relative_source(campaign_root: Path, source: object) -> Path | None:
+    """The campaign-relative path of a recorded trace source path (after the last campaign-id part)."""
+    if not isinstance(source, str) or not source:
+        return None
+    parts = Path(source).parts
+    cid = Path(campaign_root).name
+    idx = max((i for i, part in enumerate(parts) if part == cid), default=-1)
+    rel = parts[idx + 1 :] if idx >= 0 else ()
+    if not rel or any(part in {"", ".", ".."} for part in rel):
+        return None
+    return Path(campaign_root).joinpath(*rel)
+
+
+def _run_segment_problem(campaign_root: Path, run_id: str, entry: Mapping[str, Any]) -> str | None:
+    root_prefix = "sealed-final" if entry.get("split") == "FINAL" else "raw"
+    bundle_dir = Path(campaign_root) / root_prefix / run_id
+    try:
+        bundle = json.loads(_read_regular_file(bundle_dir / "bundle.json").decode("utf-8"))
+        outcome = bundle.get("outcome") if isinstance(bundle, dict) else None
+        raw = outcome.get("raw_evidence") if isinstance(outcome, dict) else None
+    except (OSError, ValueError, UnicodeDecodeError):
+        return f"ADMISSION_SEGMENT_UNREADABLE:{run_id}"
+    if not isinstance(raw, dict) or raw.get("status") != "CAPTURED":
+        return None
+    segment = raw.get("admission_trace_segment")
+    if segment is None:
+        offset = 0
+    elif isinstance(segment, dict) and type(segment.get("byte_offset")) is int and segment["byte_offset"] >= 0:
+        offset = int(segment["byte_offset"])
+    else:
+        return f"ADMISSION_SEGMENT_UNREADABLE:{run_id}"
+    try:
+        sidecar = _read_regular_file(bundle_dir.joinpath(*_SEGMENT_SIDECAR))
+    except (OSError, ValueError):
+        return f"ADMISSION_SEGMENT_UNREADABLE:{run_id}"
+    source = _campaign_relative_source(campaign_root, raw.get("admission_trace_source_path"))
+    if source is None:
+        return f"ADMISSION_SEGMENT_SOURCE_MISSING:{run_id}"
+    try:
+        trace = _read_regular_file(source)
+    except FileNotFoundError:
+        return f"ADMISSION_SEGMENT_SOURCE_MISSING:{run_id}"
+    except (OSError, ValueError):
+        return f"ADMISSION_SEGMENT_UNREADABLE:{run_id}"
+    if trace[offset : offset + len(sidecar)] != sidecar:
+        return f"ADMISSION_SEGMENT_MISMATCH:{run_id}"
+    return None
+
+
+def admission_segment_problems(
+    campaign_root: Path,
+    ledger_runs: Mapping[str, Mapping[str, Any]],
+    *,
+    run_ids: Collection[str] | None = None,
+) -> list[str]:
+    """§6D.5 F3: every COMPLETE run's admission sidecar must equal its slice of the session trace.
+
+    Bytes only: nothing is parsed from the observations and nothing is printed. Codes are
+    ``ADMISSION_SEGMENT_MISMATCH:<run>``, ``ADMISSION_SEGMENT_SOURCE_MISSING:<run>`` and
+    ``ADMISSION_SEGMENT_UNREADABLE:<run>``. A FINAL run is read from ``sealed-final/<run>/``.
+    """
+    problems: list[str] = []
+    for run_id in sorted(ledger_runs):
+        entry = ledger_runs[run_id]
+        if run_ids is not None and run_id not in run_ids:
+            continue
+        if not isinstance(entry, Mapping) or entry.get("status") != "COMPLETE":
+            continue
+        if not isinstance(run_id, str) or not run_id or "/" in run_id or run_id in {".", ".."}:
+            continue
+        problem = _run_segment_problem(Path(campaign_root), run_id, entry)
+        if problem is not None:
+            problems.append(problem)
+    return problems
+
+
+def admission_integrity_problems(campaign_root: Path, ledger: Mapping[str, Any]) -> list[str]:
+    """The admission evidence defects of a campaign (empty when clean); §6D.5 F3.
+
+    ``ADMISSION_SESSION_<STATUS>:<trace name>`` for each session trace that is neither
+    ``COLLECTOR_FINAL`` nor ``SEALED``, then :func:`admission_segment_problems`. Export never refuses
+    on these (reviewer ruling 1): it records them in the export inventory and the report-side check
+    fails visibly.
+    """
+    problems = [
+        f"ADMISSION_SESSION_{status}:{trace.name}"
+        for trace in admission_session_traces(campaign_root)
+        if (status := admission_session_status(trace)) not in _ADMISSION_SESSION_OK
+    ]
+    runs = ledger.get("runs")
+    if isinstance(runs, Mapping):
+        problems.extend(admission_segment_problems(campaign_root, runs))
+    return problems

@@ -3057,12 +3057,17 @@ def export_campaign_archive(
         expected_campaign_id=campaign_root.name,
     )
     _verify_campaign_quiescent_for_export(campaign_root, campaign_id, ledger)
+    # Sample-size record §6D.5 F3, reviewer ruling 1: an admission evidence defect (unsealed or failed
+    # session seal, segment not equal to its slice) never refuses the export. It is recorded here, in
+    # the inventory the archive digest covers, and the report-side check fails visibly on it.
+    admission_defects = _raw_evidence.admission_integrity_problems(campaign_root, ledger)
 
     inventory_payload = {
         "schema_version": "paper1-nvidia-export-inventory-v1",
         "campaign_id": campaign_id,
         "source_ledger_sha256": ledger_sha,
         "source_campaign_state": source_state,
+        "admission_evidence_defects": admission_defects,
         "files": {
             rel: {
                 "sha256": str(meta["sha256"]),
