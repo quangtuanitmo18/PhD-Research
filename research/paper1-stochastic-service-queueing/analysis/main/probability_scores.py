@@ -1179,7 +1179,7 @@ def crps_from_cdf(
 #   quad  = sum over panels of |K15 - G7|;
 #   tail  = the current routine's tail bound sum_n p_n E[X_n 1{X_n > e^B}], doubled when y >= e^B;
 #   trunc = 4e-17 * e^B;   table = 2 * eps_tab * e^B (gamma only; eps_tab = 4 x measured midpoint
-#   error);   roundoff = 16 * ulp(max(|value|, y, 1)).
+#   error);   roundoff = 256 * ulp(max(|value|, y, 1)) (amendment A1, signed 2026-12-05; was 16).
 # "Gamma large-y term (fixed in revision 2): the table and truncation terms are scaled by e^B, and
 # the tail term is doubled when y >= e^B." If the total exceeds the target (selection cap 1e-8) the
 # panel width is halved (at most B4_MAX_REFINE times); if the non-quadrature part alone exceeds
