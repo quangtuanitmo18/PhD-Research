@@ -1975,10 +1975,26 @@ class CampaignRunner:
 
             return self._finalize_campaign_state()
         finally:
-            # A last unit for runs committed since the previous call; the closing unit is written by collect.
+            try:
+                self._spool_at_exit()
+            finally:
+                # The lock release records an unconfirmed stop; a signal inside the spool copy never skips it.
+                self.release_lock()
+
+    def _spool_at_exit(self) -> None:
+        """A last unit for runs committed since the previous call (the closing unit is written by collect).
+        Skipped, and the skip recorded as a spool alarm, once a terminating signal was received: the copy
+        must not delay the stop inside a pod's grace window (the next collect or the export covers it)."""
+        from paper1.nvidia_runtime import received_terminating_signal
+
+        if self.spool is None:
+            return
+        if received_terminating_signal() is not None:
             with contextlib.suppress(Exception):
-                self._spool_between_runs()
-            self.release_lock()
+                self.spool.note_skipped("TERMINATING_SIGNAL_RECEIVED")
+            return
+        with contextlib.suppress(Exception):
+            self._spool_between_runs()
 
     def _spool_between_runs(self) -> None:
         """Write the spool units due now (sample-size record 6D.7). Called between runs, never inside one:

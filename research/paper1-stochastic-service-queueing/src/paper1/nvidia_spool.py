@@ -5,6 +5,13 @@ directory that lives outside the campaign root. An operator script pulls the spo
 (rsync, nice, bandwidth-limited, pull start and end logged) while the campaign is still running, so
 a lost pod still leaves the evidence written so far.
 
+Unit inventory (``paper1-spool-unit-v1``, inside the tar as ``spool-inventory.json`` and as the sidecar
+``<unit>.inventory.json``): ``schema_version, campaign_id, seq, run_id|None, split, status, bundle_sha256,
+sealed, created_utc, members {name: {sha256, size_bytes}}, segments {member: {source, offset, length}}`` and
+two keys that make the spool index a pure function of the inventories (crash recovery) and are part of the
+schema: ``run_state`` ([status, bundle_sha256, attempts] of the unit's run, None for the closing unit) and
+``whole_sources`` ({campaign-relative path: SHA-256} of the whole session files the unit carries).
+
 Rules kept by this module:
 
 * A spool write failure is fail-open: it raises an alarm (``spool-errors.jsonl`` in the spool
@@ -46,6 +53,10 @@ _CLOSE_NAME = "_close"
 _CHUNK = 1 << 20
 
 
+class SpoolSkipped(Exception):
+    """A spool call was skipped on purpose; recorded in the alarm log."""
+
+
 class SpoolDirRefused(ValueError):
     """The spool directory is not acceptable; the message starts with the refusal code."""
 
@@ -75,6 +86,13 @@ def validate_spool_dir(spool_dir: Path, campaign_root: Path) -> Path:
     inside = any(
         spool_r == root or spool_r.startswith(root.rstrip("/") + "/") for root in (root_s, root_r)
     )
+    # The other direction: a spool dir that holds the campaign root would copy the live tree.
+    encloses = root_r == spool_r or root_r.startswith(spool_r.rstrip("/") + "/")
+    if encloses:
+        raise SpoolDirRefused(
+            "SPOOL_DIR_INSIDE_CAMPAIGN",
+            f"{spool_dir} contains the campaign root {campaign_root}",
+        )
     names_root = any(root in text for root in (root_s, root_r) for text in (str(spool_dir), spool_r))
     if inside or names_root:
         raise SpoolDirRefused(
@@ -198,6 +216,10 @@ class SpoolWriter:
         except Exception as exc:  # noqa: BLE001 (fail-open by ruling; KeyboardInterrupt is not an Exception)
             self._alarm(run_id, exc)
         return written
+
+    def note_skipped(self, reason: str) -> None:
+        """Record that a spool call was skipped on purpose (fail-open: an alarm, never an exception)."""
+        self._alarm(None, SpoolSkipped(reason))
 
     # ---- alarms ----
 
@@ -500,7 +522,7 @@ def spool_status(spool_dir: Path, *, now: float) -> dict[str, object]:
         "units": len(tars),
         "newest_unit_age_s": None if newest is None else max(0.0, now - newest),
         "spool_errors": errors,
-        "stop_after_run_requested": (spool_dir / STOP_AFTER_RUN_NAME).exists(),
+        "stop_after_run_requested": os.path.lexists(spool_dir / STOP_AFTER_RUN_NAME),
     }
 
 
@@ -551,6 +573,7 @@ def verify_spool(
     latest_member: dict[str, tuple[int, str]] = {}  # compared member -> (seq, sha) of the latest unit
     latest_bundle: dict[str, tuple[int, str]] = {}  # run -> (seq, bundle sha) of the latest unit with one
     last_ledger: dict[str, Any] | None = None
+    seen_campaign_ids: dict[str, object] = {}
     expected_seq = 1
     for seq, tar_path in units:
         while expected_seq < seq:
@@ -609,6 +632,26 @@ def verify_spool(
                 for name, meta in declared.items()
             ):
                 problems.append(f"MEMBER_DIGEST:{seq}")
+            run_state = inv.get("run_state")
+            if run_state is not None and (
+                type(run_state) is not list
+                or run_state[:2] != [inv.get("status"), inv.get("bundle_sha256")]
+            ):
+                problems.append(f"RUN_STATE:{seq}")
+            if any(
+                (declared.get(rel) or {}).get("sha256") != sha
+                for rel, sha in (inv.get("whole_sources") or {}).items()
+            ):
+                problems.append(f"WHOLE_SOURCES:{seq}")
+            if inv.get("campaign_id") != seen_campaign_ids.setdefault("first", inv.get("campaign_id")):
+                problems.append(f"CAMPAIGN_ID:{seq}")
+            for seg_name, seg in (inv.get("segments") or {}).items():
+                if (
+                    seg_name not in digests
+                    or digests[seg_name][1] != int(seg["length"])
+                    or seg_name != f"segments/{seg['source']}@{int(seg['offset'])}"
+                ):
+                    problems.append(f"SEGMENT_META:{seq}")
             # Segments: contiguous per source from offset 0.
             for seg in sorted((inv.get("segments") or {}).values(), key=lambda v: v["offset"]):
                 source, offset, length = seg["source"], int(seg["offset"]), int(seg["length"])

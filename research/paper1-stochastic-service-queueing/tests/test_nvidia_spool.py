@@ -196,6 +196,7 @@ def test_a_final_campaign_marks_every_unit_sealed(tmp_path: Path) -> None:
     assert close["run_id"] is None
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="chmod does not block root")
 def test_a_write_failure_is_fail_open_with_an_alarm(tmp_path: Path) -> None:
     t = Tree(tmp_path)
     t.add_run("r1")
@@ -272,6 +273,9 @@ def test_spool_dir_inside_or_naming_the_campaign_root_is_refused(tmp_path: Path)
         validate_spool_dir(link / "spool", root)
     with pytest.raises(SpoolDirRefused):
         validate_spool_dir(Path("relative/spool"), root)
+    for ancestor in (root.parent, tmp_path, root.parent.parent):
+        with pytest.raises(SpoolDirRefused, match="SPOOL_DIR_INSIDE_CAMPAIGN"):
+            validate_spool_dir(ancestor, root)
     ok = validate_spool_dir(tmp_path / "spool" / CID, root)
     assert ok.is_dir()
 
@@ -461,3 +465,57 @@ def test_verify_spool_cli_rc_0_1_2(tmp_path: Path, capsys: pytest.CaptureFixture
     rc = campaign_main(["verify-spool", "--spool-dir", str(t.spool), "--receipt-out", str(tmp_path / "r4.json"),
                         "--archive", str(tmp_path / "x.tar")])
     assert rc == 2  # --archive needs --sums
+
+
+def _rewrite_unit(spool: Path, name: str, mutate) -> None:
+    """Rebuild a unit with a mutated inventory so that it stays self-consistent otherwise."""
+    import io
+
+    unit = spool / f"{name}.tar"
+    with tarfile.open(unit) as src:
+        members = {m.name: src.extractfile(m).read() for m in src.getmembers()}
+    inv = json.loads(members[UNIT_INVENTORY_MEMBER])
+    mutate(inv)
+    inv_bytes = (json.dumps(inv, indent=2, sort_keys=True) + "\n").encode()
+    members[UNIT_INVENTORY_MEMBER] = inv_bytes
+    with tarfile.open(unit, "w") as out:
+        for member_name, data in members.items():
+            ti = tarfile.TarInfo(member_name)
+            ti.size = len(data)
+            out.addfile(ti, io.BytesIO(data))
+    (spool / f"{name}.inventory.json").write_bytes(inv_bytes)
+    (spool / f"{name}.sha256").write_text(f"{_sha(unit.read_bytes())}  {unit.name}\n")
+
+
+def test_verify_checks_run_state_whole_sources_and_segment_meta(tmp_path: Path) -> None:
+    t = _built(tmp_path)
+    (t.root / "logs" / "vllm" / "x.log.seal.json").write_text("{}")  # a whole source in a later unit
+    t.add_run("r3")
+    t.writer().spool_pending()
+    assert verify_spool(t.spool)["status"] == "SPOOL_VERIFIED"
+    _rewrite_unit(t.spool, "0001-r1", lambda inv: inv.update(run_state=["FAILED", inv["bundle_sha256"], 1]))
+    assert "RUN_STATE:1" in verify_spool(t.spool)["problems"]
+
+    t2 = _built(tmp_path / "b")
+    seg = next(iter(json.loads((t2.spool / "0001-r1.inventory.json").read_bytes())["segments"]))
+    _rewrite_unit(t2.spool, "0001-r1", lambda inv: inv["segments"][seg].update(length=1))
+    assert "SEGMENT_META:1" in verify_spool(t2.spool)["problems"]
+
+    t3 = Tree(tmp_path / "c")
+    t3.add_run("r1")
+    (t3.root / "logs" / "admission" / "s.seal.json").write_text("{}")
+    t3.writer().spool_pending()
+    _rewrite_unit(t3.spool, "0001-r1", lambda inv: inv["whole_sources"].update({"logs/admission/s.seal.json": "0" * 64}))
+    assert "WHOLE_SOURCES:1" in verify_spool(t3.spool)["problems"]
+
+
+def test_a_unit_of_another_campaign_is_found(tmp_path: Path) -> None:
+    t = _built(tmp_path)
+    _rewrite_unit(t.spool, "0002-r2", lambda inv: inv.update(campaign_id="other"))
+    assert "CAMPAIGN_ID:2" in verify_spool(t.spool)["problems"]
+
+
+def test_a_dangling_stop_file_symlink_still_counts_as_requested(tmp_path: Path) -> None:
+    t = _built(tmp_path)
+    (t.spool / "STOP_AFTER_RUN").symlink_to(tmp_path / "nowhere")
+    assert spool_status(t.spool, now=0.0)["stop_after_run_requested"] is True

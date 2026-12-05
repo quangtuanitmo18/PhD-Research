@@ -58,6 +58,7 @@ def test_collect_writes_one_unit_per_terminal_run(tmp_path: Path) -> None:
         assert f"raw/{invs[-1]['run_id']}/bundle.json" in tf.getnames()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="chmod does not block root")
 def test_a_spool_failure_never_changes_a_run_status(tmp_path: Path) -> None:
     plain = _runner(tmp_path, "plain")
     plain.resume_collection()
@@ -84,9 +85,11 @@ def test_spool_runs_between_runs_not_inside_one(tmp_path: Path) -> None:
     class Probe(FakeBackend):
         def execute_run(self, run_plan: Any, adapter_kind: str) -> dict[str, object]:
             run_id = str(run_plan.run_id)
-            exists = any(p.name.endswith(f"-{run_id}.tar") for p in (tmp_path / "spool" / CID).glob("*.tar"))
-            seen.append((run_id, exists))
-            return super().execute_run(run_plan, adapter_kind)
+            before = len(list((tmp_path / "spool" / CID).glob("*.tar")))
+            result = super().execute_run(run_plan, adapter_kind)
+            # No unit of any run appears while a run executes: spooling happens between runs only.
+            seen.append((run_id, len(list((tmp_path / "spool" / CID).glob("*.tar"))) != before))
+            return result
 
     runner = _runner(tmp_path, "c3", Probe())
     runner.spool = _spool(runner, tmp_path)
@@ -130,4 +133,45 @@ def test_a_pilot_id_is_not_asked_for_a_spool_dir(tmp_path: Path, capsys: pytest.
     (tmp_path / "campaigns" / CID).mkdir(parents=True)
     campaign_main(_collect_argv(tmp_path, CID))
     assert "SPOOL_DIR_REQUIRED" not in capsys.readouterr().err
-    assert os.path.exists(tmp_path)
+    assert not (tmp_path / "spool").exists()
+
+
+def test_a_signal_inside_the_final_spool_copy_still_releases_the_lock(tmp_path: Path) -> None:
+    from paper1.nvidia_runtime import SignalTerminated
+
+    calls: list[int] = []
+
+    class SignalSpool:
+        def spool_pending(self, *, closing: bool = False) -> list[str]:
+            calls.append(1)
+            if len(calls) > 4:  # the four calls between runs pass; the one in the finally is signalled
+                raise SignalTerminated(15)
+            return []
+
+    runner = _runner(tmp_path, "sig")
+    released: list[bool] = []
+    real_release = runner.release_lock
+    runner.release_lock = lambda: (released.append(True), real_release())[1]  # type: ignore[method-assign]
+    runner.spool = SignalSpool()
+    with pytest.raises(SignalTerminated):
+        runner.resume_collection()
+    assert len(calls) == 5
+    assert released == [True]
+
+
+def test_the_final_spool_copy_is_skipped_and_recorded_after_a_terminating_signal(tmp_path: Path) -> None:
+    import paper1.nvidia_runtime as rt
+
+    runner = _runner(tmp_path, "skip")
+    runner.spool = _spool(runner, tmp_path)
+    rt._RECEIVED_TERMINATING_SIGNALS.append(15)
+    try:
+        state = runner.resume_collection()
+    finally:
+        rt._RECEIVED_TERMINATING_SIGNALS.clear()
+    assert state is CampaignState.PARTIAL
+    assert list((tmp_path / "spool" / CID).glob("*.tar")) == []
+    assert runner.spool.error_count() == 1
+    rec = json.loads((runner.root_dir / "logs" / "spool-errors.jsonl").read_text().splitlines()[0])
+    assert rec["error_type"] == "SpoolSkipped"
+    assert rec["message"] == "TERMINATING_SIGNAL_RECEIVED"
