@@ -432,6 +432,164 @@ def collector_confirm_marker_path(log_path: Path) -> Path:
     return p.with_name(f"{p.name}.confirmed.json")
 
 
+# Sample-size record 2026-12-04 §6D.5 F1: once the server process group is confirmed dead the harness
+# seals each Condition C session trace from the file itself. The collector's own receipt is never
+# touched; the seal is a separate sibling written once (O_EXCL). A non-drained stop records the open
+# requests and stays SEALED; only a drained stop fails on a missing terminal event (reviewer ruling 3).
+ADMISSION_SEAL_SCHEMA = "paper1-admission-seal-v1"
+SEAL_STOP_MODES = ("drain", "drain_failed", "no_drain", "startup_failure", "stop_owned")
+
+
+def admission_seal_path(log_path: Path) -> Path:
+    p = Path(log_path)
+    return p.with_name(f"{p.name}.seal.json")
+
+
+def _receipt_flush_status_for_seal(log_path: Path) -> str:
+    receipt_file = collector_receipt_path(log_path)
+    try:
+        payload = json.loads(_read_regular(receipt_file).decode("utf-8"))
+    except FileNotFoundError:
+        return "MISSING"
+    except (OSError, ValueError, UnicodeDecodeError):
+        return "UNREADABLE"
+    status = payload.get("flush_status") if isinstance(payload, dict) else None
+    return status if isinstance(status, str) else "UNREADABLE"
+
+
+def _seal_payload_from_bytes(data: bytes | None) -> dict[str, object]:
+    defects: list[str] = []
+    if data is None:
+        return {
+            "defects": ["TRACE_MISSING"],
+            "trace_sha256": None,
+            "size_bytes": 0,
+            "line_count": 0,
+            "last_event_seq": None,
+            "requests": 0,
+            "requests_without_terminal": 0,
+            "requests_with_extra_terminal": 0,
+        }
+    chunks = data.split(b"\n")
+    tail = chunks.pop()  # bytes after the last newline; empty for a well-terminated file
+    if tail:
+        defects.append("TRUNCATED_LAST_LINE")
+    last_event_seq: int | None = None
+    seq_ok = True
+    terminals: dict[str, int] = {}
+    for position, line in enumerate(chunks):
+        try:
+            row = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            row = None
+        if not isinstance(row, dict):
+            if "INVALID_JSON_LINE" not in defects:
+                defects.append("INVALID_JSON_LINE")
+            continue
+        seq = row.get("event_seq")
+        if type(seq) is not int or seq != position:
+            seq_ok = False
+        if type(seq) is int:
+            last_event_seq = seq
+        key = row.get("engine_request_id") or row.get("external_request_id")
+        if isinstance(key, str) and key:
+            count = terminals.setdefault(key, 0)
+            if row.get("event_kind") in _TERMINAL_EVENT_KINDS:
+                terminals[key] = count + 1
+    if not seq_ok:
+        defects.append("EVENT_SEQ_NOT_CONTIGUOUS")
+    without_terminal = sum(1 for c in terminals.values() if c == 0)
+    extra_terminal = sum(1 for c in terminals.values() if c > 1)
+    if extra_terminal:
+        defects.append("EXTRA_TERMINAL_EVENT")
+    return {
+        "defects": defects,
+        "trace_sha256": _sha256(data),
+        "size_bytes": len(data),
+        "line_count": len(chunks),
+        "last_event_seq": last_event_seq,
+        "requests": len(terminals),
+        "requests_without_terminal": without_terminal,
+        "requests_with_extra_terminal": extra_terminal,
+    }
+
+
+def seal_trace_from_file(
+    log_path: Path, *, stop_mode: str, utc: str | None = None
+) -> dict[str, object]:
+    """Seal a session trace from its bytes; refuse a second seal (FileExistsError)."""
+    if stop_mode not in SEAL_STOP_MODES:
+        raise ValueError(f"Unknown admission seal stop_mode: {stop_mode!r}")
+    trace_path = Path(log_path)
+    seal_file = admission_seal_path(trace_path)
+    _assert_no_symlink_chain(trace_path)
+    _assert_no_symlink_chain(seal_file)
+    if os.path.lexists(seal_file):
+        raise FileExistsError(errno.EEXIST, "Admission seal already exists", str(seal_file))
+    try:
+        data: bytes | None = _read_regular(trace_path)
+    except FileNotFoundError:
+        data = None
+    facts = _seal_payload_from_bytes(data)
+    defects = list(facts.pop("defects"))  # type: ignore[call-overload]
+    if stop_mode == "drain" and int(facts["requests_without_terminal"]) > 0:  # type: ignore[call-overload]
+        defects.append("MISSING_TERMINAL_EVENT")
+    if utc is None:
+        utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    payload: dict[str, object] = {
+        "schema_version": ADMISSION_SEAL_SCHEMA,
+        "sealed_by": "harness-post-stop",
+        "status": "SEAL_FAILED" if defects else "SEALED",
+        "defects": defects,
+        "stop_mode": stop_mode,
+        "trace_name": trace_path.name,
+        **facts,
+        "collector_receipt_flush_status": _receipt_flush_status_for_seal(trace_path),
+        "captured_count": None,
+        "dropped_count": "unattested",
+        "utc": utc,
+    }
+    body = (json.dumps(payload, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0)
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(seal_file, flags, 0o644)
+    try:
+        view = memoryview(body)
+        while view:
+            written = os.write(fd, view)
+            view = view[written:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    try:
+        dir_fd = _open_directory(seal_file.parent)
+    except (OSError, ValueError):
+        dir_fd = None
+    if dir_fd is not None:
+        try:
+            os.fsync(dir_fd)
+        except OSError:
+            pass
+        finally:
+            os.close(dir_fd)
+    return payload
+
+
+def load_admission_seal(log_path: Path) -> dict[str, object] | None:
+    """The harness seal of a session trace, or None when no seal exists."""
+    seal_file = admission_seal_path(Path(log_path))
+    _assert_no_symlink_chain(seal_file)
+    try:
+        raw = _read_regular(seal_file)
+    except FileNotFoundError:
+        return None
+    payload = json.loads(raw.decode("utf-8"))
+    if not isinstance(payload, dict) or payload.get("schema_version") != ADMISSION_SEAL_SCHEMA:
+        raise ValueError(f"Invalid admission seal: {seal_file.name}")
+    return payload
+
+
 def _reset_receipt_publication_state(receipt_file: Path) -> None:
     key = _canonical_path_key(receipt_file)
     with _ABORTED_RECEIPTS_LOCK:
