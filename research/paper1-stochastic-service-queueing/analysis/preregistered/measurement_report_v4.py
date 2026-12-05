@@ -31,6 +31,7 @@ only. A FINAL run is listed with every check ``NOT_COMPUTED`` ("FINAL run, not o
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import statistics
 import sys
@@ -243,9 +244,36 @@ def _first(loaded: CampaignRows, run_id: str, key: str) -> Any:
     return rows[0].get(key) if rows else None
 
 
-def _m8(loaded: CampaignRows, by_run: Mapping[str, list[MeasurementRow]], asset_root: Path) -> list[dict[str, Any]]:
-    manifest_path = Path(asset_root) / "workloads" / "slice" / "slice-manifest.json"
-    if not manifest_path.is_file():
+class SliceManifestError(ValueError):
+    """The slice manifest given to the report is not the one the asset tree binds."""
+
+
+def resolve_slice_manifest(asset_root: Path, slice_manifest: Path | None) -> Path | None:
+    """The slice manifest M8 reads: the given path, else the asset tree's own copy when it exists.
+
+    Sample-size record §8: pilot 1 and 2 exports are frozen and carry no slice manifest, so the report
+    takes it by path. Whichever file is used must hash to ``slice_bindings.slice_manifest_sha256`` of
+    ``asset_root/manifest.json`` (that manifest is chained to the scenario-freeze pin by
+    ``check_asset_root``).
+    """
+    asset_root = Path(asset_root)
+    path = Path(slice_manifest) if slice_manifest is not None else asset_root / "workloads" / "slice" / "slice-manifest.json"
+    if slice_manifest is None and not path.is_file():
+        return None
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    try:
+        bound = json.loads((asset_root / "manifest.json").read_text(encoding="utf-8"))["slice_bindings"]["slice_manifest_sha256"]
+    except (OSError, KeyError, TypeError, ValueError):
+        bound = None
+    if not isinstance(bound, str):
+        raise SliceManifestError(f"SLICE_MANIFEST_UNBOUND: the asset manifest has no slice_bindings.slice_manifest_sha256 for {path}")
+    if digest != bound:
+        raise SliceManifestError(f"SLICE_MANIFEST_MISMATCH: {path} has sha256 {digest}, the asset manifest binds {bound}")
+    return path
+
+
+def _m8(loaded: CampaignRows, by_run: Mapping[str, list[MeasurementRow]], manifest_path: Path | None) -> list[dict[str, Any]]:
+    if manifest_path is None or not Path(manifest_path).is_file():
         return [_row("M8", NOT_COMPUTED, "the asset tree has no slice manifest with a repeat subset")]
     repeat = json.loads(manifest_path.read_text(encoding="utf-8")).get("repeat_subset")
     if not isinstance(repeat, Mapping):
@@ -475,9 +503,10 @@ def _send_to_queued(raw: RunRawFields, t_ms_by_attempt: Mapping[int, float | Non
     return section
 
 
-def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
+def build_report(campaign_dir: Path, asset_root: Path, *, slice_manifest: Path | None = None) -> dict[str, Any]:
     """The measurement-checks report of the TRAIN and SELECTION runs of a campaign tree."""
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
+    manifest_path = resolve_slice_manifest(asset_root, slice_manifest)
     loaded = load_rows(campaign_dir, asset_root, splits=SPLITS)
     raws = read_raw_fields(campaign_dir, loaded)
     ledger = json.loads((campaign_dir / LEDGER).read_text(encoding="utf-8"))
@@ -521,7 +550,7 @@ def build_report(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
             runs[run_id]["budget_record"] = _budget_record(campaign_dir, run_id)
             runs[run_id]["send_to_queued"] = _send_to_queued(
                 raws[run_id], {r.attempt_index: r.t_ms for r in by_run[run_id]})
-    campaign_rows = [*_m8(loaded, by_run, asset_root), *_sampler_pair(loaded, raws, ledger_runs)]
+    campaign_rows = [*_m8(loaded, by_run, manifest_path), *_sampler_pair(loaded, raws, ledger_runs)]
     if {c["check"] for c in campaign_rows} != set(CAMPAIGN_CHECKS):
         raise RuntimeError("a campaign-level check has no row")
     every = [c for body in runs.values() for c in body["checks"]] + campaign_rows
@@ -560,6 +589,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--asset-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
+        "--slice-manifest", type=Path, default=None,
+        help="slice manifest for M8 (checked against the asset tree's slice binding); default: the asset tree's own",
+    )
+    parser.add_argument(
         "--rehearsal", action="store_true",
         help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
     )
@@ -573,18 +606,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
         check_asset_root(args.campaign_dir, args.asset_root)
-    except (RehearsalError, AssetRootMismatchError) as exc:
+        resolve_slice_manifest(args.asset_root, args.slice_manifest)
+    except (RehearsalError, AssetRootMismatchError, SliceManifestError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
     from analysis.preregistered.campaign_rows import allow_rehearsal_data
 
     if args.rehearsal:
         with allow_rehearsal_data():
-            report = build_report(args.campaign_dir, args.asset_root)
+            report = build_report(args.campaign_dir, args.asset_root, slice_manifest=args.slice_manifest)
         report["rehearsal"] = True
         report["rehearsal_note"] = "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision"
     else:
-        report = build_report(args.campaign_dir, args.asset_root)
+        report = build_report(args.campaign_dir, args.asset_root, slice_manifest=args.slice_manifest)
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     summary = report["summary"]
     print(json.dumps({"out": str(args.out), **summary["outcomes"],
