@@ -147,12 +147,13 @@ def test_seal_unsealed_sessions_seals_only_the_unsealed_ones(tmp_path: Path) -> 
 
 
 def _run_bundle(
-    root: Path, run_id: str, sidecar: bytes, *, offset: int | None, split_dir: str = "raw"
+    root: Path, run_id: str, sidecar: bytes, *, offset: int | None, split_dir: str = "raw",
+    campaign_id: str | None = None,
 ) -> None:
     run_dir = root / split_dir / run_id
     (run_dir / "evidence").mkdir(parents=True)
     (run_dir / "evidence" / "admission-trace.jsonl").write_bytes(sidecar)
-    source = f"/workspace/campaigns/{root.name}/logs/admission/admission-main7b-c.jsonl"
+    source = f"/workspace/campaigns/{campaign_id or root.name}/logs/admission/admission-main7b-c.jsonl"
     segment = None if offset is None else {"byte_offset": offset, "first_event_seq": 0}
     bundle = {
         "outcome": {
@@ -183,8 +184,8 @@ def _two_run_tree(tmp_path: Path) -> tuple[Path, dict[str, dict[str, object]], b
 def test_a_segment_equal_to_its_slice_passes(tmp_path: Path) -> None:
     root, runs, _first, _second = _two_run_tree(tmp_path)
 
-    assert admission_segment_problems(root, runs) == []
-    assert admission_segment_problems(root, runs, run_ids={"run-2"}) == []
+    assert admission_segment_problems(root, runs, campaign_id=root.name) == []
+    assert admission_segment_problems(root, runs, run_ids={"run-2"}, campaign_id=root.name) == []
 
 
 def test_a_changed_byte_is_a_segment_mismatch(tmp_path: Path) -> None:
@@ -194,14 +195,14 @@ def test_a_changed_byte_is_a_segment_mismatch(tmp_path: Path) -> None:
     data[10] ^= 0x01
     sidecar.write_bytes(bytes(data))
 
-    assert admission_segment_problems(root, runs) == ["ADMISSION_SEGMENT_MISMATCH:run-2"]
+    assert admission_segment_problems(root, runs, campaign_id=root.name) == ["ADMISSION_SEGMENT_MISMATCH:run-2"]
 
 
 def test_a_missing_session_file_is_reported(tmp_path: Path) -> None:
     root, runs, _first, _second = _two_run_tree(tmp_path)
     (root / "logs" / "admission" / "admission-main7b-c.jsonl").unlink()
 
-    assert admission_segment_problems(root, runs) == [
+    assert admission_segment_problems(root, runs, campaign_id=root.name) == [
         "ADMISSION_SEGMENT_SOURCE_MISSING:run-1",
         "ADMISSION_SEGMENT_SOURCE_MISSING:run-2",
     ]
@@ -211,7 +212,7 @@ def test_an_unreadable_bundle_is_reported(tmp_path: Path) -> None:
     root, runs, _first, _second = _two_run_tree(tmp_path)
     (root / "raw" / "run-1" / "bundle.json").write_text("{not json", encoding="utf-8")
 
-    assert admission_segment_problems(root, runs) == ["ADMISSION_SEGMENT_UNREADABLE:run-1"]
+    assert admission_segment_problems(root, runs, campaign_id=root.name) == ["ADMISSION_SEGMENT_UNREADABLE:run-1"]
 
 
 def test_runs_not_complete_are_not_checked(tmp_path: Path) -> None:
@@ -219,7 +220,7 @@ def test_runs_not_complete_are_not_checked(tmp_path: Path) -> None:
     (root / "raw" / "run-2" / "evidence" / "admission-trace.jsonl").write_bytes(b"changed\n")
     runs["run-2"]["status"] = "PARTIAL"
 
-    assert admission_segment_problems(root, runs) == []
+    assert admission_segment_problems(root, runs, campaign_id=root.name) == []
 
 
 def test_a_final_run_is_read_from_sealed_final(tmp_path: Path) -> None:
@@ -229,7 +230,32 @@ def test_a_final_run_is_read_from_sealed_final(tmp_path: Path) -> None:
     _run_bundle(root, "run-f", data, offset=0, split_dir="sealed-final")
     runs = {"run-f": {"run_id": "run-f", "split": "FINAL", "status": "COMPLETE"}}
 
-    assert admission_segment_problems(root, runs) == []
+    assert admission_segment_problems(root, runs, campaign_id=root.name) == []
+
+
+def test_segments_check_on_an_extract_dir_named_otherwise(tmp_path: Path) -> None:
+    """A2 final review I2: the report runs on ``$R/extract``; the campaign id comes from the ledger, not from
+    the directory name."""
+    root = tmp_path / "extract"
+    root.mkdir()
+    first = _trace_bytes(("a0", "a1"), start=0)
+    second = _trace_bytes(("b0",), start=6)
+    session = _session(root, "logs/admission", "admission-main7b-c.jsonl", first + second)
+    _run_bundle(root, "run-1", first, offset=None, campaign_id=CAMPAIGN_ID)
+    _run_bundle(root, "run-2", second, offset=len(first), campaign_id=CAMPAIGN_ID)
+    runs = {
+        "run-1": {"run_id": "run-1", "split": "TRAIN", "status": "COMPLETE"},
+        "run-2": {"run_id": "run-2", "split": "TRAIN", "status": "COMPLETE"},
+    }
+    seal_trace_from_file(session, stop_mode="drain")
+
+    assert admission_segment_problems(root, runs, campaign_id=CAMPAIGN_ID) == []
+    assert admission_integrity_problems(root, {"campaign_id": CAMPAIGN_ID, "runs": runs}) == []
+    sidecar = root / "raw" / "run-2" / "evidence" / "admission-trace.jsonl"
+    sidecar.write_bytes(b"changed\n")
+    assert admission_integrity_problems(root, {"campaign_id": CAMPAIGN_ID, "runs": runs}) == [
+        "ADMISSION_SEGMENT_MISMATCH:run-2"
+    ]
 
 
 def test_integrity_problems_list_unsealed_sessions_and_segment_defects(tmp_path: Path) -> None:

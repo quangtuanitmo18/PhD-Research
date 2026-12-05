@@ -531,7 +531,7 @@ def _vllm_logs_truncated(campaign_dir: Path) -> list[str]:
 
 
 def _evidence_integrity(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[str, Any]],
-                        run_ids: Collection[str]) -> dict[str, Any]:
+                        run_ids: Collection[str], *, campaign_id: str | None = None) -> dict[str, Any]:
     """Seal, segment and truncation rows (sample-size record 6D.5 F3, 6D.6 G4).
 
     Failures are visible, never blocking: pilot trees are unsealed by history and must still produce a
@@ -549,7 +549,9 @@ def _evidence_integrity(campaign_dir: Path, ledger_runs: Mapping[str, Mapping[st
         admission_session_label(campaign_dir, trace): admission_session_status(trace)
         for trace in admission_session_traces(campaign_dir, include_sealed_final=False)
     }
-    segment_problems = admission_segment_problems(campaign_dir, ledger_runs, run_ids=set(run_ids))
+    # The ledger's campaign id: the report runs on $R/extract, whose name is not the id (A2 final review I2).
+    segment_problems = admission_segment_problems(campaign_dir, ledger_runs, run_ids=set(run_ids),
+                                                  campaign_id=campaign_id or campaign_dir.name)
     truncated = _vllm_logs_truncated(campaign_dir)
     failures = [f"ADMISSION_SESSION_{status}:{name}" for name, status in sessions.items()
                 if status not in _ADMISSION_SESSION_OK]
@@ -627,7 +629,8 @@ def build_report(campaign_dir: Path, asset_root: Path, *, slice_manifest: Path |
     campaign_rows = [*_m8(loaded, by_run, manifest_path), *_sampler_pair(loaded, raws, ledger_runs)]
     if {c["check"] for c in campaign_rows} != set(CAMPAIGN_CHECKS):
         raise RuntimeError("a campaign-level check has no row")
-    integrity = _evidence_integrity(campaign_dir, ledger_runs, set(loaded.used_runs))
+    integrity = _evidence_integrity(campaign_dir, ledger_runs, set(loaded.used_runs),
+                                    campaign_id=ledger.get("campaign_id"))
     every = [c for body in runs.values() for c in body["checks"]] + campaign_rows
     return {
         "schema_version": SCHEMA,

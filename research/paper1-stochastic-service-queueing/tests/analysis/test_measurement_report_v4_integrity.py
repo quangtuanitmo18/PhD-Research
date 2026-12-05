@@ -136,3 +136,18 @@ def test_an_export_inventory_defect_is_reported_and_a_pre_a2_inventory_is_named(
     assert section["failures"] == ["EXPORT_INVENTORY_PRE_A2_NO_ADMISSION_KEY"]
     inv.write_text(json.dumps({"admission_evidence_defects": []}), encoding="utf-8")
     assert rep._evidence_integrity(tmp_path, {}, set())["failures"] == []
+
+
+def test_segments_on_an_extract_dir_use_the_ledger_campaign_id(tmp_path: Path) -> None:
+    """A2 final review I2: the report runs on ``$R/extract``; a clean segment is not SOURCE_MISSING."""
+    from tests.test_admission_integrity import CAMPAIGN_ID, _run_bundle, _trace_bytes
+    from tests.test_admission_integrity import _session as _adm_session
+
+    root = tmp_path / "extract"
+    root.mkdir()
+    data = _trace_bytes(("a0",))
+    _adm_session(root, "logs/admission", "admission-main7b-c.jsonl", data)
+    _run_bundle(root, "run-1", data, offset=0, campaign_id=CAMPAIGN_ID)
+    runs = {"run-1": {"run_id": "run-1", "split": "TRAIN", "status": "COMPLETE"}}
+    section = rep._evidence_integrity(root, runs, {"run-1"}, campaign_id=CAMPAIGN_ID)
+    assert section["segment_problems"] == []

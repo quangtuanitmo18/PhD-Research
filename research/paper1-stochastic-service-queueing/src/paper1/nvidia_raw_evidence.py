@@ -1069,12 +1069,16 @@ def seal_unsealed_admission_sessions(campaign_root: Path, *, stop_mode: str) -> 
 _SEGMENT_SIDECAR = ("evidence", "admission-trace.jsonl")
 
 
-def _campaign_relative_source(campaign_root: Path, source: object) -> Path | None:
-    """The campaign-relative path of a recorded trace source path (after the last campaign-id part)."""
-    if not isinstance(source, str) or not source:
+def _campaign_relative_source(campaign_root: Path, source: object, campaign_id: str) -> Path | None:
+    """The campaign-relative path of a recorded trace source path (after the last campaign-id part).
+
+    ``campaign_id`` comes from the ledger, never from the directory name: the report runs on an extract
+    directory (``$R/extract``) whose name is not the campaign id (A2 final review I2).
+    """
+    if not isinstance(source, str) or not source or not campaign_id:
         return None
     parts = Path(source).parts
-    cid = Path(campaign_root).name
+    cid = campaign_id
     idx = max((i for i, part in enumerate(parts) if part == cid), default=-1)
     rel = parts[idx + 1 :] if idx >= 0 else ()
     if not rel or any(part in {"", ".", ".."} for part in rel):
@@ -1082,7 +1086,9 @@ def _campaign_relative_source(campaign_root: Path, source: object) -> Path | Non
     return Path(campaign_root).joinpath(*rel)
 
 
-def _run_segment_problem(campaign_root: Path, run_id: str, entry: Mapping[str, Any]) -> str | None:
+def _run_segment_problem(
+    campaign_root: Path, run_id: str, entry: Mapping[str, Any], campaign_id: str
+) -> str | None:
     root_prefix = "sealed-final" if entry.get("split") == "FINAL" else "raw"
     bundle_dir = Path(campaign_root) / root_prefix / run_id
     try:
@@ -1104,7 +1110,7 @@ def _run_segment_problem(campaign_root: Path, run_id: str, entry: Mapping[str, A
         sidecar = _read_regular_file(bundle_dir.joinpath(*_SEGMENT_SIDECAR))
     except (OSError, ValueError):
         return f"ADMISSION_SEGMENT_UNREADABLE:{run_id}"
-    source = _campaign_relative_source(campaign_root, raw.get("admission_trace_source_path"))
+    source = _campaign_relative_source(campaign_root, raw.get("admission_trace_source_path"), campaign_id)
     if source is None:
         return f"ADMISSION_SEGMENT_SOURCE_MISSING:{run_id}"
     try:
@@ -1123,8 +1129,11 @@ def admission_segment_problems(
     ledger_runs: Mapping[str, Mapping[str, Any]],
     *,
     run_ids: Collection[str] | None = None,
+    campaign_id: str,
 ) -> list[str]:
     """§6D.5 F3: every COMPLETE run's admission sidecar must equal its slice of the session trace.
+
+    ``campaign_id`` is the ledger's campaign id (it locates the recorded source path inside the tree).
 
     Bytes only: nothing is parsed from the observations and nothing is printed. Codes are
     ``ADMISSION_SEGMENT_MISMATCH:<run>``, ``ADMISSION_SEGMENT_SOURCE_MISSING:<run>`` and
@@ -1139,7 +1148,7 @@ def admission_segment_problems(
             continue
         if not isinstance(run_id, str) or not run_id or "/" in run_id or run_id in {".", ".."}:
             continue
-        problem = _run_segment_problem(Path(campaign_root), run_id, entry)
+        problem = _run_segment_problem(Path(campaign_root), run_id, entry, campaign_id)
         if problem is not None:
             problems.append(problem)
     return problems
@@ -1159,6 +1168,11 @@ def admission_integrity_problems(campaign_root: Path, ledger: Mapping[str, Any])
         if (status := admission_session_status(trace)) not in _ADMISSION_SESSION_OK
     ]
     runs = ledger.get("runs")
+    cid = ledger.get("campaign_id")
     if isinstance(runs, Mapping):
-        problems.extend(admission_segment_problems(campaign_root, runs))
+        # The ledger's id, not the directory name (A2 final review I2); a ledger without one is malformed
+        # and falls back to the directory name, which equals the id on the pod.
+        problems.extend(admission_segment_problems(
+            campaign_root, runs, campaign_id=cid if isinstance(cid, str) and cid else Path(campaign_root).name
+        ))
     return problems
