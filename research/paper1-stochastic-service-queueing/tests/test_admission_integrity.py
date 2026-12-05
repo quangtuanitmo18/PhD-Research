@@ -5,10 +5,19 @@ segment-equals-slice check, and the visible post-stop check in qualify. Syntheti
 from __future__ import annotations
 
 import json
+import tarfile
 from pathlib import Path
 
-from paper1.nvidia_campaign import SEALED_FINAL_ADMISSION_LOG_SUBDIR
+from paper1.nvidia_campaign import (
+    SEALED_FINAL_ADMISSION_LOG_SUBDIR,
+    export_campaign_archive,
+    verify_campaign_copy,
+)
+from paper1.nvidia_commands import _qualify_post_stop_admission_check
+from paper1.nvidia_contract import expand_runs, load_campaign
 from paper1.nvidia_raw_evidence import (
+    admission_integrity_problems,
+    admission_segment_problems,
     admission_session_status,
     admission_session_traces,
     seal_unsealed_admission_sessions,
@@ -19,6 +28,7 @@ from paper1.vllm_admission import (
     collector_receipt_path,
     seal_trace_from_file,
 )
+from tests.test_nvidia_campaign import FakeBackend, _make_test_runner
 
 CAMPAIGN_ID = "main-v4-synthetic"
 
@@ -120,18 +130,15 @@ def test_seal_unsealed_sessions_seals_only_the_unsealed_ones(tmp_path: Path) -> 
 
     names = seal_unsealed_admission_sessions(root, stop_mode="stop_owned")
 
-    assert sorted(names) == sorted([open_one.name, open_final.name])
+    assert sorted(names) == sorted(
+        [p.relative_to(root).as_posix() for p in (open_one, open_final)]
+    )
     assert admission_session_status(open_one) == "SEALED"
     assert admission_session_status(open_final) == "SEALED"
     assert seal_unsealed_admission_sessions(root, stop_mode="stop_owned") == []
 
 
 # --- Task 6: segment-equals-slice and the export defect marker ---------------------------------------
-
-from paper1.nvidia_raw_evidence import (
-    admission_integrity_problems,
-    admission_segment_problems,
-)
 
 
 def _run_bundle(
@@ -225,15 +232,13 @@ def test_integrity_problems_list_unsealed_sessions_and_segment_defects(tmp_path:
     ledger = {"runs": runs}
 
     assert admission_integrity_problems(root, ledger) == [
-        "ADMISSION_SESSION_UNSEALED:admission-main7b-c.jsonl"
+        "ADMISSION_SESSION_UNSEALED:logs/admission/admission-main7b-c.jsonl"
     ]
     seal_trace_from_file(root / "logs" / "admission" / "admission-main7b-c.jsonl", stop_mode="drain")
     assert admission_integrity_problems(root, ledger) == []
 
 
 def _exported_inventory(archive: Path) -> dict[str, object]:
-    import tarfile
-
     with tarfile.open(archive, "r:") as tf:
         member = tf.extractfile("manifest/export-inventory.json")
         assert member is not None
@@ -242,10 +247,6 @@ def _exported_inventory(archive: Path) -> dict[str, object]:
 
 def _exportable_runner(tmp_path: Path):
     # Built as in tests/test_nvidia_campaign.py::test_export_and_verify_copy_rejects_traversal_...
-    from test_nvidia_campaign import FakeBackend, _make_test_runner
-
-    from paper1.nvidia_contract import expand_runs, load_campaign
-
     config = load_campaign(Path("configs/nvidia-campaign-v1.toml"))
     runner = _make_test_runner(
         campaign_id="p1-nv-20261015T120000Z-export",
@@ -260,15 +261,13 @@ def _exportable_runner(tmp_path: Path):
 
 def test_export_marks_an_unsealed_session_and_still_exports(tmp_path: Path) -> None:
     # Reviewer ruling 1: export never refuses on an evidence defect; it marks the inventory.
-    from paper1.nvidia_campaign import export_campaign_archive, verify_campaign_copy
-
     runner = _exportable_runner(tmp_path)
     trace = _session(Path(runner.root_dir), "logs/admission", "admission-main7b-c.jsonl")
 
     archive, sums = export_campaign_archive(runner.root_dir, tmp_path / "export-1")
 
     assert _exported_inventory(archive)["admission_evidence_defects"] == [
-        "ADMISSION_SESSION_UNSEALED:admission-main7b-c.jsonl"
+        "ADMISSION_SESSION_UNSEALED:logs/admission/admission-main7b-c.jsonl"
     ]
     receipt = verify_campaign_copy(archive, sums_path=sums, receipt_out=tmp_path / "r1.json")
     assert receipt["completed_runs"] == 2
@@ -279,8 +278,6 @@ def test_export_marks_an_unsealed_session_and_still_exports(tmp_path: Path) -> N
 
 
 def test_export_marks_a_failed_seal(tmp_path: Path) -> None:
-    from paper1.nvidia_campaign import export_campaign_archive
-
     runner = _exportable_runner(tmp_path)
     trace = _session(
         Path(runner.root_dir), "logs/admission", "admission-main7b-c.jsonl", _trace_bytes()[:-1]
@@ -290,7 +287,7 @@ def test_export_marks_a_failed_seal(tmp_path: Path) -> None:
     archive, _sums = export_campaign_archive(runner.root_dir, tmp_path / "export")
 
     assert _exported_inventory(archive)["admission_evidence_defects"] == [
-        "ADMISSION_SESSION_SEAL_FAILED:admission-main7b-c.jsonl"
+        "ADMISSION_SESSION_SEAL_FAILED:logs/admission/admission-main7b-c.jsonl"
     ]
 
 
@@ -298,15 +295,13 @@ def test_export_marks_a_failed_seal(tmp_path: Path) -> None:
 
 
 def test_qualify_refuses_when_a_session_is_not_sealed(tmp_path: Path) -> None:
-    from paper1.nvidia_commands import _qualify_post_stop_admission_check
-
     root = _campaign(tmp_path)
     good = _session(root, "logs/admission", "admission-main7b-c.jsonl")
     seal_trace_from_file(good, stop_mode="drain")
     bad = _session(root, "logs/admission", "admission-main7b-c-2.jsonl", _trace_bytes()[:-1])
     seal_trace_from_file(bad, stop_mode="drain")
 
-    assert _qualify_post_stop_admission_check(root) == ("admission-main7b-c-2.jsonl:SEAL_FAILED",)
+    assert _qualify_post_stop_admission_check(root) == ("logs/admission/admission-main7b-c-2.jsonl:SEAL_FAILED",)
 
     bad.write_bytes(_trace_bytes())
     Path(f"{bad}.seal.json").unlink()
@@ -315,9 +310,134 @@ def test_qualify_refuses_when_a_session_is_not_sealed(tmp_path: Path) -> None:
 
 
 def test_qualify_check_reports_an_unsealed_session(tmp_path: Path) -> None:
-    from paper1.nvidia_commands import _qualify_post_stop_admission_check
-
     root = _campaign(tmp_path)
     _session(root, "logs/admission", "admission-main7b-c.jsonl")
 
-    assert _qualify_post_stop_admission_check(root) == ("admission-main7b-c.jsonl:UNSEALED",)
+    assert _qualify_post_stop_admission_check(root) == ("logs/admission/admission-main7b-c.jsonl:UNSEALED",)
+
+
+# --- Fix round 1 (review of batch 2) ------------------------------------------------------------------
+
+
+def test_the_same_trace_name_in_logs_and_sealed_final_is_told_apart(tmp_path: Path) -> None:
+    # Review I2: the FINAL log directory restarts the name sequence at -c.jsonl, so sessions are named
+    # by their campaign-relative path in every code, return value and qualify detail.
+    root = _campaign(tmp_path)
+    qualify_session = _session(root, "logs/admission", "admission-main7b-c.jsonl")
+    final_session = _session(root, SEALED_FINAL_ADMISSION_LOG_SUBDIR, "admission-main7b-c.jsonl")
+    final_label = f"{SEALED_FINAL_ADMISSION_LOG_SUBDIR}/admission-main7b-c.jsonl"
+
+    assert admission_integrity_problems(root, {"runs": {}}) == [
+        "ADMISSION_SESSION_UNSEALED:logs/admission/admission-main7b-c.jsonl",
+        f"ADMISSION_SESSION_UNSEALED:{final_label}",
+    ]
+    assert _qualify_post_stop_admission_check(root) == (
+        "logs/admission/admission-main7b-c.jsonl:UNSEALED",
+        f"{final_label}:UNSEALED",
+    )
+
+    seal_trace_from_file(qualify_session, stop_mode="drain")
+    assert admission_integrity_problems(root, {"runs": {}}) == [f"ADMISSION_SESSION_UNSEALED:{final_label}"]
+    assert seal_unsealed_admission_sessions(root, stop_mode="stop_owned") == [final_label]
+    assert admission_session_status(final_session) == "SEALED"
+
+
+def _cli_export(runner, dest: Path) -> int:
+    from paper1 import nvidia_commands as cmds
+
+    root_dir = Path(runner.root_dir)
+    return cmds.campaign_main(
+        ["export", "--campaign", root_dir.name, "--root", str(root_dir.parent), "--destination", str(dest)],
+        runtime_hooks={"test_allow_target_overrides": True},
+    )
+
+
+def test_cli_export_reports_admission_defects_and_names_the_remedy(tmp_path: Path, capsys) -> None:
+    # Review I1: export never refuses (rc 0) but the operator sees the defects on the pod.
+    runner = _exportable_runner(tmp_path)
+    _session(Path(runner.root_dir), "logs/admission", "admission-main7b-c.jsonl")
+    capsys.readouterr()
+
+    assert _cli_export(runner, tmp_path / "export") == 0
+
+    out, err = capsys.readouterr()
+    payload = json.loads(out.strip().splitlines()[-1])
+    assert payload["admission_evidence_defects"] == [
+        "ADMISSION_SESSION_UNSEALED:logs/admission/admission-main7b-c.jsonl"
+    ]
+    assert "WARNING" in err
+    assert "ADMISSION_SESSION_UNSEALED" in err
+    assert "paper1ctl stop-owned" in err
+
+
+def test_cli_export_of_a_clean_campaign_carries_an_empty_defect_list(tmp_path: Path, capsys) -> None:
+    runner = _exportable_runner(tmp_path)
+    capsys.readouterr()
+
+    assert _cli_export(runner, tmp_path / "export") == 0
+
+    out, err = capsys.readouterr()
+    assert json.loads(out.strip().splitlines()[-1])["admission_evidence_defects"] == []
+    assert "WARNING" not in err
+
+
+class _StoppingManager:
+    """Stands in for the lifecycle manager in qualify; its stop leaves a session unsealed."""
+
+    leave_unsealed = True
+
+    def __init__(self, *, campaign_dir, runtime_cfg, watchdog=None, runtime=None) -> None:
+        self.campaign_dir = Path(campaign_dir)
+
+    def switch_model(self, *_a, **_k) -> None:
+        return None
+
+    def drain_and_stop(self) -> None:
+        if _StoppingManager.leave_unsealed:
+            _session(self.campaign_dir, "logs/admission", "admission-main7b-c.jsonl")
+
+
+def _qualify_with_stopping_manager(tmp_path: Path, monkeypatch, *, cb_ratio: float):
+    import paper1.nvidia_qualification as qual
+    import paper1.nvidia_runtime as rt
+    from paper1 import nvidia_commands as cmds
+    from tests.test_nvidia_patch_evidence_gaps import _qualify
+    from tests.test_nvidia_v4_freeze_estimate_e2e import DEV, _Seeded
+
+    fixture = qual.make_overhead_fixture(cb_ratio=cb_ratio, ba_ratio=1.00)
+    report = qual.run_qualification(fixture.config, fixture.backend)
+    monkeypatch.setattr(rt, "SingleGpuServerLifecycleManager", _StoppingManager)
+    monkeypatch.setattr(qual, "run_live_qualification_probes", lambda **_k: report)
+
+    def never_called(*_a, **_k):
+        raise AssertionError("the probes are replaced by the fixture report")
+
+    monkeypatch.setattr(
+        cmds, "_build_production_qualify_probes", lambda *_a: (never_called, never_called, never_called)
+    )
+    seeded = _Seeded(tmp_path)
+    campaign_dir, toml = seeded.seat(DEV)
+    rc = _qualify(seeded, DEV, toml, {"runtime_config": {"single_gpu_lifecycle": True}})
+    return rc, campaign_dir
+
+
+def test_qualify_wiring_fails_on_an_unsealed_session(tmp_path: Path, monkeypatch) -> None:
+    rc, campaign_dir = _qualify_with_stopping_manager(tmp_path, monkeypatch, cb_ratio=1.01)
+
+    assert rc == 2
+    body = json.loads((campaign_dir / "qualification" / "qualification-failure.json").read_text())
+    assert body["reasons"] == ["ADMISSION_SESSION_UNSEALED"]
+    assert body["detail"] == "logs/admission/admission-main7b-c.jsonl:UNSEALED"
+    assert not (campaign_dir / "qualification" / "qualification-report.json").exists()
+
+
+def test_qualify_wiring_keeps_the_overhead_gate_reasons(tmp_path: Path, monkeypatch) -> None:
+    # Review m4: a failed overhead gate keeps its reasons and numbers in the failure record.
+    rc, campaign_dir = _qualify_with_stopping_manager(tmp_path, monkeypatch, cb_ratio=1.40)
+
+    assert rc == 2
+    body = json.loads((campaign_dir / "qualification" / "qualification-failure.json").read_text())
+    assert body["reasons"][0] == "ADMISSION_SESSION_UNSEALED"
+    assert any(r.startswith("CB_OVERHEAD_EXCEEDED_") for r in body["reasons"])
+    assert body["overhead_bounds"]
+    assert body["reported_status"] == "FAILED"

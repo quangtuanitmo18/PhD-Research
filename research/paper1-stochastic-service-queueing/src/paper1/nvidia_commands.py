@@ -3914,19 +3914,25 @@ def _run_qualify_cmd(
 
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()
-            # Sample-size record §6D.5 F3 and 6D.12 item 3: every Condition C session must be final or
-            # sealed after the first server stop; otherwise the campaign stops here, before DEV.
-            unsealed = _qualify_post_stop_admission_check(campaign_dir)
-            if unsealed:
-                _write_qualification_failure(
-                    campaign_dir,
-                    ("ADMISSION_SESSION_UNSEALED",),
-                    detail="; ".join(unsealed),
-                    invalidate=attempt_started,
-                )
-                return 2
 
         budget_overrun = _stage_end_budget_check(watchdog, "qualify")
+
+        if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
+            # Sample-size record §6D.5 F3 and 6D.12 item 3: every Condition C session must be final or
+            # sealed after the first server stop; otherwise the campaign stops here, before DEV. A
+            # failed overhead gate keeps its reasons and numbers in the same record (review m4).
+            unsealed = _qualify_post_stop_admission_check(campaign_dir)
+            if unsealed:
+                gate_failed = q_rep.status != "QUALIFIED" or not q_rep.main_allowed
+                _write_qualification_failure(
+                    campaign_dir,
+                    ("ADMISSION_SESSION_UNSEALED", *(q_rep.reasons if gate_failed else ())),
+                    status=str(q_rep.status) if gate_failed else "FAILED",
+                    detail="; ".join(unsealed),
+                    invalidate=attempt_started,
+                    report=q_rep,
+                )
+                return 2
 
         if q_rep.status != "QUALIFIED" or not q_rep.main_allowed:
             _write_qualification_failure(campaign_dir, q_rep.reasons, status=str(q_rep.status), report=q_rep)
@@ -3974,14 +3980,18 @@ def _run_qualify_cmd(
 
 
 def _qualify_post_stop_admission_check(campaign_dir: Path) -> tuple[str, ...]:
-    """``"<trace>:<status>"`` for each session trace that is neither COLLECTOR_FINAL nor SEALED."""
-    from paper1.nvidia_raw_evidence import admission_session_status, admission_session_traces
+    """``"<campaign-relative trace path>:<status>"`` for each session neither COLLECTOR_FINAL nor SEALED."""
+    from paper1.nvidia_raw_evidence import (
+        admission_session_label,
+        admission_session_status,
+        admission_session_traces,
+    )
 
     found: list[str] = []
     for trace in admission_session_traces(Path(campaign_dir)):
         status = admission_session_status(trace)
         if status not in {"COLLECTOR_FINAL", "SEALED"}:
-            found.append(f"{trace.name}:{status}")
+            found.append(f"{admission_session_label(campaign_dir, trace)}:{status}")
     return tuple(found)
 
 
@@ -9358,14 +9368,34 @@ def campaign_main(
                 campaign_dir, args.destination, rehearsal=is_rehearsal_export
             )
             archive_sha = sums_path.read_text(encoding="utf-8").strip().split()[0]
+            # Sample-size record §6D.5 F3, review I1: export never refuses on an admission defect, but
+            # the operator sees it on the pod (result payload + one stderr WARNING per class) while a
+            # remedy such as `paper1ctl stop-owned` can still help. rc stays 0.
+            from paper1.nvidia_campaign import (
+                admission_defect_warnings,
+                read_export_admission_defects,
+            )
+
+            admission_defects: list[str] | None
+            try:
+                admission_defects = read_export_admission_defects(archive_path)
+            except (OSError, ValueError, tarfile.TarError) as exc:
+                # the archive is published already; an unreadable marker is reported, never a refusal
+                admission_defects = None
+                sys.stderr.write(
+                    f"WARNING: export could not read its admission defect marker: {type(exc).__name__}\n"
+                )
             result_payload = {
                 "schema_version": "paper1-nvidia-export-result-v1",
                 "campaign_id": args.campaign,
                 "archive_path": str(Path(os.path.abspath(archive_path))),
                 "sums_path": str(Path(os.path.abspath(sums_path))),
                 "archive_sha256": archive_sha,
+                "admission_evidence_defects": admission_defects,
             }
             sys.stdout.write(json.dumps(result_payload, sort_keys=True) + "\n")
+            for line in admission_defect_warnings(admission_defects or ()):
+                sys.stderr.write(line + "\n")
             return 0
         except (
             CompetingLauncherError,

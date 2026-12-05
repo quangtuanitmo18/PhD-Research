@@ -1000,6 +1000,15 @@ def admission_session_traces(
     return sorted(found)
 
 
+def admission_session_label(campaign_root: Path, trace: Path) -> str:
+    """The campaign-relative POSIX path that names a session in every code and detail (review I2).
+
+    The FINAL log directory restarts the trace name sequence, so a bare name is ambiguous between
+    ``logs/admission/`` and ``sealed-final/logs/admission/``.
+    """
+    return Path(trace).relative_to(Path(campaign_root)).as_posix()
+
+
 def admission_session_status(trace: Path) -> str:
     """One of ``ADMISSION_SESSION_STATUSES`` for a session trace (collector receipt, else harness seal)."""
     from paper1.vllm_admission import load_admission_seal, verify_collector_trace
@@ -1037,7 +1046,7 @@ def _read_regular_file(path: Path) -> bytes:
 
 
 def seal_unsealed_admission_sessions(campaign_root: Path, *, stop_mode: str) -> list[str]:
-    """Seal every listed session trace whose status is ``UNSEALED``; return the names sealed.
+    """Seal every listed session trace whose status is ``UNSEALED``; return their campaign-relative paths.
 
     An ``OSError`` on one trace is skipped; the integrity check then reports that session.
     """
@@ -1053,7 +1062,7 @@ def seal_unsealed_admission_sessions(campaign_root: Path, *, stop_mode: str) -> 
             seal_trace_from_file(trace, stop_mode=stop_mode)
         except (OSError, ValueError):
             continue
-        sealed.append(trace.name)
+        sealed.append(admission_session_label(campaign_root, trace))
     return sealed
 
 
@@ -1139,13 +1148,13 @@ def admission_segment_problems(
 def admission_integrity_problems(campaign_root: Path, ledger: Mapping[str, Any]) -> list[str]:
     """The admission evidence defects of a campaign (empty when clean); §6D.5 F3.
 
-    ``ADMISSION_SESSION_<STATUS>:<trace name>`` for each session trace that is neither
+    ``ADMISSION_SESSION_<STATUS>:<campaign-relative trace path>`` for each session trace that is neither
     ``COLLECTOR_FINAL`` nor ``SEALED``, then :func:`admission_segment_problems`. Export never refuses
     on these (reviewer ruling 1): it records them in the export inventory and the report-side check
     fails visibly.
     """
     problems = [
-        f"ADMISSION_SESSION_{status}:{trace.name}"
+        f"ADMISSION_SESSION_{status}:{admission_session_label(campaign_root, trace)}"
         for trace in admission_session_traces(campaign_root)
         if (status := admission_session_status(trace)) not in _ADMISSION_SESSION_OK
     ]

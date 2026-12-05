@@ -3128,6 +3128,46 @@ def export_campaign_archive(
 
 
 
+def read_export_admission_defects(archive_path: Path) -> list[str]:
+    """The ``admission_evidence_defects`` list recorded in an export archive's inventory (§6D.5 F3).
+
+    Reads only ``manifest/export-inventory.json``; no other member is opened.
+    """
+    with tarfile.open(Path(archive_path), "r:") as tf:
+        member = tf.extractfile("manifest/export-inventory.json")
+        if member is None:
+            raise ValueError("archive missing manifest/export-inventory.json")
+        payload = _loads_strict_json_object(member.read(), context="manifest/export-inventory.json")
+    defects = payload.get("admission_evidence_defects", [])
+    if not isinstance(defects, list) or not all(isinstance(d, str) for d in defects):
+        raise ValueError("export inventory admission_evidence_defects must be a list of strings")
+    return list(defects)
+
+
+_ADMISSION_DEFECT_REMEDIES = {
+    "ADMISSION_SESSION_UNSEALED": (
+        "run `paper1ctl stop-owned` on the pod (it seals left-over sessions), then export again"
+    ),
+    "ADMISSION_SESSION_SEAL_STALE": "the trace changed after its seal; the report check will fail on it",
+    "ADMISSION_SESSION_SEAL_FAILED": "the seal records a defect (seals are write-once); the report check will fail on it",
+    "ADMISSION_SEGMENT": "a run sidecar does not equal its session slice; the report check will fail on it",
+}
+
+
+def admission_defect_warnings(defects: Sequence[str]) -> list[str]:
+    """One operator WARNING line per admission defect class, naming the remedy where one exists."""
+    by_class: dict[str, int] = {}
+    for code in defects:
+        prefix = code.split(":", 1)[0]
+        key = "ADMISSION_SEGMENT" if prefix.startswith("ADMISSION_SEGMENT_") else prefix
+        by_class[key] = by_class.get(key, 0) + 1
+    lines = []
+    for key in sorted(by_class):
+        remedy = _ADMISSION_DEFECT_REMEDIES.get(key, "the report check will fail on it")
+        lines.append(f"WARNING: export recorded {by_class[key]} admission defect(s) {key}*: {remedy}")
+    return lines
+
+
 def verify_archive_against_sums(archive_path: Path, sums_path: Path, *, archive_sha: str | None = None) -> str:
     """Check the archive's SHA-256 and file name against its one-line SHA256SUMS; return the verified digest.
 
