@@ -633,6 +633,7 @@ def verify_spool(
     seg_hash: dict[str, Any] = {}
     seg_last_seq: dict[str, int] = {}
     latest_member: dict[str, tuple[int, str]] = {}  # compared member -> (seq, sha) of the latest unit
+    run_owned: dict[str, set[str]] = {}  # run -> compared members of its latest unit
     latest_bundle: dict[str, tuple[int, str]] = {}  # run -> (seq, bundle sha) of the latest unit with one
     last_ledger: dict[str, Any] | None = None
     seen_campaign_ids: dict[str, object] = {}
@@ -721,10 +722,19 @@ def verify_spool(
                     problems.append(f"SEGMENT_GAP:{seq}")
                 seg_next[source] = offset + length
                 seg_last_seq[source] = seq
-            # Run-file digests for the export cross-check and the ledger chain.
+            # Run-file digests for the export cross-check and the ledger chain. The latest unit of a run is
+            # authoritative for that run (A2 final review I3): an L5 rerun moves attempt 1's
+            # failure-artifact.json to attempt-1/, so the earlier unit's members of the same run are dropped.
+            unit_run = inv.get("run_id")
+            if unit_run is not None:
+                for name in run_owned.pop(unit_run, set()):
+                    latest_member.pop(name, None)
+                run_owned[unit_run] = set()
             for name, (sha, _size) in digests.items():
                 if name.startswith(_EXPORT_COMPARED_TOPS):
                     latest_member[name] = (seq, sha)
+                    if unit_run is not None:
+                        run_owned[unit_run].add(name)
             ledger_runs: dict[str, Any] = {}
             if ledger_bytes is not None:
                 ledger_runs = (json.loads(ledger_bytes).get("runs") or {})

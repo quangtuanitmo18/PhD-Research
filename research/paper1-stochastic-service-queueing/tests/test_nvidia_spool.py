@@ -420,6 +420,33 @@ def test_export_cross_check_matches_run_files_and_session_prefixes(tmp_path: Pat
     assert any(str(p).endswith(":1") for p in bad["export_cross_check"]["mismatches"])
 
 
+def test_export_cross_check_passes_after_a_successful_l5_rerun(tmp_path: Path) -> None:
+    """A2 final review I3: attempt 1's unit carries raw/<run>/failure-artifact.json, which the rerun moves to
+    attempt-1/; the later unit of the same run is authoritative, so a clean rerun verifies."""
+    from paper1.nvidia_campaign import RunStatus, export_campaign_archive
+    from tests.test_nvidia_spool_collect import _runner, _spool
+
+    runner = _runner(tmp_path, "rr")
+    runner.spool = _spool(runner, tmp_path)
+    first = runner.runs[0]
+    runner._ensure_failure_artifact(first, "WARMUP_TIMEOUT")
+    runner.record_terminal_or_started_state(first.run_id, RunStatus.FAILED, reason="WARMUP_TIMEOUT")
+    assert runner.spool.spool_pending() == [f"0001-{first.run_id}.tar"]
+    with tarfile.open(tmp_path / "spool" / CID_RUNNER / f"0001-{first.run_id}.tar") as tf:
+        assert f"raw/{first.run_id}/failure-artifact.json" in tf.getnames()
+    runner._begin_rerun(first)
+    runner.resume_collection()
+    runner.spool.spool_pending(closing=True)
+    ledger = json.loads((runner.root_dir / "manifest" / "campaign-ledger.json").read_text())
+    assert ledger["runs"][first.run_id]["status"] == "COMPLETE"
+    assert len(ledger["runs"][first.run_id]["attempts"]) == 2
+    archive, sums = export_campaign_archive(runner.root_dir, tmp_path / "export")
+
+    receipt = verify_spool(tmp_path / "spool" / CID_RUNNER, archive=archive, sums=sums)
+    assert receipt["export_cross_check"]["mismatches"] == []
+    assert receipt["status"] == "SPOOL_VERIFIED"
+
+
 def test_verify_spool_output_has_no_sizes_or_member_names(tmp_path: Path) -> None:
     t = _built(tmp_path)
     text = json.dumps(verify_spool(t.spool))
