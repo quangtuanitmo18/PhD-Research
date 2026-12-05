@@ -392,3 +392,124 @@ def test_cli_refuses_rehearsal_data_without_the_flag(tmp_path: Path) -> None:
     out = tmp_path / "wp5.json"
     assert w.main(["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out)]) == 2
     assert not out.exists()
+
+
+# --- G2 descriptive: time share of the blocked state from all events (reviewer 2026-12-05; not a gate) ---
+# Decision note 2026-12-05 (commit 097c257): G2 (b) stays over admitting steps; a step that admits nobody
+# writes no event. The descriptive statistic holds each event's post-event state until the next event.
+
+def test_blocked_state_time_sees_a_blocked_interval_without_an_admitting_decision():
+    ev = [_e(0, "QUEUED", "x", [], waiting=["x"]),                      # blocked [0, 10)
+          _e(10, "FIRST_SCHEDULED", "x", ["x"], "dec-1"),
+          _e(20, "QUEUED", "y", ["x"], waiting=["y"]),                  # blocked [20, 50): 1 < 2 runs
+          _e(50, "FIRST_SCHEDULED", "y", ["x", "y"], "dec-2"),
+          _e(60, "QUEUED", "z", ["x", "y"], waiting=["z"]),             # z waits, but 2 run = K: not blocked
+          _e(70, "COMPLETED", "x", ["y"], waiting=["z"]),               # blocked [70, 110), no decision in it
+          _e(110, "FIRST_SCHEDULED", "z", ["y", "z"], "dec-3"),
+          _e(120, "COMPLETED", "y", ["z"]), _e(130, "COMPLETED", "z", [])]
+    # G2 (b) sees none of it: every admitting decision leaves nobody waiting
+    assert w.k_semantics(ev, k=2)["blocked_decisions"] == 0
+    out = w.blocked_state_time(ev, k=2)
+    assert (out["window_start_ns"], out["window_end_ns"], out["window_ns"]) == (0, 130, 130)
+    assert out["blocked_ns"] == 80 and out["blocked_time_share"] == pytest.approx(80 / 130)
+    assert out["episodes"] == 3 and out["episode_durations_ns"] == [10, 30, 40]
+    assert out["episode_median_ns"] == 30 and out["episode_max_ns"] == 40
+    assert out["episode_p99_ns"] == pytest.approx(39.8)  # linear interpolation: 30 + 0.98 * (40 - 30)
+    assert out["first_episode_left_censored"] is True and out["last_episode_right_censored"] is False
+    assert out["zero_length_blocked_states"] == 0 and out["events"] == 9 and out["k"] == 2
+    assert out["gate"] is False
+
+
+def test_blocked_state_time_is_zero_without_a_blocked_state():
+    ev = []
+    for i in range(5):
+        t = 1000 * i
+        # the enqueue snapshot holds r_i waiting for zero time (scheduled at the same timestamp)
+        ev += [_e(t, "QUEUED", f"r{i}", [], waiting=[f"r{i}"]), _e(t, "FIRST_SCHEDULED", f"r{i}", [f"r{i}"], f"dec-{i}"),
+               _e(t + 50, "COMPLETED", f"r{i}", [])]
+    out = w.blocked_state_time(ev)
+    assert out["blocked_ns"] == 0 and out["blocked_time_share"] == 0.0 and out["episodes"] == 0
+    assert (out["episode_median_ns"], out["episode_p99_ns"], out["episode_max_ns"]) == (None, None, None)
+    assert out["zero_length_blocked_states"] == 5
+    assert out["first_episode_left_censored"] is False and out["last_episode_right_censored"] is False
+
+
+def test_blocked_state_time_ties_neither_start_nor_split_an_episode():
+    ev = [_e(0, "FIRST_SCHEDULED", "a", ["a"], "dec-1", ["b"]),        # blocked [0, 10)
+          _e(10, "COMPLETED", "a", [], waiting=[]),                    # unblocked for zero time
+          _e(10, "QUEUED", "c", [], waiting=["b", "c"]),               # blocked [10, 20)
+          _e(20, "FIRST_SCHEDULED", "b", ["b"], "dec-2", ["c"]),       # still blocked [20, 30)
+          _e(30, "FIRST_SCHEDULED", "c", ["b", "c"], "dec-3"),         # unblocked to the end
+          _e(40, "COMPLETED", "b", ["c"]), _e(40, "COMPLETED", "c", [])]
+    out = w.blocked_state_time(ev, k=2)
+    assert out["episodes"] == 1 and out["episode_durations_ns"] == [30] and out["blocked_ns"] == 30
+    assert out["blocked_time_share"] == pytest.approx(0.75)
+
+
+def test_blocked_state_time_open_at_the_window_end_and_an_empty_window():
+    ev = [_e(5, "FIRST_SCHEDULED", "a", ["a"], "dec-1"), _e(8, "QUEUED", "b", ["a"], waiting=["b"]),
+          _e(12, "QUEUED", "c", ["a"], waiting=["b", "c"])]
+    out = w.blocked_state_time(ev, k=2)
+    assert out["episode_durations_ns"] == [4] and out["last_episode_right_censored"] is True
+    assert out["first_episode_left_censored"] is False
+    same = w.blocked_state_time([_e(7, "QUEUED", "a", [], waiting=["a"]), _e(7, "QUEUED", "b", [], waiting=["a", "b"])])
+    assert same["window_ns"] == 0 and same["blocked_time_share"] is None and same["zero_length_blocked_states"] == 2
+    assert w.blocked_state_time([])["blocked_time_share"] is None
+
+
+@pytest.mark.parametrize("key", ["running_ids", "waiting_ids"])
+def test_blocked_state_time_refuses_an_event_without_its_state(key):
+    # unlike k_semantics, every event carries the state here, not only decision events
+    event = _e(3, "COMPLETED", "a", [])
+    del event[key]
+    with pytest.raises(ValueError, match=key):
+        w.blocked_state_time([_e(1, "QUEUED", "a", [], waiting=["a"]), event])
+
+
+def test_blocked_state_time_refuses_a_backward_clock():
+    with pytest.raises(ValueError, match="backwards"):
+        w.blocked_state_time([_e(5, "QUEUED", "a", [], waiting=["a"]), _e(4, "QUEUED", "b", [], waiting=["a", "b"])])
+
+
+def test_pool_blocked_state_time():
+    a = w.blocked_state_time([_e(0, "QUEUED", "x", [], waiting=["x"]), _e(10, "FIRST_SCHEDULED", "x", ["x"], "d"),
+                              _e(40, "COMPLETED", "x", [])], k=2)
+    b = w.blocked_state_time([_e(0, "QUEUED", "y", [], waiting=["y"]), _e(30, "FIRST_SCHEDULED", "y", ["y"], "d"),
+                              _e(60, "COMPLETED", "y", [])], k=2)
+    pooled = w.pool_blocked_state_time([a, b])
+    assert (pooled["runs"], pooled["window_ns"], pooled["blocked_ns"]) == (2, 100, 40)
+    assert pooled["blocked_time_share"] == pytest.approx(0.4)
+    assert (pooled["episodes"], pooled["episode_median_ns"], pooled["episode_max_ns"]) == (2, 20, 30)
+    assert pooled["episode_p99_ns"] == pytest.approx(29.8) and pooled["left_censored_episodes"] == 2
+    assert w.pool_blocked_state_time([])["blocked_time_share"] is None
+
+
+def test_dev_inputs_carry_the_basis_label_and_the_descriptive_block(tmp_path: Path) -> None:
+    campaign, assets = _dev_tree(tmp_path)
+    g2 = w.dev_wp5_inputs(campaign, assets)["g2"]
+    assert g2["decision_basis"] == "ADMITTING_STEPS_ONLY"
+    desc = g2["blocked_state_time_descriptive"]
+    assert desc["gate"] is False and "changes no verdict" in desc["note"]
+    assert desc["k"] == 16 and desc["rejected_runs"] == [] and len(desc["runs"]) == 15
+    # TRACE: window [1, 5], y waits with 1 < 16 running during [2, 3)
+    run = desc["runs"]["od-RHO040-s11"]
+    assert (run["window_ns"], run["blocked_ns"], run["episodes"]) == (4, 1, 1)
+    assert "episode_durations_ns" not in run
+    cell = desc["by_cell"]["RHO075"]
+    assert (cell["runs"], cell["window_ns"], cell["blocked_ns"], cell["episodes"]) == (5, 20, 5, 5)
+    assert desc["all_cells"]["blocked_time_share"] == pytest.approx(0.25)
+    assert g2["outcome"] == "PASS"  # unchanged by the descriptive block
+    assert w.g2_k_semantics({})["decision_basis"] == "ADMITTING_STEPS_ONLY"
+
+
+def test_a_run_rejected_by_the_descriptive_statistic_changes_no_verdict(tmp_path: Path) -> None:
+    campaign, assets = _dev_tree(tmp_path, untraced=frozenset({"od-RHO040-s29"}))
+    trace = [dict(e) for e in TRACE]
+    del trace[4]["waiting_ids"]  # a COMPLETED event: not a decision, so k_semantics accepts the run
+    _add_trace(campaign, "od-RHO040-s29", trace, [0, 0, 0])
+    g2 = w.dev_wp5_inputs(campaign, assets)["g2"]
+    assert g2["rejected_runs"] == [] and g2["outcome"] == "PASS"
+    desc = g2["blocked_state_time_descriptive"]
+    assert [r["run_id"] for r in desc["rejected_runs"]] == ["od-RHO040-s29"]
+    assert "waiting_ids" in desc["rejected_runs"][0]["reason"]
+    assert "od-RHO040-s29" not in desc["runs"] and desc["by_cell"]["RHO040"]["runs"] == 4

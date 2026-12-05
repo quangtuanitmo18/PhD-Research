@@ -6,6 +6,9 @@
   fraction of scheduler decisions that leave a request waiting while fewer than K requests run is at most
   ``DELTA_BLK``, else K is estimated as the largest running set seen and the record is re-signed; (c) per
   cell, the fraction of attempts with a preemption is at most ``DELTA_PRE``, else the cell is out of scope.
+  (b) is labelled ``decision_basis: ADMITTING_STEPS_ONLY`` (decision note 2026-12-05, commit 097c257). Beside
+  it, ``blocked_state_time_descriptive`` (``blocked_state_time``) gives the time share of the blocked state
+  from all events: descriptive only, never a gate, it changes no verdict (reviewer 2026-12-05).
 - **G3 support** (rule F3): the largest c such that every level 1..c has at least ``N_MIN`` completed
   NATURAL_EOS TRAIN rows (the rows of ``coverage_gates_v4.coverage_rows``).
 
@@ -95,6 +98,112 @@ def k_semantics(
     return {"decisions": len(last_index), "blocked_decisions": blocked, "max_running": max_running}
 
 
+# G2 (b) basis label (decision note docs/decisions/2026-12-05-paper1-g2b-admitting-steps-note.md, commit
+# 097c257, §2 item 4): the blocked fraction is over scheduler steps that admitted at least one request.
+G2_DECISION_BASIS: Final = "ADMITTING_STEPS_ONLY"
+
+# --- G2 descriptive statistic (reviewer 2026-12-05; plan C, Category A). NOT a gate: it changes no verdict. ---
+BLOCKED_STATE_WINDOW: Final = "FIRST_TO_LAST_EVENT"
+BLOCKED_STATE_NOTE: Final = (
+    "descriptive only, not a gate; changes no verdict. Time share of the blocked state (waiting > 0 and running "
+    "< K) from every admission-trace event, each event's post-event running_ids/waiting_ids held until the next "
+    "event, over the run's first-to-last event. It covers scheduler steps that admitted nobody, which write no "
+    "event and so are outside G2 (b) (decision basis ADMITTING_STEPS_ONLY, note 097c257). Snapshot times are "
+    "collector monotonic_ns (time.monotonic_ns(); PREEMPTED uses vLLM's schedule-step time.monotonic() timestamp)."
+)
+
+
+def _type7_quantile(ordered: Sequence[int], q: float) -> float | None:
+    """Linear-interpolation quantile (Hyndman-Fan type 7, numpy's default) of an ascending sequence."""
+    if not ordered:
+        return None
+    pos = q * (len(ordered) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(ordered) - 1)
+    return ordered[lo] + (pos - lo) * (ordered[hi] - ordered[lo])
+
+
+def _episode_summary(durations: Sequence[int]) -> dict[str, Any]:
+    ordered = sorted(durations)
+    return {"episodes": len(ordered), "episode_median_ns": _type7_quantile(ordered, 0.5),
+            "episode_p99_ns": _type7_quantile(ordered, 0.99), "episode_max_ns": ordered[-1] if ordered else None}
+
+
+def blocked_state_time(events: Sequence[Mapping[str, Any]], *, k: int = K_CONFIGURED) -> dict[str, Any]:
+    """Time-weighted share of the blocked state in one admission trace (descriptive, never a gate).
+
+    Every event carries the scheduler's state AFTER that event (``running_ids``, ``waiting_ids``; collector
+    ``src/paper1/vllm_admission.py`` and the vLLM patch call it after the queue change). That state holds from
+    the event's ``monotonic_ns`` until the next event's, in file order. The state is blocked when a request
+    waits while fewer than ``k`` run. The window runs from the first to the last event; the last event's
+    state holds for no time inside it. An episode is a maximal interval of time in the blocked state: a state
+    held for zero time (equal timestamps) neither starts nor splits an episode and is counted in
+    ``zero_length_blocked_states``. The first episode is left-censored when it starts at the window start
+    (the state before the trace is unknown); the last is right-censored when the last event leaves the
+    blocked state in force. Quantiles are linear interpolation (type 7).
+
+    As in ``k_semantics``, a non-int ``monotonic_ns`` or a clock going backwards raises ``ValueError``; here
+    every event (not only decision events) must carry ``running_ids`` and ``waiting_ids`` lists, else
+    ``ValueError``. ``episode_durations_ns`` lists the episodes in time order (for pooling).
+    """
+    times: list[int] = []
+    blocked_flags: list[bool] = []
+    for i, event in enumerate(events):
+        t_ns = event.get("monotonic_ns")
+        if isinstance(t_ns, bool) or not isinstance(t_ns, int):
+            raise ValueError(f"event {i}: monotonic_ns must be an int, got {t_ns!r}")  # noqa: TRY004 (malformed trace)
+        if times and t_ns < times[-1]:
+            raise ValueError(f"event {i}: monotonic_ns goes backwards")
+        for key in ("running_ids", "waiting_ids"):
+            value = event.get(key)
+            if not isinstance(value, Sequence) or isinstance(value, str):
+                raise ValueError(f"event {i}: event without a {key} list")  # noqa: TRY004 (malformed trace)
+        times.append(t_ns)
+        blocked_flags.append(bool(set(event["waiting_ids"])) and len(set(event["running_ids"])) < k)
+    episodes: list[list[int]] = []  # [start_ns, end_ns]
+    zero_length = 0
+    for i in range(len(times) - 1):
+        if not blocked_flags[i]:
+            continue
+        start, end = times[i], times[i + 1]
+        if end == start:
+            zero_length += 1
+        elif episodes and episodes[-1][1] == start:
+            episodes[-1][1] = end
+        else:
+            episodes.append([start, end])
+    if blocked_flags and blocked_flags[-1]:
+        zero_length += 1
+    durations = [end - start for start, end in episodes]
+    window_ns = times[-1] - times[0] if times else 0
+    blocked_ns = sum(durations)
+    return {
+        "gate": False, "k": k, "window": BLOCKED_STATE_WINDOW, "events": len(times),
+        "window_start_ns": times[0] if times else None, "window_end_ns": times[-1] if times else None,
+        "window_ns": window_ns, "blocked_ns": blocked_ns,
+        "blocked_time_share": blocked_ns / window_ns if window_ns > 0 else None,
+        **_episode_summary(durations),
+        "zero_length_blocked_states": zero_length,
+        "first_episode_left_censored": bool(episodes) and episodes[0][0] == times[0],
+        "last_episode_right_censored": bool(episodes) and episodes[-1][1] == times[-1] and blocked_flags[-1],
+        "episode_durations_ns": durations,
+    }
+
+
+def pool_blocked_state_time(summaries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Pool ``blocked_state_time`` results: summed time, all episodes together (descriptive, never a gate)."""
+    window_ns = sum(int(s["window_ns"]) for s in summaries)
+    blocked_ns = sum(int(s["blocked_ns"]) for s in summaries)
+    durations = [int(d) for s in summaries for d in s["episode_durations_ns"]]
+    return {
+        "runs": len(summaries), "window_ns": window_ns, "blocked_ns": blocked_ns,
+        "blocked_time_share": blocked_ns / window_ns if window_ns > 0 else None,
+        **_episode_summary(durations),
+        "left_censored_episodes": sum(bool(s["first_episode_left_censored"]) for s in summaries),
+        "right_censored_episodes": sum(bool(s["last_episode_right_censored"]) for s in summaries),
+    }
+
+
 def g2_k_semantics(cells: Mapping[str, Sequence[Mapping[str, int]]]) -> dict[str, Any]:
     """WP5 G2 (a)-(c) on per-run summaries grouped by cell."""
     runs = [r for cell_runs in cells.values() for r in cell_runs]
@@ -108,7 +217,8 @@ def g2_k_semantics(cells: Mapping[str, Sequence[Mapping[str, int]]]) -> dict[str
         preempted_fraction[cell] = pre / attempts if attempts else None
     base = {"thresholds": {"k_configured": K_CONFIGURED, "delta_blk": DELTA_BLK, "delta_pre": DELTA_PRE},
             "decisions": decisions, "blocked_decisions": blocked, "max_running": max_running,
-            "preempted_fraction_by_cell": preempted_fraction, "record": WP5_RECORD}
+            "preempted_fraction_by_cell": preempted_fraction, "record": WP5_RECORD,
+            "decision_basis": G2_DECISION_BASIS}
     if max_running is None or decisions == 0 or any(v is None for v in preempted_fraction.values()):
         return {**base, "outcome": NOT_EVALUATED, "k_origin": None, "K": None, "resign_required": None,
                 "blocked_fraction": None, "out_of_scope_cells": [],
@@ -174,6 +284,10 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
     cells: dict[str, list[dict[str, int]]] = {}
     runs: dict[str, dict[str, Any]] = {}
     rejected: list[dict[str, str]] = []
+    # descriptive, never a gate: its rejections are listed apart and never change the G2 outcome
+    blocked_time: dict[str, dict[str, Any]] = {}
+    blocked_time_cells: dict[str, list[dict[str, Any]]] = {}
+    blocked_time_rejected: list[dict[str, str]] = []
     for run_id in loaded.used_runs:
         meta = loaded.run_meta[run_id]
         if meta.get("stage") != OPEN_DEV_STAGE or meta.get("model_id") != MAIN_MODEL:
@@ -194,6 +308,13 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         cell = str(meta.get("cell_id"))
         cells.setdefault(cell, []).append(entry)
         runs[run_id] = {"cell_id": cell, "split": split_of.get(run_id), "seed": seed_of.get(run_id), **entry}
+        try:
+            occupancy = blocked_state_time(raw.trace_events)
+        except ValueError as exc:
+            blocked_time_rejected.append({"run_id": run_id, "reason": f"admission trace: {exc}"})
+            continue
+        blocked_time_cells.setdefault(cell, []).append(occupancy)
+        blocked_time[run_id] = {"cell_id": cell, **{k: v for k, v in occupancy.items() if k != "episode_durations_ns"}}
     g2 = g2_k_semantics(cells)
     present = {(r["cell_id"], r["seed"]) for r in runs.values()}
     missing = [f"{c}|{s}" for c in G2_EXPECTED_CELLS for s in G2_EXPECTED_SEEDS if (c, s) not in present]
@@ -205,6 +326,14 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
     g2["rejected_runs"] = rejected
     g2["missing_cells_or_seeds"] = missing
     g2["excluded_runs"] = list(loaded.excluded)
+    g2["blocked_state_time_descriptive"] = {
+        "gate": False, "note": BLOCKED_STATE_NOTE, "k": K_CONFIGURED, "window": BLOCKED_STATE_WINDOW,
+        "input": "per-run admission-trace segment (evidence/admission-trace.jsonl), the input of G2 (b)",
+        "runs": blocked_time,
+        "by_cell": {c: pool_blocked_state_time(v) for c, v in sorted(blocked_time_cells.items())},
+        "all_cells": pool_blocked_state_time([s for v in blocked_time_cells.values() for s in v]),
+        "rejected_runs": blocked_time_rejected,
+    }
     train = coverage_rows(loaded, model_id=MAIN_MODEL)
     k_cap = g2["K"] if isinstance(g2.get("K"), int) and not isinstance(g2.get("K"), bool) else K_CONFIGURED
     return {
