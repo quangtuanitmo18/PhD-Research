@@ -76,8 +76,22 @@ def test_freeze_refuses_once_a_final_run_artifact_exists(tmp_path: Path, capsys)
 
 
 def test_gate_i_provisional_config_is_refused_and_signed_record_lives_in_the_campaign_dir(tmp_path: Path) -> None:
+    import shutil
+    import tomllib
+
+    from paper1 import nvidia_contract as nc
+
     camp = _dir(tmp_path, V4_FINAL)
-    cfg = load_campaign(CONFIGS / f"{V4_FINAL}.toml")
+    # the committed final config is SIGNED (sample-size record 2026-12-04 §2); the PROVISIONAL
+    # variant has no record and E3 at the floors with the six FINAL seeds
+    raw = tomllib.loads((CONFIGS / f"{V4_FINAL}.toml").read_text(encoding="utf-8"))
+    raw["final_sample_size"] = {"status": "PROVISIONAL"}
+    for cell in raw["cells"]:
+        if cell["stage"] == "E3":
+            cell["completion_target"] = nc.V4_E3_FLOORS[cell["cell_id"]]
+            cell["attempt_budget"] = nc.attempt_budget_for(cell["completion_target"])
+            cell["seed_splits"] = {str(seed): "FINAL" for seed in nc.V4_FINAL_SEEDS}
+    cfg = nc._parse_config(raw)
     msg = cmds.v4_final_config_refusal(camp, V4_FINAL, cfg)
     assert msg.startswith("collect refused: FINAL runs cannot start from a PROVISIONAL config")
     assert cmds.v4_final_config_refusal(camp, V4_FINAL, None) is None  # hook-supplied runs: no config
@@ -86,17 +100,9 @@ def test_gate_i_provisional_config_is_refused_and_signed_record_lives_in_the_cam
     v3 = load_campaign(CONFIGS / f"{V3_FINAL}.toml")
     assert cmds.v4_final_config_refusal(_dir(tmp_path, V3_FINAL), V3_FINAL, v3) is None
 
-    import tomllib
-
-    from paper1 import nvidia_contract as nc
-
     record = camp / "manifest" / "e3-final-sizes.json"
-    record.write_text(json.dumps({"schema": nc.E3_FINAL_SIZES_SCHEMA, "n_by_cell": dict(nc.V4_E3_FLOORS),
-                                  "seeds_by_cell": dict.fromkeys(nc.V4_E3_FLOORS, 6)}), encoding="utf-8")
-    raw = tomllib.loads((CONFIGS / f"{V4_FINAL}.toml").read_text(encoding="utf-8"))
-    raw["final_sample_size"] = {"status": "SIGNED", "record": "manifest/e3-final-sizes.json",
-                                "record_sha256": hashlib.sha256(record.read_bytes()).hexdigest()}
-    signed = nc._parse_config(raw)
+    shutil.copy(CONFIGS / "nvidia-campaign-v4-e3-final-sizes.json", record)
+    signed = load_campaign(CONFIGS / f"{V4_FINAL}.toml")
     assert cmds.v4_final_config_refusal(camp, V4_FINAL, signed) is None
     record.unlink()
     assert cmds.v4_final_config_refusal(camp, V4_FINAL, signed).startswith("collect refused:")

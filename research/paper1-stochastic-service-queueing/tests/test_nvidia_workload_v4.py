@@ -285,7 +285,7 @@ def test_dev_build_has_no_family_anywhere_and_verifies(dev):
         for rows in _all_rows(manifest, phase).values():
             assert all("family" not in row for row in rows)
     runs = expand_runs(_campaign("dev"))
-    assert raw["attempt_counts"]["MEASUREMENT"] == sum(r.attempt_budget for r in runs) == 65725  # by the signed uniform-cap amendment A4 (2026-11-25)
+    assert raw["attempt_counts"]["MEASUREMENT"] == sum(r.attempt_budget for r in runs) == 79805  # sample-size record 2026-12-04 §2 (K01/K16 cells); P05 by amendment A4
     report = verify_assets(manifest, synthetic_tokenizers=tokenizers)
     assert report.ok, report.errors
 
@@ -311,7 +311,7 @@ def test_mix_runs_take_each_bin_cell_in_stored_order(dev):
             assert all(r["output_tokens_max"] == OUTPUT_OF[r["l_bin"]] for r in rows)
             assert all(r["split"] == split and r["prompt_source"] == PROMPT_SOURCE_SLICE for r in rows)
             checked += 1
-    assert checked == 2 * 39
+    assert checked == 2 * 38  # 38 MIX runs in dev: sample-size record 2026-12-04 §2 (K01 seed 61 removed)
 
 
 def test_mix_marks_are_near_uniform_and_differ_between_runs(dev):

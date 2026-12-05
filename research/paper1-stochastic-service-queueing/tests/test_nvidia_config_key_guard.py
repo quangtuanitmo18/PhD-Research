@@ -211,6 +211,10 @@ TOML_KEYS: dict[str, tuple[str, str]] = {
     "seeds": (CONSUMED, r"config\.seeds"),
     "reserve_seeds": (FINAL_ONLY, "reserve seeds for the FINAL campaign"),
     "final_sample_size.status": (FINAL_ONLY, "FINAL sample size record"),
+    # the final and main TOMLs are SIGNED (sample-size record 2026-12-04 §2): require_final_executable
+    # re-hashes the named record before any FINAL run
+    "final_sample_size.record": (FINAL_ONLY, "path of the signed E3 sizes record in the campaign dir"),
+    "final_sample_size.record_sha256": (FINAL_ONLY, "SHA-256 binding of the signed E3 sizes record"),
     "workload.assets": (DOC_ONLY, "validated as a non-empty string only (nvidia_contract.py, is_v3 branch); the v4 workload comes from the release asset root, bound by the assets manifest SHA-256; settled in T1, 2026-11-20"),
     "workload.prompt_bank": (DOC_ONLY, "validated as a non-empty string only (nvidia_contract.py, is_v3 branch); the v4 workload comes from the release asset root, bound by the assets manifest SHA-256; settled in T1, 2026-11-20"),
     "workload.slice_dir": (DOC_ONLY, "validated as a non-empty string only (nvidia_contract.py, is_v3 branch); the v4 workload comes from the release asset root, bound by the assets manifest SHA-256; settled in T1, 2026-11-20"),

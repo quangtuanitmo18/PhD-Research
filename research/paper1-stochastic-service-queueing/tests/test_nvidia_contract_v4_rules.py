@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
 import tomllib
 from collections import Counter
 from pathlib import Path
@@ -35,8 +36,9 @@ def _parse(raw: dict) -> nc.CampaignConfig:
 
 @pytest.mark.parametrize(
     ("name", "runs", "completions", "attempts"),
-    [("dev", 43, 59_750, 65_725), ("dev-3b", 12, 14_000, 15_400),  # by the signed uniform-cap amendment A4 (2026-11-25)
-     ("final", 54, 204_000, 224_400), ("main", 109, 277_750, 305_525)],  # by the signed uniform-cap amendment A4 (2026-11-25)
+    # sample-size record 2026-12-04 §2, §4, §9
+    [("dev", 42, 72_550, 79_805), ("dev-3b", 12, 14_000, 15_400),
+     ("final", 58, 249_328, 274_256), ("main", 112, 335_878, 369_461)],
 )
 def test_v4_configs_load_and_match_dr4_counts(name: str, runs: int, completions: int, attempts: int) -> None:
     cfg = load_campaign(CONFIGS / f"nvidia-campaign-v4-{name}.toml")
@@ -55,22 +57,29 @@ def test_v4_main_matches_the_dr4_table_stage_by_stage() -> None:
     completions: Counter[str] = Counter()
     for r in plan:
         completions[r.stage] += r.completion_target
-    assert dict(runs) == {"E1": 4, "CL-MIX1": 24, "OPEN-DEV": 15, "E3": 36, "CL-MIX1-3B": 10,
+    # sample-size record 2026-12-04 §2 (K01/K16 cells, E3 sizes and reserve seeds)
+    assert dict(runs) == {"E1": 4, "CL-MIX1": 23, "OPEN-DEV": 15, "E3": 40, "CL-MIX1-3B": 10,
                           "OPEN-DEV-3B": 2, "E5": 12, "E6": 6}
-    assert dict(completions) == {"E1": 1_750, "CL-MIX1": 28_000, "OPEN-DEV": 30_000, "E3": 168_000,
+    assert dict(completions) == {"E1": 1_750, "CL-MIX1": 40_800, "OPEN-DEV": 30_000, "E3": 213_328,
                                  "CL-MIX1-3B": 10_000, "OPEN-DEV-3B": 4_000, "E5": 24_000, "E6": 12_000}  # by the signed uniform-cap amendment A4 (2026-11-25) (E1 2 000 -> 1 750)
     final = [r for r in plan if r.split is Split.FINAL]
-    assert sum(r.completion_target for r in final) == 204_000
+    assert sum(r.completion_target for r in final) == 249_328  # sample-size record 2026-12-04 §2
     assert {r.stage for r in final} == {"E3", "E5", "E6"}
-    assert {r.replicate_seed for r in final} == {11, 29, 47, 83, 89, 97}
+    assert {r.replicate_seed for r in final} == {11, 29, 47, 83, 89, 97, 103, 107}  # sample-size record 2026-12-04 §2
     assert {r.stage for r in plan} & {"E2", "E4"} == set()
     assert all(r.workload_id != "MIX2" for r in plan)
     by_id = {(r.stage, r.cell_id, r.replicate_seed): r for r in plan}
     k1 = by_id[("CL-MIX1", "K01", 11)]
     assert (k1.arrival_mode, k1.client_concurrency, k1.workload_id, k1.completion_target) == (
-        ArrivalMode.SEQUENTIAL, 1, "MIX1", 2_000
-    )  # R4.2
-    k16 = by_id[("CL-MIX1", "K16", 61)]
+        ArrivalMode.SEQUENTIAL, 1, "MIX1", 1_000
+    )  # R4.2; sample-size record 2026-12-04 §2 (S1)
+    k1s = by_id[("CL-MIX1", "K01-S", 47)]
+    assert (k1s.arrival_mode, k1s.client_concurrency, k1s.split, k1s.completion_target) == (
+        ArrivalMode.SEQUENTIAL, 1, Split.SELECTION, 800
+    )
+    assert ("CL-MIX1", "K01", 61) not in by_id and ("CL-MIX1", "K01-S", 61) not in by_id
+    assert by_id[("CL-MIX1", "K16", 29)].completion_target == 10_000  # sample-size record 2026-12-04 §2 (S5)
+    k16 = by_id[("CL-MIX1", "K16-S", 61)]
     assert (k16.arrival_mode, k16.client_concurrency, k16.split, k16.completion_target) == (
         ArrivalMode.CLOSED_LOOP, 16, Split.SELECTION, 1_000
     )
@@ -85,8 +94,73 @@ def test_v4_main_matches_the_dr4_table_stage_by_stage() -> None:
     assert (e6.arrival_mode, e6.interarrival_shape, e6.rho_nominal, e6.request_sequence_from) == (
         ArrivalMode.GAMMA_RENEWAL, 0.5, 0.75, "E3/RHO075"
     )
-    assert by_id[("E3", "RHO075", 11)].completion_target == 10_000
-    assert by_id[("E3", "RHO085", 11)].completion_target == 2_000
+    # sample-size record 2026-12-04 §2, §4
+    assert by_id[("E3", "RHO075", 11)].completion_target == 5_000
+    assert by_id[("E3", "RHO085", 103)].completion_target == 10_333
+    assert by_id[("E3", "RHO020", 97)].completion_target == 1_000
+
+
+def test_k01_k16_selection_runs_are_the_s_cells() -> None:
+    for name in ("dev", "main"):
+        plan = expand_runs(load_campaign(CONFIGS / f"nvidia-campaign-v4-{name}.toml"))
+        cl = [r for r in plan if r.stage == "CL-MIX1" and r.client_concurrency in (1, 16)]
+        assert cl
+        assert all(r.cell_id.endswith(nc.V4_SELECTION_CELL_SUFFIX) == (r.split is Split.SELECTION) for r in cl)
+
+
+SIGNED_E3_RECORD = {  # sample-size record 2026-12-04 §2, §3
+    "schema": "p1-e3-final-sizes-v1", "cap": 220_000, "total_completions": 213_328,
+    "n_by_cell": {"RHO020": 1_000, "RHO040": 1_000, "RHO060": 1_000, "RHO075": 5_000,
+                  "RHO085": 10_333, "RHO092": 10_333},
+    "seeds_by_cell": {"RHO020": 6, "RHO040": 6, "RHO060": 6, "RHO075": 6, "RHO085": 8, "RHO092": 8},
+}
+
+
+def test_committed_e3_record_is_the_signed_table_and_bound_by_both_configs() -> None:
+    data = (CONFIGS / "nvidia-campaign-v4-e3-final-sizes.json").read_bytes()
+    body = json.loads(data)
+    assert body == SIGNED_E3_RECORD
+    assert data == (json.dumps(body, sort_keys=True, indent=2) + "\n").encode()
+    for name in ("final", "main"):
+        sizes = _raw(name)["final_sample_size"]
+        assert sizes == {"status": "SIGNED", "record": "manifest/e3-final-sizes.json",
+                         "record_sha256": hashlib.sha256(data).hexdigest()}
+
+
+def test_signed_final_config_is_executable_with_the_committed_record(tmp_path: Path) -> None:
+    (tmp_path / "manifest").mkdir()
+    shutil.copy(CONFIGS / "nvidia-campaign-v4-e3-final-sizes.json", tmp_path / "manifest" / "e3-final-sizes.json")
+    nc.require_final_executable(load_campaign(CONFIGS / "nvidia-campaign-v4-final.toml"), tmp_path)
+    nc.require_final_executable(load_campaign(CONFIGS / "nvidia-campaign-v4-main.toml"), tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("seeds", "n", "message"),
+    [
+        ({"RHO020": 8}, {}, "8 seeds only at"),  # reserve seeds outside RHO085/RHO092
+        ({"RHO085": 7}, {}, "6 or 8 seeds"),
+        ({}, {"RHO075": 4_999}, "outside the signed bounds"),
+        ({}, {"RHO085": 20_000, "RHO092": 20_000}, "exceed the 220000 cap"),
+    ],
+)
+def test_load_signed_e3_sizes_checks_seeds_bounds_and_cap(tmp_path: Path, seeds, n, message: str) -> None:
+    body = copy.deepcopy(SIGNED_E3_RECORD)
+    body["n_by_cell"].update(n)
+    body["seeds_by_cell"].update(seeds)
+    record = tmp_path / "e3-sizes.json"
+    record.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        nc.load_signed_e3_sizes(record, hashlib.sha256(record.read_bytes()).hexdigest())
+
+
+def test_main_count_is_checked_for_the_signed_main_config() -> None:
+    raw = _raw("main")
+    # A non-E3 cell that differs is refused earlier by the cell table; an E3 size inside the signed
+    # bounds and under the cap passes the cell check and must be stopped by the contract count.
+    cell = _cell(raw, "E3", "RHO075")
+    cell["completion_target"], cell["attempt_budget"] = 6_000, 6_600  # E3 total 219 328 <= 220 000
+    with pytest.raises(ValueError, match="112 runs / 335 878 completions"):
+        _parse(raw)
 
 
 def test_attempt_budget_rule() -> None:
@@ -114,7 +188,7 @@ def test_old_schemas_refuse_v4_fields_and_keep_their_bytes() -> None:
     assert all(f not in cell for cell in payload["cells"] for f in nc._V4_CELL_FIELDS)
     v4_payload = json.loads(load_campaign(CONFIGS / "nvidia-campaign-v4-final.toml").to_json_bytes())
     assert v4_payload["reserve_seeds"] == [103, 107]
-    assert v4_payload["final_sample_size"]["status"] == "PROVISIONAL"
+    assert v4_payload["final_sample_size"]["status"] == "SIGNED"  # sample-size record 2026-12-04 §2
     assert all(f in cell for cell in v4_payload["cells"] for f in (*nc._V3_CELL_FIELDS, *nc._V4_CELL_FIELDS))
 
 
@@ -148,10 +222,27 @@ def test_old_schemas_refuse_v4_fields_and_keep_their_bytes() -> None:
     ],
 )
 def test_v4_refusals(name: str, mutate, message: str) -> None:
-    raw = _raw(name)
+    # the final-config cases check the cell table itself, so they run on the PROVISIONAL variant
+    raw = _provisional_raw("final") if name == "final" else _raw(name)
     mutate(raw)
     with pytest.raises(ValueError, match=message):
         _parse(raw)
+
+
+def _provisional_raw(name: str) -> dict:
+    """A final or main config with status PROVISIONAL: no record, E3 at V4_E3_FLOORS, six FINAL seeds."""
+    raw = _raw(name)
+    raw["final_sample_size"] = {"status": "PROVISIONAL"}
+    for cell_id, floor in nc.V4_E3_FLOORS.items():
+        cell = _cell(raw, "E3", cell_id)
+        cell["completion_target"] = floor
+        cell["attempt_budget"] = nc.attempt_budget_for(floor)
+        cell["seed_splits"] = {str(seed): "FINAL" for seed in nc.V4_FINAL_SEEDS}
+    return raw
+
+
+def _provisional_final_raw() -> dict:
+    return _provisional_raw("final")
 
 
 def _signed(tmp_path: Path, *, n: dict[str, int] | None = None, seeds: dict[str, int] | None = None,
@@ -168,17 +259,18 @@ def _signed(tmp_path: Path, *, n: dict[str, int] | None = None, seeds: dict[str,
         cell = _cell(raw, "E3", cell_id)
         cell["completion_target"] = value
         cell["attempt_budget"] = nc.attempt_budget_for(value)
+        cell["seed_splits"] = {str(seed): "FINAL" for seed in nc.V4_FINAL_SEEDS}
     for cell_id in reserve_at:
         _cell(raw, "E3", cell_id)["seed_splits"].update({"103": "FINAL", "107": "FINAL"})
     return raw, record
 
 
 def test_provisional_final_config_loads_but_cannot_be_executed(tmp_path: Path) -> None:
-    cfg = load_campaign(CONFIGS / "nvidia-campaign-v4-final.toml")
+    cfg = _parse(_provisional_final_raw())
     with pytest.raises(ValueError, match="cannot start from a PROVISIONAL config"):
         nc.require_final_executable(cfg, tmp_path)
     with pytest.raises(ValueError, match="cannot start from a PROVISIONAL config"):
-        nc.require_final_executable(load_campaign(CONFIGS / "nvidia-campaign-v4-main.toml"), tmp_path)
+        nc.require_final_executable(_parse(_provisional_raw("main")), tmp_path)
     nc.require_final_executable(load_campaign(CONFIGS / "nvidia-campaign-v4-dev.toml"), tmp_path)  # no FINAL stage
     nc.require_final_executable(load_campaign(CONFIGS / "nvidia-campaign-v3-final.toml"), tmp_path)  # not v4
 
@@ -188,7 +280,8 @@ def test_signed_final_config_must_equal_the_record_exactly(tmp_path: Path) -> No
     raw, record = _signed(tmp_path, n=sizes)
     cfg = _parse(raw)
     nc.require_final_executable(cfg, tmp_path)
-    assert sum(r.completion_target for r in expand_runs(cfg) if r.stage == "E3") == 6 * (6_000 + 10_000 + 20_666)
+    # sample-size record 2026-12-04 §4: floor 1 000 at RHO020/040/060
+    assert sum(r.completion_target for r in expand_runs(cfg) if r.stage == "E3") == 6 * (3_000 + 10_000 + 20_666)
 
     other = copy.deepcopy(raw)
     cell = _cell(other, "E3", "RHO085")
@@ -203,11 +296,11 @@ def test_signed_final_config_must_equal_the_record_exactly(tmp_path: Path) -> No
 
 def test_signed_bounds_cap_and_reserve_seed_rules(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="outside the signed bounds"):
-        _parse(_signed(tmp_path, n={"RHO075": 9_999})[0])
+        _parse(_signed(tmp_path, n={"RHO075": 4_999})[0])  # sample-size record 2026-12-04 §4: RHO075 floor 5 000
     with pytest.raises(ValueError, match="outside the signed bounds"):
         _parse(_signed(tmp_path, n={"RHO020": 20_001})[0])
     with pytest.raises(ValueError, match="exceed the 220000 cap"):
-        _parse(_signed(tmp_path, n={"RHO085": 20_000, "RHO092": 20_000})[0])  # 6 * 56 000
+        _parse(_signed(tmp_path, n={"RHO085": 20_000, "RHO092": 20_000})[0])  # 6 * 48 000
     raw, _ = _signed(tmp_path, seeds={"RHO085": 8, "RHO092": 8}, reserve_at=("RHO085", "RHO092"))
     cfg = _parse(raw)
     nc.require_final_executable(cfg, tmp_path)

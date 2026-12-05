@@ -1,7 +1,7 @@
 # Campaign v4 (schema 1.3.0). Cells and targets are those of the signed record
 # docs/decisions/2026-11-14-paper1-dr4-campaign-v4.md, sections 1-2; the contract
 # (src/paper1/nvidia_contract.py, v4_cell_table) refuses any other cell table.
-# Whole study, for accounting: 109 runs, 278 000 completions before the sample-size record.
+# Whole study, for accounting: 112 runs, 335 878 completions.
 schema_version = "1.3.0"
 campaign_id = "nvidia-campaign-v4-main"
 contract_mode = "FULL_STUDY"
@@ -14,10 +14,13 @@ prompt_bank = "workloads/prompt-bank-v2.jsonl"
 slice_dir = "slice-v4-label-free"
 
 
-# E3 targets below are the pre-pilot values (DR-4 section 1). FINAL runs cannot start from
-# this file: it is rewritten from the signed sample-size record (status SIGNED).
+# E3 sizes and seeds: the signed sample-size record docs/decisions/2026-12-04-paper1-main-sample-size-draft.md
+# (sections 2-4), machine-readable in configs/nvidia-campaign-v4-e3-final-sizes.json; the operator copies
+# it into the campaign manifest/ and collect re-hashes it against record_sha256.
 [final_sample_size]
-status = "PROVISIONAL"
+status = "SIGNED"
+record = "manifest/e3-final-sizes.json"
+record_sha256 = "0ac7146ee7260bac07aa627e0f7179f61dbe8d59ccfcb2a812a53ecbfb6ddc0e"
 
 [hardware]
 gpu = "NVIDIA_A100_SXM_80GB"
@@ -150,9 +153,22 @@ workload_id = "MIX1"
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "SEQUENTIAL"
 sampling_class = "ORDINARY"
-completion_target = 2000
-attempt_budget = 2200
-seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION", "61" = "SELECTION" }
+completion_target = 1000
+attempt_budget = 1100
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
+
+[[cells]]
+stage = "CL-MIX1"
+cell_id = "K01-S"
+model_id = "main7b"
+client_concurrency = 1
+workload_id = "MIX1"
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+completion_target = 800
+attempt_budget = 880
+seed_splits = { "47" = "SELECTION" }
 
 [[cells]]
 stage = "CL-MIX1"
@@ -215,9 +231,22 @@ workload_id = "MIX1"
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "CLOSED_LOOP"
 sampling_class = "ORDINARY"
+completion_target = 10000
+attempt_budget = 11000
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
+
+[[cells]]
+stage = "CL-MIX1"
+cell_id = "K16-S"
+model_id = "main7b"
+client_concurrency = 16
+workload_id = "MIX1"
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
 completion_target = 1000
 attempt_budget = 1100
-seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION", "61" = "SELECTION" }
+seed_splits = { "47" = "SELECTION", "61" = "SELECTION" }
 
 [[cells]]
 stage = "CL-MIX1-3B"
@@ -345,8 +374,8 @@ rho_nominal = 0.20
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "POISSON_RHO"
 sampling_class = "ORDINARY"
-completion_target = 2000
-attempt_budget = 2200
+completion_target = 1000
+attempt_budget = 1100
 seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL", "83" = "FINAL", "89" = "FINAL", "97" = "FINAL" }
 
 [[cells]]
@@ -358,8 +387,8 @@ rho_nominal = 0.40
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "POISSON_RHO"
 sampling_class = "ORDINARY"
-completion_target = 2000
-attempt_budget = 2200
+completion_target = 1000
+attempt_budget = 1100
 seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL", "83" = "FINAL", "89" = "FINAL", "97" = "FINAL" }
 
 [[cells]]
@@ -371,8 +400,8 @@ rho_nominal = 0.60
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "POISSON_RHO"
 sampling_class = "ORDINARY"
-completion_target = 2000
-attempt_budget = 2200
+completion_target = 1000
+attempt_budget = 1100
 seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL", "83" = "FINAL", "89" = "FINAL", "97" = "FINAL" }
 
 [[cells]]
@@ -384,8 +413,8 @@ rho_nominal = 0.75
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "POISSON_RHO"
 sampling_class = "ORDINARY"
-completion_target = 10000
-attempt_budget = 11000
+completion_target = 5000
+attempt_budget = 5500
 seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL", "83" = "FINAL", "89" = "FINAL", "97" = "FINAL" }
 
 [[cells]]
@@ -397,9 +426,9 @@ rho_nominal = 0.85
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "POISSON_RHO"
 sampling_class = "ORDINARY"
-completion_target = 2000
-attempt_budget = 2200
-seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL", "83" = "FINAL", "89" = "FINAL", "97" = "FINAL" }
+completion_target = 10333
+attempt_budget = 11366
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL", "83" = "FINAL", "89" = "FINAL", "97" = "FINAL", "103" = "FINAL", "107" = "FINAL" }
 
 [[cells]]
 stage = "E3"
@@ -410,9 +439,9 @@ rho_nominal = 0.92
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "POISSON_RHO"
 sampling_class = "ORDINARY"
-completion_target = 10000
-attempt_budget = 11000
-seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL", "83" = "FINAL", "89" = "FINAL", "97" = "FINAL" }
+completion_target = 10333
+attempt_budget = 11366
+seed_splits = { "11" = "FINAL", "29" = "FINAL", "47" = "FINAL", "83" = "FINAL", "89" = "FINAL", "97" = "FINAL", "103" = "FINAL", "107" = "FINAL" }
 
 [[cells]]
 stage = "E5"

@@ -1044,14 +1044,18 @@ V4_RESERVE_SEEDS: tuple[int, ...] = (103, 107)
 V4_RESERVE_SEED_CELLS: frozenset[tuple[str, str]] = frozenset({("E3", "RHO085"), ("E3", "RHO092")})
 V4_E3_TOTAL_CAP = 220_000
 V4_E3_MAX_PER_RUN = 20_000
+# sample-size record 2026-12-04 §4 (B1): ordinary floor 1 000 at 0.20-0.60; RHO075 leaves the tail cells, floor 5 000
 V4_E3_FLOORS: Mapping[str, int] = {
-    "RHO020": 2_000, "RHO040": 2_000, "RHO060": 2_000, "RHO075": 10_000, "RHO085": 2_000, "RHO092": 10_000,
+    "RHO020": 1_000, "RHO040": 1_000, "RHO060": 1_000, "RHO075": 5_000, "RHO085": 2_000, "RHO092": 10_000,
 }
 V4_E6_SHAPE = 0.5
 V4_E6_SEQUENCE_SOURCE = "E3/RHO075"
 V4_FINAL_STAGES: frozenset[str] = frozenset({"E3", "E5", "E6"})
-V4_MAIN_RUNS = 109
-V4_MAIN_COMPLETIONS = 277_750  # by the signed uniform-cap amendment A4 (2026-11-25): P05 500 -> 250
+V4_MAIN_RUNS = 112  # sample-size record 2026-12-04 §2 (contract count)
+V4_MAIN_COMPLETIONS = 335_878  # sample-size record 2026-12-04 §2 (contract count; P05 at 250 by amendment A4)
+# A CL-MIX1 level whose SELECTION seeds have their own target is split into two cells; the
+# SELECTION runs are the cell with this suffix (K01-S, K16-S; sample-size record 2026-12-04 §2).
+V4_SELECTION_CELL_SUFFIX = "-S"
 E3_FINAL_SIZES_SCHEMA = "p1-e3-final-sizes-v1"
 
 # Pilot v4 (signed 2026-11-16, docs/decisions/2026-11-16-paper1-dr4-pilot-v4-run-table.md):
@@ -1097,7 +1101,8 @@ def _v4_splits(pairs: tuple[tuple[int, Split], ...]) -> tuple[SeedSplit, ...]:
 
 
 def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
-    """The cells of campaign v4 with their provisional (pre-pilot) targets."""
+    """The cells of campaign v4. CL-MIX1 K01/K16 follow the signed sample-size record 2026-12-04 §2;
+    E3 carries the per-run floors (§4), which a SIGNED config replaces by the signed sizes."""
     train, selection, final = Split.TRAIN, Split.SELECTION, Split.FINAL
     cl_splits = _v4_splits(((11, train), (29, train), (47, selection), (61, selection)))
     dev_splits = _v4_splits(((11, train), (29, train), (47, selection), (61, selection), (79, selection)))
@@ -1126,15 +1131,26 @@ def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
                           _v4_splits(((11, train),)), _v4_e1_target(cell_id, 500),
                           input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
     # CL-MIX1 (R4.2): k = 1 is declared SEQUENTIAL so that the S0 row filter applies unchanged.
-    for model, stage, levels, splits in (
-        ("main7b", "CL-MIX1", (1, 2, 4, 8, 12, 16), cl_splits),
-        ("external3b", "CL-MIX1-3B", (1, 2, 4, 8, 16), train_only),
+    # sample-size record 2026-12-04 §2: K01 TRAIN 11, 29 x 1 000 + SELECTION 47 x 800 (seed 61
+    # removed; S1); K16 TRAIN 11, 29 x 10 000 + SELECTION 47, 61 x 1 000 (S5).
+    s = V4_SELECTION_CELL_SUFFIX
+    main_cl: dict[int, tuple[tuple[str, tuple[SeedSplit, ...], int], ...]] = {
+        1: (("K01", train_only, 1_000), (f"K01{s}", _v4_splits(((47, selection),)), 800)),
+        16: (("K16", train_only, 10_000), (f"K16{s}", _v4_splits(((47, selection), (61, selection))), 1_000)),
+    }
+    for model, stage, levels in (
+        ("main7b", "CL-MIX1", (1, 2, 4, 8, 12, 16)),
+        ("external3b", "CL-MIX1-3B", (1, 2, 4, 8, 16)),
     ):
         for k in levels:
-            target = 2_000 if (k == 1 and model == "main7b") else 1_000
-            cells.append(cell(stage, f"K{k:02d}", model,
-                              ArrivalMode.SEQUENTIAL if k == 1 else ArrivalMode.CLOSED_LOOP,
-                              natural, splits, target, client_concurrency=k, workload_id="MIX1"))
+            if model == "main7b":
+                variants = main_cl.get(k, ((f"K{k:02d}", cl_splits, 1_000),))
+            else:
+                variants = ((f"K{k:02d}", train_only, 1_000),)
+            for cell_id, splits, target in variants:
+                cells.append(cell(stage, cell_id, model,
+                                  ArrivalMode.SEQUENTIAL if k == 1 else ArrivalMode.CLOSED_LOOP,
+                                  natural, splits, target, client_concurrency=k, workload_id="MIX1"))
     for rho in (0.40, 0.75, 0.92):
         cells.append(cell("OPEN-DEV", f"RHO{round(rho * 100):03d}", "main7b", ArrivalMode.POISSON_RHO,
                           natural, dev_splits, 2_000, workload_id="MIX1", rho_nominal=rho))
@@ -1298,10 +1314,12 @@ def _validate_v4(config: CampaignConfig, runs: tuple[RunPlan, ...]) -> None:
         raise ValueError("pilot v4 does not match 26 runs / 17 500 completions without FINAL")
     if (
         config.campaign_id == "nvidia-campaign-v4-main"
-        and not signed
+        and signed
         and (len(runs) != V4_MAIN_RUNS or sum(run.completion_target for run in runs) != V4_MAIN_COMPLETIONS)
     ):
-        raise ValueError("campaign v4 main does not match 109 runs / 278 000 completions")
+        raise ValueError(
+            "campaign v4 main does not match 112 runs / 335 878 completions (sample-size record 2026-12-04 §2)"
+        )
 
 
 def load_signed_e3_sizes(record_path: Path, expected_sha256: str) -> tuple[dict[str, int], dict[str, int]]:
@@ -1321,6 +1339,28 @@ def load_signed_e3_sizes(record_path: Path, expected_sha256: str) -> tuple[dict[
         or any(type(v) is not int for v in (*n_by_cell.values(), *seeds_by_cell.values()))
     ):
         raise ValueError(f"{record_path}: n_by_cell and seeds_by_cell must cover exactly {sorted(V4_E3_FLOORS)}")
+    # sample-size record 2026-12-04 §2-§4: six seeds, or eight at the reserve-seed cells; n within
+    # [floor, max per run]; total under the E3 cap
+    reserve_cells = {cell_id for stage, cell_id in V4_RESERVE_SEED_CELLS if stage == "E3"}
+    full_seeds = len(V4_FINAL_SEEDS)
+    with_reserve = full_seeds + len(V4_RESERVE_SEEDS)
+    for cell_id, n_seeds in seeds_by_cell.items():
+        if cell_id not in reserve_cells and n_seeds != full_seeds:
+            raise ValueError(
+                f"{record_path}: E3/{cell_id} has {n_seeds} seeds; {full_seeds} seeds everywhere, "
+                f"{with_reserve} seeds only at {'/'.join(sorted(reserve_cells))}"
+            )
+        if cell_id in reserve_cells and n_seeds not in (full_seeds, with_reserve):
+            raise ValueError(f"{record_path}: E3/{cell_id} has {n_seeds} seeds; it takes {full_seeds} or {with_reserve} seeds")
+    for cell_id, n in n_by_cell.items():
+        if not V4_E3_FLOORS[cell_id] <= n <= V4_E3_MAX_PER_RUN:
+            raise ValueError(
+                f"{record_path}: E3/{cell_id} n={n} is outside the signed bounds "
+                f"[{V4_E3_FLOORS[cell_id]}, {V4_E3_MAX_PER_RUN}]"
+            )
+    total = sum(n_by_cell[c] * seeds_by_cell[c] for c in n_by_cell)
+    if total > V4_E3_TOTAL_CAP:
+        raise ValueError(f"{record_path}: E3 completions {total} exceed the {V4_E3_TOTAL_CAP} cap")
     return dict(n_by_cell), dict(seeds_by_cell)
 
 

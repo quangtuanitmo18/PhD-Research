@@ -1,0 +1,21 @@
+{
+  "cap": 220000,
+  "n_by_cell": {
+    "RHO020": 1000,
+    "RHO040": 1000,
+    "RHO060": 1000,
+    "RHO075": 5000,
+    "RHO085": 10333,
+    "RHO092": 10333
+  },
+  "schema": "p1-e3-final-sizes-v1",
+  "seeds_by_cell": {
+    "RHO020": 6,
+    "RHO040": 6,
+    "RHO060": 6,
+    "RHO075": 6,
+    "RHO085": 8,
+    "RHO092": 8
+  },
+  "total_completions": 213328
+}

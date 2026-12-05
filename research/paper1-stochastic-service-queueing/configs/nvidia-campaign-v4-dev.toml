@@ -1,7 +1,8 @@
 # Campaign v4 (schema 1.3.0). Cells and targets are those of the signed record
 # docs/decisions/2026-11-14-paper1-dr4-campaign-v4.md, sections 1-2; the contract
 # (src/paper1/nvidia_contract.py, v4_cell_table) refuses any other cell table.
-# 7B calibration: E1-min, CL-MIX1, OPEN-DEV (43 runs, 60 000 completions).
+# 7B calibration: E1-min, CL-MIX1, OPEN-DEV (42 runs, 72 550 completions; K01/K16 by the signed
+# sample-size record docs/decisions/2026-12-04-paper1-main-sample-size-draft.md, section 2).
 schema_version = "1.3.0"
 campaign_id = "nvidia-campaign-v4-dev"
 contract_mode = "DEVELOPMENT"
@@ -143,9 +144,22 @@ workload_id = "MIX1"
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "SEQUENTIAL"
 sampling_class = "ORDINARY"
-completion_target = 2000
-attempt_budget = 2200
-seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION", "61" = "SELECTION" }
+completion_target = 1000
+attempt_budget = 1100
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
+
+[[cells]]
+stage = "CL-MIX1"
+cell_id = "K01-S"
+model_id = "main7b"
+client_concurrency = 1
+workload_id = "MIX1"
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "SEQUENTIAL"
+sampling_class = "ORDINARY"
+completion_target = 800
+attempt_budget = 880
+seed_splits = { "47" = "SELECTION" }
 
 [[cells]]
 stage = "CL-MIX1"
@@ -208,9 +222,22 @@ workload_id = "MIX1"
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "CLOSED_LOOP"
 sampling_class = "ORDINARY"
+completion_target = 10000
+attempt_budget = 11000
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
+
+[[cells]]
+stage = "CL-MIX1"
+cell_id = "K16-S"
+model_id = "main7b"
+client_concurrency = 16
+workload_id = "MIX1"
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
 completion_target = 1000
 attempt_budget = 1100
-seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION", "61" = "SELECTION" }
+seed_splits = { "47" = "SELECTION", "61" = "SELECTION" }
 
 [[cells]]
 stage = "OPEN-DEV"
