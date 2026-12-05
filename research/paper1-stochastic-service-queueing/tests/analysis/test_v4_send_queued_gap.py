@@ -101,3 +101,28 @@ def test_rental1_gap_matches_items_1_4() -> None:
     assert section["joined"] == 5500 and section["unjoined"] == 0
     assert section["median_ms"] == pytest.approx(18.85, abs=0.01)
     assert section["p99_ms"] == pytest.approx(268.86, abs=0.01)
+
+
+def _write_preemption_run(root: Path, counts: list[object]) -> str:
+    """A run whose request rows carry ``counts`` as preemption_count (``...`` = field absent)."""
+    run_dir = root / "raw" / RUN
+    run_dir.mkdir(parents=True)
+    rows = []
+    for i, count in enumerate(counts):
+        row = {"request_id": f"{RUN}-measurement-{i:05d}"}
+        if count is not ...:
+            row["preemption_count"] = count
+        rows.append(row)
+    blob = json.dumps({"outcome": {"adapter_kind": "open_loop", "observations": [], "request_rows": rows,
+                                   "raw_evidence": {}}}).encode()
+    (run_dir / "bundle.json").write_bytes(blob)
+    return hashlib.sha256(blob).hexdigest()
+
+
+def test_preempted_rows_counts_rows_with_a_preemption(tmp_path: Path) -> None:
+    # WP5 record §3 G2 (c): attempts with preemption_count > 0 (not the sum of the counts)
+    sha = _write_preemption_run(tmp_path / "a", [0, 2, 0, 1, 0])
+    raw = read_run(tmp_path / "a", RUN, expected_bundle_sha256=sha)
+    assert raw.preempted_rows == 2 and raw.preemption_count == 3
+    sha = _write_preemption_run(tmp_path / "b", [0, 2, ...])
+    assert read_run(tmp_path / "b", RUN, expected_bundle_sha256=sha).preempted_rows is None

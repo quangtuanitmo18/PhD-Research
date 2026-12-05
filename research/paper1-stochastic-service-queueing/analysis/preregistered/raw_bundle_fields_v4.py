@@ -64,6 +64,8 @@ class RunRawFields:
     # that joins (request_id -> engine_request_id -> trace QUEUED.native_queued_ns), by attempt index
     send_to_queued_by_attempt: tuple[tuple[int, float], ...] = ()
     send_to_queued_unjoined: int = 0
+    # WP5 record §3 G2 (c): rows with preemption_count > 0; None when a row has no such field
+    preempted_rows: int | None = None
 
     @property
     def send_to_queued_ms(self) -> tuple[float, ...]:
@@ -229,6 +231,7 @@ def read_run(campaign_dir: Path, run_id: str, *, expected_bundle_sha256: str) ->
         initial_running_ids=tuple(str(x) for x in initial) if isinstance(initial, Sequence) and not isinstance(initial, str) else (),
         send_to_queued_by_attempt=gaps,
         send_to_queued_unjoined=unjoined,
+        preempted_rows=None if missing or not rows else sum(1 for c in counts if c is not None and c > 0),
     )
 
 
