@@ -943,3 +943,115 @@ def load_output_texts(bundle_dir: Path) -> dict[str, str | None]:
             "output-text evidence does not verify: " + ", ".join(report.errors or ("NO_RECORDS",))
         )
     return _output_texts_by_key(records)
+
+
+# --- Sample-size record 2026-12-04 §6D.5 F3: Condition C session traces and their harness seals ------
+# A session trace is a ``*.jsonl`` file with a collector receipt sibling, written by the admission
+# collector in ``<campaign>/logs/admission/`` or, for a v4 FINAL collect, under the sealed-final log
+# directories (``SEALED_FINAL_LOG_SUBDIRS``, §6A.9). Per-run sidecars (``evidence/admission-trace.jsonl``)
+# have no receipt and are never listed. Nothing here parses or prints observations.
+ADMISSION_SESSION_STATUSES = ("COLLECTOR_FINAL", "SEALED", "SEAL_FAILED", "SEAL_STALE", "UNSEALED")
+_ADMISSION_SESSION_OK = frozenset({"COLLECTOR_FINAL", "SEALED"})
+_SESSION_LOG_SUBDIR = "logs/admission"
+
+
+def _session_trace_dirs(campaign_root: Path, include_sealed_final: bool) -> list[Path]:
+    from paper1.nvidia_campaign import SEALED_FINAL_LOG_SUBDIRS
+
+    rels = [_SESSION_LOG_SUBDIR]
+    if include_sealed_final:
+        rels.extend(SEALED_FINAL_LOG_SUBDIRS)
+    return [Path(campaign_root) / rel for rel in rels]
+
+
+def _is_plain_dir(path: Path) -> bool:
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def admission_session_traces(
+    campaign_root: Path, *, include_sealed_final: bool = True
+) -> list[Path]:
+    """Sorted Condition C session traces of a campaign (regular, non-symlink, with a receipt)."""
+    from paper1.vllm_admission import collector_receipt_path
+
+    found: set[Path] = set()
+    root = Path(campaign_root)
+    for top in _session_trace_dirs(root, include_sealed_final):
+        # No component between the campaign root and the log directory may be a symlink.
+        rel_parts = top.relative_to(root).parts
+        if not all(_is_plain_dir(root.joinpath(*rel_parts[: i + 1])) for i in range(len(rel_parts))):
+            continue
+        for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
+            dirnames[:] = sorted(d for d in dirnames if _is_plain_dir(Path(dirpath) / d))
+            for name in filenames:
+                if not name.endswith(".jsonl"):
+                    continue
+                path = Path(dirpath) / name
+                try:
+                    if not stat.S_ISREG(os.lstat(path).st_mode):
+                        continue
+                except OSError:
+                    continue
+                if os.path.lexists(collector_receipt_path(path)):
+                    found.add(path)
+    return sorted(found)
+
+
+def admission_session_status(trace: Path) -> str:
+    """One of ``ADMISSION_SESSION_STATUSES`` for a session trace (collector receipt, else harness seal)."""
+    from paper1.vllm_admission import load_admission_seal, verify_collector_trace
+
+    trace = Path(trace)
+    try:
+        collector_final = verify_collector_trace(trace).success
+    except Exception:  # noqa: BLE001 - a receipt that cannot be read is not a final receipt
+        collector_final = False
+    if collector_final:
+        return "COLLECTOR_FINAL"
+    try:
+        seal = load_admission_seal(trace)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return "SEAL_FAILED"
+    if seal is None:
+        return "UNSEALED"
+    if seal.get("status") != "SEALED":
+        return "SEAL_FAILED"
+    try:
+        data = _read_regular_file(trace)
+    except (OSError, ValueError):
+        return "SEAL_STALE"
+    if hashlib.sha256(data).hexdigest() != seal.get("trace_sha256") or len(data) != seal.get(
+        "size_bytes"
+    ):
+        return "SEAL_STALE"
+    return "SEALED"
+
+
+def _read_regular_file(path: Path) -> bytes:
+    from paper1.vllm_admission import _read_regular
+
+    return _read_regular(path)
+
+
+def seal_unsealed_admission_sessions(campaign_root: Path, *, stop_mode: str) -> list[str]:
+    """Seal every listed session trace whose status is ``UNSEALED``; return the names sealed.
+
+    An ``OSError`` on one trace is skipped; the integrity check then reports that session.
+    """
+    from paper1.vllm_admission import SEAL_STOP_MODES, seal_trace_from_file
+
+    if stop_mode not in SEAL_STOP_MODES:
+        raise ValueError(f"Unknown admission seal stop_mode: {stop_mode!r}")
+    sealed: list[str] = []
+    for trace in admission_session_traces(campaign_root):
+        if admission_session_status(trace) != "UNSEALED":
+            continue
+        try:
+            seal_trace_from_file(trace, stop_mode=stop_mode)
+        except (OSError, ValueError):
+            continue
+        sealed.append(trace.name)
+    return sealed
