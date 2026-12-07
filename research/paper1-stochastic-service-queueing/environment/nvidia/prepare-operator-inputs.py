@@ -312,8 +312,13 @@ def _require_campaign_quiescent(campaign_dir: Path, *, campaign_id: str) -> None
 # Stage scopes this tool prepares and installs, with the active scope each transition replaces.
 # "closing" is the S6 closing capacity check (sample-size record 2026-12-04 §5 S6, §6D; pre-DEV
 # note 2026-12-05 §3); paper1ctl closing-check requires a stage authorization with that scope.
+# closing replaces qualify or estimate: a DEV campaign runs estimate before it, the v4 FINAL campaign
+# qualifies on itself and never runs estimate (record 1 §9, reviewer decision 2026-12-07).
 STAGE_SCOPES: tuple[str, ...] = ("qualify", "estimate", "closing")
-PREVIOUS_STAGE_SCOPE: dict[str, str] = {"estimate": "qualify", "closing": "estimate"}
+PREVIOUS_STAGE_SCOPES: dict[str, tuple[str, ...]] = {
+    "estimate": ("qualify",),
+    "closing": ("qualify", "estimate"),
+}
 
 
 def install_active_stage_manifest(
@@ -381,7 +386,8 @@ def install_active_stage_manifest(
         }
 
     # stage_scope estimate or closing: verify qualification report BEFORE touching active file
-    previous_scope = PREVIOUS_STAGE_SCOPE[stage_scope]
+    allowed_previous = PREVIOUS_STAGE_SCOPES[stage_scope]
+    allowed_label = " or ".join(allowed_previous)
     qual_rep = _load_verified_qualification(campaign_dir)
     if (
         cand_payload.get("source_sha256") != qual_rep.source_sha256
@@ -394,9 +400,13 @@ def install_active_stage_manifest(
 
     if not active_path.is_file():
         raise FileNotFoundError(
-            f"expected existing {previous_scope} stage-manifest.json before {stage_scope} transition: {active_path}"
+            f"expected existing {allowed_label} stage-manifest.json before {stage_scope} transition: {active_path}"
         )
-    old_payload = _load_strict_json_object(active_path, label=f"active {previous_scope} stage-manifest.json")
+    old_payload = _load_strict_json_object(active_path, label=f"active {allowed_label} stage-manifest.json")
+    # The active manifest's own scope, when allowed; otherwise the first allowed scope, so that
+    # verify_manifest_integrity refuses the mismatch. The archive is named after that scope.
+    active_scope = old_payload.get("stage_scope")
+    previous_scope = active_scope if active_scope in allowed_previous else allowed_previous[0]
     verify_manifest_integrity(
         old_payload,
         campaign_id=cid,

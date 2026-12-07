@@ -77,10 +77,7 @@ def test_closing_stage_authorization_is_written_installed_and_accepted(
     manifest = json.loads((close_prep / "stage-manifest.json").read_text(encoding="utf-8"))
     assert manifest["stage_scope"] == "closing" and manifest["manifest_sha256"] == request["manifest_sha256"]
 
-    # closing transitions only from an active estimate manifest (here the active one is qualify)
-    with pytest.raises(ValueError, match="stage_scope mismatch"):
-        helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="closing",
-                                             candidate_stage_manifest=close_prep / "stage-manifest.json")
+    # DEV-shaped sequence: qualify -> estimate -> closing (the estimate manifest is archived)
     helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="estimate",
                                          candidate_stage_manifest=est_prep / "stage-manifest.json")
     res = helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="closing",
@@ -131,3 +128,48 @@ def test_closing_install_refuses_provenance_drift(operator_fixture: OperatorWork
     out = fx.tmp_path / "drift-closing"
     assert fx.run_input_script_raw(*_stage_argv(fx, out)).returncode != 0
     assert not out.exists()
+
+
+def test_final_shaped_closing_from_qualify(operator_fixture: OperatorWorkflowFixture) -> None:
+    """Record 1 §9 (reviewer decision 2026-12-07): FINAL qualifies on itself and never runs estimate,
+    so the S6 closing stage replaces an active qualify manifest, archived under its own scope name."""
+    from paper1.nvidia_commands import _require_valid_manifest_authorization
+
+    fx = operator_fixture
+    helper = _helper()
+    qual_prep = fx.run_input_script("stage", scope="qualify")
+    qual_bytes = (qual_prep / "stage-manifest.json").read_bytes()
+    helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="qualify",
+                                         candidate_stage_manifest=qual_prep / "stage-manifest.json")
+    fx.seed_qualification_and_calibration()
+    close_prep = fx.run_input_script("stage", scope="closing")
+    res = helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="closing",
+                                               candidate_stage_manifest=close_prep / "stage-manifest.json")
+    assert res["status"] == "TRANSITIONED" and res["stage_scope"] == "closing"
+    history = fx.campaign / "manifest" / "stage-history"
+    assert (history / "qualify-stage-manifest.json").read_bytes() == qual_bytes
+    assert not (history / "estimate-stage-manifest.json").exists()
+    assert res["archived_previous_stage_manifest"] == str((history / "qualify-stage-manifest.json").resolve())
+    auth = _sign(close_prep, fx.tmp_path / "closing-authorization.json")
+    assert _require_valid_manifest_authorization(auth, expected_scope=fx.campaign_id, campaign_dir=fx.campaign,
+                                                 stage_scope="closing") is not None
+    # a second closing install cannot replace the active closing manifest
+    with pytest.raises(ValueError, match="stage_scope mismatch"):
+        helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="closing",
+                                             candidate_stage_manifest=close_prep / "stage-manifest.json")
+
+
+def test_estimate_still_transitions_only_from_qualify(operator_fixture: OperatorWorkflowFixture) -> None:
+    fx = operator_fixture
+    helper = _helper()
+    qual_prep = fx.run_input_script("stage", scope="qualify")
+    helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="qualify",
+                                         candidate_stage_manifest=qual_prep / "stage-manifest.json")
+    fx.seed_qualification_and_calibration()
+    close_prep = fx.run_input_script("stage", scope="closing")
+    est_prep = fx.run_input_script("stage", scope="estimate")
+    helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="closing",
+                                         candidate_stage_manifest=close_prep / "stage-manifest.json")
+    with pytest.raises(ValueError, match="stage_scope mismatch"):
+        helper.install_active_stage_manifest(fx.campaign, campaign_id=fx.campaign_id, stage_scope="estimate",
+                                             candidate_stage_manifest=est_prep / "stage-manifest.json")
