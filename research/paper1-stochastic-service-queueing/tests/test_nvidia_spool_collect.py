@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import os
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -58,7 +57,6 @@ def test_collect_writes_one_unit_per_terminal_run(tmp_path: Path) -> None:
         assert f"raw/{invs[-1]['run_id']}/bundle.json" in tf.getnames()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="chmod does not block root")
 def test_a_spool_failure_never_changes_a_run_status(tmp_path: Path) -> None:
     plain = _runner(tmp_path, "plain")
     plain.resume_collection()
@@ -67,11 +65,11 @@ def test_a_spool_failure_never_changes_a_run_status(tmp_path: Path) -> None:
     ro = tmp_path / "ro"
     (ro / CID).mkdir(parents=True)
     failing.spool = SpoolWriter(ro / CID, failing.root_dir, CID, sealed=False)
-    (ro / CID).chmod(0o500)
-    try:
-        state = failing.resume_collection()
-    finally:
-        (ro / CID).chmod(0o700)
+    # A directory where every first unit's .tar.part goes: the write fails for root too (reviewer
+    # ruling 2026-12-07, t12 option (a): no root skip). The writer retries seq 1 on each call.
+    for run in _runs():
+        (ro / CID / f"0001-{run.run_id}.tar.part").mkdir()
+    state = failing.resume_collection()
     assert state is CampaignState.CAPTURE_COMPLETE
     assert failing.spool.error_count() >= 1
     a, b = _ledger(plain), _ledger(failing)
