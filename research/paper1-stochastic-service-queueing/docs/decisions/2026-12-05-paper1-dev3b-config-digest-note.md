@@ -1,6 +1,6 @@
 # Paper 1 decision note (DRAFT): one freeze over capacity reports from two DEV campaigns (2026-12-05)
 
-- **Status:** DRAFT, for the reviewer, then the researcher's signature. **Category B**: it changes a provenance and digest rule of the scenario freeze.
+- **Status:** **SIGNED** 2026-12-07 as **option A′ with the conditions of 2026-12-07** (§6; reviewer and researcher, §6.5). Option A of §2 is superseded by §5–§6. **Category B**: it changes a provenance and digest rule of the scenario freeze.
 - **Found by:** the review of plan A1 batch 3 on branch `feature/paper1-main-campaign-code` (commit `e5e8930`). The finding is pre-existing and was not caused by that commit. It was confirmed by reading the code; nothing was run on real data.
 
 ## 1. The defect
@@ -47,7 +47,7 @@ conflicting {attr} between main7b and external3b capacity reports
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | | | |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | — | not signed here; superseded by the signature of §6.5 (option A′) |
 
 ## 5. Appended (2026-12-05): reviewer's conditions, and what condition 1 found — STOP AND REPORT
 
@@ -125,4 +125,4 @@ conflicting {attr} between main7b and external3b capacity reports
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (reviewer) | 2026-12-07 | "Config-digest note accepted, option A′, with the conditions of 2026-12-07." (relayed by the researcher in chat, 2026-12-07) |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-07 | "Sign digest note" (in chat, 2026-12-07, after the conditions of §6 were written in) |
