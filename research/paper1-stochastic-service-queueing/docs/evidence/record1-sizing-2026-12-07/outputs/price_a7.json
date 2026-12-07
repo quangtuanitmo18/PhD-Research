@@ -1,0 +1,85 @@
+[
+ {
+  "stage": "DEV collect (0.20 @ 1000)",
+  "item": "OPEN-DEV RHO020 7B 2 x 1000",
+  "hours": 2.2046452395274634,
+  "usd": 4.828173074565145,
+  "note": ""
+ },
+ {
+  "stage": "DEV collect (0.20 @ 1000)",
+  "item": "OPEN-DEV-3B RHO020 2 x 1000",
+  "hours": 1.395254869608052,
+  "usd": 3.055608164441634,
+  "note": ""
+ },
+ {
+  "stage": "DEV collect (0.20 @ 1500)",
+  "item": "OPEN-DEV RHO020 7B 2 x 1500",
+  "hours": 3.206195603940514,
+  "usd": 7.0215683726297256,
+  "note": ""
+ },
+ {
+  "stage": "DEV collect (0.20 @ 1500)",
+  "item": "OPEN-DEV-3B RHO020 2 x 1500",
+  "hours": 2.025834647808039,
+  "usd": 4.436577878699605,
+  "note": ""
+ },
+ {
+  "stage": "DEV collect",
+  "item": "OPEN-DEV-3B RHO040 2 x 2000",
+  "hours": 1.337929435226235,
+  "usd": 2.9300654631454544,
+  "note": ""
+ },
+ {
+  "stage": "DEV collect",
+  "item": "OPEN-DEV-3B RHO085 2 x 2000",
+  "hours": 0.6399079695182283,
+  "usd": 1.40139845324492,
+  "note": ""
+ },
+ {
+  "stage": "DEV collect",
+  "item": "CL-MIX1-3B K12 2 x 1000",
+  "hours": 0.3733333333333333,
+  "usd": 0.8175999999999999,
+  "note": "S3[12] assumed 0.56 s"
+ },
+ {
+  "stage": "estimate (DEV opening CAP-QUAL)",
+  "item": "+1 replicate 7B (1 -> 2)",
+  "hours": 0.3693666666666667,
+  "usd": 0.808913,
+  "note": "vs configs; signed 2.65 h estimate is the pilot-2 actual, which ran 2 replicates"
+ },
+ {
+  "stage": "estimate (DEV opening CAP-QUAL)",
+  "item": "+1 replicate 3B (1 -> 2)",
+  "hours": 0.23217333333333334,
+  "usd": 0.5084596,
+  "note": ""
+ },
+ {
+  "stage": "FINAL start (assumption)",
+  "item": "CAP-QUAL 2 replicates 7B, seeds 1101/1102",
+  "hours": 0.7387333333333334,
+  "usd": 1.617826,
+  "note": "pending the FINAL-qualify ruling"
+ },
+ {
+  "stage": "FINAL start (assumption)",
+  "item": "CAP-QUAL 2 replicates 3B, seeds 1101/1102",
+  "hours": 0.4643466666666667,
+  "usd": 1.0169192,
+  "note": ""
+ },
+ {
+  "stage": "G5 branch lapse",
+  "item": "saving",
+  "hours": 6.269797249422374,
+  "usd": 13.730855976234999
+ }
+]

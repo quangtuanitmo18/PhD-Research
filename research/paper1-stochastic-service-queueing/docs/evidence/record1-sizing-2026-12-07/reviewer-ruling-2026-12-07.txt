@@ -1,0 +1,72 @@
+REVIEWER RULING (2026-12-07), relayed by the researcher in chat (Vietnamese original; working English translation for agents).
+Source evidence: phase-1 audit commit 678f9af (docs/evidence/pre-s11-red-team-audit-2026-12-07/README.md),
+c_adm support check commit 53a16ef (docs/evidence/pre-s11-cadm-support-check-2026-12-07/README.md), both on
+branch feature/paper1-main-campaign-code, Paper 1 dir research/paper1-stochastic-service-queueing.
+
+Draft TWO Category B records, send to reviewer first, then researcher signs. No production code change before
+signature, except the Category A fixes in part C.
+
+A. RECORD 1 — before the release cut (also folds in the FINAL-qualify decision, rehearsal D1/D2, per a separate
+   reviewer ruling of the same day [NOT YET RECEIVED by this session]).
+ 1. OPEN-DEV-3B: expand to loads 0.40, 0.75, 0.85, each 2 TRAIN seeds x 2 000. The signed 0.75 cell is kept.
+ 2. CAP-QUAL: replicates = 2 for both 7B and 3B. S6 and the FINAL-start measurement use the same two seeds
+    (1101, 1102) and pair both; state this replacing the "pair seed 1101 only" sentence of pre-DEV note §3.
+    State how lambda_cap is computed from the two replicates and the attached stop rules (difference > 5 %, > 3 %).
+ 3. 3B D16: unchanged.
+ 4. 3B at c = 12: add cell CL-MIX1-3B K12, 2 seeds x 1 000.
+ 5. C_adm = 1 support (confirmed in 53a16ef: ~24 rows, max_supported_c_adm = 0 for a _rho kernel). Chosen fix:
+    add one OPEN-DEV TRAIN cell at load 0.20 for 7B and one OPEN-DEV-3B TRAIN cell at load 0.20 for 3B; each
+    2 TRAIN seeds (11, 29). F3, n_min and DR-2 R4.4 point 1 unchanged.
+    a. Run size: the smallest multiple of 500 such that the 95 % lower bound of the expected rows at C_adm = 1
+       (summing every OPEN-DEV TRAIN cell of that model) is at least 150, and every level 1..16 is at least 100.
+       Computed with the planning world and checked against pilot 2; report the chosen size. Reviewer's rough
+       estimate: 2 x 1 000 gives ~154 rows, 2 x 2 000 ~309 (Poisson approximation, mean S 8.4 s).
+    b. TRAIN now includes 0.20, so the ln rho_nom clamp becomes [ln 0.20, ln 0.92] for 7B (and the 3B TRAIN load
+       range for 3B); FINAL's 0.20 is no longer marked "clamped". This amends DR-2 R4.4 point 2; state it.
+    c. SELECTION unchanged: family selection, mean-preservation gate, G5 and H3 still use 0.40, 0.75, 0.92.
+    d. Repeat the per-level c projection for 7B and 3B with the new design, also for the non-rho kernel, and put
+       the table in the record.
+ 6. Completion floor with failed requests (extends report defect D5): for E3 FINAL (floors 1 000 / 5 000 / 10 333
+    vs planned size) and OPEN-DEV SELECTION, say whether one non-completed request pushes a run below its floor,
+    and whether attempts have slack over the target. If there is a hole, give options with cost and STOP to report.
+ 7. Update the run table, time and cost table (sample-size §6A.6); total must be inside the 174.6 h cap. S11's
+    planning world must include the new cells.
+
+B. RECORD 2 — before DEV (analysis only).
+ 1. C3: full separation. G1, G2, G3, G4, G6, G7 plus an eligible kernel decide freezing and scoring of M3-online,
+    M3-oracle, H2, RQ3 on FINAL. G5 computed exactly as signed (incl. pre-DEV note §1) and reported as a
+    diagnostic. A claim "M3 adequate in region R" needs G5 = PASS and FINAL = PASS in R. Table 3 always shows the
+    G5 status beside the M3 rows. No change to thresholds, estimators, splits, seeds. Include the full clause table
+    of report §3 and the counter-arguments with answers. Seeds 127/131/137 branch, the 2 h wait rule and the
+    P(G5) < 0.8 stop rule lapse; the seeds stay reserved. Disclose: this change follows a logic review and a pilot
+    probe.
+ 2. C2: option B. Drop ln(1+Q_adm) from kernels used for simulation; candidate set becomes 6. Reason in the record
+    is support and identifiability, not citing pilot-2 delta or p99. Q_adm reported as a residual diagnostic on
+    SELECTION.
+ 3. Mean-preservation gate: sign the rule as the code does it (per-run t interval over the nine OPEN-DEV SELECTION
+    runs), stating it replaces the "per-seed" sentence of unsigned spec S5. train_rho pinned exactly per DR-2 R4.4:
+    OPEN-DEV TRAIN of that model.
+ 4. C4: keep the registered hazard (DR-3 R3.5). Add M3-empPMF as a diagnostic (same kernel, same random numbers).
+    Report e_spec = |e(M3-online)| - |e(M3-empPMF)| and e_cond = |e(M3-empPMF)| - |e(M3-oracle)|; they sum exactly
+    to H2's Delta. H2 unchanged. Register one secondary comparison: e_cond > 0 at 0.85 and 0.92, same interval
+    rule; state that this is the part interpreted as "not knowing N in advance".
+ 5. C5.3: note that the H1b interval is conditional on the fixed TRAIN prompt set; add a prompt-cluster bootstrap as
+    a descriptive sensitivity only. C5.4: documentation only.
+ 6. M8 scope on FINAL: per DR-4 §4 and DR-3 R3.11, descriptive report.
+
+C. CATEGORY A — allowed now, no new signature. Exactly these items; each commit cites the signed clause it
+   implements; none may change a threshold, estimator, split or an existing test's expected value:
+ 1. implement pre-DEV note §1 in code (report §3 defect D1);
+ 2. the C1 fixes A1–A6 of report §4, with the tests named there;
+ 3. refuse a manifest with uses_q_adm and no q bound; do not set q_adm = 0 when missing;
+ 4. wire S7 and M8 (report §6, C6) with the named integration test; add the five modules to
+    REQUIRED_ANALYSIS_SOURCE_FILES;
+ 5. report the mean-preservation ratio per load in the freeze record;
+ 6. rehearsal D3 (a command that writes the authorization for the closing stage).
+ Items that depend on record 2 (dropping *_q, G5 separation, M3-empPMF, the G5 report producer) wait for signature.
+
+D. S11: replace the P(G5 = PASS) requirement with two planning-world probabilities: at least one kernel eligible;
+   and the technical gates (incl. c support up to 16) all pass. If either is below 0.8, stop and report before DEV.
+
+Order: record 1 first (it blocks the image), then record 2. Hash freeze and release cut stay on hold. T9 not
+rented.
