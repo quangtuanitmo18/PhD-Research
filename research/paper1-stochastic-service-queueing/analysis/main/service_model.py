@@ -86,6 +86,13 @@ REQUIRED_ANALYSIS_SOURCE_FILES: tuple[str, ...] = (
     "analysis/main/queue_models.py",
     "analysis/main/evaluate.py",
     "analysis/main/uncertainty.py",
+    # Reviewer ruling 2026-12-07 C.4 (audit §6 C6.3): the S7 and M8 FINAL blocks and the modules
+    # they read are part of the analysis code (sample-size record §5 S7, §6D.9; DR-4 §4 M8).
+    "analysis/preregistered/s7_capacity_sensitivity.py",
+    "analysis/preregistered/diagnostics_v4.py",
+    "analysis/preregistered/measurement_checks_v4.py",
+    "analysis/preregistered/measurement_report_v4.py",
+    "analysis/main/service_rate.py",
 )
 DEPENDENCY_LOCK_RELPATH = "uv.lock"
 
