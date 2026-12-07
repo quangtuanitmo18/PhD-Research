@@ -42,6 +42,7 @@ For each completed, state-qualified, NATURAL_EOS request i of an **OPEN-DEV SELE
 3. The DR-5 per-seed 95 % t interval across {R̄_47, R̄_61, R̄_79}: mean ± t_{0.975;2} · s/√3, t_{0.975;2} = 4.302653 (DR-5 R5.3, unchanged).
 4. Threshold and verdicts unchanged: **HOLDS** if the interval lies strictly inside (−0.10, +0.10); **REJECTED** if strictly outside [−0.10, +0.10]; **UNDECIDED** otherwise (as coded, `evaluation_v4.py:296-303`). No multiplicity correction (DR-1 `:89-90`); no sign-flip randomisation for H3 (DR-5 §5 lists H2 and H4 only).
 5. A REJECTED H3 is reported as a failed assumption that motivates Paper B. It never stops FINAL and never changes a Paper 1 model (DR-1 `:83`, `:131`, unchanged).
+6. **Sign of the result** (reviewer, 2026-12-07). The H3 verdict is always reported with the sign of the mean of {R̄_47, R̄_61, R̄_79}. A **REJECTED with a negative mean** is stated as consistent with the mechanical effect of a request freeing its own slot inside its own window (§4: about −0.11 at ρ 0.92 with no interference), and is **not** read as evidence of batch interference. The decision rule of items 3–4 is unchanged.
 
 ## 4. Operating characteristics (Monte Carlo; the rule above was fixed first and not tuned)
 
@@ -56,6 +57,16 @@ Design (ran; README §b): 2 000 replications per world; each replication = 3 see
 
 - **No stop condition fired:** REJECTED is 0 % under both nulls (≤ 5 % required) and 100 % under Alt C2 (≥ 50 % required).
 - **Not reproduced: the expected low power under Alt C1.** The external check reported about 8–16 % REJECTED; this calibration gives 100 %. The likely reason is the tight residual of the pilot-2 calibration (σ ≈ 0.077 for main7b, and the 0.05 floor in C1), which makes the sharing effect large relative to the noise (inferred). **This is not a power claim for DEV.** The limitation the reviewer asked for is kept in §6: at three seeds, smooth sharing with a wider residual can give low power, and UNDECIDED is then the likely outcome.
+- **Sensitivity sweep** (reviewer, 2026-12-07; README section "Sensitivity sweep"; rule unchanged, master seed 20261207, 2 000 replications per level). Multiplicative lognormal noise on each request's work in Alt C1, calibrated so the fitted kernel σ lands at the target:
+
+  | fitted σ | 0.077 | 0.10 | 0.11 | 0.12 | 0.15 | 0.25 | 0.35 | 0.50 |
+  |---|---|---|---|---|---|---|---|---|
+  | Alt C1 REJECTED | 96.3 % | 51.6 % | 24.7 % | 7.9 % | 0 % | 0 % | 0 % | 0 % |
+  | Alt C1 HOLDS | 0 % | 0 % | 0 % | 0.4 % | 24.7 % | 96.6 % | 99.7 % | 99.5 % |
+  | Alt C1 mean R̄ | +0.201 | +0.141 | +0.124 | +0.109 | +0.077 | +0.027 | +0.004 | −0.014 |
+  | Null A REJECTED | 0 % | — | — | — | 0 % | 0 % | 0 % | 0 % |
+
+  Null A stays at 0 % REJECTED (upper Clopper–Pearson bound 0.18 %) and about 9–11 % UNDECIDED at every σ; its −0.11 bias at ρ 0.92 does not move with σ. **Alt C1 power collapses as σ grows, and from σ ≈ 0.15 the rule returns HOLDS although Alt C1 has real interference** (24.7 % at 0.15, ≥ 96.6 % from 0.25). The external check's 8–16 % matches a fitted σ of about 0.115–0.12 in this world (inferred; its calibration is not available here). Pilot 2's main7b σ is 0.077, in the high-power zone.
 - **Null bias at ρ 0.92.** Under both nulls the per-run R at 0.92 centres near −0.11 (mechanical: a request that finishes early frees its slot inside its own predicted window when the queue is non-empty; inferred). The mean over three loads absorbs most of it (R̄ ≈ −0.044), at the cost of about 8 % UNDECIDED under the null. **A per-load reading at 0.92 is biased and is descriptive only.**
 - **Null B is a weak misspecification test** here: TTFT is a small share of S and TPOT varies little, so the log-linear kernel is barely misspecified (inferred).
 - Not simulated: noise in λ̂_cap, host drift, preemption, KV pressure, chunked-prefill overlap (C2 is stylised).
@@ -80,6 +91,7 @@ Kernel: M3 lognormal fitted with `fit_service` on 7 920 main7b TRAIN rows (featu
 
 - The clock choice does not matter here: R from `monotonic_ns` and from `native_scheduled_ns` differ by at most 2.0e-4, with identical exclusions (ran).
 - **Reading (inferred):** the pilot-2 values sit in the range of the alternative worlds, not the nulls. If DEV behaves like pilot 2, REJECTED is the likely H3 outcome. This is per-run, partly in-sample and pilot-only.
+- **Between-run spread** (reviewer, 2026-12-07). In pilot 2 the three SELECTION runs of seed 47 at ρ 0.92 give +0.280, +0.120 and +0.060: a between-run spread much larger than in the synthetic worlds (sd of R̄ about 0.016, §4). The simulation may therefore overstate power, and **UNDECIDED remains a possible outcome on DEV**.
 - **On the reviewer's replay numbers.** The reviewer's figures (realised window 0.08–0.13; predicted window −0.038 at LONG-RHO092 s47, −0.011 at LONG-RHO075 s11, about 0 in the 220-request runs) came from a **no-interference 16-slot replay** of pilot 2, i.e. a null reference, not the observed correlation. They are consistent with this bundle's null references: the realised-window permutation means (+0.09 to +0.16) and the Null A per-load means (about 0 at 0.40–0.75, negative at 0.92). They are not comparable with the observed values in the table (inferred; Claude Code first read them as observed values and could not reproduce them with simpler kernels, `scripts/reviewer_style.py`).
 
 **Mandatory descriptive diagnostics, reported beside H3 (non-gating):**
@@ -98,7 +110,7 @@ Kernel: M3 lognormal fitted with `fit_service` on 7 920 main7b TRAIN rows (featu
 - Centring by λ_r Ŝ_i adjusts for nominal Poisson exposure; it is not the conditional compensator of the admission process.
 - Mechanical feedback through i's own slot release biases R negative near ρ 0.92 (§4), and opposing turnover effects of short and long requests under saturation can attenuate or cancel headcount correlations. Spearman correlations are not additive across loads.
 - So: HOLDS or UNDECIDED does not prove post-admission independence; a combined-load verdict does not imply the same conclusion at each load; REJECTED does not by itself isolate one mechanism; the Monte Carlo characteristics hold only in the tested synthetic worlds (reported with Clopper–Pearson bounds, not as a universal false-positive rate).
-- **Power:** at the signed three seeds (df = 2) H3 can have low power against smooth sharing when the residual is wide; UNDECIDED is then the likely outcome. This calibration did not show it (§4), so it is stated as a limitation, not a measured value.
+- **Power (measured, §4 sweep):** at the signed three seeds (df = 2), power against smooth decode sharing depends on the winning kernel's fitted σ. In the tested world it is high at σ ≈ 0.077 (96 % REJECTED), falls through UNDECIDED near σ 0.10–0.12, and **from σ ≈ 0.15 the rule returns HOLDS under real interference**. So a HOLDS is read as "no detectable association at this residual width", and the report states the fitted σ beside the verdict; HOLDS is not evidence of no interference when σ is about 0.15 or more. This is a reading rule; the decision rule of §3 is unchanged.
 - Pilot-2 long-prompt and decode-TPOT associations are observational evidence consistent with post-admission long-prompt interference localised to decode latency. Iteration-level profiling is needed to separate chunked-prefill compute stalls from long-context KV-bandwidth load. Under bursty arrivals with long prompts the per-step token budget (8 192) can delay admission (one 495 ms episode in pilot 2; G2 (b) note §4).
 
 ## 7. Disclosure and alignment
@@ -121,7 +133,7 @@ Kernel: M3 lognormal fitted with `fit_service` on 7 920 main7b TRAIN rows (featu
 
 ## 9. Downstream changes, only after both signatures
 
-- `analysis/main/evaluation_v4.py`: H3 takes per-run (r_i, ΔA_i) series grouped by seed and load, computes R_{s,l} and R̄_s, checks the seed set {47, 61, 79} and the three loads, and returns the §5 diagnostics; NOT_EVALUATED/NO_QUALIFIED_KERNEL. Tests change: `tests/analysis/test_v4_evaluation.py::test_h3_by_hand_three_seeds_two_degrees_of_freedom` (`:232`); `test_spearman_by_hand_with_ties` (`:213`) is unchanged. Each changed expected value cites this record.
+- `analysis/main/evaluation_v4.py`: H3 takes per-run (r_i, ΔA_i) series grouped by seed and load, computes R_{s,l} and R̄_s, checks the seed set {47, 61, 79} and the three loads, and returns the §5 diagnostics, the sign of the mean (§3 item 6) and the winning kernel's fitted σ (§6); NOT_EVALUATED/NO_QUALIFIED_KERNEL. Tests change: `tests/analysis/test_v4_evaluation.py::test_h3_by_hand_three_seeds_two_degrees_of_freedom` (`:232`); `test_spearman_by_hand_with_ties` (`:213`) is unchanged. Each changed expected value cites this record.
 - A new E[ln S] helper next to `distribution_moments` in `analysis/main/service_model.py` (documentation of the closed forms; it does not change R).
 - `analysis/main/pipeline_v4.py` does not exist yet (read). Plan D builds it:
   - **Task 1** (`model_rows_v4`): engine `native_scheduled_ns` / `native_output_envelope_ns` and decision_id per request, not the client clock.
@@ -134,5 +146,9 @@ Kernel: M3 lognormal fitted with `fit_service` on 7 920 main7b TRAIN rows (featu
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+Reviewer's three additions of 2026-12-07 are written in: §3 item 6 (sign of the result), §4 sensitivity sweep and §6 power, §5 between-run spread. The reviewer accepted the §8 corrections. The reviewer asked to see the draft again only if the sweep showed REJECTED above 5 % in a no-interference world; it did not (0 % at every σ). **New since the reviewer's acceptance:** the sweep shows HOLDS under real interference from σ ≈ 0.15; §6 now carries a reading rule for HOLDS (fitted σ reported beside the verdict). The decision rule is unchanged.
+
+| Role | Name | Date | Words used |
+|---|---|---|---|
+| Reviewer | (reviewer) | 2026-12-07 | "Phụ lục H3 được chấp nhận với ba điểm bổ sung ngày 2026-12-07." (relayed by the researcher in chat, 2026-12-07) |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |

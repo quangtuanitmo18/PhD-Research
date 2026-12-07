@@ -231,3 +231,113 @@ a7b811930c71e4aa1c394668947ebc5203d2a38d4d5cfbcc96e0dfad12520dc5  outputs/mc-alt
 - **Null B noise:** TTFT and TPOT noise are drawn independently. Their residual correlation in pilot 2 was not modelled.
 - **3B kernel:** fitted on two TRAIN runs, one of which is the analysed run itself.
 - **Not done:** no commit, no tests run, no `graphify update` (no repository code changed).
+
+## Sensitivity sweep (reviewer 2026-12-07)
+
+**What was run.** The rule is unchanged (`h3_common.rule_run`, `mc_h3.replication`). The master seed is the same (20261207). The per-run seeds are the same as in the base runs, because the world names `altC1` and `nullA` are kept. So the arrivals and marks are the same random numbers; only the service noise changes.
+
+- **Alt C1:** each request's work (N + P(L)/tpot(1) tokens) is multiplied by mean-one lognormal noise exp(sZ − s²/2), with Z drawn from the run's RNG. The M3 lognormal kernel is refitted in every replication on that world's synthetic TRAIN runs.
+- **Choosing s:** for each target fitted σ, s was set by bisection on the mean fitted σ of 8 calibration replications (rep indices ≥ 1 000 000, disjoint from the reported replications). Results are in `outputs/sweep-calibration.json` and `outputs/sweep-calibration-extra.json`.
+- **Null A:** the true σ is set to the level, and the analysis kernel is the true kernel.
+- **Capacity:** λ̂_cap is recomputed for each world and level.
+- **Size:** 2 000 replications per level. Wall time was about 45 s per Alt C1 level and about 21 s per Null A level.
+- **Extra levels:** the levels requested were σ 0.077, 0.15 and 0.25. I added 0.35 and 0.50 (both worlds), and 0.10, 0.11 and 0.12 (Alt C1 only) to locate where power falls.
+
+Brackets in the tables are Clopper–Pearson 95 % bounds.
+
+**Alt C1 by fitted kernel σ**
+
+| Target σ | Noise s | Achieved fitted σ, mean (sd) | λ̂_cap (rps) | HOLDS | UNDECIDED | REJECTED | Mean R̄ (sd) | Mean R at 0.40 / 0.75 / 0.92 |
+|---|---|---|---|---|---|---|---|---|
+| base (no noise) | 0 | 0.0500 (floor) | 1.542 | 0 | 0 | 2000 (1.000) [0.998, 1] | +0.426 (0.016) | +0.443 / +0.566 / +0.269 |
+| 0.077 | 0.0621 | 0.0771 (0.0006) | 1.542 | 0 (0.000) [0, 0.002] | 74 (0.037) [0.029, 0.046] | 1926 (0.963) [0.954, 0.971] | +0.201 (0.012) | +0.254 / +0.294 / +0.054 |
+| 0.10 | 0.0890 | 0.1000 (0.0007) | 1.543 | 0 (0.000) [0, 0.002] | 967 (0.483) [0.461, 0.506] | 1033 (0.516) [0.494, 0.539] | +0.141 (0.011) | +0.196 / +0.217 / +0.011 |
+| 0.11 | 0.1001 | 0.1100 (0.0007) | 1.543 | 0 (0.000) [0, 0.002] | 1505 (0.752) [0.733, 0.771] | 495 (0.247) [0.229, 0.267] | +0.124 (0.011) | +0.178 / +0.194 / −0.001 |
+| 0.12 | 0.1109 | 0.1199 (0.0008) | 1.543 | 9 (0.004) [0.002, 0.009] | 1833 (0.916) [0.904, 0.928] | 158 (0.079) [0.068, 0.092] | +0.109 (0.011) | +0.163 / +0.175 / −0.011 |
+| 0.15 | 0.1427 | 0.1498 (0.0010) | 1.543 | 494 (0.247) [0.228, 0.267] | 1506 (0.753) [0.733, 0.772] | 0 (0.000) [0, 0.002] | +0.077 (0.010) | +0.130 / +0.134 / −0.032 |
+| 0.25 | 0.2455 | 0.2497 (0.0016) | 1.544 | 1932 (0.966) [0.957, 0.974] | 68 (0.034) [0.026, 0.043] | 0 (0.000) [0, 0.002] | +0.027 (0.009) | +0.076 / +0.068 / −0.064 |
+| 0.35 | 0.3465 | 0.3495 (0.0022) | 1.545 | 1994 (0.997) [0.993, 0.999] | 6 (0.003) [0.001, 0.007] | 0 (0.000) [0, 0.002] | +0.004 (0.009) | +0.052 / +0.038 / −0.078 |
+| 0.50 | 0.4970 | 0.4991 (0.0032) | 1.547 | 1989 (0.995) [0.990, 0.997] | 11 (0.005) [0.003, 0.010] | 0 (0.000) [0, 0.002] | −0.014 (0.009) | +0.033 / +0.015 / −0.090 |
+
+The base row is taken from `outputs/mc-altC1.json`.
+
+**Null A by true (= analysis) kernel σ**
+
+| σ | λ̂_cap (rps) | HOLDS | UNDECIDED | REJECTED | Mean R̄ (sd) | Mean R at 0.40 / 0.75 / 0.92 |
+|---|---|---|---|---|---|---|
+| 0.077 | 1.601 | 1832 (0.916) [0.903, 0.928] | 168 (0.084) [0.072, 0.097] | 0 (0.000) [0, 0.002] | −0.044 (0.008) | +0.000 / −0.023 / −0.108 |
+| 0.15 | 1.588 | 1818 (0.909) [0.896, 0.921] | 182 (0.091) [0.079, 0.104] | 0 (0.000) [0, 0.002] | −0.044 (0.008) | +0.000 / −0.024 / −0.109 |
+| 0.25 | 1.557 | 1821 (0.910) [0.897, 0.923] | 179 (0.089) [0.077, 0.103] | 0 (0.000) [0, 0.002] | −0.045 (0.008) | +0.000 / −0.025 / −0.109 |
+| 0.35 | 1.512 | 1807 (0.903) [0.890, 0.916] | 193 (0.097) [0.084, 0.110] | 0 (0.000) [0, 0.002] | −0.045 (0.008) | +0.000 / −0.026 / −0.110 |
+| 0.50 | 1.421 | 1773 (0.886) [0.872, 0.900] | 227 (0.114) [0.100, 0.128] | 0 (0.000) [0, 0.002] | −0.046 (0.008) | +0.000 / −0.028 / −0.112 |
+
+**Stop condition (REJECTED > 5 % in any Null A level): did not fire.** REJECTED is 0/2000 at every σ (upper CP bound 0.18 %).
+
+**Findings:**
+1. **Power falls steeply with kernel σ.** In Alt C1, the share REJECTED is:
+   - 100 % at σ 0.05 (the floor);
+   - 96 % at σ 0.077;
+   - 52 % at σ 0.10;
+   - 25 % at σ 0.11;
+   - 8 % at σ 0.12;
+   - 0 % from σ 0.15 upward.
+
+   The external check's 8–16 % REJECTED lies between fitted σ 0.11 and 0.12 in this world. Its result is therefore consistent with a fitted residual σ of about 0.115–0.12. I cannot confirm that this was its σ; its calibration is not available here.
+2. **Above σ ≈ 0.15 the rule returns HOLDS under Alt C1, which has real decode-sharing interference.** HOLDS is 25 % at 0.15, 97 % at 0.25 and above 99 % at 0.35 and 0.50.
+
+   The reason: the interference signal in r stays the same size while the residual noise grows, so ρ(r, ΔA) shrinks toward the null value. The null's mechanical negative bias at 0.92 (about −0.11) partly offsets the remaining positive signal.
+
+   So HOLDS is evidence of no interference **only when the fitted kernel σ is small enough for the effect to show**. In this world that means σ ≲ 0.10. This is a property of the fixed rule. It is reported, not tuned.
+3. **Null A is insensitive to σ.** Under Null A, R̄ ≈ −0.044 to −0.046 at every σ, and UNDECIDED rises only slightly, from 8.4 % to 11.4 %. The 0.92 bias of about −0.11 does not depend on σ.
+4. **Pilot-2 σ is in the high-power region.** The pilot-2 main7b lognormal σ is 0.077, so if DEV's σ is similar, the rule would have high power against C1-type interference.
+
+**Commands** (from this folder, same `PY` and `CODE` as above):
+
+```bash
+$PY scripts/mc_h3_sweep.py calibrate "$CODE" outputs/world-cal.json outputs/sweep-calibration.json 0.077,0.15,0.25,0.35,0.5 8
+$PY scripts/mc_h3_sweep.py calibrate "$CODE" outputs/world-cal.json outputs/sweep-calibration-extra.json 0.10,0.11,0.12 8
+# altC1: s = 0.0621 (s077), 0.089 (s100), 0.1001 (s110), 0.1109 (s120), 0.1427 (s150), 0.2455 (s250), 0.3465 (s350), 0.497 (s500)
+# nullA: sigma = 0.077, 0.15, 0.25, 0.35, 0.5
+$PY scripts/mc_h3_sweep.py run "$CODE" outputs/world-cal.json outputs/sweep-<world>-<tag>.json <world> <level> 2000 8 > outputs/sweep-<world>-<tag>.summary.txt
+```
+
+**Not verified in the sweep:**
+- The noise is mean-one and independent across requests. It does not model correlated noise or noise that depends on the marks.
+- Null B and Alt C2 were not swept.
+- The rule's behaviour at σ ≥ 0.15 under other alternatives is not characterised.
+
+**SHA-256 of the new files.** README.md before this section was appended: see the line below. The earlier text is unchanged.
+
+```
+e323a729277a8d65786fa0c711f2931b7161733b7a8984f49a47de51bdc6aebc  scripts/mc_h3_sweep.py
+9865a38c0a89066c0f795eea00c8e10ea4e8529b11fab161245bded228898078  outputs/sweep-calibration.json
+31182f11c4fa134f89837553a710b3fdfde7977b346f510ac24e423756b1f841  outputs/sweep-calibration-extra.json
+6f28c2e1e8683aad5dcd5a88a1e1d1651def167a4c4e8731ec5ccec678672879  outputs/sweep-altC1-s077.json
+9ff7dc023e1be5f55f8df1eabb623302d6b6be8e06ba2764dccf1bafc3b54afe  outputs/sweep-altC1-s077.summary.txt
+42d226e99b318aa62f120fd1907ae627eefe2911fecca8030d3f21a757790ec5  outputs/sweep-altC1-s100.json
+0fdbb66df70dccaa45c23bb3601a7714293f3fba44ef60b7a527318eaa5b8b41  outputs/sweep-altC1-s100.summary.txt
+b8b67a0decc8ad44957f8f107ce22f319a11a3cee717f4eee7e6a64d79e40f99  outputs/sweep-altC1-s110.json
+73fc334afaade1311be4eded7b399a1d62b8a0329d17c152e71f3f91b29ef759  outputs/sweep-altC1-s110.summary.txt
+2e0ef08a887f713d603c586add2d26a8dab1a78e4db3dd19d0f62c42b5011348  outputs/sweep-altC1-s120.json
+8acd65b08eda49b38749bff8d53c37effe0a8e822637b4390dd51b2bac421a12  outputs/sweep-altC1-s120.summary.txt
+6c149f881efc3172afac220be8110b20754e5f8232915bff0964a07aabfde65f  outputs/sweep-altC1-s150.json
+d48630e9e1652a4cd0d1491d5abd2f2d0d27261f19e370114a33339a29d63a65  outputs/sweep-altC1-s150.summary.txt
+ca1d46115c6985c3e4801e8f2c9c97c15b4ebec3807c3c11a810a078923b1642  outputs/sweep-altC1-s250.json
+30842805ddf00162a1fbafc986f45d4b691b5dfca675f7e9ccd542a76b400770  outputs/sweep-altC1-s250.summary.txt
+db7d4290cbce617f6e93806ff53f278a8af1e3432228f4a0c2c2174d39445912  outputs/sweep-altC1-s350.json
+f69461bfdc9ef50ef3cdba0fee58c3a67cc3136ce5635977fa2d23777d6e4e95  outputs/sweep-altC1-s350.summary.txt
+4cf576715f608167ff1e0d94bd16e42dc3e593b7bae3cd3f10d2bae2a9dc8580  outputs/sweep-altC1-s500.json
+42e446675a22c26957d33ff816ecd3fb691233f5c2b2ad802a6043492b44cebd  outputs/sweep-altC1-s500.summary.txt
+3cf9d074dfd4d86230ced7743ada9e482fe6c73cf316a6f3587b0f20488dd834  outputs/sweep-nullA-s077.json
+255a44f4109e02684575139691e1d604ebd8ee76c15255d9d990ecf6241de1ed  outputs/sweep-nullA-s077.summary.txt
+31021b670b148d335653a49d70986669992ed91005e78351658f3226d0ddcdd1  outputs/sweep-nullA-s150.json
+909264744902168f61e6f630df894044c23788a7ff04a5e1bdfaad9733f7e463  outputs/sweep-nullA-s150.summary.txt
+f99d4f6028f66facbe519db34c3a9faf989485f29509cf963adc3534a04198b2  outputs/sweep-nullA-s250.json
+a489a4683f02881d624cbf97939a67ed295a854f554e885819dab2e99732c65c  outputs/sweep-nullA-s250.summary.txt
+0c5e990bda8ef016a9c471837227957fb28feac4deb2a38b6b8cb098394799f5  outputs/sweep-nullA-s350.json
+2646eb46b69b1a1d1a52d2c3cf99ff8110e38887dcd607b7d3d615b890104caa  outputs/sweep-nullA-s350.summary.txt
+2eb15f4d170cb3261ab29ddb2d62395f5785ac7bde3d561f8ccb58918106d5e2  outputs/sweep-nullA-s500.json
+799d3d0283a3289a9e9383de5a2ecb38c758569d1c4b748444e2ce20e3dfdfb5  outputs/sweep-nullA-s500.summary.txt
+```
+
+README.md before this section was appended (SHA-256): `b84520c67090833048a2795d84c69e243b536fc6779a747b2a0d7267233c569c`.
