@@ -296,3 +296,27 @@ def test_select_v4_empty_train_raises() -> None:
     sel = _service_rows("SELECTION", 3, 50, 12)
     with pytest.raises(ValueError, match="TRAIN rows must not be empty"):
         sm.select_service_family_v4([], sel, families=("lognormal", "token_linear"), contract=v4_contract())
+
+
+def test_mean_preservation_check_reports_ratio_by_load() -> None:
+    """Category A, reviewer ruling 2026-12-07 C.5 (audit §4): the per-run ratios grouped by the rows'
+    rho_target, with run ids. Eligibility, the interval and every other key stay as before."""
+    model = _constant_kernel(1.0, 0.2)
+    mean = math.exp(0.02)
+    loads = {"a": 0.40, "b": 0.40, "c": 0.75, "d": 0.92, "e": None}
+    sel = [
+        {**r, **({} if loads[r["run_id"]] is None else {"rho_target": loads[r["run_id"]]})}
+        for r in _obs_rows("SELECTION", {"a": [mean] * 2, "b": [1.01 * mean] * 2, "c": [0.99 * mean] * 2,
+                                         "d": [mean] * 2, "e": [mean] * 2})
+    ]
+    res = sm.mean_preservation_check(model, sel)
+    plain = sm.mean_preservation_check(model, [{k: v for k, v in r.items() if k != "rho_target"} for r in sel])
+    assert {k: v for k, v in res.items() if k != "ratio_by_load"} == {
+        k: v for k, v in plain.items() if k != "ratio_by_load"}
+    assert res["ratio_by_load"] == {
+        "0.40": {"a": res["ratio_by_run"]["a"], "b": res["ratio_by_run"]["b"]},
+        "0.75": {"c": res["ratio_by_run"]["c"]},
+        "0.92": {"d": res["ratio_by_run"]["d"]},
+        "NONE": {"e": res["ratio_by_run"]["e"]},
+    }
+    assert plain["ratio_by_load"] == {"NONE": plain["ratio_by_run"]}

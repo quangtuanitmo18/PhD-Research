@@ -1894,6 +1894,9 @@ def mean_preservation_check(
 ) -> dict[str, object]:
     """Ratio of predicted to observed mean service time on SELECTION, per run, with a t interval.
 
+    ``ratio_by_load`` repeats the per-run ratios grouped by the rows' ``rho_target`` (key ``"0.40"``
+    etc., ``"NONE"`` without a load, ``"MIXED"`` for a run with several), with their run ids.
+
     For run r the ratio is sum_i E[S | x_i, z_i, N_i] / sum_i S_i (oracle N: the kernel alone is
     checked). The 95 % interval is the per-seed t interval over runs; the kernel is eligible when
     the whole interval lies inside ``MEAN_PRESERVATION_BAND``. Fewer runs than the decision
@@ -1915,6 +1918,16 @@ def mean_preservation_check(
         obs[run_id].append(s_obs)
     ratios = {run: math.fsum(pred[run]) / math.fsum(obs[run]) for run in sorted(pred)}
     interval = per_seed_t_interval(ratios)
+    # Reviewer ruling 2026-12-07 C.5 (audit §4): the same per-run ratios grouped by the rows'
+    # planned load, reported only; eligibility and the interval above are unchanged.
+    loads_by_run: dict[str, set[str]] = defaultdict(set)
+    for row in selection:
+        rho = row.get("rho_target")
+        loads_by_run[str(row.get("run_id", "default"))].add("NONE" if rho is None else f"{float(rho):.2f}")
+    ratio_by_load: dict[str, dict[str, float]] = defaultdict(dict)
+    for run, ratio in ratios.items():
+        keys = loads_by_run[run]
+        ratio_by_load[next(iter(keys)) if len(keys) == 1 else "MIXED"][run] = ratio
     low, high = MEAN_PRESERVATION_BAND
     eligible = (
         interval.lower is not None
@@ -1925,6 +1938,7 @@ def mean_preservation_check(
     return {
         "family": model.family,
         "ratio_by_run": ratios,
+        "ratio_by_load": {load: dict(runs) for load, runs in sorted(ratio_by_load.items())},
         "ratio": interval.point,
         "ci95": None if interval.lower is None else [interval.lower, interval.upper],
         "n_runs": interval.n_clusters,
