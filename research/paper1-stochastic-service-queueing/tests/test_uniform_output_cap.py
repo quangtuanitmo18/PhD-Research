@@ -45,9 +45,10 @@ def test_p05_is_4096_1024_with_half_n() -> None:
 
     configs = Path(__file__).resolve().parents[1] / "configs"
     # (campaign, P05 runs, P05 target, P05 budget, runs, completions, attempts)
-    # by the signed uniform-cap amendment A4 (2026-11-25); dev/main totals: sample-size record 2026-12-04 §2
-    cases = (("pilot", 2, 100, 110, 26, 17_300, None), ("dev", 5, 250, 275, 42, 72_550, 79_805),
-             ("main", 1, 250, 275, 112, 335_878, 369_461))
+    # by the signed uniform-cap amendment A4 (2026-11-25); dev/main totals: sample-size record 2026-12-04 §2,
+    # amended by record 1 of 2026-12-07 §7 (attempts 1.1 x target, §6.1)
+    cases = (("pilot", 2, 100, 110, 26, 17_300, None), ("dev", 5, 250, 275, 44, 74_550, 82_005),
+             ("main", 1, 250, 275, 122, 350_878, 385_961))
     for name, n_runs, target, budget, runs_total, completions, attempts in cases:
         plan = expand_runs(load_campaign(configs / f"nvidia-campaign-v4-{name}.toml"))
         p05 = [r for r in plan if r.stage == "E1" and r.cell_id == "P05"]
@@ -58,7 +59,7 @@ def test_p05_is_4096_1024_with_half_n() -> None:
         assert sum(r.completion_target for r in plan) == completions
         if attempts is not None:
             assert sum(r.attempt_budget for r in plan) == attempts
-    assert nvidia_contract.V4_PILOT_COMPLETIONS == 17_300 and nvidia_contract.V4_MAIN_COMPLETIONS == 335_878  # sample-size record 2026-12-04 §2
+    assert nvidia_contract.V4_PILOT_COMPLETIONS == 17_300 and nvidia_contract.V4_MAIN_COMPLETIONS == 350_878  # sample-size record 2026-12-04 §2; record 1 of 2026-12-07 §7
 
 
 def test_mix1_attempt_context_limit() -> None:

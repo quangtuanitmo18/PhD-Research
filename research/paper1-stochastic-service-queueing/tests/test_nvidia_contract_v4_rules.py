@@ -161,8 +161,32 @@ def test_main_count_is_checked_for_the_signed_main_config() -> None:
     # bounds and under the cap passes the cell check and must be stopped by the contract count.
     cell = _cell(raw, "E3", "RHO075")
     cell["completion_target"], cell["attempt_budget"] = 6_000, 6_600  # E3 total 219 328 <= 220 000
-    with pytest.raises(ValueError, match="112 runs / 335 878 completions"):
+    with pytest.raises(ValueError, match="122 runs / 350 878 completions"):  # record 1 of 2026-12-07 §7
         _parse(raw)
+
+
+def test_record1_cells_in_the_contract_table() -> None:
+    """Record 1 of 2026-12-07 (SIGNED 25a7186) §1, §4, §5a: the new TRAIN cells and their sizes."""
+    table = nc.v4_cell_table()
+    train_only = (nc.SeedSplit(11, Split.TRAIN), nc.SeedSplit(29, Split.TRAIN))
+    expected = {
+        ("OPEN-DEV", "RHO020"): (0.20, None, 1_000),
+        ("OPEN-DEV-3B", "RHO020"): (0.20, None, 1_500),
+        ("OPEN-DEV-3B", "RHO040"): (0.40, None, 2_000),
+        ("OPEN-DEV-3B", "RHO075"): (0.75, None, 2_000),
+        ("OPEN-DEV-3B", "RHO085"): (0.85, None, 2_000),
+        ("CL-MIX1-3B", "K12"): (None, 12, 1_000),
+    }
+    for key, (rho, k, target) in expected.items():
+        cell = table[key]
+        assert (cell.rho_nominal, cell.client_concurrency, cell.completion_target, cell.attempt_budget,
+                cell.seed_splits, cell.workload_id) == (rho, k, target, nc.attempt_budget_for(target),
+                                                        train_only, "MIX1"), key
+        assert cell.arrival_mode is (ArrivalMode.CLOSED_LOOP if k else ArrivalMode.POISSON_RHO)
+    assert sorted(c for s, c in table if s == "CL-MIX1-3B") == ["K01", "K02", "K04", "K08", "K12", "K16"]
+    assert sorted(c for s, c in table if s == "OPEN-DEV-3B") == ["RHO020", "RHO040", "RHO075", "RHO085"]
+    assert sorted(c for s, c in table if s == "OPEN-DEV") == ["RHO020", "RHO040", "RHO075", "RHO092"]
+    assert (nc.V4_MAIN_RUNS, nc.V4_MAIN_COMPLETIONS) == (122, 350_878)  # record 1 §7
 
 
 def test_attempt_budget_rule() -> None:

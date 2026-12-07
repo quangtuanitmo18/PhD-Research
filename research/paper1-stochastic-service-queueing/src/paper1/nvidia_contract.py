@@ -1051,8 +1051,11 @@ V4_E3_FLOORS: Mapping[str, int] = {
 V4_E6_SHAPE = 0.5
 V4_E6_SEQUENCE_SOURCE = "E3/RHO075"
 V4_FINAL_STAGES: frozenset[str] = frozenset({"E3", "E5", "E6"})
-V4_MAIN_RUNS = 112  # sample-size record 2026-12-04 §2 (contract count)
-V4_MAIN_COMPLETIONS = 335_878  # sample-size record 2026-12-04 §2 (contract count; P05 at 250 by amendment A4)
+# sample-size record 2026-12-04 §2 (contract count; P05 at 250 by amendment A4), amended by record 1 of
+# 2026-12-07 §7 (docs/decisions/2026-12-07-paper1-pre-release-campaign-amendment.md): 112 -> 122 runs,
+# 335 878 -> 350 878 completions
+V4_MAIN_RUNS = 122
+V4_MAIN_COMPLETIONS = 350_878
 # A CL-MIX1 level whose SELECTION seeds have their own target is split into two cells; the
 # SELECTION runs are the cell with this suffix (K01-S, K16-S; sample-size record 2026-12-04 §2).
 V4_SELECTION_CELL_SUFFIX = "-S"
@@ -1140,7 +1143,7 @@ def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
     }
     for model, stage, levels in (
         ("main7b", "CL-MIX1", (1, 2, 4, 8, 12, 16)),
-        ("external3b", "CL-MIX1-3B", (1, 2, 4, 8, 16)),
+        ("external3b", "CL-MIX1-3B", (1, 2, 4, 8, 12, 16)),  # K12-3B: record 1 of 2026-12-07 §4
     ):
         for k in levels:
             if model == "main7b":
@@ -1154,8 +1157,13 @@ def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
     for rho in (0.40, 0.75, 0.92):
         cells.append(cell("OPEN-DEV", f"RHO{round(rho * 100):03d}", "main7b", ArrivalMode.POISSON_RHO,
                           natural, dev_splits, 2_000, workload_id="MIX1", rho_nominal=rho))
-    cells.append(cell("OPEN-DEV-3B", "RHO075", "external3b", ArrivalMode.POISSON_RHO, natural,
-                      train_only, 2_000, workload_id="MIX1", rho_nominal=0.75))
+    # record 1 of 2026-12-07 §5a: 0.20 TRAIN cells for C_adm = 1 support (7B 2 x 1 000, 3B 2 x 1 500);
+    # §1: OPEN-DEV-3B at 0.40, 0.75 and 0.85, 2 x 2 000 each
+    cells.append(cell("OPEN-DEV", "RHO020", "main7b", ArrivalMode.POISSON_RHO, natural,
+                      train_only, 1_000, workload_id="MIX1", rho_nominal=0.20))
+    for rho, target in ((0.20, 1_500), (0.40, 2_000), (0.75, 2_000), (0.85, 2_000)):
+        cells.append(cell("OPEN-DEV-3B", f"RHO{round(rho * 100):03d}", "external3b", ArrivalMode.POISSON_RHO,
+                          natural, train_only, target, workload_id="MIX1", rho_nominal=rho))
     for rho in (0.20, 0.40, 0.60, 0.75, 0.85, 0.92):
         cell_id = f"RHO{round(rho * 100):03d}"
         cells.append(cell("E3", cell_id, "main7b", ArrivalMode.POISSON_RHO, natural, final_splits,
@@ -1318,7 +1326,8 @@ def _validate_v4(config: CampaignConfig, runs: tuple[RunPlan, ...]) -> None:
         and (len(runs) != V4_MAIN_RUNS or sum(run.completion_target for run in runs) != V4_MAIN_COMPLETIONS)
     ):
         raise ValueError(
-            "campaign v4 main does not match 112 runs / 335 878 completions (sample-size record 2026-12-04 §2)"
+            "campaign v4 main does not match 122 runs / 350 878 completions "
+            "(sample-size record 2026-12-04 §2, record 1 of 2026-12-07 §7)"
         )
 
 
