@@ -18,6 +18,7 @@ from paper1 import nvidia_calibration as cal
 from paper1 import nvidia_commands as cmds
 from paper1.nvidia_evidence import build_stage_manifest
 from tests.operator_workflow_fixtures import REPO_ROOT, OperatorWorkflowFixture
+from tests.v4_three_campaign_fixture import ThreeCampaigns
 
 DEV = "nvidia-campaign-v4-dev"
 DEV_3B = "nvidia-campaign-v4-dev-3b"
@@ -131,14 +132,21 @@ def test_a_later_freeze_never_rewrites_an_existing_7b_freeze(seeded: _Seeded) ->
     scenario = json.loads((d7 / "qualification" / "scenario-freeze.json").read_text(encoding="utf-8"))
     assert sorted(scenario["capacities_rps"]) == ["main7b"]
 
-    # 1. the 3B calibration campaign freezes in its own directory
-    d3, t3 = seeded.seat(DEV_3B)
-    sha3 = str(seeded.candidate(d3, t3, SKEL_3B)["manifest_sha256"])
-    assert seeded.freeze(d3, t3, SKEL_3B, sha3, "b") == 0
+    # 1. the 3B calibration campaign freezes in its own directory. Config-digest note §6, signed
+    # 2026-12-07: DEV and DEV-3B are seated as separate campaigns with their own contract digests
+    # (the earlier seating stamped the copied 7B report with the DEV-3B digest, which A' refuses).
+    camps = ThreeCampaigns(seeded.tmp / "three-campaigns")
+    camps.build_dev()
+    d7_sep = camps.dir(DEV)
+    frozen_sep = _tree(d7_sep)
+    scenario_sep = json.loads((d7_sep / "qualification" / "scenario-freeze.json").read_text(encoding="utf-8"))
+    camps.build_dev3b()
+    d3 = camps.dir(DEV_3B)
+    assert _tree(d7_sep) == frozen_sep
     assert _tree(d7) == frozen
     scenario_3b = json.loads((d3 / "qualification" / "scenario-freeze.json").read_text(encoding="utf-8"))
     assert sorted(scenario_3b["capacities_rps"]) == ["external3b", "main7b"]
-    assert scenario_3b["capacities_rps"]["main7b"] == scenario["capacities_rps"]["main7b"]
+    assert scenario_3b["capacities_rps"]["main7b"] == scenario_sep["capacities_rps"]["main7b"]
 
     # 2. the same freeze again is a no-op
     assert seeded.freeze(d7, t7, SKEL_7B, sha7, "c") == 0
@@ -208,36 +216,20 @@ MODEL_FREEZE_KEYS = (
 
 
 def _seat_v4_final(seeded: _Seeded) -> tuple[Path, Path]:
-    """A FINAL directory whose two DEV scenario freezes (7B DEV, 3B calibration) are built from
-    the same calibration files as its own, copied in and named by its runtime config: the inputs
-    of C8 (FINAL freeze equals the DEV calibration), which decision (e) keeps.
+    """A FINAL directory seated in the signed pod order: DEV (7B), DEV-3B (3B) and FINAL as three
+    separate campaigns with their own contract digests and preflights, the calibration files and
+    the two DEV scenario freezes copied verbatim into FINAL (the inputs of C8, which decision (e)
+    keeps).
 
-    The fixture stamps each campaign's own config digest into its capacity reports, so DEV and
-    DEV-3B directories seated separately cannot share one calibration; the DEV freezes are made
-    here with ``freeze_rates_and_deadlines`` from the FINAL directory's (verbatim) files.
+    Config-digest note §6, signed 2026-12-07 (condition 6): this replaces the earlier seating,
+    which stamped both capacity reports with the FINAL contract digest and built the DEV freezes
+    from the FINAL directory's own files; under option A' a capacity report carrying any digest
+    other than its calibrating campaign's signed one is refused.
     """
-    final_dir, final_toml = seeded.seat(FINAL)
-    qual = final_dir / "qualification"
-    caps = {m: cal.capacity_report_from_dict(json.loads((qual / f"capacity-{m}.json").read_text(encoding="utf-8")))
-            for m in ("main7b", "external3b")}
-    dls = {m: cal.deadline_calibration_from_dict(
-        json.loads((qual / f"deadline-cal-{m}.json").read_text(encoding="utf-8"))) for m in ("main7b", "external3b")}
-    for name, key, skeletons in (
-        ("dev-scenario-freeze.json", cmds.DEV_SCENARIO_FREEZE_PATH_KEY, SKEL_7B),
-        ("dev3b-scenario-freeze.json", cmds.DEV3B_SCENARIO_FREEZE_PATH_KEY, SKEL_3B),
-    ):
-        dev_freeze = cal.freeze_rates_and_deadlines(
-            capacities=caps, deadline_calibrations=dls,
-            skeletons=[cal.skeleton_schedule_from_dict(s) for s in skeletons],
-            operator_cost_approved=True, include_deadline_quantiles=True,
-            raw_file_inventory=cmds.v4_capacity_workload_inventory(qual, ("main7b", "external3b")),
-        )
-        (final_dir / "manifest" / name).write_text(json.dumps(cal.scenario_freeze_to_dict(dev_freeze)), encoding="utf-8")
-    (final_dir / "manifest" / "runtime-config.json").write_text(json.dumps({
-        cmds.DEV_SCENARIO_FREEZE_PATH_KEY: "manifest/dev-scenario-freeze.json",
-        cmds.DEV3B_SCENARIO_FREEZE_PATH_KEY: "manifest/dev3b-scenario-freeze.json",
-    }), encoding="utf-8")
-    return final_dir, final_toml
+    camps = ThreeCampaigns(seeded.tmp / "three-campaigns")
+    camps.build_dev()
+    camps.build_dev3b()
+    return camps.build_final(), camps.toml(FINAL)
 
 
 def test_v4_final_freeze_needs_no_model_freeze_and_seals_none(seeded: _Seeded, monkeypatch) -> None:

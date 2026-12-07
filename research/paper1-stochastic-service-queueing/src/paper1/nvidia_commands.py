@@ -6884,6 +6884,163 @@ def _extract_calibration_fingerprint_dict(
     return fp
 
 
+V4_DEV_3B_CAMPAIGN_ID = "nvidia-campaign-v4-dev-3b"
+
+
+def v4_two_campaign_calibration(campaign_id: object, cfg: Any | None, contract_mode: str | None) -> bool:
+    """True where the signed pod order seats capacity reports of two v4 DEV campaigns in one freeze:
+    the DEV-3B scenario freeze and the FINAL scenario freeze (config-digest note option A')."""
+    if not is_v4_campaign(campaign_id, cfg):
+        return False
+    cfg_id = getattr(cfg, "campaign_id", None)
+    return contract_mode == "FINAL" or V4_DEV_3B_CAMPAIGN_ID in {str(campaign_id), cfg_id}
+
+
+def _v4_release_payload(
+    campaign_dir: Path, hooks: Mapping[str, Any] | None, rt_cfg: Mapping[str, Any] | None
+) -> Mapping[str, Any]:
+    """The release descriptor whose ``phase_campaigns_v4`` names the two signed contract digests.
+
+    The ``release_manifest`` hook (mapping or path), else ``release_path`` of the hooks or the
+    runtime config, else the campaign's ``manifest/release.json`` (the copy preflight writes).
+    The descriptor is bound to the reports by ``v4_calibration_config_digests`` (its file digests
+    must hash to their ``source_sha256``). Raises ``ValueError`` when there is none.
+    """
+    hk = hooks if isinstance(hooks, Mapping) else {}
+    rc = rt_cfg if isinstance(rt_cfg, Mapping) else {}
+    raw: Any = hk.get("release_manifest") or hk.get("release_path") or rc.get("release_path")
+    if isinstance(raw, Mapping):
+        return raw
+    path = Path(raw) if isinstance(raw, (str, Path)) and str(raw).strip() else campaign_dir / "manifest" / "release.json"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"config-digest note: no release descriptor to read phase_campaigns_v4 from ({path})")
+    loaded = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, Mapping):
+        raise ValueError(f"release descriptor {path} is not a JSON object")  # noqa: TRY004
+    return loaded
+
+
+def _verified_preflight_payload(payload: object, *, label: str) -> tuple[str, dict[str, object]]:
+    """(evidence_sha256, canonical payload) of a preflight report whose digest verifies."""
+    from paper1.nvidia_evidence import preflight_report_payload
+    from paper1.nvidia_qualification import preflight_report_from_dict
+
+    if not isinstance(payload, Mapping) or payload.get("preflight_ok") is not True:
+        raise ValueError(f"{label} is not a passing preflight report")
+    report = preflight_report_from_dict(payload)  # recomputes and checks evidence_sha256
+    return str(report.evidence_sha256), preflight_report_payload(report)
+
+
+def v4_calibration_provenance_check(
+    campaign_dir: Path,
+    campaign_id: str,
+    *,
+    pre_rep: Any,
+    q_rep: Any,
+    capacity_reports: Mapping[str, Any],
+    hooks: Mapping[str, Any] | None = None,
+    rt_cfg: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, str], dict[str, object]]:
+    """Config-digest note option A' (signed 2026-12-07, §6.1): one freeze over two DEV campaigns.
+
+    1. Config: each capacity report carries the signed contract digest of its calibrating campaign
+       (``phase_campaigns_v4`` of the release descriptor; exactly two); ``source_sha256`` equal.
+    2. Runtime: the verified preflight of each calibrating campaign (its own
+       ``qualification/preflight-report.json`` when it is this campaign, else the copy
+       ``qualification/source-preflight-report-<campaign>.json``) has ``evidence_sha256`` equal to
+       that capacity report's ``runtime_sha256``; the STABLE fields of those preflights and of this
+       campaign's preflight are equal (§6.2). A missing copy refuses; nothing falls back to this
+       campaign's own preflight.
+    3. Same host: a ``gpu_uuid``/``host_cpu`` difference needs the two R4.12 records
+       ``qualification/host-identity-<model>.json``, checked with ``host_identity_evidence``.
+
+    Returns (the two digests per model, the reuse verdict). Raises ``ValueError``.
+    """
+    from paper1.nvidia_v4_calibration_provenance import (
+        HOST_IDENTITY_RECORD_TEMPLATE,
+        SOURCE_PREFLIGHT_COPY_TEMPLATE,
+        V4_CALIBRATING_CAMPAIGNS,
+        compare_preflight_stable_fields,
+        v4_calibration_config_digests,
+        verify_host_identity_records,
+    )
+
+    qual_dir = Path(campaign_dir) / "qualification"
+    if set(capacity_reports) != set(V4_CALIBRATING_CAMPAIGNS):
+        raise ValueError("config-digest note: the freeze needs the main7b and external3b capacity reports")
+    source_sha = str(q_rep.source_sha256)
+    for model_id, cap in capacity_reports.items():
+        if str(cap.source_sha256) != source_sha:
+            raise ValueError(
+                f"conflicting source_sha256: {model_id} capacity report is not from this release"
+            )
+    digests = v4_calibration_config_digests(
+        _v4_release_payload(Path(campaign_dir), hooks, rt_cfg), source_sha256=source_sha
+    )
+    for model_id, cap in capacity_reports.items():
+        if str(cap.config_sha256) != digests[model_id]:
+            raise ValueError(
+                f"{model_id} capacity report config_sha256 is not the signed contract digest of "
+                f"{V4_CALIBRATING_CAMPAIGNS[model_id]}"
+            )
+
+    own_sha, own_payload = _verified_preflight_payload(
+        _preflight_report_dict(pre_rep), label=f"{campaign_id} preflight"
+    )
+    if str(q_rep.runtime_sha256) != own_sha:
+        raise ValueError("qualification runtime_sha256 does not equal this campaign's preflight evidence_sha256")
+    payloads: dict[str, dict[str, object]] = {str(campaign_id): own_payload}
+    source_preflights: dict[str, str] = {}
+    for model_id, source in V4_CALIBRATING_CAMPAIGNS.items():
+        if source == str(campaign_id):
+            pre_sha, payload = own_sha, own_payload
+        else:
+            name = SOURCE_PREFLIGHT_COPY_TEMPLATE.format(campaign_id=source)
+            path = qual_dir / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(
+                    f"config-digest note: missing verified preflight copy qualification/{name} of {source}"
+                )
+            pre_sha, payload = _verified_preflight_payload(
+                json.loads(path.read_text(encoding="utf-8")), label=f"qualification/{name}"
+            )
+        if pre_sha != str(capacity_reports[model_id].runtime_sha256):
+            raise ValueError(
+                f"the preflight of {source} (evidence_sha256 {pre_sha}) is not the one the {model_id} "
+                "capacity report names (runtime_sha256)"
+            )
+        payloads[source] = payload
+        source_preflights[source] = pre_sha
+
+    comparison = compare_preflight_stable_fields(payloads)
+    host_records: dict[str, dict[str, Any]] = {}
+    if comparison.host_change:
+        loaded: dict[str, Any] = {}
+        for model_id in V4_CALIBRATING_CAMPAIGNS:
+            path = qual_dir / HOST_IDENTITY_RECORD_TEMPLATE.format(model_id=model_id)
+            if path.is_file() and not path.is_symlink():
+                loaded[model_id] = json.loads(path.read_text(encoding="utf-8"))
+        host_records = verify_host_identity_records(
+            loaded,
+            frozen_lambda_caps={m: float(c.lambda_cap_hat) for m, c in capacity_reports.items()},
+        )
+    verdict: dict[str, object] = {
+        "reuse_mode": "SHARED_CALIBRATION_REUSED",
+        "drifted_keys": list(comparison.differing),
+        "target_gpu_uuid": str(own_payload.get("gpu_uuid") or ""),
+        "rule": "config-digest-note-A-prime-2026-12-07",
+        "source_preflight_sha256": source_preflights,
+        "host_identity_models": sorted(host_records),
+    }
+    return digests, verdict
+
+
+def _preflight_report_dict(pre_rep: Any) -> dict[str, Any]:
+    from paper1.nvidia_qualification import preflight_report_to_dict
+
+    return preflight_report_to_dict(pre_rep)
+
+
 def _verify_cli_shared_calibration_reuse(
     campaign_dir: Path,
     *,
@@ -6891,8 +7048,28 @@ def _verify_cli_shared_calibration_reuse(
     q_rep: Any,
     hooks: Mapping[str, Any] | None = None,
     rt_cfg: Mapping[str, Any] | None = None,
+    campaign_id: str | None = None,
 ) -> dict[str, object]:
-    """Build source & target calibration fingerprints from campaign artifacts and invoke verify_shared_calibration_reuse."""
+    """Build source & target calibration fingerprints from campaign artifacts and invoke verify_shared_calibration_reuse.
+
+    A campaign v4 uses the rule of the config-digest note option A' instead
+    (:func:`v4_calibration_provenance_check`), which fails closed.
+    """
+    if campaign_id is not None and is_v4_campaign(campaign_id):
+        from paper1.nvidia_calibration import capacity_report_from_dict
+
+        qual = Path(campaign_dir) / "qualification"
+        caps: dict[str, Any] = {}
+        for model_id in ("main7b", "external3b"):
+            cap_path = qual / f"capacity-{model_id}.json"
+            if cap_path.is_symlink() or not cap_path.is_file():
+                raise ValueError(f"config-digest note: missing qualification/capacity-{model_id}.json")
+            caps[model_id] = capacity_report_from_dict(json.loads(cap_path.read_text(encoding="utf-8")))
+        _digests, verdict = v4_calibration_provenance_check(
+            Path(campaign_dir), campaign_id, pre_rep=pre_rep, q_rep=q_rep, capacity_reports=caps,
+            hooks=hooks, rt_cfg=rt_cfg,
+        )
+        return verdict
     from paper1.nvidia_evidence import (
         verify_qualification_report,
         verify_shared_calibration_reuse,
@@ -6937,12 +7114,6 @@ def _verify_cli_shared_calibration_reuse(
     else:
         src_fp_path = qual_dir / "source-calibration-fingerprint.json"
         src_pre_path = qual_dir / "source-preflight-report.json"
-        sibling_dev_pre = (
-            Path(campaign_dir).parent
-            / "nvidia-campaign-v2-dev"
-            / "qualification"
-            / "preflight-report.json"
-        )
         if src_fp_path.is_file() and not src_fp_path.is_symlink():
             loaded_src = json.loads(src_fp_path.read_text(encoding="utf-8"))
             if not isinstance(loaded_src, Mapping):
@@ -6958,15 +7129,6 @@ def _verify_cli_shared_calibration_reuse(
                 raise ValueError("source-preflight-report.json must be a JSON object")
             source_fp = _extract_calibration_fingerprint_dict(
                 loaded_src_pre,
-                fallback_source_sha256=str(q_rep.source_sha256),
-                fallback_runtime_sha256=str(q_rep.runtime_sha256),
-            )
-        elif sibling_dev_pre.is_file() and not sibling_dev_pre.is_symlink():
-            loaded_dev_pre = json.loads(sibling_dev_pre.read_text(encoding="utf-8"))
-            if not isinstance(loaded_dev_pre, Mapping):
-                raise ValueError("sibling DEVELOPMENT preflight-report.json must be a JSON object")
-            source_fp = _extract_calibration_fingerprint_dict(
-                loaded_dev_pre,
                 fallback_source_sha256=str(q_rep.source_sha256),
                 fallback_runtime_sha256=str(q_rep.runtime_sha256),
             )
@@ -7162,11 +7324,30 @@ def prepare_candidate_main_manifest(
                 for s in skeletons_raw
             ]
 
+        # Config-digest note option A' (signed 2026-12-07): the DEV-3B and the FINAL scenario freeze
+        # of campaign v4 hold capacity reports of two DEV campaigns; their provenance is checked here
+        # (two signed config digests, stable preflight fields, same host) before anything is frozen.
+        v4_cal_digests: dict[str, str] | None = None
+        v4_verdict: dict[str, object] | None = None
+        cap_inventories: tuple[Mapping[str, str] | None, ...] = (
+            cap_7b.raw_file_inventory,
+            cap_3b.raw_file_inventory if cap_3b is not None else None,
+        )
+        if v4_two_campaign_calibration(campaign_id, phase_cfg, contract_mode):
+            from paper1.nvidia_v4_calibration_provenance import namespaced_capacity_inventory
+
+            v4_cal_digests, v4_verdict = v4_calibration_provenance_check(
+                campaign_dir, campaign_id, pre_rep=pre_rep, q_rep=q_rep,
+                capacity_reports=cap_reports_map, hooks=hooks, rt_cfg=rt_cfg,
+            )
+            cap_inventories = tuple(
+                namespaced_capacity_inventory(m, cap_reports_map[m].raw_file_inventory)
+                for m in ("main7b", "external3b")
+            )
         merged_inv: dict[str, str] = {}
         for inv in (
             q_rep.raw_file_inventory,
-            cap_7b.raw_file_inventory,
-            cap_3b.raw_file_inventory if cap_3b is not None else None,
+            *cap_inventories,
             rt_cfg.get("raw_file_inventory") if isinstance(rt_cfg, Mapping) else None,
             hooks.get("raw_file_inventory"),
         ):
@@ -7250,8 +7431,8 @@ def prepare_candidate_main_manifest(
                 )
             shared_calibration_config_sha256: str | None = target_shared_cal_sha
             source_qualification_config_sha256 = str(q_rep.config_sha256)
-            calibration_reuse_verdict = _verify_cli_shared_calibration_reuse(
-                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg
+            calibration_reuse_verdict = v4_verdict if v4_verdict is not None else _verify_cli_shared_calibration_reuse(
+                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg, campaign_id=campaign_id
             )
         elif contract_mode == "FINAL":
             if phase_cfg is None or target_shared_cal_sha is None:
@@ -7262,16 +7443,16 @@ def prepare_candidate_main_manifest(
                 )
             shared_calibration_config_sha256 = target_shared_cal_sha
             source_qualification_config_sha256 = str(q_rep.config_sha256)
-            calibration_reuse_verdict = _verify_cli_shared_calibration_reuse(
-                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg
+            calibration_reuse_verdict = v4_verdict if v4_verdict is not None else _verify_cli_shared_calibration_reuse(
+                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg, campaign_id=campaign_id
             )
         elif (
             (qual_dir / "source-calibration-fingerprint.json").is_file()
             or hooks.get("source_calibration_fingerprint") is not None
             or (isinstance(rt_cfg, Mapping) and rt_cfg.get("source_calibration_fingerprint") is not None)
         ):
-            calibration_reuse_verdict = _verify_cli_shared_calibration_reuse(
-                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg
+            calibration_reuse_verdict = v4_verdict if v4_verdict is not None else _verify_cli_shared_calibration_reuse(
+                campaign_dir, pre_rep=pre_rep, q_rep=q_rep, hooks=hooks, rt_cfg=rt_cfg, campaign_id=campaign_id
             )
             shared_calibration_config_sha256 = (
                 str(shared_cal_raw) if shared_cal_raw is not None else target_shared_cal_sha
@@ -7289,6 +7470,9 @@ def prepare_candidate_main_manifest(
             shared_calibration_config_sha256 = target_shared_cal_sha
         else:
             shared_calibration_config_sha256 = None
+
+        if v4_verdict is not None:
+            calibration_reuse_verdict = v4_verdict
 
         model_freeze_raw = hooks.get("model_freeze_receipt_sha256") or (
             rt_cfg.get("model_freeze_receipt_sha256") if isinstance(rt_cfg, Mapping) else None
@@ -7400,6 +7584,7 @@ def prepare_candidate_main_manifest(
             warmup_timeouts=warmup_timeouts,
             timing_prior_sha256=timing_prior_sha256,
             feasibility_report_sha256=feasibility_report_sha256,
+            calibration_config_sha256=v4_cal_digests,
         )
         agreement_refusal = v4_freeze_schedule_agreement_refusal(
             campaign_dir,
@@ -7455,6 +7640,7 @@ def prepare_candidate_main_manifest(
             model_freeze_evidence=model_freeze_evidence,
             calibration_reuse_verdict=calibration_reuse_verdict,
             hourly_rate_usd=hourly_rate_usd,
+            calibration_config_sha256=v4_cal_digests,
         )
         keep_sched_dir = bool(persist_schedules)
         return main_manifest, freeze, created_sched_dir if keep_sched_dir else None
@@ -7869,6 +8055,7 @@ def _run_collect_cmd(
                     q_rep=q_col_rep,
                     hooks=runtime_hooks,
                     rt_cfg=rt_cfg,
+                    campaign_id=args.campaign,
                 )
             if manifest_contract_mode == "FINAL":
                 m_freeze_p, r_freeze_p = resolve_final_model_freeze_paths(
