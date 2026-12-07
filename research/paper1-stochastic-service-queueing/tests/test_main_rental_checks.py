@@ -151,9 +151,11 @@ def test_ingest_spool(tmp_path):
     assert again["new_units"] == 0
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="chmod does not block root")
 def test_ingest_reapplies_read_only_to_known_units(tmp_path):
-    """A2 final review m5: a later pull must not leave an ingested unit writable."""
+    """A2 final review m5: a later pull must not leave an ingested unit writable.
+
+    Root-safe (reviewer ruling 2026-12-07, t12 option (a)): the test asserts the mode bits only, never
+    that a write is refused, so it checks the same thing as root on the pod as on the Mac."""
     d = tmp_path / "sp"
     d.mkdir()
     _unit(d, "0001-r1", True)
