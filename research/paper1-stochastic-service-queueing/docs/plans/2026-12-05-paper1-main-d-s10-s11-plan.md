@@ -42,10 +42,10 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
 - Commit messages in English, ending with the trailer line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - After code changes run `graphify update .` from the worktree root. If it does not finish, say so.
 - **Family set (b4 §8 point 1):**
-  - The freeze scores exactly the 12 kernels {lognormal, gamma, weibull} × [`_rho`] × [`_q`] through `select_service_family_v4` (`analysis/main/service_model.py:1924-1931`; `families` has no default).
+  - The freeze scores exactly the 12 kernels {lognormal, gamma, weibull} × [`_rho`] × [`_q`] through `select_service_family_v4` (`analysis/main/service_model.py:1985-1993`; `families` has no default).
   - `token_linear` is B0. It is never a candidate. It is fitted on the same TRAIN rows and scored in FINAL beside the winner.
 - **Selection rows (b4 §8 point 2; DR-2 R4.4 point 1):** OPEN-DEV SELECTION only. These are 9 runs (ρ 0.40/0.75/0.92 × seeds 47, 61, 79), ≤ 500 rows each (b3), so ≤ 4 500 rows. CL-MIX1 SELECTION rows never enter the family CRPS.
-- `*_rho` candidates are fitted on OPEN-DEV TRAIN rows only (R4.4 point 1). ln ρ_nom is clamped to [ln 0.40, ln 0.92] (`RHO_NOM_CLAMP`, `service_model.py:113`).
+- `*_rho` candidates are fitted on OPEN-DEV TRAIN rows only (R4.4 point 1). ln ρ_nom is clamped to [ln 0.40, ln 0.92] (`RHO_NOM_CLAMP`, `service_model.py:132`).
 - **Unchanged numbers:**
   - selection cap `selection_abs_cap_s = 1e-8`;
   - M = 1 024;
@@ -53,7 +53,7 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
   - `mc_replications = 200`, `base_seed = 20261013`;
   - request timeout 300 s (R6.4);
   - tolerances: mean 0.10, p95 0.15, p99 0.20, deadline 0.05;
-  - d₀ = the DEADLINE-CAL q0.90 grid entry (`primary_deadline_s`, `service_model.py:3255`).
+  - d₀ = the DEADLINE-CAL q0.90 grid entry (`primary_deadline_s`, `service_model.py:3336`).
 - **E3 design (sample-size §2, §4 B2):**
   - 0.20, 0.40, 0.60: 6 seeds × 1 000;
   - 0.75: 6 × 5 000;
@@ -82,7 +82,7 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
 ## Review Focus
 
 1. **`*_rho` candidates dropped silently.**
-   - `select_service_family_v4` catches `ValueError` from the fit as a candidate failure (`service_model.py:1953-1961`). `log_rho_nom` raises `ValueError` on a row without `rho_target` (`service_model.py:128-137`).
+   - `select_service_family_v4` catches `ValueError` from the fit as a candidate failure (`service_model.py:2021-2031`). `log_rho_nom` raises `ValueError` on a row without `rho_target` (`service_model.py:147-157`).
    - So passing CL-MIX1 TRAIN rows to the `_rho` candidates removes 6 of the 12 kernels without an error.
    - Test (Task 2): with CL-MIX1 rows in `train`, all 12 kernels are scored, and a missing `train_rho` raises.
 2. **ρ_nom missing in FINAL scoring, simulation and G5, and caches keyed without ρ** (coordinator's defect, extended to every identical site).
@@ -92,7 +92,7 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
    - `fit_dev_v4` and both freezes take `sealed_final_inventory_sha256` as a string and never open `sealed-final/`.
    - Test (Tasks 4, 11): spy on `campaign_rows._read_json` and `Path.read_bytes`; no path under `sealed-final` is opened by `fit-dev`, `freeze` or `freeze-3b`.
 4. **The 3B manifest carries the 7B selection report.**
-   - It must verify (`service_model.py:3399-3405` uses `next(iter(per_run_crps_by_family.values()))`).
+   - It must verify (`service_model.py:3480-3486` uses `next(iter(per_run_crps_by_family.values()))`).
    - It must bind to the 7B manifest digest.
    - The 7B CRPS values must never be printed as 3B CRPS.
    - Test (Task 6).
@@ -104,6 +104,8 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
    - Test (Task 15).
 
 ### Task 1: v4 DEV rows from a campaign tree
+> **Line refs (Category A, reviewer ruling 2026-12-07 C.2):** the `service_model.py` line numbers in this plan were re-anchored at commit `43e2900` (after the C.1–C.6 commits). The `evaluate.py` line numbers (Review Focus 2, Task 3) were NOT re-anchored: they were already partly stale and C.1 (`64a99d5`) and C.3 (`472d291`) moved them further (0 to about +130 lines); find each site by its symbol before editing.
+
 
 **Files:**
 - Modify: `analysis/adapter/model_rows.py:29-96`. Add `model_rows_v4` beside `model_rows`; `model_rows` and its v3 output are unchanged.
@@ -161,13 +163,20 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
 - [ ] Run; expected PASS, and the existing `tests/analysis/adapter/test_adapter.py` passes unchanged.
 - [ ] Commit `git add analysis/adapter/model_rows.py analysis/main/pipeline_v4.py tests/analysis/test_pipeline_v4_rows.py`, message `feat(paper1): v4 DEV rows - rho_target, admission times, DR-2 R4.4 row sets`.
 
+**Additions (Category A, reviewer ruling 2026-12-07 C.2)** (phase-1 audit `docs/evidence/pre-s11-red-team-audit-2026-12-07/README.md` §4, A1 and A4; DR-2 R4.4 point 1, R4.6):
+- A4 is done: `analysis/adapter/model_rows.py` already emits `rho_target` (the plan's `rho_nominal` for open-loop rows, else `None`), commit `56de14c`, tests `test_model_rows_v4_rho_target_3b` / `test_model_rows_v4_rho_target_7b` in `tests/analysis/adapter/test_adapter.py`. `model_rows_v4` therefore adds only `attempt_index`, `admit_s` and `finish_s`; it must not emit a second, different `rho_target`.
+- A1: `dev_row_sets` matches stages **by model**: 7B `CL-MIX1` / `OPEN-DEV`; 3B `CL-MIX1-3B` / `OPEN-DEV-3B` (or one shared `base_stage` helper, as `analysis/preregistered/diagnostics_v4.py:63-64` does). With the literal 7B names a 3B tree gives 0 rows (audit C1.2a). It refuses an empty or short subset (`train_kernel`, `train_rho`, `s0_rows`; `selection_family` when `require_selection=True`) with a `ValueError` naming the subset, never an empty `DevRows`.
+- Tests (append to `tests/analysis/test_pipeline_v4_rows.py`):
+  - `test_dev_row_sets_3b_stage_names`: a DEV-3B fixture gives non-empty `train_kernel` (CL-MIX1-3B + OPEN-DEV-3B) and `train_rho` = OPEN-DEV-3B rows only;
+  - `test_dev_row_sets_refuses_empty_subset`: rows without any OPEN-DEV(-3B) TRAIN row raise `ValueError` naming `train_rho`.
+
 ### Task 2: per-candidate TRAIN rows for `*_rho` kernels (DR-2 R4.4 point 1; Category A)
 
 **Files:**
 - Modify:
-  - `analysis/main/service_model.py:1924-2027` (`select_service_family_v4`);
-  - `:2038-2147` (`select_service_family`);
-  - the Duan call `:1986` (`duan_mean_scale` is `:1890`).
+  - `analysis/main/service_model.py:1985-2097` (`select_service_family_v4`);
+  - `:2108-2222` (`select_service_family`);
+  - the Duan call `:2055` (`duan_mean_scale` is `:1951`).
 - Test: `tests/analysis/test_v4_feature_sets.py` (append).
 
 **Interfaces:**
@@ -191,13 +200,16 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
   ```
   Here `train_kernel` holds CL-MIX1 rows without `rho_target`.
 - [ ] Run; expected FAIL: the first test shows 6 `_rho` entries in `candidate_failures` (the silent drop).
-- [ ] Implement: pick the TRAIN sequence per family in the fit loops (`:1953-1961`, `:2069-2076`) and in the Duan loop.
+- [ ] Implement: pick the TRAIN sequence per family in the fit loops (`:2021-2031`, `:2143-2150`) and in the Duan loop.
 - [ ] Run; expected PASS. Also run `tests/analysis/test_service_models.py tests/analysis/test_selection_input_contract.py`.
 - [ ] Commit `git add analysis/main/service_model.py tests/analysis/test_v4_feature_sets.py`, message `fix(paper1): rho candidates fitted on OPEN-DEV TRAIN only (DR-2 R4.4 point 1), no silent drop`.
 
+**Additions (Category A, reviewer ruling 2026-12-07 C.2)** (audit §4 A2):
+- `select_service_family_v4` already refuses an empty `train` before the candidate loop (commit `56de14c`, `test_select_v4_empty_train_raises`). When this task adds `train_rho`, the same check covers it: an empty `train_rho` with a `_rho` family in `families` raises `ValueError` before the loop (no silent `NOT_QUALIFIED`). Test `test_select_v4_empty_train_rho_raises` (append to `tests/analysis/test_v4_feature_sets.py`).
+
 ### Task 3: ρ_nom through every winner-model evaluation in `evaluate.py` (coordinator's defect; Category A)
 
-**Why:** a `*_rho` winner (6 of the 12 DR-2 kernels) raises in `log_rho_nom` (`service_model.py:128-137`), or shares cached values across loads, wherever `evaluate.py` builds `x` or a scoring row without `rho_target`. The scenario carries it (`evaluate.py:347-348`, `:1464`, `:1474`), and SELECTION cells carry it (`:4436`). This is a defect against signed DR-2 R4.4: the candidate is admitted, but its FINAL and G5 paths cannot evaluate it. No estimator, split or threshold changes, so it is **Category A**.
+**Why:** a `*_rho` winner (6 of the 12 DR-2 kernels) raises in `log_rho_nom` (`service_model.py:147-157`), or shares cached values across loads, wherever `evaluate.py` builds `x` or a scoring row without `rho_target`. The scenario carries it (`evaluate.py:347-348`, `:1464`, `:1474`), and SELECTION cells carry it (`:4436`). This is a defect against signed DR-2 R4.4: the candidate is admitted, but its FINAL and G5 paths cannot evaluate it. No estimator, split or threshold changes, so it is **Category A**.
 
 **Files:**
 - Modify: `analysis/main/evaluate.py`, these sites, in one pass (AGENTS rule 4):
@@ -208,7 +220,7 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
   - Q1-state kernel `:2256-2275`;
   - `_draw_cached_service` `:4384-4427` (its `p_key`, `sp_key` and `x`);
   - SELECTION coverage `:4476-4490` and `:5958-5970`.
-- Left unchanged, with a comment, because the S₀ model is fitted on the base family (`fit_s0`, `service_model.py:2875`) and never reads ρ: the S₀ samplers at `:1156` and `:2205`.
+- Left unchanged, with a comment, because the S₀ model is fitted on the base family (`fit_s0`, `service_model.py:2908`) and never reads ρ: the S₀ samplers at `:1156` and `:2205`.
 - Test: `tests/analysis/test_evaluation_rho_winner.py` (new).
 
 **Interfaces:**
@@ -245,6 +257,11 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
 - [ ] Run; expected PASS. Also run `tests/analysis/test_evaluation.py tests/analysis/test_crps_parallel.py tests/analysis/test_measurement_integrity_reproducers.py`.
 - [ ] Commit `git add analysis/main/evaluate.py tests/analysis/test_evaluation_rho_winner.py`, message `fix(paper1): rho_nom passed to every winner-model evaluation and cache key (defect against DR-2 R4.4, Category A)`.
 
+**Additions (Category A, reviewer ruling 2026-12-07 C.1)** (pre-DEV note 2026-12-05 §1, signed; audit §3 D1):
+- `evaluate_selection_adequacy` / `verify_selection_adequacy_report` take `selection_contract` (commit `64a99d5`). **The v4 G5 call passes `selection_contract=SELECTION_CONTRACT_V4` and `declared_operating_region=V4_G5_DECLARED_OPERATING_REGION` explicitly** (both in `analysis/main/evaluate.py`); a v4 call with any other region is refused, and the code default is never used. The verifier is called with the same `selection_contract`.
+- Its SELECTION records are the OPEN-DEV SELECTION rows of seeds 47, 61, 79 at RHO040/075/092 (WP5 G5 `:104`). Note for the implementer: `verify_selection_adequacy_report` requires ≥ 3 runs in **every** cell it is given, and the CL-MIX1 SELECTION cells have 2 seeds; passing all DEV SELECTION rows would make the verifier refuse. Confirm this reading with the controller before relying on it.
+- `test_rho_winner_selection_adequacy_runs` above uses the v4 contract and region.
+
 ### Task 4: `fit_dev_v4`, the DEV fit that G5 needs (no FINAL input)
 
 **Files:**
@@ -259,7 +276,7 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
   - `fit_length_augmented` / `score_hazard_on_selection` (`:494`, `:586`, the R3.7 side check, reported);
   - `select_service_family_v4`;
   - `fit_service(train_kernel, "token_linear", v4_contract())` for B0;
-  - `select_s0_training_rows` / `fit_s0` (`service_model.py:2689`, `:2827`);
+  - `select_s0_training_rows` / `fit_s0` (`service_model.py:2770`, `:2908`);
   - `diagnostics_v4.mu_hat_section` (`analysis/preregistered/diagnostics_v4.py:94-135`, giving μ̂(c) and λ̂_cap);
   - `frozen_deadlines_s` / `deadline_source` (`analysis/adapter/common.py:47-63`);
   - `primary_deadline_s`;
@@ -316,9 +333,9 @@ H3 uses OPEN-DEV SELECTION rows per seed: the residual of ln S under the winner'
 
 **Files:**
 - Modify `analysis/main/service_model.py`:
-  - `:65` (add `MODEL_FREEZE_RECEIPT_SCHEMA_V2 = "paper1-model-freeze-receipt-v2"`);
-  - `:3848-3928` (`write_frozen_model_bundle`);
-  - `:3935-4010` (`load_frozen_model_bundle`; key set `:3954-3970`).
+  - `:75-77` (`MODEL_FREEZE_RECEIPT_SCHEMA_V2 = "paper1-model-freeze-receipt-v2"` already exists at HEAD `43e2900`, and the loader already accepts the v1 keys + `sealed_final_inventory_sha256` at `:4069`; reconcile this task with what is there before adding anything);
+  - `:3929-4033` (`write_frozen_model_bundle`);
+  - `:4034-…` (`load_frozen_model_bundle`; key sets `:4053-4075`).
 - Modify: `analysis/main/pipeline_v4.py`.
 - Test: `tests/analysis/test_pipeline_v4_freeze.py`.
 
@@ -329,7 +346,7 @@ H3 uses OPEN-DEV SELECTION rows per seed: the residual of ln S under the winner'
     - Otherwise the receipt is v2: the v1 keys plus `sealed_final_inventory_sha256` (hex64, required) and `parent_manifest_sha256` (hex64 or `null`).
   - `load_frozen_model_bundle` accepts the v1 and v2 key sets by `schema_version`.
   - `read_verified_freeze_receipt(receipt_path: Path, *, expected_receipt_sha256: str) -> dict` (verified mapping). Plan C's gate reads `sealed_final_inventory_sha256` and `parent_manifest_sha256` through it.
-  - `pipeline_v4.V4_BLOCK_KEY = "v4"`: a block inside `evaluation_policy`. `_validate_freeze_context` passes unknown keys through (`:3579-3582`), so no validator change is needed. `pipeline_v4.v4_block(manifest) -> dict` validates it on read. It holds:
+  - `pipeline_v4.V4_BLOCK_KEY = "v4"`: a block inside `evaluation_policy`. `_validate_freeze_context` passes unknown keys through (`required_eval_keys.issubset(...)`, `:3516`), so no validator change is needed. `pipeline_v4.v4_block(manifest) -> dict` validates it on read. It holds:
     - `mu_hat_used` (16 floats) and `mu_hat_status`;
     - `lambda_cap_rps`;
     - `d0_s`, `d0_definition`;
@@ -376,6 +393,10 @@ H3 uses OPEN-DEV SELECTION rows per seed: the residual of ln S under the winner'
 - [ ] Run; expected PASS. Also run `tests/analysis/test_service_models.py tests/analysis/test_evaluation.py tests/analysis/adapter/test_adapter.py`.
 - [ ] Commit `git add analysis/main/service_model.py analysis/main/pipeline_v4.py tests/analysis/test_pipeline_v4_freeze.py`, message `feat(paper1): freeze receipt v2 commits to the sealed-final inventory digest; v4 7B freeze (sample-size record 6D.2 a)`.
 
+**Additions (Category A, reviewer ruling 2026-12-07 C.3 and C.5)** (WP5 F4, F12; audit §4, §5):
+- C.3: `freeze_v4` and `freeze_3b_v4` validate a `FROZEN_WP5` contract with `validate_frozen_wp5_contract(contract, kernel_uses_q_adm=winner.uses_q_adm)` (commit `472d291`); a `*_q` winner with `max_supported_q_adm = None` is refused. `simulate_scenario_state(..., kernel_uses_q_adm=...)` refuses the same at simulation; every new caller in this plan (Task 9 predictions, S11) passes the winner's `uses_q_adm`.
+- C.5: `mean_preservation_check` returns `ratio_by_load` (the per-run ratios grouped by the rows' `rho_target`, with run ids); the `mean_preservation` record in the model-freeze record (`v4_block`, and the DevFit of Task 4) keeps it for every candidate, before and after smearing. Test `test_v4_block_mean_preservation_has_ratio_by_load` (append to `tests/analysis/test_pipeline_v4_freeze.py`).
+
 ### Task 6: the 3B manifest refers to the 7B selection report (proposal below; Category A)
 
 **Proposal (asked for by the reviewer in b4 §8, "Separate from b4"):**
@@ -385,7 +406,7 @@ H3 uses OPEN-DEV SELECTION rows per seed: the residual of ln S under the winner'
   - `winning_model` is the 3B refit (θ re-estimated on 3B TRAIN: kernel coefficients and σ, with the 7B family and features);
   - `scoring_mode = "CARRIED_FROM_7B"`.
 - `selection_provenance` keeps:
-  - the 7B `selection_split_sha256` and `selection_run_ids` (so the check at `service_model.py:3399-3405` holds);
+  - the 7B `selection_split_sha256` and `selection_run_ids` (so the check at `service_model.py:3480-3486` holds);
   - the 3B `train_split_sha256`;
   - and adds `parent_manifest_sha256` (7B) and `parent_selection_report_sha256` (canonical SHA-256 of the 7B report payload).
 - `evidence_kind` is `"CARRIED_FROM_7B_SELECTION"`.
@@ -403,8 +424,8 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
 
 **Files:**
 - Modify:
-  - `analysis/main/service_model.py:2592-2595` (accept `"CARRIED_FROM_7B"`);
-  - `:3331-3420` (`_validate_freeze_context`: the carried branch requires the two parent hex64 keys and checks the parent report digest against the embedded report);
+  - `analysis/main/service_model.py:2667-2669` (accept `"CARRIED_FROM_7B"`);
+  - `:3412-3668` (`_validate_freeze_context`: the carried branch requires the two parent hex64 keys and checks the parent report digest against the embedded report);
   - `analysis/main/pipeline_v4.py`.
 - Test: `tests/analysis/test_pipeline_v4_3b.py`.
 
@@ -433,10 +454,15 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
 - [ ] Run; expected PASS. Also run `tests/analysis/test_service_models.py`.
 - [ ] Commit `git add analysis/main/service_model.py analysis/main/pipeline_v4.py tests/analysis/test_pipeline_v4_3b.py`, message `feat(paper1): 3B manifest carries the 7B selection report, bound by digest (DR-2 R4.6; Category A)`.
 
+**Additions (Category A, reviewer ruling 2026-12-07 C.2)** (audit §4 A3, A5, A6; DR-2 R4.4 point 1, R4.6; audit C1.2b-c):
+- A3: `fit_3b_v4` is tested on a v4 DEV-3B fixture (stage names `CL-MIX1-3B`, `OPEN-DEV-3B`, `model_id` `external3b`), not only on 7B-shaped rows. Test `test_fit_3b_v4_on_v4_dev3b_fixture`.
+- A5: when the 7B winner is a `_rho` family, the 3B refit fits the kernel on **OPEN-DEV-3B TRAIN only** (`train_rho` of the 3B `DevRows`) and records `rho_fit_rows` (`"OPEN-DEV-3B TRAIN"`, the run ids and the row count) in the 3B `v4_block` and receipt. A row without `rho_target` is refused. Tests `test_3b_rho_winner_refit_uses_open_dev_3b_only`, `test_3b_rho_refit_rejects_missing_rho_target`.
+- A6: when the `_rho` refit has fewer than 2 distinct loads, the 3B receipt records `gamma_rho_identified: false`, the fitted γ̂_ρ and the loads, and Table 4 carries a footnote saying so. Test `test_3b_rho_single_load_flagged`. (Whether OPEN-DEV-3B gets more loads is record 1 of the same ruling, Category B; this flag is needed either way.)
+
 ### Task 7: the analysis source inventory covers the v4 chain
 
 **Files:**
-- Modify: `analysis/main/service_model.py:70-77` (`REQUIRED_ANALYSIS_SOURCE_FILES`).
+- Modify: `analysis/main/service_model.py:82-96` (`REQUIRED_ANALYSIS_SOURCE_FILES`).
 - Test: `tests/analysis/test_service_models.py` (append; the pin at `:1192-1193` stays).
 
 **Interfaces:**
@@ -444,7 +470,7 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
   - every `analysis/main/*.py` except `__init__.py`: the six of today, plus `evaluation_v4.py`, `service_rate.py` and `pipeline_v4.py`;
   - `analysis/adapter/common.py`, `final_bundles.py`, `model_rows.py`, `schedule.py`;
   - `analysis/preregistered/campaign_rows.py`.
-- The receipt's `source_inventory_sha256` (canonical SHA of `source_file_digests` + `dependency_lock_sha256`, `service_model.py:3876-3881`) is **the analysis code hash**. The plan for item 15 adds its wrapper file to this tuple in its own commit if it lives under `analysis/`.
+- The receipt's `source_inventory_sha256` (canonical SHA of `source_file_digests` + `dependency_lock_sha256`, `service_model.py:3972-3977`) is **the analysis code hash**. The plan for item 15 adds its wrapper file to this tuple in its own commit if it lives under `analysis/`.
 - Produces: `pipeline_v4.analysis_code_hash() -> str` (the same canonical SHA, computed live).
 
 - [ ] Write the failing tests.
@@ -461,6 +487,8 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
 - [ ] Implement.
 - [ ] Run; expected PASS. Also run every test that freezes (`tests/analysis/test_evaluation.py tests/analysis/test_dr3_baseline.py tests/analysis/adapter/test_adapter.py tests/test_nvidia_remediation_audit.py`). They compute digests live. A failing pin here means a hard-coded key set: report it, do not edit its expected value.
 - [ ] Commit `git add analysis/main/service_model.py analysis/main/pipeline_v4.py tests/analysis/test_service_models.py`, message `feat(paper1): source inventory covers the v4 chain; analysis code hash = receipt source_inventory_sha256`.
+
+**Additions (Category A, reviewer ruling 2026-12-07 C.4):** the five modules `analysis/preregistered/s7_capacity_sensitivity.py`, `diagnostics_v4.py`, `measurement_checks_v4.py`, `measurement_report_v4.py` and `analysis/main/service_rate.py` are already in `REQUIRED_ANALYSIS_SOURCE_FILES` (C.4 commit), and `analysis/main/pipeline_v4.py` already exists (it holds `s7_block_v4` and `m8_final_v4`). This task adds the rest of its list (including `pipeline_v4.py`) and `analysis_code_hash()`. `tests/analysis/test_pipeline_v4_s7_m8.py::test_source_inventory_changes_when_s7_or_m8_bytes_change` checks the inventory today; add the same check through `analysis_code_hash()` here.
 
 ### Task 8: v4 FINAL bundles (adapter): deadlines and transfer mode by model
 
@@ -590,6 +618,10 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
 - [ ] Implement.
 - [ ] Run; expected PASS. Also run `tests/analysis/test_v4_evaluation.py`.
 - [ ] Commit `git add analysis/main/pipeline_v4.py tests/analysis/test_pipeline_v4_evaluate.py`, message `feat(paper1): v4 FINAL evaluation - cells, sensitivity, H1/H2/H4, RQ3, CRPS, E5 calibrated and zero-shot`.
+
+**Additions (Category A, reviewer ruling 2026-12-07 C.4)** (sample-size record §5 S7, §6D.9; DR-4 §4 M8, DR-3 R3.11; audit §6 C6):
+- `evaluate_final_v4` adds `rep["s7"] = pipeline_v4.s7_block_v4(...)` (measured E3 0.85/0.92 per-run metrics, `predict(f)` built from Task 9 with the uniform speed factor, the primary verdicts of Table 3, the Wald interval of μ̂(16), the S6 ratio of the seed-1101 pair, host-changed run ids) and `rep["m8_final"] = pipeline_v4.m8_final_v4(...)` (FINAL records joined to the inventory by `request_id`, the FINAL repeat subset, `load_by_run` of the E3 runs). Both are reported only; neither changes a verdict.
+- End-to-end test, in this task and before Task 16: `tests/analysis/test_pipeline_v4_s7_m8.py::test_evaluate_final_v4_wires_s7_and_m8_end_to_end`: S7 status `COMPUTED` for E3:0.85/0.92; S7 primary verdicts equal Table 3; labels ROBUST / CAPACITY_SENSITIVE with ≥ 1 sensitive fixture cell; **Table 3 byte-identical with and without the S7 block**; M8 `REPORTED` per load; `analysis_code_hash()` changes when the S7 or M8 module bytes change.
 
 ### Task 11: CLI and the FINAL spy tests
 
