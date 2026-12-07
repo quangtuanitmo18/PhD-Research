@@ -46,8 +46,14 @@ def _strict_int(value: Any, field: str, *, minimum: int) -> int:
     return value
 
 
-def validate_frozen_wp5_contract(contract: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate a FROZEN_WP5 contract mapping; return a normalised copy or raise ValueError naming the field."""
+def validate_frozen_wp5_contract(
+    contract: Mapping[str, Any], *, kernel_uses_q_adm: bool | None = None
+) -> dict[str, Any]:
+    """Validate a FROZEN_WP5 contract mapping; return a normalised copy or raise ValueError naming the field.
+
+    ``kernel_uses_q_adm=True`` (the frozen kernel reads Q_adm) requires ``max_supported_q_adm``
+    (WP5 F4, F12; reviewer ruling 2026-12-07 C.3).
+    """
     if not isinstance(contract, Mapping):
         raise TypeError("contract must be a mapping")
     c = dict(contract)
@@ -71,6 +77,8 @@ def validate_frozen_wp5_contract(contract: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"state_subset must be ['c_adm'] or ['c_adm', 'q_adm'], got {subset!r}")
     if "q_adm" in subset and max_q is None:
         raise ValueError("max_supported_q_adm must be set when state_subset includes q_adm")
+    if kernel_uses_q_adm and max_q is None:
+        raise ValueError("max_supported_q_adm must be set when the frozen kernel uses q_adm (WP5 F4, F12)")
     if c.get("k_origin") not in _K_ORIGINS:
         raise ValueError(f"k_origin must be one of {_K_ORIGINS}, got {c.get('k_origin')!r}")
     sens = c.get("k_sensitivity")

@@ -60,6 +60,10 @@ def model_rows(
             continue
         if r.input_tokens is None or r.c_adm is None:
             raise ValueError(f"{r.run_id}: attempt {r.attempt_index} lacks input_tokens or C_adm")
+        if r.q_adm is None:
+            # WP5 F4/F12 (reviewer ruling 2026-12-07 C.3): a missing Q_adm is refused like a
+            # missing C_adm, never read as 0 (that would invent support at q = 0).
+            raise ValueError(f"{r.run_id}: attempt {r.attempt_index} lacks Q_adm")
         n = r.output_tokens_actual
         if n is None or n < 1 or n > r.output_tokens_max:
             support_violations += 1
@@ -86,7 +90,7 @@ def model_rows(
                 "output_max_tokens": r.output_tokens_max,
                 "output_tokens": n,
                 "c_adm": r.c_adm,
-                "q_adm": 0 if r.q_adm is None else r.q_adm,
+                "q_adm": r.q_adm,
                 "service_s": ms_to_s(r.s_ms),
                 "completed": True,
                 "state_qualified": r.state_qualified is True,

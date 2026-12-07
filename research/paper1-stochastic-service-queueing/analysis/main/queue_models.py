@@ -638,8 +638,13 @@ def simulate_scenario_state(
     policy: QueuePolicy,
     deadlines_s: Sequence[float] = (),
     timeout_s: float | None = None,
+    kernel_uses_q_adm: bool = False,
 ) -> QueuePrediction:
-    """Run Q1-state simulation when a FROZEN_WP5 state contract is present, or return UNSUPPORTED_STATE_CONTRACT."""
+    """Run Q1-state simulation when a FROZEN_WP5 state contract is present, or return UNSUPPORTED_STATE_CONTRACT.
+
+    ``kernel_uses_q_adm`` states whether the frozen service kernel reads Q_adm; such a kernel is
+    refused under a contract without ``max_supported_q_adm`` (WP5 F4, F12).
+    """
     q1_contract_map = policy.q1_state_contract
     status_str = str(q1_contract_map.get("status", "UNSUPPORTED"))
     if status_str != "FROZEN_WP5":
@@ -688,6 +693,13 @@ def simulate_scenario_state(
     max_c = int(q1_contract_map["max_supported_c_adm"])  # type: ignore[arg-type]
     max_q_raw = q1_contract_map.get("max_supported_q_adm")
     max_q = int(max_q_raw) if isinstance(max_q_raw, int) and not isinstance(max_q_raw, bool) else None
+    if kernel_uses_q_adm and max_q is None:
+        # WP5 F4 (support bound for every state variable the kernel reads) and F12 (no clamping);
+        # reviewer ruling 2026-12-07 C.3: without a q bound the simulated Q_adm would be unchecked.
+        raise ValueError(
+            "a frozen kernel that uses q_adm needs max_supported_q_adm in the FROZEN_WP5 contract "
+            "(WP5 F4, F12); refusing to simulate Q_adm without a support bound"
+        )
     contract = StateSimulationContract(
         state_support_verified=True,
         max_supported_c_adm=max_c,

@@ -2339,6 +2339,7 @@ def evaluate_final(
                                 _state_kernel,
                                 policy=queue_policy,
                                 deadlines_s=effective_deadlines,
+                                kernel_uses_q_adm=bool(frozen_manifest.service_model.uses_q_adm),
                             ).to_payload()
                         )
                     )
@@ -4755,6 +4756,7 @@ def evaluate_selection_adequacy(
                                 ),
                                 policy=run_qp,
                                 deadlines_s=eff_deadlines,
+                                kernel_uses_q_adm=bool(win_m.uses_q_adm),
                             ).to_payload()
                         )
                     except UnsupportedStateError as exc:

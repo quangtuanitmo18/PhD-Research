@@ -589,3 +589,16 @@ def test_model_rows_v4_rho_target_7b(tmp_path):
         (f"{p}-OPEN-DEV-RHO092", "OPEN-DEV", "RHO092", "TRAIN", 29),
     ])
     assert got == {"CL-MIX1": {None}, "OPEN-DEV": {0.40, 0.92}}
+
+
+def test_model_rows_refuse_missing_q_adm(tmp_path):
+    """WP5 F4/F12 (reviewer ruling 2026-12-07 C.3 b): a missing Q_adm is refused, never set to 0."""
+    runs = _pilot_runs(4)
+    campaign, assets = build_campaign(tmp_path, runs)
+    bundle_path = campaign / "raw" / f"{P}-NATURAL_EOS-seed11" / "bundle.json"
+    bundle = json.loads(bundle_path.read_text())
+    bundle["outcome"]["request_rows"][1]["Q_adm"] = None
+    bundle_path.write_text(json.dumps(bundle))
+    rehash_bundle(campaign, f"{P}-NATURAL_EOS-seed11")
+    with pytest.raises(ValueError, match="lacks Q_adm"):
+        mr.model_rows(campaign, assets, splits=["TRAIN"], plans=run_plans(PILOT_CFG))
