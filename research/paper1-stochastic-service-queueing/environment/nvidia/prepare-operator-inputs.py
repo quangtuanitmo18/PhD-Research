@@ -1441,6 +1441,99 @@ def init_campaign(
     }
 
 
+# Config-digest note option A' (signed 2026-12-07, §5-§6): which calibrating campaigns' preflights a
+# later campaign of the signed pod order reads (sample-size record 2026-12-04 §6A.1, decision (e)).
+SOURCE_PREFLIGHT_TARGETS: dict[str, tuple[str, ...]] = {
+    "nvidia-campaign-v4-dev-3b": ("nvidia-campaign-v4-dev",),
+    "nvidia-campaign-v4-final": ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b"),
+}
+
+
+def copy_source_preflights(root: Path, campaign_id: str, sources: Sequence[Path]) -> dict[str, Any]:
+    """Write ``<campaign>/qualification/source-preflight-report-<source>.json`` for each source.
+
+    Each copy is the verbatim bytes of the source campaign's own ``qualification/preflight-report.json``.
+    Refused (nothing written for any source) when: the pair is outside the signed pod order; the source
+    preflight is missing, not passing, or its ``evidence_sha256`` does not recompute; the source's
+    capacity report of the model it calibrates is missing; or that report's ``runtime_sha256`` is not
+    the preflight's ``evidence_sha256``. An existing copy with the same bytes is kept; a different one
+    is refused. No host-identity record is written (a host change is out of scope for this step).
+    """
+    from paper1.nvidia_calibration import SOURCE_PREFLIGHT_COPY_TEMPLATE, V4_CALIBRATING_CAMPAIGNS
+    from paper1.nvidia_commands import _verified_preflight_payload
+
+    cid = validate_campaign_id(campaign_id)
+    allowed = SOURCE_PREFLIGHT_TARGETS.get(cid)
+    if allowed is None:
+        raise ValueError(f"source-preflights: {cid!r} reads no source preflight in the signed pod order")
+    if not sources:
+        raise ValueError("source-preflights: at least one --source is required")
+    model_of = {campaign: model for model, campaign in V4_CALIBRATING_CAMPAIGNS.items()}
+    campaign_dir = resolve_campaign_dir(root, cid)
+    qual_dir = campaign_dir / "qualification"
+    if _has_symlink_in_path(qual_dir) or not qual_dir.is_dir():
+        raise FileNotFoundError(f"source-preflights: {qual_dir} is not a qualification directory")
+
+    planned: list[tuple[str, str, Path, bytes, str]] = []
+    for source in sources:
+        src_dir = Path(source)
+        src_cid = src_dir.name
+        if src_cid not in allowed:
+            raise ValueError(
+                f"source-preflights: {cid!r} takes preflight copies only from {', '.join(allowed)}, "
+                f"not from {src_cid!r}"
+            )
+        model_id = model_of[src_cid]
+        pre_path = src_dir / "qualification" / "preflight-report.json"
+        cap_path = src_dir / "qualification" / f"capacity-{model_id}.json"
+        raw = pre_path.read_bytes() if pre_path.is_file() and not _has_symlink_in_path(pre_path) else None
+        if raw is None:
+            raise FileNotFoundError(f"source-preflights: missing source {src_cid}/qualification/preflight-report.json")
+        evidence_sha, _payload = _verified_preflight_payload(
+            _load_strict_json_object(pre_path, label=f"{src_cid} preflight-report.json"),
+            label=f"{src_cid}/qualification/preflight-report.json",
+        )
+        if _has_symlink_in_path(cap_path) or not cap_path.is_file():
+            raise FileNotFoundError(
+                f"source-preflights: missing {src_cid}/qualification/capacity-{model_id}.json"
+            )
+        cap = _load_strict_json_object(cap_path, label=f"{src_cid} capacity-{model_id}.json")
+        if str(cap.get("runtime_sha256") or "") != evidence_sha:
+            raise ValueError(
+                f"source-preflights: {src_cid} preflight evidence_sha256 {evidence_sha} is not the "
+                f"runtime_sha256 of its capacity-{model_id}.json ({cap.get('runtime_sha256')!r})"
+            )
+        name = SOURCE_PREFLIGHT_COPY_TEMPLATE.format(campaign_id=src_cid)
+        planned.append((src_cid, model_id, qual_dir / name, raw, evidence_sha))
+
+    copies: dict[str, dict[str, Any]] = {}
+    for src_cid, _model_id, dst, raw, _sha in planned:
+        if os.path.lexists(dst) and (dst.is_symlink() or dst.read_bytes() != raw):
+            raise ValueError(f"source-preflights: {dst} exists and differs from {src_cid}'s preflight")
+    for src_cid, model_id, dst, raw, evidence_sha in planned:
+        if os.path.lexists(dst):
+            status = "ALREADY_PRESENT"
+        else:
+            _atomic_write_no_replace(dst, raw)
+            status = "WRITTEN"
+        copies[src_cid] = {
+            "status": status,
+            "model_id": model_id,
+            "path": str(dst),
+            "evidence_sha256": evidence_sha,
+            "file_sha256": hashlib.sha256(raw).hexdigest(),
+        }
+    return {
+        "schema_version": "paper1-nvidia-source-preflights-v1",
+        "campaign_id": cid,
+        "copies": copies,
+    }
+
+
+def _run_source_preflights_mode(args: argparse.Namespace) -> dict[str, Any]:
+    return copy_source_preflights(args.root, args.campaign, list(args.source or []))
+
+
 def _refuse_rehearsal_campaign(root: Path, campaign_id: str) -> None:
     """stage/candidate-main never run in a rehearsal (option A, decision 2026-11-20, §9.2)."""
     from paper1.nvidia_rehearsal import REHEARSAL_MARKER
@@ -1839,6 +1932,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_init.add_argument("--from-frozen", type=Path, default=None)
 
+    # Config-digest note A' (signed 2026-12-07): verbatim copies of the calibrating campaigns' preflights.
+    p_spre = sub.add_parser("source-preflights")
+    p_spre.add_argument("--campaign", type=str, required=True)
+    p_spre.add_argument("--root", type=Path, required=True)
+    p_spre.add_argument("--source", type=Path, action="append", required=True,
+                        help="a calibrating campaign directory (repeat for FINAL: DEV and DEV-3B)")
+
     p_lock = sub.add_parser("lock-weights")
     p_lock.add_argument("--release", type=Path, required=True, help="Path to release descriptor JSON")
     p_lock.add_argument(
@@ -1892,6 +1992,8 @@ def main(argv: list[str] | None = None) -> int:
             result = _run_init_campaign_mode(args)
         elif args.mode == "lock-weights":
             result = _run_lock_weights_mode(args)
+        elif args.mode == "source-preflights":
+            result = _run_source_preflights_mode(args)
         else:
             raise ValueError(f"unsupported mode: {args.mode!r}")
     except (FileExistsError, FileNotFoundError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
