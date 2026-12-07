@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from analysis.main.length_model import normalize_task_class, pmf
 from analysis.main.probability_scores import (
@@ -4137,6 +4137,31 @@ def _match_declared_region_spec(
     return cell_id == spec
 
 
+# Pre-DEV note §1 (signed 2026-12-05; reviewer ruling 2026-12-07 C.1): WP5 G5 under campaign v4.
+# DR-4 :39 governs: in SELECTION adequacy no OPEN-DEV cell is a tail cell, p99 is NOT_TAIL_CELL at
+# 0.40, 0.75 and 0.92, the "at least one tail open cell" requirement and the tail completion floor
+# do not apply to G5, and the declared region RHO040/075/092 is passed explicitly by the v4 call.
+# Earlier campaigns (selection_contract=None) keep the behaviour they had before this note.
+SELECTION_CONTRACT_V4: Final = "nvidia-campaign-v4"
+V4_G5_DECLARED_OPERATING_REGION: Final[tuple[str, ...]] = (
+    "OPEN-DEV:POISSON_RHO:rho=0.40",
+    "OPEN-DEV:POISSON_RHO:rho=0.75",
+    "OPEN-DEV:POISSON_RHO:rho=0.92",
+)
+
+
+def _check_selection_contract(selection_contract: str | None) -> bool:
+    """Return True for the v4 contract, False for earlier campaigns (None); refuse anything else."""
+    if selection_contract is None:
+        return False
+    if selection_contract != SELECTION_CONTRACT_V4:
+        raise ValueError(
+            f"selection_contract must be None (earlier campaigns) or {SELECTION_CONTRACT_V4!r}, "
+            f"got {selection_contract!r}"
+        )
+    return True
+
+
 def _is_tail_selection_cell(
     *,
     cell_id: str,
@@ -4144,9 +4169,15 @@ def _is_tail_selection_cell(
     arrival_mode: str,
     rho_val: float | None,
     uncertainty_policy: UncertaintyPolicy,
+    selection_contract: str | None = None,
 ) -> bool:
-    """Return True iff an open-arrival SELECTION cell is a designated tail cell (§13, §15)."""
+    """Return True iff an open-arrival SELECTION cell is a designated tail cell (§13, §15).
+
+    Under the v4 contract no OPEN-DEV cell is a tail cell (pre-DEV note §1, decision 1).
+    """
     if arrival_mode not in ("POISSON_RHO", "PERIODIC_POISSON"):
+        return False
+    if _check_selection_contract(selection_contract) and stage.startswith("OPEN-DEV"):
         return False
     tail_cell_set = {
         str(x).strip()
@@ -4165,6 +4196,36 @@ def _is_tail_selection_cell(
                 if abs(float(rho_val) - tc_rho) <= 1e-9:
                     return True
     return False
+
+
+def _selection_overall_decision(
+    *,
+    is_diagnostic_only: bool,
+    has_uncovered_region: bool,
+    open_cids: Sequence[str],
+    tail_open_cids: Sequence[str],
+    cell_decisions: Sequence[str],
+    selection_contract: str | None = None,
+) -> tuple[str, str]:
+    """(evaluation_mode, adequacy_decision) of a SELECTION adequacy report.
+
+    Under the v4 contract the "at least one tail open cell" requirement does not apply to G5
+    (pre-DEV note §1, decision 2); every other requirement is unchanged.
+    """
+    needs_tail = not _check_selection_contract(selection_contract)
+    if is_diagnostic_only:
+        return "DIAGNOSTIC_ONLY_NOT_PREDICTIVE", "DIAGNOSTIC_ONLY_NOT_PREDICTIVE"
+    if (
+        has_uncovered_region
+        or not open_cids
+        or (needs_tail and not tail_open_cids)
+        or any(d != "ADEQUATE_IN_DECLARED_REGION" for d in cell_decisions)
+    ):
+        return (
+            "PREDICTIVE_QUEUE_SIMULATION",
+            "NOT_ADEQUATE" if "NOT_ADEQUATE" in cell_decisions else "INCONCLUSIVE",
+        )
+    return "PREDICTIVE_QUEUE_SIMULATION", "ADEQUATE_IN_DECLARED_REGION"
 
 
 def _combine_submetric_status(labels: Sequence[str]) -> str:
@@ -4359,6 +4420,7 @@ def evaluate_selection_adequacy(
         "E3:POISSON_RHO:rho=0.40..0.75",
     ),
     selection_bundles: Sequence[Mapping[str, Any]] | None = None,
+    selection_contract: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate Model A end-to-end pipeline adequacy on SELECTION across the declared operating region (§15–§16).
 
@@ -4387,6 +4449,13 @@ def evaluate_selection_adequacy(
         or not all(isinstance(x, str) and x.strip() for x in declared_operating_region)
     ):
         raise ValueError("declared_operating_region must be a non-empty sequence of strings")
+    is_v4_contract = _check_selection_contract(selection_contract)
+    if is_v4_contract and tuple(declared_operating_region) != V4_G5_DECLARED_OPERATING_REGION:
+        # Pre-DEV note §1, decision 4: the v4 call passes RHO040/075/092 explicitly; no code default.
+        raise ValueError(
+            f"the v4 G5 declared region must be {V4_G5_DECLARED_OPERATING_REGION}, "
+            f"got {tuple(declared_operating_region)}"
+        )
     eff_deadlines = tuple(float(d) for d in deadlines_s)
     if not eff_deadlines or any(not math.isfinite(d) or d <= 0.0 for d in eff_deadlines):
         raise ValueError("deadlines_s must be a non-empty sequence of positive finite floats")
@@ -4504,6 +4573,7 @@ def evaluate_selection_adequacy(
             arrival_mode=arr_mode,
             rho_val=rho_val,
             uncertainty_policy=uncertainty_policy,
+            selection_contract=selection_contract,
         )
 
         run_t10_by_id: dict[str, _RunT10Data] = {}
@@ -5292,7 +5362,11 @@ def evaluate_selection_adequacy(
 
     top_mean = _pick_representative_target("mean_latency", open_cids)
     top_p95 = _pick_representative_target("p95_latency", open_cids)
-    top_p99 = _pick_representative_target("p99_latency", tail_open_cids)
+    top_p99 = (
+        {"status": "NOT_TAIL_CELL", "interval": None}
+        if is_v4_contract and not tail_open_cids
+        else _pick_representative_target("p99_latency", tail_open_cids)
+    )
     top_dl = _pick_representative_target("deadline_completion_probability", open_cids)
     top_cov = _pick_representative_target("calibration_coverage", summary_cids)
 
@@ -5314,24 +5388,16 @@ def evaluate_selection_adequacy(
     has_uncovered_region = any(not c_list for c_list in region_cell_coverage.values())
     cell_decisions = [str(cells_payload[cid]["cell_adequacy_decision"]) for cid in summary_cids]
 
-    if is_diagnostic_only:
-        evaluation_mode = "DIAGNOSTIC_ONLY_NOT_PREDICTIVE"
-        overall_decision = "DIAGNOSTIC_ONLY_NOT_PREDICTIVE"
-    elif (
-        has_uncovered_region
-        or not open_cids
-        or not tail_open_cids
-        or any(d != "ADEQUATE_IN_DECLARED_REGION" for d in cell_decisions)
-    ):
-        evaluation_mode = "PREDICTIVE_QUEUE_SIMULATION"
-        overall_decision = (
-            "NOT_ADEQUATE" if "NOT_ADEQUATE" in cell_decisions else "INCONCLUSIVE"
-        )
-    else:
-        evaluation_mode = "PREDICTIVE_QUEUE_SIMULATION"
-        overall_decision = "ADEQUATE_IN_DECLARED_REGION"
+    evaluation_mode, overall_decision = _selection_overall_decision(
+        is_diagnostic_only=is_diagnostic_only,
+        has_uncovered_region=has_uncovered_region,
+        open_cids=open_cids,
+        tail_open_cids=tail_open_cids,
+        cell_decisions=cell_decisions,
+        selection_contract=selection_contract,
+    )
 
-    return {
+    report: dict[str, Any] = {
         "schema_version": "paper1-selection-adequacy-v1",
         "model_id": "main7b",
         "split": "SELECTION",
@@ -5371,6 +5437,10 @@ def evaluate_selection_adequacy(
         },
         "adequacy_decision": overall_decision,
     }
+    if is_v4_contract:
+        # Only v4 reports carry the key, so reports of earlier campaigns stay byte-identical.
+        report["selection_contract"] = SELECTION_CONTRACT_V4
+    return report
 
 
 def _reconstruct_and_verify_interval(
@@ -5804,8 +5874,13 @@ def verify_selection_adequacy_report(
     expected_fitted_model_sha256: str | None = None,
     selection_provenance: Mapping[str, Any] | None = None,
     selection_bundles: Sequence[Mapping[str, Any]] | None = None,
+    selection_contract: str | None = None,
 ) -> dict[str, Any]:
-    """Cryptographically and statistically verify a SELECTION pipeline adequacy report (§16)."""
+    """Cryptographically and statistically verify a SELECTION pipeline adequacy report (§16).
+
+    ``selection_contract`` is given by the caller, never read from the report: a report must carry
+    exactly the contract the caller verifies against (pre-DEV note §1, v4 only).
+    """
     if (
         not isinstance(expected_selection_adequacy_sha256, str)
         or len(expected_selection_adequacy_sha256) != 64
@@ -5863,6 +5938,15 @@ def verify_selection_adequacy_report(
             "contract (selection_provenance mismatch); cannot freeze Model A or open FINAL"
         )
 
+    is_v4_contract = _check_selection_contract(selection_contract)
+    if selection_adequacy.get("selection_contract") != selection_contract or (
+        not is_v4_contract and "selection_contract" in selection_adequacy
+    ):
+        raise RuntimeError(
+            "Model A SELECTION pipeline adequacy evidence failed verification: selection_contract "
+            f"{selection_adequacy.get('selection_contract')!r} differs from the verified contract "
+            f"{selection_contract!r}"
+        )
     declared_region = selection_adequacy.get("declared_operating_region")
     if (
         selection_adequacy.get("schema_version") != "paper1-selection-adequacy-v1"
@@ -5953,6 +6037,7 @@ def verify_selection_adequacy_report(
             arrival_mode=str(c_meta["arrival_mode"]),
             rho_val=c_meta["rho_target"],
             uncertainty_policy=uncertainty_policy,
+            selection_contract=selection_contract,
         )
         if is_in_region and is_open:
             open_cell_count += 1
@@ -6183,7 +6268,8 @@ def verify_selection_adequacy_report(
                         f"§16 contract (cell {cid!r} deadline_{dk} observed bound mismatch)"
                     )
 
-    if open_cell_count == 0 or tail_cell_count == 0:
+    # Pre-DEV note §1, decision 2: under v4 the tail-cell requirement does not apply to G5.
+    if open_cell_count == 0 or (tail_cell_count == 0 and not is_v4_contract):
         raise RuntimeError(
             "Model A SELECTION pipeline adequacy evidence failed verification against §16 "
             "contract (missing open-arrival or tail queueing cell in declared operating region)"
@@ -6192,7 +6278,7 @@ def verify_selection_adequacy_report(
     _verify_pipeline_targets_block(
         selection_adequacy.get("pipeline_targets"),
         is_open_arrival=True,
-        is_tail_cell=True,
+        is_tail_cell=not (is_v4_contract and tail_cell_count == 0),
         require_service_mean=False,
         expected_thresholds=expected_thresholds,
         eff_deadlines=eff_deadlines,
@@ -6215,6 +6301,7 @@ def verify_selection_adequacy_report(
         fitted_model_sha256=eff_fitted_sha,
         declared_operating_region=declared_region,
         selection_bundles=selection_bundles,
+        selection_contract=selection_contract,
     )
     if json.dumps(selection_adequacy, sort_keys=True, allow_nan=False) != json.dumps(
         recomputed, sort_keys=True, allow_nan=False
