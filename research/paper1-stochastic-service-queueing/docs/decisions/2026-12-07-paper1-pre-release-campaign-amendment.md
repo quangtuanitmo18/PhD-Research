@@ -1,7 +1,7 @@
 # Paper 1 decision record 1 of 2026-12-07: campaign changes before the release cut (3B loads, capacity replicates, K12-3B, 0.20 TRAIN cells, completion floors, run table)
 
-- **Status:** **DRAFT — not signed.** Category B. Reviewer first, then the researcher (§11). It blocks the release cut and the image (item 12); hash freeze and release cut stay on hold. T9 is not rented.
-- **Ruling implemented:** reviewer ruling of 2026-12-07 on the phase-1 audit, part A (relayed by the researcher in chat). **§9 (how FINAL is qualified; rehearsal D1/D2) is PENDING** a separate reviewer ruling of the same day that has not reached this session; nothing in §1–§8 depends on it except the FINAL-start pricing line, which is marked as an assumption.
+- **Status:** **ACCEPTED by the reviewer 2026-12-07 with decisions (§12); awaits the researcher's signature (§11).** Category B. It blocks the release cut and the image (item 12); hash freeze and release cut stay on hold. T9 is not rented.
+- **Ruling implemented:** reviewer ruling of 2026-12-07 on the phase-1 audit, part A, and the reviewer's ruling of 2026-12-07 on the draft at `0743d07` (both relayed by the researcher in chat), which decided the open points of §5, §6 and wrote §9 (FINAL qualification, rehearsal D1/D2). The decisions are written into the sections below; §12 lists them.
 - **Evidence:** phase-1 audit `docs/evidence/pre-s11-red-team-audit-2026-12-07/` (code branch, `678f9af`); c_adm support check `docs/evidence/pre-s11-cadm-support-check-2026-12-07/` (`53a16ef`); sizing and pricing `docs/evidence/record1-sizing-2026-12-07/` (this branch). Tags: **read**, **ran**, **inferred**. Pilot inputs are PILOT_ONLY.
 - **Amends** (files not edited; digests checked 2026-12-07): the sample-size record `2026-12-04-paper1-main-sample-size-draft.md` (`3933d6e7…1c97`) §2 and §6A.6; the pre-DEV note `2026-12-05-paper1-pre-dev-note.md` (`6c59af75…1a9a`) §3; DR-2 `2026-11-14-paper1-dr2-model-set.md` (`dec72b71…98b5`) R4.4 point 2 and R2.5; DR-4 `2026-11-14-paper1-dr4-campaign-v4.md` (`4f9d61c9…4d44`) `:39`, `:41`, `:42`, `:127`; the A-1 addendum `:41`. Configs and contract constants follow after signature (§10). The config-digest note A′ binds the DEV and DEV-3B digests; the new configs produce new digests at freeze, which A′ handles unchanged.
 
@@ -48,7 +48,7 @@ Projected D16 ≈ 2 060–2 120 from CL-MIX1-3B K16 alone against the 1 600 rule
 
 - Pilot check (ran, 400 reps at pilot sizes): every pilot count of c = 1, c ≤ 2, c ≤ 4 and mean c lies inside the world's 5–95 % band; at 0.40 the world is 15–25 % high on low-c rows (best-fitting effective load ≈ 0.42, between the signed and the +8.5 % worlds, both passing at 1 000). The 3B-shape world matches the pilot 3B 0.75 run better on c ≤ 4 (8.7 predicted vs 7 observed; signed world 13.7).
 - The reviewer's rough figure (0.20 cell alone, 2 × 1 000 ≈ 154 rows) compares with 182 in the signed world and 148 at +8.5 % service time; the signed world's mean service time at c = 1 is 7.74 s.
-- **Proposed sizes: 7B 2 × 1 000; 3B 2 × 1 500.** 7B meets the rule in every world. 3B meets it at 1 000 only in the signed world, which is the 7B world rescaled; in the world built from the pilot 3B's own service-time shape it fails at 1 000 and passes at 1 500. The extra cost is 0.63 h (≈ 1.4 USD). **Decision point for the reviewer:** the rule applied literally to the signed world gives 1 000 for 3B.
+- **Decided (reviewer, 2026-12-07): 7B 2 × 1 000; 3B 2 × 1 500.** 7B meets the rule in every world. 3B meets it at 1 000 only in the signed world, which is the 7B world rescaled; in the world built from the pilot 3B's own service-time shape it fails at 1 000 and passes at 1 500. The extra cost is 0.63 h (≈ 1.4 USD).
 
 **b. Clamp (amends DR-2 R4.4 point 2, `:156-159`).** TRAIN now contains 0.20, so the ln ρ_nom clamp becomes **per model**: 7B [ln 0.20, ln 0.92]; 3B [ln 0.20, ln 0.85]. FINAL's 0.20 is no longer marked "clamped" (A-1 addendum `:41`; plan D `:48`, `:521`, `:563`, `:642`). Inside TRAIN range after this record: 7B E3 at 0.20, 0.40, 0.60, 0.75, 0.85, 0.92 and E6 at 0.75; 3B E5 at 0.40 and 0.85. Code today has one global constant `RHO_NOM_CLAMP = (0.40, 0.92)` (`analysis/main/service_model.py:123-125`, used at `:908`, `:1198`, `:1711`, `:2303`; pinned by `tests/analysis/test_v4_feature_sets.py:96-97`); the per-model clamp is implemented after signature.
 
@@ -79,10 +79,10 @@ Projected D16 ≈ 2 060–2 120 from CL-MIX1-3B K16 alone against the 1 600 rule
 Only c = 1 binds; without the 0.20 cells the 5 % bounds are 26 at c = 1 and 122 at c = 2.
 
 **e. Consequences stated.**
-- DR-4 `:127` held 0.20 out of DEV "on purpose" to test interpolation in load. After this record 7B's FINAL 0.20 is a TRAIN load, and 3B's E5 loads 0.40 and 0.85 are TRAIN loads, so neither model has a FINAL load outside its TRAIN load set: FINAL tests prediction on new runs at trained loads, not load interpolation. 0.60 (7B) is still between TRAIN loads.
-- **DR-2 R2.5 μ̂ pooling** (`:73-75`, "OPEN-DEV (all three loads)"): proposed that μ̂(c) pools the OPEN-DEV TRAIN cells of the model at all their loads, including 0.20 and the new 3B loads (they add mostly low-c completions; D16 comes from K16). **Decision point for the reviewer.**
+- DR-4 `:127` held 0.20 out of DEV "on purpose" to test interpolation in load. After this record 7B's FINAL 0.20 is a TRAIN load, and 3B's E5 loads 0.40 and 0.85 are TRAIN loads, so the test at loads the model has not seen remains only at 7B's 0.60 and 0.85. **Accepted (reviewer, 2026-12-07).** Reason: there is no other way to reach support at C_adm = 1 without changing F3; no hypothesis of the paper targets M3 at 0.20; the untrained-load test remains at 7B 0.60 and 0.85. **Manuscript note:** state which FINAL loads coincide with TRAIN loads (7B: 0.20, 0.40, 0.75, 0.92; 3B: 0.40, 0.85).
+- **DR-2 R2.5 μ̂ pooling** (`:73-75`, "OPEN-DEV (all three loads)"). **Decided (reviewer, 2026-12-07):** μ̂(c) pools every OPEN-DEV TRAIN cell of the model at all its loads, including 0.20 and the new 3B loads (they add mostly low-c completions; D16 comes from K16).
 
-## 6. Completion floors and failed requests (ruling A.6) — STOP: a hole, options below
+## 6. Completion floors and failed requests (ruling A.6) — hole found; decided in §6.1
 
 **Read.**
 - The runtime sends the whole attempt budget, 1.1 × target (`src/paper1/nvidia_contract.py:1089-1091`; `nvidia_runtime.py:8402`, send loop `:9343`); a run is COMPLETE if completions ≥ target (`:9430`; `nvidia_campaign.py:1937-1939`), else PARTIAL.
@@ -103,17 +103,24 @@ Only c = 1 binds; without the 0.20 cells the 5 % bounds are 26 at c = 1 and 122 
 
 **The hole: a client timeout loses the whole run.** Pilot 2 bounds it only loosely (point estimate 0; P(≥ 1 timeout) ≤ 22 % per 2 200-attempt run and ≤ 73 % per 11 366 at the upper bound). A timeout means T > 300 s, about 7 × the longest observed request, i.e. an engine fault rather than load. Consequences: at OPEN-DEV SELECTION a lost run leaves 2 runs at that load, below the 3-cluster minimum (`analysis/main/evaluate.py:5970`), so G5 is not decided there (a diagnostic under record 2) and the mean-preservation interval loses a run; on FINAL q = 5 is flagged `FEWER_THAN_SIX_RUNS` (not blocking), and at 0.85 / 0.92 q = 7 has no flag. DR-2 R6.4 counts a timeout as a miss in the analysis, but the runtime never yields a COMPLETE run that contains one.
 
-**Options (not decided; cost per replacement run from the signed cost model):**
+**Options considered (cost per replacement run from the signed cost model):**
 - (a) A pre-registered replacement seed for a lost OPEN-DEV SELECTION run (a new seed, not a rerun, so L5 holds; seeds 127, 131, 137 are reserved and unused under record 2 and could be named): 1.06 h at 0.40, 0.57 h at 0.75, 0.47 h at 0.92 (≤ 2.3 USD).
 - (b) The same for a lost E3 run: ≈ 1.1 h at 0.20, 1.37 h at 0.75, 2.28 h at 0.92 (≤ 5.0 USD).
 - (c) Accept the cell with fewer runs (today's code; no cost; interval ≈ 18 % wider at q = 5; no remedy at SELECTION where q = 2 blocks).
 - (d) More attempt slack: does not help, because a timeout aborts the run at once.
 
-**Related gap (read; a signed pin not yet in code, not a new rule):** the signed B1 floors (sample-size §9 pins, `:911-912`) are not in the analysis policy: `analysis/main/uncertainty.py:49-53`, `:295-325` and `analysis/main/evaluation_v4.py:128-137` still use 2 000 / 10 000 with E3:0.75 as a tail cell, so E3 p99 at 0.20–0.75 is always `INSUFFICIENT_COMPLETIONS` today. Implementing the signed floors is Category A but is not among the six items the ruling released (part C); it needs the reviewer's go.
+### 6.1 Decided (reviewer, 2026-12-07)
+
+- **Checked conclusion:** a single failed request does not push a run below its floor; attempts are 1.1 × target.
+- **(a) OPEN-DEV SELECTION:** each run lost to a client timeout is replaced by one run with a pre-registered seed, taken in the order **127, 131, 137**, in the same cell and of the same size; at most one replacement per lost run; run during DEV, before the pre-FINAL gate. If the replacement is also lost, the cell is accepted with fewer runs and reported. This is a new seed, not a rerun: run-limits L5 holds. Cost ≤ about 1 h per replacement.
+- **(b) TRAIN:** the signed top-up (seed 113, DR-4 §5) applies; no new rule.
+- **(c) FINAL:** option (c). No replacement, no rerun. A cell with fewer runs is flagged and reported with the number of runs actually present.
+
+**Related gap (read; a signed pin not yet in code, not a new rule):** the signed B1 floors (sample-size §4, §9 pins, `:911-912`) are not in the analysis policy: `analysis/main/uncertainty.py:49-53`, `:295-325` and `analysis/main/evaluation_v4.py:128-137` still use 2 000 / 10 000 with E3:0.75 as a tail cell, so E3 p99 at 0.20–0.75 is always `INSUFFICIENT_COMPLETIONS` today. **Released as Category A by the reviewer (2026-12-07, decision 6a)**: to be implemented on the code branch; v2/v3 golden and rehearsal outputs must stay byte-identical, otherwise stop and report.
 
 ## 7. Run counts (amends sample-size §2)
 
-Contract count **112 → 122 runs** (OPEN-DEV 7B +2; OPEN-DEV-3B +4 at 0.40 and 0.85 + 2 at 0.20; CL-MIX1-3B K12 +2). Completions 335 878 → **349 878** with 3B 0.20 at 1 000, **350 878** at 1 500. `dev.toml` 42 runs / 72 550 → 44 / 74 550; `dev-3b.toml` 12 / 14 000 → 20 / 26 000 (27 000 at 1 500).
+Contract count **112 → 122 runs** (OPEN-DEV 7B +2; OPEN-DEV-3B +4 at 0.40 and 0.85 + 2 at 0.20; CL-MIX1-3B K12 +2). Completions 335 878 → **350 878** (3B 0.20 at 2 × 1 500, §5a). `dev.toml` 42 runs / 72 550 → 44 / 74 550; `dev-3b.toml` 12 / 14 000 → 20 / 27 000. SELECTION replacement runs of §6.1 (a) are contingent and outside these counts.
 
 ## 8. Time and cost (amends sample-size §6A.6)
 
@@ -122,26 +129,36 @@ Signed cost model (`docs/evidence/sample-size-planning-2026-12-04/scripts/cost_m
 | Stage | Addition | h | USD |
 |---|---|---|---|
 | DEV collect | OPEN-DEV RHO020 7B, 2 × 1 000 | 2.20 | 4.83 |
-| DEV collect | OPEN-DEV-3B RHO020, 2 × 1 500 (2 × 1 000) | 2.03 (1.40) | 4.44 (3.06) |
+| DEV collect | OPEN-DEV-3B RHO020, 2 × 1 500 | 2.03 | 4.44 |
 | DEV collect | OPEN-DEV-3B RHO040, 2 × 2 000 | 1.34 | 2.93 |
 | DEV collect | OPEN-DEV-3B RHO085, 2 × 2 000 | 0.64 | 1.40 |
 | DEV collect | CL-MIX1-3B K12, 2 × 1 000 (0.56 s/request assumed) | 0.37 | 0.82 |
 | Estimate | +1 CAP-QUAL replicate 7B and 3B (1 → 2 vs the configs; the signed 2.65 h was the pilot-2 actual, which ran 2) | 0.60 | 1.32 |
-| FINAL start | CAP-QUAL 2 replicates per model, seeds 1101/1102 — **assumption pending §9** | 1.20 | 2.64 |
+| FINAL start | FINAL qualification, 2 replicates per model, seeds 1101/1102 (§9) | 1.20 | 2.64 |
 
 | | Expected h | USD | Signed cap |
 |---|---|---|---|
-| DEV collect | 43.6 + 6.58 = **50.2** (49.6 with 3B at 1 000) | ≈ 110 | 56.7 h (headroom × 1.13) |
-| Estimate | 2.65 (3.25 on the config basis) | | 5.3 h |
-| FINAL collect + FINAL-start CAP-QUAL | 68.9 + 1.2 = 70.1 | | 89.6 h |
-| **Whole rental** | 120.2 + 7.8 (+0.6) = **≈ 128.0–128.6** | **≈ 280–282** | **174.6 h / ≈ 382 USD — inside** |
+| DEV collect | 43.6 + 6.58 = **50.2** | ≈ 110 | 56.7 h (headroom × 1.13) |
+| Estimate | 2.65 + 0.60 = 3.25 (config basis) | | 5.3 h |
+| FINAL collect + FINAL qualification | 68.9 + 1.2 = 70.1 | | 89.6 h |
+| **Whole rental** | 120.2 + 6.58 + 1.20 + 0.60 = **≈ 128.6** | **≈ 282** | **174.6 h / ≈ 382 USD — inside** |
 
-- If record 2 lapses the G5 extra-seed branch: the contingent 6.27 h / 13.7 USD (9 runs) is no longer needed; it was not in the 120.2 h.
+- Contingent, outside the expected total: SELECTION replacement runs (§6.1 a), ≤ about 1 h each, at most three.
+- Record 2 lapses the G5 extra-seed branch: the contingent 6.27 h / 13.7 USD (9 runs) is no longer needed; it was not in the 120.2 h.
 - S11's planning world (`s11_planning.py` configs) must include the new cells (ruling A.7, D).
 
-## 9. How FINAL is qualified (rehearsal D1/D2) — PENDING
+## 9. How FINAL is qualified (rehearsal D1/D2) — decided (reviewer, 2026-12-07)
 
-The rehearsal of 2026-12-07 (`docs/evidence/three-campaign-rehearsal-2026-12-07/`, code branch `fe9db92`) found: D1, FINAL cannot run its own qualify because its workload holds only FINAL prompts (`src/paper1/nvidia_commands.py:2318-2324`), while the A′ check and candidate-main require FINAL's own qualification report; D2, no other path exists (a copied DEV report carries the DEV contract digest). The reviewer ruled on this in a separate block of 2026-12-07 that has not reached this session. This section is written from that block once it is relayed; §8's FINAL-start line is priced as an assumption until then.
+**Problem (rehearsal of 2026-12-07, `docs/evidence/three-campaign-rehearsal-2026-12-07/`, code branch `fe9db92`).** D1: FINAL cannot run its own qualify, because its workload holds only FINAL prompts and qualify refuses them (`src/paper1/nvidia_commands.py:2318-2324`), while the A′ check (`:6990`) and candidate-main (`environment/nvidia/prepare-operator-inputs.py:581-603`) require FINAL's own qualification report. D2: no other path exists: a copied DEV report carries the DEV contract digest, and the legacy reuse path overwrites FINAL's own preflight.
+
+**Decision.**
+1. **The FINAL campaign qualifies on itself.** Its capacity-measurement workload is exactly the workload, seeds (1101, 1102) and procedure that the DEV opening measurement used for the same model, so the result pairs with the DEV opening and with S6.
+2. **FINAL isolation is unchanged.** Qualify still refuses FINAL prompts. The capacity-measurement workload inside FINAL's assets carries its own label. Tests prove both directions: no FINAL prompt can enter qualify, and no capacity-measurement prompt can enter a FINAL run.
+3. **FINAL does not re-derive rates.** The FINAL scenario freeze keeps using the DEV values (C8 unchanged). FINAL's qualification result is used only for the A′ check, candidate-main, and the per-model ratio FINAL-start capacity / DEV-opening capacity.
+4. **Stop rule.** If that ratio departs from 1 by more than 5 % (the R4.12 threshold), stop before that model's FINAL block and report; within the threshold, continue. The ratio is reported descriptively beside S6. S7 is unchanged.
+5. **Order.** Each model is qualified immediately before its FINAL block, after the server restart at the DEV/FINAL boundary: 7B — restart, qualify, then E3 and E6; 3B — restart, qualify, then E5.
+6. **No copying.** No DEV qualification report is copied into FINAL. The legacy "reuse" path that overwrites FINAL's preflight is removed (consistent with condition 4 of the config-digest note A′).
+7. §8's FINAL-start line (1.20 h) is this qualification and is no longer an assumption.
 
 ## 10. After both signatures (configs, contract, code)
 
@@ -149,11 +166,22 @@ The rehearsal of 2026-12-07 (`docs/evidence/three-campaign-rehearsal-2026-12-07/
 - `src/paper1/nvidia_contract.py:1054-1055` (`V4_MAIN_RUNS`, `V4_MAIN_COMPLETIONS`), `:1143` (3B levels + 12), `:1154-1158` (OPEN-DEV loads, OPEN-DEV-3B); validation `:1318`.
 - `analysis/main/service_model.py:123-125` per-model clamp (+ test pin `test_v4_feature_sets.py:96-97`); the S6/S7 pairing on replicate means.
 - The S11 world's cell list; then the release re-sync, a new image (item 12, billable, explicit yes), and the local three-campaign rehearsal through FINAL before T9.
-- **Further finding (read, Category A candidate, not released by part C):** `analysis/preregistered/wp5_gates.py:268-293` counts G3 support on all main7b MIX1 TRAIN rows (the non-rho basis, 7B only, labelled provisional), not on the rows of the winning kernel as F3 says, and has no 3B count.
+- §9: the FINAL qualification workload (labelled capacity-measurement set in FINAL's assets), the two isolation tests, the FINAL-start / DEV-opening ratio with its 5 % stop, the per-model order in the operator guide, removal of the legacy reuse path.
+- §6.1 (a): the replacement-seed rule in the run-limits tooling and operator guide.
+- **Further finding (read), released as Category A by the reviewer (2026-12-07, decision 6b):** `analysis/preregistered/wp5_gates.py:268-293` counts G3 support on all main7b MIX1 TRAIN rows (the non-rho basis, 7B only, labelled provisional), not on the rows of the winning kernel as F3 says, and has no 3B count. To be fixed on the code branch: support counted on the rows that fit the winning kernel, with a 3B count.
 
 ## 11. Sign-off
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+| Reviewer | (relayed by the researcher in chat) | 2026-12-07 | "Biên bản 1 được chấp nhận với các quyết định ngày 2026-12-07 (cỡ ô 0,20 của 3B, gộp μ̂, run bị mất do timeout, §9)." |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+
+## 12. Reviewer decisions of 2026-12-07, as written in
+
+1. §5a: 3B 0.20 cell 2 × 1 500; 7B 0.20 cell 2 × 1 000.
+2. §5e: μ̂(c) pools every OPEN-DEV TRAIN cell of the model at all its loads, including 0.20 and the new 3B loads.
+3. §5e: the DR-4 `:127` consequence accepted, with the reason and the manuscript note.
+4. §6.1: lost runs — SELECTION replaced by seeds 127, 131, 137 in order; TRAIN by the signed top-up; FINAL not replaced, reported with the actual run count; a single failed request does not breach a floor.
+5. §9: FINAL qualifies on itself with the DEV opening's workload, seeds and procedure; isolation unchanged and tested both ways; rates not re-derived; 5 % stop on the FINAL-start / DEV-opening ratio; order per model; no copying, legacy reuse path removed.
+6. Category A released in addition to part C: the signed B1 floors in the analysis policy; G3 support counted on the winning kernel's rows, with a 3B count. v2/v3 golden and rehearsal outputs must stay byte-identical, otherwise stop and report.

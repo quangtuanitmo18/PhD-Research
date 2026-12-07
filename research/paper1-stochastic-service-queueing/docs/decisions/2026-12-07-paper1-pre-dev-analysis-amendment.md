@@ -1,6 +1,6 @@
 # Paper 1 decision record 2 of 2026-12-07: analysis amendments before DEV (G5 role, Q_adm, mean-preservation interval, length diagnostic, H1b note, M8 scope)
 
-- **Status:** **DRAFT — not signed.** Category B. Goes to the reviewer first, then the researcher signs (§9). No code that depends on this record is written before both signatures; the Category A fixes of the same ruling (part C) do not depend on it.
+- **Status:** **ACCEPTED by the reviewer 2026-12-07 as drafted, with one cross-reference added (§2.6); awaits the researcher's signature (§9).** Category B. No code that depends on this record is written before the signature; the Category A fixes of the same ruling (part C) do not depend on it.
 - **Ruling implemented:** reviewer ruling of 2026-12-07 on the phase-1 audit, part B (relayed by the researcher in chat, 2026-12-07). Record 1 of the same day (configs and run table, before the release cut) is separate and goes first.
 - **Evidence:** phase-1 audit `docs/evidence/pre-s11-red-team-audit-2026-12-07/README.md` (branch `feature/paper1-main-campaign-code`, commit `678f9af`) and the c_adm support check `docs/evidence/pre-s11-cadm-support-check-2026-12-07/README.md` (commit `53a16ef`). Every pilot number cited there is **PILOT_ONLY**; this record cites none of them as a reason for a rule.
 - **Amends** (none of these files is edited; their SHA-256 values, checked on 2026-12-07, stay as committed): DR-1 `2026-11-14-paper1-dr1-scope-questions-hypotheses.md` (`68208b9c…9354`), DR-2 `…-dr2-model-set.md` (`dec72b71…98b5`), DR-3 `…-dr3-workload-label-free-mix1.md` (`64efb299…7af4`), DR-4 `…-dr4-campaign-v4.md` (`4f9d61c9…4d44`), DR-5 `…-dr5-inference-and-verdicts.md` (`9a77c551…a1ce`), WP5 `2026-11-11-paper1-wp5-q1-state-contract.md` (`f8576aea…aefb`), the sample-size record `2026-12-04-paper1-main-sample-size-draft.md` (`3933d6e7…1c97`) and the pre-DEV note `2026-12-05-paper1-pre-dev-note.md` (`6c59af75…1a9a`). The first five are locked in `2026-11-14-paper1-v4-signature-record.md`; the four DR digests above equal the locked values. Under DR-5's supersedes rule (`:188`), this record governs the points below once signed.
@@ -56,6 +56,11 @@
 3. WP5 F4 (`:77`) is permanently `null`; F5 `state_subset` is `["c_adm"]`; `q_adm` leaves the allowed `state_subset` values (`analysis/preregistered/wp5_contract.py:63-71`).
 4. **Diagnostic:** on SELECTION, the residual of ln S under the frozen kernel is reported against ln(1+Q_adm) (mean residual per Q_adm level with n ≥ 100, and a descriptive slope). It gates nothing.
 5. Category A refusals already implemented under ruling C.3 (a contract with `uses_q_adm` and no q bound; a missing `q_adm` not set to 0) stay as guards.
+6. **Cross-reference (reviewer, 2026-12-07).** Signed sentences that still speak of 12 kernels or of `*_q` kernels are read, from this record on, with the six-kernel set of item 2. The files are not edited:
+   - b4 CRPS record `2026-12-04-paper1-crps-b4-record.md`: `:12`, `:13`, `:17` (runtime figures for "12 kernels"; they stay as measured, and the v4 freeze scores 6), `:54` (`*_q`, `*_rho_q` rows of the coverage table), `:101`, `:103`, `:174` (§8 point 1: "the v4 freeze scores the 12 kernels {lognormal, gamma, Weibull} × [ln(1+Q_adm)] × [ln ρ_nom]" — now × [ln ρ_nom] only);
+   - H3 amendment `2026-12-07-paper1-dr1-h3-amendment.md` §2 item 2 (`:22`, "ln ρ_nom / ln(1+Q_adm) where the kernel has them": ln(1+Q_adm) no longer occurs), and `:105` (the optional Q_adm stratification stays a descriptive split, not a kernel feature);
+   - DR-2 R4.3 `:144` and `:251` (amended by item 1); WP5 F4 `:77`, F5 `:78`, F12 `:85`, G3 `:102`, n_min `:112` (the q_adm parts are void by item 3); WP5 `:134-151` (historical discussion of a `_q` winner);
+   - DR-1 RQ1 `:54` ("given (L, N, C_adm, Q_adm)"): Q_adm remains a diagnostic covariate, not a kernel feature.
 
 ## 3. Mean-preservation gate: the interval as the code computes it (audit C1.1)
 
@@ -107,5 +112,5 @@ This amendment follows an external logic review (researcher with ChatGPT and Ant
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+| Reviewer | (relayed by the researcher in chat) | 2026-12-07 | "Biên bản 2 được chấp nhận, ngày 2026-12-07." |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
