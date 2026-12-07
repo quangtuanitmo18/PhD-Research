@@ -82,3 +82,47 @@ conflicting {attr} between main7b and external3b capacity reports
 - This makes the same-release/same-image/same-host guarantee **stronger than today** (today only same release is enforced, transitively). It is a larger change than option A: freeze, `build_main_manifest`, collect re-verification and the reuse check, plus tests. It must land before the image.
 
 **Sign-off:** not signable until the reviewer rules on A′.
+
+## 6. Appended (2026-12-07): reviewer ruling on option A′, its conditions, and the condition-2 check
+
+**Reviewer ruling (relayed by the researcher in chat, 2026-12-07):** stopping at condition 1 was right; **option A′ (§5) is accepted** with the conditions below written into this note, then the researcher signs. No further review unless condition 2 finds a field that differs by construction. Reviewer sign-off words: "Config-digest note accepted, option A′, with the conditions of 2026-12-07."
+
+### 6.1 Conditions (binding on the implementation)
+
+1. **Two field lists, closed.** The check compares the *stable* preflight fields of §6.2 and ignores the *per-capture* fields of §6.2. **A payload field in neither list makes the check refuse**, so a new field is compared by default.
+2. **Checked before signature** that every stable field is equal across campaigns on one pod (§6.3). Fields that are model-specific are compared per model (DEV ↔ FINAL for 7B, DEV-3B ↔ FINAL for 3B); §6.3 found none.
+3. **Same host:** `gpu_uuid` and `host_cpu` equal across DEV, DEV-3B and FINAL. A difference is accepted only with the R4.12 host evidence, and `host_identity_evidence` is then called (§6.4).
+4. **The reuse check fails closed:** a missing DEV or DEV-3B preflight copy is a refusal; it never falls back to comparing FINAL with itself; the hard-coded `nvidia-campaign-v2-dev` lookup is removed.
+5. **`raw_file_inventory` is namespaced per source campaign.**
+6. **Tests:** DEV, DEV-3B and FINAL as three separate fixture campaigns with real-shaped preflights pass both freezes; a changed `image_digest`, `gpu_uuid`, `vllm_version` or serving config is refused; swapped config digests and a pilot contract are refused; a `source_sha256` mismatch is refused; a raw-inventory collision no longer refuses.
+7. **End-to-end rehearsal before the rental**, with tiny run counts and three separate campaign directories: qualify/estimate → DEV-7B → DEV-3B → DEV export → pre-FINAL gate → FINAL scenario freeze and collect → S6 → export. Locally on the T3 fake engine first, then on the T9 CPU pod. Any refusal found there is reported before the image is used.
+
+### 6.2 The two field lists (complete; from `preflight_report_payload`, `src/paper1/nvidia_evidence.py:604-648`, 28 keys)
+
+- **Stable (compared):** `schema_version`, `captured_on_gpu_host`, `gpu_health_checked`, `release_id`, `image_digest`, `gpu_count`, `gpu_name`, `gpu_uuid`, `gpu_total_memory_mib`, `mig_mode`, `driver_version`, `cuda_runtime_version`, `torch_version`, `vllm_version`, `harness_python_version`, `vllm_cli_help_sha256`, `effective_serving_config_sha256`, `observed_model_revisions`, `vcpu_count`, `ram_total_gb`, `host_cpu` (all sub-keys).
+- **Per-capture (not compared):** `workspace_free_disk_gb`, `listening_ports`, `listening_sockets`, `foreign_gpu_pids`, `gpu_temperature_c`, `nvidia_smi_sha256` (includes the temperature), `sanitized_log_sha256` (tail of `<campaign_dir>/logs`).
+- **Completeness checked by running:** for all 27 preflight files under `~/paper1-results`, the payload rebuilt with the current code reproduces the recorded `evidence_sha256`, and no key falls outside the two lists.
+
+**Rules the implementation must add (found in the check):**
+- **`release_id` does not identify the release.** It is a constant string (`paper1-nvidia-release-v2-20261023`, `src/paper1/nvidia_release.py:3695`), equal across three different images. "Same release" is enforced by `source_sha256` (and "same image" by `image_digest`), not by `release_id`.
+- **A missing `host_cpu` refuses.** Older captures (rental 1, stage-C attempt 3, T3, T9-2g/2h) lack it; every v4 main-campaign capture is made by the current code, which writes it.
+- **Only payload fields count.** `serving_config_source`, `probe_status`, `probe_errors`, `base_image_digest`, `built_image_digest`, `container_image_identity_source` and the top-level `paper1_environment` (which includes `PAPER1_CAMPAIGN_DIR`) sit in `preflight-report.json` but outside the payload, so `evidence_sha256` does not cover them. They are not compared.
+
+### 6.3 Condition 2: the check on existing preflights (read-only; scripts in Claude Code's scratchpad, not in this repo)
+
+- **Result: no stable field differs by construction.** Within every group of captures that share `gpu_uuid`, image and host CPU, all stable fields are equal; only `listening_sockets` or `workspace_free_disk_gb` (per-capture) differ.
+- **Limit, stated plainly:** no real GPU pod has preflights from two campaign directories. Pilot 2, rental 1 and stage-C attempt 3 each have one capture, copied into several folders with identical `evidence_sha256`. The closest two-directory test is the pilot-2 dry-run pair on the fake-GPU Mac host (`/workspace/campaigns/…` and `/workspace/campaigns-a4b/…`): all stable fields equal. On a fake host the hardware values are injected, so this shows that the code paths taking `campaign_dir` (image-identity receipt, REVISION files, planned serving config, `host_cpu`) do not change stable values. It does not show repeat real hardware probes agree. **Condition 7's rehearsal on the T9 pod is the first two-campaign test on one real host.**
+- **Model-specific fields: none.** One preflight covers both models: `observed_model_revisions` holds both `main7b` and `external3b` and must equal the release's pair (`src/paper1/nvidia_qualification.py:1150-1160`, `:2561-2562`), so a DEV-3B pod must still hold both models. `effective_serving_config_sha256` is built from the planned main7b condition-C command in every campaign and drops `--model`, `--served-model-name`, `--port` and `--seed` (`nvidia_qualification.py:1717-1720`; `src/paper1/nvidia_runtime.py:3425-3432`, `:3562-3604`): main7b and external3b, two campaign directories and two seeds all give `9f854409…`. Each model's actual launch is still checked at collect (`nvidia_runtime.py:4452-4470`). **If a v4 config ever adds `extra_server_args`, this hash would differ by campaign**; none sets it today.
+- **Across the three real pods:** driver, CUDA, torch, vLLM, Python, vCPU 27, RAM 232.83 GB, CLI help hash, serving hash and model revisions are all equal; only `gpu_uuid`, `image_digest` and `host_cpu` differ. So `gpu_uuid` and `host_cpu` are what identify the host.
+
+### 6.4 Condition 3: what `host_identity_evidence` is
+
+- It is a **per-model capacity check**, not a hardware check (`src/paper1/nvidia_calibration.py:438-468`): inputs `model_id`, the frozen DEV λ_cap and a new CAP-CAL λ_cap measured on the new host; `final_may_start` when the relative difference is ≤ 5 %; it reads no preflight field; it is called nowhere today.
+- So under condition 3, a **host change** is defined as a difference in `gpu_uuid` or `host_cpu` between DEV, DEV-3B and FINAL, and it is accepted only with **two** such records (7B and 3B), each from a CAP-CAL run on the new host. The frozen DEV λ_cap still defines ρ_nom.
+
+### 6.5 Sign-off
+
+| Role | Name | Date | Words used |
+|---|---|---|---|
+| Reviewer | (reviewer) | 2026-12-07 | "Config-digest note accepted, option A′, with the conditions of 2026-12-07." (relayed by the researcher in chat, 2026-12-07) |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
