@@ -170,6 +170,26 @@ Signed cost model (`docs/evidence/sample-size-planning-2026-12-04/scripts/cost_m
 - §6.1 (a): the replacement-seed rule in the run-limits tooling and operator guide.
 - **Further finding (read), released as Category A by the reviewer (2026-12-07, decision 6b):** `analysis/preregistered/wp5_gates.py:268-293` counts G3 support on all main7b MIX1 TRAIN rows (the non-rho basis, 7B only, labelled provisional), not on the rows of the winning kernel as F3 says, and has no 3B count. To be fixed on the code branch: support counted on the rows that fit the winning kernel, with a 3B count.
 
+### 6.2 Clarification of the signed B1 floors (reviewer, 2026-12-07)
+
+Sample-size §4 line 54 and the §9 pins do not say which metrics the 5 000 at E3:0.75 binds. The reviewer, who gave the S3 ruling that set it, reads it as follows. This is a clarification of a signed clause, not a new rule.
+
+There are two floors:
+- the **ordinary floor**, the minimum completions of a run for the mean, p95 and on-time probability, and for p99 in a cell with no p99 floor of its own;
+- the **p99 floor**, which is higher than the ordinary floor only where the tail needs more data.
+
+| Cell | Ordinary floor (mean, p95, on-time probability) | p99 floor |
+|---|---|---|
+| E3 0.20 / 0.40 / 0.60 | 1 000 | 1 000 |
+| E3 0.75 | 2 000 | 5 000 |
+| E3 0.85 | 2 000 | 2 000 |
+| E3 0.92 | 2 000 | 10 000 |
+| E5, E6, OPEN-DEV SELECTION | 2 000 | 2 000 |
+
+For a COMPLETE run (completions ≥ target, §6), both readings give the same result, because every target is at least every floor. The "Signed floor" column of the §6 table lists the p99 floor. The code keeps the two floors in separate functions.
+
+On the condition "byte-identical" in §6.1 and §12 item 6: the controller read it as applying to scientific outputs (verdicts, table values, figures, report content). Item 6a (code commit `f05ea3f`) left these byte-identical on the v2/v3 rehearsal. Only digests derived from the analysis code hash changed, which happens whenever a hashed source file is edited (C.1–C.5 did the same).
+
 ## 11. Sign-off
 
 | Role | Name | Date | Words used |
@@ -185,3 +205,4 @@ Signed cost model (`docs/evidence/sample-size-planning-2026-12-04/scripts/cost_m
 4. §6.1: lost runs — SELECTION replaced by seeds 127, 131, 137 in order; TRAIN by the signed top-up; FINAL not replaced, reported with the actual run count; a single failed request does not breach a floor.
 5. §9: FINAL qualifies on itself with the DEV opening's workload, seeds and procedure; isolation unchanged and tested both ways; rates not re-derived; 5 % stop on the FINAL-start / DEV-opening ratio; order per model; no copying, legacy reuse path removed.
 6. Category A released in addition to part C: the signed B1 floors in the analysis policy; G3 support counted on the winning kernel's rows, with a 3B count. v2/v3 golden and rehearsal outputs must stay byte-identical, otherwise stop and report.
+7. §6.2 (later on 2026-12-07, before the researcher's signature): the B1 floors are two floors. The 5 000 at E3:0.75 is that cell's p99 floor; mean, p95 and on-time probability there use the ordinary 2 000. The table is in §6.2.
