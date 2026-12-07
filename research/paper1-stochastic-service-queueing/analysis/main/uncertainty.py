@@ -95,7 +95,9 @@ def v4_ordinary_completion_floor(cell_key: str) -> int:
 
 def v4_p99_completion_floor(cell_key: str) -> int:
     """p99 per-run floor of a v4 cell (record 1 §6.2): 1 000 at E3 0.20/0.40/0.60, 5 000 at E3 0.75,
-    2 000 at E3 0.85, 10 000 at E3 0.92 and E4, 2 000 elsewhere."""
+    2 000 at E3 0.85, 10 000 at E3 0.92 and E4, 2 000 elsewhere. Campaign v4 has no E4 cell; the E4
+    values (ordinary 2 000, p99 10 000) follow sample-size §4 (E4 is a tail cell), accepted by the
+    reviewer on 2026-12-07."""
     return _v4_floor(V4_P99_FLOORS, cell_key)
 
 
