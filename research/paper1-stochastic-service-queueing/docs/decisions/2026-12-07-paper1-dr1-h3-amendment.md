@@ -1,6 +1,6 @@
-# Paper 1 decision record (DRAFT): H3 measured over a predicted window, with the across-load rule fixed before DEV (2026-12-07)
+# Paper 1 decision record: H3 measured over a predicted window, with the across-load rule fixed before DEV (2026-12-07)
 
-- **Status:** DRAFT. **Category B.** For the reviewer, then the researcher's signature. **No code, test or plan is changed before both signatures** (guardrails 4 and 5).
+- **Status:** **SIGNED** 2026-12-07 (reviewer and researcher, §10). **Category B.** Code, tests and plans follow this record (§9).
 - **Amends:** DR-1 §3 (H3, `2026-11-14-paper1-dr1-scope-questions-hypotheses.md:83`, `:92-94`) and DR-5 R5.7 (H3 line, `2026-11-14-paper1-dr5-inference-and-verdicts.md:127`). Neither file is edited: their SHA-256 values stay as locked in `2026-11-14-paper1-v4-signature-record.md` (DR-1 `68208b9c…9354`, DR-5 `9a77c551…a1ce`; both checked equal to the current files on 2026-12-07). Under DR-5's supersedes rule (`:188`), this record governs H3 once signed.
 - **Origin:** a pilot-informed, pre-DEV amendment, prompted by an external methodology review (researcher with ChatGPT and Antigravity), pilot-2 measurements and synthetic negative controls; then the reviewer's additions of 2026-12-07.
 - **Evidence:** `docs/evidence/h3-amendment-2026-12-07/` (README, scripts, outputs, SHA-256 values). Statements below are tagged **read** (seen in code or records), **ran** (computed in that bundle) or **inferred**.
@@ -153,4 +153,4 @@ Reviewer's three additions of 2026-12-07 are written in: §3 item 6 (sign of the
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (reviewer) | 2026-12-07 | "Phụ lục H3 được chấp nhận với ba điểm bổ sung và quy tắc đọc HOLDS, ngày 2026-12-07." (relayed by the researcher in chat, 2026-12-07) |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-07 | "Sign H3" (in chat, 2026-12-07, after the reviewer's additions were written in) |
