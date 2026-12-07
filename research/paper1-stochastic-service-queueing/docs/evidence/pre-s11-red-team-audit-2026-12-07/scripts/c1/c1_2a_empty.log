@@ -1,0 +1,2 @@
+select_v4(train=[]) -> None {"status": "NOT_QUALIFIED", "candidate_failures": {"lognormal": "train records must not be empty", "gamma_rho": "train records must not be empty"}, "winning_family": null}
+fit_length([]) -> ValueError('train records must not be empty')

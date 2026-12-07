@@ -1,0 +1,3 @@
+CL-MIX1-K01-NATURAL_EOS-seed11 vs CL-MIX1-K04-NATURAL_EOS-seed11 n 207 spearman_N 0.964 pearson_logN 0.989 within5pct 0.647
+CL-MIX1-K01-NATURAL_EOS-seed11 vs OPEN-DEV-RHO040-NATURAL_EOS-seed11 n 197 spearman_N 0.974 pearson_logN 0.993 within5pct 0.68
+CL-MIX1-K01-NATURAL_EOS-seed47 vs CL-MIX1-K04-NATURAL_EOS-seed47 n 207 spearman_N 0.947 pearson_logN 0.988 within5pct 0.618

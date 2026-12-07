@@ -1,0 +1,166 @@
+{
+ "families": {
+  "lognormal_rho": {
+   "main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": {
+    "c_adm_levels": {
+     "1": {
+      "abs_bias_gt_0_10": false,
+      "n": 1,
+      "n_ge_100": false,
+      "obs_mean_s": 6.757266405999999,
+      "online_mean_s": 7.011771349610883,
+      "rel_bias": 0.03766389073914567
+     },
+     "2": {
+      "abs_bias_gt_0_10": true,
+      "n": 9,
+      "n_ge_100": false,
+      "obs_mean_s": 8.480287455777777,
+      "online_mean_s": 7.385573661507842,
+      "rel_bias": -0.12908923193683558
+     },
+     "3": {
+      "abs_bias_gt_0_10": false,
+      "n": 17,
+      "n_ge_100": false,
+      "obs_mean_s": 8.669352683,
+      "online_mean_s": 7.895161872193173,
+      "rel_bias": -0.08930203201041313
+     },
+     "4": {
+      "abs_bias_gt_0_10": false,
+      "n": 27,
+      "n_ge_100": false,
+      "obs_mean_s": 8.761945159074074,
+      "online_mean_s": 8.152440147647432,
+      "rel_bias": -0.06956275123400239
+     },
+     "5": {
+      "abs_bias_gt_0_10": false,
+      "n": 22,
+      "n_ge_100": false,
+      "obs_mean_s": 8.547559392272728,
+      "online_mean_s": 8.14282527987376,
+      "rel_bias": -0.04735083944135687
+     },
+     "6": {
+      "abs_bias_gt_0_10": false,
+      "n": 37,
+      "n_ge_100": false,
+      "obs_mean_s": 9.183902082378378,
+      "online_mean_s": 8.331620866569526,
+      "rel_bias": -0.0928016444604921
+     },
+     "7": {
+      "abs_bias_gt_0_10": false,
+      "n": 42,
+      "n_ge_100": false,
+      "obs_mean_s": 7.981466711547618,
+      "online_mean_s": 8.46735183821641,
+      "rel_bias": 0.06087667144759395
+     },
+     "8": {
+      "abs_bias_gt_0_10": false,
+      "n": 26,
+      "n_ge_100": false,
+      "obs_mean_s": 9.271363795192308,
+      "online_mean_s": 8.517036943585778,
+      "rel_bias": -0.0813609376430346
+     },
+     "9": {
+      "abs_bias_gt_0_10": false,
+      "n": 20,
+      "n_ge_100": false,
+      "obs_mean_s": 8.5736710134,
+      "online_mean_s": 8.613534491151956,
+      "rel_bias": 0.004649522671169928
+     },
+     "10": {
+      "abs_bias_gt_0_10": false,
+      "n": 8,
+      "n_ge_100": false,
+      "obs_mean_s": 8.986000696375,
+      "online_mean_s": 8.70741508518381,
+      "rel_bias": -0.03100218001358187
+     },
+     "11": {
+      "abs_bias_gt_0_10": true,
+      "n": 3,
+      "n_ge_100": false,
+      "obs_mean_s": 12.199680313,
+      "online_mean_s": 9.063636805069766,
+      "rel_bias": -0.25705948250041116
+     },
+     "12": {
+      "abs_bias_gt_0_10": false,
+      "n": 4,
+      "n_ge_100": false,
+      "obs_mean_s": 8.51417442325,
+      "online_mean_s": 7.983631979965679,
+      "rel_bias": -0.062312846426489266
+     },
+     "13": {
+      "abs_bias_gt_0_10": true,
+      "n": 3,
+      "n_ge_100": false,
+      "obs_mean_s": 12.119703272999999,
+      "online_mean_s": 8.773168978815372,
+      "rel_bias": -0.2761234511112133
+     },
+     "14": {
+      "abs_bias_gt_0_10": true,
+      "n": 1,
+      "n_ge_100": false,
+      "obs_mean_s": 13.292476855999999,
+      "online_mean_s": 10.281299535182201,
+      "rel_bias": -0.22653244789804564
+     }
+    },
+    "c_adm_rule_if_two_like_runs": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "c_adm_rule_single_run": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "coverage_80": 0.8636363636363636,
+    "coverage_80_aux_block_ci": [
+     0.82,
+     0.95
+    ],
+    "coverage_90": 0.9409090909090909,
+    "coverage_90_aux_block_ci": [
+     0.91,
+     1.0
+    ],
+    "n": 220,
+    "obs_mean_s": 8.794672108172728,
+    "online_mean_s": 8.317980415394413,
+    "oracle_coverage_80": 0.8636363636363636,
+    "q1_state": {
+     "mc_se_wait_s": 0.0,
+     "obs_mean_total_s": 8.794755915004545,
+     "obs_mean_wait_s": 8.380683181818182e-05,
+     "pred_mean_service_s": 8.598723948371767,
+     "pred_mean_total_s": 8.598723948371767,
+     "pred_mean_wait_s": 0.0,
+     "total_rel_bias": -0.0222896426606147,
+     "wait_rel_bias": null
+    },
+    "rho": 0.4,
+    "service_mean_rel_err": -0.054202326921925205,
+    "timing_s": {
+     "online": 184.1967420578003,
+     "sim": 0.14642786979675293
+    }
+   }
+  }
+ },
+ "mc_reps": 2,
+ "note": "C3 probe, step 2 (PILOT_ONLY, descriptive): G5 sub-gate quantities for the mean-eligible 7B kernels on\npilot-2 OPEN-DEV SELECTION seed 47, computed with the same primitives evaluate_selection_adequacy uses:\nonline_service_moments, _online_mixture_quantile (coverage 80/90), c_adm residual pairs (s_obs, online E[S]),\nevaluate_residual_pattern_rule, and simulate_state (Q1-state, K = 16) with the length PMF + kernel draw of\n_draw_cached_service. Point estimates per run; the code's own interval needs >= 3 runs per cell\n(INSUFFICIENT_CLUSTERS otherwise) and >= 2 000 completions per run, so every pilot label would be INCONCLUSIVE.\n\nUsage: python -I -B g5_probe_eval.py <code_repo> <fit_pickle> <out_json> <families,comma> <mc_reps> [runs,comma]\n",
+ "runs": [
+  "main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47"
+ ],
+ "runtime_s": 184.34334206581116
+}

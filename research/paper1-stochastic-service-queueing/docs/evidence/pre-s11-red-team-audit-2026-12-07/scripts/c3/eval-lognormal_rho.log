@@ -1,0 +1,3 @@
+lognormal_rho main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47: n=220 cov80=0.864 cov90=0.941 ES_err=-0.054 W obs=0.000 pred=0.000 T_err=-0.053 (185s)
+lognormal_rho main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47: n=220 cov80=0.886 cov90=0.945 ES_err=-0.044 W obs=0.016 pred=0.005 T_err=-0.043 (364s)
+lognormal_rho main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47: n=550 cov80=0.882 cov90=0.945 ES_err=-0.048 W obs=1.674 pred=0.909 T_err=-0.108 (738s)

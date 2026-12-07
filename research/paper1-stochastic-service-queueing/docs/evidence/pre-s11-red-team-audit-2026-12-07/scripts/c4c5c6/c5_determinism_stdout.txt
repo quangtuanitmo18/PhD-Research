@@ -1,0 +1,109 @@
+{
+ "CL-MIX1-K01-NATURAL_EOS-seed11 vs CL-MIX1-K04-NATURAL_EOS-seed11": {
+  "shared": 207,
+  "N_identical": 91,
+  "rate": 0.4396135265700483,
+  "by_bin": {
+   "64": [
+    56,
+    26
+   ],
+   "256": [
+    53,
+    19
+   ],
+   "1024": [
+    48,
+    18
+   ],
+   "4096": [
+    50,
+    28
+   ]
+  }
+ },
+ "CL-MIX1-K01-NATURAL_EOS-seed11 vs CL-MIX1-K16-NATURAL_EOS-seed11": {
+  "shared": 204,
+  "N_identical": 86,
+  "rate": 0.4215686274509804,
+  "by_bin": {
+   "64": [
+    54,
+    23
+   ],
+   "256": [
+    48,
+    14
+   ],
+   "1024": [
+    48,
+    18
+   ],
+   "4096": [
+    54,
+    31
+   ]
+  }
+ },
+ "CL-MIX1-K01-NATURAL_EOS-seed11 vs OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+  "shared": 197,
+  "N_identical": 87,
+  "rate": 0.4416243654822335,
+  "by_bin": {
+   "64": [
+    42,
+    23
+   ],
+   "256": [
+    53,
+    15
+   ],
+   "1024": [
+    48,
+    18
+   ],
+   "4096": [
+    54,
+    31
+   ]
+  }
+ },
+ "CL-MIX1-K01-NATURAL_EOS-seed47 vs CL-MIX1-K04-NATURAL_EOS-seed47": {
+  "shared": 207,
+  "N_identical": 71,
+  "rate": 0.34299516908212563,
+  "by_bin": {
+   "64": [
+    52,
+    16
+   ],
+   "256": [
+    60,
+    12
+   ],
+   "1024": [
+    44,
+    18
+   ],
+   "4096": [
+    51,
+    25
+   ]
+  }
+ }
+}
+{
+ "what_if_perfect_duplicate_K01_s11": {
+  "n": 440,
+  "scv1": 0.30089622551606016,
+  "iid_ci95": [
+   0.2581521408785358,
+   0.3465797536429795
+  ],
+  "cluster_ci95": [
+   0.23941970645000307,
+   0.36639858608876824
+  ],
+  "width_ratio_cluster_over_iid": 1.4359641255612716
+ }
+}

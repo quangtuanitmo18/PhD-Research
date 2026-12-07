@@ -1,0 +1,51 @@
+TRAIN kernel rows 1320 runs 6
+TRAIN rho rows 660 SELECTION rows 990 runs ['RHO040', 'RHO075', 'RHO092-S']
+lognormal          raw 1.0039 ci ['0.9394', '1.0684'] elig False | byload ['1.034', '0.992', '0.986'] | duan 1.0004 sm 1.0043 ci ['0.9397', '1.0688'] elig False byload ['1.034', '0.992', '0.987']
+   raw      design9: sw/run=0.0068 pooled_hw=0.0181 strat_hw=0.0056 pooled_in=True strat_in=True
+   smeared  design9: sw/run=0.0068 pooled_hw=0.0181 strat_hw=0.0056 pooled_in=True strat_in=True
+lognormal_q        raw 1.0065 ci ['0.9498', '1.0632'] elig False | byload ['1.033', '0.990', '0.997'] | duan 1.0004 sm 1.0069 ci ['0.9501', '1.0636'] elig False byload ['1.033', '0.991', '0.997']
+   raw      design9: sw/run=0.0068 pooled_hw=0.0161 strat_hw=0.0055 pooled_in=True strat_in=True
+   smeared  design9: sw/run=0.0068 pooled_hw=0.0161 strat_hw=0.0055 pooled_in=True strat_in=True
+lognormal_rho      raw 0.9959 ci ['0.9727', '1.0192'] elig True | byload ['1.006', '0.995', '0.987'] | duan 1.0001 sm 0.9961 ci ['0.9728', '1.0194'] elig True byload ['1.006', '0.995', '0.987']
+   raw      design9: sw/run=0.0059 pooled_hw=0.0077 strat_hw=0.0049 pooled_in=True strat_in=True
+   smeared  design9: sw/run=0.0059 pooled_hw=0.0077 strat_hw=0.0049 pooled_in=True strat_in=True
+lognormal_rho_q    raw 0.9987 ci ['0.9801', '1.0174'] elig True | byload ['1.006', '0.991', '0.999'] | duan 1.0001 sm 0.9989 ci ['0.9802', '1.0175'] elig True byload ['1.006', '0.991', '1.000']
+   raw      design9: sw/run=0.0061 pooled_hw=0.0069 strat_hw=0.0050 pooled_in=True strat_in=True
+   smeared  design9: sw/run=0.0061 pooled_hw=0.0069 strat_hw=0.0050 pooled_in=True strat_in=True
+gamma              raw 1.0019 ci ['0.9371', '1.0668'] elig False | byload ['1.032', '0.990', '0.984'] | duan 1.0000 sm 1.0019 ci ['0.9371', '1.0668'] elig False byload ['1.032', '0.990', '0.984']
+   raw      design9: sw/run=0.0068 pooled_hw=0.0181 strat_hw=0.0056 pooled_in=True strat_in=True
+   smeared  design9: sw/run=0.0068 pooled_hw=0.0181 strat_hw=0.0056 pooled_in=True strat_in=True
+gamma_q            raw 1.0044 ci ['0.9472', '1.0616'] elig False | byload ['1.031', '0.988', '0.994'] | duan 1.0000 sm 1.0044 ci ['0.9472', '1.0616'] elig False byload ['1.031', '0.988', '0.994']
+   raw      design9: sw/run=0.0068 pooled_hw=0.0162 strat_hw=0.0055 pooled_in=True strat_in=True
+   smeared  design9: sw/run=0.0068 pooled_hw=0.0162 strat_hw=0.0055 pooled_in=True strat_in=True
+gamma_rho          raw 0.9942 ci ['0.9714', '1.0169'] elig True | byload ['1.004', '0.994', '0.985'] | duan 1.0000 sm 0.9942 ci ['0.9714', '1.0169'] elig True byload ['1.004', '0.994', '0.985']
+   raw      design9: sw/run=0.0059 pooled_hw=0.0076 strat_hw=0.0048 pooled_in=True strat_in=True
+   smeared  design9: sw/run=0.0059 pooled_hw=0.0076 strat_hw=0.0048 pooled_in=True strat_in=True
+gamma_rho_q        raw 0.9969 ci ['0.9789', '1.0149'] elig True | byload ['1.004', '0.989', '0.997'] | duan 1.0000 sm 0.9969 ci ['0.9789', '1.0149'] elig True byload ['1.004', '0.989', '0.997']
+   raw      design9: sw/run=0.0061 pooled_hw=0.0067 strat_hw=0.0050 pooled_in=True strat_in=True
+   smeared  design9: sw/run=0.0061 pooled_hw=0.0067 strat_hw=0.0050 pooled_in=True strat_in=True
+weibull            raw 0.9302 ci ['0.8408', '1.0196'] elig False | byload ['0.971', '0.918', '0.902'] | duan 1.0229 sm 0.9515 ci ['0.8600', '1.0430'] elig False byload ['0.993', '0.939', '0.923']
+   raw      design9: sw/run=0.0067 pooled_hw=0.0245 strat_hw=0.0054 pooled_in=False strat_in=False
+   smeared  design9: sw/run=0.0068 pooled_hw=0.0251 strat_hw=0.0056 pooled_in=False strat_in=False
+weibull_q          raw 0.9347 ci ['0.8607', '1.0088'] elig False | byload ['0.969', '0.915', '0.920'] | duan 1.0228 sm 0.9561 ci ['0.8803', '1.0318'] elig False byload ['0.991', '0.936', '0.941']
+   raw      design9: sw/run=0.0069 pooled_hw=0.0205 strat_hw=0.0056 pooled_in=False strat_in=False
+   smeared  design9: sw/run=0.0070 pooled_hw=0.0210 strat_hw=0.0057 pooled_in=False strat_in=False
+weibull_rho        raw 0.9647 ci ['0.9479', '0.9816'] elig False | byload ['0.970', '0.967', '0.957'] | duan 1.0042 sm 0.9688 ci ['0.9519', '0.9857'] elig False byload ['0.975', '0.971', '0.961']
+   raw      design9: sw/run=0.0060 pooled_hw=0.0064 strat_hw=0.0049 pooled_in=False strat_in=False
+   smeared  design9: sw/run=0.0060 pooled_hw=0.0065 strat_hw=0.0049 pooled_in=False strat_in=False
+weibull_rho_q      raw 0.9671 ci ['0.9566', '0.9777'] elig False | byload ['0.971', '0.963', '0.967'] | duan 1.0043 sm 0.9713 ci ['0.9607', '0.9818'] elig False byload ['0.975', '0.967', '0.972']
+   raw      design9: sw/run=0.0062 pooled_hw=0.0055 strat_hw=0.0051 pooled_in=False strat_in=False
+   smeared  design9: sw/run=0.0062 pooled_hw=0.0056 strat_hw=0.0051 pooled_in=False strat_in=False
+sensitivity (5 SELECTION runs incl LONG/NOSAMPLER at 0.92):
+  lognormal          0.9849 ['0.9449', '1.0248'] False
+  lognormal_q        0.9941 ['0.9644', '1.0237'] False
+  lognormal_rho      0.9790 ['0.9487', '1.0094'] False
+  lognormal_rho_q    0.9913 ['0.9758', '1.0068'] True
+  gamma              0.9828 ['0.9426', '1.0229'] False
+  gamma_q            0.9917 ['0.9616', '1.0218'] False
+  gamma_rho          0.9773 ['0.9470', '1.0076'] False
+  gamma_rho_q        0.9893 ['0.9737', '1.0049'] True
+  weibull            0.9064 ['0.8548', '0.9580'] False
+  weibull_q          0.9222 ['0.8879', '0.9565'] False
+  weibull_rho        0.9480 ['0.9184', '0.9776'] False
+  weibull_rho_q      0.9584 ['0.9419', '0.9749'] False

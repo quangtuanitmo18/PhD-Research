@@ -1,0 +1,9 @@
+fit rows 1320 weights (-6.860725557485248, 0.14072827646693, -0.24442099306391613)
+TRAIN fit set 64 341 EN obs 472.5 haz 529.0 Pcap obs 0.152 haz 0.193
+TRAIN fit set 256 332 EN obs 565.7 haz 594.8 Pcap obs 0.136 haz 0.269
+TRAIN fit set 1024 313 EN obs 725.4 haz 655.2 Pcap obs 0.342 haz 0.349
+TRAIN fit set 4096 334 EN obs 851.5 haz 707.6 Pcap obs 0.548 haz 0.426
+SEL OPEN-DEV 64 257 EN obs 487.0 haz 528.6 Pcap obs 0.093 haz 0.192
+SEL OPEN-DEV 256 261 EN obs 562.6 haz 594.7 Pcap obs 0.107 haz 0.269
+SEL OPEN-DEV 1024 240 EN obs 835.7 haz 654.9 Pcap obs 0.446 haz 0.349
+SEL OPEN-DEV 4096 232 EN obs 825.5 haz 708.2 Pcap obs 0.487 haz 0.427

@@ -1,0 +1,117 @@
+{
+ "2a_literal_filter_rows": {
+  "train_kernel": 0,
+  "train_rho": 0
+ },
+ "2a_fit_on_empty": "ValueError('train records must not be empty')",
+ "2b_today_lognormal_rho": "ValueError('a *_rho service family needs the planned rho_target of the row as a positive finite number, got None')",
+ "2b_today_gamma_rho_q": "ValueError('a *_rho service family needs the planned rho_target of the row as a positive finite number, got None')",
+ "2b_today_weibull_rho": "ValueError('a *_rho service family needs the planned rho_target of the row as a positive finite number, got None')",
+ "2b_task1_lognormal_rho": "ValueError('a *_rho service family needs the planned rho_target of the row as a positive finite number, got None')",
+ "2b_task1_gamma_rho": "ValueError('a *_rho service family needs the planned rho_target of the row as a positive finite number, got None')",
+ "2b_task1_weibull_rho_q": "ValueError('a *_rho service family needs the planned rho_target of the row as a positive finite number, got None')",
+ "2b_select_v4_candidate_failures": {
+  "lognormal_rho": "a *_rho service family needs the planned rho_target of the row as a positive finite number, got None"
+ },
+ "2b_select_v4_checked": [
+  "lognormal"
+ ],
+ "2c_open_dev_3b_rows": 1100,
+ "2c_loads": [
+  0.75
+ ],
+ "2c_cl_mix1_3b_rows_discarded": 220,
+ "2c_fits": {
+  "lognormal_rho": {
+   "gamma_rho": 1.2859617199826124e-08,
+   "intercept_rho": -4.925658683899309,
+   "intercept_plus_gamma_ln075": -4.925658687598791,
+   "intercept_nonrho": -4.925658687598791,
+   "max_abs_other_coef_diff": 0.0,
+   "sigma_rho": 0.06105816072078074,
+   "sigma_nonrho": 0.06105816072078075,
+   "pred_ratio_085_vs_040_3B_refit": 1.000000009693217
+  },
+  "lognormal_rho_q": {
+   "gamma_rho": 1.284623471930866e-08,
+   "intercept_rho": -4.9205306869089664,
+   "intercept_plus_gamma_ln075": -4.920530690604598,
+   "intercept_nonrho": -4.920530690604598,
+   "max_abs_other_coef_diff": 0.0,
+   "sigma_rho": 0.06100150575740581,
+   "sigma_nonrho": 0.06100150575740581,
+   "pred_ratio_085_vs_040_3B_refit": 1.0000000096831296
+  },
+  "gamma_rho": {
+   "gamma_rho": 1.2827643987893307e-08,
+   "intercept_rho": -4.913216574796614,
+   "intercept_plus_gamma_ln075": -4.913216578486898,
+   "intercept_nonrho": -4.913216578486898,
+   "max_abs_other_coef_diff": 0.0,
+   "sigma_rho": 0.0613264976822713,
+   "sigma_nonrho": 0.06132649768227132,
+   "pred_ratio_085_vs_040_3B_refit": 1.0000000096691164
+  },
+  "gamma_rho_q": {
+   "gamma_rho": 1.2814877749162962e-08,
+   "intercept_rho": -4.908287640846784,
+   "intercept_plus_gamma_ln075": -4.908287644533395,
+   "intercept_nonrho": -4.9082876445333685,
+   "max_abs_other_coef_diff": 5.537237335317968e-15,
+   "sigma_rho": 0.06127367502757717,
+   "sigma_nonrho": 0.06127367502757729,
+   "pred_ratio_085_vs_040_3B_refit": 1.0000000096594936
+  },
+  "weibull_rho": {
+   "gamma_rho": 1.2184253639760525e-08,
+   "intercept_rho": -4.658803654779633,
+   "intercept_plus_gamma_ln075": -4.658803658284825,
+   "intercept_nonrho": -4.658803658284824,
+   "max_abs_other_coef_diff": 6.245004513516506e-17,
+   "sigma_rho": 0.06534372180443675,
+   "sigma_nonrho": 0.06534372180443675,
+   "pred_ratio_085_vs_040_3B_refit": 1.0000000091841468
+  },
+  "weibull_rho_q": {
+   "gamma_rho": 1.217574755773049e-08,
+   "intercept_rho": -4.655701837993374,
+   "intercept_plus_gamma_ln075": -4.655701841496118,
+   "intercept_nonrho": -4.655701841496119,
+   "max_abs_other_coef_diff": 6.938893903907228e-18,
+   "sigma_rho": 0.06533600118313004,
+   "sigma_nonrho": 0.06533600118313004,
+   "pred_ratio_085_vs_040_3B_refit": 1.0000000091777352
+  }
+ },
+ "7b_gamma_pilot2": {
+  "lognormal_rho": {
+   "gamma_rho_7b": 0.09166200087675429,
+   "pred_ratio_085_vs_040": 1.0715350339925631
+  },
+  "gamma_rho": {
+   "gamma_rho_7b": 0.09314490641520361,
+   "pred_ratio_085_vs_040": 1.0727334359037703
+  },
+  "weibull_rho": {
+   "gamma_rho_7b": 0.11221580481684099,
+   "pred_ratio_085_vs_040": 1.0882654619676224
+  },
+  "lognormal_rho_q": {
+   "gamma_rho_7b": 0.08879586192331249,
+   "pred_ratio_085_vs_040": 1.069222572764064
+  },
+  "gamma_rho_q": {
+   "gamma_rho_7b": 0.09017579709533138,
+   "pred_ratio_085_vs_040": 1.0703353098854824
+  },
+  "weibull_rho_q": {
+   "gamma_rho_7b": 0.10875540473992706,
+   "pred_ratio_085_vs_040": 1.0854305813607055
+  }
+ },
+ "ridge": {
+  "intercept_penalty": 1e-08,
+  "gamma_penalty": 1.1,
+  "l2_penalty": 0.001
+ }
+}

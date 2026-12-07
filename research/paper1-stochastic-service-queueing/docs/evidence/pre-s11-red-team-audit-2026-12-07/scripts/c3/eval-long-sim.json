@@ -1,0 +1,233 @@
+{
+ "families": {
+  "gamma_rho": {
+   "main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47": {
+    "c_adm_levels": {},
+    "c_adm_rule_if_two_like_runs": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "c_adm_rule_single_run": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "coverage_80": 0.0,
+    "coverage_80_aux_block_ci": null,
+    "coverage_90": 0.0,
+    "coverage_90_aux_block_ci": null,
+    "n": 5500,
+    "obs_mean_s": 1.0,
+    "online_mean_s": 1.0,
+    "oracle_coverage_80": 0.0,
+    "q1_state": {
+     "mc_se_wait_s": 0.07310404961501323,
+     "obs_mean_total_s": 15.746328806916,
+     "obs_mean_wait_s": 5.353988244570545,
+     "pred_mean_service_s": 9.462163459499049,
+     "pred_mean_total_s": 10.530293516253758,
+     "pred_mean_wait_s": 1.068130056754708,
+     "total_rel_bias": -0.3312540563976594,
+     "wait_rel_bias": -0.8004982439328487
+    },
+    "rho": 0.92,
+    "service_mean_rel_err": 0.0,
+    "sim_only": true,
+    "timing_s": {
+     "online": 0.0,
+     "sim": 1.3415157794952393
+    }
+   },
+   "main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+    "c_adm_levels": {},
+    "c_adm_rule_if_two_like_runs": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "c_adm_rule_single_run": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "coverage_80": 0.0,
+    "coverage_80_aux_block_ci": null,
+    "coverage_90": 0.0,
+    "coverage_90_aux_block_ci": null,
+    "n": 1100,
+    "obs_mean_s": 1.0,
+    "online_mean_s": 1.0,
+    "oracle_coverage_80": 0.0,
+    "q1_state": {
+     "mc_se_wait_s": 0.24327586205368706,
+     "obs_mean_total_s": 15.712779478529093,
+     "obs_mean_wait_s": 5.096829470324546,
+     "pred_mean_service_s": 9.521915796622588,
+     "pred_mean_total_s": 11.112958773755317,
+     "pred_mean_wait_s": 1.5910429771327288,
+     "total_rel_bias": -0.29274392293605683,
+     "wait_rel_bias": -0.6878367254787873
+    },
+    "rho": 0.92,
+    "service_mean_rel_err": 0.0,
+    "sim_only": true,
+    "timing_s": {
+     "online": 0.0,
+     "sim": 0.2598307132720947
+    }
+   }
+  },
+  "gamma_rho_q": {
+   "main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47": {
+    "c_adm_levels": {},
+    "c_adm_rule_if_two_like_runs": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "c_adm_rule_single_run": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "coverage_80": 0.0,
+    "coverage_80_aux_block_ci": null,
+    "coverage_90": 0.0,
+    "coverage_90_aux_block_ci": null,
+    "n": 5500,
+    "obs_mean_s": 1.0,
+    "online_mean_s": 1.0,
+    "oracle_coverage_80": 0.0,
+    "q1_state": {
+     "mc_se_wait_s": 0.16112427265863266,
+     "obs_mean_total_s": 15.746328806916,
+     "obs_mean_wait_s": 5.353988244570545,
+     "pred_mean_service_s": 9.517766944285047,
+     "pred_mean_total_s": 10.975669620784526,
+     "pred_mean_wait_s": 1.4579026764994798,
+     "total_rel_bias": -0.30296961562469954,
+     "wait_rel_bias": -0.727697818915099
+    },
+    "rho": 0.92,
+    "service_mean_rel_err": 0.0,
+    "sim_only": true,
+    "timing_s": {
+     "online": 9.5367431640625e-07,
+     "sim": 1.3318498134613037
+    }
+   },
+   "main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+    "c_adm_levels": {},
+    "c_adm_rule_if_two_like_runs": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "c_adm_rule_single_run": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "coverage_80": 0.0,
+    "coverage_80_aux_block_ci": null,
+    "coverage_90": 0.0,
+    "coverage_90_aux_block_ci": null,
+    "n": 1100,
+    "obs_mean_s": 1.0,
+    "online_mean_s": 1.0,
+    "oracle_coverage_80": 0.0,
+    "q1_state": {
+     "mc_se_wait_s": 0.36074365201684305,
+     "obs_mean_total_s": 15.712779478529093,
+     "obs_mean_wait_s": 5.096829470324546,
+     "pred_mean_service_s": 9.602814752582509,
+     "pred_mean_total_s": 11.641020870836524,
+     "pred_mean_wait_s": 2.038206118254015,
+     "total_rel_bias": -0.25913675001017294,
+     "wait_rel_bias": -0.6001031366418798
+    },
+    "rho": 0.92,
+    "service_mean_rel_err": 0.0,
+    "sim_only": true,
+    "timing_s": {
+     "online": 0.0,
+     "sim": 0.26905107498168945
+    }
+   }
+  },
+  "lognormal_rho": {
+   "main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47": {
+    "c_adm_levels": {},
+    "c_adm_rule_if_two_like_runs": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "c_adm_rule_single_run": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "coverage_80": 0.0,
+    "coverage_80_aux_block_ci": null,
+    "coverage_90": 0.0,
+    "coverage_90_aux_block_ci": null,
+    "n": 5500,
+    "obs_mean_s": 1.0,
+    "online_mean_s": 1.0,
+    "oracle_coverage_80": 0.0,
+    "q1_state": {
+     "mc_se_wait_s": 0.05024471499344011,
+     "obs_mean_total_s": 15.746328806916,
+     "obs_mean_wait_s": 5.353988244570545,
+     "pred_mean_service_s": 9.481908072382799,
+     "pred_mean_total_s": 10.442891782914831,
+     "pred_mean_wait_s": 0.9609837105320314,
+     "total_rel_bias": -0.3368046666008796,
+     "wait_rel_bias": -0.8205106797709987
+    },
+    "rho": 0.92,
+    "service_mean_rel_err": 0.0,
+    "sim_only": true,
+    "timing_s": {
+     "online": 0.0,
+     "sim": 1.997176170349121
+    }
+   },
+   "main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+    "c_adm_levels": {},
+    "c_adm_rule_if_two_like_runs": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "c_adm_rule_single_run": {
+     "adjacent_biased_strata": [],
+     "flagged": false
+    },
+    "coverage_80": 0.0,
+    "coverage_80_aux_block_ci": null,
+    "coverage_90": 0.0,
+    "coverage_90_aux_block_ci": null,
+    "n": 1100,
+    "obs_mean_s": 1.0,
+    "online_mean_s": 1.0,
+    "oracle_coverage_80": 0.0,
+    "q1_state": {
+     "mc_se_wait_s": 0.12661153916232876,
+     "obs_mean_total_s": 15.712779478529093,
+     "obs_mean_wait_s": 5.096829470324546,
+     "pred_mean_service_s": 9.454330353656037,
+     "pred_mean_total_s": 10.797517401740912,
+     "pred_mean_wait_s": 1.3431870480848755,
+     "total_rel_bias": -0.31281938905237594,
+     "wait_rel_bias": -0.7364661588335726
+    },
+    "rho": 0.92,
+    "service_mean_rel_err": 0.0,
+    "sim_only": true,
+    "timing_s": {
+     "online": 0.0,
+     "sim": 0.2315220832824707
+    }
+   }
+  }
+ },
+ "mc_reps": 10,
+ "note": "C3 probe, step 2 (PILOT_ONLY, descriptive): G5 sub-gate quantities for the mean-eligible 7B kernels on\npilot-2 OPEN-DEV SELECTION seed 47, computed with the same primitives evaluate_selection_adequacy uses:\nonline_service_moments, _online_mixture_quantile (coverage 80/90), c_adm residual pairs (s_obs, online E[S]),\nevaluate_residual_pattern_rule, and simulate_state (Q1-state, K = 16) with the length PMF + kernel draw of\n_draw_cached_service. Point estimates per run; the code's own interval needs >= 3 runs per cell\n(INSUFFICIENT_CLUSTERS otherwise) and >= 2 000 completions per run, so every pilot label would be INCONCLUSIVE.\n\nUsage: python -I -B g5_probe_eval.py <code_repo> <fit_pickle> <out_json> <families,comma> <mc_reps> [runs,comma]\n",
+ "runs": [
+  "main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47",
+  "main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47"
+ ],
+ "runtime_s": 5.444701910018921
+}

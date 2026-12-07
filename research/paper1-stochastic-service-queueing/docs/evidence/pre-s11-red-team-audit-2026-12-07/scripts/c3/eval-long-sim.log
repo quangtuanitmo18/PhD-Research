@@ -1,0 +1,6 @@
+lognormal_rho main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47: n=5500 cov80=0.000 cov90=0.000 ES_err=+0.000 W obs=5.354 pred=0.961 T_err=-0.337 (2s)
+lognormal_rho main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47: n=1100 cov80=0.000 cov90=0.000 ES_err=+0.000 W obs=5.097 pred=1.343 T_err=-0.313 (2s)
+gamma_rho main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47: n=5500 cov80=0.000 cov90=0.000 ES_err=+0.000 W obs=5.354 pred=1.068 T_err=-0.331 (4s)
+gamma_rho main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47: n=1100 cov80=0.000 cov90=0.000 ES_err=+0.000 W obs=5.097 pred=1.591 T_err=-0.293 (4s)
+gamma_rho_q main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47: n=5500 cov80=0.000 cov90=0.000 ES_err=+0.000 W obs=5.354 pred=1.458 T_err=-0.303 (5s)
+gamma_rho_q main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47: n=1100 cov80=0.000 cov90=0.000 ES_err=+0.000 W obs=5.097 pred=2.038 T_err=-0.259 (5s)

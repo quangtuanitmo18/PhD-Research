@@ -1,0 +1,260 @@
+{
+ "n_train_kernel": 6820,
+ "n_train_rho": 6160,
+ "n_selection_g5": 990,
+ "train_runs": [
+  "main7b-CL-MIX1-K01-NATURAL_EOS-seed11",
+  "main7b-CL-MIX1-K04-NATURAL_EOS-seed11",
+  "main7b-CL-MIX1-K16-NATURAL_EOS-seed11",
+  "main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11",
+  "main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11",
+  "main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11",
+  "main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11"
+ ],
+ "fit_length_s": 27.70556902885437,
+ "checks": {
+  "lognormal": {
+   "family": "lognormal",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.0467408174461155,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 1.003907921394892,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 0.998028286541295
+   },
+   "ratio": 1.0162256751274341,
+   "ci95": [
+    0.9501726934925093,
+    1.0822786567623588
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  },
+  "gamma": {
+   "family": "gamma",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.0459980472636738,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 1.0027199603374273,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 0.9964082736976153
+   },
+   "ratio": 1.0150420937662388,
+   "ci95": [
+    0.9479858967762036,
+    1.082098290756274
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  },
+  "weibull": {
+   "family": "weibull",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.02239702854194,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 0.9567061658273329,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 0.9320293427001682
+   },
+   "ratio": 0.9703775123564804,
+   "ci95": [
+    0.8543451723138702,
+    1.0864098523990906
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  },
+  "lognormal_q": {
+   "family": "lognormal_q",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.0458415689624958,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 1.0015495056194488,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 1.0050221300740447
+   },
+   "ratio": 1.0174710682186632,
+   "ci95": [
+    0.9562846452257863,
+    1.07865749121154
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  },
+  "gamma_q": {
+   "family": "gamma_q",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.0451220540888926,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 1.0003951630036503,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 1.0033278399113534
+   },
+   "ratio": 1.0162816856679655,
+   "ci95": [
+    0.9541298068453218,
+    1.0784335644906093
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  },
+  "weibull_q": {
+   "family": "weibull_q",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.0212453846474503,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 0.9539560091509691,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 0.9399755365942808
+   },
+   "ratio": 0.9717256434642335,
+   "ci95": [
+    0.8637865874408462,
+    1.079664699487621
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  },
+  "lognormal_rho": {
+   "family": "lognormal_rho",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.017725532440922,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 1.0093357782594086,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 1.0098471859901883
+   },
+   "ratio": 1.012302832230173,
+   "ci95": [
+    1.0006195539493743,
+    1.0239861105109718
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": true
+  },
+  "gamma_rho": {
+   "family": "gamma_rho",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.0164382286856286,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 1.0084620588123294,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 1.008631807649622
+   },
+   "ratio": 1.0111773650491933,
+   "ci95": [
+    0.9998575667115166,
+    1.02249716338687
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": true
+  },
+  "weibull_rho": {
+   "family": "weibull_rho",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 0.9485748246281274,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 0.9639626753510785,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 0.9662071052374835
+   },
+   "ratio": 0.9595815350722298,
+   "ci95": [
+    0.9357389730379709,
+    0.9834240971064886
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  },
+  "lognormal_rho_q": {
+   "family": "lognormal_rho_q",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.0181710247139573,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 1.007278335644668,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 1.0191555022124876
+   },
+   "ratio": 1.0148682875237043,
+   "ci95": [
+    0.9984941024871644,
+    1.031242472560244
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  },
+  "gamma_rho_q": {
+   "family": "gamma_rho_q",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 1.0168924681847504,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 1.0064159261433596,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 1.017978759654467
+   },
+   "ratio": 1.013762384660859,
+   "ci95": [
+    0.9979002663118404,
+    1.0296245030098776
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": true
+  },
+  "weibull_rho_q": {
+   "family": "weibull_rho_q",
+   "ratio_by_run": {
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": 0.9486163910150949,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": 0.9626247179680162,
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": 0.9716938747703304
+   },
+   "ratio": 0.9609783279178138,
+   "ci95": [
+    0.9320964995284324,
+    0.9898601563071951
+   ],
+   "n_runs": 3,
+   "flags": [],
+   "band": [
+    0.97,
+    1.03
+   ],
+   "eligible": false
+  }
+ },
+ "failures": {},
+ "smearing": {},
+ "runtime_s": 42.45813035964966
+}

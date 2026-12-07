@@ -1,0 +1,26 @@
+A: CL-MIX1 + OPEN-DEV (incl LONG) [Plan D train_kernel reading]: n=6820 max_supported_q_adm=4 max_supported_c_adm=1
+   q counts: {0: 5836, 1: 251, 2: 210, 3: 159, 4: 116, 5: 78, 6: 60, 7: 32, 8: 17, 9: 7, 10: 4, 11: 15, 12: 14, 13: 15, 14: 6}
+   c counts: {1: 227, 2: 14, 3: 48, 4: 298, 5: 142, 6: 209, 7: 300, 8: 349, 9: 441, 10: 452, 11: 488, 12: 510, 13: 526, 14: 555, 15: 453, 16: 1808}
+B: CL-MIX1 + OPEN-DEV excl LONG: n=1320 max_supported_q_adm=0 max_supported_c_adm=1
+   q counts: {0: 1258, 1: 17, 2: 10, 3: 9, 4: 12, 5: 6, 6: 7, 7: 1}
+   c counts: {1: 226, 2: 7, 3: 27, 4: 242, 5: 43, 6: 60, 7: 56, 8: 56, 9: 61, 10: 50, 11: 44, 12: 38, 13: 34, 14: 29, 15: 35, 16: 312}
+C: OPEN-DEV only incl LONG [*_rho_q train_rho]: n=6160 max_supported_q_adm=4 max_supported_c_adm=0
+   q counts: {0: 5176, 1: 251, 2: 210, 3: 159, 4: 116, 5: 78, 6: 60, 7: 32, 8: 17, 9: 7, 10: 4, 11: 15, 12: 14, 13: 15, 14: 6}
+   c counts: {1: 5, 2: 14, 3: 46, 4: 81, 5: 142, 6: 209, 7: 300, 8: 349, 9: 433, 10: 452, 11: 488, 12: 510, 13: 526, 14: 555, 15: 448, 16: 1602}
+D: OPEN-DEV excl LONG: n=660 max_supported_q_adm=0 max_supported_c_adm=0
+   q counts: {0: 598, 1: 17, 2: 10, 3: 9, 4: 12, 5: 6, 6: 7, 7: 1}
+   c counts: {1: 4, 2: 7, 3: 25, 4: 25, 5: 43, 6: 60, 7: 56, 8: 56, 9: 53, 10: 50, 11: 44, 12: 38, 13: 34, 14: 29, 15: 30, 16: 106}
+E: all main7b NATURAL_EOS TRAIN incl BURST: n=7920 max_supported_q_adm=5 max_supported_c_adm=1
+   q counts: {0: 6694, 1: 313, 2: 261, 3: 188, 4: 136, 5: 101, 6: 85, 7: 46, 8: 20, 9: 9, 10: 5, 11: 17, 12: 17, 13: 21, 14: 7}
+   c counts: {1: 228, 2: 16, 3: 63, 4: 313, 5: 168, 6: 249, 7: 349, 8: 422, 9: 500, 10: 516, 11: 554, 12: 584, 13: 611, 14: 637, 15: 532, 16: 2178}
+F: OPEN-DEV-RHO092 seed11 only: n=220 max_supported_q_adm=0 max_supported_c_adm=0
+   q counts: {0: 166, 1: 11, 2: 8, 3: 9, 4: 12, 5: 6, 6: 7, 7: 1}
+   c counts: {1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 8, 7: 9, 8: 13, 9: 13, 10: 19, 11: 14, 12: 19, 13: 18, 14: 15, 15: 13, 16: 74}
+main7b-CL-MIX1-K01-NATURAL_EOS-seed11 n 220 q>0 frac 0.000 max 0 p50 0 p90 0 p99 0
+main7b-CL-MIX1-K04-NATURAL_EOS-seed11 n 220 q>0 frac 0.000 max 0 p50 0 p90 0 p99 0
+main7b-CL-MIX1-K16-NATURAL_EOS-seed11 n 220 q>0 frac 0.000 max 0 p50 0 p90 0 p99 0
+main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11 n 5500 q>0 frac 0.168 max 14 p50 0 p90 2 p99 9
+main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11 n 220 q>0 frac 0.000 max 0 p50 0 p90 0 p99 0
+main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11 n 220 q>0 frac 0.036 max 2 p50 0 p90 0 p99 1
+main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11 n 220 q>0 frac 0.245 max 7 p50 0 p90 4 p99 6
+main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11 n 1100 q>0 frac 0.220 max 14 p50 0 p90 3 p99 11
