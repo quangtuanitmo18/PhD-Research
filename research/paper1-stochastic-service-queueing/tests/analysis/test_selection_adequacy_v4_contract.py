@@ -368,3 +368,31 @@ def test_v4_verifier_accepts_an_adequate_v4_report(v4_adequate) -> None:
     assert legacy["cells"]["OPEN-DEV:POISSON_RHO:rho=0.40"]["pipeline_targets"]["p99_latency"]["status"] == "NOT_TAIL_CELL"
     for cid in ("OPEN-DEV:POISSON_RHO:rho=0.75", "OPEN-DEV:POISSON_RHO:rho=0.92"):
         assert legacy["cells"][cid]["pipeline_targets"]["p99_latency"]["status"] != "NOT_TAIL_CELL"
+
+
+# ---------------------------------------------------------------- campaign gate compatibility (round-1 review, FIX 3)
+
+
+def test_gate_compatibility_keyed_to_the_v4_contract() -> None:
+    from pathlib import Path
+
+    from analysis.main.evaluate import verify_campaign_selection_gate_compatibility
+    from paper1.nvidia_contract import load_campaign
+
+    cfg = load_campaign(Path(__file__).resolve().parents[2] / "configs" / "nvidia-campaign-v4-dev.toml")
+    legacy = verify_campaign_selection_gate_compatibility(cfg)
+    assert "selection_contract" not in legacy
+    assert legacy["selection_cells"]["OPEN-DEV:RHO075"]["is_tail_cell"] is True
+    assert any(e.startswith("INSUFFICIENT_SELECTION_COMPLETION_TARGET:OPEN-DEV:RHO092") for e in legacy["errors"])
+
+    v4 = verify_campaign_selection_gate_compatibility(cfg, selection_contract=SELECTION_CONTRACT_V4)
+    assert v4["selection_contract"] == SELECTION_CONTRACT_V4
+    assert v4["declared_operating_region"] == list(V4_G5_DECLARED_OPERATING_REGION)
+    for cell in ("OPEN-DEV:RHO040", "OPEN-DEV:RHO075", "OPEN-DEV:RHO092"):
+        meta = v4["selection_cells"][cell]
+        assert meta["is_tail_cell"] is False and meta["required_completion_target_per_run"] == 2000
+        assert meta["gate_role"] == "IN_REGION_GATING"
+    assert not any("COMPLETION_TARGET:OPEN-DEV" in e or "UNCOVERED_DECLARED" in e for e in v4["errors"])
+    with pytest.raises(ValueError, match="declared region"):
+        verify_campaign_selection_gate_compatibility(cfg, selection_contract=SELECTION_CONTRACT_V4,
+                                                     declared_operating_region=("OPEN-DEV:POISSON_RHO:rho=0.40",))

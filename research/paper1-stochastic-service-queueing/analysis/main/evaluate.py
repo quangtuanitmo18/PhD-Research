@@ -6324,21 +6324,35 @@ def verify_campaign_selection_gate_compatibility(
     uncertainty_policy: UncertaintyPolicy | None = None,
     declared_operating_region: Sequence[str] | None = None,
     require_no_final_runs: bool = False,
+    selection_contract: str | None = None,
 ) -> dict[str, Any]:
-    """Expand runs directly from a TOML CampaignConfig and verify compatibility with the SELECTION adequacy gate."""
+    """Expand runs directly from a TOML CampaignConfig and verify compatibility with the SELECTION adequacy gate.
+
+    ``selection_contract=SELECTION_CONTRACT_V4`` applies pre-DEV note §1 (no OPEN-DEV tail cell, the
+    G5 region RHO040/075/092); ``None`` keeps the earlier behaviour and output byte-identical.
+    """
     from paper1.nvidia_contract import expand_runs
 
+    is_v4_contract = _check_selection_contract(selection_contract)
     runs = expand_runs(config)
     u_policy = (
         uncertainty_policy
         if uncertainty_policy is not None
         else UncertaintyPolicy()
     )
-    declared_region = (
-        tuple(declared_operating_region)
-        if declared_operating_region is not None
-        else DEFAULT_DECLARED_OPERATING_REGION
-    )
+    if is_v4_contract:
+        if declared_operating_region is not None and tuple(declared_operating_region) != V4_G5_DECLARED_OPERATING_REGION:
+            raise ValueError(
+                f"the v4 G5 declared region must be {V4_G5_DECLARED_OPERATING_REGION}, "
+                f"got {tuple(declared_operating_region)}"
+            )
+        declared_region = V4_G5_DECLARED_OPERATING_REGION
+    else:
+        declared_region = (
+            tuple(declared_operating_region)
+            if declared_operating_region is not None
+            else DEFAULT_DECLARED_OPERATING_REGION
+        )
 
     split_run_counts: dict[str, int] = {"TRAIN": 0, "SELECTION": 0, "FINAL": 0}
     split_completion_targets: dict[str, int] = {"TRAIN": 0, "SELECTION": 0, "FINAL": 0}
@@ -6402,6 +6416,7 @@ def verify_campaign_selection_gate_compatibility(
             arrival_mode=arr_mode,
             rho_val=rho_val,
             uncertainty_policy=u_policy,
+            selection_contract=selection_contract,
         )
         min_req_comp = (
             int(u_policy.tail["min_completions_per_run"])
@@ -6479,7 +6494,7 @@ def verify_campaign_selection_gate_compatibility(
             c_meta["gate_role"] = "OUT_OF_REGION_STRESS"
             stress_cids.append(cid)
 
-    return {
+    result: dict[str, Any] = {
         "campaign_id": str(config.campaign_id),
         "schema_version": str(config.schema_version),
         "compatible": len(errors) == 0,
@@ -6494,6 +6509,9 @@ def verify_campaign_selection_gate_compatibility(
         "selection_cells": selection_cells_meta,
         "errors": errors,
     }
+    if is_v4_contract:
+        result["selection_contract"] = SELECTION_CONTRACT_V4
+    return result
 
 
 def generate_reproducible_tables_and_figures(
