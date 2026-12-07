@@ -1,0 +1,11 @@
+$ /workspace/rh-venv/bin/paper1ctl qualify --campaign nvidia-campaign-v4-dev-3b --root /workspace/r/campaigns --authorization /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/qualify-authorization.json
+rc=2
+--- stdout
+
+--- stderr
+qualify failed: BA_FIDELITY_OUT_OF_BOUNDS_external3b_burst4
+qualify overhead bounds (gate: C/B upper < 1.05; B/A in [0.95, 1.05]):
+  external3b/burst32: C/B upper latency 1.0081 makespan 1.0114; B/A latency [0.9948, 1.0007] makespan [0.9958, 1.0023]
+  external3b/burst4: C/B upper latency 1.0115 makespan 1.0134; B/A latency [0.9701, 1.0141] makespan [0.9412, 1.0256]
+  main7b/burst32: C/B upper latency 1.0041 makespan 1.0083; B/A latency [0.9969, 1.0023] makespan [0.9913, 0.9995]
+  main7b/burst4: C/B upper latency 1.0108 makespan 1.0084; B/A latency [0.9954, 1.0050] makespan [0.9952, 1.0060]

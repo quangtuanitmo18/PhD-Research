@@ -1,0 +1,5 @@
+$ /workspace/rh-venv/bin/python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam /workspace/r/campaigns /p1code/environment/nvidia/release.json nvidia-campaign-v4-final
+rc=0
+--- stdout
+
+--- stderr

@@ -1,0 +1,7 @@
+$ /workspace/rh-venv/bin/paper1ctl freeze --campaign nvidia-campaign-v4-dev --root /workspace/r/campaigns --approvals /workspace/r/campaigns/nvidia-campaign-v4-dev/manifest/human-approvals.json
+rc=0
+--- stdout
+
+--- stderr
+NO_TIMING_PRIOR
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.

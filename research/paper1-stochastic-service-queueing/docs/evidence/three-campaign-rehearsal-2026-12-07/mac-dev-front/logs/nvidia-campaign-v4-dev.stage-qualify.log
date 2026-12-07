@@ -1,0 +1,6 @@
+$ /Users/quangtuan/paper1-builds/t3-harness-venv-code/bin/python /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/environment/nvidia/prepare-operator-inputs.py stage --campaign nvidia-campaign-v4-dev --root /Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns --scope qualify --release /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/environment/nvidia/release.json --max-seconds 7200 --max-usd 5.0 --hourly-rate-usd 2.19 --output-dir /Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns/nvidia-campaign-v4-dev/manifest/prepared-qualify
+rc=0
+--- stdout
+{"authorization_request_path": "/Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns/nvidia-campaign-v4-dev/manifest/prepared-qualify/authorization.request.json", "campaign_id": "nvidia-campaign-v4-dev", "manifest_sha256": "4564df9c1533bc3e019e0a33671ee2c6b27974412a826c45582d87cae5ff2006", "schema_version": "paper1-nvidia-prepared-stage-inputs-v1", "stage_manifest_path": "/Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns/nvidia-campaign-v4-dev/manifest/prepared-qualify/stage-manifest.json", "stage_scope": "qualify"}
+
+--- stderr

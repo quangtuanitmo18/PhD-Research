@@ -1,0 +1,5 @@
+$ /workspace/rh-venv/bin/paper1ctl verify --campaign nvidia-campaign-v4-dev-3b --root /workspace/r/campaigns --measurement-only
+rc=0
+--- stdout
+
+--- stderr

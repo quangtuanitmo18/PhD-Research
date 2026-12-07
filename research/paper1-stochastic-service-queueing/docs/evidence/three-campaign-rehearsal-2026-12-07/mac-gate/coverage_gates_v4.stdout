@@ -1,0 +1,1 @@
+{"all_passed": false, "failing_gates": ["DISTINCT_PROMPTS_PER_MARK", "C_ADM_LEVELS", "HAZARD_SUPPORT"], "out": "/Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/gate/out/coverage_gates_v4.json", "rows_used": 44}

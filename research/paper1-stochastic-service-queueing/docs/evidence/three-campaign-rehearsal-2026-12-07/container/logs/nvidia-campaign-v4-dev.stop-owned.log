@@ -1,0 +1,6 @@
+$ /workspace/rh-venv/bin/paper1ctl stop-owned --campaign nvidia-campaign-v4-dev --root /workspace/r/campaigns
+rc=0
+--- stdout
+{"lifecycle_servers": {"failed": [], "port": 8000, "port_free": true, "port_holders_after": [], "stopped": []}}
+
+--- stderr

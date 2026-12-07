@@ -1,0 +1,6 @@
+[2026-12-07T10:52:46Z] nvidia-campaign-v4-dev.init: PASS rc=0 5s
+[2026-12-07T10:52:57Z] nvidia-campaign-v4-dev.preflight: PASS rc=0 10s
+[2026-12-07T10:52:58Z] nvidia-campaign-v4-dev.stage-qualify: PASS rc=0 1s
+[2026-12-07T10:52:59Z] nvidia-campaign-v4-dev.install-qualify: PASS rc=0 1s
+[2026-12-07T10:52:59Z] nvidia-campaign-v4-dev.sign-qualify: PASS rc=0 0s
+[2026-12-07T11:06:42Z] nvidia-campaign-v4-dev.qualify: PASS rc=0 823s

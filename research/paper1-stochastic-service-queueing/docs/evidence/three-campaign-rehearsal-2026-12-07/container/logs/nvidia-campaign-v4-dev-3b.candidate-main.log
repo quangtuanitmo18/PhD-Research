@@ -1,0 +1,7 @@
+$ /workspace/rh-venv/bin/python /p1code/environment/nvidia/prepare-operator-inputs.py candidate-main --campaign nvidia-campaign-v4-dev-3b --root /workspace/r/campaigns --cost-approval /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/operator-cost-approval.json --output-dir /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/prepared-main
+rc=0
+--- stdout
+{"approvals_request_path": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/prepared-main/approvals.request.json", "campaign_id": "nvidia-campaign-v4-dev-3b", "candidate_main_path": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/prepared-main/candidate-main.json", "feasibility_report_path": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/prepared-main/feasibility-report.json", "main_authorization_request_path": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/prepared-main/main-authorization.request.json", "manifest_sha256": "10141a560ef66a8300729563d04c47f52fe1c800b196552ae18d5c477c77d919", "schema_version": "paper1-nvidia-prepared-candidate-main-v1"}
+
+--- stderr
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.

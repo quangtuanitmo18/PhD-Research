@@ -1,0 +1,6 @@
+$ /workspace/rh-venv/bin/python /p1code/environment/nvidia/prepare-operator-inputs.py candidate-main --campaign nvidia-campaign-v4-final --root /workspace/r/campaigns-probe --cost-approval /workspace/r/campaigns-probe/nvidia-campaign-v4-final/manifest/operator-cost-approval.json --output-dir /workspace/r/campaigns-probe/nvidia-campaign-v4-final/manifest/prepared-main
+rc=2
+--- stdout
+{"error": "qualification provenance mismatches stored campaign release.json", "mode": "candidate-main", "schema_version": "paper1-nvidia-operator-input-error-v1", "status": "FAILED"}
+
+--- stderr

@@ -1,0 +1,15 @@
+$ bash -c source "$0"; p1_sign_auth "$@" /p1code/docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh /workspace/r/campaigns/nvidia-campaign-v4-dev/manifest/prepared-qualify/authorization.request.json /workspace/r/campaigns/nvidia-campaign-v4-dev/manifest/qualify-authorization.json T3 chain test (not a researcher signature)
+rc=0
+--- stdout
+campaign cost so far: none recorded yet (no manifest/budget-usage.json)
+{
+  "campaign_id": "nvidia-campaign-v4-dev",
+  "stage_scope": "qualify",
+  "manifest_sha256": "9e47e3713638c43bbc64ea3f705755a32377736ad1985bcf82199de8ab880fa9",
+  "max_seconds": 7200.0,
+  "max_usd": 5.0,
+  "hourly_rate_usd": 2.19,
+  "authorized_by": "T3 chain test (not a researcher signature)"
+}
+
+--- stderr

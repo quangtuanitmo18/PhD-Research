@@ -1,0 +1,5 @@
+$ /workspace/rh-venv/bin/paper1ctl estimate --campaign nvidia-campaign-v4-dev-3b --root /workspace/r/campaigns --authorization /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/estimate-authorization.json --release /p1code/environment/nvidia/release.json
+rc=0
+--- stdout
+
+--- stderr

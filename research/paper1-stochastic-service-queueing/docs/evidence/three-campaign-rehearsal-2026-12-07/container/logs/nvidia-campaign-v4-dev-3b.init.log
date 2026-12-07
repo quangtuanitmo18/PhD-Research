@@ -1,0 +1,7 @@
+$ /workspace/rh-venv/bin/python /p1code/environment/nvidia/prepare-operator-inputs.py init-campaign --campaign nvidia-campaign-v4-dev-3b --root /workspace/r/campaigns --workload-root /p1code/environment/nvidia/release-assets-v2 --release /p1code/environment/nvidia/release.json --receipt /Users/quangtuan/paper1-builds/assets-ddb085db/prepared-assets-receipt.json
+rc=0
+--- stdout
+{"campaign_dir": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b", "campaign_id": "nvidia-campaign-v4-dev-3b", "runtime_config_path": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/runtime-config.json", "schema_version": "paper1-nvidia-initialized-campaign-v1", "skeletons_path": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/skeletons.json", "source_manifests_path": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/source-manifests.json", "workload_dir": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/workload"}
+
+--- stderr
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.

@@ -1,0 +1,17 @@
+$ bash -c source "$0"; p1_sign_approvals "$@" /p1code/docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/prepared-main/approvals.request.json /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/human-approvals.json T3 chain test (not a researcher signature) T3 chain test (no supervisor approval exists for this test campaign)
+rc=0
+--- stdout
+campaign cost so far: 3873 s, 2.36 USD (all authorizations, from /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/budget-usage.json)
+  authorization 568e4838879b: 1826 s, 1.11 USD
+  authorization 9e1ab7da80b8: 2047 s, 1.25 USD
+{
+  "campaign_id": "nvidia-campaign-v4-dev-3b",
+  "manifest_sha256": "10141a560ef66a8300729563d04c47f52fe1c800b196552ae18d5c477c77d919",
+  "max_seconds": 400000.0,
+  "max_usd": 260.0,
+  "hourly_rate_usd": 2.19,
+  "researcher_approval": "T3 chain test (not a researcher signature)",
+  "supervisor_approval": "T3 chain test (no supervisor approval exists for this test campaign)"
+}
+
+--- stderr

@@ -1,0 +1,5 @@
+$ /workspace/rh-venv/bin/python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny /workspace/r/campaigns /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/main-authorization.json /p1code/environment/nvidia/release.json nvidia-campaign-v4-dev-3b nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11,nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11 22 20 /workspace/r/spool/nvidia-campaign-v4-dev-3b
+rc=0
+--- stdout
+
+--- stderr

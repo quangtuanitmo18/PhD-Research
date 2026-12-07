@@ -1,0 +1,10 @@
+$ /Users/quangtuan/paper1-builds/t3-harness-venv-code/bin/python -c import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('prep', sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[5],
+    candidate_stage_manifest=pathlib.Path(sys.argv[4]))
+ /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/environment/nvidia/prepare-operator-inputs.py /Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns/nvidia-campaign-v4-dev nvidia-campaign-v4-dev /Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns/nvidia-campaign-v4-dev/manifest/prepared-qualify/stage-manifest.json qualify
+rc=0
+--- stdout
+
+--- stderr

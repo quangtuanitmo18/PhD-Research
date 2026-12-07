@@ -1,0 +1,10 @@
+$ /workspace/rh-venv/bin/python -c import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('prep', sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[5],
+    candidate_stage_manifest=pathlib.Path(sys.argv[4]))
+ /p1code/environment/nvidia/prepare-operator-inputs.py /workspace/r/campaigns/nvidia-campaign-v4-final nvidia-campaign-v4-final /workspace/r/campaigns/nvidia-campaign-v4-final/manifest/prepared-qualify/stage-manifest.json qualify
+rc=0
+--- stdout
+
+--- stderr

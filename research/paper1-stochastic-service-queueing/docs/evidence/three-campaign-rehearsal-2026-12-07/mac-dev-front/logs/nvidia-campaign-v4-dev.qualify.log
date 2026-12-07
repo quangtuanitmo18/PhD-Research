@@ -1,0 +1,5 @@
+$ /Users/quangtuan/paper1-builds/t3-harness-venv-code/bin/paper1ctl qualify --campaign nvidia-campaign-v4-dev --root /Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns --authorization /Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns/nvidia-campaign-v4-dev/manifest/qualify-authorization.json
+rc=0
+--- stdout
+
+--- stderr

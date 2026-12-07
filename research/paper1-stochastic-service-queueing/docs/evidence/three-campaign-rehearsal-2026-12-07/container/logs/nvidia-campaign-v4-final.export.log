@@ -1,0 +1,7 @@
+$ /workspace/rh-venv/bin/paper1ctl export --campaign nvidia-campaign-v4-final --root /workspace/r/campaigns --destination /workspace/r/exports/nvidia-campaign-v4-final
+rc=2
+--- stdout
+{"campaign_id": "nvidia-campaign-v4-final", "error": "missing campaign ledger at /workspace/r/campaigns/nvidia-campaign-v4-final/manifest/campaign-ledger.json", "schema_version": "paper1-nvidia-export-result-v1", "status": "FAILED"}
+
+--- stderr
+paper1ctl refused: EXCEPTION_COMPETINGLAUNCHERERROR_FILENOTFOUNDERROR_FILEEXIST: FileNotFoundError: missing campaign ledger at /workspace/r/campaigns/nvidia-campaign-v4-final/manifest/campaign-ledger.json

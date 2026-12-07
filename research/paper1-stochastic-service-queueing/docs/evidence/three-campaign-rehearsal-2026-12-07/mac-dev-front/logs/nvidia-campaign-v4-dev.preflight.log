@@ -1,0 +1,5 @@
+$ /Users/quangtuan/paper1-builds/t3-harness-venv-code/bin/python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam /Users/quangtuan/paper1-builds/three-camp-rehearsal-2026-12-07/mac/scratch/campaigns /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/environment/nvidia/release.json nvidia-campaign-v4-dev
+rc=0
+--- stdout
+
+--- stderr

@@ -1,0 +1,6 @@
+[2026-12-07T13:31:10Z] probe.nvidia-campaign-v4-final.init-reuse: PASS rc=0 13s
+[2026-12-07T13:31:10Z] probe.nvidia-campaign-v4-final.source-preflight-copies: PASS rc=0 0s verbatim cp (source-preflights reads --root for the target only)
+[2026-12-07T13:31:11Z] nvidia-campaign-v4-final.name-dev-scenario-freezes: PASS rc=0 0s
+[2026-12-07T13:31:11Z] nvidia-campaign-v4-final.copy-e3-sizes-record: PASS rc=0 0s
+[2026-12-07T13:31:12Z] nvidia-campaign-v4-final.candidate-main: REFUSED rc=2 1s {"error": "config-digest note: no release descriptor to read phase_campaigns_v4 from (/workspace/r/campaigns-probe/nvidia-campaign-v4-final/manifest/release.json)", "mode": "candidate-main", "schema_version": "paper1-nvidia-operator-input-error-v1", "status": "FAILED"}
+DRIVER_EXIT rc=0

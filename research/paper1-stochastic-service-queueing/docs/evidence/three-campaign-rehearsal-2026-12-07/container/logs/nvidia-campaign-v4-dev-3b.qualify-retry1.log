@@ -1,0 +1,5 @@
+$ /workspace/rh-venv/bin/paper1ctl qualify --campaign nvidia-campaign-v4-dev-3b --root /workspace/r/campaigns --authorization /workspace/r/campaigns/nvidia-campaign-v4-dev-3b/manifest/qualify-authorization.json
+rc=0
+--- stdout
+
+--- stderr

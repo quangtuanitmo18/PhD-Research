@@ -1,0 +1,12 @@
+$ /workspace/rh-venv/bin/python /p1code/environment/nvidia/prepare-operator-inputs.py stage --campaign nvidia-campaign-v4-final --root /workspace/r/campaigns --scope closing --release /p1code/environment/nvidia/release.json --max-seconds 14400 --max-usd 10.0 --hourly-rate-usd 2.19 --output-dir /workspace/r/campaigns/nvidia-campaign-v4-final/manifest/prepared-closing
+rc=2
+--- stdout
+
+--- stderr
+usage: prepare-operator-inputs.py stage [-h] --campaign CAMPAIGN --root ROOT
+                                        --scope {qualify,estimate} --release
+                                        RELEASE --max-seconds MAX_SECONDS
+                                        --max-usd MAX_USD
+                                        [--hourly-rate-usd HOURLY_RATE_USD]
+                                        --output-dir OUTPUT_DIR
+prepare-operator-inputs.py stage: error: argument --scope: invalid choice: 'closing' (choose from qualify, estimate)

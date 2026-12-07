@@ -1,0 +1,11 @@
+{
+  "detail": "prepared workload_bundles only contain FINAL split prompts; refusing FINAL prompt selection",
+  "main_allowed": false,
+  "reasons": [
+    "QUALIFY_EXCEPTION_ValueError"
+  ],
+  "reported_status": "FAILED",
+  "schema_version": "paper1-nvidia-qualification-failure-v1",
+  "status": "FAILED",
+  "superseded_reports": []
+}

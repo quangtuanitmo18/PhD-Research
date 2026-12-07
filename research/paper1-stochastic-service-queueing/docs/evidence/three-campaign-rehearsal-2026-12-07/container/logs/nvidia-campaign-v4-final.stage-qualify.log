@@ -1,0 +1,6 @@
+$ /workspace/rh-venv/bin/python /p1code/environment/nvidia/prepare-operator-inputs.py stage --campaign nvidia-campaign-v4-final --root /workspace/r/campaigns --scope qualify --release /p1code/environment/nvidia/release.json --max-seconds 7200 --max-usd 5.0 --hourly-rate-usd 2.19 --output-dir /workspace/r/campaigns/nvidia-campaign-v4-final/manifest/prepared-qualify
+rc=0
+--- stdout
+{"authorization_request_path": "/workspace/r/campaigns/nvidia-campaign-v4-final/manifest/prepared-qualify/authorization.request.json", "campaign_id": "nvidia-campaign-v4-final", "manifest_sha256": "5d6f5a2360367a9bfc73fa0de662bc0223429ecdec1367f4f35fc8ab4003ffee", "schema_version": "paper1-nvidia-prepared-stage-inputs-v1", "stage_manifest_path": "/workspace/r/campaigns/nvidia-campaign-v4-final/manifest/prepared-qualify/stage-manifest.json", "stage_scope": "qualify"}
+
+--- stderr

@@ -1,0 +1,6 @@
+$ /workspace/rh-venv/bin/python /p1code/environment/nvidia/prepare-operator-inputs.py source-preflights --campaign nvidia-campaign-v4-dev-3b --root /workspace/r/campaigns --source /workspace/r/campaigns/nvidia-campaign-v4-dev
+rc=0
+--- stdout
+{"campaign_id": "nvidia-campaign-v4-dev-3b", "copies": {"nvidia-campaign-v4-dev": {"evidence_sha256": "ab8cd51b0da362f306b2ecd75dfb9204ea1752d92d35362a57b2b7a5d4e2c624", "file_sha256": "aa6638712cf9e3263f3e89651fc706f3b0e35bdbf154670e8264db4dc35c6366", "model_id": "main7b", "path": "/workspace/r/campaigns/nvidia-campaign-v4-dev-3b/qualification/source-preflight-report-nvidia-campaign-v4-dev.json", "status": "WRITTEN"}}, "schema_version": "paper1-nvidia-source-preflights-v1"}
+
+--- stderr

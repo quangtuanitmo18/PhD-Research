@@ -1,0 +1,6 @@
+$ /workspace/rh-venv/bin/paper1ctl closing-check --campaign nvidia-campaign-v4-final --root /workspace/r/campaigns --release /p1code/environment/nvidia/release.json
+rc=2
+--- stdout
+
+--- stderr
+closing-check refused: AUTH_IS_NONE: no valid stage authorization with stage_scope 'closing'

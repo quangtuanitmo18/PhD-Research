@@ -1,0 +1,6 @@
+$ /workspace/rh-venv/bin/paper1ctl export --campaign nvidia-campaign-v4-dev --root /workspace/r/campaigns --destination /workspace/r/exports/nvidia-campaign-v4-dev
+rc=0
+--- stdout
+{"admission_evidence_defects": [], "archive_path": "/workspace/r/exports/nvidia-campaign-v4-dev/nvidia-campaign-v4-dev.tar", "archive_sha256": "65c4fa88e9fbcf6fbaec81aaf7218fe1caa13ebf5b66640f6112b3521d5312da", "campaign_id": "nvidia-campaign-v4-dev", "schema_version": "paper1-nvidia-export-result-v1", "sums_path": "/workspace/r/exports/nvidia-campaign-v4-dev/nvidia-campaign-v4-dev.SHA256SUMS"}
+
+--- stderr
