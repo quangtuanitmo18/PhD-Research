@@ -53,6 +53,36 @@ DEFAULT_TAIL_POLICY: dict[str, Any] = {
     "max_p99_relative_half_width": 0.20,
 }
 
+# Signed sample-size record 2026-12-04 §4 B1 (option (a)) and its §9 pins; reviewer ruling 2026-12-07
+# (record 1 §12 item 6): the per-run completion floors of campaign v4. Keyed to the v4 contract only:
+# the frozen policy above (DEFAULT_TAIL_POLICY, DEFAULT_ORDINARY_MIN_COMPLETIONS) and its payload stay
+# unchanged, so earlier campaigns and their reports are unchanged.
+V4_CAMPAIGN_CONTRACT = "nvidia-campaign-v4"
+V4_TAIL_CELLS: tuple[str, ...] = ("E3:0.92", "E4")  # E3:0.75 leaves the tail cells (B1)
+V4_TAIL_MIN_COMPLETIONS = 10000
+V4_CELL_FLOORS: dict[str, int] = {
+    "E3:0.20": 1000,
+    "E3:0.40": 1000,
+    "E3:0.60": 1000,
+    "E3:0.75": 5000,
+}
+V4_ORDINARY_MIN_COMPLETIONS = 2000  # "stays 2 000 elsewhere"
+
+
+def v4_is_tail_cell(cell_key: str) -> bool:
+    """A v4 tail cell (B1): E3:0.92 and E4."""
+    return str(cell_key) in V4_TAIL_CELLS
+
+
+def v4_completion_floor(cell_key: str) -> int:
+    """Per-run completion floor of a v4 cell (B1): 1 000 at E3 0.20/0.40/0.60, 5 000 at E3 0.75,
+    10 000 at the tail cells E3:0.92 and E4, 2 000 elsewhere."""
+    key = str(cell_key)
+    if v4_is_tail_cell(key):
+        return V4_TAIL_MIN_COMPLETIONS
+    return V4_CELL_FLOORS.get(key, V4_ORDINARY_MIN_COMPLETIONS)
+
+
 DEFAULT_CENSORING_POLICY: dict[str, Any] = {
     "quantile_unresolved": "+inf",
     "mean_max_censored_share": 0.01,
@@ -1170,9 +1200,19 @@ def evaluate_near_zero_or_relative_metric(
     seed: int = DEFAULT_BASE_SEED,
     cell_id: str | None = None,
     run_sensitivity: bool = False,
+    completion_floor: int | None = None,
 ) -> dict[str, Any]:
-    """Evaluate a mean or p95/p99 metric under §5.2 near-zero rules, §5.3 count rules, §5.4 censoring, and §3.4 MC error."""
+    """Evaluate a mean or p95/p99 metric under §5.2 near-zero rules, §5.3 count rules, §5.4 censoring, and §3.4 MC error.
+
+    ``completion_floor`` (v4 callers: ``v4_completion_floor``) replaces the policy's ordinary floor;
+    ``None`` keeps the frozen policy value.
+    """
     pol = policy or UncertaintyPolicy.default()
+    min_comp_floor = (
+        int(pol.ordinary_min_completions)
+        if completion_floor is None
+        else _require_strict_int(completion_floor, "completion_floor", min_value=1)
+    )
     if metric_kind not in ("mean", "p95", "p99"):
         raise ValueError(f"Unsupported metric_kind {metric_kind!r}")
 
@@ -1231,7 +1271,7 @@ def evaluate_near_zero_or_relative_metric(
 
     extra_flags: list[str] = []
     if completions_by_run is not None and any(
-        completions_by_run.get(rb.run_id, 0) < pol.ordinary_min_completions for rb in sorted_runs
+        completions_by_run.get(rb.run_id, 0) < min_comp_floor for rb in sorted_runs
     ):
         extra_flags.append("INSUFFICIENT_COMPLETIONS")
 
@@ -1333,8 +1373,13 @@ def evaluate_tail_p99_metric(
     seed: int = DEFAULT_BASE_SEED,
     cell_id: str | None = None,
     run_sensitivity: bool = False,
+    completion_floor: int | None = None,
 ) -> dict[str, Any]:
-    """Evaluate p99 under §5.3 tail eligibility/precision rules and §5.4 censoring rules."""
+    """Evaluate p99 under §5.3 tail eligibility/precision rules and §5.4 censoring rules.
+
+    ``completion_floor`` (v4 callers: ``v4_completion_floor``) replaces the policy's tail floor;
+    ``None`` keeps the frozen policy value.
+    """
     pol = policy or UncertaintyPolicy.default()
     sorted_runs = _validate_run_blocks_collection(runs)
     runs_map = {rb.run_id: rb for rb in sorted_runs}
@@ -1375,6 +1420,7 @@ def evaluate_tail_p99_metric(
         seed=seed,
         cell_id=cell_id,
         run_sensitivity=False,
+        completion_floor=completion_floor,
     )
 
     count_censor_flags: list[str] = [
@@ -1382,7 +1428,11 @@ def evaluate_tail_p99_metric(
         for f in base_res["reasons"]
         if f in ("INSUFFICIENT_COMPLETIONS", "CENSORED_TAIL", "MC_ERROR_NOT_NEGLIGIBLE")
     ]
-    min_tail_comp = int(pol.tail["min_completions_per_run"])
+    min_tail_comp = (
+        int(pol.tail["min_completions_per_run"])
+        if completion_floor is None
+        else _require_strict_int(completion_floor, "completion_floor", min_value=1)
+    )
     if (
         any(completions_by_run.get(rb.run_id, 0) < min_tail_comp for rb in sorted_runs)
         and "INSUFFICIENT_COMPLETIONS" not in count_censor_flags

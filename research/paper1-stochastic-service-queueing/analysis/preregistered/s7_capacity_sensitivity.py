@@ -36,7 +36,7 @@ from analysis.main.service_rate import (
     occupancy_counts,
     running_trajectory,
 )
-from analysis.main.uncertainty import UncertaintyPolicy
+from analysis.main.uncertainty import V4_CAMPAIGN_CONTRACT, UncertaintyPolicy
 from analysis.preregistered import diagnostics_v4
 
 K16: Final = 16
@@ -269,7 +269,8 @@ def _verdicts(
 ) -> dict[str, dict[str, dict[str, str]]]:
     out: dict[str, dict[str, dict[str, str]]] = {}
     for cell in S7_CELLS:
-        floor = p99_completion_floor(cell, policy)
+        # v4 FINAL cells: the signed B1 floors (unchanged at 0.85 and 0.92: 2 000 and 10 000)
+        floor = p99_completion_floor(cell, policy, campaign_contract=V4_CAMPAIGN_CONTRACT)
         out[cell] = {}
         for model, metrics in shape[cell].items():
             if model not in predicted.get(cell, {}):

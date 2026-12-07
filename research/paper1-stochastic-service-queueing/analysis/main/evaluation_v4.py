@@ -19,9 +19,11 @@ from analysis.main.uncertainty import (
     DEFAULT_CENSORING_POLICY,
     DEFAULT_NEAR_ZERO,
     FROZEN_THRESHOLDS,
+    V4_CAMPAIGN_CONTRACT,
     UncertaintyPolicy,
     classify_interval,
     per_seed_t_interval,
+    v4_completion_floor,
 )
 
 REPORT_SCHEMA_V4: Final = "paper1-final-evaluation-report-v4"
@@ -125,12 +127,23 @@ def cell_errors(
             "reference_mean_s": reference}
 
 
-def p99_completion_floor(cell_key: str, policy: UncertaintyPolicy | None = None) -> int:
+def p99_completion_floor(
+    cell_key: str, policy: UncertaintyPolicy | None = None, *, campaign_contract: str | None = None
+) -> int:
     """Per-run completion floor below which p99 is ``INSUFFICIENT_COMPLETIONS``.
 
-    Taken from the frozen uncertainty policy: ``tail.min_completions_per_run`` (10 000) for its
-    tail cells (``E3:0.75``, ``E3:0.92``), ``ordinary_min_completions`` (2 000) elsewhere.
+    ``campaign_contract=V4_CAMPAIGN_CONTRACT``: the signed B1 floors (sample-size record 2026-12-04
+    §4; ``v4_completion_floor``): 1 000 at E3 0.20/0.40/0.60, 5 000 at E3 0.75, 10 000 at E3 0.92
+    and E4, 2 000 elsewhere. ``None`` (earlier behaviour): the frozen uncertainty policy,
+    ``tail.min_completions_per_run`` (10 000) for its tail cells (``E3:0.75``, ``E3:0.92``),
+    ``ordinary_min_completions`` (2 000) elsewhere.
     """
+    if campaign_contract is not None:
+        if campaign_contract != V4_CAMPAIGN_CONTRACT:
+            raise ValueError(
+                f"campaign_contract must be None or {V4_CAMPAIGN_CONTRACT!r}, got {campaign_contract!r}"
+            )
+        return v4_completion_floor(cell_key)
     pol = policy or UncertaintyPolicy.default()
     if cell_key in tuple(pol.tail["tail_cells"]):
         return int(pol.tail["min_completions_per_run"])
