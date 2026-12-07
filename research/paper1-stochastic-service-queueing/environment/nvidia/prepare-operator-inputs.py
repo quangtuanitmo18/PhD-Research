@@ -309,6 +309,13 @@ def _require_campaign_quiescent(campaign_dir: Path, *, campaign_id: str) -> None
         ) from exc
 
 
+# Stage scopes this tool prepares and installs, with the active scope each transition replaces.
+# "closing" is the S6 closing capacity check (sample-size record 2026-12-04 §5 S6, §6D; pre-DEV
+# note 2026-12-05 §3); paper1ctl closing-check requires a stage authorization with that scope.
+STAGE_SCOPES: tuple[str, ...] = ("qualify", "estimate", "closing")
+PREVIOUS_STAGE_SCOPE: dict[str, str] = {"estimate": "qualify", "closing": "estimate"}
+
+
 def install_active_stage_manifest(
     campaign_dir: Path,
     *,
@@ -322,10 +329,14 @@ def install_active_stage_manifest(
     - Estimate: verifies qualification report on disk first, preserves and rehashes the
       previous qualify stage-manifest.json under manifest/stage-history/, verifies no
       active launcher lock, and atomically replaces only the active stage-manifest.json.
+    - Closing: the same transition from the active estimate stage-manifest.json (archived as
+      stage-history/estimate-stage-manifest.json) to the closing one that ``paper1ctl
+      closing-check`` requires (S6 closing check, signed sample-size record 2026-12-04 §5 S6 and
+      §6D, pre-DEV note 2026-12-05 §3; reviewer ruling 2026-12-07 C.6, rehearsal defect D3).
     """
     cid = validate_campaign_id(campaign_id)
-    if stage_scope not in {"qualify", "estimate"}:
-        raise ValueError(f"stage_scope must be 'qualify' or 'estimate', got {stage_scope!r}")
+    if stage_scope not in STAGE_SCOPES:
+        raise ValueError(f"stage_scope must be 'qualify', 'estimate' or 'closing', got {stage_scope!r}")
     campaign_dir = Path(campaign_dir)
     candidate_stage_manifest = Path(candidate_stage_manifest)
     if _has_symlink_in_path(campaign_dir) or _has_symlink_in_path(candidate_stage_manifest):
@@ -369,25 +380,28 @@ def install_active_stage_manifest(
             "archived_previous_stage_manifest": None,
         }
 
-    # stage_scope == "estimate": verify qualification report BEFORE touching active file
+    # stage_scope estimate or closing: verify qualification report BEFORE touching active file
+    previous_scope = PREVIOUS_STAGE_SCOPE[stage_scope]
     qual_rep = _load_verified_qualification(campaign_dir)
     if (
         cand_payload.get("source_sha256") != qual_rep.source_sha256
         or cand_payload.get("config_sha256") != qual_rep.config_sha256
         or cand_payload.get("runtime_sha256") != qual_rep.runtime_sha256
     ):
-        raise ValueError("estimate candidate stage-manifest provenance disagrees with verified qualification report")
+        raise ValueError(
+            f"{stage_scope} candidate stage-manifest provenance disagrees with verified qualification report"
+        )
 
     if not active_path.is_file():
         raise FileNotFoundError(
-            f"expected existing qualify stage-manifest.json before estimate transition: {active_path}"
+            f"expected existing {previous_scope} stage-manifest.json before {stage_scope} transition: {active_path}"
         )
-    old_payload = _load_strict_json_object(active_path, label="active qualify stage-manifest.json")
+    old_payload = _load_strict_json_object(active_path, label=f"active {previous_scope} stage-manifest.json")
     verify_manifest_integrity(
         old_payload,
         campaign_id=cid,
         require_main_schema=False,
-        expected_stage_scope="qualify",
+        expected_stage_scope=previous_scope,
     )
     old_bytes = active_path.read_bytes()
     old_raw_sha = hashlib.sha256(old_bytes).hexdigest()
@@ -396,22 +410,22 @@ def install_active_stage_manifest(
     history_dir.mkdir(parents=True, exist_ok=True)
     if _has_symlink_in_path(history_dir):
         raise ValueError(f"symlink rejected on stage-history directory: {history_dir}")
-    history_path = history_dir / "qualify-stage-manifest.json"
+    history_path = history_dir / f"{previous_scope}-stage-manifest.json"
     if os.path.lexists(history_path):
         raise FileExistsError(f"stage history file already exists: {history_path}")
     _atomic_write_no_replace(history_path, old_bytes)
 
     archived_bytes = history_path.read_bytes()
     if hashlib.sha256(archived_bytes).hexdigest() != old_raw_sha:
-        raise ValueError("archived qualify-stage-manifest.json failed SHA-256 verification")
+        raise ValueError(f"archived {previous_scope}-stage-manifest.json failed SHA-256 verification")
     archived_payload = _load_strict_json_object(
-        history_path, label="archived qualify-stage-manifest.json"
+        history_path, label=f"archived {previous_scope}-stage-manifest.json"
     )
     verify_manifest_integrity(
         archived_payload,
         campaign_id=cid,
         require_main_schema=False,
-        expected_stage_scope="qualify",
+        expected_stage_scope=previous_scope,
     )
 
     _require_campaign_quiescent(campaign_dir, campaign_id=cid)
@@ -443,7 +457,7 @@ def install_active_stage_manifest(
     return {
         "status": "TRANSITIONED",
         "campaign_id": cid,
-        "stage_scope": "estimate",
+        "stage_scope": stage_scope,
         "active_stage_manifest": str(active_path.resolve()),
         "manifest_sha256": cand_sha,
         "archived_previous_stage_manifest": str(history_path.resolve()),
@@ -480,7 +494,9 @@ def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
         field_name="PreflightReport.evidence_sha256",
     )
 
-    if args.scope == "estimate":
+    if args.scope in ("estimate", "closing"):
+        # closing (reviewer ruling 2026-12-07 C.6): bound to the same verified qualification
+        # report as estimate, so the S6 closing stage runs on the qualified release and host.
         qual_rep = _load_verified_qualification(campaign_dir)
         if qual_rep.source_sha256 != source_sha:
             raise ValueError(
@@ -1897,7 +1913,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stage = sub.add_parser("stage")
     p_stage.add_argument("--campaign", type=str, required=True)
     p_stage.add_argument("--root", type=Path, required=True)
-    p_stage.add_argument("--scope", choices=("qualify", "estimate"), required=True)
+    p_stage.add_argument("--scope", choices=STAGE_SCOPES, required=True)
     p_stage.add_argument("--release", type=Path, required=True)
     p_stage.add_argument("--max-seconds", type=float, required=True)
     p_stage.add_argument("--max-usd", type=float, required=True)
