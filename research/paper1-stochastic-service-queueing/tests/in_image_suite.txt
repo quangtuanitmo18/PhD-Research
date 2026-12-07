@@ -1,0 +1,32 @@
+# Pinned in-image test list (reviewer notes 2026-12-07): exactly the pytest files that the T9 scripts
+# docs/evidence/t9-2k-dryrun-2026-11-30/scripts/ run inside the image today:
+#   run-t9.sh   two pytest lines (D4 suite; rental-day chain + estimate-v4 chain scenarios)
+#   after-t9.sh one pytest line with a -k filter (unit tests after T9)
+#   t9-mac.sh   one pytest line with a -k filter (cgroup and mount probes)
+#
+# Format: one test file per line, path relative to the Paper 1 directory. A file run with a -k filter
+# carries it after " | " on the same line: "<path> | <k expression>". Lines starting with "#" and
+# blank lines are ignored. tests/test_in_image_suite.py checks this list against the scripts (files and
+# -k filters, no more and no less) and refuses any listed file or tests/ helper it imports that runs
+# git or reads .git.
+#
+# run-t9.sh, D4 suite
+tests/test_d4_r3_sweep.py
+tests/test_d4_budget_writer.py
+tests/test_d4_watchdog_persist.py
+tests/test_d4_crash_resume.py
+tests/test_d4_send_path.py
+tests/test_d4_o4_confirmed_timeout.py
+tests/test_d4_signals.py
+tests/test_d4_readers.py
+tests/test_d4_interrupt_race.py
+tests/test_d4_closed_loop_stop.py
+tests/test_d3_capacity_reason_order.py
+# run-t9.sh, rental-day chain (run with --gate)
+tests/test_t3_rental_day_chain.py
+tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py
+# after-t9.sh
+tests/test_signal_controlled_stop.py | signal_mid_command or sigkill or holding_the_port or handler_raises
+tests/test_lifecycle_server_stop.py | signal_mid_command or sigkill or holding_the_port or handler_raises
+# t9-mac.sh, cgroup and mount probes
+tests/test_nvidia_preflight_pass2d.py | cgroup_cpu_accounting or workspace_disk_probe or listening_sockets or default_mounts

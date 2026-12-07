@@ -1,0 +1,165 @@
+"""The pinned in-image test list ``tests/in_image_suite.txt`` (reviewer notes 2026-12-07).
+
+(a) The list equals what the T9 scripts of ``docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`` run: the
+    same test files with the same -k filters, no more and no less.
+(b) No listed file, and no tests/ helper they import (conftest.py, t3_fake_vllm/*.py, basetemp_disk.py and
+    every tests/ module reached through imports, resolved with ast), runs git or reads ``.git``: the image
+    has no git checkout.
+
+The T9 evidence scripts are immutable; making a future T9 sheet read this list is that sheet's work.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import shlex
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TESTS = ROOT / "tests"
+SUITE = TESTS / "in_image_suite.txt"
+T9_SCRIPTS = ROOT / "docs" / "evidence" / "t9-2k-dryrun-2026-11-30" / "scripts"
+SCRIPT_NAMES = ("run-t9.sh", "after-t9.sh", "t9-mac.sh")
+ALWAYS_CHECKED_HELPERS = ("tests/conftest.py", "tests/basetemp_disk.py")
+
+_PYTEST_CALL = re.compile(r"/bin/pytest\s")
+_COMMAND_END = re.compile(r"\s(?:\d?>|\||;|&&)")
+
+
+def parse_suite(text: str) -> list[tuple[str, str | None]]:
+    """``(path, k expression or None)`` per entry line of the list."""
+    entries: list[tuple[str, str | None]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        path, sep, k_expr = line.partition(" | ")
+        if sep and not k_expr.strip():
+            raise ValueError(f"empty -k expression in {raw!r}")
+        entries.append((path.strip(), k_expr.strip() if sep else None))
+    return entries
+
+
+def pytest_calls_of(script_text: str) -> list[tuple[list[str], str | None]]:
+    """Each pytest invocation of a shell script: its test files and its -k expression."""
+    calls: list[tuple[list[str], str | None]] = []
+    for line in script_text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        for match in _PYTEST_CALL.finditer(line):
+            rest = line[match.end():]
+            end = _COMMAND_END.search(rest)
+            tokens = shlex.split(rest[: end.start()] if end else rest)
+            files = [t for t in tokens if t.startswith("tests/") and t.endswith(".py")]
+            k_expr = tokens[tokens.index("-k") + 1] if "-k" in tokens else None
+            calls.append((files, k_expr))
+    return calls
+
+
+def script_suite() -> list[tuple[str, str | None]]:
+    entries: list[tuple[str, str | None]] = []
+    for name in SCRIPT_NAMES:
+        for files, k_expr in pytest_calls_of((T9_SCRIPTS / name).read_text(encoding="utf-8")):
+            entries.extend((f, k_expr) for f in files)
+    return entries
+
+
+def _module_paths(module: str) -> list[Path]:
+    parts = module.split(".")
+    bases = [ROOT / Path(*parts), TESTS / Path(*parts)] if parts[0] == "tests" else [TESTS / Path(*parts)]
+    return [p for base in bases for p in (base.with_suffix(".py"), base / "__init__.py")]
+
+
+def _imported_test_modules(path: Path) -> set[Path]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    found: set[Path] = set()
+    for node in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                anchor = path.parent
+                for _ in range(node.level - 1):
+                    anchor = anchor.parent
+                base = anchor / Path(*node.module.split(".")) if node.module else anchor
+                candidates = [base.with_suffix(".py"), base / "__init__.py"]
+                candidates += [base / f"{alias.name}.py" for alias in node.names]
+                found.update(p.resolve() for p in candidates if p.is_file())
+                continue
+            if node.module:
+                names = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
+        for name in names:
+            found.update(p.resolve() for p in _module_paths(name) if p.is_file())
+    return {p for p in found if TESTS.resolve() in p.parents}
+
+
+def files_to_check(listed: list[str]) -> set[Path]:
+    start = {(ROOT / rel).resolve() for rel in (*listed, *ALWAYS_CHECKED_HELPERS)}
+    start |= {p.resolve() for p in (TESTS / "t3_fake_vllm").glob("*.py")}
+    seen: set[Path] = set()
+    todo = list(start)
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        todo.extend(_imported_test_modules(path) - seen)
+    return seen
+
+
+def git_uses(path: Path, root: Path = ROOT) -> list[str]:
+    """String constants that name the git executable or a .git path (a git subprocess or a .git read)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            value = node.value
+            words = value.split()
+            if (
+                (words and (words[0] == "git" or words[0].endswith("/git")))
+                or re.search(r"(?:^|[/\\])\.git(?:$|[/\\])", value)
+            ):
+                hits.append(f"{path.relative_to(root)}:{node.lineno}: {value!r}")
+    return hits
+
+
+def test_suite_list_equals_what_the_t9_scripts_run() -> None:
+    listed = parse_suite(SUITE.read_text(encoding="utf-8"))
+    from_scripts = script_suite()
+    assert len(set(listed)) == len(listed), "duplicate entries in tests/in_image_suite.txt"
+    assert sorted(listed, key=str) == sorted(from_scripts, key=str)
+    assert len(listed) == 16 and sum(1 for _, k in listed if k is not None) == 3
+    for rel, _k in listed:
+        assert (ROOT / rel).is_file(), rel
+
+
+def test_listed_files_and_their_tests_helpers_do_not_use_git() -> None:
+    listed = [rel for rel, _k in parse_suite(SUITE.read_text(encoding="utf-8"))]
+    checked = files_to_check(listed)
+    for helper in ALWAYS_CHECKED_HELPERS:
+        assert (ROOT / helper).resolve() in checked
+    hits = [hit for path in sorted(checked) for hit in git_uses(path)]
+    assert hits == []
+
+
+def test_the_parsers_and_the_git_check_catch_what_they_must(tmp_path: Path) -> None:
+    script = (
+        '# /workspace/t3-venv/bin/pytest tests/test_commented.py\n'
+        'ssh_pod \'cd /x && PYTHONPATH=/x /v/bin/pytest -q -rsfE tests/test_a.py -k "a or b" 2>&1 | tail -6\'\n'
+        '/v/bin/pytest -q --gate tests/test_b.py tests/sub/test_c.py > "$EV/log" 2>&1\n'
+    )
+    assert pytest_calls_of(script) == [(["tests/test_a.py"], "a or b"),
+                                       (["tests/test_b.py", "tests/sub/test_c.py"], None)]
+    assert parse_suite("# c\n\ntests/test_a.py | a or b\ntests/test_b.py\n") == [
+        ("tests/test_a.py", "a or b"), ("tests/test_b.py", None)]
+    bad = tmp_path / "bad.py"
+    bad.write_text(
+        "import subprocess\nsubprocess.run(['git', 'rev-parse', 'HEAD'])\n"
+        "subprocess.run('git status', shell=True)\nopen('repo/.git/HEAD')\nopen('/usr/bin/git')\n"
+        "x = 'digest'\ny = 'legit text'\n",
+        encoding="utf-8",
+    )
+    hits = git_uses(bad, root=tmp_path)
+    assert sorted(int(h.split(":")[1]) for h in hits) == [2, 3, 4, 5]
