@@ -181,3 +181,190 @@ def test_verifier_refuses_a_contract_mismatch(fitted) -> None:
     legacy = {k: v for k, v in rep.items() if k != "selection_contract"}
     with pytest.raises(RuntimeError, match="selection_contract"):
         verify_selection_adequacy_report(legacy, **vkw, selection_contract=SELECTION_CONTRACT_V4)
+
+
+# ---------------------------------------------------------------- verifier happy path (round-1 review, FIX 2)
+
+
+def _calibrated_cycle(win_m: Any, len_m: Any, r_idx: int) -> list[float]:
+    """100 service times whose mean and 80/90 % coverage match the online mixture (one per run)."""
+    from analysis.main.evaluate import _online_mixture_quantile
+    from analysis.main.service_model import online_service_moments
+
+    x_d = {"input_tokens": 128, "task_class": "SYNTHETIC_RETRIEVAL", "generation_mode": "FIXED_LENGTH"}
+    z_d = {"c_adm": 1, "q_adm": 0}
+    es_v, _ = online_service_moments(win_m, len_m, x_d, z_d, 32)
+    q05, q10, q50, q90, q95 = (_online_mixture_quantile(win_m, len_m, x_d, z_d, 32, p)
+                               for p in (0.05, 0.10, 0.50, 0.90, 0.95))
+    n_out90, n_band = (9, 10, 11)[r_idx], (9, 10, 11)[(r_idx + 1) % 3]
+    n_in80 = 100 - n_out90 - n_band
+    vals = [max(0.02, q05 * 0.72) if k % 2 == 0 else q95 * 1.28 for k in range(n_out90)]
+    vals += [0.5 * (q05 + q10) if k % 2 == 0 else 0.5 * (q90 + q95) for k in range(n_band)]
+    rem = (100.0 * es_v * (1.0 + (-0.003, 0.0, 0.003)[r_idx]) - sum(vals)) / n_in80
+    lo = max(q10 * 1.03, min(rem * 0.95, q50 * 0.95))
+    hi = min(q90 * 0.97, max(rem * 1.05, 2.0 * rem - lo))
+    vals += [min(q90 * 0.98, max(q10 * 1.02, lo + (hi - lo) * k / max(1, n_in80 - 1))) for k in range(n_in80)]
+    cyc = [0.0] * 100
+    for k, v in enumerate(vals):
+        cyc[(k % 4) * 25 + (k // 4)] = round(float(v), 6)
+    return cyc
+
+
+def _sched(recs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"attempt_index": int(r["attempt_index"]), "request_id": r["request_id"], "phase": "MEASUREMENT",
+             "planned_offset_s": r["planned_offset_s"], "input_tokens": 128, "output_max_tokens": 32,
+             "task_class": "SYNTHETIC_RETRIEVAL", "generation_mode": "FIXED_LENGTH"} for r in recs]
+
+
+def _shape_latencies(recs, q1_p, r_idx):
+    """Observed T per run tuned to the Q1 prediction (mean, p95, p99, deadlines) within tolerance."""
+    shift = (-0.008, 0.0, 0.008)[r_idx]
+    mean_t, p95_t, p99_t = (float(q1_p[k]) * (1.0 + shift) for k in ("mean_total_s", "p95_total_s", "p99_total_s"))
+    dl_p = {float(k): 1.0 - float(v) for k, v in q1_p["miss_prob_by_deadline"].items()}
+    t = [0.0] * 100
+    if p95_t < 1.0:
+        c05 = min(92, max(1, round(dl_p[0.5] * 100.0) + (-1, 0, 1)[r_idx]))
+        c10 = min(98, max(96, round(dl_p[1.0] * 100.0) + (-1, 0, 1)[r_idx]))
+        for k in range(100):
+            if k < c05:
+                t[k] = 0.22 + 0.25 * (k / max(1, c05 - 1))
+            elif k < 94:
+                t[k] = 0.51 + max(0.01, p95_t - 0.52) * ((k - c05) / max(1, 93 - c05))
+            elif k in (94, 95):
+                t[k] = p95_t
+            elif k < c10:
+                t[k] = min(0.985, p95_t + 0.02 * (k - 95))
+            elif k < 98:
+                t[k] = 1.02
+            else:
+                t[k] = max(1.02, p99_t)
+    else:
+        c05 = min(93, max(1, round(dl_p[0.5] * 100.0) + (-1, 0, 1)[r_idx]))
+        c10 = min(94, max(c05 + 1, round(dl_p[1.0] * 100.0) + (-1, 0, 1)[r_idx]))
+        for k in range(100):
+            if k < c05:
+                t[k] = 0.22 + 0.26 * (k / max(1, c05 - 1))
+            elif k < c10:
+                t[k] = 0.52 + 0.46 * ((k - c05) / max(1, c10 - c05 - 1))
+            elif k < 94:
+                t[k] = 1.02 + max(0.02, p95_t - 1.04) * ((k - c10) / max(1, 93 - c10))
+            elif k in (94, 95):
+                t[k] = p95_t
+            elif k in (96, 97):
+                t[k] = 0.5 * (p95_t + p99_t)
+            else:
+                t[k] = p99_t
+    d_sum = (mean_t - sum(t) / 100.0) * 100.0
+    n_adj = max(1, min(c05, 70))
+    for k in range(n_adj):
+        t[k] = min(0.485, max(0.15, t[k] + d_sum / n_adj))
+    cyc = [0.0] * 100
+    for k, tv in enumerate(t):
+        cyc[(k % 4) * 25 + (k // 4)] = round(float(tv), 6)
+    for idx, rec in enumerate(recs):
+        t_v = cyc[idx % 100]
+        if dl_p[2.0] > 0.99 and idx < (r_idx + 1) * 5:
+            t_v = max(t_v, 2.005)
+        rec["total_s"] = round(t_v, 6)
+        rec["wait_s"] = round(max(0.0, t_v - float(rec["service_s"])), 6)
+
+
+@pytest.fixture(scope="module")
+def v4_adequate():
+    """OPEN-DEV SELECTION at 0.40 / 0.75 / 0.92, three runs × 2 000 each, calibrated to the fit.
+
+    2 000 completions per run: the ordinary floor; under the earlier reading 0.75 and 0.92 are tail
+    cells with a 10 000 floor."""
+    import random
+
+    from analysis.main.evaluate import build_queue_scenario
+    from analysis.main.length_model import fit_length
+    from analysis.main.queue_models import simulate_scenario_serial
+    from analysis.main.service_model import (
+        online_service_moments,
+        sample_distribution,
+        service_distribution_spec,
+    )
+    from tests.analysis import t9_fixtures
+
+    ds = t9_fixtures.build_synthetic_t9_dataset(seq_rows_per_mode=200, concurrent_rows_per_mode=20)
+    len_m = fit_length(ds.train_rows)
+    sel_rep = select_service_family(ds.train_rows, ds.selection_rows, families=("gamma_q",), length_model=len_m)
+    s0_fit = fit_s0(ds.train_rows, winning_family=sel_rep.winning_family, length_model=len_m)
+    x_s0 = {"input_tokens": 128, "task_class": "SYNTHETIC_RETRIEVAL", "generation_mode": "FIXED_LENGTH"}
+    es0, _ = online_service_moments(s0_fit.s0_model, len_m, x_s0, {"c_adm": 1, "q_adm": 0}, 32)
+    s0_spec = service_distribution_spec(s0_fit.s0_model, x_s0, {"c_adm": 1, "q_adm": 0}, 32)
+    rows: list[dict[str, Any]] = []
+    sched: dict[str, str] = {}
+    for rho, seed_base in ((0.40, 9100), (0.75, 9200)):
+        lam = rho / es0
+        for r_idx in range(3):
+            rid = f"v4-od-{round(rho * 100):03d}-r{r_idx + 1}"
+            rng = random.Random(seed_base + r_idx)
+            cyc = _calibrated_cycle(sel_rep.winning_model, len_m, r_idx)
+            off, recs = 0.0, []
+            for idx in range(2000):
+                if idx > 0:
+                    off += rng.expovariate(lam)
+                sv = cyc[(idx + (idx // 100) * 7) % 100]
+                recs.append({"attempt_index": idx, "request_id": f"{rid}-req-{idx:05d}", "run_id": rid,
+                             "model_id": "main7b", "stage": "OPEN-DEV", "arrival_mode": "POISSON_RHO",
+                             "rho_target": rho, "planned_rate_rps": lam, "split": "SELECTION",
+                             "phase": "MEASUREMENT", "planned_offset_s": round(off, 6), "arrival_s": round(off, 6),
+                             "drain_evidence": dict(_DRAIN_OK), "generation_mode": "FIXED_LENGTH",
+                             "task_class": "SYNTHETIC_RETRIEVAL", "completed": True, "state_qualified": True,
+                             "input_tokens": 128, "output_max_tokens": 32, "output_tokens": 32, "c_adm": 1,
+                             "q_adm": 0, "wait_s": 0.0, "service_s": sv, "total_s": sv})
+            sched[rid] = canonical_schedule_rows_sha256(_sched(recs))
+            qp_tmp = QueuePolicy(mc_replications=10, base_seed=20261013, final_schedule_sha256_by_run=sched)
+            sc = build_queue_scenario({"run_id": rid, "model_id": "main7b", "stage": "OPEN-DEV",
+                                       "arrival_mode": "POISSON_RHO", "rho_target": rho, "planned_rate_rps": lam,
+                                       "schedule_sha256": sched[rid], "planned_schedule": _sched(recs),
+                                       "records": recs}, queue_policy=qp_tmp)
+            q1 = simulate_scenario_serial(sc, lambda _a, r: float(sample_distribution(s0_spec, r)), policy=qp_tmp,
+                                          deadlines_s=(0.5, 1.0, 2.0)).to_payload()
+            _shape_latencies(recs, q1, r_idx)
+            rows.extend(recs)
+            if rho == 0.75:
+                # The 0.92 cell reuses the 0.75 runs' arrivals and latencies under the 0.92 label (the
+                # reviewer's probe design): this test checks the decision and verifier logic, not the
+                # queue model at 0.92.
+                rid92 = rid.replace("-075-", "-092-")
+                recs92 = [{**r, "run_id": rid92, "rho_target": 0.92,
+                           "request_id": str(r["request_id"]).replace("-075-", "-092-")} for r in recs]
+                sched[rid92] = canonical_schedule_rows_sha256(_sched(recs92))
+                rows.extend(recs92)
+    qp = QueuePolicy(mc_replications=10, base_seed=20261013, final_schedule_sha256_by_run=sched)
+    kw = {"selection_report": sel_rep, "length_model": len_m, "s0_fit": s0_fit, "queue_policy": qp,
+          "uncertainty_policy": _POL, "deadlines_s": (0.5, 1.0, 2.0), "train_split_sha256": "a" * 64,
+          "selection_split_sha256": "b" * 64}
+    return rows, kw, compute_fitted_model_sha256(sel_rep, len_m, s0_fit)
+
+
+def test_v4_verifier_accepts_an_adequate_v4_report(v4_adequate) -> None:
+    rows, kw, fitted_sha = v4_adequate
+    rep = evaluate_selection_adequacy(rows, **kw, fitted_model_sha256=fitted_sha,
+                                      declared_operating_region=V4_G5_DECLARED_OPERATING_REGION,
+                                      selection_contract=SELECTION_CONTRACT_V4)
+    assert rep["adequacy_decision"] == "ADEQUATE_IN_DECLARED_REGION"
+    assert set(rep["cells"]) == {"OPEN-DEV:POISSON_RHO:rho=0.40", "OPEN-DEV:POISSON_RHO:rho=0.75",
+                                 "OPEN-DEV:POISSON_RHO:rho=0.92"}
+    assert all(c["pipeline_targets"]["p99_latency"]["status"] == "NOT_TAIL_CELL" for c in rep["cells"].values())
+    assert rep["pipeline_targets"]["p99_latency"] == {"status": "NOT_TAIL_CELL", "interval": None}
+    sha = hashlib.sha256(json.dumps(rep, sort_keys=True).encode()).hexdigest()
+    vkw = {k: v for k, v in kw.items() if k not in ("train_split_sha256", "selection_split_sha256")}
+    out = verify_selection_adequacy_report(
+        rep, actual_selection_adequacy_sha256=sha, expected_selection_adequacy_sha256=sha, selection_records=rows,
+        actual_train_split_sha256="a" * 64, actual_selection_split_sha256="b" * 64,
+        expected_fitted_model_sha256=fitted_sha, selection_contract=SELECTION_CONTRACT_V4, **vkw)
+    assert out["adequacy_decision"] == "ADEQUATE_IN_DECLARED_REGION"
+
+    # Same rows, earlier-campaign reading: 0.75 and 0.92 are tail cells again, so p99 is judged
+    # against the 10 000-completion floor and the decision is not ADEQUATE.
+    legacy = evaluate_selection_adequacy(rows, **kw, fitted_model_sha256=fitted_sha,
+                                         declared_operating_region=V4_G5_DECLARED_OPERATING_REGION)
+    assert "selection_contract" not in legacy
+    assert legacy["adequacy_decision"] != "ADEQUATE_IN_DECLARED_REGION"
+    assert legacy["cells"]["OPEN-DEV:POISSON_RHO:rho=0.40"]["pipeline_targets"]["p99_latency"]["status"] == "NOT_TAIL_CELL"
+    for cid in ("OPEN-DEV:POISSON_RHO:rho=0.75", "OPEN-DEV:POISSON_RHO:rho=0.92"):
+        assert legacy["cells"][cid]["pipeline_targets"]["p99_latency"]["status"] != "NOT_TAIL_CELL"
