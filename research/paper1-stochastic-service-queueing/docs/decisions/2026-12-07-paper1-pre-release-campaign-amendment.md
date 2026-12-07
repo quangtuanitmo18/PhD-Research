@@ -1,6 +1,6 @@
 # Paper 1 decision record 1 of 2026-12-07: campaign changes before the release cut (3B loads, capacity replicates, K12-3B, 0.20 TRAIN cells, completion floors, run table)
 
-- **Status:** **ACCEPTED by the reviewer 2026-12-07 with decisions (§12); awaits the researcher's signature (§11).** Category B. It blocks the release cut and the image (item 12); hash freeze and release cut stay on hold. T9 is not rented.
+- **Status:** **ACCEPTED by the reviewer 2026-12-07 with decisions (§12); SIGNED by the researcher 2026-12-07 (§11).** Category B. It blocks the release cut and the image (item 12); hash freeze and release cut stay on hold. T9 is not rented.
 - **Ruling implemented:** reviewer ruling of 2026-12-07 on the phase-1 audit, part A, and the reviewer's ruling of 2026-12-07 on the draft at `0743d07` (both relayed by the researcher in chat), which decided the open points of §5, §6 and wrote §9 (FINAL qualification, rehearsal D1/D2). The decisions are written into the sections below; §12 lists them.
 - **Evidence:** phase-1 audit `docs/evidence/pre-s11-red-team-audit-2026-12-07/` (code branch, `678f9af`); c_adm support check `docs/evidence/pre-s11-cadm-support-check-2026-12-07/` (`53a16ef`); sizing and pricing `docs/evidence/record1-sizing-2026-12-07/` (this branch). Tags: **read**, **ran**, **inferred**. Pilot inputs are PILOT_ONLY.
 - **Amends** (files not edited; digests checked 2026-12-07): the sample-size record `2026-12-04-paper1-main-sample-size-draft.md` (`3933d6e7…1c97`) §2 and §6A.6; the pre-DEV note `2026-12-05-paper1-pre-dev-note.md` (`6c59af75…1a9a`) §3; DR-2 `2026-11-14-paper1-dr2-model-set.md` (`dec72b71…98b5`) R4.4 point 2 and R2.5; DR-4 `2026-11-14-paper1-dr4-campaign-v4.md` (`4f9d61c9…4d44`) `:39`, `:41`, `:42`, `:127`; the A-1 addendum `:41`. Configs and contract constants follow after signature (§10). The config-digest note A′ binds the DEV and DEV-3B digests; the new configs produce new digests at freeze, which A′ handles unchanged.
@@ -195,7 +195,7 @@ On the condition "byte-identical" in §6.1 and §12 item 6: the controller read 
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (relayed by the researcher in chat) | 2026-12-07 | "Biên bản 1 được chấp nhận với các quyết định ngày 2026-12-07 (cỡ ô 0,20 của 3B, gộp μ̂, run bị mất do timeout, §9)." |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-07 | "kí 1 và 2" (signed in chat, records 1 and 2 together, at `22217e6`) |
 
 ## 12. Reviewer decisions of 2026-12-07, as written in
 
