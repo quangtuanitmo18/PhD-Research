@@ -633,8 +633,9 @@ def test_v4_estimate_no_longer_runs_capacity_search(tmp_path: Path, monkeypatch)
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("pilot", (2, 1600)), ("dev", (1, 1600)), ("dev-3b", (1, 1600)), ("main", (1, 1600)),
-     ("final", (2, 1600))],  # final: the S6 closing check, sample-size record 2026-12-04 §5
+    [("pilot", (2, 1600)), ("dev", (2, 1600)), ("dev-3b", (2, 1600)), ("main", (2, 1600)),
+     ("final", (2, 1600))],  # final: the S6 closing check, sample-size record 2026-12-04 §5;
+    # dev, dev-3b, main: two replicates by record 1 of 2026-12-07 §2
 )
 def test_capacity_qualification_config_values(name: str, expected: tuple[int, int]) -> None:
     cfg = load_campaign(REPO_ROOT / "configs" / f"nvidia-campaign-v4-{name}.toml")

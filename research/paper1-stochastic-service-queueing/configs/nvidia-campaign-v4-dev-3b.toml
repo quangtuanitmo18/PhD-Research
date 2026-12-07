@@ -1,7 +1,9 @@
 # Campaign v4 (schema 1.3.0). Cells and targets are those of the signed record
 # docs/decisions/2026-11-14-paper1-dr4-campaign-v4.md, sections 1-2; the contract
 # (src/paper1/nvidia_contract.py, v4_cell_table) refuses any other cell table.
-# 3B calibration, TRAIN prompts only: CL-MIX1-3B, OPEN-DEV-3B (12 runs, 14 000 completions).
+# 3B calibration, TRAIN prompts only: CL-MIX1-3B, OPEN-DEV-3B (20 runs, 27 000 completions; K12 and
+# OPEN-DEV-3B at 0.20, 0.40 and 0.85 by the signed record 1 of 2026-12-07,
+# docs/decisions/2026-12-07-paper1-pre-release-campaign-amendment.md, sections 1, 4, 5 and 7).
 schema_version = "1.3.0"
 campaign_id = "nvidia-campaign-v4-dev-3b"
 contract_mode = "DEVELOPMENT"
@@ -63,9 +65,10 @@ ordinary_attempt_budget = 2200
 tail_completion_target = 10000
 tail_attempt_budget = 11000
 
-# Closed-loop mu_hat(16) capacity qualification: by the signed uniform-cap amendment B2 (2026-11-25)
+# Closed-loop mu_hat(16) capacity qualification: by the signed uniform-cap amendment B2 (2026-11-25);
+# two replicates (seeds 1101, 1102) by the signed record 1 of 2026-12-07, section 2
 [capacity_qualification]
-replicates = 1
+replicates = 2
 qualification_completions = 1600
 
 [[models]]
@@ -130,6 +133,20 @@ completion_target = 1000
 attempt_budget = 1100
 seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
 
+# Signed record 1 of 2026-12-07, section 4: CL-MIX1-3B K12
+[[cells]]
+stage = "CL-MIX1-3B"
+cell_id = "K12"
+model_id = "external3b"
+client_concurrency = 12
+workload_id = "MIX1"
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "CLOSED_LOOP"
+sampling_class = "ORDINARY"
+completion_target = 1000
+attempt_budget = 1100
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
+
 [[cells]]
 stage = "CL-MIX1-3B"
 cell_id = "K16"
@@ -143,12 +160,53 @@ completion_target = 1000
 attempt_budget = 1100
 seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
 
+# Signed record 1 of 2026-12-07, sections 1 and 5: OPEN-DEV-3B at 0.20 (2 x 1 500), 0.40, 0.75
+# and 0.85 (2 x 2 000 each)
+[[cells]]
+stage = "OPEN-DEV-3B"
+cell_id = "RHO020"
+model_id = "external3b"
+workload_id = "MIX1"
+rho_nominal = 0.20
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+completion_target = 1500
+attempt_budget = 1650
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
+
+[[cells]]
+stage = "OPEN-DEV-3B"
+cell_id = "RHO040"
+model_id = "external3b"
+workload_id = "MIX1"
+rho_nominal = 0.40
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+completion_target = 2000
+attempt_budget = 2200
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
+
 [[cells]]
 stage = "OPEN-DEV-3B"
 cell_id = "RHO075"
 model_id = "external3b"
 workload_id = "MIX1"
 rho_nominal = 0.75
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+completion_target = 2000
+attempt_budget = 2200
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
+
+[[cells]]
+stage = "OPEN-DEV-3B"
+cell_id = "RHO085"
+model_id = "external3b"
+workload_id = "MIX1"
+rho_nominal = 0.85
 generation_modes = ["NATURAL_EOS"]
 arrival_mode = "POISSON_RHO"
 sampling_class = "ORDINARY"

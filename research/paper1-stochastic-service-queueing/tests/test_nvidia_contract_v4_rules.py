@@ -36,9 +36,10 @@ def _parse(raw: dict) -> nc.CampaignConfig:
 
 @pytest.mark.parametrize(
     ("name", "runs", "completions", "attempts"),
-    # sample-size record 2026-12-04 §2, §4, §9
-    [("dev", 42, 72_550, 79_805), ("dev-3b", 12, 14_000, 15_400),
-     ("final", 58, 249_328, 274_256), ("main", 112, 335_878, 369_461)],
+    # sample-size record 2026-12-04 §2, §4, §9; dev, dev-3b and main by record 1 of 2026-12-07 §7
+    # (attempts 1.1 x each target, record 1 §6.1)
+    [("dev", 44, 74_550, 82_005), ("dev-3b", 20, 27_000, 29_700),
+     ("final", 58, 249_328, 274_256), ("main", 122, 350_878, 385_961)],
 )
 def test_v4_configs_load_and_match_dr4_counts(name: str, runs: int, completions: int, attempts: int) -> None:
     cfg = load_campaign(CONFIGS / f"nvidia-campaign-v4-{name}.toml")
@@ -57,11 +58,12 @@ def test_v4_main_matches_the_dr4_table_stage_by_stage() -> None:
     completions: Counter[str] = Counter()
     for r in plan:
         completions[r.stage] += r.completion_target
-    # sample-size record 2026-12-04 §2 (K01/K16 cells, E3 sizes and reserve seeds)
-    assert dict(runs) == {"E1": 4, "CL-MIX1": 23, "OPEN-DEV": 15, "E3": 40, "CL-MIX1-3B": 10,
-                          "OPEN-DEV-3B": 2, "E5": 12, "E6": 6}
-    assert dict(completions) == {"E1": 1_750, "CL-MIX1": 40_800, "OPEN-DEV": 30_000, "E3": 213_328,
-                                 "CL-MIX1-3B": 10_000, "OPEN-DEV-3B": 4_000, "E5": 24_000, "E6": 12_000}  # by the signed uniform-cap amendment A4 (2026-11-25) (E1 2 000 -> 1 750)
+    # sample-size record 2026-12-04 §2 (K01/K16 cells, E3 sizes and reserve seeds); OPEN-DEV,
+    # CL-MIX1-3B and OPEN-DEV-3B by record 1 of 2026-12-07 §7 (§4 K12-3B, §1 and §5a 3B loads, §5a 7B 0.20)
+    assert dict(runs) == {"E1": 4, "CL-MIX1": 23, "OPEN-DEV": 17, "E3": 40, "CL-MIX1-3B": 12,
+                          "OPEN-DEV-3B": 8, "E5": 12, "E6": 6}
+    assert dict(completions) == {"E1": 1_750, "CL-MIX1": 40_800, "OPEN-DEV": 32_000, "E3": 213_328,
+                                 "CL-MIX1-3B": 12_000, "OPEN-DEV-3B": 15_000, "E5": 24_000, "E6": 12_000}  # by the signed uniform-cap amendment A4 (2026-11-25) (E1 2 000 -> 1 750)
     final = [r for r in plan if r.split is Split.FINAL]
     assert sum(r.completion_target for r in final) == 249_328  # sample-size record 2026-12-04 §2
     assert {r.stage for r in final} == {"E3", "E5", "E6"}

@@ -1,8 +1,10 @@
 # Campaign v4 (schema 1.3.0). Cells and targets are those of the signed record
 # docs/decisions/2026-11-14-paper1-dr4-campaign-v4.md, sections 1-2; the contract
 # (src/paper1/nvidia_contract.py, v4_cell_table) refuses any other cell table.
-# 7B calibration: E1-min, CL-MIX1, OPEN-DEV (42 runs, 72 550 completions; K01/K16 by the signed
-# sample-size record docs/decisions/2026-12-04-paper1-main-sample-size-draft.md, section 2).
+# 7B calibration: E1-min, CL-MIX1, OPEN-DEV (44 runs, 74 550 completions; K01/K16 by the signed
+# sample-size record docs/decisions/2026-12-04-paper1-main-sample-size-draft.md, section 2;
+# OPEN-DEV RHO020 and two capacity replicates by the signed record 1 of 2026-12-07,
+# docs/decisions/2026-12-07-paper1-pre-release-campaign-amendment.md, sections 2, 5 and 7).
 schema_version = "1.3.0"
 campaign_id = "nvidia-campaign-v4-dev"
 contract_mode = "DEVELOPMENT"
@@ -64,9 +66,10 @@ ordinary_attempt_budget = 2200
 tail_completion_target = 10000
 tail_attempt_budget = 11000
 
-# Closed-loop mu_hat(16) capacity qualification: by the signed uniform-cap amendment B2 (2026-11-25)
+# Closed-loop mu_hat(16) capacity qualification: by the signed uniform-cap amendment B2 (2026-11-25);
+# two replicates (seeds 1101, 1102) by the signed record 1 of 2026-12-07, section 2
 [capacity_qualification]
-replicates = 1
+replicates = 2
 qualification_completions = 1600
 
 [[models]]
@@ -277,3 +280,17 @@ sampling_class = "ORDINARY"
 completion_target = 2000
 attempt_budget = 2200
 seed_splits = { "11" = "TRAIN", "29" = "TRAIN", "47" = "SELECTION", "61" = "SELECTION", "79" = "SELECTION" }
+
+# Signed record 1 of 2026-12-07, section 5: the 0.20 OPEN-DEV TRAIN cell for C_adm = 1 support
+[[cells]]
+stage = "OPEN-DEV"
+cell_id = "RHO020"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.20
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+completion_target = 1000
+attempt_budget = 1100
+seed_splits = { "11" = "TRAIN", "29" = "TRAIN" }
