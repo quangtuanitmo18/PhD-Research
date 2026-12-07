@@ -124,8 +124,14 @@ def coverage_report(
 COVERAGE_L_BINS: Final = (64, 256, 1024, 4096)
 
 
-def coverage_rows(loaded: CampaignRows, *, model_id: str = "main7b") -> list[dict[str, object]]:
-    """v4 row adapter: completed TRAIN rows of ``model_id`` with a MIX1 L bin and a recorded ``C_adm``."""
+def coverage_rows(
+    loaded: CampaignRows, *, model_id: str = "main7b", with_stage: bool = False
+) -> list[dict[str, object]]:
+    """v4 row adapter: completed TRAIN rows of ``model_id`` with a MIX1 L bin and a recorded ``C_adm``.
+
+    ``with_stage=True`` adds the row's ``stage`` (G3 support on the winning kernel's fit rows,
+    WP5 F3); the default output is unchanged.
+    """
     out: list[dict[str, object]] = []
     for row in loaded.rows:
         if row.split != "TRAIN" or row.request_status != "COMPLETED" or row.c_adm is None:
@@ -134,7 +140,7 @@ def coverage_rows(loaded: CampaignRows, *, model_id: str = "main7b") -> list[dic
             continue
         if loaded.run_meta.get(row.run_id, {}).get("model_id") != model_id:
             continue
-        out.append({
+        entry: dict[str, object] = {
             "split": row.split,
             "mark": f"{row.l_bin}x{row.output_tokens_max}",
             "prompt_id": row.prompt_id,
@@ -142,7 +148,10 @@ def coverage_rows(loaded: CampaignRows, *, model_id: str = "main7b") -> list[dic
             "generation_mode": row.generation_mode,
             "output_tokens": row.output_tokens_actual,
             "output_max_tokens": row.output_tokens_max,
-        })
+        }
+        if with_stage:
+            entry["stage"] = row.stage
+        out.append(entry)
     return out
 
 

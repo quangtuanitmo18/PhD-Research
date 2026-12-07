@@ -544,3 +544,56 @@ def test_a_run_with_an_event_missing_its_state_is_not_rejected_by_the_descriptiv
     desc = g2["blocked_state_time_descriptive"]
     assert desc["rejected_runs"] == []
     assert desc["runs"]["od-RHO040-s29"]["events_without_state"] == 1 and desc["by_cell"]["RHO040"]["runs"] == 5
+
+
+# --- G3 support on the winning kernel's fit rows (WP5 F3; DR-2 R4.4 point 1; record 1 §12 item 6) ---
+
+def _staged(stage: str, c: int, n: int, mode: str = "NATURAL_EOS") -> list[dict]:
+    return [{"c_adm": c, "generation_mode": mode, "stage": stage}] * n
+
+
+def test_g3_support_counts_on_the_winning_kernels_fit_rows():
+    rows = _staged("CL-MIX1", 1, 100) + _staged("OPEN-DEV", 1, 40) + _staged("OPEN-DEV", 2, 100)
+    rows += _staged("CL-MIX1-3B", 1, 100) + _staged("OPEN-DEV-3B", 1, 100) + _staged("E1", 1, 500)
+    # a *_rho kernel is fitted on OPEN-DEV TRAIN only: 40 rows at c = 1 < 100 -> no support
+    rho = w.g3_support(rows, winning_family="lognormal_rho", model_id="main7b")
+    assert rho["max_supported_c_adm"] == 0 and rho["counts"][1] == 40 and rho["counts"][2] == 100
+    assert rho["fit_stages"] == ["OPEN-DEV"] and rho["provisional"] is False
+    assert rho["support_basis"] == "WINNING_KERNEL_FIT_ROWS" and rho["winning_family"] == "lognormal_rho"
+    # a non-rho kernel is fitted on CL-MIX1 + OPEN-DEV TRAIN: 140 at c = 1, 100 at c = 2
+    flat = w.g3_support(rows, winning_family="gamma_q", model_id="main7b")
+    assert flat["max_supported_c_adm"] == 2 and flat["fit_stages"] == ["CL-MIX1", "OPEN-DEV"]
+    # 3B: the 3B stage names
+    b3 = w.g3_support(rows, winning_family="weibull", model_id="external3b")
+    assert b3["counts"][1] == 200 and b3["fit_stages"] == ["CL-MIX1-3B", "OPEN-DEV-3B"]
+    assert w.g3_support(rows, winning_family="weibull_rho", model_id="external3b")["counts"][1] == 100
+
+
+def test_g3_support_without_a_winner_is_unchanged_and_refuses_bad_inputs():
+    rows = _staged("CL-MIX1", 1, 100)
+    legacy = w.g3_support(rows)
+    assert legacy["support_basis"] == "ALL_MIX1_TRAIN_ROWS_PROVISIONAL" and "fit_stages" not in legacy
+    with pytest.raises(ValueError, match="model_id"):
+        w.g3_support(rows, winning_family="gamma")
+    with pytest.raises(ValueError, match="model_id"):
+        w.g3_support(rows, winning_family="gamma", model_id="other")
+    with pytest.raises(ValueError, match="stage"):
+        w.g3_support([{"c_adm": 1, "generation_mode": "NATURAL_EOS"}], winning_family="gamma", model_id="main7b")
+
+
+def test_dev_inputs_with_a_winner_count_both_models(tmp_path: Path) -> None:
+    campaign, assets = _dev_tree(tmp_path)
+    plain = w.dev_wp5_inputs(campaign, assets)
+    assert set(plain) == {"g2", "g3_support", "ledger_sha256", "asset_manifest_sha256"}  # unchanged
+    out = w.dev_wp5_inputs(campaign, assets, winning_family="lognormal_rho")
+    assert out["g2"] == plain["g2"]
+    # the fixture's OPEN-DEV rows have L bin 512 (no MIX1 bin, excluded by coverage_rows): a *_rho
+    # kernel's fit rows give no support, while the CL-MIX1 K01 TRAIN rows (L bin 64) count for the
+    # non-rho kernel
+    assert out["g3_support"]["counts"][1] == 0 and out["g3_support"]["fit_stages"] == ["OPEN-DEV"]
+    assert out["g3_support"]["max_supported_c_adm"] == 0
+    assert out["g3_support_external3b"]["model_id"] == "external3b"
+    assert out["g3_support_external3b"]["fit_stages"] == ["OPEN-DEV-3B"]
+    non_rho = w.dev_wp5_inputs(campaign, assets, winning_family="gamma")
+    assert non_rho["g3_support"]["counts"][1] == 100
+    assert non_rho["g3_support"]["counts"] == plain["g3_support"]["counts"]  # same rows here

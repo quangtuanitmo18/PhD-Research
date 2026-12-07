@@ -276,13 +276,53 @@ G3_SUPPORT_NOTE: Final = (
 )
 
 
-def g3_support(train_rows: Sequence[Mapping[str, Any]], *, k: int = K_CONFIGURED) -> dict[str, Any]:
+# WP5 F3 (reviewer ruling 2026-12-07, record 1 §12 item 6): support is counted on the rows that fit
+# the SELECTION-winning kernel. DR-2 R4.4 point 1: a *_rho kernel is fitted on the model's OPEN-DEV
+# TRAIN rows only; any other kernel on its CL-MIX1 and OPEN-DEV TRAIN rows. Stage names per model.
+G3_WINNER_BASIS: Final = "WINNING_KERNEL_FIT_ROWS"
+G3_FIT_STAGES: Final = {
+    "main7b": {"closed": "CL-MIX1", "open": "OPEN-DEV"},
+    "external3b": {"closed": "CL-MIX1-3B", "open": "OPEN-DEV-3B"},
+}
+
+
+def g3_fit_stages(winning_family: str, model_id: str) -> tuple[str, ...]:
+    """Stages whose NATURAL_EOS TRAIN rows fit the winning kernel (DR-2 R4.4 point 1)."""
+    from analysis.main.service_model import family_parts
+
+    if model_id not in G3_FIT_STAGES:
+        raise ValueError(f"G3 support: model_id must be one of {sorted(G3_FIT_STAGES)}, got {model_id!r}")
+    uses_rho = family_parts(str(winning_family))[1]
+    names = G3_FIT_STAGES[model_id]
+    return (names["open"],) if uses_rho else (names["closed"], names["open"])
+
+
+def g3_support(
+    train_rows: Sequence[Mapping[str, Any]],
+    *,
+    k: int = K_CONFIGURED,
+    winning_family: str | None = None,
+    model_id: str | None = None,
+) -> dict[str, Any]:
     """Rule F3: the largest c <= ``k`` with at least ``N_MIN`` completed NATURAL_EOS TRAIN rows at every level 1..c.
 
-    A row without ``generation_mode`` is excluded. The value is labelled provisional (``G3_SUPPORT_NOTE``).
+    A row without ``generation_mode`` is excluded. Without ``winning_family`` the value is the
+    provisional upper bound on every row given (``G3_SUPPORT_NOTE``; output unchanged). With it (and
+    ``model_id``), only the rows of the stages that fit that kernel count (WP5 F3, DR-2 R4.4 point 1);
+    each row must then carry its ``stage``.
     """
+    fit_stages: tuple[str, ...] | None = None
+    if winning_family is not None:
+        if model_id is None:
+            raise ValueError("G3 support on the winning kernel's rows needs model_id")
+        fit_stages = g3_fit_stages(winning_family, model_id)
     counts: dict[int, int] = dict.fromkeys(range(1, K_CONFIGURED + 1), 0)
     for row in train_rows:
+        if fit_stages is not None:
+            if row.get("stage") is None:
+                raise ValueError("G3 support on the winning kernel's rows: a row has no stage")
+            if row["stage"] not in fit_stages:
+                continue
         if row.get("generation_mode") != "NATURAL_EOS" or row.get("c_adm") is None:
             continue
         level = int(row["c_adm"])
@@ -290,14 +330,27 @@ def g3_support(train_rows: Sequence[Mapping[str, Any]], *, k: int = K_CONFIGURED
     supported = 0
     while supported < k and counts.get(supported + 1, 0) >= N_MIN:
         supported += 1
+    if fit_stages is not None:
+        return {"max_supported_c_adm": supported, "counts": dict(sorted(counts.items())), "n_min": N_MIN,
+                "k_cap": k, "rule": "WP5 record F3 (contiguous coverage, at most K)",
+                "support_basis": G3_WINNER_BASIS, "provisional": False, "winning_family": str(winning_family),
+                "model_id": model_id, "fit_stages": list(fit_stages),
+                "rows": "completed NATURAL_EOS TRAIN rows of the fit stages with a MIX1 L bin and a recorded C_adm",
+                "note": "WP5 F3 on the rows that fit the winning kernel (DR-2 R4.4 point 1); c_adm only"}
     return {"max_supported_c_adm": supported, "counts": dict(sorted(counts.items())), "n_min": N_MIN,
             "k_cap": k, "rule": "WP5 record F3 (contiguous coverage, at most K)",
             "support_basis": G3_SUPPORT_BASIS, "provisional": True, "rows": G3_SUPPORT_ROWS,
             "note": G3_SUPPORT_NOTE}
 
 
-def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
-    """G2 from the main model's OPEN-DEV traces (TRAIN and SELECTION) and G3 support from TRAIN rows."""
+def dev_wp5_inputs(
+    campaign_dir: Path, asset_root: Path, *, winning_family: str | None = None
+) -> dict[str, Any]:
+    """G2 from the main model's OPEN-DEV traces (TRAIN and SELECTION) and G3 support from TRAIN rows.
+
+    With ``winning_family`` G3 support is counted on that kernel's fit rows (WP5 F3) for main7b, and
+    a 3B count (``g3_support_external3b``) is added; without it the output is unchanged.
+    """
     from analysis.preregistered.campaign_rows import load_rows
     from analysis.preregistered.coverage_gates_v4 import coverage_rows
     from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
@@ -356,14 +409,23 @@ def dev_wp5_inputs(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         "all_cells": pool_blocked_state_time([s for v in blocked_time_cells.values() for s in v]),
         "rejected_runs": blocked_time_rejected,  # always empty: the statistic never rejects a run
     }
-    train = coverage_rows(loaded, model_id=MAIN_MODEL)
     k_cap = g2["K"] if isinstance(g2.get("K"), int) and not isinstance(g2.get("K"), bool) else K_CONFIGURED
-    return {
+    if winning_family is None:
+        support = g3_support(coverage_rows(loaded, model_id=MAIN_MODEL), k=k_cap)
+    else:
+        support = g3_support(coverage_rows(loaded, model_id=MAIN_MODEL, with_stage=True), k=k_cap,
+                             winning_family=winning_family, model_id=MAIN_MODEL)
+    out = {
         "g2": g2,
-        "g3_support": g3_support(train, k=k_cap),
+        "g3_support": support,
         "ledger_sha256": loaded.ledger_sha256,
         "asset_manifest_sha256": loaded.asset_manifest_sha256,
     }
+    if winning_family is not None:
+        out["g3_support_external3b"] = g3_support(
+            coverage_rows(loaded, model_id="external3b", with_stage=True), k=K_CONFIGURED,
+            winning_family=winning_family, model_id="external3b")
+    return out
 
 
 # --- G1-G7 evaluation entry point and the §4 decision (WP5 record §3-§4; item 14) -------------
@@ -513,6 +575,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--asset-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--selection-adequacy-report", type=Path, default=None)
+    # WP5 F3: count G3 support on the rows that fit this SELECTION-winning kernel (default: provisional)
+    parser.add_argument("--winning-family", default=None)
     parser.add_argument("--expected-selection-adequacy-sha256", default=None)
     for flag in ("--g1", "--g3-dry-run", "--g4", "--g6", "--g7"):
         parser.add_argument(flag, type=Path, default=None)
@@ -551,9 +615,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.rehearsal:
             with allow_rehearsal_data():
-                dev = dev_wp5_inputs(args.campaign_dir, args.asset_root)
+                dev = dev_wp5_inputs(args.campaign_dir, args.asset_root, winning_family=args.winning_family)
         else:
-            dev = dev_wp5_inputs(args.campaign_dir, args.asset_root)
+            dev = dev_wp5_inputs(args.campaign_dir, args.asset_root, winning_family=args.winning_family)
     except (ValueError, OSError, KeyError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
