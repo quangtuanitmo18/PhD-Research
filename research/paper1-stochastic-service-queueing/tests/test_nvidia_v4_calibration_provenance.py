@@ -12,7 +12,7 @@ import copy
 
 import pytest
 
-from paper1 import nvidia_v4_calibration_provenance as prov
+from paper1 import nvidia_calibration as prov
 from paper1.nvidia_calibration import host_identity_evidence
 from paper1.nvidia_release import compute_build_code_sha256
 

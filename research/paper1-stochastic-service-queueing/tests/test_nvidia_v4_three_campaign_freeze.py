@@ -13,12 +13,12 @@ from pathlib import Path
 import pytest
 
 from paper1 import nvidia_commands as cmds
-from paper1.nvidia_calibration import host_identity_evidence
-from paper1.nvidia_evidence import canonical_sha256, verify_manifest_integrity
-from paper1.nvidia_v4_calibration_provenance import (
+from paper1.nvidia_calibration import (
     HOST_IDENTITY_RECORD_TEMPLATE,
     SOURCE_PREFLIGHT_COPY_TEMPLATE,
+    host_identity_evidence,
 )
+from paper1.nvidia_evidence import canonical_sha256, verify_manifest_integrity
 from tests.v4_three_campaign_fixture import (
     DEV,
     DEV_3B,

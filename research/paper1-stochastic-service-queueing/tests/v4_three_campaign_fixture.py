@@ -23,6 +23,7 @@ from typing import Any
 
 from paper1 import nvidia_commands as cmds
 from paper1.nvidia_calibration import (
+    SOURCE_PREFLIGHT_COPY_TEMPLATE,
     CalibrationConfig,
     DeadlineCalibrationRun,
     ProbeObservation,
@@ -41,7 +42,6 @@ from paper1.nvidia_qualification import (
     run_qualification,
 )
 from paper1.nvidia_release import compute_build_code_sha256
-from paper1.nvidia_v4_calibration_provenance import SOURCE_PREFLIGHT_COPY_TEMPLATE
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEV = "nvidia-campaign-v4-dev"

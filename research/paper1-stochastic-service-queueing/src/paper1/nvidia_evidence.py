@@ -1068,7 +1068,7 @@ def verify_v4_capacity_provenance(
     for that model with its fixed source campaign (7B <- nvidia-campaign-v4-dev, 3B <-
     nvidia-campaign-v4-dev-3b). Returns (digests, provenance). Raises ``ValueError``.
     """
-    from paper1.nvidia_v4_calibration_provenance import V4_CALIBRATING_CAMPAIGNS
+    from paper1.nvidia_calibration import V4_CALIBRATING_CAMPAIGNS
 
     if calibration_config_sha256 is None or capacity_provenance is None:
         raise ValueError(

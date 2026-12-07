@@ -6956,7 +6956,7 @@ def v4_calibration_provenance_check(
 
     Returns (the two digests per model, the reuse verdict). Raises ``ValueError``.
     """
-    from paper1.nvidia_v4_calibration_provenance import (
+    from paper1.nvidia_calibration import (
         HOST_IDENTITY_RECORD_TEMPLATE,
         SOURCE_PREFLIGHT_COPY_TEMPLATE,
         V4_CALIBRATING_CAMPAIGNS,
@@ -7334,7 +7334,7 @@ def prepare_candidate_main_manifest(
             cap_3b.raw_file_inventory if cap_3b is not None else None,
         )
         if v4_two_campaign_calibration(campaign_id, phase_cfg, contract_mode):
-            from paper1.nvidia_v4_calibration_provenance import namespaced_capacity_inventory
+            from paper1.nvidia_calibration import namespaced_capacity_inventory
 
             v4_cal_digests, v4_verdict = v4_calibration_provenance_check(
                 campaign_dir, campaign_id, pre_rep=pre_rep, q_rep=q_rep,
