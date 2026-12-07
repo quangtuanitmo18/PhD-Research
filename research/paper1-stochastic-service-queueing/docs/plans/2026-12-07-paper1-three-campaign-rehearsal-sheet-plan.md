@@ -16,6 +16,8 @@ Three separate campaign directories under one root, on one host, on the T3 fake 
 | 4 | pre-FINAL gate | Mac side (below) |
 | 5 | `nvidia-campaign-v4-final` | init → preflight → qualify → **cp** of all six calibration files from DEV-3B → **`source-preflights --source <DEV> --source <DEV-3B>`** → **cp** of both DEV `scenario-freeze.json` into `manifest/` and the two runtime-config keys `dev_scenario_freeze_path`, `dev3b_scenario_freeze_path` (no tool writes these; manual operator step) → **cp** of `configs/nvidia-campaign-v4-e3-final-sizes.json` to `manifest/e3-final-sizes.json` (`require_final_executable`: the pod has no `docs/`; re-hashed against the TOML's `record_sha256`) → candidate-main/sign/`freeze` → sealed tiny `collect` (one E3, one E6, one E5; if refused, again without E5) → stop-owned |
 | 6 | S6 | `stage --scope closing` → `closing-check` |
+
+S6 stage order (record 1 §9; reviewer ruling 2026-12-07 C.6, round 2): DEV must still run `stage --scope` qualify → estimate → closing, while FINAL runs qualify → closing (it qualifies on itself and never runs estimate); `prepare-operator-inputs.py` cannot tell the two apart, so the operator follows the campaign's order.
 | 7 | FINAL export | `export` → copy → `verify-copy` |
 
 A refused step stops its campaign; the driver goes on only where the signed order allows (DEV-3B needs DEV; FINAL needs both). Every outcome (rc, wall time, refusal line) is one row of `outcomes.jsonl`.
