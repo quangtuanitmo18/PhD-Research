@@ -334,10 +334,13 @@ def install_active_stage_manifest(
     - Estimate: verifies qualification report on disk first, preserves and rehashes the
       previous qualify stage-manifest.json under manifest/stage-history/, verifies no
       active launcher lock, and atomically replaces only the active stage-manifest.json.
-    - Closing: the same transition from the active estimate stage-manifest.json (archived as
-      stage-history/estimate-stage-manifest.json) to the closing one that ``paper1ctl
-      closing-check`` requires (S6 closing check, signed sample-size record 2026-12-04 §5 S6 and
-      §6D, pre-DEV note 2026-12-05 §3; reviewer ruling 2026-12-07 C.6, rehearsal defect D3).
+    - Closing: the same transition, from the active qualify or estimate stage-manifest.json
+      (archived as stage-history/<scope>-stage-manifest.json under its own scope name), to the
+      closing one that ``paper1ctl closing-check`` requires (S6 closing check, signed sample-size
+      record 2026-12-04 §5 S6 and §6D, pre-DEV note 2026-12-05 §3; reviewer ruling 2026-12-07 C.6,
+      rehearsal defect D3). A DEV campaign goes qualify -> estimate -> closing; the v4 FINAL
+      campaign qualifies on itself and goes qualify -> closing (record 1 §9). The tool cannot tell
+      the two apart: the operator follows the campaign's order.
     """
     cid = validate_campaign_id(campaign_id)
     if stage_scope not in STAGE_SCOPES:
