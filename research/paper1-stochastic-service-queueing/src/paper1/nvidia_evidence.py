@@ -908,6 +908,22 @@ def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
         labelled["feasibility_report_sha256"] = require_sha256_hex(
             report_sha, field_name="ScenarioFreeze.feasibility_report_sha256"
         )
+    provenance = getattr(freeze, "capacity_provenance", None)
+    if provenance is not None:
+        # Config-digest note option A' (signed 2026-12-07): per-model provenance of capacity reports
+        # from two campaign v4 DEV campaigns. Absent for every other freeze: payload unchanged.
+        labelled["capacity_provenance"] = {
+            str(model): {
+                "source_campaign_id": str(entry["source_campaign_id"]),
+                "config_sha256": require_sha256_hex(
+                    entry["config_sha256"], field_name=f"capacity_provenance[{model!r}].config_sha256"
+                ),
+                "runtime_sha256": require_sha256_hex(
+                    entry["runtime_sha256"], field_name=f"capacity_provenance[{model!r}].runtime_sha256"
+                ),
+            }
+            for model, entry in sorted(provenance.items())
+        }
     return {
         **labelled,
         "schema_version": "paper1-nvidia-scenario-freeze-v2",
@@ -952,6 +968,7 @@ def _verify_upstream_report_provenance(
     expected_runtime_sha256: str,
     main_raw_inventory: Mapping[str, str],
     allowed_config_sha256s: set[str] | None = None,
+    inventory_namespace: str | None = None,
 ) -> None:
     rep_src = require_sha256_hex(
         getattr(report, "source_sha256", ""),
@@ -982,9 +999,11 @@ def _verify_upstream_report_provenance(
     if not rep_inv:
         raise ValueError(f"{label} provenance missing non-empty raw_file_inventory")
     for rel_path, sha in rep_inv.items():
-        if main_raw_inventory.get(rel_path) != sha:
+        # Config-digest note option A': a capacity report of another campaign is keyed under it.
+        main_key = f"{inventory_namespace}/{rel_path}" if inventory_namespace else rel_path
+        if main_raw_inventory.get(main_key) != sha:
             raise ValueError(
-                f"{label} raw_file_inventory[{rel_path!r}] mismatch with main raw_file_inventory"
+                f"{label} raw_file_inventory[{main_key!r}] mismatch with main raw_file_inventory"
             )
 
 
@@ -997,6 +1016,7 @@ def _verify_mapping_provenance(
     expected_runtime_sha256: str,
     main_raw_inventory: Mapping[str, str],
     allowed_config_sha256s: set[str] | None = None,
+    inventory_namespace: str | None = None,
 ) -> None:
     rep_src = require_sha256_hex(
         payload.get("source_sha256"),
@@ -1029,10 +1049,61 @@ def _verify_mapping_provenance(
     if not rep_inv:
         raise ValueError(f"{label} provenance missing non-empty raw_file_inventory")
     for rel_path, sha in rep_inv.items():
-        if main_raw_inventory.get(rel_path) != sha:
+        # Config-digest note option A': a capacity report of another campaign is keyed under it.
+        main_key = f"{inventory_namespace}/{rel_path}" if inventory_namespace else rel_path
+        if main_raw_inventory.get(main_key) != sha:
             raise ValueError(
-                f"{label} raw_file_inventory[{rel_path!r}] mismatch with main raw_file_inventory"
+                f"{label} raw_file_inventory[{main_key!r}] mismatch with main raw_file_inventory"
             )
+
+
+def verify_v4_capacity_provenance(
+    calibration_config_sha256: object,
+    capacity_provenance: object,
+    active_models: Sequence[str],
+) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """Config-digest note option A' (signed 2026-12-07): the per-model calibration provenance.
+
+    Exactly two different contract digests, one per model, each recorded by the scenario freeze
+    for that model with its fixed source campaign (7B <- nvidia-campaign-v4-dev, 3B <-
+    nvidia-campaign-v4-dev-3b). Returns (digests, provenance). Raises ``ValueError``.
+    """
+    from paper1.nvidia_v4_calibration_provenance import V4_CALIBRATING_CAMPAIGNS
+
+    if calibration_config_sha256 is None or capacity_provenance is None:
+        raise ValueError(
+            "per-model calibration provenance needs both calibration_config_sha256 and the scenario "
+            "freeze capacity_provenance"
+        )
+    cal = _require_mapping(calibration_config_sha256, label="calibration_config_sha256")
+    prov = _require_mapping(capacity_provenance, label="scenario_freeze.capacity_provenance")
+    if set(cal) != set(V4_CALIBRATING_CAMPAIGNS) or set(prov) != set(cal) or set(active_models) != set(cal):
+        raise ValueError("per-model calibration provenance must name exactly main7b and external3b")
+    digests = {
+        str(m): require_sha256_hex(cal[m], field_name=f"calibration_config_sha256[{m!r}]") for m in sorted(cal)
+    }
+    if len(set(digests.values())) != 2:
+        raise ValueError("calibration_config_sha256 must hold two different contract digests")
+    clean: dict[str, dict[str, str]] = {}
+    for model_id, digest in digests.items():
+        entry = _require_mapping(prov[model_id], label=f"capacity_provenance[{model_id!r}]")
+        if (
+            set(entry) != {"source_campaign_id", "config_sha256", "runtime_sha256"}
+            or entry.get("source_campaign_id") != V4_CALIBRATING_CAMPAIGNS[model_id]
+            or entry.get("config_sha256") != digest
+        ):
+            raise ValueError(
+                f"capacity_provenance[{model_id!r}] does not record the signed contract digest of "
+                f"{V4_CALIBRATING_CAMPAIGNS[model_id]} (config_sha256)"
+            )
+        clean[model_id] = {
+            "source_campaign_id": V4_CALIBRATING_CAMPAIGNS[model_id],
+            "config_sha256": digest,
+            "runtime_sha256": require_sha256_hex(
+                entry.get("runtime_sha256"), field_name=f"capacity_provenance[{model_id!r}].runtime_sha256"
+            ),
+        }
+    return digests, clean
 
 
 def verify_shared_calibration_reuse(
@@ -1965,6 +2036,14 @@ def verify_manifest_integrity(
         )
         if set(cap_ev_map) != set(active_cap_models):
             raise ValueError("manifest.capacity_evidence must contain main7b and external3b")
+        v4_cal: tuple[dict[str, str], dict[str, dict[str, str]]] | None = None
+        freeze_prov_ev = _require_mapping(
+            manifest.get("scenario_freeze") or {}, label="manifest.scenario_freeze"
+        ).get("capacity_provenance")
+        if manifest.get("calibration_config_sha256") is not None or freeze_prov_ev is not None:
+            v4_cal = verify_v4_capacity_provenance(
+                manifest.get("calibration_config_sha256"), freeze_prov_ev, active_cap_models
+            )
         for m_id in active_cap_models:
             cap_ev = _require_mapping(
                 cap_ev_map[m_id],
@@ -1995,6 +2074,19 @@ def verify_manifest_integrity(
             )
             if canonical_sha256(cap_ev) != expected_cap_shas[m_id]:
                 raise ValueError(f"main manifest capacity_evidence digest mismatch for {m_id!r}")
+            if v4_cal is not None:
+                # Config-digest note option A': exactly the model's signed digest and the runtime
+                # digest the freeze recorded; the stable-field rule is re-checked by collect.
+                _verify_mapping_provenance(
+                    cap_ev,
+                    label=f"manifest.capacity_evidence[{m_id!r}]",
+                    expected_source_sha256=src_sha,
+                    expected_config_sha256=v4_cal[0][m_id],
+                    expected_runtime_sha256=v4_cal[1][m_id]["runtime_sha256"],
+                    main_raw_inventory=raw_inv,
+                    inventory_namespace=v4_cal[1][m_id]["source_campaign_id"],
+                )
+                continue
             _verify_mapping_provenance(
                 cap_ev,
                 label=f"manifest.capacity_evidence[{m_id!r}]",
@@ -2057,8 +2149,14 @@ def build_main_manifest(
     model_freeze_evidence: Mapping[str, object] | None = None,
     calibration_reuse_verdict: Mapping[str, object] | None = None,
     hourly_rate_usd: float | None = None,
+    calibration_config_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """Recompute all upstream evidence digests, enforce cross-report provenance, and build v2 main manifest.
+
+    ``calibration_config_sha256`` (config-digest note option A', signed 2026-12-07): the two signed
+    contract digests per model when the capacity reports come from two campaign v4 DEV campaigns;
+    each capacity report is then checked against its own model's digest and the runtime digest the
+    scenario freeze recorded for it, and the manifest carries the two digests.
 
     A campaign v4 FINAL manifest carries no model freeze (sample-size record 2026-12-04 §6A.1
     C2, C4; decision (e)): the 7B and 3B model-freeze receipts are bound to the sealed inventory
@@ -2177,7 +2275,22 @@ def build_main_manifest(
         main_raw_inventory=raw_inv,
         allowed_config_sha256s=allowed_cal_cfgs,
     )
+    freeze_prov = getattr(scenario_freeze, "capacity_provenance", None)
+    v4_cal: tuple[dict[str, str], dict[str, dict[str, str]]] | None = None
+    if calibration_config_sha256 is not None or freeze_prov is not None:
+        v4_cal = verify_v4_capacity_provenance(calibration_config_sha256, freeze_prov, active_cap_models)
     for model_id in active_cap_models:
+        if v4_cal is not None:
+            _verify_upstream_report_provenance(
+                capacity_reports[model_id],
+                label=f"CapacityReport[{model_id!r}]",
+                expected_source_sha256=src_sha,
+                expected_config_sha256=v4_cal[0][model_id],
+                expected_runtime_sha256=v4_cal[1][model_id]["runtime_sha256"],
+                main_raw_inventory=raw_inv,
+                inventory_namespace=v4_cal[1][model_id]["source_campaign_id"],
+            )
+            continue
         _verify_upstream_report_provenance(
             capacity_reports[model_id],
             label=f"CapacityReport[{model_id!r}]",
@@ -2232,6 +2345,8 @@ def build_main_manifest(
         body["model_freeze_receipt_sha256"] = model_freeze_receipt_sha256
     if clean_freeze_ev is not None:
         body["model_freeze_evidence"] = clean_freeze_ev
+    if v4_cal is not None:
+        body["calibration_config_sha256"] = v4_cal[0]
     if hourly_rate_usd is not None:
         # Note D4 (signed 2026-11-20): the pod's listed price, sealed into the signed manifest.
         body["hourly_rate_usd"] = require_positive_finite_number(hourly_rate_usd, field_name="hourly_rate_usd")

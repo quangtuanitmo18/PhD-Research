@@ -134,6 +134,10 @@ class ScenarioFreeze:
     # Run-limits record L6 (ruling R13): SHA-256 of qualification/feasibility-report.json; set only
     # when a timing prior was used, so a no-prior freeze keeps its payload and digest.
     feasibility_report_sha256: str | None = None
+    # Config-digest note option A' (signed 2026-12-07): the provenance of each capacity report when
+    # the two models were calibrated by two campaign v4 DEV campaigns (source campaign, its signed
+    # contract digest, its runtime digest). None for every other freeze, whose payload is unchanged.
+    capacity_provenance: Mapping[str, Mapping[str, str]] | None = None
 
 
 
@@ -507,12 +511,21 @@ def freeze_rates_and_deadlines(
     warmup_timeouts: Mapping[str, Mapping[str, Any]] | None = None,
     timing_prior_sha256: str | None = None,
     feasibility_report_sha256: str | None = None,
+    calibration_config_sha256: Mapping[str, str] | None = None,
 ) -> ScenarioFreeze:
     """Bind both-model capacity calibrations, DEADLINE-CAL grids, and concrete schedules.
 
     ``include_deadline_quantiles`` (campaign v4) also stores the labelled DEADLINE-CAL quantiles,
     so that the primary deadline d0 can be selected by its label q0.90.
     ``warmup_timeouts`` (run-limits record L2) is stored in canonical form; None keeps the old payload.
+
+    ``calibration_config_sha256`` (config-digest note option A', signed 2026-12-07): the two signed
+    contract digests per model (7B <- nvidia-campaign-v4-dev, 3B <- nvidia-campaign-v4-dev-3b),
+    read by the caller from the release descriptor. When given, each capacity report must carry
+    exactly its model's digest; ``runtime_sha256`` is not compared between the two reports (the
+    caller checks the stable preflight fields instead); ``source_sha256`` must still be equal; each
+    report's raw-file inventory is namespaced by its source campaign; and the freeze records the
+    per-model provenance. When None the single-campaign rule is unchanged.
     """
     from paper1.nvidia_evidence import (
         canonical_sha256,
@@ -565,7 +578,32 @@ def freeze_rates_and_deadlines(
 
     c7 = capacities["main7b"]
     c3 = capacities.get("external3b")
-    for attr in ("source_sha256", "config_sha256", "runtime_sha256"):
+    capacity_provenance: dict[str, dict[str, str]] | None = None
+    if calibration_config_sha256 is not None:
+        from paper1.nvidia_v4_calibration_provenance import V4_CALIBRATING_CAMPAIGNS
+
+        if set(calibration_config_sha256) != {"main7b", "external3b"} or c3 is None:
+            raise ValueError("per-model calibration digests need both main7b and external3b reports")
+        if len(set(calibration_config_sha256.values())) != 2:
+            raise ValueError("the two calibrating contracts must have two different digests")
+        compared: tuple[str, ...] = ("source_sha256",)
+        capacity_provenance = {}
+        for model_id in active_models:
+            cap = capacities[model_id]
+            expected = str(calibration_config_sha256[model_id])
+            source = V4_CALIBRATING_CAMPAIGNS[model_id]
+            if getattr(cap, "config_sha256", "") != expected:
+                raise ValueError(
+                    f"{model_id} capacity report config_sha256 is not the signed contract digest of {source}"
+                )
+            capacity_provenance[model_id] = {
+                "source_campaign_id": source,
+                "config_sha256": expected,
+                "runtime_sha256": str(getattr(cap, "runtime_sha256", "")),
+            }
+    else:
+        compared = ("source_sha256", "config_sha256", "runtime_sha256")
+    for attr in compared:
         v7 = getattr(c7, attr, "")
         v3 = getattr(c3, attr, "") if c3 is not None else ""
         if v7 and v3 and v7 != v3:
@@ -574,12 +612,19 @@ def freeze_rates_and_deadlines(
     eff_src = source_sha256 or getattr(c7, "source_sha256", "") or (getattr(c3, "source_sha256", "") if c3 is not None else "")
     eff_cfg = config_sha256 or getattr(c7, "config_sha256", "") or (getattr(c3, "config_sha256", "") if c3 is not None else "")
     eff_rt = runtime_sha256 or getattr(c7, "runtime_sha256", "") or (getattr(c3, "runtime_sha256", "") if c3 is not None else "")
-    merged_inv: dict[str, str] = {}
-    for inv in (
+    cap_inventories: list[Mapping[str, str] | None] = [
         getattr(c7, "raw_file_inventory", None),
         getattr(c3, "raw_file_inventory", None) if c3 is not None else None,
-        raw_file_inventory,
-    ):
+    ]
+    if capacity_provenance is not None:
+        from paper1.nvidia_v4_calibration_provenance import namespaced_capacity_inventory
+
+        cap_inventories = [
+            namespaced_capacity_inventory(m, getattr(capacities[m], "raw_file_inventory", None))
+            for m in active_models
+        ]
+    merged_inv: dict[str, str] = {}
+    for inv in (*cap_inventories, raw_file_inventory):
         if isinstance(inv, Mapping):
             for k, v in inv.items():
                 if k in merged_inv and merged_inv[k] != v:
@@ -644,6 +689,7 @@ def freeze_rates_and_deadlines(
         warmup_timeouts=frozen_timeouts,
         timing_prior_sha256=timing_prior_sha256,
         feasibility_report_sha256=feasibility_report_sha256,
+        capacity_provenance=capacity_provenance,
     )
     freeze_sha = canonical_sha256(scenario_freeze_payload(provisional_freeze))
     return ScenarioFreeze(
@@ -661,6 +707,7 @@ def freeze_rates_and_deadlines(
         warmup_timeouts=frozen_timeouts,
         timing_prior_sha256=timing_prior_sha256,
         feasibility_report_sha256=feasibility_report_sha256,
+        capacity_provenance=capacity_provenance,
     )
 
 
@@ -918,6 +965,14 @@ def scenario_freeze_from_dict(payload: Mapping[str, Any]) -> ScenarioFreeze:
         feasibility_report_sha256=(
             str(payload["feasibility_report_sha256"])
             if payload.get("feasibility_report_sha256") is not None
+            else None
+        ),
+        capacity_provenance=(
+            {
+                str(model): {str(k): str(v) for k, v in entry.items()}
+                for model, entry in payload["capacity_provenance"].items()
+            }
+            if isinstance(payload.get("capacity_provenance"), Mapping)
             else None
         ),
     )
