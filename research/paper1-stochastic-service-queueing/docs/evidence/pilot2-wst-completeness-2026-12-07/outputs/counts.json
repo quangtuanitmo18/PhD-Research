@@ -1,0 +1,880 @@
+{
+  "classification": "PILOT_ONLY",
+  "extract": "analysis-extract-001",
+  "raw_dir": {
+    "per_run": {
+      "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": {
+        "completed_count": 1100,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 1100
+        },
+        "rows": 1100,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K16-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P03-FIXED_LENGTH-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P03-FIXED_LENGTH-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P04-FIXED_LENGTH-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P04-FIXED_LENGTH-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed11": {
+        "completed_count": 110,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 110
+        },
+        "rows": 110,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed47": {
+        "completed_count": 110,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 110
+        },
+        "rows": 110,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11": {
+        "completed_count": 5500,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 5500
+        },
+        "rows": 5500,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47": {
+        "completed_count": 5500,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 5500
+        },
+        "rows": 5500,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+        "completed_count": 1100,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 1100
+        },
+        "rows": 1100,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": {
+        "completed_count": 550,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 550
+        },
+        "rows": 550,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": {
+        "completed_count": 1100,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 1100
+        },
+        "rows": 1100,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      }
+    },
+    "request_status": {
+      "COMPLETED": 19030
+    },
+    "run_status": {
+      "COMPLETE": 26
+    },
+    "runs": 26,
+    "source": "raw/*/observations.json",
+    "totals": {
+      "missing_S_ms": 0,
+      "missing_T_ms": 0,
+      "missing_W_ms": 0,
+      "rows": 19030,
+      "rows_missing_any_of_W_S_T": 0,
+      "state_qualified_false": 0,
+      "state_qualified_not_true": 0
+    }
+  },
+  "runs_and_raw_counts_equal": true,
+  "runs_dir": {
+    "per_run": {
+      "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": {
+        "completed_count": 1100,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 1100
+        },
+        "rows": 1100,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K16-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P03-FIXED_LENGTH-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P03-FIXED_LENGTH-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P04-FIXED_LENGTH-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P04-FIXED_LENGTH-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed11": {
+        "completed_count": 110,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 110
+        },
+        "rows": 110,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed47": {
+        "completed_count": 110,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 110
+        },
+        "rows": 110,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11": {
+        "completed_count": 5500,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 5500
+        },
+        "rows": 5500,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47": {
+        "completed_count": 5500,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 5500
+        },
+        "rows": 5500,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+        "completed_count": 1100,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 1100
+        },
+        "rows": 1100,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+        "completed_count": 220,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 220
+        },
+        "rows": 220,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": {
+        "completed_count": 550,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 550
+        },
+        "rows": 550,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      },
+      "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": {
+        "completed_count": 1100,
+        "missing": {
+          "S_ms": 0,
+          "T_ms": 0,
+          "W_ms": 0
+        },
+        "request_status": {
+          "COMPLETED": 1100
+        },
+        "rows": 1100,
+        "rows_missing_any_of_W_S_T": 0,
+        "run_status": "COMPLETE",
+        "state_qualified_false": 0,
+        "state_qualified_not_true": 0
+      }
+    },
+    "request_status": {
+      "COMPLETED": 19030
+    },
+    "run_status": {
+      "COMPLETE": 26
+    },
+    "runs": 26,
+    "source": "runs/*/observations.json",
+    "totals": {
+      "missing_S_ms": 0,
+      "missing_T_ms": 0,
+      "missing_W_ms": 0,
+      "rows": 19030,
+      "rows_missing_any_of_W_S_T": 0,
+      "state_qualified_false": 0,
+      "state_qualified_not_true": 0
+    }
+  },
+  "schema": "p1-pilot2-wst-completeness-v1"
+}
