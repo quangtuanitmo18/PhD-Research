@@ -57,16 +57,29 @@ DEFAULT_TAIL_POLICY: dict[str, Any] = {
 # (record 1 §12 item 6): the per-run completion floors of campaign v4. Keyed to the v4 contract only:
 # the frozen policy above (DEFAULT_TAIL_POLICY, DEFAULT_ORDINARY_MIN_COMPLETIONS) and its payload stay
 # unchanged, so earlier campaigns and their reports are unchanged.
+# Record 1 §6.2 (reviewer ruling 2026-12-07): B1 sets two floors, an ordinary floor (mean, p95,
+# on-time probability) and a p99 floor; the 5 000 at E3:0.75 and the 10 000 at E3:0.92 are p99 floors.
 V4_CAMPAIGN_CONTRACT = "nvidia-campaign-v4"
 V4_TAIL_CELLS: tuple[str, ...] = ("E3:0.92", "E4")  # E3:0.75 leaves the tail cells (B1)
-V4_TAIL_MIN_COMPLETIONS = 10000
-V4_CELL_FLOORS: dict[str, int] = {
-    "E3:0.20": 1000,
-    "E3:0.40": 1000,
-    "E3:0.60": 1000,
-    "E3:0.75": 5000,
-}
 V4_ORDINARY_MIN_COMPLETIONS = 2000  # "stays 2 000 elsewhere"
+V4_ORDINARY_FLOORS: dict[str, int] = {
+    "E3:0.20": 1000, "E3:0.40": 1000, "E3:0.60": 1000,
+    "E3:0.75": 2000, "E3:0.85": 2000, "E3:0.92": 2000, "E4": 2000,
+}
+V4_P99_FLOORS: dict[str, int] = {
+    "E3:0.20": 1000, "E3:0.40": 1000, "E3:0.60": 1000,
+    "E3:0.75": 5000, "E3:0.85": 2000, "E3:0.92": 10000, "E4": 10000,
+}
+
+
+def _v4_floor(table: Mapping[str, int], cell_key: str) -> int:
+    key = str(cell_key)
+    if key in table:
+        return table[key]
+    # an E3 / E4 key outside the signed set is a caller error, never a silent 2 000 (review M-1)
+    if key == "E3" or key == "E4" or key.startswith(("E3:", "E4:")):
+        raise ValueError(f"unknown v4 E3/E4 cell key {key!r}; known: {sorted(table)}")
+    return V4_ORDINARY_MIN_COMPLETIONS
 
 
 def v4_is_tail_cell(cell_key: str) -> bool:
@@ -74,13 +87,16 @@ def v4_is_tail_cell(cell_key: str) -> bool:
     return str(cell_key) in V4_TAIL_CELLS
 
 
-def v4_completion_floor(cell_key: str) -> int:
-    """Per-run completion floor of a v4 cell (B1): 1 000 at E3 0.20/0.40/0.60, 5 000 at E3 0.75,
-    10 000 at the tail cells E3:0.92 and E4, 2 000 elsewhere."""
-    key = str(cell_key)
-    if v4_is_tail_cell(key):
-        return V4_TAIL_MIN_COMPLETIONS
-    return V4_CELL_FLOORS.get(key, V4_ORDINARY_MIN_COMPLETIONS)
+def v4_ordinary_completion_floor(cell_key: str) -> int:
+    """Ordinary per-run floor of a v4 cell (mean, p95, on-time probability; record 1 §6.2):
+    1 000 at E3 0.20/0.40/0.60, 2 000 elsewhere (E3 0.75/0.85/0.92, E4, E5, E6, OPEN-DEV)."""
+    return _v4_floor(V4_ORDINARY_FLOORS, cell_key)
+
+
+def v4_p99_completion_floor(cell_key: str) -> int:
+    """p99 per-run floor of a v4 cell (record 1 §6.2): 1 000 at E3 0.20/0.40/0.60, 5 000 at E3 0.75,
+    2 000 at E3 0.85, 10 000 at E3 0.92 and E4, 2 000 elsewhere."""
+    return _v4_floor(V4_P99_FLOORS, cell_key)
 
 
 DEFAULT_CENSORING_POLICY: dict[str, Any] = {
@@ -1204,8 +1220,10 @@ def evaluate_near_zero_or_relative_metric(
 ) -> dict[str, Any]:
     """Evaluate a mean or p95/p99 metric under §5.2 near-zero rules, §5.3 count rules, §5.4 censoring, and §3.4 MC error.
 
-    ``completion_floor`` (v4 callers: ``v4_completion_floor``) replaces the policy's ordinary floor;
-    ``None`` keeps the frozen policy value.
+    ``completion_floor`` is the **ordinary** floor (mean, p95, on-time probability; v4 callers:
+    ``v4_ordinary_completion_floor``, record 1 §6.2) and replaces the policy's ordinary floor;
+    ``None`` keeps the frozen policy value. When ``evaluate_tail_p99_metric`` calls this function it
+    passes its p99 floor here, which is at least the ordinary floor.
     """
     pol = policy or UncertaintyPolicy.default()
     min_comp_floor = (
@@ -1377,8 +1395,8 @@ def evaluate_tail_p99_metric(
 ) -> dict[str, Any]:
     """Evaluate p99 under §5.3 tail eligibility/precision rules and §5.4 censoring rules.
 
-    ``completion_floor`` (v4 callers: ``v4_completion_floor``) replaces the policy's tail floor;
-    ``None`` keeps the frozen policy value.
+    ``completion_floor`` is the **p99** floor (v4 callers: ``v4_p99_completion_floor``, record 1
+    §6.2) and replaces the policy's tail floor; ``None`` keeps the frozen policy value.
     """
     pol = policy or UncertaintyPolicy.default()
     sorted_runs = _validate_run_blocks_collection(runs)

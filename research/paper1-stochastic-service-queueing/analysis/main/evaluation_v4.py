@@ -23,7 +23,7 @@ from analysis.main.uncertainty import (
     UncertaintyPolicy,
     classify_interval,
     per_seed_t_interval,
-    v4_completion_floor,
+    v4_p99_completion_floor,
 )
 
 REPORT_SCHEMA_V4: Final = "paper1-final-evaluation-report-v4"
@@ -133,7 +133,7 @@ def p99_completion_floor(
     """Per-run completion floor below which p99 is ``INSUFFICIENT_COMPLETIONS``.
 
     ``campaign_contract=V4_CAMPAIGN_CONTRACT``: the signed B1 floors (sample-size record 2026-12-04
-    §4; ``v4_completion_floor``): 1 000 at E3 0.20/0.40/0.60, 5 000 at E3 0.75, 10 000 at E3 0.92
+    §4; record 1 §6.2; ``v4_p99_completion_floor``): 1 000 at E3 0.20/0.40/0.60, 5 000 at E3 0.75, 10 000 at E3 0.92
     and E4, 2 000 elsewhere. ``None`` (earlier behaviour): the frozen uncertainty policy,
     ``tail.min_completions_per_run`` (10 000) for its tail cells (``E3:0.75``, ``E3:0.92``),
     ``ordinary_min_completions`` (2 000) elsewhere.
@@ -143,7 +143,7 @@ def p99_completion_floor(
             raise ValueError(
                 f"campaign_contract must be None or {V4_CAMPAIGN_CONTRACT!r}, got {campaign_contract!r}"
             )
-        return v4_completion_floor(cell_key)
+        return v4_p99_completion_floor(cell_key)
     pol = policy or UncertaintyPolicy.default()
     if cell_key in tuple(pol.tail["tail_cells"]):
         return int(pol.tail["min_completions_per_run"])
