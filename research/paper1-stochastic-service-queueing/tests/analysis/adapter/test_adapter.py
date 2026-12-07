@@ -553,3 +553,39 @@ def test_cli_v4_opening_log_must_be_the_fixed_path(v4_sealed, tmp_path, capsys):
     assert cli(v4_sealed["argv"](tmp_path / "out", opening_log=other)) == 2
     assert "--opening-log must be" in capsys.readouterr().err
     assert not other.exists() and not v4_sealed["log"].exists() and not (tmp_path / "out").exists()
+
+
+# ---------------------------------------------------------------- v4 rho_target (reviewer ruling 2026-12-07 C.2 A4)
+
+V4_DEV_CFG = REPO / "configs" / "nvidia-campaign-v4-dev.toml"
+V4_DEV3B_CFG = REPO / "configs" / "nvidia-campaign-v4-dev-3b.toml"
+
+
+def _v4_dev_rows(tmp_path, cfg, model_id, cells):
+    runs = [RunSpec(f"{prefix}-NATURAL_EOS-seed{seed}", cell, split, seed, "NATURAL_EOS",
+                    _attempts(seed, 6, "NATURAL_EOS"), stage=stage, model_id=model_id)
+            for prefix, stage, cell, split, seed in cells]
+    campaign, assets = build_campaign(tmp_path, runs)
+    plans = run_plans(cfg)
+    train, _ = mr.model_rows(campaign, assets, splits=["TRAIN"], plans=plans)
+    return {r["stage"]: {x["rho_target"] for x in train if x["stage"] == r["stage"]} for r in train}
+
+
+def test_model_rows_v4_rho_target_3b(tmp_path):
+    """DR-2 R4.4 point 1: open-loop rows carry the plan's rho_nominal; closed-loop rows carry None."""
+    p = "nvidia-campaign-v4-dev-3b-external3b"
+    got = _v4_dev_rows(tmp_path, V4_DEV3B_CFG, "external3b", [
+        (f"{p}-CL-MIX1-3B-K01", "CL-MIX1-3B", "K01", "TRAIN", 11),
+        (f"{p}-OPEN-DEV-3B-RHO075", "OPEN-DEV-3B", "RHO075", "TRAIN", 11),
+    ])
+    assert got == {"CL-MIX1-3B": {None}, "OPEN-DEV-3B": {0.75}}
+
+
+def test_model_rows_v4_rho_target_7b(tmp_path):
+    p = "nvidia-campaign-v4-dev-main7b"
+    got = _v4_dev_rows(tmp_path, V4_DEV_CFG, "main7b", [
+        (f"{p}-CL-MIX1-K01", "CL-MIX1", "K01", "TRAIN", 11),
+        (f"{p}-OPEN-DEV-RHO040", "OPEN-DEV", "RHO040", "TRAIN", 11),
+        (f"{p}-OPEN-DEV-RHO092", "OPEN-DEV", "RHO092", "TRAIN", 29),
+    ])
+    assert got == {"CL-MIX1": {None}, "OPEN-DEV": {0.40, 0.92}}

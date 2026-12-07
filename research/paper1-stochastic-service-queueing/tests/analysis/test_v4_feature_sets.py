@@ -288,3 +288,11 @@ def test_select_service_family_v4_three_outcomes() -> None:
 
     with pytest.raises(ValueError, match="v4 feature sets"):
         sm.select_service_family_v4(train, sel, families=("lognormal",), contract=AnalysisContract())
+
+
+def test_select_v4_empty_train_raises() -> None:
+    """Category A, reviewer ruling 2026-12-07 C.2 (audit §4 A2): an empty TRAIN row set is refused
+    before the candidate loop instead of ending as a silent NOT_QUALIFIED (audit C1.2a)."""
+    sel = _service_rows("SELECTION", 3, 50, 12)
+    with pytest.raises(ValueError, match="TRAIN rows must not be empty"):
+        sm.select_service_family_v4([], sel, families=("lognormal", "token_linear"), contract=v4_contract())

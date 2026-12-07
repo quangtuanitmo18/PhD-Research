@@ -16,7 +16,13 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from analysis.adapter.common import TASK_CLASS, canonical_bytes, ms_to_s, plan_field
+from analysis.adapter.common import (
+    OPEN_LOOP_MODES,
+    TASK_CLASS,
+    canonical_bytes,
+    ms_to_s,
+    plan_field,
+)
 
 
 def _check_plan(row: Any, plan: Any) -> None:
@@ -59,6 +65,10 @@ def model_rows(
             support_violations += 1
         if r.usage_input_tokens is not None and r.usage_input_tokens != r.input_tokens:
             usage_mismatch += 1
+        arrival_mode = str(plan_field(plan, "arrival_mode"))
+        # DR-2 R4.4 point 1 (reviewer ruling 2026-12-07 C.2 A4): the planned load of an open-loop
+        # row is the run plan's rho_nominal; a closed-loop or sequential row has no planned load.
+        rho_target = plan_field(plan, "rho_nominal") if arrival_mode in OPEN_LOOP_MODES else None
         out.append(
             {
                 "run_id": r.run_id,
@@ -68,7 +78,8 @@ def model_rows(
                 "cell_id": r.cell_id,
                 "seed": r.seed,
                 "model_id": r.model_id,
-                "arrival_mode": str(plan_field(plan, "arrival_mode")),
+                "arrival_mode": arrival_mode,
+                "rho_target": None if rho_target is None else float(rho_target),
                 "generation_mode": r.generation_mode,
                 "task_class": TASK_CLASS,
                 "input_tokens": r.input_tokens,

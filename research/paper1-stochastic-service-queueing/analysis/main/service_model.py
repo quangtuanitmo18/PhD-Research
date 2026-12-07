@@ -1987,6 +1987,10 @@ def select_service_family_v4(
     require_v4_contract(cfg, caller="select_service_family_v4")
     if not families:
         raise ValueError("families must not be empty")
+    if not train:
+        # Reviewer ruling 2026-12-07 C.2 (audit §4 A2): an empty TRAIN set must not end as a
+        # silent NOT_QUALIFIED through the per-candidate failure catch below.
+        raise ValueError("select_service_family_v4: TRAIN rows must not be empty")
     require_split(train, "TRAIN", caller="select_service_family_v4")
     require_split(selection, "SELECTION", caller="select_service_family_v4")
     order = tuple(str(f) for f in families)
