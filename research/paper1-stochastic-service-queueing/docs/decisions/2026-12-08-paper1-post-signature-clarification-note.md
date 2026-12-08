@@ -36,8 +36,8 @@
    - every campaign's cost approval and stage caps satisfy L6 (expected ≤ 70 % of the authorization) and L8.1;
    - FINAL's qualify stage has its own cap line inside the FINAL block.
 6. **FINAL's qualify includes blocks A/B/C (record 1 §8 and §9; Q17, Q18, Q19).**
-   - In the FINAL v4 campaign, qualify runs, per model (`qualify --model <id>`), blocks A/B/C on prompts from the labelled capacity-measurement set, plus two closed-loop k = 16 repeats of the DEV opening (seeds 1101, 1102). A′ and candidate-main need a QUALIFIED report of FINAL itself.
-   - It writes `qualification/final-start-capacity-<model>.json`. Collect refuses a model's FINAL block unless that report has `final_block_may_start = true` and that model's qualify ran after the latest server restart.
+   - In the FINAL v4 campaign, qualify runs blocks A/B/C on prompts from the labelled capacity-measurement set, because A′ and candidate-main need a QUALIFIED report of FINAL itself.
+   - Per model (`qualify --model <id>`), it also runs two closed-loop k = 16 repeats of the DEV opening (seeds 1101, 1102) and writes `qualification/final-start-capacity-<model>.json`. Collect refuses a model's FINAL block unless that report has `final_block_may_start = true` and that model's qualify ran after the latest server restart.
    - The extra time and cost against the 1.20 h line of record 1 §8 are reported in P1. The corresponding caps are in P1 (FINAL's qualify cap line, Q12).
 7. **The top-up campaign qualifies on itself (record 1 §9; DR-4 §5; Q22 (d)).**
    - Only the model(s) with topped-up cells are qualified: own preflight, blocks A/B/C, two capacity repeats, and the ratio against the DEV opening.
