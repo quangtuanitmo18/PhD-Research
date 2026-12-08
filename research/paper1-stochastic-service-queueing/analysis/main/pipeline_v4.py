@@ -232,7 +232,103 @@ def _check_selection_family(family: Sequence[Mapping[str, Any]]) -> None:
         )
 
 
+# ------------------------------------------------------------------------------------------------
+# Plan D Task 4, H3 part: DevFit.h3 (signed H3 amendment 2026-12-07 §2, §3, §5, §9)
+
+H3_MODEL_ID: Final = "main7b"
+
+
+def _kernel_x_z(model: Any, row: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, int]]:
+    """x and z of the frozen kernel for a row, as ``service_model._oracle_mean_s`` builds them."""
+    from analysis.main.length_model import default_task_class
+    from analysis.main.service_model import family_parts
+
+    x: dict[str, Any] = {
+        "input_tokens": int(row["input_tokens"]),
+        "task_class": str(row.get("task_class", default_task_class(model.task_classes))),
+        "generation_mode": str(row.get("generation_mode", "NATURAL_EOS")),
+    }
+    if family_parts(model.family)[1]:
+        x["rho_target"] = row.get("rho_target")
+    return x, {"c_adm": int(row["c_adm"]), "q_adm": int(row.get("q_adm", 0))}
+
+
+def h3_dev_v4(
+    dev: DevRows,
+    admissions_by_run: Mapping[str, Sequence[Mapping[str, Any]]],
+    *,
+    selection_report: Any | None,
+    lambda_cap_rps: float,
+    policy: UncertaintyPolicy | None = None,
+) -> dict[str, Any]:
+    """H3 on the OPEN-DEV SELECTION runs of main7b (H3 amendment §2-§3, §5), for ``DevFit.h3``.
+
+    ``selection_report`` is the ``SelectionReport`` of ``select_service_family_v4`` (``None`` when no
+    kernel qualified: H3 is NOT_EVALUATED, NO_QUALIFIED_KERNEL, §2.7). Its ``winning_model`` (with the
+    Duan factor already in its intercept, §2.1) gives S-hat_i = E[S | x, z, N] and E[ln S | x, z, N].
+    ``admissions_by_run`` is ``model_rows_v4``'s report entry. ``lambda_cap_rps`` is lambda-hat_cap of
+    main7b from the capacity report; lambda_r = rho_nom,r x lambda_cap (§2.6). Requests i are the
+    completed, state-qualified NATURAL_EOS rows of ``dev.selection_family`` (§2); A_i is always
+    counted on the full run (§2.8).
+    """
+    from analysis.main import evaluation_v4 as ev
+    from analysis.main.service_model import (
+        distribution_moments,
+        expected_log_s,
+        service_distribution_spec,
+    )
+
+    if dev.model_id != H3_MODEL_ID:
+        raise ValueError(f"H3 is computed on {H3_MODEL_ID} only (H3 amendment §2.8), not {dev.model_id!r}")
+    if selection_report is None:
+        return ev.h3_not_evaluated(ev.H3_NO_QUALIFIED_KERNEL)
+    if not (isinstance(lambda_cap_rps, (int, float)) and lambda_cap_rps > 0 and lambda_cap_rps < float("inf")):
+        raise ValueError(f"H3 needs a positive finite lambda_cap, got {lambda_cap_rps!r}")
+    _check_selection_family(dev.selection_family)
+    model = selection_report.winning_model
+    by_run: dict[str, list[Mapping[str, Any]]] = {}
+    for row in dev.selection_family:
+        by_run.setdefault(str(row["run_id"]), []).append(row)
+    runs: dict[str, dict[str, Any]] = {}
+    for run_id, rows in sorted(by_run.items()):
+        if run_id not in admissions_by_run:
+            raise ValueError(f"H3: run {run_id} has no admission list (no readable admission trace)")
+        admissions = [(int(a["native_scheduled_ns"]), a.get("decision_id")) for a in admissions_by_run[run_id]]
+        requests = []
+        for row in rows:
+            if row.get("generation_mode") != "NATURAL_EOS" or row.get("state_qualified") is not True:
+                continue
+            if row.get("native_scheduled_ns") is None:
+                raise ValueError(f"H3: {run_id}: attempt {row.get('attempt_index')} has no FIRST_SCHEDULED time")
+            x, z = _kernel_x_z(model, row)
+            spec = service_distribution_spec(model, x, z, int(row["output_tokens"]))
+            requests.append({
+                "native_scheduled_ns": int(row["native_scheduled_ns"]), "decision_id": row.get("decision_id"),
+                "s_hat_s": float(distribution_moments(spec)[0]), "e_log_s": expected_log_s(spec),
+                "service_s": float(row["service_s"]), "c_adm": z["c_adm"], "q_adm": z["q_adm"],
+            })
+        rho_nom = float(rows[0]["rho_target"])
+        runs[run_id] = {
+            "seed": int(rows[0]["seed"]), "rho_nom": rho_nom,
+            "series": ev.h3_run_series(requests, admissions, lambda_r_rps=rho_nom * float(lambda_cap_rps),
+                                       run_id=run_id),
+        }
+    result = ev.h3_admission_independence(runs, kernel_family=model.family, kernel_dispersion=model.dispersion,
+                                          policy=policy)
+    result["lambda_cap_rps"] = float(lambda_cap_rps)
+    result["winning_family"] = selection_report.winning_family
+    return result
+
+
 __all__ = [
-    "FAMILIES_V4", "M8_FINAL_SCHEMA", "OPEN_DEV_SELECTION_LOADS", "OPEN_DEV_SELECTION_SEEDS", "DevRows",
-    "dev_row_sets", "m8_final_v4", "s7_block_v4",
+    "FAMILIES_V4",
+    "H3_MODEL_ID",
+    "M8_FINAL_SCHEMA",
+    "OPEN_DEV_SELECTION_LOADS",
+    "OPEN_DEV_SELECTION_SEEDS",
+    "DevRows",
+    "dev_row_sets",
+    "h3_dev_v4",
+    "m8_final_v4",
+    "s7_block_v4",
 ]

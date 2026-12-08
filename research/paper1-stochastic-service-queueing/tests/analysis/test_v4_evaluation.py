@@ -229,27 +229,91 @@ def _pairs_with_rho(target: float) -> tuple[list[float], list[float]]:
     return [1.0, 2.0, 3.0, 4.0, 5.0], [float(v) for v in perms[target]]
 
 
+def _h3_series(pairs: tuple[list[float], list[float]]) -> dict:
+    """A run series as h3_run_series returns it, with (r, Delta A) = pairs (aggregation tests)."""
+    res, da = pairs
+    return {"R": ev.spearman_rho(res, da), "residuals": list(res), "delta_a": list(da), "n_kept": len(res),
+            "n_excluded_interior": 0, "uncentred_spearman_r_a_pred": None, "spearman_r_s_hat": None,
+            "slope_b": None, "slope_pct_per_admission": None, "realised_window": {}, "admission_state_strata": {}}
+
+
+def _signed_pairs(target: float) -> tuple[list[float], list[float]]:
+    if target in (-0.8, -0.9, -0.7):  # negated residuals reverse the ranks: rho -> -rho
+        res, da = _pairs_with_rho(-target)
+        return [-v for v in res], da
+    return _pairs_with_rho(target)
+
+
+def _h3_runs(r_by_seed: dict) -> dict:
+    """Nine OPEN-DEV SELECTION runs; r_by_seed[seed] is one target R for every load or a 3-tuple."""
+    runs = {}
+    for seed, targets in r_by_seed.items():
+        per_load = targets if isinstance(targets, tuple) else (targets,) * 3
+        for load, target in zip(ev.H3_LOADS, per_load, strict=True):
+            runs[f"s{seed}-rho{load:.2f}"] = {"seed": seed, "rho_nom": load,
+                                              "series": _h3_series(_signed_pairs(target))}
+    return runs
+
+
 def test_h3_by_hand_three_seeds_two_degrees_of_freedom() -> None:
+    """H3 amendment 2026-12-07 §3 (signed): R_{s,l} per run, R-bar_s = mean over the loads 0.40, 0.75,
+    0.92, per-seed t interval over {R-bar_47, R-bar_61, R-bar_79} with 2 df (t = 4.302653), bound 0.10,
+    verdict with the sign of the mean (§3 item 6) and the kernel's dispersion (§6). The expected values
+    are those of DR-5 R5.7 with each seed's R equal at its three loads, so R-bar_s = R_s."""
     for target in (0.8, 0.0, 0.1, -0.1, 0.9, 0.7):
         assert ev.spearman_rho(*_pairs_with_rho(target)) == pytest.approx(target)
-    res = ev.h3_admission_independence({"47": _pairs_with_rho(0.0), "61": _pairs_with_rho(0.1),
-                                        "79": _pairs_with_rho(-0.1)})
+    res = ev.h3_admission_independence(_h3_runs({47: 0.0, 61: 0.1, 79: -0.1}), kernel_family="lognormal",
+                                       kernel_dispersion=0.077)
     half = T2 * 0.1 / math.sqrt(3)  # sample sd of (0, 0.1, -0.1) is 0.1
-    assert res["mean_spearman"] == pytest.approx(0.0, abs=1e-12)
+    assert res["mean_R_bar"] == pytest.approx(0.0, abs=1e-12)
     assert res["ci95"] == pytest.approx([-half, half], rel=1e-9)
     assert res["degrees_of_freedom"] == 2 and res["status"] == "UNDECIDED"  # half-width 0.248 > 0.1
-    assert res["spearman_by_seed"] == pytest.approx({"47": 0.0, "61": 0.1, "79": -0.1})
+    assert res["R_bar_by_seed"] == pytest.approx({"47": 0.0, "61": 0.1, "79": -0.1})
     assert res["used_to_change_final"] is False
+    assert res["kernel"]["dispersion"] == 0.077 and res["kernel"]["family"] == "lognormal"
+    assert res["diagnostics"]["gating"] is False
+    assert res["diagnostics"]["per_load"]["0.92"]["null_biased"] is True
+    assert res["diagnostics"]["per_load"]["0.40"]["null_biased"] is False
 
-    strong = ev.h3_admission_independence({"47": _pairs_with_rho(0.8), "61": _pairs_with_rho(0.9),
-                                           "79": _pairs_with_rho(0.7)})
-    assert strong["mean_spearman"] == pytest.approx(0.8)
+    strong = ev.h3_admission_independence(_h3_runs({47: 0.8, 61: 0.9, 79: 0.7}), kernel_family="gamma",
+                                          kernel_dispersion=0.1)
+    assert strong["mean_R_bar"] == pytest.approx(0.8)
     assert strong["ci95"][0] == pytest.approx(0.8 - half, rel=1e-9)
-    assert strong["status"] == "REJECTED"
+    assert strong["status"] == "REJECTED" and strong["sign_of_mean"] == "POSITIVE"
+    assert strong["negative_rejection_reading"] is None
+
+    negative = ev.h3_admission_independence(_h3_runs({47: -0.8, 61: -0.9, 79: -0.7}), kernel_family="gamma",
+                                            kernel_dispersion=0.1)
+    assert negative["status"] == "REJECTED" and negative["sign_of_mean"] == "NEGATIVE"
+    assert "not read as evidence of batch interference" in negative["negative_rejection_reading"]
+
+    # §3 item 2: equal weight to the three loads; seed 47 has R = (0.8, 0.0, 0.1) -> R-bar 0.3
+    mixed = ev.h3_admission_independence(_h3_runs({47: (0.8, 0.0, 0.1), 61: 0.1, 79: -0.1}),
+                                         kernel_family="lognormal", kernel_dispersion=0.077)
+    assert mixed["R_bar_by_seed"]["47"] == pytest.approx(0.3)
+    assert mixed["R_by_seed_and_load"]["47"] == pytest.approx({"0.40": 0.8, "0.75": 0.0, "0.92": 0.1})
+    assert mixed["diagnostics"]["per_load"]["0.40"]["R_by_seed"] == pytest.approx({"47": 0.8, "61": 0.1, "79": -0.1})
 
     flat = [(i % 7, (i * 3) % 5) for i in range(1, 2000)]
     xs, ys = [float(a) for a, _ in flat], [float(b) for _, b in flat]
-    holds = ev.h3_admission_independence({"47": (xs, ys), "61": (xs[:1500], ys[:1500]), "79": (xs[:1000], ys[:1000])})
-    assert abs(holds["mean_spearman"]) < 0.01 and holds["status"] == "HOLDS"
-    with pytest.raises(ValueError, match="at least three SELECTION seeds"):
-        ev.h3_admission_independence({"47": _pairs_with_rho(0.0), "61": _pairs_with_rho(0.1)})
+    runs = {}
+    for seed, cut in ((47, 2000), (61, 1500), (79, 1000)):
+        for load in ev.H3_LOADS:
+            runs[f"s{seed}-{load}"] = {"seed": seed, "rho_nom": load, "series": _h3_series((xs[:cut], ys[:cut]))}
+    holds = ev.h3_admission_independence(runs, kernel_family="lognormal", kernel_dispersion=0.077)
+    assert abs(holds["mean_R_bar"]) < 0.01 and holds["status"] == "HOLDS"
+
+    two_seeds = {k: v for k, v in _h3_runs({47: 0.0, 61: 0.1, 79: -0.1}).items() if not k.startswith("s79")}
+    with pytest.raises(ValueError, match="one run per seed"):
+        ev.h3_admission_independence(two_seeds, kernel_family="lognormal", kernel_dispersion=0.077)
+    one_load_missing = {k: v for k, v in _h3_runs({47: 0.0, 61: 0.1, 79: -0.1}).items() if k != "s61-rho0.75"}
+    with pytest.raises(ValueError, match="missing"):
+        ev.h3_admission_independence(one_load_missing, kernel_family="lognormal", kernel_dispersion=0.077)
+    # reviewer ruling 2026-12-08 Q3: a replacement run waits for the Category B note
+    replaced = {**one_load_missing, "s127-rho0.75": {"seed": 127, "rho_nom": 0.75,
+                                                     "series": _h3_series(_pairs_with_rho(0.1))}}
+    with pytest.raises(ValueError, match="REPLACEMENT_RUN_ROLE_PENDING"):
+        ev.h3_admission_independence(replaced, kernel_family="lognormal", kernel_dispersion=0.077)
+    assert ev.h3_not_evaluated(ev.H3_NO_QUALIFIED_KERNEL) == {
+        "hypothesis": "H3", "split": "SELECTION", "status": "NOT_EVALUATED", "reason": "NO_QUALIFIED_KERNEL",
+        "used_to_change_final": False}

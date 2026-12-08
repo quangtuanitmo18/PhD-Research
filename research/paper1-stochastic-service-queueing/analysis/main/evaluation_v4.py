@@ -9,8 +9,11 @@ summaries after the freeze receipt has been verified.
 
 from __future__ import annotations
 
+import bisect
+import hashlib
 import itertools
 import math
+import random
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
@@ -288,24 +291,207 @@ def spearman_rho(x: Sequence[float], y: Sequence[float]) -> float:
     return math.fsum((a - mx) * (b - my) for a, b in zip(rx, ry, strict=True)) / math.sqrt(sxx * syy)
 
 
-def h3_admission_independence(
-    by_seed: Mapping[str, tuple[Sequence[float], Sequence[float]]],
+# ------------------------------------------------------------------------------------------------
+# H3 as amended (signed H3 amendment 2026-12-07, §2-§3, §5, §6, §9). Fixed before DEV.
+
+H3_SEEDS: Final = (47, 61, 79)
+H3_LOADS: Final = (0.40, 0.75, 0.92)
+H3_NULL_BIASED_LOAD: Final = 0.92  # §4: under no interference the per-run R centres near -0.11 here
+H3_REPLACEMENT_SEEDS: Final = (127, 131, 137)
+H3_NOT_EVALUATED: Final = "NOT_EVALUATED"
+H3_NO_QUALIFIED_KERNEL: Final = "NO_QUALIFIED_KERNEL"
+H3_PERMUTATIONS: Final = 200  # §5: at least 200, fixed deterministic seed
+# §5 fixes "a fixed deterministic seed" without a value; this is the seed of the signed evidence
+# bundle docs/evidence/h3-amendment-2026-12-07/scripts/pilot2_check.py (PERM_SEED).
+H3_PERMUTATION_SEED: Final = 20261207
+H3_K: Final = 16
+H3_STATISTIC: Final = "nominal-arrival-exposure-centred predicted-window admission count"
+H3_REPLACEMENT_PENDING: Final = (
+    "REPLACEMENT_RUN_ROLE_PENDING: the H3 role of a replacement run (seeds 127/131/137, reviewer ruling "
+    "2026-12-08 Q3) waits for a signed Category B note"
+)
+
+
+def _spearman_or_none(x: Sequence[float], y: Sequence[float]) -> float | None:
+    try:
+        return spearman_rho(x, y)
+    except ValueError:
+        return None
+
+
+def _ols_slope(y: Sequence[float], x: Sequence[float]) -> float | None:
+    if len(x) < 2:
+        return None
+    mx, my = math.fsum(x) / len(x), math.fsum(y) / len(y)
+    sxx = math.fsum((a - mx) ** 2 for a in x)
+    if sxx == 0.0:
+        return None
+    return math.fsum((a - mx) * (b - my) for a, b in zip(x, y, strict=True)) / sxx
+
+
+class _AdmissionIndex:
+    """The run's FIRST_SCHEDULED admission times (ns, relative to the run's first admission), with
+    the members of each decision_id, for the window counts of H3 §2.4."""
+
+    def __init__(self, admissions: Sequence[tuple[int, str | None]]) -> None:
+        if not admissions:
+            raise ValueError("H3: a run without FIRST_SCHEDULED admissions")
+        self.t0 = min(int(t) for t, _d in admissions)
+        self.times = sorted(int(t) - self.t0 for t, _d in admissions)
+        self.members: dict[str, list[int]] = {}
+        for t, d in admissions:
+            if d is not None:
+                self.members.setdefault(str(d), []).append(int(t) - self.t0)
+        self.t_max = self.times[-1]
+
+    def count(self, t_i: int, decision_id: str | None, end: float) -> int:
+        """#{j : t_i < t_j <= end, decision_id_j != decision_id_i} (j != i since t_j > t_i)."""
+        lo = bisect.bisect_right(self.times, t_i)
+        hi = bisect.bisect_right(self.times, end)
+        count = hi - lo
+        if decision_id is not None:
+            group = self.members.get(str(decision_id), ())
+            count -= sum(1 for t in group if t_i < t <= end)
+        return count
+
+
+def h3_run_series(
+    requests: Sequence[Mapping[str, Any]],
+    admissions: Sequence[tuple[int, str | None]],
     *,
+    lambda_r_rps: float,
+    run_id: str,
+    n_permutations: int = H3_PERMUTATIONS,
+    permutation_seed: int = H3_PERMUTATION_SEED,
+    k: int = H3_K,
+) -> dict[str, Any]:
+    """H3 for one OPEN-DEV SELECTION run (H3 amendment §2, §3 item 1, §5 per-run diagnostics).
+
+    ``requests``: the completed, state-qualified NATURAL_EOS requests i of the run, each with
+    ``native_scheduled_ns`` (t_adm,i), ``decision_id``, ``s_hat_s`` (E[S_i | x, z, N] under the frozen
+    winning kernel), ``e_log_s`` (E[ln S_i | x, z, N]), ``service_s`` (S_i), ``c_adm``, ``q_adm``.
+    ``admissions``: (native_scheduled_ns, decision_id) of every FIRST_SCHEDULED admission of the run's
+    measurement requests (the j of §2.4). ``lambda_r_rps`` = rho_nom,r x lambda_cap (§2.6).
+
+    Returns the kept series (r_i, Delta A_i), R = Spearman(r, Delta A) over the interior requests
+    (§2.5, excluded count reported) and the per-run diagnostics of §5.
+    """
+    if not (isinstance(lambda_r_rps, (int, float)) and math.isfinite(lambda_r_rps) and lambda_r_rps > 0):
+        raise ValueError(f"H3: {run_id}: lambda_r must be a positive finite rate, got {lambda_r_rps!r}")
+    index = _AdmissionIndex(admissions)
+    kept: list[dict[str, float | int | str | None]] = []
+    excluded = 0
+    for req in requests:
+        t_i = int(req["native_scheduled_ns"]) - index.t0
+        s_hat = float(req["s_hat_s"])
+        end = t_i + s_hat * 1e9
+        if end > index.t_max:  # §2.5 interior filter (right-censoring)
+            excluded += 1
+            continue
+        a_pred = index.count(t_i, req.get("decision_id"), end)
+        r = math.log(float(req["service_s"])) - float(req["e_log_s"])
+        kept.append({"t": t_i, "decision_id": req.get("decision_id"), "s_hat": s_hat, "r": r, "a_pred": a_pred,
+                     "delta_a": a_pred - float(lambda_r_rps) * s_hat, "e_log_s": float(req["e_log_s"]),
+                     "s_obs": float(req["service_s"]), "c_adm": int(req["c_adm"]), "q_adm": int(req["q_adm"])})
+    residuals = [float(x["r"]) for x in kept]
+    delta_a = [float(x["delta_a"]) for x in kept]
+    try:
+        r_value = spearman_rho(residuals, delta_a)
+    except ValueError as exc:
+        raise ValueError(f"H3: {run_id}: R is undefined over {len(kept)} interior requests ({exc})") from exc
+    slope = _ols_slope(residuals, delta_a)
+    # realised window (the originally signed A_i) and its fixed-trace permutation reference (§5)
+    realised = [index.count(int(x["t"]), x["decision_id"], int(x["t"]) + float(x["s_obs"]) * 1e9) for x in kept]
+    rng = random.Random(int.from_bytes(hashlib.sha256(f"{permutation_seed}|{run_id}".encode()).digest()[:8], "big"))
+    perm: list[float] = []
+    for _ in range(n_permutations):
+        shuffled = residuals[:]
+        rng.shuffle(shuffled)
+        a_perm = [index.count(int(x["t"]), x["decision_id"], int(x["t"]) + math.exp(float(x["e_log_s"]) + rp) * 1e9)
+                  for x, rp in zip(kept, shuffled, strict=True)]
+        value = _spearman_or_none(shuffled, a_perm)
+        if value is not None:
+            perm.append(value)
+    perm.sort()
+    strata: dict[str, dict[str, Any]] = {}
+    for name, test in (("C_adm<K", lambda c, q: c < k), ("C_adm=K,Q_adm=0", lambda c, q: c == k and q == 0),
+                       ("C_adm=K,Q_adm>0", lambda c, q: c == k and q > 0)):
+        idx = [i for i, x in enumerate(kept) if test(int(x["c_adm"]), int(x["q_adm"]))]
+        strata[name] = {"n": len(idx), "R": _spearman_or_none([residuals[i] for i in idx], [delta_a[i] for i in idx])
+                        if len(idx) >= 3 else None}
+    return {
+        "run_id": run_id,
+        "lambda_r_rps": float(lambda_r_rps),
+        "n_kept": len(kept),
+        "n_excluded_interior": excluded,
+        "residuals": residuals,
+        "delta_a": delta_a,
+        "R": r_value,
+        "uncentred_spearman_r_a_pred": _spearman_or_none(residuals, [float(x["a_pred"]) for x in kept]),
+        "spearman_r_s_hat": _spearman_or_none(residuals, [float(x["s_hat"]) for x in kept]),
+        "slope_b": slope,
+        "slope_pct_per_admission": None if slope is None else 100.0 * (math.exp(slope) - 1.0),
+        "realised_window": {
+            "spearman_r_a_realised": _spearman_or_none(residuals, [float(a) for a in realised]),
+            "permutation_reference": {
+                "n_permutations": len(perm), "seed": permutation_seed,
+                "mean": math.fsum(perm) / len(perm) if perm else None,
+                "q025": perm[int(0.025 * len(perm))] if perm else None,
+                "q975": perm[max(0, int(0.975 * len(perm)) - 1)] if perm else None,
+                "reading": "diagnostic reference with the trace fixed, not an exact causal null (H3 §5)",
+            },
+        },
+        "admission_state_strata": strata,
+    }
+
+
+def h3_not_evaluated(reason: str) -> dict[str, object]:
+    """H3 recorded NOT_EVALUATED (§2.7: no qualified kernel)."""
+    return {"hypothesis": "H3", "split": "SELECTION", "status": H3_NOT_EVALUATED, "reason": reason,
+            "used_to_change_final": False}
+
+
+def _interval(values: Mapping[str, float], policy: UncertaintyPolicy | None) -> dict[str, object]:
+    summary = per_seed_t_interval(dict(values), policy=policy, final_cell=False)
+    return {"mean": summary.point, "ci95": None if summary.lower is None else [summary.lower, summary.upper],
+            "degrees_of_freedom": summary.n_clusters - 1, "flags": list(summary.flags)}
+
+
+def h3_admission_independence(
+    runs: Mapping[str, Mapping[str, Any]],
+    *,
+    kernel_family: str,
+    kernel_dispersion: float,
     policy: UncertaintyPolicy | None = None,
 ) -> dict[str, object]:
-    """H3 (DR-1 section 3, DR-5 R5.7): on SELECTION, is the residual of ln S under the M3 oracle
-    kernel uncorrelated with A_i, the number of requests admitted while request i is in service?
+    """H3 (DR-1 section 3 as amended by the signed H3 amendment of 2026-12-07, DR-5 R5.7).
 
-    ``by_seed`` maps each SELECTION seed (47, 61, 79) to (residuals, A). One Spearman
-    correlation per seed; the interval is the per-seed t interval (2 degrees of freedom with
-    three seeds). HOLDS: the interval lies inside (-0.1, 0.1). REJECTED: it lies entirely outside
-    [-0.1, 0.1]. Otherwise UNDECIDED. A rejection is reported as a failed assumption; it never
-    changes the FINAL evaluation.
+    ``runs`` maps each OPEN-DEV SELECTION run of main7b to ``{"seed", "rho_nom", "series"}``, where
+    ``series`` is ``h3_run_series``. The nine runs must be exactly one per seed {47, 61, 79} and load
+    {0.40, 0.75, 0.92} (§2, §3). R_{s,l} is the run's Spearman(r, Delta A); R-bar_s the mean over the
+    three loads (§3 item 2); the 95 % t interval over the three R-bar_s has 2 degrees of freedom
+    (§3 item 3). HOLDS: inside (-0.1, 0.1); REJECTED: entirely outside [-0.1, 0.1]; otherwise UNDECIDED
+    (§3 item 4). The verdict carries the sign of the mean (§3 item 6) and the winning kernel's
+    dispersion (§6). The §5 diagnostics are reported beside it and gate nothing. H3 never changes
+    the FINAL evaluation (§3 item 5).
     """
-    if len(by_seed) < 3:
-        raise ValueError(f"H3 needs at least three SELECTION seeds, got {len(by_seed)}")
-    rho = {str(seed): spearman_rho(res, adm) for seed, (res, adm) in sorted(by_seed.items())}
-    summary = per_seed_t_interval(rho, policy=policy, final_cell=False)
+    cells: dict[tuple[int, float], str] = {}
+    for run_id, run in sorted(runs.items()):
+        seed, load = int(run["seed"]), round(float(run["rho_nom"]), 6)
+        if seed in H3_REPLACEMENT_SEEDS:
+            raise ValueError(f"H3: run {run_id}: {H3_REPLACEMENT_PENDING}")
+        if seed not in H3_SEEDS or load not in {round(x, 6) for x in H3_LOADS}:
+            raise ValueError(f"H3: run {run_id} (seed {seed}, load {load}) is not an OPEN-DEV SELECTION run of H3")
+        if (seed, load) in cells:
+            raise ValueError(f"H3: seed {seed} load {load} has two runs ({cells[(seed, load)]}, {run_id})")
+        cells[(seed, load)] = run_id
+    want = {(s, round(x, 6)) for s in H3_SEEDS for x in H3_LOADS}
+    if set(cells) != want:
+        raise ValueError(f"H3 needs one run per seed {list(H3_SEEDS)} and load {list(H3_LOADS)}; "
+                         f"missing {sorted(want - set(cells))}")
+    r_by_seed_load = {s: {x: float(runs[cells[(s, round(x, 6))]]["series"]["R"]) for x in H3_LOADS} for s in H3_SEEDS}
+    r_bar = {str(s): math.fsum(r_by_seed_load[s].values()) / len(H3_LOADS) for s in H3_SEEDS}
+    summary = per_seed_t_interval(r_bar, policy=policy, final_cell=False)
     if summary.lower is None or summary.upper is None:
         status = H3_UNDECIDED
     elif -H3_BOUND < summary.lower and summary.upper < H3_BOUND:
@@ -314,17 +500,65 @@ def h3_admission_independence(
         status = H3_REJECTED
     else:
         status = H3_UNDECIDED
+    mean = float(summary.point) if summary.point is not None else math.nan
+    sign = "POSITIVE" if mean > 0 else "NEGATIVE" if mean < 0 else "ZERO"
+    series = {run_id: runs[run_id]["series"] for run_id in cells.values()}
+    per_load: dict[str, Any] = {}
+    for x in H3_LOADS:
+        runs_at = {str(s): series[cells[(s, round(x, 6))]] for s in H3_SEEDS}
+        slopes = {s: v["slope_b"] for s, v in runs_at.items()}
+        slope_block: dict[str, Any] = {"b_by_seed": slopes}
+        if all(b is not None for b in slopes.values()):
+            slope_block.update(_interval({s: float(b) for s, b in slopes.items()}, policy))
+            slope_block["pct_by_seed"] = {s: 100.0 * (math.exp(float(b)) - 1.0) for s, b in slopes.items()}
+        per_load[f"{x:.2f}"] = {
+            "R_by_seed": {s: float(v["R"]) for s, v in runs_at.items()},
+            **_interval({s: float(v["R"]) for s, v in runs_at.items()}, policy),
+            "null_biased": x == H3_NULL_BIASED_LOAD,
+            "slope": slope_block,
+        }
+    pooled = {}
+    for s in H3_SEEDS:
+        rs = [v for x in H3_LOADS for v in series[cells[(s, round(x, 6))]]["residuals"]]
+        da = [v for x in H3_LOADS for v in series[cells[(s, round(x, 6))]]["delta_a"]]
+        pooled[str(s)] = _spearman_or_none(rs, da)
+    per_run = {
+        run_id: {
+            "seed": s, "rho_nom": x, "R": float(v["R"]), "n_kept": v["n_kept"],
+            "n_excluded_interior": v["n_excluded_interior"],
+            **{key: v[key] for key in ("uncentred_spearman_r_a_pred", "spearman_r_s_hat", "slope_b",
+                                       "slope_pct_per_admission", "realised_window", "admission_state_strata")},
+        }
+        for (s, x), run_id in sorted(cells.items()) for v in (series[run_id],)
+    }
     return {
         "hypothesis": "H3",
         "split": "SELECTION",
-        "spearman_by_seed": rho,
-        "n_by_seed": {str(seed): len(res) for seed, (res, _) in sorted(by_seed.items())},
-        "mean_spearman": summary.point,
+        "statistic": H3_STATISTIC,
+        "R_by_seed_and_load": {str(s): {f"{x:.2f}": r for x, r in loads.items()} for s, loads in r_by_seed_load.items()},
+        "R_bar_by_seed": r_bar,
+        "mean_R_bar": summary.point,
+        "sign_of_mean": sign,
         "ci95": None if summary.lower is None else [summary.lower, summary.upper],
         "degrees_of_freedom": summary.n_clusters - 1,
         "bound": H3_BOUND,
         "status": status,
         "flags": list(summary.flags),
+        "negative_rejection_reading": (
+            "consistent with a request freeing its own slot inside its own window (H3 §3 item 6, §4); not "
+            "read as evidence of batch interference" if status == H3_REJECTED and sign == "NEGATIVE" else None
+        ),
+        "kernel": {
+            "family": kernel_family,
+            "dispersion": float(kernel_dispersion),
+            "reading": "a HOLDS reads as no detectable association at this residual width (H3 §6, §4 sweep)",
+        },
+        "diagnostics": {
+            "per_load": per_load,
+            "pooled_across_loads_spearman_by_seed": pooled,
+            "per_run": per_run,
+            "gating": False,
+        },
         "used_to_change_final": False,
     }
 
