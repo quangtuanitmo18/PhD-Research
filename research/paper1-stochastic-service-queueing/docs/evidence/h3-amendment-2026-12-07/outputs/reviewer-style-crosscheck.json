@@ -1,0 +1,132 @@
+{
+ "n_train": 7920,
+ "runs": {
+  "OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11": {
+   "K-lin": {
+    "n": 5500,
+    "pred_uncentred": 0.413817623841582,
+    "realised": 0.5009588792548784
+   },
+   "K-logN": {
+    "n": 5500,
+    "pred_uncentred": 0.29537250956734346,
+    "realised": 0.38300151724395864
+   },
+   "split": "TRAIN"
+  },
+  "OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47": {
+   "K-lin": {
+    "n": 5500,
+    "pred_uncentred": 0.5480450441842846,
+    "realised": 0.6315807472154662
+   },
+   "K-logN": {
+    "n": 5500,
+    "pred_uncentred": 0.08652986751971892,
+    "realised": 0.17694215738720007
+   },
+   "split": "SELECTION"
+  },
+  "OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+   "K-lin": {
+    "n": 1100,
+    "pred_uncentred": 0.57983761046596,
+    "realised": 0.6623950895447971
+   },
+   "K-logN": {
+    "n": 1100,
+    "pred_uncentred": 0.09764029912916641,
+    "realised": 0.1925561118348434
+   },
+   "split": "SELECTION"
+  },
+  "OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+   "K-lin": {
+    "n": 220,
+    "pred_uncentred": -0.431017390269582,
+    "realised": -0.35042448732629167
+   },
+   "K-logN": {
+    "n": 220,
+    "pred_uncentred": 0.2897122295146013,
+    "realised": 0.38247129777866834
+   },
+   "split": "TRAIN"
+  },
+  "OPEN-DEV-RHO040-NATURAL_EOS-seed47": {
+   "K-lin": {
+    "n": 220,
+    "pred_uncentred": -0.2551321856749481,
+    "realised": -0.1639883708558921
+   },
+   "K-logN": {
+    "n": 220,
+    "pred_uncentred": 0.37512450690011856,
+    "realised": 0.4737323695094593
+   },
+   "split": "SELECTION"
+  },
+  "OPEN-DEV-RHO075-NATURAL_EOS-seed11": {
+   "K-lin": {
+    "n": 220,
+    "pred_uncentred": 0.10576600417164107,
+    "realised": 0.1553708941791981
+   },
+   "K-logN": {
+    "n": 220,
+    "pred_uncentred": 0.29961877703654727,
+    "realised": 0.3481233259339723
+   },
+   "split": "TRAIN"
+  },
+  "OPEN-DEV-RHO075-NATURAL_EOS-seed47": {
+   "K-lin": {
+    "n": 220,
+    "pred_uncentred": 0.042915040256410505,
+    "realised": 0.09947450545314367
+   },
+   "K-logN": {
+    "n": 220,
+    "pred_uncentred": 0.2020795043416925,
+    "realised": 0.2571388273464672
+   },
+   "split": "SELECTION"
+  },
+  "OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+   "K-lin": {
+    "n": 220,
+    "pred_uncentred": 0.32767218131897247,
+    "realised": 0.41654229289484945
+   },
+   "K-logN": {
+    "n": 220,
+    "pred_uncentred": 0.35803907470368823,
+    "realised": 0.44209774771853966
+   },
+   "split": "TRAIN"
+  },
+  "OPEN-DEV-RHO092-S-NATURAL_EOS-seed47": {
+   "K-lin": {
+    "n": 550,
+    "pred_uncentred": 0.46235273353651524,
+    "realised": 0.5405242370118314
+   },
+   "K-logN": {
+    "n": 550,
+    "pred_uncentred": 0.15055734567868773,
+    "realised": 0.2346043988619161
+   },
+   "split": "SELECTION"
+  }
+ },
+ "w_lin": [
+  -0.015694184403004293,
+  0.014201098693403493,
+  9.630015913773592e-05
+ ],
+ "w_logN": [
+  -4.299596485828512,
+  0.9986042800210452,
+  0.009424751384062327
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "0.077": {
+  "mean_fitted_sigma_calib": 0.07697269477610014,
+  "noise_s": 0.0621
+ },
+ "0.15": {
+  "mean_fitted_sigma_calib": 0.1499543779380748,
+  "noise_s": 0.1427
+ },
+ "0.25": {
+  "mean_fitted_sigma_calib": 0.2500591588519391,
+  "noise_s": 0.2455
+ },
+ "0.35": {
+  "mean_fitted_sigma_calib": 0.3500183052338674,
+  "noise_s": 0.3465
+ },
+ "0.5": {
+  "mean_fitted_sigma_calib": 0.4999471652698405,
+  "noise_s": 0.497
+ },
+ "sigma_at_s0": 0.05
+}
