@@ -59,7 +59,6 @@ TINY_TARGET = 20
 # Generous cost approvals so the candidate ETA (fake engine at about 3 rps) never decides the outcome.
 COST_MAX_SECONDS = 400_000.0
 COST_MAX_USD = 260.0
-CALIBRATION_FILES = ("capacity-{m}.json", "deadline-cal-{m}.json", "capacity-workload-{m}.json")
 
 
 # ---- the two in-process seams (run as their own processes by the driver) -----------------------
@@ -326,23 +325,20 @@ class Rehearsal:
                                  "bytes": (copy_dir / tars[0].name).stat().st_size}, sort_keys=True) + "\n")
         return ok
 
-    # -- operator copy steps (verbatim cp, as the signed pod order says)
+    # -- operator copy steps: the tool subcommands of batch plan I5 (reviewer requirement (a)), which copy by
+    # digest, verify, write a receipt, refuse to overwrite and print only paths and SHA-256 values
+    def receipt(self, step: str) -> Path:
+        d = self.scratch / "operator-receipts"
+        d.mkdir(parents=True, exist_ok=True)
+        return d / f"{step}.json"
+
     def copy_calibration(self, src: str, dst: str, models: tuple[str, ...]) -> bool:
-        def go() -> dict[str, Any]:
-            copied = {}
-            for m in models:
-                for pattern in CALIBRATION_FILES:
-                    name = pattern.format(m=m)
-                    s = self.camp(src) / "qualification" / name
-                    d = self.camp(dst) / "qualification" / name
-                    if not s.is_file():
-                        raise FileNotFoundError(f"{src}/qualification/{name} missing")
-                    if d.exists():
-                        raise FileExistsError(f"{dst}/qualification/{name} exists")
-                    shutil.copy2(s, d)
-                    copied[name] = hashlib.sha256(d.read_bytes()).hexdigest()
-            return {"copied": copied}
-        return self.py_step(f"{dst}.copy-calibration-from-{src.rsplit('-v4-', 1)[-1]}", dst, go)
+        step = f"{dst}.copy-calibration-from-{src.rsplit('-v4-', 1)[-1]}"
+        argv = [self.py, str(self.chain.PREPARE), "copy-calibration", "--campaign", dst, "--root", str(self.root),
+                "--source", str(self.camp(src)), "--receipt-out", str(self.receipt(step))]
+        for m in models:
+            argv += ["--model", m]
+        return self.run(step, dst, argv, timeout=600)
 
     def source_preflights(self, cid: str, sources: tuple[str, ...]) -> bool:
         argv = [self.py, str(self.chain.PREPARE), "source-preflights", "--campaign", cid, "--root", str(self.root)]
@@ -352,34 +348,21 @@ class Rehearsal:
 
     def name_dev_freezes(self) -> bool:
         """FINAL: copy both DEV scenario freezes into manifest/ and name them in the runtime config."""
-        from paper1 import nvidia_commands as cmds
-
-        def go() -> dict[str, Any]:
-            final = self.camp(FINAL)
-            pairs = ((DEV, "dev-scenario-freeze.json", cmds.DEV_SCENARIO_FREEZE_PATH_KEY),
-                     (DEV_3B, "dev3b-scenario-freeze.json", cmds.DEV3B_SCENARIO_FREEZE_PATH_KEY))
-            rt_path = final / "manifest" / "runtime-config.json"
-            rt = json.loads(rt_path.read_text(encoding="utf-8"))
-            out = {}
-            for src, name, key in pairs:
-                s = self.camp(src) / "qualification" / "scenario-freeze.json"
-                d = final / "manifest" / name
-                shutil.copy2(s, d)
-                rt[key] = f"manifest/{name}"
-                out[name] = hashlib.sha256(d.read_bytes()).hexdigest()
-            rt_path.write_text(json.dumps(rt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            return {"copied": out, "runtime_config_keys": [p[2] for p in pairs]}
-        return self.py_step(f"{FINAL}.name-dev-scenario-freezes", FINAL, go)
+        step = f"{FINAL}.name-dev-scenario-freezes"
+        return self.run(step, FINAL, [self.py, str(self.chain.PREPARE), "name-dev-scenario-freezes",
+                                      "--campaign", FINAL, "--root", str(self.root),
+                                      "--source", str(self.camp(DEV)), "--source", str(self.camp(DEV_3B)),
+                                      "--receipt-out", str(self.receipt(step))], timeout=600)
 
     def copy_sizes_record(self) -> bool:
         """FINAL: the signed E3 sizes record into ``manifest/`` (``require_final_executable``: the pod has
         no ``docs/``; the record is re-hashed against ``[final_sample_size] record_sha256``)."""
-        def go() -> dict[str, Any]:
-            src = self.chain.PROJECT / "configs" / "nvidia-campaign-v4-e3-final-sizes.json"
-            dst = self.camp(FINAL) / "manifest" / "e3-final-sizes.json"
-            shutil.copy2(src, dst)
-            return {"sha256": hashlib.sha256(dst.read_bytes()).hexdigest()}
-        return self.py_step(f"{FINAL}.copy-e3-sizes-record", FINAL, go)
+        step = f"{FINAL}.copy-e3-sizes-record"
+        return self.run(step, FINAL, [self.py, str(self.chain.PREPARE), "install-e3-sizes",
+                                      "--campaign", FINAL, "--root", str(self.root),
+                                      "--record", str(self.chain.PROJECT / "configs" / "nvidia-campaign-v4-e3-final-sizes.json"),
+                                      "--campaign-config", str(self.chain.PROJECT / "configs" / f"{FINAL}.toml"),
+                                      "--receipt-out", str(self.receipt(step))], timeout=600)
 
     def not_run(self, step: str, campaign: str | None, why: str) -> None:
         self.record(step, campaign, None, None, 0.0, "NOT_RUN", why)

@@ -1941,6 +1941,277 @@ def _run_lock_weights_mode(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
+# ---------------------------------------------------------------------------------------------
+# Post-signature batch plan I5 (reviewer requirement (a), 2026-12-07): the operator copy steps of the
+# signed pod order, done by the tool instead of by hand. Each step copies by digest (the source bytes
+# are bound by a digest the campaign already holds), verifies the copy, writes a receipt, refuses to
+# overwrite anything, and prints only paths, ids and SHA-256 values: no number of a copied body is
+# ever printed (FINAL values in particular). Refusal messages carry no body value either.
+# ---------------------------------------------------------------------------------------------
+
+_V4_DEV = "nvidia-campaign-v4-dev"
+_V4_DEV_3B = "nvidia-campaign-v4-dev-3b"
+# target campaign -> {source campaign -> models whose calibration files it copies} (signed pod order:
+# DEV -> DEV-3B 7B; DEV-3B -> FINAL both; DEV-3B -> top-up both, Plan A1 Task 10)
+CALIBRATION_COPY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
+    _V4_DEV_3B: {_V4_DEV: ("main7b",)},
+    "nvidia-campaign-v4-final": {_V4_DEV_3B: ("main7b", "external3b")},
+    "nvidia-campaign-v4-dev-topup": {_V4_DEV_3B: ("main7b", "external3b")},
+}
+CALIBRATION_FILE_PATTERNS: tuple[str, ...] = ("capacity-{m}.json", "deadline-cal-{m}.json", "capacity-workload-{m}.json")
+# campaigns whose freeze is compared with both DEV scenario freezes (nvidia_commands
+# v4_final_freeze_equals_dev_refusal): the copies and the runtime-config keys that name them
+DEV_FREEZE_TARGETS: frozenset[str] = frozenset({"nvidia-campaign-v4-final", "nvidia-campaign-v4-dev-topup"})
+
+
+def _dev_freeze_copies() -> tuple[tuple[str, str, str], ...]:
+    from paper1.nvidia_commands import DEV3B_SCENARIO_FREEZE_PATH_KEY, DEV_SCENARIO_FREEZE_PATH_KEY
+
+    return (
+        (_V4_DEV, "dev-scenario-freeze.json", DEV_SCENARIO_FREEZE_PATH_KEY),
+        (_V4_DEV_3B, "dev3b-scenario-freeze.json", DEV3B_SCENARIO_FREEZE_PATH_KEY),
+    )
+
+
+def _require_receipt_free(receipt_out: Path) -> None:
+    if _has_symlink_in_path(Path(receipt_out)) or os.path.lexists(receipt_out):
+        raise FileExistsError(f"RECEIPT_EXISTS: {receipt_out} exists or is reached through a symlink")
+
+
+def _require_target_free(target: Path) -> None:
+    if _has_symlink_in_path(target) or os.path.lexists(target):
+        raise FileExistsError(f"TARGET_EXISTS: {target} exists; an operator copy never overwrites")
+
+
+def _copy_verified(planned: Sequence[tuple[Path, Path, bytes, str]]) -> dict[str, dict[str, str]]:
+    """Write every planned copy (no replace), then re-read each and compare its SHA-256 with the source's."""
+    written: dict[str, dict[str, str]] = {}
+    for src, dst, raw, digest in planned:
+        _atomic_write_no_replace(dst, raw)
+        if hashlib.sha256(dst.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"COPY_VERIFY_FAILED: {dst} is not a byte-equal copy of {src}")
+        written[dst.name] = {"source": str(src), "target": str(dst), "sha256": digest}
+    return written
+
+
+def _verified_source_freeze(src_dir: Path) -> tuple[Path, Any]:
+    """The source campaign's own scenario freeze, with its freeze_sha256 recomputed."""
+    from paper1.nvidia_calibration import scenario_freeze_from_dict
+
+    path = Path(src_dir) / "qualification" / "scenario-freeze.json"
+    if _has_symlink_in_path(path) or not path.is_file():
+        raise FileNotFoundError(f"{path} is missing; the source campaign must be frozen before its files are copied")
+    try:
+        freeze = scenario_freeze_from_dict(json.loads(path.read_text(encoding="utf-8")))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"SCENARIO_FREEZE_DIGEST_MISMATCH: {path} is not a scenario freeze whose freeze_sha256 recomputes"
+        ) from exc
+    return path, freeze
+
+
+def _calibration_file_digest_refusal(path: Path, name: str, model_id: str, freeze: Any) -> str | None:
+    """None when the file is the one the source freeze binds for ``model_id``; the reason otherwise."""
+    from paper1.nvidia_calibration import capacity_report_from_dict, deadline_calibration_from_dict
+    from paper1.nvidia_commands import CAPACITY_WORKLOAD_INVENTORY_KEY
+    from paper1.nvidia_evidence import canonical_sha256, verify_capacity_report
+
+    mismatch = f"CALIBRATION_DIGEST_MISMATCH: {path} is not the {name} the source scenario freeze binds"
+    try:
+        if name == f"capacity-{model_id}.json":
+            bound = dict(freeze.capacity_evidence_sha256).get(model_id)
+            report = capacity_report_from_dict(json.loads(path.read_text(encoding="utf-8")))
+            return None if bound and verify_capacity_report(report) == bound else mismatch
+        if name == f"deadline-cal-{model_id}.json":
+            bound = dict(freeze.deadline_source_sha256).get(model_id)
+            dl = deadline_calibration_from_dict(json.loads(path.read_text(encoding="utf-8")))
+            # the digest freeze_rates_and_deadlines records for this model (nvidia_calibration)
+            digest = canonical_sha256({
+                "model_id": dl.model_id, "stage": dl.stage, "seed": dl.seed,
+                "attempted_requests": dl.attempted_requests, "completed_requests": dl.completed_requests,
+                "engine_total_ms": [float(x) for x in dl.engine_total_ms], "source_sha256": dl.source_sha256,
+            })
+            return None if bound and digest == bound and dl.model_id == model_id else mismatch
+        key = CAPACITY_WORKLOAD_INVENTORY_KEY.format(model_id=model_id)
+        bound = dict(freeze.raw_file_inventory or {}).get(key)
+        return None if bound and hashlib.sha256(path.read_bytes()).hexdigest() == bound else mismatch
+    except (KeyError, TypeError, ValueError):  # the parser's message may quote body values: not printed
+        return mismatch
+
+
+def copy_calibration(
+    root: Path, campaign_id: str, source: Path, models: Sequence[str], receipt_out: Path
+) -> dict[str, Any]:
+    """Copy the calibration files of ``models`` from a frozen source campaign into ``<campaign>/qualification``.
+
+    Each source file must be the one the source's own scenario freeze binds (capacity evidence digest,
+    deadline source digest, capacity-workload inventory digest); refused on any mismatch, on a pair
+    outside the signed pod order, on an existing target or receipt. Nothing is written unless every
+    file passes.
+    """
+    cid = validate_campaign_id(campaign_id)
+    src_dir = Path(source)
+    src_cid = src_dir.name
+    allowed = CALIBRATION_COPY_SOURCES.get(cid, {}).get(src_cid)
+    wanted = tuple(dict.fromkeys(models))
+    if allowed is None or not wanted or any(m not in allowed for m in wanted):
+        raise ValueError(
+            f"copy-calibration: {cid!r} does not take {list(wanted)} calibration files from {src_cid!r} in the "
+            "signed pod order"
+        )
+    _require_receipt_free(receipt_out)
+    qual_dir = resolve_campaign_dir(root, cid) / "qualification"
+    if _has_symlink_in_path(qual_dir) or not qual_dir.is_dir():
+        raise FileNotFoundError(f"copy-calibration: {qual_dir} is not a qualification directory")
+    freeze_path, freeze = _verified_source_freeze(src_dir)
+    planned: list[tuple[Path, Path, bytes, str]] = []
+    for model_id in wanted:
+        for pattern in CALIBRATION_FILE_PATTERNS:
+            name = pattern.format(m=model_id)
+            src = src_dir / "qualification" / name
+            if _has_symlink_in_path(src) or not src.is_file():
+                raise FileNotFoundError(f"copy-calibration: missing {src}")
+            refusal = _calibration_file_digest_refusal(src, name, model_id, freeze)
+            if refusal is not None:
+                raise ValueError(refusal)
+            dst = qual_dir / name
+            _require_target_free(dst)
+            raw = src.read_bytes()
+            planned.append((src, dst, raw, hashlib.sha256(raw).hexdigest()))
+    receipt = {
+        "schema_version": "paper1-nvidia-operator-copy-v1",
+        "mode": "copy-calibration",
+        "campaign_id": cid,
+        "source_campaign_id": src_cid,
+        "anchor": {"path": str(freeze_path), "freeze_sha256": str(freeze.freeze_sha256)},
+        "files": _copy_verified(planned),
+    }
+    _atomic_write_no_replace(Path(receipt_out), (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode())
+    return receipt
+
+
+def name_dev_scenario_freezes(root: Path, campaign_id: str, sources: Sequence[Path], receipt_out: Path) -> dict[str, Any]:
+    """Copy both DEV scenario freezes into ``<campaign>/manifest/`` and name them in its runtime config.
+
+    Each source is the DEV (or DEV-3B) campaign's own ``qualification/scenario-freeze.json`` whose
+    ``freeze_sha256`` recomputes. Refused for a campaign outside the pod order, an existing target,
+    a runtime-config key already set, or an existing receipt.
+    """
+    cid = validate_campaign_id(campaign_id)
+    if cid not in DEV_FREEZE_TARGETS:
+        raise ValueError(f"name-dev-scenario-freezes: {cid!r} reads no DEV scenario freeze in the signed pod order")
+    by_name = {Path(s).name: Path(s) for s in sources}
+    pairs = _dev_freeze_copies()
+    if set(by_name) != {src for src, _name, _key in pairs} or len(by_name) != len(sources):
+        raise ValueError(
+            f"name-dev-scenario-freezes: --source must name exactly {_V4_DEV} and {_V4_DEV_3B} once each"
+        )
+    _require_receipt_free(receipt_out)
+    campaign_dir = resolve_campaign_dir(root, cid)
+    manifest_dir = campaign_dir / "manifest"
+    rt_path = manifest_dir / "runtime-config.json"
+    if _has_symlink_in_path(rt_path) or not rt_path.is_file():
+        raise FileNotFoundError(f"name-dev-scenario-freezes: {rt_path} is missing")
+    rt_raw = rt_path.read_bytes()
+    rt = _load_strict_json_object(rt_path, label="runtime-config.json")
+    planned: list[tuple[Path, Path, bytes, str]] = []
+    for src_cid, name, key in pairs:
+        if key in rt:
+            raise ValueError(f"RUNTIME_CONFIG_KEY_EXISTS: {rt_path} already sets {key}")
+        src_path, _freeze = _verified_source_freeze(by_name[src_cid])
+        dst = manifest_dir / name
+        _require_target_free(dst)
+        raw = src_path.read_bytes()
+        planned.append((src_path, dst, raw, hashlib.sha256(raw).hexdigest()))
+    files = _copy_verified(planned)
+    for _src_cid, name, key in pairs:
+        rt[key] = f"manifest/{name}"
+    new_rt = (json.dumps(rt, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    fd, tmp_name = tempfile.mkstemp(prefix=".runtime-config.json.staging-", dir=manifest_dir)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(new_rt)
+        handle.flush()
+        os.fsync(handle.fileno())
+    if rt_path.read_bytes() != rt_raw:
+        Path(tmp_name).unlink()
+        raise ValueError(f"name-dev-scenario-freezes: {rt_path} changed while it was being updated")
+    os.replace(tmp_name, rt_path)
+    receipt = {
+        "schema_version": "paper1-nvidia-operator-copy-v1",
+        "mode": "name-dev-scenario-freezes",
+        "campaign_id": cid,
+        "files": files,
+        "runtime_config": {
+            "path": str(rt_path),
+            "keys": [key for _s, _n, key in pairs],
+            "sha256_before": hashlib.sha256(rt_raw).hexdigest(),
+            "sha256_after": hashlib.sha256(rt_path.read_bytes()).hexdigest(),
+        },
+    }
+    _atomic_write_no_replace(Path(receipt_out), (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode())
+    return receipt
+
+
+def install_e3_sizes(
+    root: Path, campaign_id: str, receipt_out: Path, *, record: Path | None = None, campaign_config: Path | None = None
+) -> dict[str, Any]:
+    """Copy the signed E3 sizes record into the campaign at its ``[final_sample_size] record`` path.
+
+    The record's bytes must hash to the config's ``record_sha256`` (the binding collect re-checks,
+    ``nvidia_contract.require_final_executable``). The body is never parsed or printed. Refused for a
+    config without a SIGNED ``[final_sample_size]``, a digest mismatch, an existing target or receipt.
+    """
+    from paper1.nvidia_commands import (
+        _resolve_campaign_confined_path,
+        _resolve_campaign_toml_and_config,
+    )
+    from paper1.nvidia_contract import FINAL_SAMPLE_SIZE_SIGNED, load_campaign
+
+    cid = validate_campaign_id(campaign_id)
+    _require_receipt_free(receipt_out)
+    campaign_dir = resolve_campaign_dir(root, cid)
+    if campaign_config is not None:
+        cfg_path: Path | None = Path(campaign_config)
+        cfg = load_campaign(cfg_path)
+    else:
+        rt_path = campaign_dir / "manifest" / "runtime-config.json"
+        rt = _load_strict_json_object(rt_path, label="runtime-config.json") if rt_path.is_file() else {}
+        cfg, _sha = _resolve_campaign_toml_and_config(campaign_dir, cid, rt_cfg=rt)
+        cfg_path = None
+        if cfg is None:
+            cfg_path = _REPO_ROOT / "configs" / f"{cid}.toml"
+            cfg = load_campaign(cfg_path)
+    if getattr(cfg, "campaign_id", None) != cid:
+        raise ValueError(f"install-e3-sizes: the campaign config is not the config of {cid!r}")
+    sizes = cfg.final_sample_size
+    if sizes is None or sizes.status != FINAL_SAMPLE_SIZE_SIGNED or not sizes.record or not sizes.record_sha256:
+        raise ValueError(f"install-e3-sizes: {cid!r} has no SIGNED [final_sample_size] record to install")
+    src = Path(record) if record is not None else _REPO_ROOT / "configs" / "nvidia-campaign-v4-e3-final-sizes.json"
+    if _has_symlink_in_path(src) or not src.is_file():
+        raise FileNotFoundError(f"install-e3-sizes: missing {src}")
+    raw = src.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != sizes.record_sha256:
+        raise ValueError(
+            f"E3_SIZES_DIGEST_MISMATCH: {src} has sha256 {digest}; the config binds {sizes.record_sha256}"
+        )
+    dst, _rel = _resolve_campaign_confined_path(campaign_dir, sizes.record, label="final_sample_size.record")
+    _require_target_free(dst)
+    files = _copy_verified([(src, dst, raw, digest)])
+    receipt = {
+        "schema_version": "paper1-nvidia-operator-copy-v1",
+        "mode": "install-e3-sizes",
+        "campaign_id": cid,
+        "campaign_config": str(cfg_path) if cfg_path is not None else "resolved from the campaign directory",
+        "record_sha256": str(sizes.record_sha256),
+        "source": str(src),
+        "target": str(dst),
+        "sha256": files[dst.name]["sha256"],
+    }
+    _atomic_write_no_replace(Path(receipt_out), (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode())
+    return receipt
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="prepare-operator-inputs.py",
@@ -1995,6 +2266,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_spre.add_argument("--root", type=Path, required=True)
     p_spre.add_argument("--source", type=Path, action="append", required=True,
                         help="a calibrating campaign directory (repeat for FINAL: DEV and DEV-3B)")
+
+    # Batch plan I5 (reviewer requirement (a)): the operator copy steps of the signed pod order.
+    p_ccal = sub.add_parser("copy-calibration")
+    p_ccal.add_argument("--campaign", type=str, required=True)
+    p_ccal.add_argument("--root", type=Path, required=True)
+    p_ccal.add_argument("--source", type=Path, required=True, help="the frozen source campaign directory")
+    p_ccal.add_argument("--model", action="append", required=True, choices=("main7b", "external3b"))
+    p_ccal.add_argument("--receipt-out", type=Path, required=True)
+
+    p_nfrz = sub.add_parser("name-dev-scenario-freezes")
+    p_nfrz.add_argument("--campaign", type=str, required=True)
+    p_nfrz.add_argument("--root", type=Path, required=True)
+    p_nfrz.add_argument("--source", type=Path, action="append", required=True,
+                        help="the DEV and the DEV-3B campaign directories")
+    p_nfrz.add_argument("--receipt-out", type=Path, required=True)
+
+    p_e3 = sub.add_parser("install-e3-sizes")
+    p_e3.add_argument("--campaign", type=str, required=True)
+    p_e3.add_argument("--root", type=Path, required=True)
+    p_e3.add_argument("--record", type=Path, default=None,
+                      help="default: configs/nvidia-campaign-v4-e3-final-sizes.json of this release")
+    p_e3.add_argument("--campaign-config", type=Path, default=None)
+    p_e3.add_argument("--receipt-out", type=Path, required=True)
 
     p_lock = sub.add_parser("lock-weights")
     p_lock.add_argument("--release", type=Path, required=True, help="Path to release descriptor JSON")
@@ -2051,6 +2345,13 @@ def main(argv: list[str] | None = None) -> int:
             result = _run_lock_weights_mode(args)
         elif args.mode == "source-preflights":
             result = _run_source_preflights_mode(args)
+        elif args.mode == "copy-calibration":
+            result = copy_calibration(args.root, args.campaign, args.source, args.model, args.receipt_out)
+        elif args.mode == "name-dev-scenario-freezes":
+            result = name_dev_scenario_freezes(args.root, args.campaign, list(args.source), args.receipt_out)
+        elif args.mode == "install-e3-sizes":
+            result = install_e3_sizes(args.root, args.campaign, args.receipt_out, record=args.record,
+                                      campaign_config=args.campaign_config)
         else:
             raise ValueError(f"unsupported mode: {args.mode!r}")
     except (FileExistsError, FileNotFoundError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
