@@ -387,7 +387,8 @@ def test_crps_block_and_fallback_rows(rep, world):
     for role in ("winner_online", "winner_oracle", "b0_online"):
         block = crps["pooled"][role]
         assert block["interval"]["point_s"] > 0
-        assert sum(block["rows_scored_by_run"].values()) == len(world["bundles"]) * N_ATT
+        # reviewer ruling 2026-12-08 Q33 (e): the pooled figure pools E3 runs only (E6 per cell, DR-5 §7)
+        assert sum(block["rows_scored_by_run"].values()) == sum(b["stage"] == "E3" for b in world["bundles"]) * N_ATT
     fb = rep["b4_fallback_rows_by_family"]
     assert fb["selection"] == pv4.v4_block(world["man"])["b4_fallback_rows_by_family"]
     assert set(fb["final"]) == {world["man"].winning_family, "token_linear"}

@@ -2334,7 +2334,11 @@ def sensitivity_block(
     out = {"method": SENSITIVITY_METHOD, "estimand": SENSITIVITY_ESTIMAND, "bootstrap_verdict": ser["label"],
            "interval": ser.get("interval"), "flags": list(ser.get("reasons") or []),
            "sensitivity_labels": ser.get("sensitivity_labels"), "sensitivity_intervals": ser.get("sensitivity_intervals"),
-           "completion_floor": floor}
+           "completion_floor": floor,
+           # reviewer ruling 2026-12-08 Q33 (b): printed beside the block; DR-5 §1 / R6.4, a miss
+           "not_completed_attempts": {"total": sum(unres.values()), "by_run": dict(sorted(unres.items())),
+                                      "timeout_s": float(timeout_s),
+                                      "rule": "attempt not completed within timeout_s = miss (DR-5 §1, R6.4)"}}
     if "upper_bound_error_interval" in ser:
         out["upper_bound_error_interval"] = ser["upper_bound_error_interval"]
     return _jsonable(out)
@@ -2435,14 +2439,20 @@ def h1_v4(cells: Mapping[str, Any]) -> dict[str, Any]:
 
 def h4_v4(diffs_by_cell: Mapping[str, Mapping[str, float]], *, policy: UncertaintyPolicy | None = None) -> dict[str, Any]:
     """DR-1 H4 / DR-5 R5.7: Delta_r = |e_ET,r(L1)| - |e_ET,r(L1-const)| at 0.20, 0.40, 0.60, 0.75; HOLDS when at
-    least 3 of the 4 intervals lie entirely below 0, REJECTED otherwise."""
-    rule = "DR-1 H4: interval of Delta_r entirely below 0 at >= 3 of the 4 loads 0.20, 0.40, 0.60, 0.75"
+    least 3 of the 4 intervals lie entirely below 0. Reviewer ruling 2026-12-08 Q33 (h), the principle of H2
+    (DR-5 R5.4, DR-1 H2): fewer than 3 below 0 but below-0 intervals + loads without an interval (fewer than 3
+    runs) >= 3 is UNDECIDED; REJECTED otherwise."""
+    rule = ("DR-1 H4: interval of Delta_r entirely below 0 at >= 3 of the 4 loads 0.20, 0.40, 0.60, 0.75; "
+            "UNDECIDED while loads without an interval could still reach 3 (reviewer ruling 2026-12-08 Q33 h)")
     missing = [c for c in H1_H4_CELLS if c not in diffs_by_cell]
     if missing:
         return {"status": NOT_EVALUATED, "reason": f"no L1 / L1-const errors at {missing}", "rule": rule}
     by_load = {c: _difference(diffs_by_cell[c], policy) for c in H1_H4_CELLS}
-    n = sum(1 for b in by_load.values() if b["direction"] == "A_SMALLER")
-    return {"status": HOLDS if n >= 3 else REJECTED, "rule": rule, "loads_a_smaller": n, "by_load": by_load}
+    n = sum(1 for b in by_load.values() if b["ci95"] is not None and b["direction"] == "A_SMALLER")
+    no_interval = sum(1 for b in by_load.values() if b["ci95"] is None)
+    status = HOLDS if n >= 3 else UNDECIDED if n + no_interval >= 3 else REJECTED
+    return {"status": status, "rule": rule, "loads_a_smaller": n, "loads_without_interval": no_interval,
+            "by_load": by_load}
 
 
 def h2_v4(
@@ -2633,7 +2643,11 @@ def crps_block_v4(manifest: Any, bundles: Sequence[Mapping[str, Any]], cell_of: 
         "winner_family": manifest.winning_family,
         "b0_family": None if b0 is None else b0.family,
         "crps_implementation": impl,
-        "pooled": {role: block(role, runs, f"final-v4|all|{role}") for role in vals},
+        # reviewer ruling 2026-12-08 Q33 (e): E6 is descriptive (DR-5 §7) and reuses E3's requests (DR-4 note
+        # 2026-11-15), so the pooled figure pools E3 runs only; E6 is reported per cell only
+        "pooled_scope": "E3",
+        "pooled": {role: block(role, [r for r in runs if cell_of[r].startswith("E3:")], f"final-v4|E3|{role}")
+                   for role in vals},
         "by_cell": by_cell,
         "routine_counts": routines,
         "final_fallback_rows": {
@@ -2722,6 +2736,118 @@ def lambda_max_v4(cells: Mapping[str, Any], mu: Sequence[float] | None, rate_by_
             else:
                 out[model][key] = {**base, **lambda_max(d0_s, p_star, rates, lam_low=lo, lam_high=hi)}
     return _jsonable(out)
+
+
+def final_lambda_cap_v4(bundles_by_run: Mapping[str, Mapping[str, Any]], *,
+                        dev_lambda_cap_rps: float | None) -> dict[str, Any]:
+    """Reviewer ruling 2026-12-08 Q33 (d): the lambda-hat_cap of the Fig. 3 axis is exactly the one the FINAL
+    runs' ``planned_rate_rps`` used. A FINAL open-loop run's rate is ``rho_nominal * capacities_rps[model]`` of
+    the FINAL scenario freeze (``freeze_rates_and_deadlines``; adapter C5), whose capacity file is copied from
+    DEV (I5 ``copy-calibration``); the v4 block's ``lambda_cap_rps`` is DEV's ``capacity-<model>.json`` read
+    at the DEV fit. When every run's rate is exactly ``rho * dev`` the DEV value is the FINAL one; otherwise
+    the axis takes the FINAL value recovered as rate / rho, which must be one value for every run."""
+    rows = [(rid, float(b["rho_target"]), float(b["planned_rate_rps"])) for rid, b in sorted(bundles_by_run.items())
+            if b.get("rho_target") is not None and b.get("planned_rate_rps") is not None]
+    if not rows:
+        raise ValueError("no FINAL run carries rho_target and planned_rate_rps: lambda-hat_cap of FINAL unknown")
+    ratios = [rate / rho for _, rho, rate in rows]
+    if max(ratios) - min(ratios) > 1e-9 * max(ratios):
+        raise ValueError("the FINAL runs do not share one lambda-hat_cap (planned_rate_rps / rho_target differ: "
+                         f"{min(ratios)!r} .. {max(ratios)!r})")
+    equal = dev_lambda_cap_rps is not None and all(rho * float(dev_lambda_cap_rps) == rate for _, rho, rate in rows)
+    return {"lambda_cap_rps": float(dev_lambda_cap_rps) if equal else math.fsum(ratios) / len(ratios),
+            "dev_lambda_cap_rps": None if dev_lambda_cap_rps is None else float(dev_lambda_cap_rps),
+            "equal_to_dev": bool(equal), "n_runs": len(rows),
+            "source": "FINAL planned_rate_rps / rho_target (scenario freeze capacities_rps of the FINAL campaign)",
+            "record": "reviewer ruling 2026-12-08 Q33 (d)"}
+
+
+class FinalRunCompletenessError(ValueError):
+    """The FINAL-opening tool refuses to score (reviewer ruling 2026-12-08 Q33 g)."""
+
+
+def final_schedule_runs_v4(manifest: Any) -> dict[str, str]:
+    """The frozen FINAL schedule of a v4 manifest: run id -> schedule SHA-256 (``freeze_v4``)."""
+    from analysis.main import service_model as sm
+
+    pol = manifest.freeze_context.evaluation_policy
+    return dict(sm.QueuePolicy.from_payload(pol["queue_policy"]).final_schedule_sha256_by_run)
+
+
+LEDGER_COMPLETE: Final = "COMPLETE"  # RunStatus.COMPLETE of the campaign ledger (the ruling's "COMPLETED")
+
+
+def final_run_completeness_v4(
+    manifest: Any, bundles: Sequence[Mapping[str, Any]], *, campaign_dir: Path, expected_ledger_sha256: str,
+) -> dict[str, Any]:
+    """Reviewer ruling 2026-12-08 Q33 (g), at the FINAL-opening tool, before scoring:
+
+    1. ``frozen_final_runs_not_given`` (frozen FINAL schedule minus the given bundles) must equal exactly the
+       frozen runs the exported campaign ledger (``manifest/campaign-ledger.json``, the file whose SHA-256 the
+       sealed gate and ``final_bundles`` recorded, ``expected_ledger_sha256``) records as not COMPLETE; the
+       ledger must hold every frozen run and no other FINAL run of the model; the result gives each missing
+       run's ledger status and loss reason;
+    2. a bundle outside the frozen FINAL schedule (run id not frozen, or schedule SHA-256 not the frozen one)
+       is refused.
+    Reads the ledger only (run statuses), never a FINAL bundle file."""
+    import hashlib
+
+    from analysis.main.evaluate import canonical_schedule_rows_sha256
+
+    frozen = final_schedule_runs_v4(manifest)
+    model_id = str(manifest.freeze_context.evaluation_policy["deadline_source"]["model_id"])
+    given: set[str] = set()
+    for b in bundles:
+        rid = str(b.get("run_id"))
+        if rid not in frozen:
+            raise FinalRunCompletenessError(f"FINAL bundle {rid!r} is not in the frozen FINAL schedule")
+        sched = b.get("planned_schedule")
+        if not isinstance(sched, (list, tuple)) or canonical_schedule_rows_sha256(sched) != frozen[rid]:
+            raise FinalRunCompletenessError(f"FINAL bundle {rid!r}: planned schedule differs from the frozen schedule")
+        given.add(rid)
+    path = Path(campaign_dir) / "manifest" / "campaign-ledger.json"
+    raw = path.read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+    if sha != expected_ledger_sha256:
+        raise FinalRunCompletenessError(f"campaign ledger SHA-256 {sha} is not the opened one ({expected_ledger_sha256})")
+    runs = json.loads(raw).get("runs")
+    if not isinstance(runs, Mapping):
+        raise FinalRunCompletenessError("campaign ledger has no runs mapping")
+    absent = sorted(set(frozen) - set(runs))
+    if absent:
+        raise FinalRunCompletenessError(f"the campaign ledger does not hold frozen FINAL runs {absent[:5]}")
+    foreign = sorted(rid for rid, e in runs.items() if isinstance(e, Mapping) and str(e.get("split")) == "FINAL"
+                     and str(e.get("model_id")) == model_id and rid not in frozen)
+    if foreign:
+        raise FinalRunCompletenessError(f"the campaign ledger holds FINAL runs of {model_id} outside the frozen "
+                                        f"schedule: {foreign[:5]}")
+    not_complete = {rid for rid in frozen if runs[rid].get("status") != LEDGER_COMPLETE}
+    not_given = set(frozen) - given
+    if not_given != not_complete:
+        raise FinalRunCompletenessError(
+            "frozen_final_runs_not_given differs from the ledger's non-COMPLETE runs: not given but COMPLETE "
+            f"{sorted(not_given - not_complete)[:5]}, given but not COMPLETE {sorted(not_complete - not_given)[:5]}")
+    return _jsonable({
+        "status": "CONSISTENT", "ledger_sha256": sha, "rule": "reviewer ruling 2026-12-08 Q33 (g)",
+        "runs_not_given": {rid: {"ledger_status": runs[rid].get("status"), "loss_reason": runs[rid].get("reason")}
+                           for rid in sorted(not_given)},
+    })
+
+
+def score_final_v4(
+    manifest: Any, bundles: Sequence[Mapping[str, Any]], *, campaign_dir: Path, expected_ledger_sha256: str,
+    **evaluate_kwargs: Any,
+) -> dict[str, Any]:
+    """The scoring step of the FINAL-opening tool (Plan D Task 11's ``evaluate`` calls this, not
+    ``evaluate_final_v4`` directly): ``final_run_completeness_v4`` first, refusing before any scoring, then
+    ``evaluate_final_v4``; the report carries the completeness block (reviewer ruling 2026-12-08 Q33 g)."""
+    completeness = final_run_completeness_v4(manifest, bundles, campaign_dir=campaign_dir,
+                                              expected_ledger_sha256=expected_ledger_sha256)
+    rep = evaluate_final_v4(manifest, bundles, **evaluate_kwargs)
+    if list(rep["frozen_final_runs_not_given"]) != sorted(completeness["runs_not_given"]):
+        raise FinalRunCompletenessError("the report's frozen_final_runs_not_given differs from the checked set")
+    rep["final_run_completeness"] = completeness
+    return rep
 
 
 def _g5_of_receipt(receipt: Mapping[str, Any], manifest: Any) -> dict[str, Any]:
@@ -3045,6 +3171,7 @@ def evaluate_final_v4(
     rate_by_cell = {c: math.fsum(float(bundle_by_run[r]["planned_rate_rps"]) for r in rs) / len(rs)
                     for c, rs in runs_by_cell.items()}
     quantiles = pol["deadline_source"]["deadline_quantiles_ms"]
+    cap_final = final_lambda_cap_v4(bundle_by_run, dev_lambda_cap_rps=block["lambda_cap_rps"])  # Q33 (d)
     model_train_loads = TRAIN_LOADS_BY_MODEL.get(model_id, ())
     clamp = None if no_kernel else manifest.service_model.rho_nom_clamp
     load_notes = {c: {"coincides_with_train_load": any(abs(float(c.split(":")[1]) - x) <= 1e-9 for x in model_train_loads),
@@ -3111,7 +3238,8 @@ def evaluate_final_v4(
         "crps": crps,
         "b4_fallback_rows_by_family": fallback_rows_block(block["b4_fallback_rows_by_family"],
                                                           crps["final_fallback_rows"]),
-        "stationary_curves": stationary_curves_v4(mu, block["lambda_cap_rps"], quantiles),
+        "stationary_curves": {**stationary_curves_v4(mu, cap_final["lambda_cap_rps"], quantiles),
+                              "lambda_cap_source": cap_final},
         "lambda_max": lambda_max_v4(cells, mu, rate_by_cell, d0),
         "e6_contrast": _e6_contrast_v4(bundle_by_run, cell_of, deadlines, d0, timeout_s, upol),
         "declarations": [{"id": i, "text": t, "record": DECLARATIONS_RECORD} for i, t in DECLARATIONS_V4],
