@@ -81,9 +81,10 @@ def test_v4_length_model_matches_policy_and_ignores_admission_state() -> None:
 def test_service_feature_vectors_by_hand() -> None:
     base = sm._feature_vector(100, 20, 4, 3, "", (), uses_q_adm=False)
     assert base == [1.0, math.log(101.0), math.log(21.0), math.log(4.0)]
-    rho = sm._feature_vector(100, 20, 4, 3, "", (), uses_q_adm=False, log_rho=sm.log_rho_nom(0.6))
+    clamp_7b = sm.RHO_NOM_CLAMP_BY_MODEL["main7b"]
+    rho = sm._feature_vector(100, 20, 4, 3, "", (), uses_q_adm=False, log_rho=sm.log_rho_nom(0.6, clamp_7b))
     assert rho == [*base, math.log(0.6)]
-    rho_q = sm._feature_vector(100, 20, 4, 3, "", (), uses_q_adm=True, log_rho=sm.log_rho_nom(0.6))
+    rho_q = sm._feature_vector(100, 20, 4, 3, "", (), uses_q_adm=True, log_rho=sm.log_rho_nom(0.6, clamp_7b))
     assert rho_q == [*base, math.log(0.6), math.log(4.0)]
     assert sm.family_parts("weibull_rho_q") == ("weibull", True, True)
     assert sm.family_parts("gamma_q") == ("gamma", False, True)
@@ -94,21 +95,31 @@ def test_service_feature_vectors_by_hand() -> None:
 
 
 def test_rho_nom_is_clamped_to_the_train_range() -> None:
-    assert sm.RHO_NOM_CLAMP == (0.40, 0.92)
-    assert sm.log_rho_nom(0.20) == math.log(0.40)
-    assert sm.log_rho_nom(0.99) == math.log(0.92)
-    assert sm.log_rho_nom(0.75) == math.log(0.75)
+    # Per-model clamp: record 1 §5b, reviewer ruling 2026-12-08 Q13 (was one global (0.40, 0.92),
+    # under which 0.20 was read as 0.40).
+    assert sm.RHO_NOM_CLAMP_BY_MODEL == {"main7b": (0.20, 0.92), "external3b": (0.20, 0.85)}
+    clamp_7b = sm.RHO_NOM_CLAMP_BY_MODEL["main7b"]
+    clamp_3b = sm.RHO_NOM_CLAMP_BY_MODEL["external3b"]
+    assert sm.log_rho_nom(0.20, clamp_7b) == math.log(0.20)
+    assert sm.log_rho_nom(0.10, clamp_7b) == math.log(0.20)
+    assert sm.log_rho_nom(0.99, clamp_7b) == math.log(0.92)
+    assert sm.log_rho_nom(0.75, clamp_7b) == math.log(0.75)
+    assert sm.log_rho_nom(0.92, clamp_3b) == math.log(0.85)
+    assert sm.log_rho_nom(0.20, clamp_3b) == math.log(0.20)
     for bad in (None, "0.6", True, 0.0, -1.0, math.nan):
         with pytest.raises(ValueError, match="rho_target"):
-            sm.log_rho_nom(bad)
+            sm.log_rho_nom(bad, clamp_7b)
+    with pytest.raises(ValueError, match="clamp interval"):
+        sm.log_rho_nom(0.6, None)
 
 
 def _service_rows(split: str, runs: int, per_run: int, seed: int, *, sigma: float = 0.3,
-                  rho_effect: float = 0.0, with_rho: bool = True) -> list[dict]:
+                  rho_effect: float = 0.0, with_rho: bool = True, model_id: str | None = None,
+                  loads: tuple[float, ...] = (0.40, 0.60, 0.75, 0.92)) -> list[dict]:
     rng = random.Random(seed)
     rows = []
     for r in range(runs):
-        rho = (0.40, 0.60, 0.75, 0.92)[r % 4]
+        rho = loads[r % len(loads)]
         for idx in range(per_run):
             lin = rng.choice((50, 200, 800))
             n = rng.randint(5, 60)
@@ -116,6 +127,8 @@ def _service_rows(split: str, runs: int, per_run: int, seed: int, *, sigma: floa
             eta = -3.0 + 0.1 * math.log1p(lin) + 0.9 * math.log1p(n) + 0.3 * math.log(c_adm)
             eta += rho_effect * math.log(rho)
             extra = {"rho_target": rho} if with_rho else {}
+            if model_id is not None:
+                extra["model_id"] = model_id
             rows.append(_row(split, f"{split}-r{r}", lin=lin, n=n, cap=64, c=c_adm,
                              s=math.exp(eta + sigma * rng.gauss(0.0, 1.0)), idx=idx, **extra))
     return rows
@@ -123,7 +136,7 @@ def _service_rows(split: str, runs: int, per_run: int, seed: int, *, sigma: floa
 
 def test_v4_service_weights_match_policy_and_round_trip() -> None:
     cfg = v4_contract()
-    train = _service_rows("TRAIN", 4, 150, 3, rho_effect=0.5)
+    train = _service_rows("TRAIN", 4, 150, 3, rho_effect=0.5, model_id="main7b")
     policy = sm.build_default_feature_policy(cfg, cfg)
     n_base = len(policy["ordered_service_base_features"])
     assert policy["ordered_service_base_features"] == [
@@ -142,17 +155,19 @@ def test_v4_service_weights_match_policy_and_round_trip() -> None:
 
 def test_rho_candidates_are_refused_without_rho_target_or_under_a_v1_contract() -> None:
     cfg = v4_contract()
-    no_rho = _service_rows("TRAIN", 4, 30, 4, with_rho=False)
+    no_rho = _service_rows("TRAIN", 4, 30, 4, with_rho=False, model_id="main7b")
     with pytest.raises(ValueError, match="rho_target"):
         sm.fit_service(no_rho, "lognormal_rho", cfg)
     with pytest.raises(ValueError, match="paper1-analysis-contract-v2"):
-        sm.fit_service(_service_rows("TRAIN", 4, 30, 4), "lognormal_rho", AnalysisContract())
-    model = sm.fit_service(_service_rows("TRAIN", 4, 30, 4), "lognormal_rho", cfg)
+        sm.fit_service(_service_rows("TRAIN", 4, 30, 4, model_id="main7b"), "lognormal_rho", AnalysisContract())
+    model = sm.fit_service(_service_rows("TRAIN", 4, 30, 4, model_id="main7b"), "lognormal_rho", cfg)
     with pytest.raises(ValueError, match="rho_target"):
         sm.service_distribution_spec(model, {"input_tokens": 100}, {"c_adm": 1}, 10)
     spec_low = sm.service_distribution_spec(model, {"input_tokens": 100, "rho_target": 0.20}, {"c_adm": 1}, 10)
     spec_min = sm.service_distribution_spec(model, {"input_tokens": 100, "rho_target": 0.40}, {"c_adm": 1}, 10)
-    assert spec_low == spec_min
+    # 7B: 0.20 lies inside the TRAIN range [0.20, 0.92] and is no longer read as 0.40
+    # (record 1 §5b, reviewer ruling 2026-12-08 Q13).
+    assert spec_low != spec_min
 
 
 def test_v3_models_are_refused_for_v4_use_and_forbidden_features_stay_forbidden() -> None:
@@ -161,7 +176,7 @@ def test_v3_models_are_refused_for_v4_use_and_forbidden_features_stay_forbidden(
     with pytest.raises(ValueError, match="Models frozen under the v3 feature sets"):
         require_v4_contract(legacy.contract, caller="v4 loader")
     require_v4_contract(v4_contract(), caller="v4 loader")
-    train = _service_rows("TRAIN", 4, 30, 6)
+    train = _service_rows("TRAIN", 4, 30, 6, model_id="main7b")
     for name in ("wait_s", "total_s", "future_c", "future_q"):
         with pytest.raises(sm.FutureFeatureLeakageError):
             sm.fit_service(train, "lognormal_rho", v4_contract(), extra_features=(name,))
@@ -320,3 +335,147 @@ def test_mean_preservation_check_reports_ratio_by_load() -> None:
         "NONE": {"e": res["ratio_by_run"]["e"]},
     }
     assert plain["ratio_by_load"] == {"NONE": plain["ratio_by_run"]}
+
+
+# --- Per-model ln rho_nom clamp (record 1 §5b, reviewer ruling 2026-12-08 Q13, option A) ---------
+
+_LOADS_7B = (0.20, 0.40, 0.60, 0.75, 0.85, 0.92)
+_LOADS_3B = (0.20, 0.40, 0.75, 0.85)
+_LEGACY_SERVICE_KEYS = {"family", "weights_fixed", "weights_natural", "dispersion", "empirical_samples",
+                        "uses_q_adm", "task_classes", "contract"}
+
+
+def test_rho_clamp_interval_is_stored_per_model_at_fit() -> None:
+    cfg = v4_contract()
+    m7 = sm.fit_service(_service_rows("TRAIN", 6, 30, 31, model_id="main7b", loads=_LOADS_7B), "lognormal_rho", cfg)
+    m3 = sm.fit_service(_service_rows("TRAIN", 4, 30, 32, model_id="external3b", loads=_LOADS_3B), "gamma_rho", cfg)
+    assert m7.rho_nom_clamp == (0.20, 0.92)
+    assert m3.rho_nom_clamp == (0.20, 0.85)
+    payload = sm._service_model_to_payload(m3)
+    assert set(payload) == _LEGACY_SERVICE_KEYS | {"rho_nom_clamp"}
+    assert payload["rho_nom_clamp"] == [0.20, 0.85]
+    assert sm._service_model_from_payload(payload) == m3
+    # rho_q kernels carry it too, and the Duan rescale keeps it
+    m7q = sm.fit_service(_service_rows("TRAIN", 6, 30, 33, model_id="main7b", loads=_LOADS_7B), "lognormal_rho_q", cfg)
+    assert m7q.rho_nom_clamp == (0.20, 0.92)
+    assert sm.apply_mean_scale(m7q, 1.1).rho_nom_clamp == (0.20, 0.92)
+
+
+def test_rho_fit_refuses_missing_mixed_or_unknown_model_id() -> None:
+    cfg = v4_contract()
+    with pytest.raises(ValueError, match="model_id"):
+        sm.fit_service(_service_rows("TRAIN", 4, 20, 34), "lognormal_rho", cfg)
+    with pytest.raises(ValueError, match="model_id"):
+        sm.fit_service(_service_rows("TRAIN", 4, 20, 34, model_id="main13b"), "lognormal_rho", cfg)
+    mixed = (_service_rows("TRAIN", 2, 20, 35, model_id="main7b")
+             + _service_rows("TRAIN", 2, 20, 36, model_id="external3b"))
+    with pytest.raises(ValueError, match="model_id"):
+        sm.fit_service(mixed, "lognormal_rho", cfg)
+
+
+def test_3b_rho_kernel_clamps_at_0_85_and_7b_does_not() -> None:
+    cfg = v4_contract()
+    m3 = sm.fit_service(_service_rows("TRAIN", 4, 40, 37, model_id="external3b", loads=_LOADS_3B,
+                                      rho_effect=0.5), "lognormal_rho", cfg)
+    m7 = sm.fit_service(_service_rows("TRAIN", 6, 40, 38, model_id="main7b", loads=_LOADS_7B,
+                                      rho_effect=0.5), "lognormal_rho", cfg)
+
+    def spec(model: sm.ServiceModel, rho: float) -> object:
+        return sm.service_distribution_spec(model, {"input_tokens": 100, "rho_target": rho}, {"c_adm": 1}, 10)
+
+    assert spec(m3, 0.92) == spec(m3, 0.85)
+    assert spec(m3, 0.85) != spec(m3, 0.75)
+    assert spec(m7, 0.92) != spec(m7, 0.85)
+    assert spec(m7, 0.20) != spec(m7, 0.40)
+    assert spec(m7, 0.10) == spec(m7, 0.20)
+
+
+def test_load_refuses_rho_model_without_signed_clamp_interval() -> None:
+    cfg = v4_contract()
+    model = sm.fit_service(_service_rows("TRAIN", 6, 20, 39, model_id="main7b", loads=_LOADS_7B), "lognormal_rho", cfg)
+    payload = sm._service_model_to_payload(model)
+    missing = {k: v for k, v in payload.items() if k != "rho_nom_clamp"}
+    with pytest.raises(sm.ManifestIntegrityError, match="rho_nom_clamp"):
+        sm._service_model_from_payload(missing)
+    for bad in (None, [0.40, 0.92], [0.20], "0.20,0.92"):
+        with pytest.raises(sm.ManifestIntegrityError, match="rho_nom_clamp"):
+            sm._service_model_from_payload({**payload, "rho_nom_clamp": bad})
+    from dataclasses import replace
+    with pytest.raises(sm.ManifestIntegrityError, match="rho_nom_clamp"):
+        sm._service_model_to_payload(replace(model, rho_nom_clamp=None))
+
+
+def test_predict_refuses_rho_model_without_clamp_interval() -> None:
+    from dataclasses import replace
+    cfg = v4_contract()
+    model = sm.fit_service(_service_rows("TRAIN", 6, 20, 40, model_id="main7b", loads=_LOADS_7B), "lognormal_rho", cfg)
+    bare = replace(model, rho_nom_clamp=None)
+    with pytest.raises(ValueError, match="clamp interval"):
+        sm.service_distribution_spec(bare, {"input_tokens": 100, "rho_target": 0.6}, {"c_adm": 1}, 10)
+
+
+def test_non_rho_kernel_payload_is_unchanged() -> None:
+    cfg = v4_contract()
+    model = sm.fit_service(_service_rows("TRAIN", 4, 20, 41, model_id="main7b"), "lognormal", cfg)
+    assert model.rho_nom_clamp is None
+    payload = sm._service_model_to_payload(model)
+    assert set(payload) == _LEGACY_SERVICE_KEYS
+    with pytest.raises(sm.ManifestIntegrityError, match="rho_nom_clamp"):
+        sm._service_model_from_payload({**payload, "rho_nom_clamp": [0.20, 0.92]})
+    from dataclasses import replace
+    with pytest.raises(sm.ManifestIntegrityError, match="rho_nom_clamp"):
+        sm._service_model_to_payload(replace(model, rho_nom_clamp=(0.20, 0.92)))
+    # v1 contract feature policy has no clamp key; v4 holds the per-model mapping
+    assert "rho_nom_clamp" not in sm.build_default_feature_policy(AnalysisContract(), AnalysisContract())
+    assert sm.build_default_feature_policy(cfg, cfg)["rho_nom_clamp"] == {
+        "external3b": [0.20, 0.85], "main7b": [0.20, 0.92]}
+
+
+def _rho_freeze_inputs(model_id: str, loads: tuple[float, ...]):
+    from tests.analysis.t8_fixtures import make_t8_freeze_context
+
+    cfg = v4_contract()
+    train = _service_rows("TRAIN", len(loads), 40, 42, model_id=model_id, loads=loads, sigma=0.05)
+    sel = _service_rows("SELECTION", 4, 8, 43, model_id=model_id, loads=loads, sigma=0.05)
+    lm = fit_length(train, cfg)
+    report = sm.select_service_family(train, sel, families=("lognormal_rho",), contract=cfg, length_model=lm)
+    ctx = make_t8_freeze_context(train, sel, service_contract=cfg, length_contract=cfg)
+    return train, lm, report, ctx
+
+
+def test_freeze_checks_clamp_against_train_rho_range() -> None:
+    train, lm, report, ctx = _rho_freeze_inputs("main7b", _LOADS_7B)
+    models = {"length": lm, "service": report.winning_model}
+    manifest = sm.freeze_models(models, report, freeze_context=ctx, train_rho_rows=train)
+    assert manifest.service_model.rho_nom_clamp == (0.20, 0.92)
+    # no train_rho rows for a *_rho kernel: refused
+    with pytest.raises(sm.ManifestIntegrityError, match="train_rho"):
+        sm.freeze_models(models, report, freeze_context=ctx)
+    # TRAIN rho range [0.40, 0.92] differs from the stored [0.20, 0.92]: refused
+    narrow = [r for r in train if r["rho_target"] != 0.20]
+    with pytest.raises(sm.ManifestIntegrityError, match="train_rho"):
+        sm.freeze_models(models, report, freeze_context=ctx, train_rho_rows=narrow)
+    # rows of another model: refused
+    other = [{**r, "model_id": "external3b"} for r in train]
+    with pytest.raises(sm.ManifestIntegrityError, match="train_rho"):
+        sm.freeze_models(models, report, freeze_context=ctx, train_rho_rows=other)
+    # SELECTION rows are not TRAIN rows
+    with pytest.raises(SplitIsolationError):
+        sm.freeze_models(models, report, freeze_context=ctx,
+                         train_rho_rows=[{**r, "split": "SELECTION"} for r in train])
+
+
+def test_freeze_3b_clamp_and_non_rho_kernel_takes_no_train_rho_rows() -> None:
+    train, lm, report, ctx = _rho_freeze_inputs("external3b", _LOADS_3B)
+    manifest = sm.freeze_models({"length": lm, "service": report.winning_model}, report,
+                                freeze_context=ctx, train_rho_rows=train)
+    assert manifest.service_model.rho_nom_clamp == (0.20, 0.85)
+    cfg = v4_contract()
+    sel = _service_rows("SELECTION", 4, 8, 44, model_id="external3b", loads=_LOADS_3B, sigma=0.05)
+    plain = sm.select_service_family(train, sel, families=("lognormal",), contract=cfg, length_model=lm)
+    from tests.analysis.t8_fixtures import make_t8_freeze_context
+    ctx_plain = make_t8_freeze_context(train, sel, service_contract=cfg, length_contract=cfg)
+    sm.freeze_models({"length": lm, "service": plain.winning_model}, plain, freeze_context=ctx_plain)
+    with pytest.raises(sm.ManifestIntegrityError, match="train_rho"):
+        sm.freeze_models({"length": lm, "service": plain.winning_model}, plain,
+                         freeze_context=ctx_plain, train_rho_rows=train)

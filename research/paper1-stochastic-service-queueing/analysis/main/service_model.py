@@ -14,6 +14,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Self
 
 from analysis.main.length_model import (
@@ -127,9 +128,13 @@ _COMPLEXITY_RANK = {
     "gamma_rho_q": 4,
     "weibull_rho_q": 4,
 }
-# ln rho_nom is clamped to the OPEN-DEV (TRAIN) range of nominal loads at fit and at prediction
-# time (spec v4 S5); FINAL cells at rho = 0.20 are evaluated at the lower bound.
-RHO_NOM_CLAMP: tuple[float, float] = (0.40, 0.92)
+# ln rho_nom is clamped to the OPEN-DEV (TRAIN) range of nominal loads of the model at fit and at
+# prediction time (spec v4 S5). Per model since record 1 §5b (reviewer ruling 2026-12-08 Q13,
+# option A): TRAIN contains 0.20 for both models. The interval is taken at fit time from the TRAIN
+# rows' model_id and stored on the ServiceModel; freeze checks it against the train_rho rows.
+RHO_NOM_CLAMP_BY_MODEL: Mapping[str, tuple[float, float]] = MappingProxyType(
+    {"main7b": (0.20, 0.92), "external3b": (0.20, 0.85)}
+)
 
 
 def family_parts(family: str) -> tuple[str, bool, bool]:
@@ -144,8 +149,11 @@ def base_family_of(family: str) -> str:
     return family_parts(family)[0]
 
 
-def log_rho_nom(value: object) -> float:
-    """ln of the planned nominal load, clamped to ``RHO_NOM_CLAMP``; refuses a missing value."""
+def log_rho_nom(value: object, clamp: tuple[float, float] | None) -> float:
+    """ln of the planned nominal load, clamped to the model's interval; refuses a missing value
+    and a missing interval (no silent default, reviewer ruling 2026-12-08 Q13)."""
+    if clamp is None:
+        raise ValueError("a *_rho service kernel needs its stored rho_nom clamp interval; none is set")
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
     rho = float(value) if is_number else math.nan
     if not math.isfinite(rho) or rho <= 0.0:
@@ -153,7 +161,25 @@ def log_rho_nom(value: object) -> float:
             "a *_rho service family needs the planned rho_target of the row as a positive finite "
             f"number, got {value!r}"
         )
-    return math.log(min(RHO_NOM_CLAMP[1], max(RHO_NOM_CLAMP[0], rho)))
+    return math.log(min(clamp[1], max(clamp[0], rho)))
+
+
+def rho_nom_clamp_for_rows(rows: Sequence[Mapping[str, Any]]) -> tuple[float, float]:
+    """The signed clamp interval of the single model the rows belong to (record 1 §5b).
+
+    Refuses rows without a model_id, rows of more than one model and an unknown model."""
+    ids = {r.get("model_id") for r in rows}
+    if len(ids) != 1:
+        raise ValueError(
+            f"a *_rho service kernel is fitted on the rows of one model; got model_id values {sorted(map(repr, ids))}"
+        )
+    (model_id,) = ids
+    if not isinstance(model_id, str) or model_id not in RHO_NOM_CLAMP_BY_MODEL:
+        raise ValueError(
+            f"no signed rho_nom clamp interval for model_id {model_id!r} "
+            f"(known: {sorted(RHO_NOM_CLAMP_BY_MODEL)})"
+        )
+    return RHO_NOM_CLAMP_BY_MODEL[model_id]
 _TASK_CLASS_ALIASES = {
     "short_qa": "SYNTHETIC_RETRIEVAL",
     "summarization": "BOUNDED_SUMMARIZATION",
@@ -175,6 +201,9 @@ class ServiceModel:
     uses_q_adm: bool
     task_classes: tuple[str, ...]
     contract: AnalysisContract
+    # (lower, upper) rho_nom clamp of a *_rho kernel, taken at fit time from the signed per-model
+    # values (record 1 §5b, reviewer ruling 2026-12-08 Q13); None for every other family.
+    rho_nom_clamp: tuple[float, float] | None = None
 
 
 class ServiceMoments(tuple[float, float]):
@@ -839,8 +868,10 @@ def fit_service(
         raise ValueError(f"unsupported service model family: {family!r}")
 
     base_family, uses_rho, uses_q_adm = family_parts(family)
+    rho_clamp: tuple[float, float] | None = None
     if uses_rho:
         require_v4_contract(cfg, caller=f"fit_service(family={family!r})")
+        rho_clamp = rho_nom_clamp_for_rows(train)
     else:
         contract_is_v4(cfg)  # refuses a v2 contract that lists task classes
     fixed_rows = [r for r in train if str(r.get("generation_mode")) == "FIXED_LENGTH"]
@@ -849,7 +880,7 @@ def fit_service(
     # without TRAIN rows falls back to all TRAIN rows (unchanged legacy behaviour).
     blocks = (fixed_rows or list(train), nat_rows or list(train))
     designs = tuple(
-        _design_matrix(rows, cfg.task_classes, uses_q_adm=uses_q_adm, uses_rho=uses_rho)
+        _design_matrix(rows, cfg.task_classes, uses_q_adm=uses_q_adm, rho_clamp=rho_clamp)
         for rows in blocks
     )
     if base_family in {"gamma", "weibull"}:
@@ -872,6 +903,7 @@ def fit_service(
         uses_q_adm=uses_q_adm,
         task_classes=cfg.task_classes,
         contract=cfg,
+        rho_nom_clamp=rho_clamp,
     )
 
 
@@ -898,8 +930,9 @@ def _design_matrix(
     task_classes: tuple[str, ...],
     *,
     uses_q_adm: bool,
-    uses_rho: bool = False,
+    rho_clamp: tuple[float, float] | None = None,
 ) -> tuple[list[list[float]], list[float]]:
+    """``rho_clamp`` is the interval of a *_rho fit; None means the family has no ln rho_nom."""
     x_mat: list[list[float]] = []
     y_log: list[float] = []
     for r in rows:
@@ -912,7 +945,7 @@ def _design_matrix(
                 str(r.get("task_class", default_task_class(task_classes))),
                 task_classes,
                 uses_q_adm=uses_q_adm,
-                log_rho=log_rho_nom(r.get("rho_target")) if uses_rho else None,
+                log_rho=log_rho_nom(r.get("rho_target"), rho_clamp) if rho_clamp is not None else None,
             )
         )
         y_log.append(math.log(max(1e-6, float(r["service_s"]))))
@@ -1202,7 +1235,11 @@ def _predict_log_location_median(
         str(x.get("task_class", default_task_class(model.task_classes))),
         model.task_classes,
         uses_q_adm=model.uses_q_adm,
-        log_rho=log_rho_nom(x.get("rho_target")) if family_parts(model.family)[1] else None,
+        log_rho=(
+            log_rho_nom(x.get("rho_target"), model.rho_nom_clamp)
+            if family_parts(model.family)[1]
+            else None
+        ),
     )
     eta = sum(w * f for w, f in zip(weights, vec, strict=True))
     if not math.isfinite(eta):
@@ -1715,7 +1752,7 @@ def _score_fitted_family_on_selection(
         return {"rho_target": row.get("rho_target")} if model_uses_rho else {}
 
     def rho_key(row: Mapping[str, Any]) -> tuple[object, ...]:
-        return (log_rho_nom(row.get("rho_target")),) if model_uses_rho else ()
+        return (log_rho_nom(row.get("rho_target"), model.rho_nom_clamp),) if model_uses_rho else ()
 
     online_cache: dict[tuple[object, ...], tuple[tuple[DistributionSpec, ...], tuple[float, ...]]] = {}
     oracle_cache: dict[tuple[object, ...], DistributionSpec] = {}
@@ -2321,7 +2358,7 @@ def build_default_feature_policy(
             "ordered_service_rho_feature": "log_rho_nom",
             "ordered_service_q_feature": "log1p_q_adm",
             "service_feature_order": "base, then log_rho_nom (*_rho), then log1p_q_adm (*_q)",
-            "rho_nom_clamp": list(RHO_NOM_CLAMP),
+            "rho_nom_clamp": {m: list(c) for m, c in sorted(RHO_NOM_CLAMP_BY_MODEL.items())},
             "ordered_length_features": ["log1p_step_n", "log1p_input_tokens"],
             "length_weight_order": ["intercept", "log1p_step_n", "log1p_input_tokens"],
             "task_classes": [],
@@ -2426,7 +2463,7 @@ def _service_model_to_payload(model: ServiceModel, label: str = "service_model")
     if not samples or any(s <= 0.0 for s in samples):
         raise ManifestIntegrityError(f"{label}.empirical_samples must be non-empty and strictly positive")
 
-    return {
+    payload: dict[str, object] = {
         "family": model.family,
         "weights_fixed": w_fixed,
         "weights_natural": w_nat,
@@ -2436,6 +2473,33 @@ def _service_model_to_payload(model: ServiceModel, label: str = "service_model")
         "task_classes": list(model.task_classes),
         "contract": contract_payload,
     }
+    # Reviewer ruling 2026-12-08 Q13: only a *_rho kernel carries the key, so the payload (and
+    # digest) of every other kernel, and of every manifest frozen before, is unchanged.
+    if model_uses_rho:
+        payload["rho_nom_clamp"] = list(_require_signed_rho_clamp(model.rho_nom_clamp, label))
+    elif model.rho_nom_clamp is not None:
+        raise ManifestIntegrityError(
+            f"{label}.rho_nom_clamp must be None for family={model.family!r} (no ln rho_nom column)"
+        )
+    return payload
+
+
+def _require_signed_rho_clamp(value: object, label: str) -> tuple[float, float]:
+    """A *_rho kernel's clamp interval must be one of the signed per-model values (record 1 §5b)."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ManifestIntegrityError(
+            f"{label}.rho_nom_clamp of a *_rho kernel must be a (lower, upper) pair, got {value!r}"
+        )
+    pair = (
+        _require_strict_float(value[0], f"{label}.rho_nom_clamp"),
+        _require_strict_float(value[1], f"{label}.rho_nom_clamp"),
+    )
+    if pair not in set(RHO_NOM_CLAMP_BY_MODEL.values()):
+        raise ManifestIntegrityError(
+            f"{label}.rho_nom_clamp {list(pair)} is not a signed per-model interval "
+            f"{ {m: list(c) for m, c in sorted(RHO_NOM_CLAMP_BY_MODEL.items())} }"
+        )
+    return pair
 
 
 def _service_model_from_payload(
@@ -2454,6 +2518,15 @@ def _service_model_from_payload(
         "task_classes",
         "contract",
     }
+    family_uses_rho = isinstance(payload.get("family"), str) and family_parts(str(payload["family"]))[1]
+    if family_uses_rho:
+        if "rho_nom_clamp" not in payload:
+            raise ManifestIntegrityError(
+                f"{label}: a *_rho kernel without rho_nom_clamp is refused (reviewer ruling 2026-12-08 Q13)"
+            )
+        expected_keys = expected_keys | {"rho_nom_clamp"}
+    elif "rho_nom_clamp" in payload:
+        raise ManifestIntegrityError(f"{label}.rho_nom_clamp is only allowed for a *_rho kernel")
     if set(payload.keys()) != expected_keys:
         raise ManifestIntegrityError(f"{label} keys mismatch: {sorted(payload.keys())}")
     if (
@@ -2482,6 +2555,9 @@ def _service_model_from_payload(
         uses_q_adm=bool(payload["uses_q_adm"]),
         task_classes=tuple(str(t) for t in payload["task_classes"]),
         contract=contract,
+        rho_nom_clamp=(
+            _require_signed_rho_clamp(payload["rho_nom_clamp"], label) if family_uses_rho else None
+        ),
     )
     _service_model_to_payload(model, label)
     return model
@@ -3825,8 +3901,13 @@ def freeze_models(
     selection_report: SelectionReport,
     *,
     freeze_context: FreezeContext | None = None,
+    train_rho_rows: Sequence[Mapping[str, Any]] | None = None,
 ) -> ModelManifest:
-    """Freeze fitted length and winning service models into an immutable, content-verified v2 ModelManifest."""
+    """Freeze fitted length and winning service models into an immutable, content-verified v2 ModelManifest.
+
+    ``train_rho_rows`` are the TRAIN rows a *_rho winner was fitted on; required for a *_rho winner
+    and refused otherwise. The stored clamp interval must equal the model's signed interval and
+    [min, max] of their rho_target (record 1 §5b, reviewer ruling 2026-12-08 Q13)."""
     if freeze_context is None or not isinstance(freeze_context, FreezeContext):
         raise ManifestIntegrityError("freeze_models requires an explicit FreezeContext")
     if not isinstance(models, Mapping) or set(models.keys()) not in (
@@ -3850,6 +3931,8 @@ def freeze_models(
         raise ManifestIntegrityError(
             f"length model did not converge ({length_model.iterations} iterations); refusing to freeze"
         )
+
+    _check_rho_clamp_against_train_rho(service_model, train_rho_rows)
 
     frozen_ctx = _freeze_context_from_payload(
         _validate_freeze_context(
@@ -3907,6 +3990,41 @@ def freeze_models(
     )
     verify_model_manifest(final_manifest, digest)
     return final_manifest
+
+
+def _check_rho_clamp_against_train_rho(
+    service_model: ServiceModel, train_rho_rows: Sequence[Mapping[str, Any]] | None
+) -> None:
+    """Reviewer ruling 2026-12-08 Q13 point 2: refuse a *_rho freeze whose stored clamp is not the
+    [min, max] of rho_target over the train_rho rows of one model with that signed interval."""
+    if not family_parts(service_model.family)[1]:
+        if train_rho_rows is not None:
+            raise ManifestIntegrityError(
+                f"train_rho_rows given for family={service_model.family!r}, which has no ln rho_nom column"
+            )
+        return
+    if not train_rho_rows:
+        raise ManifestIntegrityError(
+            f"freezing a *_rho kernel ({service_model.family!r}) needs its train_rho rows to check the clamp"
+        )
+    require_split(train_rho_rows, "TRAIN", caller="freeze_models(train_rho_rows)")
+    try:
+        signed = rho_nom_clamp_for_rows(train_rho_rows)
+    except ValueError as exc:
+        raise ManifestIntegrityError(f"train_rho rows: {exc}") from exc
+    loads = []
+    for r in train_rho_rows:
+        value = r.get("rho_target")
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+            raise ManifestIntegrityError(f"train_rho row without a positive finite rho_target: {value!r}")
+        loads.append(float(value))
+    observed = (min(loads), max(loads))
+    stored = service_model.rho_nom_clamp
+    if stored != signed or stored != observed:
+        raise ManifestIntegrityError(
+            f"rho_nom clamp mismatch: stored {stored}, signed for the train_rho model {signed}, "
+            f"[min, max] of train_rho rho_target {observed}"
+        )
 
 
 def _write_atomic_file(path: Path, content: bytes) -> None:
