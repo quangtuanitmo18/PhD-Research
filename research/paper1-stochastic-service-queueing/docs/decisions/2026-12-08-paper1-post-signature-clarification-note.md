@@ -1,7 +1,7 @@
 # Paper 1 note of 2026-12-08: clarifications after the signatures of records 1 and 2
 
 - **Status:** DRAFT, accepted by the reviewer with seven lines (2026-12-08); awaits the researcher's signature. Category B. Until it is signed, plan task I3 (replacement seeds) and the H3 parts that use replacement runs wait. No other task waits for it.
-- **Ruling implemented:** reviewer ruling of 2026-12-08 on the post-signature batch plan (`docs/plans/2026-12-07-paper1-post-signature-batch-plan.md`, code branch `e119866`), part B; lines 6 and 7 from the reviewer's second ruling of 2026-12-08 (answers Q18 and Q22 (d), part B). Both rulings were relayed by the researcher in chat.
+- **Ruling implemented:** reviewer ruling of 2026-12-08 on the post-signature batch plan (`docs/plans/2026-12-07-paper1-post-signature-batch-plan.md`, code branch `e119866`), part B; lines 6 and 7 from the reviewer's second ruling of 2026-12-08 (answers Q18 and Q22 (d), part B) and the reviewer's ruling on Q28 (line 6 figures). Both rulings were relayed by the researcher in chat.
 - **Clarifies:**
   - record 1 `2026-12-07-paper1-pre-release-campaign-amendment.md` (signed `25a7186`), §6 and §6.1 (a);
   - the pre-DEV note `2026-12-05-paper1-pre-dev-note.md` `:107`;
@@ -38,7 +38,8 @@
 6. **FINAL's qualify includes blocks A/B/C (record 1 §8 and §9; Q17, Q18, Q19).**
    - In the FINAL v4 campaign, qualify runs blocks A/B/C on prompts from the labelled capacity-measurement set, because A′ and candidate-main need a QUALIFIED report of FINAL itself.
    - Per model (`qualify --model <id>`), it also runs two closed-loop k = 16 repeats of the DEV opening (seeds 1101, 1102) and writes `qualification/final-start-capacity-<model>.json`. Collect refuses a model's FINAL block unless that report has `final_block_may_start = true` and that model's qualify ran after the latest server restart.
-   - The extra time and cost against the 1.20 h line of record 1 §8 are reported in P1. The corresponding caps are in P1 (FINAL's qualify cap line, Q12).
+   - A/B/C runs once for both models, before FINAL's freeze step; `qualify --model` runs only the two capacity repeats, right before each block. The top-up campaign follows the same scheme (reviewer, Q28, option (a)).
+   - FINAL's qualify totals 3.92 h / 8.58 USD, i.e. 2.72 h more than the 1.20 h line of record 1 §8. These figures come from the cost model (`cost_model.closed_run` and the pilot-2 run table, at 2.19 USD/h); they are not measured and do not include server start time. They go into P1, with FINAL's qualify cap line (Q12).
 7. **The top-up campaign qualifies on itself (record 1 §9; DR-4 §5; Q22 (d)).**
    - Only the model(s) with topped-up cells are qualified: own preflight, blocks A/B/C, two capacity repeats, and the ratio against the DEV opening.
    - If the ratio deviates by more than 5 %, the top-up is not collected; the gate stays failed and is reported.
