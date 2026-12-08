@@ -198,3 +198,17 @@ Progress (controller, 2026-12-08, continued): A1 partly `efb396f`, `785a5bd`, `5
 27. **Plan D tasks outside this batch plan.** The batch plan lists only what records 1/2 and H3 change. The rest of Plan D (Tasks 3 `rho_target` in the evaluate.py SELECTION/CRPS/B0/G5 paths — today a `_rho` winner gets `G5_RHO_WINNER_PENDING`; 5 `freeze_v4`; 6 3B fit/freeze; 7 source inventory incl. `pipeline_v4.py`; 10 `evaluate_final_v4`; 12 display; 14 DEV/FINAL tree producer) must also be done before (iii) the rehearsal through FINAL and before `analysis_code_hash` is frozen. Proposal: execute them under this approval in Plan D's order after A5–A9, as Category A (Plan D was approved with the sample-size record). Confirm.
 
 Progress (controller, 2026-12-08, continued): A3 `4776206`; A4 `850392d`, `30d4a8c` (G5 diagnostic, D3 order per Q7, G5 status into the v2 receipt; `_rho` winner refused for G5 until Plan D Task 3).
+
+## Round-2 answers (reviewer, 2026-12-08, relayed in chat)
+
+- Q17, Q18, Q19 accepted as proposed. FINAL v4 `qualify --model <id>` runs A/B/C (labelled capacity set) and the two k = 16 replicates (seeds 1101/1102), and writes `qualification/final-start-capacity-<model>.json`. `collect` refuses a model's FINAL block without `final_block_may_start = true`, or without that model's qualify after the latest server restart. `estimate` still refuses FINAL. Extra time and cost against record 1 §8's 1.20 h go into P1. The operating order goes into a main-rental day sheet, an appendix of P1 that the reviewer reviews with P1; no step between the model blocks needs the researcher present. → task **I1b**.
+- Q20 accepted: missing or mixed `model_id` in a `_rho` candidate's TRAIN rows aborts selection (no `candidate_failures` entry). → **F1**.
+- Q21 accepted: skip `evidence_integrity` and `summary.integrity_failures` citing §6D.5/§6D.6, and assert that every old value is identical. → **F2**.
+- Q22 (a)–(c) confirmed. (d): the top-up qualifies on itself like FINAL, only for the model(s) with topped-up cells: own preflight, A/B/C, two capacity replicates, ratio against the DEV opening. Above 5 %, no top-up is collected and the gate stays failed, reported. DEV's report is never copied. P1's top-up cap includes qualify. → **I4b**.
+- Q23, Q24 confirmed.
+- Q25 confirmed, with a test: with S0 = NOT_FITTED, the L1 and L1-const conclusions are still computed in full. → **F3**.
+- Q26 (a), (b), (d) confirmed. (c): the Q_adm diagnostic uses the H3 §2 row filter (completed, state-qualified, NATURAL_EOS). → **F4**.
+- Q27 confirmed: Plan D Tasks 3, 5, 6, 7, 10, 12, 14 run in Plan D order after A5–A9, Category A. The 2026-12-05 index rulings still apply: 3B manifest CARRIED_FROM_7B, E5 adapter per DR-2 R4.6, `rho_target` in FINAL scoring. `G5_RHO_WINNER_PENDING` must be gone before (iii), and (iii) or an integration test must exercise a winning `_rho` kernel from fit to FINAL scoring.
+- Note: the reviewer accepted it with seven lines (records branch `fe1eb66`); it awaits the researcher's signature. I3 and the H3 replacement-run part start after that signature.
+
+Order of the remaining work: F1–F4, I1b + I4b, A5–A9, Plan D 3 → 5 → 6 → 7 → 10 → 12 → 14, then (iii), G1, P1 (with the rental-day sheet).
