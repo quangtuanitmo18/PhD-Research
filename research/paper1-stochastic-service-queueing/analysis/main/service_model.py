@@ -2108,6 +2108,16 @@ def select_service_family_v4(
         if not train_rho:
             raise ValueError("select_service_family_v4: train_rho rows must not be empty (DR-2 R4.4 point 1)")
         require_split(train_rho, "TRAIN", caller="select_service_family_v4(train_rho)")
+        # Reviewer ruling 2026-12-08 (second) Q20: a missing or mixed model_id in the TRAIN rows of
+        # a *_rho candidate is a data error; selection stops here instead of recording the
+        # candidate in candidate_failures and continuing.
+        rho_model_ids = {r.get("model_id") for r in train_rho}
+        if len(rho_model_ids) != 1 or None in rho_model_ids:
+            raise ValueError(
+                "select_service_family_v4: the train_rho rows of the *_rho candidates must carry one "
+                f"model_id; got {sorted(map(repr, rho_model_ids))} (data error, selection stopped; "
+                "reviewer ruling 2026-12-08 Q20)"
+            )
 
     def fit_rows(fam: str) -> Sequence[Mapping[str, Any]]:
         return train_rho if family_parts(fam)[1] and train_rho is not None else train

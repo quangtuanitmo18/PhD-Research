@@ -547,6 +547,25 @@ def test_select_v4_empty_train_rho_raises() -> None:
         sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=sel, contract=v4_contract())
 
 
+def test_rho_selection_stops_on_missing_or_mixed_model_id() -> None:
+    """Reviewer ruling 2026-12-08 (second) Q20: a missing or mixed model_id in the TRAIN rows of a
+    *_rho candidate is a data error. Selection stops; it is not a candidate_failures entry."""
+    train_kernel, train_rho, sel = _rho_selection_data()
+    missing = [{k: v for k, v in r.items() if k != "model_id"} if i == 0 else r
+               for i, r in enumerate(train_rho)]
+    with pytest.raises(ValueError, match=r"select_service_family_v4: .*model_id.*Q20"):
+        sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=missing,
+                                    contract=v4_contract())
+    mixed = [{**r, "model_id": "external3b"} if i % 2 else r for i, r in enumerate(train_rho)]
+    with pytest.raises(ValueError, match=r"select_service_family_v4: .*model_id.*Q20"):
+        sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=mixed,
+                                    contract=v4_contract())
+    # a clean candidate set still selects
+    report, rec = sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=train_rho,
+                                              contract=v4_contract())
+    assert report is not None and rec["candidate_failures"] == {}
+
+
 def test_duan_scale_of_a_rho_candidate_uses_train_rho(monkeypatch) -> None:
     train_kernel, train_rho, sel = _rho_selection_data()
     real_check, calls = sm.mean_preservation_check, {"n": 0}
