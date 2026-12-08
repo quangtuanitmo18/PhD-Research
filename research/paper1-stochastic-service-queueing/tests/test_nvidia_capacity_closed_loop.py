@@ -934,15 +934,27 @@ def test_rental1_measurement_report_unchanged() -> None:
     report = report_mod.build_report(root / "analysis-extract-001", root / "analysis-extract-001" / "workload")
     expected = json.loads((root / "reports-001" / "measurement_report_v4.json").read_text(encoding="utf-8"))
 
-    def strip(value: Any) -> Any:  # code hashes may differ between the export and this tree
+    # New sections added after the export was written (reviewer ruling 2026-12-08 (second) Q21):
+    # evidence_integrity (top level): sample-size record §6D.5 (F3) and §6D.6 (G4);
+    # summary.integrity_failures: sample-size record §6D.5 (F3) and §6D.6 (G4).
+    new_paths = {("evidence_integrity",), ("summary", "integrity_failures")}
+
+    def strip(value: Any, path: tuple[str, ...] = ()) -> Any:  # code hashes may differ between the export and this tree
         if isinstance(value, dict):
             # send_to_queued: by the signed uniform-cap amendment C2 (2026-11-25), a new per-run section
             # budget_record: a new per-run information section by the signed D4 note §7 (2026-11-29)
-            return {k: strip(v) for k, v in value.items()
+            return {k: strip(v, (*path, k)) for k, v in value.items()
                     if "code_sha" not in k and "source_sha" not in k
-                    and k not in {"send_to_queued", "budget_record"}}
+                    and k not in {"send_to_queued", "budget_record"}
+                    and (*path, k) not in new_paths}
         if isinstance(value, list):
-            return [strip(v) for v in value]
+            return [strip(v, path) for v in value]
         return value
 
-    assert strip(json.loads(json.dumps(report))) == strip(expected)
+    new = json.loads(json.dumps(report))
+    # the two new sections exist in the new report and not in the old one, so skipping them hides
+    # no old value
+    assert "evidence_integrity" in new and "integrity_failures" in new["summary"]
+    assert "evidence_integrity" not in expected and "integrity_failures" not in expected["summary"]
+    # every other old value is identical
+    assert strip(new) == strip(expected)
