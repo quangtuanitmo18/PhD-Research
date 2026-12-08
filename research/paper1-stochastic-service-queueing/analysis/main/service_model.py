@@ -185,6 +185,29 @@ def log_rho_nom(value: object, clamp: tuple[float, float] | None) -> float:
     return math.log(min(clamp[1], max(clamp[0], rho)))
 
 
+# Reviewer ruling 2026-12-08 (third) Q31, clamp check (F7): a *_rho kernel whose fit rows' rho_nom
+# [min, max] is not the signed interval of the model is excluded with a reason, not a crash.
+EXCLUDED_RHO_NOM_RANGE = "EXCLUDED_RHO_NOM_RANGE"
+
+
+def rho_nom_range_exclusion(rows: Sequence[Mapping[str, Any]], model_id: str) -> tuple[str | None, dict[str, Any]]:
+    """(reason or None, check record): the [min, max] of the rows' positive finite rho_target against the
+    signed interval of ``model_id`` (record 1 §5b). The reason is None when they are equal, i.e. when
+    the freeze-time check of ``freeze_models`` would accept the kernel's stored clamp."""
+    signed = RHO_NOM_CLAMP_BY_MODEL[model_id]
+    loads = [float(r["rho_target"]) for r in rows
+             if isinstance(r.get("rho_target"), (int, float)) and not isinstance(r.get("rho_target"), bool)
+             and math.isfinite(r["rho_target"]) and r["rho_target"] > 0]
+    observed = (min(loads), max(loads)) if loads else None
+    check: dict[str, Any] = {"model_id": model_id, "signed": list(signed),
+                             "observed": None if observed is None else list(observed)}
+    if observed == signed:
+        return None, check
+    reason = (f"*_rho kernel excluded: the rho_nom range {observed} of its fit rows is not the signed interval "
+              f"{signed} of {model_id} (record 1 of 2026-12-07 §5b; reviewer ruling 2026-12-08 Q31)")
+    return reason, check
+
+
 def rho_nom_clamp_for_rows(rows: Sequence[Mapping[str, Any]]) -> tuple[float, float]:
     """The signed clamp interval of the single model the rows belong to (record 1 §5b).
 
@@ -2149,6 +2172,17 @@ def select_service_family_v4(
                 "(reviewer ruling 2026-12-08 Q29)"
             )
 
+    # Reviewer ruling 2026-12-08 (third) Q31 (F7): *_rho candidates whose train_rho rows do not span the
+    # signed rho_nom interval are excluded with a reason (never a crash at freeze); the others go on.
+    excluded: dict[str, str] = {}
+    range_check: dict[str, Any] | None = None
+    if rho_families:
+        (rho_model,) = {r.get("model_id") for r in train_rho}  # type: ignore[union-attr]
+        range_reason, range_check = rho_nom_range_exclusion(train_rho, str(rho_model))  # type: ignore[arg-type]
+        if range_reason is not None:
+            excluded = dict.fromkeys(rho_families, range_reason)
+        range_check["excluded"] = list(excluded)
+
     def fit_rows(fam: str) -> Sequence[Mapping[str, Any]]:
         return train_rho if family_parts(fam)[1] and train_rho is not None else train
 
@@ -2156,6 +2190,9 @@ def select_service_family_v4(
     failures: dict[str, str] = {}
     checks: dict[str, dict[str, object]] = {}
     for fam in order:
+        if fam in excluded:
+            failures[fam] = excluded[fam]
+            continue
         try:
             models[fam] = fit_service(fit_rows(fam), fam, cfg)
             checks[fam] = mean_preservation_check(models[fam], selection)
@@ -2174,10 +2211,13 @@ def select_service_family_v4(
     }
     # Reviewer ruling 2026-12-05 B point 7: every candidate is listed with a status.
     kernel_status: dict[str, str] = {
-        f: "FIT_FAILED" if f in failures else ("ELIGIBLE" if checks[f]["eligible"] else "NOT_MEAN_PRESERVING")
+        f: EXCLUDED_RHO_NOM_RANGE if f in excluded else "FIT_FAILED" if f in failures
+        else ("ELIGIBLE" if checks[f]["eligible"] else "NOT_MEAN_PRESERVING")
         for f in order
     }
     record["kernel_status"] = kernel_status
+    if range_check is not None:
+        record["rho_nom_range_check"] = range_check
     eligible = tuple(f for f in order if f in checks and checks[f]["eligible"])
     if eligible:
         report = select_service_family(
@@ -3742,9 +3782,16 @@ def _validate_freeze_context(
             f"invalid selection_provenance.evidence_kind: {ev_kind!r}"
         )
     if no_kernel:
+        # 7B (F6): no parent. 3B whose carried *_rho family was excluded (F7, Q31): the parent keys are
+        # kept (hex64); the carried-report digest is checked against the parent by verify_carried_manifest.
         present = [k for k in PARENT_SELECTION_PROVENANCE_KEYS if k in ctx.selection_provenance]
-        if ev_kind == CARRIED_EVIDENCE_KIND or present:
-            raise ManifestIntegrityError("a freeze with no eligible kernel carries no parent selection report")
+        if ev_kind == CARRIED_EVIDENCE_KIND:
+            for key in PARENT_SELECTION_PROVENANCE_KEYS:
+                if key not in ctx.selection_provenance:
+                    raise ManifestIntegrityError(f"a 3B freeze with no kernel needs selection_provenance.{key}")
+                _require_hex64(ctx.selection_provenance[key], f"selection_provenance.{key}")
+        elif present:
+            raise ManifestIntegrityError("a 7B freeze with no eligible kernel carries no parent selection report")
     else:
         _validate_carried_provenance(ctx.selection_provenance, selection_report)
 

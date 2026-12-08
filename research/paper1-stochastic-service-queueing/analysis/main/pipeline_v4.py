@@ -969,6 +969,11 @@ _V4_BLOCK_KEYS: Final = frozenset({
 # freeze; every M3-dependent item is NOT_EVALUATED with a reason; L1 and L1-const are frozen and scored.
 M3_NO_ELIGIBLE_KERNEL: Final = "UNSUPPORTED_NO_ELIGIBLE_KERNEL"
 M3_STATUS_KEY: Final = "m3_status"
+# Reviewer ruling 2026-12-08 (third) Q31, clamp check (F7): a 3B *_rho refit whose OPEN-DEV-3B TRAIN rows
+# do not span the signed (0.20, 0.85) gives no 3B kernel; 3B M3 is UNSUPPORTED with the reason, and the
+# 3B length model, B0 and L1 / L1-const inputs are frozen and scored (E5 L1).
+M3_3B_RHO_NOM_RANGE: Final = "UNSUPPORTED_3B_RHO_NOM_RANGE"
+M3_EXCLUDED_KEY: Final = "m3_excluded"
 NO_KERNEL_REASON: Final = (
     "no eligible kernel (select_service_family_v4 step 3; record 2 of 2026-12-07 §1.1): no M3 is frozen "
     "(reviewer ruling 2026-12-08 Q30)"
@@ -1174,8 +1179,10 @@ def v4_block(manifest: Any) -> dict[str, Any]:
         raise ValueError(f"the manifest has no {V4_BLOCK_KEY!r} block in evaluation_policy (not a v4 freeze)")
     b = policy[V4_BLOCK_KEY]
     report = getattr(manifest, "selection_report", None)
-    carried = getattr(report, "scoring_mode", None) == sm.CARRIED_SCORING_MODE  # the 3B freeze (Plan D Task 6)
-    no_kernel = getattr(manifest, "service_model", None) is None  # F6: no eligible kernel, no M3
+    no_kernel = getattr(manifest, "service_model", None) is None  # F6 / F7: no kernel, no M3
+    carried = (getattr(report, "scoring_mode", None) == sm.CARRIED_SCORING_MODE  # the 3B freeze (Plan D Task 6)
+               or (no_kernel and (getattr(ctx, "selection_provenance", None) or {}).get("evidence_kind")
+                   == sm.CARRIED_EVIDENCE_KIND))
     keys = _V4_BLOCK_KEYS | {REFIT_3B_BLOCK_KEY} if carried else _V4_BLOCK_KEYS
     if no_kernel:
         keys = keys | {M3_STATUS_KEY}
@@ -1192,14 +1199,20 @@ def v4_block(manifest: Any) -> dict[str, Any]:
             refit = sm._validate_refit_3b_block(b[REFIT_3B_BLOCK_KEY])
         except sm.ManifestIntegrityError as exc:
             raise ValueError(f"v4 block: {exc}") from exc
-        if refit["family"] != manifest.winning_family:
+        if not no_kernel and refit["family"] != manifest.winning_family:
             raise ValueError(f"v4 block refit_3b family {refit['family']!r} is not the frozen family")
     if no_kernel:
         m3 = b[M3_STATUS_KEY]
-        if (not isinstance(m3, Mapping) or m3.get("status") != M3_NO_ELIGIBLE_KERNEL
-                or _jsonable(m3.get("not_evaluated")) != _jsonable(NO_KERNEL_NOT_EVALUATED)):
+        if carried:
+            ok = (isinstance(m3, Mapping) and m3.get("status") == M3_3B_RHO_NOM_RANGE
+                  and isinstance(m3.get("reason"), str) and bool(m3["reason"]))
+        else:
+            ok = (isinstance(m3, Mapping) and m3.get("status") == M3_NO_ELIGIBLE_KERNEL
+                  and _jsonable(m3.get("not_evaluated")) == _jsonable(NO_KERNEL_NOT_EVALUATED))
+        if not ok:
             raise ValueError(f"v4 block {M3_STATUS_KEY} of a freeze with no kernel must be {M3_NO_ELIGIBLE_KERNEL} "
-                             "with the NOT_EVALUATED reasons of H2, RQ3, e_spec/e_cond, G5 and H3")
+                             "(7B, with the NOT_EVALUATED reasons of H2, RQ3, e_spec/e_cond, G5 and H3) or "
+                             f"{M3_3B_RHO_NOM_RANGE} (3B, with its reason)")
         if b["wp5_status"].get("status") != "UNSUPPORTED":
             raise ValueError("v4 block of a freeze with no kernel: wp5_status must be UNSUPPORTED")
     used = b["mu_hat_used"]
@@ -1411,10 +1424,15 @@ def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, pa
     parent_status = parent_block["mean_preservation"].get("status")
     smeared = parent_status == sm.MEAN_ELIGIBLE_AFTER_SMEARING
     refit_model, refit = refit_3b_kernel(dev, family=parent.winning_family, smeared=smeared)
-    report = carried_selection_report(parent.selection_report, refit_model)
+    exclusion, range_check = (sm.rho_nom_range_exclusion(dev.train_rho, model_id)
+                              if sm.family_parts(parent.winning_family)[1] else (None, None))
     baseline = sm.fit_service(list(dev.train_kernel), B0_FAMILY, cfg)
-    s0_fit = sm.fit_s0(list(dev.s0_rows), winning_family=report.winning_family, contract=cfg,
-                       length_model=length_model)
+    if exclusion is not None:  # F7 (Q31): no 3B kernel, so no carried report and no S0
+        report, s0_fit = None, None
+    else:
+        report = carried_selection_report(parent.selection_report, refit_model)
+        s0_fit = sm.fit_s0(list(dev.s0_rows), winning_family=report.winning_family, contract=cfg,
+                           length_model=length_model)
     mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id)
     lambda_cap = mu_hat.get("lambda_cap_hat_rps")
     freeze = load_scenario_freeze(campaign_dir)
@@ -1433,16 +1451,20 @@ def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, pa
         "evidence_kind": sm.CARRIED_EVIDENCE_KIND,
         "ledger_sha256": rows_report["ledger_sha256"],
         "asset_manifest_sha256": rows_report["asset_manifest_sha256"],
-        "fitted_model_sha256": compute_fitted_model_sha256(report, length_model, s0_fit),
+        "fitted_model_sha256": None if report is None else compute_fitted_model_sha256(report, length_model, s0_fit),
         "parent_manifest_sha256": parent.manifest_sha256,
         "parent_selection_report_sha256": sm.carried_selection_report_sha256(parent.selection_report),
     }
     mean_preservation = {"status": NOT_CHECKED_NO_3B_SELECTION, "parent_status": parent_status,
                          REFIT_3B_BLOCK_KEY: refit}
+    if exclusion is not None:
+        mean_preservation.update({M3_EXCLUDED_KEY: exclusion, "rho_nom_range_check": range_check})
     return DevFit(
         model_id=model_id, length_model=length_model, selection_report=report,
         mean_preservation=_jsonable(mean_preservation), baseline=baseline,
-        s0_identity=_jsonable(sm.s0_identity_payload(s0_fit)), s0_status=s0_fit.status, mu_hat=_jsonable(mu_hat),
+        s0_identity=None if s0_fit is None else _jsonable(sm.s0_identity_payload(s0_fit)),
+        s0_status=f"NOT_FITTED: {M3_3B_RHO_NOM_RANGE} (no 3B kernel)" if s0_fit is None else s0_fit.status,
+        mu_hat=_jsonable(mu_hat),
         lambda_cap_rps=None if lambda_cap is None else float(lambda_cap),
         deadlines_s=tuple(float(d) for d in deadlines), deadline_source=_jsonable(source), d0_s=float(d0),
         h3={**_NOT_EVALUATED_3B, "reason": "H3 is evaluated on main7b (H3 amendment 2026-12-07)"},
@@ -1474,6 +1496,10 @@ def freeze_3b_v4(
     _verified_7b_parent(parent)
     if fit3b.provenance.get("parent_manifest_sha256") != parent.manifest_sha256:
         raise ValueError("freeze_3b_v4: the DEV-3B fit was made from another parent manifest")
+    if fit3b.selection_report is None:
+        return _freeze_3b_no_kernel(fit3b, parent=parent, q1_state_contract=q1_state_contract,
+                                    final_schedule_hashes=final_schedule_hashes, final_plans=final_plans,
+                                    train_rho_rows=train_rho_rows, h1b=h1b)
     report = fit3b.selection_report
     if (report is None or report.scoring_mode != sm.CARRIED_SCORING_MODE
             or sm.carried_selection_report_sha256(report) != sm.carried_selection_report_sha256(parent.selection_report)):
@@ -1499,6 +1525,45 @@ def freeze_3b_v4(
                        rho_fit_rows=V4_RHO_FIT_ROWS_3B, extra_block={REFIT_3B_BLOCK_KEY: dict(refit)})
 
 
+def _freeze_3b_no_kernel(
+    fit3b: DevFit, *, parent: Any, q1_state_contract: Mapping[str, Any], final_schedule_hashes: Mapping[str, str],
+    final_plans: Mapping[str, Any], train_rho_rows: Sequence[Mapping[str, Any]] | None, h1b: Mapping[str, Any] | None,
+) -> Any:
+    """F7 (reviewer ruling 2026-12-08 Q31): the 3B freeze when the carried *_rho family was excluded (its
+    OPEN-DEV-3B TRAIN rows do not span the signed interval): no 3B kernel; 3B M3 UNSUPPORTED with the reason;
+    the 3B length model, B0 and L1 / L1-const inputs frozen; the parent binding kept."""
+    from analysis.main import service_model as sm
+
+    mp = fit3b.mean_preservation or {}
+    reason = mp.get(M3_EXCLUDED_KEY)
+    if (not isinstance(reason, str) or not reason or fit3b.s0_identity is not None
+            or fit3b.provenance.get("fitted_model_sha256") is not None or REFIT_3B_BLOCK_KEY not in mp):
+        raise ValueError("freeze_3b_v4: a DEV-3B fit without a carried report must be fit_3b_v4's *_rho range "
+                         "exclusion (no S0, no fitted-model digest, a refit_3b record and the reason)")
+    if fit3b.provenance.get("parent_selection_report_sha256") != sm.carried_selection_report_sha256(
+            parent.selection_report):
+        raise ValueError("freeze_3b_v4: the DEV-3B fit does not name the parent's selection report")
+    status = q1_state_contract.get("status") if isinstance(q1_state_contract, Mapping) else None
+    parent_q1 = parent.freeze_context.evaluation_policy["queue_policy"]["q1_state_contract"]
+    if status == "FROZEN_WP5":
+        if _jsonable(dict(q1_state_contract)) != _jsonable(dict(parent_q1)):
+            raise ValueError("freeze_3b_v4: a FROZEN_WP5 q1_state_contract must be the parent's frozen contract")
+    elif status == "UNSUPPORTED":
+        _unsupported_q1(q1_state_contract)
+    else:
+        raise ValueError(f"q1_state_contract must be the parent's FROZEN_WP5 contract or UNSUPPORTED with a reason, "
+                         f"got status {status!r}")
+    if train_rho_rows is not None:
+        raise ValueError("freeze_3b_v4: the excluded *_rho refit is not frozen, so no train_rho_rows are taken")
+    contract = {"status": "UNSUPPORTED", "reason": f"{M3_3B_RHO_NOM_RANGE}: {reason}"}
+    m3 = {"status": M3_3B_RHO_NOM_RANGE, "reason": reason,
+          "not_evaluated": {"E5_M3_CALIBRATED": f"{M3_3B_RHO_NOM_RANGE}: no 3B kernel; {reason}",
+                            "G5": G5_NOT_EVALUATED_3B}}
+    return _freeze_fit(fit3b, contract=contract, wp5_status=dict(contract), final_schedule_hashes=final_schedule_hashes,
+                       final_plans=final_plans, h1b=h1b, train_rho_rows=None, rho_fit_rows=V4_RHO_FIT_ROWS_3B,
+                       extra_block={REFIT_3B_BLOCK_KEY: dict(mp[REFIT_3B_BLOCK_KEY]), M3_STATUS_KEY: m3})
+
+
 def verify_carried_manifest(manifest3b: Any, *, parent: Any) -> None:
     """Bind a verified 3B manifest to its verified parent 7B manifest: the recorded parent digest, the
     carried report fields (digest), the 7B SELECTION provenance and the family. ``ValueError`` if not."""
@@ -1506,7 +1571,11 @@ def verify_carried_manifest(manifest3b: Any, *, parent: Any) -> None:
 
     _verified_7b_parent(parent)
     sm.verify_model_manifest(manifest3b, manifest3b.manifest_sha256)
-    if manifest3b.selection_report.scoring_mode != sm.CARRIED_SCORING_MODE:
+    no_kernel = manifest3b.service_model is None  # F7: the carried *_rho family excluded on 3B rows
+    if no_kernel:
+        if manifest3b.freeze_context.selection_provenance.get("evidence_kind") != sm.CARRIED_EVIDENCE_KIND:
+            raise ValueError("verify_carried_manifest: not a CARRIED_FROM_7B manifest")
+    elif manifest3b.selection_report.scoring_mode != sm.CARRIED_SCORING_MODE:
         raise ValueError("verify_carried_manifest: not a CARRIED_FROM_7B manifest")
     sp, psp = manifest3b.freeze_context.selection_provenance, parent.freeze_context.selection_provenance
     if sp["parent_manifest_sha256"] != parent.manifest_sha256:
@@ -1516,7 +1585,8 @@ def verify_carried_manifest(manifest3b: Any, *, parent: Any) -> None:
     for key in ("selection_split_sha256", "selection_run_ids"):
         if _jsonable(sp[key]) != _jsonable(psp[key]):
             raise ValueError(f"verify_carried_manifest: selection_provenance.{key} is not the parent's")
-    if manifest3b.winning_family != parent.winning_family:
+    family = v4_block(manifest3b)[REFIT_3B_BLOCK_KEY]["family"] if no_kernel else manifest3b.winning_family
+    if family != parent.winning_family:
         raise ValueError("verify_carried_manifest: the 3B family is not the parent's")
 
 
@@ -2492,8 +2562,9 @@ def _predictions_of_run(
 ) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for model in models:
-        if model not in L1_MODELS and manifest.service_model is None:  # F6: no eligible kernel, no M3
-            out[model] = {"status": M3_NO_ELIGIBLE_KERNEL, "reason": NO_KERNEL_REASON}
+        if model not in L1_MODELS and manifest.service_model is None:  # F6 / F7: no kernel, no M3
+            m3 = v4_block(manifest)[M3_STATUS_KEY]
+            out[model] = {"status": m3["status"], "reason": m3["reason"]}
             continue
         if model in L1_MODELS and mu is None:
             out[model] = {"status": NOT_EVALUATED_NO_MU_HAT,
@@ -2906,6 +2977,7 @@ __all__ = [
     "G5_NOT_EVALUATED_3B",
     "H3_MODEL_ID",
     "L_BIN_RANGES_V4",
+    "M3_3B_RHO_NOM_RANGE",
     "M3_NO_ELIGIBLE_KERNEL",
     "M8_FINAL_SCHEMA",
     "MODELS_V4",
