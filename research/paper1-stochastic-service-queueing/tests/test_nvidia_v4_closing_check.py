@@ -505,3 +505,48 @@ def test_closing_check_refuses_without_the_opening_runtime_config(tmp_path, caps
     err = capsys.readouterr().err
     assert "CLOSING_POOL_MISMATCH" in err and "nvidia-campaign-v4-dev-3b" in err and "runtime-config.json" in err
     assert not runner.requests and not (camp / "closing").exists()
+
+
+# ---- record 1 of 2026-12-07 §9.4: the FINAL-start / DEV-opening ratio with the 5 % stop ---------------
+
+
+def _final_start(opening_mu: list[float], final_mu: list[float | None]) -> dict[str, Any]:
+    opening = _opening_dict(mu=opening_mu)
+    entries = [
+        _entry(i, seed, mu, status=cq.STATUS_RESOLVED if mu is not None else cq.STATUS_UNRESOLVED)
+        for i, (seed, mu) in enumerate(zip(cq.QUALIFICATION_SEEDS, final_mu), start=1)
+    ]
+    agg = cq.aggregate_replicates(entries, qualification_completions=1600)
+    return cq.build_final_start_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
+                                             entries=entries, aggregate=agg, qualification_completions=1600)
+
+
+def test_final_start_ratio_stop() -> None:
+    """Record 1 §9.4: ratio 1.051 stops before the model's FINAL block, 1.049 continues; the ratio is on the
+    replicate means (§2) with the per-seed ratios beside it; the threshold is R4.12's 5 %."""
+    from paper1.nvidia_calibration import HOST_IDENTITY_TOLERANCE
+
+    assert cq.FINAL_START_STOP_ABOVE == HOST_IDENTITY_TOLERANCE == 0.05
+    stop = _final_start([10.0, 10.0], [10.61, 10.41])  # means 10.51 / 10.0
+    assert stop["ratio"] == pytest.approx(1.051)
+    assert stop["final_block_may_start"] is False and stop["decision"] == cq.FINAL_START_STOP
+    assert stop["reason"].startswith("FINAL_START_CAPACITY_RATIO_OUTSIDE_5PCT")
+    go = _final_start([10.0, 10.0], [10.59, 10.39])  # means 10.49 / 10.0
+    assert go["ratio"] == pytest.approx(1.049)
+    assert go["final_block_may_start"] is True and go["decision"] == cq.FINAL_START_CONTINUE and go["reason"] is None
+    low = _final_start([10.0, 10.0], [9.48, 9.50])  # 0.949: below by more than 5 %
+    assert low["final_block_may_start"] is False
+    assert [p["ratio"] for p in go["paired"]] == [pytest.approx(1.059), pytest.approx(1.039)]
+    assert go["pairing"] == "REPLICATE_MEANS" and go["paired_seeds"] == [1101, 1102]
+    assert go["enters_scenario_freeze"] is False  # §9.3: no rate is re-derived from it
+    assert go["schema"] == cq.FINAL_START_REPORT_SCHEMA
+
+
+def test_final_start_without_both_pairs_does_not_start_the_block() -> None:
+    """R4.12 "FINAL may start only if" within 5 %: no ratio (a seed unresolved, or a one-replicate opening)
+    gives no start."""
+    unresolved = _final_start([10.0, 10.0], [10.0, None])
+    assert unresolved["ratio"] is None and unresolved["final_block_may_start"] is False
+    assert unresolved["reason"].startswith("NO_RATIO")
+    one_seed_opening = _final_start([10.0], [10.0, 10.0])
+    assert one_seed_opening["ratio"] is None and one_seed_opening["final_block_may_start"] is False

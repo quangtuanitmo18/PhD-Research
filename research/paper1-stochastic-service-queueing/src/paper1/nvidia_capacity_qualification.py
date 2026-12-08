@@ -98,6 +98,15 @@ CLOSING_ACTION = "NONE_DESCRIPTIVE"
 CLOSING_PAIRED_SEEDS: tuple[int, ...] = QUALIFICATION_SEEDS
 S6_OPENING_CAMPAIGN = {"main7b": "nvidia-campaign-v4-dev", "external3b": "nvidia-campaign-v4-dev-3b"}
 
+# Record 1 of 2026-12-07 §9.4: the FINAL-start / DEV-opening capacity ratio per model. FINAL qualifies on
+# itself (§9.1) with the DEV opening's workload, seeds and procedure; if the ratio (replicate means, §2)
+# departs from 1 by more than the R4.12 threshold (``nvidia_calibration.HOST_IDENTITY_TOLERANCE``, 5 %),
+# that model's FINAL block does not start. The ratio is never a rate: FINAL re-derives nothing (§9.3).
+FINAL_START_REPORT_SCHEMA = "paper1-nvidia-final-start-capacity-v1"
+FINAL_START_STOP_ABOVE = 0.05
+FINAL_START_CONTINUE = "CONTINUE"
+FINAL_START_STOP = "STOP_BEFORE_FINAL_BLOCK"
+
 
 class CapacityQualificationConfigError(ValueError):
     """The runtime config has no signed replicate count or D16 target (``..._MISSING``), or a value
@@ -805,6 +814,71 @@ def build_closing_check_report(
         "relative_change_lambda_vs_opening": lambda_change,
         "action": CLOSING_ACTION,
         "status": status,
+    }
+
+
+def build_final_start_check_report(
+    *,
+    model_id: str,
+    opening: Mapping[str, Any],
+    opening_sha256: str,
+    entries: Sequence[Mapping[str, Any]],
+    aggregate: Mapping[str, Any],
+    qualification_completions: int,
+) -> dict[str, Any]:
+    """Record 1 of 2026-12-07 §9.4: the FINAL-start capacity check of one model. Pure.
+
+    ``opening`` is the DEV opening capacity report (``paper1-nvidia-capacity-v3`` dict, the verbatim DEV
+    copy the FINAL campaign binds); ``entries`` / ``aggregate`` are FINAL's own qualification replicates
+    (seeds 1101, 1102). The ratio is FINAL-start / DEV-opening on the replicate means, with the per-seed
+    ratios beside it (§2, ``paired_replicate_ratio``). ``final_block_may_start`` is true only when the
+    ratio exists and |ratio - 1| <= 0.05 (R4.12: "FINAL may start only if" the new value is within 5 %);
+    otherwise ``decision`` is ``STOP_BEFORE_FINAL_BLOCK`` and the stop is reported. The ratio is reported
+    descriptively beside S6; it never enters the scenario freeze, rho_nom or a schedule (§9.3), and S7 is
+    unchanged.
+    """
+    opening_reps = [
+        {"seed": int(rep["seed"]), "mu16_rps": rep.get("mu16_rps")}
+        for rep in opening.get("replicates") or () if isinstance(rep, Mapping) and "seed" in rep
+    ]
+    ratio, pairs = paired_replicate_ratio(
+        _resolved_mu_by_seed(opening_reps, require_resolved=False),
+        _resolved_mu_by_seed(entries, require_resolved=True),
+    )
+    within = ratio is not None and abs(ratio - 1.0) <= FINAL_START_STOP_ABOVE
+    if ratio is None:
+        reason = "NO_RATIO: both seeds 1101 and 1102 need a positive mu_hat(16) in the DEV opening and a RESOLVED FINAL replicate"
+    elif within:
+        reason = None
+    else:
+        reason = f"FINAL_START_CAPACITY_RATIO_OUTSIDE_5PCT: ratio {ratio:.6f}"
+    return {
+        "schema": FINAL_START_REPORT_SCHEMA,
+        "model_id": str(model_id),
+        "protocol": {
+            "k": QUALIFICATION_K,
+            "seeds": list(QUALIFICATION_SEEDS),
+            "qualification_completions": int(qualification_completions),
+            "method": CAPACITY_METHOD,
+            "pool": "CAPACITY_MEASUREMENT (the DEV opening workload, record 1 §9.1)",
+        },
+        "opening": {"capacity_sha256": str(opening_sha256),
+                    "lambda_cap_hat_rps": _positive_or_none(opening.get("lambda_cap_hat_rps")),
+                    "replicates": opening_reps},
+        "final_start": {"replicates": [dict(e) for e in entries], "aggregate": dict(aggregate)},
+        "paired": [
+            {"seed": p["seed"], "opening_mu16_rps": p["opening_mu16_rps"],
+             "final_start_mu16_rps": p["later_mu16_rps"], "ratio": p["ratio"]}
+            for p in pairs
+        ],
+        "paired_seeds": list(CLOSING_PAIRED_SEEDS),
+        "pairing": "REPLICATE_MEANS",
+        "ratio": ratio,
+        "threshold": FINAL_START_STOP_ABOVE,
+        "final_block_may_start": within,
+        "decision": FINAL_START_CONTINUE if within else FINAL_START_STOP,
+        "reason": reason,
+        "enters_scenario_freeze": False,
     }
 
 

@@ -566,6 +566,28 @@ def _run_stage_mode(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def _allowed_qualification_config_digests(
+    cid: str, release: Mapping[str, Any], cfg_sha: str
+) -> set[str]:
+    """The contract digests candidate-main accepts on the campaign's qualification report.
+
+    A v4 campaign accepts its own contract digest only: FINAL qualifies on itself and no DEV
+    qualification report is copied (record 1 of 2026-12-07 §9.3, §9.6). R20: a v3 campaign also
+    accepts phase_campaigns_v3.DEVELOPMENT; a v2 campaign phase_campaigns.DEVELOPMENT (unchanged).
+    """
+    allowed = {str(cfg_sha)}
+    if cid.startswith(_V4_ID_PREFIX):
+        return allowed
+    phase_map = release.get(
+        "phase_campaigns_v3" if cid.startswith("nvidia-campaign-v3-") else "phase_campaigns"
+    )
+    if isinstance(phase_map, Mapping):
+        dev_entry = phase_map.get("DEVELOPMENT")
+        if isinstance(dev_entry, Mapping) and isinstance(dev_entry.get("contract_sha256"), str):
+            allowed.add(str(dev_entry["contract_sha256"]))
+    return allowed
+
+
 def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
     cid = validate_campaign_id(args.campaign)
     _refuse_rehearsal_campaign(args.root, cid)
@@ -617,17 +639,7 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
             campaign_id=cid,
         )
         rel_copy_obj = _load_strict_json_object(rel_copy, label="release.json")
-        allowed_qual_cfgs = {cfg_sha}
-        # R20: a v3 campaign accepts the qualification of phase_campaigns_v3.DEVELOPMENT.
-        phase_map = rel_copy_obj.get(
-            "phase_campaigns_v3" if cid.startswith("nvidia-campaign-v3-") else "phase_campaigns"
-        )
-        if isinstance(phase_map, Mapping):
-            dev_entry = phase_map.get("DEVELOPMENT")
-            if isinstance(dev_entry, Mapping) and isinstance(
-                dev_entry.get("contract_sha256"), str
-            ):
-                allowed_qual_cfgs.add(str(dev_entry["contract_sha256"]))
+        allowed_qual_cfgs = _allowed_qualification_config_digests(cid, rel_copy_obj, cfg_sha)
         if qual_rep.source_sha256 != src_sha or qual_rep.config_sha256 not in allowed_qual_cfgs:
             raise ValueError("qualification provenance mismatches stored campaign release.json")
 
@@ -978,6 +990,14 @@ def init_campaign(
     synthetic_tokenizers: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     cid = validate_campaign_id(campaign_id)
+    if reuse_calibration_from is not None and cid.startswith(_V4_ID_PREFIX):
+        # Record 1 of 2026-12-07 §9.6, reviewer ruling 2026-12-08 Q5: the legacy reuse path overwrites the
+        # campaign's own preflight with the source's; under v4 FINAL qualifies on itself and no DEV
+        # qualification report is copied. v2/v3 keep the path unchanged.
+        raise ValueError(
+            f"LEGACY_REUSE_REFUSED_V4: --reuse-calibration-from is removed for campaign v4 ({cid}); FINAL "
+            "qualifies on itself (record 1 of 2026-12-07 §9.6)"
+        )
     campaign_dir = resolve_campaign_dir(root, cid)
 
     # 1. Automatically create <campaign>/manifest, <campaign>/qualification, <campaign>/logs/admission, <campaign>/workload
@@ -1952,7 +1972,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--condition-c-source", type=Path, default=None)
     p_init.add_argument("--release", type=Path, default=None)
     p_init.add_argument("--campaign-config", type=Path, default=None)
-    p_init.add_argument("--reuse-calibration-from", type=Path, default=None)
+    p_init.add_argument(
+        "--reuse-calibration-from", type=Path, default=None,
+        help="v2/v3 only; refused for campaign v4 (record 1 of 2026-12-07 §9.6)",
+    )
     p_init.add_argument("--frozen-model-bundle", type=Path, default=None)
     p_init.add_argument(
         "--rehearsal",
