@@ -1,0 +1,88 @@
+rep 90: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 37s
+rep 91: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 79s
+rep 92: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 120s
+rep 93: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 161s
+rep 94: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 202s
+rep 95: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 244s
+rep 96: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 284s
+rep 97: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 324s
+rep 98: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 364s
+rep 99: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 405s
+rep 100: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 439s
+rep 101: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 480s
+rep 102: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 519s
+rep 103: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 559s
+rep 104: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 599s
+rep 105: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 639s
+rep 106: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 680s
+rep 107: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 722s
+rep 108: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 762s
+rep 109: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 803s
+rep 110: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 845s
+rep 111: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 887s
+rep 112: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 927s
+rep 113: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 967s
+rep 114: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 998s
+rep 115: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 1039s
+rep 116: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 1080s
+rep 117: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 1118s
+rep 118: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 1159s
+rep 119: eligible ['lognormal_rho', 'gamma_rho'] step 1 support7b {'rho': 16, 'non_rho': 16} support3b {'rho': 16, 'non_rho': 16} 1197s
+{
+ "P_all_tsv_conservative": {
+  "below_stop_line": false,
+  "k": 30,
+  "n": 30,
+  "p": 1.0,
+  "stop_line": 0.8,
+  "wilson95": [
+   0.886486605238548,
+   1.0
+  ]
+ },
+ "P_all_tsv_conservative_and_3b_rho_rows": {
+  "below_stop_line": false,
+  "k": 30,
+  "n": 30,
+  "p": 1.0,
+  "stop_line": 0.8,
+  "wilson95": [
+   0.886486605238548,
+   1.0
+  ]
+ },
+ "P_all_tsv_optimistic": {
+  "below_stop_line": false,
+  "k": 30,
+  "n": 30,
+  "p": 1.0,
+  "stop_line": 0.8,
+  "wilson95": [
+   0.886486605238548,
+   1.0
+  ]
+ },
+ "P_eligible_kernel": {
+  "below_stop_line": false,
+  "k": 30,
+  "n": 30,
+  "p": 1.0,
+  "stop_line": 0.8,
+  "wilson95": [
+   0.886486605238548,
+   1.0
+  ]
+ },
+ "P_support16_3b_rho_rows": {
+  "below_stop_line": false,
+  "k": 30,
+  "n": 30,
+  "p": 1.0,
+  "stop_line": 0.8,
+  "wilson95": [
+   0.886486605238548,
+   1.0
+  ]
+ },
+ "replications": 30
+}
