@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -1452,13 +1453,367 @@ def verify_carried_manifest(manifest3b: Any, *, parent: Any) -> None:
         raise ValueError("verify_carried_manifest: the 3B family is not the parent's")
 
 
+
+# ------------------------------------------------------------------------------------------------
+# Plan D Task 9: per-run measured metrics and model predictions; batch plan A5, per-run part:
+# M3-empPMF and the e_spec / e_cond decomposition (record 2 of 2026-12-07 §4; DR-2 R4.5, R6.2-R6.4;
+# record 1 §5b per-model clamp; reviewer ruling 2026-12-08 Q7/Q26, second ruling Q27).
+
+MODELS_V4: Final = ("L1-const", "L1", "M3-online", "M3-oracle")
+# record 2 §4.2: a diagnostic variant, no verdict of its own and no Table 3 column
+DIAGNOSTIC_MODELS_V4: Final = ("M3-empPMF",)
+DECOMPOSITION_MODELS: Final = ("M3-online", "M3-empPMF", "M3-oracle")
+DECOMPOSITION_CELLS: Final = ("E3:0.85", "E3:0.92")
+DECOMPOSITION_SCHEMA: Final = "paper1-h2-decomposition-v4"
+EMP_PMF_SCHEMA: Final = "paper1-m3-emppmf-v1"
+REQUEST_TIMEOUT_S: Final = 300.0  # DR-2 R6.4
+OUT_OF_SUPPORT_STATE: Final = "OUT_OF_SUPPORT_STATE"
+_IDENTITY_TOL: Final = 1e-12
+# The signed prompt L_bins (workload amendment 2026-11-10; tokenizer gate 2026-11-11, recount R3 keeps
+# a prompt only inside its bin), copied from ``analysis/workload/slice_p1a.py`` ``L_BINS`` so that the
+# v4 chain's import closure does not grow; a test pins the copy to the source.
+L_BIN_RANGES_V4: Final = {
+    32: (24, 42),
+    64: (48, 85),
+    128: (96, 170),
+    256: (192, 341),
+    1024: (768, 1365),
+    2048: (1536, 2730),
+    4096: (3072, 5461),
+}
+
+
+def l_bin_of(input_tokens: Any) -> int:
+    """The L_bin of a request from its served input length (the bins do not overlap)."""
+    if isinstance(input_tokens, bool) or not isinstance(input_tokens, int):
+        raise TypeError(f"L_bin: input_tokens must be an int, got {input_tokens!r}")
+    for target, (lo, hi) in L_BIN_RANGES_V4.items():
+        if lo <= input_tokens <= hi:
+            return target
+    raise ValueError(f"L_bin: input_tokens={input_tokens} is outside every signed L_bin {L_BIN_RANGES_V4}")
+
+
+def measured_run(
+    bundle: Mapping[str, Any], *, deadlines_s: Sequence[float], timeout_s: float = REQUEST_TIMEOUT_S
+) -> dict[str, Any]:
+    """``run_metrics`` of one FINAL bundle (DR-5 §1, DR-2 R6.2-R6.4): T, W, S of the completed records,
+    ``n_attempts`` = the scheduled measurement attempts of ``planned_schedule``. A record of an
+    attempt that is not scheduled, or a second record of one attempt, is refused."""
+    sched = bundle.get("planned_schedule")
+    if not isinstance(sched, (list, tuple)) or not sched:
+        raise ValueError(f"measured_run: {bundle.get('run_id')!r} has no planned_schedule")
+    meas = [str(s["request_id"]) for s in sched if str(s.get("phase", "MEASUREMENT")) == "MEASUREMENT"]
+    if not meas or len(set(meas)) != len(meas):
+        raise ValueError(f"measured_run: {bundle.get('run_id')!r}: no or duplicate scheduled measurement attempts")
+    scheduled, seen = set(meas), set()
+    totals: list[float] = []
+    waits: list[float] = []
+    services: list[float] = []
+    for rec in bundle.get("records", ()):
+        rid = str(rec.get("request_id"))
+        if rid not in scheduled:
+            raise ValueError(f"measured_run: record {rid!r} is not a scheduled measurement attempt")
+        if rid in seen:
+            raise ValueError(f"measured_run: duplicate record for {rid!r}")
+        seen.add(rid)
+        if rec.get("completed") is not True:
+            continue
+        vals = [rec.get(k) for k in ("total_s", "wait_s", "service_s")]
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in vals):
+            raise ValueError(f"measured_run: completed record {rid!r} lacks total_s, wait_s or service_s")
+        totals.append(float(vals[0]))
+        waits.append(float(vals[1]))
+        services.append(float(vals[2]))
+    from analysis.main.queue_models import run_metrics
+
+    return run_metrics(totals, n_attempts=len(meas), deadlines_s=deadlines_s, waits_s=waits,
+                       services_s=services, timeout_s=timeout_s)
+
+
+@dataclass(frozen=True)
+class EmpiricalLengthPmf:
+    """M3-empPMF's length law (record 2 §4.2): the TRAIN empirical PMF of N within each L_bin, over
+    0..``cap_m`` (index 0 is 0; N = M carries the capped mass), fitted on the length-fit TRAIN rows.
+    ``train_split_sha256`` (``split_sha256`` of those rows) binds it to the frozen manifest."""
+
+    schema_version: str
+    cap_m: int
+    pmf_by_l_bin: Mapping[int, tuple[float, ...]]
+    n_rows_by_l_bin: Mapping[int, int]
+    train_split_sha256: str
+
+    def __post_init__(self) -> None:
+        if self.schema_version != EMP_PMF_SCHEMA:
+            raise ValueError(f"EmpiricalLengthPmf: schema {self.schema_version!r} is not {EMP_PMF_SCHEMA}")
+        for b, probs in self.pmf_by_l_bin.items():
+            if b not in L_BIN_RANGES_V4 or len(probs) != self.cap_m + 1 or probs[0] != 0.0:
+                raise ValueError(f"EmpiricalLengthPmf: L_bin {b}: not a PMF over 1..{self.cap_m}")
+            if any(not (p >= 0.0) for p in probs) or abs(math.fsum(probs) - 1.0) > 1e-9:
+                raise ValueError(f"EmpiricalLengthPmf: L_bin {b}: probabilities do not sum to 1")
+
+    def to_payload(self) -> dict[str, Any]:
+        return {"schema_version": self.schema_version, "cap_m": self.cap_m,
+                "pmf_by_l_bin": {str(b): list(p) for b, p in sorted(self.pmf_by_l_bin.items())},
+                "n_rows_by_l_bin": {str(b): n for b, n in sorted(self.n_rows_by_l_bin.items())},
+                "train_split_sha256": self.train_split_sha256}
+
+    @property
+    def sha256(self) -> str:
+        import hashlib
+
+        return hashlib.sha256(_canonical_bytes_of(self.to_payload())).hexdigest()
+
+
+def fit_emp_pmf_v4(rows: Sequence[Mapping[str, Any]]) -> EmpiricalLengthPmf:
+    """Fit M3-empPMF's PMF on the length-fit TRAIN rows (record 2 §4.2). A FINAL row raises
+    ``FinalSplitLeakageError`` and any other non-TRAIN row ``SplitIsolationError`` before anything is
+    counted; rows must be NATURAL_EOS (the hazard's rows), inside a signed L_bin, with one cap M."""
+    from analysis.adapter.model_rows import split_sha256
+    from analysis.main.service_model import validate_output_token_count
+
+    rows = list(rows)
+    if not rows:
+        raise ValueError("fit_emp_pmf_v4: no TRAIN rows")
+    require_split(rows, "TRAIN", caller="fit_emp_pmf_v4")
+    caps: set[int] = set()
+    by_bin: dict[int, list[int]] = {}
+    for row in rows:
+        if row.get("generation_mode") != "NATURAL_EOS":
+            raise ValueError(f"fit_emp_pmf_v4: row {row.get('request_id')!r} is not NATURAL_EOS (the length-fit rows)")
+        caps.add(validate_output_token_count(row["output_max_tokens"], cap=True))
+        by_bin.setdefault(l_bin_of(row["input_tokens"]), []).append(validate_output_token_count(row["output_tokens"]))
+    if len(caps) != 1:
+        raise ValueError(f"fit_emp_pmf_v4: the rows mix output caps M {sorted(caps)}; one cap is required")
+    cap_m = caps.pop()
+    pmf_by_bin: dict[int, tuple[float, ...]] = {}
+    for b, ns in sorted(by_bin.items()):
+        if any(n < 1 or n > cap_m for n in ns):
+            raise ValueError(f"fit_emp_pmf_v4: L_bin {b}: N outside 1..{cap_m} (cap M)")
+        counts = [0] * (cap_m + 1)
+        for n in ns:
+            counts[n] += 1
+        pmf_by_bin[b] = tuple(c / len(ns) for c in counts)
+    return EmpiricalLengthPmf(schema_version=EMP_PMF_SCHEMA, cap_m=cap_m, pmf_by_l_bin=pmf_by_bin,
+                              n_rows_by_l_bin={b: len(ns) for b, ns in sorted(by_bin.items())},
+                              train_split_sha256=split_sha256(rows))
+
+
+def fit_emp_pmf_from_dev(dev: DevRows) -> EmpiricalLengthPmf:
+    """M3-empPMF's PMF from a DEV row set: ``dev.train_length`` only (the rows of the length fit)."""
+    return fit_emp_pmf_v4(dev.train_length)
+
+
+def _queue_policy_of(manifest: Any) -> Any:
+    from analysis.main.service_model import QueuePolicy
+
+    policy = getattr(getattr(manifest, "freeze_context", None), "evaluation_policy", None)
+    if not isinstance(policy, Mapping) or "queue_policy" not in policy:
+        raise ValueError("predict_run: the manifest has no frozen queue_policy (not a T9/T10 freeze)")
+    return QueuePolicy.from_payload(policy["queue_policy"])
+
+
+def oracle_scenario(scenario: Any, bundle: Mapping[str, Any]) -> Any:
+    """``scenario`` with ``oracle_output_tokens`` = the realised N of each completed record of
+    ``bundle`` (DR-2 R4.5: the oracle's only extra information). Attempts without one keep None."""
+    from analysis.main.service_model import validate_output_token_count
+
+    if str(bundle.get("run_id")) != scenario.run_id:
+        raise ValueError(f"oracle_scenario: bundle {bundle.get('run_id')!r} is not run {scenario.run_id!r}")
+    realised: dict[str, int] = {}
+    for rec in bundle.get("records", ()):
+        if rec.get("completed") is True and rec.get("output_tokens") is not None:
+            realised[str(rec["request_id"])] = validate_output_token_count(rec["output_tokens"])
+    known = {a.request_id for a in (*scenario.warmup_attempts, *scenario.measurement_attempts)}
+    unknown = sorted(set(realised) - known)
+    if unknown:
+        raise ValueError(f"oracle_scenario: records {unknown[:3]} are not attempts of {scenario.run_id!r}")
+
+    def fill(atts: Sequence[Any]) -> tuple[Any, ...]:
+        return tuple(dataclasses.replace(a, oracle_output_tokens=realised.get(a.request_id)) for a in atts)
+
+    return dataclasses.replace(scenario, warmup_attempts=fill(scenario.warmup_attempts),
+                               measurement_attempts=fill(scenario.measurement_attempts))
+
+
+def _emp_n(emp: EmpiricalLengthPmf, att: Any, m_cap: int, rng: Any) -> int:
+    """N of M3-empPMF: one uniform and the inverse-CDF walk of ``CachedServiceSampler.online``, over the
+    empirical PMF of the attempt's L_bin, capped at the attempt's M."""
+    if m_cap > emp.cap_m:
+        raise ValueError(f"M3-empPMF: attempt cap M={m_cap} exceeds the TRAIN cap {emp.cap_m}")
+    b = l_bin_of(int(att.input_tokens))
+    dist = emp.pmf_by_l_bin.get(b)
+    if dist is None:
+        raise ValueError(f"M3-empPMF: no TRAIN rows in L_bin {b} (attempt {att.request_id!r})")
+    u = rng.random()
+    cum = 0.0
+    n_draw = emp.cap_m
+    for n_tok, prob in enumerate(dist):
+        if prob > 0.0:
+            cum += float(prob)
+            if u <= cum:
+                n_draw = n_tok
+                break
+    return min(n_draw, m_cap)
+
+
+def _predict(
+    scenario: Any, manifest: Any, policy: Any, *, model: str, mu: Sequence[float] | None,
+    deadlines_s: Sequence[float], timeout_s: float, emp_pmf: EmpiricalLengthPmf | None,
+) -> Any:
+    from analysis.main.evaluate import CachedServiceSampler
+    from analysis.main.queue_models import (
+        UNSUPPORTED_INITIAL_CONDITION,
+        UnsupportedStateError,
+        _no_number_prediction,
+        initial_condition_support,
+        simulate_scenario_lps,
+        simulate_scenario_state,
+    )
+    from analysis.main.service_model import validate_output_token_count
+
+    if model not in (*MODELS_V4, *DIAGNOSTIC_MODELS_V4):
+        raise ValueError(f"predict_run: unknown model {model!r}; expected one of {MODELS_V4 + DIAGNOSTIC_MODELS_V4}")
+    if model in ("L1", "L1-const"):
+        if mu is None:
+            raise ValueError(f"predict_run: {model} needs mu = (mu_hat(1), ..., mu_hat(K))")
+        return simulate_scenario_lps(scenario, mu, policy=policy, deadlines_s=deadlines_s, queue_model=model,
+                                     timeout_s=timeout_s)
+    if model == "M3-empPMF":
+        if emp_pmf is None:
+            raise ValueError("predict_run: M3-empPMF needs emp_pmf (fit_emp_pmf_v4 on the length-fit TRAIN rows)")
+        frozen_train = manifest.freeze_context.selection_provenance.get("train_split_sha256")
+        if emp_pmf.train_split_sha256 != frozen_train:
+            raise ValueError("predict_run: emp_pmf.train_split_sha256 is not the frozen manifest's TRAIN rows")
+    if str(policy.q1_state_contract.get("status", "UNSUPPORTED")) != "FROZEN_WP5":
+        # M3 has no number without FROZEN_WP5; the status is returned, never caught (Plan D Task 9)
+        return simulate_scenario_state(scenario, lambda *_a: math.nan, policy=policy, deadlines_s=deadlines_s,
+                                       timeout_s=timeout_s)
+    supported, why = initial_condition_support(scenario)
+    if not supported:
+        return _no_number_prediction(scenario, policy, "Q1-state", UNSUPPORTED_INITIAL_CONDITION, str(why))
+    svc = manifest.service_model
+    # a *_rho kernel is evaluated at this run's planned load, refused without one (Q14, Q27)
+    smp = CachedServiceSampler(svc, manifest.length_model, rho_target=scenario.rho_target)
+    extra: dict[str, Any] = {"variant": model}
+    if model == "M3-online":
+        kernel = smp.online
+        extra = {}
+    elif model == "M3-oracle":
+        def kernel(att: Any, c_adm: int, q_adm: int, rng: Any) -> float:
+            n_real = att.oracle_output_tokens
+            if n_real is None:
+                return smp.online(att, c_adm, q_adm, rng)  # no realised N: drawn as M3-online draws it
+            if str(att.generation_mode) != "FIXED_LENGTH":
+                rng.random()  # the uniform M3-online spends on N: common random numbers (DR-2 R4.5)
+            return smp.oracle(att, c_adm, q_adm, rng, n_real)
+
+        sim_atts = (*scenario.measurement_attempts,
+                    *(scenario.warmup_attempts if scenario.initial_condition == "FROZEN_WARMUP_PREFIX_MIN" else ()))
+        extra["oracle_fallback_attempts"] = sum(1 for a in sim_atts if a.oracle_output_tokens is None)
+    else:
+        assert emp_pmf is not None
+
+        def kernel(att: Any, c_adm: int, q_adm: int, rng: Any) -> float:
+            m_cap = validate_output_token_count(att.output_max_tokens, cap=True)
+            n = m_cap if str(att.generation_mode) == "FIXED_LENGTH" else _emp_n(emp_pmf, att, m_cap, rng)
+            return smp.oracle(att, c_adm, q_adm, rng, n)
+
+        extra["emp_pmf_sha256"] = emp_pmf.sha256
+    try:
+        pred = simulate_scenario_state(scenario, kernel, policy=policy, deadlines_s=deadlines_s, timeout_s=timeout_s,
+                                       kernel_uses_q_adm=bool(svc.uses_q_adm))
+    except UnsupportedStateError as exc:
+        return _no_number_prediction(scenario, policy, "Q1-state", OUT_OF_SUPPORT_STATE, str(exc))
+    if extra:
+        pred = dataclasses.replace(pred, diagnostics={**dict(pred.diagnostics), **extra})
+    return pred
+
+
+def predict_run(
+    scenario: Any, manifest: Any, *, model: str, mu: Sequence[float] | None, deadlines_s: Sequence[float],
+    timeout_s: float = REQUEST_TIMEOUT_S, emp_pmf: EmpiricalLengthPmf | None = None,
+) -> Any:
+    """Finite-window prediction of one FINAL run (Plan D Task 9) under the manifest's frozen queue policy.
+
+    L1 / L1-const: ``simulate_scenario_lps`` with ``mu``. M3-online / M3-oracle / M3-empPMF: the frozen
+    kernel through ``simulate_scenario_state`` (seed label ``"Q1-state"`` for all three: common random
+    numbers); a ``*_rho`` kernel at the run's ``rho_target`` (per-model clamp stored on the kernel).
+    M3-oracle reads ``att.oracle_output_tokens`` (``oracle_scenario``); M3-empPMF draws N from
+    ``emp_pmf`` (record 2 §4.2). Without FROZEN_WP5 an M3 model returns ``UNSUPPORTED_STATE_CONTRACT``.
+    """
+    return _predict(scenario, manifest, _queue_policy_of(manifest), model=model, mu=mu, deadlines_s=deadlines_s,
+                    timeout_s=timeout_s, emp_pmf=emp_pmf)
+
+
+def cdf_grid_run(
+    scenario: Any, manifest: Any, *, model: str, grid_s: Sequence[float], replications: int = 20,
+    mu: Sequence[float] | None = None, emp_pmf: EmpiricalLengthPmf | None = None,
+) -> list[float]:
+    """P(T <= d) on ``grid_s`` for one run (Fig. 6, descriptive): the mean over ``replications`` of the
+    per-replication on-time share, attempts as denominator (R6.4)."""
+    from analysis.main.queue_models import deadline_key
+
+    policy = dataclasses.replace(_queue_policy_of(manifest), mc_replications=int(replications))
+    pred = _predict(scenario, manifest, policy, model=model, mu=mu, deadlines_s=grid_s,
+                    timeout_s=REQUEST_TIMEOUT_S, emp_pmf=emp_pmf)
+    if pred.status != "SIMULATED":
+        raise ValueError(f"cdf_grid_run: {model} has no prediction ({pred.status}: {pred.reason})")
+    return [1.0 - float(pred.miss_prob_by_deadline[deadline_key(d)]) for d in grid_s]
+
+
+def h2_decomposition_v4(
+    cell_key: str,
+    measured: Mapping[str, Mapping[str, Any]],
+    predicted: Mapping[str, Mapping[str, Mapping[str, Any]]],
+) -> dict[str, Any]:
+    """Per FINAL run at 0.85 or 0.92 (record 2 §4.3): e_spec,r = |e_p99,r(M3-online)| -
+    |e_p99,r(M3-empPMF)|, e_cond,r = |e_p99,r(M3-empPMF)| - |e_p99,r(M3-oracle)|, and Delta_r of H2
+    (DR-5 R5.7, as ``paired_difference``), with e_spec,r + e_cond,r = Delta_r. ``measured`` maps run ->
+    ``measured_summary``; ``predicted`` maps each of ``DECOMPOSITION_MODELS`` to run ->
+    ``prediction_summary``. The errors are ``cell_errors(..., "p99")``. No verdict (diagnostic); the
+    secondary comparison of e_cond is Plan D Task 10."""
+    from analysis.main.evaluation_v4 import cell_errors
+
+    if cell_key not in DECOMPOSITION_CELLS:
+        raise ValueError(f"h2_decomposition_v4: {cell_key!r}; the decomposition is per run at {DECOMPOSITION_CELLS}")
+    missing = [m for m in DECOMPOSITION_MODELS if m not in predicted]
+    if missing:
+        raise ValueError(f"h2_decomposition_v4: no predictions of {missing}")
+    errs = {m: cell_errors(measured, predicted[m], "p99") for m in DECOMPOSITION_MODELS}
+    kinds = {e["error_kind"] for e in errs.values()}
+    if len(kinds) != 1:
+        raise ValueError(f"h2_decomposition_v4: the three models disagree on the error kind {sorted(kinds)}")
+    by_run: dict[str, dict[str, float]] = {}
+    worst = 0.0
+    for r in sorted(measured):
+        e_on = errs["M3-online"]["errors_by_run"][r]
+        e_emp = errs["M3-empPMF"]["errors_by_run"][r]
+        e_or = errs["M3-oracle"]["errors_by_run"][r]
+        e_spec = abs(e_on) - abs(e_emp)
+        e_cond = abs(e_emp) - abs(e_or)
+        delta = abs(e_on) - abs(e_or)
+        worst = max(worst, abs(e_spec + e_cond - delta))
+        by_run[r] = {"e_p99_online": e_on, "e_p99_emppmf": e_emp, "e_p99_oracle": e_or,
+                     "e_spec": e_spec, "e_cond": e_cond, "delta": delta}
+    if worst > _IDENTITY_TOL:
+        raise ValueError(f"h2_decomposition_v4: e_spec + e_cond differs from Delta_r by {worst}")
+    return {"schema_version": DECOMPOSITION_SCHEMA, "cell_key": cell_key, "metric": "p99",
+            "error_kind": kinds.pop(), "by_run": by_run, "max_identity_residual": worst, "verdict": None,
+            "role": "record 2 of 2026-12-07 §4: diagnostic decomposition of H2's Delta_r; no verdict"}
+
+
 __all__ = [
     "B0_FAMILY",
+    "DECOMPOSITION_CELLS",
+    "DECOMPOSITION_MODELS",
     "DEV_FIT_SCHEMA",
+    "DIAGNOSTIC_MODELS_V4",
     "FAMILIES_V4",
     "G5_NOT_EVALUATED_3B",
     "H3_MODEL_ID",
+    "L_BIN_RANGES_V4",
     "M8_FINAL_SCHEMA",
+    "MODELS_V4",
     "NO_ELIGIBLE_KERNEL_OPEN",
     "OPEN_DEV_SELECTION_LOADS",
     "OPEN_DEV_SELECTION_SEEDS",
@@ -1466,21 +1821,30 @@ __all__ = [
     "V4_RHO_FIT_ROWS_3B",
     "DevFit",
     "DevRows",
+    "EmpiricalLengthPmf",
     "b4_fallback_rows",
     "carried_selection_report",
+    "cdf_grid_run",
     "deadline_source_v4",
     "dev_row_sets",
     "fit_3b_v4",
     "fit_dev_v4",
+    "fit_emp_pmf_from_dev",
+    "fit_emp_pmf_v4",
     "freeze_3b_v4",
     "freeze_v4",
     "g5_not_evaluated_status",
     "g5_report_from_campaign_v4",
     "g5_selection_report_v4",
     "g5_status",
+    "h2_decomposition_v4",
     "h3_dev_v4",
+    "l_bin_of",
     "load_dev_fit",
     "m8_final_v4",
+    "measured_run",
+    "oracle_scenario",
+    "predict_run",
     "q_adm_residual_diagnostic",
     "refit_3b_kernel",
     "s7_block_v4",
