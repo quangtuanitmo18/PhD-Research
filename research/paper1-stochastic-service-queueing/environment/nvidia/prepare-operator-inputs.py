@@ -1500,6 +1500,8 @@ SOURCE_PREFLIGHT_TARGETS: dict[str, tuple[str, ...]] = {
     "nvidia-campaign-v4-final": ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b"),
     # DR-4 §5 top-up (Plan A1 Task 10): uses the DEV calibration of both models, as FINAL does
     "nvidia-campaign-v4-dev-topup": ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b"),
+    # replacement runs (record 1 of 2026-12-07 §6.1 a; batch plan I3): the DEV calibration, as the top-up
+    "nvidia-campaign-v4-dev-replacement": ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b"),
 }
 
 
@@ -1957,11 +1959,14 @@ CALIBRATION_COPY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
     _V4_DEV_3B: {_V4_DEV: ("main7b",)},
     "nvidia-campaign-v4-final": {_V4_DEV_3B: ("main7b", "external3b")},
     "nvidia-campaign-v4-dev-topup": {_V4_DEV_3B: ("main7b", "external3b")},
+    "nvidia-campaign-v4-dev-replacement": {_V4_DEV_3B: ("main7b", "external3b")},  # batch plan I3
 }
 CALIBRATION_FILE_PATTERNS: tuple[str, ...] = ("capacity-{m}.json", "deadline-cal-{m}.json", "capacity-workload-{m}.json")
 # campaigns whose freeze is compared with both DEV scenario freezes (nvidia_commands
 # v4_final_freeze_equals_dev_refusal): the copies and the runtime-config keys that name them
-DEV_FREEZE_TARGETS: frozenset[str] = frozenset({"nvidia-campaign-v4-final", "nvidia-campaign-v4-dev-topup"})
+DEV_FREEZE_TARGETS: frozenset[str] = frozenset(
+    {"nvidia-campaign-v4-final", "nvidia-campaign-v4-dev-topup", "nvidia-campaign-v4-dev-replacement"}
+)
 
 
 def _dev_freeze_copies() -> tuple[tuple[str, str, str], ...]:
@@ -2290,6 +2295,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_e3.add_argument("--campaign-config", type=Path, default=None)
     p_e3.add_argument("--receipt-out", type=Path, required=True)
 
+    # Batch plan I3 (record 1 of 2026-12-07 §6.1 a): the run-limits tool of the replacement runs.
+    p_nrep = sub.add_parser("name-replacement")
+    p_nrep.add_argument("--root", type=Path, required=True)
+    p_nrep.add_argument("--lost-run", type=str, required=True,
+                        help="the DEV OPEN-DEV SELECTION run id lost to a client timeout")
+
+    p_rrep = sub.add_parser("replacement-report")
+    p_rrep.add_argument("--root", type=Path, required=True)
+
     p_lock = sub.add_parser("lock-weights")
     p_lock.add_argument("--release", type=Path, required=True, help="Path to release descriptor JSON")
     p_lock.add_argument(
@@ -2349,6 +2363,15 @@ def main(argv: list[str] | None = None) -> int:
             result = copy_calibration(args.root, args.campaign, args.source, args.model, args.receipt_out)
         elif args.mode == "name-dev-scenario-freezes":
             result = name_dev_scenario_freezes(args.root, args.campaign, list(args.source), args.receipt_out)
+        elif args.mode == "name-replacement":
+            from paper1.nvidia_commands import name_next_replacement
+
+            result = {"schema_version": "paper1-nvidia-name-replacement-v1", "status": "NAMED",
+                      "replacement": name_next_replacement(args.root, args.lost_run)}
+        elif args.mode == "replacement-report":
+            from paper1.nvidia_commands import v4_replacement_report
+
+            result = v4_replacement_report(args.root)
         elif args.mode == "install-e3-sizes":
             result = install_e3_sizes(args.root, args.campaign, args.receipt_out, record=args.record,
                                       campaign_config=args.campaign_config)

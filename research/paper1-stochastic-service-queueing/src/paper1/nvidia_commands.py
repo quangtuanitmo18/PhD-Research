@@ -5542,6 +5542,7 @@ def _run_qualify_model_cmd(
         return _refuse("qualify", "QUALIFY_MODEL_CONFIG_UNRESOLVED", f"the config of {args.campaign} is not resolved")
     model_runs = [r for r in expand_runs(cfg) if str(r.model_id) == model_id]
     gates: list[dict[str, str]] = []
+    replacements: list[dict[str, Any]] = []
     if role == "TOPUP":
         topup_refusal, selected = v4_topup_selection(campaign_dir, list(expand_runs(cfg)), None)
         if topup_refusal is not None:
@@ -5553,6 +5554,15 @@ def _run_qualify_model_cmd(
                            "cells qualifies (reviewer ruling 2026-12-08 Q22 d)")
         body = json.loads((campaign_dir / TOPUP_SELECTION_NAME).read_text(encoding="utf-8"))
         gates = [dict(e) for e in body["cells"] if (e["stage"], e["cell_id"]) in cells]
+    elif role == "REPLACEMENT":
+        # batch plan I3: the named replacements (all main7b) must pass the selection rules before qualifying
+        repl_refusal, selected = v4_replacement_selection(campaign_dir, list(expand_runs(cfg)), None)
+        if repl_refusal is not None:
+            return _refuse("qualify", "REPLACEMENT_SELECTION_REFUSED", repl_refusal)
+        if not any(str(r.model_id) == model_id for r in selected):
+            return _refuse("qualify", "REPLACEMENT_MODEL_HAS_NO_RUN",
+                           f"{model_id} has no named replacement run in {REPLACEMENT_SELECTION_NAME}")
+        replacements = [dict(e) for e in _read_replacement_selection(campaign_dir)]  # type: ignore[union-attr]
     elif not model_runs:
         return _refuse("qualify", "QUALIFY_MODEL_HAS_NO_BLOCK", f"{args.campaign} has no run of {model_id}")
     auth = _require_valid_manifest_authorization(
@@ -5659,6 +5669,8 @@ def _run_qualify_model_cmd(
                       "aggregate": aggregate, "qualification_completions": completions}
             if role == "TOPUP":
                 return cq.build_topup_start_check_report(**common, gates=gates)
+            if role == "REPLACEMENT":
+                return cq.build_replacement_start_check_report(**common, replacements=replacements)
             return cq.build_final_start_check_report(**common)
 
         def _write(report: Mapping[str, Any]) -> str:
@@ -5686,12 +5698,17 @@ def _run_qualify_model_cmd(
         budget_overrun = _stage_end_budget_check(watchdog, "qualify")
         if budget_overrun is not None:
             _report_budget_overrun_kept("qualify", budget_overrun)
-        label = "FINAL_START_CHECK_WRITTEN" if role == "FINAL" else "TOPUP_START_CHECK_WRITTEN"
+        label = f"{role}_START_CHECK_WRITTEN"
         print(f"{label} qualification/{name} ratio {report['ratio']!r} decision {report['decision']}")
-        may_start = report["final_block_may_start"] if role == "FINAL" else report["topup_collect_may_start"]
+        may_key = {"FINAL": "final_block_may_start", "TOPUP": "topup_collect_may_start",
+                   "REPLACEMENT": "replacement_collect_may_start"}[role]
+        may_start = report[may_key]
         if not may_start:
-            code = "FINAL_START_STOP" if role == "FINAL" else "TOPUP_START_NOT_COLLECTED"
+            code = {"FINAL": "FINAL_START_STOP", "TOPUP": "TOPUP_START_NOT_COLLECTED",
+                    "REPLACEMENT": "REPLACEMENT_START_NOT_COLLECTED"}[role]
             tail = f"; gate status {report['gate_status']}" if role == "TOPUP" else ""
+            if role == "REPLACEMENT":
+                tail = "; each lost run stays lost, its cell accepted with fewer runs (record 1 §6.1 a)"
             print(f"qualify refused: {code}: {model_id}: {report['decision']} ({report['reason']}); the block "
                   f"is not collected and the stop is reported (record 1 §9.4){tail}", file=sys.stderr)
             return 2
@@ -6080,6 +6097,12 @@ def v4_estimate_models(
             f"estimate refused: {campaign_id!r} is a top-up; a top-up campaign uses the DEV calibration "
             "(verbatim copies of the DEV files), it is never calibrated itself"
         ), None
+    if is_v4_replacement_campaign(campaign_id, cfg):
+        # batch plan I3 (record 1 §6.1 a: same cell, same size): a replacement runs on the DEV calibration
+        return (
+            f"estimate refused: {campaign_id!r} holds replacement runs; it uses the DEV calibration "
+            "(verbatim copies of the DEV files), it is never calibrated itself"
+        ), None
     if cfg is None:
         reason = (
             f"estimate refused: the config of campaign v4 {campaign_id!r} cannot be resolved; "
@@ -6260,6 +6283,336 @@ def v4_topup_ledger_run_ids(campaign_dir: Path) -> set[str] | None:
     return {str(k) for k in runs} if isinstance(runs, dict) else set()
 
 
+# ---------------------------------------------------------------------------------------------
+# Replacement runs of lost OPEN-DEV SELECTION runs (signed record 1 of 2026-12-07 §6.1 (a); signed
+# clarification note of 2026-12-08 line 1; reviewer ruling 2026-12-08; post-signature batch plan I3).
+# A DEV OPEN-DEV SELECTION run lost to a client timeout (PARTIAL CLIENT_TIMEOUT_CONFIRMED_STOP) is replaced by
+# one run of the campaign nvidia-campaign-v4-dev-replacement in the same cell and of the same size, seeds in
+# the order 127, 131, 137, at most one per lost run, after DEV is complete and before the pre-FINAL gate. A
+# lost replacement is accepted (never replaced) and reported. A run lost before measurement is the L5 rerun's,
+# not a replacement's; TRAIN takes the top-up (§6.1 b); FINAL is never replaced (§6.1 c).
+# ---------------------------------------------------------------------------------------------
+
+REPLACEMENT_SELECTION_NAME = "manifest/replacement-selection.json"
+REPLACEMENT_SELECTION_SCHEMA = "paper1-v4-replacement-selection-v1"
+REPLACEMENT_REPORT_SCHEMA = "paper1-v4-replacement-report-v1"
+V4_DEV_CAMPAIGN_ID = "nvidia-campaign-v4-dev"
+V4_TOPUP_CAMPAIGN_DIR_ID = "nvidia-campaign-v4-dev-topup"
+REPLACEMENT_LOSS_REASON = "CLIENT_TIMEOUT_CONFIRMED_STOP"
+REPLACEMENT_COMPLETE = "REPLACEMENT_COMPLETE"
+REPLACEMENT_LOST_ACCEPTED = "REPLACEMENT_LOST_ACCEPTED_FEWER_RUNS"
+REPLACEMENT_NOT_YET_RUN = "REPLACEMENT_NOT_YET_RUN"
+_REPLACEMENT_ENTRY_KEYS = frozenset({"lost_run_id", "lost_reason", "stage", "cell_id", "seed", "replacement_run_id"})
+_DEV_RUN_PENDING = frozenset({"PLANNED_NOT_STARTED", "STARTED"})
+
+
+def is_v4_replacement_campaign(campaign_id: object, cfg: Any | None = None) -> bool:
+    """True for the replacement campaign (record 1 §6.1 a), by its id or by the id of its resolved config."""
+    from paper1.nvidia_contract import V4_REPLACEMENT_CAMPAIGN_ID
+
+    return (str(campaign_id) == V4_REPLACEMENT_CAMPAIGN_ID
+            or getattr(cfg, "campaign_id", None) == V4_REPLACEMENT_CAMPAIGN_ID)
+
+
+def is_v4_dev_contingent_campaign(campaign_id: object, cfg: Any | None = None) -> bool:
+    """The top-up or the replacement: contingent DEV campaigns that use the DEV calibration unchanged (both DEV
+    calibrations seated, the freeze equal to both DEV freezes; estimate refused)."""
+    return is_v4_topup_campaign(campaign_id, cfg) or is_v4_replacement_campaign(campaign_id, cfg)
+
+
+def _replacement_run_id(cell_id: str, seed: int) -> str:
+    from paper1.nvidia_contract import V4_REPLACEMENT_CAMPAIGN_ID, V4_REPLACEMENT_STAGE
+
+    return f"{V4_REPLACEMENT_CAMPAIGN_ID}-main7b-{V4_REPLACEMENT_STAGE}-{cell_id}-NATURAL_EOS-seed{seed}"
+
+
+def replaceable_dev_runs() -> dict[str, tuple[str, int]]:
+    """Lost-run id -> (cell id, seed) of every DEV OPEN-DEV SELECTION run a replacement may take the place of:
+    the SELECTION seeds of the DEV cells RHO040/075/092 (signed cell table), NATURAL_EOS, main7b."""
+    from paper1.nvidia_contract import (
+        V4_REPLACEMENT_CELLS,
+        V4_REPLACEMENT_STAGE,
+        Split,
+        v4_cell_table,
+    )
+
+    table = v4_cell_table()
+    out: dict[str, tuple[str, int]] = {}
+    for cell_id in V4_REPLACEMENT_CELLS:
+        cell = table[(V4_REPLACEMENT_STAGE, cell_id)]
+        for ss in cell.seed_splits:
+            if ss.split is Split.SELECTION:
+                run_id = f"{V4_DEV_CAMPAIGN_ID}-main7b-{V4_REPLACEMENT_STAGE}-{cell_id}-NATURAL_EOS-seed{ss.seed}"
+                out[run_id] = (cell_id, int(ss.seed))
+    return out
+
+
+def _read_json_object(path: Path, label: str) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{label}: {path} is missing")
+    body = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(body, dict):
+        raise ValueError(f"{label}: {path} is not a JSON object")  # noqa: TRY004
+    return body
+
+
+def _dev_ledger_runs(root: Path) -> dict[str, Any]:
+    """The run entries of the 7B DEV campaign ledger; raises ValueError(REPLACEMENT_BEFORE_DEV_COMPLETE) when
+    there is none."""
+    path = resolve_campaign_dir(root, V4_DEV_CAMPAIGN_ID) / "manifest" / "campaign-ledger.json"
+    try:
+        ledger = _read_json_object(path, "DEV ledger")
+    except ValueError as exc:
+        raise ValueError(f"REPLACEMENT_BEFORE_DEV_COMPLETE: no DEV campaign ledger ({exc}); a replacement runs "
+                         "after DEV (record 1 of 2026-12-07 §6.1 a)") from None
+    runs = ledger.get("runs")
+    if not isinstance(runs, dict):
+        raise ValueError(f"REPLACEMENT_BEFORE_DEV_COMPLETE: {path} has no runs")  # noqa: TRY004
+    return runs
+
+
+def v4_dev_complete_refusal(dev_runs: Mapping[str, Any]) -> str | None:
+    """None when the DEV campaign is complete: no run planned or started, and no run-limits L5 rerun still due
+    (a FAILED run whose reason is rerun automatically with fewer than MAX_ATTEMPTS attempts)."""
+    from paper1.nvidia_campaign import MAX_ATTEMPTS, RERUN_AUTOMATIC_REASONS
+
+    pending = sorted(str(k) for k, e in dev_runs.items() if not isinstance(e, Mapping) or e.get("status") in _DEV_RUN_PENDING)
+    rerun_due = sorted(
+        str(k) for k, e in dev_runs.items()
+        if isinstance(e, Mapping) and e.get("status") == "FAILED" and e.get("reason") in RERUN_AUTOMATIC_REASONS
+        and (len(e["attempts"]) if isinstance(e.get("attempts"), list) else 1) < MAX_ATTEMPTS
+    )
+    if pending or rerun_due:
+        return (f"REPLACEMENT_BEFORE_DEV_COMPLETE: DEV is not complete ({len(pending)} run(s) not run, "
+                f"{len(rerun_due)} L5 rerun(s) due: {(pending + rerun_due)[:3]}); a replacement runs after DEV "
+                "(record 1 of 2026-12-07 §6.1 a)")
+    return None
+
+
+def v4_replacement_window_refusal(campaign_dir: Path) -> str | None:
+    """A replacement runs before the pre-FINAL gate (record 1 §6.1 a). The gate runs off the pod and leaves no
+    file there, so its observable successors close the window: the top-up campaign has a selection or a ledger
+    (top-ups follow the gate, sample-size record §6A.4), or the FINAL campaign has a scenario freeze or a FINAL
+    run artefact. None while the window is open."""
+    root = Path(campaign_dir).parent
+    topup = root / V4_TOPUP_CAMPAIGN_DIR_ID
+    final = root / V4_FINAL_CAMPAIGN_ID
+    markers = [topup / TOPUP_SELECTION_NAME, topup / "manifest" / "campaign-ledger.json",
+               final / "qualification" / "scenario-freeze.json"]
+    seen = [p for p in markers if os.path.lexists(p)]
+    final_artefact = v4_freeze_refusal(final, V4_FINAL_CAMPAIGN_ID) if os.path.lexists(final) else None
+    if not seen and final_artefact is None:
+        return None
+    named = [p.relative_to(root).as_posix() for p in seen] + ([final_artefact] if final_artefact else [])
+    return ("REPLACEMENT_AFTER_PRE_FINAL_GATE: a replacement runs during DEV, before the pre-FINAL gate (record 1 "
+            f"of 2026-12-07 §6.1 a); found {named}")
+
+
+def _replacement_eligibility_refusal(lost_run_id: str, dev_runs: Mapping[str, Any]) -> str | None:
+    """None when ``lost_run_id`` is a DEV OPEN-DEV SELECTION run lost to a client timeout after measurement."""
+    from paper1.nvidia_campaign import RERUN_AUTOMATIC_REASONS
+
+    if lost_run_id not in replaceable_dev_runs():
+        if lost_run_id.startswith(V4_FINAL_CAMPAIGN_ID) or "-E3-" in lost_run_id or "-E5-" in lost_run_id \
+                or "-E6-" in lost_run_id:
+            why = "a FINAL run is never replaced (record 1 of 2026-12-07 §6.1 (c))"
+        elif is_v4_replacement_campaign(lost_run_id.split("-main7b-")[0]):
+            why = "a lost replacement is accepted with fewer runs and reported, never replaced (§6.1 a)"
+        else:
+            why = ("only a DEV OPEN-DEV SELECTION run (RHO040/075/092, seeds 47/61/79) is replaced (§6.1 a); "
+                   "TRAIN takes the top-up (§6.1 b), FINAL is never replaced (§6.1 (c))")
+        return f"REPLACEMENT_RUN_NOT_ELIGIBLE: {lost_run_id}: {why}"
+    entry = dev_runs.get(lost_run_id)
+    if not isinstance(entry, Mapping):
+        return f"REPLACEMENT_NOT_A_CLIENT_TIMEOUT_LOSS: {lost_run_id} is not in the DEV ledger"
+    status, reason = entry.get("status"), entry.get("reason")
+    if reason in RERUN_AUTOMATIC_REASONS or status in _DEV_RUN_PENDING:
+        return (f"REPLACEMENT_LOST_BEFORE_MEASUREMENT: {lost_run_id} is {status} ({reason}); a run lost before "
+                "measurement follows run-limits L5 (the rerun rule), not a replacement")
+    if status != "PARTIAL" or reason != REPLACEMENT_LOSS_REASON:
+        return (f"REPLACEMENT_NOT_A_CLIENT_TIMEOUT_LOSS: {lost_run_id} is {status} ({reason}); record 1 §6.1 (a) "
+                f"replaces a run lost to a client timeout (PARTIAL {REPLACEMENT_LOSS_REASON}) only")
+    return None
+
+
+def _read_replacement_selection(campaign_dir: Path) -> list[dict[str, Any]] | str:
+    path = Path(campaign_dir) / REPLACEMENT_SELECTION_NAME
+    if path.is_symlink() or not path.is_file():
+        return (f"collect refused: REPLACEMENT_SELECTION_MISSING: {REPLACEMENT_SELECTION_NAME} names the runs to "
+                "replace (written by `prepare-operator-inputs.py name-replacement`)")
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return f"collect refused: REPLACEMENT_SELECTION_INVALID: {REPLACEMENT_SELECTION_NAME} is not JSON ({exc})"
+    entries = body.get("replacements") if isinstance(body, dict) else None
+    if (
+        not isinstance(body, dict) or set(body) != {"schema", "replacements"}
+        or body.get("schema") != REPLACEMENT_SELECTION_SCHEMA or not isinstance(entries, list)
+        or any(not isinstance(e, dict) or set(e) != _REPLACEMENT_ENTRY_KEYS or type(e.get("seed")) is not int
+               or not all(type(e[k]) is str for k in _REPLACEMENT_ENTRY_KEYS - {"seed"}) for e in entries)
+    ):
+        return (f"collect refused: REPLACEMENT_SELECTION_INVALID: {REPLACEMENT_SELECTION_NAME} must be "
+                f'{{"schema": "{REPLACEMENT_SELECTION_SCHEMA}", "replacements": [{sorted(_REPLACEMENT_ENTRY_KEYS)}]}}')
+    return [dict(e) for e in entries]
+
+
+def replacement_selection_refusal(entries: Sequence[Mapping[str, Any]], dev_runs: Mapping[str, Any]) -> str | None:
+    """The rules of record 1 §6.1 (a) on a selection: non-empty; the k-th entry takes the k-th seed of
+    127, 131, 137; one replacement per lost run; the replacement's cell is the lost run's; each lost run is a
+    DEV OPEN-DEV SELECTION run lost to a client timeout after measurement."""
+    from paper1.nvidia_contract import (
+        MAX_REPLACEMENTS_PER_LOST_RUN,
+        V4_REPLACEMENT_SEEDS,
+        V4_REPLACEMENT_STAGE,
+    )
+
+    if not entries:
+        return f"REPLACEMENT_SELECTION_EMPTY: {REPLACEMENT_SELECTION_NAME} names no replacement"
+    if len(entries) > len(V4_REPLACEMENT_SEEDS):
+        return f"REPLACEMENT_SEEDS_EXHAUSTED: at most {len(V4_REPLACEMENT_SEEDS)} replacements (seeds {list(V4_REPLACEMENT_SEEDS)})"
+    replaceable = replaceable_dev_runs()
+    counts: dict[str, int] = {}
+    for k, entry in enumerate(entries):
+        lost = str(entry["lost_run_id"])
+        counts[lost] = counts.get(lost, 0) + 1
+        if counts[lost] > MAX_REPLACEMENTS_PER_LOST_RUN:
+            return (f"MAX_REPLACEMENTS_PER_LOST_RUN: {lost} is named more than {MAX_REPLACEMENTS_PER_LOST_RUN} "
+                    "time(s) (record 1 §6.1 a: at most one replacement per lost run)")
+        if entry["seed"] != V4_REPLACEMENT_SEEDS[k]:
+            return (f"REPLACEMENT_SEED_ORDER: replacement {k + 1} takes seed {V4_REPLACEMENT_SEEDS[k]}, not "
+                    f"{entry['seed']} (record 1 §6.1 a: seeds in the order {list(V4_REPLACEMENT_SEEDS)})")
+        refusal = _replacement_eligibility_refusal(lost, dev_runs)
+        if refusal is not None:
+            return refusal
+        cell_id = replaceable[lost][0]
+        if (entry["stage"] != V4_REPLACEMENT_STAGE or entry["cell_id"] != cell_id
+                or entry["replacement_run_id"] != _replacement_run_id(cell_id, entry["seed"])):
+            return (f"REPLACEMENT_CELL_MISMATCH: the replacement of {lost} runs in {V4_REPLACEMENT_STAGE}/{cell_id} "
+                    f"as {_replacement_run_id(cell_id, entry['seed'])} (same cell, same size, record 1 §6.1 a)")
+        if entry["lost_reason"] != REPLACEMENT_LOSS_REASON:
+            return f"REPLACEMENT_NOT_A_CLIENT_TIMEOUT_LOSS: {lost}: lost_reason {entry['lost_reason']!r}"
+    return None
+
+
+def v4_replacement_selection(
+    campaign_dir: Path, ordered_runs: Sequence[Any], ledger_run_ids: set[str] | None
+) -> tuple[str | None, list[Any]]:
+    """(refusal, the named replacement runs in schedule order) from ``manifest/replacement-selection.json``,
+    re-checked against the DEV ledger of the sibling DEV campaign; when the campaign ledger exists, its run ids
+    must equal the named ones (one round; a resume keeps the same selection)."""
+    entries = _read_replacement_selection(campaign_dir)
+    if isinstance(entries, str):
+        return entries, []
+    try:
+        dev_runs = _dev_ledger_runs(Path(campaign_dir).parent)
+    except ValueError as exc:
+        return f"collect refused: {exc}", []
+    refusal = v4_dev_complete_refusal(dev_runs) or replacement_selection_refusal(entries, dev_runs)
+    if refusal is not None:
+        return f"collect refused: {refusal}", []
+    wanted = {str(e["replacement_run_id"]) for e in entries}
+    selected = [r for r in ordered_runs if str(r.run_id) in wanted]
+    if len(selected) != len(wanted):
+        return "collect refused: REPLACEMENT_RUN_UNKNOWN: a named replacement run is not a run of the campaign", []
+    if ledger_run_ids is not None and {str(r.run_id) for r in selected} != set(ledger_run_ids):
+        return ("collect refused: REPLACEMENT_SELECTION_CHANGED: the campaign ledger holds other runs than the "
+                "selection; the replacement campaign runs one round and resumes only with the same selection"), []
+    return None, selected
+
+
+def name_next_replacement(root: Path, lost_run_id: str) -> dict[str, Any]:
+    """The run-limits tool: name the replacement of ``lost_run_id`` with the next seed of 127, 131, 137 and
+    append it to ``<root>/nvidia-campaign-v4-dev-replacement/manifest/replacement-selection.json``.
+
+    Refused (ValueError, nothing written) before DEV is complete, after the pre-FINAL gate, once the
+    replacement collect has started (its ledger exists), for a run that is not a DEV OPEN-DEV SELECTION run
+    lost to a client timeout (FINAL never; a lost replacement never; a run lost before measurement follows
+    L5), for a lost run already replaced, and when the three seeds are used. Returns the new entry."""
+    from paper1.nvidia_contract import (
+        MAX_REPLACEMENTS_PER_LOST_RUN,
+        V4_REPLACEMENT_CAMPAIGN_ID,
+        V4_REPLACEMENT_SEEDS,
+    )
+
+    root = Path(root)
+    campaign_dir = resolve_campaign_dir(root, V4_REPLACEMENT_CAMPAIGN_ID)
+    dev_runs = _dev_ledger_runs(root)
+    refusal = (v4_dev_complete_refusal(dev_runs) or v4_replacement_window_refusal(campaign_dir)
+               or _replacement_eligibility_refusal(str(lost_run_id), dev_runs))
+    if refusal is None and v4_topup_ledger_run_ids(campaign_dir) is not None:
+        refusal = ("REPLACEMENT_SELECTION_CLOSED: the replacement campaign ledger exists; every lost run is known "
+                   "once DEV is complete, so all replacements are named before the replacement collect starts")
+    if refusal is not None:
+        raise ValueError(refusal)
+    path = campaign_dir / REPLACEMENT_SELECTION_NAME
+    entries: list[dict[str, Any]] = []
+    if os.path.lexists(path):
+        current = _read_replacement_selection(campaign_dir)
+        if isinstance(current, str):
+            raise ValueError(current.removeprefix("collect refused: "))
+        entries = current
+    if sum(1 for e in entries if e["lost_run_id"] == lost_run_id) >= MAX_REPLACEMENTS_PER_LOST_RUN:
+        raise ValueError(f"MAX_REPLACEMENTS_PER_LOST_RUN: {lost_run_id} already has its replacement (record 1 "
+                         "§6.1 a: at most one replacement per lost run)")
+    if len(entries) >= len(V4_REPLACEMENT_SEEDS):
+        raise ValueError(f"REPLACEMENT_SEEDS_EXHAUSTED: seeds {list(V4_REPLACEMENT_SEEDS)} are used; the cell is "
+                         "accepted with fewer runs and reported")
+    cell_id = replaceable_dev_runs()[lost_run_id][0]
+    seed = V4_REPLACEMENT_SEEDS[len(entries)]
+    entry = {"lost_run_id": str(lost_run_id), "lost_reason": REPLACEMENT_LOSS_REASON, "stage": "OPEN-DEV",
+             "cell_id": cell_id, "seed": seed, "replacement_run_id": _replacement_run_id(cell_id, seed)}
+    entries.append(entry)
+    refusal = replacement_selection_refusal(entries, dev_runs)
+    if refusal is not None:
+        raise ValueError(refusal)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps({"schema": REPLACEMENT_SELECTION_SCHEMA, "replacements": entries}, indent=2,
+                              sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return entry
+
+
+def v4_replacement_report(root: Path) -> dict[str, Any]:
+    """Each named replacement with its outcome from the replacement ledger: complete (it takes the lost run's
+    place, ``replacement_of``), lost (accepted: the cell has fewer runs, reported; never replaced), or not yet
+    run. ``replacement_of`` maps only COMPLETE replacements to the run they replace (note of 2026-12-08 line 1)."""
+    from paper1.nvidia_contract import V4_REPLACEMENT_CAMPAIGN_ID
+
+    campaign_dir = resolve_campaign_dir(Path(root), V4_REPLACEMENT_CAMPAIGN_ID)
+    entries = _read_replacement_selection(campaign_dir)
+    if isinstance(entries, str):
+        raise ValueError(entries.removeprefix("collect refused: "))  # noqa: TRY004
+    ledger_path = campaign_dir / "manifest" / "campaign-ledger.json"
+    runs = _read_json_object(ledger_path, "replacement ledger").get("runs", {}) if os.path.lexists(ledger_path) else {}
+    replaceable = replaceable_dev_runs()
+    out: list[dict[str, Any]] = []
+    for e in entries:
+        rec = runs.get(e["replacement_run_id"]) if isinstance(runs, Mapping) else None
+        status = rec.get("status") if isinstance(rec, Mapping) else None
+        if status == "COMPLETE":
+            outcome = REPLACEMENT_COMPLETE
+        elif status in {"PARTIAL", "FAILED"}:
+            outcome = REPLACEMENT_LOST_ACCEPTED
+        else:
+            outcome = REPLACEMENT_NOT_YET_RUN
+        cell_lost = sum(1 for x in entries if x["cell_id"] == e["cell_id"])
+        cell_repl_ok = sum(
+            1 for x in entries if x["cell_id"] == e["cell_id"] and isinstance(runs, Mapping)
+            and isinstance(runs.get(x["replacement_run_id"]), Mapping)
+            and runs[x["replacement_run_id"]].get("status") == "COMPLETE"
+        )
+        planned = sum(1 for cell_id, _seed in replaceable.values() if cell_id == e["cell_id"])
+        out.append({**e, "replacement_status": status, "replacement_reason": None if rec is None else rec.get("reason"),
+                    "outcome": outcome, "cell_runs_planned": planned,
+                    "cell_runs_present": planned - cell_lost + cell_repl_ok})
+    return {
+        "schema": REPLACEMENT_REPORT_SCHEMA,
+        "replacements": out,
+        "replacement_of": {e["replacement_run_id"]: e["lost_run_id"] for e in out if e["outcome"] == REPLACEMENT_COMPLETE},
+    }
+
+
 # ---- per-model start check (record 1 of 2026-12-07 §9; reviewer ruling 2026-12-08 (second) Q17, Q19, Q22 d) -------
 #
 # FINAL v4 and the DEV top-up qualify each model on themselves immediately before its block: ``qualify --model``
@@ -6286,6 +6639,8 @@ def per_model_start_role(campaign_id: object, cfg: Any | None = None) -> str | N
     """``"FINAL"`` for the FINAL v4 campaign, ``"TOPUP"`` for the top-up, else None (other campaigns unchanged)."""
     if is_v4_topup_campaign(campaign_id, cfg):
         return "TOPUP"
+    if is_v4_replacement_campaign(campaign_id, cfg):
+        return "REPLACEMENT"  # batch plan I3: the top-up rule (note of 2026-12-08 line 7 by analogy)
     if str(campaign_id) == V4_FINAL_CAMPAIGN_ID or getattr(cfg, "campaign_id", None) == V4_FINAL_CAMPAIGN_ID:
         return "FINAL"
     return None
@@ -6402,12 +6757,17 @@ def per_model_block_refusal(campaign_dir: Path, role: str, model_id: str) -> str
         return f"collect refused: START_CHECK_REPORT_INVALID: qualification/{name}: {exc}"
     if role == "FINAL":
         schema, key, stop = cq.FINAL_START_REPORT_SCHEMA, "final_block_may_start", "FINAL_START_STOP"
+    elif role == "REPLACEMENT":
+        schema, key, stop = (cq.REPLACEMENT_START_REPORT_SCHEMA, "replacement_collect_may_start",
+                             "REPLACEMENT_START_NOT_COLLECTED")
     else:
         schema, key, stop = cq.TOPUP_START_REPORT_SCHEMA, "topup_collect_may_start", "TOPUP_START_NOT_COLLECTED"
     if not isinstance(report, dict) or report.get("schema") != schema or report.get("model_id") != model_id:
         return f"collect refused: START_CHECK_REPORT_INVALID: qualification/{name} is not the {schema} of {model_id}"
     if report.get(key) is not True:
         tail = f"; gate status {cq.TOPUP_GATE_STAYS_FAILED}" if role == "TOPUP" else ""
+        if role == "REPLACEMENT":
+            tail = "; each lost run stays lost, its cell accepted with fewer runs and reported (record 1 §6.1 a)"
         return (f"collect refused: {stop}: qualification/{name} has {key} = {report.get(key)!r} "
                 f"(ratio {report.get('ratio')!r}, threshold 5 %, record 1 §9.4){tail}")
     try:
@@ -7513,7 +7873,7 @@ def v4_two_campaign_calibration(campaign_id: object, cfg: Any | None, contract_m
     return (
         contract_mode == "FINAL"
         or V4_DEV_3B_CAMPAIGN_ID in {str(campaign_id), cfg_id}
-        or is_v4_topup_campaign(campaign_id, cfg)
+        or is_v4_dev_contingent_campaign(campaign_id, cfg)  # top-up; replacement (batch plan I3)
     )
 
 
@@ -8219,7 +8579,8 @@ def prepare_candidate_main_manifest(
         )
         if agreement_refusal is not None:
             raise ValueError(agreement_refusal)
-        v4_topup = is_v4_topup_campaign(campaign_id, phase_cfg)
+        # the top-up and the replacement (batch plan I3) carry the DEV calibration unchanged, as FINAL does
+        v4_topup = is_v4_topup_campaign(campaign_id, phase_cfg) or is_v4_replacement_campaign(campaign_id, phase_cfg)
         if (contract_mode == "FINAL" or v4_topup) and is_v4_campaign(campaign_id, phase_cfg):
             from paper1.nvidia_evidence import scenario_freeze_payload
 
@@ -8293,6 +8654,8 @@ def _run_freeze_cmd(
     frz_refusal = v4_freeze_refusal(campaign_dir, args.campaign)
     if frz_refusal is None and is_v4_topup_campaign(args.campaign):
         frz_refusal = v4_topup_before_final_refusal(campaign_dir)  # Plan A1 Task 10
+    if frz_refusal is None and is_v4_replacement_campaign(args.campaign):
+        frz_refusal = v4_replacement_window_refusal(campaign_dir)  # batch plan I3, record 1 §6.1 a
     if frz_refusal is None and is_v4_campaign(args.campaign):
         rt_map_frz = rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None
         try:
@@ -8302,7 +8665,7 @@ def _run_freeze_cmd(
         except (ValueError, OSError):
             frz_cfg = None
         if frz_cfg is not None and (
-            is_v4_topup_campaign(args.campaign, frz_cfg)
+            is_v4_dev_contingent_campaign(args.campaign, frz_cfg)
             or (
                 frz_cfg.resolved_contract_mode.value == "FINAL"
                 and any(str(c.stage) == "E5" for c in frz_cfg.cells)
@@ -8749,6 +9112,9 @@ def _run_collect_cmd(
             cfg_refusal = v4_final_config_refusal(campaign_dir, args.campaign, cfg)
             if cfg_refusal is None and is_v4_topup_campaign(args.campaign, cfg):
                 cfg_refusal = v4_topup_before_final_refusal(campaign_dir)  # Plan A1 Task 10
+            if cfg_refusal is None and is_v4_replacement_campaign(args.campaign, cfg):
+                window = v4_replacement_window_refusal(campaign_dir)  # batch plan I3, record 1 §6.1 a
+                cfg_refusal = None if window is None else f"collect refused: {window}"
             if cfg_refusal is not None:
                 print(cfg_refusal, file=sys.stderr)
                 return 2
@@ -8760,6 +9126,14 @@ def _run_collect_cmd(
                 )
                 if topup_refusal is not None:
                     print(topup_refusal, file=sys.stderr)
+                    return 2
+            if is_v4_replacement_campaign(args.campaign, cfg):
+                # batch plan I3: only the named replacement runs, one round, after DEV, before the pre-FINAL gate
+                repl_refusal, all_ordered = v4_replacement_selection(
+                    campaign_dir, all_ordered, v4_topup_ledger_run_ids(campaign_dir)
+                )
+                if repl_refusal is not None:
+                    print(repl_refusal, file=sys.stderr)
                     return 2
             # Run-limits record L2 (T-b, signed 2026-11-25): each run warms up with its frozen timeout.
             # Applied before rehearsal selection, so rehearsal runs carry it too. A freeze without

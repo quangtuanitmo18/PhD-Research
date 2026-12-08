@@ -19,7 +19,9 @@ IDS = rel.V4_RELEASE_CAMPAIGNS
 
 def test_the_release_campaigns_are_the_contract_s_v4_campaigns() -> None:
     # 5 -> 6: the DR-4 §5 top-up campaign (Plan A1 Task 9; sample-size record 2026-12-04 §6A.4)
-    assert set(IDS) == {*V4_CAMPAIGNS, V4_PILOT_CAMPAIGN_ID} and len(IDS) == 6
+    # 6 -> 7: the replacement campaign of signed record 1 of 2026-12-07 §6.1 (a) (batch plan I3, which names
+    # V4_RELEASE_CAMPAIGNS; reviewer ruling 2026-12-08)
+    assert set(IDS) == {*V4_CAMPAIGNS, V4_PILOT_CAMPAIGN_ID} and len(IDS) == 7
     for campaign_id in IDS:
         assert f"configs/{campaign_id}.toml" in rel.REQUIRED_RELEASE_SOURCE_FILES
 

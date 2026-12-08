@@ -469,6 +469,8 @@ _CONTRACT_MODE_BY_CAMPAIGN: Mapping[tuple[str, str], ContractMode] = {
     ("1.3.0", "nvidia-campaign-v4-dev-3b"): ContractMode.DEVELOPMENT,
     # DR-4 §5 top-up campaign (Plan A1 Task 9; seed 113 by the signed pre-DEV note §4)
     ("1.3.0", "nvidia-campaign-v4-dev-topup"): ContractMode.DEVELOPMENT,
+    # Replacement runs of lost OPEN-DEV SELECTION runs (record 1 of 2026-12-07 §6.1 a; batch plan I3)
+    ("1.3.0", "nvidia-campaign-v4-dev-replacement"): ContractMode.DEVELOPMENT,
     ("1.3.0", "nvidia-campaign-v4-final"): ContractMode.FINAL,
     ("1.3.0", "nvidia-campaign-v4-main"): ContractMode.FULL_STUDY,
 }
@@ -1092,6 +1094,19 @@ V4_TOPUP_GATE_BY_STAGE: Mapping[str, str] = {
     "CL-MIX1": "R2.6", "OPEN-DEV": "C_ADM", "CL-MIX1-3B": "R2.6", "OPEN-DEV-3B": "C_ADM",
 }
 
+# Record 1 of 2026-12-07 §6.1 (a): an OPEN-DEV SELECTION run lost to a client timeout is replaced by one run
+# with a pre-registered seed, taken in the order 127, 131, 137, in the same cell and of the same size; at most
+# one replacement per lost run; during DEV, before the pre-FINAL gate; a lost replacement is accepted and
+# reported. §6.1 (b): TRAIN takes the top-up; §6.1 (c): FINAL is never replaced. The signed clarification note
+# of 2026-12-08 line 1 puts the replacement in the lost run's place in every SELECTION analysis. One campaign
+# holds every possible replacement run (3 cells x 3 seeds); the runs that actually run are named in its
+# selection file (nvidia_commands.REPLACEMENT_SELECTION_NAME). Contingent, so not part of V4_MAIN_RUNS.
+V4_REPLACEMENT_CAMPAIGN_ID = "nvidia-campaign-v4-dev-replacement"
+V4_REPLACEMENT_SEEDS: tuple[int, ...] = (127, 131, 137)
+V4_REPLACEMENT_STAGE = "OPEN-DEV"
+V4_REPLACEMENT_CELLS: tuple[str, ...] = ("RHO040", "RHO075", "RHO092")
+MAX_REPLACEMENTS_PER_LOST_RUN = 1
+
 # campaign id -> (seeds, stages)
 V4_CAMPAIGNS: Mapping[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
     V4_PILOT_CAMPAIGN_ID: ((11, 47), V4_PILOT_STAGES),
@@ -1103,6 +1118,7 @@ V4_CAMPAIGNS: Mapping[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
         ("E1", "CL-MIX1", "OPEN-DEV", "E3", "CL-MIX1-3B", "OPEN-DEV-3B", "E5", "E6"),
     ),
     V4_TOPUP_CAMPAIGN_ID: ((V4_TOPUP_SEED,), tuple(V4_TOPUP_GATE_BY_STAGE)),
+    V4_REPLACEMENT_CAMPAIGN_ID: (V4_REPLACEMENT_SEEDS, (V4_REPLACEMENT_STAGE,)),
 }
 
 
@@ -1270,6 +1286,17 @@ def v4_topup_cell_table() -> dict[tuple[str, str], CellConfig]:
     }
 
 
+def v4_replacement_cell_table() -> dict[tuple[str, str], CellConfig]:
+    """The replacement table (record 1 of 2026-12-07 §6.1 a): the OPEN-DEV SELECTION cells RHO040/075/092
+    with the SELECTION seeds 127, 131, 137; every other field (size included) equals the DEV cell."""
+    splits = _v4_splits(tuple((seed, Split.SELECTION) for seed in V4_REPLACEMENT_SEEDS))
+    table = v4_cell_table()
+    return {
+        (V4_REPLACEMENT_STAGE, cell_id): replace(table[(V4_REPLACEMENT_STAGE, cell_id)], seed_splits=splits)
+        for cell_id in V4_REPLACEMENT_CELLS
+    }
+
+
 def v4_table_for(campaign_id: str) -> dict[tuple[str, str], CellConfig]:
     """The signed cell table of one campaign v4: the pilot's own table, the top-up table, or the
     stages of the study table that the campaign runs."""
@@ -1277,6 +1304,8 @@ def v4_table_for(campaign_id: str) -> dict[tuple[str, str], CellConfig]:
         return v4_pilot_cell_table()
     if campaign_id == V4_TOPUP_CAMPAIGN_ID:
         return v4_topup_cell_table()
+    if campaign_id == V4_REPLACEMENT_CAMPAIGN_ID:
+        return v4_replacement_cell_table()
     _seeds, stages = V4_CAMPAIGNS[campaign_id]
     return {key: cell for key, cell in v4_cell_table().items() if key[0] in stages}
 

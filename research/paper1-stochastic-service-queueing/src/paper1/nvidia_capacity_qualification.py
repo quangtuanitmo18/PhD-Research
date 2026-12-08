@@ -886,19 +886,28 @@ def build_final_start_check_report(
 # model (``qualify --model``), immediately before that model's block. The replicate evidence goes under
 # ``qualification/start-check/capacity-cl/<model>/rep<r>/``; the report is the file named here.
 START_CHECK_DIRNAME = "start-check"
-START_CHECK_ROLES = ("FINAL", "TOPUP")
-_START_CHECK_REPORT_NAMES = {"FINAL": "final-start-capacity-{model}.json", "TOPUP": "topup-start-capacity-{model}.json"}
+START_CHECK_ROLES = ("FINAL", "TOPUP", "REPLACEMENT")
+_START_CHECK_REPORT_NAMES = {"FINAL": "final-start-capacity-{model}.json", "TOPUP": "topup-start-capacity-{model}.json",
+                             "REPLACEMENT": "replacement-start-capacity-{model}.json"}
 # Q22 d: above 5 % the top-up of that model is not collected and its gates stay failed (reported).
 TOPUP_START_REPORT_SCHEMA = "paper1-nvidia-topup-start-capacity-v1"
 TOPUP_START_NOT_COLLECTED = "TOPUP_NOT_COLLECTED"
 TOPUP_GATE_STAYS_FAILED = "GATE_STAYS_FAILED"
 TOPUP_MAY_COLLECT = "TOPUP_MAY_COLLECT"
+# Batch plan I3: the replacement campaign (record 1 of 2026-12-07 §6.1 a) follows the top-up rule (note of
+# 2026-12-08 line 7 applied by analogy; the records are silent, reported as a choice). Above 5 % no
+# replacement is collected: each lost run stays lost and its cell is accepted with fewer runs (§6.1 a).
+REPLACEMENT_START_REPORT_SCHEMA = "paper1-nvidia-replacement-start-capacity-v1"
+REPLACEMENT_START_NOT_COLLECTED = "REPLACEMENT_NOT_COLLECTED"
+REPLACEMENT_LOST_RUN_ACCEPTED_FEWER_RUNS = "LOST_RUN_ACCEPTED_FEWER_RUNS"
+REPLACEMENT_MAY_COLLECT = "REPLACEMENT_MAY_COLLECT"
 
 
 def start_check_report_name(role: str, model_id: str) -> str:
-    """``final-start-capacity-<model>.json`` (FINAL) or ``topup-start-capacity-<model>.json`` (TOPUP)."""
+    """``final-start-capacity-<model>.json`` (FINAL), ``topup-start-capacity-<model>.json`` (TOPUP) or
+    ``replacement-start-capacity-<model>.json`` (REPLACEMENT)."""
     if role not in _START_CHECK_REPORT_NAMES:
-        raise ValueError(f"no per-model start check for role {role!r} (FINAL v4 and the top-up only)")
+        raise ValueError(f"no per-model start check for role {role!r} (FINAL v4, the top-up and the replacement only)")
     return _START_CHECK_REPORT_NAMES[role].format(model=model_id)
 
 
@@ -941,6 +950,45 @@ def build_topup_start_check_report(
     })
     if not may_start and report["reason"] is not None:
         report["reason"] = report["reason"].replace("FINAL_START_", "TOPUP_START_")
+    return report
+
+
+def build_replacement_start_check_report(
+    *,
+    model_id: str,
+    opening: Mapping[str, Any],
+    opening_sha256: str,
+    entries: Sequence[Mapping[str, Any]],
+    aggregate: Mapping[str, Any],
+    qualification_completions: int,
+    replacements: Sequence[Mapping[str, str]],
+) -> dict[str, Any]:
+    """Batch plan I3: the replacement campaign's own start check of one model. Pure.
+
+    The ratio and the 5 % rule of :func:`build_final_start_check_report` (record 1 §9.4), read as the top-up
+    reads them (note of 2026-12-08 line 7, applied by analogy): ``replacement_collect_may_start``; when false
+    no replacement is collected (``decision`` ``REPLACEMENT_NOT_COLLECTED``) and every lost run named stays
+    lost, its cell accepted with fewer runs and reported (record 1 §6.1 a). ``replacements`` are the selection
+    entries (``lost_run_id``, ``replacement_run_id``). No DEV report is copied.
+    """
+    report = build_final_start_check_report(
+        model_id=model_id, opening=opening, opening_sha256=opening_sha256, entries=entries,
+        aggregate=aggregate, qualification_completions=qualification_completions,
+    )
+    may_start = bool(report.pop("final_block_may_start"))
+    status = REPLACEMENT_MAY_COLLECT if may_start else REPLACEMENT_LOST_RUN_ACCEPTED_FEWER_RUNS
+    report["protocol"] = {**report["protocol"],
+                          "pool": "the DEV opening CAP-CAL workload of this model (batch plan I3, top-up rule)"}
+    report.update({
+        "schema": REPLACEMENT_START_REPORT_SCHEMA,
+        "campaign_role": "REPLACEMENT",
+        "replacement_collect_may_start": may_start,
+        "decision": FINAL_START_CONTINUE if may_start else REPLACEMENT_START_NOT_COLLECTED,
+        "replacements": [{"lost_run_id": str(e["lost_run_id"]), "replacement_run_id": str(e["replacement_run_id"]),
+                          "status": status} for e in replacements],
+    })
+    if not may_start and report["reason"] is not None:
+        report["reason"] = report["reason"].replace("FINAL_START_", "REPLACEMENT_START_")
     return report
 
 

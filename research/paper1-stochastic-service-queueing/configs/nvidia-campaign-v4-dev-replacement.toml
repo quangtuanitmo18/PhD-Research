@@ -1,0 +1,124 @@
+# Campaign v4 (schema 1.3.0): replacement runs of lost OPEN-DEV SELECTION runs, signed record 1 of
+# 2026-12-07 section 6.1 (a) (docs/decisions/2026-12-07-paper1-pre-release-campaign-amendment.md) and the
+# signed clarification note of 2026-12-08 line 1 (post-signature batch plan task I3). One SELECTION run per
+# seed 127, 131, 137 of each OPEN-DEV SELECTION cell (RHO040, RHO075, RHO092); every other field, size
+# included, equals the DEV cell of the same id. The contract (src/paper1/nvidia_contract.py,
+# v4_replacement_cell_table) refuses any other cell table. Only the runs named in the campaign's
+# manifest/replacement-selection.json run (the run-limits tool `prepare-operator-inputs.py name-replacement`
+# names them, seeds in order, at most one per lost run); the DEV calibration is used unchanged.
+schema_version = "1.3.0"
+campaign_id = "nvidia-campaign-v4-dev-replacement"
+contract_mode = "DEVELOPMENT"
+seeds = [127, 131, 137]
+
+[workload]
+assets = "release-assets-v2"
+prompt_bank = "workloads/prompt-bank-v2.jsonl"
+slice_dir = "slice-v4-label-free"
+
+[hardware]
+gpu = "NVIDIA_A100_SXM_80GB"
+gpu_count = 1
+min_vcpu = 16
+min_ram_gb = 64
+container_disk_gb = 80
+persistent_volume_gb = 200
+
+[serving]
+engine = "vLLM"
+engine_version = "0.25.0"
+image = "vllm/vllm-openai:v0.25.0"
+precision = "BF16"
+tensor_parallel_size = 1
+pipeline_parallel_size = 1
+replicas = 1
+max_model_len = 8192
+max_num_seqs = 16
+max_num_batched_tokens = 8192
+scheduler = "FCFS"
+chunked_prefill = true
+prefix_cache = false
+async_scheduling = false
+gpu_memory_utilization = 0.90
+kv_cache_dtype = "auto"
+
+[generation]
+temperature = 0.0
+top_p = 1.00
+top_k = -1
+repetition_penalty = 1.00
+presence_penalty = 0.0
+frequency_penalty = 0.0
+n = 1
+request_seed_enabled = true
+
+[limits]
+request_timeout_s = 300
+drain_timeout_s = 600
+warmup_min_completions = 200
+warmup_max_completions = 400
+warmup_attempt_ceiling = 440
+warmup_timeout_s = 3600
+outstanding_cap = 512
+
+[sampling]
+ordinary_completion_target = 2000
+ordinary_attempt_budget = 2200
+tail_completion_target = 10000
+tail_attempt_budget = 11000
+
+# Closed-loop mu_hat(16) capacity qualification: by the signed uniform-cap amendment B2 (2026-11-25);
+# two replicates (seeds 1101, 1102) by the signed record 1 of 2026-12-07, section 2
+[capacity_qualification]
+replicates = 2
+qualification_completions = 1600
+
+[[models]]
+model_id = "main7b"
+repository_id = "Qwen/Qwen2.5-7B-Instruct"
+revision = "a09a35458c702b33eeacc393d103063234e8bc28"
+
+[[models]]
+model_id = "external3b"
+repository_id = "Qwen/Qwen2.5-3B-Instruct"
+revision = "aa8e72537993ba99e69dfaafa59ed015b17504d1"
+
+
+[[cells]]
+stage = "OPEN-DEV"
+cell_id = "RHO040"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.40
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+completion_target = 2000
+attempt_budget = 2200
+seed_splits = { "127" = "SELECTION", "131" = "SELECTION", "137" = "SELECTION" }
+
+[[cells]]
+stage = "OPEN-DEV"
+cell_id = "RHO075"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.75
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+completion_target = 2000
+attempt_budget = 2200
+seed_splits = { "127" = "SELECTION", "131" = "SELECTION", "137" = "SELECTION" }
+
+[[cells]]
+stage = "OPEN-DEV"
+cell_id = "RHO092"
+model_id = "main7b"
+workload_id = "MIX1"
+rho_nominal = 0.92
+generation_modes = ["NATURAL_EOS"]
+arrival_mode = "POISSON_RHO"
+sampling_class = "ORDINARY"
+completion_target = 2000
+attempt_budget = 2200
+seed_splits = { "127" = "SELECTION", "131" = "SELECTION", "137" = "SELECTION" }

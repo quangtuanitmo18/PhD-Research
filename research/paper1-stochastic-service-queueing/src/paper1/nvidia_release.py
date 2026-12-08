@@ -410,6 +410,8 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "configs/nvidia-campaign-v3-pilot.toml",
     # Campaign v4 (schema 1.3.0), P5 of the release / pod reading: tracked and shipped.
     "configs/nvidia-campaign-v4-dev-3b.toml",
+    # replacement runs of lost OPEN-DEV SELECTION runs (record 1 of 2026-12-07 §6.1 a; batch plan I3)
+    "configs/nvidia-campaign-v4-dev-replacement.toml",
     # DR-4 §5 top-up campaign and the signed E3 sizes record (Plan A1 Task 9)
     "configs/nvidia-campaign-v4-dev-topup.toml",
     "configs/nvidia-campaign-v4-dev.toml",
@@ -472,6 +474,7 @@ V3_PHASE_CAMPAIGNS: tuple[tuple[str, str], ...] = (
 V4_RELEASE_CAMPAIGNS: tuple[str, ...] = (
     "nvidia-campaign-v4-dev",
     "nvidia-campaign-v4-dev-3b",
+    "nvidia-campaign-v4-dev-replacement",  # record 1 of 2026-12-07 §6.1 (a) replacements (batch plan I3)
     "nvidia-campaign-v4-dev-topup",  # DR-4 §5 top-up (Plan A1 Task 9)
     "nvidia-campaign-v4-final",
     "nvidia-campaign-v4-main",
