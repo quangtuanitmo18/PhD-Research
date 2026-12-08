@@ -1257,8 +1257,14 @@ def write_v4_freeze_bundle(
     sealed_final_inventory_sha256: str,
     g5_diagnostic: Mapping[str, Any],
     parent_manifest_sha256: str | None = None,
+    emp_pmf_dev: DevRows | None = None,
 ) -> dict[str, Any]:
     """Write ``manifest.json`` and the v2 ``freeze-receipt.json`` of a v4 freeze (Q7 order: after G5).
+
+    ``emp_pmf_dev`` (the 7B freeze with a kernel; reviewer ruling 2026-12-08 Q32 d): the DEV rows of the
+    frozen fit. M3-empPMF is fitted once from them and ``EMP_PMF_RECORD_FILE`` (``emp_pmf_sha256`` and
+    ``n_rows_by_l_bin``, or NOT_EVALUATED with the fit error) is written beside the two files, outside the
+    manifest and the receipt (their bytes do not change). The fit runs before anything is written.
 
     The receipt carries ``sealed_final_inventory_sha256`` (hex64, required; §6D.2 a),
     ``parent_manifest_sha256`` (null for 7B) and ``g5_diagnostic`` (``g5_status`` of the G5 report on
@@ -1276,6 +1282,11 @@ def write_v4_freeze_bundle(
     block = v4_block(manifest)
     wp5 = block["wp5_status"]["status"]
     refit = block.get(REFIT_3B_BLOCK_KEY)
+    emp_record = None
+    if emp_pmf_dev is not None:
+        if refit is not None or manifest.service_model is None:
+            raise ValueError("emp_pmf_dev is given only at the 7B freeze with a kernel (M3-empPMF, Q32 d)")
+        emp_record = _emp_pmf_freeze_record(manifest, emp_pmf_dev)
     if refit is not None:  # the 3B freeze (Plan D Task 6): receipt names its parent, G5 is a 7B diagnostic
         recorded = manifest.freeze_context.selection_provenance["parent_manifest_sha256"]
         if parent_manifest_sha256 != recorded:
@@ -1298,11 +1309,21 @@ def write_v4_freeze_bundle(
     if wp5 == "UNSUPPORTED" and g5_diagnostic.get("outcome") != "NOT_EVALUATED":
         raise ValueError("an UNSUPPORTED freeze has no FROZEN_WP5 contract, so its G5 status is NOT_EVALUATED")
     try:
-        return sm.write_frozen_model_bundle(manifest, Path(out_dir),
+        info = sm.write_frozen_model_bundle(manifest, Path(out_dir),
                                             sealed_final_inventory_sha256=sealed_final_inventory_sha256,
                                             g5_diagnostic=g5_diagnostic, parent_manifest_sha256=parent_manifest_sha256)
     except sm.ManifestIntegrityError as exc:
         raise ValueError(str(exc)) from exc
+    if emp_record is not None:
+        import hashlib
+
+        data = sm._canonical_json_bytes(emp_record)
+        path = Path(out_dir) / EMP_PMF_RECORD_FILE
+        with path.open("xb") as handle:
+            handle.write(data)
+        info = {**info, "emp_pmf_record_path": path, "emp_pmf_record": emp_record,
+                "emp_pmf_record_file_sha256": hashlib.sha256(data).hexdigest()}
+    return info
 
 
 # ------------------------------------------------------------------------------------------------
@@ -1620,14 +1641,31 @@ L_BIN_RANGES_V4: Final = {
 }
 
 
+class EmpPmfUnsupportedError(ValueError):
+    """Reviewer ruling 2026-12-08 (fourth) Q32 (b) point 1: the three M3-empPMF cases with no signed
+    fallback (M above the TRAIN cap, an L_bin without TRAIN rows, an attempt outside every signed bin).
+    Only this type becomes M3-empPMF NOT_EVALUATED at FINAL scoring; no generic ValueError is caught."""
+
+
+class EmpPmfFitError(ValueError):
+    """Q32 (d): a data condition that stops the M3-empPMF fit (no rows, a row that is not NATURAL_EOS, a
+    row outside every L_bin, mixed caps, N outside 1..M). At the 7B freeze it makes M3-empPMF
+    NOT_EVALUATED with a reason and the freeze continues; split-isolation errors are not of this type."""
+
+
+EMP_PMF_LIMIT_KINDS: Final = ("M_ABOVE_TRAIN_CAP", "L_BIN_WITHOUT_TRAIN_ROWS", "OUTSIDE_EVERY_L_BIN")
+
+
 def l_bin_of(input_tokens: Any) -> int:
-    """The L_bin of a request from its served input length (the bins do not overlap)."""
+    """The L_bin of a request from its served input length (the bins do not overlap). Outside every bin:
+    ``EmpPmfUnsupportedError`` (Q32 b)."""
     if isinstance(input_tokens, bool) or not isinstance(input_tokens, int):
         raise TypeError(f"L_bin: input_tokens must be an int, got {input_tokens!r}")
     for target, (lo, hi) in L_BIN_RANGES_V4.items():
         if lo <= input_tokens <= hi:
             return target
-    raise ValueError(f"L_bin: input_tokens={input_tokens} is outside every signed L_bin {L_BIN_RANGES_V4}")
+    raise EmpPmfUnsupportedError(
+        f"L_bin: input_tokens={input_tokens} is outside every signed L_bin {L_BIN_RANGES_V4}")
 
 
 def measured_run(
@@ -1710,22 +1748,27 @@ def fit_emp_pmf_v4(rows: Sequence[Mapping[str, Any]]) -> EmpiricalLengthPmf:
 
     rows = list(rows)
     if not rows:
-        raise ValueError("fit_emp_pmf_v4: no TRAIN rows")
+        raise EmpPmfFitError("fit_emp_pmf_v4: no TRAIN rows")
     require_split(rows, "TRAIN", caller="fit_emp_pmf_v4")
     caps: set[int] = set()
     by_bin: dict[int, list[int]] = {}
     for row in rows:
         if row.get("generation_mode") != "NATURAL_EOS":
-            raise ValueError(f"fit_emp_pmf_v4: row {row.get('request_id')!r} is not NATURAL_EOS (the length-fit rows)")
+            raise EmpPmfFitError(
+                f"fit_emp_pmf_v4: row {row.get('request_id')!r} is not NATURAL_EOS (the length-fit rows)")
         caps.add(validate_output_token_count(row["output_max_tokens"], cap=True))
-        by_bin.setdefault(l_bin_of(row["input_tokens"]), []).append(validate_output_token_count(row["output_tokens"]))
+        try:
+            b = l_bin_of(row["input_tokens"])
+        except EmpPmfUnsupportedError as exc:
+            raise EmpPmfFitError(f"fit_emp_pmf_v4: row {row.get('request_id')!r}: {exc}") from exc
+        by_bin.setdefault(b, []).append(validate_output_token_count(row["output_tokens"]))
     if len(caps) != 1:
-        raise ValueError(f"fit_emp_pmf_v4: the rows mix output caps M {sorted(caps)}; one cap is required")
+        raise EmpPmfFitError(f"fit_emp_pmf_v4: the rows mix output caps M {sorted(caps)}; one cap is required")
     cap_m = caps.pop()
     pmf_by_bin: dict[int, tuple[float, ...]] = {}
     for b, ns in sorted(by_bin.items()):
         if any(n < 1 or n > cap_m for n in ns):
-            raise ValueError(f"fit_emp_pmf_v4: L_bin {b}: N outside 1..{cap_m} (cap M)")
+            raise EmpPmfFitError(f"fit_emp_pmf_v4: L_bin {b}: N outside 1..{cap_m} (cap M)")
         counts = [0] * (cap_m + 1)
         for n in ns:
             counts[n] += 1
@@ -1738,6 +1781,68 @@ def fit_emp_pmf_v4(rows: Sequence[Mapping[str, Any]]) -> EmpiricalLengthPmf:
 def fit_emp_pmf_from_dev(dev: DevRows) -> EmpiricalLengthPmf:
     """M3-empPMF's PMF from a DEV row set: ``dev.train_length`` only (the rows of the length fit)."""
     return fit_emp_pmf_v4(dev.train_length)
+
+
+# Reviewer ruling 2026-12-08 (fourth) Q32 (d): at the 7B freeze, before FINAL opens, the empPMF is fitted
+# once and its digest and row counts are written beside the bundle (outside DevFit, the manifest and the
+# receipt, so no digest changes); at FINAL the refit must give that digest.
+EMP_PMF_RECORD_FILE: Final = "emp-pmf-v4.json"
+EMP_PMF_RECORD_SCHEMA: Final = "paper1-m3-emppmf-freeze-record-v1"
+_EMP_RECORD_FITTED_KEYS: Final = frozenset({"schema_version", "status", "emp_pmf_sha256", "n_rows_by_l_bin",
+                                            "train_split_sha256", "cap_m", "record"})
+_EMP_RECORD_NOT_EVALUATED_KEYS: Final = frozenset({"schema_version", "status", "reason", "record"})
+EMP_PMF_RECORD_RULE: Final = "reviewer ruling 2026-12-08 Q32 (d): fitted once at the 7B freeze, checked at FINAL"
+
+
+def emp_pmf_record_of(emp: EmpiricalLengthPmf) -> dict[str, Any]:
+    """The freeze-time record of a fitted M3-empPMF: its SHA-256 and n_rows_by_l_bin (Q32 d)."""
+    p = emp.to_payload()
+    return {"schema_version": EMP_PMF_RECORD_SCHEMA, "status": "FITTED", "emp_pmf_sha256": emp.sha256,
+            "n_rows_by_l_bin": p["n_rows_by_l_bin"], "train_split_sha256": emp.train_split_sha256,
+            "cap_m": emp.cap_m, "record": EMP_PMF_RECORD_RULE}
+
+
+def _validate_emp_pmf_record(rec: Any) -> dict[str, Any]:
+    if not isinstance(rec, Mapping) or rec.get("schema_version") != EMP_PMF_RECORD_SCHEMA:
+        raise ValueError(f"not an M3-empPMF freeze record ({EMP_PMF_RECORD_SCHEMA})")
+    keys = set(rec)
+    if rec.get("status") == "FITTED":
+        if keys != _EMP_RECORD_FITTED_KEYS or not _is_hex64_str(rec["emp_pmf_sha256"]):
+            raise ValueError(f"M3-empPMF freeze record: keys {sorted(keys)} / digest are not a FITTED record")
+    elif rec.get("status") == NOT_EVALUATED:
+        if keys != _EMP_RECORD_NOT_EVALUATED_KEYS or not isinstance(rec["reason"], str) or not rec["reason"]:
+            raise ValueError(f"M3-empPMF freeze record: keys {sorted(keys)} are not a NOT_EVALUATED record")
+    else:
+        raise ValueError(f"M3-empPMF freeze record: unknown status {rec.get('status')!r}")
+    return _jsonable(dict(rec))
+
+
+def read_emp_pmf_record(bundle_dir: Path) -> dict[str, Any]:
+    """Read the freeze bundle's M3-empPMF side file (``EMP_PMF_RECORD_FILE``), validated."""
+    from analysis.main.service_model import _strict_json_loads
+
+    path = Path(bundle_dir) / EMP_PMF_RECORD_FILE
+    return _validate_emp_pmf_record(_strict_json_loads(path.read_text(encoding="utf-8"), context=str(path)))
+
+
+def _emp_pmf_freeze_record(manifest: Any, dev: DevRows) -> dict[str, Any]:
+    """Fit the empPMF once from the DEV rows of the frozen 7B fit; a fit error (EmpPmfFitError) is recorded
+    as NOT_EVALUATED with its reason. Rows of another fit (a different TRAIN digest) are refused."""
+    from analysis.adapter.model_rows import split_sha256
+
+    if not isinstance(dev, DevRows) or dev.model_id != H3_MODEL_ID:
+        raise ValueError(f"emp_pmf_dev must be the {H3_MODEL_ID} DevRows of the frozen fit")
+    frozen_train = manifest.freeze_context.selection_provenance.get("train_split_sha256")
+    if split_sha256(dev.train_kernel) != frozen_train:
+        raise ValueError("emp_pmf_dev: these DEV rows are not the TRAIN rows of the frozen manifest")
+    try:
+        emp = fit_emp_pmf_from_dev(dev)
+    except EmpPmfFitError as exc:
+        return {"schema_version": EMP_PMF_RECORD_SCHEMA, "status": NOT_EVALUATED,
+                "reason": f"M3-empPMF fit failed at the 7B freeze: {exc}", "record": EMP_PMF_RECORD_RULE}
+    if emp.train_split_sha256 != frozen_train:
+        raise ValueError("emp_pmf_dev: the length-fit rows are not the frozen manifest's TRAIN rows")
+    return emp_pmf_record_of(emp)
 
 
 def _queue_policy_of(manifest: Any) -> Any:
@@ -1776,11 +1881,11 @@ def _emp_n(emp: EmpiricalLengthPmf, att: Any, m_cap: int, rng: Any) -> int:
     """N of M3-empPMF: one uniform and the inverse-CDF walk of ``CachedServiceSampler.online``, over the
     empirical PMF of the attempt's L_bin, capped at the attempt's M."""
     if m_cap > emp.cap_m:
-        raise ValueError(f"M3-empPMF: attempt cap M={m_cap} exceeds the TRAIN cap {emp.cap_m}")
+        raise EmpPmfUnsupportedError(f"M3-empPMF: attempt cap M={m_cap} exceeds the TRAIN cap {emp.cap_m}")
     b = l_bin_of(int(att.input_tokens))
     dist = emp.pmf_by_l_bin.get(b)
     if dist is None:
-        raise ValueError(f"M3-empPMF: no TRAIN rows in L_bin {b} (attempt {att.request_id!r})")
+        raise EmpPmfUnsupportedError(f"M3-empPMF: no TRAIN rows in L_bin {b} (attempt {att.request_id!r})")
     u = rng.random()
     cum = 0.0
     n_draw = emp.cap_m
@@ -2007,6 +2112,22 @@ SECONDARY_ROLE: Final = (
     "per-run values; reported, never a verdict; it does not change H2 or any scenario"
 )
 
+
+# Q32 (c) point 3 (what simulate_state does, read at this commit): every attempt is admitted in arrival
+# order (FCFS) and the kernel is called once per attempt per replication in both variants; there is no
+# simulated timeout or abandonment (R6.4's 300 s is applied to the simulated T afterwards). The exception
+# is the Q1-state support stop: a post-decision C_adm above max_supported_c_adm raises in the variant
+# that reaches it, so its later attempts get no kernel call and the run has no number in that variant
+# (UNSUPPORTED_STATE_OUT_OF_SUPPORT). This needs max_supported_c_adm < K (C_adm <= K always).
+ORACLE_ALIGNMENT_LIMITATION: Final = (
+    "M3-online and M3-oracle call the kernel for the same attempts in the same (FCFS) order, once per attempt "
+    "per replication: the simulation has no timeout or abandonment (the 300 s limit of R6.4 is applied to the "
+    "simulated T afterwards). One case breaks this: when the frozen max_supported_c_adm is below K, the "
+    "different S draws of the two variants can take one variant, and not the other, to a post-decision C_adm "
+    "above max_supported_c_adm; that variant stops (no kernel call for the later attempts) and the run has no "
+    "number for it (UNSUPPORTED_STATE_OUT_OF_SUPPORT), so H2 has no Delta for that run. Recorded as a "
+    "limitation (reviewer ruling 2026-12-08 Q32 c point 3); no fix."
+)
 
 _RUN_FIELD: Final = {"mean": "mean_total_s", "p95": "p95_total_s", "p99": "p99_total_s"}
 
@@ -2357,22 +2478,34 @@ def rq3_v4(cells: Mapping[str, Any], *, wp5_status: str, policy: UncertaintyPoli
     return {"status": "REPORTED", "descriptive": True, "rule": "DR-5 R5.7 RQ3", "by_load": by_load}
 
 
-def emp_pmf_support(emp: EmpiricalLengthPmf, scenario: Any) -> str | None:
-    """Why M3-empPMF cannot predict a run (record 2 §4.2, Q32 b: no fallback is signed), or None."""
+def emp_pmf_support(emp: EmpiricalLengthPmf, scenario: Any) -> dict[str, Any] | None:
+    """The pre-check of a run's attempt list before any simulation (record 2 §4.2; Q32 b points 1-2: no
+    fallback is signed): None when M3-empPMF can draw N for every simulated attempt, else the first
+    reason, the number of attempts it cannot draw for and their count per case (``EMP_PMF_LIMIT_KINDS``)."""
     atts = (*scenario.measurement_attempts,
             *(scenario.warmup_attempts if scenario.initial_condition == "FROZEN_WARMUP_PREFIX_MIN" else ()))
+    first: str | None = None
+    kinds: dict[str, int] = {}
     for att in atts:
         if str(att.generation_mode) == "FIXED_LENGTH":
             continue
+        kind = why = None
         if int(att.output_max_tokens) > emp.cap_m:
-            return f"attempt {att.request_id}: cap M={att.output_max_tokens} exceeds the TRAIN cap {emp.cap_m}"
-        try:
-            b = l_bin_of(int(att.input_tokens))
-        except ValueError as exc:
-            return f"attempt {att.request_id}: {exc}"
-        if b not in emp.pmf_by_l_bin:
-            return f"attempt {att.request_id}: no TRAIN rows in L_bin {b}"
-    return None
+            kind, why = "M_ABOVE_TRAIN_CAP", f"cap M={att.output_max_tokens} exceeds the TRAIN cap {emp.cap_m}"
+        else:
+            try:
+                b = l_bin_of(int(att.input_tokens))
+            except EmpPmfUnsupportedError as exc:
+                kind, why = "OUTSIDE_EVERY_L_BIN", str(exc)
+            else:
+                if b not in emp.pmf_by_l_bin:
+                    kind, why = "L_BIN_WITHOUT_TRAIN_ROWS", f"no TRAIN rows in L_bin {b}"
+        if kind is not None:
+            kinds[kind] = kinds.get(kind, 0) + 1
+            first = first or f"attempt {att.request_id}: {why}"
+    if first is None:
+        return None
+    return {"reason": first, "n_attempts": sum(kinds.values()), "reasons_by_kind": dict(sorted(kinds.items()))}
 
 
 def fallback_rows_block(selection: Mapping[str, int], final: Mapping[str, int]) -> dict[str, Any]:
@@ -2559,6 +2692,7 @@ def _check_deadlines(bundle: Mapping[str, Any], deadlines: tuple[float, ...]) ->
 def _predictions_of_run(
     scenario: Any, manifest: Any, policy: Any, *, models: Sequence[str], mu: Sequence[float] | None,
     deadlines_s: Sequence[float], d0_s: float, timeout_s: float, emp_pmf: EmpiricalLengthPmf | None,
+    emp_pmf_reason: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for model in models:
@@ -2571,17 +2705,31 @@ def _predictions_of_run(
                           "reason": "mu_hat(c) is not estimated for every c (v4 block mu_hat_used has nulls)"}
             continue
         if model == "M3-empPMF":
-            why = emp_pmf_support(emp_pmf, scenario) if emp_pmf is not None else "no emp_pmf given"
-            if why is not None:
-                out[model] = {"status": NOT_EVALUATED, "reason": why}
+            if emp_pmf is None:
+                out[model] = {"status": NOT_EVALUATED, "reason": emp_pmf_reason or "no emp_pmf given"}
                 continue
-        p = _predict(scenario, manifest, policy, model=model, mu=mu, deadlines_s=deadlines_s, timeout_s=timeout_s,
-                     emp_pmf=emp_pmf)
+            limits = emp_pmf_support(emp_pmf, scenario)  # Q32 (b) point 2: before simulating
+            if limits is not None:
+                out[model] = {"status": NOT_EVALUATED, "reason": limits["reason"],
+                              "n_attempts_without_prediction": limits["n_attempts"],
+                              "reasons_by_kind": limits["reasons_by_kind"]}
+                continue
+            try:
+                p = _predict(scenario, manifest, policy, model=model, mu=mu, deadlines_s=deadlines_s,
+                             timeout_s=timeout_s, emp_pmf=emp_pmf)
+            except EmpPmfUnsupportedError as exc:  # Q32 (b) point 1: this type only
+                out[model] = {"status": NOT_EVALUATED, "reason": f"raised while simulating: {exc}"}
+                continue
+        else:
+            p = _predict(scenario, manifest, policy, model=model, mu=mu, deadlines_s=deadlines_s, timeout_s=timeout_s,
+                         emp_pmf=emp_pmf)
         if p.status == "SIMULATED":
             from analysis.main.evaluation_v4 import prediction_summary
 
             out[model] = {"status": "SIMULATED", "summary": prediction_summary(p, d0_s),
                           "replications": int(p.replications)}
+            if model == "M3-oracle":  # Q32 (c) point 2
+                out[model]["oracle_fallback_attempts"] = int(p.diagnostics["oracle_fallback_attempts"])
         else:
             out[model] = {"status": ladder_status_v4(p.status), "reason": p.reason}
     return out
@@ -2642,8 +2790,15 @@ def evaluate_final_v4(
     s7_inputs: Mapping[str, Any] | None = None,
     m8_inputs: Mapping[str, Any] | None = None,
     timeout_s: float = REQUEST_TIMEOUT_S,
+    emp_pmf_record: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The 7B FINAL evaluation of campaign v4 (Plan D Task 10): ``paper1-final-evaluation-report-v4``.
+
+    Reviewer ruling 2026-12-08 Q32: ``emp_pmf_record`` is the freeze bundle's M3-empPMF side file
+    (``read_emp_pmf_record``); M3-empPMF is evaluated only when the refitted ``emp_pmf`` has exactly its
+    ``emp_pmf_sha256`` (d). The pre-check per run (b2), the dedicated exception (b1), the secondary
+    comparison on exactly H2's runs (b3), ``oracle_fallback_attempts`` per run beside H2 (c2) and the
+    kernel-call alignment limitation (c3) are in the report.
 
     Verifies the manifest against ``expected_manifest_sha256`` and its v4 block, takes the G5 status from
     the verified v2 ``freeze_receipt`` of that manifest, builds the cells ``E3:<rho>`` (Table 3) and
@@ -2678,6 +2833,22 @@ def evaluate_final_v4(
     wp5 = str(block["wp5_status"]["status"])
     no_kernel = manifest.service_model is None  # F6 (reviewer ruling 2026-12-08 Q30): no M3 frozen
     nk_reasons = block.get(M3_STATUS_KEY, {}).get("not_evaluated", {})
+    # Q32 (d): the refitted empPMF must have the digest written at the 7B freeze
+    emp_check: str
+    if emp_pmf is None:
+        emp_check = "no emp_pmf given (fit_emp_pmf_from_dev)"
+    elif emp_pmf_record is None:
+        emp_check = "no M3-empPMF freeze record (emp-pmf-v4.json written at the 7B freeze; Q32 d)"
+    else:
+        rec = _validate_emp_pmf_record(emp_pmf_record)
+        if rec["status"] != "FITTED":
+            emp_check = rec["reason"]
+        elif rec["emp_pmf_sha256"] != emp_pmf.sha256:
+            emp_check = (f"the empPMF refitted at FINAL (SHA-256 {emp_pmf.sha256}) differs from the one fitted at "
+                         f"the 7B freeze ({rec['emp_pmf_sha256']}); Q32 (d)")
+        else:
+            emp_check = "MATCHED"
+    emp_used = emp_pmf if emp_check == "MATCHED" else None
 
     bundle_by_run: dict[str, Mapping[str, Any]] = {}
     cell_of: dict[str, str] = {}
@@ -2707,7 +2878,8 @@ def evaluate_final_v4(
         per_run[rid] = {"cell": cell, "seed": _seed_of_run(rid), "measured": meas,
                         "measured_summary": measured_summary(meas, d0),
                         "predicted": _predictions_of_run(sc, manifest, qp, models=models, mu=mu, deadlines_s=deadlines,
-                                                         d0_s=d0, timeout_s=timeout_s, emp_pmf=emp_pmf)}
+                                                         d0_s=d0, timeout_s=timeout_s, emp_pmf=emp_used,
+                                                         emp_pmf_reason=None if emp_used is not None else emp_check)}
 
     runs_by_cell: dict[str, list[str]] = {}
     for rid, cell in sorted(cell_of.items()):
@@ -2733,6 +2905,8 @@ def evaluate_final_v4(
         for c in e3_cells if _simulated(cells, c, "L1") and _simulated(cells, c, "L1-const")}
     h2_diffs = {c: _abs_diff(_errors(cells, c, "M3-online", "p99"), _errors(cells, c, "M3-oracle", "p99"))
                 for c in DECOMPOSITION_CELLS if _simulated(cells, c, "M3-online") and _simulated(cells, c, "M3-oracle")}
+    fallback_by_run = {r: body["predicted"]["M3-oracle"].get("oracle_fallback_attempts")
+                       for r, body in sorted(per_run.items())}
     comparisons = {
         "H1": h1_v4(cells),
         "H1b": h1b_check_v4(cells, block["h1b"]),
@@ -2743,15 +2917,28 @@ def evaluate_final_v4(
         "RQ3": ({"status": NOT_EVALUATED, "reason": nk_reasons["RQ3"]} if no_kernel
                 else rq3_v4(cells, wp5_status=wp5, policy=upol)),
     }
+    # Q32 (c) point 2: M3-oracle attempts drawn as M3-online (no realised N), beside H2 when non-zero
+    h2_fallback = {c: {r: fallback_by_run[r] for r in runs_by_cell.get(c, ()) if fallback_by_run.get(r)}
+                   for c in DECOMPOSITION_CELLS}
+    h2_fallback = {c: v for c, v in h2_fallback.items() if v}
+    comparisons["H2"]["oracle_fallback_note"] = None if not h2_fallback else {
+        "runs": {r: n for v in h2_fallback.values() for r, n in sorted(v.items())},
+        "text": "M3-oracle drew N as M3-online for attempts without a realised N (DR-2 R4.5) in "
+                + "; ".join(f"{c}: {sum(v.values())} attempt(s) in {len(v)} run(s)" for c, v in sorted(h2_fallback.items()))}
 
     # record 2 §4: the decomposition per FINAL run at 0.85 / 0.92 and the secondary comparison
     decomposition: dict[str, Any] = {"role": "record 2 of 2026-12-07 §4: diagnostic; M3-empPMF has no verdict "
                                              "and no Table 3 column", "by_load": {}, "secondary_e_cond": {}}
+    decomposition["emp_pmf"] = {
+        "record_check": emp_check,
+        "emp_pmf_sha256": None if emp_pmf is None else emp_pmf.sha256,
+        "n_rows_by_l_bin": None if emp_pmf is None else {str(b): n for b, n in sorted(emp_pmf.n_rows_by_l_bin.items())},
+        "record": "reviewer ruling 2026-12-08 Q32 (b), (d): no new threshold"}
     if no_kernel:
         decomposition.update(status=NOT_EVALUATED, reason=nk_reasons["e_spec_e_cond"])
-    elif wp5 != "FROZEN_WP5" or emp_pmf is None:
+    elif wp5 != "FROZEN_WP5" or emp_used is None:
         decomposition.update(status=NOT_EVALUATED, reason="WP5 not frozen on TSV" if wp5 != "FROZEN_WP5"
-                             else "no emp_pmf given (fit_emp_pmf_from_dev)")
+                             else emp_check)
     else:
         from analysis.main.evaluation_v4 import paired_difference
 
@@ -2761,12 +2948,20 @@ def evaluate_final_v4(
             if not runs:
                 continue
             available, unavailable = _split_available(per_run, runs, DECOMPOSITION_MODELS)
+            h2_runs = sorted(h2_diffs.get(cell) or ())
             if unavailable:
-                decomposition["by_load"][cell] = {"status": NOT_EVALUATED, "runs_not_evaluated": {
-                    r: per_run[r]["predicted"][m].get("reason") or per_run[r]["predicted"][m]["status"]
-                    for m in unavailable for r in unavailable[m]["runs_without_prediction"]}}
+                missing = {r: per_run[r]["predicted"][m].get("reason") or per_run[r]["predicted"][m]["status"]
+                           for m in unavailable for r in unavailable[m]["runs_without_prediction"]}
+                decomposition["by_load"][cell] = {"status": NOT_EVALUATED, "runs_not_evaluated": missing}
+                # Q32 (b) point 3: exactly H2's runs at this load, never a subset
+                decomposition["secondary_e_cond"][cell] = {
+                    "status": NOT_EVALUATED, "run_set": h2_runs, "verdict": None, "role": SECONDARY_ROLE,
+                    "reason": (f"runs of H2's set at {cell} without a prediction: {sorted(missing)}; the comparison "
+                               "uses exactly H2's runs, never a subset (reviewer ruling 2026-12-08 Q32 b)")}
                 statuses.append(NOT_EVALUATED)
                 continue
+            if sorted(runs) != h2_runs:
+                raise ValueError(f"the decomposition at {cell} is not on H2's run set")
             measured = {r: per_run[r]["measured_summary"] for r in runs}
             body = h2_decomposition_v4(cell, measured, available)
             decomposition["by_load"][cell] = {"status": "EVALUATED", **body}
@@ -2776,7 +2971,7 @@ def evaluate_final_v4(
             orc_e = cell_errors(measured, available["M3-oracle"], "p99")["errors_by_run"]
             sec = paired_difference(emp_e, orc_e, absolute=True, policy=upol)
             decomposition["secondary_e_cond"][cell] = {
-                **sec, "verdict": None, "role": SECONDARY_ROLE,
+                **sec, "status": "EVALUATED", "run_set": h2_runs, "verdict": None, "role": SECONDARY_ROLE,
                 "e_cond_positive": None if sec["ci95"] is None else sec["direction"] == "A_LARGER"}
             statuses.append("EVALUATED")
         decomposition["status"] = ("EVALUATED" if statuses and all(s == "EVALUATED" for s in statuses)
@@ -2872,6 +3067,8 @@ def evaluate_final_v4(
         "m8_final": m8_block,
         "m3_status": (dict(block[M3_STATUS_KEY]) if no_kernel
                       else {"status": "FROZEN", "winning_family": manifest.winning_family}),
+        "oracle_fallback_attempts_by_run": fallback_by_run,
+        "limitations": {"M3_ORACLE_KERNEL_CALL_ALIGNMENT": ORACLE_ALIGNMENT_LIMITATION},
     })
     return _jsonable(rep)
 
@@ -2973,6 +3170,7 @@ __all__ = [
     "DEV_FIT_SCHEMA",
     "DIAGNOSTIC_MODELS_V4",
     "E3_LOADS_V4",
+    "EMP_PMF_RECORD_FILE",
     "FAMILIES_V4",
     "G5_NOT_EVALUATED_3B",
     "H3_MODEL_ID",
@@ -2983,10 +3181,13 @@ __all__ = [
     "MODELS_V4",
     "OPEN_DEV_SELECTION_LOADS",
     "OPEN_DEV_SELECTION_SEEDS",
+    "ORACLE_ALIGNMENT_LIMITATION",
     "V4_BLOCK_KEY",
     "V4_RHO_FIT_ROWS_3B",
     "DevFit",
     "DevRows",
+    "EmpPmfFitError",
+    "EmpPmfUnsupportedError",
     "EmpiricalLengthPmf",
     "b4_fallback_rows",
     "carried_selection_report",
@@ -2994,6 +3195,7 @@ __all__ = [
     "crps_block_v4",
     "deadline_source_v4",
     "dev_row_sets",
+    "emp_pmf_record_of",
     "emp_pmf_support",
     "evaluate_e5_v4",
     "evaluate_final_v4",
@@ -3023,6 +3225,7 @@ __all__ = [
     "oracle_scenario",
     "predict_run",
     "q_adm_residual_diagnostic",
+    "read_emp_pmf_record",
     "refit_3b_kernel",
     "rq3_v4",
     "s7_block_v4",

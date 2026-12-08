@@ -389,3 +389,69 @@ def test_decomposition_identity_on_a_synthetic_world(world):
 def test_models_v4_has_no_emp_pmf_column():
     assert pv4.MODELS_V4 == ("L1-const", "L1", "M3-online", "M3-oracle")
     assert pv4.DECOMPOSITION_MODELS == ("M3-online", "M3-empPMF", "M3-oracle")
+
+
+# --------------------------------------------------------------------------- F8 (reviewer ruling 2026-12-08 Q32 b)
+
+
+def test_emppmf_cases_raise_their_own_exception_type(world):
+    """Q32 (b) point 1: the three M3-empPMF cases raise ``EmpPmfUnsupportedError`` (M above the TRAIN cap,
+    an L_bin without TRAIN rows, an attempt outside every bin); nothing else is that type."""
+    emp = pv4.fit_emp_pmf_v4(world["train"])
+    att = _atts(1)[0]
+    rng = random.Random(1)
+    with pytest.raises(pv4.EmpPmfUnsupportedError, match="TRAIN cap"):
+        pv4._emp_n(emp, att, emp.cap_m + 1, rng)
+    with pytest.raises(pv4.EmpPmfUnsupportedError, match="no TRAIN rows"):
+        pv4._emp_n(emp, dataclasses.replace(att, input_tokens=1024), 8, rng)
+    with pytest.raises(pv4.EmpPmfUnsupportedError, match="outside every signed L_bin"):
+        pv4.l_bin_of(100_000)
+    assert not issubclass(pv4.EmpPmfUnsupportedError, pv4.EmpPmfFitError)
+    with pytest.raises(pv4.EmpPmfFitError, match="L_bin"):
+        pv4.fit_emp_pmf_v4([*world["train"], {**world["train"][0], "request_id": "x", "input_tokens": 10}])
+
+
+def test_emppmf_pre_check_counts_attempts_before_simulating(world, monkeypatch):
+    """Q32 (b) point 2: the run's attempt list is checked before any simulation; the reason and the
+    number of attempts without an M3-empPMF prediction are reported."""
+    man = world["man"]
+    emp = pv4.fit_emp_pmf_v4(world["train"])
+    qp = sm.QueuePolicy.from_payload(man.freeze_context.evaluation_policy["queue_policy"])
+    atts = tuple(dataclasses.replace(a, input_tokens=1024) if i % 4 == 0 else a for i, a in enumerate(_atts(40)))
+    sc = dataclasses.replace(_scenario(0.92), measurement_attempts=atts)
+    support = pv4.emp_pmf_support(emp, sc)
+    assert support["n_attempts"] == 10 and "no TRAIN rows in L_bin 1024" in support["reason"]
+    assert support["reasons_by_kind"] == {"L_BIN_WITHOUT_TRAIN_ROWS": 10}
+    simulated = []
+    real = pv4._predict
+    monkeypatch.setattr(pv4, "_predict", lambda *a, **k: (simulated.append(k["model"]), real(*a, **k))[1])
+    out = pv4._predictions_of_run(sc, man, qp, models=("M3-empPMF",), mu=MU, deadlines_s=DL, d0_s=DL[0],
+                                  timeout_s=300.0, emp_pmf=emp)
+    assert simulated == []  # nothing simulated
+    body = out["M3-empPMF"]
+    assert body["status"] == "NOT_EVALUATED" and body["n_attempts_without_prediction"] == 10
+    assert body["reasons_by_kind"] == {"L_BIN_WITHOUT_TRAIN_ROWS": 10}
+
+
+def test_only_the_emppmf_exception_becomes_not_evaluated(world, monkeypatch):
+    """Q32 (b) point 1: no generic ValueError catch; a raise of the dedicated type inside the simulation
+    (a case the pre-check missed) is NOT_EVALUATED, any other error stops."""
+    man = world["man"]
+    emp = pv4.fit_emp_pmf_v4(world["train"])
+    qp = sm.QueuePolicy.from_payload(man.freeze_context.evaluation_policy["queue_policy"])
+    sc = _scenario(0.92)
+    kw = {"models": ("M3-empPMF",), "mu": MU, "deadlines_s": DL, "d0_s": DL[0], "timeout_s": 300.0, "emp_pmf": emp}
+
+    def own(*_a, **_k):
+        raise pv4.EmpPmfUnsupportedError("M3-empPMF: synthetic case")
+
+    monkeypatch.setattr(pv4, "_emp_n", own)
+    out = pv4._predictions_of_run(sc, man, qp, **kw)
+    assert out["M3-empPMF"]["status"] == "NOT_EVALUATED" and "synthetic case" in out["M3-empPMF"]["reason"]
+
+    def generic(*_a, **_k):
+        raise ValueError("some other defect")
+
+    monkeypatch.setattr(pv4, "_emp_n", generic)
+    with pytest.raises(ValueError, match="some other defect"):
+        pv4._predictions_of_run(sc, man, qp, **kw)

@@ -106,8 +106,9 @@ def _hashes(final_plans, model_id, bundles):
             if plan_field(p, "split") == "FINAL" and plan_field(p, "model_id") == model_id}
 
 
-def _receipt(man, out_dir: Path, g5):
-    info = pv4.write_v4_freeze_bundle(man, out_dir, sealed_final_inventory_sha256=SEALED, g5_diagnostic=g5)
+def _receipt(man, out_dir: Path, g5, *, emp_pmf_dev=None):
+    info = pv4.write_v4_freeze_bundle(man, out_dir, sealed_final_inventory_sha256=SEALED, g5_diagnostic=g5,
+                                      emp_pmf_dev=emp_pmf_dev)
     return sm.read_verified_freeze_receipt(info["receipt_path"], expected_receipt_sha256=info["receipt_sha256"])
 
 
@@ -132,17 +133,21 @@ def world(tmp_path_factory):
                                             expected_dev_fit_sha256=info["sha256"],
                                             q1_state_contract=_contract(fit), out_dir=root / "g5")
     g5 = pv4.g5_status(json.loads(Path(g5_out["path"]).read_bytes()), report_sha256=g5_out["sha256"])
-    receipt = _receipt(man, root / "mf", g5)
+    # Q32 (d): the empPMF is fitted once at the 7B freeze and its digest written beside the bundle
+    receipt = _receipt(man, root / "mf", g5, emp_pmf_dev=dev)
+    emp_record = pv4.read_emp_pmf_record(root / "mf")
     man_u = pv4.freeze_v4(fit, q1_state_contract={"status": "UNSUPPORTED", "reason": "G3 FAIL"}, **kw)
     receipt_u = _receipt(man_u, root / "mf-u", pv4.g5_not_evaluated_status("WP5 not frozen: G3 FAIL"))
     emp = pv4.fit_emp_pmf_from_dev(dev)
     return {"tree": tree, "fit": fit, "dev": dev, "plans": final_plans, "bundles": bundles, "man": man,
-            "receipt": receipt, "g5": g5, "man_u": man_u, "receipt_u": receipt_u, "emp": emp, "root": root}
+            "receipt": receipt, "g5": g5, "man_u": man_u, "receipt_u": receipt_u, "emp": emp, "root": root,
+            "emp_record": emp_record}
 
 
 def _eval(w, *, man="man", receipt="receipt", **kw):
     m = w[man]
     kw.setdefault("emp_pmf", w["emp"])
+    kw.setdefault("emp_pmf_record", w["emp_record"])
     return pv4.evaluate_final_v4(m, w["bundles"], expected_manifest_sha256=m.manifest_sha256,
                                  freeze_receipt=w[receipt], **kw)
 
@@ -353,7 +358,7 @@ def test_emppmf_out_of_support_is_not_evaluated_and_final_scoring_continues(worl
     decomposition; the FINAL verdicts are computed as without it."""
     emp = world["emp"]
     no_1024 = dataclasses.replace(emp, pmf_by_l_bin={b: p for b, p in emp.pmf_by_l_bin.items() if b != 1024})
-    r = _eval(world, emp_pmf=no_1024)
+    r = _eval(world, emp_pmf=no_1024, emp_pmf_record=pv4.emp_pmf_record_of(no_1024))
     dec = r["h2_decomposition"]
     assert dec["by_load"]["E3:0.92"]["status"] == "NOT_EVALUATED"
     assert "L_bin" in json.dumps(dec["by_load"]["E3:0.92"]["runs_not_evaluated"])
@@ -644,3 +649,108 @@ def test_e5_calibrated_provenance_check(world, e5_world):
     with pytest.raises(ValueError, match="E3|E5"):
         pv4.evaluate_e5_v4(man7, man3, world["bundles"][:1], expected_sha256_7b=man7.manifest_sha256,
                            expected_sha256_3b=man3.manifest_sha256)
+
+
+# --------------------------------------------------------------------------- F8 (reviewer ruling 2026-12-08 Q32)
+
+
+def test_f8_emppmf_record_written_at_freeze_and_checked_at_final(world, rep, tmp_path):
+    """Q32 (d): at the 7B freeze the empPMF is fitted once and ``emp_pmf_sha256`` + ``n_rows_by_l_bin``
+    written as a side file of the bundle, outside the manifest and the receipt (no digest changes); at
+    FINAL the refit must give that digest, else M3-empPMF is NOT_EVALUATED with a reason."""
+    man, dev, g5 = world["man"], world["dev"], world["g5"]
+    rec = world["emp_record"]
+    assert rec["status"] == "FITTED" and rec["emp_pmf_sha256"] == world["emp"].sha256
+    assert rec["n_rows_by_l_bin"] == {str(b): n for b, n in sorted(world["emp"].n_rows_by_l_bin.items())}
+    # the side file changes neither the manifest nor the receipt bytes
+    with_side = pv4.write_v4_freeze_bundle(man, tmp_path / "a", sealed_final_inventory_sha256=SEALED,
+                                           g5_diagnostic=g5, emp_pmf_dev=dev)
+    without = pv4.write_v4_freeze_bundle(man, tmp_path / "b", sealed_final_inventory_sha256=SEALED, g5_diagnostic=g5)
+    for name in ("manifest.json", "freeze-receipt.json"):
+        assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
+    assert with_side["receipt_sha256"] == without["receipt_sha256"]
+    assert (tmp_path / "a" / pv4.EMP_PMF_RECORD_FILE).exists() and not (tmp_path / "b" / pv4.EMP_PMF_RECORD_FILE).exists()
+    # the FINAL report carries n_rows_by_l_bin and the check
+    emp_block = rep["h2_decomposition"]["emp_pmf"]
+    assert emp_block["record_check"] == "MATCHED" and emp_block["n_rows_by_l_bin"] == rec["n_rows_by_l_bin"]
+    # a refit that differs, or no record: NOT_EVALUATED with a reason; the FINAL verdicts are unchanged
+    other = dataclasses.replace(world["emp"], n_rows_by_l_bin={**world["emp"].n_rows_by_l_bin, 64: 1})
+    for kw, word in (({"emp_pmf": other}, "differs"), ({"emp_pmf_record": None}, "record")):
+        r = _eval(world, **kw)
+        dec = r["h2_decomposition"]
+        assert dec["status"] == "NOT_EVALUATED" and word in dec["reason"]
+        assert r["comparisons"]["H2"] == rep["comparisons"]["H2"]
+        assert r["rq2_cells"] == rep["rq2_cells"]
+
+
+def test_f8_emppmf_fit_failure_at_freeze_is_recorded_and_the_freeze_continues(world, tmp_path):
+    man, dev, g5 = world["man"], world["dev"], world["g5"]
+    bad_rows = (*dev.train_length[:-1], {**dev.train_length[-1], "output_max_tokens": 4096})  # mixed caps
+    bad = dataclasses.replace(dev, train_length=bad_rows)
+    info = pv4.write_v4_freeze_bundle(man, tmp_path / "f", sealed_final_inventory_sha256=SEALED, g5_diagnostic=g5,
+                                      emp_pmf_dev=bad)
+    sm.load_frozen_model_bundle(info["manifest_path"], info["receipt_path"],
+                                expected_receipt_sha256=info["receipt_sha256"])  # the freeze stands
+    rec = pv4.read_emp_pmf_record(tmp_path / "f")
+    assert rec["status"] == "NOT_EVALUATED" and "cap" in rec["reason"]
+    r = _eval(world, emp_pmf_record=rec)
+    assert r["h2_decomposition"]["status"] == "NOT_EVALUATED" and "cap" in r["h2_decomposition"]["reason"]
+
+
+def test_f8_secondary_e_cond_uses_exactly_h2s_run_set(world, rep):
+    """Q32 (b) point 3: the e_cond > 0 comparison at a load uses exactly H2's runs there; with one run
+    lacking an M3-empPMF prediction it is NOT_EVALUATED, never computed on a subset. H2 is unchanged."""
+    for cell in ("E3:0.85", "E3:0.92"):
+        sec = rep["h2_decomposition"]["secondary_e_cond"][cell]
+        assert sec["status"] == "EVALUATED"
+        assert sorted(sec["run_set"]) == sorted(rep["comparisons"]["H2"]["by_load"][cell]["difference_by_run"])
+    target = next(b for b in world["bundles"] if b["stage"] == "E3" and b["rho_target"] == 0.92)
+    bins = {s["input_tokens"] for s in target["planned_schedule"]}
+    emp = world["emp"]
+    lone = 4096  # an L_bin no fixture TRAIN row has; one attempt of one 0.92 run moved into it
+    assert lone not in emp.pmf_by_l_bin and lone not in bins
+    sched = [dict(s) for s in target["planned_schedule"]]
+    sched[0]["input_tokens"] = lone
+    recs = [dict(r) for r in target["records"]]
+    recs[0]["input_tokens"] = lone
+    moved = {**target, "planned_schedule": sched, "records": recs,
+             "schedule_sha256": canonical_schedule_rows_sha256(sched)}
+    bundles = [moved if b["run_id"] == target["run_id"] else b for b in world["bundles"]]
+    plans = world["plans"]
+    m = pv4.freeze_v4(world["fit"], q1_state_contract=_contract(world["fit"]),
+                      final_schedule_hashes=_hashes(plans, "main7b", bundles), final_plans=plans,
+                      h1b={"status": "RECORDED", "direction": OVER, "ci95": [0.4, 0.8]},
+                      train_rho_rows=list(world["dev"].train_rho))
+    receipt = _receipt(m, world["root"] / "mf-lone", world["g5"])
+    r = pv4.evaluate_final_v4(m, bundles, expected_manifest_sha256=m.manifest_sha256, freeze_receipt=receipt,
+                              emp_pmf=emp, emp_pmf_record=world["emp_record"])
+    sec = r["h2_decomposition"]["secondary_e_cond"]["E3:0.92"]
+    assert sec["status"] == "NOT_EVALUATED" and target["run_id"] in sec["reason"]
+    assert "difference_by_run" not in sec and sorted(sec["run_set"]) == sorted(
+        r["comparisons"]["H2"]["by_load"]["E3:0.92"]["difference_by_run"])
+    per = r["per_run"][target["run_id"]]["predicted"]["M3-empPMF"]
+    assert per["status"] == "NOT_EVALUATED" and per["n_attempts_without_prediction"] == 1
+    assert r["h2_decomposition"]["secondary_e_cond"]["E3:0.85"]["status"] == "EVALUATED"
+    assert r["comparisons"]["H2"]["status"] in {"HOLDS", "REJECTED", "UNDECIDED"}
+
+
+def test_f8_oracle_fallback_attempts_reported_and_noted_beside_h2(world, rep):
+    """Q32 (c) points 2-3: ``oracle_fallback_attempts`` per run in the FINAL report, noted beside H2 when
+    non-zero at 0.85 / 0.92; the alignment limitation is stated in the report."""
+    fb = rep["oracle_fallback_attempts_by_run"]
+    assert set(fb) == set(rep["runs_evaluated"]) and all(v == 0 for v in fb.values())
+    assert rep["comparisons"]["H2"]["oracle_fallback_note"] is None
+    assert rep["limitations"]["M3_ORACLE_KERNEL_CALL_ALIGNMENT"] == pv4.ORACLE_ALIGNMENT_LIMITATION
+    target = next(b for b in world["bundles"] if b["stage"] == "E3" and b["rho_target"] == 0.85)
+    recs = [dict(r) for r in target["records"]]
+    recs[0] = {**recs[0], "completed": False, "total_s": None, "wait_s": None, "service_s": None,
+               "output_tokens": None}
+    bundles = [{**target, "records": recs} if b["run_id"] == target["run_id"] else b for b in world["bundles"]]
+    m = world["man"]
+    r = pv4.evaluate_final_v4(m, bundles, expected_manifest_sha256=m.manifest_sha256,
+                              freeze_receipt=world["receipt"], emp_pmf=world["emp"],
+                              emp_pmf_record=world["emp_record"])
+    assert r["oracle_fallback_attempts_by_run"][target["run_id"]] == 1
+    assert r["per_run"][target["run_id"]]["predicted"]["M3-oracle"]["oracle_fallback_attempts"] == 1
+    note = r["comparisons"]["H2"]["oracle_fallback_note"]
+    assert note["runs"] == {target["run_id"]: 1} and "E3:0.85" in note["text"]
