@@ -40,53 +40,71 @@ def test_closing_constants() -> None:
     assert cq.S6_OPENING_CAMPAIGN == {"main7b": "nvidia-campaign-v4-dev", "external3b": "nvidia-campaign-v4-dev-3b"}
 
 
-def test_closing_report_pairs_seed_1101_and_never_acts() -> None:
-    opening = _opening_dict(mu=[10.0])  # main campaign opening: one replicate, seed 1101
+def test_closing_report_pairs_both_seeds_on_replicate_means_and_never_acts() -> None:
+    """Record 1 of 2026-12-07 §2 (replaces pre-DEV note §3): the DEV opening has two replicates (1101, 1102);
+    the headline is mean(closing) / mean(opening), the per-seed ratios are reported beside it."""
+    opening = _opening_dict(mu=[10.0, 10.2])
     entries = [_entry(1, 1101, 10.6), _entry(2, 1102, 10.4)]
     agg = cq.aggregate_replicates(entries, qualification_completions=1600)
     rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
                                         entries=entries, aggregate=agg, qualification_completions=1600)
     assert rep["schema"] == "paper1-nvidia-closing-capacity-v1"
     assert rep["model_id"] == "main7b"
-    assert [p["seed"] for p in rep["paired"]] == [1101]
+    assert [p["seed"] for p in rep["paired"]] == [1101, 1102]
     assert rep["paired"][0]["opening_mu16_rps"] == pytest.approx(10.0)
     assert rep["paired"][0]["closing_mu16_rps"] == pytest.approx(10.6)
+    assert rep["paired"][0]["ratio"] == pytest.approx(1.06)
     assert rep["paired"][0]["relative_change"] == pytest.approx(0.06)
-    # sample-size record 2026-12-04 §5 S6 (paired; seed 1101 is the only opening replicate)
-    assert rep["paired_seed"] == 1101
-    assert rep["relative_change"] == pytest.approx(0.06) and rep["reported_above_5pct"] is True
-    assert rep["relative_change_lambda_vs_opening"] == pytest.approx(0.05)  # descriptive only
+    assert rep["paired"][1]["ratio"] == pytest.approx(10.4 / 10.2)
+    assert rep["paired_seeds"] == [1101, 1102] and rep["pairing"] == "REPLICATE_MEANS"
+    assert rep["ratio"] == pytest.approx(10.5 / 10.1)
+    assert rep["relative_change"] == pytest.approx(10.5 / 10.1 - 1) and rep["reported_above_5pct"] is False
+    assert rep["relative_change_lambda_vs_opening"] == pytest.approx(10.5 / 10.1 - 1)  # descriptive only
     assert rep["action"] == "NONE_DESCRIPTIVE" and rep["protocol"]["seeds"] == [1101, 1102]
     assert rep["protocol"] == {"k": 16, "seeds": [1101, 1102], "qualification_completions": 1600,
                                "method": "CLOSED_LOOP_MU16", "pool_split": "TRAIN"}
-    assert rep["opening"] == {"capacity_sha256": "a" * 64, "lambda_cap_hat_rps": pytest.approx(10.0),
-                              "replicates": [{"seed": 1101, "mu16_rps": pytest.approx(10.0)}]}
+    assert rep["opening"] == {"capacity_sha256": "a" * 64, "lambda_cap_hat_rps": pytest.approx(10.1),
+                              "replicates": [{"seed": 1101, "mu16_rps": pytest.approx(10.0)},
+                                             {"seed": 1102, "mu16_rps": pytest.approx(10.2)}]}
     assert rep["closing"] == {"replicates": entries, "aggregate": agg}
     assert rep["status"] == cq.STATUS_RESOLVED
 
 
-def test_closing_report_headline_is_the_seed_1101_pair() -> None:
-    """sample-size record 2026-12-04 §5 S6 (paired; seed 1101 is the only opening replicate): the 5 % flag
-    follows the 1101 pair, not the two-replicate lambda_cap_hat."""
-    opening = _opening_dict(mu=[10.0])
-    entries = [_entry(1, 1101, 10.4), _entry(2, 1102, 11.0)]  # pair +4 %, lambda +7 %
+def test_closing_report_headline_is_the_replicate_mean_ratio_not_one_seed() -> None:
+    """Record 1 §2: the 5 % flag follows the ratio of replicate means; a single seed above 5 % does not
+    raise it, and the per-seed ratios stay beside the headline."""
+    opening = _opening_dict(mu=[10.0, 10.0])
+    entries = [_entry(1, 1101, 10.6), _entry(2, 1102, 9.8)]  # 1101 pair +6 %, 1102 pair -2 %, means +2 %
     agg = cq.aggregate_replicates(entries, qualification_completions=1600)
     rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
                                         entries=entries, aggregate=agg, qualification_completions=1600)
-    assert rep["relative_change"] == pytest.approx(0.04) and rep["reported_above_5pct"] is False
-    assert rep["relative_change_lambda_vs_opening"] == pytest.approx(0.07)
+    assert [p["ratio"] for p in rep["paired"]] == [pytest.approx(1.06), pytest.approx(0.98)]
+    assert rep["ratio"] == pytest.approx(1.02) and rep["reported_above_5pct"] is False
     assert rep["action"] == "NONE_DESCRIPTIVE"
 
     no_pair = [_entry(1, 1101, None, status=cq.STATUS_UNRESOLVED), _entry(2, 1102, 9.0)]
     agg = cq.aggregate_replicates(no_pair, qualification_completions=1600)
     rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
                                         entries=no_pair, aggregate=agg, qualification_completions=1600)
-    assert rep["paired"] == [] and rep["relative_change"] is None and rep["reported_above_5pct"] is False
+    # one seed paired: reported beside, but no headline (the record pairs both seeds)
+    assert [p["seed"] for p in rep["paired"]] == [1102] and rep["paired"][0]["ratio"] == pytest.approx(0.9)
+    assert rep["ratio"] is None and rep["relative_change"] is None and rep["reported_above_5pct"] is False
     assert rep["relative_change_lambda_vs_opening"] is None and rep["status"] == cq.STATUS_UNRESOLVED
 
 
-def test_closing_report_flags_a_drift_above_5pct_and_keeps_unresolved() -> None:
+def test_closing_report_without_a_second_opening_replicate_has_no_headline() -> None:
+    """An opening with seed 1101 only (the pre-record-1 replicates = 1 layout) cannot pair both seeds."""
     opening = _opening_dict(mu=[10.0])
+    entries = [_entry(1, 1101, 10.6), _entry(2, 1102, 10.4)]
+    agg = cq.aggregate_replicates(entries, qualification_completions=1600)
+    rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
+                                        entries=entries, aggregate=agg, qualification_completions=1600)
+    assert [p["seed"] for p in rep["paired"]] == [1101]
+    assert rep["ratio"] is None and rep["relative_change"] is None and rep["reported_above_5pct"] is False
+
+
+def test_closing_report_flags_a_drift_above_5pct_and_keeps_unresolved() -> None:
+    opening = _opening_dict(mu=[10.0, 10.0])
     entries = [_entry(1, 1101, 9.4), _entry(2, 1102, 9.4)]
     agg = cq.aggregate_replicates(entries, qualification_completions=1600)
     rep = cq.build_closing_check_report(model_id="main7b", opening=opening, opening_sha256="a" * 64,
@@ -103,10 +121,10 @@ def test_closing_report_flags_a_drift_above_5pct_and_keeps_unresolved() -> None:
     assert rep["status"] == cq.STATUS_UNRESOLVED
     assert rep["relative_change_lambda_vs_opening"] is None
     assert rep["action"] == "NONE_DESCRIPTIVE"
-    # the resolved closing replicate of seed 1101 is still paired with the opening: the headline stands
+    # record 1 §2: the resolved seed-1101 pair is reported beside, but both seeds are needed for the headline
     assert [p["seed"] for p in rep["paired"]] == [1101]
     assert rep["paired"][0]["relative_change"] == pytest.approx(-0.01)
-    assert rep["relative_change"] == pytest.approx(-0.01) and rep["reported_above_5pct"] is False
+    assert rep["relative_change"] is None and rep["reported_above_5pct"] is False
 
 
 # ---- Task 3: the ``closing`` stage scope in evidence and export ------------------------------------
@@ -243,7 +261,8 @@ def _workload(camp, fingerprint: dict, *, model_id: str = "main7b") -> None:
 
 def _opening(camp, *, completions: int = 1600, model_id: str = "main7b", mu: float = 320.0) -> None:
     _write_json(camp / "qualification" / f"capacity-{model_id}.json",
-                _opening_dict(mu=[mu], completions=completions, model_id=model_id))
+                # record 1 of 2026-12-07 §2: the DEV opening has two replicates (seeds 1101, 1102)
+                _opening_dict(mu=[mu, mu], completions=completions, model_id=model_id))
 
 
 def _seat_final(tmp_path, *, stage_scope: str = "closing", campaign_id: str = FINAL):
@@ -298,7 +317,7 @@ def test_closing_check_writes_only_under_closing_and_pairs_with_the_opening(tmp_
     rep = json.loads((camp / "closing" / "capacity-closing-main7b.json").read_text(encoding="utf-8"))
     assert rep["schema"] == "paper1-nvidia-closing-capacity-v1" and rep["protocol"]["seeds"] == [1101, 1102]
     assert rep["status"] == "RESOLVED" and rep["action"] == "NONE_DESCRIPTIVE"
-    assert [p["seed"] for p in rep["paired"]] == [1101]  # the opening has one replicate (seed 1101)
+    assert [p["seed"] for p in rep["paired"]] == [1101, 1102]  # record 1 §2: both seeds paired
     assert rep["opening"]["capacity_sha256"] == hashlib_sha256(camp / "qualification" / "capacity-main7b.json")
     assert [(r.model_id, r.seed) for r in runner.requests] == [
         ("main7b", 1101), ("main7b", 1102), ("external3b", 1101), ("external3b", 1102)]

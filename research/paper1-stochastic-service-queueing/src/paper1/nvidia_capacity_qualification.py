@@ -92,8 +92,10 @@ CLOSING_REPLICATES = 2
 CLOSING_REPORT_SCHEMA = "paper1-nvidia-closing-capacity-v1"
 CLOSING_REPORT_ABOVE = 0.05
 CLOSING_ACTION = "NONE_DESCRIPTIVE"
-# the paired seed of the headline drift: the opening (DEV, replicates = 1) has seed 1101 only
-CLOSING_PAIRED_SEED = QUALIFICATION_SEEDS[0]
+# Record 1 of 2026-12-07 §2 (replaces pre-DEV note §3): the DEV opening runs replicates = 2, so S6 and the
+# FINAL-start measurement pair both seeds; the headline ratio is mean(later) / mean(opening) over 1101 and 1102,
+# and the per-seed ratios 1101/1101 and 1102/1102 are reported beside it.
+CLOSING_PAIRED_SEEDS: tuple[int, ...] = QUALIFICATION_SEEDS
 S6_OPENING_CAMPAIGN = {"main7b": "nvidia-campaign-v4-dev", "external3b": "nvidia-campaign-v4-dev-3b"}
 
 
@@ -700,6 +702,43 @@ def _positive_or_none(value: Any) -> float | None:
     return number if math.isfinite(number) and number > 0 else None
 
 
+def _resolved_mu_by_seed(entries: Sequence[Mapping[str, Any]], *, require_resolved: bool) -> dict[int, float]:
+    """seed -> positive mu_hat(16) of each replicate (RESOLVED only when ``require_resolved``)."""
+    out: dict[int, float] = {}
+    for entry in entries:
+        if not isinstance(entry, Mapping) or "seed" not in entry:
+            continue
+        if require_resolved and entry.get("status") != STATUS_RESOLVED:
+            continue
+        mu = _positive_or_none(entry.get("mu16_rps"))
+        if mu is not None:
+            out[int(entry["seed"])] = mu
+    return out
+
+
+def paired_replicate_ratio(
+    opening_by_seed: Mapping[int, float], later_by_seed: Mapping[int, float]
+) -> tuple[float | None, list[dict[str, Any]]]:
+    """Record 1 of 2026-12-07 §2: (headline ratio, per-seed pairs) of a later measurement against the opening.
+
+    Pure. Each seed of ``CLOSING_PAIRED_SEEDS`` with a positive mu_hat(16) on both sides is a pair
+    ``{"seed", "opening_mu16_rps", "later_mu16_rps", "ratio"}`` (later / opening, reported beside the
+    headline). The headline is mean(later) / mean(opening) over the replicate means of both seeds; it is
+    None unless both seeds are paired (the record pairs both, so one pair alone gives no headline).
+    """
+    pairs: list[dict[str, Any]] = []
+    for seed in CLOSING_PAIRED_SEEDS:
+        o_mu, l_mu = opening_by_seed.get(seed), later_by_seed.get(seed)
+        if o_mu is None or l_mu is None:
+            continue
+        pairs.append({"seed": int(seed), "opening_mu16_rps": o_mu, "later_mu16_rps": l_mu, "ratio": l_mu / o_mu})
+    if len(pairs) != len(CLOSING_PAIRED_SEEDS):
+        return None, pairs
+    opening_mean = sum(p["opening_mu16_rps"] for p in pairs) / len(pairs)
+    later_mean = sum(p["later_mu16_rps"] for p in pairs) / len(pairs)
+    return later_mean / opening_mean, pairs
+
+
 def build_closing_check_report(
     *,
     model_id: str,
@@ -712,34 +751,33 @@ def build_closing_check_report(
     """The S6 closing capacity report ``closing/capacity-closing-<model>.json`` (sample-size record §5).
 
     Pure. ``opening`` is the opening capacity report (``paper1-nvidia-capacity-v3`` dict). ``paired``
-    lists each seed with a positive mu_hat(16) in both the opening and a RESOLVED closing replicate.
+    lists each seed with a positive mu_hat(16) in both the opening and a RESOLVED closing replicate, with
+    its per-seed ``ratio`` (closing / opening) and ``relative_change`` (ratio - 1).
 
-    sample-size record 2026-12-04 §5 S6 (paired; seed 1101 is the only opening replicate): the
-    headline ``relative_change`` is the paired difference of seed 1101, (closing mu16 - opening mu16)
-    / opening mu16, None when that pair is missing; ``reported_above_5pct`` is |relative_change| > 0.05.
-    ``relative_change_lambda_vs_opening`` is descriptive only: the closing lambda_cap_hat (mean of the
-    two replicates) against the opening lambda_cap_hat, None when either is unresolved. ``action`` is
-    always ``NONE_DESCRIPTIVE``: the check is reported, never acted on.
+    Record 1 of 2026-12-07 §2 (replaces pre-DEV note §3, "the 1101 pair only"): the headline ``ratio`` is
+    the ratio of the replicate means, mean(closing 1101, 1102) / mean(opening 1101, 1102), from
+    ``paired_replicate_ratio``; ``relative_change`` is ratio - 1; both are None unless both seeds are
+    paired. ``reported_above_5pct`` is |relative_change| > 0.05. ``relative_change_lambda_vs_opening`` is
+    descriptive only: the closing lambda_cap_hat against the opening lambda_cap_hat, None when either is
+    unresolved. ``action`` is always ``NONE_DESCRIPTIVE``: the check is reported, never acted on.
     """
     opening_reps = [
         {"seed": int(rep["seed"]), "mu16_rps": rep.get("mu16_rps")}
         for rep in opening.get("replicates") or () if isinstance(rep, Mapping) and "seed" in rep
     ]
     opening_lam = _positive_or_none(opening.get("lambda_cap_hat_rps"))
-    opening_by_seed = {rep["seed"]: _positive_or_none(rep["mu16_rps"]) for rep in opening_reps}
-    paired: list[dict[str, Any]] = []
-    for entry in entries:
-        seed = int(entry["seed"])
-        o_mu = opening_by_seed.get(seed)
-        c_mu = _positive_or_none(entry.get("mu16_rps")) if entry.get("status") == STATUS_RESOLVED else None
-        if o_mu is None or c_mu is None:
-            continue
-        paired.append({"seed": seed, "opening_mu16_rps": o_mu, "closing_mu16_rps": c_mu,
-                       "relative_change": (c_mu - o_mu) / o_mu})
+    ratio, pairs = paired_replicate_ratio(
+        _resolved_mu_by_seed(opening_reps, require_resolved=False),
+        _resolved_mu_by_seed(entries, require_resolved=True),
+    )
+    paired = [
+        {"seed": p["seed"], "opening_mu16_rps": p["opening_mu16_rps"], "closing_mu16_rps": p["later_mu16_rps"],
+         "ratio": p["ratio"], "relative_change": p["ratio"] - 1.0}
+        for p in pairs
+    ]
     status = str(aggregate["status"])
     closing_lam = _positive_or_none(aggregate.get("lambda_cap_hat_rps"))
-    # sample-size record 2026-12-04 §5 S6 (paired; seed 1101 is the only opening replicate)
-    headline = next((p["relative_change"] for p in paired if p["seed"] == CLOSING_PAIRED_SEED), None)
+    headline = None if ratio is None else ratio - 1.0
     lambda_change = (
         (closing_lam - opening_lam) / opening_lam
         if opening_lam is not None and closing_lam is not None and status != STATUS_UNRESOLVED
@@ -759,7 +797,9 @@ def build_closing_check_report(
                     "replicates": opening_reps},
         "closing": {"replicates": [dict(e) for e in entries], "aggregate": dict(aggregate)},
         "paired": paired,
-        "paired_seed": CLOSING_PAIRED_SEED,
+        "paired_seeds": list(CLOSING_PAIRED_SEEDS),
+        "pairing": "REPLICATE_MEANS",
+        "ratio": ratio,
         "relative_change": headline,
         "reported_above_5pct": headline is not None and abs(headline) > CLOSING_REPORT_ABOVE,
         "relative_change_lambda_vs_opening": lambda_change,

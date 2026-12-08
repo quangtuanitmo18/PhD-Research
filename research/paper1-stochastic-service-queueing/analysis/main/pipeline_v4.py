@@ -28,6 +28,26 @@ M8_FINAL_SCHEMA: Final = "paper1-m8-final-v4"
 M8_FINAL_SCOPE: Final = "DR-4 §4 M8 (DR-3 R3.11): N repeatability on FINAL, reported only, no gate"
 
 
+S6_CLOSING_REPORT_SCHEMA: Final = "paper1-nvidia-closing-capacity-v1"
+
+
+def s6_ratio_from_closing_report(report: Mapping[str, Any]) -> float | None:
+    """The S6 ratio S7 reads: the closing report's headline ``ratio``, mean(closing) / mean(opening) over
+    seeds 1101 and 1102 (record 1 of 2026-12-07 §2, which replaces pre-DEV note §3 "the 1101 pair
+    only"). The per-seed ratios in ``paired`` are reported beside it and never used by S7. None when the
+    report has no headline (a seed not paired)."""
+    if report.get("schema") != S6_CLOSING_REPORT_SCHEMA or report.get("pairing") != "REPLICATE_MEANS":
+        raise ValueError(
+            f"S7: not a {S6_CLOSING_REPORT_SCHEMA} report paired on replicate means (record 1 of 2026-12-07 §2)"
+        )
+    ratio = report.get("ratio")
+    if ratio is None:
+        return None
+    if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not (ratio > 0 and ratio < float("inf")):
+        raise ValueError(f"S7: the closing report's ratio {ratio!r} is not a positive finite number")
+    return float(ratio)
+
+
 def s7_block_v4(
     *,
     measured: Mapping[str, Mapping[str, Mapping[str, Any]]],
@@ -44,8 +64,9 @@ def s7_block_v4(
     ``measured`` and ``primary_verdicts`` are keyed by the S7 cells ``E3:0.85`` and ``E3:0.92``;
     ``predict(f)`` returns every model's per-run predictions at the uniform speed factor ``f``;
     ``wald`` is ``s7_capacity_sensitivity.mu16_wald_interval`` (or a NOT_COMPUTED record) and
-    ``s6_ratio`` the S6 closing-to-opening ratio of the seed-1101 pair, or ``None``. The primary
-    verdicts passed in are left exactly as they were.
+    ``s6_ratio`` the S6 closing-to-opening ratio on the replicate means (record 1 of 2026-12-07 §2,
+    ``s6_ratio_from_closing_report``), or ``None``. The primary verdicts passed in are left exactly as
+    they were.
     """
     before = json.dumps(primary_verdicts, sort_keys=True)
     block = s7_capacity_sensitivity.s7_report(

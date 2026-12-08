@@ -56,6 +56,38 @@ def test_s7_block_not_computed_without_a_wald_interval():
     assert block["status"] == "NOT_COMPUTED" and block["labels"] is None
 
 
+def test_s7_reads_the_replicate_mean_headline_of_the_closing_report():
+    """Record 1 of 2026-12-07 §2: S7's S6 ratio is the closing report's headline (replicate means), not a
+    per-seed ratio."""
+    from paper1 import nvidia_calibration as cal
+    from paper1 import nvidia_capacity_qualification as cq
+
+    def entry(rep, seed, mu):
+        return {"replicate": rep, "seed": seed, "status": cq.STATUS_RESOLVED, "reason": None,
+                "qualification_completions": 1600, "mu16_rps": mu}
+
+    opening_entries = [entry(1, 1101, 10.0), entry(2, 1102, 10.0)]
+    opening = cal.capacity_report_to_dict(cq.build_capacity_report_v3(
+        model_id="main7b", entries=opening_entries,
+        aggregate=cq.aggregate_replicates(opening_entries, qualification_completions=1600),
+        qualification_completions=1600, source_sha256="1" * 64, config_sha256="2" * 64,
+        runtime_sha256="3" * 64, raw_file_inventory=None))
+    closing_entries = [entry(1, 1101, 9.0), entry(2, 1102, 10.4)]
+    report = cq.build_closing_check_report(
+        model_id="main7b", opening=opening, opening_sha256="a" * 64, entries=closing_entries,
+        aggregate=cq.aggregate_replicates(closing_entries, qualification_completions=1600),
+        qualification_completions=1600)
+    ratio = pv4.s6_ratio_from_closing_report(report)
+    assert ratio == pytest.approx(9.7 / 10.0)
+    assert [p["ratio"] for p in report["paired"]] == [pytest.approx(0.9), pytest.approx(1.04)]
+    block = pv4.s7_block_v4(measured=MEAS, predict=_fake_predictions, primary_verdicts=_primary(),
+                            wald=s7.mu16_wald_interval(16000, 1.5), s6_ratio=ratio)
+    assert block["factors"]["s6_ratio"] == pytest.approx(0.97)
+    assert pv4.s6_ratio_from_closing_report({**report, "ratio": None}) is None
+    with pytest.raises(ValueError, match="replicate means"):
+        pv4.s6_ratio_from_closing_report({**report, "pairing": "SEED_1101"})
+
+
 class _SpyRow(dict):
     """A record that remembers which fields were read."""
 
