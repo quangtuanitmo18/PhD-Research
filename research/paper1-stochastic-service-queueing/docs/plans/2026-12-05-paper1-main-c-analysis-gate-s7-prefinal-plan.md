@@ -631,21 +631,22 @@ def test_g3_support_contiguous():
   - `adequacy_decision` maps as follows: `ADEQUATE_IN_DECLARED_REGION` → PASS, `NOT_ADEQUATE` → FAIL, `INCONCLUSIVE` → INCONCLUSIVE, `DIAGNOSTIC_ONLY_NOT_PREDICTIVE` → NOT_EVALUATED.
   - Full statistical re-verification is done at the freeze with `verify_selection_adequacy_report`, and the report says so.
 - Produces: `attested_gate(gate: str, path: Path) -> dict`. It reads `{"gate", "outcome", "evidence": [...], "note"}`, checks that `gate` matches and that `outcome` is one of the four values, and records the file's SHA-256. It is used for G1, G3 dry-run, G4, G6 and G7.
-- Produces: `wp5_decision(outcomes: Mapping[str, str]) -> dict`, applying WP5 §4 in this order:
-  1. any gate `NOT_EVALUATED` → `"INCOMPLETE"`, with the missing gates;
+- Produces: `wp5_decision(outcomes: Mapping[str, str], *, eligible_kernel: bool | None = None) -> dict`, applying WP5 §4 as amended by record 2 of 2026-12-07 §1 **(Category A, reviewer ruling 2026-12-08)**. Technical & support validity (TSV) decides: gates G1, G2, G3, G4, G6, G7 plus an eligible kernel of `select_service_family_v4` (step 1 or the Duan step 2; step 3 = no eligible kernel = no M3). G5 never decides. Order (code `850392d`):
+  1. any TSV gate `NOT_EVALUATED`, or the eligible-kernel step not evaluated (`eligible_kernel=None`) → `"INCOMPLETE"`, with the missing gates;
   2. G1, G2 or G3 `FAIL` → `"UNSUPPORTED_SUPPORT_OR_TELEMETRY"`;
-  3. G5 `FAIL` → `"UNSUPPORTED_G5_FAIL_OPEN_MODEL_B_GATE_RECORD"`;
-  4. G5 `INCONCLUSIVE` → `"NOT_FROZEN_G5_INCONCLUSIVE"`, whose action text cites 6D.2 c and 6D.12 item 4 (same pod only, after FINAL and S6, within 174.6 h; otherwise H2 not tested);
-  5. G6 `FAIL` → `"NOT_FROZEN_G6"`;
-  6. G4 or G7 `FAIL` → `"NOT_FROZEN_G4_OR_G7"`;
-  7. all `PASS` → `"ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"`. It never sets `FROZEN_WP5`; the record is re-signed with values.
+  3. no eligible kernel (`eligible_kernel=False`) → `"UNSUPPORTED_NO_ELIGIBLE_KERNEL"` (no M3; H2 not tested; R2 §1.1);
+  4. G6 `FAIL` → `"NOT_FROZEN_G6"`;
+  5. G4 or G7 `FAIL` → `"NOT_FROZEN_G4_OR_G7"`;
+  6. all TSV gates `PASS` with an eligible kernel → `"ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"`. It never sets `FROZEN_WP5`; the record is re-signed with values (G5 reported there as a diagnostic, R2 §1.2, §7);
+  7. otherwise (a TSV gate `INCONCLUSIVE`) → `"NOT_FROZEN_GATE_INCONCLUSIVE"`.
+- **G5 as a diagnostic (Category A, reviewer ruling 2026-12-08; R2 §1.2–§1.4, §1.6).** G5 is computed exactly as signed (pre-DEV note §1 reading) and carried in `g5_diagnostic` (`outcome`, `role "DIAGNOSTIC"`, `blocks: false`). G5 = `FAIL` with G1–G3 passing still opens the Model B gate record (WP5 §4 `:125`, kept by R2 §1.2). Per the reviewer ruling 2026-12-08 Q7, G5 is computed only on the frozen contract, after the freeze, and its status goes into the model-freeze receipt; Table 3 and the Fig. 5b / Fig. 6 captions print it beside the M3 rows (R2 §1.4). **Lapsed rows (R2 §1 table, §1.6):** `"UNSUPPORTED_G5_FAIL_OPEN_MODEL_B_GATE_RECORD"` and `"NOT_FROZEN_G5_INCONCLUSIVE"` are no longer decisions; the action texts drop the G5 extra-seed collection (seeds 127, 131, 137 stay reserved and unused) and the 2 h pod-wait rule (sample-size 6D.2 c, 6D.12 item 4).
 - G3's outcome is PASS only when `g3_support.max_supported_c_adm ≥ 1` and the attested dry run is PASS.
 - Produces: `main(argv) -> int` with `--campaign-dir --asset-root --out [--selection-adequacy-report R --expected-selection-adequacy-sha256 S] [--g1 P] [--g3-dry-run P] [--g4 P] [--g6 P] [--g7 P]`.
   - Gates without input are `NOT_EVALUATED`. The output is written once.
   - Exit codes: 0 for `ELIGIBLE…`, 1 for every other decision, 2 on refusal.
 
 - [ ] **Write the failing tests:**
-  - `test_decision_table`, parametrized over the seven rows above. For example, `{"G1": "PASS", "G2": "PASS", "G3": "PASS", "G4": "PASS", "G5": "INCONCLUSIVE", "G6": "PASS", "G7": "PASS"}` gives `NOT_FROZEN_G5_INCONCLUSIVE`, and `{**all_pass, "G2": "FAIL", "G5": "FAIL"}` gives `UNSUPPORTED_SUPPORT_OR_TELEMETRY`.
+  - `test_decision_table`, parametrized over the seven rows above **(Category A, reviewer ruling 2026-12-08; R2 §1)**. For example, all TSV gates `PASS` with an eligible kernel and `"G5": "INCONCLUSIVE"` or `"G5": "FAIL"` gives `ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN` with the G5 label in `g5_diagnostic`; `{**tsv_pass, "G2": "FAIL", "G5": "FAIL"}` gives `UNSUPPORTED_SUPPORT_OR_TELEMETRY`; all TSV gates `PASS` with `eligible_kernel=False` gives `UNSUPPORTED_NO_ELIGIBLE_KERNEL`. (Superseded example: `G5 INCONCLUSIVE` → `NOT_FROZEN_G5_INCONCLUSIVE`, lapsed by R2 §1.)
   - `test_g5_mapping_and_sha_check`: a hand-written report JSON with `pipeline_abstraction "Q1-state"` and each decision value maps as specified; a wrong SHA raises `ValueError`, and so does `pipeline_abstraction "Q1-serial"`.
   - `test_cli_without_inputs_is_incomplete`: on a fixture campaign, exit 1 and `decision == "INCOMPLETE"`.
 - [ ] **Run** the test file. Expected: FAIL.
@@ -818,7 +819,7 @@ def test_perturbation_helpers():
 **Gaps, stated:**
 - The S7 `predict` glue and the call into `simulate_scenario_lps` / `simulate_scenario_state` belong to item 17 (S10 wiring). This plan gives the scaling helpers and the contract only.
 - G1, the G3 dry run, G4, G6 and G7 are attested evidence files. They are not computed, because the code that would compute them is MF-side or does not exist.
-- A post-FINAL top-up and the G5 extra collection (seeds and amendment) are records, not code.
+- A post-FINAL top-up is a record, not code. The G5 extra collection lapsed (record 2 of 2026-12-07 §1.6; Category A, reviewer ruling 2026-12-08): seeds 127, 131, 137 stay reserved for G5 and unused (record 1 §6.1 uses them only to replace lost SELECTION runs).
 - The pod-lost case of 6D.12 item 1 c (spool units in place of the export inventory) has no digest path yet (Open question 6).
 
 ## Open questions for the researcher
@@ -838,6 +839,7 @@ def test_perturbation_helpers():
    - A region that includes 0.92 hits the 10 000 floor against 2 000 per run (`configs/nvidia-campaign-v4-dev.toml:224`, `:237`, `:250`).
    - This plan does not fix it: it is item 17 or a record matter.
    - **Recommended:** raise it with the reviewer before S11, since otherwise H2 is "not tested" by construction.
+   - **Resolved (Category A, reviewer ruling 2026-12-08):** record 2 of 2026-12-07 §1 makes G5 a reported diagnostic; TSV (G1–G4, G6, G7 + an eligible kernel) decides the freeze and whether M3 is scored on FINAL, so a G5 that cannot pass no longer leaves H2 "not tested" by construction. G5 is still computed and printed (Table 3, captions).
 3. **The v3 `evaluate_final` floors.** `analysis/main/evaluate.py:933` and `:1044` still use the scalar 2 000, keyed by v3 stratum ids.
    - **Recommended:** leave them. v4 FINAL verdicts go through `evaluation_v4`, and §9 does not list these lines. If item 17 routes v4 FINAL through `evaluate_final`, change them then, citing B1.
 4. **Release cut.**

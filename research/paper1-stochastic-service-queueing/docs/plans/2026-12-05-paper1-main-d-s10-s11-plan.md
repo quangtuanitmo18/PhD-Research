@@ -5,7 +5,7 @@
 **Goal:** Build the v4 chain that takes DEV rows to a frozen 7B and 3B model manifest and, after the sealed-FINAL gate, takes FINAL bundles to the `paper1-final-evaluation-report-v4` with Tables 3–4 and Figs. 2–6. Then run S11, the synthetic worlds, on that chain once its code hash is frozen, with gate A3.
 
 **Architecture:** One new module, `analysis/main/pipeline_v4.py`, holds the chain:
-- `fit_dev_v4`: DEV TRAIN/SELECTION rows → length model, the 12 DR-2 kernels selected on OPEN-DEV SELECTION, B0, S₀, μ̂(c), λ̂_cap, d₀, H3. It needs no FINAL input, so G5 can be evaluated as soon as DEV is copied.
+- `fit_dev_v4`: DEV TRAIN/SELECTION rows → length model, the 6 kernels of `FAMILIES_V4` (Category A, reviewer ruling 2026-12-08; record 2 §2.2–§2.3: six kernels) selected on OPEN-DEV SELECTION, B0, S₀, μ̂(c), λ̂_cap, d₀, H3. It needs no FINAL input, so G5 (a diagnostic, record 2 §1) can be evaluated as soon as DEV is copied.
 - `freeze_v4` / `freeze_3b_v4`: a v2 `ModelManifest` plus a v2 freeze receipt that commits to the sealed-final inventory digest. The 3B manifest carries the 7B selection report.
 - `evaluate_final_v4` / `evaluate_e5_v4`: per-run `run_metrics` against the finite-window predictions of L1, L1-const, M3-online and M3-oracle, then `evaluation_v4`.
 
@@ -42,10 +42,10 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
 - Commit messages in English, ending with the trailer line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - After code changes run `graphify update .` from the worktree root. If it does not finish, say so.
 - **Family set (b4 §8 point 1):**
-  - The freeze scores exactly the 12 kernels {lognormal, gamma, weibull} × [`_rho`] × [`_q`] through `select_service_family_v4` (`analysis/main/service_model.py:1985-1993`; `families` has no default).
+  - The freeze scores exactly the 6 kernels {lognormal, gamma, weibull} × [`_rho`] through `select_service_family_v4` (`families` has no default) (Category A, reviewer ruling 2026-12-08; record 2 §2.2–§2.3: six kernels). The `_q` forms leave the simulated kernels (record 2 §2: Q_adm is a reported residual diagnostic only); `_COMPLEXITY_RANK` keeps its `_q` entries for the v3 golden outputs. Previously: 12 kernels × [`_q`].
   - `token_linear` is B0. It is never a candidate. It is fitted on the same TRAIN rows and scored in FINAL beside the winner.
 - **Selection rows (b4 §8 point 2; DR-2 R4.4 point 1):** OPEN-DEV SELECTION only. These are 9 runs (ρ 0.40/0.75/0.92 × seeds 47, 61, 79), ≤ 500 rows each (b3), so ≤ 4 500 rows. CL-MIX1 SELECTION rows never enter the family CRPS.
-- `*_rho` candidates are fitted on OPEN-DEV TRAIN rows only (R4.4 point 1). ln ρ_nom is clamped to [ln 0.40, ln 0.92] (`RHO_NOM_CLAMP`, `service_model.py:132`).
+- `*_rho` candidates are fitted on OPEN-DEV TRAIN rows only (R4.4 point 1). ln ρ_nom is clamped **per model** (Category A, reviewer ruling 2026-12-08; record 1 §5b: per-model clamp): 7B [ln 0.20, ln 0.92], 3B [ln 0.20, ln 0.85] (`RHO_NOM_CLAMP_BY_MODEL`, `service_model.py`, code `f6aa345`, Q13 option A). TRAIN now contains 0.20, so 7B's FINAL 0.20 is inside the clamp and is no longer "clamped". Previously: one global [ln 0.40, ln 0.92].
 - **Unchanged numbers:**
   - selection cap `selection_abs_cap_s = 1e-8`;
   - M = 1 024;
@@ -62,9 +62,10 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
   - Every 7B and 3B MF receipt carries `sealed_final_inventory_sha256`.
   - This plan writes the field. Plan C (item 13) implements the gate that compares it.
   - FINAL is opened once, after both manifests.
-- **G5 timing (§6D.12 item 4):**
-  - A G5 PASS freezes M3 whenever it arrives. `fit_dev_v4` must run from DEV data alone. The freeze accepts the WP5 outcome whenever it is supplied.
-  - The pod waits at most 2 h after S6. This is operational, and no code waits.
+- **G5 role and timing (Category A, reviewer ruling 2026-12-08; record 2 §1, §1.6; reviewer ruling 2026-12-08 Q7):**
+  - Technical & support validity (G1–G4, G6, G7 + an eligible kernel) freezes M3 (FROZEN_WP5 through the WP5 re-sign); G5 does not. `fit_dev_v4` must run from DEV data alone.
+  - G5 is computed on the frozen contract after the freeze, reported as a diagnostic, and its status is written into the model-freeze receipt; Table 3 and the Fig. 5b / Fig. 6 captions print it.
+  - Lapsed (record 2 §1.6): "a G5 PASS freezes M3 whenever it arrives" and the 2 h pod wait after S6 (§6D.12 item 4).
 - **Gate A3 (§3):** stop and report before DEV if any S11 half-width exceeds 1.5 × the planning half-width of the same cell (evidence `docs/evidence/sample-size-planning-2026-12-04/` README §4a–§4c, `outputs/s11-planning-full.json`).
 - **Code-hash freeze:** the analysis code hash is frozen before S11. Items 1 (analysis part), 13, 14, 15 and 16 (b4) are merged first (§6D.4, §6D.11).
 - **Old plan answers in force:**
@@ -83,8 +84,8 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
 
 1. **`*_rho` candidates dropped silently.**
    - `select_service_family_v4` catches `ValueError` from the fit as a candidate failure (`service_model.py:2021-2031`). `log_rho_nom` raises `ValueError` on a row without `rho_target` (`service_model.py:147-157`).
-   - So passing CL-MIX1 TRAIN rows to the `_rho` candidates removes 6 of the 12 kernels without an error.
-   - Test (Task 2): with CL-MIX1 rows in `train`, all 12 kernels are scored, and a missing `train_rho` raises.
+   - So passing CL-MIX1 TRAIN rows to the `_rho` candidates removes 3 of the 6 kernels without an error (Category A, reviewer ruling 2026-12-08; record 2 §2.2–§2.3: six kernels).
+   - Test (Task 2): with CL-MIX1 rows in `train`, all 6 kernels are scored, and a missing `train_rho` raises.
 2. **ρ_nom missing in FINAL scoring, simulation and G5, and caches keyed without ρ** (coordinator's defect, extended to every identical site).
    - `evaluate.py` sites: `:1254-1258`, `:1509-1517`, `:1692-1703`, `:1748-1807`, `:2264-2275`, `:4384-4427`, `:4482-4488`, `:5964-5968`.
    - Test (Task 3): a `lognormal_rho` manifest on a two-load FINAL fixture raises at HEAD and passes after the fix, with different values at the two loads.
@@ -122,7 +123,7 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
     - `rho_target` (the plan's `rho_nominal` for open-loop stages, else `None`);
     - `attempt_index`;
     - `admit_s` / `finish_s` (run clock: `arrival_s + W`, `arrival_s + T`, in s; `None` when absent).
-  - `pipeline_v4.FAMILIES_V4: tuple[str, ...]`: the 12 names, in the order lognormal, lognormal_q, lognormal_rho, lognormal_rho_q, gamma…, weibull…
+  - `pipeline_v4.FAMILIES_V4: tuple[str, ...]`: the 6 names, in the order lognormal, lognormal_rho, gamma, gamma_rho, weibull, weibull_rho (Category A, reviewer ruling 2026-12-08; record 2 §2.2–§2.3: six kernels). Previously: 12 names with the `_q` forms.
   - `pipeline_v4.OPEN_DEV_SELECTION_SEEDS = (47, 61, 79)`.
   - `pipeline_v4.DevRows` (frozen dataclass), with fields:
     - `model_id`;
@@ -191,7 +192,7 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
       rep, rec = sm.select_service_family_v4(train_kernel, selection, families=pv4.FAMILIES_V4,
                                               train_rho=train_open_dev, contract=v4_contract())
       assert rec["candidate_failures"] == {}
-      assert set(rec["checks"]) == set(pv4.FAMILIES_V4)          # all 12 fitted and checked
+      assert set(rec["checks"]) == set(pv4.FAMILIES_V4)          # all 6 fitted and checked (record 2 §2.2-2.3)
   def test_rho_candidates_without_train_rho_refused():
       with pytest.raises(ValueError, match="train_rho"):
           sm.select_service_family_v4(train_kernel, selection, families=pv4.FAMILIES_V4)
@@ -209,7 +210,7 @@ S11 runs in `analysis/rehearsal/`. It has its own pieces: world generators, a v4
 
 ### Task 3: ρ_nom through every winner-model evaluation in `evaluate.py` (coordinator's defect; Category A)
 
-**Why:** a `*_rho` winner (6 of the 12 DR-2 kernels) raises in `log_rho_nom` (`service_model.py:147-157`), or shares cached values across loads, wherever `evaluate.py` builds `x` or a scoring row without `rho_target`. The scenario carries it (`evaluate.py:347-348`, `:1464`, `:1474`), and SELECTION cells carry it (`:4436`). This is a defect against signed DR-2 R4.4: the candidate is admitted, but its FINAL and G5 paths cannot evaluate it. No estimator, split or threshold changes, so it is **Category A**.
+**Why:** a `*_rho` winner (3 of the 6 kernels of `FAMILIES_V4` (Category A, reviewer ruling 2026-12-08; record 2 §2.2–§2.3: six kernels)) raises in `log_rho_nom` (`service_model.py:147-157`), or shares cached values across loads, wherever `evaluate.py` builds `x` or a scoring row without `rho_target`. The scenario carries it (`evaluate.py:347-348`, `:1464`, `:1474`), and SELECTION cells carry it (`:4436`). This is a defect against signed DR-2 R4.4: the candidate is admitted, but its FINAL and G5 paths cannot evaluate it. No estimator, split or threshold changes, so it is **Category A**.
 
 **Files:**
 - Modify: `analysis/main/evaluate.py`, these sites, in one pass (AGENTS rule 4):
@@ -327,7 +328,7 @@ H3 uses OPEN-DEV SELECTION rows per seed: the residual of ln S under the winner'
 - [ ] Run; expected FAIL.
 - [ ] Implement `fit_dev_v4` as a straight sequence of the calls above, timing each step into `timing_s`.
 - [ ] Run; expected PASS.
-- [ ] Commit `git add analysis/main/pipeline_v4.py tests/analysis/test_pipeline_v4_fit_dev.py`, message `feat(paper1): v4 DEV fit - 12 DR-2 kernels on OPEN-DEV SELECTION, B0, S0, mu_hat, d0, H3 (no FINAL input)`.
+- [ ] Commit `git add analysis/main/pipeline_v4.py tests/analysis/test_pipeline_v4_fit_dev.py`, message `feat(paper1): v4 DEV fit - 12 DR-2 kernels on OPEN-DEV SELECTION, B0, S0, mu_hat, d0, H3 (no FINAL input)` (done as `5db14f5`, `8c69db2` with the 6 kernels (Category A, reviewer ruling 2026-12-08; record 2 §2.2–§2.3: six kernels)).
 
 ### Task 5: freeze receipt v2 (sealed-final digest) and the 7B v4 freeze
 
@@ -546,7 +547,7 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
   ```python
   def test_measured_run_matches_run_metrics_by_hand(): ...      # two runs, values by hand
   def test_l1_prediction_equals_simulate_scenario_lps(): ...
-  def test_m3_rho_kernel_runs_at_rho_020_clamped():            # lognormal_rho winner, rho 0.20 -> clamp 0.40
+  def test_m3_rho_kernel_runs_at_rho_020():                    # lognormal_rho 7B winner, rho 0.20 inside [0.20, 0.92], not clamped (Category A, reviewer ruling 2026-12-08; record 1 §5b: per-model clamp)
       p = pv4.predict_run(sc_020, man_rho, model="M3-online", mu=MU, deadlines_s=DL)
       assert p.status == "SIMULATED"
   def test_m3_not_frozen_gives_no_number():
@@ -588,7 +589,7 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
     - λ_max per R5.8;
     - E6 contrast against E3 ≤ 2 000;
     - the declarations of sample-size §5 copied as labels;
-    - the 0.20 row note "outside the DEV load range (clamped)" iff the winner is `_rho`.
+    - the load notes (Category A, reviewer ruling 2026-12-08; record 1 §5b: per-model clamp): no "clamped" note at 7B's 0.20 (inside 7B's TRAIN range [0.20, 0.92]); the note on FINAL loads that coincide with TRAIN loads (7B: 0.20, 0.40, 0.75, 0.92; 3B E5: 0.40, 0.85; record 1 §5e manuscript note). Previously: "outside the DEV load range (clamped)" at 0.20 iff `_rho`.
   - It returns `build_report(...)` with the blocks above.
   - `evaluate_e5_v4(manifest_7b, manifest_3b, bundles_e5, *, expected_sha256_7b, expected_sha256_3b) -> dict`:
     - `CALIBRATED` uses the 3B models and μ̂_3B;
@@ -623,6 +624,11 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
 - `evaluate_final_v4` adds `rep["s7"] = pipeline_v4.s7_block_v4(...)` (measured E3 0.85/0.92 per-run metrics, `predict(f)` built from Task 9 with the uniform speed factor, the primary verdicts of Table 3, the Wald interval of μ̂(16), the S6 ratio of the seed-1101 pair, host-changed run ids) and `rep["m8_final"] = pipeline_v4.m8_final_v4(...)` (FINAL records joined to the inventory by `request_id`, the FINAL repeat subset, `load_by_run` of the E3 runs). Both are reported only; neither changes a verdict.
 - **Completion floors (Category A, reviewer ruling 2026-12-07, record 1 §12 item 6a; two floors per record 1 §6.2)** (signed sample-size record §4 B1, §9 pins; code `f05ea3f`, split into two floors in the round-3 commit): every p99 verdict calls `p99_completion_floor(cell_key, policy, campaign_contract=V4_CAMPAIGN_CONTRACT)`, i.e. the **p99 floor** `v4_p99_completion_floor` (1 000 at E3 0.20/0.40/0.60, 5 000 at 0.75, 2 000 at 0.85, 10 000 at 0.92 and E4, 2 000 elsewhere). `sensitivity_block` passes the **ordinary floor** `completion_floor=v4_ordinary_completion_floor(cell_key)` (1 000 at E3 0.20/0.40/0.60, 2 000 elsewhere) to `evaluate_near_zero_or_relative_metric` for mean and p95 (and the on-time probability), and the **p99 floor** `completion_floor=v4_p99_completion_floor(cell_key)` to `evaluate_tail_p99_metric`; only `v4_is_tail_cell` cells are tail cells. Both functions refuse an E3/E4 key outside the signed set. Without these arguments the frozen v2/v3 floors apply. Test `test_evaluate_final_v4_uses_the_b1_floors`: a 1 000-run E3:0.20 cell has no `INSUFFICIENT_COMPLETIONS`; a 3 000-run E3:0.75 cell and a 9 600-run E3:0.92 cell are sufficient for mean/p95 and INSUFFICIENT for p99.
 - End-to-end test, in this task and before Task 16: `tests/analysis/test_pipeline_v4_s7_m8.py::test_evaluate_final_v4_wires_s7_and_m8_end_to_end`: S7 status `COMPUTED` for E3:0.85/0.92; S7 primary verdicts equal Table 3; labels ROBUST / CAPACITY_SENSITIVE with ≥ 1 sensitive fixture cell; **Table 3 byte-identical with and without the S7 block**; M8 `REPORTED` per load; `analysis_code_hash()` changes when the S7 or M8 module bytes change.
+
+**Additions (Category A, reviewer ruling 2026-12-08)** (record 2 of 2026-12-07 §1.1–§1.4, §4; DR-5 R5.7; batch plan A5):
+- **H2 rule.** H2's statistic and rule are unchanged (DR-5 R5.7; record 2 §1.5, §4.4): Δ_r = |e_p99,r(M3-online)| − |e_p99,r(M3-oracle)| per FINAL run at 0.85 and 0.92, with the DR-5 §3 interval. "M3 qualified" now means technical & support validity (record 2 §1.1: G1–G4, G6, G7 + an eligible kernel, i.e. `wp5_status == "FROZEN_WP5"` after the TSV re-sign); H2 is `NOT_TESTED` only when WP5 is not frozen on TSV. A G5 FAIL or INCONCLUSIVE no longer makes H2 `NOT_TESTED`; the H2 block carries the G5 label, and its verdict text says "within M3 as specified" (record 2 §1 counter-argument 2).
+- **Decomposition (record 2 §4).** M3-empPMF (same frozen kernel and random numbers as M3-online; N from the TRAIN empirical capped PMF of N per L_bin, fitted on the length-fit TRAIN rows only) is a diagnostic variant with no verdict and no Table 3 column. Per FINAL run at 0.85 and 0.92: e_spec,r = |e_p99,r(M3-online)| − |e_p99,r(M3-empPMF)|, e_cond,r = |e_p99,r(M3-empPMF)| − |e_p99,r(M3-oracle)|, with e_spec,r + e_cond,r = Δ_r exactly. Registered secondary comparison: e_cond > 0 at 0.85 and at 0.92 with the DR-5 §3 interval; it does not change H2 or any scenario. Built under batch-plan A5 (Tasks 9, 10, 12). Tests: identity to 1e-12 on a synthetic world; empPMF fitted on TRAIN rows only (FINAL spy).
+- **Claims (record 2 §1.3).** "M3 is adequate in region R" only if G5 = PASS and the FINAL verdicts pass in R; otherwise the M3 FINAL numbers carry the G5 label.
 
 ### Task 11: CLI and the FINAL spy tests
 
@@ -672,7 +678,7 @@ One sub-choice is an open question (Q2 below): whether a Duan factor, if the 7B 
   - `ENGLISH_LABELS: dict`. Every text drawn comes from `labels` (old plan Q8). The rehearsal label "synthetic rehearsal" is passed by the S11 runner.
 
 - [ ] Write the failing tests:
-  - Table 3 has 6 rows × {L1-const, L1, M3-online} with e_p99, e_deadline, interval and verdict, plus the clamped note at 0.20 iff `_rho`;
+  - Table 3 has 6 rows × {L1-const, L1, M3-online} with e_p99, e_deadline, interval and verdict, plus the G5 status beside the M3 rows (record 2 §1.4) and the TRAIN-load note of Task 10 (no clamped note at 0.20 for 7B) (Category A, reviewer ruling 2026-12-08; record 1 §5b: per-model clamp);
   - Table 4 has 2 loads × {L1, M3-online} × {CALIBRATED, ZERO_SHOT};
   - each SVG parses (`xml.etree.ElementTree.fromstring`) and contains every label value passed and units "s" / "rps";
   - Fig. 6 states "8 FINAL runs".
@@ -835,6 +841,10 @@ The full suite is green on Python 3.12. Known baseline failures stay `xfail(stri
 
   Do not tune a world, a tolerance or a threshold. DEV waits for the reading.
 
+**Additions (Category A, reviewer ruling 2026-12-08)** (record 2 of 2026-12-07 §1.6, ruling part D; batch plan A8):
+- The S11 stop rule on P(G5 = PASS) < 0.8 (pre-DEV note `:48`) lapses. S11 reports instead, from the WP world (with the record 1 TRAIN cells: 7B and 3B OPEN-DEV 0.20, the 3B loads, K12-3B), two probabilities: **P(at least one eligible kernel)** (`select_service_family_v4` step 1 or the Duan step 2) and **P(all TSV gates pass, including c support to 16)** (G1–G4, G6, G7 with `max_supported_c_adm = 16`). **Stop line 0.8** on each: below it, stop and report before DEV. G5 is still computed in the worlds and reported as a diagnostic; it is not a stop line.
+- The new planning output goes into a new evidence bundle; the signed planning bundle `docs/evidence/sample-size-planning-2026-12-04/` is never overwritten (batch plan Q8).
+
 ## Self-review
 
 | Spec requirement | Task |
@@ -842,7 +852,7 @@ The full suite is green on Python 3.12. Known baseline failures stay `xfail(stri
 | S10: per-run estimand, primary per-seed t, `classify_interval`, bootstrap as `sensitivity`, paired H2/H4/RQ3, DR-1 labels | 9, 10 |
 | S10: errors recompute from per-run metrics; every Table 3 cell has verdict, interval, sensitivity; labels grep | 10 |
 | S10: no FINAL row before the freeze receipt verifies (spy tests) | 4, 11 |
-| b4 §8 pt 1: exactly 12 kernels, token_linear = B0 only | 2, 4 |
+| b4 §8 pt 1: exactly 6 kernels (record 2 §2.2–§2.3; Category A, reviewer ruling 2026-12-08), token_linear = B0 only | 2, 4 |
 | b4 §8 pt 2: OPEN-DEV SELECTION rows only, 9 runs | 1, 4 |
 | b4 §8 pt 4: fallback counts per family in every selection and FINAL report, flagged | 4, 10 |
 | b4 §4.8 / §8: 3B manifest refers to the 7B report, with category | 6 |
@@ -852,7 +862,7 @@ The full suite is green on Python 3.12. Known baseline failures stay `xfail(stri
 | §6A.3 step 2 / §6D.2 a: MF receipt commits to the sealed-final inventory digest | 5, 6 |
 | §6A.1 order: 7B MF → 3B θ fit → 3B MF; FINAL SF before MF (schedule hashes from the SF) | 5, 6 |
 | §6A.5: M3 not qualified / WP5 not frozen → descriptive, H2 not tested; 3B MF missing → E5 not evaluated | 5, 10 |
-| §6D.12 item 4: G5 needs the DEV fit only; G5 PASS freezes M3 whenever it arrives | 4, 5 |
+| §6D.12 item 4: G5 needs the DEV fit only (G5 is a diagnostic, TSV freezes M3: record 2 §1; Category A, reviewer ruling 2026-12-08) | 4, 5 |
 | §4 B2 / §5: q = 8 at 0.85/0.92, Fig. 6 eight runs, declarations | 10, 12 |
 | A3 gate | 15, 16 |
 | Code hash frozen before S11, b4 merged first | 7, 16 |
