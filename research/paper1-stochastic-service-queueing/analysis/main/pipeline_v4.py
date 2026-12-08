@@ -1659,6 +1659,7 @@ def _emp_n(emp: EmpiricalLengthPmf, att: Any, m_cap: int, rng: Any) -> int:
 def _predict(
     scenario: Any, manifest: Any, policy: Any, *, model: str, mu: Sequence[float] | None,
     deadlines_s: Sequence[float], timeout_s: float, emp_pmf: EmpiricalLengthPmf | None,
+    speed_factor: float = 1.0,
 ) -> Any:
     from analysis.main.evaluate import CachedServiceSampler
     from analysis.main.queue_models import (
@@ -1676,6 +1677,8 @@ def _predict(
     if model in ("L1", "L1-const"):
         if mu is None:
             raise ValueError(f"predict_run: {model} needs mu = (mu_hat(1), ..., mu_hat(K))")
+        if speed_factor != 1.0:  # S7 (sample-size record §5): every mu_hat(c) times f
+            mu = s7_capacity_sensitivity.perturbed_rates(mu, speed_factor)
         return simulate_scenario_lps(scenario, mu, policy=policy, deadlines_s=deadlines_s, queue_model=model,
                                      timeout_s=timeout_s)
     if model == "M3-empPMF":
@@ -1719,6 +1722,8 @@ def _predict(
             return smp.oracle(att, c_adm, q_adm, rng, n)
 
         extra["emp_pmf_sha256"] = emp_pmf.sha256
+    if speed_factor != 1.0:  # S7: every drawn duration divided by f, same rng stream
+        kernel = s7_capacity_sensitivity.perturbed_kernel(kernel, speed_factor)
     try:
         pred = simulate_scenario_state(scenario, kernel, policy=policy, deadlines_s=deadlines_s, timeout_s=timeout_s,
                                        kernel_uses_q_adm=bool(svc.uses_q_adm))
@@ -1731,7 +1736,7 @@ def _predict(
 
 def predict_run(
     scenario: Any, manifest: Any, *, model: str, mu: Sequence[float] | None, deadlines_s: Sequence[float],
-    timeout_s: float = REQUEST_TIMEOUT_S, emp_pmf: EmpiricalLengthPmf | None = None,
+    timeout_s: float = REQUEST_TIMEOUT_S, emp_pmf: EmpiricalLengthPmf | None = None, speed_factor: float = 1.0,
 ) -> Any:
     """Finite-window prediction of one FINAL run (Plan D Task 9) under the manifest's frozen queue policy.
 
@@ -1740,9 +1745,10 @@ def predict_run(
     numbers); a ``*_rho`` kernel at the run's ``rho_target`` (per-model clamp stored on the kernel).
     M3-oracle reads ``att.oracle_output_tokens`` (``oracle_scenario``); M3-empPMF draws N from
     ``emp_pmf`` (record 2 §4.2). Without FROZEN_WP5 an M3 model returns ``UNSUPPORTED_STATE_CONTRACT``.
+    ``speed_factor`` is S7's uniform speed factor (1.0 = the primary prediction, unchanged).
     """
     return _predict(scenario, manifest, _queue_policy_of(manifest), model=model, mu=mu, deadlines_s=deadlines_s,
-                    timeout_s=timeout_s, emp_pmf=emp_pmf)
+                    timeout_s=timeout_s, emp_pmf=emp_pmf, speed_factor=speed_factor)
 
 
 def cdf_grid_run(
@@ -1802,12 +1808,1017 @@ def h2_decomposition_v4(
             "role": "record 2 of 2026-12-07 §4: diagnostic decomposition of H2's Delta_r; no verdict"}
 
 
+# ------------------------------------------------------------------------------------------------
+# Plan D Task 10: ``evaluate_final_v4`` and ``evaluate_e5_v4``; batch plan A5, the rest (record 2 of
+# 2026-12-07 §4: the decomposition per FINAL run and the registered secondary comparison e_cond > 0).
+# Signed rules: DR-5 §3-§7 (per-seed t interval; verdicts; bootstrap reported only; R5.7; R5.8; E6
+# descriptive); DR-1 H1, H1b, H2, H4, RQ3; record 1 of 2026-12-07 §5b, §5e, §6.2; record 2 §1.1-§1.4;
+# sample-size record §5 (S7, declarations); DR-2 R4.6 (E5); reviewer ruling 2026-12-08 Q7/Q26 (second
+# ruling Q25, Q27). Nothing here opens a file: the caller passes the FINAL bundles it read after the
+# freeze receipt was verified, and the verified receipt.
+
+E3_LOADS_V4: Final = (0.20, 0.40, 0.60, 0.75, 0.85, 0.92)
+H1_H4_CELLS: Final = ("E3:0.20", "E3:0.40", "E3:0.60", "E3:0.75")  # DR-1 H1 E[T] loads and H4 loads
+H1_P99_CELL: Final = "E3:0.92"
+E6_CELL: Final = "E6:0.75"
+E6_METRICS: Final = ("mean", "p95", "deadline")  # DR-5 §7: E6 descriptive, the 0.99 quantile not reported
+L1_MODELS: Final = ("L1-const", "L1")
+M3_MODELS: Final = ("M3-online", "M3-oracle")
+LADDER_OUT_OF_SUPPORT: Final = "UNSUPPORTED_STATE_OUT_OF_SUPPORT"  # evaluate.py's ladder name
+NOT_EVALUATED_NO_MU_HAT: Final = "NOT_EVALUATED_NO_MU_HAT"
+SENSITIVITY_METHOD: Final = "HIERARCHICAL_BOOTSTRAP_T10"
+SENSITIVITY_ESTIMAND: Final = (
+    "ratio of pooled metrics over the drawn runs (DR-5 §5); reported beside every FINAL verdict, never used for it"
+)
+HOLDS: Final = "HOLDS"
+REJECTED: Final = "REJECTED"
+UNDECIDED: Final = "UNDECIDED"
+NOT_TESTED: Final = "NOT_TESTED"
+NOT_EVALUATED: Final = "NOT_EVALUATED"
+# record 1 of 2026-12-07 §5e: FINAL loads that coincide with TRAIN loads (manuscript note)
+TRAIN_LOADS_BY_MODEL: Final = {"main7b": (0.20, 0.40, 0.75, 0.92), "external3b": (0.40, 0.85)}
+H2_085_PLANNING_HALF_WIDTH: Final = 0.044  # sample-size record §5, declaration 3
+DECLARATIONS_RECORD: Final = "sample-size record 2026-12-04 §5, declarations before FINAL"
+DECLARATIONS_V4: Final = (
+    ("TAU_UNSTABLE_AT_TOP_LOAD", "the pilot tau-hat at 0.92 is unstable in both pilots"),
+    ("P99_AT_TOP_LOAD_MAY_BE_INCONCLUSIVE",
+     "p99 at 0.92 may come out INCONCLUSIVE; the planning half-width of L1 e_p99 there is 0.195 with eight seeds"),
+    ("H2_AT_085_MAY_BE_REJECTED_FOR_PRECISION",
+     ("the planning half-width of the H2 contrast at 0.85 with eight seeds is 0.044; if the interval of Delta at "
+      "0.85 contains 0, the paper reports the interval and this planning half-width; no design change")),
+    ("WINDOWED_WAIT_FIGURE_AT_092",
+     ("one descriptive figure at 0.92: windowed mean waiting time against time, measured and each model on the "
+      "same schedule (reproducibility package unless A-1 is amended)")),
+)
+LAMBDA_MAX_P_STARS: Final = (0.80, 0.90)  # DR-5 R5.8, signed: d = d0, P* = 0.80 and 0.90
+STATIONARY_D_LABELS: Final = ("q0.50", "q0.90", "q0.95")  # A-1 Fig. 3, signed
+STATIONARY_RHO_GRID: Final = tuple(round(0.05 * i, 2) for i in range(1, 20))
+E5_REPORT_SCHEMA: Final = "paper1-e5-evaluation-v4"
+E5_LOADS: Final = (0.40, 0.85)
+E5_MODELS: Final = ("L1", "M3-online")  # A-1 Table 4
+H2_RULE: Final = (
+    "DR-5 R5.7 / DR-1 H2 (unchanged, record 2 of 2026-12-07 §1.5): Delta_r = |e_p99,r(M3-online)| - "
+    "|e_p99,r(M3-oracle)| at 0.85 and 0.92; HOLDS when both intervals lie above 0; REJECTED when either contains "
+    "0 or lies below 0; NOT_TESTED only when WP5 is not frozen on technical & support validity (record 2 §1.1)"
+)
+CLAIM_RULE: Final = (
+    "record 2 of 2026-12-07 §1.3: 'M3 is adequate in region R' only if G5 = PASS and the FINAL verdicts pass in R; "
+    "otherwise the M3 FINAL numbers are reported with the G5 label"
+)
+SECONDARY_ROLE: Final = (
+    "registered secondary comparison (record 2 of 2026-12-07 §4.5): e_cond > 0 with the DR-5 §3 interval on the "
+    "per-run values; reported, never a verdict; it does not change H2 or any scenario"
+)
+
+
+_RUN_FIELD: Final = {"mean": "mean_total_s", "p95": "p95_total_s", "p99": "p99_total_s"}
+
+
+def ladder_status_v4(status: str) -> str:
+    """The v4 report's M3 status name: Task 9's ``OUT_OF_SUPPORT_STATE`` is printed with evaluate.py's
+    ladder name ``UNSUPPORTED_STATE_OUT_OF_SUPPORT`` (v2/v3 statuses are not renamed)."""
+    return LADDER_OUT_OF_SUPPORT if status == OUT_OF_SUPPORT_STATE else str(status)
+
+
+def _seed_of_run(run_id: str) -> int:
+    import re
+
+    m = re.search(r"-seed(\d+)$", str(run_id))
+    if m is None:
+        raise ValueError(f"run id {run_id!r} does not end with -seed<N> (campaign v4 run ids)")
+    return int(m.group(1))
+
+
+def _cell_key_of(bundle: Mapping[str, Any]) -> str:
+    stage = str(bundle.get("stage"))
+    rho = bundle.get("rho_target")
+    if isinstance(rho, bool) or not isinstance(rho, (int, float)):
+        raise ValueError(f"FINAL bundle {bundle.get('run_id')!r} has no rho_target")  # noqa: TRY004 (data error)
+    loads = {"E3": E3_LOADS_V4, "E6": (0.75,), "E5": E5_LOADS}.get(stage)
+    if loads is None:
+        raise ValueError(f"FINAL bundle {bundle.get('run_id')!r}: stage {stage!r} is not E3, E5 or E6")
+    for load in loads:
+        if abs(float(rho) - load) <= 1e-9:
+            return f"{stage}:{load:.2f}"
+    raise ValueError(f"FINAL bundle {bundle.get('run_id')!r}: rho_target {rho} is not a {stage} load {loads}")
+
+
+def _run_t10(bundle: Mapping[str, Any], cell_key: str, d0_s: float, policy: UncertaintyPolicy,
+             timeout_s: float) -> tuple[Any, Any]:
+    """Request blocks of one run for the bootstrap (DR-5 §5): attempts in arrival order, an attempt
+    completed iff its record is completed with T <= timeout (R6.4: an unresolved attempt is a miss)."""
+    from analysis.main.evaluate import _RunT10Data
+    from analysis.main.uncertainty import build_run_blocks
+
+    run_id = str(bundle["run_id"])
+    sched = sorted((s for s in bundle["planned_schedule"] if str(s.get("phase", "MEASUREMENT")) == "MEASUREMENT"),
+                   key=lambda s: (float(s["planned_offset_s"]), str(s["request_id"]), int(s["attempt_index"])))
+    recs = {str(r["request_id"]): r for r in bundle.get("records", ())}
+    flags: list[bool] = []
+    t_obs: list[float] = []
+    w_obs: list[float] = []
+    s_obs: list[float] = []
+    on_time: list[float] = []
+    for att in sched:
+        rec = recs.get(str(att["request_id"]))
+        done = bool(rec is not None and rec.get("completed") is True and float(rec["total_s"]) <= timeout_s)
+        flags.append(done)
+        t_obs.append(float(rec["total_s"]) if done else 0.0)  # type: ignore[index]
+        w_obs.append(float(rec["wait_s"]) if done else 0.0)  # type: ignore[index]
+        s_obs.append(float(rec["service_s"]) if done else 0.0)  # type: ignore[index]
+        on_time.append(1.0 if done and t_obs[-1] <= d0_s else 0.0)
+    n = len(sched)
+    dk = f"{d0_s:.6f}"
+    data = _RunT10Data(run_id=run_id, completed_flags=flags, s_obs_by_idx=s_obs, onl_mean_by_idx=[0.0] * n,
+                       cov80_by_idx=[0.0] * n, cov90_by_idx=[0.0] * n, w_obs_by_idx=w_obs, t_obs_by_idx=t_obs,
+                       dl_lo_by_idx={dk: on_time}, dl_hi_by_idx={dk: list(on_time)}, group_keys=None)
+    blocks = build_run_blocks(run_id, (cell_key,), range(n), block_size=policy.primary_block_size)
+    return data, blocks
+
+
+def sensitivity_block(
+    bundles_by_run: Mapping[str, Mapping[str, Any]],
+    predicted_by_run: Mapping[str, Mapping[str, Any]],
+    metric: str,
+    *,
+    cell_key: str,
+    d0_s: float,
+    policy: UncertaintyPolicy,
+    timeout_s: float = REQUEST_TIMEOUT_S,
+) -> dict[str, Any]:
+    """The bootstrap sensitivity analysis of one FINAL verdict (DR-5 §5; Plan D Task 10 Q3): the existing
+    two-stage hierarchical bootstrap (whole runs, then 100-request blocks; blocks 50 and 200), observed side
+    = request blocks per run, predicted side = equal-run mean of the per-run predictions of the drawn runs.
+    Floors (record 1 §6.2): ordinary floor for mean / p95 / on-time probability, p99 floor for p99; only
+    ``v4_is_tail_cell`` cells are tail cells. Reported, never used for the verdict."""
+    from analysis.main.evaluate import _evaluate_deadline_metric, _serialize_metric_eval_dict
+    from analysis.main.evaluation_v4 import METRICS
+    from analysis.main.uncertainty import (
+        _make_equal_run_mean_callable,
+        derive_bootstrap_seed,
+        evaluate_near_zero_or_relative_metric,
+        evaluate_tail_p99_metric,
+        v4_is_tail_cell,
+        v4_ordinary_completion_floor,
+        v4_p99_completion_floor,
+    )
+
+    if metric not in METRICS:
+        raise ValueError(f"sensitivity_block: unknown metric {metric!r}")
+    if set(bundles_by_run) != set(predicted_by_run) or not bundles_by_run:
+        raise ValueError("sensitivity_block: bundles and predictions must cover the same non-empty set of runs")
+    data: dict[str, Any] = {}
+    blocks = []
+    for rid in sorted(bundles_by_run):
+        data[rid], run_blocks = _run_t10(bundles_by_run[rid], cell_key, d0_s, policy, timeout_s)
+        blocks.append(run_blocks)
+    comp = {r: d.completed_attempts for r, d in data.items()}
+    unres = {r: d.unresolved_attempts for r, d in data.items()}
+    cid = f"v4|{cell_key}"  # one seed per cell: every model sees the same resamples
+    seed = derive_bootstrap_seed(policy.base_seed, cid, f"b={policy.primary_block_size}")
+    dk = f"{d0_s:.6f}"
+
+    def pred(field: str) -> Callable[[Sequence[tuple[str, tuple[int, ...]]]], float | None]:
+        return _make_equal_run_mean_callable(
+            {r: [float(predicted_by_run[r][field])] * d.total_attempts for r, d in data.items()})
+
+    def observed(kind: str, arg: Any = None) -> Callable[[Sequence[tuple[str, tuple[int, ...]]]], float | None]:
+        def fn(draws: Sequence[tuple[str, tuple[int, ...]]]) -> float | None:
+            if not draws:
+                return None
+            vals = []
+            for run_id, idxs in draws:
+                if kind == "mean":
+                    v = data[run_id].draw_mean(idxs, "t")
+                elif kind == "q":
+                    v = data[run_id].draw_quantiles(idxs, "t")[arg]
+                else:
+                    v = data[run_id].draw_deadline_bound(idxs, dk, arg)
+                if v is None:
+                    return None
+                vals.append(v)
+            return sum(vals) / len(vals)
+
+        return fn
+
+    common = {"completions_by_run": comp, "policy": policy, "seed": seed, "cell_id": cid}
+    if metric in ("mean", "p95"):
+        floor = v4_ordinary_completion_floor(cell_key)
+        res = evaluate_near_zero_or_relative_metric(
+            blocks, observed_fn=observed("mean") if metric == "mean" else observed("q", 1),
+            predicted_fn=pred(_RUN_FIELD[metric]), metric_kind=metric, unresolved_by_run=unres,
+            run_sensitivity=True, completion_floor=floor, **common)
+    elif metric == "p99":
+        floor = v4_p99_completion_floor(cell_key)
+        res = evaluate_tail_p99_metric(
+            blocks, observed_p99_fn=observed("q", 2), predicted_p99_fn=pred("p99_total_s"),
+            is_tail_cell=v4_is_tail_cell(cell_key), unresolved_by_run=unres, run_sensitivity=True,
+            completion_floor=floor, **common)
+    else:
+        floor = v4_ordinary_completion_floor(cell_key)
+        res = _evaluate_deadline_metric(
+            blocks, obs_lo_fn=observed("dl", "lower"), obs_hi_fn=observed("dl", "upper"),
+            pred_met_fn=pred("deadline_prob"), deadline_key=dk, completion_floor=floor, **common)
+    ser = _serialize_metric_eval_dict(res)
+    out = {"method": SENSITIVITY_METHOD, "estimand": SENSITIVITY_ESTIMAND, "bootstrap_verdict": ser["label"],
+           "interval": ser.get("interval"), "flags": list(ser.get("reasons") or []),
+           "sensitivity_labels": ser.get("sensitivity_labels"), "sensitivity_intervals": ser.get("sensitivity_intervals"),
+           "completion_floor": floor}
+    if "upper_bound_error_interval" in ser:
+        out["upper_bound_error_interval"] = ser["upper_bound_error_interval"]
+    return _jsonable(out)
+
+
+
+def score_cell_v4(
+    cell_key: str,
+    bundles_by_run: Mapping[str, Mapping[str, Any]],
+    measured_by_run: Mapping[str, Mapping[str, Any]],
+    predicted_by_model: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    *,
+    d0_s: float,
+    policy: UncertaintyPolicy,
+    unavailable: Mapping[str, Mapping[str, Any]] | None = None,
+    descriptive: bool = False,
+    timeout_s: float = REQUEST_TIMEOUT_S,
+) -> dict[str, Any]:
+    """One cell: per model, the four verdicts of DR-5 §3-§4 (``evaluate_cell``, p99 floor of record 1
+    §6.2) each with its bootstrap ``sensitivity_block``; ``descriptive`` (E6, DR-5 §7): errors and the §3
+    interval of mean, p95 and the on-time probability, no verdict. ``predicted_by_model`` holds the models
+    with a prediction on every run (``prediction_summary``); ``unavailable`` the others with their status."""
+    from analysis.main.evaluation_v4 import (
+        PRIMARY_INTERVAL,
+        cell_errors,
+        evaluate_cell,
+        p99_completion_floor,
+    )
+    from analysis.main.uncertainty import V4_CAMPAIGN_CONTRACT, per_seed_t_interval
+
+    out: dict[str, Any] = {}
+    for model, pred in predicted_by_model.items():
+        if descriptive:
+            rows = {}
+            for met in E6_METRICS:
+                err = cell_errors(measured_by_run, pred, met)
+                summ = per_seed_t_interval(err["errors_by_run"], policy=policy, final_cell=True)
+                rows[met] = {**err, "primary_interval": PRIMARY_INTERVAL, "mean_error": summ.point,
+                             "ci95": None if summ.lower is None else [summ.lower, summ.upper],
+                             "n_runs": summ.n_clusters, "flags": list(summ.flags), "verdict": None,
+                             "descriptive": True}
+            out[model] = {"status": "SIMULATED", "metrics": rows, "adequate": None}
+            continue
+        sens = {met: sensitivity_block(bundles_by_run, pred, met, cell_key=cell_key, d0_s=d0_s, policy=policy,
+                                       timeout_s=timeout_s) for met in ("mean", "p95", "p99", "deadline")}
+        cell = evaluate_cell(measured_by_run, {model: pred}, policy=policy, final_cell=True,
+                             p99_min_completions=p99_completion_floor(cell_key, policy,
+                                                                      campaign_contract=V4_CAMPAIGN_CONTRACT),
+                             sensitivity_by_model={model: sens})
+        out[model] = {"status": "SIMULATED", **cell[model]}
+    for model, body in (unavailable or {}).items():
+        out[model] = {"status": body["status"], "reason": body.get("reason"),
+                      "runs_without_prediction": dict(body.get("runs_without_prediction") or {}),
+                      "metrics": None, "adequate": None}
+    return _jsonable(out)
+
+
+def _difference(diff: Mapping[str, float], policy: UncertaintyPolicy | None) -> dict[str, Any]:
+    """DR-5 R5.7 on given per-run differences: exactly ``paired_difference`` (absolute=False against 0,
+    which returns the same differences), so the interval, direction and sign-flip p are its own."""
+    from analysis.main.evaluation_v4 import paired_difference
+
+    return paired_difference(dict(diff), dict.fromkeys(diff, 0.0), absolute=False, policy=policy)
+
+
+def _abs_diff(a: Mapping[str, float], b: Mapping[str, float]) -> dict[str, float]:
+    if set(a) != set(b):
+        raise ValueError("paired runs must be the same set")
+    return {r: abs(a[r]) - abs(b[r]) for r in sorted(a)}
+
+
+def _simulated(cells: Mapping[str, Any], cell: str, model: str) -> bool:
+    return cell in cells and (cells[cell].get(model) or {}).get("status") == "SIMULATED"
+
+
+def _errors(cells: Mapping[str, Any], cell: str, model: str, metric: str) -> dict[str, float]:
+    return dict(cells[cell][model]["metrics"][metric]["errors_by_run"])
+
+
+def h1_v4(cells: Mapping[str, Any]) -> dict[str, Any]:
+    """DR-1 H1: L1 PASS on E[T] at every load <= 0.75 and not PASS on p99 at 0.92. REJECTED if L1 is PASS
+    on p99 at 0.92 or FAIL on E[T] at a load <= 0.75; INCONCLUSIVE leaves H1 UNDECIDED."""
+    rule = "DR-1 H1 (p99 only at 0.92; P(T <= d0) at 0.92 descriptive)"
+    needed = (*H1_H4_CELLS, H1_P99_CELL)
+    missing = [c for c in needed if not _simulated(cells, c, "L1")]
+    if missing:
+        return {"status": NOT_EVALUATED, "reason": f"L1 has no verdicts at {missing}", "rule": rule}
+    mean = {c: cells[c]["L1"]["metrics"]["mean"]["verdict"] for c in H1_H4_CELLS}
+    p99 = cells[H1_P99_CELL]["L1"]["metrics"]["p99"]["verdict"]
+    if p99 == "PASS" or "FAIL" in mean.values():
+        status = REJECTED
+    elif p99 == "FAIL" and all(v == "PASS" for v in mean.values()):
+        status = HOLDS
+    else:
+        status = UNDECIDED
+    return {"status": status, "rule": rule, "mean_verdicts": mean, "p99_verdict_at_092": p99}
+
+
+def h4_v4(diffs_by_cell: Mapping[str, Mapping[str, float]], *, policy: UncertaintyPolicy | None = None) -> dict[str, Any]:
+    """DR-1 H4 / DR-5 R5.7: Delta_r = |e_ET,r(L1)| - |e_ET,r(L1-const)| at 0.20, 0.40, 0.60, 0.75; HOLDS when at
+    least 3 of the 4 intervals lie entirely below 0, REJECTED otherwise."""
+    rule = "DR-1 H4: interval of Delta_r entirely below 0 at >= 3 of the 4 loads 0.20, 0.40, 0.60, 0.75"
+    missing = [c for c in H1_H4_CELLS if c not in diffs_by_cell]
+    if missing:
+        return {"status": NOT_EVALUATED, "reason": f"no L1 / L1-const errors at {missing}", "rule": rule}
+    by_load = {c: _difference(diffs_by_cell[c], policy) for c in H1_H4_CELLS}
+    n = sum(1 for b in by_load.values() if b["direction"] == "A_SMALLER")
+    return {"status": HOLDS if n >= 3 else REJECTED, "rule": rule, "loads_a_smaller": n, "by_load": by_load}
+
+
+def h2_v4(
+    diffs_by_cell: Mapping[str, Mapping[str, float]], *, wp5_status: str, g5: Mapping[str, Any],
+    policy: UncertaintyPolicy | None = None, missing_reason: str | None = None,
+) -> dict[str, Any]:
+    """DR-1 H2 with record 2 of 2026-12-07 §1.1: tested whenever WP5 is frozen on TSV; a G5 FAIL or
+    INCONCLUSIVE does not make it NOT_TESTED. The block carries the G5 label and the verdict text says
+    "within M3 as specified" (record 2 §1, counter-argument 2)."""
+    base = {"rule": H2_RULE, "g5_label": g5.get("table3_g5_status"), "g5_outcome": g5.get("outcome")}
+    if wp5_status != "FROZEN_WP5":
+        return {**base, "status": NOT_TESTED, "reason": "WP5 is not frozen on technical & support validity "
+                f"(wp5_status {wp5_status!r}; record 2 of 2026-12-07 §1.1)", "verdict_text": None}
+    missing = [c for c in DECOMPOSITION_CELLS if c not in diffs_by_cell]
+    if missing:
+        return {**base, "status": NOT_TESTED, "verdict_text": None,
+                "reason": missing_reason or f"M3-online / M3-oracle have no FINAL prediction at {missing}"}
+    by_load: dict[str, Any] = {}
+    for c in DECOMPOSITION_CELLS:
+        body = _difference(diffs_by_cell[c], policy)
+        if c == "E3:0.85" and body["direction"] != "A_LARGER":
+            body["planning_half_width"] = H2_085_PLANNING_HALF_WIDTH
+            body["declaration"] = "H2_AT_085_MAY_BE_REJECTED_FOR_PRECISION"
+        by_load[c] = body
+    if any(b["ci95"] is not None and b["direction"] != "A_LARGER" for b in by_load.values()):
+        status = REJECTED
+    elif any(b["ci95"] is None for b in by_load.values()):
+        status = UNDECIDED
+    else:
+        status = HOLDS
+    text = (f"H2 {status} within M3 as specified (record 2 of 2026-12-07 §1, counter-argument 2); "
+            f"{base['g5_label']}")
+    return {**base, "status": status, "verdict_text": text, "by_load": by_load}
+
+
+def h1b_check_v4(cells: Mapping[str, Any], h1b: Mapping[str, Any]) -> dict[str, Any]:
+    """DR-1 H1b / DR-5 R5.7: the sign of e-bar_p99(L1) at 0.92 against the direction written into the
+    freeze before FINAL (``v4_block['h1b']``). REJECTED when the interval lies entirely on the opposite
+    side; HOLDS when it lies entirely on the predicted side; UNDECIDED otherwise."""
+    from analysis.preregistered.h1b_scv1 import NOT_APPLICABLE, OVER, UNDER
+
+    direction = h1b.get("direction")
+    base = {"rule": "DR-1 H1b (secondary, direction)", "predicted_direction": direction,
+            "recorded": dict(h1b)}
+    if direction not in (OVER, UNDER, NOT_APPLICABLE):
+        return {**base, "status": NOT_EVALUATED, "reason": "no H1b direction recorded in the freeze"}
+    if direction == NOT_APPLICABLE:
+        return {**base, "status": "NOT_APPLICABLE"}
+    if not _simulated(cells, H1_P99_CELL, "L1"):
+        return {**base, "status": NOT_EVALUATED, "reason": "L1 has no p99 verdict at 0.92"}
+    e = cells[H1_P99_CELL]["L1"]["metrics"]["p99"]
+    ci = e["ci95"]
+    out = {**base, "mean_error": e["mean_error"], "ci95": ci}
+    if ci is None:
+        return {**out, "status": UNDECIDED}
+    lo, hi = ci
+    want_positive = direction == OVER
+    if (want_positive and hi < 0.0) or (not want_positive and lo > 0.0):
+        return {**out, "status": REJECTED}
+    if (want_positive and lo > 0.0) or (not want_positive and hi < 0.0):
+        return {**out, "status": HOLDS}
+    return {**out, "status": UNDECIDED}
+
+
+def rq3_v4(cells: Mapping[str, Any], *, wp5_status: str, policy: UncertaintyPolicy | None) -> dict[str, Any]:
+    """DR-5 R5.7 RQ3 at 0.85 and 0.92: e_len,r = |e_r(M3-online)| - |e_r(M3-oracle)| and e_abs,r =
+    e_r(M3-oracle), per metric, with the §3 interval. Descriptive (no hypothesis)."""
+    from analysis.main.uncertainty import per_seed_t_interval
+
+    if wp5_status != "FROZEN_WP5":
+        return {"status": NOT_TESTED, "reason": "M3 not scored: WP5 not frozen on TSV (record 2 §1.1)"}
+    missing = [c for c in DECOMPOSITION_CELLS if not (_simulated(cells, c, "M3-online") and _simulated(cells, c, "M3-oracle"))]
+    if missing:
+        return {"status": NOT_TESTED, "reason": f"M3 has no FINAL prediction at {missing}"}
+    by_load: dict[str, Any] = {}
+    for c in DECOMPOSITION_CELLS:
+        by_load[c] = {}
+        for met in ("mean", "p95", "p99", "deadline"):
+            on, orc = _errors(cells, c, "M3-online", met), _errors(cells, c, "M3-oracle", met)
+            summ = per_seed_t_interval(orc, policy=policy, final_cell=True)
+            by_load[c][met] = {
+                "e_len": _difference(_abs_diff(on, orc), policy),
+                "e_abs": {"by_run": orc, "mean": summ.point, "flags": list(summ.flags),
+                          "ci95": None if summ.lower is None else [summ.lower, summ.upper]},
+            }
+    return {"status": "REPORTED", "descriptive": True, "rule": "DR-5 R5.7 RQ3", "by_load": by_load}
+
+
+def emp_pmf_support(emp: EmpiricalLengthPmf, scenario: Any) -> str | None:
+    """Why M3-empPMF cannot predict a run (record 2 §4.2, Q32 b: no fallback is signed), or None."""
+    atts = (*scenario.measurement_attempts,
+            *(scenario.warmup_attempts if scenario.initial_condition == "FROZEN_WARMUP_PREFIX_MIN" else ()))
+    for att in atts:
+        if str(att.generation_mode) == "FIXED_LENGTH":
+            continue
+        if int(att.output_max_tokens) > emp.cap_m:
+            return f"attempt {att.request_id}: cap M={att.output_max_tokens} exceeds the TRAIN cap {emp.cap_m}"
+        try:
+            b = l_bin_of(int(att.input_tokens))
+        except ValueError as exc:
+            return f"attempt {att.request_id}: {exc}"
+        if b not in emp.pmf_by_l_bin:
+            return f"attempt {att.request_id}: no TRAIN rows in L_bin {b}"
+    return None
+
+
+def fallback_rows_block(selection: Mapping[str, int], final: Mapping[str, int]) -> dict[str, Any]:
+    """b4 record §8 point 4: rows that fell back from b4, SELECTION (frozen) and FINAL; flagged if any."""
+    sel = {str(k): int(v) for k, v in selection.items()}
+    fin = {str(k): int(v) for k, v in final.items()}
+    return {"selection": sel, "final": fin, "flagged": any(sel.values()) or any(fin.values()),
+            "record": "b4 record 2026-12-04 §8 point 4"}
+
+
+def crps_block_v4(manifest: Any, bundles: Sequence[Mapping[str, Any]], cell_of: Mapping[str, str]) -> dict[str, Any]:
+    """Fig. 5a (A-1; DR-1 RQ1): CRPS of S on FINAL admission records for the winner online, the winner
+    oracle and B0 online. Online scores use the b3 subsample (<= 500 hash-ranked rows per run); the oracle
+    uses every completed row (b3 §5). Routine and fallback counts per b4 §8.4."""
+    from analysis.main.probability_scores import (
+        CRPS_ROUTINE_FALLBACK,
+        crps_subsample_block,
+        crps_subsample_request_ids,
+    )
+    from analysis.main.service_model import score_service_observation
+
+    win, b0, lm = manifest.service_model, manifest.baseline_service_model, manifest.length_model
+    policy = manifest.freeze_context.crps_policy
+    impl = manifest.selection_report.crps_implementation_version
+    vals: dict[str, dict[str, list[float]]] = {"winner_online": {}, "winner_oracle": {}, "b0_online": {}}
+    elig_online: dict[str, int] = {}
+    elig_oracle: dict[str, int] = {}
+    routines: dict[str, dict[str, int]] = {"winner": {}, "b0": {}}
+    for bundle in sorted(bundles, key=lambda b: str(b["run_id"])):
+        rid = str(bundle["run_id"])
+        rows = []
+        for rec in bundle.get("records", ()):
+            if rec.get("completed") is not True or rec.get("c_adm") is None or rec.get("service_s") is None:
+                continue
+            if not float(rec["service_s"]) > 0.0:
+                continue
+            rows.append({"input_tokens": rec["input_tokens"], "task_class": rec.get("task_class", "SYNTHETIC_RETRIEVAL"),
+                         "generation_mode": rec.get("generation_mode", "NATURAL_EOS"), "c_adm": rec["c_adm"],
+                         "q_adm": rec.get("q_adm") or 0, "output_tokens": rec.get("output_tokens"),
+                         "output_max_tokens": rec["output_max_tokens"], "service_s": rec["service_s"],
+                         "rho_target": bundle.get("rho_target"), "request_id": rec["request_id"]})
+        keep = crps_subsample_request_ids(rid, [r["request_id"] for r in rows])
+        online = [r for r in rows if keep is None or r["request_id"] in keep]
+        oracle = [r for r in rows if r["output_tokens"] is not None]
+        elig_online[rid], elig_oracle[rid] = len(rows), len(oracle)
+        vals["winner_oracle"][rid] = [score_service_observation(win, r, length_model=None, policy=policy).value_s
+                                      for r in oracle]
+        for role, model, key in (("winner_online", win, "winner"), ("b0_online", b0, "b0")):
+            if model is None:
+                continue
+            out = []
+            for r in online:
+                res = score_service_observation(model, r, length_model=lm, policy=policy, crps_implementation=impl)
+                out.append(res.value_s)
+                routines[key][res.routine_id] = routines[key].get(res.routine_id, 0) + 1
+            vals[role][rid] = out
+
+    def block(role: str, runs: Sequence[str], label: str) -> dict[str, Any] | None:
+        by_run = {r: vals[role][r] for r in runs if vals[role].get(r)}
+        if not by_run:
+            return None
+        elig = elig_oracle if role == "winner_oracle" else elig_online
+        return crps_subsample_block(by_run, {r: elig[r] for r in by_run}, {r: elig[r] for r in by_run}, label=label)
+
+    runs = sorted(elig_online)
+    by_cell: dict[str, Any] = {}
+    for cell in sorted(set(cell_of.values())):
+        cr = [r for r in runs if cell_of[r] == cell]
+        by_cell[cell] = {role: block(role, cr, f"final-v4|{cell}|{role}") for role in vals}
+    return _jsonable({
+        "descriptive": True,
+        "winner_family": manifest.winning_family,
+        "b0_family": None if b0 is None else b0.family,
+        "crps_implementation": impl,
+        "pooled": {role: block(role, runs, f"final-v4|all|{role}") for role in vals},
+        "by_cell": by_cell,
+        "routine_counts": routines,
+        "final_fallback_rows": {
+            manifest.winning_family: routines["winner"].get(CRPS_ROUTINE_FALLBACK, 0),
+            **({} if b0 is None else {b0.family: routines["b0"].get(CRPS_ROUTINE_FALLBACK, 0)}),
+        },
+    })
+
+
+def _mu_of_block(block: Mapping[str, Any]) -> tuple[float, ...] | None:
+    used = block["mu_hat_used"]
+    return None if any(u is None for u in used) else tuple(float(u) for u in used)
+
+
+def _rates(model: str, mu: Sequence[float]) -> tuple[float, ...]:
+    from analysis.main.queue_models import l1_const_rates
+
+    return tuple(mu) if model == "L1" else l1_const_rates(float(mu[-1]), len(mu))
+
+
+def stationary_curves_v4(mu: Sequence[float] | None, lambda_cap_rps: float | None,
+                         quantiles_ms: Mapping[str, float]) -> dict[str, Any]:
+    """A-1 Fig. 3 (descriptive): stationary P(T <= d) of L1 and L1-const against lambda = rho_nom *
+    lambda_cap, for d at the DEADLINE-CAL q0.50, q0.90, q0.95 (signed). Verdicts come from the
+    finite-window predictions (``rq2_cells``), drawn as markers."""
+    from analysis.main.queue_models import lps_sojourn_cdf
+
+    d_s = {label: float(quantiles_ms[label]) / 1000.0 for label in STATIONARY_D_LABELS}
+    if mu is None or lambda_cap_rps is None:
+        return {"status": "NOT_COMPUTED", "descriptive": True, "d_s": d_s,
+                "reason": "mu_hat(c) or lambda_cap not estimated for every c"}
+    curves: dict[str, list[dict[str, Any]]] = {}
+    for model in ("L1", "L1-const"):
+        rates = _rates(model, mu)
+        pts = []
+        for rho in STATIONARY_RHO_GRID:
+            lam = rho * float(lambda_cap_rps)
+            if lam >= rates[-1]:
+                continue
+            cdf = lps_sojourn_cdf(tuple(d_s.values()), lam, rates).cdf
+            pts.append({"rho_nom": rho, "lambda_rps": lam, "p_on_time": dict(zip(d_s, cdf, strict=True))})
+        curves[model] = pts
+    return _jsonable({"status": "COMPUTED", "descriptive": True, "d_s": d_s, "lambda_cap_rps": lambda_cap_rps,
+                      "curves": curves})
+
+
+def lambda_max_v4(cells: Mapping[str, Any], mu: Sequence[float] | None, rate_by_cell: Mapping[str, float],
+                  d0_s: float) -> dict[str, Any]:
+    """DR-5 R5.8 (descriptive): lambda_max(d0, P*) for P* = 0.80 and 0.90 by bisection on the stationary
+    model of L1 / L1-const, inside the range of loads where that model's P(T <= d0) verdict is PASS: the
+    contiguous E3 loads from the lowest PASS load (lambda = the cell's planned rate)."""
+    from analysis.main.evaluation_v4 import lambda_max
+    from analysis.main.queue_models import lps_sojourn_cdf
+
+    out: dict[str, Any] = {}
+    for model in ("L1", "L1-const"):
+        keys = [f"{p:.2f}" for p in LAMBDA_MAX_P_STARS]
+        if mu is None:
+            out[model] = {k: {"status": NOT_EVALUATED, "lambda_max_rps": None, "reason": "no mu_hat"} for k in keys}
+            continue
+        e3 = [f"E3:{x:.2f}" for x in E3_LOADS_V4]
+        passing = [c for c in e3 if _simulated(cells, c, model)
+                   and cells[c][model]["metrics"]["deadline"]["verdict"] == "PASS"]
+        if not passing:
+            out[model] = {k: {"status": "NO_PASS_LOAD", "lambda_max_rps": None} for k in keys}
+            continue
+        start = e3.index(passing[0])
+        span = []
+        for c in e3[start:]:
+            if c not in passing:
+                break
+            span.append(c)
+        lo, hi = rate_by_cell[span[0]], rate_by_cell[span[-1]]
+        rates = _rates(model, mu)
+        out[model] = {}
+        for p_star, key in zip(LAMBDA_MAX_P_STARS, keys, strict=True):
+            base = {"pass_loads": span, "range_rps": [lo, hi]}
+            if hi >= rates[-1]:
+                out[model][key] = {**base, "status": "NO_STATIONARY_SOLUTION", "lambda_max_rps": None}
+            elif lo == hi:
+                p = lps_sojourn_cdf((d0_s,), lo, rates).cdf[0]
+                ok = p >= p_star
+                out[model][key] = {**base, "d0_s": d0_s, "p_star": p_star, "descriptive": True,
+                                   "status": "AT_UPPER_END_OF_RANGE" if ok else "TARGET_NOT_MET_IN_RANGE",
+                                   "lambda_max_rps": lo if ok else None}
+            else:
+                out[model][key] = {**base, **lambda_max(d0_s, p_star, rates, lam_low=lo, lam_high=hi)}
+    return _jsonable(out)
+
+
+def _g5_of_receipt(receipt: Mapping[str, Any], manifest: Any) -> dict[str, Any]:
+    from analysis.main.service_model import MODEL_FREEZE_RECEIPT_SCHEMA_V2
+
+    if not isinstance(receipt, Mapping) or receipt.get("manifest_payload_sha256") != manifest.manifest_sha256:
+        raise ValueError("freeze_receipt is not the verified receipt of this manifest (manifest_payload_sha256)")
+    if receipt.get("schema_version") != MODEL_FREEZE_RECEIPT_SCHEMA_V2 or not isinstance(
+            receipt.get("g5_diagnostic"), Mapping):
+        raise ValueError("freeze_receipt must be a v2 receipt with its g5_diagnostic block (Q7, Q26 (a))")
+    return dict(receipt["g5_diagnostic"])
+
+
+def _check_deadlines(bundle: Mapping[str, Any], deadlines: tuple[float, ...]) -> None:
+    raw = bundle.get("Deadlines", bundle.get("deadlines"))
+    if not isinstance(raw, (list, tuple)) or tuple(float(d) for d in raw) != deadlines:
+        raise ValueError(f"FINAL bundle {bundle.get('run_id')!r}: Deadlines {raw!r} are not the frozen "
+                         f"deadlines_s {list(deadlines)}")
+
+
+def _predictions_of_run(
+    scenario: Any, manifest: Any, policy: Any, *, models: Sequence[str], mu: Sequence[float] | None,
+    deadlines_s: Sequence[float], d0_s: float, timeout_s: float, emp_pmf: EmpiricalLengthPmf | None,
+) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for model in models:
+        if model in L1_MODELS and mu is None:
+            out[model] = {"status": NOT_EVALUATED_NO_MU_HAT,
+                          "reason": "mu_hat(c) is not estimated for every c (v4 block mu_hat_used has nulls)"}
+            continue
+        if model == "M3-empPMF":
+            why = emp_pmf_support(emp_pmf, scenario) if emp_pmf is not None else "no emp_pmf given"
+            if why is not None:
+                out[model] = {"status": NOT_EVALUATED, "reason": why}
+                continue
+        p = _predict(scenario, manifest, policy, model=model, mu=mu, deadlines_s=deadlines_s, timeout_s=timeout_s,
+                     emp_pmf=emp_pmf)
+        if p.status == "SIMULATED":
+            from analysis.main.evaluation_v4 import prediction_summary
+
+            out[model] = {"status": "SIMULATED", "summary": prediction_summary(p, d0_s),
+                          "replications": int(p.replications)}
+        else:
+            out[model] = {"status": ladder_status_v4(p.status), "reason": p.reason}
+    return out
+
+
+def _split_available(per_run: Mapping[str, Any], runs: Sequence[str], models: Sequence[str]
+                     ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    available: dict[str, dict[str, Any]] = {}
+    unavailable: dict[str, dict[str, Any]] = {}
+    for model in models:
+        bad = {r: per_run[r]["predicted"][model] for r in runs if per_run[r]["predicted"][model]["status"] != "SIMULATED"}
+        if bad:
+            first = bad[min(bad)]
+            unavailable[model] = {"status": first["status"], "reason": first.get("reason"),
+                                  "runs_without_prediction": {r: b["status"] for r, b in sorted(bad.items())}}
+        else:
+            available[model] = {r: per_run[r]["predicted"][model]["summary"] for r in runs}
+    return available, unavailable
+
+
+def _e6_contrast_v4(bundle_by_run: Mapping[str, Mapping[str, Any]], cell_of: Mapping[str, str],
+                    deadlines: Sequence[float], d0_s: float, timeout_s: float,
+                    policy: UncertaintyPolicy) -> dict[str, Any]:
+    """DR-4 R4.9b (descriptive): E6 against the same seed's E3 run at 0.75 cut to its first 2 000
+    requests by arrival index."""
+    from analysis.main.evaluation_v4 import e6_contrast, first_n_by_arrival_index, measured_summary
+
+    e6 = {_seed_of_run(r): r for r, c in cell_of.items() if c == E6_CELL}
+    e3 = {_seed_of_run(r): r for r, c in cell_of.items() if c == "E3:0.75"}
+    seeds = sorted(set(e6) & set(e3))
+    if not seeds:
+        return {"status": NOT_EVALUATED, "reason": "no E6 run with an E3:0.75 run of the same seed"}
+
+    def cut(bundle: Mapping[str, Any]) -> dict[str, Any]:
+        meas = [s for s in bundle["planned_schedule"] if str(s.get("phase", "MEASUREMENT")) == "MEASUREMENT"]
+        first = first_n_by_arrival_index(meas, 2000)
+        ids = {str(s["request_id"]) for s in first}
+        return {**bundle, "planned_schedule": list(first),
+                "records": [r for r in bundle.get("records", ()) if str(r["request_id"]) in ids]}
+
+    def summ(b: Mapping[str, Any]) -> dict[str, object]:
+        return measured_summary(measured_run(b, deadlines_s=deadlines, timeout_s=timeout_s), d0_s)
+
+    out = e6_contrast({str(s): summ(bundle_by_run[e6[s]]) for s in seeds},
+                      {str(s): summ(cut(bundle_by_run[e3[s]])) for s in seeds}, policy=policy)
+    out["seeds"] = seeds
+    out["unpaired_runs"] = sorted([e6[s] for s in set(e6) - set(seeds)] + [e3[s] for s in set(e3) - set(seeds)])
+    return _jsonable({"status": "EVALUATED", **out})
+
+
+def evaluate_final_v4(
+    manifest: Any,
+    bundles: Sequence[Mapping[str, Any]],
+    *,
+    expected_manifest_sha256: str,
+    freeze_receipt: Mapping[str, Any],
+    emp_pmf: EmpiricalLengthPmf | None = None,
+    s7_inputs: Mapping[str, Any] | None = None,
+    m8_inputs: Mapping[str, Any] | None = None,
+    timeout_s: float = REQUEST_TIMEOUT_S,
+) -> dict[str, Any]:
+    """The 7B FINAL evaluation of campaign v4 (Plan D Task 10): ``paper1-final-evaluation-report-v4``.
+
+    Verifies the manifest against ``expected_manifest_sha256`` and its v4 block, takes the G5 status from
+    the verified v2 ``freeze_receipt`` of that manifest, builds the cells ``E3:<rho>`` (Table 3) and
+    ``E6:0.75`` (descriptive) from the E3 / E6 FINAL ``bundles`` and scores L1-const, L1, M3-online and
+    M3-oracle per run (``predict_run``, the frozen queue policy; a ``*_rho`` kernel at each run's
+    rho_target with the stored clamp). Every E3 verdict carries its bootstrap sensitivity block.
+    Comparisons: H1, H1b, H2 (with the G5 label), H4, RQ3; the record 2 §4 decomposition with
+    M3-empPMF (``emp_pmf`` from ``fit_emp_pmf_from_dev``, bound by ``train_split_sha256``) and its
+    secondary comparison; CRPS (Fig. 5a), b4 fallback rows, stationary curves (Fig. 3), lambda_max, E6
+    contrast, declarations, load notes, claims, S7 (``s7_inputs``: ``wald``, ``s6_ratio``,
+    ``host_changed_run_ids``, ``batch_means``) and M8 (``m8_inputs``: ``inventory_by_request``,
+    ``repeat_subset``), both reported only.
+    """
+    from analysis.main import service_model as sm
+    from analysis.main.evaluate import build_queue_scenario
+    from analysis.main.evaluation_v4 import build_report, measured_summary
+
+    if not isinstance(manifest, sm.ModelManifest) or not manifest.frozen:
+        raise sm.ManifestIntegrityError("evaluate_final_v4 requires a frozen ModelManifest")
+    sm.verify_model_manifest(manifest, expected_manifest_sha256)
+    block = v4_block(manifest)
+    if REFIT_3B_BLOCK_KEY in block:
+        raise ValueError("evaluate_final_v4 evaluates the 7B manifest; the 3B (E5) manifest goes to evaluate_e5_v4")
+    g5 = _g5_of_receipt(freeze_receipt, manifest)
+    pol = manifest.freeze_context.evaluation_policy
+    qp = sm.QueuePolicy.from_payload(pol["queue_policy"])
+    upol = UncertaintyPolicy.from_payload(pol["uncertainty_policy"])
+    deadlines = tuple(float(d) for d in pol["deadlines_s"])
+    d0 = float(block["d0_s"])
+    model_id = str(pol["deadline_source"]["model_id"])
+    mu = _mu_of_block(block)
+    wp5 = str(block["wp5_status"]["status"])
+
+    bundle_by_run: dict[str, Mapping[str, Any]] = {}
+    cell_of: dict[str, str] = {}
+    for b in bundles:
+        rid = str(b.get("run_id"))
+        if rid in bundle_by_run:
+            raise ValueError(f"Duplicate run_id {rid!r} in FINAL bundles")
+        if b.get("split") != "FINAL" or str(b.get("model_id")) != model_id:
+            raise ValueError(f"FINAL bundle {rid!r}: split {b.get('split')!r} / model {b.get('model_id')!r} is not "
+                             f"FINAL / {model_id}")
+        if str(b.get("stage")) not in ("E3", "E6"):
+            raise ValueError(f"FINAL bundle {rid!r}: stage {b.get('stage')!r}; E5 is evaluated by evaluate_e5_v4")
+        if b.get("transfer_mode") not in (None, "NOT_APPLICABLE"):
+            raise ValueError(f"FINAL bundle {rid!r}: transfer_mode {b.get('transfer_mode')!r} on a 7B run")
+        _check_deadlines(b, deadlines)
+        cell_of[rid] = _cell_key_of(b)
+        bundle_by_run[rid] = b
+
+    per_run: dict[str, Any] = {}
+    scen: dict[str, Any] = {}
+    for rid in sorted(bundle_by_run):
+        b, cell = bundle_by_run[rid], cell_of[rid]
+        sc = oracle_scenario(build_queue_scenario(b, queue_policy=qp), b)
+        scen[rid] = sc
+        meas = measured_run(b, deadlines_s=deadlines, timeout_s=timeout_s)
+        models = (*MODELS_V4, *(DIAGNOSTIC_MODELS_V4 if cell in DECOMPOSITION_CELLS else ()))
+        per_run[rid] = {"cell": cell, "seed": _seed_of_run(rid), "measured": meas,
+                        "measured_summary": measured_summary(meas, d0),
+                        "predicted": _predictions_of_run(sc, manifest, qp, models=models, mu=mu, deadlines_s=deadlines,
+                                                         d0_s=d0, timeout_s=timeout_s, emp_pmf=emp_pmf)}
+
+    runs_by_cell: dict[str, list[str]] = {}
+    for rid, cell in sorted(cell_of.items()):
+        runs_by_cell.setdefault(cell, []).append(rid)
+    cells: dict[str, Any] = {}
+    for cell in sorted(runs_by_cell, key=lambda c: (c.split(":")[0], float(c.split(":")[1]))):
+        runs = runs_by_cell[cell]
+        available, unavailable = _split_available(per_run, runs, MODELS_V4)
+        scored = score_cell_v4(cell, {r: bundle_by_run[r] for r in runs},
+                               {r: per_run[r]["measured_summary"] for r in runs}, available, d0_s=d0, policy=upol,
+                               unavailable=unavailable, descriptive=cell == E6_CELL, timeout_s=timeout_s)
+        ordered = {m: scored[m] for m in MODELS_V4}
+        for m in M3_MODELS:  # record 2 §1.4: the G5 status beside every M3 row
+            ordered[m]["g5_label"] = g5.get("table3_g5_status")
+        cells[cell] = ordered
+
+    e3_cells = {c: v for c, v in cells.items() if c.startswith("E3:")}
+    h4_diffs = {c: _abs_diff(_errors(cells, c, "L1", "mean"), _errors(cells, c, "L1-const", "mean"))
+                for c in H1_H4_CELLS if _simulated(cells, c, "L1") and _simulated(cells, c, "L1-const")}
+    h4 = h4_v4(h4_diffs, policy=upol)
+    h4["deadline_descriptive"] = {
+        c: _difference(_abs_diff(_errors(cells, c, "L1", "deadline"), _errors(cells, c, "L1-const", "deadline")), upol)
+        for c in e3_cells if _simulated(cells, c, "L1") and _simulated(cells, c, "L1-const")}
+    h2_diffs = {c: _abs_diff(_errors(cells, c, "M3-online", "p99"), _errors(cells, c, "M3-oracle", "p99"))
+                for c in DECOMPOSITION_CELLS if _simulated(cells, c, "M3-online") and _simulated(cells, c, "M3-oracle")}
+    comparisons = {
+        "H1": h1_v4(cells),
+        "H1b": h1b_check_v4(cells, block["h1b"]),
+        "H2": h2_v4(h2_diffs, wp5_status=wp5, g5=g5, policy=upol),
+        "H4": h4,
+        "RQ3": rq3_v4(cells, wp5_status=wp5, policy=upol),
+    }
+
+    # record 2 §4: the decomposition per FINAL run at 0.85 / 0.92 and the secondary comparison
+    decomposition: dict[str, Any] = {"role": "record 2 of 2026-12-07 §4: diagnostic; M3-empPMF has no verdict "
+                                             "and no Table 3 column", "by_load": {}, "secondary_e_cond": {}}
+    if wp5 != "FROZEN_WP5" or emp_pmf is None:
+        decomposition.update(status=NOT_EVALUATED, reason="WP5 not frozen on TSV" if wp5 != "FROZEN_WP5"
+                             else "no emp_pmf given (fit_emp_pmf_from_dev)")
+    else:
+        from analysis.main.evaluation_v4 import paired_difference
+
+        statuses = []
+        for cell in DECOMPOSITION_CELLS:
+            runs = runs_by_cell.get(cell)
+            if not runs:
+                continue
+            available, unavailable = _split_available(per_run, runs, DECOMPOSITION_MODELS)
+            if unavailable:
+                decomposition["by_load"][cell] = {"status": NOT_EVALUATED, "runs_not_evaluated": {
+                    r: per_run[r]["predicted"][m].get("reason") or per_run[r]["predicted"][m]["status"]
+                    for m in unavailable for r in unavailable[m]["runs_without_prediction"]}}
+                statuses.append(NOT_EVALUATED)
+                continue
+            measured = {r: per_run[r]["measured_summary"] for r in runs}
+            body = h2_decomposition_v4(cell, measured, available)
+            decomposition["by_load"][cell] = {"status": "EVALUATED", **body}
+            from analysis.main.evaluation_v4 import cell_errors
+
+            emp_e = cell_errors(measured, available["M3-empPMF"], "p99")["errors_by_run"]
+            orc_e = cell_errors(measured, available["M3-oracle"], "p99")["errors_by_run"]
+            sec = paired_difference(emp_e, orc_e, absolute=True, policy=upol)
+            decomposition["secondary_e_cond"][cell] = {
+                **sec, "verdict": None, "role": SECONDARY_ROLE,
+                "e_cond_positive": None if sec["ci95"] is None else sec["direction"] == "A_LARGER"}
+            statuses.append("EVALUATED")
+        decomposition["status"] = ("EVALUATED" if statuses and all(s == "EVALUATED" for s in statuses)
+                                   else NOT_EVALUATED if not statuses or all(s == NOT_EVALUATED for s in statuses)
+                                   else "PARTIAL")
+
+    g5_pass = g5.get("outcome") == "PASS"
+    claims = {"rule": CLAIM_RULE, "g5_outcome": g5.get("outcome"),
+              "m3_adequate_regions": [c for c in e3_cells if g5_pass and _simulated(cells, c, "M3-online")
+                                      and cells[c]["M3-online"]["adequate"] is True],
+              "label": None if g5_pass else g5.get("table3_g5_status")}
+
+    crps = crps_block_v4(manifest, [bundle_by_run[r] for r in sorted(bundle_by_run)], cell_of)
+    rate_by_cell = {c: math.fsum(float(bundle_by_run[r]["planned_rate_rps"]) for r in rs) / len(rs)
+                    for c, rs in runs_by_cell.items()}
+    quantiles = pol["deadline_source"]["deadline_quantiles_ms"]
+    model_train_loads = TRAIN_LOADS_BY_MODEL.get(model_id, ())
+    clamp = manifest.service_model.rho_nom_clamp
+    load_notes = {c: {"coincides_with_train_load": any(abs(float(c.split(":")[1]) - x) <= 1e-9 for x in model_train_loads),
+                      "rho_nom_clamp": None if clamp is None else list(clamp),
+                      "note": "record 1 of 2026-12-07 §5b, §5e: inside the model's TRAIN load range; the manuscript "
+                              f"states the FINAL loads that coincide with TRAIN loads ({model_id}: "
+                              f"{', '.join(f'{x:.2f}' for x in model_train_loads)})"}
+                  for c in e3_cells}
+
+    if s7_inputs is None:
+        s7_block: dict[str, Any] = {"status": "NOT_COMPUTED", "reason": "no S7 inputs given (Wald interval of "
+                                    "mu_hat(16), S6 ratio; sample-size record §5 S7)"}
+    elif any(c not in cells for c in DECOMPOSITION_CELLS):
+        s7_block = {"status": "NOT_COMPUTED", "reason": f"S7 cells {list(DECOMPOSITION_CELLS)} are not all evaluated"}
+    else:
+        s7_models = [m for m in MODELS_V4 if all(_simulated(cells, c, m) for c in DECOMPOSITION_CELLS)]
+        s7_measured = {c: {r: per_run[r]["measured_summary"] for r in runs_by_cell[c]} for c in DECOMPOSITION_CELLS}
+        primary = {c: {m: {met: cells[c][m]["metrics"][met]["verdict"] for met in ("mean", "p95", "p99", "deadline")}
+                       for m in s7_models} for c in DECOMPOSITION_CELLS}
+
+        def s7_predict(f: float) -> dict[str, Any]:
+            from analysis.main.evaluation_v4 import prediction_summary
+
+            out: dict[str, Any] = {}
+            for c in DECOMPOSITION_CELLS:
+                out[c] = {}
+                for m in s7_models:
+                    if f == 1.0:
+                        out[c][m] = {r: per_run[r]["predicted"][m]["summary"] for r in runs_by_cell[c]}
+                        continue
+                    out[c][m] = {}
+                    for r in runs_by_cell[c]:
+                        p = _predict(scen[r], manifest, qp, model=m, mu=mu, deadlines_s=deadlines,
+                                     timeout_s=timeout_s, emp_pmf=None, speed_factor=f)
+                        out[c][m][r] = prediction_summary(p, d0)
+            return out
+
+        s7_block = s7_block_v4(measured=s7_measured, predict=s7_predict, primary_verdicts=primary,
+                               wald=s7_inputs["wald"], s6_ratio=s7_inputs.get("s6_ratio"),
+                               host_changed_run_ids=s7_inputs.get("host_changed_run_ids", ()),
+                               batch_means=s7_inputs.get("batch_means"), policy=upol)
+    if m8_inputs is None:
+        m8_block: dict[str, Any] = {"status": "NOT_COMPUTED", "reason": "no M8 inputs given (measurement inventory, "
+                                    "FINAL repeat subset; DR-4 §4 M8)"}
+    else:
+        m8_block = m8_final_v4({r: list(b.get("records", ())) for r, b in sorted(bundle_by_run.items())},
+                               inventory_by_request=m8_inputs["inventory_by_request"],
+                               repeat_subset=m8_inputs["repeat_subset"],
+                               load_by_run={r: float(bundle_by_run[r]["rho_target"]) for r, c in cell_of.items()
+                                            if c.startswith("E3:")})
+
+    rep = build_report(cells, d0_s=d0, d0_definition=str(block["d0_definition"]), comparisons=comparisons)
+    rep.update({
+        "manifest_sha256": manifest.manifest_sha256,
+        "model_id": model_id,
+        "wp5_status": dict(block["wp5_status"]),
+        "g5": g5,
+        "deadlines_s": list(deadlines),
+        "runs_evaluated": sorted(bundle_by_run),
+        "frozen_final_runs_not_given": sorted(set(qp.final_schedule_sha256_by_run) - set(bundle_by_run)),
+        "per_run": per_run,
+        "h2_decomposition": decomposition,
+        "claims": claims,
+        "crps": crps,
+        "b4_fallback_rows_by_family": fallback_rows_block(block["b4_fallback_rows_by_family"],
+                                                          crps["final_fallback_rows"]),
+        "stationary_curves": stationary_curves_v4(mu, block["lambda_cap_rps"], quantiles),
+        "lambda_max": lambda_max_v4(cells, mu, rate_by_cell, d0),
+        "e6_contrast": _e6_contrast_v4(bundle_by_run, cell_of, deadlines, d0, timeout_s, upol),
+        "declarations": [{"id": i, "text": t, "record": DECLARATIONS_RECORD} for i, t in DECLARATIONS_V4],
+        "load_notes": load_notes,
+        "s7": s7_block,
+        "m8_final": m8_block,
+    })
+    return _jsonable(rep)
+
+
+def evaluate_e5_v4(
+    manifest_7b: Any,
+    manifest_3b: Any | None,
+    bundles_e5: Sequence[Mapping[str, Any]],
+    *,
+    expected_sha256_7b: str,
+    expected_sha256_3b: str | None,
+    timeout_s: float = REQUEST_TIMEOUT_S,
+) -> dict[str, Any]:
+    """RQ4 / A-1 Table 4 (DR-2 R4.6): E5 FINAL-3B at 0.40 and 0.85, models L1 and M3-online.
+    CALIBRATED (primary) uses the 3B models and mu-hat_3B; ZERO_SHOT the 7B models and mu-hat_7B; both
+    the 3B deadline grid and d0 of ``manifest_3b``. The CALIBRATED provenance check of evaluate.py's v3
+    path is, in v4, ``verify_carried_manifest``: the 3B manifest is the CARRIED_FROM_7B manifest of this
+    7B parent; every E5 bundle is CALIBRATED (adapter v4). ``manifest_3b is None``: not evaluated (§6A.5)."""
+    from analysis.main import service_model as sm
+    from analysis.main.evaluate import build_queue_scenario
+    from analysis.main.evaluation_v4 import measured_summary
+
+    if manifest_3b is None:
+        return {"status": "NOT_EVALUATED", "reason": "3B MF not frozen"}
+    sm.verify_model_manifest(manifest_7b, expected_sha256_7b)
+    sm.verify_model_manifest(manifest_3b, str(expected_sha256_3b))
+    verify_carried_manifest(manifest_3b, parent=manifest_7b)
+    b3, b7 = v4_block(manifest_3b), v4_block(manifest_7b)
+    pol3 = manifest_3b.freeze_context.evaluation_policy
+    qp3 = sm.QueuePolicy.from_payload(pol3["queue_policy"])
+    upol = UncertaintyPolicy.from_payload(pol3["uncertainty_policy"])
+    deadlines = tuple(float(d) for d in pol3["deadlines_s"])
+    d0 = float(b3["d0_s"])
+    bundle_by_run: dict[str, Mapping[str, Any]] = {}
+    cell_of: dict[str, str] = {}
+    for b in bundles_e5:
+        rid = str(b.get("run_id"))
+        if str(b.get("stage")) != "E5":
+            raise ValueError(f"E5 evaluation takes E5 bundles only, got stage {b.get('stage')!r} ({rid})")
+        if rid in bundle_by_run:
+            raise ValueError(f"Duplicate run_id {rid!r} in E5 bundles")
+        if b.get("split") != "FINAL" or str(b.get("model_id")) != EXTERNAL_MODEL_ID:
+            raise ValueError(f"E5 bundle {rid!r} is not a FINAL {EXTERNAL_MODEL_ID} run")
+        if b.get("transfer_mode") != "CALIBRATED":
+            raise ValueError(f"E5 bundle {rid!r}: transfer_mode {b.get('transfer_mode')!r}; the v4 E5 bundles are "
+                             "CALIBRATED (DR-2 R4.6); ZERO_SHOT is computed here from the same bundles")
+        _check_deadlines(b, deadlines)
+        cell_of[rid] = _cell_key_of(b)
+        bundle_by_run[rid] = b
+    scen = {rid: oracle_scenario(build_queue_scenario(b, queue_policy=qp3), b) for rid, b in sorted(bundle_by_run.items())}
+    measured = {rid: measured_summary(measured_run(b, deadlines_s=deadlines, timeout_s=timeout_s), d0)
+                for rid, b in sorted(bundle_by_run.items())}
+    runs_by_cell: dict[str, list[str]] = {}
+    for rid, cell in sorted(cell_of.items()):
+        runs_by_cell.setdefault(cell, []).append(rid)
+    modes: dict[str, Any] = {}
+    for mode, man, blk in (("CALIBRATED", manifest_3b, b3), ("ZERO_SHOT", manifest_7b, b7)):
+        mu = _mu_of_block(blk)
+        qp = _queue_policy_of(man)
+        per_run = {rid: {"predicted": _predictions_of_run(sc, man, qp, models=E5_MODELS, mu=mu, deadlines_s=deadlines,
+                                                          d0_s=d0, timeout_s=timeout_s, emp_pmf=None)}
+                   for rid, sc in scen.items()}
+        cells = {}
+        for cell in sorted(runs_by_cell):
+            runs = runs_by_cell[cell]
+            available, unavailable = _split_available(per_run, runs, E5_MODELS)
+            cells[cell] = score_cell_v4(cell, {r: bundle_by_run[r] for r in runs}, {r: measured[r] for r in runs},
+                                        available, d0_s=d0, policy=upol, unavailable=unavailable, timeout_s=timeout_s)
+        modes[mode] = {
+            "models_from": "external3b (3B refit)" if mode == "CALIBRATED" else "main7b",
+            "manifest_sha256": man.manifest_sha256,
+            "mu_hat_used": list(blk["mu_hat_used"]),
+            "wp5_status": dict(blk["wp5_status"]),
+            "cells": cells,
+            "per_run": {rid: {m: ({**p["summary"], "status": "SIMULATED"} if p["status"] == "SIMULATED" else dict(p))
+                              for m, p in body["predicted"].items()} for rid, body in per_run.items()},
+        }
+    return _jsonable({
+        "schema_version": E5_REPORT_SCHEMA,
+        "status": "EVALUATED",
+        "rule": "DR-2 R4.6; A-1 Table 4: recalibrated (CALIBRATED) is the primary 3B result, zero-shot beside it",
+        "primary_transfer_mode": "CALIBRATED",
+        "d0_s": d0,
+        "d0_definition": b3["d0_definition"],
+        "deadlines_s": list(deadlines),
+        "parent_manifest_sha256": manifest_7b.manifest_sha256,
+        "measured": measured,
+        "transfer_modes": modes,
+        "load_notes": {c: {"coincides_with_train_load": any(abs(float(c.split(':')[1]) - x) <= 1e-9
+                                                            for x in TRAIN_LOADS_BY_MODEL[EXTERNAL_MODEL_ID])}
+                       for c in runs_by_cell},
+    })
+
+
 __all__ = [
     "B0_FAMILY",
     "DECOMPOSITION_CELLS",
     "DECOMPOSITION_MODELS",
     "DEV_FIT_SCHEMA",
     "DIAGNOSTIC_MODELS_V4",
+    "E3_LOADS_V4",
     "FAMILIES_V4",
     "G5_NOT_EVALUATED_3B",
     "H3_MODEL_ID",
@@ -1825,8 +2836,13 @@ __all__ = [
     "b4_fallback_rows",
     "carried_selection_report",
     "cdf_grid_run",
+    "crps_block_v4",
     "deadline_source_v4",
     "dev_row_sets",
+    "emp_pmf_support",
+    "evaluate_e5_v4",
+    "evaluate_final_v4",
+    "fallback_rows_block",
     "fit_3b_v4",
     "fit_dev_v4",
     "fit_emp_pmf_from_dev",
@@ -1837,9 +2853,15 @@ __all__ = [
     "g5_report_from_campaign_v4",
     "g5_selection_report_v4",
     "g5_status",
+    "h1_v4",
+    "h1b_check_v4",
     "h2_decomposition_v4",
+    "h2_v4",
     "h3_dev_v4",
+    "h4_v4",
     "l_bin_of",
+    "ladder_status_v4",
+    "lambda_max_v4",
     "load_dev_fit",
     "m8_final_v4",
     "measured_run",
@@ -1847,7 +2869,11 @@ __all__ = [
     "predict_run",
     "q_adm_residual_diagnostic",
     "refit_3b_kernel",
+    "rq3_v4",
     "s7_block_v4",
+    "score_cell_v4",
+    "sensitivity_block",
+    "stationary_curves_v4",
     "v4_block",
     "verify_carried_manifest",
     "verify_g5_selection_report_v4",

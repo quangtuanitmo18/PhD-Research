@@ -1027,9 +1027,13 @@ def _evaluate_deadline_metric(
     cell_id: str,
     boundary_probability_lower: bool = False,
     boundary_probability_upper: bool = False,
+    completion_floor: int | None = None,
 ) -> dict[str, Any]:
+    # ``completion_floor``: the v4 ordinary floor of the on-time probability (record 1 of 2026-12-07
+    # §6.2; ``v4_ordinary_completion_floor``, Plan D Task 10). None keeps the frozen policy floor.
     sorted_runs = tuple(sorted(runs, key=lambda r: r.run_id))
     tol = float(policy.thresholds["deadline"])
+    floor = policy.ordinary_min_completions if completion_floor is None else int(completion_floor)
     min_run_n = min((completions_by_run.get(rb.run_id, 0) for rb in sorted_runs), default=0)
 
     def _err_lo(draws: Sequence[tuple[str, tuple[int, ...]]]) -> float | None:
@@ -1047,7 +1051,7 @@ def _evaluate_deadline_metric(
         return float(p) - float(o_hi)
 
     extra_flags: list[str] = []
-    if any(completions_by_run.get(rb.run_id, 0) < policy.ordinary_min_completions for rb in sorted_runs):
+    if any(completions_by_run.get(rb.run_id, 0) < floor for rb in sorted_runs):
         extra_flags.append("INSUFFICIENT_COMPLETIONS")
 
     boot_res = paired_bootstrap(
