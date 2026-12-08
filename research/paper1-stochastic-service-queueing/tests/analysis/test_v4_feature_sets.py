@@ -479,3 +479,133 @@ def test_freeze_3b_clamp_and_non_rho_kernel_takes_no_train_rho_rows() -> None:
     with pytest.raises(sm.ManifestIntegrityError, match="train_rho"):
         sm.freeze_models({"length": lm, "service": plain.winning_model}, plain,
                          freeze_context=ctx_plain, train_rho_rows=train)
+
+
+# ---------------------------------------------------------------- Plan D Task 2 (batch plan A2)
+# DR-2 R4.4 point 1 (signed 2026-11-14): *_rho candidates are fitted on OPEN-DEV TRAIN rows only;
+# record 2 of 2026-12-07 §2.2 (six kernels) and §3.2 (train_rho = the model's OPEN-DEV TRAIN rows,
+# 0.20 included; non-rho kernels use CL-MIX1 + OPEN-DEV TRAIN); reviewer ruling 2026-12-05 B point 7
+# (every kernel listed with a status; no silent drop); reviewer ruling 2026-12-08.
+
+SIX = ("lognormal", "lognormal_rho", "gamma", "gamma_rho", "weibull", "weibull_rho")
+
+
+def _rho_selection_data():
+    closed = [{**r, "run_id": f"CL-{r['run_id']}", "request_id": f"CL-{r['request_id']}", "stage": "CL-MIX1",
+               "rho_target": None}
+              for r in _service_rows("TRAIN", 2, 150, 31, sigma=0.03, with_rho=False, model_id="main7b")]
+    open_dev = [{**r, "stage": "OPEN-DEV"} for r in _service_rows(
+        "TRAIN", 4, 150, 32, sigma=0.03, rho_effect=0.3, model_id="main7b", loads=(0.20, 0.40, 0.75, 0.92))]
+    sel = [{**r, "stage": "OPEN-DEV"} for r in _service_rows(
+        "SELECTION", 4, 25, 33, sigma=0.03, rho_effect=0.3, model_id="main7b", loads=(0.40, 0.75, 0.92))]
+    return closed + open_dev, open_dev, sel
+
+
+def _spy_fits(monkeypatch):
+    seen: list[tuple[str, frozenset]] = []
+    real = sm.fit_service
+
+    def spy(train, family, *a, **k):
+        seen.append((family, frozenset(r["request_id"] for r in train)))
+        return real(train, family, *a, **k)
+
+    monkeypatch.setattr(sm, "fit_service", spy)
+    return seen
+
+
+def test_rho_candidates_fitted_on_open_dev_train_only(monkeypatch) -> None:
+    train_kernel, train_rho, sel = _rho_selection_data()
+    seen = _spy_fits(monkeypatch)
+    report, rec = sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=train_rho,
+                                              contract=v4_contract())
+    assert rec["candidate_failures"] == {}
+    assert set(rec["checks"]) == set(SIX)  # all six fitted and checked; none dropped
+    rho_ids = frozenset(r["request_id"] for r in train_rho)
+    kernel_ids = frozenset(r["request_id"] for r in train_kernel)
+    assert {fam for fam, _ in seen} == set(SIX)
+    for fam, ids in seen:
+        assert ids == (rho_ids if fam.endswith("_rho") else kernel_ids), fam
+    assert set(rec["kernel_status"]) == set(SIX)
+    assert report is not None and rec["winning_family"] == report.winning_family
+
+
+def test_rho_candidates_without_train_rho_refused() -> None:
+    train_kernel, _train_rho, sel = _rho_selection_data()
+    with pytest.raises(ValueError, match=r"train_rho \(DR-2 R4.4 point 1\)"):
+        sm.select_service_family_v4(train_kernel, sel, families=SIX, contract=v4_contract())
+    # a set without *_rho candidates needs no train_rho
+    sm.select_service_family_v4(train_kernel, sel, families=("lognormal",), contract=v4_contract())
+
+
+def test_select_v4_empty_train_rho_raises() -> None:
+    """Plan D Task 2 addition (reviewer ruling 2026-12-07 C.2, audit §4 A2): an empty train_rho with a
+    *_rho family is refused before the candidate loop (no silent NOT_QUALIFIED)."""
+    train_kernel, _train_rho, sel = _rho_selection_data()
+    with pytest.raises(ValueError, match="train_rho rows must not be empty"):
+        sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=[], contract=v4_contract())
+    with pytest.raises(SplitIsolationError):
+        sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=sel, contract=v4_contract())
+
+
+def test_duan_scale_of_a_rho_candidate_uses_train_rho(monkeypatch) -> None:
+    train_kernel, train_rho, sel = _rho_selection_data()
+    real_check, calls = sm.mean_preservation_check, {"n": 0}
+
+    def check(model, selection):  # force the smearing branch: uncorrected checks fail
+        calls["n"] += 1
+        return {**real_check(model, selection), "eligible": calls["n"] > len(SIX)}
+
+    duan_rows: dict[str, frozenset] = {}
+    real_duan = sm.duan_mean_scale
+
+    def duan(model, train):
+        duan_rows[model.family] = frozenset(r["request_id"] for r in train)
+        return real_duan(model, train)
+
+    monkeypatch.setattr(sm, "mean_preservation_check", check)
+    monkeypatch.setattr(sm, "duan_mean_scale", duan)
+    report, rec = sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=train_rho,
+                                              contract=v4_contract())
+    assert rec["status"] == sm.MEAN_ELIGIBLE_AFTER_SMEARING and report is not None
+    rho_ids = frozenset(r["request_id"] for r in train_rho)
+    kernel_ids = frozenset(r["request_id"] for r in train_kernel)
+    assert set(duan_rows) == set(SIX)
+    for fam, ids in duan_rows.items():
+        assert ids == (rho_ids if fam.endswith("_rho") else kernel_ids), fam
+    assert set(rec["kernel_status"].values()) == {"ELIGIBLE_AFTER_SMEARING"}
+
+
+def test_kernel_status_lists_every_kernel_and_a_fit_failure(monkeypatch) -> None:
+    """Reviewer ruling 2026-12-05 B point 7: every candidate carries a status; a candidate whose
+    fit fails is listed as FIT_FAILED with its reason, never dropped from the record."""
+    train_kernel, train_rho, sel = _rho_selection_data()
+    real = sm.fit_service
+
+    def failing(train, family, *a, **k):
+        if family == "weibull_rho":
+            raise ValueError("synthetic non-convergence")
+        return real(train, family, *a, **k)
+
+    monkeypatch.setattr(sm, "fit_service", failing)
+    _report, rec = sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=train_rho,
+                                               contract=v4_contract())
+    assert set(rec["kernel_status"]) == set(SIX)
+    assert rec["kernel_status"]["weibull_rho"] == "FIT_FAILED"
+    assert rec["candidate_failures"] == {"weibull_rho": "synthetic non-convergence"}
+    for fam in set(SIX) - {"weibull_rho"}:
+        want = "ELIGIBLE" if rec["checks"][fam]["eligible"] else "NOT_MEAN_PRESERVING"
+        assert rec["kernel_status"][fam] == want
+
+
+def test_v3_selection_unchanged_without_train_rho(monkeypatch) -> None:
+    """The default train_rho=None leaves select_service_family (v3 callers) as before: every family
+    is fitted on ``train``; a train_rho given to it is used only by *_rho families."""
+    cfg = v4_contract()
+    train_kernel, train_rho, sel = _rho_selection_data()
+    fams = ("lognormal", "gamma")
+    base = sm.select_service_family(train_kernel, sel, families=fams, contract=cfg)
+    same = sm.select_service_family(train_kernel, sel, families=fams, contract=cfg, train_rho=train_rho)
+    assert sm._selection_report_to_payload(base) == sm._selection_report_to_payload(same)
+    seen = _spy_fits(monkeypatch)
+    sm.select_service_family(train_kernel, sel, families=("lognormal_rho",), contract=cfg, train_rho=train_rho)
+    assert seen == [("lognormal_rho", frozenset(r["request_id"] for r in train_rho))]

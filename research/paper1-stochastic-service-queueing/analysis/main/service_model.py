@@ -2068,8 +2068,14 @@ def select_service_family_v4(
     length_model: LengthModel | None = None,
     crps_policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
     crps_implementation: str = CRPS_IMPLEMENTATION_VERSION_B4,
+    train_rho: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[SelectionReport | None, dict[str, object]]:
     """CRPS selection restricted to mean-preserving kernels (pre-declared rule, spec v4 S5).
+
+    ``train_rho`` (DR-2 R4.4 point 1; record 2 of 2026-12-07 §3.2; Plan D Task 2): every ``*_rho``
+    candidate is fitted, and its Duan factor estimated, on these rows (the model's OPEN-DEV TRAIN
+    rows); every other candidate on ``train``. A ``*_rho`` candidate without ``train_rho``, or with an
+    empty one, is refused before the candidate loop instead of ending as a fit failure.
 
     1. Every candidate is fitted on TRAIN and checked on SELECTION; selection by CRPS runs over
        the eligible candidates only.
@@ -2092,12 +2098,26 @@ def select_service_family_v4(
     require_split(train, "TRAIN", caller="select_service_family_v4")
     require_split(selection, "SELECTION", caller="select_service_family_v4")
     order = tuple(str(f) for f in families)
+    rho_families = [f for f in order if family_parts(f)[1]]
+    if rho_families:
+        if train_rho is None:
+            raise ValueError(
+                f"select_service_family_v4: the *_rho candidates {rho_families} are fitted on "
+                "train_rho (DR-2 R4.4 point 1), the OPEN-DEV TRAIN rows of the model; none given"
+            )
+        if not train_rho:
+            raise ValueError("select_service_family_v4: train_rho rows must not be empty (DR-2 R4.4 point 1)")
+        require_split(train_rho, "TRAIN", caller="select_service_family_v4(train_rho)")
+
+    def fit_rows(fam: str) -> Sequence[Mapping[str, Any]]:
+        return train_rho if family_parts(fam)[1] and train_rho is not None else train
+
     models: dict[str, ServiceModel] = {}
     failures: dict[str, str] = {}
     checks: dict[str, dict[str, object]] = {}
     for fam in order:
         try:
-            models[fam] = fit_service(train, fam, cfg)
+            models[fam] = fit_service(fit_rows(fam), fam, cfg)
             checks[fam] = mean_preservation_check(models[fam], selection)
         except (FinalSplitLeakageError, SplitIsolationError, FutureFeatureLeakageError):
             raise
@@ -2112,12 +2132,18 @@ def select_service_family_v4(
         "checks": checks,
         "correction_estimated_on": "TRAIN",
     }
+    # Reviewer ruling 2026-12-05 B point 7: every candidate is listed with a status.
+    kernel_status: dict[str, str] = {
+        f: "FIT_FAILED" if f in failures else ("ELIGIBLE" if checks[f]["eligible"] else "NOT_MEAN_PRESERVING")
+        for f in order
+    }
+    record["kernel_status"] = kernel_status
     eligible = tuple(f for f in order if f in checks and checks[f]["eligible"])
     if eligible:
         report = select_service_family(
             train, selection, families=eligible, contract=cfg,
             length_model=length_model, crps_policy=crps_policy,
-            crps_implementation=crps_implementation,
+            crps_implementation=crps_implementation, train_rho=train_rho,
         )
         record.update(status=MEAN_ELIGIBLE, eligible_families=list(eligible),
                       winning_family=report.winning_family, mean_scale=None)
@@ -2129,11 +2155,15 @@ def select_service_family_v4(
     for fam, model in models.items():
         if fam == "empirical":
             continue
-        scales[fam] = duan_mean_scale(model, train)
+        scales[fam] = duan_mean_scale(model, fit_rows(fam))
         corrected[fam] = apply_mean_scale(model, scales[fam])
         corrected_checks[fam] = mean_preservation_check(corrected[fam], selection)
     record.update(smearing_scale_by_family=scales, checks_after_smearing=corrected_checks)
     eligible_after = tuple(f for f in order if f in corrected_checks and corrected_checks[f]["eligible"])
+    for fam, chk in corrected_checks.items():
+        kernel_status[fam] = (
+            "ELIGIBLE_AFTER_SMEARING" if chk["eligible"] else "NOT_MEAN_PRESERVING_AFTER_SMEARING"
+        )
     if not eligible_after:
         record.update(status=MEAN_NOT_QUALIFIED, eligible_families=[], winning_family=None,
                       mean_scale=None)
@@ -2191,8 +2221,13 @@ def select_service_family(
     length_model: LengthModel | None = None,
     crps_policy: CrpsPolicy = _DEFAULT_CRPS_POLICY,
     crps_implementation: str = CRPS_IMPLEMENTATION_VERSION,
+    train_rho: Sequence[Mapping[str, Any]] | None = None,
 ) -> SelectionReport:
-    """Fit candidate service families on TRAIN and select by mean per-run CRPS on SELECTION."""
+    """Fit candidate service families on TRAIN and select by mean per-run CRPS on SELECTION.
+
+    With ``train_rho`` (DR-2 R4.4 point 1; Plan D Task 2) the ``*_rho`` families are fitted on those
+    rows; the default ``None`` fits every family on ``train`` exactly as before.
+    """
     if crps_implementation not in CRPS_IMPLEMENTATIONS:
         raise ValueError(unknown_crps_implementation_message(crps_implementation))
     cfg = contract or AnalysisContract()
@@ -2205,6 +2240,8 @@ def select_service_family(
 
     require_split(train, "TRAIN", caller="select_service_family")
     require_split(selection, "SELECTION", caller="select_service_family")
+    if train_rho is not None:
+        require_split(train_rho, "TRAIN", caller="select_service_family(train_rho)")
 
     by_run: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in selection:
@@ -2219,7 +2256,9 @@ def select_service_family(
 
     for fam in candidate_order:
         try:
-            model = fit_service(train, fam, cfg)
+            model = fit_service(
+                train_rho if train_rho is not None and family_parts(fam)[1] else train, fam, cfg
+            )
         except (FinalSplitLeakageError, SplitIsolationError, FutureFeatureLeakageError):
             raise
         except (ValueError, ZeroDivisionError, OverflowError) as exc:

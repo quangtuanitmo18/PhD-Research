@@ -101,6 +101,28 @@ def test_validate_refuses_q_adm_kernel_without_q_bound() -> None:
         validate_frozen_wp5_contract(c, kernel_uses_q_adm=True)
     assert validate_frozen_wp5_contract(c, kernel_uses_q_adm=False)["max_supported_q_adm"] is None
     assert validate_frozen_wp5_contract(c)["max_supported_q_adm"] is None  # unchanged without the flag
+    # The bounded q_adm contract this test accepted before is refused since record 2 of 2026-12-07
+    # §2.3 (signed): F4 max_supported_q_adm is permanently null and state_subset is ["c_adm"].
     bounded = {**_contract(), "max_supported_q_adm": 6, "state_subset": ["c_adm", "q_adm"]}
     bounded["contract_sha256"] = compute_contract_sha256(bounded)
-    assert validate_frozen_wp5_contract(bounded, kernel_uses_q_adm=True)["max_supported_q_adm"] == 6
+    with pytest.raises(ValueError, match="record 2 of 2026-12-07"):
+        validate_frozen_wp5_contract(bounded, kernel_uses_q_adm=True)
+
+
+@pytest.mark.parametrize(
+    ("changes", "field"),
+    [
+        ({"state_subset": ["c_adm", "q_adm"]}, "state_subset"),
+        ({"state_subset": ["c_adm", "q_adm"], "max_supported_q_adm": 6}, "state_subset"),
+        ({"max_supported_q_adm": 6}, "max_supported_q_adm"),
+        ({"max_supported_q_adm": 0}, "max_supported_q_adm"),
+    ],
+)
+def test_q_adm_leaves_the_contract_record_2(changes, field) -> None:
+    """Record 2 of 2026-12-07 §2.3 (signed; batch plan A2): F4 permanently null, F5 state_subset
+    ["c_adm"], q_adm no longer an allowed state_subset value. The C.3 refusal of a q_adm kernel
+    without a bound (R2 §2.5) stays: it is test_validate_refuses_q_adm_kernel_without_q_bound."""
+    c = {**_contract(), **changes}
+    c["contract_sha256"] = compute_contract_sha256(c)
+    with pytest.raises(ValueError, match=field):
+        validate_frozen_wp5_contract(c)
