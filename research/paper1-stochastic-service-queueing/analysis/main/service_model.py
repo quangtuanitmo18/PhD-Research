@@ -2139,6 +2139,15 @@ def select_service_family_v4(
                 f"model_id; got {sorted(map(repr, rho_model_ids))} (data error, selection stopped; "
                 "reviewer ruling 2026-12-08 Q20)"
             )
+        # Reviewer ruling 2026-12-08 (third) Q29 (F5): a single model_id without a signed rho_nom
+        # clamp interval is a data error too; selection stops (no candidate_failures entry).
+        (rho_model_id,) = rho_model_ids
+        if not isinstance(rho_model_id, str) or rho_model_id not in RHO_NOM_CLAMP_BY_MODEL:
+            raise ValueError(
+                f"select_service_family_v4: the train_rho rows carry the unrecognised model_id {rho_model_id!r} "
+                f"(signed clamp intervals: {sorted(RHO_NOM_CLAMP_BY_MODEL)}); data error, selection stopped "
+                "(reviewer ruling 2026-12-08 Q29)"
+            )
 
     def fit_rows(fam: str) -> Sequence[Mapping[str, Any]]:
         return train_rho if family_parts(fam)[1] and train_rho is not None else train

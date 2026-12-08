@@ -566,6 +566,21 @@ def test_rho_selection_stops_on_missing_or_mixed_model_id() -> None:
     assert report is not None and rec["candidate_failures"] == {}
 
 
+def test_rho_selection_stops_on_an_unrecognised_model_id() -> None:
+    """Reviewer ruling 2026-12-08 (third) Q29 (F5, extends F1): a single model_id with no signed
+    rho_nom clamp interval in the TRAIN rows of a *_rho candidate is a data error. Selection stops; it
+    is not a candidate_failures entry."""
+    train_kernel, train_rho, sel = _rho_selection_data()
+    unknown = [{**r, "model_id": "main13b"} for r in train_rho]
+    with pytest.raises(ValueError, match=r"select_service_family_v4: .*'main13b'.*Q29"):
+        sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=unknown,
+                                    contract=v4_contract())
+    not_a_string = [{**r, "model_id": 7} for r in train_rho]
+    with pytest.raises(ValueError, match=r"select_service_family_v4: .*Q29"):
+        sm.select_service_family_v4(train_kernel, sel, families=SIX, train_rho=not_a_string,
+                                    contract=v4_contract())
+
+
 def test_duan_scale_of_a_rho_candidate_uses_train_rho(monkeypatch) -> None:
     train_kernel, train_rho, sel = _rho_selection_data()
     real_check, calls = sm.mean_preservation_check, {"n": 0}
