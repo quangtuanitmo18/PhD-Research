@@ -344,11 +344,17 @@ def _q_rows(model, rows, plan):
     return out
 
 
+def _h3_rows(rows):
+    """The completed, state-qualified NATURAL_EOS rows (H3 amendment §2), selected by hand."""
+    return [r for r in rows if r.get("completed") is True and r.get("state_qualified") is True
+            and r.get("generation_mode") == "NATURAL_EOS"]
+
+
 def test_q_adm_residual_diagnostic_by_hand():
     dev, _adm = _dev()
     model = sm.fit_service(list(dev.train_kernel), "lognormal", v4_contract())
     plan = [(0, 150, 0.0), (2, 120, 0.1), (5, 30, 0.4)]
-    rows = _q_rows(model, list(dev.selection_family), plan)
+    rows = _q_rows(model, _h3_rows(dev.selection_family), plan)
     out = pv4.q_adm_residual_diagnostic(model, rows)
     assert out["gate"] is False and out["kernel_covariate"] is False and out["split"] == "SELECTION"
     assert out["n_min"] == 100 and out["n_rows"] == 300 and out["kernel_family"] == "lognormal"
@@ -371,7 +377,7 @@ def test_q_adm_residual_diagnostic_by_hand():
 def test_q_adm_residual_diagnostic_rho_kernel_and_refusals():
     dev, _adm = _dev(rho_effect=0.4)
     model = sm.fit_service(list(dev.train_rho), "lognormal_rho", v4_contract())
-    rows = _q_rows(model, list(dev.selection_family), [(0, 100, 0.05), (1, 100, 0.05)])
+    rows = _q_rows(model, _h3_rows(dev.selection_family), [(0, 100, 0.05), (1, 100, 0.05)])
     out = pv4.q_adm_residual_diagnostic(model, rows)  # rho_target enters E[ln S] of a *_rho kernel
     assert out["by_q_adm"]["1"]["mean_residual"] == pytest.approx(0.05, abs=1e-12)
     assert out["slope_on_ln1p_q_adm"]["slope"] == pytest.approx(0.0, abs=1e-12)
@@ -388,10 +394,58 @@ def test_q_adm_residual_diagnostic_rho_kernel_and_refusals():
         pv4.q_adm_residual_diagnostic(model, [{**rows[0], "split": "TRAIN"}])
 
 
+def test_q_adm_residual_diagnostic_uses_the_h3_row_filter():
+    """Reviewer ruling 2026-12-08 (second) Q26 (c): the diagnostic reads the rows of H3 §2 (completed,
+    state-qualified, NATURAL_EOS) through the same filter as H3; a row failing any part is excluded."""
+    dev, _adm = _dev()
+    model = sm.fit_service(list(dev.train_kernel), "lognormal", v4_contract())
+    rows = _q_rows(model, _h3_rows(dev.selection_family), [(0, 150, 0.0), (2, 120, 0.1)])
+    base = pv4.q_adm_residual_diagnostic(model, rows)
+    assert base["n_rows"] == 270 and base["n_rows_excluded"] == 0
+    assert pv4.h3_request_row is not None and all(pv4.h3_request_row(r) for r in rows)
+    # rows failing each filter, with a shift that would move the level-2 mean if they were counted
+    failing = {
+        "not completed": {"completed": False},
+        "completed missing": {"completed": None},
+        "not state-qualified": {"state_qualified": False},
+        "state_qualified missing": {"state_qualified": None},
+        "FIXED_LENGTH": {"generation_mode": "FIXED_LENGTH"},
+    }
+    for label, change in failing.items():
+        bad = [{**r, **change, "service_s": 50.0 * r["service_s"]} for r in rows[150:160]]
+        assert not any(pv4.h3_request_row(r) for r in bad), label
+        out = pv4.q_adm_residual_diagnostic(model, [*rows, *bad])
+        assert out["n_rows"] == 270 and out["n_rows_excluded"] == 10, label
+        assert out["by_q_adm"] == base["by_q_adm"], label
+        assert out["slope_on_ln1p_q_adm"] == base["slope_on_ln1p_q_adm"], label
+    with pytest.raises(ValueError, match="no row passes the H3"):
+        pv4.q_adm_residual_diagnostic(model, [{**rows[0], "state_qualified": False}])
+
+
+def test_h3_and_the_q_adm_diagnostic_share_one_row_filter(monkeypatch):
+    """Q26 (c): reuse, not a copy: both callers go through pv4.h3_request_row."""
+    dev, adm = _dev()
+    model = sm.fit_service(list(dev.train_kernel), "lognormal", v4_contract())
+    seen: list[str] = []
+    real = pv4.h3_request_row
+
+    def spy(row):
+        seen.append(str(row["request_id"]))
+        return real(row)
+
+    monkeypatch.setattr(pv4, "h3_request_row", spy)
+    pv4.h3_dev_v4(dev, adm, selection_report=_report(model), lambda_cap_rps=LAM_CAP)
+    assert sorted(seen) == sorted(r["request_id"] for r in dev.selection_family)
+    seen.clear()
+    pv4.q_adm_residual_diagnostic(model, list(dev.selection_family))
+    assert sorted(seen) == sorted(r["request_id"] for r in dev.selection_family)
+
+
 def test_dev_fit_carries_the_q_adm_diagnostic(dev_fit, dev_tree):
     diag = dev_fit.q_adm_residual
     assert diag["gate"] is False and diag["kernel_family"] == dev_fit.selection_report.winning_family
-    assert diag["n_rows"] == len([r for r in _sel_runs(dev_tree)]) * 30  # every OPEN-DEV SELECTION row
+    # every OPEN-DEV SELECTION row of the fixture passes the H3 §2 filter (Q26 (c))
+    assert diag["n_rows"] == len([r for r in _sel_runs(dev_tree)]) * 30 and diag["n_rows_excluded"] == 0
 
 
 def test_dev_fit_no_kernel_has_no_q_adm_diagnostic(dev_tree, monkeypatch):

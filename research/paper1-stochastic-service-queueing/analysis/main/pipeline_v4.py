@@ -254,6 +254,14 @@ def _kernel_x_z(model: Any, row: Mapping[str, Any]) -> tuple[dict[str, Any], dic
     return x, {"c_adm": int(row["c_adm"]), "q_adm": int(row.get("q_adm", 0))}
 
 
+def h3_request_row(row: Mapping[str, Any]) -> bool:
+    """The request filter of H3 amendment 2026-12-07 §2: a completed, state-qualified NATURAL_EOS row.
+    Shared by ``h3_dev_v4`` and ``q_adm_residual_diagnostic`` (reviewer ruling 2026-12-08 (second)
+    Q26 (c)); ``model_rows_v4`` rows are completed by construction (``completed`` is True)."""
+    return (row.get("completed") is True and row.get("state_qualified") is True
+            and row.get("generation_mode") == "NATURAL_EOS")
+
+
 def h3_dev_v4(
     dev: DevRows,
     admissions_by_run: Mapping[str, Sequence[Mapping[str, Any]]],
@@ -297,7 +305,7 @@ def h3_dev_v4(
         admissions = [(int(a["native_scheduled_ns"]), a.get("decision_id")) for a in admissions_by_run[run_id]]
         requests = []
         for row in rows:
-            if row.get("generation_mode") != "NATURAL_EOS" or row.get("state_qualified") is not True:
+            if not h3_request_row(row):
                 continue
             if row.get("native_scheduled_ns") is None:
                 raise ValueError(f"H3: {run_id}: attempt {row.get('attempt_index')} has no FIRST_SCHEDULED time")
@@ -341,7 +349,10 @@ def q_adm_residual_diagnostic(model: Any, rows: Sequence[Mapping[str, Any]]) -> 
     ``model`` against ln(1+Q_adm): the mean residual per Q_adm level with n >= ``Q_ADM_DIAGNOSTIC_N_MIN``
     (a level below it is counted, its mean not reported) and the descriptive OLS slope (with intercept)
     of r on ln(1+Q_adm) over every row. ``model`` is used as frozen (a Duan factor in its intercept
-    shifts every residual by the same constant). Gates nothing; changes no kernel."""
+    shifts every residual by the same constant). Gates nothing; changes no kernel.
+
+    Rows: those passing the H3 §2 filter ``h3_request_row`` (completed, state-qualified, NATURAL_EOS;
+    reviewer ruling 2026-12-08 (second) Q26 (c)); the others are excluded and counted."""
     import math
 
     from analysis.main.service_model import expected_log_s, service_distribution_spec
@@ -350,12 +361,17 @@ def q_adm_residual_diagnostic(model: Any, rows: Sequence[Mapping[str, Any]]) -> 
         raise ValueError("Q_adm residual diagnostic: no rows")
     if getattr(model, "uses_q_adm", False):
         raise ValueError(f"Q_adm residual diagnostic: kernel {model.family!r} reads Q_adm ({Q_ADM_DIAGNOSTIC_RECORD}, §2.2)")
-    by_level: dict[int, list[float]] = {}
-    xs: list[float] = []
-    ys: list[float] = []
     for row in rows:
         if str(row.get("split", "")).strip().upper() != "SELECTION":
             raise ValueError(f"Q_adm residual diagnostic: row {row.get('request_id')} is not a SELECTION row")
+    kept = [row for row in rows if h3_request_row(row)]
+    if not kept:
+        raise ValueError("Q_adm residual diagnostic: no row passes the H3 §2 filter (completed, state-qualified, "
+                         "NATURAL_EOS)")
+    by_level: dict[int, list[float]] = {}
+    xs: list[float] = []
+    ys: list[float] = []
+    for row in kept:
         q = row.get("q_adm")
         if isinstance(q, bool) or not isinstance(q, int) or q < 0:
             raise ValueError(f"Q_adm residual diagnostic: row {row.get('request_id')} has q_adm {q!r}")
@@ -388,7 +404,9 @@ def q_adm_residual_diagnostic(model: Any, rows: Sequence[Mapping[str, Any]]) -> 
         "kernel_family": str(model.family),
         "residual": "ln S - E[ln S | x, z, N] under the frozen kernel",
         "n_min": Q_ADM_DIAGNOSTIC_N_MIN,
+        "row_filter": "H3 amendment 2026-12-07 §2: completed, state-qualified, NATURAL_EOS (h3_request_row)",
         "n_rows": len(ys),
+        "n_rows_excluded": len(rows) - len(kept),
         "by_q_adm": levels,
         "slope_on_ln1p_q_adm": slope,
     }
