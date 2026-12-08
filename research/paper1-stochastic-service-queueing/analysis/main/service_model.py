@@ -1397,6 +1397,46 @@ def distribution_moments(spec: DistributionSpec) -> ServiceMoments:
     )
 
 
+_EULER_GAMMA = 0.5772156649015329
+
+
+def expected_log_s(spec: DistributionSpec) -> float:
+    """E[ln S] of a DistributionSpec in closed form (H3 amendment 2026-12-07 §2 item 2, §9).
+
+    lognormal (mu, sigma): mu; gamma (shape k, scale theta): psi(k) + ln theta; Weibull (shape k,
+    scale lambda): ln lambda - gamma_E / k; point: ln location; empirical: the probability-weighted
+    mean of ln s. Documentation of the residual r = ln S - E[ln S] of H3; for the v4 kernels
+    E[ln S] = eta + c_family, so H3's rank statistic does not depend on it (§2 item 2).
+    """
+    if not isinstance(spec, DistributionSpec):
+        raise TypeError("spec must be a DistributionSpec")
+    if spec.kind == "point":
+        loc = float(spec.parameters[0])
+        if loc <= 0.0 or not math.isfinite(loc):
+            raise ValueError(f"point service distribution location must be > 0, got {loc}")
+        return math.log(loc)
+    if spec.kind == "lognormal":
+        mu, sigma = spec.parameters
+        if not math.isfinite(mu) or not math.isfinite(sigma) or sigma < 0.0:
+            raise CrpsNumericalError(f"invalid lognormal parameters: {spec.parameters!r}")
+        return float(mu)
+    if spec.kind == "gamma":
+        shape_k, scale_theta = spec.parameters
+        if shape_k <= 0.0 or scale_theta <= 0.0:
+            raise CrpsNumericalError(f"invalid gamma parameters: {spec.parameters!r}")
+        return _digamma(float(shape_k)) + math.log(scale_theta)
+    if spec.kind == "weibull":
+        shape_k, scale_lam = spec.parameters
+        if shape_k <= 0.0 or scale_lam <= 0.0:
+            raise CrpsNumericalError(f"invalid weibull parameters: {spec.parameters!r}")
+        return math.log(scale_lam) - _EULER_GAMMA / float(shape_k)
+    if spec.kind == "empirical":
+        if not spec.support or any(s <= 0.0 for s in spec.support):
+            raise ValueError("empirical service distribution requires positive support")
+        return math.fsum(p * math.log(s) for s, p in zip(spec.support, spec.probabilities, strict=True))
+    raise UnsupportedTailContractError(f"unsupported distribution kind: {spec.kind!r}")
+
+
 def mixture_moments(
     specs: Sequence[DistributionSpec],
     probs: Sequence[float],
