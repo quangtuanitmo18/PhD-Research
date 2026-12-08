@@ -190,9 +190,13 @@ def rehash_assets(assets: Path) -> None:
 
 
 def write_scenario_freeze(
-    campaign: Path, schedules: dict[str, tuple[list[float], float]], grid_ms=(1000.0, 2000.0, 2500.0, 5000.0)
+    campaign: Path, schedules: dict[str, tuple[list[float], float]], grid_ms=(1000.0, 2000.0, 2500.0, 5000.0),
+    external3b_grid_ms: Sequence[float] | None = None,
 ) -> Path:
-    """A verified scenario freeze: run id -> (arrival offsets, frozen lambda); main7b deadline grid."""
+    """A verified scenario freeze: run id -> (arrival offsets, frozen lambda); main7b deadline grid.
+
+    ``external3b_grid_ms`` adds the 3B grid (and a 3B capacity), as a v4 freeze with E5 runs has.
+    """
     import dataclasses
 
     from paper1.nvidia_calibration import ConcreteSchedule, ScenarioFreeze, scenario_freeze_to_dict
@@ -203,7 +207,10 @@ def write_scenario_freeze(
                               actual_lambda=lam, arrival_offsets_s=tuple(offs), schedule_sha256="0" * 64)
         for rid, (offs, lam) in schedules.items()
     }
-    freeze = ScenarioFreeze(capacities={"main7b": 10.0}, deadline_grids={"main7b": tuple(grid_ms)},
+    grids = {"main7b": tuple(grid_ms)}
+    if external3b_grid_ms is not None:
+        grids["external3b"] = tuple(external3b_grid_ms)
+    freeze = ScenarioFreeze(capacities={m: 10.0 for m in grids}, deadline_grids=grids,
                             concrete_schedules=scheds, freeze_sha256="0" * 64,
                             capacity_evidence_sha256={}, deadline_source_sha256={})
     freeze = dataclasses.replace(freeze, freeze_sha256=canonical_sha256(scenario_freeze_payload(freeze)))

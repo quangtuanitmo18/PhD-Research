@@ -2,9 +2,9 @@
 
 Signed choices: C4 a FINAL record is completed when ``request_status == COMPLETED`` and S, W and
 T are present, otherwise ``completed=False`` (unresolved); C5 ``planned_rate_rps`` = the scenario
-freeze's frozen rate; C6 transfer mode by stage (D9); C7 every scheduled measurement attempt
-without a request row gets a ``completed=False`` record and the bundle ``generator_limited=True``;
-C8 (corrected, spec §7): ``arrival_s`` in every record is the planned offset
+freeze's frozen rate; C6 transfer mode by stage (D9; v4: E5 ``CALIBRATED``, DR-2 R4.6); C7 every
+scheduled measurement attempt without a request row gets a ``completed=False`` record and the
+bundle ``generator_limited=True``; C8 (corrected, spec §7): ``arrival_s`` in every record is the planned offset
 (``arrival_source = "PLANNED"``), because the observed ``arrival_s`` is a raw ``perf_counter``
 clock with an arbitrary zero; the observed send lateness relative to the run's own first send is
 reported per run, never used. Binding (guardrail 7): before any FINAL file is read, the frozen
@@ -12,12 +12,19 @@ reported per run, never used. Binding (guardrail 7): before any FINAL file is re
 campaign's FINAL runs, keys and values. Whole FINAL runs that are not usable (not COMPLETE, raw
 evidence missing) refuse the conversion unless ``allow_excluded_runs`` is set. Every field
 the evaluator would otherwise default is written explicitly.
+
+v4 (Plan D Task 8; a campaign opened through the sealed gate, ``gate.sealed`` set): each bundle's
+``Deadlines`` is the scenario freeze grid of the run's own ``model_id`` (O2; DR-2 R4.6 "the 3B
+DEADLINE-CAL deadline grid"), never the main7b grid for a 3B run, and E5 is ``CALIBRATED``. v3
+keeps the main7b grid for every run and ``ZERO_SHOT`` (old plan Q10). ``models`` restricts the
+conversion to those models' FINAL runs; the other runs are not read. Gate binding by model is
+Plan C's change to ``_bind_gate``.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -81,20 +88,36 @@ def _bind_gate(gate: Any, plans: Mapping[str, Any], asset_root: Path, freeze: An
 
 def final_bundles(
     campaign_dir: Path, asset_root: Path, *, gate: Any, plans: Mapping[str, Any], freeze: Any,
-    allow_excluded_runs: bool = False,
+    allow_excluded_runs: bool = False, models: Collection[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from analysis.preregistered.campaign_rows import load_rows
 
+    v4 = getattr(gate, "sealed", None) is not None
+    wanted = _model_filter(models, plans)
     design_hashes = _bind_gate(gate, plans, asset_root, freeze)  # before any FINAL file is read
-    loaded = load_rows(campaign_dir, asset_root, splits=["FINAL"], final_gate=gate)
+    loaded = load_rows(
+        campaign_dir, asset_root, splits=["FINAL"], final_gate=gate,
+        run_filter=lambda entry: _in_models(entry, plans, wanted),
+    )
     not_opened = {e["run_id"] for e in loaded.not_opened}  # E5 without a bound 3B freeze (record §6A.5)
-    planned_final = {rid for rid, p in plans.items() if plan_field(p, "split") == "FINAL"} - not_opened
+    planned_final = {
+        rid for rid, p in plans.items()
+        if plan_field(p, "split") == "FINAL" and (wanted is None or plan_field(p, "model_id") in wanted)
+    } - not_opened
     accounted = set(loaded.used_runs) | {e["run_id"] for e in loaded.excluded}
     for rid in sorted(planned_final - accounted):
         loaded.excluded.append({"run_id": rid, "reason": "planned FINAL run absent from the ledger"})
     if loaded.excluded and not allow_excluded_runs:
         raise ValueError(f"FINAL runs not usable: {loaded.excluded}; set allow_excluded_runs to record them")
-    deadlines = list(frozen_deadlines_s(freeze, "main7b"))
+    deadlines_by_model: dict[str, list[float]] = {}
+
+    def deadlines_for(model_id: str) -> list[float]:
+        key = model_id if v4 else "main7b"  # v3: the main7b grid for every run (D9)
+        if key not in deadlines_by_model:
+            deadlines_by_model[key] = list(frozen_deadlines_s(freeze, key))
+        return deadlines_by_model[key]
+
+    deadlines = None if v4 else deadlines_for("main7b")
     rows_by_run: dict[str, dict[int, Any]] = {}
     for r in loaded.rows:
         rows_by_run.setdefault(r.run_id, {})[r.attempt_index] = r
@@ -143,8 +166,8 @@ def final_bundles(
                 "generation_mode": str(plan_field(plan, "generation_mode")),
                 "rho_target": plan_field(plan, "rho_nominal"),
                 "planned_rate_rps": rate,
-                "transfer_mode": transfer_mode(str(meta["stage"])),
-                "Deadlines": deadlines,
+                "transfer_mode": transfer_mode(str(meta["stage"]), campaign_version=4 if v4 else 3),
+                "Deadlines": deadlines_for(str(meta["model_id"])),
                 "drain_evidence": meta["drain_evidence"],
                 "generator_limited": unsent > 0 or meta["unsent_count"] > 0,
                 "schedule_sha256": schedule_sha256(sched),
@@ -172,9 +195,38 @@ def final_bundles(
             "line_sha256": gate.opening_line_sha256,
         },
         "runs": report_runs,
-        "deadlines_s": deadlines,
+        # v3 key, in its v3 position (report bytes unchanged); v4 uses deadlines_s_by_model
+        **({} if v4 else {"deadlines_s": deadlines}),
         "ledger_sha256": loaded.ledger_sha256,
         "asset_manifest_sha256": loaded.asset_manifest_sha256,
         "inventory_sha256": loaded.inventory_sha256,
     }
+    if v4:
+        report["campaign_version"] = 4
+        report["models"] = None if wanted is None else sorted(wanted)
+        report["deadlines_s_by_model"] = {k: deadlines_by_model[k] for k in sorted(deadlines_by_model)}
     return bundles, report
+
+
+def _in_models(entry: Mapping[str, Any], plans: Mapping[str, Any], wanted: frozenset[str] | None) -> bool:
+    """Ledger entry filter by the campaign plan's ``model_id`` (design data, not the bundle).
+
+    A run absent from the plan is kept, so the "run not in the campaign config" error still fires;
+    a ledger/bundle model that disagrees with the plan is refused later by the meta check.
+    """
+    plan = plans.get(str(entry.get("run_id")))
+    return wanted is None or plan is None or str(plan_field(plan, "model_id")) in wanted
+
+
+def _model_filter(models: Collection[str] | None, plans: Mapping[str, Any]) -> frozenset[str] | None:
+    """``None`` (every model) or a non-empty set of model ids that occur in the campaign plan."""
+    if models is None:
+        return None
+    if isinstance(models, str) or not models:
+        raise ValueError("models must be None or a non-empty collection of model ids")
+    known = {str(plan_field(p, "model_id")) for p in plans.values()}
+    wanted = frozenset(str(m) for m in models)
+    unknown = sorted(wanted - known)
+    if unknown:
+        raise ValueError(f"models {unknown} are not models of this campaign plan ({sorted(known)})")
+    return wanted

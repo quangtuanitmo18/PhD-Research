@@ -31,9 +31,19 @@ def plan_field(plan: Any, name: str) -> Any:
     return getattr(value, "value", value)
 
 
-def transfer_mode(stage: str) -> str:
-    """Signed D9: Paper 1 claims RQ4a only (zero-shot transfer of the frozen main7b manifest)."""
-    return "ZERO_SHOT" if stage == "E5" else "NOT_APPLICABLE"
+def transfer_mode(stage: str, *, campaign_version: int = 3) -> str:
+    """Transfer mode of a bundle by stage and campaign version.
+
+    v3 (signed D9): Paper 1 claims RQ4a only (zero-shot transfer of the frozen main7b manifest).
+    v4 (DR-2 R4.6, replacing the D9 deferral for the recalibrated mode; A-1 Table 4: recalibrated
+    is the primary 3B result; Plan D Task 8): E5 bundles are ``CALIBRATED``. The zero-shot block
+    is produced from the same bundles by ``evaluate_e5_v4``, not from a second bundle set.
+    """
+    if campaign_version not in (3, 4):
+        raise ValueError(f"campaign_version must be 3 or 4, got {campaign_version!r}")
+    if stage != "E5":
+        return "NOT_APPLICABLE"
+    return "CALIBRATED" if campaign_version == 4 else "ZERO_SHOT"
 
 
 def load_scenario_freeze(campaign_dir: Path) -> Any:

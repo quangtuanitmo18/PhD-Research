@@ -389,7 +389,9 @@ def v4_tree(tmp_path):
                 model_id="external3b", arrivals_s=offs),
     ]
     campaign, assets = build_campaign(tmp_path / "v4", runs, campaign_id=V4_CID)
-    write_scenario_freeze(campaign, {V4_E3: (offs, 2.0), V4_E5: (offs, 2.0)})
+    # a v4 freeze with E5 runs carries the 3B DEADLINE-CAL grid (DR-2 R4.6; Plan D Task 8)
+    write_scenario_freeze(campaign, {V4_E3: (offs, 2.0), V4_E5: (offs, 2.0)},
+                          external3b_grid_ms=(800.0, 1600.0, 2100.0, 4200.0))
     plans = {k: v for k, v in run_plans(V4_CFG).items() if k in (V4_E3, V4_E5)}
     return campaign, assets, plans, load_scenario_freeze(campaign)
 
@@ -424,7 +426,10 @@ def test_final_bundles_with_3b_include_e5(v4_tree):
     gate = _v4_gate(campaign, plans, assets, freeze, with_3b=True)
     bundles, report = fb.final_bundles(campaign, assets, gate=gate, plans=plans, freeze=freeze)
     e5 = next(b for b in bundles if b["stage"] == "E5")
-    assert e5["transfer_mode"] == "ZERO_SHOT" and report["runs_not_opened"] == []
+    # v4 E5 is CALIBRATED: DR-2 R4.6 (SIGNED 2026-11-14) replaces the D9 deferral for the
+    # recalibrated mode; Plan D Task 8. Previously "ZERO_SHOT" (D9, v3 behaviour).
+    assert e5["transfer_mode"] == "CALIBRATED" and report["runs_not_opened"] == []
+    assert e5["Deadlines"] == [0.8, 1.6, 2.1, 4.2]  # the 3B grid of the run's model, not main7b's
     assert report["sealed"]["sealed_final_inventory_sha256"] == FIXTURE_DIGEST
 
 
@@ -534,7 +539,8 @@ def test_cli_v4_final_end_to_end_opens_once(v4_sealed, tmp_path):
     assert report["runs_not_opened"] == [] and sorted(report["runs_used"]) == sorted([V4_E3, V4_E5])
     assert set(man["outputs"]) == {"final/e3-final.json", "final/e5-final.json"}
     (e5,) = json.loads((out / "final" / "e5-final.json").read_text())
-    assert e5["transfer_mode"] == "ZERO_SHOT"
+    # DR-2 R4.6 (SIGNED 2026-11-14), Plan D Task 8; previously "ZERO_SHOT" (D9)
+    assert e5["transfer_mode"] == "CALIBRATED"
     # a second run without --reopen-reason is refused and writes nothing
     assert cli(v["argv"](tmp_path / "out2")) == 2
     assert not (tmp_path / "out2").exists()
