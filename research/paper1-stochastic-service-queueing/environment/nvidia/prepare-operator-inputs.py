@@ -1498,6 +1498,8 @@ def init_campaign(
 SOURCE_PREFLIGHT_TARGETS: dict[str, tuple[str, ...]] = {
     "nvidia-campaign-v4-dev-3b": ("nvidia-campaign-v4-dev",),
     "nvidia-campaign-v4-final": ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b"),
+    # DR-4 §5 top-up (Plan A1 Task 10): uses the DEV calibration of both models, as FINAL does
+    "nvidia-campaign-v4-dev-topup": ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b"),
 }
 
 

@@ -467,6 +467,8 @@ _CONTRACT_MODE_BY_CAMPAIGN: Mapping[tuple[str, str], ContractMode] = {
     ("1.3.0", "nvidia-campaign-v4-pilot"): ContractMode.PILOT_ONLY,
     ("1.3.0", "nvidia-campaign-v4-dev"): ContractMode.DEVELOPMENT,
     ("1.3.0", "nvidia-campaign-v4-dev-3b"): ContractMode.DEVELOPMENT,
+    # DR-4 §5 top-up campaign (Plan A1 Task 9; seed 113 by the signed pre-DEV note §4)
+    ("1.3.0", "nvidia-campaign-v4-dev-topup"): ContractMode.DEVELOPMENT,
     ("1.3.0", "nvidia-campaign-v4-final"): ContractMode.FINAL,
     ("1.3.0", "nvidia-campaign-v4-main"): ContractMode.FULL_STUDY,
 }
@@ -1076,6 +1078,20 @@ V4_PILOT_STAGES: tuple[str, ...] = (
     "CL-MIX1-3B", "OPEN-DEV-3B",
 )
 
+# DR-4 §5 targeted top-up (Plan A1 Tasks 9-10): one campaign whose table holds one TRAIN run of every
+# TRAIN cell that feeds a coverage gate, 7B and 3B (reviewer ruling 2026-12-08 Q4: incl. RHO020 of both
+# models, the 3B loads and K12-3B). Seed 113 is fixed by the signed pre-DEV note of 2026-12-05 §4; the
+# cells actually run are named in the campaign's selection file (nvidia_commands.TOPUP_SELECTION_NAME).
+# DR-4 §5: "Top-ups are capped at one extra seed per gate and cell". Top-ups are contingent (sample-size
+# record 2026-12-04 §6A.4), so they are not part of V4_MAIN_RUNS.
+V4_TOPUP_CAMPAIGN_ID = "nvidia-campaign-v4-dev-topup"
+V4_TOPUP_SEED = 113
+MAX_TOP_UPS_PER_GATE_AND_CELL = 1
+# DR-4 §5 gates: C_adm coverage -> an OPEN-DEV cell, mu_hat(c) precision (DR-2 R2.6) -> a CL-MIX1 k
+V4_TOPUP_GATE_BY_STAGE: Mapping[str, str] = {
+    "CL-MIX1": "R2.6", "OPEN-DEV": "C_ADM", "CL-MIX1-3B": "R2.6", "OPEN-DEV-3B": "C_ADM",
+}
+
 # campaign id -> (seeds, stages)
 V4_CAMPAIGNS: Mapping[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
     V4_PILOT_CAMPAIGN_ID: ((11, 47), V4_PILOT_STAGES),
@@ -1086,6 +1102,7 @@ V4_CAMPAIGNS: Mapping[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
         (11, 29, 47, 61, 79, 83, 89, 97),
         ("E1", "CL-MIX1", "OPEN-DEV", "E3", "CL-MIX1-3B", "OPEN-DEV-3B", "E5", "E6"),
     ),
+    V4_TOPUP_CAMPAIGN_ID: ((V4_TOPUP_SEED,), tuple(V4_TOPUP_GATE_BY_STAGE)),
 }
 
 
@@ -1241,11 +1258,25 @@ def v4_pilot_cell_table() -> dict[tuple[str, str], CellConfig]:
     return {(c.stage, c.cell_id): c for c in cells}
 
 
+def v4_topup_cell_table() -> dict[tuple[str, str], CellConfig]:
+    """The top-up table (Plan A1 Task 9, reviewer ruling 2026-12-08 Q4): every cell of the gate stages that
+    has a TRAIN seed, with the single seed 113 TRAIN; every other field equals the DEV cell of the same id.
+    SELECTION-only cells (``K01-S``, ``K16-S``) feed no TRAIN gate and are left out."""
+    one = _v4_splits(((V4_TOPUP_SEED, Split.TRAIN),))
+    return {
+        key: replace(cell, seed_splits=one)
+        for key, cell in v4_cell_table().items()
+        if key[0] in V4_TOPUP_GATE_BY_STAGE and any(s.split is Split.TRAIN for s in cell.seed_splits)
+    }
+
+
 def v4_table_for(campaign_id: str) -> dict[tuple[str, str], CellConfig]:
-    """The signed cell table of one campaign v4: the pilot's own table, or the stages of the
-    study table that the campaign runs."""
+    """The signed cell table of one campaign v4: the pilot's own table, the top-up table, or the
+    stages of the study table that the campaign runs."""
     if campaign_id == V4_PILOT_CAMPAIGN_ID:
         return v4_pilot_cell_table()
+    if campaign_id == V4_TOPUP_CAMPAIGN_ID:
+        return v4_topup_cell_table()
     _seeds, stages = V4_CAMPAIGNS[campaign_id]
     return {key: cell for key, cell in v4_cell_table().items() if key[0] in stages}
 

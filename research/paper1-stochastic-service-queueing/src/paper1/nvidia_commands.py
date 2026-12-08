@@ -5815,6 +5815,12 @@ def v4_estimate_models(
     """
     from paper1.nvidia_contract import Split, expand_runs
 
+    if is_v4_topup_campaign(campaign_id, cfg):
+        # Plan A1 Task 10 (DR-4 §5): a top-up re-uses the DEV calibration unchanged
+        return (
+            f"estimate refused: {campaign_id!r} is a top-up; a top-up campaign uses the DEV calibration "
+            "(verbatim copies of the DEV files), it is never calibrated itself"
+        ), None
     if cfg is None:
         reason = (
             f"estimate refused: the config of campaign v4 {campaign_id!r} cannot be resolved; "
@@ -5874,6 +5880,125 @@ def v4_freeze_refusal(campaign_dir: Path, campaign_id: str, cfg: Any | None = No
                     "every FINAL run"
                 )
     return None
+
+
+# ---------------------------------------------------------------------------------------------
+# DR-4 §5 top-up campaign (Plan A1 Task 10; cell table by reviewer ruling 2026-12-08 Q4). The cells that
+# run are named in a selection file; at most one per gate and cell (MAX_TOP_UPS_PER_GATE_AND_CELL); the
+# DEV calibration only (estimate refused, the freeze equals both DEV freezes); never after FINAL
+# collection (sample-size record 2026-12-04 §6A.4-§6A.5: "after FINAL collection there are none").
+# ---------------------------------------------------------------------------------------------
+
+TOPUP_SELECTION_NAME = "manifest/topup-selection.json"
+TOPUP_SELECTION_SCHEMA = "paper1-v4-topup-selection-v1"
+V4_FINAL_CAMPAIGN_ID = "nvidia-campaign-v4-final"
+
+
+def is_v4_topup_campaign(campaign_id: object, cfg: Any | None = None) -> bool:
+    """True for the DR-4 §5 top-up campaign, by its id or by the id of its resolved config."""
+    from paper1.nvidia_contract import V4_TOPUP_CAMPAIGN_ID
+
+    return str(campaign_id) == V4_TOPUP_CAMPAIGN_ID or getattr(cfg, "campaign_id", None) == V4_TOPUP_CAMPAIGN_ID
+
+
+def v4_topup_selection(
+    campaign_dir: Path, ordered_runs: Sequence[Any], ledger_run_ids: set[str] | None
+) -> tuple[str | None, list[Any]]:
+    """(refusal, selected runs in schedule order) from ``manifest/topup-selection.json``.
+
+    Schema ``{"schema": TOPUP_SELECTION_SCHEMA, "cells": [{"stage", "cell_id", "gate"}]}``. Each entry is a
+    cell of ``v4_topup_cell_table()`` whose gate is ``V4_TOPUP_GATE_BY_STAGE[stage]``; no (gate, cell) more
+    than ``MAX_TOP_UPS_PER_GATE_AND_CELL`` times; non-empty. When a campaign ledger exists, its run ids must
+    equal the selected ones (one top-up round; a resume keeps the same selection).
+    """
+    from paper1.nvidia_contract import (
+        MAX_TOP_UPS_PER_GATE_AND_CELL,
+        V4_TOPUP_GATE_BY_STAGE,
+        v4_topup_cell_table,
+    )
+
+    path = Path(campaign_dir) / TOPUP_SELECTION_NAME
+    if path.is_symlink() or not path.is_file():
+        return (
+            f"collect refused: TOPUP_SELECTION_MISSING: {TOPUP_SELECTION_NAME} names the top-up cells to run "
+            "(DR-4 §5: a top-up runs only the cells whose gate failed)"
+        ), []
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return f"collect refused: TOPUP_SELECTION_INVALID: {TOPUP_SELECTION_NAME} is not JSON ({exc})", []
+    entries = body.get("cells") if isinstance(body, dict) else None
+    if (
+        not isinstance(body, dict)
+        or body.get("schema") != TOPUP_SELECTION_SCHEMA
+        or set(body) != {"schema", "cells"}
+        or not isinstance(entries, list)
+        or any(
+            not isinstance(e, dict)
+            or set(e) != {"stage", "cell_id", "gate"}
+            or not all(type(e[k]) is str for k in e)
+            for e in entries
+        )
+    ):
+        return (
+            f"collect refused: TOPUP_SELECTION_INVALID: {TOPUP_SELECTION_NAME} must be "
+            f'{{"schema": "{TOPUP_SELECTION_SCHEMA}", "cells": [{{"stage", "cell_id", "gate"}}]}}'
+        ), []
+    if not entries:
+        return f"collect refused: TOPUP_SELECTION_EMPTY: {TOPUP_SELECTION_NAME} names no cell", []
+    table = v4_topup_cell_table()
+    counts: dict[tuple[str, str, str], int] = {}
+    for entry in entries:
+        key = (entry["stage"], entry["cell_id"])
+        if key not in table:
+            return (
+                f"collect refused: TOPUP_CELL_UNKNOWN: {key[0]}/{key[1]} is not a cell of the top-up table"
+            ), []
+        if entry["gate"] != V4_TOPUP_GATE_BY_STAGE[key[0]]:
+            return (
+                f"collect refused: TOPUP_GATE_MISMATCH: {key[0]}/{key[1]} feeds gate "
+                f"{V4_TOPUP_GATE_BY_STAGE[key[0]]}, not {entry['gate']}"
+            ), []
+        gate_cell = (entry["gate"], *key)
+        counts[gate_cell] = counts.get(gate_cell, 0) + 1
+        if counts[gate_cell] > MAX_TOP_UPS_PER_GATE_AND_CELL:
+            return (
+                f"collect refused: MAX_TOP_UPS_PER_GATE_AND_CELL: {entry['gate']} {key[0]}/{key[1]} is named more "
+                f"than {MAX_TOP_UPS_PER_GATE_AND_CELL} time(s) (DR-4 §5: one extra seed per gate and cell)"
+            ), []
+    wanted = {(stage, cell_id) for _gate, stage, cell_id in counts}
+    selected = [r for r in ordered_runs if (str(r.stage), str(r.cell_id)) in wanted]
+    if ledger_run_ids is not None and {str(r.run_id) for r in selected} != set(ledger_run_ids):
+        return (
+            "collect refused: TOPUP_SELECTION_CHANGED: the campaign ledger holds other runs than the selection; "
+            "a top-up campaign runs one round and resumes only with the same selection"
+        ), []
+    return None, selected
+
+
+def v4_topup_before_final_refusal(campaign_dir: Path) -> str | None:
+    """A top-up runs before FINAL collection only: refused once the sibling FINAL campaign directory has a
+    FINAL artefact (the rule of :func:`v4_freeze_refusal`)."""
+    final_dir = Path(campaign_dir).parent / V4_FINAL_CAMPAIGN_ID
+    if not os.path.lexists(final_dir):
+        return None
+    reason = v4_freeze_refusal(final_dir, V4_FINAL_CAMPAIGN_ID)
+    if reason is None:
+        return None
+    return (
+        "top-up refused: TOPUP_AFTER_FINAL: the FINAL campaign has run artefacts; top-ups run before FINAL "
+        f"collection and never after it (DR-4 §5, sample-size record §6A.5) [{reason}]"
+    )
+
+
+def v4_topup_ledger_run_ids(campaign_dir: Path) -> set[str] | None:
+    """Run ids of the campaign ledger, or None when there is no ledger yet."""
+    ledger_path = Path(campaign_dir) / "manifest" / "campaign-ledger.json"
+    if not os.path.lexists(ledger_path):
+        return None
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    runs = ledger.get("runs") if isinstance(ledger, dict) else None
+    return {str(k) for k in runs} if isinstance(runs, dict) else set()
 
 
 def v4_final_session_paths(campaign_dir: Path) -> dict[str, str]:
@@ -5944,8 +6069,15 @@ def v4_final_freeze_equals_dev_refusal(
     runtime_hooks: Mapping[str, Any] | None,
     rt_cfg: Mapping[str, Any] | None,
     final_payload: Mapping[str, Any],
+    models: Sequence[tuple[str, str]] = (
+        (DEV_SCENARIO_FREEZE_PATH_KEY, "main7b"),
+        (DEV3B_SCENARIO_FREEZE_PATH_KEY, "external3b"),
+    ),
 ) -> str | None:
     """The FINAL scenario freeze of a campaign v4 must carry the DEV calibration unchanged.
+
+    ``models`` names the (runtime-config key, model) pairs compared; the default is both models. The
+    DR-4 §5 top-up freeze is compared the same way (Plan A1 Task 10).
 
     lambda_cap (which defines rho_nom and every arrival schedule) and the deadline grid with d0
     are DEV quantities, frozen with the models that were fitted against them. The 7B entries of
@@ -5962,10 +6094,7 @@ def v4_final_freeze_equals_dev_refusal(
         **(dict(rt_cfg) if isinstance(rt_cfg, Mapping) else {}),
         **(dict(runtime_hooks) if isinstance(runtime_hooks, Mapping) else {}),
     }
-    for key, model_id in (
-        (DEV_SCENARIO_FREEZE_PATH_KEY, "main7b"),
-        (DEV3B_SCENARIO_FREEZE_PATH_KEY, "external3b"),
-    ):
+    for key, model_id in models:
         try:
             path, _rel = _resolve_campaign_confined_path(campaign_dir, merged.get(key), label=key)
             dev_payload = json.loads(path.read_text(encoding="utf-8"))
@@ -6927,7 +7056,12 @@ def v4_two_campaign_calibration(campaign_id: object, cfg: Any | None, contract_m
     if not is_v4_campaign(campaign_id, cfg):
         return False
     cfg_id = getattr(cfg, "campaign_id", None)
-    return contract_mode == "FINAL" or V4_DEV_3B_CAMPAIGN_ID in {str(campaign_id), cfg_id}
+    # Plan A1 Task 10: the DR-4 §5 top-up uses the DEV calibration, so its freeze seats both DEV reports
+    return (
+        contract_mode == "FINAL"
+        or V4_DEV_3B_CAMPAIGN_ID in {str(campaign_id), cfg_id}
+        or is_v4_topup_campaign(campaign_id, cfg)
+    )
 
 
 def _v4_release_payload(
@@ -7632,7 +7766,8 @@ def prepare_candidate_main_manifest(
         )
         if agreement_refusal is not None:
             raise ValueError(agreement_refusal)
-        if contract_mode == "FINAL" and is_v4_campaign(campaign_id, phase_cfg):
+        v4_topup = is_v4_topup_campaign(campaign_id, phase_cfg)
+        if (contract_mode == "FINAL" or v4_topup) and is_v4_campaign(campaign_id, phase_cfg):
             from paper1.nvidia_evidence import scenario_freeze_payload
 
             equality_refusal = v4_final_freeze_equals_dev_refusal(
@@ -7643,7 +7778,7 @@ def prepare_candidate_main_manifest(
             )
             if equality_refusal is not None:
                 raise ValueError(equality_refusal)
-        if (
+        if v4_topup or (
             contract_mode == "FINAL"
             and phase_cfg is not None
             and is_v4_campaign(campaign_id, phase_cfg)
@@ -7703,6 +7838,8 @@ def _run_freeze_cmd(
     ):
         return _refuse('freeze', 'NOT_VERIFY_EXECUTION_ASSETS_READY_CAMPAIGN_DIR_RUNTIME_HOOKS', 'condition: not _verify_execution_assets_ready( campaign_dir, runtime_hooks, rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None, )')
     frz_refusal = v4_freeze_refusal(campaign_dir, args.campaign)
+    if frz_refusal is None and is_v4_topup_campaign(args.campaign):
+        frz_refusal = v4_topup_before_final_refusal(campaign_dir)  # Plan A1 Task 10
     if frz_refusal is None and is_v4_campaign(args.campaign):
         rt_map_frz = rt_cfg_frz if isinstance(rt_cfg_frz, Mapping) else None
         try:
@@ -7711,10 +7848,12 @@ def _run_freeze_cmd(
             )
         except (ValueError, OSError):
             frz_cfg = None
-        if (
-            frz_cfg is not None
-            and frz_cfg.resolved_contract_mode.value == "FINAL"
-            and any(str(c.stage) == "E5" for c in frz_cfg.cells)
+        if frz_cfg is not None and (
+            is_v4_topup_campaign(args.campaign, frz_cfg)
+            or (
+                frz_cfg.resolved_contract_mode.value == "FINAL"
+                and any(str(c.stage) == "E5" for c in frz_cfg.cells)
+            )
         ):
             frz_refusal = v4_dev_7b_copy_refusal(campaign_dir, runtime_hooks, rt_map_frz)
     if frz_refusal is not None:
@@ -8154,10 +8293,20 @@ def _run_collect_cmd(
             if cfg is None:
                 return _refuse('collect', 'CFG_IS_NONE', 'condition: cfg is None')
             cfg_refusal = v4_final_config_refusal(campaign_dir, args.campaign, cfg)
+            if cfg_refusal is None and is_v4_topup_campaign(args.campaign, cfg):
+                cfg_refusal = v4_topup_before_final_refusal(campaign_dir)  # Plan A1 Task 10
             if cfg_refusal is not None:
                 print(cfg_refusal, file=sys.stderr)
                 return 2
             all_ordered = build_macroblock_schedule(expand_runs(cfg), lambda_cap_by_model=caps)
+            if is_v4_topup_campaign(args.campaign, cfg):
+                # Plan A1 Task 10: only the selected top-up cells run, one round, before FINAL
+                topup_refusal, all_ordered = v4_topup_selection(
+                    campaign_dir, all_ordered, v4_topup_ledger_run_ids(campaign_dir)
+                )
+                if topup_refusal is not None:
+                    print(topup_refusal, file=sys.stderr)
+                    return 2
             # Run-limits record L2 (T-b, signed 2026-11-25): each run warms up with its frozen timeout.
             # Applied before rehearsal selection, so rehearsal runs carry it too. A freeze without
             # warmup_timeouts (no timing prior) keeps the LimitsConfig value; CampaignRunner refuses a

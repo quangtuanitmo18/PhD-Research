@@ -48,7 +48,8 @@ DEV = "nvidia-campaign-v4-dev"
 DEV_3B = "nvidia-campaign-v4-dev-3b"
 FINAL = "nvidia-campaign-v4-final"
 PILOT = "nvidia-campaign-v4-pilot"
-V4_IDS = (DEV, DEV_3B, FINAL, "nvidia-campaign-v4-main", PILOT)
+TOPUP = "nvidia-campaign-v4-dev-topup"  # DR-4 §5 top-up (Plan A1 Tasks 9-10)
+V4_IDS = (DEV, DEV_3B, FINAL, "nvidia-campaign-v4-main", PILOT, TOPUP)
 
 SKEL_7B = [{"run_id": f"{DEV}-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11", "model_id": "main7b",
             "stage": "OPEN-DEV", "rho_nominal": 0.40, "unit_arrival_offsets_s": [0.5, 1.5, 3.0],
@@ -62,7 +63,14 @@ SKEL_FINAL = [
     {"run_id": f"{FINAL}-external3b-E5-MIX040-NATURAL_EOS-seed11", "model_id": "external3b", "stage": "E5",
      "rho_nominal": 0.40, "unit_arrival_offsets_s": [0.5, 1.5, 3.0], "skeleton_sha256": "d" * 64},
 ]
-SKELETONS = {DEV: SKEL_7B, DEV_3B: SKEL_3B, FINAL: SKEL_FINAL}
+SKEL_TOPUP = [
+    {"run_id": f"{TOPUP}-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed113", "model_id": "main7b", "stage": "OPEN-DEV",
+     "rho_nominal": 0.40, "unit_arrival_offsets_s": [0.5, 1.5, 3.0], "skeleton_sha256": "e" * 64},
+    {"run_id": f"{TOPUP}-external3b-OPEN-DEV-3B-RHO020-NATURAL_EOS-seed113", "model_id": "external3b",
+     "stage": "OPEN-DEV-3B", "rho_nominal": 0.20, "unit_arrival_offsets_s": [0.5, 1.5, 3.0],
+     "skeleton_sha256": "f" * 64},
+]
+SKELETONS = {DEV: SKEL_7B, DEV_3B: SKEL_3B, FINAL: SKEL_FINAL, TOPUP: SKEL_TOPUP}
 HOST_CPU = {"cpu_model_name": "AMD EPYC 7763 64-Core Processor", "cpu_sockets": 2, "cpu_physical_cores": 128,
             "cpu_logical_cpus": 256, "kernel_release": "6.8.0-45-generic", "error": None}
 # Per-capture values of each campaign's preflight (they differ by construction on one pod).
@@ -72,6 +80,8 @@ _PER_CAPTURE = {
              "nvidia_smi_sha256": "8" * 64},
     FINAL: {"gpu_temperature_c": 47.0, "workspace_free_disk_gb": 120.0, "sanitized_log_excerpt": "log final",
             "nvidia_smi_sha256": "9" * 64},
+    TOPUP: {"gpu_temperature_c": 45.0, "workspace_free_disk_gb": 140.0, "sanitized_log_excerpt": "log topup",
+            "nvidia_smi_sha256": "7" * 64},
 }
 CAPACITY_R0 = {"main7b": 10.0 / 1.25, "external3b": 16.0 / 1.25}
 
@@ -269,3 +279,19 @@ class ThreeCampaigns:
             cmds.DEV3B_SCENARIO_FREEZE_PATH_KEY: "manifest/dev3b-scenario-freeze.json",
         })
         return final
+
+    def build_topup(self, **stable_changes: Any) -> Path:
+        """The DR-4 §5 top-up seated like FINAL: both DEV calibrations and both DEV freezes, verbatim."""
+        topup = self.seat(TOPUP, **stable_changes)
+        for model_id in ("main7b", "external3b"):
+            self.copy_calibration(DEV_3B, TOPUP, model_id)
+        self.copy_preflight(DEV, TOPUP)
+        self.copy_preflight(DEV_3B, TOPUP)
+        shutil.copy2(self.dir(DEV) / "qualification" / "scenario-freeze.json", topup / "manifest" / "dev-scenario-freeze.json")
+        shutil.copy2(self.dir(DEV_3B) / "qualification" / "scenario-freeze.json",
+                     topup / "manifest" / "dev3b-scenario-freeze.json")
+        _write(topup / "manifest" / "runtime-config.json", {
+            cmds.DEV_SCENARIO_FREEZE_PATH_KEY: "manifest/dev-scenario-freeze.json",
+            cmds.DEV3B_SCENARIO_FREEZE_PATH_KEY: "manifest/dev3b-scenario-freeze.json",
+        })
+        return topup
