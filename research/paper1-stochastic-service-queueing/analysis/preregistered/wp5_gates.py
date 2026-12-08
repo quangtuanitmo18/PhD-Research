@@ -444,8 +444,10 @@ G5_OUTCOME_OF_DECISION: Final = {
     "DIAGNOSTIC_ONLY_NOT_PREDICTIVE": NOT_EVALUATED,
 }
 G5_NOTE: Final = (
-    "outcome read from the report whose SHA-256 was given; the full statistical re-verification is done at "
-    "the freeze with analysis.main.evaluate.verify_selection_adequacy_report"
+    "outcome read from the report whose SHA-256 was given; the full statistical re-verification recomputes the "
+    "report from the DEV fit (analysis.main.pipeline_v4.verify_g5_selection_report_v4, any decision); "
+    "analysis.main.evaluate.verify_selection_adequacy_report accepts only an ADEQUATE report and is not the "
+    "G5 diagnostic's verifier (record 2 of 2026-12-07 §1.2)"
 )
 INCOMPLETE: Final = "INCOMPLETE"
 UNSUPPORTED_SUPPORT_OR_TELEMETRY: Final = "UNSUPPORTED_SUPPORT_OR_TELEMETRY"

@@ -4123,23 +4123,65 @@ def _fsync_directory(directory: Path) -> None:
         os.close(fd)
 
 
+# Record 2 of 2026-12-07 §1.2 (batch plan A4; reviewer ruling 2026-12-08 Q7): the v4 G5 status is a
+# reported diagnostic written into the v2 receipt after G5 was computed on the frozen FROZEN_WP5
+# contract (``pipeline_v4.g5_status`` / ``g5_not_evaluated_status``). It never blocks the freeze.
+G5_RECEIPT_KEY = "g5_diagnostic"
+_G5_RECEIPT_FIELDS = frozenset({
+    "gate", "role", "blocks", "outcome", "adequacy_decision", "report_sha256", "failing_sub_gates",
+    "table3_g5_status", "caption_g5_status", "adequacy_claim_allowed", "record",
+})
+_G5_RECEIPT_OUTCOMES = ("PASS", "FAIL", "INCONCLUSIVE", "NOT_EVALUATED")
+
+
+def _validate_g5_receipt_block(block: object) -> dict[str, object]:
+    """Check the shape of the receipt's G5 status block; return a JSON-normalised copy."""
+    if not isinstance(block, Mapping) or set(block) != _G5_RECEIPT_FIELDS:
+        got = sorted(block) if isinstance(block, Mapping) else type(block).__name__
+        raise ManifestIntegrityError(f"{G5_RECEIPT_KEY}: keys must be {sorted(_G5_RECEIPT_FIELDS)}, got {got}")
+    out = dict(block)
+    if out["gate"] != "G5" or out["role"] != "DIAGNOSTIC" or out["blocks"] is not False:
+        raise ManifestIntegrityError(f"{G5_RECEIPT_KEY}: must be the G5 diagnostic (role DIAGNOSTIC, blocks false)")
+    if out["outcome"] not in _G5_RECEIPT_OUTCOMES:
+        raise ManifestIntegrityError(f"{G5_RECEIPT_KEY}: outcome {out['outcome']!r} not in {_G5_RECEIPT_OUTCOMES}")
+    if out["report_sha256"] is None:
+        if out["outcome"] != "NOT_EVALUATED":
+            raise ManifestIntegrityError(f"{G5_RECEIPT_KEY}: an evaluated G5 needs its report_sha256")
+    elif not _is_hex64(out["report_sha256"]):
+        raise ManifestIntegrityError(f"{G5_RECEIPT_KEY}: report_sha256 must be a 64-hex SHA-256 or null")
+    subs = out["failing_sub_gates"]
+    if not isinstance(subs, list) or not all(isinstance(x, str) and x for x in subs):
+        raise ManifestIntegrityError(f"{G5_RECEIPT_KEY}: failing_sub_gates must be a list of strings")
+    for key in ("table3_g5_status", "caption_g5_status", "record"):
+        if not isinstance(out[key], str) or not out[key].strip():
+            raise ManifestIntegrityError(f"{G5_RECEIPT_KEY}: {key} must be a non-empty string")
+    return out
+
+
 def write_frozen_model_bundle(
     manifest: ModelManifest,
     output_dir: Path,
     *,
     sealed_final_inventory_sha256: str | None = None,
+    g5_diagnostic: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Atomically publish manifest.json and freeze-receipt.json into a new output_dir without overwrite.
 
     Without ``sealed_final_inventory_sha256`` the receipt is v1 (byte-identical to earlier
     releases). With it the receipt is v2: the v1 keys plus ``sealed_final_inventory_sha256``,
-    covered by ``receipt_sha256`` (sample-size record 2026-12-04 §6D.2 a).
+    covered by ``receipt_sha256`` (sample-size record 2026-12-04 §6D.2 a). ``g5_diagnostic`` (v2
+    only) adds the v4 G5 status block (record 2 of 2026-12-07 §1.2); without it the bytes are as before.
     """
     sealed_digest: str | None = None
     if sealed_final_inventory_sha256 is not None:
         sealed_digest = _require_hex64(
             sealed_final_inventory_sha256, "sealed_final_inventory_sha256"
         )
+    g5_block: dict[str, object] | None = None
+    if g5_diagnostic is not None:
+        if sealed_digest is None:
+            raise ManifestIntegrityError(f"{G5_RECEIPT_KEY} is written only into the v2 (v4 freeze) receipt")
+        g5_block = _validate_g5_receipt_block(g5_diagnostic)
     if not isinstance(output_dir, Path):
         output_dir = Path(output_dir)
     verify_model_manifest(manifest, manifest.manifest_sha256)
@@ -4187,6 +4229,8 @@ def write_frozen_model_bundle(
     if sealed_digest is not None:
         receipt_core["schema_version"] = MODEL_FREEZE_RECEIPT_SCHEMA_V2
         receipt_core["sealed_final_inventory_sha256"] = sealed_digest
+    if g5_block is not None:
+        receipt_core[G5_RECEIPT_KEY] = g5_block
     receipt_sha256 = _canonical_payload_sha256(receipt_core)
     receipt_full = {
         **receipt_core,
@@ -4265,6 +4309,9 @@ def load_frozen_model_bundle(
         expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V1
     elif receipt_keys == expected_receipt_keys | {"sealed_final_inventory_sha256"}:
         expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V2
+    elif receipt_keys == expected_receipt_keys | {"sealed_final_inventory_sha256", G5_RECEIPT_KEY}:
+        expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V2
+        _validate_g5_receipt_block(receipt_obj[G5_RECEIPT_KEY])
     else:
         raise ManifestIntegrityError(
             f"freeze-receipt.json keys mismatch: {sorted(receipt_obj.keys())}"

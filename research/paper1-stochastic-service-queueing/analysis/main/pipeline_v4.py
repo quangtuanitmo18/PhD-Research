@@ -696,6 +696,245 @@ def _canonical_bytes_of(body: Mapping[str, Any]) -> bytes:
 
 
 # ------------------------------------------------------------------------------------------------
+# Batch plan A4: the v4 G5 report producer (audit D2) and the D3 order. Record 2 of 2026-12-07 §1.2
+# (G5 computed exactly as signed, pre-DEV note §1 reading, region RHO040/075/092, on SELECTION; a
+# reported diagnostic: in the WP5 re-sign, the receipt and the paper), §1.3 (claim rule), §1.4 (Table 3
+# and Fig. 5b / Fig. 6 captions print the G5 status with the failing sub-gates). Reviewer ruling
+# 2026-12-08 Q7 (Category A under record 2 §1): no candidate contract; order = TSV gates -> freeze
+# FROZEN_WP5 -> G5 on the frozen contract -> G5 status in the model-freeze receipt. G5 never blocks.
+
+G5_REPORT_FILE: Final = "selection-adequacy-v4.json"
+G5_RECORD: Final = "record 2 of 2026-12-07 §1.2-§1.4; reviewer ruling 2026-12-08 Q7"
+G5_RHO_PENDING: Final = (
+    "G5_RHO_WINNER_PENDING: evaluate_selection_adequacy does not yet pass rho_target to a *_rho kernel "
+    "(Plan D Task 3, DR-2 R4.4); G5 for a *_rho winner is computed after that fix"
+)
+_G5_OUTCOME: Final = {"ADEQUATE_IN_DECLARED_REGION": "PASS", "NOT_ADEQUATE": "FAIL", "INCONCLUSIVE": "INCONCLUSIVE",
+                      "DIAGNOSTIC_ONLY_NOT_PREDICTIVE": "NOT_EVALUATED"}
+_G5_STATUS_KEYS: Final = ("gate", "role", "blocks", "outcome", "adequacy_decision", "report_sha256",
+                          "failing_sub_gates", "table3_g5_status", "caption_g5_status", "adequacy_claim_allowed",
+                          "record")
+_G5_NOT_A_FAILURE: Final = ("PASS", "NOT_TAIL_CELL")
+
+
+def _g5_kernel_and_contract(fit: DevFit, q1_state_contract: Mapping[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """D3 (Q7): the G5 inputs are the DEV fit's eligible kernel and a validated FROZEN_WP5 contract
+    calibrated on this fit. A non-frozen ("candidate") contract is refused."""
+    from analysis.main.service_model import family_parts
+    from analysis.preregistered.wp5_contract import validate_frozen_wp5_contract
+
+    if fit.model_id != H3_MODEL_ID:
+        raise ValueError(f"G5 is computed on {H3_MODEL_ID} (WP5 G5), not {fit.model_id!r}")
+    if fit.selection_report is None:
+        raise ValueError("G5: the DEV fit has no eligible kernel (select_service_family_v4 step 3): no M3, "
+                         "no FROZEN_WP5 contract, G5 not computed (record 2 of 2026-12-07 §1.1)")
+    winner = fit.selection_report.winning_model
+    if family_parts(winner.family)[1]:
+        raise ValueError(G5_RHO_PENDING)
+    if not isinstance(q1_state_contract, Mapping) or q1_state_contract.get("status") != "FROZEN_WP5":
+        status = q1_state_contract.get("status") if isinstance(q1_state_contract, Mapping) else None
+        raise ValueError(f"G5 is computed only on the frozen FROZEN_WP5 contract (reviewer ruling 2026-12-08 Q7: "
+                         f"no candidate contract), got status {status!r}")
+    contract = validate_frozen_wp5_contract(q1_state_contract, kernel_uses_q_adm=bool(winner.uses_q_adm))
+    prov, cal = fit.provenance, contract["calibration_provenance"]
+    for key in ("train_split_sha256", "selection_split_sha256", "fitted_model_sha256"):
+        if cal[key] != prov.get(key):
+            raise ValueError(f"G5: the contract's calibration_provenance.{key} is not this DEV fit's")
+    if list(cal["selection_run_ids"]) != list(prov.get("selection_run_ids") or []):
+        raise ValueError("G5: the contract's calibration_provenance.selection_run_ids are not this DEV fit's")
+    return winner, contract
+
+
+def _s0_of_fit(fit: DevFit, dev: DevRows) -> Any:
+    """S0 refitted on the DEV fit's S0 rows (deterministic); its identity must equal the stored one."""
+    from analysis.main import service_model as sm
+    from analysis.main.length_model import v4_contract
+
+    s0_fit = sm.fit_s0(list(dev.s0_rows), winning_family=fit.selection_report.winning_family, contract=v4_contract(),
+                       length_model=fit.length_model)
+    if _jsonable(sm.s0_identity_payload(s0_fit)) != fit.s0_identity:
+        raise ValueError("G5: S0 refitted on the re-read S0 rows differs from the DEV fit's s0_identity")
+    return s0_fit
+
+
+def g5_selection_report_v4(
+    fit: DevFit,
+    dev: DevRows,
+    selection_records: Sequence[Mapping[str, Any]],
+    selection_bundles: Sequence[Mapping[str, Any]],
+    *,
+    q1_state_contract: Mapping[str, Any],
+    uncertainty_policy: UncertaintyPolicy | None = None,
+) -> dict[str, Any]:
+    """The v4 SELECTION adequacy report (G5) of the DEV fit's frozen kernel on the frozen contract.
+
+    ``dev`` is the re-read DEV row set (``dev_row_sets`` of ``model_rows_v4``), bound to the fit by
+    its split digests; ``selection_records`` / ``selection_bundles`` are the OPEN-DEV SELECTION runs of
+    the fit (``analysis.adapter.selection_bundles``). Called with ``selection_contract`` =
+    ``SELECTION_CONTRACT_V4`` and the declared region RHO040/075/092 (pre-DEV note §1). The report's
+    decision is any of the four; it never blocks (record 2 §1.2).
+    """
+    from analysis.adapter.model_rows import split_sha256
+    from analysis.main.evaluate import (
+        SELECTION_CONTRACT_V4,
+        V4_G5_DECLARED_OPERATING_REGION,
+        evaluate_selection_adequacy,
+    )
+    from analysis.main.service_model import QueuePolicy
+
+    _winner, contract = _g5_kernel_and_contract(fit, q1_state_contract)
+    prov = fit.provenance
+    if dev.model_id != fit.model_id:
+        raise ValueError(f"G5: DEV rows of {dev.model_id!r}, fit of {fit.model_id!r}")
+    if split_sha256(dev.train_kernel) != prov["train_split_sha256"] or (
+            split_sha256(dev.selection_family) != prov["selection_split_sha256"]):
+        raise ValueError("G5: the re-read DEV rows are not the rows of the DEV fit (split digests differ)")
+    runs = sorted({str(r["run_id"]) for r in selection_records})
+    if runs != list(prov["selection_run_ids"]) or sorted(str(b["run_id"]) for b in selection_bundles) != runs:
+        raise ValueError(f"G5: SELECTION records/bundles of runs {runs}, the fit selected on "
+                         f"{prov['selection_run_ids']}")
+    s0_fit = _s0_of_fit(fit, dev)
+    anchors = {str(b["run_id"]): str(b["schedule_sha256"]) for b in selection_bundles}
+    queue_policy = QueuePolicy(arrival_source="FROZEN_CONCRETE_SCHEDULE", final_schedule_sha256_by_run=anchors,
+                               q1_state_contract=contract)
+    report = evaluate_selection_adequacy(
+        selection_records, selection_report=fit.selection_report, length_model=fit.length_model, s0_fit=s0_fit,
+        queue_policy=queue_policy, uncertainty_policy=uncertainty_policy or UncertaintyPolicy.default(),
+        deadlines_s=fit.deadlines_s, train_split_sha256=prov["train_split_sha256"],
+        selection_split_sha256=prov["selection_split_sha256"], fitted_model_sha256=prov["fitted_model_sha256"],
+        declared_operating_region=V4_G5_DECLARED_OPERATING_REGION, selection_bundles=selection_bundles,
+        selection_contract=SELECTION_CONTRACT_V4,
+    )
+    if report.get("pipeline_abstraction") != "Q1-state":
+        raise ValueError(f"G5: pipeline_abstraction {report.get('pipeline_abstraction')!r}, expected 'Q1-state'")
+    return report
+
+
+def _g5_inputs_from_campaign(
+    campaign_dir: Path, asset_root: Path, campaign_config: Path, *, dev_fit_path: Path,
+    expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any],
+) -> tuple[DevFit, DevRows, list[dict[str, Any]], list[dict[str, Any]]]:
+    from analysis.adapter.common import load_scenario_freeze, run_plans
+    from analysis.adapter.model_rows import model_rows_v4
+    from analysis.adapter.selection_bundles import selection_bundles
+
+    fit = load_dev_fit(Path(dev_fit_path), expected_sha256=expected_dev_fit_sha256)
+    _g5_kernel_and_contract(fit, q1_state_contract)  # refuse before any row is read
+    plans = run_plans(Path(campaign_config))
+    rows, rows_report = model_rows_v4(campaign_dir, asset_root, splits=["TRAIN", "SELECTION"], plans=plans)
+    for key in ("ledger_sha256", "asset_manifest_sha256"):
+        if rows_report[key] != fit.provenance.get(key):
+            raise ValueError(f"G5: the campaign's {key} is not the DEV fit's")
+    dev = dev_row_sets(rows, model_id=fit.model_id, require_selection=True)
+    records, bundles, _report = selection_bundles(
+        campaign_dir, asset_root, plans=plans, freeze=load_scenario_freeze(Path(campaign_dir)),
+        run_ids=fit.provenance["selection_run_ids"])
+    return fit, dev, records, bundles
+
+
+def g5_report_from_campaign_v4(
+    campaign_dir: Path, asset_root: Path, campaign_config: Path, *, dev_fit_path: Path,
+    expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any], out_dir: Path,
+) -> dict[str, str]:
+    """Write ``selection-adequacy-v4.json`` (canonical bytes, once) for the DEV fit at ``dev_fit_path``
+    on the frozen contract; return its path and SHA-256 (the input of ``wp5_gates.g5_from_selection_report``
+    and of ``g5_status``). TRAIN and SELECTION only; ``sealed-final/`` is never opened."""
+    import hashlib
+
+    from analysis.main.service_model import _canonical_json_bytes
+
+    out_dir = Path(out_dir)
+    if out_dir.exists() or out_dir.is_symlink():
+        raise FileExistsError(f"{out_dir} exists; the G5 report is written once")
+    fit, dev, records, bundles = _g5_inputs_from_campaign(
+        campaign_dir, asset_root, campaign_config, dev_fit_path=dev_fit_path,
+        expected_dev_fit_sha256=expected_dev_fit_sha256, q1_state_contract=q1_state_contract)
+    report = g5_selection_report_v4(fit, dev, records, bundles, q1_state_contract=q1_state_contract)
+    data = _canonical_json_bytes(report)
+    out_dir.mkdir(parents=True)
+    path = out_dir / G5_REPORT_FILE
+    with path.open("xb") as handle:
+        handle.write(data)
+    return {"path": str(path), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def verify_g5_selection_report_v4(
+    report_path: Path, expected_sha256: str, campaign_dir: Path, asset_root: Path, campaign_config: Path, *,
+    dev_fit_path: Path, expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Re-verify a G5 report of any decision: its bytes hash to ``expected_sha256`` and equal the
+    canonical bytes of the report recomputed from the DEV fit and the re-read SELECTION runs
+    (``evaluate.verify_selection_adequacy_report`` accepts only ADEQUATE reports, so G5 as a diagnostic
+    is verified by recomputation)."""
+    import hashlib
+
+    from analysis.main.service_model import _canonical_json_bytes
+
+    data = Path(report_path).read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    if sha != expected_sha256:
+        raise ValueError(f"{report_path}: SHA-256 {sha} is not the expected {expected_sha256}")
+    fit, dev, records, bundles = _g5_inputs_from_campaign(
+        campaign_dir, asset_root, campaign_config, dev_fit_path=dev_fit_path,
+        expected_dev_fit_sha256=expected_dev_fit_sha256, q1_state_contract=q1_state_contract)
+    recomputed = _canonical_json_bytes(g5_selection_report_v4(fit, dev, records, bundles,
+                                                              q1_state_contract=q1_state_contract))
+    if recomputed != data:
+        raise ValueError(f"{report_path}: not the recomputed G5 report of this DEV fit and contract")
+    return {"path": str(report_path), "sha256": sha, "report": json.loads(data)}
+
+
+def _failing_sub_gates(report: Mapping[str, Any]) -> list[str]:
+    out = []
+    for cid, cell in sorted((report.get("cells") or {}).items()):
+        if not cell.get("in_declared_region"):
+            continue
+        for target, entry in sorted((cell.get("pipeline_targets") or {}).items()):
+            status = entry.get("status") if isinstance(entry, Mapping) else None
+            if status is not None and status not in _G5_NOT_A_FAILURE:
+                out.append(f"{cid}:{target}={status}")
+    return out
+
+
+def g5_status(report: Mapping[str, Any], *, report_sha256: str) -> dict[str, Any]:
+    """The G5 status block of a v4 G5 report: what the model-freeze receipt, the WP5 re-sign, Table 3
+    and the Fig. 5b / Fig. 6 captions carry (record 2 §1.2, §1.4). Failing sub-gates are the in-region
+    cell targets whose status is FAIL or INCONCLUSIVE (``NOT_TAIL_CELL`` is not a failure, pre-DEV
+    note §1). ``adequacy_claim_allowed`` states record 2 §1.3: an "adequate in R" claim needs G5 PASS
+    and the FINAL verdicts in R."""
+    from analysis.main.evaluate import SELECTION_CONTRACT_V4
+
+    if not isinstance(report_sha256, str) or len(report_sha256) != 64 or any(
+            c not in "0123456789abcdef" for c in report_sha256):
+        raise ValueError(f"G5 status: report_sha256 must be a 64-hex SHA-256, got {report_sha256!r}")
+    if report.get("pipeline_abstraction") != "Q1-state":
+        raise ValueError("G5 status: the report is not a Q1-state report (G5 needs the frozen contract)")
+    if report.get("selection_contract") != SELECTION_CONTRACT_V4:
+        raise ValueError(f"G5 status: the report is not a {SELECTION_CONTRACT_V4} report")
+    decision = report.get("adequacy_decision")
+    if decision not in _G5_OUTCOME:
+        raise ValueError(f"G5 status: unknown adequacy_decision {decision!r}")
+    outcome = _G5_OUTCOME[decision]
+    failing = _failing_sub_gates(report) if outcome != "PASS" else []
+    label = f"G5 {outcome}" + (f" ({'; '.join(failing)})" if failing else "")
+    return {"gate": "G5", "role": "DIAGNOSTIC", "blocks": False, "outcome": outcome, "adequacy_decision": decision,
+            "report_sha256": report_sha256, "failing_sub_gates": failing, "table3_g5_status": label,
+            "caption_g5_status": label,
+            "adequacy_claim_allowed": "ONLY_WITH_FINAL_PASS_IN_REGION" if outcome == "PASS" else False,
+            "record": G5_RECORD}
+
+
+def g5_not_evaluated_status(reason: str) -> dict[str, Any]:
+    """The G5 status when no G5 report exists (no FROZEN_WP5 contract, so G5 was not computed)."""
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("G5 not-evaluated status needs a non-empty reason")
+    label = f"G5 not evaluated ({reason})"
+    return {"gate": "G5", "role": "DIAGNOSTIC", "blocks": False, "outcome": "NOT_EVALUATED",
+            "adequacy_decision": None, "report_sha256": None, "failing_sub_gates": [], "table3_g5_status": label,
+            "caption_g5_status": label, "adequacy_claim_allowed": False, "record": G5_RECORD}
+
+
+# ------------------------------------------------------------------------------------------------
 # DR-2 R4.6 3B kernel refit with the family frozen on 7B (Plan D Task 6 additions A5, A6, reviewer
 # ruling 2026-12-07 C.2; index ruling 2026-12-05 §4.2 D: the Duan factor is re-estimated on 3B TRAIN
 # when the 7B winner needed smearing). The step fit_3b_v4 (Plan D Task 6) calls; the 3B v4_block and
@@ -761,11 +1000,16 @@ __all__ = [
     "deadline_source_v4",
     "dev_row_sets",
     "fit_dev_v4",
+    "g5_not_evaluated_status",
+    "g5_report_from_campaign_v4",
+    "g5_selection_report_v4",
+    "g5_status",
     "h3_dev_v4",
     "load_dev_fit",
     "m8_final_v4",
     "q_adm_residual_diagnostic",
     "refit_3b_kernel",
     "s7_block_v4",
+    "verify_g5_selection_report_v4",
     "write_dev_fit",
 ]
