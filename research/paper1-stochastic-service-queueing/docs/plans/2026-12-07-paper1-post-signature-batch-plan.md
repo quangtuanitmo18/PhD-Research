@@ -212,3 +212,11 @@ Progress (controller, 2026-12-08, continued): A3 `4776206`; A4 `850392d`, `30d4a
 - Note: the reviewer accepted it with seven lines (records branch `fe1eb66`); it awaits the researcher's signature. I3 and the H3 replacement-run part start after that signature.
 
 Order of the remaining work: F1–F4, I1b + I4b, A5–A9, Plan D 3 → 5 → 6 → 7 → 10 → 12 → 14, then (iii), G1, P1 (with the rental-day sheet).
+
+Progress (controller, 2026-12-08, continued): F1 `5d86b36`, F2 `16c55ca`, F3 `6b7efb0` (L1/L1-const at the deepest existing level; Plan D Task 10 repeats it), F4 `971de83`; I1b + I4b `9a574d6` (one commit: shared code). Restart record: append-only `manifest/server-sessions.jsonl` (FINAL v4 and top-up only); `collect --model` runs one model's block. Not run end to end: the rehearsal needs I6 assets with the labelled set.
+Sequencing (controller): A5 is built inside Plan D Tasks 9/10/12, since it needs `evaluate_final_v4`; A6–A9 go first.
+
+## Open questions, round 3 (for the reviewer)
+
+28. **Where FINAL's A/B/C runs (Q18 vs Q19).** candidate-main and the main manifest bind one two-model QUALIFIED `qualification-report.json` (`qualification_evidence_sha256`, re-checked by collect), and candidate-main comes before the first block. So A/B/C cannot sit inside each per-model `qualify --model` just before its block without re-issuing the manifest. Implemented (`9a574d6`): (a) plain `qualify` runs both models' A/B/C on the labelled set once before freeze; `qualify --model` runs only the two capacity repeats right before each block. Alternatives: (b) also single-model A/B/C in `qualify --model` (overhead gate code must accept one model); (c) re-issue the manifest per block (large change). Time (computed from `cost_model.closed_run` and the pilot-2 run table, not measured, server start not priced): repeats 2 × 2 models = 1.20 h (= R1 §8); A/B/C once +2.72 h / +5.95 USD → FINAL qualify 3.92 h / 8.58 USD at 2.19 USD/h; (b) +5.43 h → 6.64 h / 14.53 USD. Top-up including qualify: 7B only 3.46 h, 3B only 3.18 h, both 3.92 h under (a). Proposal: (a). Same for the top-up.
+29. **F1 scope.** Q20 named missing and mixed `model_id`; a single *unknown* `model_id` still becomes a `candidate_failures` entry (caught in `fit_service`). Proposal: treat it as a data error too.
