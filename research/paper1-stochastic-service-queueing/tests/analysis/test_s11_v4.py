@@ -138,3 +138,112 @@ def test_a3_lists_cells_absent_from_planning() -> None:
     out = s11.a3_compare(_fake_report({"E3:0.60": {"L1": {"mean": (0.0, 0.1)}}}), {"cells": {}})
     assert out["status"] == "PASS" and out["rows"] == []
     assert out["not_gated"] == [{"cell": "0.60:1000", "key": "L1:mean"}]
+
+
+# --- Task 16 additions: P(at least one eligible kernel), P(all TSV gates) ---------------------------
+
+
+def _support_rows(stage: str, counts: dict[int, int]) -> list[dict]:
+    return [{"stage": stage, "generation_mode": "NATURAL_EOS", "c_adm": c} for c, n in counts.items()
+            for _ in range(n)]
+
+
+def test_support_by_basis_rho_and_non_rho() -> None:
+    full = dict.fromkeys(range(1, 17), 100)
+    low1 = {**full, 1: 60}
+    rows = _support_rows("OPEN-DEV", low1) + _support_rows("CL-MIX1", {1: 50})
+    out = s11.support_by_basis(rows, model_id="main7b")
+    assert out == {"rho": 0, "non_rho": 16}
+
+
+def test_tsv_outcome_conservative_and_optimistic() -> None:
+    # an eligible _rho kernel and support 16 only on the non-rho rows: the winner is not known
+    # without the CRPS step, so the conservative reading fails and the optimistic one passes
+    out = s11.tsv_outcome(["lognormal", "gamma_rho"], {"rho": 3, "non_rho": 16})
+    assert out == {"eligible_kernel": True, "support16_conservative": False, "support16_optimistic": True}
+    out = s11.tsv_outcome(["lognormal"], {"rho": 3, "non_rho": 16})
+    assert out == {"eligible_kernel": True, "support16_conservative": True, "support16_optimistic": True}
+    out = s11.tsv_outcome([], {"rho": 16, "non_rho": 16})
+    assert out == {"eligible_kernel": False, "support16_conservative": False, "support16_optimistic": False}
+
+
+def test_eligible_kernels_match_select_service_family_v4() -> None:
+    """The eligibility step reproduces select_service_family_v4 steps 1-2 (kernel_status)."""
+    import random
+
+    from analysis.main.length_model import v4_contract
+    from analysis.main.service_model import select_service_family_v4
+
+    rng = random.Random(3)
+
+    def rows(split: str, run: str, rho: float, n: int, scale: float = 1.0) -> list[dict]:
+        out = []
+        for _ in range(n):
+            length, nt, c = rng.randint(50, 4000), rng.randint(1, 1024), rng.randint(1, 16)
+            s = scale * 0.012 * (nt + length / 800) * (1 + 0.03 * c) * math.exp(rng.gauss(0, 0.1))
+            out.append({"run_id": run, "model_id": "main7b", "split": split, "stage": "OPEN-DEV",
+                        "generation_mode": "NATURAL_EOS", "rho_target": rho, "input_tokens": length,
+                        "output_tokens": nt, "c_adm": c, "q_adm": 0, "service_s": s})
+        return out
+
+    train = [r for rho in (0.2, 0.4, 0.75, 0.92) for r in rows("TRAIN", f"t{rho}", rho, 150)]
+    steps: set[int] = set()
+    for scale in (1.0, 1.08):
+        sel = [r for i, rho in enumerate((0.4, 0.75, 0.92) * 3) for r in rows("SELECTION", f"s{i}", rho, 300, scale)]
+        _, record = select_service_family_v4(train, sel, families=s11.FAMILIES, contract=v4_contract(),
+                                             train_rho=train)
+        want = sorted(f for f, st in record["kernel_status"].items() if st.startswith("ELIGIBLE"))
+        got = s11.eligible_kernels(train, train, sel)
+        assert sorted(got["eligible"]) == want
+        assert got["step"] == {"ELIGIBLE": 1, "ELIGIBLE_AFTER_SMEARING": 2, "NOT_QUALIFIED": 3}[record["status"]]
+        steps.add(got["step"])
+    assert steps == {1, 3}  # step 1, and the Duan step run without an eligible kernel
+
+
+def test_planning_probabilities_summary() -> None:
+    reps = [
+        {"eligible_kernel": True, "support16_conservative": True, "support16_optimistic": True,
+         "support_3b": {"rho": 16, "non_rho": 16}},
+        {"eligible_kernel": True, "support16_conservative": False, "support16_optimistic": True,
+         "support_3b": {"rho": 15, "non_rho": 16}},
+        {"eligible_kernel": False, "support16_conservative": False, "support16_optimistic": False,
+         "support_3b": {"rho": 16, "non_rho": 16}},
+        {"eligible_kernel": True, "support16_conservative": True, "support16_optimistic": True,
+         "support_3b": {"rho": 16, "non_rho": 16}},
+    ]
+    out = s11.summarise_probabilities(reps, stop_line=0.8)
+    assert out["P_eligible_kernel"]["p"] == 0.75
+    assert out["P_all_tsv_conservative"]["p"] == 0.5
+    assert out["P_all_tsv_optimistic"]["p"] == 0.75
+    assert out["P_eligible_kernel"]["below_stop_line"] is True
+    assert out["replications"] == 4
+    # 3B is reported beside (WP5 G3 is main7b's; dev_wp5_inputs only adds the 3B count)
+    assert out["P_support16_3b_rho_rows"]["p"] == 0.75
+    assert out["P_all_tsv_conservative_and_3b_rho_rows"]["p"] == 0.5
+    lo, hi = out["P_eligible_kernel"]["wilson95"]
+    assert lo < 0.75 < hi
+
+
+def _rep(i: int, ok: bool) -> dict:
+    return {"replication": i, "eligible_kernel": ok, "support16_conservative": ok, "support16_optimistic": ok,
+            "support_3b": {"rho": 16, "non_rho": 16}}
+
+
+def test_merge_planning_parts() -> None:
+    base = {"schema": "s", "world": {"K": 16}, "world_calibration": {}, "dev_runs": [], "families": [],
+            "not_modelled": {}, "record": "r", "runtime_s": 1.0}
+    a = {**base, "replications": [_rep(0, True), _rep(1, False)]}
+    b = {**base, "replications": [_rep(2, True)]}
+    out = s11.merge_planning([b, a])
+    assert [r["replication"] for r in out["replications"]] == [0, 1, 2]
+    assert out["probabilities"]["P_eligible_kernel"]["k"] == 2
+    with pytest.raises(ValueError, match="overlap"):
+        s11.merge_planning([a, a])
+    with pytest.raises(ValueError, match="differ"):
+        s11.merge_planning([a, {**b, "world": {"K": 8}}])
+
+
+def test_families_are_the_six_v4_kernels() -> None:
+    from analysis.main.pipeline_v4 import FAMILIES_V4
+
+    assert s11.FAMILIES == FAMILIES_V4  # record 2 of 2026-12-07 §2.2

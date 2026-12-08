@@ -33,8 +33,12 @@ main7b's; ``dev_wp5_inputs`` adds the 3B count without a gate). G5 is not comput
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import math
+import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
@@ -192,3 +196,226 @@ def a3_compare(report: Mapping[str, Any], planning: Mapping[str, Any]) -> dict[s
                              "stop": ratio > A3_RATIO})
     return {"status": "STOP" if any(r["stop"] for r in rows) else "PASS", "threshold": A3_RATIO, "rows": rows,
             "not_gated": not_gated}
+
+
+# --- Task 16 additions: the planning probabilities ---------------------------------------------------
+
+FAMILIES: Final = ("lognormal", "lognormal_rho", "gamma", "gamma_rho", "weibull", "weibull_rho")  # = FAMILIES_V4
+STOP_LINE: Final = 0.8
+RECORD_2: Final = "docs/decisions/2026-12-07-paper1-pre-dev-analysis-amendment.md §1.6 (ruling part D)"
+NOT_MODELLED: Final = {
+    "G1": "not a world quantity (telemetry qualification); attested on the pod",
+    "G2": "PASS by construction in WP: ceiling K = 16, no other blocking, no preemption",
+    "G3_dry_run": "cannot leave the support once max_supported_c_adm = 16 = K",
+    "G4": "not a world quantity (K = 1 reduction test on the frozen code)",
+    "G6": "not simulated (simulated drift / completion accounting of the frozen M3 on SELECTION)",
+    "G7": "not a world quantity (decision records)",
+    "G5": "not computed here (a diagnostic, record 2 §1.2; computed in the S11 world runs of Plan D Task 16)",
+    "lambda_cap": "arrival rates use the world's true lambda_cap; the two-replicate estimate's error is not "
+                  "modelled (the signed planning bundle's part d covers a mu(16) shift)",
+}
+
+
+def eligible_kernels(
+    train: Sequence[Mapping[str, Any]], train_rho: Sequence[Mapping[str, Any]], selection: Sequence[Mapping[str, Any]],
+    *, families: Sequence[str] = FAMILIES,
+) -> dict[str, Any]:
+    """Steps 1-2 of ``select_service_family_v4`` without the CRPS ranking: the eligible kernels and the
+    step that found them (1, 2, or 3 = none). Same production calls, same order, same rows."""
+    from analysis.main.length_model import v4_contract
+    from analysis.main.service_model import (
+        apply_mean_scale,
+        duan_mean_scale,
+        family_parts,
+        fit_service,
+        mean_preservation_check,
+    )
+
+    cfg = v4_contract()
+
+    def fit_rows(fam: str) -> Sequence[Mapping[str, Any]]:
+        return train_rho if family_parts(fam)[1] else train
+
+    models: dict[str, Any] = {}
+    checks: dict[str, dict[str, Any]] = {}
+    failures: dict[str, str] = {}
+    for fam in families:
+        try:
+            models[fam] = fit_service(fit_rows(fam), fam, cfg)
+            checks[fam] = mean_preservation_check(models[fam], selection)
+        except (ValueError, ZeroDivisionError, OverflowError) as exc:
+            failures[fam] = str(exc)
+            models.pop(fam, None)
+    summary = {f: {"ratio": c["ratio"], "ci95": c["ci95"]} for f, c in checks.items()}
+    eligible = [f for f in families if f in checks and checks[f]["eligible"]]
+    if eligible:
+        return {"eligible": eligible, "step": 1, "checks": summary, "failures": failures}
+    after: dict[str, dict[str, Any]] = {}
+    for fam, model in models.items():
+        corrected = apply_mean_scale(model, duan_mean_scale(model, fit_rows(fam)))
+        chk = mean_preservation_check(corrected, selection)
+        after[fam] = {"ratio": chk["ratio"], "ci95": chk["ci95"], "eligible": chk["eligible"]}
+    eligible = [f for f in families if f in after and after[f]["eligible"]]
+    return {"eligible": eligible, "step": 2 if eligible else 3, "checks": summary, "checks_after_smearing": after,
+            "failures": failures}
+
+
+def support_by_basis(train_rows: Sequence[Mapping[str, Any]], *, model_id: str) -> dict[str, int]:
+    """F3 support (``wp5_gates.g3_support``) on the fit rows of a ``*_rho`` kernel and of a non-rho kernel."""
+    from analysis.preregistered.wp5_gates import g3_support
+
+    return {"rho": int(g3_support(train_rows, winning_family="lognormal_rho", model_id=model_id)["max_supported_c_adm"]),
+            "non_rho": int(g3_support(train_rows, winning_family="lognormal", model_id=model_id)["max_supported_c_adm"])}
+
+
+def tsv_outcome(eligible: Sequence[str], support: Mapping[str, int]) -> dict[str, bool]:
+    """Eligible kernel and c support to 16 on the winner's fit rows, read conservatively (any eligible
+    ``*_rho`` kernel may win) and optimistically (some eligible kernel's rows reach 16)."""
+    from analysis.main.service_model import family_parts
+
+    if not eligible:
+        return {"eligible_kernel": False, "support16_conservative": False, "support16_optimistic": False}
+    needs = [support["rho"] if family_parts(f)[1] else support["non_rho"] for f in eligible]
+    return {"eligible_kernel": True, "support16_conservative": min(needs) >= 16,
+            "support16_optimistic": max(needs) >= 16}
+
+
+def planning_replication(world: Any, replication: int) -> dict[str, Any]:
+    """One simulated DEV design in WP and its eligible-kernel / support outcomes."""
+    from analysis.rehearsal.worlds_v4 import WP_DEV_RUNS, dev_rows
+
+    t0 = time.perf_counter()
+    rows_by_model: dict[str, list[dict[str, Any]]] = {"main7b": [], "external3b": []}
+    for run in WP_DEV_RUNS:
+        rows_by_model[run.model_id].extend(dev_rows(world, run, replication=replication))
+    seven = rows_by_model["main7b"]
+    train = [r for r in seven if r["split"] == "TRAIN"]
+    train_rho = [r for r in train if r["stage"] == "OPEN-DEV"]
+    selection = [r for r in seven if r["split"] == "SELECTION"]
+    t_sim = time.perf_counter() - t0
+    elig = eligible_kernels(train, train_rho, selection)
+    support = support_by_basis(train, model_id="main7b")
+    support_3b = support_by_basis(rows_by_model["external3b"], model_id="external3b")
+    out = tsv_outcome(elig["eligible"], support)
+    return {"replication": replication, **out, "eligible": elig["eligible"], "step": elig["step"],
+            "checks": elig["checks"], "checks_after_smearing": elig.get("checks_after_smearing"),
+            "fit_failures": elig["failures"], "support_7b": support, "support_3b": support_3b,
+            "c1_rows_7b_rho": sum(1 for r in train_rho if r["c_adm"] == 1),
+            "c1_rows_3b_rho": sum(1 for r in rows_by_model["external3b"]
+                                  if r["stage"] == "OPEN-DEV-3B" and r["c_adm"] == 1),
+            "seconds": {"simulate": t_sim, "total": time.perf_counter() - t0}}
+
+
+def _wilson(k: int, n: int, z: float = 1.959964) -> tuple[float, float]:
+    if n == 0:
+        return (0.0, 1.0)
+    p = k / n
+    den = 1 + z * z / n
+    mid = (p + z * z / (2 * n)) / den
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return (max(0.0, mid - half), min(1.0, mid + half))
+
+
+def summarise_probabilities(reps: Sequence[Mapping[str, Any]], *, stop_line: float = STOP_LINE) -> dict[str, Any]:
+    n = len(reps)
+
+    def prob(pred: Any) -> dict[str, Any]:
+        k = sum(1 for r in reps if pred(r))
+        p = k / n if n else float("nan")
+        return {"k": k, "n": n, "p": p, "wilson95": list(_wilson(k, n)), "stop_line": stop_line,
+                "below_stop_line": p < stop_line}
+
+    def s3b(r: Mapping[str, Any]) -> bool:
+        return r["support_3b"]["rho"] >= 16
+
+    return {
+        "replications": n,
+        "P_eligible_kernel": prob(lambda r: r["eligible_kernel"]),
+        "P_all_tsv_conservative": prob(lambda r: r["support16_conservative"]),
+        "P_all_tsv_optimistic": prob(lambda r: r["support16_optimistic"]),
+        "P_support16_3b_rho_rows": prob(s3b),
+        "P_all_tsv_conservative_and_3b_rho_rows": prob(lambda r: r["support16_conservative"] and s3b(r)),
+    }
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def run_planning(repo_dir: Path, out_path: Path, *, replications: int, start: int = 0) -> dict[str, Any]:
+    from analysis.rehearsal.worlds_v4 import (
+        WP_CAL_PATH,
+        WP_DEV_RUNS,
+        make_wp,
+        planning_world_summary,
+    )
+
+    world = make_wp(repo_dir)
+    t0 = time.time()
+    reps = []
+    for r in range(start, start + replications):
+        reps.append(planning_replication(world, r))
+        last = reps[-1]
+        print(f"rep {r}: eligible {last['eligible']} step {last['step']} support7b {last['support_7b']} "
+              f"support3b {last['support_3b']} {time.time() - t0:.0f}s", flush=True)
+    out = {
+        "schema": "paper1-s11-planning-probabilities-v1",
+        "record": RECORD_2,
+        "world": planning_world_summary(world),
+        "world_calibration": {"path": str(WP_CAL_PATH), "sha256": _sha256(Path(repo_dir) / WP_CAL_PATH)},
+        "dev_runs": [{"run_id": r.run_id, "model_id": r.model_id, "stage": r.stage, "cell_id": r.cell_id,
+                      "split": r.split, "seed": r.seed, "n": r.n, "rho": r.rho, "closed_k": r.closed_k}
+                     for r in WP_DEV_RUNS],
+        "families": list(FAMILIES),
+        "not_modelled": NOT_MODELLED,
+        "probabilities": summarise_probabilities(reps),
+        "replications": reps,
+        "runtime_s": time.time() - t0,
+    }
+    Path(out_path).write_text(json.dumps(out, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return out
+
+
+def merge_planning(parts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Merge planning outputs of disjoint replication ranges (run in parallel) into one."""
+    if not parts:
+        raise ValueError("nothing to merge")
+    same = ("schema", "world", "world_calibration", "dev_runs", "families", "not_modelled")
+    for part in parts[1:]:
+        for key in same:
+            if part[key] != parts[0][key]:
+                raise ValueError(f"planning parts differ in {key!r}")
+    reps = sorted((r for p in parts for r in p["replications"]), key=lambda r: r["replication"])
+    ids = [r["replication"] for r in reps]
+    if len(set(ids)) != len(ids):
+        raise ValueError("planning parts overlap in replications")
+    out = {key: parts[0][key] for key in (*same, "record")}
+    out.update(probabilities=summarise_probabilities(reps), replications=reps,
+               runtime_s_by_part=[p["runtime_s"] for p in parts])
+    return out
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    plan = sub.add_parser("planning", help="P(eligible kernel) and P(all TSV gates) in WP (Plan D Task 16)")
+    plan.add_argument("--repo-dir", type=Path, default=Path.cwd())
+    plan.add_argument("--replications", type=int, required=True)
+    plan.add_argument("--start", type=int, default=0)
+    plan.add_argument("--out", type=Path, required=True)
+    merge = sub.add_parser("merge", help="merge planning outputs of disjoint replication ranges")
+    merge.add_argument("parts", type=Path, nargs="+")
+    merge.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.command == "merge":
+        out = merge_planning([json.loads(p.read_text(encoding="utf-8")) for p in args.parts])
+        args.out.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    else:
+        out = run_planning(args.repo_dir, args.out, replications=args.replications, start=args.start)
+    json.dump(out["probabilities"], sys.stdout, indent=1, sort_keys=True)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
