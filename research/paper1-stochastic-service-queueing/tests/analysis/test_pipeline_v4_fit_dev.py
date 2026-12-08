@@ -398,3 +398,71 @@ def test_dev_fit_no_kernel_has_no_q_adm_diagnostic(dev_tree, monkeypatch):
     monkeypatch.setattr(sm, "mean_preservation_check", lambda m, s: {"eligible": False, "ratio": 0.5})
     fit = pv4.fit_dev_v4(dev_tree.campaign, dev_tree.assets, dev_tree.config)
     assert fit.q_adm_residual == {"status": "NOT_EVALUATED", "reason": "NO_QUALIFIED_KERNEL", "gate": False}
+
+
+# Reviewer ruling 2026-12-08 (second) Q25: with no eligible kernel (S0 = NOT_FITTED) the L1 and
+# L1-const conclusions are still computed in full. The FINAL producer of those conclusions
+# (evaluate_final_v4, Plan D Task 10) is not built yet, so this test runs at the deepest existing
+# level: the DEV fit's L1 inputs (mu-hat, lambda-hat_cap, deadline grid, d0) and the L1 / L1-const
+# prediction and verdict functions (queue_models.simulate_scenario_lps, evaluation_v4.evaluate_cell),
+# none of which takes the kernel or S0.
+
+
+def _l1_scenario(qm, run_id: str, rate_rps: float, n: int, seed: int):
+    rng = random.Random(seed)
+    t, attempts = 0.0, []
+    for i in range(n):
+        t += rng.expovariate(rate_rps)
+        attempts.append(qm.PlannedAttempt(
+            attempt_index=i, request_id=f"{run_id}-measurement-{i:06d}", phase="MEASUREMENT",
+            planned_offset_s=t, input_tokens=256, output_max_tokens=128, task_class="MIX1",
+            generation_mode="NATURAL_EOS"))
+    return qm.QueueScenario(
+        run_id=run_id, model_id="main7b", stage="E3", arrival_mode="POISSON_RHO",
+        generation_mode="NATURAL_EOS", rho_target=0.5, planned_rate_rps=rate_rps,
+        schedule_sha256="a" * 64, arrival_source="FROZEN_CONCRETE_SCHEDULE",
+        initial_condition="FINITE_WINDOW_EMPTY_START", warmup_attempts=(),
+        measurement_attempts=tuple(attempts), initial_condition_evidence="DRAIN_VERIFIED")
+
+
+def test_no_eligible_kernel_still_computes_l1_and_l1_const_in_full(dev_tree, dev_fit, monkeypatch):
+    from analysis.main import queue_models as qm
+
+    assert dev_fit.selection_report is not None  # the kernel-qualified reference fit
+    monkeypatch.setattr(sm, "mean_preservation_check", lambda m, s: {"eligible": False, "ratio": 0.5})
+    fit = pv4.fit_dev_v4(dev_tree.campaign, dev_tree.assets, dev_tree.config)
+    assert fit.selection_report is None and fit.s0_status == pv4.S0_NOT_FITTED_NO_KERNEL
+    # every L1 / L1-const input is computed in full and is the same as with a qualified kernel
+    assert fit.mu_hat["status"] == "COMPUTED" and fit.mu_hat == dev_fit.mu_hat
+    assert len(fit.mu_hat["estimate"]["levels"]) == pv4.MU_HAT_K
+    assert fit.lambda_cap_rps == dev_fit.lambda_cap_rps == LAMBDA_CAP
+    assert fit.deadlines_s == dev_fit.deadlines_s and fit.d0_s == dev_fit.d0_s
+    assert fit.deadline_source == dev_fit.deadline_source
+    # the L1 / L1-const predictions and verdicts read only those inputs. The fixture's mu-hat does
+    # not pass the precision gate (``used`` is null at every level), so synthetic rates anchored at
+    # mu(K) = lambda-hat_cap of the fit stand in for mu-hat(c).
+    rates = tuple(fit.lambda_cap_rps * min(c, 8) / 8 for c in range(1, pv4.MU_HAT_K + 1))
+    rate_rps = 0.5 * fit.lambda_cap_rps
+    predicted: dict[str, dict[str, dict]] = {"L1": {}, "L1-const": {}}
+    measured: dict[str, dict] = {}
+    for seed in (47, 61, 79):
+        run_id = f"E3-RHO050-seed{seed}"
+        scenario = _l1_scenario(qm, run_id, rate_rps, 300, seed)
+        policy = sm.QueuePolicy(mc_replications=20, base_seed=20261013,
+                                final_schedule_sha256_by_run={run_id: "a" * 64})
+        for model, by_run in predicted.items():
+            pred = qm.simulate_scenario_lps(scenario, rates, policy=policy, deadlines_s=fit.deadlines_s,
+                                            queue_model=model)
+            assert pred.status == "SIMULATED", (model, pred.reason)
+            by_run[run_id] = ev.prediction_summary(pred, fit.d0_s)
+        l1 = predicted["L1"][run_id]
+        measured[run_id] = {"mean_total_s": 1.02 * l1["mean_total_s"], "p95_total_s": 1.02 * l1["p95_total_s"],
+                            "p99_total_s": 1.02 * l1["p99_total_s"], "deadline_prob": l1["deadline_prob"],
+                            "n_completed": 300, "unresolved_share": 0.0}
+    cell = ev.evaluate_cell(measured, predicted, final_cell=False)
+    assert set(cell) == {"L1", "L1-const"}
+    for model in ("L1", "L1-const"):
+        metrics = cell[model]["metrics"]
+        assert set(metrics) == set(ev.METRICS)
+        for row in metrics.values():
+            assert row["verdict"] in ("PASS", "FAIL", "INCONCLUSIVE") and row["n_runs"] == 3
