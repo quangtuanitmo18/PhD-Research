@@ -2729,6 +2729,24 @@ def _length_model_from_payload(
     return model
 
 
+# Plan D Task 6 (DR-2 R4.6; index ruling 2026-12-05, 3B manifest CARRIED_FROM_7B; reviewer ruling
+# 2026-12-08 Q27): the 3B manifest carries the 7B SelectionReport verbatim except ``winning_model``
+# (the 3B refit) and ``scoring_mode``; its selection_provenance names the parent 7B manifest and the
+# digest of the carried fields, checked against the embedded report whenever the manifest is validated.
+CARRIED_SCORING_MODE = "CARRIED_FROM_7B"
+CARRIED_EVIDENCE_KIND = "CARRIED_FROM_7B_SELECTION"
+PARENT_SELECTION_PROVENANCE_KEYS = ("parent_manifest_sha256", "parent_selection_report_sha256")
+_CARRIED_REPORT_EXCLUDED = ("winning_model", "scoring_mode")
+
+
+def carried_selection_report_sha256(report: SelectionReport) -> str:
+    """Canonical SHA-256 of a SelectionReport payload without ``winning_model`` and ``scoring_mode``:
+    the fields a 3B manifest carries from the 7B report. Equal for the 7B report and its carried copy,
+    so the 3B manifest verifies its carried fields without the parent at hand."""
+    payload = _selection_report_to_payload(report)
+    return _canonical_payload_sha256({k: v for k, v in payload.items() if k not in _CARRIED_REPORT_EXCLUDED})
+
+
 def _selection_report_to_payload(report: SelectionReport) -> dict[str, object]:
     if not isinstance(report, SelectionReport):
         raise ManifestIntegrityError("selection_report must be a SelectionReport")
@@ -2829,7 +2847,7 @@ def _selection_report_to_payload(report: SelectionReport) -> dict[str, object]:
             f"selection_report.winning_family={report.winning_family!r} violates tie-break winner {expected_winner!r}"
         )
 
-    if report.scoring_mode not in ("ORACLE", "ONLINE"):
+    if report.scoring_mode not in ("ORACLE", "ONLINE", CARRIED_SCORING_MODE):
         raise ManifestIntegrityError(
             f"invalid selection_report.scoring_mode: {report.scoring_mode!r}"
         )
@@ -3574,6 +3592,36 @@ def build_t10_evaluation_policy(
     return policy
 
 
+def _validate_carried_provenance(prov: Mapping[str, object], selection_report: SelectionReport) -> None:
+    """Plan D Task 6: a CARRIED_FROM_7B report needs evidence_kind CARRIED_FROM_7B_SELECTION, both
+    parent hex64 keys, and ``parent_selection_report_sha256`` equal to the carried-field digest of the
+    embedded report; any other report carries none of these."""
+    carried = selection_report.scoring_mode == CARRIED_SCORING_MODE
+    ev_kind = prov["evidence_kind"]
+    present = [k for k in PARENT_SELECTION_PROVENANCE_KEYS if k in prov]
+    if not carried:
+        if ev_kind == CARRIED_EVIDENCE_KIND or present:
+            raise ManifestIntegrityError(
+                f"selection_provenance has parent keys {present} / evidence_kind {ev_kind!r} but the "
+                f"selection report is not {CARRIED_SCORING_MODE}"
+            )
+        return
+    if ev_kind != CARRIED_EVIDENCE_KIND:
+        raise ManifestIntegrityError(
+            f"a {CARRIED_SCORING_MODE} report needs selection_provenance.evidence_kind {CARRIED_EVIDENCE_KIND!r}, got {ev_kind!r}"
+        )
+    for key in PARENT_SELECTION_PROVENANCE_KEYS:
+        if key not in prov:
+            raise ManifestIntegrityError(f"a {CARRIED_SCORING_MODE} report needs selection_provenance.{key}")
+        _require_hex64(prov[key], f"selection_provenance.{key}")
+    actual = carried_selection_report_sha256(selection_report)
+    if prov["parent_selection_report_sha256"] != actual:
+        raise ManifestIntegrityError(
+            f"selection_provenance.parent_selection_report_sha256 {prov['parent_selection_report_sha256']} != "
+            f"digest of the carried report fields {actual}"
+        )
+
+
 def _validate_freeze_context(
     ctx: FreezeContext,
     *,
@@ -3654,6 +3702,7 @@ def _validate_freeze_context(
         raise ManifestIntegrityError(
             f"invalid selection_provenance.evidence_kind: {ev_kind!r}"
         )
+    _validate_carried_provenance(ctx.selection_provenance, selection_report)
 
     if not isinstance(ctx.source_file_digests, Mapping):
         raise ManifestIntegrityError("freeze_context.source_file_digests must be a mapping")
@@ -4139,6 +4188,32 @@ def _fsync_directory(directory: Path) -> None:
 G5_RECEIPT_KEY = "g5_diagnostic"
 # Plan D Task 5: the v2 receipt may name the manifest a manifest derives from (3B from 7B; null for 7B).
 PARENT_MANIFEST_RECEIPT_KEY = "parent_manifest_sha256"
+# Plan D Task 6 additions A5, A6 (reviewer ruling 2026-12-07 C.2): the 3B receipt records the refit of
+# the 7B family on 3B TRAIN (rows, run ids, row count; for a *_rho family the loads, gamma_rho and
+# whether gamma_rho is identified). Written only beside a non-null parent_manifest_sha256.
+REFIT_3B_RECEIPT_KEY = "refit_3b"
+_REFIT_3B_KEYS = frozenset({"family", "fit_rows", "run_ids", "n_rows", "mean_scale", "mean_preservation"})
+_REFIT_3B_RHO_KEYS = frozenset({"loads", "gamma_rho_identified", "gamma_rho"})
+
+
+def _validate_refit_3b_block(block: object) -> dict[str, object]:
+    """Check the shape of the 3B refit record; return a JSON-normalised copy."""
+    if not isinstance(block, Mapping):
+        raise ManifestIntegrityError(f"{REFIT_3B_RECEIPT_KEY} must be a mapping")
+    keys = set(block)
+    if keys not in (set(_REFIT_3B_KEYS), set(_REFIT_3B_KEYS | _REFIT_3B_RHO_KEYS)):
+        raise ManifestIntegrityError(f"{REFIT_3B_RECEIPT_KEY}: keys {sorted(keys)} are not the refit record keys")
+    out = _deep_normalize_json_value(dict(block), REFIT_3B_RECEIPT_KEY)
+    assert isinstance(out, dict)
+    if out["family"] not in _COMPLEXITY_RANK or family_parts(str(out["family"]))[1] != ("loads" in out):
+        raise ManifestIntegrityError(f"{REFIT_3B_RECEIPT_KEY}: family {out['family']!r} and the rho fields disagree")
+    runs = out["run_ids"]
+    if not isinstance(runs, list) or not runs or not all(isinstance(r, str) and r for r in runs):
+        raise ManifestIntegrityError(f"{REFIT_3B_RECEIPT_KEY}: run_ids must be a non-empty list of strings")
+    _require_strict_int(out["n_rows"], f"{REFIT_3B_RECEIPT_KEY}.n_rows", minimum=1)
+    if "loads" in out and not isinstance(out["gamma_rho_identified"], bool):
+        raise ManifestIntegrityError(f"{REFIT_3B_RECEIPT_KEY}: gamma_rho_identified must be a bool")
+    return out
 _G5_RECEIPT_FIELDS = frozenset({
     "gate", "role", "blocks", "outcome", "adequacy_decision", "report_sha256", "failing_sub_gates",
     "table3_g5_status", "caption_g5_status", "adequacy_claim_allowed", "record",
@@ -4180,6 +4255,7 @@ def write_frozen_model_bundle(
     sealed_final_inventory_sha256: str | None = None,
     g5_diagnostic: Mapping[str, object] | None = None,
     parent_manifest_sha256: str | None = _NO_PARENT_KEY,
+    refit_3b: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Atomically publish manifest.json and freeze-receipt.json into a new output_dir without overwrite.
 
@@ -4189,7 +4265,8 @@ def write_frozen_model_bundle(
     only) adds the v4 G5 status block (record 2 of 2026-12-07 §1.2); without it the bytes are as before.
     ``parent_manifest_sha256`` (v2 only; Plan D Task 5) adds that key, a hex64 digest (the 7B
     manifest a 3B manifest derives from) or ``None`` (written as null: the v4 7B freeze); when the
-    keyword is not passed the key is absent and the bytes are as before.
+    keyword is not passed the key is absent and the bytes are as before. ``refit_3b`` (Plan D Task 6)
+    adds the 3B refit record; it needs a non-null ``parent_manifest_sha256``.
     """
     sealed_digest: str | None = None
     if sealed_final_inventory_sha256 is not None:
@@ -4203,6 +4280,13 @@ def write_frozen_model_bundle(
             raise ManifestIntegrityError("parent_manifest_sha256 is written only into the v2 (v4 freeze) receipt")
         if parent_manifest_sha256 is not None:
             parent_digest = _require_hex64(parent_manifest_sha256, "parent_manifest_sha256")
+    refit_block: dict[str, object] | None = None
+    if refit_3b is not None:
+        if parent_digest is None:
+            raise ManifestIntegrityError(
+                f"{REFIT_3B_RECEIPT_KEY} is written only into a v2 receipt with a parent_manifest_sha256"
+            )
+        refit_block = _validate_refit_3b_block(refit_3b)
     g5_block: dict[str, object] | None = None
     if g5_diagnostic is not None:
         if sealed_digest is None:
@@ -4259,6 +4343,8 @@ def write_frozen_model_bundle(
         receipt_core[G5_RECEIPT_KEY] = g5_block
     if write_parent:
         receipt_core[PARENT_MANIFEST_RECEIPT_KEY] = parent_digest
+    if refit_block is not None:
+        receipt_core[REFIT_3B_RECEIPT_KEY] = refit_block
     receipt_sha256 = _canonical_payload_sha256(receipt_core)
     receipt_full = {
         **receipt_core,
@@ -4304,7 +4390,7 @@ def read_verified_freeze_receipt(receipt_path: Path, *, expected_receipt_sha256:
     """Read and verify a model-freeze receipt (v1 or v2) against an external receipt SHA-256 anchor.
 
     Checks the key set per schema (v2: the v1 keys, ``sealed_final_inventory_sha256`` and the
-    optional ``g5_diagnostic`` / ``parent_manifest_sha256``), the hex fields and the recomputed
+    optional ``g5_diagnostic`` / ``parent_manifest_sha256`` / ``refit_3b``), the hex fields and the recomputed
     ``receipt_sha256``; returns the verified mapping. The receipt half of
     ``load_frozen_model_bundle`` (Plan D Task 5); Plan C's gate reads the v2 fields through it.
     """
@@ -4335,7 +4421,7 @@ def read_verified_freeze_receipt(receipt_path: Path, *, expected_receipt_sha256:
         expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V1
     elif (
         expected_receipt_keys | {"sealed_final_inventory_sha256"} <= receipt_keys
-        and v2_optional <= {G5_RECEIPT_KEY, PARENT_MANIFEST_RECEIPT_KEY}
+        and v2_optional <= {G5_RECEIPT_KEY, PARENT_MANIFEST_RECEIPT_KEY, REFIT_3B_RECEIPT_KEY}
     ):
         expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V2
         if G5_RECEIPT_KEY in receipt_obj:
@@ -4343,6 +4429,10 @@ def read_verified_freeze_receipt(receipt_path: Path, *, expected_receipt_sha256:
         parent = receipt_obj.get(PARENT_MANIFEST_RECEIPT_KEY)
         if parent is not None:
             _require_hex64(parent, f"receipt.{PARENT_MANIFEST_RECEIPT_KEY}")
+        if REFIT_3B_RECEIPT_KEY in receipt_obj:
+            if parent is None:
+                raise ManifestIntegrityError(f"receipt.{REFIT_3B_RECEIPT_KEY} needs a non-null parent_manifest_sha256")
+            _validate_refit_3b_block(receipt_obj[REFIT_3B_RECEIPT_KEY])
     else:
         raise ManifestIntegrityError(
             f"freeze-receipt.json keys mismatch: {sorted(receipt_obj.keys())}"
