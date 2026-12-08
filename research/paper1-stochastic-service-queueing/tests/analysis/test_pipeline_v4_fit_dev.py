@@ -324,3 +324,77 @@ def test_b4_fallback_rows_read_one_place():
         pv4.b4_fallback_rows({**diag, "crps_fallback_rows": 2})
     with pytest.raises(ValueError, match="not a b4 scoring"):
         pv4.b4_fallback_rows({"methods": []})
+
+
+# ---------------------------------------------------------------- batch plan A3: Q_adm residual diagnostic
+# Record 2 of 2026-12-07 §2.4 (Category A, reviewer ruling 2026-12-08 Q2): on SELECTION, the residual of
+# ln S under the frozen kernel against ln(1+Q_adm): mean residual per Q_adm level with n >= 100 and a
+# descriptive slope. It gates nothing and is never a kernel covariate.
+
+
+def _q_rows(model, rows, plan):
+    """Rows whose ln S sits exactly ``shift`` above E[ln S] of the frozen kernel at Q_adm level q."""
+    out, i = [], 0
+    for q, count, shift in plan:
+        for row in rows[i:i + count]:
+            x, z = pv4._kernel_x_z(model, row)
+            e_log = sm.expected_log_s(sm.service_distribution_spec(model, x, z, row["output_tokens"]))
+            out.append({**row, "q_adm": q, "service_s": math.exp(e_log + shift)})
+        i += count
+    return out
+
+
+def test_q_adm_residual_diagnostic_by_hand():
+    dev, _adm = _dev()
+    model = sm.fit_service(list(dev.train_kernel), "lognormal", v4_contract())
+    plan = [(0, 150, 0.0), (2, 120, 0.1), (5, 30, 0.4)]
+    rows = _q_rows(model, list(dev.selection_family), plan)
+    out = pv4.q_adm_residual_diagnostic(model, rows)
+    assert out["gate"] is False and out["kernel_covariate"] is False and out["split"] == "SELECTION"
+    assert out["n_min"] == 100 and out["n_rows"] == 300 and out["kernel_family"] == "lognormal"
+    lv = out["by_q_adm"]
+    assert list(lv) == ["0", "2", "5"]
+    assert lv["0"]["n"] == 150 and lv["0"]["mean_residual"] == pytest.approx(0.0, abs=1e-12)
+    assert lv["2"]["n"] == 120 and lv["2"]["mean_residual"] == pytest.approx(0.1, abs=1e-12)
+    # n = 30 < 100: counted, no mean reported
+    assert lv["5"] == {"n": 30, "mean_residual": None, "reported": False}
+    # descriptive OLS slope of the residual on ln(1 + Q_adm) over every row
+    xs = [math.log1p(q) for q, c, _s in plan for _ in range(c)]
+    ys = [s for _q, c, s in plan for _ in range(c)]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sum((x - mx) ** 2 for x in xs)
+    assert out["slope_on_ln1p_q_adm"]["slope"] == pytest.approx(b, abs=1e-12)
+    assert out["slope_on_ln1p_q_adm"]["intercept"] == pytest.approx(my - b * mx, abs=1e-12)
+    assert out["slope_on_ln1p_q_adm"]["n"] == 300
+
+
+def test_q_adm_residual_diagnostic_rho_kernel_and_refusals():
+    dev, _adm = _dev(rho_effect=0.4)
+    model = sm.fit_service(list(dev.train_rho), "lognormal_rho", v4_contract())
+    rows = _q_rows(model, list(dev.selection_family), [(0, 100, 0.05), (1, 100, 0.05)])
+    out = pv4.q_adm_residual_diagnostic(model, rows)  # rho_target enters E[ln S] of a *_rho kernel
+    assert out["by_q_adm"]["1"]["mean_residual"] == pytest.approx(0.05, abs=1e-12)
+    assert out["slope_on_ln1p_q_adm"]["slope"] == pytest.approx(0.0, abs=1e-12)
+    single = pv4.q_adm_residual_diagnostic(model, rows[:100])  # one level: no slope
+    assert single["slope_on_ln1p_q_adm"] == {"slope": None, "intercept": None, "n": 100,
+                                             "reason": "fewer than two distinct Q_adm levels"}
+    with pytest.raises(ValueError, match="q_adm"):
+        pv4.q_adm_residual_diagnostic(model, [{**rows[0], "q_adm": None}])
+    with pytest.raises(ValueError, match="service_s"):
+        pv4.q_adm_residual_diagnostic(model, [{**rows[0], "service_s": 0.0}])
+    with pytest.raises(ValueError, match="no rows"):
+        pv4.q_adm_residual_diagnostic(model, [])
+    with pytest.raises(ValueError, match="SELECTION"):
+        pv4.q_adm_residual_diagnostic(model, [{**rows[0], "split": "TRAIN"}])
+
+
+def test_dev_fit_carries_the_q_adm_diagnostic(dev_fit, dev_tree):
+    diag = dev_fit.q_adm_residual
+    assert diag["gate"] is False and diag["kernel_family"] == dev_fit.selection_report.winning_family
+    assert diag["n_rows"] == len([r for r in _sel_runs(dev_tree)]) * 30  # every OPEN-DEV SELECTION row
+
+
+def test_dev_fit_no_kernel_has_no_q_adm_diagnostic(dev_tree, monkeypatch):
+    monkeypatch.setattr(sm, "mean_preservation_check", lambda m, s: {"eligible": False, "ratio": 0.5})
+    fit = pv4.fit_dev_v4(dev_tree.campaign, dev_tree.assets, dev_tree.config)
+    assert fit.q_adm_residual == {"status": "NOT_EVALUATED", "reason": "NO_QUALIFIED_KERNEL", "gate": False}

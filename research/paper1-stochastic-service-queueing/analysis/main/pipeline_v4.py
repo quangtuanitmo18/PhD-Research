@@ -322,6 +322,82 @@ def h3_dev_v4(
 
 
 # ------------------------------------------------------------------------------------------------
+# Batch plan A3: the Q_adm residual diagnostic (record 2 of 2026-12-07 §2.4; Category A, reviewer
+# ruling 2026-12-08 Q2). Diagnostic only: it gates nothing and Q_adm is never a kernel covariate.
+
+Q_ADM_DIAGNOSTIC_N_MIN: Final = 100  # record 2 §2.4: "mean residual per Q_adm level with n >= 100"
+Q_ADM_DIAGNOSTIC_RECORD: Final = "record 2 of 2026-12-07 §2.4"
+
+
+def _ols(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float]:
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxx = sum((x - mx) ** 2 for x in xs)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sxx
+    return slope, my - slope * mx
+
+
+def q_adm_residual_diagnostic(model: Any, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Record 2 §2.4: on SELECTION, the residual r = ln S - E[ln S | x, z, N] under the frozen kernel
+    ``model`` against ln(1+Q_adm): the mean residual per Q_adm level with n >= ``Q_ADM_DIAGNOSTIC_N_MIN``
+    (a level below it is counted, its mean not reported) and the descriptive OLS slope (with intercept)
+    of r on ln(1+Q_adm) over every row. ``model`` is used as frozen (a Duan factor in its intercept
+    shifts every residual by the same constant). Gates nothing; changes no kernel."""
+    import math
+
+    from analysis.main.service_model import expected_log_s, service_distribution_spec
+
+    if not rows:
+        raise ValueError("Q_adm residual diagnostic: no rows")
+    if getattr(model, "uses_q_adm", False):
+        raise ValueError(f"Q_adm residual diagnostic: kernel {model.family!r} reads Q_adm ({Q_ADM_DIAGNOSTIC_RECORD}, §2.2)")
+    by_level: dict[int, list[float]] = {}
+    xs: list[float] = []
+    ys: list[float] = []
+    for row in rows:
+        if str(row.get("split", "")).strip().upper() != "SELECTION":
+            raise ValueError(f"Q_adm residual diagnostic: row {row.get('request_id')} is not a SELECTION row")
+        q = row.get("q_adm")
+        if isinstance(q, bool) or not isinstance(q, int) or q < 0:
+            raise ValueError(f"Q_adm residual diagnostic: row {row.get('request_id')} has q_adm {q!r}")
+        s_val = row.get("service_s")
+        if isinstance(s_val, bool) or not isinstance(s_val, (int, float)) or not (0.0 < float(s_val) < math.inf):
+            raise ValueError(f"Q_adm residual diagnostic: row {row.get('request_id')} has service_s {s_val!r}")
+        x, z = _kernel_x_z(model, row)
+        spec = service_distribution_spec(model, x, z, int(row["output_tokens"]))
+        r = math.log(float(s_val)) - expected_log_s(spec)
+        by_level.setdefault(q, []).append(r)
+        xs.append(math.log1p(q))
+        ys.append(r)
+    levels = {}
+    for q in sorted(by_level):
+        vals = by_level[q]
+        enough = len(vals) >= Q_ADM_DIAGNOSTIC_N_MIN
+        levels[str(q)] = {"n": len(vals), "mean_residual": sum(vals) / len(vals) if enough else None,
+                          "reported": enough}
+    if len(by_level) < 2:
+        slope = {"slope": None, "intercept": None, "n": len(ys), "reason": "fewer than two distinct Q_adm levels"}
+    else:
+        b, a = _ols(xs, ys)
+        slope = {"slope": b, "intercept": a, "n": len(ys)}
+    return {
+        "diagnostic": "Q_ADM_RESIDUAL",
+        "record": Q_ADM_DIAGNOSTIC_RECORD,
+        "split": "SELECTION",
+        "gate": False,
+        "kernel_covariate": False,
+        "kernel_family": str(model.family),
+        "residual": "ln S - E[ln S | x, z, N] under the frozen kernel",
+        "n_min": Q_ADM_DIAGNOSTIC_N_MIN,
+        "n_rows": len(ys),
+        "by_q_adm": levels,
+        "slope_on_ln1p_q_adm": slope,
+    }
+
+
+Q_ADM_NOT_EVALUATED: Final = {"status": "NOT_EVALUATED", "reason": "NO_QUALIFIED_KERNEL", "gate": False}
+
+
+# ------------------------------------------------------------------------------------------------
 # Plan D Task 4: fit_dev_v4 and DevFit (no FINAL input). Record 2 of 2026-12-07 §2.2 (six kernels),
 # §3 (mean-preservation gate as the code computes it; train_rho per DR-2 R4.4 point 1); record 1 of
 # 2026-12-07 §5e and §12 item 2 (mu-hat pools every OPEN-DEV TRAIN cell of the model, 0.20
@@ -359,6 +435,7 @@ class DevFit:
     deadline_source: dict[str, Any]
     d0_s: float
     h3: dict[str, Any]
+    q_adm_residual: dict[str, Any]  # record 2 §2.4 (batch plan A3): diagnostic only
     hazard_side_check: dict[str, Any]
     provenance: dict[str, Any]
     b4_fallback_rows_by_family: dict[str, int]
@@ -499,6 +576,9 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
         h3 = h3_dev_v4(dev, rows_report["admissions_by_run"], selection_report=report,
                        lambda_cap_rps=float(lambda_cap))
     lap("h3")
+    q_adm_residual = (dict(Q_ADM_NOT_EVALUATED) if report is None
+                      else q_adm_residual_diagnostic(report.winning_model, dev.selection_family))
+    lap("q_adm_residual")
     fallback = ({} if report is None else
                 {fam: b4_fallback_rows(diag) for fam, diag in sorted(report.numerical_diagnostics_by_family.items())})
     provenance = {
@@ -521,7 +601,8 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
         s0_status=s0_status, mu_hat=_jsonable(mu_hat),
         lambda_cap_rps=None if lambda_cap is None else float(lambda_cap),
         deadlines_s=tuple(float(d) for d in deadlines), deadline_source=_jsonable(source), d0_s=float(d0),
-        h3=_jsonable(h3), hazard_side_check=_jsonable(hazard_side_check), provenance=_jsonable(provenance),
+        h3=_jsonable(h3), q_adm_residual=_jsonable(q_adm_residual),
+        hazard_side_check=_jsonable(hazard_side_check), provenance=_jsonable(provenance),
         b4_fallback_rows_by_family=fallback, timing_s=_jsonable(timing),
     )
 
@@ -544,6 +625,7 @@ def _dev_fit_payload(fit: DevFit) -> dict[str, Any]:
         "deadline_source": fit.deadline_source,
         "d0_s": fit.d0_s,
         "h3": fit.h3,
+        "q_adm_residual": fit.q_adm_residual,
         "hazard_side_check": fit.hazard_side_check,
         "provenance": fit.provenance,
         "b4_fallback_rows_by_family": fit.b4_fallback_rows_by_family,
@@ -599,6 +681,7 @@ def load_dev_fit(path: Path, *, expected_sha256: str) -> DevFit:
         deadline_source=body["deadline_source"],
         d0_s=float(body["d0_s"]),
         h3=body["h3"],
+        q_adm_residual=body["q_adm_residual"],
         hazard_side_check=body["hazard_side_check"],
         provenance=body["provenance"],
         b4_fallback_rows_by_family={str(k): int(v) for k, v in body["b4_fallback_rows_by_family"].items()},
@@ -681,6 +764,7 @@ __all__ = [
     "h3_dev_v4",
     "load_dev_fit",
     "m8_final_v4",
+    "q_adm_residual_diagnostic",
     "refit_3b_kernel",
     "s7_block_v4",
     "write_dev_fit",
