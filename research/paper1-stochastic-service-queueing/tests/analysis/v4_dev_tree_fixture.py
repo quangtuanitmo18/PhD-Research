@@ -51,9 +51,11 @@ def _service_s(lin: int, n: int, c: int, rho: float | None, rng: random.Random, 
 
 
 def _simulate(run_id: str, n_req: int, rho: float | None, mode: str, rng: random.Random, sigma: float,
-              sequential: bool):
+              sequential: bool, burst: bool = False):
     """Admissions with no queue (K slots, never full at these loads): c_adm = running count after
-    admission. Returns attempts for RunSpec, the per-row C_adm and the engine timing."""
+    admission. Returns attempts for RunSpec, the per-row C_adm and the engine timing. ``burst``: K
+    arrivals 1 us apart after the engine drains, so every level c = 1..K is visited once per burst
+    (enough C_adm support for WP5 F3 up to K; reviewer ruling 2026-12-08 Q31 (a) test fixture)."""
     attempts, c_adm, timing = [], [], []
     running: dict[str, int] = {}  # engine id -> finish ns
     t = T0
@@ -63,6 +65,8 @@ def _simulate(run_id: str, n_req: int, rho: float | None, mode: str, rng: random
         n = CAP_M if mode == "FIXED_LENGTH" else rng.randint(4, CAP_M - 1)
         if sequential and running:
             t = max(running.values()) + 1_000
+        elif burst:
+            t = (max(running.values()) + 1_000) if (i % K == 0 and running) else t + 1_000
         else:
             t += round(rng.expovariate(rate) * S) + 1_000
         for eng, fin in list(running.items()):
@@ -137,8 +141,9 @@ def _write_qualification(campaign: Path, model_id: str) -> None:
 
 def build_dev_tree(root: Path, model_id: str = "main7b", *, n_req: int = 30, s0_req: int = 210,
                    sigma: float = 0.05, train_loads: tuple[float, ...] | None = None,
-                   sealed_final: bool = False, seed: int = 7) -> DevTree:
-    """The DEV runs the fit reads, with the real run ids of the model's v4 DEV config."""
+                   sealed_final: bool = False, seed: int = 7, burst_open_dev: bool = False) -> DevTree:
+    """The DEV runs the fit reads, with the real run ids of the model's v4 DEV config.
+    ``burst_open_dev``: the OPEN-DEV TRAIN runs admit in bursts of K (``_simulate``)."""
     from analysis.adapter.common import run_plans
 
     plans = run_plans(CONFIGS[model_id])
@@ -167,7 +172,8 @@ def build_dev_tree(root: Path, model_id: str = "main7b", *, n_req: int = 30, s0_
         sequential = plan.stage == "E1" or plan.cell_id == "K01"
         count = s0_req if sequential else n_req
         rho = None if plan.rho_nominal is None else float(plan.rho_nominal)
-        attempts, c_adm, timing = _simulate(rid, count, rho, mode, rng, sigma, sequential)
+        burst = burst_open_dev and plan.stage == open_dev and split == "TRAIN"
+        attempts, c_adm, timing = _simulate(rid, count, rho, mode, rng, sigma, sequential, burst)
         sims[rid] = (c_adm, timing, rho, split)
         specs.append(RunSpec(rid, plan.cell_id, split, plan.replicate_seed, mode, attempts, stage=plan.stage,
                              model_id=model_id))

@@ -594,7 +594,10 @@ def test_evaluate_final_v4_wires_s7_and_m8_end_to_end(world, rep):
 def e5_world(world, tmp_path_factory):
     from analysis.adapter import model_rows as mr
 
-    tree3 = build_dev_tree(tmp_path_factory.mktemp("pd10-3b"), "external3b", n_req=40, s0_req=40)
+    # reviewer ruling 2026-12-08 Q31 (a): 3B's own WP5 F3 support reaches K (bursts on OPEN-DEV-3B TRAIN),
+    # so the 3B contract is the parent's and CALIBRATED M3-online is scored
+    tree3 = build_dev_tree(tmp_path_factory.mktemp("pd10-3b"), "external3b", n_req=208, s0_req=40,
+                           burst_open_dev=True)
     rows, _ = mr.model_rows_v4(tree3.campaign, tree3.assets, splits=["TRAIN"], plans=run_plans(tree3.config))
     dev3 = pv4.dev_row_sets(rows, model_id="external3b", require_selection=False)
     man7 = world["man"]

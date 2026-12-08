@@ -21,6 +21,7 @@ import analysis.main.service_model as sm
 from analysis.adapter import model_rows as mr
 from analysis.adapter.common import plan_field, run_plans
 from analysis.main import pipeline_v4 as pv4
+from analysis.preregistered import wp5_contract, wp5_gates
 from tests.analysis.test_pipeline_v4_freeze import _contract, _hashes
 from tests.analysis.v4_dev_tree_fixture import GAMMA_RHO, build_dev_tree
 
@@ -185,7 +186,16 @@ def test_carried_report_verifies_and_binds_parent(fit3b, man7b, world7b, dev3b):
     assert b["rho_fit_rows"] == "OPEN-DEV-3B TRAIN"
     assert b["refit_3b"]["run_ids"] == sorted({r["run_id"] for r in dev3b.train_rho})
     assert b["refit_3b"]["gamma_rho_identified"] is True
-    assert b["wp5_status"] == pv4.v4_block(man7b)["wp5_status"]
+    # reviewer ruling 2026-12-08 Q31 (a): the 3B contract keeps 7B's K rule and state_subset, but its
+    # max_supported_c_adm is WP5 F3 support on 3B's own fit rows (here 1), not 7B's; sha recomputed
+    q3, q7 = _q1_of(m3), _q1_of(man7b)
+    own = fit3b.mean_preservation["g3_support_3b"]["max_supported_c_adm"]
+    assert own == 1 and q3["max_supported_c_adm"] == own != q7["max_supported_c_adm"]
+    drop = ("max_supported_c_adm", "contract_sha256")
+    assert {k: v for k, v in q3.items() if k not in drop} == {k: v for k, v in q7.items() if k not in drop}
+    assert q3["contract_sha256"] == wp5_contract.compute_contract_sha256(q3) != q7["contract_sha256"]
+    assert b["wp5_status"] == {"status": "FROZEN_WP5", "contract_sha256": q3["contract_sha256"]}
+    assert b["g3_support_3b"] == fit3b.mean_preservation["g3_support_3b"]
     assert b["b4_fallback_rows_by_family"] == {}
     qp = m3.freeze_context.evaluation_policy["queue_policy"]
     e5 = {rid for rid, p in final_plans.items() if plan_field(p, "model_id") == "external3b"}
@@ -337,3 +347,42 @@ def test_3b_freeze_bundle_receipt(fit3b, man7b, world7b, dev3b, tmp_path):
         sm.write_frozen_model_bundle(m3, tmp_path / "y", sealed_final_inventory_sha256=SEALED,
                                      refit_3b=r["refit_3b"])
     assert not (tmp_path / "x").exists() and not (tmp_path / "y").exists()
+
+
+# ------------------------------------------------------------------ reviewer ruling 2026-12-08 Q31 (a)
+
+
+def test_3b_support_is_the_gates_g3_support_on_3b_rows(fit3b, man7b, tree3b):
+    """Q31 (a): 3B's max_supported_c_adm is computed on 3B's own fit rows exactly as the gate computes
+    g3_support for external3b (coverage_rows with the MIX1 L-bin filter, the winning family's stages)."""
+    from analysis.preregistered.campaign_rows import load_rows
+    from analysis.preregistered.coverage_gates_v4 import coverage_rows
+
+    loaded = load_rows(tree3b.campaign, tree3b.assets, splits=["TRAIN"])
+    gate = wp5_gates.g3_support(coverage_rows(loaded, model_id="external3b", with_stage=True), k=wp5_gates.K_CONFIGURED,
+                                winning_family=man7b.winning_family, model_id="external3b")
+    assert fit3b.mean_preservation["g3_support_3b"] == json.loads(json.dumps(gate))  # JSON form: str keys
+
+
+def test_3b_without_support_is_unsupported_with_a_reason(tree3b, man7b, world7b, dev3b, monkeypatch):
+    """Q31 (a): support below 1 on 3B's rows -> 3B M3 UNSUPPORTED with a reason (the kernel is frozen,
+    L1 / L1-const inputs too)."""
+    monkeypatch.setattr(wp5_gates, "N_MIN", 10**9)
+    fit = pv4.fit_3b_v4(tree3b.campaign, tree3b.assets, tree3b.config, parent=man7b)
+    assert fit.mean_preservation["g3_support_3b"]["max_supported_c_adm"] == 0
+    m3 = _freeze3b(fit, man7b, world7b[1], dev3b)
+    b = pv4.v4_block(m3)
+    assert b["wp5_status"]["status"] == "UNSUPPORTED" and "Q31 (a)" in b["wp5_status"]["reason"]
+    assert _q1_of(m3) == b["wp5_status"] and m3.service_model is not None
+
+
+def test_3b_with_full_support_keeps_the_parents_contract(tmp_path, man7b, world7b):
+    """Q31 (a): with WP5 F3 support up to K on 3B's own rows, the 3B contract equals the parent's
+    (DR-2 R4.6), so CALIBRATED M3-online is scored for E5 (test_pipeline_v4_evaluate e5_world)."""
+    tree = build_dev_tree(tmp_path / "t3", "external3b", n_req=208, s0_req=40, burst_open_dev=True)
+    rows, _ = mr.model_rows_v4(tree.campaign, tree.assets, splits=["TRAIN"], plans=run_plans(tree.config))
+    dev = pv4.dev_row_sets(rows, model_id="external3b", require_selection=False)
+    fit = pv4.fit_3b_v4(tree.campaign, tree.assets, tree.config, parent=man7b)
+    assert fit.mean_preservation["g3_support_3b"]["max_supported_c_adm"] == 16
+    m3 = _freeze3b(fit, man7b, world7b[1], dev)
+    assert _q1_of(m3) == _q1_of(man7b)

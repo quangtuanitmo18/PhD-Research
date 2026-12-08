@@ -1183,7 +1183,7 @@ def v4_block(manifest: Any) -> dict[str, Any]:
     carried = (getattr(report, "scoring_mode", None) == sm.CARRIED_SCORING_MODE  # the 3B freeze (Plan D Task 6)
                or (no_kernel and (getattr(ctx, "selection_provenance", None) or {}).get("evidence_kind")
                    == sm.CARRIED_EVIDENCE_KIND))
-    keys = _V4_BLOCK_KEYS | {REFIT_3B_BLOCK_KEY} if carried else _V4_BLOCK_KEYS
+    keys = _V4_BLOCK_KEYS | {REFIT_3B_BLOCK_KEY, G3_SUPPORT_3B_KEY} if carried else _V4_BLOCK_KEYS
     if no_kernel:
         keys = keys | {M3_STATUS_KEY}
     if not isinstance(b, Mapping) or set(b) != keys:
@@ -1386,6 +1386,10 @@ def refit_3b_kernel(dev: DevRows, *, family: str, smeared: bool) -> tuple[Any, d
 
 V4_RHO_FIT_ROWS_3B: Final = "OPEN-DEV-3B TRAIN"  # Plan D Task 6 A5
 REFIT_3B_BLOCK_KEY: Final = "refit_3b"
+# Reviewer ruling 2026-12-08 (third) Q31 (a): 3B's max_supported_c_adm is WP5 F3 support on 3B's own fit
+# rows, computed exactly as the gate computes g3_support for external3b (wp5_gates.g3_support on
+# coverage_gates_v4.coverage_rows); below 1 the 3B M3 is UNSUPPORTED with a reason.
+G3_SUPPORT_3B_KEY: Final = "g3_support_3b"
 NOT_CHECKED_NO_3B_SELECTION: Final = "NOT_CHECKED: no 3B SELECTION (DR-4)"
 G5_NOT_EVALUATED_3B: Final = "3B has no SELECTION (DR-4); G5 is computed on main7b only"
 _NOT_EVALUATED_3B: Final = {"status": "NOT_EVALUATED", "reason": "NO_3B_SELECTION", "gate": False}
@@ -1420,6 +1424,38 @@ def _verified_7b_parent(parent: Any) -> dict[str, Any]:
     if block["rho_fit_rows"] != V4_RHO_FIT_ROWS:
         raise ValueError("the parent's v4 block is not a 7B block")
     return block
+
+
+def g3_support_3b(campaign_dir: Path, asset_root: Path, winning_family: str) -> dict[str, Any]:
+    """WP5 F3 support of 3B on the rows that fit the 3B kernel: the gate's own computation
+    (``wp5_gates.dev_wp5_inputs`` -> ``g3_support_external3b``), TRAIN rows only."""
+    from analysis.preregistered.campaign_rows import load_rows
+    from analysis.preregistered.coverage_gates_v4 import coverage_rows
+    from analysis.preregistered.wp5_gates import K_CONFIGURED, g3_support
+
+    loaded = load_rows(Path(campaign_dir), Path(asset_root), splits=["TRAIN"])
+    support = g3_support(coverage_rows(loaded, model_id=EXTERNAL_MODEL_ID, with_stage=True), k=K_CONFIGURED,
+                         winning_family=winning_family, model_id=EXTERNAL_MODEL_ID)
+    return json.loads(json.dumps(support))  # JSON form (the per-level counts keyed by str), as stored
+
+
+def _contract_3b(parent_q1: Mapping[str, Any], support: Mapping[str, Any]) -> dict[str, Any]:
+    """Q31 (a): the parent's FROZEN_WP5 contract (K rule, state_subset; DR-2 R4.6) with 3B's own
+    max_supported_c_adm (at most K) and a recomputed contract_sha256; UNSUPPORTED with a reason when the
+    3B support region fails (support below 1, the G3 FAIL rule)."""
+    from analysis.preregistered.wp5_contract import compute_contract_sha256
+
+    own = support.get("max_supported_c_adm")
+    if isinstance(own, bool) or not isinstance(own, int) or own < 0:
+        raise ValueError(f"freeze_3b_v4: {G3_SUPPORT_3B_KEY}.max_supported_c_adm must be an int >= 0, got {own!r}")
+    if own < 1:
+        return {"status": "UNSUPPORTED",
+                "reason": (f"3B support region fails: max_supported_c_adm {own} on 3B's own fit rows (WP5 F3, "
+                           "g3_support for external3b); reviewer ruling 2026-12-08 Q31 (a)")}
+    body = {k: v for k, v in dict(parent_q1).items() if k != "contract_sha256"}
+    body["max_supported_c_adm"] = min(own, int(body["K"]))
+    body["contract_sha256"] = compute_contract_sha256(body)
+    return body
 
 
 def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, parent: Any) -> DevFit:
@@ -1477,7 +1513,8 @@ def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, pa
         "parent_selection_report_sha256": sm.carried_selection_report_sha256(parent.selection_report),
     }
     mean_preservation = {"status": NOT_CHECKED_NO_3B_SELECTION, "parent_status": parent_status,
-                         REFIT_3B_BLOCK_KEY: refit}
+                         REFIT_3B_BLOCK_KEY: refit,
+                         G3_SUPPORT_3B_KEY: g3_support_3b(campaign_dir, asset_root, parent.winning_family)}
     if exclusion is not None:
         mean_preservation.update({M3_EXCLUDED_KEY: exclusion, "rho_nom_range_check": range_check})
     return DevFit(
@@ -1527,12 +1564,17 @@ def freeze_3b_v4(
         raise ValueError("freeze_3b_v4: the DEV-3B fit does not carry the parent's selection report")
     status = q1_state_contract.get("status") if isinstance(q1_state_contract, Mapping) else None
     parent_q1 = parent.freeze_context.evaluation_policy["queue_policy"]["q1_state_contract"]
+    support = _support_3b_of(fit3b, parent)
     if status == "FROZEN_WP5":
         if _jsonable(dict(q1_state_contract)) != _jsonable(dict(parent_q1)):
             raise ValueError("freeze_3b_v4: a FROZEN_WP5 q1_state_contract must be the parent's frozen contract "
                              "(DR-2 R4.6: the K rule frozen on 7B is kept)")
-        contract = validate_frozen_wp5_contract(q1_state_contract, kernel_uses_q_adm=bool(report.winning_model.uses_q_adm))
-        wp5_status = {"status": "FROZEN_WP5", "contract_sha256": contract["contract_sha256"]}
+        own = _contract_3b(parent_q1, support)  # Q31 (a): 3B's own max_supported_c_adm
+        if own["status"] == "UNSUPPORTED":
+            contract, wp5_status = own, dict(own)
+        else:
+            contract = validate_frozen_wp5_contract(own, kernel_uses_q_adm=bool(report.winning_model.uses_q_adm))
+            wp5_status = {"status": "FROZEN_WP5", "contract_sha256": contract["contract_sha256"]}
     elif status == "UNSUPPORTED":
         contract, wp5_status = _unsupported_q1(q1_state_contract)
     else:
@@ -1543,7 +1585,17 @@ def freeze_3b_v4(
     refit = fit3b.mean_preservation[REFIT_3B_BLOCK_KEY]
     return _freeze_fit(fit3b, contract=contract, wp5_status=wp5_status, final_schedule_hashes=final_schedule_hashes,
                        final_plans=final_plans, h1b=h1b, train_rho_rows=train_rho_rows,
-                       rho_fit_rows=V4_RHO_FIT_ROWS_3B, extra_block={REFIT_3B_BLOCK_KEY: dict(refit)})
+                       rho_fit_rows=V4_RHO_FIT_ROWS_3B,
+                       extra_block={REFIT_3B_BLOCK_KEY: dict(refit), G3_SUPPORT_3B_KEY: dict(support)})
+
+
+def _support_3b_of(fit3b: DevFit, parent: Any) -> dict[str, Any]:
+    support = (fit3b.mean_preservation or {}).get(G3_SUPPORT_3B_KEY)
+    if (not isinstance(support, Mapping) or support.get("model_id") != EXTERNAL_MODEL_ID
+            or support.get("winning_family") != parent.winning_family):
+        raise ValueError(f"freeze_3b_v4: the DEV-3B fit carries no {G3_SUPPORT_3B_KEY} of the parent's family "
+                         "(reviewer ruling 2026-12-08 Q31 (a))")
+    return dict(support)
 
 
 def _freeze_3b_no_kernel(
@@ -1582,7 +1634,8 @@ def _freeze_3b_no_kernel(
                             "G5": G5_NOT_EVALUATED_3B}}
     return _freeze_fit(fit3b, contract=contract, wp5_status=dict(contract), final_schedule_hashes=final_schedule_hashes,
                        final_plans=final_plans, h1b=h1b, train_rho_rows=None, rho_fit_rows=V4_RHO_FIT_ROWS_3B,
-                       extra_block={REFIT_3B_BLOCK_KEY: dict(mp[REFIT_3B_BLOCK_KEY]), M3_STATUS_KEY: m3})
+                       extra_block={REFIT_3B_BLOCK_KEY: dict(mp[REFIT_3B_BLOCK_KEY]), M3_STATUS_KEY: m3,
+                                    G3_SUPPORT_3B_KEY: _support_3b_of(fit3b, parent)})
 
 
 def verify_carried_manifest(manifest3b: Any, *, parent: Any) -> None:
