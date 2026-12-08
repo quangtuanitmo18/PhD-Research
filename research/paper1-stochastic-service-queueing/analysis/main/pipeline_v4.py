@@ -1160,6 +1160,18 @@ def _is_hex64_str(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
 
 
+def analysis_code_hash(*, project_root: Path | None = None) -> str:
+    """The analysis code hash (Plan D Task 7), computed live from ``REQUIRED_ANALYSIS_SOURCE_FILES`` and uv.lock.
+
+    It is the freeze receipt's ``source_inventory_sha256``: the canonical SHA-256 of
+    ``{"source_file_digests", "dependency_lock_sha256"}`` as ``write_frozen_model_bundle`` computes it."""
+    from analysis.main import service_model as sm
+
+    digests, lock_sha = (sm.compute_analysis_source_digests() if project_root is None
+                         else sm.compute_analysis_source_digests(Path(project_root)))
+    return sm._canonical_payload_sha256({"source_file_digests": digests, "dependency_lock_sha256": lock_sha})
+
+
 def write_v4_freeze_bundle(
     manifest: Any,
     out_dir: Path,

@@ -284,3 +284,13 @@ def test_v4_freeze_bundle_round_trip_and_g5_status(world, tmp_path):
     ok = pv4.write_v4_freeze_bundle(un, tmp_path / "u1", sealed_final_inventory_sha256=SEALED,
                                     g5_diagnostic=pv4.g5_not_evaluated_status("WP5 not frozen: G3 FAIL"))
     assert ok["receipt"]["g5_diagnostic"]["outcome"] == "NOT_EVALUATED"
+
+
+def test_code_hash_equals_receipt_source_inventory(world, tmp_path):
+    """Plan D Task 7: the analysis code hash is the v2 receipt's source_inventory_sha256."""
+    man = _freeze(world, q1_state_contract={"status": "UNSUPPORTED", "reason": "G3 FAIL"})
+    info = pv4.write_v4_freeze_bundle(man, tmp_path / "b", sealed_final_inventory_sha256=SEALED,
+                                      g5_diagnostic=pv4.g5_not_evaluated_status("WP5 not frozen: G3 FAIL"))
+    code_hash = pv4.analysis_code_hash()
+    assert len(code_hash) == 64 and int(code_hash, 16) >= 0
+    assert info["receipt"]["source_inventory_sha256"] == code_hash

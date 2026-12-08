@@ -168,3 +168,18 @@ def test_source_inventory_changes_when_s7_or_m8_bytes_change(tmp_path, module):
     with (tmp_path / module).open("a", encoding="utf-8") as fh:
         fh.write("\n# changed\n")
     assert _inventory_sha(tmp_path) != before
+
+
+@pytest.mark.parametrize("module", ["analysis/preregistered/s7_capacity_sensitivity.py",
+                                    "analysis/main/pipeline_v4.py", "analysis/adapter/selection_bundles.py"])
+def test_analysis_code_hash_changes_when_a_v4_chain_module_changes(tmp_path, module):
+    """Plan D Task 7: the analysis code hash (= receipt source_inventory_sha256) covers the v4 chain."""
+    for rel in (*sm.REQUIRED_ANALYSIS_SOURCE_FILES, sm.DEPENDENCY_LOCK_RELPATH):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, dst)
+    before = pv4.analysis_code_hash(project_root=tmp_path)
+    assert before == pv4.analysis_code_hash()  # same bytes, same hash
+    with (tmp_path / module).open("a", encoding="utf-8") as fh:
+        fh.write("\n# changed\n")
+    assert pv4.analysis_code_hash(project_root=tmp_path) != before

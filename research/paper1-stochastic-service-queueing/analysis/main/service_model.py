@@ -94,6 +94,21 @@ REQUIRED_ANALYSIS_SOURCE_FILES: tuple[str, ...] = (
     "analysis/preregistered/measurement_checks_v4.py",
     "analysis/preregistered/measurement_report_v4.py",
     "analysis/main/service_rate.py",
+    # Plan D Task 7 (reviewer ruling 2026-12-08 Q7/Q26, second ruling Q27): the whole v4 chain, i.e. the
+    # static import closure of the v4 fit/freeze/G5/FINAL path (pipeline_v4, evaluation_v4, the adapter).
+    # tests/analysis/test_service_models.py::test_every_module_the_v4_chain_imports_is_in_the_source_inventory
+    "analysis/main/evaluation_v4.py",
+    "analysis/main/pipeline_v4.py",
+    "analysis/adapter/common.py",
+    "analysis/adapter/final_bundles.py",
+    "analysis/adapter/model_rows.py",
+    "analysis/adapter/schedule.py",
+    "analysis/adapter/selection_bundles.py",
+    "analysis/preregistered/campaign_rows.py",
+    "analysis/preregistered/raw_bundle_fields_v4.py",
+    "analysis/preregistered/sample_size_open_loop.py",
+    "analysis/preregistered/sealed_final.py",
+    "analysis/preregistered/wp5_contract.py",
 )
 DEPENDENCY_LOCK_RELPATH = "uv.lock"
 
