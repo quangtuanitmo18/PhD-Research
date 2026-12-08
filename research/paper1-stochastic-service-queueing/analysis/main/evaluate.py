@@ -4249,6 +4249,13 @@ def compute_fitted_model_sha256(
         },
         "s0_identity": s0_identity_payload(s0_fit),
     }
+    if win_m.rho_nom_clamp is not None:
+        # Plan D Task 5 (record 1 of 2026-12-07 §5b; reviewer ruling 2026-12-08 Q13): the per-model
+        # clamp of a *_rho kernel is part of its identity. The weights do not bind it (TRAIN spans the
+        # clamp, so clamping is a no-op on the fit rows). Non-rho identities keep their bytes.
+        fitted_model_identity["service_model"]["rho_nom_clamp"] = [  # type: ignore[index]
+            float(v) for v in win_m.rho_nom_clamp
+        ]
     return hashlib.sha256(
         json.dumps(
             fitted_model_identity,

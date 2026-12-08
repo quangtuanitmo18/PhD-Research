@@ -948,6 +948,227 @@ def g5_not_evaluated_status(reason: str) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------------------------
+# Plan D Task 5: the 7B v4 freeze and the model-freeze receipt v2. Sample-size record 2026-12-04
+# §6D.2 a (the receipt commits to the sealed-final inventory digest, passed as a string; sealed-final/
+# is never opened here); reviewer ruling 2026-12-08 Q7 and Q26 (a) (second ruling Q27): technical
+# gates -> freeze FROZEN_WP5 (freeze_v4) -> G5 on the frozen contract (g5_report_from_campaign_v4) ->
+# G5 status into the v2 receipt (write_v4_freeze_bundle, ``g5_diagnostic`` covered by receipt_sha256).
+# Record 1 of 2026-12-07 §5b / reviewer ruling 2026-12-08 Q13: a *_rho winner is frozen with its
+# train_rho rows so that freeze_models checks its stored per-model clamp.
+
+V4_BLOCK_KEY: Final = "v4"
+V4_RHO_FIT_ROWS: Final = "OPEN-DEV TRAIN"  # DR-2 R4.4 point 1
+_V4_BLOCK_KEYS: Final = frozenset({
+    "mu_hat_used", "mu_hat_status", "lambda_cap_rps", "d0_s", "d0_definition", "mean_preservation",
+    "family_set", "rho_fit_rows", "wp5_status", "h1b", "b4_fallback_rows_by_family", "dev_fit_sha256",
+})
+NO_ELIGIBLE_KERNEL_OPEN: Final = (
+    "no eligible kernel (select_service_family_v4 step 3): the DEV fit has no SelectionReport; the "
+    "descriptive best-CRPS NOT_QUALIFIED manifest of Plan D Task 5 needs the non-eligible candidates "
+    "scored again (rows the DEV fit does not carry, and an estimator choice the records leave open); "
+    "not frozen by Plan D Task 5"
+)
+
+
+def _dev_fit_sha256(fit: DevFit) -> str:
+    import hashlib
+
+    return hashlib.sha256(_canonical_bytes_of(_dev_fit_payload(fit))).hexdigest()
+
+
+def _wp5_status_of(q1_state_contract: Mapping[str, Any], fit: DevFit) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(queue-policy contract, wp5_status). FROZEN_WP5 is validated and bound to this DEV fit (the same
+    check as G5's, reviewer ruling 2026-12-08 Q7); UNSUPPORTED needs a non-empty reason."""
+    status = q1_state_contract.get("status") if isinstance(q1_state_contract, Mapping) else None
+    if status == "FROZEN_WP5":
+        _winner, contract = _g5_kernel_and_contract(fit, q1_state_contract)
+        return contract, {"status": "FROZEN_WP5", "contract_sha256": contract["contract_sha256"]}
+    if status == "UNSUPPORTED":
+        reason = q1_state_contract.get("reason")
+        if set(q1_state_contract) != {"status", "reason"} or not isinstance(reason, str) or not reason.strip():
+            raise ValueError("an UNSUPPORTED q1_state_contract is {'status': 'UNSUPPORTED', 'reason': <non-empty>}")
+        return dict(q1_state_contract), {"status": "UNSUPPORTED", "reason": reason}
+    raise ValueError(f"q1_state_contract must be a FROZEN_WP5 contract or UNSUPPORTED with a reason, got status {status!r}")
+
+
+def _check_final_schedule_hashes(hashes: Mapping[str, str], final_plans: Mapping[str, Any], model_id: str) -> dict[str, str]:
+    from analysis.adapter.common import plan_field
+
+    expected = {rid for rid, p in final_plans.items()
+                if plan_field(p, "split") == "FINAL" and plan_field(p, "model_id") == model_id}
+    if not expected:
+        raise ValueError(f"final_plans hold no FINAL run of {model_id}")
+    if not isinstance(hashes, Mapping) or set(hashes) != expected:
+        got = set(hashes) if isinstance(hashes, Mapping) else set()
+        raise ValueError(f"final_schedule_hashes must hold exactly the FINAL runs of {model_id} "
+                         f"(missing {sorted(expected - got)[:3]}, foreign {sorted(got - expected)[:3]})")
+    return {str(k): str(v) for k, v in sorted(hashes.items())}
+
+
+def _check_train_rho_rows(fit: DevFit, train_rho_rows: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]] | None:
+    from analysis.adapter.model_rows import split_sha256
+    from analysis.main.service_model import family_parts
+
+    if not family_parts(fit.selection_report.winning_family)[1]:
+        if train_rho_rows is not None:
+            raise ValueError("train_rho_rows are given only for a *_rho winner")
+        return None
+    if not train_rho_rows:
+        raise ValueError(f"the *_rho winner {fit.selection_report.winning_family!r} is frozen with its train_rho rows "
+                         "(the clamp check of freeze_models)")
+    rows = [dict(r) for r in train_rho_rows]
+    if split_sha256(rows) != fit.provenance.get("train_rho_split_sha256"):
+        raise ValueError("train_rho_rows are not the train_rho rows of the DEV fit (split digest differs)")
+    return rows
+
+
+def freeze_v4(
+    fit: DevFit,
+    *,
+    q1_state_contract: Mapping[str, Any],
+    final_schedule_hashes: Mapping[str, str],
+    final_plans: Mapping[str, Any],
+    h1b: Mapping[str, Any] | None,
+    train_rho_rows: Sequence[Mapping[str, Any]] | None = None,
+) -> Any:
+    """Freeze the 7B v4 model manifest from a DEV fit (Plan D Task 5).
+
+    Freezes length model, winning kernel and B0 with a T10 evaluation policy whose queue policy holds
+    ``final_schedule_hashes`` (exactly the FINAL runs of ``fit.model_id`` in ``final_plans``: E3 and E6
+    for 7B; from ``adapter.schedule.final_schedule_hashes``, design data only) and
+    ``q1_state_contract`` (a FROZEN_WP5 contract calibrated on this fit, or UNSUPPORTED with a
+    reason), plus the ``v4`` block (``v4_block``). No clock and no G5 input: G5 is computed on the
+    frozen contract afterwards and its status goes into the receipt (``write_v4_freeze_bundle``).
+    A DEV fit without an eligible kernel is refused (``NO_ELIGIBLE_KERNEL_OPEN``).
+    """
+    from analysis.main import service_model as sm
+
+    if fit.model_id != H3_MODEL_ID:
+        raise ValueError(f"freeze_v4 freezes {H3_MODEL_ID}; {fit.model_id!r} is frozen by freeze_3b_v4 (Plan D Task 6)")
+    if fit.selection_report is None:
+        raise ValueError(NO_ELIGIBLE_KERNEL_OPEN)
+    contract, wp5_status = _wp5_status_of(q1_state_contract, fit)
+    hashes = _check_final_schedule_hashes(final_schedule_hashes, final_plans, fit.model_id)
+    rho_rows = _check_train_rho_rows(fit, train_rho_rows)
+    if fit.s0_identity is None:
+        raise ValueError(f"freeze_v4: the DEV fit has no S0 identity ({fit.s0_status})")
+    if h1b is not None and (not isinstance(h1b, Mapping) or not h1b):
+        raise ValueError("h1b must be the pre-FINAL gate's H1b mapping or None")
+    estimate = fit.mu_hat.get("estimate") if isinstance(fit.mu_hat, Mapping) else None
+    levels = estimate.get("levels") if isinstance(estimate, Mapping) else None
+    mu_used = [None] * MU_HAT_K if not levels else [None if lv.get("used") is None else float(lv["used"]) for lv in levels]
+    block = _jsonable({
+        "mu_hat_used": mu_used,
+        "mu_hat_status": estimate.get("status") if isinstance(estimate, Mapping) else fit.mu_hat.get("status"),
+        "lambda_cap_rps": fit.lambda_cap_rps,
+        "d0_s": fit.d0_s,
+        "d0_definition": sm.PRIMARY_DEADLINE_DEFINITION,
+        "mean_preservation": fit.mean_preservation,
+        "family_set": list(FAMILIES_V4),
+        "rho_fit_rows": V4_RHO_FIT_ROWS,
+        "wp5_status": wp5_status,
+        "h1b": dict(h1b) if h1b is not None else {"status": "NOT_RECORDED"},
+        "b4_fallback_rows_by_family": dict(fit.b4_fallback_rows_by_family),
+        "dev_fit_sha256": _dev_fit_sha256(fit),
+    })
+    queue_policy = sm.QueuePolicy(final_schedule_sha256_by_run=hashes, q1_state_contract=contract)
+    policy = sm.build_t10_evaluation_policy(deadlines_s=list(fit.deadlines_s), queue_policy=queue_policy,
+                                            uncertainty_policy=UncertaintyPolicy(), deadline_source=fit.deadline_source)
+    policy[V4_BLOCK_KEY] = block
+    report = fit.selection_report
+    src_digests, lock_sha = sm.compute_analysis_source_digests()
+    ctx = sm.FreezeContext(
+        feature_policy=sm.build_default_feature_policy(report.winning_model.contract, fit.length_model.contract),
+        selection_provenance=dict(fit.provenance),
+        source_file_digests=src_digests,
+        dependency_lock_sha256=lock_sha,
+        evaluation_policy=policy,
+        s0_identity=dict(fit.s0_identity),
+        crps_policy=report.crps_policy,
+    )
+    manifest = sm.freeze_models({"length": fit.length_model, "service": report.winning_model, "baseline": fit.baseline},
+                                report, freeze_context=ctx, train_rho_rows=rho_rows)
+    v4_block(manifest)
+    return manifest
+
+
+def v4_block(manifest: Any) -> dict[str, Any]:
+    """The ``v4`` block of a frozen v4 manifest's ``evaluation_policy``, validated on read."""
+    from analysis.main import service_model as sm
+
+    ctx = getattr(manifest, "freeze_context", None)
+    policy = getattr(ctx, "evaluation_policy", None)
+    if not isinstance(policy, Mapping) or V4_BLOCK_KEY not in policy:
+        raise ValueError(f"the manifest has no {V4_BLOCK_KEY!r} block in evaluation_policy (not a v4 freeze)")
+    b = policy[V4_BLOCK_KEY]
+    if not isinstance(b, Mapping) or set(b) != _V4_BLOCK_KEYS:
+        got = sorted(b) if isinstance(b, Mapping) else type(b).__name__
+        raise ValueError(f"v4 block keys must be {sorted(_V4_BLOCK_KEYS)}, got {got}")
+    if list(b["family_set"]) != list(FAMILIES_V4):
+        raise ValueError(f"v4 block family_set {b['family_set']} is not FAMILIES_V4")
+    if b["rho_fit_rows"] != V4_RHO_FIT_ROWS:
+        raise ValueError(f"v4 block rho_fit_rows {b['rho_fit_rows']!r} is not {V4_RHO_FIT_ROWS!r}")
+    used = b["mu_hat_used"]
+    if not isinstance(used, list) or len(used) != MU_HAT_K or not all(
+            u is None or (isinstance(u, (int, float)) and not isinstance(u, bool) and u > 0) for u in used):
+        raise ValueError(f"v4 block mu_hat_used must be {MU_HAT_K} positive floats or nulls")
+    if b["d0_definition"] != sm.PRIMARY_DEADLINE_DEFINITION or b["d0_s"] != sm.primary_deadline_s(policy):
+        raise ValueError("v4 block d0 is not the DEADLINE-CAL q0.90 entry of the policy")
+    wp5 = b["wp5_status"]
+    q1 = (policy.get("queue_policy") or {}).get("q1_state_contract") or {}
+    if not isinstance(wp5, Mapping) or wp5.get("status") != q1.get("status") or (
+            wp5.get("status") == "FROZEN_WP5" and wp5.get("contract_sha256") != q1.get("contract_sha256")):
+        raise ValueError("v4 block wp5_status does not match the queue policy's q1_state_contract")
+    digest = b["dev_fit_sha256"]
+    if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError("v4 block dev_fit_sha256 must be a 64-hex SHA-256")
+    if not isinstance(b["h1b"], Mapping) or not b["h1b"].get("status"):
+        raise ValueError("v4 block h1b must carry a status")
+    return dict(b)
+
+
+def _is_hex64_str(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def write_v4_freeze_bundle(
+    manifest: Any,
+    out_dir: Path,
+    *,
+    sealed_final_inventory_sha256: str,
+    g5_diagnostic: Mapping[str, Any],
+    parent_manifest_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Write ``manifest.json`` and the v2 ``freeze-receipt.json`` of a v4 freeze (Q7 order: after G5).
+
+    The receipt carries ``sealed_final_inventory_sha256`` (hex64, required; §6D.2 a),
+    ``parent_manifest_sha256`` (null for 7B) and ``g5_diagnostic`` (``g5_status`` of the G5 report on
+    the frozen contract, or ``g5_not_evaluated_status`` when the freeze is UNSUPPORTED). A FROZEN_WP5
+    freeze needs an evaluated G5 status (``report_sha256`` set); an UNSUPPORTED one carries G5
+    NOT_EVALUATED. G5 never blocks: any outcome is written (record 2 §1.2)."""
+    from analysis.main import service_model as sm
+
+    if not _is_hex64_str(sealed_final_inventory_sha256):
+        raise ValueError(f"sealed_final_inventory_sha256 must be a 64-hex SHA-256, got {sealed_final_inventory_sha256!r}")
+    if parent_manifest_sha256 is not None and not _is_hex64_str(parent_manifest_sha256):
+        raise ValueError(f"parent_manifest_sha256 must be a 64-hex SHA-256 or None, got {parent_manifest_sha256!r}")
+    if not isinstance(g5_diagnostic, Mapping):
+        raise TypeError("g5_diagnostic (the G5 status block) is required in the v4 freeze receipt (Q7, Q26 (a))")
+    wp5 = v4_block(manifest)["wp5_status"]["status"]
+    if wp5 == "FROZEN_WP5" and g5_diagnostic.get("report_sha256") is None:
+        raise ValueError("a FROZEN_WP5 freeze carries the G5 status of its G5 report (computed on the frozen "
+                         "contract before the receipt; reviewer ruling 2026-12-08 Q7)")
+    if wp5 == "UNSUPPORTED" and g5_diagnostic.get("outcome") != "NOT_EVALUATED":
+        raise ValueError("an UNSUPPORTED freeze has no FROZEN_WP5 contract, so its G5 status is NOT_EVALUATED")
+    try:
+        return sm.write_frozen_model_bundle(manifest, Path(out_dir),
+                                            sealed_final_inventory_sha256=sealed_final_inventory_sha256,
+                                            g5_diagnostic=g5_diagnostic, parent_manifest_sha256=parent_manifest_sha256)
+    except sm.ManifestIntegrityError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+# ------------------------------------------------------------------------------------------------
 # DR-2 R4.6 3B kernel refit with the family frozen on 7B (Plan D Task 6 additions A5, A6, reviewer
 # ruling 2026-12-07 C.2; index ruling 2026-12-05 §4.2 D: the Duan factor is re-estimated on 3B TRAIN
 # when the 7B winner needed smearing). The step fit_3b_v4 (Plan D Task 6) calls; the 3B v4_block and
@@ -1005,14 +1226,17 @@ __all__ = [
     "FAMILIES_V4",
     "H3_MODEL_ID",
     "M8_FINAL_SCHEMA",
+    "NO_ELIGIBLE_KERNEL_OPEN",
     "OPEN_DEV_SELECTION_LOADS",
     "OPEN_DEV_SELECTION_SEEDS",
+    "V4_BLOCK_KEY",
     "DevFit",
     "DevRows",
     "b4_fallback_rows",
     "deadline_source_v4",
     "dev_row_sets",
     "fit_dev_v4",
+    "freeze_v4",
     "g5_not_evaluated_status",
     "g5_report_from_campaign_v4",
     "g5_selection_report_v4",
@@ -1023,6 +1247,8 @@ __all__ = [
     "q_adm_residual_diagnostic",
     "refit_3b_kernel",
     "s7_block_v4",
+    "v4_block",
     "verify_g5_selection_report_v4",
     "write_dev_fit",
+    "write_v4_freeze_bundle",
 ]

@@ -4137,6 +4137,8 @@ def _fsync_directory(directory: Path) -> None:
 # reported diagnostic written into the v2 receipt after G5 was computed on the frozen FROZEN_WP5
 # contract (``pipeline_v4.g5_status`` / ``g5_not_evaluated_status``). It never blocks the freeze.
 G5_RECEIPT_KEY = "g5_diagnostic"
+# Plan D Task 5: the v2 receipt may name the manifest a manifest derives from (3B from 7B; null for 7B).
+PARENT_MANIFEST_RECEIPT_KEY = "parent_manifest_sha256"
 _G5_RECEIPT_FIELDS = frozenset({
     "gate", "role", "blocks", "outcome", "adequacy_decision", "report_sha256", "failing_sub_gates",
     "table3_g5_status", "caption_g5_status", "adequacy_claim_allowed", "record",
@@ -4168,12 +4170,16 @@ def _validate_g5_receipt_block(block: object) -> dict[str, object]:
     return out
 
 
+_NO_PARENT_KEY: Any = object()  # "parent_manifest_sha256 not passed": the receipt has no such key
+
+
 def write_frozen_model_bundle(
     manifest: ModelManifest,
     output_dir: Path,
     *,
     sealed_final_inventory_sha256: str | None = None,
     g5_diagnostic: Mapping[str, object] | None = None,
+    parent_manifest_sha256: str | None = _NO_PARENT_KEY,
 ) -> dict[str, object]:
     """Atomically publish manifest.json and freeze-receipt.json into a new output_dir without overwrite.
 
@@ -4181,12 +4187,22 @@ def write_frozen_model_bundle(
     releases). With it the receipt is v2: the v1 keys plus ``sealed_final_inventory_sha256``,
     covered by ``receipt_sha256`` (sample-size record 2026-12-04 §6D.2 a). ``g5_diagnostic`` (v2
     only) adds the v4 G5 status block (record 2 of 2026-12-07 §1.2); without it the bytes are as before.
+    ``parent_manifest_sha256`` (v2 only; Plan D Task 5) adds that key, a hex64 digest (the 7B
+    manifest a 3B manifest derives from) or ``None`` (written as null: the v4 7B freeze); when the
+    keyword is not passed the key is absent and the bytes are as before.
     """
     sealed_digest: str | None = None
     if sealed_final_inventory_sha256 is not None:
         sealed_digest = _require_hex64(
             sealed_final_inventory_sha256, "sealed_final_inventory_sha256"
         )
+    write_parent = parent_manifest_sha256 is not _NO_PARENT_KEY
+    parent_digest: str | None = None
+    if write_parent:
+        if sealed_digest is None:
+            raise ManifestIntegrityError("parent_manifest_sha256 is written only into the v2 (v4 freeze) receipt")
+        if parent_manifest_sha256 is not None:
+            parent_digest = _require_hex64(parent_manifest_sha256, "parent_manifest_sha256")
     g5_block: dict[str, object] | None = None
     if g5_diagnostic is not None:
         if sealed_digest is None:
@@ -4241,6 +4257,8 @@ def write_frozen_model_bundle(
         receipt_core["sealed_final_inventory_sha256"] = sealed_digest
     if g5_block is not None:
         receipt_core[G5_RECEIPT_KEY] = g5_block
+    if write_parent:
+        receipt_core[PARENT_MANIFEST_RECEIPT_KEY] = parent_digest
     receipt_sha256 = _canonical_payload_sha256(receipt_core)
     receipt_full = {
         **receipt_core,
@@ -4282,22 +4300,19 @@ def write_frozen_model_bundle(
     }
 
 
-def load_frozen_model_bundle(
-    manifest_path: Path,
-    receipt_path: Path,
-    *,
-    expected_receipt_sha256: str,
-) -> tuple[ModelManifest, str]:
-    """Load and verify a frozen model bundle against an external receipt SHA-256 anchor."""
+def read_verified_freeze_receipt(receipt_path: Path, *, expected_receipt_sha256: str) -> dict[str, Any]:
+    """Read and verify a model-freeze receipt (v1 or v2) against an external receipt SHA-256 anchor.
+
+    Checks the key set per schema (v2: the v1 keys, ``sealed_final_inventory_sha256`` and the
+    optional ``g5_diagnostic`` / ``parent_manifest_sha256``), the hex fields and the recomputed
+    ``receipt_sha256``; returns the verified mapping. The receipt half of
+    ``load_frozen_model_bundle`` (Plan D Task 5); Plan C's gate reads the v2 fields through it.
+    """
     exp_receipt_sha = _require_hex64(expected_receipt_sha256, "expected_receipt_sha256")
-    m_path = Path(manifest_path)
     r_path = Path(receipt_path)
     _assert_no_symlink_chain(r_path)
-    _assert_no_symlink_chain(m_path)
     if not r_path.is_file():
         raise ManifestIntegrityError(f"missing freeze receipt file: {r_path}")
-    if not m_path.is_file():
-        raise ManifestIntegrityError(f"missing frozen manifest file: {m_path}")
 
     receipt_raw = r_path.read_text(encoding="utf-8")
     receipt_obj = _strict_json_loads(receipt_raw, context="freeze-receipt.json")
@@ -4315,13 +4330,19 @@ def load_frozen_model_bundle(
         "receipt_sha256",
     }
     receipt_keys = set(receipt_obj.keys())
+    v2_optional = receipt_keys - expected_receipt_keys - {"sealed_final_inventory_sha256"}
     if receipt_keys == expected_receipt_keys:
         expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V1
-    elif receipt_keys == expected_receipt_keys | {"sealed_final_inventory_sha256"}:
+    elif (
+        expected_receipt_keys | {"sealed_final_inventory_sha256"} <= receipt_keys
+        and v2_optional <= {G5_RECEIPT_KEY, PARENT_MANIFEST_RECEIPT_KEY}
+    ):
         expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V2
-    elif receipt_keys == expected_receipt_keys | {"sealed_final_inventory_sha256", G5_RECEIPT_KEY}:
-        expected_receipt_schema = MODEL_FREEZE_RECEIPT_SCHEMA_V2
-        _validate_g5_receipt_block(receipt_obj[G5_RECEIPT_KEY])
+        if G5_RECEIPT_KEY in receipt_obj:
+            _validate_g5_receipt_block(receipt_obj[G5_RECEIPT_KEY])
+        parent = receipt_obj.get(PARENT_MANIFEST_RECEIPT_KEY)
+        if parent is not None:
+            _require_hex64(parent, f"receipt.{PARENT_MANIFEST_RECEIPT_KEY}")
     else:
         raise ManifestIntegrityError(
             f"freeze-receipt.json keys mismatch: {sorted(receipt_obj.keys())}"
@@ -4349,6 +4370,27 @@ def load_frozen_model_bundle(
         raise ManifestIntegrityError(
             f"recomputed receipt_sha256 {recomputed_receipt_sha} != expected_receipt_sha256 {exp_receipt_sha}"
         )
+
+    return dict(receipt_obj)
+
+
+def load_frozen_model_bundle(
+    manifest_path: Path,
+    receipt_path: Path,
+    *,
+    expected_receipt_sha256: str,
+) -> tuple[ModelManifest, str]:
+    """Load and verify a frozen model bundle against an external receipt SHA-256 anchor."""
+    _require_hex64(expected_receipt_sha256, "expected_receipt_sha256")
+    m_path = Path(manifest_path)
+    r_path = Path(receipt_path)
+    _assert_no_symlink_chain(r_path)
+    _assert_no_symlink_chain(m_path)
+    if not r_path.is_file():
+        raise ManifestIntegrityError(f"missing freeze receipt file: {r_path}")
+    if not m_path.is_file():
+        raise ManifestIntegrityError(f"missing frozen manifest file: {m_path}")
+    receipt_obj = read_verified_freeze_receipt(r_path, expected_receipt_sha256=expected_receipt_sha256)
 
     manifest_bytes = m_path.read_bytes()
     actual_manifest_file_sha = hashlib.sha256(manifest_bytes).hexdigest()
@@ -4499,6 +4541,7 @@ __all__ = [
     "online_mixture_components",
     "online_service_moments",
     "oracle_cdf",
+    "read_verified_freeze_receipt",
     "s0_identity_payload",
     "s0_models_from_identity_payload",
     "sample_distribution",
